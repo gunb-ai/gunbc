@@ -7508,6 +7508,24 @@ pub struct MutationCounters {
     pub map_insert_calls: u64,
 }
 
+/// The answer of the ONE written-type-name look-up, `InterpContext::wire_type_declaration`.
+/// A refusal NAMES its owners: a silent non-match is how the served door answered 500 to every
+/// path-spelled handler literal, and how the published-mock keys went empty.
+pub(crate) enum WireTypeDeclaration {
+    Found {
+        module: String,
+        item: Rc<Node>,
+    },
+    /// Both owners are named in the refusal; nothing picks between them.
+    Ambiguous {
+        leaf: String,
+        modules: Vec<String>,
+    },
+    NotFound {
+        written: String,
+    },
+}
+
 /// THE IMMUTABLE HALF OF AN EVALUATION CONTEXT — built once per distinct scope, shared by
 /// every claim that scope serves.
 ///
@@ -7864,6 +7882,11 @@ pub struct InterpContext {
     symbols: RefCell<SymbolInterner>,
     published_mock_keys: RefCell<Option<Rc<std::collections::HashSet<String>>>>,
     governed_services: RefCell<Option<Rc<std::collections::HashSet<String>>>>,
+    // LEAF TYPE NAME -> the (declaring module, declaration) pairs that declare it, built once
+    // per execution from the same declarations the scope prepare reads. The ONE written-name
+    // look-up (wire_type_declaration); nothing else resolves a written type name.
+    wire_type_index:
+        RefCell<Option<Rc<std::collections::BTreeMap<String, Vec<(String, Rc<Node>)>>>>>,
     // Cooperative per-witness eval deadline (operator ruling 2026-08-17). THE REQUIRED FLOOR NO
     // LONGER SUPPLIES ONE: since 2026-09-12 its claim loop passes `None` here for every claim and
     // gates on `v2.workflow.required_floor` `claim_eval_step_budget_for_identity` instead, so the
@@ -8338,6 +8361,7 @@ impl InterpContext {
             }),
             published_mock_keys: RefCell::new(None),
             governed_services: RefCell::new(None),
+            wire_type_index: RefCell::new(None),
             eval_deadline: std::cell::Cell::new(None),
             eval_deadline_stride: std::cell::Cell::new(0),
             budget_entry: std::cell::RefCell::new(None),
@@ -8551,6 +8575,77 @@ impl InterpContext {
         let services = Rc::new(services);
         *self.governed_services.borrow_mut() = Some(services.clone());
         Ok(services)
+    }
+
+    /// The ONE written-type-name look-up (`gunbc.design_argument::single_authority`): a written
+    /// name with its module path matches only a declaration IN THAT MODULE; a bare leaf matches
+    /// only if exactly ONE module in the loaded closure declares it. Contract and names from
+    /// witty-heron-861; every written-type-name question goes through here.
+    pub(crate) fn wire_type_index(
+        &self,
+    ) -> Rc<std::collections::BTreeMap<String, Vec<(String, Rc<Node>)>>> {
+        if let Some(index) = self.wire_type_index.borrow().as_ref() {
+            return index.clone();
+        }
+        let mut index = std::collections::BTreeMap::new();
+        for module in self.indexes.modules.iter() {
+            let module_path = crate::v1_std_core::authored_name_at(
+                self.source_indices.clone(),
+                module.module.clone(),
+            );
+            for item in module.items.iter() {
+                let name =
+                    crate::v1_std_core::authored_name_at(self.source_indices.clone(), item.clone());
+                if name.is_empty()
+                    || crate::v1_compiler_infer_items::item_kind(item.clone())
+                        != crate::v1_compiler_infer_items::ItemKind::TypeItem
+                {
+                    continue;
+                }
+                let leaf = name.rsplit('.').next().unwrap_or(&name).to_string();
+                index
+                    .entry(leaf)
+                    .or_insert_with(Vec::new)
+                    .push((module_path.clone(), item.clone()));
+            }
+        }
+        let index = Rc::new(index);
+        *self.wire_type_index.borrow_mut() = Some(index.clone());
+        index
+    }
+
+    pub(crate) fn wire_type_declaration(&self, written: &str) -> WireTypeDeclaration {
+        let index = self.wire_type_index();
+        let (module, leaf) = match written.rsplit_once('.') {
+            Some((path, leaf)) if !path.is_empty() && !leaf.is_empty() => {
+                (Some(path.to_string()), leaf.to_string())
+            }
+            _ => (None, written.to_string()),
+        };
+        let candidates = index.get(&leaf).cloned().unwrap_or_default();
+        let matched: Vec<(String, Rc<Node>)> = candidates
+            .into_iter()
+            .filter(|(declaring_module, _)| match &module {
+                Some(wanted) => declaring_module == wanted,
+                None => true,
+            })
+            .collect();
+        match matched.as_slice() {
+            [] => WireTypeDeclaration::NotFound {
+                written: written.to_string(),
+            },
+            [(declaring_module, item)] => WireTypeDeclaration::Found {
+                module: declaring_module.clone(),
+                item: item.clone(),
+            },
+            many => WireTypeDeclaration::Ambiguous {
+                leaf: leaf.clone(),
+                modules: many
+                    .iter()
+                    .map(|(declaring_module, _)| declaring_module.clone())
+                    .collect(),
+            },
+        }
     }
 
     fn si(&self) -> Rc<HashMap<String, Rc<NewlineIndex>>> {

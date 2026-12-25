@@ -2,10 +2,14 @@ module test.fixture.serve_seam_probe
 
 
 fn serve_seam_probe(method: String, path: String, body: String) -> extdeps.http.server.ServeWireResponse {
-  extdeps.http.server.ServeWireResponse { headers: [],
-    status: 200,
-    content_type_label: "text/plain; charset=utf-8",
-    body: join(["probe method=", method, " path=", path, " body=", body], ""),
+  if path == "/plant-other-name" {
+    extdeps.http.server.serve_wire_response(r: plant_http_response())
+  } else {
+    extdeps.http.server.ServeWireResponse { headers: [],
+      status: 200,
+      content_type_label: "text/plain; charset=utf-8",
+      body: join(["probe method=", method, " path=", path, " body=", body], ""),
+    }
   }
 }
 
@@ -26,5 +30,26 @@ fn serve_seam_peer_probe(method: String, peer_user: String, request_headers: std
     status: 200,
     content_type_label: "text/plain; charset=utf-8",
     body: join(["peer=", peer_user, " method=", method, " headers=", join(request_headers |> map(h => concat(h.name, concat("=", h.value))), ";")], ""),
+  }
+}
+
+fn serve_seam_other_name_probe(method: String, path: String, body: String) -> extdeps.http.server.ServeRequestHeader {
+  extdeps.http.server.ServeRequestHeader { name: concat(["other-name method=", method]), value: concat(["path=", path, " body=", body]) }
+}
+
+fn serve_seam_twin_probe(method: String, path: String, body: String) -> test.fixture.serve_seam_probe_twin.ServeWireResponse {
+  test.fixture.serve_seam_probe_twin.ServeWireResponse { headers: [],
+    status: 200,
+    content_type_label: "text/plain; charset=utf-8",
+    body: concat(["twin method=", method, " path=", path, " body=", body]),
+  }
+}
+
+fn plant_http_response() -> extdeps.http.server.ServeHttpResponse {
+  extdeps.http.server.ServeHttpResponse {
+    headers: [],
+    status: 200,
+    content_type: extdeps.http.server.text_plain_utf8,
+    body: "plant",
   }
 }

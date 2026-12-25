@@ -963,6 +963,46 @@ fn budget_refused_bytes(
         .ok()
 }
 
+/// Why this value is not THE `extdeps.http.server.ServeWireResponse`, or None if it is.
+/// Compared BY DECLARATION through the one written-name look-up
+/// (`InterpContext::wire_type_declaration`), as the variant arms already are
+/// (`variant_arm_declarers`, `gunbc.http_ingress_host_seed_growth`): a runtime record carries
+/// only a spelling, and since path-spelled record literals (3d0ce4f54a) the spelling of a
+/// handler's return is the module-qualified name, which the old bare-name `sym_eq` at this arm
+/// never matched — that is the 500 on every path-spelled handler literal, green on main only
+/// where the literal happened to be written bare. `extdeps.http.server` holds ONE
+/// ServeWireResponse declaration, so its own bare spelling stays unique and passes; should a
+/// second module ever declare the same leaf, that bare spelling is refused as ambiguous
+/// (both owners named) — the remaining gap the root piece
+/// `a-value-carries-the-declaration-it-was-built-from` closes by giving the value its
+/// declaration at build time.
+pub(crate) fn serve_wire_response_refusal(
+    ctx: &v1_interpreter::InterpContext,
+    type_name: v1_interpreter::Symbol,
+) -> Option<String> {
+    let written = ctx.resolve(type_name);
+    match ctx.wire_type_declaration(&written) {
+        v1_interpreter::WireTypeDeclaration::Found { module, item } => {
+            let authored = crate::v1_std_core::authored_name_at(ctx.source_indices(), item);
+            let leaf = authored.rsplit('.').next().unwrap_or(&authored);
+            if module == "extdeps.http.server" && leaf == "ServeWireResponse" {
+                None
+            } else {
+                Some(format!(
+                    "`{written}` resolves to the declaration `{module}.{leaf}`, not `extdeps.http.server.ServeWireResponse`"
+                ))
+            }
+        }
+        v1_interpreter::WireTypeDeclaration::Ambiguous { leaf, modules } => Some(format!(
+            "`{written}` is ambiguous: `{leaf}` is declared in {}",
+            modules.join(", ")
+        )),
+        v1_interpreter::WireTypeDeclaration::NotFound { written } => {
+            Some(format!("`{written}` names no declaration"))
+        }
+    }
+}
+
 /// The handler call, by the handler's MODULE-QUALIFIED identity (`gunbc.http_ingress`
 /// `http_ingress_handler_identity`), so a binding naming one module's handler can never run another
 /// module's declaration of the same bare name.
@@ -988,19 +1028,26 @@ fn answer_with_handler(
     )?;
     let args = handler_args(ctx, &arguments)?;
     match v1_interpreter::evaluate_entry(ctx, handler, &args) {
-        Ok(value) => match &value {
-            Value::Record { type_name, .. } if ctx.sym_eq(*type_name, "ServeWireResponse") => {
-                Ok(value)
+        Ok(value) => {
+            let refusal = match &value {
+                Value::Record { type_name, .. } => serve_wire_response_refusal(ctx, *type_name),
+                _ => Some(format!(
+                    "the value is a {} value",
+                    value.type_label_public()
+                )),
+            };
+            match refusal {
+                None => Ok(value),
+                Some(reason) => {
+                    let rendered = format!("{}, {reason}", ctx.format_value(&value));
+                    eval(
+                        ctx,
+                        "http_ingress_not_a_response",
+                        vec![("rendered", v1_interpreter::str_value(rendered))],
+                    )
+                }
             }
-            other => eval(
-                ctx,
-                "http_ingress_not_a_response",
-                vec![(
-                    "rendered",
-                    v1_interpreter::str_value(ctx.format_value(other)),
-                )],
-            ),
-        },
+        }
         Err(e) if serve_budget_refusal::serve_budget_refusal_from_exceeded(&e).is_some() => {
             Err(RequestFailure::Budget(e))
         }
