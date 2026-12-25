@@ -33,74 +33,118 @@ import gunbc.guarantee_probe_corpus { probe_expectation_fold, ProbeExpectationFo
 import std.process { ProcessExit }
 import gunbc.guarantee_measurement { GuaranteeProbeId }
 import std.optional { Absent, Present }
+
+data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+
+data alias_at_matching_formal_source: String = "module probe_aga_alias_formal\ntype PConfig {\n  name: String\n}\ntype PatchRecord<Config> {\n  payload: Config\n}\ntype PConfigPatch = PatchRecord<PConfig>\nfn patch_layer<Config>(base: Config, patch: PatchRecord<Config>) -> Config { base }\nfn apply_layer(x: PConfig, q: PConfigPatch) -> PConfig { patch_layer(base: x, patch: q) }\n"
+
+data form_spelled_directly_source: String = "module probe_aga_direct_formal\ntype PConfig {\n  name: String\n}\ntype PatchRecord<Config> {\n  payload: Config\n}\ntype PConfigPatch = PatchRecord<PConfig>\nfn patch_layer<Config>(base: Config, patch: PatchRecord<Config>) -> Config { base }\nfn apply_layer(x: PConfig, q: PatchRecord<PConfig>) -> PConfig { patch_layer(base: x, patch: q) }\n"
+
+data unparameterized_alias_source: String = "module probe_aga_plain_alias\ntype Inner {\n  v: Int\n}\ntype InnerAlias = Inner\nfn take(i: Inner) -> Int { i.v }\nfn call(a: InnerAlias) -> Int { take(i: a) }\n"
+
+data wrong_instantiation_source: String = "module probe_aga_wrong_instantiation\ntype Inner<T> {\n  v: T\n}\ntype IntInner = Inner<Int>\nfn take(x: IntInner) -> Int { 0 }\nfn p(b: Inner<Bool>) -> Int { take(x: b) }\n"
+
+data both_sides_aliased_source: String = "module probe_aga_both_aliased\ntype Inner<T> {\n  v: T\n}\ntype IntInner = Inner<Int>\ntype BoolInner = Inner<Bool>\nfn take(x: IntInner) -> Int { 0 }\nfn p(b: BoolInner) -> Int { take(x: b) }\n"
+
+test fn aliased_formal_is_counted_and_not_refused() -> CompileFixtureRow {
+  rows_all([
+    row_count(fixture: single_module_fixture(inline_fixture_module(content: alias_at_matching_formal_source)), selector: selector_classes(["DeclaredTypeInhabitanceUnmodeled"], severity_either()), cmp: cmp_eq(), k: 1, measure: measure_rows()),
+    row_count(fixture: single_module_fixture(inline_fixture_module(content: alias_at_matching_formal_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_rows()),
   ])
 }
 
-test fn both_sides_aliased_refuses_one_type_mismatch() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.rows_all([
-    gunbc.instruments.multi_module_compile_fixture.row_count(
-      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: both_sides_aliased_source)),
-      selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(["TypeMismatch"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
-      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+test fn directly_spelled_formal_is_counted_and_not_refused() -> CompileFixtureRow {
+  rows_all([
+    row_count(fixture: single_module_fixture(inline_fixture_module(content: form_spelled_directly_source)), selector: selector_classes(["DeclaredTypeInhabitanceUnmodeled"], severity_either()), cmp: cmp_eq(), k: 1, measure: measure_rows()),
+    row_count(fixture: single_module_fixture(inline_fixture_module(content: form_spelled_directly_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_rows()),
+  ])
+}
+
+test fn the_two_spellings_of_one_formal_agree() -> CompileFixtureRow {
+  rows_all([
+    row_census_pair(fixture: single_module_fixture(inline_fixture_module(content: alias_at_matching_formal_source)), source_b: form_spelled_directly_source, relation: census_relation_count_delta(selector: selector_all_blocking(), cmp: delta_cmp_eq(), k: 0, measure: measure_rows())),
+    row_census_pair(fixture: single_module_fixture(inline_fixture_module(content: alias_at_matching_formal_source)), source_b: form_spelled_directly_source, relation: census_relation_count_delta(selector: selector_classes(["DeclaredTypeInhabitanceUnmodeled"], severity_either()), cmp: delta_cmp_eq(), k: 0, measure: measure_rows())),
+    row_count(fixture: single_module_fixture(inline_fixture_module(content: alias_at_matching_formal_source)), selector: selector_classes(["DeclaredTypeInhabitanceUnmodeled"], severity_either()), cmp: cmp_at_least(), k: 1, measure: measure_rows()),
+  ])
+}
+
+test fn unparameterized_alias_stays_transparent_at_its_target_formal() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(inline_fixture_module(content: unparameterized_alias_source)), selector: selector_all_rows(), cmp: cmp_eq(), k: 0, measure: measure_rows())
+}
+
+test fn wrong_instantiation_through_an_alias_refuses_at_its_formal() -> CompileFixtureRow {
+  rows_all([
+    row_count(fixture: single_module_fixture(inline_fixture_module(content: wrong_instantiation_source)), selector: selector_filtered(class_filter: class_is("DeclaredTypeNotInhabited"), subject_filter: subject_contains("direct call argument for parameter 'x'"), severity: severity_blocking()), cmp: cmp_eq(), k: 1, measure: measure_rows()),
+    row_count(fixture: single_module_fixture(inline_fixture_module(content: wrong_instantiation_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 1, measure: measure_rows()),
+    row_count(fixture: single_module_fixture(inline_fixture_module(content: wrong_instantiation_source)), selector: selector_classes(["DeclaredTypeInhabitanceUnmodeled"], severity_either()), cmp: cmp_eq(), k: 0, measure: measure_rows()),
+  ])
+}
+
+test fn both_sides_aliased_refuses_one_type_mismatch() -> CompileFixtureRow {
+  rows_all([
+    row_count(
+      fixture: single_module_fixture(inline_fixture_module(content: both_sides_aliased_source)),
+      selector: selector_classes(["TypeMismatch"], severity_blocking()),
+      cmp: cmp_eq(),
       k: 1,
-      measure: gunbc.instruments.multi_module_compile_fixture.measure_rows()
+      measure: measure_rows()
     ),
-    gunbc.instruments.multi_module_compile_fixture.row_count(
-      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: both_sides_aliased_source)),
-      selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
-      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    row_count(
+      fixture: single_module_fixture(inline_fixture_module(content: both_sides_aliased_source)),
+      selector: selector_all_blocking(),
+      cmp: cmp_eq(),
       k: 1,
-      measure: gunbc.instruments.multi_module_compile_fixture.measure_rows()
+      measure: measure_rows()
     ),
-    gunbc.instruments.multi_module_compile_fixture.row_primary_blocking_class(
-      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: both_sides_aliased_source)),
-      expected_class: "TypeMismatch" as std.types.NonEmptyStr
+    row_primary_blocking_class(
+      fixture: single_module_fixture(inline_fixture_module(content: both_sides_aliased_source)),
+      expected_class: "TypeMismatch" as NonEmptyStr
     ),
   ])
 }
 
-fn registered_expectation_is_accepted_counted(probe: gunbc.guarantee_measurement.GuaranteeProbeId, wanted: std.types.NonEmptyStr) -> Bool {
-  match gunbc.guarantee_probe_corpus.active_probe_row(probe: probe) {
-    std.optional.Present { value: row } => gunbc.guarantee_probe_corpus.probe_expectation_fold(
+fn registered_expectation_is_accepted_counted(probe: GuaranteeProbeId, wanted: NonEmptyStr) -> Bool {
+  match active_probe_row(probe: probe) {
+    Present { value: row } => probe_expectation_fold(
       e: row.expectation,
-      fold: gunbc.guarantee_probe_corpus.ProbeExpectationFold {
+      fold: ProbeExpectationFold {
         blocking_refusal: fn(_) { false },
         zero_diagnostics: false,
         accepted_counted: fn(d) { d == wanted },
         silent_acceptance_hole: fn(_) { false },
       },
     )
-    std.optional.Absent => false
+    Absent => false
   }
 }
 
-fn registered_expectation_is_zero_diagnostics(probe: gunbc.guarantee_measurement.GuaranteeProbeId) -> Bool {
-  match gunbc.guarantee_probe_corpus.active_probe_row(probe: probe) {
-    std.optional.Present { value: row } => gunbc.guarantee_probe_corpus.probe_expectation_fold(
+fn registered_expectation_is_zero_diagnostics(probe: GuaranteeProbeId) -> Bool {
+  match active_probe_row(probe: probe) {
+    Present { value: row } => probe_expectation_fold(
       e: row.expectation,
-      fold: gunbc.guarantee_probe_corpus.ProbeExpectationFold {
+      fold: ProbeExpectationFold {
         blocking_refusal: fn(_) { false },
         zero_diagnostics: true,
         accepted_counted: fn(_) { false },
         silent_acceptance_hole: fn(_) { false },
       },
     )
-    std.optional.Absent => false
+    Absent => false
   }
 }
 
-fn registered_expectation_is_blocking_refusal(probe: gunbc.guarantee_measurement.GuaranteeProbeId, wanted: std.types.NonEmptyStr) -> Bool {
-  match gunbc.guarantee_probe_corpus.active_probe_row(probe: probe) {
-    std.optional.Present { value: row } => gunbc.guarantee_probe_corpus.probe_expectation_fold(
+fn registered_expectation_is_blocking_refusal(probe: GuaranteeProbeId, wanted: NonEmptyStr) -> Bool {
+  match active_probe_row(probe: probe) {
+    Present { value: row } => probe_expectation_fold(
       e: row.expectation,
-      fold: gunbc.guarantee_probe_corpus.ProbeExpectationFold {
+      fold: ProbeExpectationFold {
         blocking_refusal: fn(d) { d == wanted },
         zero_diagnostics: false,
         accepted_counted: fn(_) { false },
         silent_acceptance_hole: fn(_) { false },
       },
     )
-    std.optional.Absent => false
+    Absent => false
   }
 }
 
@@ -112,15 +156,15 @@ test fn the_registered_rows_bind_the_judged_expectations() -> Bool {
     && registered_expectation_is_blocking_refusal(probe: aliased_both_sides_different_instantiation_probe, wanted: "TypeMismatch" as NonEmptyStr)
 }
 
-fn probe_active_under_this_class(probe: gunbc.guarantee_measurement.GuaranteeProbeId) -> Bool {
-  match gunbc.guarantee_probe_corpus.active_probe_row(probe: probe) {
-    std.optional.Present { value: row } => (row.class as String) == (gunbc.guarantee_probe_corpus.applied_generic_alias_at_formal_class as String)
-    std.optional.Absent => false
+fn probe_active_under_this_class(probe: GuaranteeProbeId) -> Bool {
+  match active_probe_row(probe: probe) {
+    Present { value: row } => (row.class as String) == (applied_generic_alias_at_formal_class as String)
+    Absent => false
   }
 }
 
-test fn the_class_carries_exactly_five_active_rows() -> std.process.ProcessExit {
-  let rows = gunbc.guarantee_probe_corpus.guarantee_probe_rows() |> filter(r => (r.class as String) == (gunbc.guarantee_probe_corpus.applied_generic_alias_at_formal_class as String))
+test fn the_class_carries_exactly_five_active_rows() -> ProcessExit {
+  let rows = guarantee_probe_rows() |> filter(r => (r.class as String) == (applied_generic_alias_at_formal_class as String))
   let named = [
     applied_alias_at_matching_formal_probe,
     applied_form_spelled_directly_probe,
