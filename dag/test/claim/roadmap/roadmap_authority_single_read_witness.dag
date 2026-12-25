@@ -7,6 +7,20 @@ data authority_module_source: std.types.FilePath = "dag/gunbc/roadmap/roadmap_au
 
 data operator_module_source: std.types.FilePath = "dag/gunbc/roadmap/roadmap_operator_acceptance.dag"
 
+data forecast_module_source: std.types.FilePath = "dag/gunbc/roadmap/roadmap_forecast.dag"
+
+data event_cli_module_source: std.types.FilePath = "dag/gunbc/roadmap/roadmap_event_cli.dag"
+
+data carrier_read_call_in_forecast: std.types.NonEmptyStr = "roadmap_authority_carrier_read("
+
+data plan_projection_of_read_call: std.types.NonEmptyStr = "roadmap_plan_projection_of_read("
+
+data carrier_render_call_in_forecast: std.types.NonEmptyStr = "roadmap_authority_carrier_render_of_read("
+
+data standings_over_snapshot_call: std.types.NonEmptyStr = "roadmap_event_standing_report_over_read(read: snapshot.read"
+
+data standings_per_node_call: std.types.NonEmptyStr = "roadmap_event_standing_report_of(repo_root: repo_root, node: std.algebra.trim(n)"
+
 data carrier_read_call: std.types.NonEmptyStr = "roadmap_events_read_all("
 
 data history_load_call: std.types.NonEmptyStr = "roadmap_acceptance_event_history_load("
@@ -398,11 +412,68 @@ test fn witness_the_carrier_constructor_mints_the_replay_without_a_violation() -
   gunbc.instruments.multi_module_compile_fixture.row_count(
     fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
       source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: sealed_replay_minted_source)),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_located(
-      diagnostic_class: "SoleConstructorViolation",
-      subject_name: "RoadmapAcceptanceEventHistoryReplay",
-      severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
     cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     k: 0,
     measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+}
+
+data carrier_fold_from_outside_source: String = "module probe_single_read_carrier_fold\nimport gunbc.roadmap.roadmap_acceptance_history_carrier { RoadmapAcceptanceEventHistoryFold, roadmap_acceptance_event_history_fold }\nfn honest_fold() -> RoadmapAcceptanceEventHistoryFold {\n  roadmap_acceptance_event_history_fold(events: [])\n}\n"
+
+data carrier_walk_from_outside_source: String = "module probe_single_read_carrier_walk\nimport gunbc.roadmap.roadmap_acceptance_history_carrier { RoadmapAcceptanceEventHistoryFold, roadmap_acceptance_event_history_walk }\nfn forged_fold() -> RoadmapAcceptanceEventHistoryFold {\n  roadmap_acceptance_event_history_walk(\n    events: [],\n    remaining: [],\n    acc: gunbc.roadmap.roadmap_model.AcceptanceHistoryReplayState { live: [], revoked: [], ever_recorded: [] })\n}\n"
+
+test fn witness_the_carrier_fold_is_the_only_mint_another_module_can_reach() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: carrier_fold_from_outside_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 0,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+}
+
+test fn witness_the_carrier_walk_is_not_callable_from_another_module() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: carrier_walk_from_outside_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
+    k: 1,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+}
+
+fn held_envelopes_of(read: gunbc.roadmap.roadmap_event_carrier.RoadmapAllEventsRead, identity: gunbc.planning.piece.MintedIdentity) -> List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope> {
+  match read {
+    gunbc.roadmap.roadmap_event_carrier.AllEventsRead { envelopes } => filter(envelopes, e => e.event.identity == identity)
+    gunbc.roadmap.roadmap_event_carrier.AllEventsReadRefused { step: _, reason: _ } => []
+  }
+}
+
+fn standing_sentence(node: String, envelopes: List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> String {
+  join([node, ": ", gunbc.roadmap.roadmap_event_log.roadmap_node_standing_text(s: gunbc.roadmap.roadmap_event_log.roadmap_node_standing(envs: envelopes)), " (", to_string(value: count(envelopes)), " events)"], "")
+}
+
+fn refused_standing_detail() -> String {
+  join(["roadmap_event_standing_report: read refused at ", read_refused_step, ": ", read_refused_reason], "")
+}
+
+test fn witness_the_read_back_standings_answer_from_the_snapshot_read() -> Bool {
+  gunbc.roadmap.roadmap_event_cli.roadmap_event_standing_report_over_read(
+    read: refused_read(), node: retired_identity_text, identity: identity_of(text: retired_identity_text)) == refused_standing_detail()
+    && gunbc.roadmap.roadmap_event_cli.roadmap_event_standing_report_over_read(
+      read: one_read(), node: subject_identity_text, identity: identity_of(text: subject_identity_text))
+      == standing_sentence(node: subject_identity_text, envelopes: held_envelopes_of(read: one_read(), identity: identity_of(text: subject_identity_text)))
+    && gunbc.roadmap.roadmap_event_cli.roadmap_event_standing_report_over_read(
+      read: one_read(), node: retired_identity_text, identity: identity_of(text: retired_identity_text))
+      == standing_sentence(node: retired_identity_text, envelopes: held_envelopes_of(read: one_read(), identity: identity_of(text: retired_identity_text)))
+}
+
+test fn witness_the_forecast_answers_from_one_render() -> Bool {
+  let forecast = source_text(path: forecast_module_source)
+  let read_back = source_text(path: event_cli_module_source)
+  occurrences(haystack: forecast, needle: carrier_read_call_in_forecast) == 1
+    && occurrences(haystack: forecast, needle: carrier_render_call_in_forecast) == 1
+    && occurrences(haystack: forecast, needle: plan_projection_of_read_call) == 0
+    && occurrences(haystack: read_back, needle: standings_over_snapshot_call) == 1
+    && occurrences(haystack: read_back, needle: standings_per_node_call) == 0
 }

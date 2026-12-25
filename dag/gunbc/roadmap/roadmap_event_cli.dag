@@ -525,6 +525,16 @@ fn roadmap_event_standing_report(repo_root: String, node: String) -> String {
   }
 }
 
+fn roadmap_event_standing_report_over_read(read: gunbc.roadmap.roadmap_event_carrier.RoadmapAllEventsRead, node: String, identity: gunbc.planning.piece.MintedIdentity) -> String {
+  match read {
+    gunbc.roadmap.roadmap_event_carrier.AllEventsReadRefused { step, reason } => join(["roadmap_event_standing_report: read refused at ", step, ": ", reason], "")
+    gunbc.roadmap.roadmap_event_carrier.AllEventsRead { envelopes } => {
+      let held = filter(envelopes, e => e.event.identity == identity)
+      join([node, ": ", gunbc.roadmap.roadmap_event_log.roadmap_node_standing_text(s: gunbc.roadmap.roadmap_event_log.roadmap_node_standing(envs: held)), " (", to_string(value: count(held)), " events)"], "")
+    }
+  }
+}
+
 fn roadmap_event_standing_report_of(repo_root: String, node: String, identity: gunbc.planning.piece.MintedIdentity) -> String {
   match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_for_repo_root(repo_root: repo_root) {
     gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceRootUnknown { repo_root: w } => join(["roadmap_event_standing_report: no dashboard instance is rooted at ", w], "")
@@ -624,7 +634,7 @@ fn roadmap_event_log_read_back_cli(
   let history = render.history
   let standings = map(
     filter(split(s: retired_roster, delimiter: ","), n => std.algebra.trim(n) != ""),
-    n => roadmap_event_standing_report_of(repo_root: repo_root, node: std.algebra.trim(n), identity: std.algebra.trim(n) as std.types.NonEmptyStr as gunbc.planning.piece.MintedIdentity))
+    n => roadmap_event_standing_report_over_read(read: snapshot.read, node: std.algebra.trim(n), identity: std.algebra.trim(n) as std.types.NonEmptyStr as gunbc.planning.piece.MintedIdentity))
   let document = join([
     "READ-BACK for repo_root ", repo_root, " (the readers production itself asks)\n",
     "MIGRATION VERDICT:\n", gunbc.roadmap.roadmap_operator_acceptance.roadmap_acceptance_migration_report(outcome: verdict), "\n",

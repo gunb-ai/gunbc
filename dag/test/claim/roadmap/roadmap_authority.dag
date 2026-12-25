@@ -972,16 +972,22 @@ test fn witness_bound_pair_covers_both_verify_directions() -> Bool {
 test fn witness_ghost_node_outside_authority_is_counted() -> Bool {
   match scenario_envelopes(label: "ghost-probe", events: []) {
     Absent => false
-    Present { value: envs } =>
-      gunbc.roadmap.roadmap_spawner.roadmap_ghost_node_red_probe_count_from_render(render: scenario_render(envs: envs)) == 1
+    Present { value: envs } => match scenario_authority(envs: envs) {
+      gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjectionRefused { detail: _ } => false
+      gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjected { doc: _, accepted: _, withheld: _, receipt_mismatched: _ } =>
+        gunbc.roadmap.roadmap_spawner.roadmap_ghost_node_red_probe_count_from_render(render: scenario_render(envs: envs)) == 1
+    }
   }
 }
 
 test fn witness_altered_copy_of_declared_node_is_counted() -> Bool {
   match scenario_envelopes(label: "altered-copy-probe", events: []) {
     Absent => false
-    Present { value: envs } =>
-      gunbc.roadmap.roadmap_spawner.roadmap_altered_copy_red_probe_count_from_render(render: scenario_render(envs: envs)) == 1
+    Present { value: envs } => match scenario_authority(envs: envs) {
+      gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjectionRefused { detail: _ } => false
+      gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjected { doc: _, accepted: _, withheld: _, receipt_mismatched: _ } =>
+        gunbc.roadmap.roadmap_spawner.roadmap_altered_copy_red_probe_count_from_render(render: scenario_render(envs: envs)) == 1
+    }
   }
 }
 

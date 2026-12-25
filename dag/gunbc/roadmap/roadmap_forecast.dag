@@ -899,10 +899,22 @@ fn live_roadmap_schedule_forecast(
   assumptions: ScheduleForecastAssumptions,
   anchor: ForecastAnchorObservation,
 ) -> ScheduleForecastResult {
-  let read = gunbc.roadmap.roadmap_authority.roadmap_authority_carrier_read()
+  roadmap_schedule_forecast_from_render(
+    render: gunbc.roadmap.roadmap_authority.roadmap_authority_carrier_render_of_read(
+      read: gunbc.roadmap.roadmap_authority.roadmap_authority_carrier_read()),
+    assumptions: assumptions,
+    anchor: anchor,
+  )
+}
+
+fn roadmap_schedule_forecast_from_render(
+  render: gunbc.roadmap.roadmap_authority.RoadmapAuthorityCarrierRender,
+  assumptions: ScheduleForecastAssumptions,
+  anchor: ForecastAnchorObservation,
+) -> ScheduleForecastResult {
   roadmap_schedule_forecast_over(
-    plan: gunbc.roadmap.roadmap_runtime_plan.roadmap_plan_projection_of_read(read: read),
-    render: gunbc.roadmap.roadmap_authority.roadmap_authority_carrier_render_of_read(read: read),
+    plan: gunbc.roadmap.roadmap_runtime_plan.roadmap_plan_projection_over_render(render: render),
+    render: render,
     assumptions: assumptions,
     anchor: anchor,
   )

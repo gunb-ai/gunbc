@@ -23,24 +23,20 @@ type RoadmapAcceptanceEventHistoryLoad
   = RoadmapAcceptanceEventHistoryLoaded { replay: RoadmapAcceptanceEventHistoryReplay }
   | RoadmapAcceptanceEventHistoryLoadRefused { detail: String }
 
-fn roadmap_acceptance_event_history_fold(events: std.types.List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent>) -> RoadmapAcceptanceEventHistoryFold {
-  roadmap_acceptance_event_history_walk(
-    events: events,
-    remaining: events,
-    acc: gunbc.roadmap.roadmap_model.AcceptanceHistoryReplayState { live: [], revoked: [], ever_recorded: [] })
-}
+type RoadmapAcceptanceEventHistoryScan
+  = AcceptanceHistoryScanGoing { replayed: gunbc.roadmap.roadmap_model.AcceptanceHistoryReplayState }
+  | AcceptanceHistoryScanRefused { event: gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent, replayed: gunbc.roadmap.roadmap_model.AcceptanceHistoryReplayState }
 
-fn roadmap_acceptance_event_history_walk(
-  events: std.types.List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent>,
-  remaining: std.types.List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent>,
-  acc: gunbc.roadmap.roadmap_model.AcceptanceHistoryReplayState
-) -> RoadmapAcceptanceEventHistoryFold {
-  match remaining.first() {
-    std.optional.Absent => RoadmapAcceptanceEventHistoryFolded { replay: RoadmapAcceptanceEventHistoryReplay { events: events, replayed: acc } }
-    std.optional.Present { value: hd } => match gunbc.roadmap.roadmap_model.replay_acceptance_event(state: acc, event: hd) {
-      std.optional.Present { value: next } => roadmap_acceptance_event_history_walk(events: events, remaining: remaining.skip(n: 1), acc: next)
-      std.optional.Absent => RoadmapAcceptanceEventHistoryFoldRefused { event: hd, state: acc }
+fn roadmap_acceptance_event_history_fold(events: std.types.List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent>) -> RoadmapAcceptanceEventHistoryFold {
+  match fold(events, init: AcceptanceHistoryScanGoing { replayed: gunbc.roadmap.roadmap_model.AcceptanceHistoryReplayState { live: [], revoked: [], ever_recorded: [] } }, f: (scan, event) => match scan {
+    AcceptanceHistoryScanRefused { event: _, replayed: _ } => scan
+    AcceptanceHistoryScanGoing { replayed: acc } => match gunbc.roadmap.roadmap_model.replay_acceptance_event(state: acc, event: event) {
+      std.optional.Present { value: next } => AcceptanceHistoryScanGoing { replayed: next }
+      std.optional.Absent => AcceptanceHistoryScanRefused { event: event, replayed: acc }
     }
+  }) {
+    AcceptanceHistoryScanGoing { replayed: replayed } => RoadmapAcceptanceEventHistoryFolded { replay: RoadmapAcceptanceEventHistoryReplay { events: events, replayed: replayed } }
+    AcceptanceHistoryScanRefused { event: refused, replayed: prior } => RoadmapAcceptanceEventHistoryFoldRefused { event: refused, state: prior }
   }
 }
 
