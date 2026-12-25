@@ -2072,7 +2072,7 @@ mod import_binding_authority_tests {
         };
 
         let target = match &*semantics {
-            CallSemantics::PlainCallSemantics { target } => target.clone(),
+            CallSemantics::PlainCallSemantics { target, .. } => target.clone(),
             CallSemantics::ResolvedDirectCallSemantics { target, .. } => target.clone(),
             CallSemantics::LookupCallSemantics { target } => target.clone(),
             CallSemantics::FunctionValueCallSemantics => return ObservedTarget::FunctionValueCall,

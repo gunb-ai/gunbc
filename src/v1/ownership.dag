@@ -88,7 +88,7 @@ fn record_use_at(accum: UsageAccum, name: String, kind: EdgeKind, site: String, 
 
 fn names_a_binding(kind: v1.std.core.VarBindingKind?) -> Bool {
   match kind {
-    Present { value: v1.std.core.FunctionValueBinding } => false
+    Present { value: v1.std.core.FunctionValueBinding { declared: _, admission: _ } } => false
     Present { value: VariantValueBinding { parent_enum: _, parent_identity: _ } } => false
     Present { value: ServiceValueBinding } => false
     _ => true
@@ -382,7 +382,7 @@ fn collect_callable_refs(texpr: v1.std.core.Node, si: Map<String, v1.std.core.Ne
   match texpr.expr_data {
     v1.std.core.ExprVar { binding_kind: bk } =>
       match bk {
-        Present { value: v1.std.core.FunctionValueBinding } =>
+        Present { value: v1.std.core.FunctionValueBinding { declared: _, admission: _ } } =>
           let n = v1.std.core.expr_var_name_at(texpr: texpr, source_indices: si)
           set_insert(empty_set(), n)
         _ => empty_set()

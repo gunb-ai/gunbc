@@ -426,7 +426,7 @@ impl<'a> CallSiteDemandObserver<'a> {
                 CallSemantics::FunctionValueCallSemantics => {
                     return Err(CallSiteDemandCause::CalleeIsAValue)
                 }
-                CallSemantics::PlainCallSemantics { target }
+                CallSemantics::PlainCallSemantics { target, .. }
                 | CallSemantics::ResolvedDirectCallSemantics { target, .. }
                 | CallSemantics::LookupCallSemantics { target } => target.clone(),
             };

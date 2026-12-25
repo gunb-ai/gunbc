@@ -2953,6 +2953,98 @@ type EmitRustContext {
   closure_source_indices: Map<String, v1.std.core.NewlineIndex>
 }
 
+fn admission_evidence_check_node(
+  n: v1.std.core.Node,
+  scope: v1.compiler.infer.InferScope,
+  registry: Map<String, v1.compiler.infer_items.ItemInfo>,
+  caller_identity: String,
+  module_name: String
+) -> List<v1.std.core.ErrorNode> {
+  let param_diags = n.params |> flat_map(p => admission_evidence_check_node(n: p, scope: scope, registry: registry, caller_identity: caller_identity, module_name: module_name))
+  let prop_diags = n.properties |> flat_map(p => admission_evidence_check_node(n: p, scope: scope, registry: registry, caller_identity: caller_identity, module_name: module_name))
+  let child_diags = n.children |> flat_map(c => admission_evidence_check_node(n: c, scope: scope, registry: registry, caller_identity: caller_identity, module_name: module_name))
+  let body_diags = match n.body {
+    Present { value: b } => admission_evidence_check_node(n: b, scope: scope, registry: registry, caller_identity: caller_identity, module_name: module_name)
+    Absent => []
+  }
+  let annot_diags = match n.type_annotation {
+    Present { value: a } => admission_evidence_check_node(n: a, scope: scope, registry: registry, caller_identity: caller_identity, module_name: module_name)
+    Absent => []
+  }
+  let transport_diags = match n.transport {
+    Present { value: tr } => admission_evidence_check_node(n: tr, scope: scope, registry: registry, caller_identity: caller_identity, module_name: module_name)
+    Absent => []
+  }
+  let walked = concat(concat(concat(concat(concat(param_diags, prop_diags), child_diags), body_diags), annot_diags), transport_diags)
+  match n.expr_data {
+    v1.std.core.ExprCall { call_semantics: cs, descent_evidence: _ } =>
+      let self_diag = match cs {
+        Present { value: v1.std.core.PlainCallSemantics { target: t, admission: a } } => admission_evidence_breach(t: t, admission: a, span: n.span, scope: scope, registry: registry, caller_identity: caller_identity, module_name: module_name, args: n.children)
+        Present { value: v1.std.core.ResolvedDirectCallSemantics { target: t, application_plan: _, admission: a } } => admission_evidence_breach(t: t, admission: a, span: n.span, scope: scope, registry: registry, caller_identity: caller_identity, module_name: module_name, args: n.children)
+        _ => []
+      }
+      concat(walked, self_diag)
+    v1.std.core.ExprVar { binding_kind: std.optional.Present { value: v1.std.core.FunctionValueBinding { declared: declared, admission: stored } } } =>
+      let judged = v1.compiler.infer.call_admission_projection_judge(declared: declared, registry: registry)
+      let judged_admission = match judged.refused {
+        true => v1.std.core.Refused
+        false => judged.admission
+      }
+      match v1.compiler.infer.admission_evidence_eq(left: judged_admission, right: stored) {
+        true => walked
+        false => concat(walked, [v1.std.core.make_error_node(
+          diagnostic: v1.std.core.CallerResourceEmissionInvariantBreached { caller: caller_identity, callee: concat(declared.owner_module_path, ".", declared.decl_name), reason: "a projection's stored admission evidence disagrees with the pass's judgement at emission", span: n.span },
+          module_name: module_name
+        )])
+      }
+    v1.std.core.ExprVar { binding_kind: std.optional.Present { value: v1.std.core.UnresolvedValueName } } =>
+      concat(walked, [v1.std.core.make_error_node(
+        diagnostic: v1.std.core.CallerResourceEmissionInvariantBreached { caller: caller_identity, callee: n.name, reason: "a value name that resolves neither in the analyzed registry nor in the census reached emission", span: n.span },
+        module_name: module_name
+      )])
+    _ => walked
+  }
+}
+
+fn admission_evidence_breach(
+  t: v1.std.core.CallTargetIdentity,
+  admission: v1.std.core.CallAdmissionEvidence,
+  span: std.types.SourceSpan,
+  scope: v1.compiler.infer.InferScope,
+  registry: Map<String, v1.compiler.infer_items.ItemInfo>,
+  caller_identity: String,
+  module_name: String,
+  args: List<v1.std.core.Node>
+) -> List<v1.std.core.ErrorNode> {
+  let judged = v1.compiler.infer.call_admission_judge(target: t, span: span, scope: scope, registry: registry, caller_identity: caller_identity, args: args)
+  let callee_label = match t {
+    v1.std.core.SourceDeclarationCall { owner_module_path: owner, decl_name: decl } => concat(owner, ".", decl)
+    v1.std.core.RuntimePrimitiveCall { primitive_name: p, projected_from: std.optional.Present { value: pid } } => concat(concat(p, " projected from ", concat(pid.owner_module_path, ".", pid.decl_name)), "")
+    v1.std.core.RuntimePrimitiveCall { primitive_name: p, projected_from: std.optional.Absent } => p
+    v1.std.core.LocallyBoundCall { name: bound } => bound
+    v1.std.core.CallableTargetUndetermined => ""
+  }
+  match v1.compiler.infer.admission_evidence_eq(left: judged.admission, right: admission) {
+    true => []
+    false => [v1.std.core.make_error_node(
+      diagnostic: v1.std.core.CallerResourceEmissionInvariantBreached { caller: caller_identity, callee: callee_label, reason: "stored admission evidence disagrees with the pass's judgement at emission: missing, stale, corrupted, or admitted without judgement", span: span },
+      module_name: module_name
+    )]
+  }
+}
+
+fn admission_evidence_diagnostics(typed: v1.compiler.infer_items.ResolvedGraph) -> List<v1.std.core.ErrorNode> {
+  typed.modules |> flat_map(m =>
+    let module_name = m.type_env.module_path
+    m.items |> flat_map(item =>
+      let decl_name = v1.std.core.authored_name_at(source_indices: m.type_env.source_indices, node: item)
+      let caller_identity = v1.std.core.callable_identity(id: (v1.std.core.DeclaredCallableIdentity { owner_module_path: module_name, decl_name: decl_name }))
+      let scope = v1.compiler.infer.call_admission_ad_hoc_scope(m: m, registry: typed.item_registry, caller_decl_name: decl_name)
+      admission_evidence_check_node(n: item, scope: scope, registry: typed.item_registry, caller_identity: caller_identity, module_name: module_name)
+    )
+  )
+}
+
 fn build_emit_rust_context(typed: v1.compiler.infer_items.ResolvedGraph, declarations: v1.compiler.infer_emit_info.EmitDeclarations?) -> EmitRustContext {
   let base_info = match declarations {
     Present { value: built } => v1.compiler.infer.emit_graph_info_from_declarations(modules: typed.modules, built: built)
@@ -3711,7 +3803,7 @@ fn collect_value_ref_occurrences(n: v1.std.core.Node, source_indices: Map<String
   let self_names = match n.expr_data {
     v1.std.core.ExprVar { binding_kind: bk } =>
       match bk {
-        Present { value: v1.std.core.FunctionValueBinding } =>
+        Present { value: v1.std.core.FunctionValueBinding { declared: _, admission: _ } } =>
           let nm = v1.std.core.authored_name_at(source_indices: source_indices, node: n)
           if nm != "" { [nm] } else { [] }
         _ => []
@@ -7795,7 +7887,7 @@ fn v1_fn_result_fn_value_clone_forwarded_param_names(
             let callee_name = match value.expr_data {
               v1.std.core.ExprVar { binding_kind: bk } =>
                 match bk {
-                  Present { value: v1.std.core.FunctionValueBinding } => v1.std.core.authored_name_at(source_indices: si, node: value)
+                  Present { value: v1.std.core.FunctionValueBinding { declared: _, admission: _ } } => v1.std.core.authored_name_at(source_indices: si, node: value)
                   _ => ""
                 }
               _ => ""
@@ -11046,7 +11138,7 @@ fn emit_var_ref(name: String, binding_kind: v1.std.core.VarBindingKind?, resolve
               if is_data { concat(emit_value_ref_ident(name: name, self_module: module_name, registry: registry, emit_info: emit_info), "()") }
               else {
               let is_function_value = match binding_kind {
-                Present { value: v1.std.core.FunctionValueBinding } => true
+                Present { value: v1.std.core.FunctionValueBinding { declared: _, admission: _ } } => true
                 _ => false
               }
               let ident = emit_value_ref_ident(name: resolved_name, self_module: module_name, registry: registry, emit_info: emit_info)
@@ -11521,7 +11613,7 @@ fn call_semantics_is_function_value(cs: v1.std.core.CallSemantics?) -> Bool {
 
 fn call_semantics_application_plan(cs: v1.std.core.CallSemantics?) -> List<v1.std.core.ResolvedCallFormal> {
   match cs {
-    Present { value: v1.std.core.ResolvedDirectCallSemantics { target: _, application_plan: plan } } => plan
+    Present { value: v1.std.core.ResolvedDirectCallSemantics { target: _, application_plan: plan, admission: _ } } => plan
     _ => []
   }
 }
@@ -12436,17 +12528,27 @@ fn emit_typed_call(func: String, args: List<v1.std.core.Node>, inferred: v1.std.
       rust_call_arg_function_value_adapt(arg_str: unwrapped, arg: v1.std.core.arg_value(n: a), callee: callee, idx: idx)
     }
   )
+  let admission_evidence = match call_semantics {
+    Present { value: v1.std.core.PlainCallSemantics { target: _, admission: a } } => a
+    Present { value: v1.std.core.ResolvedDirectCallSemantics { target: _, application_plan: _, admission: a } } => a
+    _ => v1.std.core.NoAdmissionEvidence
+  }
   let extra_args = match callee {
     Present { value: info } =>
       let has_effects = v1.compiler.infer_items.item_is_effectful_callee(info: info)
       if has_effects {
-        let established = v1.compiler.infer.caller_resource_requirements(scope: scope)
-        let resource_args = info.resource_requirements |> map(rr =>
-          match v1.compiler.infer.established_resource_binding(scope: scope, required: rr, established: established) {
-            Present { value: binding_name } => concat("&", v1.compiler.emit.emit_ident(name: binding_name, target: v1.compiler.artifact.Rust))
-            Absent => emit_rust_compile_error_expr(message: concat("call to ", func, " requires resource ", rr.binding_name, " that the calling declaration does not establish"))
-          }
-        )
+        let resource_args = match admission_evidence {
+          v1.std.core.Admitted { bindings: bindings } =>
+            if (bindings |> count) == (info.resource_requirements |> count) {
+              bindings |> map(b => concat("&", v1.compiler.emit.emit_ident(name: b.binding_name, target: v1.compiler.artifact.Rust)))
+            } else {
+              [v1.compiler.emit.emit_ident(name: "admission_evidence_inconsistent_for_call_before_emission", target: v1.compiler.artifact.Rust)]
+            }
+          v1.std.core.NoAdmissionEvidence =>
+            [v1.compiler.emit.emit_ident(name: "admission_evidence_missing_for_call_before_emission", target: v1.compiler.artifact.Rust)]
+          v1.std.core.Refused =>
+            [v1.compiler.emit.emit_ident(name: "admission_refused_at_inference_must_not_reach_emission", target: v1.compiler.artifact.Rust)]
+        }
         let service_args = info.service_names |> map(sn => v1.compiler.emit_core_support.service_var_name(service_name: sn))
         concat(resource_args, service_args)
       } else { [] }
@@ -12527,14 +12629,11 @@ fn callee_typed_params(callee: v1.compiler.infer_items.ItemInfo, emit_info: v1.c
 fn fill_default_args(ordered: List<v1.std.core.Node>, callee: v1.compiler.infer_items.ItemInfo?, registry: Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer.InferScope, depth: Int, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> List<v1.std.core.Node> {
   match callee {
     Present { value: info } =>
-      let provided_names = ordered |> map(a => match v1.std.core.arg_name_at(n: a, source_indices: scope.type_env.source_indices) { Present { value: n } => n  Absent => "" })
-      let missing_with_defaults = callee_typed_params(callee: info, emit_info: emit_info) |> filter(p =>
-        let is_provided = provided_names |> any(n => n == v1.std.core.param_node_name_at(n: p, source_indices: scope.type_env.source_indices))
-        if is_provided { false }
-        else { v1.std.core.param_node_default_value(n: p) != none }
-      )
-      let default_args = missing_with_defaults |> map(p =>
-        v1.std.core.make_arg_node(occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: Present { value: v1.std.core.param_node_name_at(n: p, source_indices: scope.type_env.source_indices) }, value: v1.std.core.param_node_default_value(n: p).value, span: p.span, name_span: p.span)
+      let params = function_value_params(params: callee_typed_params(callee: info, emit_info: emit_info))
+      let correspondence = v1.compiler.infer.build_call_argument_formal_correspondence(arguments: ordered, value_params: params, source_indices: scope.type_env.source_indices)
+      let missing_with_defaults = params |> enumerate |> filter(pair => v1.compiler.infer.call_argument_first_index_for_formal(correspondence: correspondence, formal_index: pair.first) == none && v1.std.core.param_node_default_value(n: pair.second) != none)
+      let default_args = missing_with_defaults |> map(pair =>
+        v1.std.core.make_arg_node(occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: Present { value: v1.std.core.param_node_name_at(n: pair.second, source_indices: scope.type_env.source_indices) }, value: v1.std.core.param_node_default_value(n: pair.second).value, span: pair.second.span, name_span: pair.second.span)
       )
       concat(ordered, default_args)
     Absent => ordered

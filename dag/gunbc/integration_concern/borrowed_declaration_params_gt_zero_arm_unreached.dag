@@ -1,0 +1,32 @@
+module gunbc.integration_concern.borrowed_declaration_params_gt_zero_arm_unreached
+
+
+data borrowed_declaration_params_gt_zero_arm_unreached: gunbc.integration_concern.IntegrationConcern = gunbc.integration_concern.IntegrationConcern {
+  identity: "borrowed_declaration_params_gt_zero_arm_unreached",
+  kind: gunbc.integration_concern.SuspectedCapabilityGap {
+    model: std.decl_ref.decl_ref(module_path: "v1.compiler.infer", decl_name: "borrowed_callable_call_type"),
+    requirement: "every typed-call route that reaches emission is judged by the one caller-resource admission pass, and a control pair exists per route; for the borrowed-declaration route the reachability of the params > 0 arm is established, or the arm is recorded as uninhabited",
+    standing: gunbc.integration_concern.RequirementUnestablished {
+      decided_by: "reachability read of the borrowed route (04_infer.dag, at 182c87a83592cac902a537e2f12f71ac61f4f45f): reaching the arm needs func_sig_from_global_bare to answer FuncSigUnresolved while the census answers Present, so the guard callable_kind_admits && ((params > 0) || (inferred != none) || (annotation != none)) admits only declarations whose census row carries parameters or a typed return; with params == 0 the arm takes callable_return_type, never borrowed_callable_call_type -- no authored source is known to reach the params > 0 branch, and no executable control was found for it",
+    },
+  },
+  affected: std.algebra.FreeSemigroup {
+    head: std.decl_ref.decl_ref(module_path: "v1.compiler.infer", decl_name: "borrowed_callable_call_type"),
+    tail: [
+      std.decl_ref.decl_ref(module_path: "v1.compiler.infer", decl_name: "call_admission_visit_item"),
+    ],
+  },
+  question: "Does any authorable source drive the borrowed-declaration route into borrowed_callable_call_type (the params > 0 arm), or is that arm uninhabited under the census-and-bare-name guards? Until a fixture is found, the pass judges the completed graph whatever route typed the call, and the route's coverage is a pass-interface test on the semantics shape that arm produces, not a source-driven refusal/admission pair.",
+  sightings: std.algebra.FreeSemigroup {
+    head: gunbc.integration_concern.ConcernSighting {
+      revision: "ad73920ca1a73fa5567765fd4350bb9471b3dc08" as std.types.CommitSha,
+      evidence: std.algebra.FreeSemigroup {
+        head: gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "v1.compiler.infer", decl_name: "borrowed_callable_call_type") },
+        tail: [gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "v1.compiler.infer", decl_name: "call_admission_visit_item") }],
+      },
+      account: "PR #18223's side-chat review (P1: borrowed-declaration coverage) required a refusal/admission pair for the borrowed route. A read of the route found no authorable fixture that reaches the params > 0 branch (the guards admit only census-Present declarations, and params == 0 diverts to callable_return_type), so the pair is asserted at the pass's own interface on the semantics shape that branch types, and the reachability of the branch itself stays open here. The arm was NOT deleted.",
+    },
+    tail: [],
+  },
+  disposition: gunbc.integration_concern.Open,
+}

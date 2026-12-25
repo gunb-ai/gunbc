@@ -349,7 +349,7 @@ fn recorded_read(ctx: &InterpContext, node: &Rc<Node>) -> RecordedRead {
         return RecordedRead::default();
     };
     let target = match semantics.as_ref() {
-        CallSemantics::PlainCallSemantics { target }
+        CallSemantics::PlainCallSemantics { target, .. }
         | CallSemantics::ResolvedDirectCallSemantics { target, .. }
         | CallSemantics::LookupCallSemantics { target } => target.clone(),
         // `FunctionValueCallSemantics` carries no target to execute, and it is the checker saying
@@ -454,7 +454,7 @@ fn recorded_target_label(node: &Rc<Node>) -> String {
         None => "not_recorded".to_string(),
         Some(CallSemantics::FunctionValueCallSemantics) => "function_value".to_string(),
         Some(
-            CallSemantics::PlainCallSemantics { target }
+            CallSemantics::PlainCallSemantics { target, .. }
             | CallSemantics::ResolvedDirectCallSemantics { target, .. }
             | CallSemantics::LookupCallSemantics { target },
         ) => match target.as_ref() {
@@ -7174,11 +7174,26 @@ impl DemandShareReach<'_> {
                 _ => return Some("a method with no algebra semantics".into()),
             },
             ExprData::ExprVar { binding_kind } => match binding_kind.as_deref() {
-                Some(VarBindingKind::FunctionValueBinding) => match self.data_reference(node) {
+                Some(VarBindingKind::FunctionValueBinding {
+                    admission: crate::v1_std_core::CallAdmissionEvidence::Refused,
+                    ..
+                }) => {
+                    return Some(
+                        "a call-admission refusal recorded by the inference pass on this function value"
+                            .into(),
+                    )
+                }
+                Some(VarBindingKind::FunctionValueBinding { .. }) => match self.data_reference(node) {
                     Some(None) => {}
                     Some(Some(reason)) => return Some(reason),
                     None => return Some("a function referenced as a value".into()),
                 },
+                Some(VarBindingKind::UnresolvedValueName) => {
+                    return Some(
+                        "a value name that resolves neither in the analyzed registry nor in the census"
+                            .into(),
+                    )
+                }
                 Some(VarBindingKind::ServiceValueBinding) => {
                     return Some("a service referenced as a value".into());
                 }

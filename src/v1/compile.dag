@@ -147,8 +147,8 @@ fn call_semantics_source_target(semantics: v1.std.core.CallSemantics?) -> String
   match semantics {
     Present { value: s } =>
       match s {
-        v1.std.core.PlainCallSemantics { target: t } => call_target_declaration_key(target: t)
-        v1.std.core.ResolvedDirectCallSemantics { target: t, application_plan: _ } => call_target_declaration_key(target: t)
+        v1.std.core.PlainCallSemantics { target: t, admission: _ } => call_target_declaration_key(target: t)
+        v1.std.core.ResolvedDirectCallSemantics { target: t, application_plan: _, admission: _ } => call_target_declaration_key(target: t)
         v1.std.core.LookupCallSemantics { target: t } => call_target_declaration_key(target: t)
         v1.std.core.FunctionValueCallSemantics => none
       }
@@ -196,11 +196,12 @@ fn function_value_target(texpr: v1.std.core.Node, visible: Map<String, String>, 
       match bk {
         Present { value: kind } =>
           match kind {
-            v1.std.core.FunctionValueBinding => visible_or_qualified_key(visible: visible, name: v1.std.core.authored_name_at(source_indices: source_indices, node: texpr))
+            v1.std.core.FunctionValueBinding { declared: _, admission: _ } => visible_or_qualified_key(visible: visible, name: v1.std.core.authored_name_at(source_indices: source_indices, node: texpr))
             v1.std.core.LocalValueBinding => none
             v1.std.core.VariantValueBinding { parent_enum: _, parent_identity: _ } => none
             v1.std.core.MatchBoundBinding => none
             v1.std.core.ServiceValueBinding => none
+            v1.std.core.UnresolvedValueName => none
           }
         Absent => visible_or_qualified_key(visible: visible, name: v1.std.core.authored_name_at(source_indices: source_indices, node: texpr))
       }
@@ -323,7 +324,8 @@ fn emit_artifact(emittable: EmittableGraph, artifact: v1.compiler.artifact.Artif
   let typed = emittable.graph
   let emission_refusals = concat(
     v1.compiler.emit.unmodeled_transport_diagnostics(typed: typed, target: artifact.target),
-    v1.compiler.emit.cast_realization_diagnostics(typed: typed, target: artifact.target))
+    v1.compiler.emit.cast_realization_diagnostics(typed: typed, target: artifact.target),
+    v1.compiler.emit_rust.admission_evidence_diagnostics(typed: typed))
   if emission_refusals |> count > 0 {
     return v1.compiler.emit_core_support.EmitResult { files: [], diagnostics: emission_refusals, emitted_edges: [], rust_crates: [] }
   }
@@ -399,7 +401,7 @@ fn dag_emit_check_node_refs(node: v1.std.core.Node, key_to_id: Map<String, Strin
       match node.expr_data {
         ExprCall { call_semantics: call_semantics, descent_evidence: _ } => match call_semantics {
           Present { value: semantics } => match semantics {
-            v1.std.core.ResolvedDirectCallSemantics { target: _, application_plan: plan } =>
+            v1.std.core.ResolvedDirectCallSemantics { target: _, application_plan: plan, admission: _ } =>
               plan |> flat_map(application => concat(
                 dag_emit_check_ref_target(node: application.formal.declared_type, key_to_id: key_to_id),
                 concat(
@@ -490,10 +492,11 @@ fn field_value_shape_name(value: v1.std.core.FieldValueShape) -> String {
 fn var_binding_kind_name(value: v1.std.core.VarBindingKind) -> String {
   match value {
     v1.std.core.LocalValueBinding => "LocalValueBinding"
-    v1.std.core.FunctionValueBinding => "FunctionValueBinding"
+    v1.std.core.FunctionValueBinding { declared: _, admission: _ } => "FunctionValueBinding"
     v1.std.core.VariantValueBinding { parent_enum: _, parent_identity: _ } => "VariantValueBinding"
     v1.std.core.MatchBoundBinding => "MatchBoundBinding"
     v1.std.core.ServiceValueBinding => "ServiceValueBinding"
+    v1.std.core.UnresolvedValueName => "UnresolvedValueName"
   }
 }
 
@@ -633,9 +636,9 @@ fn serialize_resolved_call_formal(value: v1.std.core.ResolvedCallFormal, key_to_
 
 fn serialize_call_semantics(value: v1.std.core.CallSemantics?, key_to_id: Map<String, String>) -> String {
   match value {
-    Present { value: v1.std.core.PlainCallSemantics { target: target } } =>
+    Present { value: v1.std.core.PlainCallSemantics { target: target, admission: _ } } =>
       concat("{\"kind\": \"PlainCallSemantics\", \"target\": ", serialize_call_target_identity(value: target), "}")
-    Present { value: v1.std.core.ResolvedDirectCallSemantics { target: target, application_plan: plan } } =>
+    Present { value: v1.std.core.ResolvedDirectCallSemantics { target: target, application_plan: plan, admission: _ } } =>
       concat("{\"kind\": \"ResolvedDirectCallSemantics\", \"target\": ", serialize_call_target_identity(value: target), ", \"application_plan\": ", json_list(items: plan |> map(formal => serialize_resolved_call_formal(value: formal, key_to_id: key_to_id))), "}")
     Present { value: v1.std.core.LookupCallSemantics { target: target } } =>
       concat("{\"kind\": \"LookupCallSemantics\", \"target\": ", serialize_call_target_identity(value: target), "}")

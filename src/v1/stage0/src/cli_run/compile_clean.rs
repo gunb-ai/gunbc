@@ -229,6 +229,9 @@ pub(crate) fn compile_clean_diagnostic_histogram_key(
         ServiceConfigReferenceJudgmentDeferred { field, .. } => field.clone(), None;
         AlgebraApplicationEvidenceUnavailable { receiver_type, .. } => receiver_type.clone(), None;
         SiblingOperandEffectOrderUndetermined { construct, .. } => construct.clone(), None;
+        CallerResourceNotEstablished { callee, .. } => callee.clone(), None;
+        CallerResourceAdmissionRefused { callee, .. } => callee.clone(), None;
+        CallerResourceEmissionInvariantBreached { callee, .. } => callee.clone(), None;
         PresentArmScrutineeTypeUnresolved { pattern, .. } => pattern.clone(), None;
         TypeNameCarriesNoRecordConstructor { type_name, .. } => type_name.clone(), None;
         DeclarationRealizationGap { name, .. } => name.clone(), None;

@@ -13,17 +13,17 @@ data green_renamed_binding_caller_source: String = "module probe_resource_rename
 
 data green_no_requirement_source: String = "module probe_resource_no_requirement\nimport std.types { String }\nfn plain_reads(path: String) -> String {\n  path\n}\nfn plain(path: String) -> String {\n  plain_reads(path: path)\n}\n"
 
-test data a_plain_callers_emitted_call_is_a_located_refusal_not_the_callees_spelling: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(red_plain_caller_source)), "src/probe_resource_plain_caller.rs", ["compile_error!(", "requires resource fs that the calling declaration does not establish"], ["&fs)"])
+test data a_plain_caller_is_refused_at_inference_not_by_emitted_text: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  test.claim.caller_resources_admitted_once_at_inference_witness.one_blocking_refusal(red_plain_caller_source)
 
-test data a_wrong_resource_callers_emitted_call_is_a_located_refusal_by_declaration_identity: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(red_wrong_resource_caller_source)), "src/probe_resource_wrong_caller.rs", ["compile_error!(", "requires resource fs that the calling declaration does not establish"], ["&fs)"])
+test data a_wrong_resource_caller_is_refused_at_inference_by_declaration_identity: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  test.claim.caller_resources_admitted_once_at_inference_witness.one_blocking_refusal(red_wrong_resource_caller_source)
 
 test data the_emitted_call_passes_the_callers_binding_not_the_callees_spelling: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(green_renamed_binding_caller_source)), "src/probe_resource_renamed_caller.rs", ["reads(path.clone(), &filesystem).await?", "filesystem: &Filesystem"], ["&fs)", "compile_error!("])
 
 test data a_callee_without_a_requirement_emits_an_ordinary_call: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(green_no_requirement_source)), "src/probe_resource_no_requirement.rs", ["plain_reads("], ["compile_error!("])
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(green_no_requirement_source)), "src/probe_resource_no_requirement.rs", ["plain_reads(path.clone())"], ["compile_error!("])
 
 data green_qualified_callee_bare_caller_source: String = "module probe_resource_spelling_fork\nimport std.types { String }\nimport std.resources { Filesystem }\nfn reads(path: String) -> String uses fs: std.resources.Filesystem {\n  filesystem_read(path)\n}\nfn forwards(path: String) -> String uses fs: Filesystem {\n  reads(path: path)\n}\n"
 data green_bare_callee_bare_caller_source: String = "module probe_resource_bare_bare\nimport std.types { String }\nimport std.resources { Filesystem }\nfn reads(path: String) -> String uses fs: Filesystem {\n  filesystem_read(path)\n}\nfn forwards(path: String) -> String uses fs: Filesystem {\n  reads(path: path)\n}\n"
@@ -35,5 +35,5 @@ test data a_bare_caller_passes_its_binding_to_a_qualified_callee: gunbc.instrume
 test data a_bare_caller_passes_its_binding_to_a_bare_callee: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(green_bare_callee_bare_caller_source)), "src/probe_resource_bare_bare.rs", ["reads(path.clone(), &fs).await?"], ["compile_error!("])
 
-test data a_caller_of_a_different_resource_still_refuses_a_qualified_callee: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(red_qualified_callee_other_bare_resource_source)), "src/probe_resource_spelling_fork_wrong.rs", ["compile_error!(", "requires resource fs that the calling declaration does not establish"], ["&fs)"])
+test data a_caller_of_a_different_resource_is_refused_at_inference_for_a_qualified_callee: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  test.claim.caller_resources_admitted_once_at_inference_witness.one_blocking_refusal(red_qualified_callee_other_bare_resource_source)

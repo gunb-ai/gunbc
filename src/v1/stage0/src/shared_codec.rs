@@ -1239,7 +1239,14 @@ tuple_codec!(A, B, C, D);
 pub const ENVELOPE_MAGIC: &[u8; 8] = b"GUNBCRP\0";
 
 /// Bumped whenever an encoding in this module or in an implementation for a generated type changes.
-pub const FORMAT_VERSION: u32 = 2;
+/// v4 (from main's v2, two changes in one bump): `CompilerDiagnostic` gained
+/// `CallerResourceAdmissionRefused` and `CallerResourceEmissionInvariantBreached` (tags 26, 27),
+/// shifting every tag above them by two; `VarBindingKind::FunctionValueBinding` gained
+/// `declared: DeclaredCallableIdentity` and `admission: CallAdmissionEvidence` (payload under the
+/// existing tag 1), and the variant `UnresolvedValueName` was appended at tag 5. No v2 or v3 bytes
+/// are readable under v4, and the envelope refuses them by version. Merge rule: whoever bumps this
+/// constant second takes main's value plus one with the note rewritten.
+pub const FORMAT_VERSION: u32 = 4;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EnvelopeError {

@@ -8335,6 +8335,12 @@ pub struct MultiEntryIndex {
     typed_cache_evicted_keys: RefCell<std::collections::HashSet<String>>,
     /// Count of misses whose key was previously evicted from this index (see above).
     typed_cache_readmissions: Cell<u64>,
+    /// PR #18223 control observability: number of per-module typecheck results SERVED from
+    /// `typed_module_cache` by the all-hits probe (`try_reconcile_all_cache_hits`). A cold run
+    /// records 0 there (its modules are typed on demand); a run after `clear_resolved_graph_memo_for_test`
+    /// records one per module, which is the observable proof that the second run really was served
+    /// from the typed cache rather than recomputed.
+    typed_cache_probe_hits_served: Cell<u64>,
     /// The open stall-observation window for this index (`gunbc.host.memory_stall_refusal`):
     /// the wall instant and counter values the current window started at. Rolls forward on
     /// every admissible verdict, so an hour of quiet history can never dilute a fresh
@@ -8472,6 +8478,110 @@ fn build_multi_entry_index_primary_precedence(source_roots: &[String]) -> MultiE
 #[cfg(any(test, feature = "interp_test_witness"))]
 pub fn clear_resolved_graph_memo_for_test(index: &MultiEntryIndex) {
     index.resolved_graph_memo.borrow_mut().clear();
+}
+
+/// Control entry for the typed-cache route (PR #18223): cold run, then a run served from the
+/// typed cache (graph memo cleared in between); returns each run's diagnostics verbatim plus the
+/// all-hits-probe counter read after each run, proving the second run's typed-cache service.
+#[cfg(any(test, feature = "interp_test_witness"))]
+/// Outcome of the cold+cached control: `Admitted` carries both runs' diagnostics and the probe
+/// counters (a cached run is full-typed-cache-served exactly when the probe delta equals the
+/// module count -- the probe commits its hits only on an all-hits serve); `Refused` carries the
+/// cold run's blocking text, and the cached run is not attempted: a refused program returns
+/// `Err` from the typed resolve, so its cached-route proof is that the refusal came from the pass
+/// inside `finish_resolved_graph_assembly` / `reconcile_scoped`, not that a second run ran.
+pub enum CachedRouteOutcome {
+    Admitted {
+        cold_diagnostics: Vec<Rc<crate::v1_std_core::ErrorNode>>,
+        cached_diagnostics: Vec<Rc<crate::v1_std_core::ErrorNode>>,
+        hits_after_cold: u64,
+        hits_after_cached: u64,
+    },
+    Refused {
+        cold_message: String,
+    },
+}
+
+pub fn resolved_graph_from_sources_cold_and_cached_for_test(
+    index: &MultiEntryIndex,
+    sources: Vec<Rc<crate::v1_compiler_compile::SourceFile>>,
+) -> Result<CachedRouteOutcome, String> {
+    let run = |memo_share: ResolvedGraphMemoShare| -> Result<Vec<Rc<crate::v1_std_core::ErrorNode>>, String> {
+        let (_graph, _source_indices, diagnostics) =
+            entry_resolve::resolved_graph_from_sources_with_index_typed(
+                index,
+                sources.clone(),
+                memo_share,
+            )
+            .map_err(|failure| failure.into_message())?;
+        Ok(diagnostics.iter().cloned().collect())
+    };
+    reset_typed_cache_probe_hits_for_test(index);
+    clear_resolved_graph_memo_for_test(index);
+    let cold = match entry_resolve::resolved_graph_from_sources_with_index_typed(
+        index,
+        sources.clone(),
+        ResolvedGraphMemoShare::Memoize,
+    ) {
+        Ok((_graph, _si, diagnostics)) => diagnostics.iter().cloned().collect(),
+        Err(entry_resolve::ResolveFailure::Diagnostics(message)) => {
+            return Ok(CachedRouteOutcome::Refused {
+                cold_message: message,
+            })
+        }
+        Err(failure) => return Err(failure.into_message()),
+    };
+    let hits_after_cold = typed_cache_probe_hits_served_for_test(index);
+    // Clear ONLY the graph memo: the typed-module cache stays warm, so the second run must be
+    // served by the all-hits probe (finish_resolved_graph_assembly) -- proven by
+    // typed_cache_probe_hits_served, never by the graph memo, never by re-typechecking.
+    clear_resolved_graph_memo_for_test(index);
+    let cached = run(ResolvedGraphMemoShare::Memoize)?;
+    let hits_after_cached = typed_cache_probe_hits_served_for_test(index);
+    Ok(CachedRouteOutcome::Admitted {
+        cold_diagnostics: cold,
+        cached_diagnostics: cached,
+        hits_after_cold,
+        hits_after_cached,
+    })
+}
+
+/// Control entry for the pass's own interface (PR #18223): one ephemeral typed resolve that
+/// hands the assembled graph back, so a test can mutate call evidence on typed nodes and drive
+/// `call_admission_pass_modules` / the emission gate directly.
+#[cfg(any(test, feature = "interp_test_witness"))]
+pub fn resolved_graph_from_sources_for_test(
+    index: &MultiEntryIndex,
+    sources: Vec<Rc<crate::v1_compiler_compile::SourceFile>>,
+) -> Result<
+    (
+        Rc<crate::v1_compiler_compile::ResolvedGraph>,
+        Rc<im::HashMap<String, Rc<crate::v1_std_core::NewlineIndex>>>,
+        Vec<Rc<crate::v1_std_core::ErrorNode>>,
+    ),
+    String,
+> {
+    let (graph, source_indices, diagnostics) =
+        entry_resolve::resolved_graph_from_sources_with_index_typed(
+            index,
+            sources,
+            ResolvedGraphMemoShare::Ephemeral,
+        )
+        .map_err(|failure| failure.into_message())?;
+    Ok((graph, source_indices, diagnostics.iter().cloned().collect()))
+}
+
+/// Read the all-hits probe's served-from-typed-cache counter (PR #18223 control proof: 0 after a
+/// cold run, one per module after the cached run).
+#[cfg(any(test, feature = "interp_test_witness"))]
+pub fn typed_cache_probe_hits_served_for_test(index: &MultiEntryIndex) -> u64 {
+    index.typed_cache_probe_hits_served.get()
+}
+
+/// Reset the all-hits probe counter so a control can attribute hits to one run.
+#[cfg(any(test, feature = "interp_test_witness"))]
+pub fn reset_typed_cache_probe_hits_for_test(index: &MultiEntryIndex) {
+    index.typed_cache_probe_hits_served.set(0);
 }
 
 /// Monotone per-process index identity.
@@ -9528,7 +9638,16 @@ fn finish_resolved_graph_assembly(
     };
     resolve_stage_slot_add(|s| s.assembly_services += services_started.elapsed().as_nanos());
     let diagnostics_started = std::time::Instant::now();
+    // The typed-cache assembly route builds its ResolvedGraph without reconcile_scoped, so the
+    // caller-resource admission pass runs here too, and the rewritten modules go forward.
+    let call_admission = v1_compiler_infer::call_admission_pass_modules(
+        modules.clone(),
+        expanded_registry.clone(),
+        source_indices.clone(),
+    );
+    let modules = call_admission.modules.clone();
     diagnostics.extend(incompleteness_diagnostics.iter().cloned());
+    diagnostics.extend(call_admission.diagnostics.iter().cloned());
     let diagnostics = Rc::new(diagnostics);
     let total_fork_count = same_tree_fork_count + cross_tree_fork_count;
     if total_fork_count > 0 && floor_verbose() {
@@ -9618,6 +9737,7 @@ fn try_reconcile_all_cache_hits(
     let probe_started = std::time::Instant::now();
     let mut pending: Vec<usize> = schedule.iter().flatten().copied().collect();
     let mut defer_pass = 0usize;
+    let mut probe_hits = 0u64;
     while !pending.is_empty() {
         let mut next_pending = Vec::new();
         let mut progressed = false;
@@ -9646,6 +9766,10 @@ fn try_reconcile_all_cache_hits(
                 resolve_stage_slot_add(|s| s.assembly_probe += probe_started.elapsed().as_nanos());
                 return Ok(None);
             };
+            // Counted locally and committed only once the WHOLE run proved all-hits-served:
+            // a probe that misses a module after counting earlier hits must leave the counter
+            // untouched, so a nonzero delta proves full typed-cache service, never partial hits.
+            probe_hits += 1u64;
             note_interface_hash(&mut interface_hash_by_name, mod_name, &tc_result);
             results[slot] = Some(tc_result);
             progressed = true;
@@ -9672,6 +9796,9 @@ fn try_reconcile_all_cache_hits(
     }
 
     resolve_stage_slot_add(|s| s.assembly_probe += probe_started.elapsed().as_nanos());
+    index
+        .typed_cache_probe_hits_served
+        .set(index.typed_cache_probe_hits_served.get() + probe_hits);
 
     // Pass 2 — resolver's ORIGINAL order, assembling the `ResolvedGraph` byte-identically to
     // the legacy serial fold (module order is an output-shape invariant, not just a schedule
