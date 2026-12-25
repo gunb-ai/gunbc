@@ -1,0 +1,94 @@
+module test.claim.infer_refusal_mainprobe_witness
+
+data p_body: String = "fn f(b: Bool) -> Int {\n  let g = fn(x) { x }\n  if g(b) { 1 } else { 0 }\n}\n"
+
+fn p_infer_diagnostics(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> std.types.List<v2.std.diagnostic.Diagnostic> {
+  match o {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => []
+    v2.std.diagnostic.Accepted { value: root, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: root) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => []
+        v2.std.diagnostic.Rejected { diagnostics: d } => concat([d.head], d.tail)
+      }
+  }
+}
+
+fn p_grounding_entries() -> std.types.List<v2.std.diagnostic.Diagnostic> {
+  filter(p_infer_diagnostics(o: v2.test.claim.compiler.infer_arm_close_witness.ers_assemble(body: p_body)), x => x.reason == ^infer_grounding_not_derived)
+}
+
+fn p_locus_own_atom(at: v2.std.diagnostic.Locus) -> std.optional.Optional<v2.std.node.Symbol> {
+  match at {
+    v2.std.diagnostic.NodeLocus { anchor: a } => v2.std.grammar.node_atom_identity_optional(node: a.at.node)
+    _ => std.optional.optional_absent()
+  }
+}
+
+fn p_said_at_atom(atom: v2.std.node.Symbol) -> Int {
+  count(filter(p_grounding_entries(), d => match p_locus_own_atom(at: d.at) {
+    std.optional.Present { value: a } => a == atom
+    std.optional.Absent => false
+  }))
+}
+
+fn p_said_at_any_other_place() -> Int {
+  count(filter(p_grounding_entries(), d => match p_locus_own_atom(at: d.at) {
+    std.optional.Present { value: a } => a != ^g && a != ^b && a != ^x
+    std.optional.Absent => true
+  }))
+}
+
+fn p_said_anywhere() -> Int {
+  count(p_grounding_entries())
+}
+
+fn p_places_without_repetition(xs: std.types.List<v2.std.diagnostic.Diagnostic>, seen: std.types.List<v2.std.diagnostic.Locus>) -> Int {
+  match xs {
+    std.algebra.Empty => 0
+    std.algebra.Cons { head: h, tail: t } =>
+      if p_locus_is_in(at: h.at, xs: seen) {
+        p_places_without_repetition(xs: t, seen: seen)
+      } else {
+        1 + p_places_without_repetition(xs: t, seen: concat(seen, [h.at]))
+      }
+  }
+}
+
+fn p_locus_is_in(at: v2.std.diagnostic.Locus, xs: std.types.List<v2.std.diagnostic.Locus>) -> Bool {
+  match xs {
+    std.algebra.Empty => false
+    std.algebra.Cons { head: h, tail: t } => v2.std.diagnostic.locus_eq(a: at, b: h) || p_locus_is_in(at: at, xs: t)
+  }
+}
+
+fn p_said_at_distinct_places() -> Int {
+  p_places_without_repetition(xs: p_grounding_entries(), seen: [])
+}
+
+test fn p_the_classes_add_up_to_the_whole() -> Bool {
+  p_said_anywhere() == p_said_at_atom(atom: ^g) + p_said_at_atom(atom: ^b) + p_said_at_atom(atom: ^x) + p_said_at_any_other_place()
+}
+
+test fn p_no_place_says_the_grounding_reason_twice() -> Bool {
+  p_said_anywhere() == p_said_at_distinct_places()
+}
+
+test fn p_exactly_one_place_says_the_grounding_reason_twice() -> Bool {
+  p_said_anywhere() == p_said_at_distinct_places() + 1
+}
+
+test fn p_the_call_says_it_once() -> Bool {
+  p_said_at_atom(atom: ^g) == 1
+}
+
+test fn p_the_argument_b_says_it_at_most_once() -> Bool {
+  p_said_at_atom(atom: ^b) <= 1
+}
+
+test fn p_the_parameter_x_says_it_at_most_once() -> Bool {
+  p_said_at_atom(atom: ^x) <= 1
+}
+
+test fn p_any_other_place_says_it_at_most_once() -> Bool {
+  p_said_at_any_other_place() <= 1
+}
