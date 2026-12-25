@@ -2550,7 +2550,8 @@ fn kernel_value_declared_type_mismatch_bounded(
       let name_exemption_is_the_kernel_s = kernel_value_name_exemption_is_the_kernel_s(
         formal_base: formal_base, formal_name: formal_name, type_env: type_env, source_indices: source_indices)
       let same_declaration_both_sides = kernel_value_declared_refs_are_the_same_declaration(
-        formal_base: formal_base, actual_base: actual_base, type_env: type_env, source_indices: source_indices)
+        formal_base: formal_base, actual_base: actual_base, formal_name: formal_name, actual_name: actual_name,
+        type_env: type_env, source_indices: source_indices)
       let symbol_at_text = (is_minted_caret_symbol(n: actual) || is_minted_caret_symbol(n: actual_base))
         && v1.std.core.qualified_last_segment(name: formal_name) == "String"
         && name_exemption_is_the_kernel_s
@@ -2628,16 +2629,24 @@ fn formal_declared_structure(formal_base: v1.std.core.Node, formal_name: String,
 fn kernel_value_declared_refs_are_the_same_declaration(
   formal_base: v1.std.core.Node,
   actual_base: v1.std.core.Node,
+  formal_name: String,
+  actual_name: String,
   type_env: v1.compiler.infer_env.TypeEnv,
   source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> Bool {
-  let formal_ref = v1.compiler.infer_env.type_reference_declaration_ref(n: formal_base, source_indices: source_indices, env: type_env)
-  let actual_ref = v1.compiler.infer_env.type_reference_declaration_ref(n: actual_base, source_indices: source_indices, env: type_env)
-  match formal_ref {
-    Absent => false
-    Present { value: f } => match actual_ref {
+  let formal_is_the_kernel_s = v1.std.core.resolved_reference_is_kernel_name(node: formal_base, name: formal_name)
+  let actual_is_the_kernel_s = v1.std.core.resolved_reference_is_kernel_name(node: actual_base, name: actual_name)
+  if formal_is_the_kernel_s != actual_is_the_kernel_s {
+    false
+  } else if formal_is_the_kernel_s {
+    v1.std.core.qualified_last_segment(name: formal_name) == v1.std.core.qualified_last_segment(name: actual_name)
+  } else {
+    match v1.compiler.infer_env.type_reference_declaration_ref(n: formal_base, source_indices: source_indices, env: type_env) {
       Absent => false
-      Present { value: a } => f.module_path == a.module_path && f.decl_name == a.decl_name
+      Present { value: f } => match v1.compiler.infer_env.type_reference_declaration_ref(n: actual_base, source_indices: source_indices, env: type_env) {
+        Absent => false
+        Present { value: a } => std.decl_ref.declaration_ref_eq(a: f, b: a)
+      }
     }
   }
 }
