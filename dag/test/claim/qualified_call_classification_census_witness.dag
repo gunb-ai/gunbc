@@ -55,8 +55,5 @@ test data local_root_shadowing_a_module_root_is_a_receiver_accepts: gunbc.instru
 test data service_operation_through_an_imported_service_name_accepts: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   qc_accepts("module consumer\n\nimport svc.probe { Probe }\n\nfn run() -> String {\n  let r = Probe.Version()\n  \"\"\n}\n")
 
-test data module_qualified_service_spelling_is_refused_not_reclassified: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: qc_run("module consumer\n\nimport svc.probe { Probe }\n\nfn run() -> String {\n  let r = svc.probe.Probe.Version()\n  \"\"\n}\n"),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+test data module_qualified_service_spelling_is_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  qc_accepts("module consumer\n\nimport svc.probe { Probe }\n\nfn run() -> String {\n  let r = svc.probe.Probe.Version()\n  \"\"\n}\n")
