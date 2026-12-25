@@ -1,0 +1,308 @@
+module test.claim.gcp_iam_condition_witness
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn reply_frame(operation: String, body: String) -> v2.std.witness_evaluation.WitnessEvaluationFrame<Unit> {
+  test.claim.rest_exchange_replay.replay_frame(fixtures: [
+    test.claim.rest_exchange_replay.fixture_for(operation: operation, observation: extdeps.transports.rest.RestResponseObserved {
+      status: 200, body: extdeps.transports.rest.RestBodyRead { body: body }
+    })
+  ])
+}
+
+fn read_binding_policy(condition: String) -> extdeps.cloud.gcp.iam.GcpPolicy? {
+  let body = join(["{\"bindings\":[{\"role\":\"roles/viewer\",\"members\":[\"foreign\"],\"condition\":", condition, "}],\"etag\":\"e1\",\"version\":3}"], "")
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: reply_frame(operation: "BindingConditions", body: body), subject: fn(_scope) {
+    match test.fixture.rest_exchange_replay_probe.test.RestReplay.BindingConditions() {
+      extdeps.transports.rest.RestAnswered { answer: r } => std.optional.Present { value: extdeps.cloud.gcp.iam.gcp_policy_from_wire(bindings: r.bindings, etag: r.etag, version: r.version) }
+      extdeps.transports.rest.RestRefused { refusal: _ } => none
+    }
+  }) {
+    v2.std.witness_evaluation.WitnessReturned { value } => value
+    _ => none
+  }
+}
+
+fn read_denial_rules(condition: String) -> std.types.List<extdeps.cloud.gcp.iam_deny.GcpDenyPolicyRule>? {
+  read_deny_rule(rule: join(["{\"deniedPrincipals\":[\"foreign\"],\"deniedPermissions\":[\"example.read\"],\"denialCondition\":", condition, "}"], ""))
+}
+
+fn read_deny_rule(rule: String) -> std.types.List<extdeps.cloud.gcp.iam_deny.GcpDenyPolicyRule>? {
+  let body = join(["{\"name\":\"deny\",\"etag\":\"e2\",\"rules\":[{\"denyRule\":", rule, "}]}"], "")
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: reply_frame(operation: "DenialConditions", body: body), subject: fn(_scope) {
+    match test.fixture.rest_exchange_replay_probe.test.RestReplay.DenialConditions() {
+      extdeps.transports.rest.RestAnswered { answer: r } => r.rules
+      extdeps.transports.rest.RestRefused { refusal: _ } => none
+    }
+  }) {
+    v2.std.witness_evaluation.WitnessReturned { value } => value
+    _ => none
+  }
+}
+
+fn reads_expression(c: extdeps.cloud.gcp.iam.IamCondition?) -> Bool {
+  match c {
+    std.optional.Present { value: expr } => expr.expression == "resource.name == 'a'"
+    std.optional.Absent => false
+  }
+}
+
+fn binding_reads_expression(condition: String) -> Bool {
+  match read_binding_policy(condition: condition) {
+    std.optional.Present { value: p } => any(p.bindings, b => reads_expression(c: b.condition))
+    std.optional.Absent => false
+  }
+}
+
+fn denial_reads_expression(condition: String) -> Bool {
+  match read_denial_rules(condition: condition) {
+    std.optional.Present { value: rs } => any(rs, r => match r.deny_rule {
+      std.optional.Present { value: d } => reads_expression(c: d.denial_condition)
+      std.optional.Absent => false
+    })
+    std.optional.Absent => false
+  }
+}
+
+test fn a_titled_expression_reads_in_both_policy_shapes() -> Bool {
+  let titled = "{\"title\":\"existing\",\"expression\":\"resource.name == 'a'\"}"
+  binding_reads_expression(condition: titled) && denial_reads_expression(condition: titled)
+}
+
+test fn a_foreign_binding_reads_without_a_title() -> Bool {
+  binding_reads_expression(condition: "{\"expression\":\"resource.name == 'a'\"}")
+}
+
+test fn a_denial_condition_reads_without_a_title() -> Bool {
+  denial_reads_expression(condition: "{\"expression\":\"resource.name == 'a'\"}")
+}
+
+test fn a_deny_rule_reads_without_denied_principals() -> Bool {
+  match read_deny_rule(rule: "{\"deniedPermissions\":[\"example.read\"]}") {
+    std.optional.Present { value: rs } => rs.length() == 1
+    std.optional.Absent => false
+  }
+}
+
+test fn a_deny_rule_reads_without_denied_permissions() -> Bool {
+  match read_deny_rule(rule: "{\"deniedPrincipals\":[\"foreign\"]}") {
+    std.optional.Present { value: rs } => rs.length() == 1
+    std.optional.Absent => false
+  }
+}
+
+fn read_actor(actor: String) -> std.types.List<extdeps.github.rulesets.RulesetBypassActor>? {
+  let body = join(["{\"bypass_actors\":[", actor, "]}"], "")
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: reply_frame(operation: "BypassActors", body: body), subject: fn(_scope) {
+    match test.fixture.rest_exchange_replay_probe.test.RestReplay.BypassActors() {
+      extdeps.transports.rest.RestAnswered { answer: r } => r.bypass_actors
+      extdeps.transports.rest.RestRefused { refusal: _ } => none
+    }
+  }) {
+    v2.std.witness_evaluation.WitnessReturned { value } => value
+    _ => none
+  }
+}
+
+test fn a_bypass_actor_reads_without_an_id() -> Bool {
+  match read_actor(actor: "{\"actor_type\":\"OrganizationAdmin\",\"bypass_mode\":\"always\"}") {
+    std.optional.Present { value: actors } => any(actors, a => a.actor_type == "OrganizationAdmin")
+    std.optional.Absent => false
+  }
+}
+
+test fn a_bypass_actor_reads_without_a_mode() -> Bool {
+  match read_actor(actor: "{\"actor_type\":\"Team\",\"actor_id\":7}") {
+    std.optional.Present { value: actors } => any(actors, a => a.actor_type == "Team")
+    std.optional.Absent => false
+  }
+}
+
+fn read_reviewers(entry: String) -> std.types.List<extdeps.github.deployment_environments.EnvironmentProtectionRuleWire>? {
+  let body = join(["{\"protection_rules\":[{\"type\":\"required_reviewers\",\"reviewers\":[", entry, "]}]}"], "")
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: reply_frame(operation: "EnvironmentReviewers", body: body), subject: fn(_scope) {
+    match test.fixture.rest_exchange_replay_probe.test.RestReplay.EnvironmentReviewers() {
+      extdeps.transports.rest.RestAnswered { answer: r } => r.protection_rules
+      extdeps.transports.rest.RestRefused { refusal: _ } => none
+    }
+  }) {
+    v2.std.witness_evaluation.WitnessReturned { value } => value
+    _ => none
+  }
+}
+
+fn reads_reviewer(entry: String) -> Bool {
+  match read_reviewers(entry: entry) {
+    std.optional.Absent => false
+    std.optional.Present { value: rules } => any(rules, r => match r.reviewers {
+      std.optional.Present { value: entries } => entries.length() == 1
+      std.optional.Absent => false
+    })
+  }
+}
+
+test fn a_reviewer_entry_reads_without_a_type() -> Bool {
+  reads_reviewer(entry: "{\"reviewer\":{\"id\":7}}")
+}
+
+test fn a_reviewer_entry_reads_without_an_account() -> Bool {
+  reads_reviewer(entry: "{\"type\":\"User\"}")
+}
+
+test fn complete_actors_and_reviewers_read() -> Bool {
+  reads_reviewer(entry: "{\"type\":\"User\",\"reviewer\":{\"id\":7}}") &&
+    match read_actor(actor: "{\"actor_type\":\"Team\",\"actor_id\":7,\"bypass_mode\":\"always\"}") {
+      std.optional.Present { value: actors } => actors.length() == 1
+      std.optional.Absent => false
+    }
+}
+
+fn foreign_expression(title: String?, location: String?) -> extdeps.cloud.gcp.iam.IamCondition {
+  extdeps.cloud.gcp.iam.IamCondition {
+    title: title, expression: "resource.name == 'a'",
+    description: std.optional.Present { value: "kept verbatim" }, location: location
+  }
+}
+
+fn binding_change_keeps(condition: String, expected: extdeps.cloud.gcp.iam.IamCondition) -> Bool {
+  match read_binding_policy(condition: condition) {
+    std.optional.Absent => false
+    std.optional.Present { value: p } => {
+      let other = extdeps.cloud.gcp.iam.GcpIamBindingCell { role: "roles/editor", member: "other", condition: none }
+      match extdeps.cloud.gcp.iam.reconcile_gcp_policy(observed: p, desired_owned: [other],
+        owned_universe: extdeps.cloud.gcp.iam.GcpIamOwnedCellUniverse { cells: [other] }) {
+        extdeps.cloud.gcp.iam.GcpPolicyDeltaRequired { policy, added: _, removed: _, preserved: _ } =>
+          policy.bindings.length() == 2
+            && any(policy.bindings, b => b.role == "roles/editor" && join(b.members, ",") == "other")
+            && any(policy.bindings, b => b.role == "roles/viewer" && join(b.members, ",") == "foreign"
+              && extdeps.cloud.gcp.iam.gcp_binding_condition_eq(a: b.condition, b: std.optional.Present { value: expected }))
+        _ => false
+      }
+    }
+  }
+}
+
+fn denial_keeps(condition: String, expected: extdeps.cloud.gcp.iam.IamCondition) -> Bool {
+  match read_denial_rules(condition: condition) {
+    std.optional.Absent => false
+    std.optional.Present { value: rs } => any(rs, r => match r.deny_rule {
+      std.optional.Absent => false
+      std.optional.Present { value: d } => extdeps.cloud.gcp.iam.gcp_binding_condition_eq(
+        a: d.denial_condition, b: std.optional.Present { value: expected })
+    })
+  }
+}
+
+test fn a_foreign_location_survives_without_a_title_in_both_policy_shapes() -> Bool {
+  let wire = "{\"expression\":\"resource.name == 'a'\",\"description\":\"kept verbatim\",\"location\":\"policy.cel:2:5\"}"
+  let expected = foreign_expression(title: none, location: std.optional.Present { value: "policy.cel:2:5" })
+  binding_change_keeps(condition: wire, expected: expected) && denial_keeps(condition: wire, expected: expected)
+}
+
+test fn an_empty_title_survives_without_a_location_in_both_policy_shapes() -> Bool {
+  let wire = "{\"expression\":\"resource.name == 'a'\",\"description\":\"kept verbatim\",\"title\":\"\"}"
+  let expected = foreign_expression(title: std.optional.Present { value: "" }, location: none)
+  binding_change_keeps(condition: wire, expected: expected) && denial_keeps(condition: wire, expected: expected)
+}
+
+test fn missing_and_empty_metadata_never_merge() -> Bool {
+  let missing = foreign_expression(title: none, location: none)
+  let titled = foreign_expression(title: std.optional.Present { value: "" }, location: none)
+  let located = foreign_expression(title: none, location: std.optional.Present { value: "" })
+  let a = extdeps.cloud.gcp.iam.GcpIamBindingCell { role: "roles/viewer", member: "a", condition: std.optional.Present { value: missing } }
+  let b = extdeps.cloud.gcp.iam.GcpIamBindingCell { role: "roles/viewer", member: "b", condition: std.optional.Present { value: titled } }
+  let c = extdeps.cloud.gcp.iam.GcpIamBindingCell { role: "roles/viewer", member: "c", condition: std.optional.Present { value: located } }
+  extdeps.cloud.gcp.iam.gcp_cells_bindings(cs: [a, b, c]).length() == 3
+}
+
+fn titled_binding(members: std.types.List<String>, description: String, location: String?) -> extdeps.cloud.gcp.iam.GcpBinding {
+  extdeps.cloud.gcp.iam.GcpBinding {
+    role: "roles/viewer", members: members,
+    condition: std.optional.Present { value: extdeps.cloud.gcp.iam.IamCondition {
+      title: std.optional.Present { value: "gunbc-branch-run-7-1" },
+      expression: "request.time < timestamp('2026-10-09T03:00:00Z')",
+      description: std.optional.Present { value: description }, location: location
+    } }
+  }
+}
+
+fn binding_order(bs: std.types.List<extdeps.cloud.gcp.iam.GcpBinding>) -> String {
+  join(map(bs, b => join(b.members, ",")), "|")
+}
+
+test fn a_policy_write_keeps_bindings_that_differ_only_in_description_or_location_apart() -> Bool {
+  let before = extdeps.cloud.gcp.iam.GcpPolicy { etag: "e1", version: 3, bindings: [
+    titled_binding(members: ["a", "b"], description: "first", location: none),
+    titled_binding(members: ["c"], description: "second", location: none),
+    titled_binding(members: ["d"], description: "first", location: std.optional.Present { value: "here" }),
+    titled_binding(members: ["e"], description: "first", location: none),
+    titled_binding(members: ["f"], description: "first", location: std.optional.Present { value: "" })
+  ] }
+  let other = extdeps.cloud.gcp.iam.GcpIamBindingCell { role: "roles/editor", member: "other", condition: none }
+  match extdeps.cloud.gcp.iam.reconcile_gcp_policy(observed: before, desired_owned: [other],
+    owned_universe: extdeps.cloud.gcp.iam.GcpIamOwnedCellUniverse { cells: [other] }) {
+    extdeps.cloud.gcp.iam.GcpPolicyDeltaRequired { policy, added: _, removed: _, preserved: _ } =>
+      binding_order(bs: policy.bindings) == "a,b|c|d|e|f|other"
+        && all(before.bindings, b => any(policy.bindings, next =>
+          next.role == b.role && join(next.members, ",") == join(b.members, ",")
+          && extdeps.cloud.gcp.iam.gcp_binding_condition_eq(a: next.condition, b: b.condition)))
+    _ => false
+  }
+}
+
+test fn a_missing_actor_id_is_absent_and_the_mode_survives() -> Bool {
+  match read_actor(actor: "{\"actor_type\":\"OrganizationAdmin\",\"bypass_mode\":\"always\"}") {
+    std.optional.Present { value: actors } => any(actors, actor =>
+      std.optional.optional_is_absent(opt: actor.actor_id) && match actor.bypass_mode {
+        std.optional.Present { value: mode } => mode == "always"
+        std.optional.Absent => false
+      })
+    std.optional.Absent => false
+  }
+}
+
+test fn a_missing_bypass_mode_is_absent_and_the_id_survives() -> Bool {
+  match read_actor(actor: "{\"actor_type\":\"Team\",\"actor_id\":7}") {
+    std.optional.Present { value: actors } => any(actors, actor =>
+      std.optional.optional_is_absent(opt: actor.bypass_mode) && match actor.actor_id {
+        std.optional.Present { value: id } => id == 7
+        std.optional.Absent => false
+      })
+    std.optional.Absent => false
+  }
+}
+
+test fn a_missing_deny_list_stays_distinct_from_an_empty_list() -> Bool {
+  match read_deny_rule(rule: "{\"deniedPermissions\":[]}") {
+    std.optional.Absent => false
+    std.optional.Present { value: rules } => any(rules, r => match r.deny_rule {
+      std.optional.Absent => false
+      std.optional.Present { value: d } => std.optional.optional_is_absent(opt: d.denied_principals)
+        && match d.denied_permissions { std.optional.Absent => false  std.optional.Present { value: xs } => xs.length() == 0 }
+    })
+  } && match read_deny_rule(rule: "{\"deniedPrincipals\":[]}") {
+    std.optional.Absent => false
+    std.optional.Present { value: rules } => any(rules, r => match r.deny_rule {
+      std.optional.Absent => false
+      std.optional.Present { value: d } => std.optional.optional_is_absent(opt: d.denied_permissions)
+        && match d.denied_principals { std.optional.Absent => false  std.optional.Present { value: xs } => xs.length() == 0 }
+    })
+  }
+}
+
+fn reviewer_fields_present(entry: String, has_type: Bool, has_account: Bool) -> Bool {
+  match read_reviewers(entry: entry) {
+    std.optional.Absent => false
+    std.optional.Present { value: rules } => any(rules, r => match r.reviewers {
+      std.optional.Absent => false
+      std.optional.Present { value: entries } => any(entries, e =>
+        (match e.type { std.optional.Absent => !has_type  std.optional.Present { value: t } => has_type && t == "User" })
+        && (match e.reviewer { std.optional.Absent => !has_account  std.optional.Present { value: u } => has_account && u.id == 7 }))
+    })
+  }
+}
+
+test fn a_partial_reviewer_keeps_only_the_members_present() -> Bool {
+  reviewer_fields_present(entry: "{\"reviewer\":{\"id\":7}}", has_type: false, has_account: true)
+    && reviewer_fields_present(entry: "{\"type\":\"User\"}", has_type: true, has_account: false)
+}

@@ -256,8 +256,8 @@ fn iam_bootstrap_attachment_point() -> std.types.NonEmptyStr {
 
 fn iam_bootstrap_deny_rules() -> std.types.List<extdeps.cloud.gcp.iam_deny.GcpDenyPolicyRule> {
   [extdeps.cloud.gcp.iam_deny.GcpDenyPolicyRule { deny_rule: Present { value: extdeps.cloud.gcp.iam_deny.GcpDenyRule {
-    denied_principals: [concat("principal://iam.googleapis.com/projects/-/serviceAccounts/", gunbc.auth.gcp_iam_converge.iam_converge_service_account as String)],
-    denied_permissions: gunbc.auth.gcp_iam_converge.iam_converge_denied_permissions, exception_principals: none, exception_permissions: none, denial_condition: none,
+    denied_principals: std.optional.Present { value: [concat("principal://iam.googleapis.com/projects/-/serviceAccounts/", gunbc.auth.gcp_iam_converge.iam_converge_service_account as String)] },
+    denied_permissions: std.optional.Present { value: gunbc.auth.gcp_iam_converge.iam_converge_denied_permissions }, exception_principals: none, exception_permissions: none, denial_condition: none,
   } } }]
 }
 
@@ -272,25 +272,15 @@ fn iam_bootstrap_deny_policies() -> std.types.List<IamBootstrapDenyPolicy> {
 }
 
 fn deny_rule_matches(observed: extdeps.cloud.gcp.iam_deny.GcpDenyRule, declared: extdeps.cloud.gcp.iam_deny.GcpDenyRule) -> Bool {
-  gunbc.auth.gcp_iam_converge.same_key_set(a: observed.denied_principals, b: declared.denied_principals)
-    && gunbc.auth.gcp_iam_converge.same_key_set(a: observed.denied_permissions, b: declared.denied_permissions)
+  std.optional.optional_eq(a: observed.denied_principals, b: declared.denied_principals, eq: (xs, ys) => gunbc.auth.gcp_iam_converge.same_key_set(a: xs, b: ys))
+    && std.optional.optional_eq(a: observed.denied_permissions, b: declared.denied_permissions, eq: (xs, ys) => gunbc.auth.gcp_iam_converge.same_key_set(a: xs, b: ys))
     && match observed.exception_principals { Absent => true Present { value: xs } => count(xs) == 0 }
     && match observed.exception_permissions { Absent => true Present { value: xs } => count(xs) == 0 }
     && deny_condition_matches(observed: observed.denial_condition, declared: declared.denial_condition)
 }
 
 fn deny_condition_matches(observed: extdeps.cloud.gcp.iam.IamCondition?, declared: extdeps.cloud.gcp.iam.IamCondition?) -> Bool {
-  match declared {
-    Absent => match observed { Absent => true  Present { value: _ } => false }
-    Present { value: want } => match observed {
-      Absent => false
-      Present { value: got } => got.expression == want.expression && got.title == want.title
-        && match want.description {
-          Absent => match got.description { Absent => true  Present { value: _ } => false }
-          Present { value: w } => match got.description { Absent => false  Present { value: g } => g == w }
-        }
-    }
-  }
+  extdeps.cloud.gcp.iam.gcp_binding_condition_eq(a: observed, b: declared)
 }
 
 fn iam_bootstrap_deny_rules_match(observed: std.types.List<extdeps.cloud.gcp.iam_deny.GcpDenyPolicyRule>?, declared: std.types.List<extdeps.cloud.gcp.iam_deny.GcpDenyPolicyRule>) -> Bool {
@@ -303,18 +293,31 @@ fn iam_bootstrap_deny_rules_match(observed: std.types.List<extdeps.cloud.gcp.iam
   }
 }
 
+fn denied_set_text(values: std.types.List<String>?) -> String {
+  match values {
+    Absent => "absent"
+    Present { value: xs } => join(["[", join(xs, ","), "]"], "")
+  }
+}
+
 fn deny_rules_text(rules: std.types.List<extdeps.cloud.gcp.iam_deny.GcpDenyPolicyRule>?) -> String {
   match rules {
     Absent => "no rules field"
     Present { value: rows } => join(map(rows, r => match r.deny_rule {
       Absent => "rule without denyRule"
       Present { value: d } => join([
-        "principals=[", join(d.denied_principals, ","), "] permissions=[", join(d.denied_permissions, ","),
-        "] exceptions=", match d.exception_principals { Absent => "absent"  Present { value: xs } => join(xs, ",") },
+        "principals=", denied_set_text(values: d.denied_principals),
+        " permissions=", denied_set_text(values: d.denied_permissions),
+        " exceptions=", match d.exception_principals { Absent => "absent"  Present { value: xs } => join(xs, ",") },
         "/", match d.exception_permissions { Absent => "absent"  Present { value: xs } => join(xs, ",") },
         " condition=", match d.denial_condition {
           Absent => "absent"
-          Present { value: c } => join(["(title=", c.title, " expression=", c.expression, " description=", match c.description { Absent => "absent"  Present { value: t } => t }, ")"], "")
+          Present { value: c } => join([
+            "(", match c.title { Absent => ""  Present { value: t } => concat("title=", concat(t, " ")) },
+            "expression=", c.expression,
+            match c.description { Absent => ""  Present { value: d } => concat(" description=", d) },
+            match c.location { Absent => ""  Present { value: l } => concat(" location=", l) }, ")"
+          ], "")
         }
       ], "")
     }), " | ")
@@ -469,15 +472,15 @@ fn tag_detach_probe_verdict(requested: std.types.List<String>, control: std.type
 data iam_bootstrap_probe_accounts: std.types.List<extdeps.cloud.gcp.gcp.ServiceAccountEmail> = [gunbc.auth.gcp_iam_converge.iam_converge_service_account, gunbc.auth.gcp_iam_converge.iam_observe_service_account, gunbc.auth.gcp_iam_bootstrap_federation.iam_bootstrap_service_account]
 
 fn iam_bootstrap_trust_root_wall_rule() -> extdeps.cloud.gcp.iam_deny.GcpDenyPolicyRule {
-  extdeps.cloud.gcp.iam_deny.GcpDenyPolicyRule { deny_rule: Present { value: extdeps.cloud.gcp.iam_deny.GcpDenyRule { denied_principals: [iam_bootstrap_delta_principal()],
-    denied_permissions: iam_bootstrap_trust_root_walled_permissions, exception_principals: none, exception_permissions: none,
-    denial_condition: Present { value: extdeps.cloud.gcp.iam.IamCondition { title: "gunbc trust-root wall", expression: extdeps.cloud.gcp.iam.gcp_tag_condition_expression(c: iam_bootstrap_trust_root_tag_condition()),
+  extdeps.cloud.gcp.iam_deny.GcpDenyPolicyRule { deny_rule: Present { value: extdeps.cloud.gcp.iam_deny.GcpDenyRule { denied_principals: std.optional.Present { value: [iam_bootstrap_delta_principal()] },
+    denied_permissions: std.optional.Present { value: iam_bootstrap_trust_root_walled_permissions }, exception_principals: none, exception_permissions: none,
+    denial_condition: Present { value: extdeps.cloud.gcp.iam.IamCondition { title: std.optional.Present { value: "gunbc trust-root wall" }, location: none, expression: extdeps.cloud.gcp.iam.gcp_tag_condition_expression(c: iam_bootstrap_trust_root_tag_condition()),
       description: Present { value: "iam-bootstrap may not rewrite, alter or remove a gunbc trust-root account" } } } } } }
 }
 
 fn iam_bootstrap_delta_deny_rules() -> std.types.List<extdeps.cloud.gcp.iam_deny.GcpDenyPolicyRule> {
-  [extdeps.cloud.gcp.iam_deny.GcpDenyPolicyRule { deny_rule: Present { value: extdeps.cloud.gcp.iam_deny.GcpDenyRule { denied_principals: [iam_bootstrap_delta_principal()],
-    denied_permissions: iam_bootstrap_denied_permissions, exception_principals: none, exception_permissions: none, denial_condition: none } } }]
+  [extdeps.cloud.gcp.iam_deny.GcpDenyPolicyRule { deny_rule: Present { value: extdeps.cloud.gcp.iam_deny.GcpDenyRule { denied_principals: std.optional.Present { value: [iam_bootstrap_delta_principal()] },
+    denied_permissions: std.optional.Present { value: iam_bootstrap_denied_permissions }, exception_principals: none, exception_permissions: none, denial_condition: none } } }]
 }
 
 type SecretIamOwner

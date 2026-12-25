@@ -71,7 +71,7 @@ test fn the_cell_names_one_attempt_and_expires() -> Bool {
   c.member == gunbc.auth.branch_dispatch_federation.branch_run_principal_set(run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 37879231670 }, run_attempt: 1)
     && c.member.ends_with("/workloadIdentityPools/github-fleet-converge-dispatch/attribute.run/37879231670-1")
     && c.member != gunbc.auth.branch_dispatch_federation.branch_run_principal_set(run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 37879231670 }, run_attempt: 2)
-    && match c.condition { std.optional.Present { value: k } => k.expression == "request.time < timestamp('2026-10-09T05:00:00Z')" && k.title == "gunbc-branch-run-37879231670-1"  std.optional.Absent => false }
+    && match c.condition { std.optional.Present { value: k } => k.expression == "request.time < timestamp('2026-10-09T05:00:00Z')" && (match k.title { std.optional.Present { value: t } => t == "gunbc-branch-run-37879231670-1"  std.optional.Absent => false })  std.optional.Absent => false }
 }
 
 test fn only_a_live_fleet_converge_dispatch_at_the_asked_attempt_is_admitted() -> Bool {
@@ -130,7 +130,7 @@ test fn the_grant_prunes_lapsed_cells_and_preserves_the_rest() -> Bool {
 test fn a_present_cell_holds_and_an_unjudgeable_owned_cell_refuses() -> Bool {
   let f = gunbc.auth.branch_dispatch_federation.hetzner_cloud_control_federation()
   let mine = gunbc.auth.branch_dispatch_federation.branch_run_impersonation_cell(run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 7 }, run_attempt: 1, expires_at: "2026-10-09T05:00:00Z")
-  let odd = extdeps.cloud.gcp.iam.GcpIamBindingCell { role: mine.role, member: "principalSet://x", condition: std.optional.Present { value: extdeps.cloud.gcp.iam.IamCondition { title: "gunbc-branch-run-9-1", description: none, expression: "true" } } }
+  let odd = extdeps.cloud.gcp.iam.GcpIamBindingCell { role: mine.role, member: "principalSet://x", condition: std.optional.Present { value: extdeps.cloud.gcp.iam.IamCondition { title: std.optional.Present { value: "gunbc-branch-run-9-1" }, location: none, description: none, expression: "true" } } }
   (match gunbc.auth.branch_run_grant.plan_branch_run_grant(f: f, run: facts(attempt: 1, created_at: "2026-10-09T04:00:00Z"), expires_at: "2026-10-09T05:00:00Z", reading: (gunbc.auth.gcp_iam_converge.PolicyObserved { policy: policy(cells: [mine], etag: "e1") })) {
     gunbc.auth.branch_run_grant.BranchRunGrantHeld { run: _ } => true
     _ => false
