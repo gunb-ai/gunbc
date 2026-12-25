@@ -815,8 +815,8 @@ fn run_remotely(verb: RemoteVerb, operands: &[String], host: &str) -> Verdict {
     }
 }
 
-/// The refusal a remote request answers when the remote client cannot be asked: the cause's
-/// wire word and detail, where its receipt is, and only what this side may claim about the send.
+/// The refusal a remote request answers when the remote client cannot be asked: the cause's wire
+/// word and detail, where its receipt is, and that this side re-sends nothing.
 fn remote_client_unavailable_message(
     verb: RemoteVerb,
     operand: &str,
@@ -827,15 +827,8 @@ fn remote_client_unavailable_message(
         Ok(path) => format!("receipt {}", path.display()),
         Err(why) => format!("no receipt was written: {why}"),
     };
-    let dispatch = if cause.after_dispatch() {
-        format!(
-            "{operand} was dispatched to the remote client and its answer was lost, so whether the claim ran is not known; nothing is re-sent here: to ask again, start a new request; it gets its own id, citing the pending send record"
-        )
-    } else {
-        format!("{operand} was not sent and nothing ran on this host")
-    };
     format!(
-        "gunbc {}: REFUSED: remote-client-unavailable ({}): {}; {dispatch}; {receipt}. {}",
+        "gunbc {}: REFUSED: remote-client-unavailable ({}): {}; {operand} is not re-sent here; {receipt}. {}",
         verb.operation,
         cause.word(),
         cause.detail(),
@@ -1064,7 +1057,9 @@ mod test_route_tests {
             "{text}"
         );
         assert!(text.contains("/nowhere/key"), "{text}");
-        assert!(text.contains("nothing ran on this host"), "{text}");
+        assert!(text.contains("is not re-sent here"), "{text}");
+        assert!(!text.contains("was not sent"), "{text}");
+        assert!(!text.contains("nothing ran"), "{text}");
         assert!(
             text.contains("receipt .gunbc-remote-receipts/receipt-1-0"),
             "{text}"
@@ -1090,17 +1085,10 @@ mod test_route_tests {
             )),
         );
         assert!(
-            dispatched.contains("whether the claim ran is not known"),
+            dispatched.contains("REFUSED: remote-client-unavailable (client-run-refused)"),
             "{dispatched}"
         );
-        assert!(
-            dispatched.contains("nothing is re-sent here"),
-            "{dispatched}"
-        );
-        assert!(
-            dispatched.contains("start a new request; it gets its own id"),
-            "{dispatched}"
-        );
+        assert!(dispatched.contains("is not re-sent here"), "{dispatched}");
         assert!(!dispatched.contains("was not sent"), "{dispatched}");
         assert!(!dispatched.contains("nothing ran"), "{dispatched}");
     }
