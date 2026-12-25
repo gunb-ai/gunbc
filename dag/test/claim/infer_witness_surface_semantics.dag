@@ -34,6 +34,16 @@ data inner_variant_on_optional_source: String = "module probe.inner_variant_on_o
 data service_operation_named_list_source: String = "module probe.service_operation_named_list\nservice Filesystem \{\n  operation List \{\n    input \{ path: String }\n    output \{ entries: Int from \"entries\" }\n    readonly\n    transport shell \{ argv: [\"true\", path] }\n    exit \{ 0 => Unit  nonzero => Unit }\n    mock_response \{ 0 => \{ entries: 0 } \"hermetic\" }\n  }\n}\n"
 
 data service_operation_named_set_source: String = "module probe.service_operation_named_set\nservice Filesystem \{\n  operation Set \{\n    input \{ path: String }\n    output \{ ok: Int from \"ok\" }\n    transport shell \{ argv: [\"true\", path] }\n    exit \{ 0 => Unit  nonzero => Unit }\n    mock_response \{ 0 => \{ ok: 0 } \"hermetic\" }\n  }\n}\n"
+data opt_bool_arms_source: String = "module probe.opt_bool_arms\nfn f(v: Optional<Bool>) -> Int \{\n  match v \{\n    Present \{ value: w } => 1\n    Absent => 0\n  }\n}\n"
+
+data opt_bool_some_arm_source: String = "module probe.opt_bool_some_arm\nfn g(v: Optional<Bool>) -> Int \{\n  match v \{\n    Some => 1\n    Absent => 0\n  }\n}\n"
+
+data opt_string_some_arm_source: String = "module probe.opt_string_some_arm\nfn s(v: Optional<String>) -> Int \{\n  match v \{\n    Some => 1\n    Absent => 0\n  }\n}\n"
+
+data outcome_no_present_source: String = "module probe.outcome_no_present\ntype Outcome<T> = Ok \{ value: T } | Err\nfn h(o: Outcome<Bool>) -> Int \{\n  match o \{\n    Present \{ value: w } => 1\n    Err => 0\n  }\n}\n"
+
+data user_optional_named_source: String = "module probe.user_optional_named\ntype Optional<T> = Present | Absent\nfn k(o: Optional<Int>) -> Int \{\n  match o \{\n    Present => 1\n    Absent => 0\n  }\n}\n"
+
 
 fn positive_control_manifest(module_path: String, content: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
   gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
@@ -383,6 +393,108 @@ test fn a_service_operation_named_Set_is_refused_only_for_its_unmodeled_transpor
       selector_a: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["TransportEmissionNotModeled"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
       cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
       selector_b: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking()
+    )
+  ])
+}
+
+test fn an_Optional_of_a_kernel_type_takes_its_Outer_Present_and_Absent_arms() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: positive_control_manifest(module_path: "probe/opt_bool_arms.dag", content: opt_bool_arms_source)),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: opt_bool_arms_source)),
+      emitted_file: "src/probe_opt_bool_arms.rs",
+      includes: ["pub fn f(v: Option<bool>) -> i64"],
+      excludes: ["compile_error!", "unreachable!"]
+    )
+  ])
+}
+
+test fn an_Optional_scrutinee_refuses_an_arm_named_Some() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_selector_counts_eq(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: opt_string_some_arm_source)),
+      selector_a: gunbc.instruments.multi_module_compile_fixture.selector_filtered(
+      class_filter: gunbc.instruments.multi_module_compile_fixture.class_is("VariantNotFound"),
+      subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_contains("Some"),
+      severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()
+    ),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+      selector_b: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["VariantNotFound"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking())
+    ),
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: opt_string_some_arm_source)),
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(
+      class_filter: gunbc.instruments.multi_module_compile_fixture.class_is("VariantNotFound"),
+      subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_contains("Some"),
+      severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()
+    ),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+      k: 1,
+      measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
+    )
+  ])
+}
+
+test fn an_Optional_of_a_kernel_type_refuses_an_applied_generic_arm_named_Some() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_selector_counts_eq(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: opt_bool_some_arm_source)),
+      selector_a: gunbc.instruments.multi_module_compile_fixture.selector_filtered(
+      class_filter: gunbc.instruments.multi_module_compile_fixture.class_is("VariantNotFound"),
+      subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_contains("Some"),
+      severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()
+    ),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+      selector_b: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["VariantNotFound"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking())
+    ),
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: opt_bool_some_arm_source)),
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(
+      class_filter: gunbc.instruments.multi_module_compile_fixture.class_is("VariantNotFound"),
+      subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_contains("Some"),
+      severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()
+    ),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+      k: 1,
+      measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
+    )
+  ])
+}
+
+test fn a_user_coproduct_has_no_Present_variant_to_find() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_selector_counts_eq(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: outcome_no_present_source)),
+      selector_a: gunbc.instruments.multi_module_compile_fixture.selector_filtered(
+      class_filter: gunbc.instruments.multi_module_compile_fixture.class_is("VariantNotFound"),
+      subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_contains("Present"),
+      severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()
+    ),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+      selector_b: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["VariantNotFound"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking())
+    ),
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: outcome_no_present_source)),
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(
+      class_filter: gunbc.instruments.multi_module_compile_fixture.class_is("VariantNotFound"),
+      subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_contains("Present"),
+      severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()
+    ),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+      k: 1,
+      measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
+    )
+  ])
+}
+
+test fn a_user_coproduct_named_Optional_keeps_its_own_Present_and_Absent() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: positive_control_manifest(module_path: "probe/user_optional_named.dag", content: user_optional_named_source)),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: user_optional_named_source)),
+      emitted_file: "src/probe_user_optional_named.rs",
+      includes: ["pub enum Optional<T>", "pub fn k(o: Optional<i64>) -> i64"],
+      excludes: ["compile_error!", "unreachable!"]
     )
   ])
 }
