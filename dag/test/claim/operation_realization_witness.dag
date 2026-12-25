@@ -193,11 +193,11 @@ fn fru_capture_text() -> String {
 }
 
 test fn the_fru_fixture_is_the_committed_capture_byte_for_byte() -> Bool {
-  ipmitool_fru_print_0_mt_collins == fru_capture_text()
+  extdeps.bmc.ipmitool_observed_output.ipmitool_fru_print_0_mt_collins == fru_capture_text()
 }
 
 test fn the_fru_fixture_digest_is_the_cited_sha() -> Bool {
-  std.content_hash.sha256_digest_wire_form(digest: extdeps.crypto.sha2.sha256_computed_digest(message: std.bytes.bytes_octets(b: std.bytes.utf8_encode_bytes(s: ipmitool_fru_print_0_mt_collins))))
+  std.content_hash.sha256_digest_wire_form(digest: extdeps.crypto.sha2.sha256_computed_digest(message: std.bytes.bytes_octets(b: std.bytes.utf8_encode_bytes(s: extdeps.bmc.ipmitool_observed_output.ipmitool_fru_print_0_mt_collins))))
     == "sha256:e3db166444d26c8a1a6ec44a398adc229f3b88b50e21c016aa8f5daf80dc3031" as std.types.NonEmptyStr
 }
 
@@ -220,7 +220,7 @@ test fn a_bound_fru_print_zero_answers_the_committed_capture() -> Bool {
     subject: fn(_scope) { fru_print_0() }
   ) {
     v2.std.witness_evaluation.WitnessReturned { value, route } =>
-      value == ipmitool_fru_print_0_mt_collins
+      value == extdeps.bmc.ipmitool_observed_output.ipmitool_fru_print_0_mt_collins
         && route_operations(route: route) == ["FruPrint"]
         && match route.first() {
           std.optional.Present { value: r } => match r.outcome { v2.std.operation_realization.DispatchObserved { observation: _ } => r.realization == (realization_identity as String) _ => false }
