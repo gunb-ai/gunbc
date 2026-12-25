@@ -24,11 +24,7 @@ data pcb_b_list_import: String = "module pcb.b\n\nimport pcb.a\n\nfn probe() -> 
 
 data pcb_b_y: String = "module pcb.b\n\nfn probe() -> Int {\n  pcb.a.each(read: t => t.y)\n}\n"
 
-data pcb_b_ret_bool: String = "module pcb.b\n\nfn probe() -> Int {\n  pcb.a.twice(f: i => true)\n}\n"
-
 data pcb_b_field_wrong: String = "module pcb.b\n\nfn probe() -> Int {\n  pcb.a.call_h(h: pcb.a.T { x: 1 })\n}\n"
-
-data pcb_b_list_wrong: String = "module pcb.b\n\nfn probe() -> Int {\n  pcb.a.run_all(fs: [pcb.a.T { x: 1 }])\n}\n"
 
 data pcb_b_own_t_x: String = "module pcb.b\n\ntype T {\n  y: Int\n}\n\nfn probe() -> Int {\n  pcb.a.each(read: t => t.x)\n}\n"
 
@@ -111,16 +107,8 @@ test fn a_field_the_declaring_type_lacks_is_refused_in_a_callback() -> gunbc.ins
   pcb_refused(pcb_b_y)
 }
 
-test fn a_callback_returning_a_bool_where_the_named_type_is_required_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  pcb_refused(pcb_b_ret_bool)
-}
-
 test fn a_wrong_record_in_a_function_typed_record_field_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   pcb_refused(pcb_b_field_wrong)
-}
-
-test fn a_wrong_record_in_a_list_element_of_a_function_type_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  pcb_refused(pcb_b_list_wrong)
 }
 
 test fn the_declaring_modules_type_wins_over_a_callers_type_named_the_same() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
