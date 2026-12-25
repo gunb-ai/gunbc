@@ -7,6 +7,68 @@ data w_mark: String = "cut answer | "
 data w_first_refusal: String = "Refusal: cut-answer-first-refusal"
 data w_deep_refusal: String = "Refusal: cut-answer-deep-refusal"
 data w_summary_shape: String = "0 claims: 0 HELD, 2 did not hold"
+data w_hex64: String = "0000000000000000000000000000000000000000000000000000000000000000"
+data w_ten_lines: String = "l01\nl02\nl03\nl04\nl05\nl06\nl07\nl08\nl09\nl10"
+data w_gap_zero: String = "cut answer | 0 code points between the excerpts; an unknown number of bytes beyond the cut was never received"
+
+type w_effect_expectation
+  = ExpectSuccess
+  | ExpectFailure
+
+fn w_instance() -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
+  gunbc.roadmap.roadmap_dashboard_instance.isolated_dashboard_instance(
+    deployment: gunbc.deployment_risk.deployment_id(name: "any" as std.types.NonEmptyStr),
+    instance_id: "cut-answer" as std.types.NonEmptyStr,
+    stage: gunbc.roadmap.roadmap_deployment_stage.Dev,
+    layout: gunbc.host.host_layout.srv1_host_layout(),
+    root: "/any/cut-answer/dir" as std.types.FilePath,
+    serve_function: "roadmap_serve_handle_srv1_lab" as std.types.NonEmptyStr,
+    listen_port: 18097,
+    source_anchor_ref: "refs/heads/main" as std.types.NonEmptyStr,
+    actuation: gunbc.roadmap.roadmap_dashboard_instance.DashboardActuating,
+    actuator_host: gunbc.host.host_layout.srv1_host_layout().host_identity)
+}
+
+fn w_work() -> gunbc.compute.remote_build.RemoteBuildWork {
+  gunbc.compute.remote_build.RemoteBuildWork {
+    commit: extdeps.git.object_store.GitSha256ObjectId { digest: std.content_hash.Sha256Digest { hex: w_hex64 } },
+    source: gunbc.compute.remote_build.RemoteBuildSourceRef { id: "cut-answer-work" as std.types.NonEmptyStr },
+    isolation: gunbc.compute.remote_build.remote_build_shared_os_isolation,
+    operation: gunbc.compute.remote_build.RemoteCompileEntry { entry: "dag/test/claim/compute/cut_answer_report_subject.dag" as std.types.FilePath },
+  }
+}
+
+fn w_subject() -> gunbc.compute.work_request.WorkSubject {
+  gunbc.compute.work_request.WorkSubject {
+    manifest: std.content_hash.Sha256Digest { hex: w_hex64 },
+    provenance: gunbc.compute.work_request.WorktreeProvenance { path: "/any/cut-answer" },
+  }
+}
+
+fn w_member() -> gunbc.compute.restricted_compile_serve.RestrictedClaimRunMember {
+  gunbc.compute.restricted_compile_serve.RestrictedClaimRunMember {
+    entry: "dag/test/claim/compute/cut_answer_report_subject.dag",
+    op: gunbc.compute.work_request.RunClaims { entry: "dag/test/claim/compute/cut_answer_report_subject.dag", functions: "f" as std.types.NonEmptyStr, hermetic: true, window: none },
+    identity: "cut-answer-claims",
+    labels: ["cut-answer"],
+  }
+}
+
+fn w_report_of(reached: Int, bound: Int, text: String, head_bound: Int, last_bound: Int) -> String {
+  gunbc.compute.restricted_compile_serve.restricted_compile_cut_answer_report(reached: reached, bound: bound, text: text, head_bound: head_bound, last_bound: last_bound, read_failure: none)
+}
+
+fn w_answer_is_refused_with(report: String, response: gunbc.cli_wire.CliWireResponse) -> Bool {
+  match response {
+    gunbc.cli_wire.CliWirePrintable { bytes: bytes, exit: std.process.ExitFailure { code: code, reason: _ } } =>
+      code != 0
+        && std.algebra.string_contains(s: bytes, pattern: concat(w_mark, "head | l01"))
+        && std.algebra.string_contains(s: bytes, pattern: concat(w_mark, "last received | l10"))
+        && std.algebra.string_contains(s: bytes, pattern: "cut answer | 33 code points between the excerpts")
+    gunbc.cli_wire.CliWirePrintable { bytes: _, exit: std.process.ExitSuccess } => false
+    gunbc.cli_wire.CliWireUnprintable { cause: _ } => false
+  }
+}
 
 fn w_path(row: String) -> String {
   concat("/tmp/gunbc-cut-answer-", concat(row, ".answer"))
@@ -18,12 +80,16 @@ fn w_good_answer() -> String {
 }
 
 fn w_write(row: String, content: String) -> Bool {
-  extdeps.filesystem.filesystem_io.Filesystem.Write(path: w_path(row: row), content: content).success
+  extdeps.filesystem.filesystem_io.Filesystem.Write(path: w_path(row: row), content: content, expectation: ExpectSuccess).success
 }
 
 fn w_delete(row: String) -> Bool {
-  let _ = extdeps.filesystem.filesystem_io.Filesystem.Delete(path: w_path(row: row))
+  let _ = extdeps.filesystem.filesystem_io.Filesystem.Delete(path: w_path(row: row), expectation: ExpectSuccess)
   true
+}
+
+fn w_read_fails(row: String) -> Bool {
+  !extdeps.filesystem.filesystem_io.Filesystem.Read(path: w_path(row: row), expectation: ExpectFailure).success
 }
 
 fn w_is_over_bound(a: gunbc.compute.restricted_compile_serve.RestrictedCompileAnswer, bound: Int, reached: Int) -> Bool {
@@ -88,7 +154,7 @@ test fn a_cut_answer_exactly_at_its_bound_prints_the_received_text_once_with_a_z
         w_is_over_bound(a: reading, bound: string_length(s: good), reached: string_length(s: good))
           && std.algebra.string_contains(s: content, pattern: "printed once, whole")
           && std.algebra.string_contains(s: content, pattern: "cut answer | received | ")
-          && std.algebra.string_contains(s: content, pattern: "cut answer | 0 code points between the excerpts")
+          && std.algebra.string_contains(s: content, pattern: w_gap_zero)
           && w_every_line_begins_with_the_cut_answer_mark(report: content)
     })
 }
@@ -111,14 +177,14 @@ test fn one_byte_over_the_bound_is_reported_only_by_the_pure_reading_because_the
 
 test fn a_realistic_answer_of_a_hundred_fifteen_compiling_lines_keeps_its_first_refusal_line_in_the_head() -> Bool {
   let body = join(w_compiling_lines(remaining: 115, width: 60), "\n")
-  let text = concat(concat(concat(body, "\n"), concat(w_first_refusal, "\n")), w_pad_until(target: 30000, current: "padding line\n"))
+  let text = concat(concat(concat(body, "\n"), concat(w_first_refusal, "\n")), w_pad_until(target: 2000, current: "padding line\n"))
   let report = w_report(text: text, head_bound: gunbc.compute.restricted_compile_serve.restricted_compile_cut_answer_head_bytes, last_bound: gunbc.compute.restricted_compile_serve.restricted_compile_cut_answer_last_received_bytes)
   std.algebra.string_contains(s: report, pattern: concat("cut answer | head | ", w_first_refusal))
     && std.algebra.string_contains(s: report, pattern: "cut answer | last received | padding line")
     && w_every_line_begins_with_the_cut_answer_mark(report: report)
 }
 
-test fn a_refusal_line_beyond_both_excerpts_is_reported_and_not_invented() -> Bool {
+test fn a_refusal_line_beyond_both_excerpts_is_received_yet_left_out_of_the_excerpts() -> Bool {
   let front = w_pad_until(target: 32000, current: "Compiling cut-answer-front-crate\n")
   let text = concat(concat(concat(front, "\n"), concat(w_deep_refusal, "\n")), w_pad_until(target: 8000, current: "padding line\n"))
   let report = w_report(text: text, head_bound: gunbc.compute.restricted_compile_serve.restricted_compile_cut_answer_head_bytes, last_bound: gunbc.compute.restricted_compile_serve.restricted_compile_cut_answer_last_received_bytes)
@@ -132,14 +198,55 @@ test fn a_cut_answer_whose_last_line_says_zero_did_not_hold_never_reads_as_a_rec
   let text = concat(w_pad_until(target: 6000, current: "Compiling cut-answer-crate-summary\n"), concat(w_summary_shape, "\n"))
   let report = w_report(text: text, head_bound: 96, last_bound: 96)
   std.algebra.string_contains(s: report, pattern: concat("cut answer | last received | ", w_summary_shape))
+    && (split(s: report, delimiter: "\n") |> all(line => !starts_with(s: line, prefix: "0 claims:")))
     && w_every_line_begins_with_the_cut_answer_mark(report: report)
+}
+
+test fn an_exact_fit_at_the_bound_including_its_newline_reports_every_received_line_once() -> Bool {
+  w_report_of(reached: 7, bound: 7, text: "ab\ncd\n", head_bound: 2, last_bound: 4)
+    == "cut answer | the answer reached its output bound of 7 bytes at 7 bytes; the bytes past the bound were never received; below are the first bytes received and the last bytes received before the cut, each bounded; the last line of the last bytes received may be cut off by the bound\ncut answer | the head and last-received bounds cover everything received; it is printed once, whole:\ncut answer | received | ab\ncut answer | received | cd\ncut answer | received | \ncut answer | 0 code points between the excerpts; an unknown number of bytes beyond the cut was never received"
+}
+
+test fn one_code_point_more_than_the_exact_fit_leaves_one_real_gap_with_its_exact_number() -> Bool {
+  w_report_of(reached: 8, bound: 8, text: "ab\ncd\nx", head_bound: 2, last_bound: 4)
+    == "cut answer | the answer reached its output bound of 8 bytes at 8 bytes; the bytes past the bound were never received; below are the first bytes received and the last bytes received before the cut, each bounded; the last line of the last bytes received may be cut off by the bound\ncut answer | first bytes received, whole lines up to the head bound:\ncut answer | head | ab\ncut answer | last bytes received before the cut, from the last-received bound, its last line may be cut off by the bound:\ncut answer | last received | cd\ncut answer | last received | x\ncut answer | 1 code points between the excerpts; an unknown number of bytes beyond the cut was never received"
+}
+
+test fn a_real_gap_between_the_excerpts_is_reported_with_its_exact_number() -> Bool {
+  w_report_of(reached: 40, bound: 40, text: w_ten_lines, head_bound: 4, last_bound: 4)
+    == "cut answer | the answer reached its output bound of 40 bytes at 40 bytes; the bytes past the bound were never received; below are the first bytes received and the last bytes received before the cut, each bounded; the last line of the last bytes received may be cut off by the bound\ncut answer | first bytes received, whole lines up to the head bound:\ncut answer | head | l01\ncut answer | last bytes received before the cut, from the last-received bound, its last line may be cut off by the bound:\ncut answer | last received | l10\ncut answer | 33 code points between the excerpts; an unknown number of bytes beyond the cut was never received"
+}
+
+test fn the_over_bound_entry_report_reaches_the_answer_text_with_the_refusal_verdict() -> Bool {
+  let report = w_report_of(reached: 40, bound: 40, text: w_ten_lines, head_bound: 4, last_bound: 4)
+  w_answer_is_refused_with(
+    report: report,
+    response: gunbc.compute.restricted_compile_serve.restricted_compile_build_answer(
+      instance: w_instance(),
+      work: w_work(),
+      ending: gunbc.compute.restricted_compile_serve.RestrictedCompileBuildFailed { document: "cut-answer-entry-document", output: report }))
+}
+
+test fn the_over_bound_claims_report_reaches_the_answer_text_with_the_refusal_verdict() -> Bool {
+  let report = w_report_of(reached: 40, bound: 40, text: w_ten_lines, head_bound: 4, last_bound: 4)
+  let refused = gunbc.compute.restricted_compile_serve.restricted_claim_module_refused(
+    subject: w_subject(),
+    compiler: gunbc.compute.restricted_compile_serve.CompilerUnnamed,
+    member: w_member(),
+    cause: _ => gunbc.compute.work_request.UnitAnswerOverOutputBound { bound: 40, reached: 80 })
+  w_answer_is_refused_with(
+    report: report,
+    response: gunbc.compute.restricted_compile_serve.restricted_compile_build_answer(
+      instance: w_instance(),
+      work: w_work(),
+      ending: gunbc.compute.restricted_compile_serve.RestrictedClaimsSettled { modules: [refused], output: report }))
 }
 
 test fn half_a_multi_byte_character_at_the_cut_is_reported_as_a_read_failure_and_shows_no_excerpt() -> Bool {
   w_write(row: "half-character", content: "aaa\u{e9}\nRefusal: cut-answer-half\n")
     && (match gunbc.compute.compute_exec.compute_exec(program: "/usr/bin/truncate", workdir: "/tmp", args: ["-s", "4", w_path(row: "half-character")]) {
       gunbc.compute.compute_exec.ComputeExecOk { stdout: _, stderr: _ } =>
-        !extdeps.filesystem.filesystem_io.Filesystem.Read(path: w_path(row: "half-character")).success
+        w_read_fails(row: "half-character")
           && (match gunbc.compute.restricted_compile_serve.restricted_compile_answer_read(answer: w_path(row: "half-character"), size: std.optional.Present { value: 4 }, bound: 3) {
             gunbc.compute.restricted_compile_serve.RestrictedCompileAnswerRead { reading: reading, content: content } =>
               w_is_over_bound(a: reading, bound: 3, reached: 4)
@@ -153,7 +260,7 @@ test fn half_a_multi_byte_character_at_the_cut_is_reported_as_a_read_failure_and
 
 test fn an_over_bound_answer_that_cannot_be_read_says_so_and_invents_no_excerpt() -> Bool {
   w_delete(row: "unreadable")
-    && !extdeps.filesystem.filesystem_io.Filesystem.Read(path: w_path(row: "unreadable")).success
+    && w_read_fails(row: "unreadable")
     && (match gunbc.compute.restricted_compile_serve.restricted_compile_answer_read(answer: w_path(row: "unreadable"), size: std.optional.Present { value: 100 }, bound: 3) {
       gunbc.compute.restricted_compile_serve.RestrictedCompileAnswerRead { reading: reading, content: content } =>
         w_is_over_bound(a: reading, bound: 3, reached: 100)
@@ -165,7 +272,7 @@ test fn an_over_bound_answer_that_cannot_be_read_says_so_and_invents_no_excerpt(
 
 test fn an_unreadable_answer_below_its_bound_keeps_the_no_result_reason_and_an_empty_content() -> Bool {
   w_delete(row: "below-unreadable")
-    && !extdeps.filesystem.filesystem_io.Filesystem.Read(path: w_path(row: "below-unreadable")).success
+    && w_read_fails(row: "below-unreadable")
     && (match gunbc.compute.restricted_compile_serve.restricted_compile_answer_read(answer: w_path(row: "below-unreadable"), size: std.optional.Present { value: 2 }, bound: 16) {
       gunbc.compute.restricted_compile_serve.RestrictedCompileAnswerRead { reading: reading, content: content } => w_is_no_result(a: reading) && content == ""
     })
@@ -200,6 +307,7 @@ test fn every_line_of_a_cut_answer_report_begins_at_its_beginning_with_the_cut_a
   let text = concat("aaa\u{e9}\n", concat(w_summary_shape, "\n"))
   w_every_line_begins_with_the_cut_answer_mark(report: w_report(text: text, head_bound: 4, last_bound: 4))
     && w_every_line_begins_with_the_cut_answer_mark(report: w_report(text: text, head_bound: 2000, last_bound: 2000))
+    && w_every_line_begins_with_the_cut_answer_mark(report: w_report_of(reached: 40, bound: 40, text: w_ten_lines, head_bound: 4, last_bound: 4))
     && w_every_line_begins_with_the_cut_answer_mark(report: gunbc.compute.restricted_compile_serve.restricted_compile_cut_answer_report(reached: 9, bound: 3, text: "", head_bound: 4, last_bound: 4, read_failure: std.optional.optional_present(value: "input/output error")))
     && w_every_line_begins_with_the_cut_answer_mark(report: gunbc.compute.restricted_compile_serve.restricted_compile_cut_answer_report(reached: 9, bound: 3, text: "", head_bound: 4, last_bound: 4, read_failure: none))
 }

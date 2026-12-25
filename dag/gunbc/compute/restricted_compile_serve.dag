@@ -1303,6 +1303,18 @@ fn restricted_claim_module_refused(subject: gunbc.compute.work_request.WorkSubje
   RestrictedClaimModuleResult { entry: member.entry, result: gunbc.compute.work_provider_local.ProvideFresh { outcome: outcome, document: restricted_compile_outcome_wire(o: outcome, subject: subject, compiler: compiler, op: member.op), host_record: gunbc.compute.work_provider_local.HostRecordWritten }, verdicts: [], consumption: "" }
 }
 
+fn restricted_compile_run_over_bound(run: RestrictedCompileRun, transfer: RestrictedCompileTransfer, unit: std.types.NonEmptyStr?, bound: Int, reached: Int, detail: String, report: String) -> RestrictedCompileBuilt {
+  let over = gunbc.compute.work_request.UnitAnswerOverOutputBound { bound: bound, reached: reached }
+  match run {
+    RestrictedCompileEntryRun { entry: _, subject, op, identity, request: _, compiler } =>
+      RestrictedCompileBuilt { transfer: transfer, unit: unit, ending: RestrictedCompileBuildFailed { document: restricted_compile_outcome_wire(o: gunbc.compute.work_request.WorkRefusedByInfrastructure { identity: identity, cause: over }, subject: subject, compiler: compiler, op: op), output: report }, consumption: concat("no result: ", detail) }
+    RestrictedDeclaredRun { row: _, subject, op, identity, request: _ } =>
+      RestrictedCompileBuilt { transfer: transfer, unit: unit, ending: RestrictedCompileBuildFailed { document: restricted_compile_outcome_wire(o: gunbc.compute.work_request.WorkRefusedByInfrastructure { identity: identity, cause: over }, subject: subject, compiler: CompilerUnnamed, op: op), output: report }, consumption: concat("no result: ", detail) }
+    RestrictedClaimRunSet { subject, toolchain: _, identity: _, members, attached, compiler } =>
+      RestrictedCompileBuilt { transfer: transfer, unit: unit, ending: RestrictedClaimsSettled { modules: concat(attached, map(members, m => restricted_claim_module_refused(subject: subject, compiler: compiler, member: m, cause: _ => over))), output: report }, consumption: concat("no result: ", detail) }
+  }
+}
+
 fn restricted_compile_run_unprepared(run: RestrictedCompileRun, detail: String) -> RestrictedCompileBuilt {
   restricted_compile_run_infrastructure(run: run, transfer: TransferNeverLaunched, unit: none, cause: _ => gunbc.compute.work_request.CheckoutUnavailable { detail: detail }, detail: detail)
 }
@@ -1518,7 +1530,7 @@ fn restricted_compile_answer_excerpt_line(prefix: String, line: String) -> Strin
 }
 
 fn restricted_compile_cut_answer_report(reached: Int, bound: Int, text: String, head_bound: Int, last_bound: Int, read_failure: String?) -> String {
-  let header = join(["cut answer | the answer reached its output bound of ", to_string(value: bound), " bytes at ", to_string(value: reached), " bytes; what followed the cut was never received"], "")
+  let header = join(["cut answer | the answer reached its output bound of ", to_string(value: bound), " bytes at ", to_string(value: reached), " bytes; the bytes past the bound were never received; below are the first bytes received and the last bytes received before the cut, each bounded; the last line of the last bytes received may be cut off by the bound"], "")
   match read_failure {
     std.optional.Present { value: why } =>
       join(concat(concat([header, "cut answer | the received bytes could not be read as text, the error follows in full, every line marked:"], map(split(s: why, delimiter: "\n"), l => restricted_compile_answer_excerpt_line(prefix: "read failure", line: l))), ["cut answer | no excerpt is shown"]), "\n")
@@ -1528,15 +1540,15 @@ fn restricted_compile_cut_answer_report(reached: Int, bound: Int, text: String, 
       } else {
         let head = restricted_compile_answer_head_excerpt(text: text, head_bound: head_bound)
         let last = restricted_compile_answer_last_received_excerpt(text: text, last_bound: last_bound)
-        let overlap = string_length(s: head) + string_length(s: last) >= string_length(s: text)
-        let gap_line = join(["cut answer | ", if overlap { "0" } else { to_string(value: string_length(s: text) - string_length(s: head) - string_length(s: last)) }, " code points between the excerpts; an unknown number of bytes beyond the cut was never received"], "")
-        if overlap {
+        if string_length(s: text) <= head_bound + last_bound {
           let whole_lines = map(split(s: text, delimiter: "\n"), l => restricted_compile_answer_excerpt_line(prefix: "received", line: l))
-          join(concat([header, "cut answer | the head and last-received bounds cover everything received; it is printed once, whole:"], concat(whole_lines, [gap_line])), "\n")
+          join(concat([header, "cut answer | the head and last-received bounds cover everything received; it is printed once, whole:"], concat(whole_lines, ["cut answer | 0 code points between the excerpts; an unknown number of bytes beyond the cut was never received"])), "\n")
         } else {
+          let gap = string_length(s: text) - string_length(s: head) - string_length(s: last)
+          let gap_line = join(["cut answer | ", to_string(value: gap), " code points between the excerpts; an unknown number of bytes beyond the cut was never received"], "")
           let head_lines = if string_length(s: head) == 0 { [restricted_compile_answer_excerpt_line(prefix: "head", line: "the head bound holds no complete received line")] } else { map(split(s: head, delimiter: "\n"), l => restricted_compile_answer_excerpt_line(prefix: "head", line: l)) }
           let last_lines = if string_length(s: last) == 0 { [restricted_compile_answer_excerpt_line(prefix: "last received", line: "the last-received bound holds no complete received line")] } else { map(split(s: last, delimiter: "\n"), l => restricted_compile_answer_excerpt_line(prefix: "last received", line: l)) }
-          join(concat([header, "cut answer | first bytes received, whole lines up to the head bound:"], concat(head_lines, concat(["cut answer | last bytes received before the cut, whole lines from the last-received bound:"], concat(last_lines, [gap_line])))), "\n")
+          join(concat([header, "cut answer | first bytes received, whole lines up to the head bound:"], concat(head_lines, concat(["cut answer | last bytes received before the cut, from the last-received bound, its last line may be cut off by the bound:"], concat(last_lines, [gap_line])))), "\n")
         }
       }
   }
@@ -1589,7 +1601,7 @@ fn restricted_compile_transfer(instance: gunbc.roadmap.roadmap_dashboard_instanc
           match reading {
             RestrictedCompileNoResult { reason } => restricted_compile_run_infrastructure(run: run, transfer: transfer, unit: build_unit, cause: _ => gunbc.compute.work_request.UnitEndingUnclassifiable { exit_code: exchange.exit_code, cause: concat("the transfer returned no ending of the build unit: ", reason) }, detail: reason)
             RestrictedCompileAnswerOverBound { bound, reached } =>
-              restricted_compile_run_infrastructure(run: run, transfer: transfer, unit: build_unit, cause: _ => gunbc.compute.work_request.UnitAnswerOverOutputBound { bound: bound, reached: reached }, detail: join(["the answer reached its output bound of ", to_string(value: bound), " bytes at ", to_string(value: reached), " bytes; ", answered.content], ""))
+              restricted_compile_run_over_bound(run: run, transfer: transfer, unit: build_unit, bound: bound, reached: reached, detail: join(["the answer reached its output bound of ", to_string(value: bound), " bytes at ", to_string(value: reached), " bytes"], ""), report: answered.content)
             RestrictedCompileStartRefused { step, detail } =>
               RestrictedCompileBuilt { transfer: transfer, unit: build_unit, ending: RestrictedCompileBuildRefusedAtStart { step: step, detail: detail }, consumption: concat("no result: the unit stopped at start step ", step) }
             RestrictedCompileAnswered { invocation, body, ending, memory } => {
@@ -2633,7 +2645,7 @@ fn restricted_compile_compiler_answered(run: RestrictedCompileRun, exchange: Res
         std.optional.Absent => RestrictedCompilerNotBuilt { built: restricted_compile_run_infrastructure(run: run, transfer: transfer, unit: build_unit, cause: _ => gunbc.compute.work_request.UnitEndingUnclassifiable { exit_code: exchange.exit_code, cause: "the compiler build's answer size could not be read" }, detail: "the compiler build's answer size could not be read") }
         std.optional.Present { value: size } =>
           if !restricted_compile_answer_within_bound(size_bytes: size, bound: bound) {
-            RestrictedCompilerNotBuilt { built: restricted_compile_run_infrastructure(run: run, transfer: transfer, unit: build_unit, cause: _ => gunbc.compute.work_request.UnitAnswerOverOutputBound { bound: bound, reached: size }, detail: join(["the compiler build's answer reached its output bound of ", to_string(value: bound), " bytes; ", restricted_compile_answer_read(answer: answer, size: std.optional.Present { value: size }, bound: bound).content], "")) }
+            RestrictedCompilerNotBuilt { built: restricted_compile_run_over_bound(run: run, transfer: transfer, unit: build_unit, bound: bound, reached: size, detail: join(["the compiler build's answer reached its output bound of ", to_string(value: bound), " bytes at ", to_string(value: size), " bytes"], ""), report: restricted_compile_answer_read(answer: answer, size: std.optional.Present { value: size }, bound: bound).content) }
           } else {
             match restricted_compile_compiler_answer_split(scratch: scratch, answer: answer, answer_size: size, built: gunbc.compute.restricted_compile_units.restricted_compile_built_gunbc()) {
               RestrictedCompilerAnswerUnsplit { reason } =>
@@ -2649,7 +2661,7 @@ fn restricted_compile_compiler_answered(run: RestrictedCompileRun, exchange: Res
 fn restricted_compile_compiler_read_text(run: RestrictedCompileRun, transfer: RestrictedCompileTransfer, build_unit: std.types.NonEmptyStr?, text: String, size: Int, bound: Int, frame: RestrictedCompilerFrame?, staged: String, scratch: String, limits: gunbc.compute.restricted_compile_capacity.RestrictedCompileLimits, time: RestrictedUnitTimeGrant, environment: RestrictedCompileEnvironmentStanding, subject: gunbc.compute.work_request.WorkSubject, build_manifest: std.content_hash.Sha256Digest, store: gunbc.compute.work_provider_local.ComputeStore, request: std.materialization_provider.ArtifactRequest, identity: String, exit_code: Int) -> RestrictedCompilerBuild {
   match restricted_compile_answer_reading(text: text, size_bytes: size, bound: bound) {
     RestrictedCompileNoResult { reason } => RestrictedCompilerNotBuilt { built: restricted_compile_run_infrastructure(run: run, transfer: transfer, unit: build_unit, cause: _ => gunbc.compute.work_request.UnitEndingUnclassifiable { exit_code: exit_code, cause: concat("the compiler build returned no ending of its unit: ", reason) }, detail: reason) }
-    RestrictedCompileAnswerOverBound { bound: b, reached } => RestrictedCompilerNotBuilt { built: restricted_compile_run_infrastructure(run: run, transfer: transfer, unit: build_unit, cause: _ => gunbc.compute.work_request.UnitAnswerOverOutputBound { bound: b, reached: reached }, detail: "the compiler build's answer reached its output bound") }
+    RestrictedCompileAnswerOverBound { bound: b, reached } => RestrictedCompilerNotBuilt { built: restricted_compile_run_over_bound(run: run, transfer: transfer, unit: build_unit, bound: b, reached: reached, detail: join(["the compiler build's answer reached its output bound of ", to_string(value: b), " bytes at ", to_string(value: reached), " bytes"], ""), report: restricted_compile_cut_answer_report(reached: reached, bound: b, text: text, head_bound: restricted_compile_cut_answer_head_bytes, last_bound: restricted_compile_cut_answer_last_received_bytes, read_failure: none)) }
     RestrictedCompileStartRefused { step, detail } => RestrictedCompilerNotBuilt { built: RestrictedCompileBuilt { transfer: transfer, unit: build_unit, ending: RestrictedCompileBuildRefusedAtStart { step: step, detail: detail }, consumption: concat("no result: the compiler build unit stopped at start step ", step) } }
     RestrictedCompileAnswered { invocation, body, ending, memory } => {
       let consumption = join(["compiler build ", identity, " invocation ", invocation, " ended ", restricted_unit_ending_wire(ending: ending)], "")
