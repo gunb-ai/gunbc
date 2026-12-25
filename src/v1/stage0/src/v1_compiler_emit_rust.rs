@@ -4497,6 +4497,20 @@ pub fn coproduct_decl_ref_decl_name(
     }
 }
 
+pub fn coproduct_decl_ref_module_path(
+    body: Rc<Node>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Option<String> {
+    match field_value_by_name(body, "coproduct".to_string(), source_indices.clone()) {
+        Some(decl_ref_node) => record_string_field(
+            decl_ref_node.clone(),
+            "module_path".to_string(),
+            source_indices.clone(),
+        ),
+        std::option::Option::None => std::option::Option::None,
+    }
+}
+
 pub fn optional_string_record_field(
     record: Rc<Node>,
     field_name: String,
@@ -5006,14 +5020,18 @@ pub fn variant_encoding_is_string_variant(
 
 pub fn coproduct_wire_contract_targets(
     contract_item: Rc<Node>,
+    declaring_module: String,
     coproduct_name: String,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> bool {
     match contract_item.body.clone() {
-        Some(body) => match coproduct_decl_ref_decl_name(body.clone(), source_indices) {
-            Some(target_name) => (target_name.clone() == coproduct_name.clone()),
-            std::option::Option::None => false,
-        },
+        Some(body) => {
+            ((coproduct_decl_ref_decl_name(body.clone(), source_indices.clone()).as_deref()
+                == Some(coproduct_name.clone()).as_deref())
+                && (coproduct_decl_ref_module_path(body.clone(), source_indices.clone())
+                    .as_deref()
+                    == Some(declaring_module.clone()).as_deref()))
+        }
         std::option::Option::None => false,
     }
 }
@@ -5152,13 +5170,14 @@ pub fn is_coproduct_wire_contract_row(
 
 pub fn emit_coproduct_wire_contract_target_validation(
     contract_item: Rc<Node>,
+    declaring_module: String,
     local_coproduct_names: Rc<Vec<String>>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> String {
     match contract_item.body.clone() {
-        Some(body) => match coproduct_decl_ref_decl_name(body.clone(), source_indices) {
+        Some(body) => match coproduct_decl_ref_decl_name(body.clone(), source_indices.clone()) {
             Some(target_name) => {
-                if {
+                if ({
                     let mut __found = false;
                     for name in local_coproduct_names.iter().cloned() {
                         if (name.clone() == target_name.clone()) {
@@ -5167,7 +5186,10 @@ pub fn emit_coproduct_wire_contract_target_validation(
                         }
                     }
                     __found
-                } {
+                } && (coproduct_decl_ref_module_path(body.clone(), source_indices.clone())
+                    .as_deref()
+                    == Some(declaring_module.clone()).as_deref()))
+                {
                     "".to_string()
                 } else {
                     emit_rust_compile_error_item(v1_rt::concat(
@@ -5210,7 +5232,7 @@ pub fn typed_coproduct_wire_rows(
 }
 
 pub fn emit_coproduct_wire_contract_validations(
-    typed_rows: Rc<Vec<Rc<Node>>>,
+    wire: Rc<CoproductWireContext>,
     local_coproduct_names: Rc<Vec<String>>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> String {
@@ -5221,9 +5243,10 @@ pub fn emit_coproduct_wire_contract_validations(
             let mut __result = Vec::new();
             for text in Rc::new({
                 let mut __result = Vec::new();
-                for item in typed_rows.iter().cloned() {
+                for item in wire.typed_rows.clone().iter().cloned() {
                     __result.push(emit_coproduct_wire_contract_target_validation(
                         item.clone(),
+                        wire.declaring_module.clone(),
                         local_coproduct_names.clone(),
                         source_indices.clone(),
                     ));
@@ -5246,15 +5269,16 @@ pub fn emit_coproduct_wire_contract_validations(
 pub fn resolve_local_coproduct_wire_policy(
     coproduct_name: String,
     all_unit_variants: bool,
-    typed_rows: Rc<Vec<Rc<Node>>>,
+    wire: Rc<CoproductWireContext>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Option<Rc<RustEnumWireSerde>> {
     {
         let contracts = Rc::new({
             let mut __result = Vec::new();
-            for item in typed_rows.iter().cloned() {
+            for item in wire.typed_rows.clone().iter().cloned() {
                 if coproduct_wire_contract_targets(
                     item.clone(),
+                    wire.declaring_module.clone(),
                     coproduct_name.clone(),
                     source_indices.clone(),
                 ) {
@@ -5306,9 +5330,7 @@ pub fn resolve_local_coproduct_wire_policy(
 pub fn resolve_emission_coproduct_wire_policy(
     coproduct_name: String,
     item: Rc<Node>,
-    typed_rows: Rc<Vec<Rc<Node>>>,
-    wire_contract_item: Option<Rc<Node>>,
-    scoped_data_items: Rc<HashMap<String, Rc<Vec<Rc<Node>>>>>,
+    wire: Rc<CoproductWireContext>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<RustEnumWireSerde> {
     {
@@ -5325,17 +5347,17 @@ pub fn resolve_emission_coproduct_wire_policy(
         match resolve_local_coproduct_wire_policy(
             coproduct_name,
             all_unit_variants.clone(),
-            typed_rows,
+            wire.clone(),
             source_indices.clone(),
         ) {
             Some(local_policy) => local_policy.clone(),
             std::option::Option::None => {
                 if all_unit_variants.clone() {
-                    match wire_contract_item.clone() {
+                    match wire.contract.clone() {
                         Some(_) => resolve_wire_serde_policy_for_coproduct(
-                            wire_contract_item.clone(),
+                            wire.contract.clone(),
                             source_indices.clone(),
-                            scoped_data_items,
+                            wire.scoped_data.clone(),
                         ),
                         std::option::Option::None => rust_tagged_object_policy(),
                     }
@@ -5476,6 +5498,7 @@ pub fn insert_data_variant_spelling(
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct CoproductWireContext {
+    pub declaring_module: String,
     pub items: Rc<Vec<Rc<crate::v1_std_core::Node>>>,
     pub typed_rows: Rc<Vec<Rc<crate::v1_std_core::Node>>>,
     pub imports: Rc<Vec<Rc<crate::v1_std_core::Node>>>,
@@ -5535,6 +5558,7 @@ pub fn coproduct_wire_context(
         .first()
         .cloned();
         Rc::new(CoproductWireContext {
+            declaring_module: module_name.clone(),
             items: wire_items.clone(),
             typed_rows: typed_rows.clone(),
             imports: v1_rt::concat(local_imports.clone(), contracts_imports.clone()),
@@ -5582,9 +5606,7 @@ pub fn build_data_variant_wire_spellings(
                     let policy = resolve_emission_coproduct_wire_policy(
                         coproduct_name.clone(),
                         item.clone(),
-                        wire.typed_rows.clone(),
-                        wire.contract.clone(),
-                        wire.scoped_data.clone(),
+                        wire.clone(),
                         si.clone(),
                     );
                     item.children.clone().iter().cloned().fold(
@@ -12573,7 +12595,7 @@ pub fn emit_module_full(
             __result
         });
         let coproduct_wire_contract_validations = emit_coproduct_wire_contract_validations(
-            wire.typed_rows.clone(),
+            wire.clone(),
             local_coproduct_names,
             scope.type_env.source_indices.clone(),
         );
@@ -17705,9 +17727,7 @@ pub fn emit_typed_item(
                                 shared_types.clone(),
                                 env.clone(),
                                 emit_info.clone(),
-                                wire.contract.clone(),
-                                wire.scoped_data.clone(),
-                                wire.typed_rows.clone(),
+                                wire.clone(),
                             ),
                         }
                     } else {
@@ -18484,9 +18504,7 @@ pub fn emit_type_def_from_connective(
     shared_types: Rc<SharedTypes>,
     env: Rc<TypeEnv>,
     emit_info: Rc<EmitGraphInfo>,
-    wire_contract_item: Option<Rc<Node>>,
-    data_items: Rc<HashMap<String, Rc<Vec<Rc<Node>>>>>,
-    typed_rows: Rc<Vec<Rc<Node>>>,
+    wire: Rc<CoproductWireContext>,
 ) -> String {
     {
         let item_text = crate::v1_compiler_infer_env::authored_name(env.clone(), item.clone());
@@ -18686,9 +18704,7 @@ pub fn emit_type_def_from_connective(
                             let serde_policy = resolve_emission_coproduct_wire_policy(
                                 item_text.clone(),
                                 item.clone(),
-                                typed_rows,
-                                wire_contract_item,
-                                data_items,
+                                wire,
                                 env.source_indices.clone(),
                             );
                             let rename_validations = variant_rename_validations_for_policy(
@@ -47202,10 +47218,17 @@ pub fn rust_rest_result_path() -> String {
         v1_rt::concat(
             "crate::".to_string(),
             crate::gunbc_rust_emitted_edge::module_to_filename(
-                "extdeps.transports.rest".to_string(),
+                crate::v1_compiler_infer::rest_result_carrier_declaration()
+                    .module_path
+                    .clone(),
             ),
         ),
-        "::RestResult".to_string(),
+        v1_rt::concat(
+            "::".to_string(),
+            crate::v1_compiler_infer::rest_result_carrier_declaration()
+                .decl_name
+                .clone(),
+        ),
     )
 }
 

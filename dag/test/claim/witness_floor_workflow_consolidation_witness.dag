@@ -174,34 +174,23 @@ test fn w_RED_the_pull_request_activity_set_excludes_closed() -> Bool {
   ) == 0
 }
 
-fn group_resolved_as(fx: gunbc.witness.witness_floor_workflow.WitnessFloorGroupFixture, expected: String) -> Bool {
-  match gunbc.witness.witness_floor_workflow.resolve_witness_floor_concurrency_group(fx: fx) {
-    gunbc.witness.witness_floor_workflow.WitnessFloorGroupResolved { group: g } => g == expected
-    gunbc.witness.witness_floor_workflow.WitnessFloorGroupRefused { cause: _ } => false
-  }
-}
-
-fn group_fx(event: String, inputs: std.types.List<gunbc.witness.witness_floor_workflow.DispatchInputBinding>) -> gunbc.witness.witness_floor_workflow.WitnessFloorGroupFixture {
-  gunbc.witness.witness_floor_workflow.WitnessFloorGroupFixture {
-    event: event,
-    sha: "mgsha",
-    run_id: "rid",
-    pull_request_number: "7",
-    github_ref: "refs/heads/main",
-    dispatch_inputs: inputs
+test fn w_emitted_workflow_runs_on_push_to_main() -> Bool {
+  match gunbc.witness.compiler_gate_workflow.expected_compiler_gate_yml() {
+    gunbc.witness.witness_floor_workflow.WitnessFloorGenerated { content: y } => string_contains(s: y, pattern: "\n  push:\n    branches: [main]\n")
+    gunbc.witness.witness_floor_workflow.WitnessFloorGenerationRefused { reason: _ } => false
   }
 }
 
 test fn w_concurrency_group_resolves_merge_group_to_mg_sha() -> Bool {
-  group_resolved_as(
-    fx: group_fx(event: extdeps.github.actions.github_event_name_merge_group, inputs: []),
+  test.claim.witness_floor_concurrency_group_witness.group_resolved_as(
+    fx: test.claim.witness_floor_concurrency_group_witness.group_fx(event: extdeps.github.actions.github_event_name_merge_group, inputs: []),
     expected: "witness-floor-mg-mgsha"
   )
 }
 
 test fn w_concurrency_group_resolves_heal_dispatch_to_heal_sha() -> Bool {
-  group_resolved_as(
-    fx: group_fx(
+  test.claim.witness_floor_concurrency_group_witness.group_resolved_as(
+    fx: test.claim.witness_floor_concurrency_group_witness.group_fx(
       event: extdeps.github.actions.github_event_name_workflow_dispatch,
       inputs: [gunbc.witness.witness_floor_workflow.DispatchInputBinding { name: gunbc.witness.witness_floor_workflow.ci_heal_expected_healed_sha_input_name, value: "healsha" }]
     ),
@@ -210,8 +199,8 @@ test fn w_concurrency_group_resolves_heal_dispatch_to_heal_sha() -> Bool {
 }
 
 test fn w_concurrency_group_resolves_empty_heal_input_to_run_id() -> Bool {
-  group_resolved_as(
-    fx: group_fx(
+  test.claim.witness_floor_concurrency_group_witness.group_resolved_as(
+    fx: test.claim.witness_floor_concurrency_group_witness.group_fx(
       event: extdeps.github.actions.github_event_name_workflow_dispatch,
       inputs: [gunbc.witness.witness_floor_workflow.DispatchInputBinding { name: gunbc.witness.witness_floor_workflow.ci_heal_expected_healed_sha_input_name, value: "" }]
     ),
@@ -220,36 +209,22 @@ test fn w_concurrency_group_resolves_empty_heal_input_to_run_id() -> Bool {
 }
 
 test fn w_concurrency_group_resolves_bare_dispatch_to_run_id() -> Bool {
-  group_resolved_as(
-    fx: group_fx(event: extdeps.github.actions.github_event_name_workflow_dispatch, inputs: []),
+  test.claim.witness_floor_concurrency_group_witness.group_resolved_as(
+    fx: test.claim.witness_floor_concurrency_group_witness.group_fx(event: extdeps.github.actions.github_event_name_workflow_dispatch, inputs: []),
     expected: "witness-floor-run-rid"
   )
 }
 
 test fn w_concurrency_group_resolves_pull_request_to_pr_number() -> Bool {
-  group_resolved_as(
-    fx: group_fx(event: extdeps.github.actions.github_event_name_pull_request, inputs: []),
+  test.claim.witness_floor_concurrency_group_witness.group_resolved_as(
+    fx: test.claim.witness_floor_concurrency_group_witness.group_fx(event: extdeps.github.actions.github_event_name_pull_request, inputs: []),
     expected: "witness-floor-pr-7"
   )
 }
 
-test fn w_concurrency_group_no_longer_groups_push_by_ref() -> Bool {
-  group_resolved_as(
-    fx: group_fx(event: extdeps.github.actions.github_event_name_push, inputs: []),
-    expected: "witness-floor-run-rid"
-  )
-}
-
-test fn w_emitted_workflow_runs_on_push_to_main() -> Bool {
-  match gunbc.witness.compiler_gate_workflow.expected_compiler_gate_yml() {
-    gunbc.witness.witness_floor_workflow.WitnessFloorGenerated { content: y } => string_contains(s: y, pattern: "\n  push:\n    branches: [main]\n")
-    gunbc.witness.witness_floor_workflow.WitnessFloorGenerationRefused { reason: _ } => false
-  }
-}
-
 test fn w_concurrency_group_push_is_not_grouped_as_a_pr() -> Bool {
-  !group_resolved_as(
-    fx: group_fx(event: extdeps.github.actions.github_event_name_push, inputs: []),
+  !test.claim.witness_floor_concurrency_group_witness.group_resolved_as(
+    fx: test.claim.witness_floor_concurrency_group_witness.group_fx(event: extdeps.github.actions.github_event_name_push, inputs: []),
     expected: "witness-floor-pr-7"
   )
 }
@@ -274,7 +249,7 @@ test fn w_emitted_group_expression_names_each_event_branch() -> Bool {
          )
        )
     && string_contains(s: s, pattern: concat("github.event_name == '", concat(extdeps.github.actions.github_event_name_pull_request, "' && format('pr-{0}', github.event.pull_request.number)")))
-    && !string_contains(s: s, pattern: extdeps.github.actions.github_event_name_push)
+    && string_contains(s: s, pattern: concat("github.event_name == '", concat(extdeps.github.actions.github_event_name_push, "' && github.repository == 'gunb-ai/gunbc' && github.ref == 'refs/heads/main' && format('ref-{0}', github.ref)")))
 }
 
 test fn w_RED_unmodeled_format_arity_and_base_ref_refuse() -> Bool {
@@ -284,6 +259,7 @@ test fn w_RED_unmodeled_format_arity_and_base_ref_refuse() -> Bool {
     run_id: "rid",
     pull_request_number: "7",
     github_ref: "refs/heads/main",
+    repository: "gunb-ai/gunbc",
     dispatch_inputs: []
   }
   let two_arg_format = extdeps.github.expressions.FunctionCall {
@@ -306,7 +282,7 @@ test fn w_RED_unmodeled_format_arity_and_base_ref_refuse() -> Bool {
       extdeps.github.expressions.ExpressionEvaluationRefused { cause: _ } => false
     }
     && match gunbc.witness.witness_floor_workflow.resolve_witness_floor_concurrency_group(fx: fx) {
-      gunbc.witness.witness_floor_workflow.WitnessFloorGroupResolved { group: g } => g == "witness-floor-run-rid"
+      gunbc.witness.witness_floor_workflow.WitnessFloorGroupResolved { group: g } => g == "witness-floor-ref-refs/heads/main"
       gunbc.witness.witness_floor_workflow.WitnessFloorGroupRefused { cause: _ } => false
     }
 }

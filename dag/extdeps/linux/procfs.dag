@@ -8,20 +8,6 @@ data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAutho
   }
 }
 
-type ProcfsPath
-  = ProcMeminfo
-  | ProcSelfStat
-  | ProcSelfStatus
-  | ProcSelfCgroup
-  | ProcNetUnix
-  | ProcNetTcp
-  | ProcNetTcp6
-  | ProcSwaps
-  | ProcSysKernelHostname
-  | ProcNetPnp
-  | ProcSelfMountinfo
-  | ProcUptime
-
 data procfs_stat_path: String = "/proc/stat"
 
 fn procfs_status_effective_uid(content: String) -> Int? {
@@ -49,36 +35,6 @@ fn procfs_status_supplementary_gids(content: String) -> std.types.List<Int>? {
     }
   })
 }
-
-fn procfs_path_literal(p: ProcfsPath) -> std.types.NonEmptyStr {
-  match p {
-    ProcMeminfo => "/proc/meminfo"
-    ProcSelfStat => "/proc/self/stat"
-    ProcSelfStatus => "/proc/self/status"
-    ProcSelfCgroup => "/proc/self/cgroup"
-    ProcNetUnix => "/proc/net/unix"
-    ProcNetTcp => "/proc/net/tcp"
-    ProcNetTcp6 => "/proc/net/tcp6"
-    ProcSwaps => "/proc/swaps"
-    ProcSysKernelHostname => "/proc/sys/kernel/hostname"
-    ProcNetPnp => "/proc/net/pnp"
-    ProcSelfMountinfo => "/proc/self/mountinfo"
-    ProcUptime => "/proc/uptime"
-  }
-}
-
-data procfs_paths_read_by_this_repository: std.types.List<ProcfsPath> = [
-  ProcMeminfo,
-  ProcSelfStat,
-  ProcSelfStatus,
-  ProcSelfCgroup,
-  ProcNetUnix,
-  ProcSwaps,
-  ProcSysKernelHostname,
-  ProcSelfMountinfo,
-  ProcNetPnp,
-  ProcUptime,
-]
 
 service linux.Procfs {
   operation ReadStat {
@@ -236,30 +192,30 @@ type ProcfsPathProvision
   | ProvidedWhenConfigured { option: std.types.NonEmptyStr }
   | ProvisionNotYetQualified
 
-fn procfs_path_provision(p: ProcfsPath) -> ProcfsPathProvision {
+fn procfs_path_provision(p: extdeps.linux.procfs_path.ProcfsPath) -> ProcfsPathProvision {
   match p {
-    ProcMeminfo => ProvisionNotYetQualified
-    ProcSelfStat => ProvisionNotYetQualified
-    ProcSelfStatus => ProvisionNotYetQualified
-    ProcSelfCgroup => ProvisionNotYetQualified
-    ProcNetUnix => ProvisionNotYetQualified
-    ProcSwaps => ProvisionNotYetQualified
-    ProcSysKernelHostname => ProvisionNotYetQualified
-    ProcNetPnp => ProvidedWhenConfigured { option: "CONFIG_IP_PNP" as std.types.NonEmptyStr }
-    ProcSelfMountinfo => ProvisionNotYetQualified
-    ProcUptime => ProvisionNotYetQualified
-    ProcNetTcp => ProvisionNotYetQualified
-    ProcNetTcp6 => ProvisionNotYetQualified
+    extdeps.linux.procfs_path.ProcMeminfo => ProvisionNotYetQualified
+    extdeps.linux.procfs_path.ProcSelfStat => ProvisionNotYetQualified
+    extdeps.linux.procfs_path.ProcSelfStatus => ProvisionNotYetQualified
+    extdeps.linux.procfs_path.ProcSelfCgroup => ProvisionNotYetQualified
+    extdeps.linux.procfs_path.ProcNetUnix => ProvisionNotYetQualified
+    extdeps.linux.procfs_path.ProcSwaps => ProvisionNotYetQualified
+    extdeps.linux.procfs_path.ProcSysKernelHostname => ProvisionNotYetQualified
+    extdeps.linux.procfs_path.ProcNetPnp => ProvidedWhenConfigured { option: "CONFIG_IP_PNP" as std.types.NonEmptyStr }
+    extdeps.linux.procfs_path.ProcSelfMountinfo => ProvisionNotYetQualified
+    extdeps.linux.procfs_path.ProcUptime => ProvisionNotYetQualified
+    extdeps.linux.procfs_path.ProcNetTcp => ProvisionNotYetQualified
+    extdeps.linux.procfs_path.ProcNetTcp6 => ProvisionNotYetQualified
   }
 }
 
 type ProcfsAvailability
   = ProcfsAvailable
-  | ProcfsConditionalOnKernelConfig { path: ProcfsPath, option: std.types.NonEmptyStr }
-  | ProcfsProvisionUnqualified { path: ProcfsPath }
-  | ProcfsAbsentOnKernel { kernel: std.os.types.KernelFamily, path: ProcfsPath }
+  | ProcfsConditionalOnKernelConfig { path: extdeps.linux.procfs_path.ProcfsPath, option: std.types.NonEmptyStr }
+  | ProcfsProvisionUnqualified { path: extdeps.linux.procfs_path.ProcfsPath }
+  | ProcfsAbsentOnKernel { kernel: std.os.types.KernelFamily, path: extdeps.linux.procfs_path.ProcfsPath }
 
-fn procfs_availability(kernel: std.os.types.KernelFamily, path: ProcfsPath) -> ProcfsAvailability {
+fn procfs_availability(kernel: std.os.types.KernelFamily, path: extdeps.linux.procfs_path.ProcfsPath) -> ProcfsAvailability {
   if kernel_provides_procfs(kernel: kernel) {
     match procfs_path_provision(p: path) {
       ProvidedByEveryLinuxKernel => ProcfsAvailable
@@ -280,10 +236,10 @@ fn kernel_family_label(kernel: std.os.types.KernelFamily) -> std.types.NonEmptyS
   }
 }
 
-fn procfs_absence_reason(kernel: std.os.types.KernelFamily, path: ProcfsPath) -> std.types.NonEmptyStr {
+fn procfs_absence_reason(kernel: std.os.types.KernelFamily, path: extdeps.linux.procfs_path.ProcfsPath) -> std.types.NonEmptyStr {
   concat(
     concat(
-      concat("procfs path ", procfs_path_literal(p: path) as String),
+      concat("procfs path ", extdeps.linux.procfs_path.procfs_path_literal(p: path) as String),
       " is not provided by kernel family "
     ),
     concat(
@@ -306,17 +262,11 @@ data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdep
   subject: extdeps.external_authority.ExternalSubjectRef {
     declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.linux.procfs",
-      decl_name: "procfs_paths_read_by_this_repository",
+      decl_name: "kernel_provides_procfs",
       field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps.linux.procfs.extdeps_external_authority_anchor,
-  further_citations: [nfsroot_ip_autoconfiguration_authority]
+  further_citations: []
 }
 
-data nfsroot_ip_autoconfiguration_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
-  uri: extdeps.uri.Uri {
-    scheme: extdeps.uri.Https
-    locator: "docs.kernel.org/admin-guide/nfs/nfsroot.html"
-  }
-}
