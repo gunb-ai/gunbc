@@ -1498,6 +1498,7 @@ fn descending_plan_reuse_verdict(dispatch_tip: String, plan_revision: String) ->
   }
 }
 
+
 fn p2_parity_contains(xs: std.types.List<String>, item: String) -> Bool {
   std.algebra.fold_list(
     xs: xs,
@@ -1505,7 +1506,6 @@ fn p2_parity_contains(xs: std.types.List<String>, item: String) -> Bool {
     cons: fn(acc, x) { acc || x == item }
   )
 }
-
 fn p2_receipt_parity_binding() -> gunbc.actions_run_binding.ActionsRunBinding {
   gunbc.actions_run_binding.ActionsRunBinding {
     repository: "gunb-ai/gunbc",
@@ -1515,7 +1515,6 @@ fn p2_receipt_parity_binding() -> gunbc.actions_run_binding.ActionsRunBinding {
     execution_revision: "parity-probe"
   }
 }
-
 fn p2_receipt_parity_closure(paths: std.types.List<String>, entry_path: String) -> gunbc.fleet.fleet_converge_receipt.FleetConvergePlanReceipt {
   gunbc.fleet.fleet_converge_receipt.FleetConvergePlanReceipt {
     run: p2_receipt_parity_binding(),
@@ -1538,40 +1537,6 @@ fn p2_receipt_parity_closure(paths: std.types.List<String>, entry_path: String) 
     } },
   }
 }
-
-fn p2_receipt_parity_probe_text() -> String {
-  let paths = v2.lens.module_graph.running_program_source_closure()
-  let entry_path = match gunbc.fleet.fleet_plan_apply_ci_step.fleet_converge_plan_cli_entry {
-    std.optional.Absent => "ABSENT-ENTRY"
-    std.optional.Present { value: p } => p
-  }
-  let r = p2_receipt_parity_closure(paths: paths, entry_path: entry_path)
-  join([
-    "CLOSURE|", join(paths, ","), "\n",
-    "SUFFIX|", gunbc.fleet.fleet_converge_receipt.fleet_converge_plan_receipt_closure_identity_suffix(r: r), "\n",
-    "IDENTITY|", gunbc.fleet.fleet_converge_receipt.fleet_converge_plan_receipt_identity_hex(r: r), "\n"
-  ], "")
-}
-
-fn p2_receipt_parity_probe_old_text() -> String {
-  let entry_path = match gunbc.fleet.fleet_plan_apply_ci_step.fleet_converge_plan_cli_entry {
-    std.optional.Absent => "ABSENT-ENTRY"
-    std.optional.Present { value: p } => p
-  }
-  let fold = v2.lens.module_graph.import_closure_live(entry_path: entry_path, pool_roots: gunbc.fleet.fleet_plan_apply_ci_step.fleet_converge_plan_cli_pool_roots)
-  let paths = match fold {
-    v2.lens.module_graph.KeyedImportFoldComplete { paths: ps } => ps
-    v2.lens.module_graph.KeyedImportFoldRefused { module: m, cause: c } => ["FOLD-REFUSED:" + m + ":" + c]
-  }
-  let r = p2_receipt_parity_closure(paths: paths, entry_path: entry_path)
-  join([
-    "CLOSURE|", join(paths, ","), "\n",
-    "SUFFIX|", gunbc.fleet.fleet_converge_receipt.fleet_converge_plan_receipt_closure_identity_suffix(r: r), "\n",
-    "IDENTITY|", gunbc.fleet.fleet_converge_receipt.fleet_converge_plan_receipt_identity_hex(r: r), "\n"
-  ], "")
-}
-
-
 test fn fleet_converge_plan_cli_p2_receipt_parity_probe() -> Bool {
   let paths = v2.lens.module_graph.running_program_source_closure()
   let entry_path = match gunbc.fleet.fleet_plan_apply_ci_step.fleet_converge_plan_cli_entry {

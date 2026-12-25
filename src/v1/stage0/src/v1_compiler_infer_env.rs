@@ -1376,6 +1376,26 @@ pub fn qualified_projection_decl_node(
     census: Rc<SymbolIndex>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<Node> {
+    qualified_projection_decl_node_within(
+        n,
+        module_path,
+        census,
+        source_indices,
+        projected_reference_settle_fuel(),
+    )
+}
+
+pub fn projected_reference_settle_fuel() -> i64 {
+    8
+}
+
+pub fn qualified_projection_decl_node_within(
+    n: Rc<Node>,
+    module_path: String,
+    census: Rc<SymbolIndex>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    fuel: i64,
+) -> Rc<Node> {
     {
         let param_names = Rc::new({
             let mut __result = Vec::new();
@@ -1399,12 +1419,19 @@ pub fn qualified_projection_decl_node(
             param_names.clone(),
             source_indices.clone(),
         );
-        let walked = qualify_decl_reference_positions(
+        let qualified = qualify_decl_reference_positions(
             n.clone(),
             module_path.clone(),
             env.clone(),
-            excluded,
+            excluded.clone(),
             true,
+        );
+        let walked = settle_projected_reference_positions(
+            qualified,
+            module_path.clone(),
+            env.clone(),
+            excluded.clone(),
+            fuel,
         );
         match walked.declaration.clone() {
             Some(_) => walked.clone(),
@@ -1416,6 +1443,251 @@ pub fn qualified_projection_decl_node(
                 Some(d) => projection_node_with_declaration(walked.clone(), d.clone()),
                 std::option::Option::None => walked.clone(),
             },
+        }
+    }
+}
+
+pub fn settle_projected_reference_positions(
+    n: Rc<Node>,
+    owner_module_path: String,
+    env: Rc<TypeEnv>,
+    excluded: Rc<HashMap<String, bool>>,
+    fuel: i64,
+) -> Rc<Node> {
+    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
+        let settled_inferred = match n.inferred.clone().as_deref().cloned() {
+            Some(crate::v1_std_core::InferredNode::Resolved { node: t, .. }) => {
+                Some(Rc::new(InferredNode::Resolved {
+                    node: settle_projected_reference(
+                        t.clone(),
+                        env.clone(),
+                        excluded.clone(),
+                        fuel.clone(),
+                    ),
+                }))
+            }
+            _ => n.inferred.clone(),
+        };
+        let refinement_base = is_where_refinement_node(n.clone());
+        let settled_children = Rc::new({
+            let mut __result = Vec::new();
+            for c in n.children.clone().iter().cloned() {
+                __result.push(if refinement_base.clone() {
+                    {
+                        let base = qualify_borrowed_type_names(
+                            c.clone(),
+                            owner_module_path.clone(),
+                            env.clone(),
+                            excluded.clone(),
+                            true,
+                        );
+                        settle_projected_reference(
+                            base.clone(),
+                            env.clone(),
+                            excluded.clone(),
+                            fuel.clone(),
+                        )
+                    }
+                } else {
+                    settle_projected_reference_positions(
+                        c.clone(),
+                        owner_module_path.clone(),
+                        env.clone(),
+                        excluded.clone(),
+                        fuel.clone(),
+                    )
+                });
+            }
+            __result
+        });
+        node_with_children_carried(
+            node_with_inferred_carried(n.clone(), settled_inferred),
+            settled_children,
+        )
+    })
+}
+
+pub fn projected_reference_is_unsettled(
+    t: Rc<Node>,
+    name: String,
+    excluded: Rc<HashMap<String, bool>>,
+) -> bool {
+    (((((((t.connective.clone() == Connective::NoConnective)
+        && ((t.children.clone().len() as i64) == 0))
+        && ((t.params.clone().len() as i64) == 0))
+        && (t.inferred.clone() == std::option::Option::None))
+        && v1_rt::contains(name.clone(), ".".to_string()))
+        && !crate::std_types::is_kernel_type(name.clone()))
+        && !v1_rt::map_has(&excluded, name.clone()))
+}
+
+pub fn projected_reference_is_kernel_leaf(
+    n: Rc<Node>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> bool {
+    (((n.connective.clone() == Connective::NoConnective)
+        && ((n.children.clone().len() as i64) == 0))
+        && crate::std_types::is_kernel_type(crate::v1_std_core::authored_name_at(
+            source_indices,
+            n.clone(),
+        )))
+}
+
+pub fn projected_reference_with_cardinality(settled: Rc<Node>, reference: Rc<Node>) -> Rc<Node> {
+    if (reference.return_cardinality.clone() == crate::v1_std_core::Cardinality::CardOptional) {
+        crate::v1_std_core::with_optional_cardinality(settled)
+    } else {
+        settled.clone()
+    }
+}
+
+pub fn settle_projected_reference(
+    t: Rc<Node>,
+    env: Rc<TypeEnv>,
+    excluded: Rc<HashMap<String, bool>>,
+    fuel: i64,
+) -> Rc<Node> {
+    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
+        let name = crate::v1_std_core::authored_name_at(env.source_indices.clone(), t.clone());
+        if ((fuel.clone() <= 0)
+            || !projected_reference_is_unsettled(t.clone(), name.clone(), excluded))
+        {
+            t.clone()
+        } else {
+            {
+                let owner = qualified_all_but_last(name.clone());
+                match symbol_index_lookup(env.symbol_index.clone(), name.clone()) {
+                    std::option::Option::None => t.clone(),
+                    Some(decl) => match transparent_alias_rhs(decl.clone()) {
+                        Some(rhs) => {
+                            if declaration_is_nominal_opaque(decl.clone()) {
+                                t.clone()
+                            } else {
+                                {
+                                    let owner_env = census_declaration_type_env(
+                                        env.symbol_index.clone(),
+                                        owner.clone(),
+                                        Rc::new(vec![]),
+                                        env.source_indices.clone(),
+                                    );
+                                    let rhs_qualified = qualify_borrowed_type_names(
+                                        rhs.clone(),
+                                        owner.clone(),
+                                        owner_env.clone(),
+                                        v1_rt::rc_empty_map::<String, bool>(),
+                                        true,
+                                    );
+                                    let through = settle_projected_reference(
+                                        rhs_qualified,
+                                        owner_env.clone(),
+                                        v1_rt::rc_empty_map::<String, bool>(),
+                                        v1_rt::int_sub(fuel.clone(), 1),
+                                    );
+                                    if projected_reference_is_kernel_leaf(
+                                        through.clone(),
+                                        env.source_indices.clone(),
+                                    ) {
+                                        projected_reference_with_cardinality(
+                                            through.clone(),
+                                            t.clone(),
+                                        )
+                                    } else {
+                                        t.clone()
+                                    }
+                                }
+                            }
+                        }
+                        std::option::Option::None => match census_refinement_rhs(decl.clone()) {
+                            Some(rhs) => {
+                                let owner_env = census_declaration_type_env(
+                                    env.symbol_index.clone(),
+                                    owner.clone(),
+                                    Rc::new(vec![]),
+                                    env.source_indices.clone(),
+                                );
+                                let settled = projection_with_declaring_identity(
+                                    decl.clone(),
+                                    settle_projected_reference_positions(
+                                        rhs.clone(),
+                                        owner.clone(),
+                                        owner_env.clone(),
+                                        v1_rt::rc_empty_map::<String, bool>(),
+                                        v1_rt::int_sub(fuel.clone(), 1),
+                                    ),
+                                );
+                                let identified = match declaration_ref_of_declaration_node(
+                                    decl.clone(),
+                                    env.source_indices.clone(),
+                                    owner_env.clone(),
+                                ) {
+                                    Some(d) => {
+                                        projection_node_with_declaration(settled.clone(), d.clone())
+                                    }
+                                    std::option::Option::None => settled.clone(),
+                                };
+                                projected_reference_with_cardinality(identified, t.clone())
+                            }
+                            std::option::Option::None => t.clone(),
+                        },
+                    },
+                }
+            }
+        }
+    })
+}
+
+pub fn projection_with_declaring_identity(identity: Rc<Node>, structural: Rc<Node>) -> Rc<Node> {
+    if (identity.ident_span.clone() == std::option::Option::None) {
+        structural.clone()
+    } else {
+        Rc::new(crate::v1_std_core::Node {
+            occurrence_identity: structural.occurrence_identity.clone(),
+            name: structural.name.clone(),
+            ident: structural.ident.clone(),
+            span: structural.span.clone(),
+            ident_span: identity.ident_span.clone(),
+            children: structural.children.clone(),
+            connective: structural.connective.clone(),
+            params: structural.params.clone(),
+            inferred: structural.inferred.clone(),
+            return_cardinality: structural.return_cardinality.clone(),
+            uses: structural.uses.clone(),
+            body: structural.body.clone(),
+            transport: structural.transport.clone(),
+            properties: structural.properties.clone(),
+            type_annotation: structural.type_annotation.clone(),
+            is_self_recursive: structural.is_self_recursive.clone(),
+            has_non_tail_self_call: structural.has_non_tail_self_call.clone(),
+            match_pattern: structural.match_pattern.clone(),
+            module_item_kind: structural.module_item_kind.clone(),
+            declaration_marker: structural.declaration_marker.clone(),
+            declaration: structural.declaration.clone(),
+            expr_data: structural.expr_data.clone(),
+        })
+    }
+}
+
+pub fn census_refinement_rhs(decl: Rc<Node>) -> Option<Rc<Node>> {
+    if is_where_refinement_node(decl.clone()) {
+        Some(decl.clone())
+    } else {
+        if ((((decl.connective.clone() != Connective::NoConnective)
+            || ((decl.params.clone().len() as i64) > 0))
+            || ((decl.children.clone().len() as i64) > 0))
+            || (decl.type_annotation.clone() != std::option::Option::None))
+        {
+            std::option::Option::None
+        } else {
+            match decl.inferred.clone().as_deref().cloned() {
+                Some(crate::v1_std_core::InferredNode::Resolved { node: rhs, .. }) => {
+                    if is_where_refinement_node(rhs.clone()) {
+                        Some(rhs.clone())
+                    } else {
+                        std::option::Option::None
+                    }
+                }
+                _ => std::option::Option::None,
+            }
         }
     }
 }
@@ -4417,12 +4689,26 @@ pub fn settled_rhs(
     }
 }
 
+pub fn declaration_is_nominal_opaque(decl: Rc<Node>) -> bool {
+    {
+        let mut __found = false;
+        for p in decl.properties.clone().iter().cloned() {
+            if (p.name.clone() == "nominal_opaque".to_string()) {
+                __found = true;
+                break;
+            }
+        }
+        __found
+    }
+}
+
 pub fn transparent_alias_rhs(pre: Rc<Node>) -> Option<Rc<Node>> {
-    if (((((pre.connective.clone() != Connective::NoConnective)
+    if ((((((pre.connective.clone() != Connective::NoConnective)
         || ((pre.params.clone().len() as i64) > 0))
         || (pre.type_annotation.clone() != std::option::Option::None))
         || ((pre.children.clone().len() as i64) > 0))
         || (pre.return_cardinality.clone() != crate::v1_std_core::Cardinality::Required))
+        || type_declaration_has_implicit_self_leaf(pre.clone()))
     {
         std::option::Option::None
     } else {

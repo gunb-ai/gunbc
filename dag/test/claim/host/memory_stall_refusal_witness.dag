@@ -65,8 +65,9 @@ test fn the_ci_runner_progressing_under_pressure_specimen_is_admitted() -> Bool 
 
 test fn a_slow_but_progressing_resolve_is_admitted_however_long_it_runs() -> Bool {
   match gunbc.host.memory_stall_refusal.memory_stall_verdict(o: slow_but_progressing_hour()) {
-    gunbc.host.memory_stall_refusal.ProgressUnderMemoryAdmissible { major_fault_rate: rate, self_cpu_share: _ } =>
+    gunbc.host.memory_stall_refusal.ProgressUnderMemoryAdmissible { major_fault_rate: rate, self_cpu_share: share } =>
       std.measure.events_per_minute_count(r: rate) == 1
+        && std.measure.basis_point_count(bp: share) == 8888
     gunbc.host.memory_stall_refusal.StallWindowOpen { window_wall: _, minimum_wall: _ } => false
     gunbc.host.memory_stall_refusal.StallRefusedPageThrash {
       major_fault_rate: _,

@@ -115,8 +115,8 @@ fn shared_input_read(view: SharedInputView, name: String) -> SharedInputView {
           SharedInputPresent { member: member } =>
             match member.origin {
               AcquiredFromFile =>
-                match std.algebra.map_lookup(m: view.file_reads, key: v2.compiler.source_authority.module_file_key(file: member.file)) {
-                  std.optional.Present { value: SharedInputFilePresent { file: _, content: _ } } => v2.compiler.live_resolution_context.live_context_census_bump(census: reused, module: v2.compiler.source_authority.module_file_key(file: member.file), phase: "file_reuse")
+                match v2.compiler.module_acquisition.held_read_of(held: held, file: member.file) {
+                  v2.compiler.module_acquisition.HeldReadFor { read: _ } => v2.compiler.live_resolution_context.live_context_census_bump(census: reused, module: v2.compiler.source_authority.module_file_key(file: member.file), phase: "file_reuse")
                   _ => reused
                 }
               _ => reused
@@ -217,15 +217,9 @@ fn shared_input_lex(view: SharedInputView, name: String) -> SharedInputView {
     std.optional.Absent =>
       match std.algebra.map_lookup(m: view.reads, key: name) {
         std.optional.Present { value: SharedInputPresent { member: m } } =>
-          let art = v2.compiler.tokenize.tokenize_artifact_prepared(text: m.content, file: v2.std.node.symbol_intern_lexeme(lexeme: v2.compiler.source_authority.module_file_key(file: m.file)), prepared: view.env.lex)
+          let art = v2.compiler.member_parse.member_lexed(lex: view.env.lex, key: v2.compiler.source_authority.module_file_key(file: m.file), content: m.content)
           SharedInputView { env: view.env, demanded: view.demanded, reads: view.reads, file_reads: view.file_reads, lexes: std.algebra.map_insert(m: view.lexes, key: name, value: art), tags: v2.compiler.live_resolution_context.live_context_census_bump(census: view.tags, module: name, phase: "tokenize") }
-        _ =>
-          match std.algebra.map_lookup(m: view.file_reads, key: name) {
-            std.optional.Present { value: SharedInputFilePresent { file: f, content: c } } =>
-              let art = v2.compiler.tokenize.tokenize_artifact_prepared(text: c, file: v2.std.node.symbol_intern_lexeme(lexeme: v2.compiler.source_authority.module_file_key(file: f)), prepared: view.env.lex)
-              SharedInputView { env: view.env, demanded: view.demanded, reads: view.reads, file_reads: view.file_reads, lexes: std.algebra.map_insert(m: view.lexes, key: name, value: art), tags: v2.compiler.live_resolution_context.live_context_census_bump(census: view.tags, module: name, phase: "tokenize") }
-            _ => view
-          }
+        _ => view
       }
   }
 }

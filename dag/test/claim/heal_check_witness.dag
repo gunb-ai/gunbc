@@ -5,6 +5,7 @@ data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.Su
 
 fn action_name(a: gunbc.heal_compare.HealRepairAction) -> String {
   match a {
+    gunbc.heal_compare.WriteProgressReport => "progress"
     gunbc.heal_compare.WriteSeedBuildArtifacts => "artifacts"
     gunbc.heal_compare.InstallMirror { basename: b, expect_present: e } => if e { concat("drifted:", b) } else { concat("admitted:", b) }
     gunbc.heal_compare.WritePartitionCrates => "partitions"
@@ -22,13 +23,13 @@ fn plan_of(step: gunbc.heal_compare.HealRepairStep) -> std.types.List<String> {
 
 test fn an_artifact_only_repair_rebuilds_and_rechecks_in_a_fresh_process() -> Bool {
   plan_of(step: gunbc.heal_compare.heal_repair_step(findings: [gunbc.heal_check.ArtifactDrifted { path: "src/v1/stage0/src/instrument_registry_generated.rs" }], generation: 1))
-    == ["artifacts", "rebuild", "recheck:2"]
+    == ["progress", "artifacts", "rebuild", "recheck:2"]
 }
 
 test fn every_repair_plan_ends_with_rebuild_then_a_fresh_recheck() -> Bool {
   let fs = [gunbc.heal_check.MirrorDrifted { basename: "a.rs" }, gunbc.heal_check.PartitionCrateDrifted { path: "src/v1/stage0_v1_infer/src/lib.rs" }, gunbc.heal_check.MirrorAdmitted { basename: "b.rs", module: "v2.b" }, gunbc.heal_check.ArtifactDrifted { path: "x" }]
   plan_of(step: gunbc.heal_compare.heal_repair_step(findings: fs, generation: 3))
-    == ["artifacts", "drifted:a.rs", "admitted:b.rs", "partitions", "rebuild", "recheck:4"]
+    == ["progress", "artifacts", "drifted:a.rs", "admitted:b.rs", "partitions", "rebuild", "recheck:4"]
 }
 
 test fn the_step_is_fixed_point_only_with_no_findings() -> Bool {

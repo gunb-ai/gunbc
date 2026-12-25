@@ -91,6 +91,7 @@ fn read_candidate_starts(transport: gunbc.host.host_effect.HostEffectTransport, 
               extdeps.linux.proc_pid_stat.StartTimeCommUnterminated => CandidateUnread { cause: join(["pid ", to_string(pid), " stat has no terminated comm field"], "") }
               extdeps.linux.proc_pid_stat.StartTimeFieldAbsent { fields_after_comm: _ } => CandidateUnread { cause: join(["pid ", to_string(pid), " stat has too few fields"], "") }
               extdeps.linux.proc_pid_stat.StartTimeUnparseable { field: f } => CandidateUnread { cause: join(["pid ", to_string(pid), " starttime `", f, "` is not an integer"], "") }
+              extdeps.linux.proc_pid_stat.StartTimeNegative { value: n } => CandidateUnread { cause: join(["pid ", to_string(pid), " starttime ", to_string(n), " is not a nonnegative integer"], "") }
             }
         }
     })

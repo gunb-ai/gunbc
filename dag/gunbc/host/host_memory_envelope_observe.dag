@@ -399,7 +399,7 @@ fn host_memory_quiescent_user_work_slice_over_ssh(
       if r.exit_code != 0 {
         PeerSliceUnreadable { slice_unit: gunbc.live_deploy.serving_child_observations.serving_child_slice_unit_name, reason: concat("systemctl show exited ", to_string(r.exit_code)) }
       } else {
-        let lines = map(split(s: r.stdout, delimiter: "\n"), ln => trim(ln))
+        let lines = map(split(s: r.stdout, delimiter: "\n"), ln => std.algebra.trim(s: ln))
         PeerSliceObserved {
           slice_unit: gunbc.live_deploy.serving_child_observations.serving_child_slice_unit_name,
           memory_max: match peer_show_field(lines: lines, key: "MemoryMax" as std.types.NonEmptyStr) {

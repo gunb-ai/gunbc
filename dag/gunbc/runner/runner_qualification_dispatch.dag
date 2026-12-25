@@ -369,7 +369,7 @@ fn dispatch_qualification_floor(
   token: gunbc.github_effect_perform.ControllerInstallationToken,
   authority: gunbc.auth.github_credential.GitHubCredentialAuthority,
   control_plane: gunbc.auth.github_apps.GitHubAppControlPlaneState,
-) -> QualificationDispatch uses net: Network {
+) -> QualificationDispatch uses net: std.resources.Network {
   let effect = qualification_dispatch_effect(subject: subject)
   if !hold_covers_slot_host(held: hold.subject.host.host, slot_host: subject.host) {
     QualificationDispatchRefused { subject: subject, refusal: DispatchHoldForAnotherHost { held: hold.subject.host.host, slot: subject.host } }
@@ -623,7 +623,7 @@ fn planned_collection_reads(plan: QualificationCollectionPlan) -> std.types.List
   }
 }
 
-fn collect_qualification_run(dispatched: DispatchedQualificationRun, token: gunbc.github_effect_perform.ControllerInstallationToken) -> QualificationRunCollection uses net: Network {
+fn collect_qualification_run(dispatched: DispatchedQualificationRun, token: gunbc.github_effect_perform.ControllerInstallationToken) -> QualificationRunCollection uses net: std.resources.Network {
   match plan_qualification_collection(
     subject: dispatched.subject, run_id: extdeps.github.workflow_runs.github_workflow_run_id_of_wire(n: dispatched.receipt.workflow_run_id),
     token_app: token.app, token_installation: token.installation,
@@ -795,7 +795,7 @@ fn collect_read_plan_reads(plan: CollectReadPlan) -> std.types.List<CollectRead>
   }
 }
 
-fn collect_qualification_instruments(collected: CollectedQualificationRun, token: gunbc.github_effect_perform.ControllerInstallationToken) -> QualificationCollectOutcome uses net: Network {
+fn collect_qualification_instruments(collected: CollectedQualificationRun, token: gunbc.github_effect_perform.ControllerInstallationToken) -> QualificationCollectOutcome uses net: std.resources.Network {
   match collect_read_plan(
     subject: collected.dispatched.subject,
     token_app: token.app,
@@ -808,7 +808,7 @@ fn collect_qualification_instruments(collected: CollectedQualificationRun, token
 }
 
 fn collect_qualification_instruments_under(collected: CollectedQualificationRun, token: gunbc.github_effect_perform.ControllerInstallationToken) -> QualificationCollectOutcome
-  uses net: Network
+  uses net: std.resources.Network
   admit_callers: [
     std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_qualification_dispatch", decl_name: "collect_qualification_instruments"),
   ]

@@ -7,7 +7,9 @@
 // The `NativeServeProbe` and the native-claim deadline are NOT rendered here; the host reads them
 // from gunbc.instrument_targets at spawn.
 
-use crate::cli_run::target_invocation_host::{Label, TargetPattern};
+use crate::extdeps_bazel_label::{Label, PackageName, TargetName};
+use crate::extdeps_bazel_target_pattern::TargetPattern;
+use std::rc::Rc;
 
 // THE PRODUCER THE DISPATCH MATCHES ON, rendered from `gunbc.target_binding` `TargetProducer`
 // in its own declaration order, by gunbc.instruments.instrument_registry_emit. The arm set
@@ -85,661 +87,662 @@ pub enum ClaimRouteVerdict {
 // The host asks this pattern which discovered claims the claim route owns and asks the
 // census the same question; the subtree is declared once, in the model.
 
-pub fn claim_route_universe() -> TargetPattern {
-    TargetPattern::SubtreeTargets(vec!["test".to_string(), "claim".to_string()])
+#[rustfmt::skip]
+pub fn claim_route_universe() -> Rc<TargetPattern> {
+    Rc::new(TargetPattern::SubtreeTargets { package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["test".to_string(), "claim".to_string()].into()) }) })
 }
 
 #[rustfmt::skip]
-pub fn instrument_registry_rows() -> Vec<(Label, TargetProducer)> {
+pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
     vec![
         (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "heads-reading-differential".to_string(),
-            },
+            Rc::new(Label {
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
+                target: Rc::new(TargetName { name: "heads-reading-differential".to_string() }),
+            }),
             TargetProducer::HeadsReadingDifferential,
         ),
         (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "self-host".to_string(),
-            },
+            Rc::new(Label {
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
+                target: Rc::new(TargetName { name: "self-host".to_string() }),
+            }),
             TargetProducer::SelfHost,
         ),
         (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "v2-native-cli".to_string(),
-            },
+            Rc::new(Label {
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
+                target: Rc::new(TargetName { name: "v2-native-cli".to_string() }),
+            }),
             TargetProducer::V2NativeCli,
         ),
         (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "v2-native-frontier".to_string(),
-            },
+            Rc::new(Label {
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
+                target: Rc::new(TargetName { name: "v2-native-frontier".to_string() }),
+            }),
             TargetProducer::V2NativeFrontier,
         ),
         (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "typed-graph-exclusive-bytes".to_string(),
-            },
+            Rc::new(Label {
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
+                target: Rc::new(TargetName { name: "typed-graph-exclusive-bytes".to_string() }),
+            }),
             TargetProducer::TypedGraphExclusiveBytes,
         ),
         (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "self-host-behavioral-equivalence".to_string(),
-            },
+            Rc::new(Label {
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
+                target: Rc::new(TargetName { name: "self-host-behavioral-equivalence".to_string() }),
+            }),
             TargetProducer::SelfHostBehavioralEquivalence,
         ),
         (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "self-host-frontier".to_string(),
-            },
+            Rc::new(Label {
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
+                target: Rc::new(TargetName { name: "self-host-frontier".to_string() }),
+            }),
             TargetProducer::SelfHostFrontier,
         ),
         (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "cardinality-realization".to_string(),
-            },
+            Rc::new(Label {
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
+                target: Rc::new(TargetName { name: "cardinality-realization".to_string() }),
+            }),
             TargetProducer::CardinalityRealization,
         ),
         (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "credential-acquisition-systemd-rows".to_string(),
-            },
+            Rc::new(Label {
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
+                target: Rc::new(TargetName { name: "credential-acquisition-systemd-rows".to_string() }),
+            }),
             TargetProducer::CliWireProgram {
                 entry: "dag/test/claim/dispatch_credential_acquisition_witness.dag",
                 function: "credential_acquisition_systemd_rows_wire",
             },
         ),
         (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "known-red-derivation".to_string(),
-            },
+            Rc::new(Label {
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
+                target: Rc::new(TargetName { name: "known-red-derivation".to_string() }),
+            }),
             TargetProducer::CliWireProgram {
                 entry: "dag/gunbc/instruments/known_red_derivation.dag",
                 function: "known_red_derivation_exit",
             },
         ),
         (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "append-chain-ladder".to_string(),
-            },
+            Rc::new(Label {
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
+                target: Rc::new(TargetName { name: "append-chain-ladder".to_string() }),
+            }),
             TargetProducer::NativeClaimProgram {
                 entry: "dag/gunbc/instruments/append_chain_ladder_native.dag",
             },
         ),
         (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "last-use-move".to_string(),
-            },
+            Rc::new(Label {
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
+                target: Rc::new(TargetName { name: "last-use-move".to_string() }),
+            }),
             TargetProducer::NativeClaimProgram {
                 entry: "dag/gunbc/instruments/last_use_move_native.dag",
             },
         ),
         (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "exit-return-ownership".to_string(),
-            },
+            Rc::new(Label {
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
+                target: Rc::new(TargetName { name: "exit-return-ownership".to_string() }),
+            }),
             TargetProducer::NativeClaimProgram {
                 entry: "dag/gunbc/instruments/exit_return_ownership_native.dag",
             },
         ),
         (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "cons-tail-recursion".to_string(),
-            },
+            Rc::new(Label {
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
+                target: Rc::new(TargetName { name: "cons-tail-recursion".to_string() }),
+            }),
             TargetProducer::NativeClaimProgram {
                 entry: "dag/gunbc/instruments/cons_tail_recursion_native.dag",
             },
         ),
         (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "pattern-binder-capture".to_string(),
-            },
+            Rc::new(Label {
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
+                target: Rc::new(TargetName { name: "pattern-binder-capture".to_string() }),
+            }),
             TargetProducer::NativeClaimProgram {
                 entry: "dag/gunbc/instruments/pattern_binder_capture_native.dag",
             },
         ),
         (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "member-home-cost".to_string(),
-            },
+            Rc::new(Label {
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
+                target: Rc::new(TargetName { name: "member-home-cost".to_string() }),
+            }),
             TargetProducer::NativeClaimProgram {
                 entry: "dag/gunbc/instruments/member_home_cost_native.dag",
             },
         ),
         (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "roster-import-sweep-controls".to_string(),
-            },
+            Rc::new(Label {
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
+                target: Rc::new(TargetName { name: "roster-import-sweep-controls".to_string() }),
+            }),
             TargetProducer::CliWireProgram {
                 entry: "src/v2/workflow/roster_import_sweep.dag",
                 function: "roster_import_sweep_controls_wire",
             },
         ),
         (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "roster-import-sweep-real-route".to_string(),
-            },
+            Rc::new(Label {
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
+                target: Rc::new(TargetName { name: "roster-import-sweep-real-route".to_string() }),
+            }),
             TargetProducer::CliWireProgram {
                 entry: "src/v2/workflow/roster_import_sweep.dag",
                 function: "roster_import_sweep_real_route_wire",
             },
         ),
         (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "roster-rehome-controls".to_string(),
-            },
+            Rc::new(Label {
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
+                target: Rc::new(TargetName { name: "roster-rehome-controls".to_string() }),
+            }),
             TargetProducer::CliWireProgram {
                 entry: "src/v2/workflow/roster_rehome.dag",
                 function: "rehome_controls_wire",
             },
         ),
         (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "compute-run-unit-cold".to_string(),
-            },
+            Rc::new(Label {
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
+                target: Rc::new(TargetName { name: "compute-run-unit-cold".to_string() }),
+            }),
             TargetProducer::CliWireProgram {
                 entry: "dag/gunbc/instruments/compute_run_unit_cold.dag",
                 function: "compute_run_unit_cold_exit",
             },
         ),
         (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "compute-run-unit-sccache-probe".to_string(),
-            },
+            Rc::new(Label {
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
+                target: Rc::new(TargetName { name: "compute-run-unit-sccache-probe".to_string() }),
+            }),
             TargetProducer::CliWireProgram {
                 entry: "dag/gunbc/instruments/compute_run_unit_cold.dag",
                 function: "compute_run_unit_sccache_probe_exit",
             },
         ),
         (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "compute-run-unit-cold-same-path".to_string(),
-            },
+            Rc::new(Label {
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
+                target: Rc::new(TargetName { name: "compute-run-unit-cold-same-path".to_string() }),
+            }),
             TargetProducer::CliWireProgram {
                 entry: "dag/gunbc/instruments/compute_run_unit_cold.dag",
                 function: "compute_run_unit_cold_same_path_exit",
             },
         ),
         (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "compute-wrong-capture".to_string(),
-            },
+            Rc::new(Label {
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
+                target: Rc::new(TargetName { name: "compute-wrong-capture".to_string() }),
+            }),
             TargetProducer::CliWireProgram {
                 entry: "dag/gunbc/instruments/compute_wrong_capture.dag",
                 function: "compute_wrong_capture_exit",
             },
         ),
         (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "derived-equality-routes".to_string(),
-            },
+            Rc::new(Label {
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
+                target: Rc::new(TargetName { name: "derived-equality-routes".to_string() }),
+            }),
             TargetProducer::NativeClaimProgram {
                 entry: "dag/gunbc/instruments/derived_equality_routes_native.dag",
             },
         ),
         (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "constructor-tag-demand".to_string(),
-            },
+            Rc::new(Label {
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
+                target: Rc::new(TargetName { name: "constructor-tag-demand".to_string() }),
+            }),
             TargetProducer::NativeClaimProgram {
                 entry: "dag/gunbc/instruments/constructor_tag_demand_native.dag",
             },
         ),
         (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "roster-kind-index-key-realization".to_string(),
-            },
+            Rc::new(Label {
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
+                target: Rc::new(TargetName { name: "roster-kind-index-key-realization".to_string() }),
+            }),
             TargetProducer::NativeClaimProgram {
                 entry: "dag/gunbc/instruments/roster_kind_index_key_realization_native.dag",
             },
         ),
         (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "compute-dependency-wrong-capture".to_string(),
-            },
+            Rc::new(Label {
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
+                target: Rc::new(TargetName { name: "compute-dependency-wrong-capture".to_string() }),
+            }),
             TargetProducer::CliWireProgram {
                 entry: "dag/gunbc/instruments/compute_wrong_capture.dag",
                 function: "compute_dependency_wrong_capture_exit",
             },
         ),
         (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "emitted-crate-workspace".to_string(),
-            },
+            Rc::new(Label {
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
+                target: Rc::new(TargetName { name: "emitted-crate-workspace".to_string() }),
+            }),
             TargetProducer::EmittedCrateWorkspace,
         ),
         (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "native-crypto-vectors".to_string(),
-            },
+            Rc::new(Label {
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
+                target: Rc::new(TargetName { name: "native-crypto-vectors".to_string() }),
+            }),
             TargetProducer::NativeClaimProgram {
                 entry: "dag/gunbc/instruments/native_crypto_vectors.dag",
             },
         ),
         (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "native-app-attest".to_string(),
-            },
+            Rc::new(Label {
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
+                target: Rc::new(TargetName { name: "native-app-attest".to_string() }),
+            }),
             TargetProducer::NativeClaimProgram {
                 entry: "dag/gunbc/instruments/native_app_attest.dag",
             },
         ),
         (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "dag-emit-real-grammar-round-trips".to_string(),
-            },
+            Rc::new(Label {
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
+                target: Rc::new(TargetName { name: "dag-emit-real-grammar-round-trips".to_string() }),
+            }),
             TargetProducer::NativeClaimProgram {
                 entry: "dag/gunbc/instruments/dag_emit_real_grammar_round_trips.dag",
             },
         ),
         (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "native-materialization-store-closure".to_string(),
-            },
+            Rc::new(Label {
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
+                target: Rc::new(TargetName { name: "native-materialization-store-closure".to_string() }),
+            }),
             TargetProducer::NativeClaimProgram {
                 entry: "dag/gunbc/instruments/native_materialization_store_closure.dag",
             },
         ),
         (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "native-emission-controls".to_string(),
-            },
+            Rc::new(Label {
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
+                target: Rc::new(TargetName { name: "native-emission-controls".to_string() }),
+            }),
             TargetProducer::NativeClaimProgram {
                 entry: "dag/gunbc/instruments/native_emission_controls.dag",
             },
         ),
         (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "fleet-convergence-verdict-route".to_string(),
-            },
+            Rc::new(Label {
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
+                target: Rc::new(TargetName { name: "fleet-convergence-verdict-route".to_string() }),
+            }),
             TargetProducer::CliWireProgram {
                 entry: "dag/gunbc/instruments/fleet_convergence_verdict_route.dag",
                 function: "fleet_convergence_verdict_route_wire",
             },
         ),
         (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "native-allocation-observation".to_string(),
-            },
+            Rc::new(Label {
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
+                target: Rc::new(TargetName { name: "native-allocation-observation".to_string() }),
+            }),
             TargetProducer::NativeClaimProgram {
                 entry: "dag/gunbc/instruments/native_allocation_observation.dag",
             },
         ),
         (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "value-position-block-nests".to_string(),
-            },
+            Rc::new(Label {
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
+                target: Rc::new(TargetName { name: "value-position-block-nests".to_string() }),
+            }),
             TargetProducer::NativeClaimProgram {
                 entry: "dag/gunbc/instruments/value_position_block_nests.dag",
             },
         ),
         (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "roster-import-sweep-native".to_string(),
-            },
+            Rc::new(Label {
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
+                target: Rc::new(TargetName { name: "roster-import-sweep-native".to_string() }),
+            }),
             TargetProducer::NativeClaimProgram {
                 entry: "dag/gunbc/instruments/roster_import_sweep_native.dag",
             },
         ),
         (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "revision-request-native".to_string(),
-            },
+            Rc::new(Label {
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
+                target: Rc::new(TargetName { name: "revision-request-native".to_string() }),
+            }),
             TargetProducer::NativeServeProgram {
                 entry: "dag/gunbc/instruments/revision_request_fixture.dag",
             },
         ),
         (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "native-serve".to_string(),
-            },
+            Rc::new(Label {
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
+                target: Rc::new(TargetName { name: "native-serve".to_string() }),
+            }),
             TargetProducer::NativeServeProgram {
                 entry: "dag/gunbc/instruments/native_serve_fixture.dag",
             },
         ),
         (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "native-serve-device-crypto".to_string(),
-            },
+            Rc::new(Label {
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
+                target: Rc::new(TargetName { name: "native-serve-device-crypto".to_string() }),
+            }),
             TargetProducer::NativeServeProgram {
                 entry: "dag/gunbc/auth/approval_device_crypto_ingress.dag",
             },
         ),
         (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "native-serve-roadmap".to_string(),
-            },
+            Rc::new(Label {
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
+                target: Rc::new(TargetName { name: "native-serve-roadmap".to_string() }),
+            }),
             TargetProducer::NativeServeProgram {
                 entry: "dag/gunbc/roadmap/roadmap_native_ingress.dag",
             },
         ),
         (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "interpreted-serve-parity-roadmap".to_string(),
-            },
+            Rc::new(Label {
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
+                target: Rc::new(TargetName { name: "interpreted-serve-parity-roadmap".to_string() }),
+            }),
             TargetProducer::InterpretedServeProgram {
                 entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
             },
         ),
         (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "interpreted-serve-parity-serve-seam".to_string(),
-            },
+            Rc::new(Label {
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
+                target: Rc::new(TargetName { name: "interpreted-serve-parity-serve-seam".to_string() }),
+            }),
             TargetProducer::InterpretedServeProgram {
                 entry: "dag/test/fixture/serve_seam_ingress.dag",
             },
         ),
         (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "interpreted-serve-parity-held".to_string(),
-            },
+            Rc::new(Label {
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
+                target: Rc::new(TargetName { name: "interpreted-serve-parity-held".to_string() }),
+            }),
             TargetProducer::InterpretedServeParityWitness {
                 entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
                 fixture: "held",
             },
         ),
         (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "interpreted-serve-parity-red-status".to_string(),
-            },
+            Rc::new(Label {
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
+                target: Rc::new(TargetName { name: "interpreted-serve-parity-red-status".to_string() }),
+            }),
             TargetProducer::InterpretedServeParityWitness {
                 entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
                 fixture: "red-status",
             },
         ),
         (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "interpreted-serve-parity-red-body".to_string(),
-            },
+            Rc::new(Label {
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
+                target: Rc::new(TargetName { name: "interpreted-serve-parity-red-body".to_string() }),
+            }),
             TargetProducer::InterpretedServeParityWitness {
                 entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
                 fixture: "red-body",
             },
         ),
         (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "interpreted-serve-parity-red-no-reuse-line".to_string(),
-            },
+            Rc::new(Label {
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
+                target: Rc::new(TargetName { name: "interpreted-serve-parity-red-no-reuse-line".to_string() }),
+            }),
             TargetProducer::InterpretedServeParityWitness {
                 entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
                 fixture: "red-no-reuse-line",
             },
         ),
         (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "interpreted-serve-parity-red-no-commit-line".to_string(),
-            },
+            Rc::new(Label {
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
+                target: Rc::new(TargetName { name: "interpreted-serve-parity-red-no-commit-line".to_string() }),
+            }),
             TargetProducer::InterpretedServeParityWitness {
                 entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
                 fixture: "red-no-commit-line",
             },
         ),
         (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "interpreted-serve-parity-red-boot-exit".to_string(),
-            },
+            Rc::new(Label {
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
+                target: Rc::new(TargetName { name: "interpreted-serve-parity-red-boot-exit".to_string() }),
+            }),
             TargetProducer::InterpretedServeParityWitness {
                 entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
                 fixture: "red-boot-exit",
             },
         ),
         (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "interpreted-serve-parity-freshness-409-fresh".to_string(),
-            },
+            Rc::new(Label {
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
+                target: Rc::new(TargetName { name: "interpreted-serve-parity-freshness-409-fresh".to_string() }),
+            }),
             TargetProducer::InterpretedServeParityWitness {
                 entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
                 fixture: "freshness-409-fresh",
             },
         ),
         (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "interpreted-serve-parity-freshness-409-stored".to_string(),
-            },
+            Rc::new(Label {
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
+                target: Rc::new(TargetName { name: "interpreted-serve-parity-freshness-409-stored".to_string() }),
+            }),
             TargetProducer::InterpretedServeParityWitness {
                 entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
                 fixture: "freshness-409-stored",
             },
         ),
         (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "interpreted-serve-parity-red-freshness-503".to_string(),
-            },
+            Rc::new(Label {
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
+                target: Rc::new(TargetName { name: "interpreted-serve-parity-red-freshness-503".to_string() }),
+            }),
             TargetProducer::InterpretedServeParityWitness {
                 entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
                 fixture: "red-freshness-503",
             },
         ),
         (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "interpreted-serve-parity-red-freshness-410".to_string(),
-            },
+            Rc::new(Label {
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
+                target: Rc::new(TargetName { name: "interpreted-serve-parity-red-freshness-410".to_string() }),
+            }),
             TargetProducer::InterpretedServeParityWitness {
                 entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
                 fixture: "red-freshness-410",
             },
         ),
         (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "interpreted-serve-parity-clock-only-differs".to_string(),
-            },
+            Rc::new(Label {
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
+                target: Rc::new(TargetName { name: "interpreted-serve-parity-clock-only-differs".to_string() }),
+            }),
             TargetProducer::InterpretedServeParityWitness {
                 entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
                 fixture: "clock-only-differs",
             },
         ),
         (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "interpreted-serve-parity-red-instance-other-member".to_string(),
-            },
+            Rc::new(Label {
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
+                target: Rc::new(TargetName { name: "interpreted-serve-parity-red-instance-other-member".to_string() }),
+            }),
             TargetProducer::InterpretedServeParityWitness {
                 entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
                 fixture: "red-instance-other-member",
             },
         ),
         (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "interpreted-serve-parity-red-clock-prefixed-member".to_string(),
-            },
+            Rc::new(Label {
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
+                target: Rc::new(TargetName { name: "interpreted-serve-parity-red-clock-prefixed-member".to_string() }),
+            }),
             TargetProducer::InterpretedServeParityWitness {
                 entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
                 fixture: "red-clock-prefixed-member",
             },
         ),
         (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "interpreted-serve-parity-red-clock-wrong-parent".to_string(),
-            },
+            Rc::new(Label {
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
+                target: Rc::new(TargetName { name: "interpreted-serve-parity-red-clock-wrong-parent".to_string() }),
+            }),
             TargetProducer::InterpretedServeParityWitness {
                 entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
                 fixture: "red-clock-wrong-parent",
             },
         ),
         (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "interpreted-serve-parity-red-clock-nested-member".to_string(),
-            },
+            Rc::new(Label {
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
+                target: Rc::new(TargetName { name: "interpreted-serve-parity-red-clock-nested-member".to_string() }),
+            }),
             TargetProducer::InterpretedServeParityWitness {
                 entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
                 fixture: "red-clock-nested-member",
             },
         ),
         (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "interpreted-serve-parity-red-body-utf8-octet-offset".to_string(),
-            },
+            Rc::new(Label {
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
+                target: Rc::new(TargetName { name: "interpreted-serve-parity-red-body-utf8-octet-offset".to_string() }),
+            }),
             TargetProducer::InterpretedServeParityWitness {
                 entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
                 fixture: "red-body-utf8-octet-offset",
             },
         ),
         (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "interpreted-serve-parity-red-clock-other-route".to_string(),
-            },
+            Rc::new(Label {
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
+                target: Rc::new(TargetName { name: "interpreted-serve-parity-red-clock-other-route".to_string() }),
+            }),
             TargetProducer::InterpretedServeParityWitness {
                 entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
                 fixture: "red-clock-other-route",
             },
         ),
         (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "interpreted-serve-parity-red-freshness-other-route".to_string(),
-            },
+            Rc::new(Label {
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
+                target: Rc::new(TargetName { name: "interpreted-serve-parity-red-freshness-other-route".to_string() }),
+            }),
             TargetProducer::InterpretedServeParityWitness {
                 entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
                 fixture: "red-freshness-other-route",
             },
         ),
         (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "interpreted-serve-parity-red-reuse-receipt-reports-resolving".to_string(),
-            },
+            Rc::new(Label {
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
+                target: Rc::new(TargetName { name: "interpreted-serve-parity-red-reuse-receipt-reports-resolving".to_string() }),
+            }),
             TargetProducer::InterpretedServeParityWitness {
                 entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
                 fixture: "red-reuse-receipt-reports-resolving",
             },
         ),
         (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "interpreted-serve-parity-red-transport-truncated".to_string(),
-            },
+            Rc::new(Label {
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
+                target: Rc::new(TargetName { name: "interpreted-serve-parity-red-transport-truncated".to_string() }),
+            }),
             TargetProducer::InterpretedServeParityWitness {
                 entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
                 fixture: "red-transport-truncated",
             },
         ),
         (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "native-serve-startup-refusal".to_string(),
-            },
+            Rc::new(Label {
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
+                target: Rc::new(TargetName { name: "native-serve-startup-refusal".to_string() }),
+            }),
             TargetProducer::NativeServeProgram {
                 entry: "dag/gunbc/instruments/native_serve_startup_refusal_fixture.dag",
             },
         ),
         (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "native-serve-startup-slow".to_string(),
-            },
+            Rc::new(Label {
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
+                target: Rc::new(TargetName { name: "native-serve-startup-slow".to_string() }),
+            }),
             TargetProducer::NativeServeProgram {
                 entry: "dag/gunbc/instruments/native_serve_startup_slow_fixture.dag",
             },
         ),
         (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "native-serve-startup-overrun".to_string(),
-            },
+            Rc::new(Label {
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
+                target: Rc::new(TargetName { name: "native-serve-startup-overrun".to_string() }),
+            }),
             TargetProducer::NativeServeProgram {
                 entry: "dag/gunbc/instruments/native_serve_startup_overrun_fixture.dag",
             },
         ),
         (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "native-serve-unix".to_string(),
-            },
+            Rc::new(Label {
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
+                target: Rc::new(TargetName { name: "native-serve-unix".to_string() }),
+            }),
             TargetProducer::NativeServeProgram {
                 entry: "dag/gunbc/instruments/native_serve_unix_fixture.dag",
             },
         ),
         (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "brand-mark-assets".to_string(),
-            },
+            Rc::new(Label {
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
+                target: Rc::new(TargetName { name: "brand-mark-assets".to_string() }),
+            }),
             TargetProducer::NativeClaimProgram {
                 entry: "dag/gunbc/instruments/brand_mark_assets_control.dag",
             },
         ),
         (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "router-proxy-falsifier".to_string(),
-            },
+            Rc::new(Label {
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
+                target: Rc::new(TargetName { name: "router-proxy-falsifier".to_string() }),
+            }),
             TargetProducer::NativeClaimProgram {
                 entry: "dag/gunbc/instruments/router_proxy_falsifier.dag",
             },
         ),
         (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "serving-benchmark-run".to_string(),
-            },
+            Rc::new(Label {
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
+                target: Rc::new(TargetName { name: "serving-benchmark-run".to_string() }),
+            }),
             TargetProducer::NativeClaimProgram {
                 entry: "dag/gunbc/instruments/serving_benchmark_run.dag",
             },
         ),
         (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "clippy".to_string(),
-            },
+            Rc::new(Label {
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
+                target: Rc::new(TargetName { name: "clippy".to_string() }),
+            }),
             TargetProducer::DeclaredOperation {
                 row: "clippy",
             },

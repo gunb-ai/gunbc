@@ -27,10 +27,11 @@ fn proc_pid_stat_index_after_comm(field_number: Int) -> Int {
 }
 
 type ProcPidStatStartTime
-  = StartTimeObserved { ticks_since_boot: Int }
+  = StartTimeObserved { ticks_since_boot: std.nat.Nat }
   | StartTimeCommUnterminated
   | StartTimeFieldAbsent { fields_after_comm: Int }
   | StartTimeUnparseable { field: String }
+  | StartTimeNegative { value: Int }
 
 fn proc_pid_stat_last_paren_index(s: String, i: Int, found: Int) -> Int {
   if i >= string_length(s) {
@@ -87,7 +88,15 @@ fn proc_pid_stat_start_time(content: String) -> ProcPidStatStartTime {
         Absent => StartTimeFieldAbsent { fields_after_comm: count(fields) }
         Present { value: field } =>
           match parse_int(s: field) {
-            Present { value: ticks } => StartTimeObserved { ticks_since_boot: ticks }
+            Present { value: ticks } =>
+              if ticks < 0 {
+                StartTimeNegative { value: ticks }
+              } else {
+                match std.checked_arithmetic.checked_int_to_nat(n: ticks) {
+                  Present { value: ticks_since_boot } => StartTimeObserved { ticks_since_boot: ticks_since_boot }
+                  Absent => StartTimeUnparseable { field: field }
+                }
+              }
             Absent => StartTimeUnparseable { field: field }
           }
       }
