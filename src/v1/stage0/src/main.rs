@@ -620,30 +620,13 @@ impl v1_compiler::gunbc_cli_dispatch_generated::CliDispatchHost for RetainedCliH
     }
 }
 
-/// Where one `gunbc test` request runs.
-#[derive(Debug, PartialEq, Eq)]
-enum TestRoute {
-    /// This host, through the bound target producer.
-    Local,
-    /// A remote-build serving host, one remote client run per operand; when the client cannot be
-    /// asked the request refuses typed with its receipt, and nothing runs here.
-    Remote,
-    /// Neither: the request cannot be honoured remotely and did not ask to run here.
-    Refused(String),
-}
-
 /// Set to `local` to run every `gunbc test` here (the scripted spelling of `--local`).
 const TEST_ROUTE_ENV: &str = "GUNBC_TEST_ROUTE";
 
-/// Whether the environment spells the local route: `GUNBC_TEST_ROUTE=local`, with the
-/// surrounding space not part of the word.
-///
 fn test_route_env_spells_local(env: &dyn Fn(&str) -> Option<String>) -> bool {
     env(TEST_ROUTE_ENV).as_deref().map(str::trim) == Some("local")
 }
 
-/// Whether one `--source-root` names a corpus root a remote-build serving host reads.
-///
 fn test_route_root_normalized(candidate: &str) -> String {
     candidate
         .trim_start_matches("./")
@@ -653,124 +636,6 @@ fn test_route_root_normalized(candidate: &str) -> String {
 
 fn test_route_root_is_governed(candidate: &str) -> bool {
     layout_root_is_governed(&test_route_root_normalized(candidate))
-}
-
-/// The route a request takes, read from the request and the environment only.
-///
-/// Local when: `--local`; `--wet`/`--record`/`--fixture-store` (they read this host);
-/// `GUNBC_TEST_ROUTE=local`; `GUNBC_WORKSPACE_ROOT` set (a served restricted-compile unit
-/// or a deployed release -- the served claim run is itself a `gunbc test`, and forwarding
-/// it again would loop; served units also have no network); `GITHUB_ACTIONS=true` (CI runs
-/// in its own slot envelope); or no operand under `//test/claim` and no declared-operation
-/// label (remote serves claims and declared rows only; a declared label routed here refuses
-/// in `run_producer`, since no local-provider entry admits a declared row yet).
-/// Otherwise remote, unless the request mixes remote and local targets, names a corpus
-/// root the serving host does not read, or spells `--dry-run` -- those refuse rather than run
-/// somewhere else or make a service call the flag promised there would be none. A `--host` pin
-/// names a remote-build host, so a request whose route is local refuses it rather than dropping it.
-fn test_route(
-    operands: &[String],
-    local: bool,
-    wet: bool,
-    record: bool,
-    dry_run: bool,
-    fixture_store: &Option<String>,
-    source_roots: &[String],
-    host: &Option<String>,
-    env: &dyn Fn(&str) -> Option<String>,
-) -> TestRoute {
-    let route = test_route_unpinned(
-        operands,
-        local,
-        wet,
-        record,
-        dry_run,
-        fixture_store,
-        source_roots,
-        env,
-    );
-    match (host, route) {
-        (Some(pin), TestRoute::Local) => TestRoute::Refused(format!(
-            "--host {pin} pins a remote-build host, and this request runs here (--local, --wet, --record, --fixture-store, a non-claim target, CI, a served unit or GUNBC_TEST_ROUTE=local); drop --host, or drop what routes it here"
-        )),
-        (_, route) => route,
-    }
-}
-
-fn test_route_unpinned(
-    operands: &[String],
-    local: bool,
-    wet: bool,
-    record: bool,
-    dry_run: bool,
-    fixture_store: &Option<String>,
-    source_roots: &[String],
-    env: &dyn Fn(&str) -> Option<String>,
-) -> TestRoute {
-    if fixture_store
-        .as_deref()
-        .is_some_and(|s| s.trim().is_empty())
-    {
-        return TestRoute::Refused(
-            "--fixture-store names no directory: a blank store is refused rather than read as \"run here\""
-                .to_string(),
-        );
-    }
-    if local || wet || record || fixture_store.is_some() {
-        return TestRoute::Local;
-    }
-    if test_route_env_spells_local(env) {
-        return TestRoute::Local;
-    }
-    if runs_here_by_environment(env) {
-        return TestRoute::Local;
-    }
-    // A //test/claim pattern and a label bound to a declared operation row run remotely; the
-    // remote client decodes each (gunbc.compute.remote_build_client remote_test_operand_of).
-    let is_remote = |o: &String| {
-        o == "//test/claim"
-            || o.starts_with("//test/claim/")
-            || o.starts_with("//test/claim:")
-            || cli_run::target_invocation_host::operand_is_declared_operation_label(o)
-    };
-    let remote = operands.iter().filter(|o| is_remote(o)).count();
-    if remote == 0 {
-        return TestRoute::Local;
-    }
-    if remote != operands.len() {
-        let others: Vec<&str> = operands
-            .iter()
-            .filter(|o| !is_remote(o))
-            .map(String::as_str)
-            .collect();
-        return TestRoute::Refused(format!(
-            "this request mixes targets that run remotely (//test/claim, declared-operation labels) with {} (which run here); run them as two commands, or pass --local to run all of them here",
-            others.join(", ")
-        ));
-    }
-    let unserved: Vec<&str> = source_roots
-        .iter()
-        .map(|r| r.trim_start_matches("./").trim_end_matches('/'))
-        .filter(|r| !test_route_root_is_governed(*r))
-        .collect();
-    if !unserved.is_empty() {
-        return TestRoute::Refused(format!(
-            "a remote-build serving host reads claims from --source-root dag --source-root src/v2 only, and this request names {}; drop it (the default pair is what remote reads), or pass --local and say why the claim needs it",
-            unserved.join(", ")
-        ));
-    }
-    // `--dry-run` promises that no service call is made, and this dispatch IS one: ssh to a serving
-    // host, a bundle, a host-side walk. A mocked dispatch would observe nothing and report the mock
-    // as a verdict, so the request refuses here -- before `run_remotely` is entered -- rather
-    // than running somewhere else. `--local` is the honoured spelling: a hermetic batch that runs on
-    // this host makes no service call, and `execution_mode_for` gets the real flag.
-    if dry_run {
-        return TestRoute::Refused(
-            "--dry-run mocks all service calls, and dispatching a //test/claim batch to a remote-build serving host is itself one (ssh, bundle, host walk): a mocked dispatch observes nothing and would report the mock as a verdict. Pass --local to run this hermetic batch here, or drop --dry-run to dispatch it"
-                .to_string(),
-        );
-    }
-    TestRoute::Remote
 }
 
 /// The environment facts that place any request on this host, whatever its verb: a served
@@ -962,8 +827,6 @@ fn compile_route_unpinned(
     }
 }
 
-/// The four readings the seed keeps for the route: what the emitted body asks this host, each
-/// judged where it lives rather than through a route that is going away.
 #[cfg(test)]
 mod test_route_host_readings_tests {
     use super::*;
@@ -1049,18 +912,6 @@ mod test_route_host_readings_tests {
     }
 }
 
-/// H4, moved where the work moved. The declared-label answer and the normalised governed answer
-/// used to be read inside `test_route` in this file; the emitted host body reads them now, so
-/// what must be tested is the EMITTED ENTRY itself: that it puts the declared answer in the
-/// operand's field and the normalised answer in the root's field. The entry ends the process
-/// (it answers through `Verdict::apply`), so each row runs it in a child and reads the refusal
-/// the child printed.
-///
-/// The rows discriminate by what the child REFUSES with, never by a word the body could print
-/// either way: a declared answer lost on the way in would turn the clippy batch into an
-/// all-remote request and the undeclared instrument out of the mixed refusal, and in both cases
-/// the child would answer with the inert remote client's own refusal instead (see `spawn`),
-/// which no row accepts.
 #[cfg(test)]
 mod test_route_emitted_entry_tests {
     use super::*;
@@ -1070,7 +921,21 @@ mod test_route_emitted_entry_tests {
     const CHILD_LIMIT_SECS: u64 = 60;
 
     fn spawned(test_name: &str, named: &[(&str, &str)]) -> (i32, String) {
-        let dir = std::env::temp_dir().join(format!(
+        spawned_under(test_name, named, &std::env::temp_dir(), None)
+    }
+
+    fn spawned_in_checkout(test_name: &str, named: &[(&str, &str)]) -> (i32, String) {
+        let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target");
+        spawned_under(test_name, named, &base, Some(base.join("child-target")))
+    }
+
+    fn spawned_under(
+        test_name: &str,
+        named: &[(&str, &str)],
+        base: &std::path::Path,
+        child_target: Option<std::path::PathBuf>,
+    ) -> (i32, String) {
+        let dir = base.join(format!(
             "gunbc-emitted-entry-{}-{}",
             std::process::id(),
             test_name.rsplit("::").next().unwrap_or(test_name)
@@ -1083,7 +948,10 @@ mod test_route_emitted_entry_tests {
             .args(["--exact", test_name, "--nocapture", "--test-threads=1"])
             .current_dir(&dir)
             .env(CHILD, "1")
-            .env("CARGO_TARGET_DIR", dir.join("target"))
+            .env(
+                "CARGO_TARGET_DIR",
+                child_target.unwrap_or_else(|| dir.join("target")),
+            )
             .env_remove("GUNBC_REMOTE_BUILD_IDENTITY_FILE")
             .env_remove("HOME")
             .env_remove("GUNBC_WORKSPACE_ROOT")
@@ -1102,7 +970,7 @@ mod test_route_emitted_entry_tests {
                 Ok(None) => {
                     std::thread::sleep(std::time::Duration::from_millis(50));
                     if started.elapsed() >= std::time::Duration::from_secs(CHILD_LIMIT_SECS) {
-                        unsafe { libc::kill(child.id() as libc::pid_t, libc::SIGKILL) };
+                        let _ = child.kill();
                         let _ = child.wait();
                         panic!(
                             "the emitted-entry child {test_name} did not end within {CHILD_LIMIT_SECS} s: \
@@ -1212,67 +1080,12 @@ mod test_route_emitted_entry_tests {
         )
     }
 
-    /// the same child, run from a directory inside this checkout: a path that resolves to a real
-    /// workspace root, so the host body reaches the provider that answers where to run.
-    fn spawned_in_checkout(test_name: &str, named: &[(&str, &str)]) -> (i32, String) {
-        let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target");
-        let dir = base.join(format!(
-            "gunbc-emitted-entry-{}-{}",
-            std::process::id(),
-            test_name.rsplit("::").next().unwrap_or(test_name)
-        ));
-        std::fs::create_dir_all(&dir).expect("the child gets a directory of its own");
-        let err_path = dir.join("stderr.log");
-        let err_file = std::fs::File::create(&err_path).expect("the child's stderr file");
-        let mut command = std::process::Command::new(std::env::current_exe().expect("test exe"));
-        command
-            .args(["--exact", test_name, "--nocapture", "--test-threads=1"])
-            .current_dir(&dir)
-            .env(CHILD, "1")
-            .env("CARGO_TARGET_DIR", base.join("child-target"))
-            .env_remove("GUNBC_REMOTE_BUILD_IDENTITY_FILE")
-            .env_remove("HOME")
-            .env_remove("GUNBC_WORKSPACE_ROOT")
-            .env_remove("GITHUB_ACTIONS")
-            .env_remove(TEST_ROUTE_ENV)
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::from(err_file));
-        for (name, value) in named {
-            command.env(name, *value);
-        }
-        let mut child = command.spawn().expect("the emitted-entry child starts");
-        let started = std::time::Instant::now();
-        let status = loop {
-            match child.try_wait() {
-                Ok(Some(status)) => break status,
-                Ok(None) => {
-                    std::thread::sleep(std::time::Duration::from_millis(50));
-                    if started.elapsed() >= std::time::Duration::from_secs(CHILD_LIMIT_SECS) {
-                        unsafe { libc::kill(child.id() as libc::pid_t, libc::SIGKILL) };
-                        let _ = child.wait();
-                        panic!(
-                            "the emitted-entry child {test_name} did not end within {CHILD_LIMIT_SECS} s: \
-                             its route went past a refusal into work"
-                        );
-                    }
-                }
-                Err(why) => panic!("the emitted-entry child could not be waited on: {why}"),
-            }
-        };
-        let printed = std::fs::read_to_string(&err_path).unwrap_or_default();
-        let _ = std::fs::remove_dir_all(&dir);
-        (status.code().unwrap_or(-1), printed)
-    }
-
     #[test]
     fn the_emitted_entry_refuses_a_declared_label_asked_to_run_here() {
         let (status, printed) = spawned_in_checkout(
             "test_route_emitted_entry_tests::child_a_declared_label_asked_to_run_here",
             &[],
         );
-        // from a real workspace the module says "this runs here", the host body obeys it, and the
-        // local provider is what refuses a declared row: a refusal reachable only because the call
-        // site asked the module where to run.
         assert_eq!(status, 2, "{printed}");
         for want in [
             "//gunbc/instruments:clippy",
@@ -1312,11 +1125,6 @@ mod test_route_emitted_entry_tests {
         );
     }
 
-    /// The refusal a refused `gunbc test` prints is the emitted call site's own sentence: the
-    /// prefix belongs to the emitted host body, the cause after it to the module's rendering. The
-    /// row above reads the cause words alone, which a host could invent; this one reads prefix and
-    /// cause joined, a text nothing but the emitted boundary produces -- `target_invocation_host`
-    /// opens with the same prefix for a different refusal, so the prefix alone would prove nothing.
     #[test]
     fn the_emitted_entry_prints_the_refusal_the_emitted_boundary_renders() {
         let (status, printed) = spawned(
@@ -1388,7 +1196,13 @@ mod test_route_emitted_entry_tests {
 
 #[cfg(test)]
 mod test_route_tests {
-    use super::{test_route, TestRoute};
+    use super::{
+        runs_here_by_environment, test_route_env_spells_local, test_route_root_is_governed,
+    };
+    use std::rc::Rc;
+    use v1_compiler::gunbc_test_route::{
+        test_route, test_route_refusal_rendered, TestRoute, TestRouteOperand, TestRouteSourceRoot,
+    };
 
     fn route(
         operands: &[&str],
@@ -1397,11 +1211,11 @@ mod test_route_tests {
         roots: &[&str],
         env: &[(&str, &str)],
     ) -> TestRoute {
-        route_dry(operands, local, wet, false, roots, env)
+        route_spelled(operands, local, wet, false, false, &None, roots, &None, env)
     }
 
     /// The same request with the global `--dry-run` spelled, which is what the verb kernel hands
-    /// `test_route` now instead of dropping the flag.
+    /// the route now instead of dropping the flag.
     fn route_dry(
         operands: &[&str],
         local: bool,
@@ -1410,29 +1224,16 @@ mod test_route_tests {
         roots: &[&str],
         env: &[(&str, &str)],
     ) -> TestRoute {
-        let operands: Vec<String> = operands.iter().map(|s| s.to_string()).collect();
-        let roots: Vec<String> = roots.iter().map(|s| s.to_string()).collect();
-        let env: Vec<(String, String)> = env
-            .iter()
-            .map(|(k, v)| (k.to_string(), v.to_string()))
-            .collect();
-        test_route(
-            &operands,
-            local,
-            wet,
-            false,
-            dry_run,
-            &None,
-            &roots,
-            &None,
-            &|name| env.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone()),
+        route_spelled(
+            operands, local, wet, false, dry_run, &None, roots, &None, env,
         )
     }
 
+    /// A pin rides the remote route unchanged; the pin's meaning is the remote client's
+    /// (`remote_build_host_pin`), so the route neither reads nor validates the name.
     fn route_pinned(operands: &[&str], local: bool, wet: bool, host: &str) -> TestRoute {
-        let operands: Vec<String> = operands.iter().map(|s| s.to_string()).collect();
-        test_route(
-            &operands,
+        route_spelled(
+            operands,
             local,
             wet,
             false,
@@ -1440,17 +1241,71 @@ mod test_route_tests {
             &None,
             &[],
             &Some(host.to_string()),
-            &|_| None,
+            &[],
         )
     }
 
-    /// A pin rides the remote route unchanged; the pin's meaning is the remote client's
-    /// (`remote_build_host_pin`), so this function neither reads nor validates the name.
+    fn route_spelled(
+        operands: &[&str],
+        local: bool,
+        wet: bool,
+        record: bool,
+        dry_run: bool,
+        fixture_store: &Option<String>,
+        roots: &[&str],
+        host: &Option<String>,
+        env: &[(&str, &str)],
+    ) -> TestRoute {
+        let operands = Rc::new(
+            operands
+                .iter()
+                .map(|text| {
+                    let text = text.to_string();
+                    Rc::new(TestRouteOperand {
+                        declared_operation_label: crate::cli_run::target_invocation_host::operand_is_declared_operation_label(
+                            &text
+                        ),
+                        text,
+                    })
+                })
+                .collect::<::im::Vector<Rc<TestRouteOperand>>>(),
+        );
+        let source_roots = Rc::new(
+            roots
+                .iter()
+                .map(|name| {
+                    Rc::new(TestRouteSourceRoot {
+                        governed: test_route_root_is_governed(name),
+                        name: name.to_string(),
+                    })
+                })
+                .collect::<::im::Vector<Rc<TestRouteSourceRoot>>>(),
+        );
+        let read = |name: &str| {
+            env.iter()
+                .find(|(k, _)| *k == name)
+                .map(|(_, v)| v.to_string())
+        };
+        (*test_route(
+            operands,
+            local,
+            wet,
+            record,
+            dry_run,
+            fixture_store.clone(),
+            source_roots,
+            host.clone(),
+            test_route_env_spells_local(&read),
+            runs_here_by_environment(&read),
+        ))
+        .clone()
+    }
+
     #[test]
     fn a_pinned_claim_runs_remotely_and_the_name_is_not_judged_here() {
         assert_eq!(
             route_pinned(&["//test/claim/a_witness:all"], false, false, "srv4"),
-            TestRoute::Remote
+            TestRoute::TestRouteRemote
         );
         assert_eq!(
             route_pinned(
@@ -1459,7 +1314,7 @@ mod test_route_tests {
                 false,
                 "no-such-host"
             ),
-            TestRoute::Remote
+            TestRoute::TestRouteRemote
         );
     }
 
@@ -1473,7 +1328,8 @@ mod test_route_tests {
             (false, false, "//gunbc/instruments:x"),
         ] {
             match route_pinned(&[operand], local, wet, "srv4") {
-                TestRoute::Refused(why) => {
+                TestRoute::TestRouteRefused { cause } => {
+                    let why = test_route_refusal_rendered(cause.clone());
                     assert!(why.contains("--host srv4"), "{why}");
                 }
                 other => panic!("a pin on a local request must refuse: {other:?}"),
@@ -1551,7 +1407,7 @@ mod test_route_tests {
     fn a_hermetic_claim_runs_remotely_by_default() {
         assert_eq!(
             route(&["//test/claim/a_witness:all"], false, false, &[], &[]),
-            TestRoute::Remote
+            TestRoute::TestRouteRemote
         );
         assert_eq!(
             route(
@@ -1561,30 +1417,30 @@ mod test_route_tests {
                 &["dag", "./src/v2/"],
                 &[]
             ),
-            TestRoute::Remote
+            TestRoute::TestRouteRemote
         );
     }
 
     #[test]
     fn the_exemptions_run_here() {
         let c = ["//test/claim/a_witness:all"];
-        assert_eq!(route(&c, true, false, &[], &[]), TestRoute::Local);
-        assert_eq!(route(&c, false, true, &[], &[]), TestRoute::Local);
+        assert_eq!(route(&c, true, false, &[], &[]), TestRoute::TestRouteLocal);
+        assert_eq!(route(&c, false, true, &[], &[]), TestRoute::TestRouteLocal);
         assert_eq!(
             route(&c, false, false, &[], &[("GUNBC_TEST_ROUTE", "local")]),
-            TestRoute::Local
+            TestRoute::TestRouteLocal
         );
         assert_eq!(
             route(&c, false, false, &[], &[("GUNBC_WORKSPACE_ROOT", "/tmp")]),
-            TestRoute::Local
+            TestRoute::TestRouteLocal
         );
         assert_eq!(
             route(&c, false, false, &[], &[("GITHUB_ACTIONS", "true")]),
-            TestRoute::Local
+            TestRoute::TestRouteLocal
         );
         assert_eq!(
             route(&["//gunbc/instruments:x"], false, false, &[], &[]),
-            TestRoute::Local
+            TestRoute::TestRouteLocal
         );
     }
 
@@ -1594,7 +1450,10 @@ mod test_route_tests {
     #[test]
     fn a_declared_operation_label_runs_remotely_by_default_and_its_exemptions_run_here() {
         let clippy = ["//gunbc/instruments:clippy"];
-        assert_eq!(route(&clippy, false, false, &[], &[]), TestRoute::Remote);
+        assert_eq!(
+            route(&clippy, false, false, &[], &[]),
+            TestRoute::TestRouteRemote
+        );
         assert_eq!(
             route(
                 &["//gunbc/instruments:clippy", "//test/claim/a:all"],
@@ -1603,20 +1462,23 @@ mod test_route_tests {
                 &[],
                 &[]
             ),
-            TestRoute::Remote
+            TestRoute::TestRouteRemote
         );
         assert_eq!(
             route_pinned(&clippy, false, false, "srv4"),
-            TestRoute::Remote
+            TestRoute::TestRouteRemote
         );
-        assert_eq!(route(&clippy, true, false, &[], &[]), TestRoute::Local);
+        assert_eq!(
+            route(&clippy, true, false, &[], &[]),
+            TestRoute::TestRouteLocal
+        );
         assert_eq!(
             route(&clippy, false, false, &[], &[("GITHUB_ACTIONS", "true")]),
-            TestRoute::Local
+            TestRoute::TestRouteLocal
         );
         assert_eq!(
             route(&["//gunbc/instruments:self-host"], false, false, &[], &[]),
-            TestRoute::Local
+            TestRoute::TestRouteLocal
         );
     }
 
@@ -1630,7 +1492,7 @@ mod test_route_tests {
                 &[],
                 &[]
             ),
-            TestRoute::Refused(_)
+            TestRoute::TestRouteRefused { .. }
         ));
         assert!(matches!(
             route(
@@ -1640,7 +1502,7 @@ mod test_route_tests {
                 &["dag", "src/v1", "src/v2"],
                 &[]
             ),
-            TestRoute::Refused(_)
+            TestRoute::TestRouteRefused { .. }
         ));
         assert_eq!(
             route(
@@ -1650,7 +1512,7 @@ mod test_route_tests {
                 &[],
                 &[("GITHUB_ACTIONS", "false"), ("GUNBC_TEST_ROUTE", "remote")]
             ),
-            TestRoute::Remote
+            TestRoute::TestRouteRemote
         );
     }
 
@@ -1667,7 +1529,8 @@ mod test_route_tests {
             &[],
             &[],
         ) {
-            TestRoute::Refused(why) => {
+            TestRoute::TestRouteRefused { cause } => {
+                let why = test_route_refusal_rendered(cause.clone());
                 assert!(why.contains("--dry-run"), "{why}");
                 assert!(why.contains("--local"), "{why}");
             }
@@ -1683,15 +1546,15 @@ mod test_route_tests {
     fn a_mocked_batch_asked_to_run_here_is_routed_here() {
         assert_eq!(
             route_dry(&["//test/claim/a_witness:all"], true, false, true, &[], &[]),
-            TestRoute::Local
+            TestRoute::TestRouteLocal
         );
         assert_eq!(
             route(&["//test/claim/a_witness:all"], true, false, &[], &[]),
-            TestRoute::Local
+            TestRoute::TestRouteLocal
         );
         assert_eq!(
             route_dry(&["//test/claim/a_witness:all"], false, true, true, &[], &[]),
-            TestRoute::Local
+            TestRoute::TestRouteLocal
         );
     }
 
@@ -1702,7 +1565,7 @@ mod test_route_tests {
     fn a_mocked_batch_with_no_claim_to_dispatch_runs_here() {
         assert_eq!(
             route_dry(&["//gunbc/instruments:x"], false, false, true, &[], &[]),
-            TestRoute::Local
+            TestRoute::TestRouteLocal
         );
     }
 }
