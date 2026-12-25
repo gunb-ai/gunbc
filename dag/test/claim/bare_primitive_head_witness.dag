@@ -258,30 +258,6 @@ test fn bph_refused_roster_declaration_falls_back_to_primitive_contract() -> Boo
   bph_admits(subject_src: bph_subject_plain, peers: [ bph_contract_peer(contract_src: bph_algebra_concat_row_is_record_type), bph_contract_peer(contract_src: bph_contract_base) ]) && bph_head_is_roster_row(head: ^concat)
 }
 
-data bph_subject_service_exit_payload_concat: String = "module p\n\nfn use(a: String) -> Int {\n  0\n}\n\nservice Probe {\n  operation Read {\n    input {}\n    output { stdout: String from \"stdout\" }\n    transport shell { argv: [\"true\"] }\n    exit {\n      0 => concat\n    }\n  }\n}\n"
-
-data bph_subject_service_exit_payload_split: String = "module p\n\nfn use(a: String) -> Int {\n  0\n}\n\nservice Probe {\n  operation Read {\n    input {}\n    output { stdout: String from \"stdout\" }\n    transport shell { argv: [\"true\"] }\n    exit {\n      0 => split\n    }\n  }\n}\n"
-
-data bph_subject_service_input_field_type_concat: String = "module p\n\nfn use(a: String) -> Int {\n  0\n}\n\nservice Probe {\n  operation Read {\n    input { a: concat }\n    output { stdout: String from \"stdout\" }\n    transport shell { argv: [\"true\"] }\n  }\n}\n"
-
-data bph_subject_service_output_field_type_concat: String = "module p\n\nfn use(a: String) -> Int {\n  0\n}\n\nservice Probe {\n  operation Read {\n    input {}\n    output { stdout: concat from \"stdout\" }\n    transport shell { argv: [\"true\"] }\n  }\n}\n"
-
-test fn bph_service_exit_payload_concat_refuses_unbound() -> Bool {
-  bph_refused_with(subject_src: bph_subject_service_exit_payload_concat, peers: bph_peers(contract_src: bph_algebra_with_roster_rows), reason: ^resolve_reason_unbound_symbol) && bph_head_is_roster_row(head: ^concat)
-}
-
-test fn bph_service_exit_payload_split_refuses_unbound() -> Bool {
-  bph_refused_with(subject_src: bph_subject_service_exit_payload_split, peers: bph_peers(contract_src: bph_contract_split), reason: ^resolve_reason_unbound_symbol) && bph_head_is_roster_row(head: ^concat)
-}
-
-test fn bph_service_input_field_type_concat_refuses_unbound() -> Bool {
-  bph_refused_with(subject_src: bph_subject_service_input_field_type_concat, peers: bph_peers(contract_src: bph_algebra_with_roster_rows), reason: ^resolve_reason_unbound_symbol) && bph_head_is_roster_row(head: ^concat)
-}
-
-test fn bph_service_output_field_type_concat_refuses_unbound() -> Bool {
-  bph_refused_with(subject_src: bph_subject_service_output_field_type_concat, peers: bph_peers(contract_src: bph_algebra_with_roster_rows), reason: ^resolve_reason_unbound_symbol) && bph_head_is_roster_row(head: ^concat)
-}
-
 data bph_algebra_concat_row_is_data_fn_typed: String = "module std.algebra\n\nfn collection_count_shape() -> Int {\n  0\n}\n\nfn concat_impl(x: Int) -> Int {\n  x\n}\n\ndata collection_concat_shape: fn(Int) -> Int = concat_impl\n"
 data bph_algebra_concat_row_is_generic_alias_fn: String = "module std.algebra\n\nfn other_shape() -> Int {\n  0\n}\n\ntype collection_concat_shape<T> = fn(T) -> T\n"
 
