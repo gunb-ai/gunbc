@@ -515,7 +515,7 @@ fn edges_from_resolved_owners(
   owners: std.types.List<String>
 ) -> std.types.List<ModuleDependencyEdge> {
   std.algebra.fold_list(
-    xs: owners,
+    xs: match owners { std.algebra.Empty => [], std.algebra.Cons { head: _, tail: t } => t },
     empty: no_reference_derived_edges,
     cons: fn(acc, o) {
       snoc_reference_edge_unique(
