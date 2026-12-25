@@ -40,7 +40,7 @@ fn tailnet_receipt(path: String, lines: std.types.List<String>, succeeded: Bool)
   let text = concat(join(lines, "\n"), "\n")
   let kept = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: text)
   if !kept.success {
-    std.process.exit_failure(reason: join(["tailnet converge: receipt write refused: ", kept.error, "\n", text], ""))
+    std.process.exit_failure(reason: join(["tailnet converge: the receipt could not be written at ", path, "\n", text], ""))
   } else if succeeded {
     std.process.ExitSuccess
   } else {
@@ -48,57 +48,48 @@ fn tailnet_receipt(path: String, lines: std.types.List<String>, succeeded: Bool)
   }
 }
 
-type TailnetAdminApiToken
-  = TailnetAdminApiTokenReady { token: Secret }
-  | TailnetAdminApiTokenRefused { cause: String }
-
-fn tailnet_admin_api_token() -> TailnetAdminApiToken uses net: std.resources.Network {
+fn tailnet_admin_api_token() -> gunbc.tailscale_tailnet_answer.TailnetAdminApiToken uses net: std.resources.Network {
   match gunbc.tailscale_tailnet_admin_credential.tailnet_admin_client_standing(client_id: gunbc.tailscale_tailnet_admin_credential.tailscale_tailnet_admin_oauth_client_id) {
-    gunbc.tailscale_tailnet_admin_credential.TailnetAdminClientIdAbsent { obligation: o } => TailnetAdminApiTokenRefused { cause: o as String }
+    gunbc.tailscale_tailnet_admin_credential.TailnetAdminClientIdAbsent { obligation: o } => gunbc.tailscale_tailnet_answer.TailnetAdminApiTokenRefused { cause: o as String }
     gunbc.tailscale_tailnet_admin_credential.TailnetAdminClientIdentified { client_id: id } =>
       match gunbc.auth.access_token_source.resolve_access_token() {
         gunbc.auth.access_token_source.AccessTokenUpsertRequired { plan: plan } =>
-          TailnetAdminApiTokenRefused { cause: concat("no GCP access token: ", gunbc.auth.access_token_source.access_token_upsert_required_reason(plan: plan)) }
-        gunbc.auth.access_token_source.AccessTokenEnsureRefused { reason: r } => TailnetAdminApiTokenRefused { cause: concat("no GCP access token: ", r as String) }
+          gunbc.tailscale_tailnet_answer.TailnetAdminApiTokenRefused { cause: concat("no GCP access token: ", gunbc.auth.access_token_source.access_token_upsert_required_reason(plan: plan)) }
+        gunbc.auth.access_token_source.AccessTokenEnsureRefused { reason: r } => gunbc.tailscale_tailnet_answer.TailnetAdminApiTokenRefused { cause: concat("no GCP access token: ", r as String) }
         gunbc.auth.access_token_source.AccessTokenReady { token: gcp_token } =>
           match gunbc.auth.secret_ref_credential.fetch_secret_ref_credential_with_token(secret_ref: gunbc.tailscale_tailnet_admin_credential.tailscale_tailnet_admin_oauth_client_secret_ref, access_token: gcp_token) {
             gunbc.auth.secret_ref_credential.SecretCredentialAccessUpsertRequired { plan: _ } =>
-              TailnetAdminApiTokenRefused { cause: "the OAuth client secret could not be read: the access ensure requires an interactive authentication this run cannot perform" }
-            gunbc.auth.secret_ref_credential.SecretCredentialFetchRefused { reason: r } => TailnetAdminApiTokenRefused { cause: concat("the OAuth client secret could not be read: ", r as String) }
+              gunbc.tailscale_tailnet_answer.TailnetAdminApiTokenRefused { cause: "the OAuth client secret could not be read: the access ensure requires an interactive authentication this run cannot perform" }
+            gunbc.auth.secret_ref_credential.SecretCredentialFetchRefused { reason: r } => gunbc.tailscale_tailnet_answer.TailnetAdminApiTokenRefused { cause: concat("the OAuth client secret could not be read: ", r as String) }
             gunbc.auth.secret_ref_credential.SecretCredentialWireDecodeRefused { identity_cause: _, payload_cause: _ } =>
-              TailnetAdminApiTokenRefused { cause: "the OAuth client secret could not be read: the access response did not decode" }
+              gunbc.tailscale_tailnet_answer.TailnetAdminApiTokenRefused { cause: "the OAuth client secret could not be read: the access response did not decode" }
             gunbc.auth.secret_ref_credential.SecretCredentialResolvedVersionMismatch { requested: q, resolved: r } =>
-              TailnetAdminApiTokenRefused { cause: join(["the OAuth client secret read answered about another version: asked for ", q, ", answered about ", r], "") }
+              gunbc.tailscale_tailnet_answer.TailnetAdminApiTokenRefused { cause: join(["the OAuth client secret read answered about another version than the one asked for: ", q, "; the version it answered about is not shown"], "") }
             gunbc.auth.secret_ref_credential.SecretCredentialReady { credential: secret, resolved_version: _ } => tailnet_admin_api_token_minted(client_id: id, client_secret: secret)
           }
       }
   }
 }
 
-fn tailnet_admin_api_token_minted(client_id: std.types.NonEmptyStr, client_secret: Secret) -> TailnetAdminApiToken uses net: std.resources.Network {
+fn tailnet_admin_api_token_minted(client_id: std.types.NonEmptyStr, client_secret: Secret) -> gunbc.tailscale_tailnet_answer.TailnetAdminApiToken uses net: std.resources.Network {
   let tmp = gunbc.actions_run_binding.actions_variable_trimmed(name: extdeps.github.actions_environment.github_runner_temp_variable_name as std.types.NonEmptyStr)
   if tmp == "" {
-    return TailnetAdminApiTokenRefused { cause: "RUNNER_TEMP is unset; the token request cannot be staged" }
+    return gunbc.tailscale_tailnet_answer.TailnetAdminApiTokenRefused { cause: "RUNNER_TEMP is unset; the token request cannot be staged" }
   }
   match extdeps.tailscale.oauth.tailscale_oauth_client_credentials_form(client_id: client_id, client_secret: client_secret) {
-    std.optional.Absent => TailnetAdminApiTokenRefused { cause: "the token request could not be form-encoded" }
+    std.optional.Absent => gunbc.tailscale_tailnet_answer.TailnetAdminApiTokenRefused { cause: "the token request could not be form-encoded" }
     std.optional.Present { value: form } => {
       let path = join([tmp, "/", tailnet_oauth_form_file_name], "")
       let written = extdeps.filesystem.filesystem_io.Filesystem.WriteOwnerOnly(path: path, content: form)
       if !written.success {
-        TailnetAdminApiTokenRefused { cause: concat("the token request could not be staged: ", written.error) }
+        gunbc.tailscale_tailnet_answer.TailnetAdminApiTokenRefused { cause: join(["the token request could not be staged at ", path], "") }
       } else {
         let got = extdeps.http.client.http.Client.PostFormFromFile(url: extdeps.tailscale.oauth.tailscale_oauth_token_endpoint, request_body_file: path as std.types.NonEmptyStr, max_seconds: to_string(std.measure.second_count(s: tailnet_oauth_post_timeout)) as std.types.NonEmptyStr)
         let removed = extdeps.filesystem.filesystem_io.Filesystem.Delete(path: path)
         if !removed.success {
-          TailnetAdminApiTokenRefused { cause: concat("the staged token request (it holds the client secret) could not be removed: ", removed.error) }
-        } else if !got.success {
-          TailnetAdminApiTokenRefused { cause: concat("the Tailscale token endpoint refused: ", got.body) }
+          gunbc.tailscale_tailnet_answer.TailnetAdminApiTokenRefused { cause: join(["the staged token request (it holds the client secret) could not be removed at ", path], "") }
         } else {
-          match extdeps.tailscale.oauth.tailscale_oauth_token_of(body: got.body) {
-            extdeps.tailscale.oauth.TailscaleOAuthTokenUnreadable { cause: c } => TailnetAdminApiTokenRefused { cause: c as String }
-            extdeps.tailscale.oauth.TailscaleOAuthTokenIssued { access_token: t, expires_in: _ } => TailnetAdminApiTokenReady { token: t }
-          }
+          gunbc.tailscale_tailnet_answer.tailnet_admin_api_token_of_answer(succeeded: got.success, body: got.body)
         }
       }
     }
@@ -112,7 +103,7 @@ data tailnet_policy_request_timeout: std.measure.Second = std.measure.second(cou
 
 fn tailnet_staged_file_removed(path: String) -> String {
   let removed = extdeps.filesystem.filesystem_io.Filesystem.Delete(path: path)
-  if removed.success || (removed.error_kind == "not_found") { "" } else { join([path, ": ", removed.error], "") }
+  if removed.success || (removed.error_kind == "not_found") { "" } else { path }
 }
 
 fn tailnet_staged_files_removed(paths: std.types.List<String>) -> String {
@@ -122,34 +113,19 @@ fn tailnet_staged_files_removed(paths: std.types.List<String>) -> String {
 
 fn tailnet_response_header_dump(path: String) -> extdeps.http.header_dump.HttpHeaderDump {
   let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
-  if read.success { extdeps.http.header_dump.HeaderDumpRead { text: read.content } } else { extdeps.http.header_dump.HeaderDumpUnread { cause: read.error } }
+  if read.success { extdeps.http.header_dump.HeaderDumpRead { text: read.content } } else { extdeps.http.header_dump.HeaderDumpUnread { cause: join(["the staged response headers could not be read at ", path], "") } }
 }
 
-fn tailnet_status_text(dump: extdeps.http.header_dump.HttpHeaderDump) -> String {
-  match extdeps.http.header_dump.http_header_dump_status(dump: dump) {
-    std.optional.Present { value: st } => to_string(st as Int)
-    std.optional.Absent => "no status"
-  }
-}
-
-fn tailnet_policy_read_refused(dump: extdeps.http.header_dump.HttpHeaderDump, exit_code: Int, body: String) -> TailnetPolicyRead {
-  TailnetPolicyReadRefused { cause: join(["GET the tailnet policy answered ", tailnet_status_text(dump: dump), " (curl exit ", to_string(exit_code), "): ", body], "") }
-}
-
-type TailnetPolicyRead
-  = TailnetPolicyReadAnswered { policy: String, etag: String? }
-  | TailnetPolicyReadRefused { cause: String }
-
-fn tailnet_policy_read(token: Secret) -> TailnetPolicyRead uses net: std.resources.Network {
+fn tailnet_policy_read(token: Secret) -> gunbc.tailscale_tailnet_answer.TailnetPolicyRead uses net: std.resources.Network {
   let tmp = gunbc.actions_run_binding.actions_variable_trimmed(name: extdeps.github.actions_environment.github_runner_temp_variable_name as std.types.NonEmptyStr)
   if tmp == "" {
-    return TailnetPolicyReadRefused { cause: "RUNNER_TEMP is unset; the policy read cannot be staged" }
+    return gunbc.tailscale_tailnet_answer.TailnetPolicyReadRefused { cause: "RUNNER_TEMP is unset; the policy read cannot be staged" }
   }
   let header_path = join([tmp, "/", tailnet_policy_header_file_name], "")
   let response_headers_path = join([tmp, "/", tailnet_policy_response_headers_file_name], "")
   let header_written = extdeps.filesystem.filesystem_io.Filesystem.WriteOwnerOnly(path: header_path, content: extdeps.tailscale.acl_api.tailscale_policy_file_get_headers(token: token))
   if !header_written.success {
-    return TailnetPolicyReadRefused { cause: join(["the request headers could not be staged: ", header_written.error, " ", tailnet_staged_files_removed(paths: [header_path])], "") }
+    return gunbc.tailscale_tailnet_answer.TailnetPolicyReadRefused { cause: join(["the request headers could not be staged at ", header_path, " ", tailnet_staged_files_removed(paths: [header_path])], "") }
   }
   let got = extdeps.http.client.http.Client.GetBoundedWithHeaderFile(
     url: extdeps.tailscale.acl_api.tailscale_policy_file_url(tailnet: extdeps.tailscale.acl_api.tailscale_api_default_tailnet),
@@ -160,14 +136,14 @@ fn tailnet_policy_read(token: Secret) -> TailnetPolicyRead uses net: std.resourc
   let dump = tailnet_response_header_dump(path: response_headers_path)
   let cleanup_fault = tailnet_staged_files_removed(paths: [header_path, response_headers_path])
   if cleanup_fault != "" {
-    return TailnetPolicyReadRefused { cause: cleanup_fault }
+    return gunbc.tailscale_tailnet_answer.TailnetPolicyReadRefused { cause: cleanup_fault }
   }
   match extdeps.tailscale.acl_api.tailscale_policy_file_answer(status: extdeps.http.header_dump.http_header_dump_status(dump: dump)) {
-    extdeps.tailscale.acl_api.TailscalePolicyFileOk => TailnetPolicyReadAnswered { policy: got.body, etag: extdeps.http.header_dump.http_header_dump_field(dump: dump, name: "etag") }
-    extdeps.tailscale.acl_api.TailscalePolicyFileInvalid => tailnet_policy_read_refused(dump: dump, exit_code: got.exit_code, body: got.body)
-    extdeps.tailscale.acl_api.TailscalePolicyFilePreconditionFailed => tailnet_policy_read_refused(dump: dump, exit_code: got.exit_code, body: got.body)
-    extdeps.tailscale.acl_api.TailscalePolicyFileOtherStatus { status: _ } => tailnet_policy_read_refused(dump: dump, exit_code: got.exit_code, body: got.body)
-    extdeps.tailscale.acl_api.TailscalePolicyFileNoStatus => tailnet_policy_read_refused(dump: dump, exit_code: got.exit_code, body: got.body)
+    extdeps.tailscale.acl_api.TailscalePolicyFileOk => gunbc.tailscale_tailnet_answer.TailnetPolicyReadAnswered { policy: got.body, etag: extdeps.http.header_dump.http_header_dump_field(dump: dump, name: "etag") }
+    extdeps.tailscale.acl_api.TailscalePolicyFileInvalid => gunbc.tailscale_tailnet_answer.tailnet_policy_read_refused(dump: dump, exit_code: got.exit_code)
+    extdeps.tailscale.acl_api.TailscalePolicyFilePreconditionFailed => gunbc.tailscale_tailnet_answer.tailnet_policy_read_refused(dump: dump, exit_code: got.exit_code)
+    extdeps.tailscale.acl_api.TailscalePolicyFileOtherStatus { status: _ } => gunbc.tailscale_tailnet_answer.tailnet_policy_read_refused(dump: dump, exit_code: got.exit_code)
+    extdeps.tailscale.acl_api.TailscalePolicyFileNoStatus => gunbc.tailscale_tailnet_answer.tailnet_policy_read_refused(dump: dump, exit_code: got.exit_code)
   }
 }
 
@@ -193,7 +169,7 @@ fn tailnet_device_tags_read(token: Secret, node_id: std.types.NonEmptyStr) -> Ta
       if got.node_id == (node_id as String) {
         TailnetDeviceTagsReadAnswered { tags: gunbc.tailscale_tailnet_converge.tailnet_device_tags_of(tags: got.tags) }
       } else {
-        TailnetDeviceTagsReadRefused { cause: join(["GET the device answered about node ", got.node_id, ", not ", node_id as String], "") }
+        TailnetDeviceTagsReadRefused { cause: "the GET of the device answered about another node than the one asked for" }
       }
   }
 }
@@ -212,11 +188,11 @@ fn tailnet_policy_post(token: Secret, policy: String, if_match: std.types.NonEmp
   let response_headers_path = join([tmp, "/", tailnet_policy_response_headers_file_name], "")
   let body_written = extdeps.filesystem.filesystem_io.Filesystem.WriteOwnerOnly(path: body_path, content: policy)
   if !body_written.success {
-    return TailnetPolicyPostRefused { cause: join(["the policy document could not be staged: ", body_written.error, " ", tailnet_staged_files_removed(paths: [body_path])], "") }
+    return TailnetPolicyPostRefused { cause: join(["the policy document could not be staged at ", body_path, " ", tailnet_staged_files_removed(paths: [body_path])], "") }
   }
   let header_written = extdeps.filesystem.filesystem_io.Filesystem.WriteOwnerOnly(path: header_path, content: extdeps.tailscale.acl_api.tailscale_policy_file_post_headers(token: token, etag: if_match))
   if !header_written.success {
-    return TailnetPolicyPostRefused { cause: join(["the request headers could not be staged: ", header_written.error, " ", tailnet_staged_files_removed(paths: [header_path, body_path])], "") }
+    return TailnetPolicyPostRefused { cause: join(["the request headers could not be staged at ", header_path, " ", tailnet_staged_files_removed(paths: [header_path, body_path])], "") }
   }
   let posted = extdeps.http.client.http.Client.PostJsonFromFileWithHeaderFile(
     url: extdeps.tailscale.acl_api.tailscale_policy_file_url(tailnet: extdeps.tailscale.acl_api.tailscale_api_default_tailnet),
@@ -228,7 +204,7 @@ fn tailnet_policy_post(token: Secret, policy: String, if_match: std.types.NonEmp
   let dump = tailnet_response_header_dump(path: response_headers_path)
   let cleanup_fault = tailnet_staged_files_removed(paths: [header_path, body_path, response_headers_path])
   TailnetPolicyPostAnswered {
-    verdict: gunbc.tailscale_tailnet_converge.tailnet_policy_write_verdict(answer: extdeps.tailscale.acl_api.tailscale_policy_file_answer(status: extdeps.http.header_dump.http_header_dump_status(dump: dump)), body: posted.body),
+    verdict: gunbc.tailscale_tailnet_converge.tailnet_policy_write_verdict(answer: extdeps.tailscale.acl_api.tailscale_policy_file_answer(status: extdeps.http.header_dump.http_header_dump_status(dump: dump))),
     cleanup_fault: cleanup_fault,
   }
 }
@@ -311,11 +287,11 @@ fn tailnet_policy_plan_succeeded(plan: gunbc.tailscale_tailnet_converge.TailnetP
 fn tailnet_policy_plan_wet() -> std.process.ProcessExit uses net: std.resources.Network {
   let path = tailnet_policy_plan_receipt_path
   match tailnet_admin_api_token() {
-    TailnetAdminApiTokenRefused { cause: c } => tailnet_receipt(path: path, lines: [concat("tailnet-policy=refused ", c)], succeeded: false)
-    TailnetAdminApiTokenReady { token: token } =>
+    gunbc.tailscale_tailnet_answer.TailnetAdminApiTokenRefused { cause: c } => tailnet_receipt(path: path, lines: [concat("tailnet-policy=refused ", c)], succeeded: false)
+    gunbc.tailscale_tailnet_answer.TailnetAdminApiTokenReady { token: token } =>
       match tailnet_policy_read(token: token) {
-        TailnetPolicyReadRefused { cause: c } => tailnet_receipt(path: path, lines: [concat("tailnet-policy=refused ", c)], succeeded: false)
-        TailnetPolicyReadAnswered { policy: live, etag: _ } => {
+        gunbc.tailscale_tailnet_answer.TailnetPolicyReadRefused { cause: c } => tailnet_receipt(path: path, lines: [concat("tailnet-policy=refused ", c)], succeeded: false)
+        gunbc.tailscale_tailnet_answer.TailnetPolicyReadAnswered { policy: live, etag: _ } => {
           let plan = gunbc.tailscale_tailnet_converge.tailnet_policy_plan(emitted: gunbc.tailscale_operator_acl.expected_tailscale_acl_json(), live: live)
           tailnet_receipt(path: path, lines: gunbc.tailscale_tailnet_converge.tailnet_policy_plan_lines(plan: plan), succeeded: tailnet_policy_plan_succeeded(plan: plan))
         }
@@ -349,11 +325,11 @@ fn tailnet_policy_apply_wet() -> std.process.ProcessExit uses net: std.resources
         TailnetRunUnidentified { cause: c } => tailnet_receipt(path: path, lines: [concat("tailnet-policy-apply=refused ", c)], succeeded: false)
         TailnetRunIdentified { attempt: attempt, revision: revision } =>
           match tailnet_admin_api_token() {
-            TailnetAdminApiTokenRefused { cause: c } => tailnet_receipt(path: path, lines: [concat("tailnet-policy-apply=refused ", c)], succeeded: false)
-            TailnetAdminApiTokenReady { token: token } =>
+            gunbc.tailscale_tailnet_answer.TailnetAdminApiTokenRefused { cause: c } => tailnet_receipt(path: path, lines: [concat("tailnet-policy-apply=refused ", c)], succeeded: false)
+            gunbc.tailscale_tailnet_answer.TailnetAdminApiTokenReady { token: token } =>
               match tailnet_policy_read(token: token) {
-                TailnetPolicyReadRefused { cause: c } => tailnet_receipt(path: path, lines: [concat("tailnet-policy-apply=refused ", c)], succeeded: false)
-                TailnetPolicyReadAnswered { policy: live, etag: _ } =>
+                gunbc.tailscale_tailnet_answer.TailnetPolicyReadRefused { cause: c } => tailnet_receipt(path: path, lines: [concat("tailnet-policy-apply=refused ", c)], succeeded: false)
+                gunbc.tailscale_tailnet_answer.TailnetPolicyReadAnswered { policy: live, etag: _ } =>
                   tailnet_policy_apply_over(token: token, attempt: attempt, revision: revision, emitted: gunbc.tailscale_operator_acl.expected_tailscale_acl_json(), live: live)
               }
           }
@@ -406,8 +382,8 @@ fn tailnet_policy_write_under(token: Secret, approved: gunbc.tailscale_tailnet_c
   uses net: std.resources.Network
 {
   match tailnet_policy_read(token: token) {
-    TailnetPolicyReadRefused { cause: c } => tailnet_effect_refused(line: concat("tailnet-policy-apply=refused not written: ", c))
-    TailnetPolicyReadAnswered { policy: live_now, etag: etag } =>
+    gunbc.tailscale_tailnet_answer.TailnetPolicyReadRefused { cause: c } => tailnet_effect_refused(line: concat("tailnet-policy-apply=refused not written: ", c))
+    gunbc.tailscale_tailnet_answer.TailnetPolicyReadAnswered { policy: live_now, etag: etag } =>
       match gunbc.tailscale_tailnet_converge.tailnet_policy_write_admission(approved: approved, emitted: emitted, live_now: live_now, etag: etag) {
         gunbc.tailscale_tailnet_converge.TailnetPolicyWriteRefused { cause: c } => tailnet_effect_refused(line: concat("tailnet-policy-apply=refused not written: ", c as String))
         gunbc.tailscale_tailnet_converge.TailnetPolicyWriteAdmitted { if_match: tag } =>
@@ -434,9 +410,9 @@ fn tailnet_policy_read_back_after(token: Secret, emitted: String, fault: String,
 {
   let prefix = if written { "tailnet-policy-apply=written" } else { "tailnet-policy-apply=outcome-unknown" }
   match tailnet_policy_read(token: token) {
-    TailnetPolicyReadRefused { cause: c } =>
+    gunbc.tailscale_tailnet_answer.TailnetPolicyReadRefused { cause: c } =>
       tailnet_effect_refused(line: join([prefix, " readback=unread: ", c, " ", fault], ""))
-    TailnetPolicyReadAnswered { policy: read_back, etag: _ } =>
+    gunbc.tailscale_tailnet_answer.TailnetPolicyReadAnswered { policy: read_back, etag: _ } =>
       match gunbc.tailscale_tailnet_converge.tailnet_policy_readback(emitted: emitted, read_back: read_back) {
         gunbc.tailscale_tailnet_converge.TailnetPolicyReadBackMatches { digest: d } =>
           if (fault == "") && written {
@@ -471,8 +447,8 @@ fn tailnet_device_tags_plan_refusals(plans: std.types.List<gunbc.tailscale_tailn
 fn tailnet_device_tags_plan_wet() -> std.process.ProcessExit uses net: std.resources.Network {
   let path = tailnet_device_tags_plan_receipt_path
   match tailnet_admin_api_token() {
-    TailnetAdminApiTokenRefused { cause: c } => tailnet_receipt(path: path, lines: [concat("tailnet-tags=refused ", c)], succeeded: false)
-    TailnetAdminApiTokenReady { token: token } =>
+    gunbc.tailscale_tailnet_answer.TailnetAdminApiTokenRefused { cause: c } => tailnet_receipt(path: path, lines: [concat("tailnet-tags=refused ", c)], succeeded: false)
+    gunbc.tailscale_tailnet_answer.TailnetAdminApiTokenReady { token: token } =>
       match tailnet_devices_read(token: token) {
         TailnetDevicesReadRefused { cause: c } => tailnet_receipt(path: path, lines: [concat("tailnet-tags=refused ", c)], succeeded: false)
         TailnetDevicesReadAnswered { devices: devices } => {
@@ -492,8 +468,8 @@ fn tailnet_device_tags_apply_wet() -> std.process.ProcessExit uses net: std.reso
         TailnetRunUnidentified { cause: c } => tailnet_receipt(path: path, lines: [concat("tailnet-tags-apply=refused ", c)], succeeded: false)
         TailnetRunIdentified { attempt: attempt, revision: revision } =>
           match tailnet_admin_api_token() {
-            TailnetAdminApiTokenRefused { cause: c } => tailnet_receipt(path: path, lines: [concat("tailnet-tags-apply=refused ", c)], succeeded: false)
-            TailnetAdminApiTokenReady { token: token } =>
+            gunbc.tailscale_tailnet_answer.TailnetAdminApiTokenRefused { cause: c } => tailnet_receipt(path: path, lines: [concat("tailnet-tags-apply=refused ", c)], succeeded: false)
+            gunbc.tailscale_tailnet_answer.TailnetAdminApiTokenReady { token: token } =>
               match tailnet_devices_read(token: token) {
                 TailnetDevicesReadRefused { cause: c } => tailnet_receipt(path: path, lines: [concat("tailnet-tags-apply=refused ", c)], succeeded: false)
                 TailnetDevicesReadAnswered { devices: devices } =>
@@ -543,24 +519,25 @@ fn tailnet_device_tags_apply_over(token: Secret, attempt: std.scoped_authorizati
 
 fn tailnet_device_tag_write_under(token: Secret, change: gunbc.tailscale_tailnet_converge.TailnetTagChange) -> TailnetEffectLine uses net: std.resources.Network {
   let subject = gunbc.tailscale_tailnet_converge.tailnet_tag_change_text(c: change)
+  let refusal_subject = join(["host=", change.host as String], "")
   match tailnet_device_tags_read(token: token, node_id: change.node_id) {
-    TailnetDeviceTagsReadRefused { cause: c } => tailnet_effect_refused(line: join(["tailnet-tags-apply ", subject, " refused not written: ", c], ""))
+    TailnetDeviceTagsReadRefused { cause: c } => tailnet_effect_refused(line: join(["tailnet-tags-apply ", refusal_subject, " refused not written: ", c], ""))
     TailnetDeviceTagsReadAnswered { tags: now } =>
       if !gunbc.tailscale_tailnet_converge.tailnet_tag_write_admitted(change: change, current_now: now) {
-        tailnet_effect_refused(line: join(["tailnet-tags-apply ", subject, " refused not written: the device's tags moved since the plan, they are now ", gunbc.tailscale_tailnet_converge.tailnet_tags_text(tags: now)], ""))
+        tailnet_effect_refused(line: join(["tailnet-tags-apply ", refusal_subject, " refused not written: the device's tags moved since the plan"], ""))
       } else {
         match extdeps.tailscale.device_api.tailscale.DeviceAdmin.SetDeviceTags(api_key: token, device_id: change.node_id, tags: change.desired) {
-          extdeps.transports.rest.RestRefused { refusal: r } => tailnet_effect_refused(line: join(["tailnet-tags-apply ", subject, " refused POST the device tags: ", extdeps.transports.rest.rest_refusal_text(o: r)], ""))
+          extdeps.transports.rest.RestRefused { refusal: r } => tailnet_effect_refused(line: join(["tailnet-tags-apply ", refusal_subject, " the POST of the device tags was not confirmed: ", extdeps.transports.rest.rest_refusal_text(o: r)], ""))
           extdeps.transports.rest.RestAnswered { answer: _ } =>
             match tailnet_device_tags_read(token: token, node_id: change.node_id) {
               TailnetDeviceTagsReadRefused { cause: c } =>
-                tailnet_effect_refused(line: join(["tailnet-tags-apply ", subject, " written-unverified the readback GET refused: ", c], ""))
+                tailnet_effect_refused(line: join(["tailnet-tags-apply ", refusal_subject, " written-unverified the readback GET refused: ", c], ""))
               TailnetDeviceTagsReadAnswered { tags: read_back } =>
                 match gunbc.tailscale_tailnet_converge.tailnet_device_tags_readback(desired: change.desired, read_back: read_back) {
                   gunbc.tailscale_tailnet_converge.TailnetTagsReadBackMatches =>
                     TailnetEffectLine { line: join(["tailnet-tags-apply ", subject, " written readback=matches"], ""), succeeded: true }
-                  gunbc.tailscale_tailnet_converge.TailnetTagsReadBackMismatch { desired: d, read_back: rb } =>
-                    tailnet_effect_refused(line: join(["tailnet-tags-apply ", subject, " written readback=MISMATCH desired=", gunbc.tailscale_tailnet_converge.tailnet_tags_text(tags: d), " read_back=", gunbc.tailscale_tailnet_converge.tailnet_tags_text(tags: rb)], ""))
+                  gunbc.tailscale_tailnet_converge.TailnetTagsReadBackMismatch { desired: d, read_back: _ } =>
+                    tailnet_effect_refused(line: join(["tailnet-tags-apply ", refusal_subject, " written readback=MISMATCH desired=", gunbc.tailscale_tailnet_converge.tailnet_tags_text(tags: d), "; the tags read back are not shown"], ""))
                 }
             }
         }

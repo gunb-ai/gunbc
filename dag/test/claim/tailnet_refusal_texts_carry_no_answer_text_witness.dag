@@ -1,0 +1,61 @@
+module test.claim.tailnet_refusal_texts_carry_no_answer_text_witness
+
+
+data ambiguous_device_refusal_line: String = "tailnet-tags host=host-ab7230 refused: 2 devices are named srv7.example.ts.net; their device ids are not shown"
+
+test fn the_ambiguous_device_refusal_names_the_count_and_not_the_device_ids() -> Bool {
+  let line = gunbc.tailscale_tailnet_converge.tailnet_host_tags_plan_line(gunbc.tailscale_tailnet_converge.TailnetHostAmbiguousDevice {
+    host: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
+    name: "srv7.example.ts.net" as std.types.NonEmptyStr,
+    node_ids: ["NID-MARKER-4f11", "NID-MARKER-8ac2"],
+  })
+  line == ambiguous_device_refusal_line
+}
+
+test fn an_unreadable_policy_is_refused_without_an_offset_into_it() -> Bool {
+  match gunbc.tailscale_tailnet_converge.tailnet_policy_document(text: "{ this is not a document ") {
+    gunbc.tailscale_tailnet_converge.TailnetPolicyUnreadable { cause: c } =>
+      c as String == "not a JSON document"
+    gunbc.tailscale_tailnet_converge.TailnetPolicyReadable { members: _ } => false
+  }
+}
+
+test fn the_write_refusal_of_a_moved_live_policy_names_the_approval_and_not_the_live_digest() -> Bool {
+  let emitted = "{\"policy\": 1}"
+  let live = "{\"policy\": 2}"
+  match gunbc.tailscale_tailnet_converge.tailnet_policy_plan(emitted: emitted, live: live) {
+    gunbc.tailscale_tailnet_converge.TailnetPolicyDiffers { emitted_digest: e, live_digest: l, changes: _ } =>
+      match gunbc.tailscale_tailnet_converge.tailnet_policy_write_admission(
+        approved: gunbc.tailscale_tailnet_converge.TailnetPolicyWriteApproval {
+          emitted_digest: e,
+          live_digest: "approved-live-digest" as std.types.NonEmptyStr,
+          execution_revision: "rev-1" as std.types.NonEmptyStr,
+        },
+        emitted: emitted,
+        live_now: live,
+        etag: none,
+      ) {
+        gunbc.tailscale_tailnet_converge.TailnetPolicyWriteRefused { cause: c } =>
+          c as String == "the tailnet policy changed since the plan was approved; the approval replaces approved-live-digest"
+        _ => false
+      }
+    _ => false
+  }
+}
+
+data tag_change_text_today: String = "srv4.tailecbe08.ts.net node_id=n4 [tag:ci] -> [tag:ci,tag:serving]"
+data tags_write_intent_text_today: String = "tailnet-device-tags-set srv4.tailecbe08.ts.net node_id=n4 [tag:ci] -> [tag:ci,tag:serving] execution_revision=rev-1"
+
+fn refusal_texts_change() -> gunbc.tailscale_tailnet_converge.TailnetTagChange {
+  gunbc.tailscale_tailnet_converge.TailnetTagChange { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, name: "srv4.tailecbe08.ts.net" as std.types.NonEmptyStr, node_id: "n4" as std.types.NonEmptyStr, current: ["tag:ci"], desired: ["tag:ci", "tag:serving"] }
+}
+
+fn refusal_texts_tags_approval() -> gunbc.tailscale_tailnet_converge.TailnetDeviceTagsWriteApproval {
+  gunbc.tailscale_tailnet_converge.TailnetDeviceTagsWriteApproval { changes: [refusal_texts_change()], execution_revision: "rev-1" as std.types.NonEmptyStr }
+}
+
+test fn the_change_text_and_the_write_intent_text_keep_todays_spelling() -> Bool {
+  (gunbc.tailscale_tailnet_converge.tailnet_tag_change_text(c: refusal_texts_change()) == tag_change_text_today)
+    && (gunbc.tailscale_tailnet_converge.tailnet_device_tags_write_intent_text(a: refusal_texts_tags_approval()) == tags_write_intent_text_today)
+    && (gunbc.tailscale_tailnet_converge.tailnet_device_tags_write_intent_hash(a: refusal_texts_tags_approval()) == std.content_hash.content_hash_of_value(value: tags_write_intent_text_today as std.types.NonEmptyStr))
+}

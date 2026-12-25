@@ -19,7 +19,7 @@ type TailnetPolicyDocument
 
 fn tailnet_policy_document(text: String) -> TailnetPolicyDocument {
   match extdeps.languages.json.parse.parse_json_document(s: text) {
-    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: g } => TailnetPolicyUnreadable { cause: concat("not a JSON document: ", extdeps.languages.json.parse.json_document_gap_text(gap: g)) as std.types.NonEmptyStr }
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => TailnetPolicyUnreadable { cause: "not a JSON document" as std.types.NonEmptyStr }
     extdeps.languages.json.parse.JsonDocumentParsed { value: v } =>
       match tailnet_policy_canonical(v: v) {
         extdeps.languages.json.emit.JsonObject { members: ms } => TailnetPolicyReadable { members: ms }
@@ -229,7 +229,7 @@ fn tailnet_policy_write_admission(approved: TailnetPolicyWriteApproval, emitted:
       if (e as String) != (approved.emitted_digest as String) {
         TailnetPolicyWriteRefused { cause: join(["the emitted policy is ", e as String, ", not the approved ", approved.emitted_digest as String], "") as std.types.NonEmptyStr }
       } else if (l as String) != (approved.live_digest as String) {
-        TailnetPolicyWriteRefused { cause: join(["the tailnet policy changed since the plan was approved: it is ", l as String, ", the approval replaces ", approved.live_digest as String], "") as std.types.NonEmptyStr }
+        TailnetPolicyWriteRefused { cause: join(["the tailnet policy changed since the plan was approved; the approval replaces ", approved.live_digest as String], "") as std.types.NonEmptyStr }
       } else {
         match etag {
           std.optional.Present { value: t } =>
@@ -249,18 +249,18 @@ type TailnetPolicyWriteAnswer
   | TailnetPolicyWriteSubjectChanged
   | TailnetPolicyWriteRejected { cause: std.types.NonEmptyStr }
 
-fn tailnet_policy_write_verdict(answer: extdeps.tailscale.acl_api.TailscalePolicyFileAnswer, body: String) -> std.delivery.Delivery<TailnetPolicyWriteAnswer, std.types.NonEmptyStr> {
+fn tailnet_policy_write_verdict(answer: extdeps.tailscale.acl_api.TailscalePolicyFileAnswer) -> std.delivery.Delivery<TailnetPolicyWriteAnswer, std.types.NonEmptyStr> {
   match answer {
     extdeps.tailscale.acl_api.TailscalePolicyFileOk => std.delivery.settled_by_answer(answer: TailnetPolicyWriteAccepted)
     extdeps.tailscale.acl_api.TailscalePolicyFilePreconditionFailed => std.delivery.settled_by_answer(answer: TailnetPolicyWriteSubjectChanged)
-    extdeps.tailscale.acl_api.TailscalePolicyFileInvalid => std.delivery.settled_by_answer(answer: TailnetPolicyWriteRejected { cause: concat("the tailnet refused the policy as invalid (400): ", body) as std.types.NonEmptyStr })
+    extdeps.tailscale.acl_api.TailscalePolicyFileInvalid => std.delivery.settled_by_answer(answer: TailnetPolicyWriteRejected { cause: "the tailnet refused the policy as invalid (400); its answer is not shown" as std.types.NonEmptyStr })
     extdeps.tailscale.acl_api.TailscalePolicyFileOtherStatus { status: st } =>
       if extdeps.transports.rest.mutation_status_is_commit_ambiguous(status: st) {
-        std.delivery.uncertain(cause: join(["the tailnet answered ", to_string(st as Int), " (a server-error status), which does not establish that the write did not land: ", body], "") as std.types.NonEmptyStr)
+        std.delivery.uncertain(cause: join(["the tailnet answered ", to_string(st as Int), " (a server-error status), which does not establish that the write did not land; its answer is not shown"], "") as std.types.NonEmptyStr)
       } else {
-        std.delivery.settled_by_answer(answer: TailnetPolicyWriteRejected { cause: join(["the tailnet answered ", to_string(st as Int), ": ", body], "") as std.types.NonEmptyStr })
+        std.delivery.settled_by_answer(answer: TailnetPolicyWriteRejected { cause: join(["the tailnet answered ", to_string(st as Int), "; its answer is not shown"], "") as std.types.NonEmptyStr })
       }
-    extdeps.tailscale.acl_api.TailscalePolicyFileNoStatus => std.delivery.uncertain(cause: concat("the write got no HTTP status, so whether it landed is unknown: ", body) as std.types.NonEmptyStr)
+    extdeps.tailscale.acl_api.TailscalePolicyFileNoStatus => std.delivery.uncertain(cause: "the write got no HTTP status, so whether it landed is unknown; its answer is not shown" as std.types.NonEmptyStr)
   }
 }
 
@@ -395,11 +395,12 @@ fn tailnet_host_tags_plan_line(p: TailnetHostTagsPlan) -> String {
     TailnetHostNoDevice { host: h, name: n } =>
       join(["tailnet-tags host=", h as String, " refused: no device on the tailnet is named ", n as String], "")
     TailnetHostAmbiguousDevice { host: h, name: n, node_ids: ids } =>
-      join(["tailnet-tags host=", h as String, " refused: ", to_string(count(ids)), " devices are named ", n as String, " (node ids ", join(ids, ","), ")"], "")
+      join(["tailnet-tags host=", h as String, " refused: ", to_string(count(ids)), " devices are named ", n as String, "; their device ids are not shown"], "")
   }
 }
 
 type TailnetTagChange {
+  host: product.host_identity.HostIdentity
   name: std.types.NonEmptyStr
   node_id: std.types.NonEmptyStr
   current: std.types.List<String>
@@ -408,8 +409,8 @@ type TailnetTagChange {
 
 fn tailnet_tag_changes(plans: std.types.List<TailnetHostTagsPlan>) -> std.types.List<TailnetTagChange> {
   flat_map(plans, p => match p {
-    TailnetHostTagsChange { host: _, name: n, node_id: id, current: c, desired: d } =>
-      if id == "" { [] } else { [TailnetTagChange { name: n, node_id: id as std.types.NonEmptyStr, current: c, desired: d }] }
+    TailnetHostTagsChange { host: h, name: n, node_id: id, current: c, desired: d } =>
+      if id == "" { [] } else { [TailnetTagChange { host: h, name: n, node_id: id as std.types.NonEmptyStr, current: c, desired: d }] }
     TailnetHostTagsInSync { host: _, name: _, node_id: _, tags: _ } => []
     TailnetHostNoTailnetName { host: _ } => []
     TailnetHostNoDevice { host: _, name: _ } => []
