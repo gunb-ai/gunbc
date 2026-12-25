@@ -459,15 +459,7 @@ fn observe(workspace_root: &Path, kind: &str, path: &str) -> Result<String, Stri
             Ok(m) if m.file_type().is_symlink() => {
                 let target = std::fs::read_link(&at)
                     .map_err(|e| format!("reading the link {}: {e}", at.display()))?;
-                let place = match std::fs::canonicalize(&at) {
-                    Ok(place) => place.to_string_lossy().into_owned(),
-                    Err(_) => "unresolved".to_string(),
-                };
-                Ok(format!(
-                    "link:{}:{}",
-                    hex(target.to_string_lossy().as_bytes()),
-                    hex(place.as_bytes())
-                ))
+                Ok(format!("link:{}", hex(target.to_string_lossy().as_bytes())))
             }
             Ok(m) if m.is_file() => {
                 let bytes =
