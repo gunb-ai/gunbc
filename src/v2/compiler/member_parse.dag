@@ -1,0 +1,73 @@
+module v2.compiler.member_parse
+
+
+type MemberParse
+  = MemberParses
+  | MemberParseRefused { cause: String, at: std.optional.Optional<String> }
+
+type MemberParserPrepared
+  = MemberParserReady { lex: v2.compiler.tokenize.PreparedLexRules, grammar: v2.compiler.parse.PreparedGrammar }
+  | MemberParserUnprepared { diagnostics: v2.std.diagnostic.NonEmptyDiagnostics }
+
+fn prepare_member_parser() -> MemberParserPrepared {
+  match v2.compiler.parse.prepare_grammar(grammar: v2.extdeps.languages.dag.dag_language_model().grammar) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => MemberParserUnprepared { diagnostics: d }
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      MemberParserReady { lex: v2.compiler.tokenize.prepare_lex_rules(rules: v2.extdeps.languages.dag.dag_language_model().lex), grammar: prepared }
+  }
+}
+
+fn member_tokens(lex: v2.compiler.tokenize.PreparedLexRules, key: String, content: String) -> v2.std.diagnostic.Outcome<v2.std.compilers.lexing.TokenStream> {
+  v2.compiler.tokenize.tokenize_prepared(text: content, file: v2.std.node.symbol_intern_lexeme(lexeme: key), prepared: lex)
+}
+
+fn member_tokens_parsed(grammar: v2.compiler.parse.PreparedGrammar, tokens: v2.std.diagnostic.Outcome<v2.std.compilers.lexing.TokenStream>) -> v2.std.diagnostic.Outcome<v2.compiler.parse.ParseArtifact> {
+  v2.std.diagnostic.bind_outcome(o: tokens, f: fn(stream) { v2.compiler.parse.parse_module_prepared(tokens: stream, prepared: grammar) })
+}
+
+fn member_parsed(lex: v2.compiler.tokenize.PreparedLexRules, grammar: v2.compiler.parse.PreparedGrammar, key: String, content: String) -> v2.std.diagnostic.Outcome<v2.compiler.parse.ParseArtifact> {
+  member_tokens_parsed(grammar: grammar, tokens: member_tokens(lex: lex, key: key, content: content))
+}
+
+fn member_refusal_at(d: v2.std.diagnostic.NonEmptyDiagnostics, content: String) -> std.optional.Optional<String> {
+  match v2.std.diagnostic.diagnostics_fatal(d: d).at {
+    v2.std.diagnostic.SourcePortLocus { anchor: _, file: _, extent: v2.std.diagnostic.ByteRange { start: s, end: _ } } => std.optional.optional_present(value: v2.workflow.source_locus.locus_at(starts: v2.workflow.source_locus.line_starts(text: content), offset: s))
+    v2.std.diagnostic.Textual { file: _, extent: v2.std.diagnostic.ByteRange { start: s, end: _ } } => std.optional.optional_present(value: v2.workflow.source_locus.locus_at(starts: v2.workflow.source_locus.line_starts(text: content), offset: s))
+    _ => std.optional.optional_absent()
+  }
+}
+
+fn collect_import_decl_nodes(n: v2.std.node.Node, acc: std.algebra.FreeMonoid<v2.std.node.Node>) -> std.algebra.FreeMonoid<v2.std.node.Node> {
+  let here = match v2.std.grammar.parse_production_emitted_identity_optional(node: n) {
+    std.optional.Present { value: id } =>
+      if id == ^dag_surface_import_decl {
+        std.algebra.Cons { head: n, tail: acc }
+      } else {
+        acc
+      }
+    std.optional.Absent => acc
+  }
+  fold(n.children, init: here, f: fn(a, e) {
+    collect_import_decl_nodes(n: e.target, acc: a)
+  })
+}
+
+fn member_parse_tokens(grammar: v2.compiler.parse.PreparedGrammar, key: String, content: String, tokens: v2.std.diagnostic.Outcome<v2.std.compilers.lexing.TokenStream>) -> MemberParse {
+  match member_tokens_parsed(grammar: grammar, tokens: tokens) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => MemberParseRefused { cause: v2.std.node.symbol_lexeme(sym: v2.std.diagnostic.diagnostics_fatal_reason(d: d)), at: member_refusal_at(d: d, content: content) }
+    v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } =>
+      match collect_import_decl_nodes(n: artifact.tree, acc: std.algebra.Empty) {
+        std.algebra.Empty => MemberParses {}
+        std.algebra.Cons { head: _, tail: _ } =>
+          if gunbc.parse_verdict_schema.parse_verdict_import_specimen(key: key) {
+            MemberParses {}
+          } else {
+            MemberParseRefused { cause: "authored_import_forbidden", at: std.optional.Absent }
+          }
+      }
+  }
+}
+
+fn member_parse(lex: v2.compiler.tokenize.PreparedLexRules, grammar: v2.compiler.parse.PreparedGrammar, key: String, content: String) -> MemberParse {
+  member_parse_tokens(grammar: grammar, key: key, content: content, tokens: member_tokens(lex: lex, key: key, content: content))
+}

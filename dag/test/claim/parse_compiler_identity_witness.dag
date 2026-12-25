@@ -7,14 +7,9 @@ fn rust_str_const_line(name: String, value: String) -> String {
   join(["const ", name, ": &str = \"", value, "\";"], "")
 }
 
-test fn the_seed_parse_compiler_entry_consts_match_the_schema() -> Bool {
+test fn the_seed_parse_compiler_entry_matches_the_schema() -> Bool {
   let runner = extdeps.filesystem.filesystem_io.Filesystem.Read(path: native_lane_runner_source_path, expect: gunbc.output_policy.ExpectSuccess).content
-  (gunbc.parse_verdict_schema.parse_compiler_identity_entries()
-    == [gunbc.parse_verdict_schema.parse_compiler_tokenize_entry, gunbc.parse_verdict_schema.parse_compiler_parse_entry, gunbc.parse_verdict_schema.parse_compiler_schema_entry])
-    && string_contains(s: runner, pattern: rust_str_const_line(name: "PARSE_COMPILER_TOKENIZE_ENTRY", value: gunbc.parse_verdict_schema.parse_compiler_tokenize_entry))
-    && string_contains(s: runner, pattern: rust_str_const_line(name: "PARSE_COMPILER_PARSE_ENTRY", value: gunbc.parse_verdict_schema.parse_compiler_parse_entry))
-    && string_contains(s: runner, pattern: rust_str_const_line(name: "PARSE_COMPILER_SCHEMA_ENTRY", value: gunbc.parse_verdict_schema.parse_compiler_schema_entry))
-    && string_contains(s: runner, pattern: "fn parse_compiler_identity_entries()")
+  string_contains(s: runner, pattern: rust_str_const_line(name: "PARSE_COMPILER_ENTRY", value: gunbc.parse_verdict_schema.parse_compiler_identity_entry))
 }
 
 test fn the_stored_line_stamps_compiler() -> Bool {

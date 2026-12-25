@@ -1160,6 +1160,7 @@ fn prepare_emitted_compiler_for_entry(
                         parse_compiler_identity_digest(
                             source_roots,
                             &workspace,
+                            PARSE_COMPILER_ENTRY,
                             Some(&emitted),
                             &manifest.rustc_identity,
                         )
@@ -1488,12 +1489,13 @@ fn prepare_emitted_compiler_for_entry(
         let digest = parse_compiler_identity_digest(
             source_roots,
             &workspace,
+            PARSE_COMPILER_ENTRY,
             Some(&emitted),
             &build.rustc_identity,
         )?;
         eprintln!(
             "v2-native-route: parse-compiler identity {digest} \
-             (every module tokenize, parse and schema reach; emitted rust of those modules; \
+             (every module the per-file parse answer reaches; emitted rust of those modules; \
              src/v1/stage0_runtime; rustc)"
         );
         digest
@@ -4196,18 +4198,8 @@ fn walk_reference_controls(binary: &Path, workspace: &Path) -> Result<(), String
     Ok(())
 }
 
-const PARSE_COMPILER_TOKENIZE_ENTRY: &str = "src/v2/compiler/tokenize.dag";
-const PARSE_COMPILER_PARSE_ENTRY: &str = "src/v2/compiler/parse.dag";
-const PARSE_COMPILER_SCHEMA_ENTRY: &str = "dag/gunbc/parse_verdict_schema.dag";
+const PARSE_COMPILER_ENTRY: &str = "src/v2/compiler/member_parse.dag";
 const PARSE_COMPILER_RUNTIME_CRATE: &str = "src/v1/stage0_runtime";
-
-fn parse_compiler_identity_entries() -> [&'static str; 3] {
-    [
-        PARSE_COMPILER_TOKENIZE_ENTRY,
-        PARSE_COMPILER_PARSE_ENTRY,
-        PARSE_COMPILER_SCHEMA_ENTRY,
-    ]
-}
 
 fn feed_identity_file(hasher: &mut sha2::Sha256, rel: &str, bytes: &[u8]) {
     use sha2::Digest;
@@ -4289,23 +4281,22 @@ fn feed_runtime_crate(hasher: &mut sha2::Sha256, workspace: &Path) -> Result<(),
     Ok(())
 }
 
-/// Retain, in path order, the source bytes of every module the entries reach, by the closure the
+/// Retain, in path order, the source bytes of every module the entry reaches, by the closure the
 /// loaders share (`import_closure_dag_files`: imports and references).
 fn parse_compiler_sources(
     workspace: &Path,
     source_roots: &[String],
-    entries: &[&str],
+    entry: &str,
 ) -> Result<std::collections::BTreeMap<String, Vec<u8>>, String> {
     let roots: Vec<PathBuf> = super::pool_roots_abs(source_roots)
         .into_iter()
         .map(PathBuf::from)
         .collect();
-    let closure = super::entry_resolve::import_closure_dag_files(workspace, &roots, entries)
+    let closure = super::entry_resolve::import_closure_dag_files(workspace, &roots, &[entry])
         .map_err(|e| format!("V2-NATIVE REFUSAL cause=IdentityUnknown: parse closure: {e}"))?;
-    if closure.len() <= entries.len() {
+    if closure.len() <= 1 {
         return Err(format!(
-            "V2-NATIVE REFUSAL cause=IdentityUnknown: {} reach no other module",
-            entries.join(", ")
+            "V2-NATIVE REFUSAL cause=IdentityUnknown: {entry} reaches no other module"
         ));
     }
     let mut sources = std::collections::BTreeMap::new();
@@ -4323,17 +4314,17 @@ fn parse_compiler_sources(
     Ok(sources)
 }
 
-/// Hash the sources the tokenize, parse and schema entries reach and their emitted Rust, followed by
+/// Hash the sources the entry of the per-file parse answer reaches and their emitted Rust, followed by
 /// the runtime crate and rustc identity.
 fn parse_compiler_identity_digest(
     source_roots: &[String],
     workspace: &Path,
+    entry: &str,
     emitted: Option<&super::EmittedWorkspace>,
     rustc_identity: &str,
 ) -> Result<String, String> {
     use sha2::Digest;
-    let sources =
-        parse_compiler_sources(workspace, source_roots, &parse_compiler_identity_entries())?;
+    let sources = parse_compiler_sources(workspace, source_roots, entry)?;
     let mut hasher = sha2::Sha256::new();
     for (rel, bytes) in &sources {
         feed_identity_file(&mut hasher, rel, bytes);
@@ -5514,7 +5505,9 @@ mod tests {
             "outside",
             "module fx.native.outside\nfn unused() -> Int { 4 }\n",
         );
-        let read = || parse_compiler_sources(&workspace, &roots, &[&entry]).unwrap();
+        let read = || parse_compiler_sources(&workspace, &roots, &entry).unwrap();
+        let digest =
+            || parse_compiler_identity_digest(&roots, &workspace, &entry, None, "rustc").unwrap();
         let baseline = read();
         let mut reached: Vec<_> = ["entry", "imported", "named", "behind"]
             .iter()
@@ -5522,11 +5515,12 @@ mod tests {
             .collect();
         reached.sort();
         assert_eq!(baseline.keys().cloned().collect::<Vec<_>>(), reached);
+        let identity = digest();
         write(
             "outside",
             "module fx.native.outside\nfn unused() -> Int { 5 }\n",
         );
-        assert_eq!(read(), baseline);
+        assert_eq!(digest(), identity);
         for (name, body) in [
             (
                 "imported",
@@ -5537,29 +5531,31 @@ mod tests {
                 "module fx.native.behind\nfn three() -> Int { 7 }\n",
             ),
         ] {
-            let before = read();
+            let before = digest();
             write(name, body);
-            let after = read();
-            assert_ne!(after[&file(name)], before[&file(name)]);
+            assert_ne!(digest(), before, "{name} is not hashed");
         }
         write("alone", "module fx.native.alone\nfn eight() -> Int { 8 }\n");
-        let alone = parse_compiler_sources(&workspace, &roots, &[&file("alone")]).unwrap_err();
-        assert!(alone.contains("reach no other module"), "{alone}");
+        let alone = parse_compiler_sources(&workspace, &roots, &file("alone")).unwrap_err();
+        assert!(alone.contains("reaches no other module"), "{alone}");
         write(
             "behind",
             "module fx.native.behind\nfn three( -> Int { 7 }\n",
         );
-        assert!(parse_compiler_sources(&workspace, &roots, &[&entry]).is_err());
+        assert!(parse_compiler_sources(&workspace, &roots, &entry).is_err());
         std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
-    fn parse_compiler_identity_reads_the_grammar_and_the_lexer() {
+    fn parse_compiler_identity_reads_the_per_file_answer_and_what_it_calls() {
         let workspace = super::super::workspace_root();
         let roots = ["dag".to_string(), "src/v2".to_string()];
-        let sources =
-            parse_compiler_sources(&workspace, &roots, &parse_compiler_identity_entries()).unwrap();
+        let sources = parse_compiler_sources(&workspace, &roots, PARSE_COMPILER_ENTRY).unwrap();
         for reached in [
+            "src/v2/compiler/member_parse.dag",
+            "src/v2/compiler/tokenize.dag",
+            "src/v2/compiler/parse.dag",
+            "dag/gunbc/parse_verdict_schema.dag",
             "src/v2/std/grammar.dag",
             "src/v2/std/compilers/lexing.dag",
             "src/v2/std/diagnostic.dag",
@@ -7134,8 +7130,14 @@ mod native_served_fixture {
             super::super::emitted_closure_compile_host::resolve_local_compiler(&workspace)
                 .expect("seed compiler");
         let expected_parse_identity = if entry == V2_NATIVE_CLI_ENTRY {
-            parse_compiler_identity_digest(roots, &workspace, Some(&emitted), &rustc_identity)
-                .expect("seed parse identity")
+            parse_compiler_identity_digest(
+                roots,
+                &workspace,
+                PARSE_COMPILER_ENTRY,
+                Some(&emitted),
+                &rustc_identity,
+            )
+            .expect("seed parse identity")
         } else {
             String::new()
         };
