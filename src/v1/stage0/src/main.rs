@@ -1797,20 +1797,12 @@ fn run_one_function(
                  `{function}` is declared in the loaded closure"
             )),
         },
-        Err(cli_run::NamedFunctionRefusal::EvaluationFailed(err)) => {
-            let cause = match err {
-                v1_compiler::v1_interpreter::InterpError::MissingInterpreterOperation {
-                    ..
-                } => err.to_string(),
-                _ => format!("{err:?}"),
-            };
-            Verdict {
-                status: 1,
-                message: Some(format!(
-                    "error: evaluating {function} in {entry_file}\n  cause: {cause}"
-                )),
-            }
-        }
+        Err(cli_run::NamedFunctionRefusal::EvaluationFailed(err)) => Verdict {
+            status: 1,
+            message: Some(format!(
+                "error: evaluating {function} in {entry_file}\n  cause: {err:?}"
+            )),
+        },
     }
 }
 
