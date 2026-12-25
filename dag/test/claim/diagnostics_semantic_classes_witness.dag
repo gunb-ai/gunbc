@@ -1,0 +1,133 @@
+module test.claim.diagnostics_semantic_classes_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+data ambloc_a: String = "module ambloc.a\ntype Leaf { field: Int }\nfn a_probe(x: Leaf) -> Int { x.field }\n"
+
+data ambloc_b: String = "module ambloc.b\ntype Leaf { field: Int }\nfn b_probe(x: Leaf) -> Int { x.field }\n"
+
+data ambloc_two_entry: String = "module ambloc.entry\nimport ambloc.a { a_probe }\nimport ambloc.b { b_probe }\n\nfn first_probe(x: Leaf) -> Int { x.field }\n\nfn second_probe(y: Leaf) -> Int { y.field }\n\ndata entry_count: Int = 0\n"
+
+data ambloc_binder_entry: String = "module ambloc.entry\nimport ambloc.a { a_probe }\nimport ambloc.b { b_probe }\n\nfn entry_probe(x: Leaf) -> Int { x.field }\n\nfn entry_shadow() -> Int {\n  let Leaf: Int = 41\n  Leaf\n}\n\ndata entry_count: Int = entry_probe(Leaf { field: 1 }) + entry_shadow()\n"
+
+data ambloc_param_entry: String = "module ambloc.entry\nimport ambloc.a { a_probe }\nimport ambloc.b { b_probe }\n\nfn entry_probe(Leaf: Int) -> Int { Leaf + 1 }\n\ndata entry_count: Int = entry_probe(1)\n"
+
+data ambloc_let_entry: String = "module ambloc.entry\nimport ambloc.a { a_probe }\nimport ambloc.b { b_probe }\n\nfn entry_probe() -> Int {\n  let Leaf = 3\n  Leaf + 1\n}\n\ndata entry_count: Int = entry_probe()\n"
+
+data reexport_def: String = "module dw_claim_b_def\ntype E = A | B\n"
+
+data reexport_proxy: String = "module dw_claim_b_proxy\nimport dw_claim_b_def { E }\n"
+
+data reexport_use: String = "module dw_claim_b_use\nimport dw_claim_b_proxy { B }\n"
+
+data bare_list_source: String = "module dw_claim_b_bare\nimport std.types { List }\ntype Foo { items: List }\n"
+
+data parameterized_list_source: String = "module dw_claim_b_param\nimport std.types { List }\ntype Foo { items: List<Int> }\n"
+
+data unbound_ctor_source: String = "module dw_claim_b_unbound\nfn mk() -> Int { let g = GhostArm { x: 1 } 2 }\n"
+
+data sole_owner_source: String = "module dw_claim_b_sole\ntype OnlyOwner = SoleArm | OtherArm\nfn mk() -> OnlyOwner { SoleArm }\n"
+
+data int_for_float_source: String = "module dw_claim_b_cast\ntype Fl { x: Float }\ndata f: Fl = Fl { x: 3 }\n"
+
+data optional_wrapper_green_source: String = "module dw_claim_b_optg\nimport std.optional { Optional, Present }\ntype Payload { n: Int }\ntype Holder { value: Payload? }\ndata h: Holder = Holder { value: Present { value: Payload { n: 1 } } }\n"
+
+data optional_wrapper_red_source: String = "module dw_claim_b_optr\nimport std.optional { Optional, Present }\ntype NonEmptyDiagnostics { head: Int, tail: List<Int> }\ntype Rejected { diagnostics: NonEmptyDiagnostics }\nfn bad() -> Rejected {\n  Rejected {\n    diagnostics: Present {\n      value: NonEmptyDiagnostics { head: 1, tail: [] }\n    }\n  }\n}\n"
+
+fn ambloc_fixture(entry_body: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+    modules: [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "ambloc/a.dag", content: ambloc_a),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "ambloc/b.dag", content: ambloc_b),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "ambloc/entry.dag", content: entry_body),
+    ],
+    entry: "ambloc/entry.dag"
+  )
+}
+
+fn reexport_fixture() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+    modules: [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "def.dag", content: reexport_def),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "proxy.dag", content: reexport_proxy),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "use_mod.dag", content: reexport_use),
+    ],
+    entry: "use_mod.dag"
+  )
+}
+
+fn single_fixture(source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+    source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)
+  )
+}
+
+fn class_row(fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest, diagnostic_class: String, subject_substring: String, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: fixture,
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(
+      class_filter: gunbc.instruments.multi_module_compile_fixture.class_is(diagnostic_class: diagnostic_class),
+      subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_contains(subject_substring: subject_substring),
+      severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()
+    ),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: k,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
+  )
+}
+
+test data an_ambiguous_bare_name_is_refused_once_per_occurrence: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  class_row(fixture: ambloc_fixture(entry_body: ambloc_two_entry), diagnostic_class: "AmbiguousReference", subject_substring: "Leaf", k: 2)
+
+test data an_ambiguous_refusal_names_the_first_declarer: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  class_row(fixture: ambloc_fixture(entry_body: ambloc_two_entry), diagnostic_class: "AmbiguousReference", subject_substring: "ambloc.a", k: 1)
+
+test data an_ambiguous_refusal_names_the_second_declarer: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  class_row(fixture: ambloc_fixture(entry_body: ambloc_two_entry), diagnostic_class: "AmbiguousReference", subject_substring: "ambloc.b", k: 1)
+
+test data an_ambiguous_name_beside_a_same_name_local_binder_is_still_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: ambloc_fixture(entry_body: ambloc_binder_entry),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(
+      class_filter: gunbc.instruments.multi_module_compile_fixture.class_is(diagnostic_class: "AmbiguousReference"),
+      subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_contains(subject_substring: "Leaf"),
+      severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()
+    ),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
+    k: 1,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
+  )
+
+test data an_ambiguous_global_bound_by_a_parameter_is_clean: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  class_row(fixture: ambloc_fixture(entry_body: ambloc_param_entry), diagnostic_class: "AmbiguousReference", subject_substring: "Leaf", k: 0)
+
+test data an_ambiguous_global_bound_by_a_let_is_clean: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  class_row(fixture: ambloc_fixture(entry_body: ambloc_let_entry), diagnostic_class: "AmbiguousReference", subject_substring: "Leaf", k: 0)
+
+test data a_variant_through_a_module_reexporting_only_the_type_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  class_row(fixture: reexport_fixture(), diagnostic_class: "MissingExport", subject_substring: "dw_claim_b_proxy", k: 1)
+
+test data the_missing_variant_export_names_the_variant: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  class_row(fixture: reexport_fixture(), diagnostic_class: "MissingExport", subject_substring: "'B'", k: 1)
+
+test data a_bare_container_without_type_arguments_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  class_row(fixture: single_fixture(source: bare_list_source), diagnostic_class: "ArityMismatch", subject_substring: "List", k: 1)
+
+test data a_parameterized_container_is_clean: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  class_row(fixture: single_fixture(source: parameterized_list_source), diagnostic_class: "ArityMismatch", subject_substring: "List", k: 0)
+
+test data an_unbound_constructor_literal_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  class_row(fixture: single_fixture(source: unbound_ctor_source), diagnostic_class: "UnresolvedType", subject_substring: "GhostArm", k: 1)
+
+test data a_sole_owner_constructor_is_clean: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  class_row(fixture: single_fixture(source: sole_owner_source), diagnostic_class: "UnresolvedType", subject_substring: "SoleArm", k: 0)
+
+test data an_int_literal_at_a_float_field_is_clean: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  class_row(fixture: single_fixture(source: int_for_float_source), diagnostic_class: "TypeMismatch", subject_substring: "x", k: 0)
+
+test data a_present_wrapper_at_an_optional_field_is_clean: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  class_row(fixture: single_fixture(source: optional_wrapper_green_source), diagnostic_class: "TypeMismatch", subject_substring: "value", k: 0)
+
+test data a_present_wrapper_at_a_required_field_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  class_row(fixture: single_fixture(source: optional_wrapper_red_source), diagnostic_class: "TypeMismatch", subject_substring: "Optional<Product(NonEmptyDiagnostics)>", k: 1)
