@@ -29,6 +29,11 @@ data github_cli_pull_merge_authority: extdeps.external_authority.ExternalAuthori
 
 type PullRequestState = Open | Closed
 
+data pull_request_state_wire_contract: std.serialization.CoproductWireContract = {
+  coproduct: std.decl_ref.DeclarationRef { module_path: "extdeps.github.pulls", decl_name: "PullRequestState", field: std.decl_ref.WholeDeclaration },
+  encoding: std.serialization.StringVariant { naming: std.serialization.SnakeCase }
+}
+
 type PullRequestViewState
   = PullRequestViewOpen
   | PullRequestViewClosed
@@ -53,6 +58,11 @@ fn github_pull_request_view_state_text(state: PullRequestViewState) -> std.types
 
 type PullRequestListStateFilter = ListStateOpen | ListStateClosed | ListStateAll
 
+data pull_request_list_state_filter_wire_contract: std.serialization.CoproductWireContract = {
+  coproduct: std.decl_ref.DeclarationRef { module_path: "extdeps.github.pulls", decl_name: "PullRequestListStateFilter", field: std.decl_ref.WholeDeclaration },
+  encoding: std.serialization.StringVariant { naming: std.serialization.StripPrefixAndSnakeCase { prefix: "ListState" } }
+}
+
 data list_pull_requests_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
   uri: extdeps.uri.Uri {
     scheme: extdeps.uri.Https
@@ -62,7 +72,17 @@ data list_pull_requests_authority: extdeps.external_authority.ExternalAuthority 
 
 type ReviewState = Pending | Commented | Approved | ChangesRequested | Dismissed
 
+data review_state_wire_contract: std.serialization.CoproductWireContract = {
+  coproduct: std.decl_ref.DeclarationRef { module_path: "extdeps.github.pulls", decl_name: "ReviewState", field: std.decl_ref.WholeDeclaration },
+  encoding: std.serialization.StringVariant { naming: std.serialization.ScreamingSnakeCase }
+}
+
 type ReviewEvent = Approve | RequestChanges | Comment | PendingEvent
+
+data review_event_wire_contract: std.serialization.CoproductWireContract = {
+  coproduct: std.decl_ref.DeclarationRef { module_path: "extdeps.github.pulls", decl_name: "ReviewEvent", field: std.decl_ref.WholeDeclaration },
+  encoding: std.serialization.StringVariant { naming: std.serialization.ScreamingSnakeCase }
+}
 
 type PullRequestRef {
   ref: std.types.GitRef

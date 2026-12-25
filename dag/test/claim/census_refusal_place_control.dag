@@ -1,0 +1,120 @@
+module test.claim.census_refusal_place_control
+
+fn cpc_text() -> String {
+  "abc\u{000a}def\u{000a}ghi"
+}
+
+fn cpc_scope_a() -> std.content_hash.Fnv1a64Structural {
+  std.content_hash.structural_content_hash(digest: "0123456789abcdef")
+}
+
+fn cpc_index_a() -> v2.std.provenance.SpanIndex {
+  v2.std.provenance.span_index_record(
+    index: v2.std.provenance.span_index_record(
+      index: v2.std.provenance.span_index_with_scope(scope: cpc_scope_a()),
+      id: std.occurrence_identity.OccurrenceId { value: 2 },
+      event: v2.std.provenance.origin_event_from_source(locus: v2.std.diagnostic.Textual {
+        file: ^cpo_a_cu,
+        extent: v2.std.diagnostic.ByteRange { start: 4, end: 6 }
+      })
+    ),
+    id: std.occurrence_identity.OccurrenceId { value: 6 },
+    event: v2.std.provenance.origin_event_from_source(locus: v2.std.diagnostic.Textual {
+      file: ^cpo_a_cu,
+      extent: v2.std.diagnostic.ByteRange { start: 8, end: 10 }
+    })
+  )
+}
+
+fn cpc_positions() -> v2.compiler.source_root_eval.NativeCensusPositionTable {
+  v2.compiler.source_root_eval.native_census_positions_absorb_accepted(
+    table: v2.compiler.source_root_eval.native_census_position_table_empty(),
+    path: ^cpo_a_cu,
+    spans: cpc_index_a(),
+    text: cpc_text()
+  )
+}
+
+fn cpc_kind() -> v2.std.node.NodeKind {
+  v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^cpo_atom } }
+}
+
+fn cpc_minted(value: Int) -> v2.std.node.Node {
+  v2.std.node.node_with_occurrence_id(
+    kind: cpc_kind(),
+    children: [],
+    occurrence_id: std.occurrence_identity.OccurrenceMinted { id: std.occurrence_identity.OccurrenceId { value: value } }
+  )
+}
+
+fn cpc_pending(caused_by: Int) -> v2.std.node.Node {
+  v2.std.node.node_with_occurrence_id(
+    kind: cpc_kind(),
+    children: [],
+    occurrence_id: std.occurrence_identity.OccurrencePending { caused_by: std.occurrence_identity.OccurrenceId { value: caused_by } }
+  )
+}
+
+fn cpc_locate(node: v2.std.node.Node) -> v2.compiler.native_test_vocabulary.FileRefusalAt {
+  v2.compiler.source_root_eval.native_census_locate(
+    at: v2.std.diagnostic.node_locus(node: node),
+    path: ^cpo_a_cu,
+    positions: cpc_positions()
+  )
+}
+
+fn cpc_is_line(at: v2.compiler.native_test_vocabulary.FileRefusalAt, line: Int, column: Int) -> Bool {
+  match at {
+    v2.compiler.native_test_vocabulary.FileRefusalAtLine { line: l, byte_column: c } => l == line && c.value == column
+    _ => false
+  }
+}
+
+test fn pending_occurrence_reports_its_causes_line_holds() -> Bool {
+  cpc_is_line(at: cpc_locate(node: cpc_pending(caused_by: 6)), line: 3, column: 1)
+}
+
+test fn own_file_place_still_answers_a_line_holds() -> Bool {
+  cpc_is_line(at: cpc_locate(node: cpc_minted(value: 2)), line: 2, column: 1)
+}
+
+test fn pending_node_gives_no_span_to_a_provenance_reader_holds() -> Bool {
+  match v2.std.provenance.node_authored_span_optional(node: cpc_pending(caused_by: 6), index: cpc_index_a()) {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
+  }
+}
+
+test fn minted_node_gives_its_span_to_a_provenance_reader_holds() -> Bool {
+  match v2.std.provenance.node_authored_span_optional(node: cpc_minted(value: 6), index: cpc_index_a()) {
+    std.optional.Absent => false
+    std.optional.Present { value: locus } =>
+      match locus {
+        v2.std.diagnostic.Textual { file: f, extent: _ } => f == ^cpo_a_cu
+        _ => false
+      }
+  }
+}
+
+fn cpc_locate_extent(extent: v2.std.diagnostic.Extent, file: v2.std.node.Symbol) -> v2.compiler.native_test_vocabulary.FileRefusalAt {
+  v2.compiler.source_root_eval.native_census_locate(
+    at: v2.std.diagnostic.Textual { file: file, extent: extent },
+    path: ^cpo_a_cu,
+    positions: cpc_positions()
+  )
+}
+
+test fn own_file_whole_extent_answers_whole_file_holds() -> Bool {
+  match cpc_locate_extent(extent: v2.std.diagnostic.WholeFile, file: ^cpo_a_cu) {
+    v2.compiler.native_test_vocabulary.FileRefusalAtWholeFile => true
+    _ => false
+  }
+}
+
+test fn own_file_textual_extent_answers_a_line_holds() -> Bool {
+  cpc_is_line(
+    at: cpc_locate_extent(extent: v2.std.diagnostic.ByteRange { start: 4, end: 6 }, file: ^cpo_a_cu),
+    line: 2,
+    column: 1
+  )
+}

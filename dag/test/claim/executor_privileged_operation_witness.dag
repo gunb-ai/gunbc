@@ -27,23 +27,23 @@ test fn witness_srv3_sudoers_is_an_enrolled_generated_artifact() -> Bool {
 }
 
 test fn witness_rendered_header_names_the_hosts_own_artifact_path() -> Bool {
-  string_contains(s: srv3_runner_host_sudoers(), pattern: join(["provisioning/", gunbc.fleet.fleet_host_identity.operator_host_74c35a as String, "/gunbc-ghrunner.sudoers"], ""))
-    && !string_contains(
+  std.algebra.string_contains(s: srv3_runner_host_sudoers(), pattern: join(["provisioning/", gunbc.fleet.fleet_host_identity.operator_host_74c35a as String, "/gunbc-ghrunner.sudoers"], ""))
+    && !std.algebra.string_contains(
       s: runner_host_sudoers_bytes(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318),
       pattern: join(["provisioning/", gunbc.fleet.fleet_host_identity.operator_host_74c35a as String, "/"], ""),
     )
 }
 
 test fn witness_sudoers_command_is_the_argv() -> Bool {
-  let op = gunbc.executor_privileged_operation.RemoveDirectoryTree { path: "/opt/actions-runner/srv3-09" as NonEmptyStr }
+  let op = gunbc.executor_privileged_operation.RemoveDirectoryTree { path: "/opt/actions-runner/srv3-09" as std.types.NonEmptyStr }
   gunbc.executor_privileged_operation.executor_privileged_operation_sudoers_command(op: op)
     == join(map(gunbc.executor_privileged_operation.executor_privileged_operation_argv(op: op), w => w as String), " ")
 }
 
 test fn witness_run_as_is_root_not_all() -> Bool {
-  string_contains(
+  std.algebra.string_contains(
     s: gunbc.executor_privileged_operation.executor_privileged_operation_sudoers_line(
-      grantee: "ghrunner" as NonEmptyStr,
+      grantee: "ghrunner" as std.types.NonEmptyStr,
       op: gunbc.executor_privileged_operation.SystemdDaemonReload,
     ) as String,
     pattern: "ALL=(root) NOPASSWD:",
@@ -52,9 +52,9 @@ test fn witness_run_as_is_root_not_all() -> Bool {
 
 test fn witness_rendered_grants_carry_no_wildcard() -> Bool {
   let body = srv3_runner_host_sudoers()
-  string_contains(s: body, pattern: "ALL=(root) NOPASSWD:")
-    && !string_contains(s: body, pattern: "*")
-    && !string_contains(s: body, pattern: "?")
+  std.algebra.string_contains(s: body, pattern: "ALL=(root) NOPASSWD:")
+    && !std.algebra.string_contains(s: body, pattern: "*")
+    && !std.algebra.string_contains(s: body, pattern: "?")
 }
 
 test fn witness_population_tracks_the_slot_roster() -> Bool {
@@ -89,7 +89,7 @@ test fn witness_population_tracks_the_slot_roster() -> Bool {
     && gunbc.runner.runner_host_grants.runner_slot_activation_operations(members: ci_members).length() == ci_slots * 3
     && gunbc.runner.runner_host_grants.fabric_cell_privileged_operations(spec: fabric_spec).length() == fabric_expected
     && allocation_store == 2
-    && !string_contains(s: srv3_runner_host_sudoers(), pattern: "set-property")
+    && !std.algebra.string_contains(s: srv3_runner_host_sudoers(), pattern: "set-property")
     && slots > 0
     && ci_slots > 0
     && fabric_slots > 0
@@ -100,9 +100,9 @@ test fn witness_fabric_slice_cpu_quota_grant_is_the_declared_directive() -> Bool
   let cells = gunbc.runner.runner_host_grants.fabric_cell_host_slots(spec: gunbc.runner.runner_host_deploy.runner_host_spec_of(deploy: wt_srv1_deploy()))
   let body = runner_host_sudoers_bytes(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318)
   cells.length() > 0
-    && string_contains(s: body, pattern: "ALL=(root) NOPASSWD:")
+    && std.algebra.string_contains(s: body, pattern: "ALL=(root) NOPASSWD:")
     && all(cells, c =>
-      string_contains(
+      std.algebra.string_contains(
         s: body,
         pattern: join(
           [
@@ -119,11 +119,11 @@ test fn witness_fabric_slice_cpu_quota_grant_is_the_declared_directive() -> Bool
           "",
         ),
       ))
-    && string_contains(
+    && std.algebra.string_contains(
       s: join(map(gunbc.fabric.fabric_cell_effect.fabric_cell_slice_desired_directives(), d => extdeps.systemd.unit_file.systemd_slice_directive_line(directive: d)), "\n"),
       pattern: extdeps.systemd.unit_file.systemd_slice_directive_line(directive: extdeps.systemd.unit_file.slice_cpu_quota_unbounded()),
     )
-    && !string_contains(s: srv3_runner_host_sudoers(), pattern: "CPUQuota")
+    && !std.algebra.string_contains(s: srv3_runner_host_sudoers(), pattern: "CPUQuota")
 }
 
 fn bound_covers(host: product.host_identity.HostIdentity, bound: Int) -> Bool {
@@ -145,23 +145,23 @@ test fn witness_teardown_grant_bound_covers_every_committed_width_exactly() -> B
     && any(dirs, d => (d as String) == "/opt/actions-runner/srv2-12")
     && any(dirs, d => (d as String) == "/opt/actions-runner/srv2-64")
     && !any(dirs, d => (d as String) == "/opt/actions-runner/srv2-65")
-    && !any(dirs, d => string_contains(s: d as String, pattern: "*"))
+    && !any(dirs, d => std.algebra.string_contains(s: d as String, pattern: "*"))
 }
 
 test fn witness_shell_command_is_non_interactive() -> Bool {
-  let op = gunbc.executor_privileged_operation.RemoveDirectoryTree { path: "/opt/actions-runner/srv3-09" as NonEmptyStr }
+  let op = gunbc.executor_privileged_operation.RemoveDirectoryTree { path: "/opt/actions-runner/srv3-09" as std.types.NonEmptyStr }
   let rendered = gunbc.executor_privileged_operation.executor_privileged_operation_shell_command(op: op)
-  string_contains(s: rendered, pattern: "'-n'")
+  std.algebra.string_contains(s: rendered, pattern: "'-n'")
 }
 
 test fn witness_shell_command_cites_absolute_sudo_path() -> Bool {
-  let op = gunbc.executor_privileged_operation.RemoveDirectoryTree { path: "/opt/actions-runner/srv3-09" as NonEmptyStr }
+  let op = gunbc.executor_privileged_operation.RemoveDirectoryTree { path: "/opt/actions-runner/srv3-09" as std.types.NonEmptyStr }
   let rendered = gunbc.executor_privileged_operation.executor_privileged_operation_shell_command(op: op)
-  string_contains(s: rendered, pattern: "'/usr/bin/sudo'")
+  std.algebra.string_contains(s: rendered, pattern: "'/usr/bin/sudo'")
 }
 
 test fn witness_shell_command_differs_from_hand_spelled_prefix() -> Bool {
-  let op = gunbc.executor_privileged_operation.RemoveDirectoryTree { path: "/opt/actions-runner/srv3-09" as NonEmptyStr }
+  let op = gunbc.executor_privileged_operation.RemoveDirectoryTree { path: "/opt/actions-runner/srv3-09" as std.types.NonEmptyStr }
   let rendered = gunbc.executor_privileged_operation.executor_privileged_operation_shell_command(op: op)
   let old_form = join([
     "sudo ",
@@ -174,8 +174,8 @@ test fn witness_shell_command_differs_from_hand_spelled_prefix() -> Bool {
 }
 
 test fn witness_executed_command_is_the_granted_command() -> Bool {
-  let slot = "/opt/actions-runner/srv3-09" as NonEmptyStr
-  let job = "ghrunner" as NonEmptyStr
+  let slot = "/opt/actions-runner/srv3-09" as std.types.NonEmptyStr
+  let job = "ghrunner" as std.types.NonEmptyStr
   let executed = gunbc.runner.runner_slot_provision.gunbc_runner_slot_privileged_commands(slot_dir: slot, job_user: job, mode: gunbc.executor_privileged_operation.executor_managed_directory_mode)
   let op = gunbc.executor_privileged_operation.RemoveDirectoryTree { path: slot }
   let argv = gunbc.executor_privileged_operation.executor_privileged_operation_argv(op: op)
@@ -186,7 +186,7 @@ test fn witness_executed_command_is_the_granted_command() -> Bool {
 }
 
 test fn witness_grant_population_covers_the_provisioned_slot() -> Bool {
-  string_contains(
+  std.algebra.string_contains(
     s: srv3_runner_host_sudoers(),
     pattern: "/usr/bin/rm -rf /opt/actions-runner/srv3-09",
   )
