@@ -2573,19 +2573,12 @@ fn declared_container_declaration(declaration: std.decl_ref.DeclarationRef, type
 }
 
 fn declarations_share_settled_head(candidate: std.decl_ref.DeclarationRef, other: std.decl_ref.DeclarationRef, type_env: v1.compiler.infer_env.TypeEnv, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
-  match settled_head_of_declaration(declaration: candidate, type_env: type_env, source_indices: source_indices) {
+  match v1.compiler.infer_env.settled_head_of_declaration(d: candidate, source_indices: source_indices, env: type_env, fuel: 16) {
     Absent => std.decl_ref.declaration_ref_eq(a: candidate, b: other)
-    Present { value: left } => match settled_head_of_declaration(declaration: other, type_env: type_env, source_indices: source_indices) {
+    Present { value: left } => match v1.compiler.infer_env.settled_head_of_declaration(d: other, source_indices: source_indices, env: type_env, fuel: 16) {
       Absent => std.decl_ref.declaration_ref_eq(a: left, b: other)
       Present { value: right } => std.decl_ref.declaration_ref_eq(a: left, b: right)
     }
-  }
-}
-
-fn settled_head_of_declaration(declaration: std.decl_ref.DeclarationRef, type_env: v1.compiler.infer_env.TypeEnv, source_indices: Map<String, v1.std.core.NewlineIndex>) -> std.decl_ref.DeclarationRef? {
-  match v1.compiler.infer_env.settled_type_of_declaration(d: declaration, source_indices: source_indices, env: type_env, fuel: 16) {
-    Present { value: settled } => Present { value: settled.head }
-    Absent => none
   }
 }
 
@@ -2675,8 +2668,8 @@ fn declared_head_question(
       }
     }
   }
-  else if declared_container_head_answers(settled_head: settled_head, type_env: type_env, source_indices: source_indices) { false }
-  else if applied_declarations_agree(formal_base: formal_base, actual_base: actual_base, type_env: type_env, source_indices: source_indices) { false }
+  else if declared_container_head_agrees_with_actual(settled_head: settled_head, actual_base: actual_base, type_env: type_env, source_indices: source_indices) { false }
+  else if applied_formal_and_actual_are_the_same_type(formal_base: formal_base, actual_base: actual_base, type_env: type_env, source_indices: source_indices) { false }
   else { declared_identity_refuses_kernel_value(settled_head: settled_head, actual_base: actual_base, actual_kernel: actual_kernel, type_env: type_env, source_indices: source_indices, depth: depth) }
 }
 
@@ -2723,29 +2716,38 @@ fn opened_declaration_refuses_kernel_value(
   }
 }
 
-fn declared_container_head_answers(
+fn declared_container_head_agrees_with_actual(
   settled_head: std.decl_ref.DeclarationRef,
+  actual_base: v1.std.core.Node,
   type_env: v1.compiler.infer_env.TypeEnv,
   source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> Bool {
   declared_container_declaration(declaration: settled_head, type_env: type_env, source_indices: source_indices)
+    && (actual_is_declared_container(actual_base: actual_base, type_env: type_env, source_indices: source_indices)
+      || v1.compiler.infer_types.node_is_element_collection(n: actual_base, source_indices: source_indices))
 }
 
-fn applied_declarations_agree(
+fn applied_formal_and_actual_are_the_same_type(
   formal_base: v1.std.core.Node,
   actual_base: v1.std.core.Node,
   type_env: v1.compiler.infer_env.TypeEnv,
   source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> Bool {
-  match v1.compiler.infer_env.settled_type(n: actual_base, source_indices: source_indices, env: type_env, fuel: 16) {
+  match v1.compiler.infer_env.settled_type(n: formal_base, source_indices: source_indices, env: type_env, fuel: 16) {
     Absent => false
-    Present { value: actual_settled } =>
-      match v1.compiler.infer_env.settled_type(n: formal_base, source_indices: source_indices, env: type_env, fuel: 16) {
+    Present { value: formal_settled } =>
+      match v1.compiler.infer_env.settled_type(n: actual_base, source_indices: source_indices, env: type_env, fuel: 16) {
         Absent => false
-        Present { value: formal_settled } =>
-          std.decl_ref.declaration_ref_eq(a: formal_settled.head, b: actual_settled.head)
-            && v1.compiler.infer_types.applied_arguments_identical(
-              left_args: formal_settled.args, right_args: actual_settled.args, source_indices: source_indices)
+        Present { value: actual_settled } =>
+          declarations_share_settled_head(candidate: formal_settled.head, other: actual_settled.head, type_env: type_env, source_indices: source_indices)
+            && (formal_settled.args |> count) == (actual_settled.args |> count)
+            && v1.compiler.infer_env.settled_args_agree(
+              left: formal_settled.args,
+              right: actual_settled.args,
+              agree: (a, b) => v1.compiler.infer_types.applied_argument_types_identical(
+                left: v1.compiler.infer_types.child_type_node(ch: a),
+                right: v1.compiler.infer_types.child_type_node(ch: b),
+                source_indices: source_indices))
       }
   }
 }
