@@ -1,6 +1,6 @@
 module test.claim.argument_without_a_value
 
-data awav_peer: String = "module k.a\n\ntype Box { n: Int }\n\ntype Cell { x: Int }\n\nfn r<T>(v: T) -> Int { 1 }\n\nfn r2<T>(a: T, b: T) -> Int { 1 }\n\nfn rclosed(v: Int) -> Int { 1 }\n\nfn rbox(v: Box) -> Int { 1 }\n"
+data awav_peer: String = "module k.a\n\nimport std.algebra { FreeMonoid, Empty, Cons, list_map }\n\ntype Box { n: Int }\n\ntype Cell { x: Int }\n\nfn r<T>(v: T) -> Int { 1 }\n\nfn r2<T>(a: T, b: T) -> Int { 1 }\n\nfn rclosed(v: Int) -> Int { 1 }\n\nfn rbox(v: Box) -> Int { 1 }\n\nfn rl<T>(xs: FreeMonoid<T>) -> Int { 1 }\n"
 
 data awav_bareT_if: String = "module k.b\n\nfn probe(c: Bool) -> Int { k.a.r(v: if c { 1 }) }\n"
 
@@ -27,8 +27,6 @@ data awav_bind_if: String = "module k.b\n\nfn probe(c: Bool) -> Int {\n  let x =
 data awav_bind_else: String = "module k.b\n\nfn probe(c: Bool) -> Int {\n  let x = if c { 1 } else { 2 }\n  x\n}\n"
 
 data awav_undecided: String = "module k.b\n\nfn probe(b: Bool) -> Int {\n  let g = fn(x) { x }\n  k.a.r(v: g(b))\n}\n"
-
-data awav_peer_list: String = "module k.a\n\nimport std.algebra { FreeMonoid, Empty, Cons, list_map }\n\nfn rl<T>(xs: FreeMonoid<T>) -> Int { 1 }\n"
 
 data awav_list_if: String = "module k.b\n\nimport std.algebra { FreeMonoid, Empty, Cons, list_map }\n\nfn probe(c: Bool) -> Int { k.a.rl(xs: if c { Cons { head: 1, tail: Empty } }) }\n"
 
