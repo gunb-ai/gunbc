@@ -1185,14 +1185,6 @@ fn run_projection_check(expectation: &CompileExpectation, observed: &Observation
         ),
         _ => unreachable!("a projection plan pairs with a resolved-rust-fn expectation"),
     };
-    match &observed.census {
-        super::CompileDiagnosticCensus::Observed(_) => {}
-        super::CompileDiagnosticCensus::NotRunnable(cause) => {
-            return CheckVerdict::Refused(FixtureCheckRefusal::CensusNotRunnable {
-                cause: cause.clone(),
-            });
-        }
-    }
     let facts = match hermetic_facts_or_refusal(observed) {
         Ok(facts) => facts,
         Err(verdict) => return verdict,
@@ -3379,12 +3371,7 @@ mod tests {
             }
             other => panic!("a refused hermetic compile must be CompileRefused, got {other:?}"),
         }
-        match run_projection_check(
-            "m",
-            "f",
-            &ProjectionCompare::Contains("x".to_string()),
-            &refused_obs(),
-        ) {
+        match run_projection_check(&projection_contains("m", "f", "x"), &refused_obs()) {
             CheckVerdict::Refused(refusal @ FixtureCheckRefusal::CompileRefused { .. }) => {
                 let text = refusal.to_string();
                 assert!(
@@ -3428,9 +3415,7 @@ mod tests {
             ),
         }
         match run_projection_check(
-            "m",
-            "missing_fn",
-            &ProjectionCompare::Contains("x".to_string()),
+            &projection_contains("m", "missing_fn", "x"),
             &completed_obs,
         ) {
             CheckVerdict::Refused(FixtureCheckRefusal::ProjectionDeclarationAbsent { .. }) => {}
