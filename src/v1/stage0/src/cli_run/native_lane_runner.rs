@@ -1750,14 +1750,14 @@ fn file_refusal_at_text(at: &serde_json::Value) -> Result<String, String> {
     Ok(match variant {
         "FileRefusalAtLine" => format!("{}:{}", numbered("line")?, column("byte_column")?),
         "FileRefusalAtWholeFile" => "<whole-file>".to_string(),
-        "FileRefusalAtOtherFile" => format!("<other-file {}>", named("file", "file name")?),
+        "FileRefusalAtOtherFile" => format!("<other-file {}>", named("file", "a file name")?),
         "FileRefusalAtOtherFileLine" => format!(
             "<other-file {} at {}:{}>",
-            named("file", "file name")?,
+            named("file", "a file name")?,
             numbered("line")?,
             column("byte_column")?
         ),
-        "FileRefusalAtInvariant" => format!("<invariant {}>", named("invariant", "name")?),
+        "FileRefusalAtInvariant" => format!("<invariant {}>", named("invariant", "a name")?),
         "FileRefusalAtDeclaration" => {
             let value = field("declaration")?;
             if !value.is_object() {
@@ -1769,11 +1769,11 @@ fn file_refusal_at_text(at: &serde_json::Value) -> Result<String, String> {
         "FileRefusalAtOccurrenceUnowned" => {
             format!("<occurrence-unowned {}>", counted("occurrence")?)
         }
-        "FileRefusalAtFileNotAbsorbed" => format!("<file-not-absorbed {}>", named("file", "file name")?),
+        "FileRefusalAtFileNotAbsorbed" => format!("<file-not-absorbed {}>", named("file", "a file name")?),
         "FileRefusalAtSpanNotRecorded" => format!(
             "<span-not-recorded {} in {}>",
             counted("occurrence")?,
-            named("file", "file name")?
+            named("file", "a file name")?
         ),
         "FileRefusalAtUnresolvedNode" => "<unresolved-node>".to_string(),
         other => return Err(format!("unknown file refusal locus variant {other}: {at}")),
