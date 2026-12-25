@@ -1,22 +1,22 @@
 module test.claim.temporal_effect_spine
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data witness_intent_hash: ContentHash = content_hash_of_value(value: "temporal-spine-witness-intent-v1" as std.types.NonEmptyStr)
+data witness_intent_hash: std.content_hash.ContentHash = std.content_hash.content_hash_of_value(value: "temporal-spine-witness-intent-v1" as std.types.NonEmptyStr)
 data witness_escalation_id: std.types.NonEmptyStr = "srv3-boot-once-cd" as std.types.NonEmptyStr
-data witness_observed_at: Timestamp = "2026-07-02T23:05:00Z"
+data witness_observed_at: std.types.Timestamp = "2026-07-02T23:05:00Z"
 
-data witness_intent: EffectAttemptIntent = EffectAttemptIntent {
+data witness_intent: std.temporal_effect.EffectAttemptIntent = std.temporal_effect.EffectAttemptIntent {
   attempt_id: "attempt-witness-1" as std.types.NonEmptyStr,
   intent_hash: witness_intent_hash,
   target: "srv3" as std.types.NonEmptyStr,
   created_at: "2026-07-02T23:00:00Z",
 }
 
-data witness_scope: AuthorizationScope = AuthorizationScope {
-  verb: Write,
-  resource: NamespacePosition {
-    tree: ServiceOpTree { service: "redfish" },
+data witness_scope: std.scoped_authorization.AuthorizationScope = std.scoped_authorization.AuthorizationScope {
+  verb: std.effect_grant.Write,
+  resource: std.effect_grant.NamespacePosition {
+    tree: std.effect_grant.ServiceOpTree { service: "redfish" },
     path: ["redfish", "v1", "Systems", "system", "Boot"],
   },
   action: "redfish.boot-source-override.set" as std.scoped_authorization.AuthorizedAction,
@@ -26,7 +26,7 @@ type WitnessSubject { label: std.types.NonEmptyStr }
 
 data witness_subject: WitnessSubject = WitnessSubject { label: "srv3-boot" as std.types.NonEmptyStr }
 
-data witness_request: AuthorizationRequest<WitnessSubject> = authorization_request_for_attempt(
+data witness_request: std.scoped_authorization.AuthorizationRequest<WitnessSubject> = std.temporal_effect.authorization_request_for_attempt(
   intent: witness_intent,
   escalation_id: witness_escalation_id,
   scopes: [witness_scope],
@@ -35,9 +35,9 @@ data witness_request: AuthorizationRequest<WitnessSubject> = authorization_reque
   destructive: true,
 )
 
-fn witness_grant(granted_at: Timestamp, expires_at: Timestamp) -> ScopedAuthorization<WitnessSubject> {
-  AuthorizationGranted {
-    grant: OperatorGrant {
+fn witness_grant(granted_at: std.types.Timestamp, expires_at: std.types.Timestamp) -> std.scoped_authorization.ScopedAuthorization<WitnessSubject> {
+  std.scoped_authorization.AuthorizationGranted {
+    grant: std.scoped_authorization.OperatorGrant {
       escalation_id: witness_escalation_id,
       scopes: [witness_scope],
       subject: witness_subject,
@@ -48,177 +48,177 @@ fn witness_grant(granted_at: Timestamp, expires_at: Timestamp) -> ScopedAuthoriz
       granted_at: granted_at,
       expires_at: expires_at,
     },
-    claim: Unclaimed,
+    claim: std.scoped_authorization.Unclaimed,
   }
 }
 
-data witness_pending: ScopedAuthorization<WitnessSubject> = AuthorizationPending { request: witness_request }
+data witness_pending: std.scoped_authorization.ScopedAuthorization<WitnessSubject> = std.scoped_authorization.AuthorizationPending { request: witness_request }
 
 data witness_step_boot: std.types.NonEmptyStr = "boot-once-cd" as std.types.NonEmptyStr
 data witness_step_serve: std.types.NonEmptyStr = "nbd-serve" as std.types.NonEmptyStr
 
 data witness_lease_key: std.types.NonEmptyStr = "srv3-nbd-proxy-10809" as std.types.NonEmptyStr
 
-data foreign_lease: HeldLease = held_lease(
-  epoch: LeaseEpoch {
+data foreign_lease: std.temporal_effect.HeldLease = std.temporal_effect.held_lease(
+  epoch: std.temporal_effect.LeaseEpoch {
     lease_key: witness_lease_key,
-    resource_fingerprint: content_hash_of_value(value: "seeded-iso-fp" as std.types.NonEmptyStr),
-    owner_fingerprint: content_hash_of_value(value: "foreign-owner" as std.types.NonEmptyStr),
-    generation: cas_generation_first(),
+    resource_fingerprint: std.content_hash.content_hash_of_value(value: "seeded-iso-fp" as std.types.NonEmptyStr),
+    owner_fingerprint: std.content_hash.content_hash_of_value(value: "foreign-owner" as std.types.NonEmptyStr),
+    generation: std.durable_compare_and_set.cas_generation_first(),
   },
-  observed: LeasePortForeign,
+  observed: std.temporal_effect.LeasePortForeign,
 )
 
-data stale_lease: HeldLease = held_lease(
-  epoch: LeaseEpoch {
+data stale_lease: std.temporal_effect.HeldLease = std.temporal_effect.held_lease(
+  epoch: std.temporal_effect.LeaseEpoch {
     lease_key: witness_lease_key,
-    resource_fingerprint: content_hash_of_value(value: "seeded-iso-fp" as std.types.NonEmptyStr),
-    owner_fingerprint: content_hash_of_value(value: "expected-owner" as std.types.NonEmptyStr),
-    generation: match cas_generation(n: 2) { Present { value: g } => g  Absent => cas_generation_first() },
+    resource_fingerprint: std.content_hash.content_hash_of_value(value: "seeded-iso-fp" as std.types.NonEmptyStr),
+    owner_fingerprint: std.content_hash.content_hash_of_value(value: "expected-owner" as std.types.NonEmptyStr),
+    generation: match std.durable_compare_and_set.cas_generation(n: 2) { std.optional.Present { value: g } => g  std.optional.Absent => std.durable_compare_and_set.cas_generation_first() },
   },
-  observed: LeaseRunningPastExpiry,
+  observed: std.temporal_effect.LeaseRunningPastExpiry,
 )
 
-data expected_lease: HeldLease = held_lease(
-  epoch: LeaseEpoch {
+data expected_lease: std.temporal_effect.HeldLease = std.temporal_effect.held_lease(
+  epoch: std.temporal_effect.LeaseEpoch {
     lease_key: witness_lease_key,
-    resource_fingerprint: content_hash_of_value(value: "seeded-iso-fp" as std.types.NonEmptyStr),
-    owner_fingerprint: content_hash_of_value(value: "expected-owner" as std.types.NonEmptyStr),
-    generation: match cas_generation(n: 3) { Present { value: g } => g  Absent => cas_generation_first() },
+    resource_fingerprint: std.content_hash.content_hash_of_value(value: "seeded-iso-fp" as std.types.NonEmptyStr),
+    owner_fingerprint: std.content_hash.content_hash_of_value(value: "expected-owner" as std.types.NonEmptyStr),
+    generation: match std.durable_compare_and_set.cas_generation(n: 3) { std.optional.Present { value: g } => g  std.optional.Absent => std.durable_compare_and_set.cas_generation_first() },
   },
-  observed: LeaseRunningExpected,
+  observed: std.temporal_effect.LeaseRunningExpected,
 )
 
-data absent_lease: HeldLease = held_lease(
-  epoch: LeaseEpoch {
+data absent_lease: std.temporal_effect.HeldLease = std.temporal_effect.held_lease(
+  epoch: std.temporal_effect.LeaseEpoch {
     lease_key: witness_lease_key,
-    resource_fingerprint: content_hash_of_value(value: "seeded-iso-fp" as std.types.NonEmptyStr),
-    owner_fingerprint: content_hash_of_value(value: "no-owner" as std.types.NonEmptyStr),
-    generation: cas_generation_first(),
+    resource_fingerprint: std.content_hash.content_hash_of_value(value: "seeded-iso-fp" as std.types.NonEmptyStr),
+    owner_fingerprint: std.content_hash.content_hash_of_value(value: "no-owner" as std.types.NonEmptyStr),
+    generation: std.durable_compare_and_set.cas_generation_first(),
   },
-  observed: LeaseAbsent,
+  observed: std.temporal_effect.LeaseAbsent,
 )
 
-fn converged_serve_receipt() -> EffectStepReceipt {
-  EffectStepReceipt {
+fn converged_serve_receipt() -> std.temporal_effect.EffectStepReceipt {
+  std.temporal_effect.EffectStepReceipt {
     attempt_id: witness_intent.attempt_id,
     step_id: witness_step_serve,
-    observation_digest: content_hash_of_value(value: "obs" as std.types.NonEmptyStr),
-    verdict_label: "Converged" as std.types.NonEmptyStr,
-    plan_label: "Noop" as std.types.NonEmptyStr,
-    applied: EffectApplied { effect_id: "nbd-serve-effect-1" as std.types.NonEmptyStr },
+    observation_digest: std.content_hash.content_hash_of_value(value: "obs" as std.types.NonEmptyStr),
+    verdict_label: "std.upsert_decision.Converged" as std.types.NonEmptyStr,
+    plan_label: "std.upsert_decision.Noop" as std.types.NonEmptyStr,
+    applied: std.temporal_effect.EffectApplied { effect_id: "nbd-serve-effect-1" as std.types.NonEmptyStr },
     read_back_ok: true,
     recorded_at: "2026-07-02T23:02:00Z",
   }
 }
 
 test fn missing_approval_awaits_not_apply() -> Bool {
-  match plan_next_step_from_prior_receipt_and_lease(
+  match std.temporal_effect.plan_next_step_from_prior_receipt_and_lease(
     request: witness_request,
     pending_step_id: witness_step_boot,
     requires_destructive_approval: true,
     authorization: witness_pending,
     lease: expected_lease,
-    prior: NoPriorReceipt,
+    prior: std.temporal_effect.NoPriorReceipt,
     observed_at: witness_observed_at,
   ) {
-    PlanAwaitApproval { escalation_id: eid } => eid == witness_escalation_id
+    std.temporal_effect.PlanAwaitApproval { escalation_id: eid } => eid == witness_escalation_id
     _ => false
   }
 }
 
 test fn foreign_lease_refuses_not_drain() -> Bool {
-  match plan_next_step_from_prior_receipt_and_lease(
+  match std.temporal_effect.plan_next_step_from_prior_receipt_and_lease(
     request: witness_request,
     pending_step_id: witness_step_serve,
     requires_destructive_approval: false,
     authorization: witness_pending,
     lease: foreign_lease,
-    prior: NoPriorReceipt,
+    prior: std.temporal_effect.NoPriorReceipt,
     observed_at: witness_observed_at,
   ) {
-    PlanRefuse { step_id: _, reason: _ } => true
-    PlanDrainThenStart { step_id: _, lease_key: _ } => false
+    std.temporal_effect.PlanRefuse { step_id: _, reason: _ } => true
+    std.temporal_effect.PlanDrainThenStart { step_id: _, lease_key: _ } => false
     _ => false
   }
 }
 
 test fn stale_lease_drains_not_blind_start() -> Bool {
-  match plan_next_step_from_prior_receipt_and_lease(
+  match std.temporal_effect.plan_next_step_from_prior_receipt_and_lease(
     request: witness_request,
     pending_step_id: witness_step_serve,
     requires_destructive_approval: false,
     authorization: witness_pending,
     lease: stale_lease,
-    prior: NoPriorReceipt,
+    prior: std.temporal_effect.NoPriorReceipt,
     observed_at: witness_observed_at,
   ) {
-    PlanDrainThenStart { step_id: sid, lease_key: lk } =>
+    std.temporal_effect.PlanDrainThenStart { step_id: sid, lease_key: lk } =>
       sid == witness_step_serve && lk == witness_lease_key
-    PlanApply { step_id: _ } => false
+    std.temporal_effect.PlanApply { step_id: _ } => false
     _ => false
   }
 }
 
 test fn converged_receipt_stale_lease_drains_not_noop() -> Bool {
-  match plan_next_step_from_prior_receipt_and_lease(
+  match std.temporal_effect.plan_next_step_from_prior_receipt_and_lease(
     request: witness_request,
     pending_step_id: witness_step_serve,
     requires_destructive_approval: false,
     authorization: witness_pending,
     lease: stale_lease,
-    prior: PriorReceipt { receipt: converged_serve_receipt() },
+    prior: std.temporal_effect.PriorReceipt { receipt: converged_serve_receipt() },
     observed_at: witness_observed_at,
   ) {
-    PlanDrainThenStart { step_id: sid, lease_key: lk } =>
+    std.temporal_effect.PlanDrainThenStart { step_id: sid, lease_key: lk } =>
       sid == witness_step_serve && lk == witness_lease_key
-    PlanNoop { step_id: _ } => false
+    std.temporal_effect.PlanNoop { step_id: _ } => false
     _ => false
   }
 }
 
 test fn applied_without_read_back_refuses() -> Bool {
-  let bad_receipt = EffectStepReceipt {
+  let bad_receipt = std.temporal_effect.EffectStepReceipt {
     attempt_id: witness_intent.attempt_id,
     step_id: witness_step_serve,
-    observation_digest: content_hash_of_value(value: "obs" as std.types.NonEmptyStr),
+    observation_digest: std.content_hash.content_hash_of_value(value: "obs" as std.types.NonEmptyStr),
     verdict_label: "Stale" as std.types.NonEmptyStr,
-    plan_label: "Apply" as std.types.NonEmptyStr,
-    applied: EffectApplied { effect_id: "nbd-serve-effect-1" as std.types.NonEmptyStr },
+    plan_label: "std.upsert_decision.Apply" as std.types.NonEmptyStr,
+    applied: std.temporal_effect.EffectApplied { effect_id: "nbd-serve-effect-1" as std.types.NonEmptyStr },
     read_back_ok: false,
     recorded_at: "2026-07-02T23:01:00Z",
   }
-  match plan_next_step_from_prior_receipt_and_lease(
+  match std.temporal_effect.plan_next_step_from_prior_receipt_and_lease(
     request: witness_request,
     pending_step_id: witness_step_serve,
     requires_destructive_approval: false,
     authorization: witness_pending,
     lease: expected_lease,
-    prior: PriorReceipt { receipt: bad_receipt },
+    prior: std.temporal_effect.PriorReceipt { receipt: bad_receipt },
     observed_at: witness_observed_at,
   ) {
-    PlanRefuse { step_id: _, reason: r } => string_contains(s: r, pattern: "read-back")
+    std.temporal_effect.PlanRefuse { step_id: _, reason: r } => std.algebra.string_contains(s: r, pattern: "read-back")
     _ => false
   }
 }
 
 test fn converged_receipt_expected_lease_yields_noop() -> Bool {
-  match plan_next_step_from_prior_receipt_and_lease(
+  match std.temporal_effect.plan_next_step_from_prior_receipt_and_lease(
     request: witness_request,
     pending_step_id: witness_step_serve,
     requires_destructive_approval: false,
     authorization: witness_pending,
     lease: expected_lease,
-    prior: PriorReceipt { receipt: converged_serve_receipt() },
+    prior: std.temporal_effect.PriorReceipt { receipt: converged_serve_receipt() },
     observed_at: witness_observed_at,
   ) {
-    PlanNoop { step_id: sid } => sid == witness_step_serve
+    std.temporal_effect.PlanNoop { step_id: sid } => sid == witness_step_serve
     _ => false
   }
 }
 
 test fn active_grant_covers_matching_intent() -> Bool {
-  match authorize(
+  match std.scoped_authorization.authorize(
     authorization: witness_grant(
       granted_at: "2026-07-02T23:00:00Z",
       expires_at: "2026-07-03T23:00:00Z",
@@ -226,13 +226,13 @@ test fn active_grant_covers_matching_intent() -> Bool {
     request: witness_request,
     observed_at: witness_observed_at,
   ) {
-    AuthorizationPermitted { grant: _ } => true
-    AuthorizationRefused { cause: _ } => false
+    std.scoped_authorization.AuthorizationPermitted { grant: _ } => true
+    std.scoped_authorization.AuthorizationRefused { cause: _ } => false
   }
 }
 
 test fn expired_grant_does_not_authorize_destructive() -> Bool {
-  match authorize(
+  match std.scoped_authorization.authorize(
     authorization: witness_grant(
       granted_at: "2026-07-02T22:00:00Z",
       expires_at: "2026-07-02T23:00:00Z",
@@ -240,10 +240,10 @@ test fn expired_grant_does_not_authorize_destructive() -> Bool {
     request: witness_request,
     observed_at: witness_observed_at,
   ) {
-    AuthorizationRefused { cause: AuthorizationExpired { expires_at: _, observed_at: _ } } => true
+    std.scoped_authorization.AuthorizationRefused { cause: std.scoped_authorization.AuthorizationExpired { expires_at: _, observed_at: _ } } => true
     _ => false
   }
-    && match plan_next_step_from_prior_receipt_and_lease(
+    && match std.temporal_effect.plan_next_step_from_prior_receipt_and_lease(
       request: witness_request,
       pending_step_id: witness_step_boot,
       requires_destructive_approval: true,
@@ -252,294 +252,294 @@ test fn expired_grant_does_not_authorize_destructive() -> Bool {
         expires_at: "2026-07-02T23:00:00Z",
       ),
       lease: expected_lease,
-      prior: NoPriorReceipt,
+      prior: std.temporal_effect.NoPriorReceipt,
       observed_at: witness_observed_at,
     ) {
-      PlanAwaitApproval { escalation_id: _ } => true
-      PlanApply { step_id: _ } => false
+      std.temporal_effect.PlanAwaitApproval { escalation_id: _ } => true
+      std.temporal_effect.PlanApply { step_id: _ } => false
       _ => false
     }
 }
 
 test fn derived_cursor_uses_last_receipt_step() -> Bool {
   let receipts = [
-    EffectStepReceipt {
+    std.temporal_effect.EffectStepReceipt {
       attempt_id: witness_intent.attempt_id,
       step_id: "toolchain-ensure" as std.types.NonEmptyStr,
-      observation_digest: content_hash_of_value(value: "a" as std.types.NonEmptyStr),
-      verdict_label: "Converged" as std.types.NonEmptyStr,
-      plan_label: "Noop" as std.types.NonEmptyStr,
-      applied: NoEffectApplied,
+      observation_digest: std.content_hash.content_hash_of_value(value: "a" as std.types.NonEmptyStr),
+      verdict_label: "std.upsert_decision.Converged" as std.types.NonEmptyStr,
+      plan_label: "std.upsert_decision.Noop" as std.types.NonEmptyStr,
+      applied: std.temporal_effect.NoEffectApplied,
       read_back_ok: true,
       recorded_at: "2026-07-02T22:58:00Z",
     },
-    EffectStepReceipt {
+    std.temporal_effect.EffectStepReceipt {
       attempt_id: witness_intent.attempt_id,
       step_id: witness_step_serve,
-      observation_digest: content_hash_of_value(value: "b" as std.types.NonEmptyStr),
+      observation_digest: std.content_hash.content_hash_of_value(value: "b" as std.types.NonEmptyStr),
       verdict_label: "Stale" as std.types.NonEmptyStr,
       plan_label: "DrainThenStart" as std.types.NonEmptyStr,
-      applied: NoEffectApplied,
+      applied: std.temporal_effect.NoEffectApplied,
       read_back_ok: false,
       recorded_at: "2026-07-02T22:59:00Z",
     },
   ]
-  let pending = derived_pending_step_id(
+  let pending = std.temporal_effect.derived_pending_step_id(
     receipts: receipts,
     default_step: "toolchain-ensure" as std.types.NonEmptyStr,
   )
   pending == witness_step_serve
-    && match prior_receipt_for_step(receipts: receipts, step_id: witness_step_serve) {
-      PriorReceipt { receipt: r } => r.step_id == witness_step_serve
+    && match std.temporal_effect.prior_receipt_for_step(receipts: receipts, step_id: witness_step_serve) {
+      std.temporal_effect.PriorReceipt { receipt: r } => r.step_id == witness_step_serve
       _ => false
     }
 }
 
 test fn consumed_grant_does_not_authorize_destructive() -> Bool {
-  match authorize(
+  match std.scoped_authorization.authorize(
     authorization: consumed_witness_authorization(),
     request: witness_request,
     observed_at: witness_observed_at,
   ) {
-    AuthorizationRefused { cause: AuthorizationAlreadyCompleted { completed_by: who, completed_at: _ } } =>
+    std.scoped_authorization.AuthorizationRefused { cause: std.scoped_authorization.AuthorizationAlreadyCompleted { completed_by: who, completed_at: _ } } =>
       who == witness_request.attempt
     _ => false
   }
-    && match plan_next_step_from_prior_receipt_and_lease(
+    && match std.temporal_effect.plan_next_step_from_prior_receipt_and_lease(
       request: witness_request,
       pending_step_id: witness_step_boot,
       requires_destructive_approval: true,
       authorization: consumed_witness_authorization(),
       lease: expected_lease,
-      prior: NoPriorReceipt,
+      prior: std.temporal_effect.NoPriorReceipt,
       observed_at: witness_observed_at,
     ) {
-      PlanAwaitApproval { escalation_id: _ } => true
-      PlanApply { step_id: _ } => false
+      std.temporal_effect.PlanAwaitApproval { escalation_id: _ } => true
+      std.temporal_effect.PlanApply { step_id: _ } => false
       _ => false
     }
 }
 
 test fn absent_lease_plans_apply_when_no_prior_receipt() -> Bool {
-  match plan_next_step_from_prior_receipt_and_lease(
+  match std.temporal_effect.plan_next_step_from_prior_receipt_and_lease(
     request: witness_request,
     pending_step_id: witness_step_serve,
     requires_destructive_approval: false,
     authorization: witness_pending,
     lease: absent_lease,
-    prior: NoPriorReceipt,
+    prior: std.temporal_effect.NoPriorReceipt,
     observed_at: witness_observed_at,
   ) {
-    PlanApply { step_id: sid } => sid == witness_step_serve
+    std.temporal_effect.PlanApply { step_id: sid } => sid == witness_step_serve
     _ => false
   }
 }
 
 test fn inaccessible_lease_refuses() -> Bool {
-  match plan_next_step_from_prior_receipt_and_lease(
+  match std.temporal_effect.plan_next_step_from_prior_receipt_and_lease(
     request: witness_request,
     pending_step_id: witness_step_serve,
     requires_destructive_approval: false,
     authorization: witness_pending,
-    lease: held_lease(
-      epoch: LeaseEpoch {
+    lease: std.temporal_effect.held_lease(
+      epoch: std.temporal_effect.LeaseEpoch {
         lease_key: witness_lease_key,
-        resource_fingerprint: content_hash_of_value(value: "seeded-iso-fp" as std.types.NonEmptyStr),
-        owner_fingerprint: content_hash_of_value(value: "no-owner" as std.types.NonEmptyStr),
-        generation: cas_generation_first(),
+        resource_fingerprint: std.content_hash.content_hash_of_value(value: "seeded-iso-fp" as std.types.NonEmptyStr),
+        owner_fingerprint: std.content_hash.content_hash_of_value(value: "no-owner" as std.types.NonEmptyStr),
+        generation: std.durable_compare_and_set.cas_generation_first(),
       },
-      observed: LeaseInaccessible,
+      observed: std.temporal_effect.LeaseInaccessible,
     ),
-    prior: NoPriorReceipt,
+    prior: std.temporal_effect.NoPriorReceipt,
     observed_at: witness_observed_at,
   ) {
-    PlanRefuse { step_id: _, reason: r } => string_contains(s: r, pattern: "inaccessible")
+    std.temporal_effect.PlanRefuse { step_id: _, reason: r } => std.algebra.string_contains(s: r, pattern: "inaccessible")
     _ => false
   }
 }
 
 test fn held_lease_observed_verdict_is_a_5_element_bijection_onto_observation_verdict() -> Bool {
-  let absent = held_lease_observed_verdict(observed: LeaseAbsent)
-  let expected = held_lease_observed_verdict(observed: LeaseRunningExpected)
-  let stale = held_lease_observed_verdict(observed: LeaseRunningPastExpiry)
-  let foreign = held_lease_observed_verdict(observed: LeasePortForeign)
-  let inaccessible = held_lease_observed_verdict(observed: LeaseInaccessible)
+  let absent = std.temporal_effect.held_lease_observed_verdict(observed: std.temporal_effect.LeaseAbsent)
+  let expected = std.temporal_effect.held_lease_observed_verdict(observed: std.temporal_effect.LeaseRunningExpected)
+  let stale = std.temporal_effect.held_lease_observed_verdict(observed: std.temporal_effect.LeaseRunningPastExpiry)
+  let foreign = std.temporal_effect.held_lease_observed_verdict(observed: std.temporal_effect.LeasePortForeign)
+  let inaccessible = std.temporal_effect.held_lease_observed_verdict(observed: std.temporal_effect.LeaseInaccessible)
   match absent {
-    Absent => true
+    std.upsert_decision.Absent => true
     _ => false
   }
     && match expected {
-      Converged => true
+      std.upsert_decision.Converged => true
       _ => false
     }
     && match stale {
-      Drifted => true
+      std.upsert_decision.Drifted => true
       _ => false
     }
     && match foreign {
-      Conflict => true
+      std.upsert_decision.Conflict => true
       _ => false
     }
     && match inaccessible {
-      Inaccessible => true
+      std.upsert_decision.Inaccessible => true
       _ => false
     }
 }
 
 test fn decision_for_held_lease_verdict_grounds_each_observation_arm() -> Bool {
-  let noop_decision = decision_for_held_lease_verdict(
-    verdict: held_lease_observed_verdict(observed: LeaseRunningExpected),
+  let noop_decision = std.temporal_effect.decision_for_held_lease_verdict(
+    verdict: std.temporal_effect.held_lease_observed_verdict(observed: std.temporal_effect.LeaseRunningExpected),
     lease: expected_lease,
     pending_step_id: witness_step_serve,
   )
-  let apply_decision = decision_for_held_lease_verdict(
-    verdict: held_lease_observed_verdict(observed: LeaseAbsent),
+  let apply_decision = std.temporal_effect.decision_for_held_lease_verdict(
+    verdict: std.temporal_effect.held_lease_observed_verdict(observed: std.temporal_effect.LeaseAbsent),
     lease: absent_lease,
     pending_step_id: witness_step_serve,
   )
-  let drain_decision = decision_for_held_lease_verdict(
-    verdict: held_lease_observed_verdict(observed: LeaseRunningPastExpiry),
+  let drain_decision = std.temporal_effect.decision_for_held_lease_verdict(
+    verdict: std.temporal_effect.held_lease_observed_verdict(observed: std.temporal_effect.LeaseRunningPastExpiry),
     lease: stale_lease,
     pending_step_id: witness_step_serve,
   )
-  let refuse_decision = decision_for_held_lease_verdict(
-    verdict: held_lease_observed_verdict(observed: LeasePortForeign),
+  let refuse_decision = std.temporal_effect.decision_for_held_lease_verdict(
+    verdict: std.temporal_effect.held_lease_observed_verdict(observed: std.temporal_effect.LeasePortForeign),
     lease: foreign_lease,
     pending_step_id: witness_step_serve,
   )
   match noop_decision {
-    Noop => true
+    std.upsert_decision.Noop => true
     _ => false
   }
     && match apply_decision {
-      Apply { plan: ApplyAtStep { step_id: s } } => s == witness_step_serve
+      std.upsert_decision.Apply { plan: std.temporal_effect.ApplyAtStep { step_id: s } } => s == witness_step_serve
       _ => false
     }
     && match drain_decision {
-      Apply { plan: DrainThenStartAtStep { step_id: s, lease_key: k } } =>
+      std.upsert_decision.Apply { plan: std.temporal_effect.DrainThenStartAtStep { step_id: s, lease_key: k } } =>
         s == witness_step_serve && k == witness_lease_key
       _ => false
     }
     && match refuse_decision {
-      Refuse { reason: r } => string_contains(s: r, pattern: "foreign")
+      std.upsert_decision.Refuse { reason: r } => std.algebra.string_contains(s: r, pattern: "foreign")
       _ => false
     }
 }
 
 test fn stall_budget_within_limit_preserves_apply_plan() -> Bool {
-  let budget = EffectStallBudget {
+  let budget = std.temporal_effect.EffectStallBudget {
     step_id: witness_step_serve,
-    limit_ms: hang_budget_millisecond(ms: srv3_install_hang_no_installer_progress_ms),
-    elapsed_ms: millisecond(count: 600000),
+    limit_ms: gunbc.host.host_standup_assimilation_deduction.hang_budget_millisecond(ms: gunbc.srv3.srv3_os_install_diagnostic.srv3_install_hang_no_installer_progress_ms),
+    elapsed_ms: std.measure.millisecond(count: 600000),
   }
-  match stall_budget_verdict(budget: budget) {
-    StallWithinBudget => true
-    StallBudgetExceeded { step_id: _, elapsed_ms: _, limit_ms: _ } => false
+  match std.temporal_effect.stall_budget_verdict(budget: budget) {
+    std.temporal_effect.StallWithinBudget => true
+    std.temporal_effect.StallBudgetExceeded { step_id: _, elapsed_ms: _, limit_ms: _ } => false
   }
-    && match next_step_plan_on_stall_budget(
-      pending_plan: PlanApply { step_id: witness_step_serve },
+    && match std.temporal_effect.next_step_plan_on_stall_budget(
+      pending_plan: std.temporal_effect.PlanApply { step_id: witness_step_serve },
       budget: budget,
     ) {
-      PlanApply { step_id: sid } => sid == witness_step_serve
+      std.temporal_effect.PlanApply { step_id: sid } => sid == witness_step_serve
       _ => false
     }
 }
 
 test fn stall_budget_exceeded_refuses_not_widen() -> Bool {
-  let budget = EffectStallBudget {
+  let budget = std.temporal_effect.EffectStallBudget {
     step_id: witness_step_serve,
-    limit_ms: hang_budget_millisecond(ms: srv3_install_hang_no_installer_progress_ms),
-    elapsed_ms: hang_budget_millisecond(ms: srv3_install_hang_no_router_lease_ms),
+    limit_ms: gunbc.host.host_standup_assimilation_deduction.hang_budget_millisecond(ms: gunbc.srv3.srv3_os_install_diagnostic.srv3_install_hang_no_installer_progress_ms),
+    elapsed_ms: gunbc.host.host_standup_assimilation_deduction.hang_budget_millisecond(ms: gunbc.srv3.srv3_os_install_diagnostic.srv3_install_hang_no_router_lease_ms),
   }
-  match stall_budget_verdict(budget: budget) {
-    StallBudgetExceeded { step_id: sid, elapsed_ms: _, limit_ms: _ } => sid == witness_step_serve
-    StallWithinBudget => false
+  match std.temporal_effect.stall_budget_verdict(budget: budget) {
+    std.temporal_effect.StallBudgetExceeded { step_id: sid, elapsed_ms: _, limit_ms: _ } => sid == witness_step_serve
+    std.temporal_effect.StallWithinBudget => false
   }
-    && match next_step_plan_on_stall_budget(
-      pending_plan: PlanApply { step_id: witness_step_serve },
+    && match std.temporal_effect.next_step_plan_on_stall_budget(
+      pending_plan: std.temporal_effect.PlanApply { step_id: witness_step_serve },
       budget: budget,
     ) {
-      PlanRefuse { step_id: _, reason: r } => string_contains(s: r, pattern: "stall budget exceeded")
-      PlanApply { step_id: _ } => false
+      std.temporal_effect.PlanRefuse { step_id: _, reason: r } => std.algebra.string_contains(s: r, pattern: "stall budget exceeded")
+      std.temporal_effect.PlanApply { step_id: _ } => false
       _ => false
     }
 }
 
 test fn stall_cause_fold_router_absent_dominates_silent_installer() -> Bool {
-  match cause_fold_dominant_hang_stall(causes: [
-    HangStallInstallerProgressSilent { elapsed_ms: millisecond(count: 1000000) },
-    HangStallRouterLeaseAbsent { elapsed_ms: millisecond(count: 4600000) },
+  match gunbc.srv3.srv3_os_install_diagnostic.cause_fold_dominant_hang_stall(causes: [
+    gunbc.srv3.srv3_os_install_diagnostic.HangStallInstallerProgressSilent { elapsed_ms: std.measure.millisecond(count: 1000000) },
+    gunbc.srv3.srv3_os_install_diagnostic.HangStallRouterLeaseAbsent { elapsed_ms: std.measure.millisecond(count: 4600000) },
   ]) {
-    HangStallRouterLeaseAbsent { elapsed_ms: _ } => true
+    gunbc.srv3.srv3_os_install_diagnostic.HangStallRouterLeaseAbsent { elapsed_ms: _ } => true
     _ => false
   }
-    && match cause_fold_dominant_hang_stall(causes: [HangStallWithinBudget]) {
-      HangStallWithinBudget => true
+    && match gunbc.srv3.srv3_os_install_diagnostic.cause_fold_dominant_hang_stall(causes: [gunbc.srv3.srv3_os_install_diagnostic.HangStallWithinBudget]) {
+      gunbc.srv3.srv3_os_install_diagnostic.HangStallWithinBudget => true
       _ => false
     }
 }
 
 test fn srv3_stall_budget_limits_match_runbook() -> Bool {
-  srv3_install_hang_no_installer_progress_ms == 900000
-    && srv3_install_hang_no_router_lease_ms == 4500000
+  gunbc.srv3.srv3_os_install_diagnostic.srv3_install_hang_no_installer_progress_ms == 900000
+    && gunbc.srv3.srv3_os_install_diagnostic.srv3_install_hang_no_router_lease_ms == 4500000
 }
 
 test fn srv3_transition_budget_past_limit_is_exceeded_not_within() -> Bool {
-  let past = millisecond(
-    count: millisecond_count(
-      m: hang_budget_millisecond(ms: srv3_install_hang_no_router_lease_ms),
+  let past = std.measure.millisecond(
+    count: std.measure.millisecond_count(
+      m: gunbc.host.host_standup_assimilation_deduction.hang_budget_millisecond(ms: gunbc.srv3.srv3_os_install_diagnostic.srv3_install_hang_no_router_lease_ms),
     ) + 1,
   )
-  let budget = srv3_os_install_to_host_identity_budget(elapsed: past)
-  match stall_budget_verdict(budget: budget) {
-    StallBudgetExceeded { step_id: sid, elapsed_ms: _, limit_ms: _ } =>
-      string_contains(s: sid, pattern: "os-install-actuated-to-host-identity")
-    StallWithinBudget => false
+  let budget = gunbc.host.host_standup_assimilation_deduction.srv3_os_install_to_host_identity_budget(elapsed: past)
+  match std.temporal_effect.stall_budget_verdict(budget: budget) {
+    std.temporal_effect.StallBudgetExceeded { step_id: sid, elapsed_ms: _, limit_ms: _ } =>
+      std.algebra.string_contains(s: sid, pattern: "os-install-actuated-to-host-identity")
+    std.temporal_effect.StallWithinBudget => false
   }
 }
 
 test fn held_lease_with_observed_preserves_the_epoch_exactly() -> Bool {
-  let updated = held_lease_with_observed(lease: expected_lease, observed: LeaseInaccessible)
-  let same_epoch = held_lease_epoch(lease: updated) == held_lease_epoch(lease: expected_lease)
+  let updated = std.temporal_effect.held_lease_with_observed(lease: expected_lease, observed: std.temporal_effect.LeaseInaccessible)
+  let same_epoch = std.temporal_effect.held_lease_epoch(lease: updated) == std.temporal_effect.held_lease_epoch(lease: expected_lease)
   same_epoch
     && match updated.observed {
-      LeaseInaccessible => true
+      std.temporal_effect.LeaseInaccessible => true
       _ => false
     }
 }
 
 test fn held_lease_epoch_separates_leases_differing_only_in_generation() -> Bool {
-  let restated = held_lease_with_observed(lease: stale_lease, observed: LeaseRunningExpected)
-  let differs = held_lease_epoch(lease: restated) != held_lease_epoch(lease: expected_lease)
+  let restated = std.temporal_effect.held_lease_with_observed(lease: stale_lease, observed: std.temporal_effect.LeaseRunningExpected)
+  let differs = std.temporal_effect.held_lease_epoch(lease: restated) != std.temporal_effect.held_lease_epoch(lease: expected_lease)
   let same_owner = restated.epoch.owner_fingerprint == expected_lease.epoch.owner_fingerprint
   differs && same_owner
 }
 
 test fn held_lease_rebuilds_the_observation_without_a_second_epoch_spelling() -> Bool {
-  let rebuilt = held_lease(
-    epoch: held_lease_epoch(lease: absent_lease),
-    observed: LeasePortForeign,
+  let rebuilt = std.temporal_effect.held_lease(
+    epoch: std.temporal_effect.held_lease_epoch(lease: absent_lease),
+    observed: std.temporal_effect.LeasePortForeign,
   )
-  let restated = held_lease_with_observed(lease: absent_lease, observed: LeasePortForeign)
+  let restated = std.temporal_effect.held_lease_with_observed(lease: absent_lease, observed: std.temporal_effect.LeasePortForeign)
   rebuilt == restated
 }
 
-fn consumed_witness_authorization() -> ScopedAuthorization<WitnessSubject> {
+fn consumed_witness_authorization() -> std.scoped_authorization.ScopedAuthorization<WitnessSubject> {
   match witness_grant(granted_at: "2026-07-02T23:00:00Z", expires_at: "2026-07-03T23:00:00Z") {
-    AuthorizationGranted { grant: g, claim: _ } =>
-      AuthorizationGranted {
+    std.scoped_authorization.AuthorizationGranted { grant: g, claim: _ } =>
+      std.scoped_authorization.AuthorizationGranted {
         grant: g,
-        claim: claim_transition_completed(
+        claim: std.scoped_authorization.claim_transition_completed(
           attempt: witness_request.attempt,
           at: witness_observed_at,
         ),
       }
-    AuthorizationPending { request: _ } => witness_pending
-    AuthorizationDenied { escalation_id: _, denied_by: _, denied_at: _, reason: _ } => witness_pending
+    std.scoped_authorization.AuthorizationPending { request: _ } => witness_pending
+    std.scoped_authorization.AuthorizationDenied { escalation_id: _, denied_by: _, denied_at: _, reason: _ } => witness_pending
   }
 }
 
-data witness_denied: ScopedAuthorization<WitnessSubject> = AuthorizationDenied {
+data witness_denied: std.scoped_authorization.ScopedAuthorization<WitnessSubject> = std.scoped_authorization.AuthorizationDenied {
   escalation_id: witness_escalation_id,
   denied_by: "operator" as std.types.NonEmptyStr,
   denied_at: witness_observed_at,
@@ -547,69 +547,69 @@ data witness_denied: ScopedAuthorization<WitnessSubject> = AuthorizationDenied {
 }
 
 test fn a_denied_authorization_refuses_with_the_denial_not_with_absence() -> Bool {
-  match authorize(
+  match std.scoped_authorization.authorize(
     authorization: witness_denied,
     request: witness_request,
     observed_at: witness_observed_at,
   ) {
-    AuthorizationRefused { cause: c } =>
+    std.scoped_authorization.AuthorizationRefused { cause: c } =>
       match c {
-        AuthorizationDeniedByOperator { escalation_id: id, denied_by: who, denied_at: _, reason: _ } =>
+        std.scoped_authorization.AuthorizationDeniedByOperator { escalation_id: id, denied_by: who, denied_at: _, reason: _ } =>
           id == witness_escalation_id && who == "operator"
         _ => false
       }
-    AuthorizationPermitted { grant: _ } => false
+    std.scoped_authorization.AuthorizationPermitted { grant: _ } => false
   }
 }
 
 test fn a_pending_authorization_still_refuses_with_absence() -> Bool {
-  match authorize(
+  match std.scoped_authorization.authorize(
     authorization: witness_pending,
     request: witness_request,
     observed_at: witness_observed_at,
   ) {
-    AuthorizationRefused { cause: c } =>
+    std.scoped_authorization.AuthorizationRefused { cause: c } =>
       match c {
-        AuthorizationNotGranted { escalation_id: id } => id == witness_escalation_id
+        std.scoped_authorization.AuthorizationNotGranted { escalation_id: id } => id == witness_escalation_id
         _ => false
       }
-    AuthorizationPermitted { grant: _ } => false
+    std.scoped_authorization.AuthorizationPermitted { grant: _ } => false
   }
 }
 
 test fn a_denial_is_refused_at_a_time_a_fresh_grant_would_be_permitted() -> Bool {
-  match authorize(
+  match std.scoped_authorization.authorize(
     authorization: witness_denied,
     request: witness_request,
     observed_at: "2026-07-02T23:00:00Z",
   ) {
-    AuthorizationRefused { cause: _ } => true
-    AuthorizationPermitted { grant: _ } => false
+    std.scoped_authorization.AuthorizationRefused { cause: _ } => true
+    std.scoped_authorization.AuthorizationPermitted { grant: _ } => false
   }
 }
 
 test fn the_same_request_against_a_live_grant_is_still_permitted() -> Bool {
-  match authorize(
+  match std.scoped_authorization.authorize(
     authorization: witness_grant(granted_at: "2026-07-02T23:00:00Z", expires_at: "2026-07-03T23:00:00Z"),
     request: witness_request,
     observed_at: witness_observed_at,
   ) {
-    AuthorizationPermitted { grant: g } => g.escalation_id == witness_escalation_id
-    AuthorizationRefused { cause: _ } => false
+    std.scoped_authorization.AuthorizationPermitted { grant: g } => g.escalation_id == witness_escalation_id
+    std.scoped_authorization.AuthorizationRefused { cause: _ } => false
   }
 }
 
 test fn the_denial_reason_reaches_the_rendered_refusal() -> Bool {
-  match authorize(
+  match std.scoped_authorization.authorize(
     authorization: witness_denied,
     request: witness_request,
     observed_at: witness_observed_at,
   ) {
-    AuthorizationRefused { cause: c } =>
-      string_contains(
-        s: authorization_refusal_reason(cause: c),
+    std.scoped_authorization.AuthorizationRefused { cause: c } =>
+      std.algebra.string_contains(
+        s: std.scoped_authorization.authorization_refusal_reason(cause: c),
         pattern: "does not need standing access",
       )
-    AuthorizationPermitted { grant: _ } => false
+    std.scoped_authorization.AuthorizationPermitted { grant: _ } => false
   }
 }
