@@ -2217,6 +2217,23 @@ fn declared_wire_contract_row(
   }
 }
 
+fn wire_row_with_target_checked(row: DeclaredWireContractRow, modules: List<v1.std.core.Node>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> DeclaredWireContractRow {
+  if row.problem != none {
+    row
+  } else {
+    match wire_module_node(modules: modules, module_path: row.target.module_path, source_indices: source_indices) {
+      Absent => row
+      Present { value: module } =>
+        if (wire_coproduct_arm_names(module: module, decl_name: row.target.decl_name, source_indices: source_indices) |> count) == 0 {
+          let why = concat("the CoproductWireContract row in module ", concat(row.declared_in, concat(" names ", concat(row.target.module_path, concat("::", concat(row.target.decl_name, ", which declares no coproduct"))))))
+          with(row, { problem: Present { value: why }, encoding: EncodingRefused { message: why } })
+        } else {
+          row
+        }
+    }
+  }
+}
+
 fn declared_module_wire_encoding(
   item: v1.std.core.Node,
   current_module: v1.std.core.Node,

@@ -283,7 +283,7 @@ test data a_naming_that_leaves_no_wire_tag_refuses_naming_the_arm: gunbc.instrum
 
 data sidecar_owner_source: String = "module dw_sidecar_owner\n\ntype Marker = Alpha | Beta\n"
 
-data sidecar_third_module_source: String = "module dw_sidecar_owner_contracts\n\ndata marker_wire_contract: std.serialization.CoproductWireContract = {\n  coproduct: std.decl_ref.DeclarationRef { module_path: \"dw_other\", decl_name: "Marker", field: std.decl_ref.WholeDeclaration },\n  encoding: std.serialization.StringVariant { naming: std.serialization.SnakeCase }\n}\n"
+data sidecar_third_module_source: String = "module dw_sidecar_owner_contracts\n\ndata marker_wire_contract: std.serialization.CoproductWireContract = {\n  coproduct: std.decl_ref.DeclarationRef { module_path: \"dw_sidecar_owner\", decl_name: \"Missing\", field: std.decl_ref.WholeDeclaration },\n  encoding: std.serialization.StringVariant { naming: std.serialization.SnakeCase }\n}\n"
 
 fn sidecar_manifest() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
   gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
@@ -295,11 +295,11 @@ fn sidecar_manifest() -> gunbc.instruments.multi_module_compile_fixture.RunnerFi
   )
 }
 
-test data a_sidecar_row_naming_a_third_module_refuses_at_the_row: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+test data a_row_naming_no_coproduct_refuses_at_the_row: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
     sidecar_manifest(),
-    "src/dw_sidecar_owner.rs",
-    ["compile_error!(\"CoproductWireContract names dw_other::Marker, which is outside the module dw_sidecar_owner\")"],
+    "src/dw_sidecar_owner_contracts.rs",
+    ["compile_error!(\"the CoproductWireContract row in module dw_sidecar_owner_contracts names dw_sidecar_owner::Missing, which declares no coproduct\")"],
     ["SCREAMING_SNAKE_CASE"]
   )
 
@@ -377,7 +377,7 @@ test data an_internally_tagged_row_over_a_nullary_coproduct_refuses_at_the_row: 
     ["#[serde(tag = \"kind\")]"]
   )
 
-data row_names_by_reference_source: String = "module dw_row_reference\n\ntype Marker = Here | Gone\n\ndata marker_target: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: \"dw_row_reference\", decl_name: \"Marker\", field: std.decl_ref.WholeDeclaration)\n\ndata marker_wire_contract: std.serialization.CoproductWireContract = {\n  coproduct: marker_target,\n  encoding: std.serialization.StringVariant { naming: std.serialization.SnakeCase }\n}\n"
+data row_names_by_reference_source: String = "module dw_row_reference\n\ntype Marker = Here | Gone\n\ndata marker_target: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: \"dw_row_reference\", decl_name: \"Marker\")\n\ndata marker_wire_contract: std.serialization.CoproductWireContract = {\n  coproduct: marker_target,\n  encoding: std.serialization.StringVariant { naming: std.serialization.SnakeCase }\n}\n"
 
 test data a_row_whose_coproduct_is_a_reference_refuses_at_the_row: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(

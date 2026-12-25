@@ -1785,7 +1785,9 @@ fn declared_coproduct_wire_rows(items: List<v1.std.core.Node>, current_module: v
 
 fn closure_wire_contract_rows(modules: List<v1.compiler.infer_items.TypedModule>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<v1.compiler.infer_types.DeclaredWireContractRow> {
   let module_nodes = modules |> map(m => m.module)
-  modules |> flat_map(tm => declared_coproduct_wire_rows(items: tm.items, current_module: tm.module, modules: module_nodes, source_indices: source_indices))
+  modules
+    |> flat_map(tm => declared_coproduct_wire_rows(items: tm.items, current_module: tm.module, modules: module_nodes, source_indices: source_indices))
+    |> map(row => v1.compiler.infer_types.wire_row_with_target_checked(row: row, modules: module_nodes, source_indices: source_indices))
 }
 
 fn typed_module_wire_encoding(tm: v1.compiler.infer_items.TypedModule?, module_nodes: List<v1.std.core.Node>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> v1.compiler.infer_types.WireEncodingDecision? {
@@ -1895,8 +1897,7 @@ fn wire_policy_for_declared_encoding(coproduct_name: String, arm_names: List<Str
 }
 
 fn resolve_local_coproduct_wire_policy(coproduct_name: String, arm_names: List<String>, payload_arm_names: List<String>, wire: EmissionWireContext, source_indices: Map<String, v1.std.core.NewlineIndex>) -> RustEnumWireSerde? {
-  let rows = wire.rows |> filter(row => row.problem == none
-    && (row.target.module_path as String) == wire.declaring_module
+  let rows = wire.rows |> filter(row => (row.target.module_path as String) == wire.declaring_module
     && (row.target.decl_name as String) == coproduct_name)
   if rows |> count == 0 {
     none
@@ -1917,19 +1918,19 @@ fn resolve_local_coproduct_wire_policy(coproduct_name: String, arm_names: List<S
 fn declared_coproduct_wire_policy(coproduct_name: String, item: v1.std.core.Node, wire: EmissionWireContext, source_indices: Map<String, v1.std.core.NewlineIndex>) -> RustEnumWireSerde? {
   let arm_names = item.children |> map(child => v1.std.core.authored_name_at(source_indices: source_indices, node: child))
   let payload_arm_names = item.children |> filter(child => child.children |> count != 0) |> map(child => v1.std.core.authored_name_at(source_indices: source_indices, node: child))
-  match module_wire_contract_problem(wire: wire) {
-    Present { value: why } => Present { value: rust_serde_error_policy(message: why) }
-    Absent => match resolve_local_coproduct_wire_policy(coproduct_name: coproduct_name, arm_names: arm_names, payload_arm_names: payload_arm_names, wire: wire, source_indices: source_indices) {
+  match resolve_local_coproduct_wire_policy(coproduct_name: coproduct_name, arm_names: arm_names, payload_arm_names: payload_arm_names, wire: wire, source_indices: source_indices) {
     Present { value: local_policy } => Present { value: local_policy }
-    Absent =>
-      if payload_arm_names |> count == 0 {
-        match wire.module_encoding {
-          Present { value: encoding } => Present { value: wire_policy_for_declared_encoding(coproduct_name: coproduct_name, arm_names: arm_names, payload_arm_names: payload_arm_names, encoding: encoding) }
-          Absent => none
+    Absent => match unreadable_wire_row_problem(wire: wire) {
+      Present { value: why } => Present { value: rust_serde_error_policy(message: why) }
+      Absent =>
+        if payload_arm_names |> count == 0 {
+          match wire.module_encoding {
+            Present { value: encoding } => Present { value: wire_policy_for_declared_encoding(coproduct_name: coproduct_name, arm_names: arm_names, payload_arm_names: payload_arm_names, encoding: encoding) }
+            Absent => none
+          }
+        } else {
+          none
         }
-      } else {
-        none
-      }
     }
   }
 }
@@ -1941,42 +1942,21 @@ fn resolve_emission_coproduct_wire_policy(coproduct_name: String, item: v1.std.c
   }
 }
 
-fn module_wire_contract_problem(wire: EmissionWireContext) -> String? {
-  let sidecar = concat(wire.declaring_module, "_contracts")
-  match wire.rows |> filter(row => row.problem != none
-    && ((row.declared_in as String) == wire.declaring_module || (row.declared_in as String) == sidecar)) |> first {
-    Absent => none
-    Present { value: row } => match row.problem {
-      Absent => none
-      Present { value: message } => Present { value: message }
-    }
-  }
+fn unreadable_wire_row_problem(wire: EmissionWireContext) -> String? {
+  wire.rows |> flat_map(row => match row.problem {
+    Absent => []
+    Present { value: why } => if (row.target.decl_name as String) == "" { [why] } else { [] }
+  }) |> first
 }
 
-fn emit_coproduct_wire_contract_target_validation(row: v1.compiler.infer_types.DeclaredWireContractRow, declaring_module: String, local_coproduct_names: List<String>) -> String {
-  if (row.target.module_path as String) != declaring_module {
-    emit_rust_compile_error_item(message: concat("CoproductWireContract names ", concat(row.target.module_path as String, concat("::", concat(row.target.decl_name as String, concat(", which is outside the module ", declaring_module))))))
-  } else if !any(local_coproduct_names, predicate: name => name == (row.target.decl_name as String)) {
-    emit_rust_compile_error_item(message: concat("CoproductWireContract target does not name a local coproduct: ", row.target.decl_name as String))
-  } else {
-    ""
-  }
-}
-
-fn emit_coproduct_wire_contract_validations(wire: EmissionWireContext, local_coproduct_names: List<String>) -> String {
-  match module_wire_contract_problem(wire: wire) {
-    Present { value: why } => emit_rust_compile_error_item(message: why)
-    Absent =>
-      if local_coproduct_names |> count == 0 {
-        ""
-      } else {
-        wire.rows
-      |> filter(row => (row.declared_in as String) == wire.declaring_module)
-      |> map(row => emit_coproduct_wire_contract_target_validation(row: row, declaring_module: wire.declaring_module, local_coproduct_names: local_coproduct_names))
-      |> filter(text => text != "")
-      |> join(separator: "\n")
-      }
-  }
+fn emit_coproduct_wire_contract_validations(wire: EmissionWireContext) -> String {
+  wire.rows
+    |> filter(row => (row.declared_in as String) == wire.declaring_module)
+    |> flat_map(row => match row.problem {
+      Absent => []
+      Present { value: why } => [emit_rust_compile_error_item(message: why)]
+    })
+    |> join(separator: "\n")
 }
 
 fn item_binding_is_named(env: v1.compiler.infer_env.TypeEnv, node: v1.std.core.Node, name: String) -> Bool {
@@ -4483,10 +4463,7 @@ fn emit_module_full(typed_module: v1.compiler.infer_items.TypedModule, registry:
       && !rust_declaration_realizes_as_native_alias(module_path: v1.compiler.infer_env.authored_name(env: scope.type_env, node: m), decl_name: v1.compiler.infer_env.authored_name(env: scope.type_env, node: item))
       && rust_kernel_grounded_type_decl(module_name: scope.module_name, item_text: v1.compiler.infer_env.authored_name(env: scope.type_env, node: item)) == none)
     |> map(item => concat("use self::", v1.compiler.infer_env.authored_name(env: scope.type_env, node: item), "::*;"))
-  let local_coproduct_names = typed_module.items
-    |> filter(item => v1.compiler.emit_core_support.is_type_def_item(item: item) && v1.compiler.infer_types.is_coproduct_type(n: item))
-    |> map(item => v1.compiler.infer_env.authored_name(env: scope.type_env, node: item))
-  let coproduct_wire_contract_validations = emit_coproduct_wire_contract_validations(wire: wire, local_coproduct_names: local_coproduct_names)
+  let coproduct_wire_contract_validations = emit_coproduct_wire_contract_validations(wire: wire)
   let coproduct_wire_contract_validation_section = if coproduct_wire_contract_validations == "" { "" } else { concat(coproduct_wire_contract_validations, "\n\n") }
   let local_uses_str = if local_enum_uses |> count == 0 { "" }
     else { concat("\n", local_enum_uses |> join(separator: "\n")) }
@@ -6824,6 +6801,19 @@ fn rust_field_carrier_final_type(rt_field: v1.std.core.Node, ty: String, recursi
   } else { ty }
 }
 
+fn declared_field_rename_attr(field: v1.std.core.Node, indent: String, source_indices: Map<String, v1.std.core.NewlineIndex>) -> String {
+  match v1.std.core.find_field_init_named(fields: field.properties, name: v1.std.core.field_from_key_property_name, source_indices: source_indices) {
+    Present { value: prop } => match v1.std.core.field_init_node_value(n: prop).expr_data {
+      v1.std.core.ExprLiteral { value: lv } => match lv {
+        LitStr { value: key } => concat(indent, v1.compiler.emit_core_support.apply_type_template1(template: rust_serde_rename_template_text(), arg0: key), "\n")
+        _ => ""
+      }
+      _ => ""
+    }
+    Absent => ""
+  }
+}
+
 fn emit_struct_field_from_child(struct_name: String, child: v1.std.core.Node, generic_param_names: List<String>, recursive_types: Set<String>, shared_types: v1.compiler.infer_emit_info.SharedTypes, sealed: Bool, env: v1.compiler.infer_env.TypeEnv, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> String {
   let rt_child = v1.compiler.infer_types.resolved_type(n: child)
   let ty = if generic_param_names |> count > 0 {
@@ -6847,18 +6837,7 @@ fn emit_struct_field_from_child(struct_name: String, child: v1.std.core.Node, ge
   }
   let final_ty = rust_field_carrier_final_type(rt_field: rt_child, ty: ty, recursive_types: recursive_types, shared_types: shared_types, source_indices: env.source_indices, env: env)
   let needs_serde = struct_needs_serde(name: struct_name, emit_info: emit_info)
-  let rename_attr = if !needs_serde { "" } else {
-    match v1.std.core.find_field_init_named(fields: child.properties, name: v1.std.core.field_from_key_property_name, source_indices: env.source_indices) {
-      Present { value: prop } => match v1.std.core.field_init_node_value(n: prop).expr_data {
-        v1.std.core.ExprLiteral { value: lv } => match lv {
-          LitStr { value: key } => concat("    ", v1.compiler.emit_core_support.apply_type_template1(template: rust_serde_rename_template_text(), arg0: key), "\n")
-          _ => ""
-        }
-        _ => ""
-      }
-      Absent => ""
-    }
-  }
+  let rename_attr = if needs_serde { declared_field_rename_attr(field: child, indent: "    ", source_indices: env.source_indices) } else { "" }
   let field_visibility = if sealed { "" } else { rust_visibility_prefix() }
   emit_rust_field_definition(authored: v1.compiler.infer_env.authored_name(env: env, node: child), final_ty: final_ty, rename_attr: rename_attr, indent: "    ", visibility: field_visibility, needs_serde: needs_serde)
 }
@@ -7200,7 +7179,7 @@ fn emit_variant_from_child(child: v1.std.core.Node, enum_name: String, generic_p
         let rt_f = v1.compiler.infer_types.resolved_type(n: f)
         let ty = render_rust_field_type_with_applied_binding(field: f, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: env.source_indices, variant_to_enum: emit_info.value_refs.variant_to_enum, env: env)
         let final_ty = rust_field_carrier_final_type(rt_field: rt_f, ty: ty, recursive_types: recursive_types, shared_types: shared_types, source_indices: env.source_indices, env: env)
-        emit_rust_field_definition(authored: v1.compiler.infer_env.authored_name(env: env, node: f), final_ty: final_ty, rename_attr: "", indent: "        ", visibility: "", needs_serde: true)
+        emit_rust_field_definition(authored: v1.compiler.infer_env.authored_name(env: env, node: f), final_ty: final_ty, rename_attr: declared_field_rename_attr(field: f, indent: "        ", source_indices: env.source_indices), indent: "        ", visibility: "", needs_serde: true)
       )
       let fields_str = field_lines |> join(separator: "\n")
       concat(rename_attr, "    ", child_text, " {\n", fields_str, "\n    },")
@@ -7210,7 +7189,7 @@ fn emit_variant_from_child(child: v1.std.core.Node, enum_name: String, generic_p
       let rt_f = v1.compiler.infer_types.resolved_type(n: f)
       let ty = render_rust_field_type_with_applied_binding(field: f, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: env.source_indices, variant_to_enum: emit_info.value_refs.variant_to_enum, env: env)
       let final_ty = rust_field_carrier_final_type(rt_field: rt_f, ty: ty, recursive_types: recursive_types, shared_types: shared_types, source_indices: env.source_indices, env: env)
-      emit_rust_field_definition(authored: v1.compiler.infer_env.authored_name(env: env, node: f), final_ty: final_ty, rename_attr: "", indent: "        ", visibility: "", needs_serde: true)
+      emit_rust_field_definition(authored: v1.compiler.infer_env.authored_name(env: env, node: f), final_ty: final_ty, rename_attr: declared_field_rename_attr(field: f, indent: "        ", source_indices: env.source_indices), indent: "        ", visibility: "", needs_serde: true)
     )
     let fields_str = field_lines |> join(separator: "\n")
     concat(rename_attr, "    ", child_text, " {\n", fields_str, "\n    },")

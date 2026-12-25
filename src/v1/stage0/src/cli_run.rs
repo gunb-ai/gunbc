@@ -1151,6 +1151,8 @@ mod wire_body_encoding_tests {
                 "w_data_renamed_places",
                 "w_fixture_test_result",
                 "w_leaf_map",
+                "w_passed_on",
+                "w_passed_on_list",
             ],
             ExecutionMode::Hermetic,
             None,
@@ -1160,7 +1162,7 @@ mod wire_body_encoding_tests {
         ctx
     }
 
-    fn declared(ctx: &InterpContext, name: &str) -> Rc<Node> {
+    fn declared(ctx: &InterpContext, name: &str) -> Rc<crate::v1_std_core::Node> {
         match v1_interpreter::wire_type_candidates(ctx, name).as_slice() {
             [(_, item)] => item.clone(),
             other => panic!("one declaration of {name}, got {}", other.len()),
@@ -1429,13 +1431,11 @@ mod wire_body_encoding_tests {
             serde_json::json!({ "denyRule": { "deniedPrincipals": ["principal"] } }),
             "the place's declaration gives both levels their keys"
         );
-        // And where nothing is declared, the value keeps its own written names (main's behaviour for
-        // such a value): the piece adds the place's authority, it takes nothing away.
-        let unplaced = super::value_to_wire_json(&value, &ctx).expect("serialize it unplaced");
-        assert_eq!(
-            unplaced,
-            serde_json::json!({ "deny_rule": { "denied_principals": ["principal"] } }),
-            "with no place and no label, the authored names go out, as on main"
+        // Where nothing is declared, no authored name goes out in place of a renamed key.
+        let err = super::value_to_wire_json(&value, &ctx).expect_err("no type at this place");
+        assert!(
+            err.contains("WireDenyPolicyRule") && err.contains("`deny_rule`"),
+            "{err}"
         );
     }
 
@@ -1520,14 +1520,8 @@ mod wire_body_encoding_tests {
             "a `data x: T` brace literal -- no written name, list, optional and nested records -- is \
              keyed entirely by T"
         );
-        assert_eq!(
-            super::value_to_wire_json(&value, &ctx).expect("serialize it unplaced"),
-            serde_json::json!({
-                "leaves": [{ "inner_value": "a", "note": "n" }],
-                "head": { "inner_value": "b" }
-            }),
-            "and from no place at all, the authored names go out, as on main"
-        );
+        let err = super::value_to_wire_json(&value, &ctx).expect_err("no type at this place");
+        assert!(err.contains("WireBranchRenamed"), "{err}");
     }
 
     // TWO DECLARATIONS, ONE LEAF: the fixture declares `TestResult` beside std.types.TestResult
@@ -1552,24 +1546,65 @@ mod wire_body_encoding_tests {
         );
     }
 
-    // THE OTHER SIDE OF THE SAME RULE. An operation whose output type is anonymous labels its answer
-    // with nothing, and a host-built value may too: there is no declaration to look up and no owner
-    // to guess, so the authored names go out. Refusing there would break every program that hands on
-    // or prints such a result (the accepted case); a name that CLAIMS a type and has no declaration
-    // still refuses, as the test above pins.
+    // A record with no type at all keeps its authored keys only when no loaded type could own it
+    // and rename one of them.
     #[test]
-    fn a_record_with_no_type_label_at_all_keeps_the_authored_keys() {
+    fn a_record_with_no_type_refuses_where_a_loaded_type_renames_its_field() {
         let ctx = fixture_ctx();
-        let value = v1_interpreter::Value::Record {
+        let record = |field: &str| v1_interpreter::Value::Record {
             type_name: ctx.sym(""),
             fields: Rc::new(vec![(
-                ctx.sym("issuer_uri"),
-                v1_interpreter::str_value("https://x".to_string()),
+                ctx.sym(field),
+                v1_interpreter::str_value("x".to_string()),
             )]),
         };
-        let json =
-            super::value_to_wire_json(&value, &ctx).expect("an unlabelled record is encodable");
-        assert_eq!(json, serde_json::json!({ "issuer_uri": "https://x" }));
+        assert_eq!(
+            super::value_to_wire_json(&record("free_field"), &ctx).expect("encodable"),
+            serde_json::json!({ "free_field": "x" })
+        );
+        let err = super::value_to_wire_json(&record("issuer_uri"), &ctx)
+            .expect_err("two loaded types rename it");
+        assert!(
+            err.contains("FetchedOidc") && err.contains("FetchOidcWrong"),
+            "{err}"
+        );
+    }
+
+    // The same unnamed literal, passed on by a generic function and inside a list: neither gives
+    // the value a type, the place does.
+    #[test]
+    fn an_unnamed_literal_through_a_generic_function_takes_the_type_of_its_place() {
+        let ctx = fixture_ctx();
+        let item = declared(
+            &ctx,
+            "test.fixture.wire_body_encoding_types.WireRegistryEntry",
+        );
+        let one = crate::cli_run::run_named_function(&ctx, "w_passed_on", &[]).expect("runs");
+        let expected = serde_json::json!({ ".id": "i", "registry-url": "u" });
+        assert_eq!(
+            super::value_to_wire_json_at(
+                &one,
+                &ctx,
+                v1_interpreter::WirePlace::at_declaration(&item)
+            )
+            .expect("encodable"),
+            expected
+        );
+        let many = crate::cli_run::run_named_function(&ctx, "w_passed_on_list", &[]).expect("runs");
+        let list = declared(
+            &ctx,
+            "test.fixture.wire_body_encoding_types.WireRegistryList",
+        );
+        assert_eq!(
+            super::value_to_wire_json_at(
+                &many,
+                &ctx,
+                v1_interpreter::WirePlace::at_declaration(&list)
+            )
+            .expect("encodable"),
+            serde_json::json!({ "entries": [expected] })
+        );
+        assert!(super::value_to_wire_json(&one, &ctx).is_err());
     }
 
     #[test]
@@ -20440,6 +20475,13 @@ pub fn value_to_wire_json_at(
             v1_interpreter::Value::Map(m) => {
                 let _object = crate::v1_interpreter::claim_json_nesting(1, "")?;
                 let mut obj = serde_json::Map::new();
+                let names: Vec<String> = m
+                    .iter()
+                    .filter_map(|(k, _)| match k.value_ref() {
+                        Value::Str(s) => Some(s.to_string()),
+                        _ => None,
+                    })
+                    .collect();
                 for (k, v) in m.iter() {
                     let key = match k.value_ref() {
                         Value::Str(s) => s.to_string(),
@@ -20454,9 +20496,14 @@ pub fn value_to_wire_json_at(
                     // into, so its keys are the authored names of the place's fields.
                     let (value_place, out_key) = match place.map_value(ctx) {
                         Some(value_place) => (value_place, key),
-                        None => place
-                            .field(&key, ctx)
-                            .unwrap_or((v1_interpreter::WirePlace::Undeclared, key)),
+                        None => match place.field(&key, ctx) {
+                            Some(declared) => declared,
+                            None if matches!(place, v1_interpreter::WirePlace::Undeclared) => (
+                                v1_interpreter::WirePlace::Undeclared,
+                                v1_interpreter::unowned_field_wire_key(ctx, &key, &names)?,
+                            ),
+                            None => (v1_interpreter::WirePlace::Undeclared, key),
+                        },
                     };
                     obj.insert(out_key, value_to_wire_json_at(v, ctx, value_place)?);
                 }
@@ -20464,6 +20511,10 @@ pub fn value_to_wire_json_at(
             }
             v1_interpreter::Value::Record { type_name, fields } => {
                 let record_type = wire_resolve_sym(ctx, *type_name);
+                let names: Vec<String> = fields
+                    .iter()
+                    .map(|(k, _)| wire_resolve_sym(ctx, *k))
+                    .collect();
                 let _object = crate::v1_interpreter::claim_json_nesting(1, "")?;
                 let mut obj = serde_json::Map::new();
                 for (k, v) in fields.iter() {
@@ -20476,10 +20527,15 @@ pub fn value_to_wire_json_at(
                         Some(declared) => declared,
                         None => (
                             v1_interpreter::WirePlace::Undeclared,
-                            v1_interpreter::record_field_wire_key(ctx, &record_type, &authored)
-                                .map_err(|reason| {
-                                    format!("cannot serialize record {record_type}: {reason}")
-                                })?,
+                            v1_interpreter::record_field_wire_key(
+                                ctx,
+                                &record_type,
+                                &authored,
+                                &names,
+                            )
+                            .map_err(|reason| {
+                                format!("cannot serialize record {record_type}: {reason}")
+                            })?,
                         ),
                     };
                     let encoded = value_to_wire_json_at(v, ctx, field_place)?;
@@ -20556,6 +20612,7 @@ fn serialize_variant_to_wire_json(
             let name = wire_resolve_sym(ctx, *k);
             let _at = crate::v1_interpreter::claim_json_nesting(0, &format!(".{name}"))?;
             let (field_place, out_key) = place.arm_field(variant_name, &name, ctx);
+            refuse_tag_collision(&obj, &out_key, type_name, variant_name)?;
             obj.insert(out_key, value_to_wire_json_at(v, ctx, field_place)?);
         }
         return Ok(serde_json::Value::Object(obj));
@@ -20574,9 +20631,24 @@ fn serialize_variant_to_wire_json(
         let name = wire_resolve_sym(ctx, *k);
         let _at = crate::v1_interpreter::claim_json_nesting(0, &format!(".{name}"))?;
         let (field_place, out_key) = place.arm_field(variant_name, &name, ctx);
+        refuse_tag_collision(&obj, &out_key, type_name, variant_name)?;
         obj.insert(out_key, value_to_wire_json_at(v, ctx, field_place)?);
     }
     Ok(serde_json::Value::Object(obj))
+}
+
+fn refuse_tag_collision(
+    obj: &serde_json::Map<String, serde_json::Value>,
+    key: &str,
+    type_name: &str,
+    variant_name: &str,
+) -> WireSerializeResult<()> {
+    if obj.contains_key(key) {
+        return Err(format!(
+            "{type_name}::{variant_name}: two values would be sent under the key `{key}`, the variant's tag or another payload field"
+        ));
+    }
+    Ok(())
 }
 
 fn serialize_untagged_variant(

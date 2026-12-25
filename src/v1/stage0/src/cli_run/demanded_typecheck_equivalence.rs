@@ -1987,18 +1987,16 @@ fn wire_contract_read_seed_body() {
     // contract row that names it. A resolution that cannot see the row answers with the default
     // tagged form, which is exactly the silent miss this assertion guards.
     use crate::v1_compiler_emit_rust::policy_is_string_variant;
-    use crate::v1_interpreter::wire_type_declaration;
     let string_variant_policy = |written: &str| -> bool {
-        match wire_type_declaration(&ctx, written) {
-            crate::v1_interpreter::WireTypeDeclaration::Found { module, item } => {
+        match crate::v1_interpreter::wire_type_candidates(&ctx, written).as_slice() {
+            [(module, item)] => {
                 let leaf = written.rsplit('.').next().unwrap_or(written);
-                policy_is_string_variant(
-                    crate::v1_interpreter::wire_coproduct_policy(&ctx, &module, leaf, &item)
-                        .clone(),
-                )
+                policy_is_string_variant(crate::v1_interpreter::wire_coproduct_policy(
+                    &ctx, module, leaf, item,
+                ))
             }
-            crate::v1_interpreter::WireTypeDeclaration::NotFound { .. } => false,
-            other => panic!("{written} must resolve to a declaration, got {other:?}"),
+            [] => false,
+            more => panic!("{written} names {} declarations", more.len()),
         }
     };
     assert!(

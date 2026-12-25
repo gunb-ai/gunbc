@@ -7801,6 +7801,9 @@ pub struct InterpContext {
     // declaration a written type name denotes; see `wire_type_candidates`.
     wire_type_index:
         std::cell::RefCell<Option<Rc<std::collections::HashMap<String, Vec<(String, Rc<Node>)>>>>>,
+    // The loaded record types that rename a field, each with its fields and whether it renames them.
+    wire_renaming_types:
+        std::cell::RefCell<Option<Rc<Vec<(String, std::collections::BTreeMap<String, bool>)>>>>,
     // Every declared wire contract row of the closure, read once per ctx.
     wire_contract_rows: std::cell::RefCell<
         Option<Rc<im::Vector<Rc<crate::v1_compiler_infer_types::DeclaredWireContractRow>>>>,
@@ -8306,6 +8309,7 @@ impl InterpContext {
             typed_module_by_path_fills: std::cell::Cell::new(0),
             type_decl_index: std::cell::RefCell::new(None),
             wire_type_index: std::cell::RefCell::new(None),
+            wire_renaming_types: std::cell::RefCell::new(None),
             wire_contract_rows: std::cell::RefCell::new(None),
             wire_policy_index: std::cell::RefCell::new(std::collections::HashMap::new()),
             param_name_cache: std::cell::RefCell::new(HashMap::new()),
@@ -16739,15 +16743,20 @@ fn eval_string_interp(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> In
 /// A label naming one declaration gives that declaration's key. A label several modules declare
 /// decides only when all of them that have the field agree; otherwise it refuses, naming them. No
 /// label, or a label naming no loaded type (an answer carries its operation's name), keeps the
-/// authored name, as before.
+/// authored name unless a loaded type could own this record and renames the field.
 pub(crate) fn record_field_wire_key(
     ctx: &InterpContext,
     type_name: &str,
     field: &str,
+    fields: &[String],
 ) -> Result<String, String> {
     let si = ctx.si();
+    let candidates = wire_type_candidates(ctx, type_name);
+    if candidates.is_empty() {
+        return unowned_field_wire_key(ctx, field, fields);
+    }
     let mut keys: Vec<(String, String)> = Vec::new();
-    for (module, item) in wire_type_candidates(ctx, type_name) {
+    for (module, item) in candidates {
         if let Some(f) = item
             .children
             .iter()
@@ -16772,66 +16781,136 @@ pub(crate) fn record_field_wire_key(
     }
 }
 
+/// The key of a field whose record has no known type. If a loaded type has all these fields and
+/// renames this one, the authored name may be the wrong key, so it refuses instead of sending it.
+pub(crate) fn unowned_field_wire_key(
+    ctx: &InterpContext,
+    field: &str,
+    fields: &[String],
+) -> Result<String, String> {
+    let cached = ctx.wire_renaming_types.borrow().clone();
+    let renaming = match cached {
+        Some(renaming) => renaming,
+        None => {
+            let si = ctx.si();
+            let mut built = Vec::new();
+            for (leaf, entries) in ctx.wire_type_index().iter() {
+                for (module, item) in entries {
+                    if item.connective == Connective::Disj {
+                        continue;
+                    }
+                    let members: std::collections::BTreeMap<String, bool> = item
+                        .children
+                        .iter()
+                        .map(|f| {
+                            let name = authored_name_at(si.clone(), f.clone());
+                            let renamed = extract_from_key(f, ctx).is_some_and(|key| key != name);
+                            (name, renamed)
+                        })
+                        .collect();
+                    if members.values().any(|renamed| *renamed) {
+                        built.push((format!("{module}.{leaf}"), members));
+                    }
+                }
+            }
+            built.sort();
+            let built = Rc::new(built);
+            *ctx.wire_renaming_types.borrow_mut() = Some(Rc::clone(&built));
+            built
+        }
+    };
+    let owners: Vec<&str> = renaming
+        .iter()
+        .filter(|(_, members)| {
+            members.get(field) == Some(&true) && fields.iter().all(|f| members.contains_key(f))
+        })
+        .map(|(name, _)| name.as_str())
+        .collect();
+    if owners.is_empty() {
+        return Ok(field.to_string());
+    }
+    Err(format!(
+        "nothing at this place declares the type of this record, and {} would send field `{field}` under another key; give the place a type",
+        owners.join(", ")
+    ))
+}
+
 /// The declared type at the place a value is encoded. It decides each field's key and each
 /// coproduct's encoding; the value's own label is consulted only where the place declares nothing.
 /// Values gain no label for this, so their printed form and portable digest do not change.
 #[derive(Clone)]
 pub enum WirePlace {
-    Declared(Rc<Node>),
+    /// `shape` writes the fields, arms or type arguments; `reference` is the type as written there.
+    Declared {
+        shape: Rc<Node>,
+        reference: Rc<Node>,
+    },
     Undeclared,
+}
+
+const WIRE_CONTAINER_LEAVES: [&str; 5] = ["Optional", "List", "Set", "Map", "Dict"];
+
+fn wire_type_leaf(ty: &Rc<Node>, ctx: &InterpContext) -> String {
+    authored_name_at(ctx.si(), ty.clone())
+        .rsplit('.')
+        .next()
+        .unwrap_or("")
+        .to_string()
 }
 
 impl WirePlace {
     #[cfg(test)]
     pub(crate) fn at_declaration(item: &Rc<Node>) -> Self {
-        WirePlace::Declared(item.clone())
+        WirePlace::Declared {
+            shape: item.clone(),
+            reference: item.clone(),
+        }
     }
 
     /// The place an expression occupies: the type checking gave it.
-    pub(crate) fn at_expr(node: &Rc<Node>) -> Self {
+    pub(crate) fn at_expr(node: &Rc<Node>, ctx: &InterpContext) -> Self {
         match node.inferred.as_deref() {
-            Some(InferredNode::Resolved { node: ty }) => WirePlace::at_type(ty),
+            Some(InferredNode::Resolved { node: ty }) => WirePlace::at_type(ty, ctx),
             _ => WirePlace::Undeclared,
         }
     }
 
-    /// A type reference is followed to the type it resolved to, the way the response decoder
-    /// follows one; a node with children of its own already is that type.
-    fn at_type(ty: &Rc<Node>) -> Self {
-        let mut ty = ty.clone();
+    /// A type reference is followed to the type it resolved to: an applied generic carries its
+    /// arguments as children and its substituted fields there. A container keeps its arguments.
+    fn at_type(ty: &Rc<Node>, ctx: &InterpContext) -> Self {
+        let mut shape = ty.clone();
         for _ in 0..4 {
-            if !ty.children.is_empty() {
+            if WIRE_CONTAINER_LEAVES.contains(&wire_type_leaf(&shape, ctx).as_str()) {
                 break;
             }
-            let next = match ty.inferred.as_deref() {
-                Some(InferredNode::Resolved { node }) => node.clone(),
+            let next = match shape.inferred.as_deref() {
+                Some(InferredNode::Resolved { node }) if !Rc::ptr_eq(node, &shape) => node.clone(),
                 _ => break,
             };
-            ty = next;
+            shape = next;
         }
-        WirePlace::Declared(ty)
+        WirePlace::Declared {
+            shape,
+            reference: ty.clone(),
+        }
     }
 
     fn leaf(&self, ctx: &InterpContext) -> String {
         match self {
-            WirePlace::Declared(ty) => authored_name_at(ctx.si(), ty.clone())
-                .rsplit('.')
-                .next()
-                .unwrap_or("")
-                .to_string(),
+            WirePlace::Declared { shape, .. } => wire_type_leaf(shape, ctx),
             WirePlace::Undeclared => String::new(),
         }
     }
 
-    fn argument(&self, last: bool) -> WirePlace {
+    fn argument(&self, last: bool, ctx: &InterpContext) -> WirePlace {
         match self {
-            WirePlace::Declared(ty) => {
+            WirePlace::Declared { shape, .. } => {
                 let child = if last {
-                    ty.children.last()
+                    shape.children.last()
                 } else {
-                    ty.children.front()
+                    shape.children.front()
                 };
-                child.map_or(WirePlace::Undeclared, WirePlace::at_type)
+                child.map_or(WirePlace::Undeclared, |ty| WirePlace::at_type(ty, ctx))
             }
             WirePlace::Undeclared => WirePlace::Undeclared,
         }
@@ -16839,49 +16918,49 @@ impl WirePlace {
 
     /// The payload's place when this place declares `T?`.
     pub(crate) fn optional_payload(&self, ctx: &InterpContext) -> Option<WirePlace> {
-        (self.leaf(ctx) == "Optional").then(|| self.argument(false))
+        (self.leaf(ctx) == "Optional").then(|| self.argument(false, ctx))
     }
 
     /// The place of each element of a declared `List<T>` or `Set<T>`.
     pub(crate) fn element(&self, ctx: &InterpContext) -> WirePlace {
         match self.leaf(ctx).as_str() {
-            "List" | "Set" => self.argument(false),
+            "List" | "Set" => self.argument(false, ctx),
             _ => WirePlace::Undeclared,
         }
     }
 
     /// The place of each value of a declared `Map<K, V>`, whose keys are data, not field names.
     pub(crate) fn map_value(&self, ctx: &InterpContext) -> Option<WirePlace> {
-        matches!(self.leaf(ctx).as_str(), "Map" | "Dict").then(|| self.argument(true))
+        matches!(self.leaf(ctx).as_str(), "Map" | "Dict").then(|| self.argument(true, ctx))
     }
 
     /// The declaration this place denotes, by module and name.
     pub(crate) fn declaration(&self, ctx: &InterpContext) -> Option<(String, String, Rc<Node>)> {
-        let WirePlace::Declared(ty) = self else {
+        let WirePlace::Declared { shape, reference } = self else {
             return None;
         };
-        let leaf = self.leaf(ctx);
-        if matches!(
-            leaf.as_str(),
-            "" | "Optional" | "List" | "Set" | "Map" | "Dict"
-        ) {
-            return None;
-        }
-        let written = match crate::v1_compiler_infer_types::declaration_carried_through_resolution(
-            ty.clone(),
-            3,
-        ) {
-            Some(d) => format!("{}.{}", d.module_path, d.decl_name),
-            None => declared_type_wire_name(ctx, ty),
-        };
-        match wire_type_candidates(ctx, &written).as_slice() {
-            [(module, item)] => Some((
-                module.clone(),
-                authored_name_at(ctx.si(), item.clone()),
-                item.clone(),
-            )),
-            _ => None,
-        }
+        [shape, reference].into_iter().find_map(|ty| {
+            let leaf = wire_type_leaf(ty, ctx);
+            if leaf.is_empty() || WIRE_CONTAINER_LEAVES.contains(&leaf.as_str()) {
+                return None;
+            }
+            let carried = crate::v1_compiler_infer_types::declaration_carried_through_resolution(
+                ty.clone(),
+                3,
+            );
+            let written = match carried {
+                Some(d) => format!("{}.{}", d.module_path, d.decl_name),
+                None => declared_type_wire_name(ctx, ty),
+            };
+            match wire_type_candidates(ctx, &written).as_slice() {
+                [(module, item)] => Some((
+                    module.clone(),
+                    authored_name_at(ctx.si(), item.clone()),
+                    item.clone(),
+                )),
+                _ => None,
+            }
+        })
     }
 
     /// The node whose children are this place's fields or arms: its own, when it writes them (an
@@ -16889,7 +16968,7 @@ impl WirePlace {
     /// the keys), else its declaration's.
     fn owner(&self, ctx: &InterpContext) -> Option<Rc<Node>> {
         match self {
-            WirePlace::Declared(ty) if !ty.children.is_empty() => Some(ty.clone()),
+            WirePlace::Declared { shape, .. } if !shape.children.is_empty() => Some(shape.clone()),
             _ => self.declaration(ctx).map(|(_, _, item)| item),
         }
     }
@@ -16903,7 +16982,7 @@ impl WirePlace {
             .iter()
             .find(|f| authored_name_at(ctx.si(), (*f).clone()) == field)?;
         Some((
-            WirePlace::at_expr(f),
+            WirePlace::at_expr(f, ctx),
             extract_from_key(f, ctx).unwrap_or_else(|| field.to_string()),
         ))
     }
@@ -23444,7 +23523,7 @@ fn dispatch_rest(
             Some(body_node) => {
                 let body_val = eval_expr(&body_node, param_env, ctx)?;
                 Some(
-                    value_to_wire_json_at(&body_val, ctx, WirePlace::at_expr(&body_node))
+                    value_to_wire_json_at(&body_val, ctx, WirePlace::at_expr(&body_node, ctx))
                         .map_err(|msg| InterpError::TypeError { msg })?,
                 )
             }
@@ -24322,15 +24401,8 @@ fn map_response_to_value_json(
     }
     fields.sort_unstable_by_key(|(k, _)| k.0);
 
-    // The answer's record is labelled with its DECLARED output type, not with the operation's name.
-    // The encoder asks a record's declaration for each field's `from` key, and an operation name is
-    // not a type: an operation `Fetch` beside an unrelated `type Fetch` with renamed fields would
-    // take that type's keys silently. When the output type is anonymous there is no declaration to
-    // name and the label stays empty: the encoder then sends the authored names, the gap the root
-    // piece `a-value-carries-the-declaration-it-was-built-from` (#18761) closes.
-    let answer_label = declared_type_wire_name(ctx, &return_type);
     Ok(Value::Record {
-        type_name: ctx.sym(&answer_label),
+        type_name: ctx.sym(&authored_name_at(ctx.si(), op_node.clone())),
         fields: Rc::new(fields),
     })
 }
@@ -24765,6 +24837,22 @@ fn decode_json_by_declared_type(
                     out.push(decode_json_by_declared_field_at(item, element, &at, ctx)?);
                 }
                 Ok(list_value(out))
+            }
+            _ => Ok(json_to_value(json, ctx)),
+        };
+    }
+    if matches!(name.rsplit('.').next(), Some("Map" | "Dict")) {
+        return match (json, ty.children.last()) {
+            (serde_json::Value::Object(members), Some(value_type)) if ty.children.len() == 2 => {
+                let mut entries: HamtMap<CanonKey, Value> = HamtMap::new();
+                for (key, member) in members {
+                    let at = format!("{}[{}]", path, key);
+                    let decoded = decode_json_by_declared_field_at(member, value_type, &at, ctx)?;
+                    if let Some(key) = CanonKey::new(str_value(key)) {
+                        entries.insert(key, decoded);
+                    }
+                }
+                Ok(map_value(entries))
             }
             _ => Ok(json_to_value(json, ctx)),
         };
@@ -35831,15 +35919,7 @@ mod forwarded_answer_wire_key_tests {
             } if *variant_name == ctx.sym("RestAnswered") => {
                 match &fields.first().expect("RestAnswered carries the answer").1 {
                     Value::Record { type_name, .. } => {
-                        // The answer is no longer labelled with the operation's name. Its output type
-                        // is the anonymous record the `output { ... }` block declares, so there is no
-                        // declaration to name -- and that is the point: the unrelated `type Fetch`
-                        // (whose `oidc` field is renamed to `oidcRenamed`) can no longer supply keys.
-                        assert_ne!(
-                            ctx.resolve(*type_name),
-                            "Fetch",
-                            "the answer must not be labelled with the operation's name"
-                        );
+                        assert_eq!(ctx.resolve(*type_name), "Fetch");
                         &fields.first().expect("RestAnswered carries the answer").1
                     }
                     other => panic!("the answer is a record, got {other:?}"),
@@ -35857,8 +35937,9 @@ mod forwarded_answer_wire_key_tests {
         // block, as inference resolved it -- the same route the interpreter takes when it DECODES the
         // answer, so reading and sending ask the same declaration. Its name is the operation's name,
         // which is exactly why the place's own fields win over any look-up by name.
-        let json = crate::cli_run::value_to_wire_json_at(&answer, &ctx, WirePlace::at_expr(&op))
-            .expect("forward the answer");
+        let json =
+            crate::cli_run::value_to_wire_json_at(&answer, &ctx, WirePlace::at_expr(&op, &ctx))
+                .expect("forward the answer");
         assert_eq!(
             json,
             serde_json::json!({
@@ -35888,22 +35969,20 @@ mod forwarded_answer_wire_key_tests {
             fields: Rc::new(vec![(ctx.sym("oidc"), nested)]),
         };
         assert_eq!(
-            crate::cli_run::value_to_wire_json_at(&mislabelled, &ctx, WirePlace::at_expr(&op),)
-                .expect("the place still decides over a misleading label"),
+            crate::cli_run::value_to_wire_json_at(
+                &mislabelled,
+                &ctx,
+                WirePlace::at_expr(&op, &ctx),
+            )
+            .expect("the place still decides over a misleading label"),
             serde_json::json!({
                 "oidc": { "issuerUri": "https://issuer.example", "name": "n" }
             }),
             "the place outranks the label: an unrelated `type Fetch` supplies nothing"
         );
-        assert_eq!(
-            crate::cli_run::value_to_wire_json(&mislabelled, &ctx)
-                .expect("the same value from an undeclared place"),
-            serde_json::json!({
-                "oidcRenamed": { "issuer_uri": "https://issuer.example", "name": "n" }
-            }),
-            "with no place nothing is invented: a forwarded map keeps its keys, as on main \
-             -- the gap the root piece a-value-carries-the-declaration-it-was-built-from closes"
-        );
+        let err = crate::cli_run::value_to_wire_json(&mislabelled, &ctx)
+            .expect_err("the nested map has no type at an undeclared place");
+        assert!(err.contains("`issuer_uri`"), "{err}");
     }
 }
 
