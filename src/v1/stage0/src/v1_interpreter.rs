@@ -7508,6 +7508,81 @@ pub struct MutationCounters {
     pub map_insert_calls: u64,
 }
 
+/// Which declaration a written type name denotes ([`wire_type_declaration`]).
+pub(crate) enum WireTypeDeclaration {
+    Found { module: String, item: Rc<Node> },
+    Ambiguous { leaf: String, modules: Vec<String> },
+    NotFound { written: String },
+}
+
+fn wire_type_index(
+    ctx: &InterpContext,
+) -> Rc<std::collections::BTreeMap<String, Vec<(String, Rc<Node>)>>> {
+    if let Some(index) = ctx.wire_type_index.borrow().as_ref() {
+        return index.clone();
+    }
+    let mut index = std::collections::BTreeMap::new();
+    for module in ctx.indexes.modules.iter() {
+        let module_path =
+            crate::v1_std_core::authored_name_at(ctx.source_indices.clone(), module.module.clone());
+        for item in module.items.iter() {
+            let name =
+                crate::v1_std_core::authored_name_at(ctx.source_indices.clone(), item.clone());
+            if name.is_empty()
+                || crate::v1_compiler_infer_items::item_kind(item.clone())
+                    != crate::v1_compiler_infer_items::ItemKind::TypeItem
+            {
+                continue;
+            }
+            let leaf = name.rsplit('.').next().unwrap_or(&name).to_string();
+            index
+                .entry(leaf)
+                .or_insert_with(Vec::new)
+                .push((module_path.clone(), item.clone()));
+        }
+    }
+    let index = Rc::new(index);
+    *ctx.wire_type_index.borrow_mut() = Some(index.clone());
+    index
+}
+
+/// The declaration a written type name denotes. A record value carries only the spelling its
+/// literal used: with a module path it denotes a declaration in that module, without one it
+/// denotes a declaration only if exactly one loaded module declares the name.
+pub(crate) fn wire_type_declaration(ctx: &InterpContext, written: &str) -> WireTypeDeclaration {
+    let index = wire_type_index(ctx);
+    let (module, leaf) = match written.rsplit_once('.') {
+        Some((path, leaf)) if !path.is_empty() && !leaf.is_empty() => {
+            (Some(path.to_string()), leaf.to_string())
+        }
+        _ => (None, written.to_string()),
+    };
+    let candidates = index.get(&leaf).cloned().unwrap_or_default();
+    let matched: Vec<(String, Rc<Node>)> = candidates
+        .into_iter()
+        .filter(|(declaring_module, _)| match &module {
+            Some(wanted) => declaring_module == wanted,
+            None => true,
+        })
+        .collect();
+    match matched.as_slice() {
+        [] => WireTypeDeclaration::NotFound {
+            written: written.to_string(),
+        },
+        [(declaring_module, item)] => WireTypeDeclaration::Found {
+            module: declaring_module.clone(),
+            item: item.clone(),
+        },
+        many => WireTypeDeclaration::Ambiguous {
+            leaf: leaf.clone(),
+            modules: many
+                .iter()
+                .map(|(declaring_module, _)| declaring_module.clone())
+                .collect(),
+        },
+    }
+}
+
 /// THE IMMUTABLE HALF OF AN EVALUATION CONTEXT — built once per distinct scope, shared by
 /// every claim that scope serves.
 ///
@@ -7796,11 +7871,6 @@ pub struct InterpContext {
     // Resolve a type declaration to its owning module without rescanning the closure.
     type_decl_index:
         std::cell::RefCell<Option<Rc<crate::data_initializer_identity::TypeDeclIndex>>>,
-    // The loaded closure's type declarations keyed by authored leaf name, each with the module
-    // that declares it. Built once per ctx on the first wire encode/decode that asks which
-    // declaration a written type name denotes; see `wire_type_candidates`.
-    wire_type_index:
-        std::cell::RefCell<Option<Rc<std::collections::HashMap<String, Vec<(String, Rc<Node>)>>>>>,
     // The loaded record types that rename a field, each with its fields and whether it renames them.
     wire_renaming_types:
         std::cell::RefCell<Option<Rc<Vec<(String, std::collections::BTreeMap<String, bool>)>>>>,
@@ -7880,6 +7950,10 @@ pub struct InterpContext {
     symbols: RefCell<SymbolInterner>,
     published_mock_keys: RefCell<Option<Rc<std::collections::HashSet<String>>>>,
     governed_services: RefCell<Option<Rc<std::collections::HashSet<String>>>>,
+    // Last segment of a type name -> the (module, declaration) pairs that declare it, built once
+    // per context, on first use.
+    wire_type_index:
+        RefCell<Option<Rc<std::collections::BTreeMap<String, Vec<(String, Rc<Node>)>>>>>,
     // Cooperative per-witness eval deadline (operator ruling 2026-08-17). THE REQUIRED FLOOR NO
     // LONGER SUPPLIES ONE: since 2026-09-12 its claim loop passes `None` here for every claim and
     // gates on `v2.workflow.required_floor` `claim_eval_step_budget_for_identity` instead, so the
@@ -8308,7 +8382,6 @@ impl InterpContext {
             typed_module_by_path: std::cell::RefCell::new(None),
             typed_module_by_path_fills: std::cell::Cell::new(0),
             type_decl_index: std::cell::RefCell::new(None),
-            wire_type_index: std::cell::RefCell::new(None),
             wire_renaming_types: std::cell::RefCell::new(None),
             wire_contract_rows: std::cell::RefCell::new(None),
             wire_policy_index: std::cell::RefCell::new(std::collections::HashMap::new()),
@@ -8344,6 +8417,7 @@ impl InterpContext {
             }),
             published_mock_keys: RefCell::new(None),
             governed_services: RefCell::new(None),
+            wire_type_index: RefCell::new(None),
             eval_deadline: std::cell::Cell::new(None),
             eval_deadline_stride: std::cell::Cell::new(0),
             budget_entry: std::cell::RefCell::new(None),
@@ -16794,7 +16868,7 @@ pub(crate) fn unowned_field_wire_key(
         None => {
             let si = ctx.si();
             let mut built = Vec::new();
-            for (leaf, entries) in ctx.wire_type_index().iter() {
+            for (leaf, entries) in wire_type_index(ctx).iter() {
                 for (module, item) in entries {
                     if item.connective == Connective::Disj {
                         continue;
@@ -24701,53 +24775,12 @@ impl fmt::Display for RestResponseDecodeRefusal {
     }
 }
 
-impl InterpContext {
-    /// The loaded closure's type declarations keyed by their authored leaf name, each paired with
-    /// the module that declares it. Built once per ctx on the first ask, like
-    /// `typed_module_by_path`: the question "which declaration is this name?" must be answered per
-    /// encoded field, and answering it by rescanning the corpus per field is the cost-shape defect
-    /// that index exists to avoid.
-    pub(crate) fn wire_type_index(
-        &self,
-    ) -> Rc<std::collections::HashMap<String, Vec<(String, Rc<Node>)>>> {
-        let cached = self.wire_type_index.borrow().clone();
-        match cached {
-            Some(index) => index,
-            None => {
-                use crate::v1_compiler_infer_items::{item_kind, ItemKind};
-                let si = self.si();
-                let mut built: std::collections::HashMap<String, Vec<(String, Rc<Node>)>> =
-                    std::collections::HashMap::new();
-                for tm in self.modules.iter() {
-                    let module = authored_name_at(si.clone(), tm.module.clone());
-                    for item in tm.items.iter() {
-                        if item_kind(Rc::clone(item)) != ItemKind::TypeItem {
-                            continue;
-                        }
-                        let leaf = authored_name_at(si.clone(), Rc::clone(item));
-                        if leaf.is_empty() {
-                            continue;
-                        }
-                        built
-                            .entry(leaf)
-                            .or_default()
-                            .push((module.clone(), Rc::clone(item)));
-                    }
-                }
-                let built = Rc::new(built);
-                *self.wire_type_index.borrow_mut() = Some(Rc::clone(&built));
-                built
-            }
-        }
-    }
-}
-
 /// The declarations a written type name can denote: `mod.path.Type` only the one in that module, a
 /// bare name every module's that declares it.
 pub(crate) fn wire_type_candidates(ctx: &InterpContext, written: &str) -> Vec<(String, Rc<Node>)> {
     let spelled = written.replace("::", ".");
     let (owner, leaf) = spelled.rsplit_once('.').unwrap_or(("", spelled.as_str()));
-    ctx.wire_type_index()
+    wire_type_index(ctx)
         .get(leaf)
         .into_iter()
         .flatten()
