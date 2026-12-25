@@ -1055,6 +1055,19 @@ fn answer_with_handler(
 mod tests {
     use super::*;
 
+    /// Loading a program starts `git`, and until the child has replaced itself it holds a copy of
+    /// every open file of this process, a socket path's lock included. A test that releases such a
+    /// lock and takes it again therefore excludes loads (write); a load excludes only those (read).
+    static CHILD_STARTS: std::sync::RwLock<()> = std::sync::RwLock::new(());
+
+    fn no_child_starts() -> std::sync::RwLockWriteGuard<'static, ()> {
+        CHILD_STARTS.write().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn a_child_may_start() -> std::sync::RwLockReadGuard<'static, ()> {
+        CHILD_STARTS.read().unwrap_or_else(|e| e.into_inner())
+    }
+
     fn temp_socket_path(tag: &str) -> String {
         let dir =
             std::env::temp_dir().join(format!("gunbc-ingress-door-{}-{}", tag, std::process::id()));
@@ -1093,6 +1106,7 @@ mod tests {
     #[test]
     fn a_unix_listener_replaces_only_a_socket_and_takes_the_binding_mode() {
         use std::os::unix::fs::PermissionsExt;
+        let _alone = no_child_starts();
         let path = temp_socket_path("replace");
         drop(bind_unix(&path, 0o666).expect("first bind"));
         assert!(
@@ -1139,6 +1153,7 @@ mod tests {
     #[test]
     fn a_held_socket_lock_refuses_a_second_start_and_leaves_the_path_untouched() {
         use std::os::unix::fs::MetadataExt;
+        let _alone = no_child_starts();
         let path = temp_socket_path("locked");
         drop(std::os::unix::net::UnixListener::bind(&path).unwrap());
         let before = std::fs::metadata(&path).unwrap().ino();
@@ -1203,6 +1218,7 @@ mod tests {
             .join("dag/test/fixture/serve_seam_direct_ingress.dag")
             .display()
             .to_string();
+        let _load = a_child_may_start();
         let (_, ctx, _) = crate::cli_run::load_entry_for_functions(
             &crate::cli_run::EntrySession::per_entry(&roots),
             crate::cli_run::ProgramEntry::Path(&entry),
@@ -1269,6 +1285,7 @@ mod tests {
             root.join("src/v2").display().to_string(),
         ];
         let entry = root.join(entry).display().to_string();
+        let _load = a_child_may_start();
         let (_, ctx, _) = crate::cli_run::load_entry_for_functions(
             &crate::cli_run::EntrySession::per_entry(&roots),
             crate::cli_run::ProgramEntry::Path(&entry),
