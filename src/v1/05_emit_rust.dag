@@ -17923,9 +17923,9 @@ fn test_producer_route_slot_argument(sub: gunbc.cli_dispatch_surface.CliSubcomma
   if slot == "@host.dry_run" {
     "        cli_host.dry_run,\n"
   } else if slot == "@route_operands" {
-    concat("        &operands\n            .iter()\n            .map(|name| super::gunbc_test_route::TestRouteOperand {\n                text: name.clone(),\n                declared_operation_label: v1_compiler::cli_run::target_invocation_host::operand_is_declared_operation_label(name),\n            })\n", collect_route_list(element: "TestRouteOperand"))
+    concat("        std::rc::Rc::new(operands\n            .iter()\n            .map(|name| std::rc::Rc::new(super::gunbc_test_route::TestRouteOperand {\n                text: name.clone(),\n                declared_operation_label: v1_compiler::cli_run::target_invocation_host::operand_is_declared_operation_label(name),\n            }))\n", collect_route_list(element: "TestRouteOperand"))
   } else if slot == "@route_source_roots" {
-    concat("        &source_roots\n            .iter()\n            .map(|name| super::gunbc_test_route::TestRouteSourceRoot {\n                name: super::test_route_root_normalized(name),\n                governed: super::test_route_root_is_governed(name),\n            })\n", collect_route_list(element: "TestRouteSourceRoot"))
+    concat("        std::rc::Rc::new(source_roots\n            .iter()\n            .map(|name| std::rc::Rc::new(super::gunbc_test_route::TestRouteSourceRoot {\n                name: super::test_route_root_normalized(name),\n                governed: super::test_route_root_is_governed(name),\n            }))\n", collect_route_list(element: "TestRouteSourceRoot"))
   } else if slot == "@env_spells_local" {
     "        super::test_route_env_spells_local(&|name| std::env::var(name).ok()),\n"
   } else if slot == "@env_places_here" {
@@ -17942,12 +17942,14 @@ fn test_producer_route_slot_argument(sub: gunbc.cli_dispatch_surface.CliSubcomma
 }
 
 fn collect_route_list(element: String) -> String {
-  "            .collect::<::im::Vector<super::gunbc_test_route::" + element + ">>(),\n"
+  "            .collect::<::im::Vector<std::rc::Rc<super::gunbc_test_route::" + element + ">>>()),\n"
 }
 
 fn route_slot_argument_text(ty: String, field: String) -> String {
-  if ty == "Vec<String>" || ty == "Option<String>" {
+  if ty == "Vec<String>" {
     concat("        &", concat(field, ",\n"))
+  } else if ty == "Option<String>" {
+    concat("        ", concat(field, ".clone(),\n"))
   } else {
     concat("        ", concat(field, ",\n"))
   }
@@ -17991,7 +17993,7 @@ fn emit_test_producer_host_boundary_function(sub: gunbc.cli_dispatch_surface.Cli
       "    // remote dispatch that route chooses), the producer kernel it hands the request to,\n",
       "    // and the test verdict that decides the exit through the host's own apply, which is\n",
       "    // the one place the exit code becomes a process exit.\n",
-      "    match ", test_producer_route_call(method: method), "(\n",
+      "    match &*", test_producer_route_call(method: method), "(\n",
       route_args,
       "    ) {\n",
       "        super::gunbc_test_route::TestRoute::TestRouteLocal => {}\n",
@@ -18003,7 +18005,7 @@ fn emit_test_producer_host_boundary_function(sub: gunbc.cli_dispatch_surface.Cli
       "        .apply(),\n",
       "        super::gunbc_test_route::TestRoute::TestRouteRefused { cause } => super::Verdict {\n",
       "            status: 2,\n",
-      "            message: Some(format!(\"", test_producer_refusal_prefix(method: method), "\{super::gunbc_test_route::test_route_refusal_rendered(cause)\}\")),\n",
+      "            message: Some(format!(\"", test_producer_refusal_prefix(method: method), "\{super::gunbc_test_route::test_route_refusal_rendered(cause.clone())\}\")),\n",
       "        }\n",
       "        .apply(),\n",
       "    }\n",
