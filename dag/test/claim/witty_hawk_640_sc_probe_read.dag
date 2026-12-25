@@ -15,6 +15,14 @@ fn pl_q_c() -> String {
   "module q\n\nfn run() -> String {\n  let r = p.s.E.Get(name: \"x\")\n  r.out\n}\n"
 }
 
+fn pl_own_a() -> String {
+  "module own\n\nservice s.E {\n  operation Get {\n    output {\n      out: String from \"stdout\"\n    }\n    transport shell { argv: [\"echo\", \"ok\"] }\n  }\n}\n\nfn run() -> String {\n  let r = own.s.E.Get()\n  \"done\"\n}\n"
+}
+
+fn pl_q_b() -> String {
+  "module q\n\nimport p\n\nfn run() -> String {\n  let r = p.s.E.Get()\n  \"done\"\n}\n"
+}
+
 fn pl_own_fix(content: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
   gunbc.instruments.multi_module_compile_fixture.manifest_fixture(modules: [
     gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "own.dag", content: content)],
