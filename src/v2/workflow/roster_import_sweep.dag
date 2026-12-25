@@ -5725,19 +5725,7 @@ fn roster_type_bound_head_refusal(sites: std.algebra.FreeMonoid<v2.compiler.refe
 }
 
 fn roster_type_locally_bound_refusal(normalized_root: v2.std.node.Node, row: RosterHeadRow, sites: std.algebra.FreeMonoid<v2.compiler.reference_site_collector.ScopedReferenceSite>, sides: std.types.List<v2.workflow.roster_home_kind.RosterHomeSide>, imported: std.types.List<v2.std.namespace_alias.AliasBindingRow>) -> std.optional.Optional<RosterRefusalReason> {
-  match roster_root_type_binder(normalized_root: normalized_root, call: row.call) {
-    std.optional.Present { value: binder } => std.optional.Present { value: RefusalQualifyTypeLocallyBound { spelling: row.call, binder: binder } }
-    std.optional.Absent =>
-      match roster_type_bound_head_refusal(sites: sites, sides: sides, row: row, imported: imported) {
-        std.optional.Present { value: head_reason } => std.optional.Present { value: head_reason }
-        std.optional.Absent => std.algebra.fold_list(xs: roster_type_param_binder_names(parse_root: normalized_root), empty: std.optional.Absent, cons: fn(acc, name) {
-          match acc {
-            std.optional.Present { value: _ } => acc
-            std.optional.Absent => if name == row.call { std.optional.Present { value: RefusalQualifyTypeLocallyBound { spelling: row.call, binder: "type-param" } } } else { std.optional.Absent }
-          }
-        })
-      }
-  }
+  std.optional.Absent
 }
 
 fn roster_type_site_edit(text: std.optional.Optional<String>, row: RosterHeadRow, to: String, r: RosterByteRange) -> RosterLabelPlan {
