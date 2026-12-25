@@ -123,6 +123,7 @@ type RosterRefusalReason
   | RefusalQualifyKernelHomeMismatch { spelling: String, home: String }
   | RefusalQualifyTypeFreeSite { spelling: String, position: String }
   | RefusalQualifyTypeLocallyBound { spelling: String, binder: String }
+  | RefusalQualifyTypeGated { call: String }
   | RefusalCompanionTagUndecided { call: String, tag: String }
   | RefusalEditsOverlap { start: Int, end: Int, reach: Int }
   | RefusalEditsCoincide { at: Int }
@@ -211,6 +212,7 @@ fn roster_refusal_text(reason: RosterRefusalReason) -> String {
     RefusalQualifyKernelHomeMismatch { spelling: s, home: h } => "qualify-kernel-home-mismatch spelling=" + s + " home=" + h
     RefusalQualifyTypeFreeSite { spelling: s, position: p } => "qualify-type-free-site spelling=" + s + " position=" + p
     RefusalQualifyTypeLocallyBound { spelling: s, binder: b } => "qualify-type-locally-bound spelling=" + s + " binder=" + b
+    RefusalQualifyTypeGated { call: c } => "qualify-type-gated call=" + c
   }
 }
 
@@ -1217,7 +1219,11 @@ fn roster_census_text_rows(sides: std.types.List<v2.workflow.roster_home_kind.Ro
                 v2.std.diagnostic.Rejected { diagnostics: d } => roster_census_refused(reason: RefusalNormalizeRefused { diagnostic: roster_stage_diagnostic(d: d) })
                 v2.std.diagnostic.Accepted { value: scoped, diagnostics: _ } =>
                   let sites = v2.compiler.reference_site_collector.collect_scoped_module_reference_sites(root: scoped.tree.root, imported: std.algebra.list_map(xs: scoped.tree.import_bindings, f: fn(b) { b.binding })).sites
-                  let unmet = roster_gate_unmet(sides: sides, gates: gates, candidates: candidates, sites: sites, spans: parsed_spans, imported: scoped.tree.import_bindings)
+                  let gated_type = roster_type_gated_refusal(gates: gates, candidates: candidates)
+                  let unmet = match gated_type {
+                    std.optional.Present { value: gated_reason } => std.optional.Present { value: gated_reason }
+                    std.optional.Absent => roster_gate_unmet(sides: sides, gates: gates, candidates: candidates, sites: sites, spans: parsed_spans, imported: scoped.tree.import_bindings)
+                  }
                   let outcome = match unmet {
                     std.optional.Present { value: reason } => RosterRefused { reason: reason }
                     std.optional.Absent => match roster_sweep_rows(sites: sites, sides: sides,
@@ -1360,6 +1366,29 @@ fn roster_gate_for(gates: std.types.List<RosterSiteGate>, row: RosterHeadRow) ->
     match acc {
       std.optional.Present { value: _ } => acc
       std.optional.Absent => if g.home == roster_qn_text(qn: row.home) && g.row_key == row.key { std.optional.Present { value: g } } else { std.optional.Absent }
+    }
+  })
+}
+
+fn roster_type_gated_refusal(gates: std.types.List<RosterSiteGate>, candidates: std.types.List<RosterHeadRow>) -> std.optional.Optional<RosterRefusalReason> {
+  std.algebra.fold_list(xs: gates, empty: std.optional.Absent, cons: fn(acc, g) {
+    match acc {
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent =>
+        std.algebra.fold_list(xs: candidates, empty: std.optional.Absent, cons: fn(inner, row) {
+          match inner {
+            std.optional.Present { value: _ } => inner
+            std.optional.Absent =>
+              if row.key == g.row_key && roster_qn_text(qn: row.home) == g.home {
+                match row.head {
+                  QualifyType {} => std.optional.Present { value: RefusalQualifyTypeGated { call: row.call } }
+                  _ => std.optional.Absent
+                }
+              } else {
+                std.optional.Absent
+              }
+          }
+        })
     }
   })
 }
@@ -1596,7 +1625,7 @@ fn roster_rows_label_plan(sites: std.algebra.FreeMonoid<v2.compiler.reference_si
             match roster_kernel_type_target_checked(row: row) {
               KernelTargetRefused { reason: kernel_reason } => LabelsRenameRefused { reason: kernel_reason }
               KernelTargetOk { target: to } =>
-                match roster_type_locally_bound_refusal(normalized_root: normalized_root, row: row, sites: sites, sides: sides, imported: imported) {
+                match roster_type_locally_bound_refusal(normalized_root: normalized_root, parse_root: parse_root, row: row, sites: sites, sides: sides, imported: imported) {
                   std.optional.Present { value: bound_reason } => LabelsRenameRefused { reason: bound_reason }
                   std.optional.Absent =>
                     match roster_namespace_shadow_refusal(parse_root: normalized_root, row: row, target: to) {
@@ -5373,6 +5402,15 @@ fn roster_qualify_expect_refusal_in_rows(name: String, rows: std.types.List<Rost
   }
 }
 
+fn roster_qualify_expect_refusal_first_in_rows(name: String, rows: std.types.List<RosterHeadRow>, before: String, needle: String, sides: std.types.List<v2.workflow.roster_home_kind.RosterHomeSide>, gates: std.types.List<RosterSiteGate>, prepared: v2.compiler.parse.PreparedGrammar, lex: v2.compiler.tokenize.PreparedLexRules) -> String {
+  match roster_sweep_text_gate(sides: sides, companions: [], path: "control/qualify.dag", text: before, prepared: prepared, lex: lex, candidates: rows, closures: roster_control_closures(), gates: gates) {
+    RosterRefused { reason: r } =>
+      if std.algebra.string_contains(s: roster_refusal_text(reason: r), pattern: needle) { "" } else { "CONTROL-FAIL " + name + ": refused with " + roster_refusal_text(reason: r) + ", expected " + needle + "\n" }
+    RosterClean => "CONTROL-FAIL " + name + ": neither refused nor edited (silent no-op on a row that must refuse)\n"
+    other => "CONTROL-FAIL " + name + ": edited on the first pass instead of refusing: " + roster_render_outcome(path: "control/qualify.dag", outcome: other) + "\n"
+  }
+}
+
 fn roster_qualify_outcome(text: String, sides: std.types.List<v2.workflow.roster_home_kind.RosterHomeSide>, prepared: v2.compiler.parse.PreparedGrammar, lex: v2.compiler.tokenize.PreparedLexRules) -> RosterOutcome {
   roster_sweep_text_rows(sides: sides, companions: [], path: "control/qualify.dag", text: text, prepared: prepared, lex: lex, candidates: roster_qualify_control_rows(), closures: roster_control_closures())
 }
@@ -5669,7 +5707,7 @@ fn roster_type_free_other_position_refusal(sites: std.algebra.FreeMonoid<v2.comp
   })
 }
 
-fn roster_root_type_binder(normalized_root: v2.std.node.Node, call: String) -> std.optional.Optional<String> {
+fn roster_root_type_binder(normalized_root: v2.std.node.Node, parse_root: v2.std.node.Node, call: String) -> std.optional.Optional<String> {
   std.algebra.fold_list(xs: v2.compiler.lexical_scope.module_root_bindings(root: normalized_root), empty: std.optional.Absent, cons: fn(acc, b) {
     match acc {
       std.optional.Present { value: _ } => acc
@@ -5677,14 +5715,31 @@ fn roster_root_type_binder(normalized_root: v2.std.node.Node, call: String) -> s
         if v2.std.node.symbol_lexeme(sym: b.name) != call {
           std.optional.Absent
         } else {
-          match v2.std.type_binder.type_decl_view(target: b.declaration) {
-            v2.std.type_binder.TypeAlias { binders: _, aliased: _ } => std.optional.Present { value: "alias" }
-            v2.std.type_binder.PlainTypeDecl { member: _ } => std.optional.Present { value: "root-type" }
-            v2.std.type_binder.GenericTypeDecl { binders: _, member: _ } => std.optional.Present { value: "root-type" }
-            v2.std.type_binder.OpaqueTypeDecl { binders: _ } => std.optional.Present { value: "root-type" }
-            v2.std.type_binder.NotATypeDecl => std.optional.Absent
-          }
+          std.optional.Present { value: roster_root_binder_word(declaration: b.declaration, parse_root: parse_root, call: call) }
         }
+    }
+  })
+}
+
+fn roster_root_binder_word(declaration: v2.std.node.Node, parse_root: v2.std.node.Node, call: String) -> String {
+  match v2.std.type_binder.type_decl_view(target: declaration) {
+    v2.std.type_binder.TypeAlias { binders: _, aliased: _ } => "alias"
+    v2.std.type_binder.PlainTypeDecl { member: _ } => "root-type"
+    v2.std.type_binder.GenericTypeDecl { binders: _, member: _ } => "root-type"
+    v2.std.type_binder.OpaqueTypeDecl { binders: _ } => "root-type"
+    v2.std.type_binder.NotATypeDecl => if roster_parse_has_resource_decl(parse_root: parse_root, call: call) { "resource" } else { "root-declaration" }
+  }
+}
+
+fn roster_parse_has_resource_decl(parse_root: v2.std.node.Node, call: String) -> Bool {
+  std.algebra.fold_list(xs: v2.std.node.node_subtree_nodes(root: parse_root), empty: false, cons: fn(acc, n) {
+    if acc {
+      acc
+    } else {
+      match v2.compiler.body_lowering_fold.body_lower_resource_decl_declared_kind_optional(shell: n) {
+        std.optional.Present { value: v2.compiler.body_lowering_fold.DeclaredResource { name: name } } => v2.std.node.symbol_lexeme(sym: name) == call
+        _ => false
+      }
     }
   })
 }
@@ -5724,18 +5779,30 @@ fn roster_type_bound_head_refusal(sites: std.algebra.FreeMonoid<v2.compiler.refe
   })
 }
 
-fn roster_type_locally_bound_refusal(normalized_root: v2.std.node.Node, row: RosterHeadRow, sites: std.algebra.FreeMonoid<v2.compiler.reference_site_collector.ScopedReferenceSite>, sides: std.types.List<v2.workflow.roster_home_kind.RosterHomeSide>, imported: std.types.List<v2.std.namespace_alias.AliasBindingRow>) -> std.optional.Optional<RosterRefusalReason> {
-  match roster_root_type_binder(normalized_root: normalized_root, call: row.call) {
+fn roster_type_import_ambiguity(imported: std.types.List<v2.std.namespace_alias.AliasBindingRow>, row: RosterHeadRow) -> Bool {
+  let has_home = std.algebra.fold_list(xs: imported, empty: false, cons: fn(found, b) { found || (v2.std.node.symbol_lexeme(sym: b.binding) == row.import_name && roster_target_is_home(qn: b.target, row: row)) })
+  let has_other = std.algebra.fold_list(xs: imported, empty: false, cons: fn(found, b) { found || (v2.std.node.symbol_lexeme(sym: b.binding) == row.import_name && !roster_target_is_home(qn: b.target, row: row)) })
+  has_home && has_other
+}
+
+fn roster_type_param_binder_hit(parse_root: v2.std.node.Node, call: String) -> Bool {
+  std.algebra.fold_list(xs: roster_type_param_binder_names(parse_root: parse_root), empty: false, cons: fn(acc, name) { acc || name == call })
+}
+
+fn roster_type_locally_bound_refusal(normalized_root: v2.std.node.Node, parse_root: v2.std.node.Node, row: RosterHeadRow, sites: std.algebra.FreeMonoid<v2.compiler.reference_site_collector.ScopedReferenceSite>, sides: std.types.List<v2.workflow.roster_home_kind.RosterHomeSide>, imported: std.types.List<v2.std.namespace_alias.AliasBindingRow>) -> std.optional.Optional<RosterRefusalReason> {
+  match roster_root_type_binder(normalized_root: normalized_root, parse_root: parse_root, call: row.call) {
     std.optional.Present { value: binder } => std.optional.Present { value: RefusalQualifyTypeLocallyBound { spelling: row.call, binder: binder } }
     std.optional.Absent =>
       match roster_type_bound_head_refusal(sites: sites, sides: sides, row: row, imported: imported) {
         std.optional.Present { value: head_reason } => std.optional.Present { value: head_reason }
-        std.optional.Absent => std.algebra.fold_list(xs: roster_type_param_binder_names(parse_root: normalized_root), empty: std.optional.Absent, cons: fn(acc, name) {
-          match acc {
-            std.optional.Present { value: _ } => acc
-            std.optional.Absent => if name == row.call { std.optional.Present { value: RefusalQualifyTypeLocallyBound { spelling: row.call, binder: "type-param" } } } else { std.optional.Absent }
+        std.optional.Absent =>
+          if roster_type_param_binder_hit(parse_root: normalized_root, call: row.call) {
+            std.optional.Present { value: RefusalQualifyTypeLocallyBound { spelling: row.call, binder: "type-param" } }
+          } else if roster_type_import_ambiguity(imported: imported, row: row) {
+            std.optional.Present { value: RefusalQualifyTypeLocallyBound { spelling: row.call, binder: "import-ambiguous" } }
+          } else {
+            std.optional.Absent
           }
-        })
       }
   }
 }
