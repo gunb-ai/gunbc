@@ -427,27 +427,19 @@ fn lockout_member_int(root: extdeps.languages.json.emit.JsonValue, key: String, 
 }
 
 fn lockout_duration_read(root: extdeps.languages.json.emit.JsonValue) -> extdeps.languages.json.parse.JsonFieldRead<extdeps.bmc.redfish.RedfishAccountServicePropertyCount> {
-  match lockout_member_int(root: root, key: "AccountLockoutDuration", null_is_absent: true) {
-    extdeps.languages.json.parse.FieldAbsent => extdeps.languages.json.parse.FieldAbsent
-    extdeps.languages.json.parse.FieldMalformed { cause: c } => extdeps.languages.json.parse.FieldMalformed { cause: c }
-    extdeps.languages.json.parse.FieldRead { value: n } =>
-      if n < 0 {
-        extdeps.languages.json.parse.FieldMalformed { cause: std.host_text.concat_separated(fields: ["AccountLockoutDuration is ", std.integer.int_to_decimal_string(value: n), ", which is negative: AccountLockoutDuration and AccountLockoutCounterResetAfter are never served negative"], separator: "") }
-      } else {
-        extdeps.languages.json.parse.FieldRead { value: n }
-      }
+  match json_member_int(v: root, key: "AccountLockoutDuration") {
+    std.optional.Absent => extdeps.languages.json.parse.FieldAbsent
+    std.optional.Present { value: n } => extdeps.languages.json.parse.FieldRead { value: n }
   }
 }
 
 fn lockout_reset_after_read(root: extdeps.languages.json.emit.JsonValue) -> extdeps.languages.json.parse.JsonFieldRead<std.nat.Nat> {
-  match lockout_member_int(root: root, key: "AccountLockoutCounterResetAfter", null_is_absent: false) {
-    extdeps.languages.json.parse.FieldAbsent => extdeps.languages.json.parse.FieldAbsent
-    extdeps.languages.json.parse.FieldMalformed { cause: c } => extdeps.languages.json.parse.FieldMalformed { cause: c }
-    extdeps.languages.json.parse.FieldRead { value: n } =>
-      match std.checked_arithmetic.checked_int_to_nat(n: n) {
-        std.optional.Present { value: secs } => extdeps.languages.json.parse.FieldRead { value: secs }
-        std.optional.Absent => extdeps.languages.json.parse.FieldMalformed { cause: std.host_text.concat_separated(fields: ["AccountLockoutCounterResetAfter is ", std.integer.int_to_decimal_string(value: n), ", which is negative: AccountLockoutDuration and AccountLockoutCounterResetAfter are never served negative"], separator: "") }
-      }
+  match json_member_int(v: root, key: "AccountLockoutCounterResetAfter") {
+    std.optional.Absent => extdeps.languages.json.parse.FieldAbsent
+    std.optional.Present { value: n } => match std.checked_arithmetic.checked_int_to_nat(n: n) {
+      std.optional.Present { value: v } => extdeps.languages.json.parse.FieldRead { value: v }
+      std.optional.Absent => extdeps.languages.json.parse.FieldAbsent
+    }
   }
 }
 
