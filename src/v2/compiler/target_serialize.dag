@@ -176,15 +176,15 @@ fn grammar_relation_row_tokens_root(row: v2.std.node.Node) -> v2.std.diagnostic.
   conj_named_child(parent: row, edge_name: ^grammar_relation_field_tokens)
 }
 fn grammar_relation_row_for_emitted(rules: v2.std.node.Node, emitted: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
-  match v2.std.grammar.grammar_relation_row_reverse_parse_selection(rules: rules, emitted: emitted) {
-    v2.std.diagnostic.Accepted { value: row, diagnostics: d } =>
-      v2.std.diagnostic.Accepted { value: row, diagnostics: d }
-    v2.std.diagnostic.Rejected { diagnostics: r } =>
-      if v2.std.diagnostic.diagnostics_fatal_reason(d: r) == ^grammar_relation_row_backward_selection_ambiguous {
-        v2.std.diagnostic.Rejected { diagnostics: r }
-      } else {
-        v2.std.diagnostic.outcome_rejected(translate_grammar_relation_row_not_found_diagnostic(emitted: emitted))
-      }
+  match v2.std.grammar.grammar_relation_row_reverse_parse_answer(rules: rules, emitted: emitted) {
+    v2.std.grammar.GrammarRelationRowBackwardSelected { row: row } =>
+      v2.std.diagnostic.outcome_accepted(value: row)
+    v2.std.grammar.GrammarRelationRowBackwardAmbiguous =>
+      v2.std.diagnostic.outcome_rejected(
+        v2.std.grammar.grammar_relation_row_backward_selection_ambiguous_diagnostic(emitted: emitted)
+      )
+    v2.std.grammar.GrammarRelationRowBackwardNotFound =>
+      v2.std.diagnostic.outcome_rejected(translate_grammar_relation_row_not_found_diagnostic(emitted: emitted))
   }
 }
 
