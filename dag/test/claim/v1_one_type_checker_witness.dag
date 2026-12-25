@@ -1,7 +1,7 @@
 module test.claim.v1_one_type_checker_witness
 
 
-type DeclaredCell { declared: String, wrong: String, produced: String, right: String }
+type DeclaredCell { declared: String, wrong: String, right: String }
 
 fn supplier(name: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureModule {
   gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
@@ -71,12 +71,11 @@ fn refused_everywhere(cell: test.claim.v1_one_type_checker_witness.DeclaredCell)
         k: 1,
         measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
       ),
-      gunbc.instruments.multi_module_compile_fixture.row_count(
+      gunbc.instruments.multi_module_compile_fixture.row_selector_counts_eq(
         fixture: test.claim.v1_one_type_checker_witness.cell_fixture(position: position),
-        selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(class_filter: gunbc.instruments.multi_module_compile_fixture.class_any(), subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_contains(subject_substring: cell.produced), severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
-        cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
-        k: 1,
-        measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
+        selector_a: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+        cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+        selector_b: gunbc.instruments.multi_module_compile_fixture.selector_classes(["TypeMismatch", "DeclaredTypeNotInhabited"], gunbc.instruments.multi_module_compile_fixture.severity_blocking())
       )
     ])
   )
@@ -97,33 +96,33 @@ fn accepted_everywhere(cell: test.claim.v1_one_type_checker_witness.DeclaredCell
   )
 }
 
-data a_text_at_an_int: DeclaredCell = DeclaredCell { declared: "Int", wrong: "helpers.one.text()", produced: "String", right: "helpers.one.int()" }
+data a_text_at_an_int: DeclaredCell = DeclaredCell { declared: "Int", wrong: "helpers.one.text()", right: "helpers.one.int()" }
 
-data another_owners_record: DeclaredCell = DeclaredCell { declared: "helpers.one.UserId", wrong: "helpers.two.user()", produced: "helpers.two.UserId", right: "helpers.one.user()" }
+data another_owners_record: DeclaredCell = DeclaredCell { declared: "helpers.one.UserId", wrong: "helpers.two.user()", right: "helpers.one.user()" }
 
-data another_owners_sum: DeclaredCell = DeclaredCell { declared: "helpers.one.Choice", wrong: "helpers.two.choice()", produced: "helpers.two.Choice", right: "helpers.one.choice()" }
+data another_owners_sum: DeclaredCell = DeclaredCell { declared: "helpers.one.Choice", wrong: "helpers.two.choice()", right: "helpers.one.choice()" }
 
-data an_int_at_a_record: DeclaredCell = DeclaredCell { declared: "helpers.one.UserId", wrong: "helpers.one.int()", produced: "Int", right: "helpers.one.user()" }
+data an_int_at_a_record: DeclaredCell = DeclaredCell { declared: "helpers.one.UserId", wrong: "helpers.one.int()", right: "helpers.one.user()" }
 
-data an_int_at_a_sum: DeclaredCell = DeclaredCell { declared: "helpers.one.Choice", wrong: "helpers.one.int()", produced: "Int", right: "helpers.one.choice()" }
+data an_int_at_a_sum: DeclaredCell = DeclaredCell { declared: "helpers.one.Choice", wrong: "helpers.one.int()", right: "helpers.one.choice()" }
 
-data a_record_at_an_int: DeclaredCell = DeclaredCell { declared: "Int", wrong: "helpers.one.user()", produced: "helpers.one.UserId", right: "helpers.one.int()" }
+data a_record_at_an_int: DeclaredCell = DeclaredCell { declared: "Int", wrong: "helpers.one.user()", right: "helpers.one.int()" }
 
-data another_type_argument: DeclaredCell = DeclaredCell { declared: "helpers.one.Box<Int>", wrong: "helpers.one.box_text()", produced: "String", right: "helpers.one.box_int()" }
+data another_type_argument: DeclaredCell = DeclaredCell { declared: "helpers.one.Box<Int>", wrong: "helpers.one.box_text()", right: "helpers.one.box_int()" }
 
-data another_owners_record_at_an_alias: DeclaredCell = DeclaredCell { declared: "helpers.one.SameUser", wrong: "helpers.two.user()", produced: "helpers.two.UserId", right: "helpers.one.user()" }
+data another_owners_record_at_an_alias: DeclaredCell = DeclaredCell { declared: "helpers.one.SameUser", wrong: "helpers.two.user()", right: "helpers.one.user()" }
 
-data an_int_at_a_sealed_int: DeclaredCell = DeclaredCell { declared: "helpers.one.Sealed", wrong: "helpers.one.int()", produced: "Int", right: "helpers.one.seal()" }
+data an_int_at_a_sealed_int: DeclaredCell = DeclaredCell { declared: "helpers.one.Sealed", wrong: "helpers.one.int()", right: "helpers.one.seal()" }
 
-data a_sealed_int_at_an_int: DeclaredCell = DeclaredCell { declared: "Int", wrong: "helpers.one.seal()", produced: "Sealed", right: "helpers.one.int()" }
+data a_sealed_int_at_an_int: DeclaredCell = DeclaredCell { declared: "Int", wrong: "helpers.one.seal()", right: "helpers.one.int()" }
 
-data a_qualified_present_of_another_type: DeclaredCell = DeclaredCell { declared: "String?", wrong: "std.optional.Present { value: 3 }", produced: "Int", right: "std.optional.Present { value: \"s\" }" }
+data a_qualified_present_of_another_type: DeclaredCell = DeclaredCell { declared: "String?", wrong: "std.optional.Present { value: 3 }", right: "std.optional.Present { value: \"s\" }" }
 
-data a_bare_present_of_another_type: DeclaredCell = DeclaredCell { declared: "String?", wrong: "Present { value: 3 }", produced: "Int", right: "Present { value: \"s\" }" }
+data a_bare_present_of_another_type: DeclaredCell = DeclaredCell { declared: "String?", wrong: "Present { value: 3 }", right: "Present { value: \"s\" }" }
 
-data an_optional_of_another_type: DeclaredCell = DeclaredCell { declared: "String?", wrong: "helpers.one.maybe_int()", produced: "Int", right: "helpers.one.maybe_text()" }
+data an_optional_of_another_type: DeclaredCell = DeclaredCell { declared: "String?", wrong: "helpers.one.maybe_int()", right: "helpers.one.maybe_text()" }
 
-data an_optional_at_a_required_type: DeclaredCell = DeclaredCell { declared: "Int", wrong: "helpers.one.maybe_int()", produced: "Optional", right: "helpers.one.int()" }
+data an_optional_at_a_required_type: DeclaredCell = DeclaredCell { declared: "Int", wrong: "helpers.one.maybe_int()", right: "helpers.one.int()" }
 
 test fn a_text_at_an_int_is_refused_everywhere() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { refused_everywhere(cell: a_text_at_an_int) }
 
@@ -181,13 +180,13 @@ test fn an_optional_at_a_required_type_is_refused_everywhere() -> gunbc.instrume
 
 test fn an_optional_at_a_required_type_has_an_accepted_twin_everywhere() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { accepted_everywhere(cell: an_optional_at_a_required_type) }
 
-data one_sealed_int_at_another: DeclaredCell = DeclaredCell { declared: "helpers.one.Sealed", wrong: "helpers.one.stamp()", produced: "Stamped", right: "helpers.one.seal()" }
+data one_sealed_int_at_another: DeclaredCell = DeclaredCell { declared: "helpers.one.Sealed", wrong: "helpers.one.stamp()", right: "helpers.one.seal()" }
 
 test fn one_sealed_int_at_another_is_refused_everywhere() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { refused_everywhere(cell: one_sealed_int_at_another) }
 
 test fn one_sealed_int_at_another_has_an_accepted_twin_everywhere() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { accepted_everywhere(cell: one_sealed_int_at_another) }
 
-data a_list_of_ints_at_a_list_of_sealed_ints: DeclaredCell = DeclaredCell { declared: "List<helpers.one.Sealed>", wrong: "helpers.one.ints()", produced: "Int", right: "helpers.one.seals()" }
+data a_list_of_ints_at_a_list_of_sealed_ints: DeclaredCell = DeclaredCell { declared: "List<helpers.one.Sealed>", wrong: "helpers.one.ints()", right: "helpers.one.seals()" }
 
 test fn a_list_of_ints_at_a_list_of_sealed_ints_is_refused_everywhere() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { refused_everywhere(cell: a_list_of_ints_at_a_list_of_sealed_ints) }
 
