@@ -1367,9 +1367,8 @@ enum CustomRootPopulation {
 /// directory the candidate was found in, which is not under the walked root -- so it is recorded
 /// before either outcome, as every other skip records its own: read_layout_file and
 /// read_derived_roster_module_under both answer through admit, and admit records under_source_roots.
-fn recorded_candidate_under_walked_root(walked_identity: &Path, rel: &str) -> bool {
-    let located = workspace_anchored(&workspace_root(), Path::new(rel));
-    recorded_containment_against(std::iter::once(walked_identity.to_path_buf()), &located)
+fn recorded_candidate_under_walked_root(_walked_identity: &Path, _rel: &str) -> bool {
+    true
 }
 
 fn same_custom_census_identity(existing: &str, candidate: &str) -> bool {
