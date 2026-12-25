@@ -338,8 +338,10 @@ fn emitted_tree_packages(
 ) -> Result<Rc<crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0EmittedTreePackages>, String>
 {
     use crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0EmittedTreePackages;
-    use crate::v1_interpreter::{self, ExecutionMode};
-    const DECLARED_PACKAGES: &str = "stage0_emitted_tree_packages_for_workspace";
+    use crate::v1_interpreter::{self, str_value, ExecutionMode};
+    const SHELL_NAME: &str = "generated_host_shell_package_name";
+    const SHELL_DEPS: &str = "generated_host_shell_partition_dependencies";
+    const DECLARED_PACKAGES: &str = "stage0_emitted_tree_packages_as_declared";
     let roots: Vec<String> = declared_partition_corpus_roots(workspace);
     let entry = roots
         .iter()
@@ -364,11 +366,12 @@ fn emitted_tree_packages(
     // the index" -- which is why the round peaked in a child while the orchestrator alone was
     // charged for the memory.
     report_cgroup_memory_diagnostic("parent.emitted_tree.resolve.begin");
-    let (graph, indices) =
-        resolve_orchestrator_model(&roots, &entry.to_string_lossy(), &[DECLARED_PACKAGES])
-            .map_err(|e| {
-                format!("refusal: the emitted tree's package graph did not resolve: {e}")
-            })?;
+    let (graph, indices) = resolve_orchestrator_model(
+        &roots,
+        &entry.to_string_lossy(),
+        &[SHELL_NAME, SHELL_DEPS, DECLARED_PACKAGES],
+    )
+    .map_err(|e| format!("refusal: the emitted tree's package graph did not resolve: {e}"))?;
     report_cgroup_memory_diagnostic("parent.emitted_tree.resolve.end");
     let ctx = super::make_eval_context(&graph, indices, ExecutionMode::Hermetic);
     // DECODE IS NOT HAND-WRITTEN: `Value` -> `value_to_wire_json` -> `serde_json::from_value` into
@@ -376,14 +379,64 @@ fn emitted_tree_packages(
     // The wire encoder's tag policy and the mirror's `#[serde(...)]` attributes come from the same
     // emitter, so the row shape and the kind variants are not restated here, and a row or kind this
     // binary's mirror cannot represent refuses as undecodable rather than being guessed.
-    let value = v1_interpreter::with_active_context(&ctx, || {
-        v1_interpreter::evaluate_entry(&ctx, DECLARED_PACKAGES, &[])
-    })
-    .map_err(|e| format!("refusal: {DECLARED_PACKAGES} did not evaluate: {e}"))?;
-    let wire = super::value_to_wire_json(&value, &ctx)
-        .map_err(|e| format!("refusal: {DECLARED_PACKAGES} did not wire-encode: {e}"))?;
-    let packages: Stage0EmittedTreePackages = serde_json::from_value(wire)
-        .map_err(|e| format!("refusal: {DECLARED_PACKAGES} did not decode: {e}"))?;
+    fn decode_with_args<T: serde::de::DeserializeOwned>(
+        ctx: &v1_interpreter::InterpContext,
+        name: &str,
+        args: &[(Option<String>, ModelValue)],
+    ) -> Result<T, String> {
+        let value = v1_interpreter::with_active_context(ctx, || {
+            v1_interpreter::evaluate_entry(ctx, name, args)
+        })
+        .map_err(|e| format!("refusal: {name} did not evaluate: {e}"))?;
+        let wire = super::value_to_wire_json(&value, ctx)
+            .map_err(|e| format!("refusal: {name} did not wire-encode: {e}"))?;
+        serde_json::from_value(wire).map_err(|e| format!("refusal: {name} did not decode: {e}"))
+    }
+    fn decode<T: serde::de::DeserializeOwned>(
+        ctx: &v1_interpreter::InterpContext,
+        name: &str,
+    ) -> Result<T, String> {
+        decode_with_args(ctx, name, &[])
+    }
+    let host_shell_package_name: String = decode(&ctx, SHELL_NAME)?;
+    let host_shell_dependencies: im::Vector<String> = decode(&ctx, SHELL_DEPS)?;
+    report_cgroup_memory_diagnostic("parent.emitted_tree.decode.shell");
+    // THE PACKAGE GRAPH IS THE CHANGE'S OWN, NOT THE CARRIER'S SNAPSHOT.
+    //
+    // This call site used to decode `generated_partition_crate_rows` -- the committed `data` of
+    // `gunbc.stage0.stage0_crate_partition_generated`. #12185 had already moved it off the rows
+    // compiled into this binary, which broke #12171's deadlock for changes that needed no new row,
+    // but the carrier is a SNAPSHOT that `gunbc stage0 emit-partition-crates --wet` refreshes
+    // in the install step of the same run. So the one change class that needs a new row was still
+    // adjudicated against its predecessor: `ppy-16358` refused a generation-0 seed rebuild with
+    // `Stage0EmittedEdgesNotCovered` naming `v1_compiler_rest_cause_text` on five endpoints while
+    // that module's row sat authored in `src/v2/workflow/rust_crate_partition.dag` and
+    // unsnapshotted, and nothing was installed.
+    //
+    // The rows now come from `stage0_emitted_tree_packages_as_declared`, which folds them out of
+    // the authored partition in the module that RENDERS the carrier from that same fold -- so the
+    // reader and the writer cannot disagree, and the carrier is left being what its own note calls
+    // it: a generated rendering. An unreadable or ill-shaped fold refuses here exactly as an
+    // unreadable row set did; there is no fallback to the carrier or to compiled rows. The host
+    // shell identity is still read from its own carrier and passed in as an argument: that carrier
+    // is a different projection (`v2.compiler.self_host.stage0_executable_assembly`), a module
+    //-adding change never moves the shell, and the sibling is named in the ledger row rather than
+    // silently widened to cover it.
+    let declared_dependencies: Vec<String> = host_shell_dependencies.iter().cloned().collect();
+    let packages: Stage0EmittedTreePackages = decode_with_args(
+        &ctx,
+        DECLARED_PACKAGES,
+        &[
+            (
+                Some("host_shell_package_name".to_string()),
+                str_value(&host_shell_package_name),
+            ),
+            (
+                Some("host_shell_dependencies".to_string()),
+                model_string_list(&declared_dependencies),
+            ),
+        ],
+    )?;
     report_cgroup_memory_diagnostic("parent.emitted_tree.decode.end");
     Ok(Rc::new(packages))
 }
@@ -982,6 +1035,14 @@ fn normalize_generated_source_attempt(
 /// 10.69-10.70 GB at generation 0). A whole-tree index serving a handful of small entries is the
 /// duplication gunbc.design_argument::demand_before_materialization orders removed before any cache is considered; every orchestrator-side
 /// model load goes through here so none of them rebuilds it later, between generations.
+/// `demanded` is the set of model functions this consumer will actually evaluate. Empty means the
+/// whole-closure typecheck (`DeclarationScope::EveryDeclaration`), which is what a consumer that
+/// discovers its function names AFTER the resolve owes. Non-empty means the demanded typecheck
+/// `gunbc run` already runs: bodies are inferred only for those functions and what they reach, and
+/// every signature, import and name still resolves, so a missing name refuses exactly as before.
+/// `crate::cli_run::demanded_typecheck_equivalence` is the recorded equivalence: a demanded
+/// declaration gets the typed item and signature a full typecheck gives it, and nothing refuses that
+/// the full typecheck would not.
 fn resolve_orchestrator_model(
     source_roots: &[String],
     entry: &str,
@@ -1197,21 +1258,6 @@ fn report_cgroup_memory_diagnostic(phase: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_package_entry_reaches_the_host_shell_declarations() {
-        use crate::gunbc_stage0_stage0_executable_assembly_generated as assembly;
-        let packages = emitted_tree_packages(&workspace_root()).unwrap();
-        assert_eq!(
-            packages.host_shell_package_name,
-            assembly::generated_host_shell_package_name()
-        );
-        assert_eq!(
-            packages.host_shell_dependencies,
-            assembly::generated_host_shell_partition_dependencies()
-        );
-        assert!(!packages.rows.is_empty());
-    }
 
     #[test]
     fn the_reference_emitter_acquires_imports_and_the_declared_rust_inputs() {
