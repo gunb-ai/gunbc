@@ -29,12 +29,58 @@ fn w_instance() -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstanc
     actuator_host: gunbc.host.host_layout.srv1_host_layout().host_identity)
 }
 
-fn w_work() -> gunbc.compute.remote_build.RemoteBuildWork {
-  gunbc.compute.remote_build.RemoteBuildWork {
-    commit: extdeps.git.object_store.GitSha256ObjectId { digest: std.content_hash.Sha256Digest { hex: w_hex64 } },
-    source: gunbc.compute.remote_build.RemoteBuildSourceRef { id: "cut-answer-work" as std.types.NonEmptyStr },
-    isolation: gunbc.compute.remote_build.remote_build_shared_os_isolation,
-    operation: gunbc.compute.remote_build.RemoteCompileEntry { entry: "dag/test/claim/compute/cut_answer_report_subject.dag" as std.types.FilePath },
+fn w_work() -> gunbc.compute.remote_build.RemoteBuildWork? {
+  match gunbc.compute.remote_build.remote_build_source_ref(id: "cut-answer-work") {
+    std.optional.Present { value: source } => std.optional.Present { value: gunbc.compute.remote_build.RemoteBuildWork {
+      commit: extdeps.git.object_store.GitSha256ObjectId { digest: std.content_hash.Sha256Digest { hex: w_hex64 } },
+      source: source,
+      isolation: gunbc.compute.remote_build.remote_build_shared_os_isolation,
+      operation: gunbc.compute.remote_build.RemoteCompileEntry { entry: "dag/test/claim/compute/cut_answer_report_subject.dag" as std.types.FilePath },
+    } }
+    std.optional.Absent => none
+  }
+}
+
+fn w_oid() -> extdeps.git.object_store.GitObjectId {
+  match extdeps.git.object_store.git_sha1_object_id(hex: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") {
+    std.optional.Present { value: oid } => oid
+    std.optional.Absent => extdeps.git.object_store.git_null_sha1_object_id
+  }
+}
+
+fn w_toolchain_observed() -> gunbc.compute.work_request.WorkToolchainIdentity {
+  gunbc.compute.work_request.work_toolchain_observed_restricted(
+    rustc_verbose: "rustc 1.93.0" as std.types.NonEmptyStr,
+    target_triple: "aarch64-unknown-linux-gnu" as std.types.NonEmptyStr,
+    cargo_version: "cargo 1.93.0" as std.types.NonEmptyStr,
+    service_tree: w_oid(),
+    environment: std.content_hash.Sha256Digest { hex: w_hex64 },
+  )
+}
+
+fn w_toolchain() -> gunbc.compute.work_request.AdmittedToolchain? {
+  match gunbc.compute.work_request.work_toolchain_admit(
+    requirement: gunbc.compute.work_request.WorkToolchainRequirement { target_triple: "aarch64-unknown-linux-gnu" as std.types.NonEmptyStr, rustc_release_prefix: "1.93" as std.types.NonEmptyStr },
+    observed: w_toolchain_observed(),
+  ) {
+    gunbc.compute.work_request.ToolchainAdmitted { admitted } => std.optional.optional_present(value: admitted)
+    gunbc.compute.work_request.ToolchainMismatch { field: _, declared: _, observed: _ } => none
+  }
+}
+
+fn w_request() -> std.materialization_provider.ArtifactRequest {
+  std.materialization_provider.ParseModuleRequest {
+    source_digest: std.content_hash.Fnv1a64Structural { digest: "0123456789abcdef" },
+    compiler: std.judgment_contract.DeclaredInput { ref: "refs/heads/main" as std.types.NonEmptyStr, component: std.judgment_contract.IdentityText { content: "cut-answer" as std.types.NonEmptyStr } },
+  }
+}
+
+fn w_member_named(entry: String, identity: String) -> gunbc.compute.restricted_compile_serve.RestrictedClaimRunMember {
+  gunbc.compute.restricted_compile_serve.RestrictedClaimRunMember {
+    entry: entry,
+    op: gunbc.compute.work_request.RunClaims { entry: entry as std.types.FilePath, functions: "f" as std.types.NonEmptyStr, hermetic: true, window: none },
+    identity: identity,
+    labels: ["cut-answer"],
   }
 }
 
@@ -46,28 +92,12 @@ fn w_subject() -> gunbc.compute.work_request.WorkSubject {
 }
 
 fn w_member() -> gunbc.compute.restricted_compile_serve.RestrictedClaimRunMember {
-  gunbc.compute.restricted_compile_serve.RestrictedClaimRunMember {
-    entry: "dag/test/claim/compute/cut_answer_report_subject.dag",
-    op: gunbc.compute.work_request.RunClaims { entry: "dag/test/claim/compute/cut_answer_report_subject.dag", functions: "f" as std.types.NonEmptyStr, hermetic: true, window: none },
-    identity: "cut-answer-claims",
-    labels: ["cut-answer"],
-  }
+  w_member_named(entry: "dag/test/claim/compute/cut_answer_report_subject.dag", identity: "cut-answer-claims")
 }
+
 
 fn w_report_of(reached: Int, bound: Int, text: String, head_bound: Int, last_bound: Int) -> String {
   gunbc.compute.restricted_compile_serve.restricted_compile_cut_answer_report(reached: reached, bound: bound, text: text, head_bound: head_bound, last_bound: last_bound, read_failure: none)
-}
-
-fn w_answer_is_refused_with(report: String, response: gunbc.cli_wire.CliWireResponse) -> Bool {
-  match response {
-    gunbc.cli_wire.CliWirePrintable { bytes: bytes, exit: std.process.ExitFailure { code: code, reason: _ } } =>
-      code != 0
-        && std.algebra.string_contains(s: bytes, pattern: concat(w_mark, "head | l01"))
-        && std.algebra.string_contains(s: bytes, pattern: concat(w_mark, "last received | l10"))
-        && std.algebra.string_contains(s: bytes, pattern: "cut answer | 33 code points between the excerpts")
-    gunbc.cli_wire.CliWirePrintable { bytes: _, exit: std.process.ExitSuccess } => false
-    gunbc.cli_wire.CliWireUnprintable { cause: _ } => false
-  }
 }
 
 fn w_path(row: String) -> String {
@@ -217,29 +247,98 @@ test fn a_real_gap_between_the_excerpts_is_reported_with_its_exact_number() -> B
     == "cut answer | the answer reached its output bound of 40 bytes at 40 bytes; the bytes past the bound were never received; below are the first bytes received and the last bytes received before the cut, each bounded; the last line of the last bytes received may be cut off by the bound\ncut answer | first bytes received, whole lines up to the head bound:\ncut answer | head | l01\ncut answer | last bytes received before the cut, from the last-received bound, its last line may be cut off by the bound:\ncut answer | last received | l10\ncut answer | 33 code points between the excerpts; an unknown number of bytes beyond the cut was never received"
 }
 
-test fn the_over_bound_entry_report_reaches_the_answer_text_with_the_refusal_verdict() -> Bool {
-  let report = w_report_of(reached: 40, bound: 40, text: w_ten_lines, head_bound: 4, last_bound: 4)
-  w_answer_is_refused_with(
-    report: report,
-    response: gunbc.compute.restricted_compile_serve.restricted_compile_build_answer(
-      instance: w_instance(),
-      work: w_work(),
-      ending: gunbc.compute.restricted_compile_serve.RestrictedCompileBuildFailed { document: "cut-answer-entry-document", output: report }))
+fn w_refused_answer_bytes(response: gunbc.cli_wire.CliWireResponse) -> String? {
+  match response {
+    gunbc.cli_wire.CliWirePrintable { bytes: bytes, exit: std.process.ExitFailure { code: code, reason: _ } } =>
+      if code != 0 { std.optional.optional_present(value: bytes) } else { none }
+    gunbc.cli_wire.CliWirePrintable { bytes: _, exit: std.process.ExitSuccess } => none
+    gunbc.cli_wire.CliWireUnprintable { cause: _ } => none
+  }
 }
 
-test fn the_over_bound_claims_report_reaches_the_answer_text_with_the_refusal_verdict() -> Bool {
-  let report = w_report_of(reached: 40, bound: 40, text: w_ten_lines, head_bound: 4, last_bound: 4)
-  let refused = gunbc.compute.restricted_compile_serve.restricted_claim_module_refused(
+fn w_report_for_response() -> String {
+  w_report_of(reached: 40, bound: 40, text: w_ten_lines, head_bound: 4, last_bound: 4)
+}
+
+fn w_holds_report_lines(bytes: String) -> Bool {
+  std.algebra.string_contains(s: bytes, pattern: concat(w_mark, "head | l01"))
+    && std.algebra.string_contains(s: bytes, pattern: concat(w_mark, "last received | l10"))
+    && std.algebra.string_contains(s: bytes, pattern: "cut answer | 33 code points between the excerpts")
+}
+
+test fn the_over_bound_entry_answer_carries_the_report_in_the_refused_answer_text() -> Bool {
+  let report = w_report_for_response()
+  let run = gunbc.compute.restricted_compile_serve.RestrictedCompileEntryRun {
+    entry: "dag/test/claim/compute/cut_answer_report_subject.dag" as std.types.FilePath,
+    subject: w_subject(),
+    op: gunbc.compute.work_request.CompileEntry { entry: "dag/test/claim/compute/cut_answer_report_subject.dag" as std.types.FilePath },
+    identity: "cut-answer-entry",
+    request: w_request(),
+    compiler: gunbc.compute.restricted_compile_serve.CompilerUnnamed,
+  }
+  let built = gunbc.compute.restricted_compile_serve.restricted_compile_run_over_bound(run: run, transfer: gunbc.compute.restricted_compile_serve.TransferReturned, unit: none, bound: 40, reached: 40, detail: "the answer reached its output bound of 40 bytes at 40 bytes", report: report)
+  match w_work() {
+    std.optional.Present { value: work } =>
+      match w_refused_answer_bytes(gunbc.compute.restricted_compile_serve.restricted_compile_build_answer(instance: w_instance(), work: work, ending: built.ending)) {
+        std.optional.Present { value: bytes } => w_holds_report_lines(bytes: bytes) && std.algebra.string_contains(s: bytes, pattern: "the unit's answer exceeded its output bound")
+        std.optional.Absent => false
+      }
+    std.optional.Absent => false
+  }
+}
+
+test fn the_over_bound_declared_answer_carries_the_report_in_the_refused_answer_text() -> Bool {
+  let report = w_report_for_response()
+  let run = gunbc.compute.restricted_compile_serve.RestrictedDeclaredRun {
+    row: gunbc.compute.declared_operation_key.ClippyAllTargets {},
+    subject: w_subject(),
+    op: gunbc.compute.work_request.RunDeclared { row: gunbc.compute.declared_operation_key.ClippyAllTargets {} },
+    identity: "cut-answer-declared",
+    request: w_request(),
+  }
+  let built = gunbc.compute.restricted_compile_serve.restricted_compile_run_over_bound(run: run, transfer: gunbc.compute.restricted_compile_serve.TransferReturned, unit: none, bound: 40, reached: 40, detail: "the answer reached its output bound of 40 bytes at 40 bytes", report: report)
+  match w_work() {
+    std.optional.Present { value: work } =>
+      match w_refused_answer_bytes(gunbc.compute.restricted_compile_serve.restricted_compile_build_answer(instance: w_instance(), work: work, ending: built.ending)) {
+        std.optional.Present { value: bytes } => w_holds_report_lines(bytes: bytes) && std.algebra.string_contains(s: bytes, pattern: "the unit's answer exceeded its output bound")
+        std.optional.Absent => false
+      }
+    std.optional.Absent => false
+  }
+}
+
+test fn the_over_bound_claims_answer_carries_the_report_and_keeps_the_attached_module() -> Bool {
+  let report = w_report_for_response()
+  let attached = gunbc.compute.restricted_compile_serve.restricted_claim_module_refused(
     subject: w_subject(),
     compiler: gunbc.compute.restricted_compile_serve.CompilerUnnamed,
-    member: w_member(),
-    cause: _ => gunbc.compute.work_request.UnitAnswerOverOutputBound { bound: 40, reached: 80 })
-  w_answer_is_refused_with(
-    report: report,
-    response: gunbc.compute.restricted_compile_serve.restricted_compile_build_answer(
-      instance: w_instance(),
-      work: w_work(),
-      ending: gunbc.compute.restricted_compile_serve.RestrictedClaimsSettled { modules: [refused], output: report }))
+    member: w_member_named(entry: "dag/test/claim/compute/cut_answer_attached_subject.dag", identity: "cut-answer-attached"),
+    cause: gunbc.compute.work_request.CheckoutUnavailable { detail: "cut-answer-attached-kept" })
+  match w_toolchain() {
+    std.optional.Present { value: admitted } =>
+      match w_work() {
+        std.optional.Present { value: work } => {
+          let run = gunbc.compute.restricted_compile_serve.RestrictedClaimRunSet {
+            subject: w_subject(),
+            toolchain: admitted,
+            identity: "cut-answer-claims",
+            members: [w_member()],
+            attached: [attached],
+            compiler: gunbc.compute.restricted_compile_serve.CompilerUnnamed,
+          }
+          let built = gunbc.compute.restricted_compile_serve.restricted_compile_run_over_bound(run: run, transfer: gunbc.compute.restricted_compile_serve.TransferReturned, unit: none, bound: 40, reached: 40, detail: "the answer reached its output bound of 40 bytes at 40 bytes", report: report)
+          match w_refused_answer_bytes(gunbc.compute.restricted_compile_serve.restricted_compile_build_answer(instance: w_instance(), work: work, ending: built.ending)) {
+            std.optional.Present { value: bytes } =>
+              w_holds_report_lines(bytes: bytes)
+                && std.algebra.string_contains(s: bytes, pattern: "cut_answer_attached_subject")
+                && std.algebra.string_contains(s: bytes, pattern: "dag/test/claim/compute/cut_answer_report_subject.dag")
+            std.optional.Absent => false
+          }
+        }
+        std.optional.Absent => false
+      }
+    std.optional.Absent => false
+  }
 }
 
 test fn half_a_multi_byte_character_at_the_cut_is_reported_as_a_read_failure_and_shows_no_excerpt() -> Bool {
