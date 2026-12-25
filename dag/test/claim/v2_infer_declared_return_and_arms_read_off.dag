@@ -12,32 +12,25 @@ fn v2ro_peer() -> String {
   "module k.a\n\ntype Sum = A { v: Int } | B\n\ntype Rec { v: Int }\n\ntype Out<T> = Ok { value: T } | Bad { r: Rec }\n\nfn make_record() -> Rec { Rec { v: 1 } }\n\nfn make_sum() -> Sum { A { v: 1 } }\n\nfn make_ok(n: Int) -> Out<Int> { Ok { value: n } }\n"
 }
 
-fn v2ro_ingest(consumer: String) -> std.algebra.Cons {
-  head: std.compiler.source_authority.DagSourceReadWitness,
-  tail: std.algebra.Cons { head: std.compiler.source_authority.DagSourceReadWitness, tail: std.algebra.Empty }
-} {
-  std.algebra.cons(
-    head: std.compiler.source_authority.DagSourceReadWitness {
-      source: extdeps.communication.medium.Medium { carried: v2ro_peer(), fidelity: extdeps.communication.medium.EncodingFidelity.Lossless },
-      artifact: v2.std.artifact.Artifact { kind: v2.std.artifact.ArtifactKind.SourceFile, id: ^v2_readoff_peer_artifact, file_path: "src/v2/claim/v2_readoff_peer.dag" },
-      compilation_unit: ^v2_readoff_peer_cu,
-      source_root: v2.std.cross_tree.import_model.V2Tree
-    },
-    tail: std.algebra.cons(
-      head: std.compiler.source_authority.DagSourceReadWitness {
-        source: extdeps.communication.medium.Medium { carried: consumer, fidelity: extdeps.communication.medium.EncodingFidelity.Lossless },
-        artifact: v2.std.artifact.Artifact { kind: v2.std.artifact.ArtifactKind.SourceFile, id: ^v2_readoff_consumer_artifact, file_path: "src/v2/claim/v2_readoff_consumer.dag" },
-        compilation_unit: ^v2_readoff_consumer_cu,
-        source_root: v2.std.cross_tree.import_model.V2Tree
-      },
-      tail: std.algebra.empty()
-    )
-  )
-}
-
 fn v2ro_assemble(consumer: String) -> Outcome<v2.compiler.resolve.ResolvedTree> {
   v2.compiler.program_assembly.assemble_program_from_ingest(
-    ingest: v2ro_ingest(consumer: consumer),
+    ingest: std.algebra.cons(
+      head: std.compiler.source_authority.DagSourceReadWitness {
+        source: extdeps.communication.medium.Medium { carried: v2ro_peer(), fidelity: extdeps.communication.medium.EncodingFidelity.Lossless },
+        artifact: v2.std.artifact.Artifact { kind: v2.std.artifact.ArtifactKind.SourceFile, id: ^v2_readoff_peer_artifact, file_path: "src/v2/claim/v2_readoff_peer.dag" },
+        compilation_unit: ^v2_readoff_peer_cu,
+        source_root: v2.std.cross_tree.import_model.V2Tree
+      },
+      tail: std.algebra.cons(
+        head: std.compiler.source_authority.DagSourceReadWitness {
+          source: extdeps.communication.medium.Medium { carried: consumer, fidelity: extdeps.communication.medium.EncodingFidelity.Lossless },
+          artifact: v2.std.artifact.Artifact { kind: v2.std.artifact.ArtifactKind.SourceFile, id: ^v2_readoff_consumer_artifact, file_path: "src/v2/claim/v2_readoff_consumer.dag" },
+          compilation_unit: ^v2_readoff_consumer_cu,
+          source_root: v2.std.cross_tree.import_model.V2Tree
+        },
+        tail: std.algebra.empty()
+      )
+    ),
     admission: v2.compiler.name_resolve.Admission {
       subject: v2.compiler.name_resolve.ResolutionSubject { name: std.algebra.cons(head: ^probe, tail: std.algebra.empty()) },
       imports: std.algebra.empty()
