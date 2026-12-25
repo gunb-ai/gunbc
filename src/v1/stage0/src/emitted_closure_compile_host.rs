@@ -5149,6 +5149,7 @@ error: could not compile `probe` (lib) due to 1 previous error
             module_dir: src,
             modules: vec!["m".to_string()],
             crate_count: 1,
+            members: Vec::new(),
             files: vec!["src/lib.rs".to_string(), "src/m.rs".to_string()],
         };
         (workspace, root.join("target"))
