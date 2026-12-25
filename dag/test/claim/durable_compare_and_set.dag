@@ -7,7 +7,7 @@ data witness_key: std.types.NonEmptyStr = "gunbc-owned-ci-fabric" as std.types.N
 data occupied_at_seven: std.durable_compare_and_set.CasSlotObservation<std.types.NonEmptyStr> = std.durable_compare_and_set.CasObservedReadable {
   readable: std.durable_compare_and_set.CasReadablePresent { version: std.durable_compare_and_set.CasSlotVersion {
     generation: 7,
-    content: content_hash_of_value(value: "state-at-seven" as std.types.NonEmptyStr),
+    content: std.content_hash.content_hash_of_value(value: "state-at-seven" as std.types.NonEmptyStr),
     value: "state-at-seven" as std.types.NonEmptyStr,
   } },
 }
@@ -15,7 +15,7 @@ data occupied_at_seven: std.durable_compare_and_set.CasSlotObservation<std.types
 data occupied_at_nine: std.durable_compare_and_set.CasSlotObservation<std.types.NonEmptyStr> = std.durable_compare_and_set.CasObservedReadable {
   readable: std.durable_compare_and_set.CasReadablePresent { version: std.durable_compare_and_set.CasSlotVersion {
     generation: 9,
-    content: content_hash_of_value(value: "state-at-nine" as std.types.NonEmptyStr),
+    content: std.content_hash.content_hash_of_value(value: "state-at-nine" as std.types.NonEmptyStr),
     value: "state-at-nine" as std.types.NonEmptyStr,
   } },
 }
@@ -25,7 +25,7 @@ fn proposal(expected: std.durable_compare_and_set.CasExpectation) -> std.durable
     key: witness_key,
     expected: expected,
     proposed: "proposed-state" as std.types.NonEmptyStr,
-    proposed_content: content_hash_of_value(value: "proposed-state" as std.types.NonEmptyStr),
+    proposed_content: std.content_hash.content_hash_of_value(value: "proposed-state" as std.types.NonEmptyStr),
   )
 }
 
@@ -104,7 +104,7 @@ fn occupied_at_seven_after_winner() -> std.durable_compare_and_set.CasSlotObserv
   std.durable_compare_and_set.CasObservedReadable {
     readable: std.durable_compare_and_set.CasReadablePresent { version: std.durable_compare_and_set.CasSlotVersion {
       generation: 8,
-      content: content_hash_of_value(value: "proposed-state" as std.types.NonEmptyStr),
+      content: std.content_hash.content_hash_of_value(value: "proposed-state" as std.types.NonEmptyStr),
       value: "proposed-state" as std.types.NonEmptyStr,
     } },
   }
@@ -117,7 +117,7 @@ test fn an_unreadable_slot_is_a_store_refusal_not_a_lost_race() -> Bool {
   )
   let missing = std.durable_compare_and_set.cas_decide(
     attempt: proposal(expected: std.durable_compare_and_set.ExpectSlotAbsent),
-    observed: std.durable_compare_and_set.CasObservedUnreadable { cause: std.durable_compare_and_set.CasUnreadableContentMissing { referenced: content_hash_of_value(value: "absent-object" as std.types.NonEmptyStr) } },
+    observed: std.durable_compare_and_set.CasObservedUnreadable { cause: std.durable_compare_and_set.CasUnreadableContentMissing { referenced: std.content_hash.content_hash_of_value(value: "absent-object" as std.types.NonEmptyStr) } },
   )
   let refused = std.durable_compare_and_set.cas_decide(
     attempt: proposal(expected: std.durable_compare_and_set.ExpectSlotAbsent),
@@ -154,7 +154,7 @@ fn attempt_for(key: std.types.NonEmptyStr) -> std.durable_compare_and_set.CasAtt
     key: key,
     expected: std.durable_compare_and_set.ExpectSlotGeneration { generation: 7 },
     proposed: "proposed-state" as std.types.NonEmptyStr,
-    proposed_content: content_hash_of_value(value: "proposed-state" as std.types.NonEmptyStr),
+    proposed_content: std.content_hash.content_hash_of_value(value: "proposed-state" as std.types.NonEmptyStr),
   )
 }
 
@@ -173,12 +173,12 @@ test fn known_gap_attempt_key_unconsumed_red_here_means_the_gap_was_closed() -> 
 
 fn occupied_at(g: std.durable_compare_and_set.CasGeneration) -> std.durable_compare_and_set.CasSlotObservation<std.types.NonEmptyStr> {
   std.durable_compare_and_set.CasObservedReadable { readable: std.durable_compare_and_set.CasReadablePresent { version: std.durable_compare_and_set.CasSlotVersion {
-    generation: g, content: content_hash_of_value(value: "state" as std.types.NonEmptyStr), value: "state" as std.types.NonEmptyStr,
+    generation: g, content: std.content_hash.content_hash_of_value(value: "state" as std.types.NonEmptyStr), value: "state" as std.types.NonEmptyStr,
   } } }
 }
 
 test fn an_attempt_against_the_last_generation_refuses_as_exhausted_and_one_below_commits_to_it() -> Bool {
-  let max = int_inclusive_max()
+  let max = std.checked_arithmetic.int_inclusive_max()
   let exhausted = match std.durable_compare_and_set.cas_decide(attempt: proposal(expected: std.durable_compare_and_set.ExpectSlotGeneration { generation: max }), observed: occupied_at(g: max)) {
     std.durable_compare_and_set.CasStoreRefused { cause: c } => match c {
       std.durable_compare_and_set.CasGenerationSpaceExhausted { head: h } => h == max
