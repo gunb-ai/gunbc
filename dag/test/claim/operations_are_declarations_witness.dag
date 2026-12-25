@@ -252,6 +252,14 @@ fn oad_resolved_operator_wire(operation: v2.std.compilers.target_model.Canonical
   v2.std.compilers.target_model.target_model_canonical_operation_wire_node(operation: operation)
 }
 
+fn oad_unresolved_plus_atom() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^dag_token_plus } },
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic,
+    children: []
+  }
+}
+
 fn oad_transform_calling(operator: v2.std.node.Node) -> v2.std.node.Node {
   v2.std.node.Node {
     kind: v2.std.node.ComputationNode { behavior: v2.std.node.Transform },
@@ -320,6 +328,20 @@ test fn the_evaluator_refuses_an_add_that_is_not_Int_naming_the_operand() -> Boo
     ),
     reason: ^v2_eval_semantics_deferred,
     place: v2.std.logic.bool_node()
+  )
+}
+
+
+test fn the_evaluator_refuses_an_unresolved_plus_token() -> Bool {
+  let call = oad_transform_calling(operator: oad_unresolved_plus_atom())
+  oad_refusal_at(
+    result: v2.extdeps.runtimes.v2_evaluator.v2_eval_call_primitive(
+      node: call,
+      args: [oad_int(value: 2), oad_int(value: 3)],
+      env: v2.extdeps.runtimes.v2_evaluator.v2_eval_empty_environment()
+    ),
+    reason: ^v2_eval_semantics_deferred,
+    place: call
   )
 }
 
