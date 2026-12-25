@@ -93,7 +93,7 @@ fn nfr_expr_ident(
         // A dotted CALL (`a.b.c(args)`) parses to a method call whose receiver children[0] is
         // the callee's field-access chain: unfold the receiver, which carries the whole path.
         ExprData::ExprMethodCall { .. } => {
-            let receiver = value.children.first().cloned().ok_or_else(|| format!(
+            let receiver = value.children.get(0).cloned().ok_or_else(|| format!(
                 "nfr frontier reader: `{field}` in a `{NON_FOLD_RESIDUE_FRONTIER_DATA_NAME}` row of \
                  {module_rel_path} is not an ident"
             ))?;
