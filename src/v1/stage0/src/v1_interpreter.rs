@@ -8559,7 +8559,7 @@ impl InterpContext {
         Ok(services)
     }
 
-    fn si(&self) -> Rc<HashMap<String, Rc<NewlineIndex>>> {
+    pub(crate) fn si(&self) -> Rc<HashMap<String, Rc<NewlineIndex>>> {
         self.source_indices.clone()
     }
 
