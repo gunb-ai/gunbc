@@ -20356,30 +20356,14 @@ pub fn collect_rest_transport_operations(
 
 type WireSerializeResult<T> = Result<T, String>;
 
-/// Whether a variant is std Optional's, whose wire form is its payload. Another module's type of
-/// that name is an ordinary coproduct; where nothing at the place tells them apart, it refuses.
+/// Whether a variant is std Optional's, whose wire form is its payload. The value carries only the
+/// name, so where another loaded module declares an `Optional` with the same arm, it refuses.
 fn is_std_optional(
     type_name: &str,
     variant_name: &str,
-    place: &v1_interpreter::WirePlace,
     ctx: &v1_interpreter::InterpContext,
 ) -> WireSerializeResult<bool> {
     if type_name != "Optional" || !matches!(variant_name, "Present" | "Absent") {
-        return Ok(false);
-    }
-    if let Some((module, leaf, item)) = place.declaration(ctx) {
-        let declares_arm = item
-            .children
-            .iter()
-            .any(|arm| crate::v1_std_core::authored_name_at(ctx.si(), arm.clone()) == variant_name);
-        if leaf != "Optional" || !declares_arm {
-            return Ok(true);
-        }
-        if place.is_optional() {
-            return Err(format!(
-                "`Optional::{variant_name}` may be the optional layer of this place or a value of {module}.Optional"
-            ));
-        }
         return Ok(false);
     }
     let foreign: Vec<String> = wire_candidates_with_arm(type_name, variant_name, ctx)
@@ -20387,11 +20371,11 @@ fn is_std_optional(
         .map(|(module, _)| module)
         .filter(|module| module != "std.optional")
         .collect();
-    if place.optional_payload(ctx).is_some() || foreign.is_empty() {
+    if foreign.is_empty() {
         return Ok(true);
     }
     Err(format!(
-        "`Optional::{variant_name}` may be std Optional's or that of {}; give the place a type",
+        "`Optional::{variant_name}` may be std.optional's or that of {}; rename the latter's type or arm",
         foreign.join(", ")
     ))
 }
@@ -20472,7 +20456,6 @@ pub fn value_to_wire_json_at(
             } => is_std_optional(
                 &wire_resolve_sym(ctx, *type_name),
                 &wire_resolve_sym(ctx, *variant_name),
-                &place,
                 ctx,
             )?,
             _ => false,
@@ -23659,6 +23642,32 @@ mod declared_wire_form_tests {
             sent_at("w_choice_found", "ChoiceShape"),
             serde_json::json!({ "choice": "found" })
         );
+    }
+
+    // A loaded type `Optional = Found | Absent` shares std Optional's name and arm.
+    #[test]
+    fn an_absent_that_two_types_named_optional_declare_refuses() {
+        let root = crate::cli_run::workspace_root();
+        let roots = vec![
+            root.join("dag").display().to_string(),
+            root.join("src/v2").display().to_string(),
+        ];
+        let entry = root
+            .join("dag/test/fixture/declared_wire_encoding_probe_homonym.dag")
+            .display()
+            .to_string();
+        let (_, ctx, _) = crate::cli_run::load_entry_for_functions(
+            &crate::cli_run::EntrySession::per_entry(&roots),
+            crate::cli_run::ProgramEntry::Path(&entry),
+            &["w_absent"],
+            ExecutionMode::Hermetic,
+            None,
+            None,
+        )
+        .expect("the fixture resolves");
+        let value = crate::cli_run::run_named_function(&ctx, "w_absent", &[]).expect("runs");
+        let err = super::value_to_wire_json(&value, &ctx).expect_err("two owners");
+        assert!(err.contains("Optional::Absent"), "{err}");
     }
 
     #[test]
