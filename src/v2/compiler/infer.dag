@@ -7883,7 +7883,7 @@ type InferHoldResolution {
 fn infer_gather_hand_up_failed(node: v2.std.node.Node, start: InferHoldResolution, r: v2.std.diagnostic.NonEmptyDiagnostics) -> InferGatherFoldAcc {
   infer_gather_fold_acc_failed(
     node: node,
-    pending: v2.std.diagnostic.rejected_with_pending(pending: start.pending, rejected: r),
+    pending: infer_refusal_joined_over_pending(pending: start.pending, refused: r),
     await_branch_row: false,
     await_match_row: false,
     await_loop_row: false,
@@ -7914,19 +7914,7 @@ fn infer_branch_condition_refusal(node: v2.std.node.Node, entries: std.types.Map
 
 fn infer_gather_branch_hand_up(acc: InferGatherFoldAcc, start: InferHoldResolution) -> InferGatherFoldAcc {
   match infer_branch_condition_refusal(node: acc.node, entries: start.entries) {
-    std.optional.Present { value: d } =>
-      infer_gather_fold_acc_failed(
-        node: acc.node,
-        pending: infer_refusal_joined_over_pending(
-          pending: start.pending,
-          refused: v2.std.diagnostic.diagnostics_singleton(d: d)
-        ),
-        await_branch_row: false,
-        await_match_row: false,
-        await_loop_row: false,
-        await_transform_row: false,
-        children_remaining: 0
-      )
+    std.optional.Present { value: d } => infer_gather_hand_up_failed(node: acc.node, start: start, r: v2.std.diagnostic.diagnostics_singleton(d: d))
     std.optional.Absent => infer_gather_branch_hand_up_admitted(acc: acc, start: start)
   }
 }
@@ -8073,7 +8061,7 @@ fn infer_gather_branch_join(
     std.optional.Present { value: refused } =>
       infer_gather_fold_acc_failed(
         node: acc.node,
-        pending: v2.std.diagnostic.rejected_with_pending(pending: infer_diagnostics_without_occurrences(pending: r.pending, refused: refused), rejected: refused),
+        pending: infer_refusal_joined_over_pending(pending: r.pending, refused: refused),
         await_branch_row: false,
         await_match_row: false,
         await_loop_row: false,
