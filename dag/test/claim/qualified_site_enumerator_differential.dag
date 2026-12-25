@@ -325,3 +325,95 @@ fn qsd_infix_operand_named_check() -> Bool {
 test fn collector_collects_an_operator_named_operand_and_no_operator_token_holds() -> std.process.ProcessExit {
   qsd_rows_verdict(predicate: fn(_rows) { qsd_infix_operand_named_check() })
 }
+
+data qsk_source: String = "module v2.test.qsd_subject_kw\n\nfn qsk_bool_params(dag_token_kw_true: std.types.Bool, dag_token_kw_false: std.types.Bool) -> std.types.Bool { dag_token_kw_true && dag_token_kw_false }\n\nfn qsk_pipe_cast_kw(a: std.types.Bool) -> std.types.Bool { a |> dag_token_kw_as }\n"
+
+fn qsk_read() -> v2.compiler.source_authority.DagSourceReadWitness {
+  v2.compiler.source_authority.DagSourceReadWitness {
+    source: extdeps.communication.medium.Medium { carried: qsk_source, fidelity: extdeps.communication.medium.Lossless },
+    artifact: v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: ^qsk_subject_read, file_path: "src/v2/test/qsk_subject_kw.dag" },
+    compilation_unit: ^qsk_subject_cu,
+    source_root: v2.std.cross_tree.import_model.V2Tree
+  }
+}
+
+data qsk_ingest: v2.compiler.source_authority.SourceRootIngest = std.algebra.Cons { head: qsk_read(), tail: std.algebra.Empty }
+
+fn qsk_normalized() -> v2.std.diagnostic.Outcome<std.algebra.FreeMonoid<v2.compiler.normalized_tree.NormalizedTree>> {
+  v2.compiler.program_assembly.module_roots_from_source_root_ingest(ingest: qsk_ingest, lm: v2.extdeps.languages.dag.dag_language_model())
+}
+
+fn qsk_roots() -> std.algebra.FreeMonoid<v2.compiler.normalized_tree.NormalizedTree> {
+  match qsk_normalized() {
+    v2.std.diagnostic.Accepted { value: roots, diagnostics: _ } => roots
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.algebra.Empty
+  }
+}
+
+fn qsk_all_rows() -> std.algebra.FreeMonoid<String> {
+  match v2.compiler.normalized_tree.normalized_tree_roots_to_nodes(roots: qsk_roots()) {
+    std.algebra.Cons { head: root, tail: _ } => std.algebra.list_map(xs: v2.compiler.reference_site_collector.collect_module_reference_sites(root: root).sites, f: fn(s) { qsd_row(site: s) })
+    std.algebra.Empty => std.algebra.Empty
+  }
+}
+
+fn qsk_rows_where(prefix: String) -> std.algebra.FreeMonoid<String> {
+  std.algebra.fold_list(
+    xs: qsk_all_rows(),
+    empty: std.algebra.Empty,
+    cons: fn(acc, row) {
+      if starts_with(s: row, prefix: prefix) {
+        std.algebra.Cons { head: row, tail: acc }
+      } else {
+        acc
+      }
+    }
+  )
+}
+
+fn qsk_rows_verdict(predicate: fn(std.algebra.FreeMonoid<String>) -> std.types.Bool) -> std.process.ProcessExit {
+  let rows = qsk_all_rows()
+  match qsk_normalized() {
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      std.process.exit_failure(reason: concat("rejected: ", v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d)))
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } =>
+      if predicate(rows) {
+        std.process.ExitSuccess
+      } else {
+        std.process.exit_failure(reason: concat("rows: ", v2.std.text.string_join(fields: rows, separator: ", ")))
+      }
+  }
+}
+
+data qsk_bool_position: String = "v2.test.qsd_subject_kw.grammar_production_captured_node_projection.v2.test.qsd_subject_kw.qsk_bool_params"
+
+data qsk_bool_true_row: String = "v2.test.qsd_subject_kw.grammar_production_captured_node_projection.v2.test.qsd_subject_kw.qsk_bool_params.arrow_body_edge @ dag_token_kw_true"
+
+data qsk_bool_false_row: String = "v2.test.qsd_subject_kw.grammar_production_captured_node_projection.v2.test.qsd_subject_kw.qsk_bool_params.arrow_body_edge @ dag_token_kw_false"
+
+fn qsk_bool_params_check() -> Bool {
+  let collected = qsk_rows_where(prefix: qsk_bool_position)
+  qsd_rows_has_once(rows: collected, row: qsk_bool_true_row)
+    && qsd_rows_has_once(rows: collected, row: qsk_bool_false_row)
+    && std.algebra.length(xs: collected) == 2
+}
+
+test fn collector_collects_boolean_token_named_parameter_reads_holds() -> std.process.ProcessExit {
+  qsk_rows_verdict(predicate: fn(_rows) { qsk_bool_params_check() })
+}
+
+data qsk_pipe_position: String = "v2.test.qsd_subject_kw.grammar_production_captured_node_projection.v2.test.qsd_subject_kw.qsk_pipe_cast_kw"
+
+data qsk_pipe_callee_row: String = "v2.test.qsd_subject_kw.grammar_production_captured_node_projection.v2.test.qsd_subject_kw.qsk_pipe_cast_kw.arrow_body_edge @ dag_token_kw_as"
+
+fn qsk_pipe_cast_kw_check() -> Bool {
+  let collected = qsk_rows_where(prefix: qsk_pipe_position)
+  qsd_rows_has_once(rows: collected, row: qsk_pipe_callee_row)
+    && std.algebra.count_where(xs: collected, predicate: fn(r) { ends_with(s: r, suffix: " @ a") }) == 1
+    && std.algebra.count_where(xs: collected, predicate: fn(r) { ends_with(s: r, suffix: " @ dag_token_pipe_gt") }) == 0
+    && std.algebra.length(xs: collected) == 2
+}
+
+test fn collector_collects_pipe_callee_named_after_cast_keyword_holds() -> std.process.ProcessExit {
+  qsk_rows_verdict(predicate: fn(_rows) { qsk_pipe_cast_kw_check() })
+}
