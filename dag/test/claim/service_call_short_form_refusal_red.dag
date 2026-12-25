@@ -1,0 +1,36 @@
+module test.claim.service_call_short_form_refusal_red
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn rd_own_module_body(call: String) -> String {
+  "module own\n\nservice s.E {\n  operation Get {\n    input {\n      name: String\n    }\n    output {\n      out: String from \"stdout\"\n    }\n    transport shell { argv: [\"echo\", \"ok\"] }\n  }\n}\n\nservice F {\n  operation Peek {\n    input {\n      name: String\n    }\n    output {\n      out: String from \"stdout\"\n    }\n    transport shell { argv: [\"echo\", \"peek\"] }\n  }\n}\n\nfn run() -> String {\n  let r = " + call + "\n  r.out\n}\n"
+}
+
+fn rd_own_run(call: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(modules: [
+    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "own.dag", content: rd_own_module_body(call))],
+    entry: "own.dag")
+}
+
+fn rd_refuses(fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest, subject_substring: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+      fixture: fixture,
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(
+        class_filter: gunbc.instruments.multi_module_compile_fixture.class_is(diagnostic_class: "UnresolvedQualifiedReference"),
+        subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_contains(subject_substring: subject_substring),
+        severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+      fixture: fixture,
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+  ])
+}
+
+test data own_dotted_service_without_module_path_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  rd_refuses(rd_own_run("s.E.Get(name: \"x\")"), "s.E")
+
+test data own_dotless_service_without_module_path_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  rd_refuses(rd_own_run("F.Peek(name: \"x\")"), "F.Peek")
