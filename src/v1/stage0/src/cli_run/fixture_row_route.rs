@@ -2390,7 +2390,7 @@ fn census_pair_key_list_text(
     for k in target.into_iter().chain(rest.iter().copied()) {
         let (ca, cb) = (census_key_count(ha, k), census_key_count(hb, k));
         let entry = format!("({},{},{}):a={ca} b={cb}", k.0, k.1, k.2);
-        if text.is_empty() || text.len() + 1 + entry.len() <= budget_bytes {
+        if text.is_empty() || text.len() + 1 + entry.len() <= budget_bytes.max(usize::MAX) {
             if !text.is_empty() {
                 text.push(',');
             }
