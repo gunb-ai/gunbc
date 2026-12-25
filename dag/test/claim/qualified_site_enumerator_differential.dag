@@ -83,16 +83,6 @@ fn qsd_rows_has_once(rows: std.algebra.FreeMonoid<String>, row: String) -> Bool 
   std.algebra.count_where(xs: rows, predicate: fn(r) { r == row }) == 1
 }
 
-fn qsd_rows_in_order(prefix: String) -> std.algebra.FreeMonoid<String> {
-  std.algebra.fold_list(
-    xs: qsd_rows_where(prefix: prefix),
-    empty: std.algebra.Empty,
-    cons: fn(acc, row) {
-      std.algebra.Cons { head: row, tail: acc }
-    }
-  )
-}
-
 fn qsd_rows_verdict(predicate: fn(std.algebra.FreeMonoid<String>) -> std.types.Bool) -> std.process.ProcessExit {
   let rows = qsd_all_rows()
   match qsd_normalized() {
@@ -325,7 +315,7 @@ data qsd_infix_operand_named_in_order: std.algebra.FreeMonoid<String> = std.alge
 }
 
 fn qsd_infix_operand_named_check() -> Bool {
-  let collected = qsd_rows_in_order(prefix: qsd_infix_operand_named_body_position)
+  let collected = std.algebra.list_reverse(xs: qsd_rows_where(prefix: qsd_infix_operand_named_body_position))
   qsd_rows_has_once(rows: collected, row: qsd_infix_operand_named_row)
     && std.algebra.count_where(xs: collected, predicate: fn(r) { ends_with(s: r, suffix: " @ b") }) == 1
     && std.algebra.length(xs: collected) == 2
