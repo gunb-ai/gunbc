@@ -5235,6 +5235,14 @@ fn default_let<T>(seed: T, n: Int = if true {
 } else { 0 }) -> Int { n }
 fn default_lambda<T>(seed: T, g: fn(T) -> T = v => v as T) -> T { g(seed) }
 fn binder_from_let() -> Int { default_let(seed: 7) }
+fn elements<T>(xs: List<T>) -> List<T> { map(xs, x => x as T) }
+fn from_map() -> String { join(elements(xs: ["a", "b", "c"]), "") }
+fn default_list<T>(seed: T, n: Int = if true {
+  let ys: List<T> = [7]
+  for y in ys { y as T }
+  7
+} else { 0 }) -> Int { n }
+fn from_list() -> Int { default_list(seed: 7) }
 fn binder_from_lambda() -> String { default_lambda(seed: "abc") }
 fn plain(x: Int = 7.25 as Int) -> Int { x }
 fn keep<T>(x: T, y: String = "abc" as String) -> String { y }
@@ -5268,6 +5276,8 @@ fn ordinary() -> String { concat(to_string(plain()), keep(x: 1)) }
             ("omitted", "7"),
             ("display", "7"),
             ("binder_from_let", "7"),
+            ("from_list", "7"),
+            ("from_map", "abc"),
             ("explicit", "8"),
             ("ordinary", "7abc"),
         ] {
@@ -5321,6 +5331,56 @@ fn ordinary() -> String { concat(to_string(plain()), keep(x: 1)) }
             assert_eq!(casts, if parameter == "Int" { 1 } else { 2 });
         }
         assert!(failures.is_empty(), "{}", failures.join("\n"));
+    }
+
+    #[test]
+    fn main_mistypes_a_generic_literal_with_and_without_a_cast() {
+        use super::*;
+        for parameter in ["T", "U"] {
+            let result = compile_fixture(
+                "pc/m.dag",
+                format!(
+                    r#"module pc.m
+type Boxed<{parameter}> {{ item: {parameter} }}
+fn projected<T>(seed: T) -> T {{
+  let box = Boxed {{ item: "abc" }}
+  box.item as T
+}}
+fn direct<T>(seed: T) -> T {{
+  let box = Boxed {{ item: "abc" }}
+  box.item
+}}
+fn annotated<T>(seed: T) -> T {{
+  let box: Boxed<String> = Boxed {{ item: "abc" }}
+  box.item as T
+}}
+fn with_cast() -> Int {{ projected(seed: 7) }}
+fn without_cast() -> Int {{ direct(seed: 7) }}
+fn typed() -> Int {{ annotated(seed: 7) }}
+"#
+                ),
+            );
+            assert!(!result.diagnostics.iter().any(|d| {
+                crate::v1_std_core::is_interpreter_blocking_diagnostic(d.diagnostic.clone())
+            }));
+            let ctx = InterpContext::new(
+                result.graph.as_ref().unwrap(),
+                result.source_indices.clone(),
+                ExecutionMode::Hermetic,
+            );
+            let run = |f: &str| run_in_context_with_args(&ctx, &format!("pc.m.{f}"), &[]);
+            assert!(matches!(run("without_cast"), Ok(Value::Str(s)) if s.as_str() == "abc"));
+            assert!(
+                matches!(run("typed"), Err(InterpError::TypeError { msg }) if msg == "cannot cast String to T")
+            );
+            if parameter == "T" {
+                assert!(matches!(run("with_cast"), Ok(Value::Str(s)) if s.as_str() == "abc"));
+            } else {
+                assert!(
+                    matches!(run("with_cast"), Err(InterpError::TypeError { msg }) if msg == "cannot cast U (runtime carrier String) to T")
+                );
+            }
+        }
     }
 
     #[test]
