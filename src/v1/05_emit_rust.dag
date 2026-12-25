@@ -1783,33 +1783,38 @@ fn declared_coproduct_wire_rows(items: List<v1.std.core.Node>, current_module: v
   })
 }
 
-fn module_wire_encoding_row(items: List<v1.std.core.Node>, current_module: v1.std.core.Node, modules: List<v1.std.core.Node>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> v1.compiler.infer_types.WireEncodingDecision? {
-  match items |> flat_map(item => match v1.compiler.infer_types.declared_module_wire_encoding(item: item, current_module: current_module, modules: modules, source_indices: source_indices) {
-    Absent => []
-    Present { value: encoding } => [encoding]
-  }) |> first {
-    Absent => none
-    Present { value: encoding } => Present { value: encoding }
-  }
-}
-
 fn closure_wire_contract_rows(modules: List<v1.compiler.infer_items.TypedModule>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<v1.compiler.infer_types.DeclaredWireContractRow> {
   let module_nodes = modules |> map(m => m.module)
   modules |> flat_map(tm => declared_coproduct_wire_rows(items: tm.items, current_module: tm.module, modules: module_nodes, source_indices: source_indices))
 }
 
-fn closure_wire_contract_rows_of_nodes(module_nodes: List<v1.std.core.Node>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<v1.compiler.infer_types.DeclaredWireContractRow> {
-  module_nodes |> flat_map(n => declared_coproduct_wire_rows(items: v1.std.core.module_items(n: n), current_module: n, modules: module_nodes, source_indices: source_indices))
+fn typed_module_wire_encoding(tm: v1.compiler.infer_items.TypedModule?, module_nodes: List<v1.std.core.Node>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> v1.compiler.infer_types.WireEncodingDecision? {
+  match tm {
+    Absent => none
+    Present { value: m } => v1.compiler.infer_types.declared_module_wire_encoding_in_items(items: m.items, module: m.module, modules: module_nodes, source_indices: source_indices)
+  }
 }
 
-fn emission_wire_context(tm: v1.compiler.infer_items.TypedModule, modules: List<v1.compiler.infer_items.TypedModule>, module_index: ModuleIndex, source_indices: Map<String, v1.std.core.NewlineIndex>) -> EmissionWireContext {
-  let module_name = v1.std.core.authored_name_at(source_indices: source_indices, node: tm.module)
-  let module_nodes = modules |> map(m => m.module)
+fn wire_context_for_module(declaring_module: String, own: v1.compiler.infer_items.TypedModule?, sidecar: v1.compiler.infer_items.TypedModule?, rows: List<v1.compiler.infer_types.DeclaredWireContractRow>, module_nodes: List<v1.std.core.Node>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> EmissionWireContext {
   EmissionWireContext {
-    declaring_module: module_name,
-    rows: closure_wire_contract_rows(modules: modules, source_indices: source_indices),
-    module_encoding: v1.compiler.infer_types.declared_module_wire_encoding_for_module(module_path: module_name, modules: module_nodes, source_indices: source_indices)
+    declaring_module: declaring_module,
+    rows: rows,
+    module_encoding: v1.compiler.infer_types.one_module_wire_encoding(
+      module_path: declaring_module,
+      own: typed_module_wire_encoding(tm: own, module_nodes: module_nodes, source_indices: source_indices),
+      sidecar: typed_module_wire_encoding(tm: sidecar, module_nodes: module_nodes, source_indices: source_indices))
   }
+}
+
+fn emission_wire_context(tm: v1.compiler.infer_items.TypedModule, module_index: ModuleIndex, source_indices: Map<String, v1.std.core.NewlineIndex>) -> EmissionWireContext {
+  let module_name = v1.std.core.authored_name_at(source_indices: source_indices, node: tm.module)
+  wire_context_for_module(
+    declaring_module: module_name,
+    own: Present { value: tm },
+    sidecar: map_get(module_index.by_name, concat(module_name, "_contracts")),
+    rows: module_index.wire_rows,
+    module_nodes: module_index.module_nodes,
+    source_indices: source_indices)
 }
 
 fn rust_serde_policy_for_naming_decision(naming: v1.compiler.infer_types.WireNamingDecision) -> RustEnumWireSerde {
@@ -1841,11 +1846,6 @@ fn wire_policy_internally_tagged(coproduct_name: String, arm_names: List<String>
   if naming_policy.error_message != none {
     naming_policy
   } else {
-    // The tag attribute and the naming attribute are SEPARATE facts of the same declaration, and
-    // both have to reach the emitted enum: an InternallyTaggedObject whose naming is SnakeCase
-    // spells its tag values snake_cased ("user", not "UserMessage"), which is what the Anthropic
-    // and OpenAI message rows declare. Dropping the naming attribute here left the tag values at
-    // their authored spelling for every internally tagged row.
     let tag_attr = concat("#[serde(tag = \"", concat(tag_field, "\")]"))
     let enum_attr =
       if naming_policy.enum_attr == "" {
@@ -1909,7 +1909,7 @@ fn resolve_local_coproduct_wire_policy(coproduct_name: String, arm_names: List<S
   } else {
     let owners = rows |> map(row => concat(row.declared_in as String, concat(" (data ", concat(row.target.decl_name as String, ")")))) |> join(separator: " and ")
     Present {
-      value: rust_serde_error_policy(message: concat("two CoproductWireContract rows name ", concat(wire.declaring_module, concat("::", concat(coproduct_name, concat(" — in ", concat(owners, "; the type cannot pick one"))))))
+      value: rust_serde_error_policy(message: concat("two CoproductWireContract rows name ", concat(wire.declaring_module, concat("::", concat(coproduct_name, concat(" — in ", concat(owners, "; the type cannot pick one")))))))
     }
   }
 }
@@ -1941,14 +1941,6 @@ fn resolve_emission_coproduct_wire_policy(coproduct_name: String, item: v1.std.c
   }
 }
 
-fn emission_wire_context_for_module(declaring_module: String, module_nodes: List<v1.std.core.Node>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> EmissionWireContext {
-  EmissionWireContext {
-    declaring_module: declaring_module,
-    rows: closure_wire_contract_rows_of_nodes(module_nodes: module_nodes, source_indices: source_indices),
-    module_encoding: v1.compiler.infer_types.declared_module_wire_encoding_for_module(module_path: declaring_module, modules: module_nodes, source_indices: source_indices)
-  }
-}
-
 fn module_wire_contract_problem(wire: EmissionWireContext) -> String? {
   let sidecar = concat(wire.declaring_module, "_contracts")
   match wire.rows |> filter(row => row.problem != none
@@ -1959,14 +1951,6 @@ fn module_wire_contract_problem(wire: EmissionWireContext) -> String? {
       Present { value: message } => Present { value: message }
     }
   }
-}
-
-fn coproduct_wire_policy_for_declaration(coproduct_name: String, coproduct: v1.std.core.Node, declaring_module: String, module_nodes: List<v1.std.core.Node>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> RustEnumWireSerde {
-  resolve_emission_coproduct_wire_policy(coproduct_name: coproduct_name, item: coproduct, wire: emission_wire_context_for_module(declaring_module: declaring_module, module_nodes: module_nodes, source_indices: source_indices), source_indices: source_indices)
-}
-
-fn declared_coproduct_wire_policy_for_declaration(coproduct_name: String, coproduct: v1.std.core.Node, declaring_module: String, module_nodes: List<v1.std.core.Node>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> RustEnumWireSerde? {
-  declared_coproduct_wire_policy(coproduct_name: coproduct_name, item: coproduct, wire: emission_wire_context_for_module(declaring_module: declaring_module, module_nodes: module_nodes, source_indices: source_indices), source_indices: source_indices)
 }
 
 fn emit_coproduct_wire_contract_target_validation(row: v1.compiler.infer_types.DeclaredWireContractRow, declaring_module: String, local_coproduct_names: List<String>) -> String {
@@ -2096,7 +2080,7 @@ fn build_data_variant_wire_spellings(modules: List<v1.compiler.infer_items.Typed
       source_indices: si,
       data_items: data_items
     )
-    let wire = emission_wire_context(tm: tm, modules: modules, module_index: module_index, source_indices: si)
+    let wire = emission_wire_context(tm: tm, module_index: module_index, source_indices: si)
     tm.items
       |> filter(item => v1.compiler.emit_core_support.is_type_def_item(item: item) && v1.compiler.infer_types.is_coproduct_type(n: item))
       |> fold(init: acc, f: (item_acc, item) =>
@@ -4439,7 +4423,7 @@ fn emit_module_full(typed_module: v1.compiler.infer_items.TypedModule, registry:
       concat(row.occurrences, from_decl_children))
     |> filter(occurrence => occurrence.applied_argument)
     |> map(occurrence => occurrence.name))
-  let wire = emission_wire_context(tm: typed_module, modules: typed_modules, module_index: module_index, source_indices: scope.type_env.source_indices)
+  let wire = emission_wire_context(tm: typed_module, module_index: module_index, source_indices: scope.type_env.source_indices)
   let item_fragments = typed_module.items
     |> map(item => emit_typed_item(item: item, module_name: v1.compiler.infer_env.authored_name(env: scope.type_env, node: m), registry: registry, scope: scope, shared_types: shared_types, emit_info: emit_info, wire: wire, data_items: scoped_data_items, module_items: v1.std.core.module_items(n: m), imports: module_contract_imports, export_sets: export_sets, typed_modules: typed_modules, module_index: module_index, svc_module_map: svc_module_map))
   let items_str = item_fragments |> join(separator: "\n\n")
@@ -4628,6 +4612,8 @@ type ModuleIndex {
   by_name: Map<String, v1.compiler.infer_items.TypedModule>
   by_filename: Map<String, List<v1.compiler.infer_items.TypedModule>>
   leaf_owner_modules: Map<String, v1.std.core.LeafOwner>
+  module_nodes: List<v1.std.core.Node>
+  wire_rows: List<v1.compiler.infer_types.DeclaredWireContractRow>
 }
 
 fn build_module_index(modules: List<v1.compiler.infer_items.TypedModule>, leaf_owner_modules: Map<String, v1.std.core.LeafOwner>) -> ModuleIndex {
@@ -4647,7 +4633,11 @@ fn build_module_index(modules: List<v1.compiler.infer_items.TypedModule>, leaf_o
       Absent => map_insert(acc, fname, [tm])
     }
   )
-  ModuleIndex { by_name: by_name, by_filename: by_filename, leaf_owner_modules: leaf_owner_modules }
+  let wire_rows = match modules |> first {
+    Absent => []
+    Present { value: tm } => closure_wire_contract_rows(modules: modules, source_indices: tm.type_env.source_indices)
+  }
+  ModuleIndex { by_name: by_name, by_filename: by_filename, leaf_owner_modules: leaf_owner_modules, module_nodes: modules |> map(m => m.module), wire_rows: wire_rows }
 }
 
 fn typed_module_by_name(module_name: String, typed_modules: List<v1.compiler.infer_items.TypedModule>, source_indices: Map<String, v1.std.core.NewlineIndex>, module_index: ModuleIndex) -> v1.compiler.infer_items.TypedModule? {

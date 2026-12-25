@@ -1150,6 +1150,7 @@ mod wire_body_encoding_tests {
                 "w_data_registry_entry",
                 "w_data_renamed_places",
                 "w_fixture_test_result",
+                "w_leaf_map",
             ],
             ExecutionMode::Hermetic,
             None,
@@ -1157,6 +1158,13 @@ mod wire_body_encoding_tests {
         )
         .expect("the wire-body fixture resolves and typechecks");
         ctx
+    }
+
+    fn declared(ctx: &InterpContext, name: &str) -> Rc<Node> {
+        match v1_interpreter::wire_type_candidates(ctx, name).as_slice() {
+            [(_, item)] => item.clone(),
+            other => panic!("one declaration of {name}, got {}", other.len()),
+        }
     }
 
     // WHAT A REST BODY DOES WITH AN ABSENT OPTIONAL FIELD, ESTABLISHED BY EXECUTION RATHER THAN BY
@@ -1296,27 +1304,85 @@ mod wire_body_encoding_tests {
         );
     }
 
-    // THE DECLARATION MUST BE THERE, NOT ASSUMED. A record value whose type declaration is not in
-    // the loaded closure has no wire spelling to look up. The encoder refuses and names the type,
-    // instead of sending the authored field names and hoping the type declares no `from` key --
-    // the silent fallback this piece closes (gunbc.design_argument::fail_closed).
+    // An answer carries its operation's name, which is no type. Sent on where nothing is declared,
+    // it keeps the authored keys.
     #[test]
-    fn a_record_whose_declaration_is_not_in_the_closure_refuses_naming_the_type() {
+    fn a_record_label_that_names_no_loaded_type_keeps_the_authored_keys() {
         let ctx = empty_ctx();
         let value = v1_interpreter::Value::Record {
-            type_name: ctx.sym("WireGcpPolicy"),
+            type_name: ctx.sym("SomeOperation"),
             fields: Rc::new(vec![(
                 ctx.sym("etag"),
                 v1_interpreter::str_value("E".to_string()),
             )]),
         };
-        let err = super::value_to_wire_json(&value, &ctx)
-            .expect_err("an undeclared record type must not be serialized by guesswork");
-        assert!(
-            err.contains("WireGcpPolicy"),
-            "the refusal names the type: {err}"
+        assert_eq!(
+            super::value_to_wire_json(&value, &ctx).expect("encodable"),
+            serde_json::json!({ "etag": "E" })
         );
-        assert!(err.contains("no declaration"), "and says why: {err}");
+    }
+
+    // A declared Map's keys are data, even one spelled like a field of the value type or like the
+    // key type; its values are encoded at the declared value type.
+    #[test]
+    fn a_declared_map_keeps_its_keys_and_types_its_values() {
+        let ctx = fixture_ctx();
+        let value = crate::cli_run::run_named_function(&ctx, "w_leaf_map", &[]).expect("runs");
+        let item = declared(&ctx, "test.fixture.wire_body_encoding_types.WireLeafMap");
+        assert_eq!(
+            super::value_to_wire_json_at(
+                &value,
+                &ctx,
+                v1_interpreter::WirePlace::at_declaration(&item)
+            )
+            .expect("encodable"),
+            serde_json::json!({ "byName": {
+                "String": { "innerValue": "a" },
+                "inner_value": { "innerValue": "b" }
+            } })
+        );
+    }
+
+    // A decoded reply holds a present `T?` as the bare payload and a nested record as a map. Sent
+    // on, both take the declared payload type.
+    #[test]
+    fn a_present_optional_without_its_wrapper_takes_the_payload_type() {
+        let ctx = fixture_ctx();
+        let leaf = |v: &str| {
+            let mut m = im::HashMap::new();
+            m.insert(
+                v1_interpreter::CanonKey::new(v1_interpreter::str_value("inner_value".to_string()))
+                    .expect("a text key"),
+                v1_interpreter::str_value(v.to_string()),
+            );
+            v1_interpreter::map_value(m)
+        };
+        let value = v1_interpreter::Value::Record {
+            type_name: ctx.sym(""),
+            fields: Rc::new(vec![
+                (
+                    ctx.sym("leaves"),
+                    v1_interpreter::list_value(vec![leaf("a")]),
+                ),
+                (ctx.sym("head"), leaf("b")),
+            ]),
+        };
+        let item = declared(
+            &ctx,
+            "test.fixture.wire_body_encoding_types.WireBranchRenamed",
+        );
+        assert_eq!(
+            super::value_to_wire_json_at(
+                &value,
+                &ctx,
+                v1_interpreter::WirePlace::at_declaration(&item)
+            )
+            .expect("encodable"),
+            serde_json::json!({
+                "leafList": [{ "innerValue": "a" }],
+                "theHead": { "innerValue": "b" }
+            })
+        );
     }
 
     // THE FULL PATH IS NOT THE WIRE KEY. `gunbc.auth.gcp_iam_bootstrap` builds
@@ -1348,13 +1414,10 @@ mod wire_body_encoding_tests {
         let ctx = fixture_ctx();
         let value = crate::cli_run::run_named_function(&ctx, "w_context_typed_deny_rule", &[])
             .expect("the fixture function runs");
-        let item = match v1_interpreter::wire_type_declaration(
+        let item = declared(
             &ctx,
             "test.fixture.wire_body_encoding_types.WireDenyPolicyRule",
-        ) {
-            v1_interpreter::WireTypeDeclaration::Found { item, .. } => item,
-            other => panic!("the fixture declares WireDenyPolicyRule, got {other:?}"),
-        };
+        );
         let json = super::value_to_wire_json_at(
             &value,
             &ctx,
@@ -1385,13 +1448,10 @@ mod wire_body_encoding_tests {
         let ctx = fixture_ctx();
         let value = crate::cli_run::run_named_function(&ctx, "w_renamed_places", &[])
             .expect("the fixture function runs");
-        let item = match v1_interpreter::wire_type_declaration(
+        let item = declared(
             &ctx,
             "test.fixture.wire_body_encoding_types.WireBranchRenamed",
-        ) {
-            v1_interpreter::WireTypeDeclaration::Found { item, .. } => item,
-            other => panic!("the fixture declares WireBranchRenamed, got {other:?}"),
-        };
+        );
         assert_eq!(
             super::value_to_wire_json_at(
                 &value,
@@ -1419,13 +1479,10 @@ mod wire_body_encoding_tests {
         let ctx = fixture_ctx();
         let value = crate::cli_run::run_named_function(&ctx, "w_data_registry_entry", &[])
             .expect("the datum is readable");
-        let item = match v1_interpreter::wire_type_declaration(
+        let item = declared(
             &ctx,
             "test.fixture.wire_body_encoding_types.WireRegistryEntry",
-        ) {
-            v1_interpreter::WireTypeDeclaration::Found { item, .. } => item,
-            other => panic!("the fixture declares WireRegistryEntry, got {other:?}"),
-        };
+        );
         assert_eq!(
             super::value_to_wire_json_at(
                 &value,
@@ -1445,13 +1502,10 @@ mod wire_body_encoding_tests {
         let ctx = fixture_ctx();
         let value = crate::cli_run::run_named_function(&ctx, "w_data_renamed_places", &[])
             .expect("the datum is readable");
-        let item = match v1_interpreter::wire_type_declaration(
+        let item = declared(
             &ctx,
             "test.fixture.wire_body_encoding_types.WireBranchRenamed",
-        ) {
-            v1_interpreter::WireTypeDeclaration::Found { item, .. } => item,
-            other => panic!("the fixture declares WireBranchRenamed, got {other:?}"),
-        };
+        );
         assert_eq!(
             super::value_to_wire_json_at(
                 &value,
@@ -20247,29 +20301,42 @@ pub fn collect_rest_transport_operations(
 
 type WireSerializeResult<T> = Result<T, String>;
 
-/// The wire policy a coproduct VALUE is sent under, taken from its DECLARATION: the
-/// `CoproductWireContract` row naming that declaration, else its declaring module's `wire_contract`
-/// — the same resolution `05_emit_rust` applies to the emitted crate, so one row decides both
-/// directions in both executors. A value whose declaration is not loaded, or whose leaf is declared
-/// by two modules, is refused with the type named: defaulting there would send the default form for
-/// a type that declares something else (gunbc.design_argument::fail_closed).
+/// The wire policy of a coproduct value at a place that declares no type: its label decides when it
+/// names one declaration with this arm, or several that all agree. Anything else refuses, naming
+/// the type, because the default form would replace a declared one silently.
 pub fn wire_coproduct_policy_for_value(
     type_name: &str,
+    variant_name: &str,
     ctx: &v1_interpreter::InterpContext,
 ) -> WireSerializeResult<Rc<crate::v1_compiler_emit_rust::RustEnumWireSerde>> {
-    match v1_interpreter::wire_type_declaration(ctx, type_name) {
-        v1_interpreter::WireTypeDeclaration::Found { module, item } => {
-            let leaf = type_name.rsplit('.').next().unwrap_or(type_name);
-            Ok(v1_interpreter::wire_coproduct_policy(ctx, &module, leaf, &item))
-        }
-        v1_interpreter::WireTypeDeclaration::Ambiguous { leaf, modules } => Err(format!(
-            "the coproduct `{leaf}` is declared by more than one module in this closure ({}); its declared wire encoding cannot be applied until the module is named",
-            modules.join(", ")
-        )),
-        v1_interpreter::WireTypeDeclaration::NotFound { written } => Err(format!(
-            "no declaration of `{written}` is loaded, so its declared wire encoding cannot be applied"
-        )),
+    let candidates: Vec<_> = v1_interpreter::wire_type_candidates(ctx, type_name)
+        .into_iter()
+        .filter(|(_, item)| {
+            item.children.iter().any(|arm| {
+                crate::v1_std_core::authored_name_at(ctx.si(), arm.clone()) == variant_name
+            })
+        })
+        .collect();
+    let mut policies = candidates.iter().map(|(module, item)| {
+        let leaf = crate::v1_std_core::authored_name_at(ctx.si(), item.clone());
+        v1_interpreter::wire_coproduct_policy(ctx, module, &leaf, item)
+    });
+    let Some(first) = policies.next() else {
+        return Err(format!(
+            "no declaration of `{type_name}` with the arm `{variant_name}` is loaded, so its declared wire encoding cannot be applied"
+        ));
+    };
+    if policies.all(|other| other == first) {
+        return Ok(first);
     }
+    Err(format!(
+        "the coproduct `{type_name}` is declared by more than one module in this closure ({}), and they declare different wire encodings",
+        candidates
+            .iter()
+            .map(|(module, _)| module.as_str())
+            .collect::<Vec<_>>()
+            .join(", ")
+    ))
 }
 
 fn wire_resolve_sym(ctx: &v1_interpreter::InterpContext, sym: v1_interpreter::Symbol) -> String {
@@ -20283,51 +20350,29 @@ pub fn value_to_wire_json(
     value_to_wire_json_at(val, ctx, v1_interpreter::WirePlace::Undeclared)
 }
 
-/// Encode a value that occupies a PLACE whose declared type is known. THE RULE: the declared type AT
-/// THE PLACE decides the field keys and the coproduct encoding, and it is threaded down through
-/// records, optionals, lists, maps and the payloads of variants; the value's own label decides only
-/// where the place declares nothing. So a program that reads a reply — whose nested records are
-/// anonymous maps, exactly as on main — and sends it on at a declared type gets the keys that
-/// declaration gives them (`issuer_uri` in the map goes out as `issuerUri`), without any value
-/// gaining a label it never had: printing, the portable digest and `__type` in recorded fixtures stay
-/// main's, byte for byte (gunbc.planning.piece.declared_wire_encodings_are_the_encodings_used).
+/// Encode a value at a place whose declared type is known. That type decides the field keys and the
+/// coproduct encodings all the way down; the value's own label decides only where nothing is
+/// declared.
 pub fn value_to_wire_json_at(
     val: &v1_interpreter::Value,
     ctx: &v1_interpreter::InterpContext,
     place: v1_interpreter::WirePlace,
 ) -> WireSerializeResult<serde_json::Value> {
     crate::v1_interpreter::value_depth_guarded(|| {
+        // A present `T?` is a std Optional when a program built it and the bare payload when a
+        // reply was decoded; the place's payload type applies to both.
+        let is_optional = matches!(val, v1_interpreter::Value::Variant { type_name, .. }
+            if wire_resolve_sym(ctx, *type_name) == "Optional");
+        let place = match place.optional_payload(ctx) {
+            Some(payload) if is_optional => payload,
+            Some(payload) => return value_to_wire_json_at(val, ctx, payload),
+            None => place,
+        };
         match val {
             // `T?` is std Optional, whose wire shape is the payload itself: Present encodes its
             // `value`, Absent encodes as null, which a record field omits (proto3 JSON / serde's
             // `Option`). Routing it through the coproduct policy emitted `{"_variant":"Present",
             // "value":...}`, which Google's IAM setIamPolicy refuses at policy.bindings[].condition.
-            v1_interpreter::Value::Variant {
-                type_name,
-                variant_name,
-                fields,
-            } if place.declares_optional(ctx) => {
-                // THE PLACE DECLARES `T?`: the arms of Optional are read from the declaration, not
-                // from the spelling the value happens to carry, and the present value goes on at the
-                // payload type the declaration names. A value that is not an Optional where one is
-                // declared refuses; it is not silently encoded under its own label.
-                match wire_resolve_sym(ctx, *variant_name).as_str() {
-                    "Absent" => Ok(serde_json::Value::Null),
-                    "Present" => match fields
-                        .iter()
-                        .find(|(k, _)| wire_resolve_sym(ctx, *k) == "value")
-                    {
-                        Some((_, v)) => value_to_wire_json_at(v, ctx, place.optional_payload(ctx)),
-                        std::option::Option::None => Err(
-                            "the place declares `T?` but the value carries no `value` field"
-                                .to_string(),
-                        ),
-                    },
-                    other => Err(format!(
-                        "the place declares `T?` while the value carries the arm `{other}`"
-                    )),
-                }
-            }
             v1_interpreter::Value::Variant {
                 type_name,
                 variant_name,
@@ -20339,7 +20384,7 @@ pub fn value_to_wire_json_at(
                         .iter()
                         .find(|(k, _)| wire_resolve_sym(ctx, *k) == "value")
                     {
-                        Some((_, v)) => value_to_wire_json_at(v, ctx, place.optional_payload(ctx)),
+                        Some((_, v)) => value_to_wire_json_at(v, ctx, place),
                         None => Err("Optional.Present carries no `value` field".to_string()),
                     },
                     other => Err(format!("Optional has no variant `{other}`")),
@@ -20405,13 +20450,15 @@ pub fn value_to_wire_json_at(
                         }
                     };
                     let _at = crate::v1_interpreter::claim_json_nesting(0, &format!(".{key}"))?;
-                    // The map's own keys are AUTHORED names (a decoded reply stores them that way,
-                    // as on main); the place's declaration is what turns one into its wire key.
-                    let (field_place, out_key) = match place.field(&key, ctx) {
-                        Some((fp, from_key)) => (fp, from_key.unwrap_or(key)),
-                        std::option::Option::None => (v1_interpreter::WirePlace::Undeclared, key),
+                    // A declared Map's keys are data. Any other map is a record a reply was decoded
+                    // into, so its keys are the authored names of the place's fields.
+                    let (value_place, out_key) = match place.map_value(ctx) {
+                        Some(value_place) => (value_place, key),
+                        None => place
+                            .field(&key, ctx)
+                            .unwrap_or((v1_interpreter::WirePlace::Undeclared, key)),
                     };
-                    obj.insert(out_key, value_to_wire_json_at(v, ctx, field_place)?);
+                    obj.insert(out_key, value_to_wire_json_at(v, ctx, value_place)?);
                 }
                 Ok(serde_json::Value::Object(obj))
             }
@@ -20425,15 +20472,9 @@ pub fn value_to_wire_json_at(
                         &format!(".{}", wire_resolve_sym(ctx, *k)),
                     )?;
                     let authored = wire_resolve_sym(ctx, *k);
-                    // THE DECLARATION AT THE PLACE OWNS THE KEY: `from` renames it, and where the
-                    // place declares the field without renaming it, the name written at the place IS
-                    // the key -- the value's label gets no vote, so a value mislabelled with another
-                    // type's name cannot bring that type's renames. Only a field the place does not
-                    // name at all falls to the label route, where a label naming two modules refuses
-                    // naming both and one naming none refuses (record_field_wire_key).
                     let (field_place, key) = match place.field(&authored, ctx) {
-                        Some((fp, from_key)) => (fp, from_key.unwrap_or_else(|| authored.clone())),
-                        std::option::Option::None => (
+                        Some(declared) => declared,
+                        None => (
                             v1_interpreter::WirePlace::Undeclared,
                             v1_interpreter::record_field_wire_key(ctx, &record_type, &authored)
                                 .map_err(|reason| {
@@ -20471,16 +20512,13 @@ fn serialize_variant_to_wire_json(
         data_path_wire_variant_tag, policy_is_string_variant, policy_is_untagged,
         policy_serde_tag_field,
     };
-    // The ENCODING comes from the declaration at the place when the place declares one, and from the
-    // value's label otherwise; a label naming two modules refuses naming both, and one naming none
-    // refuses, so a coproduct is never sent under a guess (wire_coproduct_policy_for_value).
     let (policy, spelled) = match place.declaration(ctx) {
         Some((module, leaf, item)) => (
             v1_interpreter::wire_coproduct_policy(ctx, &module, &leaf, &item),
             format!("{module}.{leaf}"),
         ),
         std::option::Option::None => (
-            wire_coproduct_policy_for_value(type_name, ctx)?,
+            wire_coproduct_policy_for_value(type_name, variant_name, ctx)?,
             type_name.to_string(),
         ),
     };
@@ -20517,10 +20555,7 @@ fn serialize_variant_to_wire_json(
             }
             let name = wire_resolve_sym(ctx, *k);
             let _at = crate::v1_interpreter::claim_json_nesting(0, &format!(".{name}"))?;
-            let (field_place, out_key) = match place.arm_field(variant_name, &name, ctx) {
-                Some((fp, from_key)) => (fp, from_key.unwrap_or(name)),
-                std::option::Option::None => (v1_interpreter::WirePlace::Undeclared, name),
-            };
+            let (field_place, out_key) = place.arm_field(variant_name, &name, ctx);
             obj.insert(out_key, value_to_wire_json_at(v, ctx, field_place)?);
         }
         return Ok(serde_json::Value::Object(obj));
@@ -20538,10 +20573,7 @@ fn serialize_variant_to_wire_json(
         }
         let name = wire_resolve_sym(ctx, *k);
         let _at = crate::v1_interpreter::claim_json_nesting(0, &format!(".{name}"))?;
-        let (field_place, out_key) = match place.arm_field(variant_name, &name, ctx) {
-            Some((fp, from_key)) => (fp, from_key.unwrap_or(name)),
-            std::option::Option::None => (v1_interpreter::WirePlace::Undeclared, name),
-        };
+        let (field_place, out_key) = place.arm_field(variant_name, &name, ctx);
         obj.insert(out_key, value_to_wire_json_at(v, ctx, field_place)?);
     }
     Ok(serde_json::Value::Object(obj))
@@ -20557,10 +20589,7 @@ fn serialize_untagged_variant(
         .iter()
         .filter(|(_, v)| !matches!(v, v1_interpreter::Value::Null))
         .map(|(k, v)| {
-            let field_place = place
-                .arm_field(variant_name, &wire_resolve_sym(ctx, *k), ctx)
-                .map(|(fp, _)| fp)
-                .unwrap_or(v1_interpreter::WirePlace::Undeclared);
+            let (field_place, _) = place.arm_field(variant_name, &wire_resolve_sym(ctx, *k), ctx);
             value_to_wire_json_at(v, ctx, field_place)
         })
         .collect::<Result<Vec<_>, _>>()?;
@@ -20576,10 +20605,7 @@ fn serialize_untagged_variant(
                 }
                 let name = wire_resolve_sym(ctx, *k);
                 let _at = crate::v1_interpreter::claim_json_nesting(0, &format!(".{name}"))?;
-                let (field_place, out_key) = match place.arm_field(variant_name, &name, ctx) {
-                    Some((fp, from_key)) => (fp, from_key.unwrap_or(name)),
-                    std::option::Option::None => (v1_interpreter::WirePlace::Undeclared, name),
-                };
+                let (field_place, out_key) = place.arm_field(variant_name, &name, ctx);
                 obj.insert(out_key, value_to_wire_json_at(v, ctx, field_place)?);
             }
             Ok(serde_json::Value::Object(obj))

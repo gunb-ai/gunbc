@@ -2251,45 +2251,30 @@ fn declared_module_wire_encoding(
   }
 }
 
-fn declared_module_wire_encoding_in_node(
+fn declared_module_wire_encoding_in_items(
+  items: List<v1.std.core.Node>,
   module: v1.std.core.Node,
   modules: List<v1.std.core.Node>,
   source_indices: Map<String, v1.std.core.NewlineIndex>,
 ) -> WireEncodingDecision? {
-  v1.std.core.module_items(n: module) |> flat_map(item => match declared_module_wire_encoding(
+  items |> flat_map(item => match declared_module_wire_encoding(
     item: item,
     current_module: module,
     modules: modules,
     source_indices: source_indices) {
     Absent => []
     Present { value: encoding } => [encoding]
-  }) |> first {
-    Absent => none
-    Present { value: encoding } => Present { value: encoding }
-  }
+  }) |> first
 }
 
-fn declared_module_wire_encoding_for_module(
-  module_path: String,
-  modules: List<v1.std.core.Node>,
-  source_indices: Map<String, v1.std.core.NewlineIndex>,
-) -> WireEncodingDecision? {
-  let own = match wire_module_node(modules: modules, module_path: module_path, source_indices: source_indices) {
-    Absent => none
-    Present { value: module } => declared_module_wire_encoding_in_node(module: module, modules: modules, source_indices: source_indices)
-  }
-  let sidecar_path = concat(module_path, "_contracts")
-  let sidecar = match wire_module_node(modules: modules, module_path: sidecar_path, source_indices: source_indices) {
-    Absent => none
-    Present { value: module } => declared_module_wire_encoding_in_node(module: module, modules: modules, source_indices: source_indices)
-  }
+fn one_module_wire_encoding(module_path: String, own: WireEncodingDecision?, sidecar: WireEncodingDecision?) -> WireEncodingDecision? {
   match own {
     Absent => sidecar
-    Present { value: own_encoding } => match sidecar {
-      Absent => Present { value: own_encoding }
+    Present { value: _ } => match sidecar {
+      Absent => own
       Present { value: _ } => Present {
         value: EncodingRefused {
-          message: concat("the module ", concat(module_path, concat(" and its sidecar ", concat(sidecar_path, " both declare a module-wide wire_contract; the type cannot pick one")))),
+          message: concat("the module ", concat(module_path, concat(" and its sidecar ", concat(module_path, "_contracts both declare a module-wide wire_contract; the type cannot pick one"))))
         }
       }
     }
