@@ -674,6 +674,7 @@ fn close_over_layout(
                 None => read(name),
             },
             custom_owners,
+            frontend,
             selection,
         )?;
         if first {
@@ -1526,6 +1527,7 @@ fn demanded_module_names(
     known: &HashSet<String>,
     read: LayoutRead,
     custom_owners: &std::collections::HashMap<String, String>,
+    frontend: &mut BatchFrontend,
     selection: &DeclarationSelection,
 ) -> Result<(ModuleRequests, Vec<String>), ResolveFailure> {
     let whole = selection.whole;
@@ -1536,10 +1538,7 @@ fn demanded_module_names(
         .map(|(dot, _)| &self_module[..dot])
         .collect();
     for ancestor in &ancestors {
-        let target = names.entry(ancestor.to_string()).or_default();
-        if whole {
-            target.whole = true;
-        }
+        names.entry(ancestor.to_string()).or_default();
     }
     let refs = match parsed.references(self_module, known) {
         Ok(refs) => refs,
@@ -1562,37 +1561,25 @@ fn demanded_module_names(
             ReadInterpreterService { owner, service } => {
                 let target = names.entry(owner.clone()).or_default();
                 target.implicit = true;
-                target.whole = whole;
                 target.members.insert(service.clone());
             }
             ReadContractModule { home } => {
                 if holds(home) {
                     let target = names.entry(home.clone()).or_default();
                     target.implicit = true;
-                    target.whole = whole;
                 }
             }
         }
     }
-    if whole {
-        for import in &refs.imports {
-            names.entry(import.clone()).or_default().whole = true;
-        }
-        for name in super::qualified_reference_module_paths(&refs, holds) {
-            names.entry(name).or_default().whole = true;
-        }
-        return Ok((names, refs.imports.clone()));
-    }
-
     let mut wildcards = Vec::new();
-    let mut imported = HashSet::new();
+    let mut source_bindings = HashSet::new();
     for import in crate::v1_std_core::module_imports(tree.clone()).iter() {
         let target = names.entry(import.name.clone()).or_default();
         if crate::v1_std_core::import_is_all(import.clone()) {
             wildcards.push(import.name.clone());
         } else {
             let members = crate::v1_std_core::import_specific_names_at(import.clone(), si.clone());
-            imported.extend(members.iter().cloned());
+            source_bindings.extend(members.iter().cloned());
             target.members.extend(members.iter().cloned());
         }
     }
@@ -1603,114 +1590,154 @@ fn demanded_module_names(
         .chain(refs.positions.undotted.iter())
         .cloned()
         .collect();
-    references.extend(
-        refs.positions
-            .free_chains
-            .iter()
-            .map(|chain| chain.join(".")),
-    );
-    let module_node = original.tree().map_err(ResolveFailure::Diagnostics)?;
-    let free_positions: Rc<im::Vector<i64>> =
-        Rc::new(refs.positions.free_variables.iter().copied().collect());
-    let service_owner = |file: &str, position: i64| {
-        let owner = match custom_owners.get(file) {
-            Some(name) => read(name)?
-                .filter(|source| source.path == file)
-                .map(|_| name.clone()),
-            None => super::source_layout_lookup::module_at_path(file),
+    if !whole {
+        references.extend(
+            refs.positions
+                .free_chains
+                .iter()
+                .map(|chain| chain.join(".")),
+        );
+        let module_node = original.tree().map_err(ResolveFailure::Diagnostics)?;
+        let free_positions: Rc<im::Vector<i64>> =
+            Rc::new(refs.positions.free_variables.iter().copied().collect());
+        let service_owner = |file: &str, position: i64| {
+            let owner = match custom_owners.get(file) {
+                Some(name) => read(name)?
+                    .filter(|source| source.path == file)
+                    .map(|_| name.clone()),
+                None => super::source_layout_lookup::module_at_path(file),
+            };
+            owner.ok_or_else(|| {
+                let location = crate::v1_std_core::byte_to_line_col(parsed.lines.clone(), position);
+                ResolveFailure::Diagnostics(format!(
+                    "{}:{}:{}: error: operation reference path '{file}' is outside the source layout",
+                    parsed.lines.file, location.line, location.col
+                ))
+            })
         };
-        owner.ok_or_else(|| {
-            let location = crate::v1_std_core::byte_to_line_col(parsed.lines.clone(), position);
-            ResolveFailure::Diagnostics(format!(
-                "{}:{}:{}: error: operation reference path '{file}' is outside the source layout",
-                parsed.lines.file, location.line, location.col
-            ))
-        })
-    };
-    for item in tree.children.iter() {
-        use v1_compiler_infer::AcquisitionRead::*;
-        if item.module_item_kind
-            == crate::v1_std_core::ParsedModuleItemKind::ModuleItemTypeDeclaration
-        {
-            for edge in v1_compiler_infer::realization_row_edges(
-                module_node.clone(),
+        for item in tree.children.iter() {
+            use v1_compiler_infer::AcquisitionRead::*;
+            if item.module_item_kind
+                == crate::v1_std_core::ParsedModuleItemKind::ModuleItemTypeDeclaration
+            {
+                for edge in v1_compiler_infer::realization_row_edges(
+                    module_node.clone(),
+                    item.clone(),
+                    si.clone(),
+                )
+                .iter()
+                {
+                    if edge.reader == "alias_rhs_expansion"
+                        || edge.reader == "where_refinement_chain"
+                    {
+                        references.insert(edge.name.clone());
+                    }
+                }
+            }
+            for dependency in v1_compiler_infer::acquisition_implicit_reads(
+                self_module.to_owned(),
                 item.clone(),
+                module_node.clone(),
+                free_positions.clone(),
                 si.clone(),
             )
             .iter()
             {
-                if edge.reader == "alias_rhs_expansion" || edge.reader == "where_refinement_chain" {
-                    references.insert(edge.name.clone());
-                }
-            }
-        }
-        for dependency in v1_compiler_infer::acquisition_implicit_reads(
-            self_module.to_owned(),
-            item.clone(),
-            module_node.clone(),
-            free_positions.clone(),
-            si.clone(),
-        )
-        .iter()
-        {
-            match dependency.as_ref() {
-                ReadBinding { spelling } => {
-                    references.insert(spelling.clone());
-                }
-                ReadDeclaration { owner, member } => {
-                    names
-                        .entry(owner.clone())
-                        .or_default()
-                        .members
-                        .insert(member.clone());
-                }
-                ReadServiceAt {
-                    file,
-                    service,
-                    position,
-                } => {
-                    let owner = service_owner(file, *position)?;
-                    let target = names.entry(owner).or_default();
-                    if let Some(name) = service {
-                        target.queried_services.insert(name.clone());
-                        target.members.insert(name.clone());
-                    } else {
-                        target.service_catalog = true;
+                match dependency.as_ref() {
+                    ReadBinding { spelling } => {
+                        references.insert(spelling.clone());
+                    }
+                    ReadDeclaration { owner, member } => {
+                        names
+                            .entry(owner.clone())
+                            .or_default()
+                            .members
+                            .insert(member.clone());
+                    }
+                    ReadServiceAt {
+                        file,
+                        service,
+                        position,
+                    } => {
+                        let owner = service_owner(file, *position)?;
+                        let target = names.entry(owner).or_default();
+                        if let Some(name) = service {
+                            target.queried_services.insert(name.clone());
+                            target.members.insert(name.clone());
+                        } else {
+                            target.service_catalog = true;
+                        }
                     }
                 }
             }
         }
     }
-    let kernels = crate::std_kernel_spelling::kernel_spelling_rows();
     let builtins = crate::v1_compiler_infer_method::builtin_function_registry();
     for callee in &refs.positions.callees {
-        if !selection.declared.contains(callee) && !imported.contains(callee) {
-            if let Some(signature) = builtins.get(callee) {
-                request_builtin_result(&mut names, &signature.returns);
+        if let Some(signature) = builtins.get(callee) {
+            request_builtin_result(&mut names, &signature.returns);
+        }
+    }
+    let declared = if whole {
+        &refs.module_declared
+    } else {
+        &selection.declared
+    };
+    let kernels = crate::std_kernel_spelling::kernel_spelling_rows();
+    for home in ancestors
+        .iter()
+        .copied()
+        .chain(wildcards.iter().map(String::as_str))
+    {
+        let Some(source) = read(home)? else { continue };
+        let provider = frontend
+            .parse(&source)
+            .tree()
+            .map_err(ResolveFailure::Diagnostics)?;
+        for name in super::collect_module_decl_names(&provider) {
+            if !declared.contains(&name)
+                && references.contains(&name)
+                && kernels.iter().any(|row| row.spelling == name)
+            {
+                names
+                    .entry(home.to_owned())
+                    .or_default()
+                    .members
+                    .insert(name.clone());
+                source_bindings.insert(name);
             }
         }
     }
-    for spelling in references {
-        if spelling.is_empty() {
+    for row in kernels.iter() {
+        let spelling = &row.spelling;
+        if !references.remove(spelling) {
             continue;
         }
-        if let Some(row) = kernels.iter().find(|row| row.spelling == spelling) {
-            if selection.declared.contains(&spelling) {
-                names
-                    .entry(self_module.to_owned())
-                    .or_default()
-                    .members
-                    .insert(spelling);
-            } else if !imported.contains(&spelling) {
-                for declaration in row.declarations.iter() {
-                    let target = names.entry(declaration.module_path.clone()).or_default();
-                    target.implicit = true;
-                    target.members.insert(declaration.decl_name.clone());
-                }
+        if declared.contains(spelling) {
+            names
+                .entry(self_module.to_owned())
+                .or_default()
+                .members
+                .insert(spelling.clone());
+        } else if !source_bindings.contains(spelling) {
+            for declaration in row.declarations.iter() {
+                let target = names.entry(declaration.module_path.clone()).or_default();
+                target.implicit = true;
+                target.members.insert(declaration.decl_name.clone());
             }
-            continue;
         }
-        if super::is_substrate_vocabulary(&spelling) {
+    }
+    if whole {
+        for name in super::qualified_reference_module_paths(&refs, holds) {
+            names.entry(name).or_default();
+        }
+        for target in names.values_mut() {
+            target.whole = true;
+        }
+        return Ok((names, refs.imports.clone()));
+    }
+    for spelling in references {
+        if spelling.is_empty() || super::is_substrate_vocabulary(&spelling) {
             continue;
         }
         let root = spelling.split('.').next().unwrap();
@@ -3143,6 +3170,235 @@ mod tests {
     }
 
     #[test]
+    fn selected_casts_and_builtin_results_keep_their_runtime_types() {
+        let mut failures = Vec::new();
+        for (expression, expected) in [
+            (r#""abc" as Secret"#, "abc"),
+            (r#"std.types.secret_of_text(text: "abc")"#, "abc"),
+            (r#""abc" as qp.alias.Inner"#, "abc"),
+            (r#""abc" as std.types.Secret"#, "abc"),
+            (r#""abc" as Token"#, "abc"),
+            (r#""abc" as qp.alias.Outer"#, "abc"),
+            (
+                r#"to_string(count(std.bytes.utf8_encode_bytes(s: "abc")))"#,
+                "3",
+            ),
+        ] {
+            let (dir, root, entry) = qualified_fixture("consumer", &format!(
+                "type Token nominal_opaque = String\nfn main() -> Bool {{ (({expression}) as String) == \"{expected}\" }}\nfn other() -> std.types.Secret {{ \"x\" as std.types.Secret }}\nfn keep(n: std.nat.Nat) -> std.nat.Nat {{ n }}\n"
+            ));
+            fs::write(
+                dir.join("qp/alias.dag"),
+                "module qp.alias\ntype Inner = Secret\ntype Outer = qp.mid.Mid\n",
+            )
+            .unwrap();
+            fs::write(
+                dir.join("qp/mid.dag"),
+                "module qp.mid\ntype Mid nominal_opaque = String\n",
+            )
+            .unwrap();
+            let roots = [root, "dag".to_owned()];
+            for names in [&["main"][..], &["main", "other", "keep"][..], &[][..]] {
+                let session =
+                    DemandAcquisition::for_entry(&roots, CustomRootDuplicate::Refuse).unwrap();
+                let result = session.resolve_path(&entry, names);
+                let outcome = match result {
+                    Ok(r) => main_value(&r.graph, r.source_indices),
+                    Err(error) => error.message().to_string(),
+                };
+                if outcome != "Bool(true)" {
+                    failures.push(format!("{expression} {names:?}: {outcome}"));
+                }
+            }
+            fs::remove_dir_all(dir).unwrap();
+        }
+        assert!(failures.is_empty(), "{}", failures.join("\n"));
+    }
+
+    #[test]
+    fn kernel_spelling_does_not_displace_a_source_binding() {
+        let decl = "type Secret nominal_opaque = String\n";
+        for (prefix, owner) in [
+            (decl, "qp.consumer"),
+            ("import qp.other { Secret }\n", "qp.other"),
+            ("import qp.other\n", "qp.other"),
+            ("import qp.unrelated\n", "std.types"),
+        ] {
+            let (dir, root, entry) = qualified_fixture(
+                "consumer",
+                &format!("{prefix}fn main() -> Bool {{ let t = \"abc\" as Secret\n (t as String) == \"abc\" }}\n"),
+            );
+            fs::write(dir.join("qp/other.dag"), format!("module qp.other\n{decl}")).unwrap();
+            fs::write(
+                dir.join("qp/unrelated.dag"),
+                "module qp.unrelated\ntype Other\n",
+            )
+            .unwrap();
+            let roots = [root, "dag".to_owned()];
+            let session =
+                DemandAcquisition::for_entry(&roots, CustomRootDuplicate::Refuse).unwrap();
+            let program = session
+                .resolve_path(&entry, &["main"])
+                .unwrap_or_else(|e| panic!("{prefix}: {}", e.message()));
+            let owners = program
+                .graph
+                .modules
+                .iter()
+                .filter(|m| m.items.iter().any(|item| item.name == "Secret"))
+                .map(|m| m.type_env.module_path.as_str())
+                .collect::<Vec<_>>();
+            assert_eq!(owners, [owner], "{prefix}");
+            assert_eq!(
+                main_value(&program.graph, program.source_indices),
+                "Bool(true)"
+            );
+            fs::remove_dir_all(dir).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_selected_helper_keeps_record_wire_keys_inside_a_list() {
+        use crate::v1_interpreter::{evaluate_entry, ExecutionMode};
+        let (dir, root, entry) = qualified_fixture("consumer",
+            "type Packet { state: List<qp.other.Rec> }\nfn main() -> Packet { Packet { state: [qp.other.sample()] } }\nfn sibling() -> Bool { true }\n");
+        fs::write(dir.join("qp/other.dag"),
+            "module qp.other\ntype Rec { inner_name: String from \"renamed\" }\nfn sample() -> Rec { Rec { inner_name: \"x\" } }\n").unwrap();
+        for names in [&["main"][..], &["main", "sibling"][..], &[][..]] {
+            let session = DemandAcquisition::for_entry(
+                std::slice::from_ref(&root),
+                CustomRootDuplicate::Refuse,
+            )
+            .unwrap();
+            let r = session
+                .resolve_path(&entry, names)
+                .unwrap_or_else(|e| panic!("{names:?}: {}", e.message()));
+            let ctx = crate::cli_run::make_eval_context(
+                &r.graph,
+                r.source_indices,
+                ExecutionMode::Hermetic,
+            );
+            let value = evaluate_entry(&ctx, "qp.consumer.main", &[]).unwrap();
+            let json = crate::cli_run::value_to_wire_json(&value, &ctx).unwrap();
+            assert_eq!(
+                json,
+                serde_json::json!({"state":[{"renamed":"x"}]}),
+                "{names:?}"
+            );
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn selected_references_acquire_the_declarations_in_both_registries() {
+        let mut cases = Vec::new();
+        for row in crate::std_kernel_spelling::kernel_spelling_rows().iter() {
+            let targets = row
+                .declarations
+                .iter()
+                .map(|d| (d.module_path.clone(), d.decl_name.clone()))
+                .collect::<Vec<_>>();
+            cases.push((
+                format!("fn main(value: {}) -> Bool {{ true }}", row.spelling),
+                targets.clone(),
+            ));
+            cases.push((
+                format!(
+                    "fn main() -> Bool {{ let v = 1 as {}\n true }}",
+                    row.spelling
+                ),
+                targets,
+            ));
+        }
+        for (name, signature) in crate::v1_compiler_infer_method::builtin_function_registry().iter()
+        {
+            let mut targets = Vec::new();
+            let mut pending = vec![signature.returns.clone()];
+            while let Some(node) = pending.pop() {
+                if let Some((owner, member)) = node.name.rsplit_once('.') {
+                    targets.push((owner.to_owned(), member.to_owned()));
+                }
+                pending.extend(node.children.iter().cloned());
+            }
+            if !targets.is_empty() {
+                cases.push((
+                    format!("fn main() -> Bool {{ let v = {name}()\n true }}"),
+                    targets,
+                ));
+            }
+        }
+        let (dir, root, entry) = qualified_fixture("registry", "");
+        let mut roots = governed_roots();
+        roots.push(root);
+        let session = DemandAcquisition::for_entry(&roots, CustomRootDuplicate::Refuse).unwrap();
+        for (body, targets) in cases {
+            let source = Rc::new(crate::v1_compiler_compile::SourceFile {
+                path: entry.clone(),
+                content: format!("module qp.registry\n{body}\n"),
+            });
+            let owner = "qp.registry";
+            let request =
+                super::DeclarationRoots::from([(owner.to_owned(), ["main".to_owned()].into())]);
+            let index = session
+                .index_for_request(owner, &source, &[], Some(&request))
+                .unwrap_or_else(|cause| panic!("{body}: {}", cause.into_message()));
+            for (module, member) in targets {
+                assert!(
+                    index.acquired_syntax.values().any(|parsed| {
+                        let tree = parsed.tree().unwrap();
+                        tree.name == module
+                            && crate::cli_run::collect_module_decl_names(&tree).contains(&member)
+                    }),
+                    "{body} must acquire {module}::{member}"
+                );
+            }
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn source_functions_shadow_kernel_names_and_types_do_not_hide_builtin_results() {
+        use crate::v1_interpreter::{evaluate_entry, ExecutionMode, Value};
+        let custom = r#"fn discriminant(v: Bool) -> String { "custom" }"#;
+        let call = "discriminant(v: true)";
+        let count = r#"to_string(count(std.bytes.utf8_encode_bytes(s: "abc")))"#;
+        let ty = "type count { flag: Bool }";
+        for (prefix, module, decl, expr, expected) in [
+            ("import qp.other", "qp.other", custom, call, "custom"),
+            ("", "qp", custom, call, "custom"),
+            (ty, "qp.other", "", count, "3"),
+            ("import qp.other { count }", "qp.other", ty, count, "3"),
+        ] {
+            let (dir, root, entry) = qualified_fixture(
+                "consumer",
+                &format!("{prefix}\nfn main() -> String {{ {expr} }}\n"),
+            );
+            if !decl.is_empty() {
+                let file = dir.join(format!("{}.dag", module.replace('.', "/")));
+                fs::write(file, format!("module {module}\n{decl}\n")).unwrap();
+            }
+            let roots = [root, "dag".to_owned()];
+            for names in [&["main"][..], &[][..]] {
+                let session =
+                    DemandAcquisition::for_entry(&roots, CustomRootDuplicate::Refuse).unwrap();
+                let resolved = session
+                    .resolve_path(&entry, names)
+                    .unwrap_or_else(|e| panic!("{prefix} {expr} {names:?}: {}", e.message()));
+                let ctx = crate::cli_run::make_eval_context(
+                    &resolved.graph,
+                    resolved.source_indices,
+                    ExecutionMode::Hermetic,
+                );
+                let answer = evaluate_entry(&ctx, "qp.consumer.main", &[]);
+                assert!(
+                    matches!(&answer, Ok(Value::Str(value)) if value.as_str()==expected),
+                    "{prefix} {expr} {names:?}: {answer:?}"
+                );
+            }
+            fs::remove_dir_all(dir).unwrap();
+        }
+    }
+
+    #[test]
     fn selected_and_full_graphs_evaluate_the_same_reached_declarations() {
         let (dir, root, entry) = qualified_fixture(
             "consumer",
@@ -4132,7 +4388,7 @@ data event_wire: CoproductWireContract = {{
                 false,
             ),
         ] {
-            let (dir,root,entry) = qualified_fixture("consumer", &format!(
+            let (dir, root, entry) = qualified_fixture("consumer", &format!(
                 "data computed_path: String = {path}\ndata computed_service: String = \"shell.Move\"\nfn main() -> Bool {{ test.fixture.demanded_scope.frame_operation_reference.admitted(bindings: [std.operation_argv.OperationRef {{ path: computed_path, service: {service}, operation: \"File\" }}]) }}\nfn sibling() -> Bool {{ test.fixture.demanded_scope.frame_operation_reference.a_literal_reference_is_admitted() }}\n"
             ));
             let mut roots = governed_roots();
@@ -5294,7 +5550,7 @@ data event_wire: CoproductWireContract = {{
             "v2.std.node.node_occurrence(node: a) == v2.std.node.node_occurrence(node: b)",
             "v2.std.diagnostic.node_locus(node: a) == v2.std.diagnostic.node_locus(node: b)",
         ] {
-            let (dir,root,entry) = qualified_fixture("consumer",&format!(
+            let (dir, root, entry) = qualified_fixture("consumer",&format!(
                 "fn main() -> Bool {{\n  let a = v2.std.node.host_text_type_node()\n  let b = v2.std.node.host_text_type_node()\n  {comparison}\n}}\n"
             ));
             let mut roots = governed_roots();
