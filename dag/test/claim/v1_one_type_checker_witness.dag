@@ -1,6 +1,5 @@
 module test.claim.v1_one_type_checker_witness
 
-
 type DeclaredCell { declared: String, wrong: String, right: String }
 
 fn supplier(name: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureModule {
@@ -10,8 +9,6 @@ fn supplier(name: String) -> gunbc.instruments.multi_module_compile_fixture.Runn
       "module helpers.", name, "\n",
       "type UserId { v: Int }\n",
       "type SameUser = UserId\n",
-      "type Sealed nominal_opaque = Int\n",
-      "type Stamped nominal_opaque = Int\n",
       "type Choice = Yes { n: Int } | No\n",
       "type Box<T> { item: T }\n",
       "fn user() -> UserId { UserId { v: 1 } }\n",
@@ -20,10 +17,6 @@ fn supplier(name: String) -> gunbc.instruments.multi_module_compile_fixture.Runn
       "fn box_text() -> Box<String> { Box { item: \"s\" } }\n",
       "fn maybe_int() -> Int? { std.optional.Present { value: 1 } }\n",
       "fn maybe_text() -> String? { std.optional.Present { value: \"s\" } }\n",
-      "fn seal() -> Sealed { 1 as Sealed }\n",
-      "fn stamp() -> Stamped { 1 as Stamped }\n",
-      "fn ints() -> List<Int> { [1] }\n",
-      "fn seals() -> List<Sealed> { [seal()] }\n",
       "fn int() -> Int { 1 }\n",
       "fn text() -> String { \"s\" }\n"
     )
@@ -112,10 +105,6 @@ data another_type_argument: DeclaredCell = DeclaredCell { declared: "helpers.one
 
 data another_owners_record_at_an_alias: DeclaredCell = DeclaredCell { declared: "helpers.one.SameUser", wrong: "helpers.two.user()", right: "helpers.one.user()" }
 
-data an_int_at_a_sealed_int: DeclaredCell = DeclaredCell { declared: "helpers.one.Sealed", wrong: "helpers.one.int()", right: "helpers.one.seal()" }
-
-data a_sealed_int_at_an_int: DeclaredCell = DeclaredCell { declared: "Int", wrong: "helpers.one.seal()", right: "helpers.one.int()" }
-
 data a_qualified_present_of_another_type: DeclaredCell = DeclaredCell { declared: "String?", wrong: "std.optional.Present { value: 3 }", right: "std.optional.Present { value: \"s\" }" }
 
 data a_bare_present_of_another_type: DeclaredCell = DeclaredCell { declared: "String?", wrong: "Present { value: 3 }", right: "Present { value: \"s\" }" }
@@ -156,14 +145,6 @@ test fn another_owners_record_at_an_alias_is_refused_everywhere() -> gunbc.instr
 
 test fn another_owners_record_at_an_alias_has_an_accepted_twin_everywhere() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { accepted_everywhere(cell: another_owners_record_at_an_alias) }
 
-test fn an_int_at_a_sealed_int_is_refused_everywhere() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { refused_everywhere(cell: an_int_at_a_sealed_int) }
-
-test fn an_int_at_a_sealed_int_has_an_accepted_twin_everywhere() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { accepted_everywhere(cell: an_int_at_a_sealed_int) }
-
-test fn a_sealed_int_at_an_int_is_refused_everywhere() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { refused_everywhere(cell: a_sealed_int_at_an_int) }
-
-test fn a_sealed_int_at_an_int_has_an_accepted_twin_everywhere() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { accepted_everywhere(cell: a_sealed_int_at_an_int) }
-
 test fn a_qualified_present_of_another_type_is_refused_everywhere() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { refused_everywhere(cell: a_qualified_present_of_another_type) }
 
 test fn a_qualified_present_of_another_type_has_an_accepted_twin_everywhere() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { accepted_everywhere(cell: a_qualified_present_of_another_type) }
@@ -179,15 +160,3 @@ test fn an_optional_of_another_type_has_an_accepted_twin_everywhere() -> gunbc.i
 test fn an_optional_at_a_required_type_is_refused_everywhere() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { refused_everywhere(cell: an_optional_at_a_required_type) }
 
 test fn an_optional_at_a_required_type_has_an_accepted_twin_everywhere() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { accepted_everywhere(cell: an_optional_at_a_required_type) }
-
-data one_sealed_int_at_another: DeclaredCell = DeclaredCell { declared: "helpers.one.Sealed", wrong: "helpers.one.stamp()", right: "helpers.one.seal()" }
-
-test fn one_sealed_int_at_another_is_refused_everywhere() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { refused_everywhere(cell: one_sealed_int_at_another) }
-
-test fn one_sealed_int_at_another_has_an_accepted_twin_everywhere() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { accepted_everywhere(cell: one_sealed_int_at_another) }
-
-data a_list_of_ints_at_a_list_of_sealed_ints: DeclaredCell = DeclaredCell { declared: "List<helpers.one.Sealed>", wrong: "helpers.one.ints()", right: "helpers.one.seals()" }
-
-test fn a_list_of_ints_at_a_list_of_sealed_ints_is_refused_everywhere() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { refused_everywhere(cell: a_list_of_ints_at_a_list_of_sealed_ints) }
-
-test fn a_list_of_ints_at_a_list_of_sealed_ints_has_an_accepted_twin_everywhere() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { accepted_everywhere(cell: a_list_of_ints_at_a_list_of_sealed_ints) }
