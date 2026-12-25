@@ -25,13 +25,13 @@ fn reference_qn_from_import_decl_strict(node: v2.std.node.Node, module_root: v2.
     root: node,
     emitted: ^dag_surface_qualified_name
   ) {
-    ParseSubtreeAbsent =>
+    v2.extdeps.languages.dag.ParseSubtreeAbsent =>
       match v2.std.node_query.find_labeled_child(root: node, label: v2.extdeps.languages.dag.dag_surface_edge_label(edge: ^dag_surface_import_decl_qualified_name)) {
         v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
         v2.std.diagnostic.Accepted { value: qn_node, diagnostics: _ } =>
           v2.std.qualified_name.qualified_name_from_node(root: qn_node)
       }
-    ParseSubtreeFound { captured: qn_capture } =>
+    v2.extdeps.languages.dag.ParseSubtreeFound { captured: qn_capture } =>
       match v2.extdeps.languages.dag.parse_qualified_name_segments_from_capture(qn_capture: qn_capture, root: module_root) {
         v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
         v2.std.diagnostic.Accepted { value: segments, diagnostics: _ } =>

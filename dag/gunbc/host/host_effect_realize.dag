@@ -35,10 +35,10 @@ type ResolvedHostEffectCell =
   | EffectivePrincipalReadOnHost { node: gunbc.fleet.fleet_intent.ComputeHost, read: extdeps.access.posix_effective_principal.EffectivePosixPrincipalRead }
   | SudoNopasswdExecuteProbeOnHost { node: gunbc.fleet.fleet_intent.ComputeHost, probe: extdeps.sudo.nopasswd_execute_probe.SudoNopasswdExecuteProbeShape }
   | SudoNopasswdGrantListProbeOnHost { node: gunbc.fleet.fleet_intent.ComputeHost, probe: extdeps.sudo.nopasswd_execute_probe.SudoNopasswdGrantListProbeShape }
-  | LiveDeployApplyOnHost { node: gunbc.fleet.fleet_intent.ComputeHost, spec: gunbc.live_deploy.spec.DeploymentSpec, candidate: CandidateRelease, plan: gunbc.live_deploy.member_identity.ReleaseEffectPlan, approval: gunbc.live_deploy.apply_warrant.RouteApproval }
+  | LiveDeployApplyOnHost { node: gunbc.fleet.fleet_intent.ComputeHost, spec: gunbc.live_deploy.spec.DeploymentSpec, candidate: gunbc.live_deploy.candidate_identity.CandidateRelease, plan: gunbc.live_deploy.member_identity.ReleaseEffectPlan, approval: gunbc.live_deploy.apply_warrant.RouteApproval }
   | LiveDeployRetractOnHost { node: gunbc.fleet.fleet_intent.ComputeHost, spec: gunbc.live_deploy.spec.DeploymentSpec }
-  | LiveDeployApprovalBrokerDarkInstallOnHost { node: gunbc.fleet.fleet_intent.ComputeHost, spec: gunbc.live_deploy.spec.DeploymentSpec, candidate: CandidateRelease }
-  | LiveDeployMicrovmControllerInstallOnHost { node: gunbc.fleet.fleet_intent.ComputeHost, candidate: CandidateRelease, elevated: gunbc.host.host_effect.HostEffectTransport }
+  | LiveDeployApprovalBrokerDarkInstallOnHost { node: gunbc.fleet.fleet_intent.ComputeHost, spec: gunbc.live_deploy.spec.DeploymentSpec, candidate: gunbc.live_deploy.candidate_identity.CandidateRelease }
+  | LiveDeployMicrovmControllerInstallOnHost { node: gunbc.fleet.fleet_intent.ComputeHost, candidate: gunbc.live_deploy.candidate_identity.CandidateRelease, elevated: gunbc.host.host_effect.HostEffectTransport }
   | LiveDeployEnsureDependencyOnHost { node: gunbc.fleet.fleet_intent.ComputeHost, dep: gunbc.live_deploy.spec.DeploymentDependencyStep }
   | LiveDeployDispatchReadbackOnHost { node: gunbc.fleet.fleet_intent.ComputeHost, port: Int }
   | LiveDeployServeRouteOnHost { node: gunbc.fleet.fleet_intent.ComputeHost, endpoint: extdeps.tailscale.serve.TailscaleServeEndpoint, enabled: Bool }
@@ -977,7 +977,7 @@ fn codex_runtime_materialize_step(
 
 fn provision_codex_runtime_refuse(
   host: product.host_identity.HostIdentity,
-  observed: CodexRuntimeObservation,
+  observed: gunbc.host.host_codex_runtime_provision_verdict.CodexRuntimeObservation,
   intent: gunbc.host.host_effect.HostEffectIntent,
 ) -> std.realization_reconcile.Reconciliation<gunbc.host.host_effect.HostEffectIntent, gunbc.host.host_effect.HostEffectEvidence> {
   match gunbc.host.host_codex_runtime_provision_verdict.provision_codex_runtime_verdict(host: host, observed: observed) {
@@ -1339,7 +1339,7 @@ fn srv3_apt_tool_present(tool: extdeps.tools.CliTool, transport: gunbc.host.host
         outcome: gunbc.typed_argv_exec.typed_argv_exec_over_ssh(host: h, argv: extdeps.shell.posix_command_v_check_argv(command: tool.program.invocation)),
       )
     gunbc.host.host_effect.FleetSsh { target: _, context: _, kind: _} =>
-      match extdeps.tools.apt_binary_path_of(tool: tool) {
+      match extdeps.package_managers.apt.apt_binary_path_of(tool: tool) {
         Present { value: declared } =>
           srv3_transport_test_executable(path: declared as String, transport: transport)
         Absent => Srv3PredicateUnobserved { reason: srv3_undeclared_apt_path_reason(tool: tool) }
@@ -1369,7 +1369,7 @@ fn srv3_tool_bin_path(tool: extdeps.tools.CliTool, transport: gunbc.host.host_ef
         outcome: gunbc.typed_argv_exec.typed_argv_exec_over_ssh(host: h, argv: extdeps.shell.posix_command_v_check_argv(command: tool.program.invocation)),
       )
     gunbc.host.host_effect.FleetSsh { target: _, context: _, kind: _} =>
-      match extdeps.tools.apt_binary_path_of(tool: tool) {
+      match extdeps.package_managers.apt.apt_binary_path_of(tool: tool) {
         Absent => Srv3TokenUnobserved { reason: srv3_undeclared_apt_path_reason(tool: tool) }
         Present { value: declared } =>
           match srv3_transport_test_executable(path: declared as String, transport: transport) {
@@ -2340,7 +2340,7 @@ fn realize_os_install_actuator_toolchain_ensure(
 
 
 fn build_cache_provision_read_back_fails_closed() -> Bool {
-  let owned = ServerManagedUnitOwned { unit: "sccache-server.service" as std.types.NonEmptyStr }
+  let owned = gunbc.build_cache.build_cache_instance.ServerManagedUnitOwned { unit: "sccache-server.service" as std.types.NonEmptyStr }
   build_cache_read_back_refuses_capture(
     stdout_: "stats table",
     stderr_: "connection refused",
@@ -2406,7 +2406,7 @@ fn build_cache_install_is_cited_not_package_manager() -> Bool {
     && !string_contains(s: rendered, pattern: "/usr/bin/sccache")
 }
 
-fn build_cache_presence_for_render(install_needed: Bool) -> Optional<VerifiedBinaryInstallPresence> {
+fn build_cache_presence_for_render(install_needed: Bool) -> Optional<gunbc.host.verified_binary_install.VerifiedBinaryInstallPresence> {
   if install_needed {
     Present { value: InstallNeeded { dest_path: extdeps.cache.sccache.sccache_installed_binary_path as String } }
   } else {
@@ -4173,7 +4173,7 @@ fn live_deploy_preamble_verdict(
 
 fn realize_live_deploy_apply_on_host(
   spec: gunbc.live_deploy.spec.DeploymentSpec,
-  candidate: CandidateRelease,
+  candidate: gunbc.live_deploy.candidate_identity.CandidateRelease,
   plan: gunbc.live_deploy.member_identity.ReleaseEffectPlan,
   approval: gunbc.live_deploy.apply_warrant.RouteApproval,
   transport: gunbc.host.host_effect.HostEffectTransport,
@@ -5290,7 +5290,7 @@ fn tree_installed_expectation(entries: std.types.List<TreeMetadataEntry>, owner:
 fn tree_installed_expectation_owned(entries: std.types.List<TreeMetadataEntry>, owner: extdeps.posix.identity.PosixOwnerNames) -> Optional<std.types.List<TreeMetadataEntry>> {
   match extdeps.access.posix.file_mode_of_octal_text(text: gunbc.live_deploy.emit.install_file_shared_mode as String) {
     Absent => Absent
-    Present { value: file_m } => match extdeps.access.posix.file_mode_of_octal_text(text: coreutils_directory_mode_operand(mode: gunbc.live_deploy.emit.install_d_shared_mode)) {
+    Present { value: file_m } => match extdeps.access.posix.file_mode_of_octal_text(text: extdeps.tools.gnu_coreutils.coreutils_directory_mode_operand(mode: gunbc.live_deploy.emit.install_d_shared_mode)) {
       Absent => Absent
       Present { value: dir_m } => match extdeps.access.posix.file_mode_of_octal_text(text: tree_installed_symlink_mode) {
         Absent => Absent
@@ -5323,13 +5323,13 @@ fn tree_locus_children_expectation_owned(
   executables: std.types.List<String>,
   owner: extdeps.posix.identity.PosixOwnerNames,
 ) -> Optional<std.types.List<TreeMetadataEntry>> {
-  match extdeps.access.posix.file_mode_of_octal_text(text: coreutils_directory_mode_operand(mode: gunbc.live_deploy.emit.install_d_shared_mode)) {
+  match extdeps.access.posix.file_mode_of_octal_text(text: extdeps.tools.gnu_coreutils.coreutils_directory_mode_operand(mode: gunbc.live_deploy.emit.install_d_shared_mode)) {
     Absent => Absent
     Present { value: dir_m } => match extdeps.access.posix.file_mode_of_octal_text(text: gunbc.live_deploy.emit.install_executable_shared_mode as String) {
       Absent => Absent
       Present { value: exe_m } =>
         let dir_names = tree_sorted_unique_paths(xs: flat_map(subdirs, sub =>
-          match list_head(xs: split(s: sub, delimiter: "/")) {
+          match std.algebra.list_head(xs: split(s: sub, delimiter: "/")) {
             Absent => []
             Present { value: comp } => if comp == "" { [] } else { [comp] }
           }
@@ -5346,7 +5346,7 @@ fn tree_locus_children_expectation_owned(
 }
 
 fn tree_walk_root_expectation_owned(subdirs: std.types.List<String>, owner: extdeps.posix.identity.PosixOwnerNames) -> Optional<std.types.List<TreeMetadataEntry>> {
-  match extdeps.access.posix.file_mode_of_octal_text(text: coreutils_directory_mode_operand(mode: gunbc.live_deploy.emit.install_d_shared_mode)) {
+  match extdeps.access.posix.file_mode_of_octal_text(text: extdeps.tools.gnu_coreutils.coreutils_directory_mode_operand(mode: gunbc.live_deploy.emit.install_d_shared_mode)) {
     Absent => Absent
     Present { value: dir_m } =>
       let entries = flat_map(subdirs, sub => {
@@ -5413,7 +5413,7 @@ fn tree_locus_agreement(
 }
 
 fn tree_spine_expectation_owned(spine: std.types.List<String>, locus: String, owner: extdeps.posix.identity.PosixOwnerNames) -> Optional<std.types.List<TreeMetadataEntry>> {
-  match extdeps.access.posix.file_mode_of_octal_text(text: coreutils_directory_mode_operand(mode: gunbc.live_deploy.emit.install_d_shared_mode)) {
+  match extdeps.access.posix.file_mode_of_octal_text(text: extdeps.tools.gnu_coreutils.coreutils_directory_mode_operand(mode: gunbc.live_deploy.emit.install_d_shared_mode)) {
     Absent => Absent
     Present { value: dir_m } => {
       let all_paths = std.algebra.list_snoc_item(xs: spine, item: locus)
@@ -6232,14 +6232,14 @@ fn approval_broker_dark_install(
   }
 }
 
-fn dark_state_directory_leg(d: ManagedDirectory) -> DarkLeg {
+fn dark_state_directory_leg(d: gunbc.managed_directory.ManagedDirectory) -> DarkLeg {
   DarkLegArgv {
     step: DarkStepDeviceStore,
     command: extdeps.sudo.elevation.sudo_elevate_command(command: gunbc.auth.approval_broker_state_directories.broker_state_directory_install_argv(d: d)),
   }
 }
 
-fn dark_state_directory_legs_for(directories: std.types.List<ManagedDirectory>) -> std.types.List<DarkLeg> {
+fn dark_state_directory_legs_for(directories: std.types.List<gunbc.managed_directory.ManagedDirectory>) -> std.types.List<DarkLeg> {
   std.algebra.list_map(xs: directories, f: fn(d) { dark_state_directory_leg(d: d) })
 }
 
@@ -6247,7 +6247,7 @@ fn dark_state_directory_legs() -> std.types.List<DarkLeg> {
   dark_state_directory_legs_for(directories: gunbc.auth.approval_broker_state_directories.approval_broker_state_directories())
 }
 
-fn dark_state_directory_admit_step(st: DarkState, d: ManagedDirectory) -> DarkState {
+fn dark_state_directory_admit_step(st: DarkState, d: gunbc.managed_directory.ManagedDirectory) -> DarkState {
   match st {
     DarkFailed { step: s, reason: r } => DarkFailed { step: s, reason: r }
     DarkOk => match gunbc.managed_directory.managed_directory_admit(d: d) {
@@ -6258,7 +6258,7 @@ fn dark_state_directory_admit_step(st: DarkState, d: ManagedDirectory) -> DarkSt
   }
 }
 
-fn dark_state_directories_admit(directories: std.types.List<ManagedDirectory>) -> DarkState {
+fn dark_state_directories_admit(directories: std.types.List<gunbc.managed_directory.ManagedDirectory>) -> DarkState {
   fold(directories, init: DarkOk, f: (st, d) => dark_state_directory_admit_step(st: st, d: d))
 }
 
@@ -6489,7 +6489,7 @@ fn dark_install_step_name(step: DarkInstallStep) -> String {
 
 fn realize_approval_broker_dark_install_on_host(
   spec: gunbc.live_deploy.spec.DeploymentSpec,
-  candidate: CandidateRelease,
+  candidate: gunbc.live_deploy.candidate_identity.CandidateRelease,
   transport: gunbc.host.host_effect.HostEffectTransport,
   intent: gunbc.host.host_effect.HostEffectIntent,
   access: gunbc.ci.ci_deploy_access.DeployAccess,
@@ -7895,7 +7895,7 @@ fn host_remove_ancestors(path: String) -> std.types.List<String> {
 fn host_remove_directory_admission(
   ancestor: String,
   run: fn(extdeps.exec.command.ArgvCommand) -> RunArgvTransportOutcome,
-) -> AncestorSearchReading {
+) -> extdeps.posix.test_utility.AncestorSearchReading {
   let directory = host_remove_reading(path: ancestor, outcome: run(extdeps.posix.test_utility.test_directory_command(path: ancestor)))
   match directory {
     extdeps.posix.test_utility.PathPresent => {
@@ -9350,7 +9350,7 @@ fn microvm_controller_source_root() -> String {
 }
 
 fn realize_microvm_controller_install_on_host(
-  candidate: CandidateRelease,
+  candidate: gunbc.live_deploy.candidate_identity.CandidateRelease,
   transport: HostEffectElevationRoute,
   intent: gunbc.host.host_effect.HostEffectIntent,
 ) -> std.realization_reconcile.Reconciliation<gunbc.host.host_effect.HostEffectIntent, gunbc.host.host_effect.HostEffectEvidence> {

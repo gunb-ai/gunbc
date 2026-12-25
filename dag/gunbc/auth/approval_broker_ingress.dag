@@ -2,11 +2,11 @@ module gunbc.auth.approval_broker_ingress
 
 
 data approval_broker_ingress_served_handlers: std.types.List<String> = [
-  "approval_broker_handle",
+  "gunbc.auth.approval_broker_serve.approval_broker_handle",
 ]
 
 fn approval_broker_ingress(handler: String, listener: String, release_revision: String, cpu_limit_ms: Int, wall_limit_ms: Int) -> gunbc.http_ingress.HttpIngressAdmission {
-  if !gunbc.http_ingress.http_ingress_serves_declared_handler(served_handlers: approval_broker_ingress_served_handlers, handler: handler) {
+  if !gunbc.http_ingress.http_ingress_serves_declared_handler(served_handlers: approval_broker_ingress_served_handlers, handler_module: "gunbc.auth.approval_broker_serve", handler: handler) {
     HttpIngressRefused { reason: gunbc.http_ingress.http_ingress_undeclared_handler_reason(entry: "approval_broker_ingress", row: "approval_broker_ingress_served_handlers", handler: handler) }
   } else {
     gunbc.http_ingress.http_ingress_binding(

@@ -22,28 +22,28 @@ test fn rows_owned_elsewhere_point_at_a_plan() -> Bool {
 }
 
 fn cell_says_the_pair_is_read(cell_text: String) -> Bool {
-  string_contains(s: cell_text, pattern: "peer access refused in both directions")
-    && string_contains(s: cell_text, pattern: "pair readings complete")
-    && string_contains(s: cell_text, pattern: "every row first-hand")
-    && string_contains(s: cell_text, pattern: "ACS redirecting")
-    && string_contains(s: cell_text, pattern: "SMMU translating")
-    && string_contains(s: cell_text, pattern: "explanations stand as hypothesis or bet")
+  std.algebra.string_contains(s: cell_text, pattern: "peer access refused in both directions")
+    && std.algebra.string_contains(s: cell_text, pattern: "pair readings complete")
+    && std.algebra.string_contains(s: cell_text, pattern: "every row first-hand")
+    && std.algebra.string_contains(s: cell_text, pattern: "ACS redirecting")
+    && std.algebra.string_contains(s: cell_text, pattern: "SMMU translating")
+    && std.algebra.string_contains(s: cell_text, pattern: "explanations stand as hypothesis or bet")
 }
 
 fn cell_says_the_cap_rests_on_the_default(cell_text: String) -> Bool {
-  string_contains(s: cell_text, pattern: "boot unit installed, its lines can fail it")
-    && string_contains(s: cell_text, pattern: "cap sits below the card's own read default")
-    && string_contains(s: cell_text, pattern: "Max-Q rests on its own default")
-    && string_contains(s: cell_text, pattern: "journal's from-watts matches the read default")
-    && string_contains(s: cell_text, pattern: "gunbc's unit not installed")
+  std.algebra.string_contains(s: cell_text, pattern: "boot unit installed, its lines can fail it")
+    && std.algebra.string_contains(s: cell_text, pattern: "cap sits below the card's own read default")
+    && std.algebra.string_contains(s: cell_text, pattern: "Max-Q rests on its own default")
+    && std.algebra.string_contains(s: cell_text, pattern: "journal's from-watts matches the read default")
+    && std.algebra.string_contains(s: cell_text, pattern: "gunbc's unit not installed")
 }
 
-fn row_for(consumer_name: NonEmptyStr) -> Bool {
+fn row_for(consumer_name: std.types.NonEmptyStr) -> Bool {
   filter(gunbc.plans.fleet_hardware_fact_consumption.fleet_hardware_consumer_migrations, r => (r.consumer as String) == (consumer_name as String)).length() == 1
 }
 
 test fn the_topology_rows_evidence_is_the_joins_answer() -> Bool {
-  row_for("topology and benchmark applicability" as NonEmptyStr)
+  row_for("topology and benchmark applicability" as std.types.NonEmptyStr)
     && filter(gunbc.plans.fleet_hardware_fact_consumption.fleet_hardware_consumer_migrations, r => (r.consumer as String) == "topology and benchmark applicability")
       .all(r => cell_says_the_pair_is_read(gunbc.plans.fleet_hardware_fact_consumption.migration_evidence_text(r: r)))
     && gunbc.fleet.gpu_interconnect_observation.gpu_pair_peer_access_is_absent(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, left_board: gunbc.fleet.fleet_asset_identity.gpu_board_04, right_board: gunbc.fleet.fleet_asset_identity.gpu_board_01)
@@ -55,7 +55,7 @@ test fn the_topology_rows_evidence_is_the_joins_answer() -> Bool {
 }
 
 test fn the_cap_rows_evidence_compares_against_the_read_default() -> Bool {
-  row_for("GPU power-cap realization" as NonEmptyStr)
+  row_for("GPU power-cap realization" as std.types.NonEmptyStr)
     && filter(gunbc.plans.fleet_hardware_fact_consumption.fleet_hardware_consumer_migrations, r => (r.consumer as String) == "GPU power-cap realization")
       .all(r => cell_says_the_cap_rests_on_the_default(gunbc.plans.fleet_hardware_fact_consumption.migration_evidence_text(r: r)))
     && gunbc.plans.fleet_hardware_fact_consumption.cap_below_default_phrase() == "cap sits below the card's own read default"

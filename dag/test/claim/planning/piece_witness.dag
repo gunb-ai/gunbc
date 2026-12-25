@@ -50,6 +50,10 @@ test fn each_checker_consumes_patterns_and_applications_of_its_own_declarations(
     && gunbc.planning.piece.id_in(ids: gunbc.planning.piece.v2_shared_type_check.v2_shared_type_check.needs, id: gunbc.planning.piece.v2_inferred_tree_completeness.v2_inferred_tree_completeness.id)
 }
 
+test fn the_seed_checker_waits_for_every_repair_of_the_declared_type_comparison() -> Bool {
+  all([gunbc.planning.piece.settled_types_are_compared_by_one_function.settled_types_are_compared_by_one_function.id, gunbc.planning.piece.applied_type_arguments_are_compared_by_declaration.applied_type_arguments_are_compared_by_declaration.id, gunbc.planning.piece.aliases_of_kernel_types_settle_before_comparison.aliases_of_kernel_types_settle_before_comparison.id, gunbc.planning.piece.a_payload_of_another_declared_type_refuses.a_payload_of_another_declared_type_refuses.id, gunbc.planning.piece.a_kernel_value_is_refused_at_a_declared_type_however_it_is_named.a_kernel_value_is_refused_at_a_declared_type_however_it_is_named.id], id => gunbc.planning.piece.id_in(ids: gunbc.planning.piece.v1_one_type_checker.v1_one_type_checker.needs, id: id))
+}
+
 test fn seed_consumption_needs_effects_and_typing_without_waiting_for_native_recovery() -> Bool {
   let work = gunbc.planning.result.deliverers(plan: gunbc.planning.plan.plan, result: gunbc.planning.result.v1_checked_meaning_preserved.v1_checked_meaning_preserved.id)
   let reached = gunbc.planning.piece.reached_from(index: gunbc.planning.piece.plan_index(given: gunbc.planning.plan.plan), piece: gunbc.planning.piece.v1_consume_checked_uses.v1_consume_checked_uses.id)
@@ -361,4 +365,27 @@ test fn retirement_closes_a_dependency_but_a_receipt_mismatch_blocks_it() -> Boo
   let mismatch = gunbc.planning.ledger.goal_ledger(given: given, results: [], done: empty_set(), withheld: empty_set(), mismatched: base)
   count(retired) == 1 && all(retired, row => map(row.ready, p => p.id as String) == ["top"])
     && count(mismatch) == 1 && all(mismatch, row => count(row.ready) == 0 && row.accepted == 0)
+}
+
+test fn a_goal_lists_each_piece_by_state_with_what_it_holds() -> Bool {
+  let given = gunbc.planning.piece.Plan { pieces: [
+    small(id: "top", name: "Top", needs: ["side", "base"]),
+    small(id: "side", name: "Side", needs: []),
+    small(id: "base", name: "Base", needs: []),
+  ] }
+  let rows = gunbc.planning.ledger.goal_ledger(given: given, results: [], done: set_insert(empty_set(), "base"), withheld: empty_set(), mismatched: empty_set(), working: set_insert(empty_set(), "side"))
+  count(rows) == 1 && all(rows, row =>
+    row.accepted == 1 && row.working == 1 && row.waiting == 1 && count(row.ready) == 0
+      && map(row.pieces, s => s.piece.id as String) == ["side", "top", "base"]
+      && all(row.pieces, s => match s.state {
+        gunbc.planning.ledger.PieceWorking => (s.piece.id as String) == "side" && s.holds == 1
+        gunbc.planning.ledger.PieceWaiting { on } => (s.piece.id as String) == "top" && map(on, id => id as String) == ["side"]
+        gunbc.planning.ledger.PieceAccepted => (s.piece.id as String) == "base"
+        _ => false
+      }))
+}
+
+test fn a_goals_pace_counts_the_last_30_days_and_eight_weeks_ending_today() -> Bool {
+  let pace = gunbc.planning.ledger.goal_pace(days: [999, 990, 960, 900], today: 1000)
+  pace.last_30 == 2 && pace.weeks == [0, 0, 1, 0, 0, 0, 1, 1] && match pace.last { Present { value: d } => d == 999  Absent => false }
 }

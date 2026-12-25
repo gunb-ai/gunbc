@@ -41,7 +41,7 @@ fn load_repository(path: String) -> RepositoryLoad {
   }
 }
 
-fn load_repository_whole(path: String, v: JsonValue, generation: std.content_hash.Fnv1a64Structural) -> RepositoryLoad {
+fn load_repository_whole(path: String, v: extdeps.languages.json.emit.JsonValue, generation: std.content_hash.Fnv1a64Structural) -> RepositoryLoad {
   match gunbc.scm.repository_envelope.decode_repository(v: v) {
     gunbc.scm.repository_envelope.RepositoryDecoded { envelope: envelope } =>
       RepositoryLoaded { path: path, envelope: envelope, generation: generation }
@@ -137,7 +137,7 @@ fn load_sharded_objects(envelope_path: String, digests: std.types.List<String>) 
   }
 }
 
-fn load_repository_sharded(path: String, v: JsonValue, generation: std.content_hash.Fnv1a64Structural) -> RepositoryLoad {
+fn load_repository_sharded(path: String, v: extdeps.languages.json.emit.JsonValue, generation: std.content_hash.Fnv1a64Structural) -> RepositoryLoad {
   match gunbc.scm.repository_envelope.decode_repository_v7_index(v: v) {
     gunbc.scm.repository_envelope.ShardedIndexRefused { cause } => RepositoryLoadRefused { cause: RepositoryDocumentRefused { path: path, cause: cause } }
     gunbc.scm.repository_envelope.ShardedIndexDecoded { index } =>

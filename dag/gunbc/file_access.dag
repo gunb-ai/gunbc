@@ -3,7 +3,7 @@ module gunbc.file_access
 
 
 type FileTreeScope {
-  root_path: NonEmptyStr
+  root_path: std.types.NonEmptyStr
 }
 
 type FileAccessObservation
@@ -30,7 +30,7 @@ fn path_ancestor_prefixes(path: String) -> List<String> {
   )
 }
 
-fn path_within_file_tree_scope(scope: FileTreeScope, path: NonEmptyStr) -> Bool {
+fn path_within_file_tree_scope(scope: FileTreeScope, path: std.types.NonEmptyStr) -> Bool {
   let root = scope.root_path as String
   let candidate = path as String
   if path_has_dotdot_segment(path: candidate) {
@@ -55,7 +55,7 @@ fn classify_file_access(obs: FileAccessObservation) -> std.upsert_decision.Obser
 
 fn decision_for_file_access(obs: FileAccessObservation) -> std.upsert_decision.UpsertDecision<FileAccessPlan> {
   match obs {
-    PathOutsideNamespace => std.upsert_decision.Refuse { reason: "path outside file tree scope" as NonEmptyStr }
+    PathOutsideNamespace => std.upsert_decision.Refuse { reason: "path outside file tree scope" as std.types.NonEmptyStr }
     ReadOnlyWithinNamespace => std.upsert_decision.Apply { plan: ChmodOwnerWriteWithinTempTree }
     WritableWithinNamespace => std.upsert_decision.Noop
     PathAbsent => std.upsert_decision.Apply { plan: CreateParent }

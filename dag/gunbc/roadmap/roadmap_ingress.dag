@@ -2,14 +2,16 @@ module gunbc.roadmap.roadmap_ingress
 
 
 data roadmap_ingress_served_handlers: std.types.List<String> = [
-  "roadmap_serve_handle",
-  "roadmap_serve_handle_door",
-  "roadmap_serve_handle_srv1_lab",
-  "roadmap_serve_handle_srv1_lab_agent_door",
-  "roadmap_serve_handle_srv2_preview",
-  "roadmap_serve_handle_srv2_deploy",
-  "roadmap_serve_handle_srv2_lab",
+  "gunbc.roadmap.roadmap_serve.roadmap_serve_handle",
+  "gunbc.roadmap.roadmap_serve.roadmap_serve_handle_door",
+  "gunbc.roadmap.roadmap_serve.roadmap_serve_handle_srv1_lab",
+  "gunbc.roadmap.roadmap_serve.roadmap_serve_handle_srv1_lab_agent_door",
+  "gunbc.roadmap.roadmap_serve.roadmap_serve_handle_srv2_preview",
+  "gunbc.roadmap.roadmap_serve.roadmap_serve_handle_srv2_deploy",
+  "gunbc.roadmap.roadmap_serve.roadmap_serve_handle_srv2_lab",
 ]
+
+data roadmap_ingress_handler_module: String = "gunbc.roadmap.roadmap_serve"
 
 fn roadmap_ingress_row_missing_handlers() -> std.types.List<String> {
   fold(roadmap_ingress_missing_agent_door_handlers(), init: roadmap_ingress_row_missing_roster_handlers(),
@@ -19,7 +21,7 @@ fn roadmap_ingress_row_missing_handlers() -> std.types.List<String> {
 fn roadmap_ingress_row_missing_roster_handlers() -> std.types.List<String> {
   fold(gunbc.roadmap.roadmap_dashboard_instance.public_builtin_dashboard_instances(), init: [], f: (missing, instance) =>
     if gunbc.http_ingress.http_ingress_serves_declared_handler(
-      served_handlers: roadmap_ingress_served_handlers, handler: instance.serve_function as String,
+      served_handlers: roadmap_ingress_served_handlers, handler_module: roadmap_ingress_handler_module, handler: instance.serve_function as String,
     ) {
       missing
     } else {
@@ -33,7 +35,7 @@ fn roadmap_ingress_missing_agent_door_handlers() -> std.types.List<String> {
       Absent => missing
       Present { value: _ } =>
         if gunbc.http_ingress.http_ingress_serves_declared_handler(
-          served_handlers: roadmap_ingress_served_handlers,
+          served_handlers: roadmap_ingress_served_handlers, handler_module: roadmap_ingress_handler_module,
           handler: roadmap_ingress_agent_door_handler(instance: instance),
         ) {
           missing
@@ -51,7 +53,7 @@ fn roadmap_ingress(handler: String, listener: String, release_revision: String, 
   let drifted = roadmap_ingress_row_missing_handlers()
   if count(drifted) > 0 {
     gunbc.http_ingress.HttpIngressRefused { reason: gunbc.http_ingress.http_ingress_row_missing_authority_handler_reason(row: "roadmap_ingress_served_handlers", handlers: drifted) }
-  } else if !gunbc.http_ingress.http_ingress_serves_declared_handler(served_handlers: roadmap_ingress_served_handlers, handler: handler) {
+  } else if !gunbc.http_ingress.http_ingress_serves_declared_handler(served_handlers: roadmap_ingress_served_handlers, handler_module: roadmap_ingress_handler_module, handler: handler) {
     gunbc.http_ingress.HttpIngressRefused { reason: gunbc.http_ingress.http_ingress_undeclared_handler_reason(entry: "roadmap_ingress", row: "roadmap_ingress_served_handlers", handler: handler) }
   } else {
     roadmap_ingress_answering_healthz_before_evaluation(admission: gunbc.http_ingress.http_ingress_binding(

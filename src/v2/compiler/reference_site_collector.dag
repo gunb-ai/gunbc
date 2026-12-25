@@ -8,6 +8,8 @@ fn reference_sites_in_edge(
   position: std.types.List<v2.std.node.EdgeLabel>,
   issued: std.occurrence_identity.ReferencePosition,
   scope: SiteScope,
+  operator_slot: std.types.Bool,
+  cast_slot: std.types.Bool,
   edge: v2.std.node.Edge
 ) -> ScopedReferenceSiteCollection {
   match edge.label {
@@ -20,6 +22,8 @@ fn reference_sites_in_edge(
           position: std.algebra.list_snoc_item(xs: position, item: edge.label),
           issued: issued,
             scope: scope,
+          operator_slot: operator_slot,
+          cast_slot: cast_slot,
           node: edge.target
         )
       }
@@ -32,6 +36,8 @@ fn reference_sites_in_edge(
           position: std.algebra.list_snoc_item(xs: position, item: edge.label),
           issued: issued,
             scope: scope,
+          operator_slot: operator_slot,
+          cast_slot: cast_slot,
           node: edge.target
         )
       }
@@ -41,6 +47,8 @@ fn reference_sites_in_edge(
         position: position,
         issued: issued,
         scope: scope,
+        operator_slot: operator_slot,
+        cast_slot: cast_slot,
         node: edge.target
       )
   }
@@ -87,6 +95,13 @@ fn site_names_added(names: std.types.List<v2.std.node.Symbol>, to: std.types.Map
   std.algebra.fold_list(xs: names, empty: to, cons: fn(acc, name) { std.algebra.map_insert(m: acc, key: name, value: name) })
 }
 
+fn reference_site_positional_slot(parent_synthetic: Bool, edge: v2.std.node.Edge, positional_ordinal: Int) -> Bool {
+  match edge.label {
+    v2.std.node.Positional => parent_synthetic && positional_ordinal == 0
+    _ => false
+  }
+}
+
 fn reference_sites_in_children(
   acc: ScopedReferenceSiteCollection,
   position: std.types.List<v2.std.node.EdgeLabel>,
@@ -95,6 +110,25 @@ fn reference_sites_in_children(
   node: v2.std.node.Node
 ) -> ScopedReferenceSiteCollection {
   let frame = v2.compiler.lexical_scope.node_value_frame(n: node)
+  let parent_is_synthetic_transform = match node.kind {
+    v2.std.node.ComputationNode { behavior: v2.std.node.Transform } =>
+      match node.occurrence_id {
+        std.occurrence_identity.OccurrenceSynthetic => true
+        _ => false
+      }
+    _ => false
+  }
+  let parent_is_cast_transform = match node.kind {
+    v2.std.node.ComputationNode { behavior: v2.std.node.Transform } =>
+      fold(node.children, init: false, f: fn(found, edge) {
+        if found {
+          found
+        } else {
+          v2.std.type_binder.edge_is_cast_target(e: edge)
+        }
+      })
+    _ => false
+  }
   let steps = fold(node.children, init: SiteChildWalk { acc: acc, ordinal: 0, positional_ordinal: 0 }, f: fn(walk, edge) {
     SiteChildWalk {
       acc: if v2.compiler.lexical_scope.child_is_declaring_occurrence(frame: frame, edge: edge, positional_ordinal: walk.positional_ordinal) {
@@ -108,6 +142,8 @@ fn reference_sites_in_children(
           scope: scope,
           seen: v2.compiler.lexical_scope.child_value_scope(frame: frame, edge: edge, ordinal: walk.ordinal, positional_ordinal: walk.positional_ordinal)
         ),
+        operator_slot: reference_site_positional_slot(parent_synthetic: parent_is_synthetic_transform, edge: edge, positional_ordinal: walk.positional_ordinal),
+        cast_slot: reference_site_positional_slot(parent_synthetic: parent_is_cast_transform, edge: edge, positional_ordinal: walk.positional_ordinal),
         edge: edge
       )
       },
@@ -148,6 +184,8 @@ fn reference_sites_in_node(
   position: std.types.List<v2.std.node.EdgeLabel>,
   issued: std.occurrence_identity.ReferencePosition,
   scope: SiteScope,
+  operator_slot: std.types.Bool,
+  cast_slot: std.types.Bool,
   node: v2.std.node.Node
 ) -> ScopedReferenceSiteCollection {
   match v2.std.qualified_name.qualified_name_from_node(root: node) {
@@ -180,6 +218,10 @@ fn reference_sites_in_node(
           } else if v2.extdeps.languages.dag.dag_node_is_float_literal_atom(node: node) {
             acc
           } else if v2.extdeps.languages.dag.dag_node_is_string_literal_atom(node: node) {
+            acc
+          } else if operator_slot && (v2.compiler.body_lowering_fold.body_lower_is_binary_operator_token(id: sym) || v2.compiler.body_lowering_fold.body_lower_is_prefix_operator_token(id: sym)) {
+            acc
+          } else if cast_slot && v2.extdeps.languages.dag.dag_lex_keyword_symbol(sym: sym) {
             acc
           } else {
             collection_snoc_site(
@@ -285,37 +327,16 @@ fn site_head_is_undecided(scope: SiteScope, head: v2.std.node.Symbol) -> Bool {
     || std.algebra.fold_list(xs: scope.undecided, empty: false, cons: fn(acc, layer) { acc || std.algebra.map_contains_key(m: layer, key: head) })
 }
 
-fn site_root_binding_is_type_declaration(b: v2.compiler.lexical_scope.ModuleRootBinding) -> Bool {
-  if v2.compiler.lexical_scope.declaration_names_value(declaration: b.declaration) {
-    false
-  } else {
-    std.algebra.fold_list(xs: v2.std.node.node_subtree_nodes(root: b.declaration), empty: true, cons: fn(acc, n) {
-      if acc {
-        match n.kind {
-          v2.std.node.ComputationNode { behavior: _ } => false
-          _ => true
-        }
-      } else {
-        false
-      }
-    })
-  }
-}
-
 fn module_root_constructor_names(root: v2.std.node.Node) -> std.types.List<v2.std.node.Symbol> {
   std.algebra.fold_list(xs: v2.compiler.lexical_scope.module_root_bindings(root: root), empty: [], cons: fn(acc, b) {
-    if site_root_binding_is_type_declaration(b: b) {
-      match v2.std.type_binder.type_decl_view(target: b.declaration) {
-        v2.std.type_binder.PlainTypeDecl { member: member } =>
-          std.algebra.list_append(left: acc, right: v2.std.type_binder.declared_variant_names(member: member))
-        v2.std.type_binder.GenericTypeDecl { binders: _, member: member } =>
-          std.algebra.list_append(left: acc, right: v2.std.type_binder.declared_variant_names(member: member))
-        v2.std.type_binder.TypeAlias { binders: _, aliased: aliased } =>
-          std.algebra.list_append(left: acc, right: v2.std.type_binder.declared_variant_names(member: aliased))
-        _ => acc
-      }
-    } else {
-      acc
+    match v2.std.type_binder.type_decl_view(target: b.declaration) {
+      v2.std.type_binder.PlainTypeDecl { member: member } =>
+        std.algebra.list_append(left: acc, right: v2.std.type_binder.declared_variant_names(member: member))
+      v2.std.type_binder.GenericTypeDecl { binders: _, member: member } =>
+        std.algebra.list_append(left: acc, right: v2.std.type_binder.declared_variant_names(member: member))
+      v2.std.type_binder.TypeAlias { binders: _, aliased: aliased } =>
+        std.algebra.list_append(left: acc, right: v2.std.type_binder.declared_variant_names(member: aliased))
+      _ => acc
     }
   })
 }
@@ -355,6 +376,8 @@ fn module_reference_sites(
           imported: site_names_added(names: imported, to: std.algebra.empty_map()),
           constructors: site_names_added(names: module_root_constructor_names(root: root), to: std.algebra.empty_map())
         },
+        operator_slot: false,
+        cast_slot: false,
         node: module_spine_unwrapped(root: root)
       )
     v2.std.diagnostic.Rejected { diagnostics: _ } =>

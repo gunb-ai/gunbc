@@ -72,7 +72,7 @@ test fn without_the_run_identity_nothing_is_read_and_the_variable_is_named() -> 
 
 test fn a_missing_retention_says_its_own_why_on_the_receipt() -> Bool {
   let run = gunbc.host.boot_attempt.AttemptRunId { run_id: "43" }
-  let never_ran = gunbc.machine_intake.megarac_boot_diagnostic_bundle.pre_power_retention_receipt_line(prefix: "mc-info" as std.types.NonEmptyStr, executed: std.upsert_decision.Absent, run: run, path_of: mc_path_of)
+  let never_ran = gunbc.machine_intake.megarac_boot_diagnostic_bundle.pre_power_retention_receipt_line(prefix: "mc-info" as std.types.NonEmptyStr, executed: std.optional.Absent, run: run, path_of: mc_path_of)
   let not_read = gunbc.machine_intake.megarac_boot_diagnostic_bundle.pre_power_retention_receipt_line(prefix: "fru" as std.types.NonEmptyStr, executed: std.optional.Present { value: gunbc.machine_intake.megarac_boot_diagnostic_bundle.PrePowerNotRetained { reason: gunbc.machine_intake.megarac_boot_diagnostic_bundle.pre_power_read_failure_reason(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value, capture: "fru print 0", at: "2026-10-25T12:00:00Z", exit_code: 1, stderr: "Unable to send RAW command: Invalid data field in request") } }, run: run, path_of: fru_path_of)
   let write_failed = gunbc.machine_intake.megarac_boot_diagnostic_bundle.mtcollins1_pre_power_retention_of(path: mc_path_of("43"), read_ok: false, content: "", stage: "written" as std.types.NonEmptyStr, error: "disk full")
   let unwritten = gunbc.machine_intake.megarac_boot_diagnostic_bundle.pre_power_retention_receipt_line(prefix: "mc-info" as std.types.NonEmptyStr, executed: std.optional.Present { value: write_failed }, run: run, path_of: mc_path_of)

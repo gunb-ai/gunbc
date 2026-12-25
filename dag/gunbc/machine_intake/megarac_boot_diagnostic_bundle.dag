@@ -151,7 +151,7 @@ type MegaRacRedfishReadPolicy {
 }
 
 type MegaRacBootRow {
-  controller: BmcControllerEndpoint,
+  controller: extdeps.bmc.endpoint.BmcControllerEndpoint,
   operator_host: std.types.NonEmptyStr,
   label: std.types.NonEmptyStr,
   ipmi: MegaRacIpmiReadPolicy,
@@ -275,10 +275,10 @@ fn non_empty_failed_names(failed: std.algebra.FreeSemigroup<BmcChannelRead>) -> 
 
 fn megarac_standing_findings(raw: std.types.List<HarnessFinding>) -> std.types.List<gunbc.host.boot_attempt.StandingFinding> {
   flat_map(raw, f => match f {
-    MegaRacEveryReadFailed { failed: ch } => [EveryReadFailed {
+    MegaRacEveryReadFailed { failed: ch } => [gunbc.host.boot_attempt.EveryReadFailed {
       channels: non_empty_failed_names(failed: ch) }]
-    MegaRacCredentialMayRemain => [CredentialMayRemain]
-    MegaRacCsrfHeaderFileLeft { sessions: _ } => [CredentialMayRemain]
+    MegaRacCredentialMayRemain => [gunbc.host.boot_attempt.CredentialMayRemain]
+    MegaRacCsrfHeaderFileLeft { sessions: _ } => [gunbc.host.boot_attempt.CredentialMayRemain]
     MegaRacMediaAttachNotReady { record: _ } => []
     MegaRacMediaAttachSessionHeld { record: _ } => []
     MegaRacHandoffWithheld { handoff: _ } => []
@@ -2158,19 +2158,23 @@ type MembersSeen { seen: std.types.List<String>, duplicate: String? }
 
 type MemberBody { link: std.types.NonEmptyStr, body: String }
 
-fn member_link_mismatch(m: MemberBody) -> String? {
+fn member_link_mismatch(m: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MemberBody, position: std.nat.Nat, count: std.nat.Nat) -> String? {
   match extdeps.bmc.redfish_memory_inventory.redfish_resource_odata_id(body: m.body) {
-    std.goal_assessment.ObservationRefused { cause: c } => std.optional.Present { value: concat("member at ", m.link as String, ": ", c as String) }
+    std.goal_assessment.ObservationRefused { cause: _ } => std.optional.Present { value: concat(concat(concat("member ", to_string(position)), concat(" of ", to_string(count))), ": its resource identity could not be read") }
     std.goal_assessment.ObservationEstablished { observed: returned } =>
-      if (returned as String) == (m.link as String) { none } else { std.optional.Present { value: concat("link ", m.link as String, " returned the resource ", returned as String) } }
+      if (returned as String) == (m.link as String) { none } else { std.optional.Present { value: concat(concat(concat("member ", to_string(position)), concat(" of ", to_string(count))), ": it answered as another resource") } }
   }
 }
 
-fn first_member_mismatch(bodies: std.types.List<MemberBody>) -> String? {
-  match filter(map(bodies, b => member_link_mismatch(m: b)), r => r != none).first() {
-    std.optional.Absent => none
-    std.optional.Present { value: r } => r
-  }
+type MemberMismatchScan { found: String?, index: std.nat.Nat }
+
+fn first_member_mismatch(bodies: std.types.List<gunbc.machine_intake.megarac_boot_diagnostic_bundle.MemberBody>) -> String? {
+  let total = count(bodies)
+  let scan = fold(bodies, init: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MemberMismatchScan { found: none, index: 0 }, f: (acc, b) => match acc.found {
+    std.optional.Present { value: _ } => acc
+    std.optional.Absent => gunbc.machine_intake.megarac_boot_diagnostic_bundle.MemberMismatchScan { found: gunbc.machine_intake.megarac_boot_diagnostic_bundle.member_link_mismatch(m: b, position: acc.index + 1, count: total), index: acc.index + 1 }
+  })
+  scan.found
 }
 
 fn memory_member_ids(ms: std.types.List<extdeps.bmc.redfish_memory_inventory.RedfishMemoryMember>) -> std.types.List<String> {
