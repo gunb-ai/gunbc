@@ -418,46 +418,6 @@ fn constructor_owner_ruling_walls() {
     );
 }
 
-fn assert_ambiguous_refusal_at_own_token(
-    label: &str,
-    refusal: &ErrorNode,
-    entry: &str,
-    authored: &[(i64, i64)],
-    message: &str,
-) -> (i64, i64) {
-    let (line, col) = diag_line_col(refusal, entry, "ambloc/entry.dag");
-    assert_ne!(
-        (line, col),
-        (1, 1),
-        "{label}: an ambiguity refusal sited at the module head is the defect this case exists to retire: {message}"
-    );
-    let (name, span) = match &*refusal.diagnostic {
-        CompilerDiagnostic::AmbiguousReference { name, span, .. } => (name.clone(), span.clone()),
-        other => panic!("{label}: filtered for AmbiguousReference, found: {other:?}"),
-    };
-    assert_eq!(
-        name, "Leaf",
-        "{label}: the refusal must name the ambiguous spelling it refuses; named {name:?} for the token at ({line}, {col}): {message}"
-    );
-    assert_eq!(
-        span.file.as_str(),
-        "ambloc/entry.dag",
-        "{label}: the refusal must name the entry file as the file of the occurrence, not another module; named {:?} for the token at ({line}, {col}): {message}",
-        span.file
-    );
-    let sited = &entry[span.start as usize..span.end as usize];
-    assert_eq!(
-        sited, "Leaf",
-        "{label}: the sited span must be exactly the bare spelling, not a wider node and not the module head; sited span was (file {:?}, start {}, end {}) -> {:?} sited at ({line}, {col}): {message}",
-        span.file, span.start, span.end, sited
-    );
-    assert!(
-        authored.contains(&(line, col)),
-        "{label}: the refusal must be sited at an authored occurrence of the bare spelling; sited at ({line}, {col}), authored occurrences: {authored:?}: {message}"
-    );
-    (line, col)
-}
-
 fn ambiguous_reference_refusal_is_sited_at_the_occurrence() {
     let peer_a =
         "module ambloc.a\ntype Leaf { field: Int }\nfn a_probe(x: Leaf) -> Int { x.field }\n";
@@ -482,37 +442,7 @@ fn ambiguous_reference_refusal_is_sited_at_the_occurrence() {
             !sites.is_empty(),
             "{label}: the fixture must contain the bare spelling it refuses"
         );
-        let result = compile_multi(&[
-            ("ambloc/a.dag", peer_a),
-            ("ambloc/b.dag", peer_b),
-            ("ambloc/entry.dag", entry),
-        ]);
-        let refusals: Vec<&ErrorNode> = result
-            .diagnostics
-            .iter()
-            .map(|d| &**d)
-            .filter(|d| {
-                matches!(
-                    &*d.diagnostic,
-                    CompilerDiagnostic::AmbiguousReference { .. }
-                )
-            })
-            .collect();
-        assert!(
-            !refusals.is_empty(),
-            "{label}: the ambiguous bare spelling must still refuse; a silence here is the consuming-position
-            defect, which this arm does not pin (see the pinned arm below), got: {:?}",
-            diagnostic_messages(&result)
-        );
-        let refusal = refusals[0];
-        let message = diagnostic_to_message(refusal.diagnostic.clone());
-        assert!(
-            message.contains("Leaf")
-                && message.contains("ambloc.a")
-                && message.contains("ambloc.b"),
-            "{label}: the refusal must name the spelling and both declarers: {message}"
-        );
-        assert_ambiguous_refusal_at_own_token(label, refusal, entry, &sites, &message);
+        position_siting_assertions(label, peer_a, peer_b, entry, &sites);
     }
 }
 
@@ -642,8 +572,49 @@ fn position_siting_assertions(
     );
     for refusal in refusals {
         let message = diagnostic_to_message(refusal.diagnostic.clone());
-        let (line, col) =
-            assert_ambiguous_refusal_at_own_token(label, refusal, entry, &sites, &message);
+        assert!(
+            message.contains("Leaf")
+                && message.contains("ambloc.a")
+                && message.contains("ambloc.b"),
+            "{label}: the refusal must name the spelling and both declarers: {message}"
+        );
+        let (line, col) = diag_line_col(refusal, entry, "ambloc/entry.dag");
+        assert_ne!(
+            (line, col),
+            (1, 1),
+            "{label}: an ambiguity refusal sited at the module head is the defect this case exists to retire: {message}"
+        );
+        let (name, span) = match &*refusal.diagnostic {
+            CompilerDiagnostic::AmbiguousReference { name, span, .. } => {
+                (name.clone(), span.clone())
+            }
+            other => panic!("{label}: filtered for AmbiguousReference, found: {other:?}"),
+        };
+        assert_eq!(
+            name,
+            "Leaf",
+            "{label}: the refusal must name the ambiguous spelling it refuses; named {name:?} for the token at ({line}, {col}): {message}"
+        );
+        assert_eq!(
+            span.file.as_str(),
+            "ambloc/entry.dag",
+            "{label}: the refusal must name the entry file as the file of the occurrence, not another module; named {:?} for the token at ({line}, {col}): {message}",
+            span.file
+        );
+        let sited = &entry[span.start as usize..span.end as usize];
+        assert_eq!(
+            sited,
+            "Leaf",
+            "{label}: the sited span must be exactly the bare spelling, not a wider node and not the module head; sited span was (file {:?}, start {}, end {}) -> {:?} sited at ({line}, {col}): {message}",
+            span.file,
+            span.start,
+            span.end,
+            sited
+        );
+        assert!(
+            sites.contains(&(line, col)),
+            "{label}: the refusal must be sited at an authored occurrence of the bare spelling; sited at ({line}, {col}), authored occurrences: {sites:?}: {message}"
+        );
         assert!(
             allowed.contains(&(line, col)),
             "{label}: a refusal sited at ({line}, {col}) is not one of the global reads of the ambiguous name this witness answers; a local binder or its own use must not be the reported site: {message}"
@@ -663,37 +634,13 @@ fn ambiguous_reference_refusals_are_sited_per_token() {
         vec![(5, 19), (7, 20)],
         "the fixture must author the ambiguous spelling at exactly the two expected occurrences, got {sites:?}"
     );
-    let result = compile_multi(&[
-        ("ambloc/a.dag", peer_a),
-        ("ambloc/b.dag", peer_b),
-        ("ambloc/entry.dag", entry),
-    ]);
-    let refusals: Vec<&ErrorNode> = result
-        .diagnostics
-        .iter()
-        .map(|d| &**d)
-        .filter(|d| {
-            matches!(
-                &*d.diagnostic,
-                CompilerDiagnostic::AmbiguousReference { .. }
-            )
-        })
-        .collect();
-    assert!(
-        !refusals.is_empty(),
-        "an ambiguous bare spelling must still refuse, got: {:?}",
-        diagnostic_messages(&result)
+    position_siting_assertions(
+        "ambiguous_reference_refusals_are_sited_per_token",
+        peer_a,
+        peer_b,
+        entry,
+        &sites,
     );
-    for refusal in refusals.iter() {
-        let message = diagnostic_to_message(refusal.diagnostic.clone());
-        assert_ambiguous_refusal_at_own_token(
-            "ambiguous_reference_refusals_are_sited_per_token",
-            refusal,
-            entry,
-            &sites,
-            &message,
-        );
-    }
 }
 
 fn ambiguous_global_name_shadowed_by_local_binder_compiles_clean() {
