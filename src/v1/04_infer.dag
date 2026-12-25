@@ -10107,7 +10107,8 @@ let bo_texpr = match eq_admission.derived {
       }
       let int_refinement_cast_domain = target_is_int_refined && source_int_kernel
       let source_declaration = cast_source_declaration(inner: inner_typed, scope: scope)
-      let cast_diag = validate_cast(source_inferred: inner_typed.inferred, source_declaration: source_declaration, target_reading: v1.compiler.infer_env.type_reference_declaration_reading(n: target_type, source_indices: si, env: scope.type_env), target_name: target_name, span: span, source_indices: si, module_name: scope.module_name, source_reading: source_reading, int_refinement_cast_domain: int_refinement_cast_domain)
+      let target_reading = v1.compiler.infer_env.type_reference_declaration_reading(n: target_type, source_indices: si, env: scope.type_env)
+      let cast_diag = validate_cast(source_inferred: inner_typed.inferred, source_declaration: source_declaration, target_reading: target_reading, target_name: target_name, span: span, source_indices: si, module_name: scope.module_name, source_reading: source_reading, int_refinement_cast_domain: int_refinement_cast_domain)
       let cast_diags = match cast_diag {
         Present { value: d } => [d]
         Absent => []
@@ -10139,8 +10140,12 @@ let bo_texpr = match eq_admission.derived {
         Absent => inner_typed
       }
       let cast_texpr = v1.std.core.make_expr_node(occurrence_identity: texpr.occurrence_identity, expr_data: v1.std.core.ExprCast, children: [operand, target_type], inferred: Present { value: v1.std.core.Resolved { node: target_type } }, span: span)
+      let target_binding = match texpr.type_annotation {
+        Present { value: written } => Present { value: v1.compiler.infer_resolve.checked_cast_reference(written: written, reading: target_reading) }
+        Absent => none
+      }
       InferResult {
-        typed: with(cast_texpr, { type_annotation: texpr.type_annotation }),
+        typed: with(cast_texpr, { type_annotation: target_binding }),
         emissions: infer_emissions_concat(left: inner_emissions, right: infer_emissions_of_diagnostics(diagnostics: concat(cast_diags, cast_optional_diags, cast_sole_ctor_diags, cast_non_text_diags, cast_refinement_diags)))
       }
 

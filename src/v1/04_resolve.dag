@@ -1235,10 +1235,8 @@ fn reference_tree_with_declaration(n: v1.std.core.Node, binders: List<String>, e
   let name = v1.compiler.infer_env.authored_name(env: env, node: n)
   let is_binder_reference = n.children |> count == 0 && n.params |> count == 0 && binders |> any(b => b == name)
   let is_declaration = match n.module_item_kind { v1.std.core.ModuleItemTypeDeclaration => true  _ => false }
-  if is_binder_reference || is_declaration {
+  if is_binder_reference || is_declaration || std.types.is_kernel_type(name: name) {
     n
-  } else if std.types.is_kernel_type(name: name) {
-    reference_with_declaration(n: n, env: env)
   } else {
     let is_arrow = match n.connective { v1.std.core.Arrow => true  _ => false }
     let children = map(n.children, c => reference_argument_with_declaration(argument: c, binders: binders, env: env))
@@ -1286,10 +1284,24 @@ fn stored_kernel_reference(n: v1.std.core.Node, name: String) -> v1.std.core.Nod
       match std.kernel_spelling.kernel_declaration_home(kernel: row) {
         std.kernel_spelling.KernelDeclarationHomeDeclared { declaration: d, spelling: _ } => node_with_declaration(n: n, declaration: d)
         std.kernel_spelling.KernelDeclarationHomeAmbiguous { spelling: primitive, candidate_count: _ } =>
-          with(n, { name: primitive, ident_span: Present { value: v1.std.core.kernel_span(name: primitive) } })
+          with(n, { name: primitive, ident_span: Present { value: v1.std.core.kernel_span(name: primitive) }, declaration: none })
         std.kernel_spelling.KernelDeclarationHomeUnlisted { spelling: _ } => n
       }
     Absent => n
+  }
+}
+
+fn checked_cast_reference(written: v1.std.core.Node, reading: v1.compiler.infer_env.TypeReferenceDeclarationReading) -> v1.std.core.Node {
+  match reading {
+    v1.compiler.infer_env.TypeReferenceIsKernelType { name: kernel } =>
+      match written.declaration {
+        Present { value: d } =>
+          if (d.decl_name as String) == kernel && std.kernel_spelling.kernel_spelling_holds_home(module_path: d.module_path as String, decl_name: kernel) {
+            stored_kernel_reference(n: written, name: kernel)
+          } else { written }
+        Absent => written
+      }
+    _ => written
   }
 }
 
@@ -1351,11 +1363,11 @@ fn expanded_type_reference(n: v1.std.core.Node, bound: v1.std.core.Node, env: v1
 fn bound_type_reference(n: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv, store_kernel: Bool, remaining: Int) -> v1.std.core.Node {
   if n.declaration != none { return n }
   let name = v1.compiler.infer_env.authored_name(env: env, node: n)
-  if name == "" { return n }
+  if (store_kernel && name == "") || (!store_kernel && std.types.is_kernel_type(name: name)) { return n }
   match v1.compiler.infer_env.lookup_type_for(env: env, node: n) {
     Present { value: bound } =>
-      if v1.compiler.infer_env.node_is_kernel_mint_named(n: bound, name: name) {
-        if store_kernel { stored_kernel_reference(n: n, name: name) } else { n }
+      if store_kernel && v1.compiler.infer_env.node_is_kernel_mint_named(n: bound, name: name) {
+        stored_kernel_reference(n: n, name: name)
       } else {
         match v1.compiler.infer_env.declaration_ref_of_declaration_node(decl: bound, source_indices: env.source_indices, env: env) {
           Present { value: d } =>
