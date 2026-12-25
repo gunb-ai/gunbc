@@ -16885,11 +16885,11 @@ fn wire_container(ty: &Rc<Node>, ctx: &InterpContext) -> Option<&'static str> {
 
 /// The node that writes a type's fields, arms or arguments: a reference is followed to the type it
 /// resolved to. An applied generic carries its arguments as children and its substituted fields
-/// there; a container keeps its arguments.
+/// there; a container that has its arguments is the shape already.
 fn wire_type_shape(ty: &Rc<Node>, ctx: &InterpContext) -> Rc<Node> {
     let mut shape = ty.clone();
     for _ in 0..4 {
-        if wire_container(&shape, ctx).is_some() {
+        if !shape.children.is_empty() && wire_container(&shape, ctx).is_some() {
             break;
         }
         let next = match shape.inferred.as_deref() {
@@ -16902,7 +16902,6 @@ fn wire_type_shape(ty: &Rc<Node>, ctx: &InterpContext) -> Rc<Node> {
 }
 
 impl WirePlace {
-    #[cfg(test)]
     pub(crate) fn at_declaration(item: &Rc<Node>) -> Self {
         WirePlace::Declared {
             shape: item.clone(),
@@ -36065,6 +36064,24 @@ mod typed_container_decode_tests {
         );
         assert!(decoded("w_enveloped", r#"{"a":{"payload":"MAYBE"}}"#).is_err());
         assert!(decoded("w_enveloped", r#"{"a":{"item":"APPROVE"}}"#).is_err());
+    }
+
+    #[test]
+    fn a_container_inside_a_container_keeps_its_arguments() {
+        let body = r#"{"a":[{"payload":"APPROVE"}]}"#;
+        assert_eq!(
+            decoded("w_enveloped_lists", body),
+            Ok(serde_json::from_str(body).expect("json"))
+        );
+        assert!(decoded("w_enveloped_lists", r#"{"a":[{"payload":"MAYBE"}]}"#).is_err());
+    }
+
+    #[test]
+    fn a_coproduct_named_optional_is_read_and_sent_as_the_coproduct_it_is() {
+        assert_eq!(
+            decoded("w_own_optional", r#""found""#),
+            Ok(serde_json::json!("found"))
+        );
     }
 
     #[test]

@@ -20356,6 +20356,34 @@ pub fn collect_rest_transport_operations(
 
 type WireSerializeResult<T> = Result<T, String>;
 
+/// Whether a variant is std Optional's, whose wire form is its payload. Another module's type of
+/// that name is an ordinary coproduct; where nothing at the place tells them apart, it refuses.
+fn is_std_optional(
+    type_name: &str,
+    variant_name: &str,
+    place: &v1_interpreter::WirePlace,
+    ctx: &v1_interpreter::InterpContext,
+) -> WireSerializeResult<bool> {
+    if type_name != "Optional" || !matches!(variant_name, "Present" | "Absent") {
+        return Ok(false);
+    }
+    if let Some((_, leaf, _)) = place.declaration(ctx) {
+        return Ok(leaf != "Optional");
+    }
+    let foreign: Vec<String> = wire_candidates_with_arm(type_name, variant_name, ctx)
+        .into_iter()
+        .map(|(module, _)| module)
+        .filter(|module| module != "std.optional")
+        .collect();
+    if place.optional_payload(ctx).is_some() || foreign.is_empty() {
+        return Ok(true);
+    }
+    Err(format!(
+        "`Optional::{variant_name}` may be std Optional's or that of {}; give the place a type",
+        foreign.join(", ")
+    ))
+}
+
 fn wire_candidates_with_arm(
     type_name: &str,
     variant_name: &str,
@@ -20424,8 +20452,19 @@ pub fn value_to_wire_json_at(
     crate::v1_interpreter::value_depth_guarded(|| {
         // A present `T?` is a std Optional when a program built it and the bare payload when a
         // reply was decoded; the place's payload type applies to both.
-        let is_optional = matches!(val, v1_interpreter::Value::Variant { type_name, .. }
-            if wire_resolve_sym(ctx, *type_name) == "Optional");
+        let is_optional = match val {
+            v1_interpreter::Value::Variant {
+                type_name,
+                variant_name,
+                ..
+            } => is_std_optional(
+                &wire_resolve_sym(ctx, *type_name),
+                &wire_resolve_sym(ctx, *variant_name),
+                &place,
+                ctx,
+            )?,
+            _ => false,
+        };
         let place = match place.optional_payload(ctx) {
             Some(payload) if is_optional => payload,
             Some(payload) => return value_to_wire_json_at(val, ctx, payload),
@@ -20440,19 +20479,17 @@ pub fn value_to_wire_json_at(
                 type_name,
                 variant_name,
                 fields,
-            } if wire_resolve_sym(ctx, *type_name) == "Optional" => {
-                match wire_resolve_sym(ctx, *variant_name).as_str() {
-                    "Absent" => Ok(serde_json::Value::Null),
-                    "Present" => match fields
-                        .iter()
-                        .find(|(k, _)| wire_resolve_sym(ctx, *k) == "value")
-                    {
-                        Some((_, v)) => value_to_wire_json_at(v, ctx, place),
-                        None => Err("Optional.Present carries no `value` field".to_string()),
-                    },
-                    other => Err(format!("Optional has no variant `{other}`")),
-                }
-            }
+            } if is_optional => match wire_resolve_sym(ctx, *variant_name).as_str() {
+                "Absent" => Ok(serde_json::Value::Null),
+                "Present" => match fields
+                    .iter()
+                    .find(|(k, _)| wire_resolve_sym(ctx, *k) == "value")
+                {
+                    Some((_, v)) => value_to_wire_json_at(v, ctx, place),
+                    None => Err("Optional.Present carries no `value` field".to_string()),
+                },
+                other => Err(format!("Optional has no variant `{other}`")),
+            },
             v1_interpreter::Value::Variant {
                 type_name,
                 variant_name,
@@ -20597,16 +20634,35 @@ fn serialize_variant_to_wire_json(
         data_path_wire_variant_tag, policy_is_string_variant, policy_is_untagged,
         policy_serde_tag_field,
     };
-    let labelled = match place {
+    let place = match place {
         v1_interpreter::WirePlace::Undeclared => {
             match wire_candidates_with_arm(type_name, variant_name, ctx).as_slice() {
                 [(_, item)] => v1_interpreter::WirePlace::at_declaration(item),
-                _ => place,
+                several => {
+                    // Which of them built the value is unknown, so none may rename a payload field.
+                    let renames = |item: &Rc<crate::v1_std_core::Node>| {
+                        let owner = v1_interpreter::WirePlace::at_declaration(item);
+                        fields.iter().any(|(k, _)| {
+                            let name = wire_resolve_sym(ctx, *k);
+                            owner.arm_field(variant_name, &name, ctx).1 != name
+                        })
+                    };
+                    if several.iter().any(|(_, item)| renames(item)) {
+                        return Err(format!(
+                            "`{type_name}::{variant_name}` is declared by more than one module in this closure ({}), and a declaration renames its payload; give the place a type",
+                            several
+                                .iter()
+                                .map(|(module, _)| module.as_str())
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        ));
+                    }
+                    place
+                }
             }
         }
         declared => declared,
     };
-    let place = labelled;
     let (policy, spelled) = match place.declaration(ctx) {
         Some((module, leaf, item)) => (
             v1_interpreter::wire_coproduct_policy(ctx, &module, &leaf, &item),
@@ -23528,6 +23584,8 @@ mod declared_wire_form_tests {
                 "w_tagged_renamed_sent",
                 "w_tagged_colliding",
                 "w_record_colliding",
+                "w_twin",
+                "w_own_optional",
             ],
             ExecutionMode::Hermetic,
             None,
@@ -23556,6 +23614,15 @@ mod declared_wire_form_tests {
             sent("w_tagged_renamed_sent"),
             serde_json::json!({ "kind": "renamed_arm", "content": "hi" })
         );
+    }
+
+    // Two loaded modules declare `Twin`, and one renames the payload: the bare label refuses.
+    #[test]
+    fn a_twin_variant_with_a_renamed_payload_refuses_without_a_place() {
+        let ctx = probe_ctx();
+        let value = crate::cli_run::run_named_function(&ctx, "w_twin", &[]).expect("runs");
+        let err = super::value_to_wire_json(&value, &ctx).expect_err("two owners");
+        assert!(err.contains("more than one module"), "{err}");
     }
 
     #[test]
