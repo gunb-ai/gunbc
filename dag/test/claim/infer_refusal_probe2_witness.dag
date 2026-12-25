@@ -1,0 +1,66 @@
+module test.claim.infer_refusal_probe2_witness
+
+fn p2_assembly_rejects(body: String) -> Bool {
+  !test.claim.infer_refusal_carries_its_cause_witness.irc_assembly_accepted(
+    o: v2.test.claim.compiler.infer_arm_close_witness.ers_assemble(body: body)
+  )
+}
+
+fn p2_infer_rejects(body: String) -> Bool {
+  test.claim.infer_refusal_carries_its_cause_witness.irc_infer_rejected(
+    o: v2.test.claim.compiler.infer_arm_close_witness.ers_assemble(body: body)
+  )
+}
+
+fn p2_grounding_count(body: String) -> Int {
+  test.claim.infer_refusal_carries_its_cause_witness.irc_infer_count(
+    o: v2.test.claim.compiler.infer_arm_close_witness.ers_assemble(body: body),
+    reason: ^infer_grounding_not_derived
+  )
+}
+
+fn p2_else_less_count(body: String) -> Int {
+  test.claim.infer_refusal_carries_its_cause_witness.irc_infer_count(
+    o: v2.test.claim.compiler.infer_arm_close_witness.ers_assemble(body: body),
+    reason: ^infer_branch_else_less_as_value
+  )
+}
+
+fn p2_assembly_grounding_count(body: String) -> Int {
+  test.claim.infer_refusal_carries_its_cause_witness.irc_assembly_count(
+    o: v2.test.claim.compiler.infer_arm_close_witness.ers_assemble(body: body),
+    reason: ^infer_grounding_not_derived
+  )
+}
+
+data p2_let_condition_body: String = "fn f(b: Bool) -> Int {\n  let g = fn(x) { x }\n  if g(b) { 1 } else { 0 }\n}\n"
+
+data p2_generic_argument_body: String = "fn r<T>(a: List<T>) -> Int {\n  0\n}\n\nfn k(b: Bool) -> Int {\n  let g = fn(x) { x }\n  r(g(b))\n}\n"
+
+test fn p2_let_condition_assembly_rejects() -> Bool { p2_assembly_rejects(body: p2_let_condition_body) }
+
+test fn p2_let_condition_infer_rejects() -> Bool { p2_infer_rejects(body: p2_let_condition_body) }
+
+test fn p2_let_condition_assembly_says_grounding() -> Bool { p2_assembly_grounding_count(body: p2_let_condition_body) > 0 }
+
+test fn p2_let_condition_grounding_once() -> Bool { p2_grounding_count(body: p2_let_condition_body) == 1 }
+
+test fn p2_let_condition_grounding_twice() -> Bool { p2_grounding_count(body: p2_let_condition_body) == 2 }
+
+test fn p2_let_condition_grounding_three_or_more() -> Bool { p2_grounding_count(body: p2_let_condition_body) > 2 }
+
+test fn p2_let_condition_else_less_once() -> Bool { p2_else_less_count(body: p2_let_condition_body) == 1 }
+
+test fn p2_generic_assembly_rejects() -> Bool { p2_assembly_rejects(body: p2_generic_argument_body) }
+
+test fn p2_generic_infer_rejects() -> Bool { p2_infer_rejects(body: p2_generic_argument_body) }
+
+test fn p2_generic_grounding_zero() -> Bool { p2_grounding_count(body: p2_generic_argument_body) == 0 }
+
+test fn p2_generic_grounding_once() -> Bool { p2_grounding_count(body: p2_generic_argument_body) == 1 }
+
+test fn p2_generic_grounding_twice_or_more() -> Bool { p2_grounding_count(body: p2_generic_argument_body) > 1 }
+
+test fn p2_generic_else_less_zero() -> Bool { p2_else_less_count(body: p2_generic_argument_body) == 0 }
+
+test fn p2_generic_else_less_once() -> Bool { p2_else_less_count(body: p2_generic_argument_body) == 1 }
