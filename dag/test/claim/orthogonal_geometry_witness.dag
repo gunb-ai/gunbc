@@ -113,7 +113,19 @@ test fn box_and_rectangle_walls_hold() -> Bool {
     std.orthogonal_geometry.OrthogonalReady { value: _ } => false
     std.orthogonal_geometry.OrthogonalRefused { cause: c } => match c { std.orthogonal_geometry.ExtentNotPositive { axis: a } => axis3_same(a: a, b: std.euclidean_geometry.Axis3Y) _ => false }
   }
-  good_box && flat_x && flat_y && flat_z && inverted && good_rect && thin_rect
+  let zero_width_rect = match std.orthogonal_geometry.axis_aligned_rectangle2(min: p2(x: 0, y: 0), max: p2(x: 0, y: 800)) {
+    std.orthogonal_geometry.OrthogonalReady { value: _ } => false
+    std.orthogonal_geometry.OrthogonalRefused { cause: c } => match c { std.orthogonal_geometry.ExtentNotPositive { axis: a } => axis3_same(a: a, b: std.euclidean_geometry.Axis3X) _ => false }
+  }
+  let reversed_rect = match std.orthogonal_geometry.axis_aligned_rectangle2(min: p2(x: 0, y: 0), max: p2(x: 0 - 10, y: 800)) {
+    std.orthogonal_geometry.OrthogonalReady { value: _ } => false
+    std.orthogonal_geometry.OrthogonalRefused { cause: c } => match c { std.orthogonal_geometry.ExtentNotPositive { axis: a } => axis3_same(a: a, b: std.euclidean_geometry.Axis3X) _ => false }
+  }
+  let negative_reversed_rect = match std.orthogonal_geometry.axis_aligned_rectangle2(min: p2(x: 0 - 20, y: 0 - 20), max: p2(x: 0 - 30, y: 0 - 40)) {
+    std.orthogonal_geometry.OrthogonalReady { value: _ } => false
+    std.orthogonal_geometry.OrthogonalRefused { cause: c } => match c { std.orthogonal_geometry.ExtentNotPositive { axis: a } => axis3_same(a: a, b: std.euclidean_geometry.Axis3X) _ => false }
+  }
+  good_box && flat_x && flat_y && flat_z && inverted && good_rect && thin_rect && zero_width_rect && reversed_rect && negative_reversed_rect
 }
 
 test fn box_overlap_treats_touching_faces_as_adjacent() -> Bool {
@@ -267,7 +279,15 @@ test fn plane_surface_and_prism_hold() -> Bool {
         std.orthogonal_geometry.OrthogonalRefused { cause: c } => match c { std.orthogonal_geometry.ExtentNotPositive { axis: a } => axis3_same(a: a, b: std.euclidean_geometry.Axis3Z) _ => false }
       }
   }
-  on_plane && off_plane && other_frame_not_on_plane && surface && surface_plane_is_derived && prism && flat_prism
+  let reversed_prism = match std.orthogonal_geometry.orthogonal_loop2(vertices: [p2(x: 0, y: 0), p2(x: 4000, y: 0), p2(x: 4000, y: 3000), p2(x: 0, y: 3000)]) {
+    std.orthogonal_geometry.OrthogonalRefused { cause: _ } => false
+    std.orthogonal_geometry.OrthogonalReady { value: l } =>
+      match std.orthogonal_geometry.orthogonal_prism3(footprint: l, low: 2400, high: 0) {
+        std.orthogonal_geometry.OrthogonalReady { value: _ } => false
+        std.orthogonal_geometry.OrthogonalRefused { cause: c } => match c { std.orthogonal_geometry.ExtentNotPositive { axis: a } => axis3_same(a: a, b: std.euclidean_geometry.Axis3Z) _ => false }
+      }
+  }
+  on_plane && off_plane && other_frame_not_on_plane && surface && surface_plane_is_derived && prism && flat_prism && reversed_prism
 }
 
 fn board() -> std.coordinate_frame.CoordinateFrameIdentity { std.coordinate_frame.coordinate_frame_identity(occurrence: 77) }
