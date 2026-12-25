@@ -29,9 +29,11 @@ pub fn git_stdout(workspace: &Path, args: &[&str]) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&out.stdout).trim_end().to_string())
 }
 
-/// This malformed input is read as data by
-/// unit_variant_binding_authority_witness, which checks the duplicate-arm
-/// diagnostic and its exact source location. Its siblings are valid modules.
+/// The malformed fixture that the deletion in this diff removes. Nothing reads the file any
+/// more: its three lines travel inline in `unit_variant_binding_authority_witness` and in
+/// `dag_parse_sweep_refusal_location`. The path stays out of sweep scope only for as long as a
+/// diff deletes the file: `unread_string_data` inspects a deletion's base-side content, and this
+/// one does not parse. Once no diff carries the deletion, this constant and its line go.
 pub(super) const DUPLICATE_ARM_FIXTURE: &str =
     "dag/test/fixture/unit_variant_binding/duplicate_arm_provider.dag";
 
