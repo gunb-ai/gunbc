@@ -22,7 +22,7 @@ fn emitted_subject_build_label_text(row: EmittedSubjectBuildRow) -> String {
 
 type EmittedSubjectEmission {
   label: extdeps.bazel.label.Label
-  files: std.types.List<v1.std.core.TextFile>
+  files: std.types.List<std.types.RenderedTextFile>
 }
 
 type EntrySpecificCause
@@ -58,15 +58,15 @@ type EmittedPathIndex {
 
 type IndexedSubjectEmission {
   label: extdeps.bazel.label.Label
-  files: std.types.List<v1.std.core.TextFile>
+  files: std.types.List<std.types.RenderedTextFile>
   index: EmittedPathIndex
 }
 
-fn emitted_path_index(files: std.types.List<v1.std.core.TextFile>) -> EmittedPathIndex {
+fn emitted_path_index(files: std.types.List<std.types.RenderedTextFile>) -> EmittedPathIndex {
   fold(files, init: EmittedPathIndex { contents: std.algebra.empty_map(), repeated: [] }, f: fn(acc, file) {
-    match std.algebra.map_lookup(m: acc.contents, key: file.path as String) {
-      std.optional.Present { value: _ } => EmittedPathIndex { contents: acc.contents, repeated: std.algebra.list_append(left: acc.repeated, right: [file.path as String]) }
-      std.optional.Absent => EmittedPathIndex { contents: std.algebra.map_insert(m: acc.contents, key: file.path as String, value: file.content), repeated: acc.repeated }
+    match std.algebra.map_lookup(m: acc.contents, key: file.path) {
+      std.optional.Present { value: _ } => EmittedPathIndex { contents: acc.contents, repeated: std.algebra.list_append(left: acc.repeated, right: [file.path]) }
+      std.optional.Absent => EmittedPathIndex { contents: std.algebra.map_insert(m: acc.contents, key: file.path, value: file.content), repeated: acc.repeated }
     }
   })
 }
@@ -96,7 +96,7 @@ fn classified_subject_emission(subject: IndexedSubjectEmission, subjects: std.ty
   ClassifiedSubjectEmission {
     label: subject.label,
     files: std.algebra.list_map(xs: subject.files, f: fn(file) {
-      ClassifiedEmittedFile { path: file.path as String, class: emitted_file_class(path: file.path as String, content: file.content, label: subject.label, subjects: subjects) }
+      ClassifiedEmittedFile { path: file.path, class: emitted_file_class(path: file.path, content: file.content, label: subject.label, subjects: subjects) }
     }),
   }
 }

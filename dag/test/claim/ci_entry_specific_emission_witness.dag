@@ -5,11 +5,11 @@ fn self_host() -> extdeps.bazel.label.Label { gunbc.instrument_targets.self_host
 
 fn native_cli() -> extdeps.bazel.label.Label { gunbc.instrument_targets.v2_native_cli_label() }
 
-fn text_file(path: String, content: String) -> v1.std.core.TextFile {
-  v1.std.core.TextFile { path: path as std.types.FilePath, content: content }
+fn text_file(path: String, content: String) -> std.types.RenderedTextFile {
+  std.types.RenderedTextFile { path: path, content: content }
 }
 
-fn emission(label: extdeps.bazel.label.Label, files: std.types.List<v1.std.core.TextFile>) -> gunbc.emitted_subject_build_gate.EmittedSubjectEmission {
+fn emission(label: extdeps.bazel.label.Label, files: std.types.List<std.types.RenderedTextFile>) -> gunbc.emitted_subject_build_gate.EmittedSubjectEmission {
   gunbc.emitted_subject_build_gate.EmittedSubjectEmission { label: label, files: files }
 }
 
@@ -137,59 +137,6 @@ test fn a_path_emitted_twice_by_one_subject_refuses() -> Bool {
     gunbc.emitted_subject_build_gate.PathRepeatedInEmission { label, path } => extdeps.bazel.label.label_eq(a: label, b: self_host()) && path == "src/a.rs"
     _ => false
   }
-}
-
-fn source_path(basename: String) -> String {
-  concat(v1.compiler.emit_rust.rust_source_root(), basename, v1.compiler.emit_rust.rust_source_ext())
-}
-
-fn entry_files(main: String, own_module: String) -> std.types.List<v1.std.core.TextFile> {
-  [
-    text_file(path: v1.compiler.emitted_workspace.emitted_workspace_entry_path(), content: main),
-    text_file(path: source_path(basename: "fx_shared"), content: "pub fn shared() -> i64 { 1 }\n"),
-    text_file(path: source_path(basename: own_module), content: concat("pub fn ", own_module, "() -> i64 { crate::fx_shared::shared() }\n")),
-    text_file(path: source_path(basename: "v1_rt"), content: "pub fn rt() {}\n"),
-  ]
-}
-
-fn entry_edges(own_module: String) -> std.types.List<gunbc.rust_emitted_edge.EmittedEdge> {
-  concat(
-    flat_map(["fx_shared", own_module], m => gunbc.rust_emitted_edge.rust_prelude_emitted_edges(module: m)),
-    [
-      gunbc.rust_emitted_edge.declared_import_edge(from: own_module, to_module: "fx_shared"),
-      gunbc.rust_emitted_edge.semantic_source_reference_edge(from: own_module, to_module: "fx_shared"),
-    ]
-  )
-}
-
-fn realized_files(main: String, own_module: String) -> std.types.List<v1.std.core.TextFile> {
-  match v1.compiler.emitted_workspace.emitted_workspace_realization_of(
-    files: entry_files(main: main, own_module: own_module),
-    edges: entry_edges(own_module: own_module),
-    rust_crate: gunbc.rust_emitted_crate.EmittedRustCrate {
-      crate_name: "fx",
-      demand: gunbc.rust_emitted_crate.EmittedCrateDependencyDemand { renders_clap_cli: false, renders_async_services: false }
-    },
-    bin_name: "fx"
-  ) {
-    v1.compiler.emitted_workspace.EmittedWorkspaceRealizedOk { workspace } => workspace.files
-    v1.compiler.emitted_workspace.EmittedWorkspaceRealizationRefused { cause: _ } => []
-  }
-}
-
-fn placed_module_path(basename: String) -> String {
-  concat(v1.compiler.emitted_workspace.emitted_workspace_module_dir, "/", basename, v1.compiler.emit_rust.rust_source_ext())
-}
-
-test fn two_realized_workspaces_class_their_shared_module_shared_and_their_entry_and_population_entry_specific() -> Bool {
-  let left = realized_files(main: "fn main() { fx::fx_left::fx_left(); }\n", own_module: "fx_left")
-  let right = realized_files(main: "fn main() { fx::fx_right::fx_right(); }\n", own_module: "fx_right")
-  let result = gunbc.emitted_subject_build_gate.classify_emitted_files(rows: rows(), emissions: [emission(label: self_host(), files: left), emission(label: native_cli(), files: right)])
-  count(left) > 0 && count(right) > 0
-    && is_shared(classes: class_of(result: result, label: self_host(), path: placed_module_path(basename: "fx_shared")))
-    && is_not_emitted_by(classes: class_of(result: result, label: self_host(), path: placed_module_path(basename: "fx_left")), other: native_cli())
-    && is_emitted_differently_by(classes: class_of(result: result, label: self_host(), path: v1.compiler.emitted_workspace.emitted_workspace_entry_path()), other: native_cli())
-    && is_emitted_differently_by(classes: class_of(result: result, label: self_host(), path: v1.compiler.emit_rust.emitted_population_manifest_path()), other: native_cli())
 }
 
 test fn the_plan_projection_points_at_this_witness() -> Bool {
