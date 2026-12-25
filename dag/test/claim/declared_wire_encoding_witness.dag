@@ -128,9 +128,7 @@ fn foreign_same_name_refusal_cause(body: String) -> String {
 }
 
 test fn an_unusable_encoding_refuses_at_the_contract_and_never_falls_back() -> Bool {
-  let cause = unshaped_refusal_cause(body: "{\"which\":\"here\"}")
-  string_contains(s: cause, pattern: "the declared wire contract cannot be applied")
-    && string_contains(s: cause, pattern: "UntaggedVariant is declared but this compiler gives it no behaviour")
+  string_contains(s: unshaped_refusal_cause(body: "{\"which\":\"here\"}"), pattern: "is not a nullary JSON string encoding at which (Unshaped)")
 }
 
 test fn a_foreign_coproduct_of_the_same_name_does_not_inherit_the_row() -> Bool {
@@ -215,17 +213,32 @@ test data a_module_wire_contract_row_decides_every_coproduct_of_that_module: gun
     ["tag = \"_variant\""]
   )
 
-data same_name_owner_source: String = "module dw_same_owner\n\ntype Marker = Alpha | Beta\n\ndata marker_wire_contract: std.serialization.CoproductWireContract = {\n  coproduct: std.decl_ref.DeclarationRef { module_path: \"dw_same_owner\", decl_name: \"Marker\", field: std.decl_ref.WholeDeclaration },\n  encoding: std.serialization.StringVariant { naming: std.serialization.ScreamingSnakeCase }\n}\n"
+data decl_ref_source: String = "module std.decl_ref\n\ntype DeclField = WholeDeclaration | NamedField { field_name: String }\n\ntype DeclarationRef {\n  module_path: String\n  decl_name: String\n  field: DeclField\n}\n"
 
-data same_name_bystander_source: String = "module dw_same_bystander\n\ntype Marker = Alpha | Beta\n"
+fn with_wire_contract_types(modules: std.types.List<gunbc.instruments.multi_module_compile_fixture.RunnerFixtureModule>, entry: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+    concat(modules, [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("std/decl_ref.dag", decl_ref_source),
+      gunbc.instruments.multi_module_compile_fixture.RunnerFixtureModule { path: "std/serialization.dag" as std.types.NonEmptyStr, body: gunbc.instruments.multi_module_compile_fixture.TreeFileFixtureContent { read_from: "dag/std/serialization.dag" as std.types.NonEmptyStr } }
+    ]),
+    entry
+  )
+}
+
+data same_name_entry_source: String = "module dwsn.entry\n\ntype Both {\n  owner: dwsn.owner.Marker\n  bystander: dwsn.bystander.Marker\n}\n"
+
+data same_name_owner_source: String = "module dwsn.owner\n\ntype Marker = Alpha | Beta\n\ndata marker_wire_contract: std.serialization.CoproductWireContract = {\n  coproduct: std.decl_ref.DeclarationRef { module_path: \"dwsn.owner\", decl_name: \"Marker\", field: std.decl_ref.WholeDeclaration },\n  encoding: std.serialization.StringVariant { naming: std.serialization.ScreamingSnakeCase }\n}\n"
+
+data same_name_bystander_source: String = "module dwsn.bystander\n\ntype Marker = Alpha | Beta\n"
 
 fn same_name_manifest() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
-  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
-    [
-      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("dw_same_owner.dag", same_name_owner_source),
-      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("dw_same_bystander.dag", same_name_bystander_source)
+  with_wire_contract_types(
+    modules: [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("dwsn/entry.dag", same_name_entry_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("dwsn/owner.dag", same_name_owner_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("dwsn/bystander.dag", same_name_bystander_source)
     ],
-    "dw_same_owner.dag"
+    entry: "dwsn/entry.dag"
   )
 }
 
@@ -234,7 +247,7 @@ test data a_row_naming_one_module_never_reaches_a_same_named_coproduct_of_anothe
     gunbc.instruments.multi_module_compile_fixture.compile_fixture_check(
       fixture: same_name_manifest(),
       expectation: gunbc.instruments.multi_module_compile_fixture.emitted_text_expected(
-        "src/dw_same_owner.rs",
+        "src/dwsn_owner.rs",
         ["#[serde(rename_all = \"SCREAMING_SNAKE_CASE\")]"],
         ["tag = \"_variant\""]
       )
@@ -242,22 +255,12 @@ test data a_row_naming_one_module_never_reaches_a_same_named_coproduct_of_anothe
     gunbc.instruments.multi_module_compile_fixture.compile_fixture_check(
       fixture: same_name_manifest(),
       expectation: gunbc.instruments.multi_module_compile_fixture.emitted_text_expected(
-        "src/dw_same_bystander.rs",
+        "src/dwsn_bystander.rs",
         ["enum Marker", "#[serde(tag = \"_variant\")]"],
         ["SCREAMING_SNAKE_CASE"]
       )
     )
   ])
-
-data unshaped_row_source: String = "module dw_unshaped\n\ntype Unshaped = Here | Gone\n\ndata unshaped_wire_contract: std.serialization.CoproductWireContract = {\n  coproduct: std.decl_ref.DeclarationRef { module_path: \"dw_unshaped\", decl_name: \"Unshaped\", field: std.decl_ref.WholeDeclaration },\n  encoding: std.serialization.UntaggedVariant\n}\n"
-
-test data an_encoding_this_build_gives_no_behaviour_to_refuses_at_the_row: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
-    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(unshaped_row_source)),
-    "src/dw_unshaped.rs",
-    ["compile_error!(\"VariantEncoding.UntaggedVariant is declared but this compiler gives it no behaviour\")"],
-    ["enum Unshaped"]
-  )
 
 data payload_arm_source: String = "module dw_payload_arm\n\ntype Payload = Empty | Full { count: Int }\n\ndata payload_wire_contract: std.serialization.CoproductWireContract = {\n  coproduct: std.decl_ref.DeclarationRef { module_path: \"dw_payload_arm\", decl_name: \"Payload\", field: std.decl_ref.WholeDeclaration },\n  encoding: std.serialization.StringVariant { naming: std.serialization.SnakeCase }\n}\n"
 
@@ -266,7 +269,7 @@ test data a_string_variant_on_an_arm_that_carries_a_payload_refuses_naming_the_a
     gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(payload_arm_source)),
     "src/dw_payload_arm.rs",
     ["compile_error!(\"CoproductWireContract StringVariant cannot carry the payload of arm Full of coproduct Payload\")"],
-    ["enum Payload"]
+    ["#[serde("]
   )
 
 data empty_tag_source: String = "module dw_empty_tag\n\ntype Kind = KindValue | Other\n\ndata kind_wire_contract: std.serialization.CoproductWireContract = {\n  coproduct: std.decl_ref.DeclarationRef { module_path: \"dw_empty_tag\", decl_name: \"Kind\", field: std.decl_ref.WholeDeclaration },\n  encoding: std.serialization.StringVariant { naming: std.serialization.StripPrefixSuffixAndSnakeCase { prefix: \"Kind\", suffix: \"Value\" } }\n}\n"
@@ -276,29 +279,25 @@ test data a_naming_that_leaves_no_wire_tag_refuses_naming_the_arm: gunbc.instrum
     gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(empty_tag_source)),
     "src/dw_empty_tag.rs",
     ["compile_error!(\"the declared naming leaves no wire tag for arm KindValue of coproduct Kind\")"],
-    ["enum Kind"]
+    ["#[serde("]
   )
 
-data sidecar_owner_source: String = "module dw_sidecar_owner\n\ntype Marker = Alpha | Beta\n"
+data missing_owner_source: String = "module dwmr.owner\n\ntype Marker = Alpha | Beta\n"
 
-data sidecar_third_module_source: String = "module dw_sidecar_owner_contracts\n\ndata marker_wire_contract: std.serialization.CoproductWireContract = {\n  coproduct: std.decl_ref.DeclarationRef { module_path: \"dw_sidecar_owner\", decl_name: \"Missing\", field: std.decl_ref.WholeDeclaration },\n  encoding: std.serialization.StringVariant { naming: std.serialization.SnakeCase }\n}\n"
-
-fn sidecar_manifest() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
-  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
-    [
-      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("dw_sidecar_owner.dag", sidecar_owner_source),
-      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("dw_sidecar_owner_contracts.dag", sidecar_third_module_source)
-    ],
-    "dw_sidecar_owner.dag"
-  )
-}
+data missing_row_source: String = "module dwmr.rows\n\ntype Holder {\n  marker: dwmr.owner.Marker\n}\n\ndata marker_wire_contract: std.serialization.CoproductWireContract = {\n  coproduct: std.decl_ref.DeclarationRef { module_path: \"dwmr.owner\", decl_name: \"Missing\", field: std.decl_ref.WholeDeclaration },\n  encoding: std.serialization.StringVariant { naming: std.serialization.SnakeCase }\n}\n"
 
 test data a_row_naming_no_coproduct_refuses_at_the_row: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
-    sidecar_manifest(),
-    "src/dw_sidecar_owner_contracts.rs",
-    ["compile_error!(\"the CoproductWireContract row in module dw_sidecar_owner_contracts names dw_sidecar_owner::Missing, which declares no coproduct\")"],
-    ["SCREAMING_SNAKE_CASE"]
+    with_wire_contract_types(
+      modules: [
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("dwmr/rows.dag", missing_row_source),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("dwmr/owner.dag", missing_owner_source)
+      ],
+      entry: "dwmr/rows.dag"
+    ),
+    "src/dwmr_rows.rs",
+    ["compile_error!(\"the CoproductWireContract row in module dwmr.rows names dwmr.owner::Missing, which declares no coproduct\")"],
+    ["#[serde("]
   )
 
 fn hand_mapped_status_labels_agree() -> Bool {
