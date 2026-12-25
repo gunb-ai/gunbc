@@ -547,7 +547,16 @@ fn path_kind(at: &Path) -> Result<String, String> {
         Ok(m) if m.is_file() => Ok("file".to_string()),
         Ok(m) if m.is_dir() => Ok("dir".to_string()),
         Ok(_) => Ok("other".to_string()),
-        Err(e) if is_absent(&e) => Ok("absent".to_string()),
+        Err(e) if is_absent(&e) => {
+            // A link whose target is gone is not an absent path. An absent path is skipped by the
+            // walk; a dangling link under a walked root is taken and refused when it is read. The
+            // probe says which of the two it found, so the two never share an observation.
+            if std::fs::symlink_metadata(at).is_ok_and(|m| m.file_type().is_symlink()) {
+                Ok("dangling".to_string())
+            } else {
+                Ok("absent".to_string())
+            }
+        }
         Err(e) => Err(format!("inspecting {}: {e}", at.display())),
     }
 }
@@ -652,6 +661,36 @@ pub(super) fn parse_manifest(
 }
 
 /// Observe the recorded facts at commit. `Err` names why this resolve's read set cannot key a program:
+/// The read of a path that is not the file its key names -- a link, or a spelling the index folds --
+/// is accounted for by the file it was read through, and only when the key leads BACK to that same
+/// canonical file. `module_index_path_key` is a name, not a place: it folds a backslash in a file's
+/// own name into a directory separator, so the key of one file can be the key of another. Publishing
+/// such a read against that other file's bytes would key a program by bytes this resolve never read,
+/// which is what the store must never serve.
+fn accounted_link_read(
+    workspace_root: &Path,
+    recorded: &super::demand_acquire::AcquiredReads,
+    path: &str,
+) -> Option<String> {
+    let referent = std::fs::canonicalize(workspace_root.join(path)).ok()?;
+    let at = super::module_index_path_key(&referent);
+    if !recorded
+        .facts
+        .iter()
+        .any(|(fact_kind, fact_path)| fact_kind == "file" && fact_path == &at)
+    {
+        return None;
+    }
+    if std::fs::canonicalize(workspace_root.join(&at))
+        .ok()
+        .as_deref()
+        != Some(referent.as_path())
+    {
+        return None;
+    }
+    observe(workspace_root, "file", &at).ok()
+}
+
 /// a fact that could not be observed, or a file whose bytes on disk are not the bytes the resolve read
 /// (the tree moved under the resolve), or a probe that now finds a regular file where the resolve
 /// found none. A program keyed by facts the resolve did not see would be served for a tree it never
@@ -667,6 +706,15 @@ pub(super) fn observe_read_set(
             return Err(format!("the read-set path {path:?} cannot be recorded"));
         }
         let observation = observe(workspace_root, kind, path)?;
+        if observation.contains(['\n', '\r']) {
+            // An observation is one field of one manifest line. A path whose name carries a line
+            // break -- a directory named so, in a containment observation -- cannot round-trip the
+            // manifest its facts are written to, so publication refuses here, where the path's own
+            // guard already refuses.
+            return Err(format!(
+                "the read-set observation for {path:?} cannot be recorded: it carries a line break"
+            ));
+        }
         if kind == "file" {
             if let Some(index) = source_indices.get(path) {
                 let read: String = index
@@ -677,19 +725,7 @@ pub(super) fn observe_read_set(
                 let read_observation = format!("sha256:{}", hex(read.as_bytes()));
                 if observation != read_observation {
                     let accounted: Option<String> =
-                        std::fs::canonicalize(workspace_root.join(path))
-                            .ok()
-                            .and_then(|referent| {
-                                let at = super::module_index_path_key(&referent);
-                                recorded
-                                    .facts
-                                    .iter()
-                                    .any(|(fact_kind, fact_path)| {
-                                        fact_kind == "file" && fact_path == &at
-                                    })
-                                    .then(|| observe(workspace_root, "file", &at).ok())
-                                    .flatten()
-                            });
+                        accounted_link_read(workspace_root, recorded, path);
                     if accounted.as_deref() != Some(read_observation.as_str()) {
                         return Err(format!(
                             "{path} changed while it was being resolved; this resolve's program is \

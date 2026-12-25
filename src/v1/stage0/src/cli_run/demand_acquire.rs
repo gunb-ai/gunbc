@@ -1362,9 +1362,14 @@ enum CustomRootPopulation {
     ClaimSources,
 }
 
-fn census_candidate_under_walked_root(walked_identity: &Path, rel: &str) -> bool {
+/// The census decides a candidate's place through the one comparison that records its decision.
+/// The skip of a candidate the walked root does not hold IS a fact about the tree -- the canonical
+/// directory the candidate was found in, which is not under the walked root -- so it is recorded
+/// before either outcome, as every other skip records its own: read_layout_file and
+/// read_derived_roster_module_under both answer through admit, and admit records under_source_roots.
+fn recorded_candidate_under_walked_root(walked_identity: &Path, rel: &str) -> bool {
     let located = workspace_anchored(&workspace_root(), Path::new(rel));
-    located_directory_identity(&located).starts_with(walked_identity)
+    recorded_containment_against(std::iter::once(walked_identity.to_path_buf()), &located)
 }
 
 fn same_custom_census_identity(existing: &str, candidate: &str) -> bool {
@@ -1403,6 +1408,15 @@ fn custom_root_census_walk(
         std::collections::HashMap::new();
     for root in source_roots {
         if source_root_is_governed_layout(root) {
+            // THE SKIP RECORDS THE COMPARISON THAT MADE IT. Whether a root is a governed layout
+            // tree is answered from the disk -- its canonical place, which must be a governed
+            // directory -- so a root reached through a link, or a directory put in its place,
+            // changes the answer. Recorded before the skip, the fact makes the next resolve see
+            // the move instead of replaying the walk that did not make it.
+            let skipped = super::anchor_source_root_typed(root);
+            if let Ok(skipped) = skipped {
+                read_set_record("file", &workspace_relative_repo_path(&skipped));
+            }
             continue;
         }
         // A ROOT THAT IS NOT A DIRECTORY REFUSES; IT IS NOT SKIPPED. Skipping dropped a typo'd or
@@ -1417,7 +1431,7 @@ fn custom_root_census_walk(
         for acquired in files {
             let path = acquired.path();
             let rel = super::module_index_path_key(path);
-            if !census_candidate_under_walked_root(&walked_identity, &rel) {
+            if !recorded_candidate_under_walked_root(&walked_identity, &rel) {
                 continue;
             }
             let content = acquired
@@ -1655,11 +1669,25 @@ pub(super) fn read_derived_roster_module_under(
 /// way it comes out, so a decision nobody can read back is no decision and a moved directory
 /// reaches the store's key.
 fn recorded_containment(source_roots: &[String], located: &Path) -> bool {
+    recorded_containment_against(
+        source_roots.iter().map(|root| source_root_identity(root)),
+        located,
+    )
+}
+
+/// THE ONE COMPARISON THAT RECORDS ITS DECISION. Whatever it answers, the fact that carried it is
+/// recorded first: the identity of the directory the located file was found in, beside the path it
+/// was spelled by. A skip that recorded nothing would let the tree move under the store and still
+/// replay.
+fn recorded_containment_against(
+    root_identities: impl Iterator<Item = std::path::PathBuf>,
+    located: &Path,
+) -> bool {
     let ws = workspace_root();
     let located_dir = located_directory_identity(located);
-    let held = source_roots
-        .iter()
-        .any(|root| located_dir.starts_with(normalize_spelling(&source_root_identity(root))));
+    let held = root_identities
+        .into_iter()
+        .any(|root| located_dir.starts_with(normalize_spelling(&root)));
     let rel = located
         .strip_prefix(&ws)
         .unwrap_or(located)
