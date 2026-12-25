@@ -20,7 +20,8 @@
 //! These are host functions of `v1.compiler.stage0_crates` and
 //! `v1.compiler.emit_rust`; a dag claim route that stores only its own closure
 //! cannot load them (the claim routes refused `no module is stored for
-//! v1.compiler.stage0_crates`, observed 2026-12-17, heavy tickets 502/590), so
+//! v1.compiler.stage0_crates`, observed 2026-12-17 on an earlier head of this
+//! PR), so
 //! this file runs them the way `native_context_partition_row_test.rs` does —
 //! as Rust tests against the crate that declares them, compiled from the tree's
 //! committed stage0 mirrors.
@@ -55,7 +56,7 @@ use v1_compiler::v1_compiler_stage0_crates::{
     Stage0CrateBoundaryEmitRefusalCause, Stage0DirectRenderAdmission,
     Stage0EmitShellReexportsOutcome, Stage0ModuleOwnerRefusalCause,
 };
-use v1_compiler::v1_std_core::diagnostic_to_message;
+use v1_compiler::v1_std_core::{diagnostic_to_message, is_error_diagnostic, CompilerDiagnostic};
 
 fn row(
     package_name: &str,
@@ -544,10 +545,19 @@ fn emit_rust_selected_refuses_ambiguously_claimed_written_file_without_pipeline(
         outcome.files.len()
     );
     assert!(
-        messages.iter().any(|m| {
-            m.contains("shared_codec_impls") && m.contains("alpha") && m.contains("beta")
+        outcome.diagnostics.iter().any(|d| {
+            matches!(
+                &*d.diagnostic,
+                CompilerDiagnostic::Stage0PartitionOwnerEmissionRefused {
+                    module_basename,
+                    packages,
+                    ..
+                } if module_basename == "shared_codec_impls"
+                    && packages.iter().any(|p| p == "alpha")
+                    && packages.iter().any(|p| p == "beta")
+            ) && is_error_diagnostic(d.diagnostic.clone())
         }),
-        "the blocking diagnostic must name the file and both packages, got {messages:?}"
+        "the emission must refuse with the VARIANT Stage0PartitionOwnerEmissionRefused naming the file and both packages, blocking by the seed's own judgment (is_error_diagnostic), got {messages:?}"
     );
 }
 
@@ -616,16 +626,34 @@ fn emit_rust_selected_reports_module_and_lib_refusals_together() {
         outcome.files.len()
     );
     assert!(
-        messages.iter().any(|m| {
-            m.contains("shared_codec_impls") && m.contains("alpha") && m.contains("beta")
+        outcome.diagnostics.iter().any(|d| {
+            matches!(
+                &*d.diagnostic,
+                CompilerDiagnostic::Stage0PartitionOwnerEmissionRefused {
+                    module_basename,
+                    packages,
+                    ..
+                } if module_basename == "shared_codec_impls"
+                    && packages.iter().any(|p| p == "alpha")
+                    && packages.iter().any(|p| p == "beta")
+            ) && is_error_diagnostic(d.diagnostic.clone())
         }),
-        "the lib.rs refusal must be reported: {messages:?}"
+        "the lib.rs refusal must arrive as the VARIANT Stage0PartitionOwnerEmissionRefused naming the module and both packages, blocking by the seed's own judgment (is_error_diagnostic), got {messages:?}"
     );
     assert!(
-        messages.iter().any(|m| m.contains("Leaf")
-            && m.contains("ambloc.a")
-            && m.contains("ambloc.b")),
-        "the module-level refusal must be reported alongside it, naming the ambiguous spelling and both declarers: {messages:?}"
+        outcome.diagnostics.iter().any(|d| {
+            matches!(
+                &*d.diagnostic,
+                CompilerDiagnostic::AmbiguousReference {
+                    name,
+                    candidates,
+                    ..
+                } if name == "Leaf"
+                    && candidates.iter().any(|c| c.contains("ambloc.a"))
+                    && candidates.iter().any(|c| c.contains("ambloc.b"))
+            ) && is_error_diagnostic(d.diagnostic.clone())
+        }),
+        "the module-level refusal must arrive alongside it as the VARIANT AmbiguousReference naming the ambiguous spelling and both declarers, blocking by the seed's own judgment, got {messages:?}"
     );
 }
 
