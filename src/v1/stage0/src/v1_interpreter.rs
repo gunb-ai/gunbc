@@ -7643,6 +7643,25 @@ pub(crate) fn declared_property_arm(
     env: &Rc<Env>,
     ctx: &InterpContext,
 ) -> InterpResult<Result<(String, Rc<Vec<(Symbol, Value)>>), String>> {
+    if let ExprData::ExprCall { .. } = *node.expr_data {
+        let callee = authored_name_at(ctx.si(), node.clone());
+        let unbound = !callee.is_empty()
+            && !callee.contains('.')
+            && env.lookup(ctx.sym(&callee)).is_none()
+            && ctx
+                .lookup_fn_from(&callee, node.span.file.as_str())
+                .is_none();
+        if unbound {
+            return declared_bare_constructor_arm(
+                node,
+                &callee,
+                owner_module,
+                owner_type,
+                env,
+                ctx,
+            );
+        }
+    }
     match eval_expr(node, env, ctx) {
         Ok(value) => Ok(declared_arm_of(&value, owner_module, owner_type, ctx)),
         Err(InterpError::NoSuchVariable { name })
@@ -7677,6 +7696,58 @@ pub(crate) fn declared_property_arm(
         }
         Err(e) => Err(e),
     }
+}
+
+/// A bare constructor call of an arm of `owner_module` `owner_type` written where the owner is
+/// not imported (`auth: Header("x-api-key")`): the callee is unbound to the evaluator, so the
+/// property's declared type resolves it. The arm must be declared with fields, and the call's
+/// positional arguments bind those fields in declaration order, one each.
+fn declared_bare_constructor_arm(
+    node: &Rc<Node>,
+    callee: &str,
+    owner_module: &str,
+    owner_type: &str,
+    env: &Rc<Env>,
+    ctx: &InterpContext,
+) -> InterpResult<Result<(String, Rc<Vec<(Symbol, Value)>>), String>> {
+    let owner = format!("{owner_module}.{owner_type}");
+    let item = match wire_type_declaration(ctx, &owner) {
+        WireTypeDeclaration::Found { item, .. } => item,
+        WireTypeDeclaration::Ambiguous { modules, .. } => {
+            return Ok(Err(format!(
+                "expected a variant of {owner}, which {} each declare",
+                modules.join(", ")
+            )))
+        }
+        WireTypeDeclaration::NotFound { .. } => {
+            return Ok(Err(format!(
+                "expected a variant of {owner}, which no loaded module declares"
+            )))
+        }
+    };
+    let arm = item
+        .children
+        .iter()
+        .find(|arm| authored_name_at(ctx.si(), (*arm).clone()) == callee)
+        .filter(|_| item.connective == crate::v1_std_core::Connective::Disj);
+    let Some(arm) = arm else {
+        return Ok(Err(format!(
+            "expected a variant of {owner}, found a call of '{callee}', which it does not declare"
+        )));
+    };
+    if arm.children.len() != node.children.len() || arm.children.is_empty() {
+        return Ok(Err(format!(
+            "{owner} {callee} declares {} field(s); the call supplies {}",
+            arm.children.len(),
+            node.children.len()
+        )));
+    }
+    let mut fields = Vec::with_capacity(arm.children.len());
+    for (field, arg) in arm.children.iter().zip(node.children.iter()) {
+        let value = eval_expr(&crate::v1_std_core::arg_value(arg.clone()), env, ctx)?;
+        fields.push((ctx.sym(&authored_name_at(ctx.si(), field.clone())), value));
+    }
+    Ok(Ok((callee.to_string(), Rc::new(fields))))
 }
 
 /// THE IMMUTABLE HALF OF AN EVALUATION CONTEXT — built once per distinct scope, shared by
