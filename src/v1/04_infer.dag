@@ -6918,6 +6918,21 @@ fn categorized_error(message: String, span: std.types.SourceSpan, module_name: S
   v1.std.core.make_error_node(diagnostic: v1.std.core.InternalError { message: message, span: span }, module_name: module_name)
 }
 
+fn cast_with_checked_target(expr: v1.std.core.Node, written: v1.std.core.Node?, target: v1.std.core.Node, reading: v1.compiler.infer_env.TypeReferenceDeclarationReading, scope: InferScope) -> v1.std.core.Node {
+  match written {
+    Absent => expr
+    Present { value: annotation } =>
+      let binding = v1.compiler.infer_resolve.checked_cast_reference(written: annotation, reading: reading, env: scope.type_env, caller: scope.caller_decl_name)
+      let result = match reading {
+        v1.compiler.infer_env.TypeReferenceIsTypeVariable { id: _ } =>
+          let identified = with(target, { declaration: binding.declaration })
+          Present { value: v1.std.core.Resolved { node: identified } }
+        _ => expr.inferred
+      }
+      with(expr, { type_annotation: Present { value: binding }, inferred: result })
+  }
+}
+
 fn cast_source_declaration(inner: v1.std.core.Node, scope: InferScope) -> std.decl_ref.DeclarationRef? {
   match inner.inferred {
     Present { value: v1.std.core.Resolved { node: n } } => v1.compiler.infer_env.carried_declaration_ref(n: n, source_indices: scope.type_env.source_indices, env: scope.type_env)
@@ -10140,12 +10155,8 @@ let bo_texpr = match eq_admission.derived {
         Absent => inner_typed
       }
       let cast_texpr = v1.std.core.make_expr_node(occurrence_identity: texpr.occurrence_identity, expr_data: v1.std.core.ExprCast, children: [operand, target_type], inferred: Present { value: v1.std.core.Resolved { node: target_type } }, span: span)
-      let target_binding = match texpr.type_annotation {
-        Present { value: written } => Present { value: v1.compiler.infer_resolve.checked_cast_reference(written: written, reading: target_reading, env: scope.type_env, caller: scope.caller_decl_name) }
-        Absent => none
-      }
       InferResult {
-        typed: with(cast_texpr, { type_annotation: target_binding }),
+        typed: cast_with_checked_target(expr: cast_texpr, written: texpr.type_annotation, target: target_type, reading: target_reading, scope: scope),
         emissions: infer_emissions_concat(left: inner_emissions, right: infer_emissions_of_diagnostics(diagnostics: concat(cast_diags, cast_optional_diags, cast_sole_ctor_diags, cast_non_text_diags, cast_refinement_diags)))
       }
 
@@ -14193,8 +14204,20 @@ fn infer_transport_node(transport: v1.std.core.Node?, scope: InferScope) -> Infe
   }
 }
 
+fn unbound_default_with_cast_targets(expr: v1.std.core.Node, scope: InferScope) -> v1.std.core.Node {
+  let children = expr.children |> map(child => unbound_default_with_cast_targets(expr: child, scope: scope))
+  let resolved = with(expr, { children: children })
+  match expr.expr_data {
+    v1.std.core.ExprCast =>
+      let target = v1.std.core.cast_target(texpr: resolved)
+      let reading = v1.compiler.infer_env.type_reference_declaration_reading(n: target, source_indices: scope.type_env.source_indices, env: scope.type_env)
+      cast_with_checked_target(expr: resolved, written: expr.type_annotation, target: target, reading: reading, scope: scope)
+    _ => resolved
+  }
+}
+
 fn parameter_defaults_inferred(item: v1.std.core.Node, scope: InferScope) -> TypedParameterDefaults {
-  let typed = item.params |> map(p => parameter_default_inferred(p: p, scope: scope))
+  let typed = item.params |> map(p => parameter_default_inferred(p: p, owner: item, scope: scope))
   TypedParameterDefaults {
     params: typed |> map(t => t.item),
     emissions: infer_emissions_concat_all(chunks: typed |> map(t => t.emissions))
@@ -14206,12 +14229,17 @@ type TypedParameterDefaults {
   emissions: InferEmissions
 }
 
-fn parameter_default_inferred(p: v1.std.core.Node, scope: InferScope) -> TypedItemResult {
+fn parameter_default_inferred(p: v1.std.core.Node, owner: v1.std.core.Node, scope: InferScope) -> TypedItemResult {
   match v1.std.core.param_node_default_value(n: p) {
     Absent => TypedItemResult { item: p, emissions: infer_emissions_empty() }
     Present { value: default_expr } =>
-      if param_is_generic_decl(p: p, source_indices: scope.type_env.source_indices) || direct_call_formal_has_unbound_type_variable(n: v1.std.core.param_node_type_expr(n: p)) {
+      let scope = with(scope, { caller_decl_name: v1.compiler.infer_env.authored_name(env: scope.type_env, node: owner) })
+      if param_is_generic_decl(p: p, source_indices: scope.type_env.source_indices) {
         TypedItemResult { item: p, emissions: infer_emissions_empty() }
+      } else if direct_call_formal_has_unbound_type_variable(n: v1.std.core.param_node_type_expr(n: p)) {
+        let bound = unbound_default_with_cast_targets(expr: default_expr, scope: scope)
+        let parameter = with(p, { children: concat(p.children |> take(1), [bound]) })
+        TypedItemResult { item: parameter, emissions: infer_emissions_empty() }
       } else {
         let declared = v1.std.core.param_node_type_expr(n: p)
         let r = infer_expr(texpr: default_expr, scope: scope, expected: Present { value: declared })

@@ -905,8 +905,11 @@ fn runtime_type_head(
             return Err(key);
         }
         let item = ctx
-            .lookup_fn_node(&key)
-            .filter(|item| item_kind(item.clone()) == ItemKind::TypeItem)
+            .indexes
+            .type_declarations
+            .get(&d.module_path)
+            .and_then(|types| types.get(&d.decl_name))
+            .cloned()
             .ok_or_else(|| key.clone())?;
         if item.connective != Connective::NoConnective {
             return Ok(RuntimeTypeHead::Structural(item));
@@ -997,10 +1000,13 @@ fn coproduct_parent_spellings_match(
         return false;
     };
     let name = authored_name_at(ctx.si(), owner.clone());
-    if value_parent.contains('.') {
+    if let Some((module, name)) = value_parent.rsplit_once('.') {
         return ctx
-            .lookup_fn_node(value_parent)
-            .is_some_and(|item| Rc::ptr_eq(&item, &owner));
+            .indexes
+            .type_declarations
+            .get(module)
+            .and_then(|types| types.get(name))
+            .is_some_and(|item| Rc::ptr_eq(item, &owner));
     }
     name == value_parent || last_qualified_segment(&name) == value_parent
 }
@@ -7991,6 +7997,7 @@ pub struct PreparedScopeIndexes {
     // function precedence. Derived from the same declarations and shared with the scope;
     // a fresh evaluation frame must not re-read the corpus to resolve its first cast.
     type_items: HashMap<String, Rc<Node>>,
+    type_declarations: HashMap<String, HashMap<String, Rc<Node>>>,
     ambiguous_bare_function_names: std::collections::HashSet<String>,
     /// ARM NAME -> the (declaring module, COPRODUCT) pairs that declare an arm of that name.
     ///
@@ -8181,6 +8188,14 @@ impl PreparedScopeIndexes {
         let mut lines: Vec<String> = Vec::new();
         for (name, item) in self.fn_nodes.iter() {
             lines.push(format!("fn\t{}\t{:p}", name, Rc::as_ptr(item)));
+        }
+        for (owner, types) in &self.type_declarations {
+            for (name, item) in types {
+                lines.push(format!(
+                    "type_declaration\t{owner}\t{name}\t{:p}",
+                    Rc::as_ptr(item)
+                ));
+            }
         }
         for (name, item) in self.type_items.iter() {
             lines.push(format!("type_item\t{}\t{:p}", name, Rc::as_ptr(item)));
@@ -8606,6 +8621,7 @@ impl InterpContext {
             None => graph.modules.iter().collect(),
         };
         let mut fn_nodes = HashMap::new();
+        let mut type_declarations = HashMap::<String, HashMap<String, Rc<Node>>>::new();
         let mut bare_name_counts = HashMap::<String, usize>::new();
         let mut file_module_paths = HashMap::<String, String>::new();
         let mut file_import_bindings = HashMap::<(String, String), String>::new();
@@ -8651,6 +8667,12 @@ impl InterpContext {
                         fn_nodes.insert(name.clone(), item.clone());
                     }
                     if !module_path.is_empty() {
+                        if item_kind(item.clone()) == ItemKind::TypeItem {
+                            type_declarations
+                                .entry(module_path.clone())
+                                .or_default()
+                                .insert(name.clone(), item.clone());
+                        }
                         fn_nodes.insert(format!("{module_path}.{name}"), item.clone());
                     }
                 }
@@ -8729,6 +8751,7 @@ impl InterpContext {
             fn_nodes,
             fn_call_targets,
             type_items,
+            type_declarations,
             ambiguous_bare_function_names,
             variant_arm_owners,
             file_module_paths,
