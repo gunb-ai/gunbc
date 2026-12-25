@@ -11,10 +11,6 @@ data w_hex64: String = "00000000000000000000000000000000000000000000000000000000
 data w_ten_lines: String = "l01\nl02\nl03\nl04\nl05\nl06\nl07\nl08\nl09\nl10"
 data w_gap_zero: String = "cut answer | 0 code points between the excerpts; an unknown number of bytes beyond the cut was never received"
 
-type w_effect_expectation
-  = ExpectSuccess
-  | ExpectFailure
-
 fn w_instance() -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
   gunbc.roadmap.roadmap_dashboard_instance.isolated_dashboard_instance(
     deployment: gunbc.deployment_risk.deployment_id(name: "any" as std.types.NonEmptyStr),
@@ -110,16 +106,16 @@ fn w_good_answer() -> String {
 }
 
 fn w_write(row: String, content: String) -> Bool {
-  extdeps.filesystem.filesystem_io.Filesystem.Write(path: w_path(row: row), content: content, expectation: ExpectSuccess).success
+  extdeps.filesystem.filesystem_io.Filesystem.Write(path: w_path(row: row), content: content, expect: gunbc.output_policy.ExpectSuccess).success
 }
 
 fn w_delete(row: String) -> Bool {
-  let _ = extdeps.filesystem.filesystem_io.Filesystem.Delete(path: w_path(row: row), expectation: ExpectSuccess)
+  let _ = extdeps.filesystem.filesystem_io.Filesystem.Delete(path: w_path(row: row), expect: gunbc.output_policy.ExpectSuccess)
   true
 }
 
 fn w_read_fails(row: String) -> Bool {
-  !extdeps.filesystem.filesystem_io.Filesystem.Read(path: w_path(row: row), expectation: ExpectFailure).success
+  !extdeps.filesystem.filesystem_io.Filesystem.Read(path: w_path(row: row), expect: gunbc.output_policy.ExpectFailure).success
 }
 
 fn w_is_over_bound(a: gunbc.compute.restricted_compile_serve.RestrictedCompileAnswer, bound: Int, reached: Int) -> Bool {
