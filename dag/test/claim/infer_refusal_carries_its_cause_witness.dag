@@ -327,19 +327,88 @@ fn irc_infer_count(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree
 
 data irc_grounding_let_condition_body: String = "fn f(b: Bool) -> Int {\n  let g = fn(x) { x }\n  if g(b) { 1 } else { 0 }\n}\n"
 
+data irc_grounding_else_less_condition_body: String = "fn f(b: Bool) -> Int {\n  let g = fn(x) { x }\n  let x = if g(b) { 1 }\n  x\n}\n"
+
+data irc_grounding_handed_up_condition_body: String = "fn f(b: Bool) -> Int {\n  let g = fn(x) { x }\n  let h = fn(y) { y }\n  if g(b) { 1 } else { h(0) }\n}\n"
+
+fn irc_node_mentions_atom(n: v2.std.node.Node, atom: v2.std.node.Symbol) -> Bool {
+  match v2.std.grammar.node_atom_identity_optional(node: n) {
+    std.optional.Present { value: id } => id == atom
+    std.optional.Absent => fold(n.children, init: false, f: fn(found, e) { found || irc_node_mentions_atom(n: e.target, atom: atom) })
+  }
+}
+
+fn irc_locus_is_a_computation_mentioning(at: v2.std.diagnostic.Locus, atom: v2.std.node.Symbol) -> Bool {
+  match at {
+    v2.std.diagnostic.NodeLocus { anchor: a } =>
+      match a.at.node.kind {
+        v2.std.node.ComputationNode { behavior: _ } => irc_node_mentions_atom(n: a.at.node, atom: atom)
+        v2.std.node.TypeNode { connective: _ } => false
+      }
+    _ => false
+  }
+}
+
+fn irc_reason_entries(d: v2.std.diagnostic.NonEmptyDiagnostics, reason: v2.std.node.Symbol) -> std.types.List<v2.std.diagnostic.Diagnostic> {
+  filter(concat([d.head], d.tail), x => x.reason == reason)
+}
+
+fn irc_locus_in(at: v2.std.diagnostic.Locus, xs: std.types.List<v2.std.diagnostic.Diagnostic>) -> Bool {
+  match xs {
+    std.algebra.Empty => false
+    std.algebra.Cons { head: h, tail: t } => v2.std.diagnostic.locus_eq(a: at, b: h.at) || irc_locus_in(at: at, xs: t)
+  }
+}
+
+fn irc_loci_are_distinct(xs: std.types.List<v2.std.diagnostic.Diagnostic>) -> Bool {
+  match xs {
+    std.algebra.Empty => true
+    std.algebra.Cons { head: h, tail: t } => !irc_locus_in(at: h.at, xs: t) && irc_loci_are_distinct(xs: t)
+  }
+}
+
+fn irc_fatal_grounding(body: String) -> std.optional.Optional<v2.std.diagnostic.NonEmptyDiagnostics> {
+  irc_infer_fatal(o: v2.test.claim.compiler.infer_arm_close_witness.ers_assemble(body: body))
+}
+
+fn irc_grounding_at_the_call(d: v2.std.diagnostic.NonEmptyDiagnostics) -> Int {
+  count(filter(irc_reason_entries(d: d, reason: ^infer_grounding_not_derived), x => irc_locus_is_a_computation_mentioning(at: x.at, atom: ^g)))
+}
+
 test fn irc_grounding_let_bound_condition_is_refused_at_infer_not_at_assembly() -> Bool {
   let o = v2.test.claim.compiler.infer_arm_close_witness.ers_assemble(body: irc_grounding_let_condition_body)
   irc_assembly_accepted(o: o)
     && irc_assembly_count(o: o, reason: ^infer_grounding_not_derived) == 0
     && irc_infer_rejected(o: o)
-    && irc_infer_count(o: o, reason: ^infer_grounding_not_derived) == 1
 }
 
 test fn irc_grounding_refusal_is_said_once_for_the_let_bound_condition() -> Bool {
-  irc_infer_count(
-    o: v2.test.claim.compiler.infer_arm_close_witness.ers_assemble(body: irc_grounding_let_condition_body),
-    reason: ^infer_grounding_not_derived
-  ) == 1
+  match irc_fatal_grounding(body: irc_grounding_let_condition_body) {
+    std.optional.Absent => false
+    std.optional.Present { value: d } =>
+      irc_grounding_at_the_call(d: d) == 1
+        && irc_loci_are_distinct(xs: irc_reason_entries(d: d, reason: ^infer_grounding_not_derived))
+  }
+}
+
+test fn irc_grounding_else_less_condition_is_refused_once_at_the_call() -> Bool {
+  let o = v2.test.claim.compiler.infer_arm_close_witness.ers_assemble(body: irc_grounding_else_less_condition_body)
+  irc_assembly_accepted(o: o)
+    && irc_assembly_count(o: o, reason: ^infer_grounding_not_derived) == 0
+    && match irc_infer_fatal(o: o) {
+         std.optional.Absent => false
+         std.optional.Present { value: d } => irc_grounding_at_the_call(d: d) == 1
+       }
+}
+
+test fn irc_grounding_handed_up_condition_is_refused_once_at_the_call() -> Bool {
+  let o = v2.test.claim.compiler.infer_arm_close_witness.ers_assemble(body: irc_grounding_handed_up_condition_body)
+  irc_assembly_accepted(o: o)
+    && irc_assembly_count(o: o, reason: ^infer_grounding_not_derived) == 0
+    && match irc_infer_fatal(o: o) {
+         std.optional.Absent => false
+         std.optional.Present { value: d } => irc_grounding_at_the_call(d: d) == 1
+       }
 }
 
 data irc_branch_argument_body: String = "fn r<T>(a: List<T>) -> Int {\n  0\n}\n\nfn k(a: Bool) -> Int {\n  r(if a {\n    true\n  })\n}\n"
