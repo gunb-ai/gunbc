@@ -431,7 +431,8 @@ fn lock_without_members(text: &str) -> String {
 /// What the given modules of the emitted workspace are built with, without what follows the module
 /// graph: the runtime module, the workspace manifest, the lock, and for each module the manifest and
 /// the root of the member that carries it. Cargo unites a dependency's features over all members,
-/// so each different member manifest counts too. A file a carrying member shouldn't have is refused.
+/// so each different member manifest counts too. A file a member shouldn't have is refused, and so is a
+/// profile for one package: it would bind to a member's name, and those are left out.
 pub(super) fn emitted_build_inputs(
     emitted: &EmittedWorkspace,
     modules: &std::collections::BTreeSet<String>,
@@ -454,11 +455,24 @@ pub(super) fn emitted_build_inputs(
                 .is_some_and(|n| n == runtime_file.as_str())
         })
         .ok_or_else(|| refusal("BuildInputAbsent", &runtime_file))?;
+    let workspace_manifest = read("Cargo.toml")?;
+    let profiles = workspace_manifest
+        .parse::<toml::Table>()
+        .map_err(|e| refusal("BuildInputUnreadable", format!("Cargo.toml: {e}")))?
+        .remove("profile");
+    for (profile, settings) in profiles.iter().filter_map(toml::Value::as_table).flatten() {
+        if settings.get("package").is_some() {
+            return Err(refusal(
+                "BuildInputUnknown",
+                format!("profile.{profile}.package names a member"),
+            ));
+        }
+    }
     let mut inputs = vec![
         (runtime_path.clone(), read(runtime_path)?),
         (
             "workspace manifest".to_string(),
-            manifest_without_module_graph(&read("Cargo.toml")?, false),
+            manifest_without_module_graph(&workspace_manifest, false),
         ),
         (
             "lock".to_string(),
@@ -467,10 +481,16 @@ pub(super) fn emitted_build_inputs(
     ];
     let mut every_member = std::collections::BTreeSet::new();
     for (dir, _) in &emitted.members {
-        every_member.insert(manifest_without_module_graph(
-            &read(&format!("{dir}/Cargo.toml"))?,
-            true,
-        ));
+        let manifest = format!("{dir}/Cargo.toml");
+        let root = format!("{dir}/src/lib.rs");
+        if let Some(other) = emitted
+            .files
+            .iter()
+            .find(|f| f.starts_with(&format!("{dir}/")) && **f != manifest && **f != root)
+        {
+            return Err(refusal("BuildInputUnknown", other));
+        }
+        every_member.insert(manifest_without_module_graph(&read(&manifest)?, true));
     }
     inputs.extend(
         every_member
@@ -483,22 +503,13 @@ pub(super) fn emitted_build_inputs(
             .iter()
             .find(|(_, carried)| carried.contains(module))
             .ok_or_else(|| refusal("BuildInputAbsent", format!("no member carries {module}")))?;
-        let manifest = format!("{dir}/Cargo.toml");
-        let root = format!("{dir}/src/lib.rs");
-        if let Some(other) = emitted
-            .files
-            .iter()
-            .find(|f| f.starts_with(&format!("{dir}/")) && **f != manifest && **f != root)
-        {
-            return Err(refusal("BuildInputUnknown", other));
-        }
         inputs.push((
             format!("{module} manifest"),
-            manifest_without_module_graph(&read(&manifest)?, true),
+            manifest_without_module_graph(&read(&format!("{dir}/Cargo.toml"))?, true),
         ));
         inputs.push((
             format!("{module} crate root"),
-            crate_root_without_module_graph(&read(&root)?, &emitted.members),
+            crate_root_without_module_graph(&read(&format!("{dir}/src/lib.rs"))?, &emitted.members),
         ));
     }
     Ok(inputs)

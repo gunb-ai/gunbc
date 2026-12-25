@@ -1011,6 +1011,35 @@ fn probe_compiler_identity(compiler: &Path, crate_dir: &Path) -> Result<String, 
     Ok(identity)
 }
 
+/// The variables the `cc` crate builds a dependency's C code with. It reads each of them bare, as
+/// `HOST_<name>`, as `TARGET_<name>` and as `<name>_<target>`. `cc` doesn't read `LDFLAGS`; it goes
+/// with them because C toolchains do.
+const C_BUILD_VARIABLES: [&str; 12] = [
+    "CC",
+    "CXX",
+    "AR",
+    "ARFLAGS",
+    "RANLIB",
+    "RANLIBFLAGS",
+    "CFLAGS",
+    "CXXFLAGS",
+    "LDFLAGS",
+    "CXXSTDLIB",
+    "CROSS_COMPILE",
+    "CRATE_CC_NO_DEFAULTS",
+];
+
+fn is_c_build_variable(name: &str) -> bool {
+    let bare = name
+        .strip_prefix("HOST_")
+        .or_else(|| name.strip_prefix("TARGET_"))
+        .unwrap_or(name);
+    C_BUILD_VARIABLES.iter().any(|variable| {
+        bare.strip_prefix(variable)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('_'))
+    })
+}
+
 /// The `Command` and its receipt description, from one construction, with `compiler` and its
 /// `identity` supplied by the caller that resolved them (so the pure env shape is testable
 /// without a toolchain, and the resolving arm is testable separately). Every channel named
@@ -1019,19 +1048,21 @@ fn probe_compiler_identity(compiler: &Path, crate_dir: &Path) -> Result<String, 
 /// THE ONE REMOVAL LOOP, injectable so the control exercises the SAME code the production
 /// spawn runs: `ambient` names the variables the spawn would inherit (production passes the
 /// process's own keys; the control passes a planted list) and every `CARGO_*` name outside the
-/// three the lane itself binds or folds is removed from the command. A control that mutated the
-/// harness process instead would leak its planted variables into sibling tests.
+/// three the lane itself binds or folds, and every C build variable, is removed from the command.
+/// A control that mutated the harness process instead would leak its planted variables into
+/// sibling tests.
 fn bind_probe_cargo_removals(
     command: &mut std::process::Command,
     ambient: impl IntoIterator<Item = std::ffi::OsString>,
 ) {
     for key in ambient {
         let name = key.to_string_lossy().into_owned();
-        if name.starts_with("CARGO_")
-            && !matches!(
-                name.as_str(),
-                "CARGO_HOME" | "CARGO_TARGET_DIR" | "CARGO_ENCODED_RUSTFLAGS"
-            )
+        if is_c_build_variable(&name)
+            || name.starts_with("CARGO_")
+                && !matches!(
+                    name.as_str(),
+                    "CARGO_HOME" | "CARGO_TARGET_DIR" | "CARGO_ENCODED_RUSTFLAGS"
+                )
         {
             command.env_remove(name);
         }
@@ -1082,7 +1113,8 @@ pub(crate) fn probe_cargo_command_bound(
     // lane itself binds or folds: `CARGO_HOME` (its config the digest folds), `CARGO_TARGET_DIR`
     // and `CARGO_ENCODED_RUSTFLAGS` (both set explicitly above). The completeness claim of the
     // build-configuration axis is bounded by this removal: the probe build never sees an
-    // ambient `CARGO_*` override, so none needs an axis.
+    // ambient `CARGO_*` override, so none needs an axis. The C build variables are removed for the
+    // same reason.
     bind_probe_cargo_removals(&mut command, std::env::vars_os().map(|(key, _)| key));
     (
         command,
@@ -2870,8 +2902,8 @@ fn cargo_segments_hit_semantic_key(table: &toml::Table) -> bool {
 }
 
 /// The key by which a config file replaces a dependency's source with a local folder: `paths`,
-/// `patch.*.*.path` or `source.*.directory`. No lock checksum binds such a folder's content. A
-/// `local-registry` holds the packages the lock's checksums are checked against, so it is not one.
+/// `patch.*.*.path`, `source.*.directory` or `source.*.local-registry`. The lock's checksums cover
+/// a local registry's archives, but not the index cargo resolves features from.
 fn cargo_local_source_override(table: &toml::Table) -> Option<String> {
     let nested = |key: &str| {
         table
@@ -2885,8 +2917,10 @@ fn cargo_local_source_override(table: &toml::Table) -> Option<String> {
         return Some("paths".to_string());
     }
     for (source, entries) in nested("source") {
-        if entries.contains_key("directory") {
-            return Some(format!("source.{source}.directory"));
+        for key in ["directory", "local-registry"] {
+            if entries.contains_key(key) {
+                return Some(format!("source.{source}.{key}"));
+            }
         }
     }
     for (source, packages) in nested("patch") {
@@ -3374,7 +3408,7 @@ pub(crate) fn toolchain_axis_for_key_observed(
     )
 }
 
-fn toolchain_axis_from_cargo(
+pub(crate) fn toolchain_axis_from_cargo(
     cargo: &str,
     build_location: &Path,
     rustc_identity: &str,
@@ -3732,6 +3766,56 @@ mod tests {
     // bound spawn removes the whole namespace except the variables the lane itself binds or
     // folds; the fetch copies the spawn's environment, so it carries the same removals.
     #[test]
+    fn the_probe_spawn_carries_no_ambient_c_build_variable() {
+        let forms = |name: &str| {
+            [
+                name.to_string(),
+                format!("HOST_{name}"),
+                format!("TARGET_{name}"),
+                format!("{name}_aarch64_unknown_linux_gnu"),
+                format!("{name}_aarch64-unknown-linux-gnu"),
+            ]
+        };
+        let planted: Vec<String> = [
+            "CC",
+            "CXX",
+            "AR",
+            "ARFLAGS",
+            "RANLIB",
+            "RANLIBFLAGS",
+            "CFLAGS",
+            "CXXFLAGS",
+            "LDFLAGS",
+            "CXXSTDLIB",
+            "CROSS_COMPILE",
+        ]
+        .iter()
+        .flat_map(|name| forms(name))
+        .chain(
+            [
+                "CRATE_CC_NO_DEFAULTS",
+                "CC_FORCE_DISABLE",
+                "CC_SHELL_ESCAPED_FLAGS",
+                "CC_KNOWN_WRAPPER_CUSTOM",
+            ]
+            .map(String::from),
+        )
+        .collect();
+        for name in planted {
+            let mut command = std::process::Command::new("true");
+            bind_probe_cargo_removals(&mut command, [std::ffi::OsString::from(&name)]);
+            let removed: Vec<_> = command.get_envs().collect();
+            assert_eq!(removed, [(std::ffi::OsStr::new(&name), None)], "{name}");
+        }
+        let mut command = std::process::Command::new("true");
+        bind_probe_cargo_removals(
+            &mut command,
+            ["PATH", "HOME", "CCACHE_DIR", "ARCH"].map(std::ffi::OsString::from),
+        );
+        assert_eq!(command.get_envs().count(), 0);
+    }
+
+    #[test]
     fn the_probe_spawn_carries_no_ambient_cargo_config_overrides() {
         // THE CONTROL DRIVES THE PRODUCTION REMOVAL LOOP DIRECTLY: the planted names are
         // passed in, not written into the harness process, so nothing leaks to sibling tests
@@ -3911,6 +3995,10 @@ mod tests {
                 "[source.vendored]\ndirectory = \"vendor\"\n",
                 "`source.vendored.directory`",
             ),
+            (
+                "[source.local]\nlocal-registry = \"vendor\"\n",
+                "`source.local.local-registry`",
+            ),
         ]
         .into_iter()
         .enumerate()
@@ -3930,13 +4018,13 @@ mod tests {
                 );
             }
         }
-        for config in [
+        let root = plant_cargo_config_scratch(
+            "local-source-admitted",
             "[patch.crates-io]\nim = { git = \"https://example.com/im\" }\n",
-            "[source.local]\nlocal-registry = \"vendor\"\n",
-        ] {
-            let root = plant_cargo_config_scratch("local-source-admitted", config, &[]);
-            probe_build_configuration_for_key_with_roots(&root, None).expect(config);
-        }
+            &[],
+        );
+        probe_build_configuration_for_key_with_roots(&root, None)
+            .expect("a source the lock names is admitted");
     }
 
     #[test]

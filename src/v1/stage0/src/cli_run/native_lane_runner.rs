@@ -4263,7 +4263,8 @@ fn parse_compiler_identity(
     rustc_identity: &str,
 ) -> Result<String, String> {
     let sources = parse_compiler_sources(workspace, source_roots, PARSE_COMPILER_ENTRY)?;
-    parse_compiler_identity_digest(&sources, emitted, rustc_identity)
+    let cargo = super::emitted_closure_compile_host::probe_resolved_cargo_binary();
+    parse_compiler_identity_digest(&sources, emitted, &cargo, rustc_identity)
 }
 
 /// Hash the sources and their emitted Rust, then what those modules are built with, the build
@@ -4271,6 +4272,7 @@ fn parse_compiler_identity(
 fn parse_compiler_identity_digest(
     sources: &std::collections::BTreeMap<String, Vec<u8>>,
     emitted: &super::EmittedWorkspace,
+    cargo: &str,
     rustc_identity: &str,
 ) -> Result<String, String> {
     use sha2::Digest;
@@ -4307,7 +4309,8 @@ fn parse_compiler_identity_digest(
         "build_configuration",
         build_configuration.as_bytes(),
     );
-    let toolchain = super::emitted_closure_compile_host::toolchain_axis_for_key_observed(
+    let toolchain = super::emitted_closure_compile_host::toolchain_axis_from_cargo(
+        cargo,
         &emitted.root,
         rustc_identity,
     )
@@ -5535,7 +5538,8 @@ mod tests {
                 })
                 .collect()
         };
-        let digest = || parse_compiler_identity_digest(&read(), &emitted, "rustc").unwrap();
+        let digest =
+            || parse_compiler_identity_digest(&read(), &emitted, "cargo", "rustc").unwrap();
         let mut reached: Vec<_> = ["entry", "imported", "named", "behind"]
             .iter()
             .map(|name| file(name))
@@ -5591,12 +5595,13 @@ mod tests {
             [("dag/fx/a.dag".to_string(), b"module fx.a\n".to_vec())].into();
         let emitted = identity_fixture_emission(&base.join("fresh/crate"), &["fx_a", "fx_b"]);
         let digest = |e: &super::super::EmittedWorkspace| {
-            parse_compiler_identity_digest(&sources, e, "rustc 1")
+            parse_compiler_identity_digest(&sources, e, "cargo", "rustc 1")
         };
         let identity = digest(&emitted).unwrap();
         let elsewhere = identity_fixture_emission(&base.join("served/crate"), &["fx_a", "fx_b"]);
         assert_eq!(digest(&elsewhere).unwrap(), identity);
-        let other_rustc = parse_compiler_identity_digest(&sources, &emitted, "rustc 2").unwrap();
+        let other_rustc =
+            parse_compiler_identity_digest(&sources, &emitted, "cargo", "rustc 2").unwrap();
         assert_ne!(other_rustc, identity);
         let other_cargo = base.join("cargo");
         write_identity_file(&base, "cargo", "#!/bin/sh\necho cargo 0.0.0\n");
@@ -5605,13 +5610,9 @@ mod tests {
             std::os::unix::fs::PermissionsExt::from_mode(0o755),
         )
         .unwrap();
-        let ambient = std::env::var_os("CARGO");
-        std::env::set_var("CARGO", &other_cargo);
-        let under_other_cargo = digest(&emitted);
-        match ambient {
-            Some(cargo) => std::env::set_var("CARGO", cargo),
-            None => std::env::remove_var("CARGO"),
-        }
+        let other_cargo = other_cargo.to_str().unwrap();
+        let under_other_cargo =
+            parse_compiler_identity_digest(&sources, &emitted, other_cargo, "rustc 1");
         assert_ne!(under_other_cargo.unwrap(), identity);
 
         let root = &emitted.root;
@@ -5684,8 +5685,8 @@ mod tests {
             ),
             (
                 other_member,
-                "[dependencies]",
-                "[dependencies]\nim = { version = \"15.1\", features = [\"serde\"] }",
+                "im = \"15.1\"",
+                "im = { version = \"15.1\", features = [\"serde\"] }",
                 true,
             ),
             (
@@ -5710,31 +5711,55 @@ mod tests {
         ] {
             let was = std::fs::read_to_string(root.join(rel)).unwrap();
             assert_eq!(was.matches(from).count(), 1, "{rel}: {from}");
-            write_identity_file(root, rel, &was.replace(from, to));
+            let now = was.replace(from, to);
+            if rel.ends_with("Cargo.toml") {
+                now.parse::<toml::Table>().expect(&now);
+            }
+            write_identity_file(root, rel, &now);
             assert_eq!(digest(&emitted).unwrap() != identity, moves, "{rel}: {to}");
             std::fs::remove_file(root.join(rel)).unwrap();
             let unread = rel == other_root || rel.ends_with("fx_b.rs");
             assert_eq!(digest(&emitted).is_err(), !unread, "{rel} absent");
             write_identity_file(root, rel, &was);
         }
-        let mut scripted =
-            identity_fixture_emission(&base.join("scripted/crate"), &["fx_a", "fx_b"]);
-        for (rel, refused) in [
-            ("src/v1/v2-emitted-u1/build.rs", false),
-            ("src/v1/v2-emitted-u0/build.rs", true),
-        ] {
-            write_identity_file(&scripted.root, rel, "fn main() {}\n");
-            scripted.files.push(rel.to_string());
-            assert_eq!(digest(&scripted).is_err(), refused, "{rel}");
+        for (at, member) in ["v2-emitted-u1", "v2-emitted-u0", "v2-emitted-runtime"]
+            .into_iter()
+            .enumerate()
+        {
+            let mut scripted =
+                identity_fixture_emission(&base.join(format!("script-{at}")), &["fx_a", "fx_b"]);
+            assert_eq!(digest(&scripted).unwrap(), identity);
+            let script = format!("src/v1/{member}/build.rs");
+            write_identity_file(&scripted.root, &script, "fn main() {}\n");
+            scripted.files.push(script);
+            let refused = digest(&scripted).unwrap_err();
+            assert!(refused.contains("BuildInputUnknown"), "{member}: {refused}");
         }
+        let workspace_manifest = std::fs::read_to_string(root.join("Cargo.toml")).unwrap();
+        for setting in [
+            "[profile.release.package.v2-emitted-u0]\nopt-level = 0\n",
+            "[profile.dev]\npackage = { v2-emitted-u0 = { opt-level = 0 } }\n",
+        ] {
+            let now = format!("{workspace_manifest}{setting}");
+            now.parse::<toml::Table>().expect(&now);
+            write_identity_file(root, "Cargo.toml", &now);
+            let refused = digest(&emitted).unwrap_err();
+            assert!(
+                refused.contains("BuildInputUnknown"),
+                "{setting}: {refused}"
+            );
+        }
+        write_identity_file(root, "Cargo.toml", &workspace_manifest);
 
         let both: std::collections::BTreeMap<String, Vec<u8>> = ["a", "b"]
             .map(|m| (format!("dag/fx/{m}.dag"), Vec::new()))
             .into();
-        let of_both = || parse_compiler_identity_digest(&both, &emitted, "rustc 1").unwrap();
+        let of_both =
+            || parse_compiler_identity_digest(&both, &emitted, "cargo", "rustc 1").unwrap();
         let special = |rel: &str| {
             let was = std::fs::read_to_string(root.join(rel)).unwrap();
             let now = was.replace("2021", "2018");
+            now.parse::<toml::Table>().expect(&now);
             write_identity_file(root, rel, &now);
             let identity = of_both();
             write_identity_file(root, rel, &was);
