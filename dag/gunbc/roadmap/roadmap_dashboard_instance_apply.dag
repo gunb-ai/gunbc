@@ -817,18 +817,12 @@ fn dashboard_installed_binary_reading(
 ) -> DashboardOurBinaryReading {
   if !dashboard_identity_matches_carried(carried: carried, admission: now) {
     NotOurEntry
-  } else if match content {
-    InstalledContentDigestFault => true
-    InstalledContentEstablished { digest: _ } => false
-  } {
-    StillOurs
-  } else if match content {
-    InstalledContentEstablished { digest: digest } => digest != "" && now_digest == digest
-    InstalledContentDigestFault => false
-  } {
-    StillOurs
   } else {
-    OurEntryContentChanged
+    match content {
+      InstalledContentDigestFault => StillOurs
+      InstalledContentEstablished { digest: digest } =>
+        if digest != "" && now_digest == digest { StillOurs } else { OurEntryContentChanged }
+    }
   }
 }
 
@@ -1250,13 +1244,6 @@ fn dashboard_restore_previous_after_refused_install(
     dashboard_target_digest(instance: instance, path: moved_previous)
   }
   let backup_content_established = moved_previous != "" && carried_backup_digest != "" && backup_now_digest == carried_backup_digest
-  let install_now_established = match carried_installed_identity {
-    std.optional.Absent => false
-    std.optional.Present { value: carried } => dashboard_identity_matches_carried(
-      carried: carried,
-      admission: dashboard_target_entry_identity(instance: instance, path: build.install_path as std.types.FilePath),
-    )
-  }
   let install_content_carried: std.optional.Optional<DashboardInstalledContent> = match binary {
     BinaryMovedAside { installed_content: installed_content } => std.optional.Present { value: installed_content }
     _ => std.optional.Absent
@@ -1279,16 +1266,8 @@ fn dashboard_restore_previous_after_refused_install(
       }
     }
   }
-  let install_content_is_ours = if moved_previous != "" {
-    match install_reading {
-      std.optional.Present { value: StillOurs } => true
-      _ => false
-    }
-  } else {
-    true
-  }
-  let install_content_changed = match install_reading {
-    std.optional.Present { value: OurEntryContentChanged } => true
+  let install_still_ours = match install_reading {
+    std.optional.Present { value: StillOurs } => true
     _ => false
   }
   let backup_made_present = match binary {
@@ -1312,6 +1291,7 @@ fn dashboard_restore_previous_after_refused_install(
   }
   let backup_made_content_in_place = backup_made_carried_digest != ""
     && dashboard_target_digest(instance: instance, path: build.install_path as String) == backup_made_carried_digest
+  let backup_made_ours = backup_made_install_is_before && backup_made_content_in_place
   let no_backup_carried: std.optional.Optional<DashboardEntryIdentity> = match binary {
     BinaryRenamedNoBackup { installed: installed } => std.optional.Present { value: installed }
     _ => std.optional.Absent
@@ -1320,19 +1300,30 @@ fn dashboard_restore_previous_after_refused_install(
     BinaryRenamedNoBackup { installed_content: installed_content } => std.optional.Present { value: installed_content }
     _ => std.optional.Absent
   }
-  let no_backup_is_in_place = match no_backup_carried {
-    std.optional.Absent => false
-    std.optional.Present { value: carried } => dashboard_identity_matches_carried(
-      carried: carried,
-      admission: dashboard_target_entry_identity(instance: instance, path: build.install_path as std.types.FilePath),
-    )
-      && match no_backup_content {
-        std.optional.Absent => false
-        std.optional.Present { value: InstalledContentEstablished { digest: digest } } =>
-          digest != "" && dashboard_target_digest(instance: instance, path: build.install_path as String) == digest
-        std.optional.Present { value: InstalledContentDigestFault } => true
+  let no_backup_reading: std.optional.Optional<DashboardOurBinaryReading> = match no_backup_carried {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: carried } => match no_backup_content {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: content } => std.optional.Present {
+        value: dashboard_installed_binary_reading(
+          carried: carried,
+          content: content,
+          now: dashboard_target_entry_identity(instance: instance, path: build.install_path as std.types.FilePath),
+          now_digest: dashboard_target_digest(instance: instance, path: build.install_path as String),
+        ),
       }
+    }
   }
+  let no_backup_is_in_place = match no_backup_reading {
+    std.optional.Present { value: StillOurs } => true
+    _ => false
+  }
+  let no_backup_stands_by_identity = no_backup_is_in_place
+    && match no_backup_content {
+      std.optional.Present { value: InstalledContentDigestFault } => true
+      std.optional.Absent => false
+      std.optional.Present { value: InstalledContentEstablished { digest: _ } } => false
+    }
   let no_backup_identity_holds = match no_backup_carried {
     std.optional.Absent => false
     std.optional.Present { value: carried } => dashboard_identity_matches_carried(
@@ -1371,10 +1362,21 @@ fn dashboard_restore_previous_after_refused_install(
     gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(detail: "the previous path does not show the backup entry this run made — this run moves nothing it did not create")
   } else if !backup_content_established {
     gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(detail: "the backup at the previous path no longer reads as the binary this run backed up — this run restores nothing it cannot prove its own")
-  } else if !install_now_established {
+  } else if match install_reading {
+    std.optional.Present { value: NotOurEntry } => true
+    _ => false
+  } {
     gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(detail: "the install path does not hold the entry this run renamed in — this run restores nothing over a foreign entry")
-  } else if install_content_changed {
-    gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(detail: "the file at the install path is still the entry this run renamed in, but its content was changed since — this run moves nothing over content it did not establish")
+  } else if match install_reading {
+    std.optional.Present { value: OurEntryContentChanged } => true
+    _ => false
+  } {
+    gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(detail: "the file at the install path is still the entry this run renamed in, but its content no longer reads as the content this run established — this run moves nothing over content it did not establish")
+  } else if match install_reading {
+    std.optional.Absent => true
+    _ => false
+  } {
+    gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(detail: "the entry at the install path could not be read against the one this run renamed in — this run restores nothing it cannot establish")
   } else {
     dashboard_target_exec(instance: instance, program: "/usr/bin/mv" as std.types.FilePath, args: ["-T", moved_previous, build.install_path])
   }
@@ -1391,9 +1393,9 @@ fn dashboard_restore_previous_after_refused_install(
     && carried_backup_digest != ""
     && dashboard_target_digest(instance: instance, path: build.install_path as String) == carried_backup_digest
   let binary_is_ours = if moved_previous != "" {
-    backup_identity_established && backup_content_established && install_now_established && install_content_is_ours && binary_move_restored
+    backup_identity_established && backup_content_established && install_still_ours && binary_move_restored
   } else if backup_made_present {
-    backup_made_install_is_before && backup_made_content_in_place
+    backup_made_ours
   } else if no_backup_present {
     no_backup_is_in_place
   } else if reused_seed_present {
@@ -1524,8 +1526,17 @@ fn dashboard_restore_previous_after_refused_install(
       "; the previous path does not show the backup entry this run made — nothing was moved from it"
     } else if !backup_content_established {
       "; the backup at the previous path no longer reads as the binary this run backed up — it was not moved"
-    } else if !install_now_established {
+    } else if match install_reading {
+      std.optional.Present { value: NotOurEntry } => true
+      std.optional.Absent => true
+      _ => false
+    } {
       "; the install path does not hold the binary this run renamed in — this run restored nothing over it, and no receipt is restored beside it"
+    } else if match install_reading {
+      std.optional.Present { value: OurEntryContentChanged } => true
+      _ => false
+    } {
+      "; the file at the install path is still the entry this run renamed in; its content no longer reads as what this run moved in — nothing was moved over it, the backup stands at the previous path, and no receipt is restored beside it"
     } else if !binary_restored.success {
       if dashboard_target_digest(instance: instance, path: build.install_path as String) == "" {
         concat("; RESTORING the previous binary FAILED, and the binary standing at the install path could not be read: ", std.algebra.trim(binary_restored.stderr))
@@ -1538,13 +1549,15 @@ fn dashboard_restore_previous_after_refused_install(
       "; the previous binary was restored (the install path reads back as the entry this run backed up, by identity and digest)"
     }
   } else if backup_made_present {
-    if backup_made_install_is_before {
-      "; the backup this run made stands at the previous path; the install rename never completed and the original binary still stands at the install path (its identity was read against the one this run recorded before the link), so this run restores nothing over it"
+    if backup_made_ours {
+      "; the backup this run made stands at the previous path; the install rename never completed and the original binary still stands at the install path (its identity was read against the one this run recorded before the link, its digest against the one this run backed up), so this run restores nothing over it"
     } else {
       "; the install path no longer holds the binary this run linked its backup from — this run restores nothing, and no receipt is restored beside it"
     }
   } else if no_backup_present {
-    if no_backup_is_in_place {
+    if no_backup_stands_by_identity {
+      "; the entry this run renamed in stands at the install path by identity; its digest check had failed, so no digest was carried to read against — no receipt is restored beside it, because a receipt is restored only when the slot entry names the very content standing at the install path"
+    } else if no_backup_is_in_place {
       "; the new binary this run renamed in stands at the install path (identity and digest read against the ones this run carried), without a receipt"
     } else if no_backup_identity_holds {
       "; the entry this run renamed in still stands at the install path by identity, but its bytes no longer answer the digest this run carried — it is left as it stands, and no receipt is restored beside it"
