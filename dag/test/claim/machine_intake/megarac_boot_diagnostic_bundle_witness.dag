@@ -667,6 +667,17 @@ test fn a_member_answering_as_another_resource_leaves_the_section_unread() -> Bo
   }
 }
 
+test fn a_member_whose_resource_identity_cannot_be_read_names_its_position_of_the_whole() -> Bool {
+  match gunbc.machine_intake.megarac_boot_diagnostic_bundle.first_member_mismatch(bodies: [
+    (gunbc.machine_intake.megarac_boot_diagnostic_bundle.MemberBody { link: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.link_a, body: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.dimm_body(odata_id: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.link_a as String, id: "DIMM_A", socket: 0) }),
+    (gunbc.machine_intake.megarac_boot_diagnostic_bundle.MemberBody { link: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.link_b, body: "no answer shape at all" }),
+    (gunbc.machine_intake.megarac_boot_diagnostic_bundle.MemberBody { link: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.link_b, body: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.dimm_body(odata_id: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.link_b as String, id: "DIMM_B", socket: 1) }),
+  ]) {
+    std.optional.Present { value: reason } => reason == "member 2 of 3: its resource identity could not be read"
+    std.optional.Absent => false
+  }
+}
+
 test fn first_member_mismatch_names_the_first_mismatch_and_is_absent_for_all_matching_and_empty_lists() -> Bool {
   let two_mismatch = match gunbc.machine_intake.megarac_boot_diagnostic_bundle.first_member_mismatch(bodies: [
     (gunbc.machine_intake.megarac_boot_diagnostic_bundle.MemberBody { link: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.link_a, body: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.dimm_body(odata_id: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.link_b as String, id: "DIMM_A", socket: 0) }),
@@ -676,8 +687,8 @@ test fn first_member_mismatch_names_the_first_mismatch_and_is_absent_for_all_mat
     std.optional.Absent => false
   }
   let all_matching = match gunbc.machine_intake.megarac_boot_diagnostic_bundle.first_member_mismatch(bodies: [
-    (gunbc.machine_intake.megarac_boot_diagnostic_bundle.MemberBody { link: link_a, body: dimm_body(odata_id: link_a as String, id: "DIMM_A", socket: 0) }),
-    (gunbc.machine_intake.megarac_boot_diagnostic_bundle.MemberBody { link: link_b, body: dimm_body(odata_id: link_b as String, id: "DIMM_B", socket: 1) }),
+    (gunbc.machine_intake.megarac_boot_diagnostic_bundle.MemberBody { link: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.link_a, body: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.dimm_body(odata_id: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.link_a as String, id: "DIMM_A", socket: 0) }),
+    (gunbc.machine_intake.megarac_boot_diagnostic_bundle.MemberBody { link: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.link_b, body: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.dimm_body(odata_id: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.link_b as String, id: "DIMM_B", socket: 1) }),
   ]) {
     std.optional.Absent => true
     std.optional.Present { value: _ } => false
