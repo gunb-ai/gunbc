@@ -127,15 +127,12 @@ pub(crate) fn run_fixture_row_claim(
     }
 }
 
-/// TWO REFUSALS A DECLARED TYPE CANNOT CARRY. The decode answers each field's declared SHAPE;
-/// `NonEmptyStr` is `pub type NonEmptyStr = String` in the emitted mirror (`std_types.rs`), and a
-/// sequence of length zero is a valid `Vec<String>`, so two of the hand parsers' refusals are not in
-/// the schema. Both name a VACUOUS claim: a presence obligation that names no path holds on every
-/// clean compile without observing one, and an empty needle matches every subject while the row says
-/// `SubjectContains`. They are refused here -- once the row has decoded, before any check runs, check
-/// by check in the order the checks are read, in main's words -- because a green that observes nothing
-/// is the failure this corpus has been burned by before. A row shape that cannot state what it
-/// promises gets its refusal beside the type that cannot state it; the refusal is kept, not added.
+/// Main's two refusals of a vacuous row, kept here because the declared types admit both:
+/// `NonEmptyStr` is emitted as `String`, and a sequence of length zero is a valid `Vec<String>`. A
+/// presence obligation that names no path holds on every clean compile without observing one, and an
+/// empty needle matches every subject while the row says `SubjectContains`. Each answers once the row
+/// has decoded and before any check runs, check by check in the order the checks are read, in main's
+/// words; the walkers name every declared variant so that a new one has to answer too.
 fn row_refusal(row: &CompileFixtureRow) -> Option<String> {
     for check in row.checks.iter() {
         if let Some(detail) = expectation_refusal(check_expectation(check)) {
@@ -152,7 +149,15 @@ fn expectation_refusal(expectation: &CompileExpectation) -> Option<String> {
         ),
         CompileExpectation::CensusExpected { predicate } => predicate_refusal(predicate),
         CompileExpectation::CensusPairExpected { relation, .. } => relation_refusal(relation),
-        _ => None,
+        CompileExpectation::EmittedTextExpected { .. }
+        | CompileExpectation::EmittedPathsPresentExpected { .. }
+        | CompileExpectation::RefusalExpected { .. }
+        | CompileExpectation::UnnamedRefusalExpected { .. }
+        | CompileExpectation::CompletedEmissionExpected
+        | CompileExpectation::ModuleCountExpected { .. }
+        | CompileExpectation::ResolvedRustFnsExpected { .. }
+        | CompileExpectation::ResolvedRustFnContainsExpected { .. }
+        | CompileExpectation::ResolvedRustFnLacksExpected { .. } => None,
     }
 }
 
@@ -164,21 +169,29 @@ fn predicate_refusal(predicate: &CensusPredicate) -> Option<String> {
             selector_b,
             ..
         } => selector_refusal(selector_a).or_else(|| selector_refusal(selector_b)),
-        _ => None,
+        CensusPredicate::ExactBlocking { .. } | CensusPredicate::PrimaryBlockingClass { .. } => {
+            None
+        }
     }
 }
 
 fn relation_refusal(relation: &CensusPairRelation) -> Option<String> {
     match relation {
         CensusPairRelation::CountDelta { selector, .. } => selector_refusal(selector),
-        _ => None,
+        CensusPairRelation::HistogramsEqual
+        | CensusPairRelation::BlockingHistogramsEqual
+        | CensusPairRelation::DifferByExactlyKey { .. } => None,
     }
 }
 
 fn selector_refusal(selector: &CensusSelector) -> Option<String> {
     match selector {
         CensusSelector::Filtered { subject_filter, .. } => subject_needle_refusal(subject_filter),
-        _ => None,
+        CensusSelector::AllBlocking
+        | CensusSelector::AllRows
+        | CensusSelector::Classes { .. }
+        | CensusSelector::Located { .. }
+        | CensusSelector::NotLocated { .. } => None,
     }
 }
 
@@ -189,7 +202,10 @@ fn subject_needle_refusal(filter: &SubjectFilter) -> Option<String> {
                 "`SubjectContains` requires a non-empty `subject_substring`: an empty needle matches every subject and silently behaves like `SubjectAny`".to_string(),
             )
         }
-        _ => None,
+        SubjectFilter::SubjectAny
+        | SubjectFilter::SubjectContains { .. }
+        | SubjectFilter::SubjectIs { .. }
+        | SubjectFilter::SubjectIsNot { .. } => None,
     }
 }
 
