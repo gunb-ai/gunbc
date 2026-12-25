@@ -559,12 +559,27 @@ fn emit_rust_selected_refuses_ambiguously_claimed_written_file_without_pipeline(
 /// naming both packages.
 #[test]
 fn emit_rust_selected_reports_module_and_lib_refusals_together() {
+    // The module fault is the shape main already witnesses in
+    // src/v1/stage0/src/bin/diagnostics_witness.rs
+    // (ambiguous_reference_refusal_is_sited_at_the_occurrence, #18140): two
+    // peers declare `Leaf` and a probe each; the entry imports ONLY the two
+    // probes, never the type, and reads `Leaf` bare in a signature with an
+    // inert body. That is a CandidateLeafAmbiguous row, so the module
+    // emission refuses with AmbiguousReference - a module_refusal. A body
+    // that consumes the parameter (x.field, a_probe(x)) loses the refusal to
+    // an earlier one; the body stays at 0.
     let resolved = compile_to_resolved(Rc::new(vec![
-        src("amb_a.dag", "module amb.a\ntype Thing { x: Int }\n"),
-        src("amb_b.dag", "module amb.b\ntype Thing { y: Int }\n"),
         src(
-            "amb_c.dag",
-            "module amb.c\nfn use_thing(t: Thing) -> Thing { t }\n",
+            "ambloc/a.dag",
+            "module ambloc.a\ntype Leaf { field: Int }\nfn a_probe(x: Leaf) -> Int { x.field }\n",
+        ),
+        src(
+            "ambloc/b.dag",
+            "module ambloc.b\ntype Leaf { field: Int }\nfn b_probe(x: Leaf) -> Int { x.field }\n",
+        ),
+        src(
+            "ambloc/entry.dag",
+            "module ambloc.entry\nimport ambloc.a { a_probe }\nimport ambloc.b { b_probe }\n\nfn entry_probe(x: Leaf) -> Int { 0 }\n",
         ),
     ]));
     let typed = resolved
@@ -607,8 +622,10 @@ fn emit_rust_selected_reports_module_and_lib_refusals_together() {
         "the lib.rs refusal must be reported: {messages:?}"
     );
     assert!(
-        messages.iter().any(|m| m.contains("Thing") && m.contains("amb.a") && m.contains("amb.b")),
-        "the module-level refusal must be reported alongside it, naming the ambiguous name and both providers: {messages:?}"
+        messages.iter().any(|m| m.contains("Leaf")
+            && m.contains("ambloc.a")
+            && m.contains("ambloc.b")),
+        "the module-level refusal must be reported alongside it, naming the ambiguous spelling and both declarers: {messages:?}"
     );
 }
 
