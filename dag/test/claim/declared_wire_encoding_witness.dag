@@ -1,0 +1,303 @@
+module test.claim.declared_wire_encoding_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+data witness_contract: String = "THE DECLARED WIRE ENCODING IS THE ENCODING USED, IN BOTH DIRECTIONS AND BOTH EXECUTORS. A CoproductWireContract row, its encoding and its naming are recognized by DECLARATION -- the row's type annotation resolves to std.serialization.CoproductWireContract and its `coproduct` field names a coproduct by (module_path, decl_name) -- in one resolver (v1.compiler.infer_types.declared_wire_contract_row / declared_module_wire_encoding) that emission (v1.compiler.emit_rust.emission_wire_context), inference (v1.compiler.infer.realization_wire_contract_read_row) and the interpreter (v1_interpreter::wire_coproduct_policy) all call. The rows in this repository are written with fully qualified names and no imports, which is exactly the shape the pre-fix code could not see: it required an import naming CoproductWireContract and compared the encoding and naming nodes by their SHORT names, so every one of the 44 declared types fell back to the default {\"_variant\": ...} form when sending and refused when reading. The rows below pin the four things that had to change: the declared form is SENT (emitted serde attributes), the declared form is READ (replayed answers decode to the arm the documentation spells), a row naming one module never reaches a same-named coproduct in another module, and a contract that cannot be applied refuses AT THE CONTRACT instead of falling back. The interpreter's own SENDING is executed by the loopback run set (ctrl scratch/merry-cat-589-json-runset: json_send_enum, json_send_tagged, json_read_enum) and by the host test grain_seeds_the_wire_contract_alias_chain_in_the_host_module_scope's neighbours in src/v1/stage0/src/cli_run/demanded_typecheck_equivalence.rs; no row here contacts a real service."
+
+data replay_store: String = "declared-wire-outcome"
+data probe_path: String = "dag/test/fixture/declared_wire_encoding_probe.dag"
+data probe_target: extdeps.uri.Uri = extdeps.uri.Uri {
+  scheme: extdeps.uri.Https
+  locator: "declared-wire.invalid/answer"
+}
+
+fn probe_invocation(operation: String) -> extdeps.transports.rest.RestBoundOperationInvocation {
+  extdeps.transports.rest.RestBoundOperationInvocation {
+    at: std.operation_argv.OperationRef {
+      path: probe_path
+      service: "test.DeclaredWireProbe"
+      operation: operation
+    }
+    method: extdeps.ietf.http_semantics.GET
+    target: probe_target
+    input_digest: std.content_hash.Fnv1a64Structural { digest: "0000000000000000" }
+    auth_identity: extdeps.transports.rest.RestUnauthenticated
+  }
+}
+
+fn replay_frame(fixtures: std.types.List<extdeps.transports.rest.RestExchangeFixture>) -> v2.std.witness_evaluation.WitnessEvaluationFrame<Unit> {
+  v2.std.witness_evaluation.WitnessEvaluationFrame {
+    envelope: std.effect_grant.Envelope {
+      frame: std.materialization_ladder.Frame { name: "declared-wire-witness", kind: std.materialization_ladder.SharedStateFrame }
+      grants: [std.effect_grant.Grant {
+        verb: std.effect_grant.Read
+        root: std.effect_grant.NamespacePosition {
+          tree: std.effect_grant.ServiceOpTree { service: "test.DeclaredWireProbe" }
+          path: []
+        }
+        binding: std.effect_grant.Replay { fixture_store: replay_store }
+        lifecycle: std.effect_grant.LifecycleByConstruction
+      }]
+    }
+    rest_fixtures: fixtures
+    realization: none
+  }
+}
+
+fn fixture_for(operation: String, body: String) -> extdeps.transports.rest.RestExchangeFixture {
+  extdeps.transports.rest.RestExchangeFixture {
+    store: replay_store
+    invocation: probe_invocation(operation: operation)
+    observation: extdeps.transports.rest.RestResponseObserved { status: 200, body: extdeps.transports.rest.RestBodyRead { body: body } }
+  }
+}
+
+fn read_verdict(body: String) -> String {
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: replay_frame(fixtures: [fixture_for(operation: "ReadVerdict", body: body)]),
+    subject: fn(_scope) {
+      match test.fixture.declared_wire_encoding_probe.test.DeclaredWireProbe.ReadVerdict() {
+        extdeps.transports.rest.RestAnswered { answer } =>
+          test.fixture.declared_wire_encoding_probe.verdict_label(v: answer.verdict)
+        extdeps.transports.rest.RestRefused { refusal: _ } => "refused"
+      }
+    }) {
+    v2.std.witness_evaluation.WitnessReturned { value } => value
+    v2.std.witness_evaluation.WitnessRefused { diagnostic: _ } => "witness-refused"
+    WitnessInterrupted { at: _, route: _, state: _ } => "witness-interrupted"
+  }
+}
+
+test fn a_declared_string_variant_answer_decodes_to_the_spelling_its_naming_declares() -> Bool {
+  read_verdict(body: "{\"verdict\":\"APPROVE\"}") == "approve"
+}
+
+test fn the_authored_arm_name_is_not_a_wire_spelling_of_a_screaming_snake_row() -> Bool {
+  read_verdict(body: "{\"verdict\":\"Approve\"}") == "refused"
+}
+
+fn read_build_state(body: String) -> String {
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: replay_frame(fixtures: [fixture_for(operation: "ReadBuildState", body: body)]),
+    subject: fn(_scope) {
+      match test.fixture.declared_wire_encoding_probe.test.DeclaredWireProbe.ReadBuildState() {
+        extdeps.transports.rest.RestAnswered { answer } =>
+          test.fixture.declared_wire_encoding_probe.build_state_label(s: answer.state)
+        extdeps.transports.rest.RestRefused { refusal: _ } => "refused"
+      }
+    }) {
+    v2.std.witness_evaluation.WitnessReturned { value } => value
+    v2.std.witness_evaluation.WitnessRefused { diagnostic: _ } => "witness-refused"
+    WitnessInterrupted { at: _, route: _, state: _ } => "witness-interrupted"
+  }
+}
+
+test fn the_module_wire_contract_row_decodes_the_module_coproducts() -> Bool {
+  read_build_state(body: "{\"state\":\"in_progress\"}") == "in_progress"
+}
+
+fn unshaped_refusal_cause(body: String) -> String {
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: replay_frame(fixtures: [fixture_for(operation: "ReadUnshaped", body: body)]),
+    subject: fn(_scope) {
+      match test.fixture.declared_wire_encoding_probe.test.DeclaredWireProbe.ReadUnshaped() {
+        extdeps.transports.rest.RestAnswered { answer: _ } => "answered"
+        extdeps.transports.rest.RestRefused { refusal: extdeps.transports.rest.RestBodyUndecodable { status: _, cause } } => cause
+        extdeps.transports.rest.RestRefused { refusal: _ } => "other-refusal"
+      }
+    }) {
+    v2.std.witness_evaluation.WitnessReturned { value } => value
+    v2.std.witness_evaluation.WitnessRefused { diagnostic: _ } => "witness-refused"
+    WitnessInterrupted { at: _, route: _, state: _ } => "witness-interrupted"
+  }
+}
+
+fn foreign_same_name_refusal_cause(body: String) -> String {
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: replay_frame(fixtures: [fixture_for(operation: "ReadForeignSameName", body: body)]),
+    subject: fn(_scope) {
+      match test.fixture.declared_wire_encoding_probe.test.DeclaredWireProbe.ReadForeignSameName() {
+        extdeps.transports.rest.RestAnswered { answer: _ } => "answered"
+        extdeps.transports.rest.RestRefused { refusal: extdeps.transports.rest.RestBodyUndecodable { status: _, cause } } => cause
+        extdeps.transports.rest.RestRefused { refusal: _ } => "other-refusal"
+      }
+    }) {
+    v2.std.witness_evaluation.WitnessReturned { value } => value
+    v2.std.witness_evaluation.WitnessRefused { diagnostic: _ } => "witness-refused"
+    WitnessInterrupted { at: _, route: _, state: _ } => "witness-interrupted"
+  }
+}
+
+test fn an_unusable_encoding_refuses_at_the_contract_and_never_falls_back() -> Bool {
+  let cause = unshaped_refusal_cause(body: "{\"which\":\"here\"}")
+  string_contains(s: cause, pattern: "the declared wire contract cannot be applied")
+    && string_contains(s: cause, pattern: "UntaggedVariant is declared but this compiler gives it no behaviour")
+}
+
+test fn a_foreign_coproduct_of_the_same_name_does_not_inherit_the_row() -> Bool {
+  let cause = foreign_same_name_refusal_cause(body: "{\"which\":\"ALPHA\"}")
+  string_contains(s: cause, pattern: "the wire form is an object tagged under")
+}
+
+test fn the_same_named_coproduct_of_the_own_module_does_inherit_the_row() -> Bool {
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: replay_frame(fixtures: [fixture_for(operation: "ReadOwnSameName", body: "{\"which\":\"ALPHA\"}")]),
+    subject: fn(_scope) {
+      match test.fixture.declared_wire_encoding_probe.test.DeclaredWireProbe.ReadOwnSameName() {
+        extdeps.transports.rest.RestAnswered { answer } =>
+          test.fixture.declared_wire_encoding_probe.same_name_label(s: answer.which) == "alpha"
+        extdeps.transports.rest.RestRefused { refusal: _ } => false
+      }
+    }) {
+    v2.std.witness_evaluation.WitnessReturned { value } => value
+    v2.std.witness_evaluation.WitnessRefused { diagnostic: _ } => false
+    WitnessInterrupted { at: _, route: _, state: _ } => false
+  }
+}
+
+test fn an_uncontracted_coproduct_reads_the_form_the_emitted_code_accepts() -> Bool {
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: replay_frame(fixtures: [fixture_for(operation: "ReadUncontracted", body: "{\"which\":{\"_variant\":\"Alpha\"}}")]),
+    subject: fn(_scope) {
+      match test.fixture.declared_wire_encoding_probe.test.DeclaredWireProbe.ReadUncontracted() {
+        extdeps.transports.rest.RestAnswered { answer } =>
+          test.fixture.declared_wire_encoding_probe.uncontracted_label(u: answer.which) == "alpha"
+        extdeps.transports.rest.RestRefused { refusal: _ } => false
+      }
+    }) {
+    v2.std.witness_evaluation.WitnessReturned { value } => value
+    v2.std.witness_evaluation.WitnessRefused { diagnostic: _ } => false
+    WitnessInterrupted { at: _, route: _, state: _ } => false
+  }
+}
+
+data verdict_row_source: String = "module dw_verdict_row\n\ntype Verdict = Approve | Reject | Comment\n\ndata verdict_wire_contract: std.serialization.CoproductWireContract = {\n  coproduct: std.decl_ref.DeclarationRef { module_path: \"dw_verdict_row\", decl_name: \"Verdict\", field: std.decl_ref.WholeDeclaration },\n  encoding: std.serialization.StringVariant { naming: std.serialization.ScreamingSnakeCase }\n}\n"
+
+test data a_declared_row_decides_the_emitted_enum: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(verdict_row_source)),
+    "src/dw_verdict_row.rs",
+    ["enum Verdict", "#[serde(rename_all = \"SCREAMING_SNAKE_CASE\")]"],
+    ["#[serde(tag = \"_variant\")"]
+  )
+
+data module_row_source: String = "module dw_module_row\n\ntype BuildState = Queued | InProgress\n\ntype Channel = Stable | Canary\n\ndata wire_contract: std.serialization.VariantEncoding = std.serialization.StringVariant { naming: std.serialization.SnakeCase }\n"
+
+test data a_module_wire_contract_row_decides_every_coproduct_of_that_module: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(module_row_source)),
+    "src/dw_module_row.rs",
+    ["enum BuildState", "enum Channel", "#[serde(rename_all = \"snake_case\")]"],
+    ["tag = \"_variant\""]
+  )
+
+data same_name_owner_source: String = "module dw_same_owner\n\ntype Marker = Alpha | Beta\n\ndata marker_wire_contract: std.serialization.CoproductWireContract = {\n  coproduct: std.decl_ref.DeclarationRef { module_path: \"dw_same_owner\", decl_name: \"Marker\", field: std.decl_ref.WholeDeclaration },\n  encoding: std.serialization.StringVariant { naming: std.serialization.ScreamingSnakeCase }\n}\n"
+
+data same_name_bystander_source: String = "module dw_same_bystander\n\ntype Marker = Alpha | Beta\n"
+
+fn same_name_manifest() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+    [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("dw_same_owner.dag", same_name_owner_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("dw_same_bystander.dag", same_name_bystander_source)
+    ],
+    "dw_same_owner.dag"
+  )
+}
+
+test data a_row_naming_one_module_never_reaches_a_same_named_coproduct_of_another: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.compile_fixture_row([
+    gunbc.instruments.multi_module_compile_fixture.compile_fixture_check(
+      fixture: same_name_manifest(),
+      expectation: gunbc.instruments.multi_module_compile_fixture.emitted_text_expected(
+        "src/dw_same_owner.rs",
+        ["#[serde(rename_all = \"SCREAMING_SNAKE_CASE\")]"],
+        ["tag = \"_variant\""]
+      )
+    ),
+    gunbc.instruments.multi_module_compile_fixture.compile_fixture_check(
+      fixture: same_name_manifest(),
+      expectation: gunbc.instruments.multi_module_compile_fixture.emitted_text_expected(
+        "src/dw_same_bystander.rs",
+        ["enum Marker", "#[serde(tag = \"_variant\")]"],
+        ["SCREAMING_SNAKE_CASE"]
+      )
+    )
+  ])
+
+data unshaped_row_source: String = "module dw_unshaped\n\ntype Unshaped = Here | Gone\n\ndata unshaped_wire_contract: std.serialization.CoproductWireContract = {\n  coproduct: std.decl_ref.DeclarationRef { module_path: \"dw_unshaped\", decl_name: \"Unshaped\", field: std.decl_ref.WholeDeclaration },\n  encoding: std.serialization.UntaggedVariant\n}\n"
+
+test data an_encoding_this_build_gives_no_behaviour_to_refuses_at_the_row: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(unshaped_row_source)),
+    "src/dw_unshaped.rs",
+    ["compile_error!(\"VariantEncoding.UntaggedVariant is declared but this compiler gives it no behaviour\")"],
+    ["enum Unshaped"]
+  )
+
+data payload_arm_source: String = "module dw_payload_arm\n\ntype Payload = Empty | Full { count: Int }\n\ndata payload_wire_contract: std.serialization.CoproductWireContract = {\n  coproduct: std.decl_ref.DeclarationRef { module_path: \"dw_payload_arm\", decl_name: \"Payload\", field: std.decl_ref.WholeDeclaration },\n  encoding: std.serialization.StringVariant { naming: std.serialization.SnakeCase }\n}\n"
+
+test data a_string_variant_on_an_arm_that_carries_a_payload_refuses_naming_the_arm: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(payload_arm_source)),
+    "src/dw_payload_arm.rs",
+    ["compile_error!(\"CoproductWireContract StringVariant cannot carry the payload of arm Full of coproduct Payload\")"],
+    ["enum Payload"]
+  )
+
+data empty_tag_source: String = "module dw_empty_tag\n\ntype Kind = KindValue | Other\n\ndata kind_wire_contract: std.serialization.CoproductWireContract = {\n  coproduct: std.decl_ref.DeclarationRef { module_path: \"dw_empty_tag\", decl_name: \"Kind\", field: std.decl_ref.WholeDeclaration },\n  encoding: std.serialization.StringVariant { naming: std.serialization.StripPrefixSuffixAndSnakeCase { prefix: \"Kind\", suffix: \"Value\" } }\n}\n"
+
+test data a_naming_that_leaves_no_wire_tag_refuses_naming_the_arm: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(empty_tag_source)),
+    "src/dw_empty_tag.rs",
+    ["compile_error!(\"the declared naming leaves no wire tag for arm KindValue of coproduct Kind\")"],
+    ["enum Kind"]
+  )
+
+data sidecar_owner_source: String = "module dw_sidecar_owner\n\ntype Marker = Alpha | Beta\n"
+
+data sidecar_third_module_source: String = "module dw_sidecar_owner_contracts\n\ndata marker_wire_contract: std.serialization.CoproductWireContract = {\n  coproduct: std.decl_ref.DeclarationRef { module_path: \"dw_other\", decl_name: "Marker", field: std.decl_ref.WholeDeclaration },\n  encoding: std.serialization.StringVariant { naming: std.serialization.SnakeCase }\n}\n"
+
+fn sidecar_manifest() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+    [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("dw_sidecar_owner.dag", sidecar_owner_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("dw_sidecar_owner_contracts.dag", sidecar_third_module_source)
+    ],
+    "dw_sidecar_owner.dag"
+  )
+}
+
+test data a_sidecar_row_naming_a_third_module_refuses_at_the_row: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    sidecar_manifest(),
+    "src/dw_sidecar_owner.rs",
+    ["compile_error!(\"CoproductWireContract names dw_other::Marker, which is outside the module dw_sidecar_owner\")"],
+    ["SCREAMING_SNAKE_CASE"]
+  )
+
+fn hand_mapped_status_labels_agree() -> Bool {
+  extdeps.github.checks.check_status_wire_label(s: extdeps.github.checks.Queued) == v1.compiler.emit_core_support.to_snake(name: "Queued")
+    && extdeps.github.checks.check_status_wire_label(s: extdeps.github.checks.InProgress) == v1.compiler.emit_core_support.to_snake(name: "InProgress")
+    && extdeps.github.checks.check_status_wire_label(s: extdeps.github.checks.Completed) == v1.compiler.emit_core_support.to_snake(name: "Completed")
+    && extdeps.github.checks.check_status_wire_label(s: extdeps.github.checks.Waiting) == v1.compiler.emit_core_support.to_snake(name: "Waiting")
+    && extdeps.github.checks.check_status_wire_label(s: extdeps.github.checks.Pending) == v1.compiler.emit_core_support.to_snake(name: "Pending")
+    && extdeps.github.checks.check_status_wire_label(s: extdeps.github.checks.Requested) == v1.compiler.emit_core_support.to_snake(name: "Requested")
+}
+
+fn hand_mapped_conclusion_labels_agree() -> Bool {
+  extdeps.github.checks.check_conclusion_wire_label(c: extdeps.github.checks.ActionRequired) == v1.compiler.emit_core_support.to_snake(name: "ActionRequired")
+    && extdeps.github.checks.check_conclusion_wire_label(c: extdeps.github.checks.Cancelled) == v1.compiler.emit_core_support.to_snake(name: "Cancelled")
+    && extdeps.github.checks.check_conclusion_wire_label(c: extdeps.github.checks.Failure) == v1.compiler.emit_core_support.to_snake(name: "Failure")
+    && extdeps.github.checks.check_conclusion_wire_label(c: extdeps.github.checks.Neutral) == v1.compiler.emit_core_support.to_snake(name: "Neutral")
+    && extdeps.github.checks.check_conclusion_wire_label(c: extdeps.github.checks.Skipped) == v1.compiler.emit_core_support.to_snake(name: "Skipped")
+    && extdeps.github.checks.check_conclusion_wire_label(c: extdeps.github.checks.Stale) == v1.compiler.emit_core_support.to_snake(name: "Stale")
+    && extdeps.github.checks.check_conclusion_wire_label(c: extdeps.github.checks.Success) == v1.compiler.emit_core_support.to_snake(name: "Success")
+    && extdeps.github.checks.check_conclusion_wire_label(c: extdeps.github.checks.TimedOut) == v1.compiler.emit_core_support.to_snake(name: "TimedOut")
+}
+
+test fn the_hand_mapped_check_labels_are_the_declared_naming_and_are_not_encoded_twice() -> Bool {
+  hand_mapped_status_labels_agree() && hand_mapped_conclusion_labels_agree()
+}
