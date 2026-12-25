@@ -857,7 +857,6 @@ fn prepare_emitted_compiler(source_roots: &[String]) -> Result<EmittedPreparatio
         None,
         super::IndexResidency::SharedProcessPool,
     )
-    .map_err(String::from)
 }
 
 fn prepare_emitted_compiler_with_restore(
@@ -931,6 +930,28 @@ fn prepare_emitted_compiler_for_entry(
     )
 }
 
+fn probe_early_entry(
+    served: ServedSource,
+    store: Option<&std::path::Path>,
+    workspace: &std::path::Path,
+    build_location: &std::path::Path,
+    source_roots: &[String],
+    entry: &str,
+    probe: &dyn Fn(
+        &std::path::Path,
+        &std::path::Path,
+        &std::path::Path,
+        &[String],
+        &str,
+    ) -> Option<super::native_product_cache::EntryProbe>,
+) -> Option<super::native_product_cache::EntryProbe> {
+    if consults_perhost_tier(served) {
+        store.and_then(|root| probe(root, workspace, build_location, source_roots, entry))
+    } else {
+        None
+    }
+}
+
 fn prepare_emitted_compiler_for_entry_with_restore(
     source_roots: &[String],
     entry: &str,
@@ -998,19 +1019,23 @@ fn prepare_emitted_compiler_for_entry_with_restore(
             "V2-NATIVE REFUSAL cause=BuildLocationUnprepared — {build_location:?}: {e}"
         ))
     })?;
-    let early = if consults_perhost_tier(served) {
-        store.as_ref().and_then(|root| {
+    let early = probe_early_entry(
+        served,
+        store.as_deref(),
+        &workspace,
+        &build_location,
+        source_roots,
+        entry,
+        &|root, workspace, build_location, source_roots, entry| {
             super::native_product_cache::probe_entry(
                 root,
-                &workspace,
-                &build_location,
+                workspace,
+                build_location,
                 source_roots,
                 entry,
             )
-        })
-    } else {
-        None
-    };
+        },
+    );
     let prepare = || {
         let resolve = || super::emission::prepare(&request, residency);
         let (prepared, reads) = if store.is_some()
@@ -7258,6 +7283,86 @@ mod native_hit_evidence_tests {
             }
             other => panic!("expected the standing entry's hit, got {other:?}"),
         }
+    }
+
+    fn probe_entry_value(
+        key: &super::super::native_product_cache::ProductKey,
+    ) -> super::super::native_product_cache::EntryProbe {
+        super::super::native_product_cache::EntryProbe {
+            emission: super::super::native_product_cache::NativeEmission {
+                files: std::rc::Rc::new(im::Vector::new()),
+                edges: std::rc::Rc::new(im::Vector::new()),
+                crates: std::rc::Rc::new(im::Vector::new()),
+            },
+            key: key.clone(),
+            reads: super::super::demand_acquire::AcquiredReads::default(),
+        }
+    }
+
+    #[test]
+    fn a_required_preparation_never_asks_for_the_perhost_entry() {
+        let dir = temp_fixture("early_required");
+        let early = probe_early_entry(
+            ServedSource::RequiredSharedOnly,
+            Some(&dir.join("perhost")),
+            &dir.join("ws"),
+            &dir.join("build"),
+            &[dir.display().to_string()],
+            V2_NATIVE_CLI_ENTRY,
+            &|_root, _workspace, _build_location, _roots, _entry| {
+                panic!("a required preparation must not ask for the per-host entry")
+            },
+        );
+        assert!(early.is_none(), "no early entry for a required preparation");
+    }
+
+    #[test]
+    fn a_perhost_probe_preparation_asks_for_the_entry_once_and_takes_its_answer() {
+        let dir = temp_fixture("early_perhost");
+        let perhost = dir.join("perhost");
+        let key = probe_key("early-perhost");
+        let answer = std::cell::Cell::new(Some(probe_entry_value(&key)));
+        let asked: std::rc::Rc<std::cell::RefCell<Vec<std::path::PathBuf>>> =
+            std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let early = probe_early_entry(
+            ServedSource::PerHostProbe,
+            Some(&perhost),
+            &dir.join("ws"),
+            &dir.join("build"),
+            &[dir.display().to_string()],
+            V2_NATIVE_CLI_ENTRY,
+            &|root, _workspace, _build_location, _roots, _entry| {
+                asked.borrow_mut().push(root.to_path_buf());
+                answer.take()
+            },
+        );
+        assert_eq!(
+            asked.borrow().as_slice(),
+            &[perhost.clone()][..],
+            "asked once, at the per-host root"
+        );
+        let early = early.expect("the probe's answer stands");
+        assert_eq!(
+            early.key.digest, key.digest,
+            "the answer is the probe's, unchanged"
+        );
+    }
+
+    #[test]
+    fn a_preparation_without_a_bound_store_does_not_ask_for_the_entry() {
+        let dir = temp_fixture("early_nostore");
+        let early = probe_early_entry(
+            ServedSource::PerHostProbe,
+            None,
+            &dir.join("ws"),
+            &dir.join("build"),
+            &[dir.display().to_string()],
+            V2_NATIVE_CLI_ENTRY,
+            &|_root, _workspace, _build_location, _roots, _entry| {
+                panic!("without a bound store nothing is asked")
+            },
+        );
+        assert!(early.is_none(), "no store, no question, no entry");
     }
 
     // ---- P1-A: the restore installs the verified bytes EXECUTABLE and they SPAWN ------
