@@ -43,6 +43,19 @@ type WireIssuerAlias4 = test.fixture.rest_exchange_replay_probe.WireIssuerAlias3
 
 type WireIssuerAlias5 = test.fixture.rest_exchange_replay_probe.WireIssuerAlias4
 
+type WireMaybeText = std.optional.Optional<String>
+
+type WireMaybeTextAgain = test.fixture.rest_exchange_replay_probe.WireMaybeText
+
+type WireNamedText = String?
+
+type WireNotes {
+  note: test.fixture.rest_exchange_replay_probe.WireMaybeText
+  again: test.fixture.rest_exchange_replay_probe.WireMaybeTextAgain
+  named: test.fixture.rest_exchange_replay_probe.WireNamedText
+  must: String
+}
+
 type WireBox<T> {
   item: T
 }
@@ -244,6 +257,20 @@ service test.RestReplay {
     readonly
     transport rest { method: GET, path: "/answer" }
     response { 200 => test.fixture.rest_exchange_replay_probe.WireIssuer }
+  }
+
+  operation NotesById {
+    output { boxed: std.types.Map<String, test.fixture.rest_exchange_replay_probe.WireNotes> }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => test.fixture.rest_exchange_replay_probe.WireNotes }
+  }
+
+  operation NotesDirect {
+    output { boxed: test.fixture.rest_exchange_replay_probe.WireNotes }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => test.fixture.rest_exchange_replay_probe.WireNotes }
   }
 
   operation PoolOperation {

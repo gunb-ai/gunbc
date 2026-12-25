@@ -16978,36 +16978,51 @@ fn wire_type_shape(ty: &Rc<Node>, ctx: &InterpContext) -> Rc<Node> {
 /// alias where it names one. A type applied to arguments of its own is left as it resolved: its
 /// children are the arguments, not an alias's target.
 fn wire_declared_shape(ty: &Rc<Node>, ctx: &InterpContext) -> Rc<Node> {
-    wire_declared_shape_and_generic(ty, ctx).0
+    wire_declared_reading(ty, ctx).node
 }
 
-/// The same node, and whether it is a generic record applied to arguments.
-fn wire_declared_shape_and_generic(ty: &Rc<Node>, ctx: &InterpContext) -> (Rc<Node>, bool) {
+/// That node, with what the way to it says: `generic`, it is a generic record applied to
+/// arguments; `optional`, the type or one it is another name for is written `T?` or `Optional<T>`.
+struct WireReading {
+    node: Rc<Node>,
+    generic: bool,
+    optional: bool,
+}
+
+fn wire_declared_reading(ty: &Rc<Node>, ctx: &InterpContext) -> WireReading {
+    let marked = |n: &Rc<Node>| n.return_cardinality == Cardinality::CardOptional;
+    let mut optional = marked(ty);
+    let mut generic = false;
     let mut place = WirePlace::at_type(ty, ctx);
     let mut followed: Vec<Rc<Node>> = Vec::new();
     while let Some(owner) = place.owner(ctx) {
-        if wire_container(&owner, ctx).is_some() {
-            return (owner, false);
+        let container = wire_container(&owner, ctx);
+        generic = container.is_none()
+            && place
+                .declaration(ctx)
+                .is_some_and(|(_, _, item)| !item.params.is_empty());
+        if owner.connective != Connective::NoConnective || container.is_some() {
+            return WireReading {
+                node: owner,
+                generic,
+                optional: optional || container == Some("Optional"),
+            };
         }
-        let generic = place
-            .declaration(ctx)
-            .is_some_and(|(_, _, item)| !item.params.is_empty());
-        if owner.connective != Connective::NoConnective {
-            return (owner, generic);
-        }
-        if generic {
-            return (wire_type_shape(ty, ctx), true);
-        }
-        let Some(rhs) = type_declaration_rhs(&owner) else {
+        let Some(rhs) = type_declaration_rhs(&owner).filter(|_| !generic) else {
             break;
         };
         if followed.iter().any(|seen| Rc::ptr_eq(seen, &owner)) {
             break;
         }
+        optional = optional || marked(&rhs);
         place = WirePlace::at_type(&rhs, ctx);
         followed.push(owner);
     }
-    (wire_type_shape(ty, ctx), false)
+    WireReading {
+        node: wire_type_shape(ty, ctx),
+        generic,
+        optional,
+    }
 }
 
 impl WirePlace {
@@ -24256,13 +24271,13 @@ fn mapped_member<'a>(mapped: &'a Value, authored: &str, ctx: &InterpContext) -> 
 }
 
 /// Whether the declaration lets this member be absent or null: by cardinality (`field?`) or by the
-/// `Optional` spelling the decoder itself dispatches on.
+/// `Optional` spelling the decoder itself dispatches on, also through another name for it.
 fn rest_declared_member_is_nullable(field: &Rc<Node>, ctx: &InterpContext) -> bool {
     rest_output_child_is_optional(field)
         || matches!(
             field.inferred.as_deref(),
             Some(InferredNode::Resolved { node })
-                if wire_container(node, ctx) == Some("Optional")
+                if wire_declared_reading(node, ctx).optional
         )
 }
 
@@ -24309,13 +24324,13 @@ fn rest_declared_type_uninhabited_members(
     value_depth_guarded(|| {
         // Dispatch in the order `decode_json_by_declared_type` dispatches, so this walk can only judge a
         // shape that decoder actually read.
-        let (shape, generic) = wire_declared_shape_and_generic(ty, ctx);
-        if generic {
+        let reading = wire_declared_reading(ty, ctx);
+        if reading.generic {
             // An applied generic's fields keep the cardinality they were declared with, whatever the
             // argument says, so none is judged missing here.
             return;
         }
-        let ty = &shape;
+        let ty = &reading.node;
         let name = authored_name_at(ctx.si(), ty.clone());
         let last = name.rsplit('.').next().unwrap_or(name.as_str());
         if last == "ExactDecimal" || ty.connective == Connective::Disj {

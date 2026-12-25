@@ -789,6 +789,32 @@ fn boxed_state(body: String) -> String {
   }
 }
 
+fn notes_by_id(body: String) -> String {
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: issuer_frame(operation: "NotesById", body: body), subject: fn(_scope) {
+    match test.fixture.rest_exchange_replay_probe.test.RestReplay.NotesById() {
+      extdeps.transports.rest.RestAnswered { answer: _ } => "READ"
+      extdeps.transports.rest.RestRefused { refusal } => issuer_refusal(refusal: refusal)
+    }
+  }) {
+    v2.std.witness_evaluation.WitnessReturned { value } => value
+    v2.std.witness_evaluation.WitnessRefused { diagnostic: _ } => "FRAME REFUSED"
+    v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _ } => "INTERRUPTED"
+  }
+}
+
+fn notes_direct(body: String) -> String {
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: issuer_frame(operation: "NotesDirect", body: body), subject: fn(_scope) {
+    match test.fixture.rest_exchange_replay_probe.test.RestReplay.NotesDirect() {
+      extdeps.transports.rest.RestAnswered { answer: _ } => "READ"
+      extdeps.transports.rest.RestRefused { refusal } => issuer_refusal(refusal: refusal)
+    }
+  }) {
+    v2.std.witness_evaluation.WitnessReturned { value } => value
+    v2.std.witness_evaluation.WitnessRefused { diagnostic: _ } => "FRAME REFUSED"
+    v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _ } => "INTERRUPTED"
+  }
+}
+
 fn boxed_optional(body: String) -> String {
   match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: issuer_frame(operation: "BoxedOptional", body: body), subject: fn(_scope) {
     match test.fixture.rest_exchange_replay_probe.test.RestReplay.BoxedOptional() {
@@ -873,6 +899,20 @@ test fn a_generic_record_with_an_optional_argument_may_hold_null() -> Bool {
 test fn members_missing_in_a_map_are_named_in_one_order() -> Bool {
   let read = issuers_by_id(body: "{\"by_id\":{\"a\":{\"audience\":\"a\",\"state\":\"active\"},\"b\":{\"issuerUri\":\"u\",\"state\":\"active\"},\"c\":{\"issuerUri\":\"u\",\"audience\":\"a\"}}}")
   string_contains(s: read, pattern: "by_id[*].audience, by_id[*].issuer_uri, by_id[*].state")
+}
+
+test fn a_member_whose_type_names_an_optional_may_be_missing_or_null() -> Bool {
+  notes_by_id(body: "{\"boxed\":{\"k\":{\"must\":\"m\"}}}") == "READ"
+    && notes_by_id(body: "{\"boxed\":{\"k\":{\"note\":null,\"again\":null,\"named\":null,\"must\":\"m\"}}}") == "READ"
+    && notes_by_id(body: "{\"boxed\":{\"k\":{\"note\":\"n\",\"again\":\"a\",\"named\":\"b\",\"must\":\"m\"}}}") == "READ"
+    && notes_direct(body: "{\"boxed\":{\"must\":\"m\"}}") == "READ"
+    && notes_direct(body: "{\"boxed\":{\"note\":null,\"again\":null,\"named\":null,\"must\":\"m\"}}") == "READ"
+    && notes_direct(body: "{\"boxed\":{\"note\":\"n\",\"again\":\"a\",\"named\":\"b\",\"must\":\"m\"}}") == "READ"
+}
+
+test fn a_required_member_beside_named_optionals_is_still_missed() -> Bool {
+  string_contains(s: notes_by_id(body: "{\"boxed\":{\"k\":{\"note\":\"n\"}}}"), pattern: "1 declared member left uninhabited: boxed[*].must")
+    && string_contains(s: notes_direct(body: "{\"boxed\":{\"note\":\"n\"}}"), pattern: "1 declared member left uninhabited: boxed.must")
 }
 
 test fn a_refusal_inside_a_list_does_not_show_a_key_of_the_reply() -> Bool {
