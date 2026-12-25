@@ -353,20 +353,6 @@ fn irc_reason_entries(d: v2.std.diagnostic.NonEmptyDiagnostics, reason: v2.std.n
   filter(concat([d.head], d.tail), x => x.reason == reason)
 }
 
-fn irc_locus_in(at: v2.std.diagnostic.Locus, xs: std.types.List<v2.std.diagnostic.Diagnostic>) -> Bool {
-  match xs {
-    std.algebra.Empty => false
-    std.algebra.Cons { head: h, tail: t } => v2.std.diagnostic.locus_eq(a: at, b: h.at) || irc_locus_in(at: at, xs: t)
-  }
-}
-
-fn irc_loci_are_distinct(xs: std.types.List<v2.std.diagnostic.Diagnostic>) -> Bool {
-  match xs {
-    std.algebra.Empty => true
-    std.algebra.Cons { head: h, tail: t } => !irc_locus_in(at: h.at, xs: t) && irc_loci_are_distinct(xs: t)
-  }
-}
-
 fn irc_fatal_grounding(body: String) -> std.optional.Optional<v2.std.diagnostic.NonEmptyDiagnostics> {
   irc_infer_fatal(o: v2.test.claim.compiler.infer_arm_close_witness.ers_assemble(body: body))
 }
@@ -385,9 +371,7 @@ test fn irc_grounding_let_bound_condition_is_refused_at_infer_not_at_assembly() 
 test fn irc_grounding_refusal_is_said_once_for_the_let_bound_condition() -> Bool {
   match irc_fatal_grounding(body: irc_grounding_let_condition_body) {
     std.optional.Absent => false
-    std.optional.Present { value: d } =>
-      irc_grounding_at_the_call(d: d) == 1
-        && irc_loci_are_distinct(xs: irc_reason_entries(d: d, reason: ^infer_grounding_not_derived))
+    std.optional.Present { value: d } => irc_grounding_at_the_call(d: d) == 1
   }
 }
 

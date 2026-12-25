@@ -7983,21 +7983,6 @@ fn infer_refused_names_occurrence(refused: v2.std.diagnostic.NonEmptyDiagnostics
   )
 }
 
-fn infer_kept_names_occurrence(
-  kept: std.optional.Optional<v2.std.diagnostic.NonEmptyDiagnostics>,
-  d: v2.std.diagnostic.Diagnostic
-) -> Bool {
-  match kept {
-    std.optional.Absent => false
-    std.optional.Present { value: k } =>
-      std.algebra.fold_list(
-        xs: concat([k.head], k.tail),
-        empty: false,
-        cons: fn(acc, r) { acc || infer_diagnostic_is_the_same_occurrence(a: r, b: d) }
-      )
-  }
-}
-
 fn infer_diagnostics_without_occurrences(
   pending: v2.std.diagnostic.Diagnostics,
   refused: v2.std.diagnostic.NonEmptyDiagnostics
@@ -8009,7 +7994,7 @@ fn infer_diagnostics_without_occurrences(
         xs: concat([p.head], p.tail),
         empty: std.optional.optional_absent(),
         cons: fn(acc, d) {
-          if infer_refused_names_occurrence(refused: refused, d: d) || infer_kept_names_occurrence(kept: acc, d: d) {
+          if infer_refused_names_occurrence(refused: refused, d: d) {
             acc
           } else {
             match acc {
