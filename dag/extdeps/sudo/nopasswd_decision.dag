@@ -184,7 +184,14 @@ fn sudo_decision_from_listing(query: SudoDecisionQuery, version: SudoVersionRead
           SudoListingUnparsed { cause: why } => SudoDecisionUnobserved { cause: why }
         }
       } else {
-        SudoDecisionUnobserved { cause: join(["the long-listing reading is recorded only for the supported sudo versions; this host reports ", banner as String], "") as std.types.NonEmptyStr }
+        SudoDecisionUnobserved {
+          cause: join([
+            "the long-listing reading is recorded only for the supported sudo versions; this host reports ",
+            banner as String,
+            "; the recorded list that must grow to admit it is: ",
+            join(sudo_supported_version_banners, ", "),
+          ], "") as std.types.NonEmptyStr,
+        }
       }
   }
 }
