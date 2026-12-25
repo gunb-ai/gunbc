@@ -1177,14 +1177,22 @@ test fn the_reuse_lane_reports_the_slot_entry_its_retention_released() -> Bool {
     held: gunbc.roadmap.roadmap_dashboard_instance_apply.ReceiptMovedAside {
       slot: "/srv/gunbc/instances/x/bin/.receipt.prev",
       displaced_slot_entry: gunbc.roadmap.roadmap_dashboard_instance_apply.ReleasedSlotEntry { declared_revision: rev_a(), artifact_digest: displaced_digest },
-    },
+      held: gunbc.roadmap.roadmap_dashboard_instance_apply.HeldEntry {
+        identity: gunbc.roadmap.roadmap_dashboard_instance_apply.EntryIdentity { device_inode: "7:1001" as std.types.NonEmptyStr, kind: "regular file" as std.types.NonEmptyStr, regular: true },
+        declared_revision: rev_a(),
+        artifact_digest: "2222222222222222222222222222222222222222222222222222222222222222",
+      }, },
   )
   let empty_held = gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_reuse_publish_success_result(
     published: ok_result,
     held: gunbc.roadmap.roadmap_dashboard_instance_apply.ReceiptMovedAside {
       slot: "/srv/gunbc/instances/x/bin/.receipt.prev",
       displaced_slot_entry: gunbc.roadmap.roadmap_dashboard_instance_apply.NoSlotEntry,
-    },
+      held: gunbc.roadmap.roadmap_dashboard_instance_apply.HeldEntry {
+        identity: gunbc.roadmap.roadmap_dashboard_instance_apply.EntryIdentity { device_inode: "7:1001" as std.types.NonEmptyStr, kind: "regular file" as std.types.NonEmptyStr, regular: true },
+        declared_revision: rev_a(),
+        artifact_digest: "2222222222222222222222222222222222222222222222222222222222222222",
+      }, },
   )
   reported.success
     && std.algebra.string_contains(s: reported.stdout, pattern: "reused verified compiler for bbbb")
@@ -1206,7 +1214,11 @@ test fn the_slot_report_does_not_call_a_slot_it_never_inspected_empty() -> Bool 
         held: gunbc.roadmap.roadmap_dashboard_instance_apply.ReceiptMovedAside {
           slot: "/srv/x/.receipt.prev",
           displaced_slot_entry: gunbc.roadmap.roadmap_dashboard_instance_apply.NoSlotEntry,
-        },
+          held: gunbc.roadmap.roadmap_dashboard_instance_apply.HeldEntry {
+          identity: gunbc.roadmap.roadmap_dashboard_instance_apply.EntryIdentity { device_inode: "7:1001" as std.types.NonEmptyStr, kind: "regular file" as std.types.NonEmptyStr, regular: true },
+          declared_revision: rev_a(),
+          artifact_digest: "2222222222222222222222222222222222222222222222222222222222222222",
+        }, },
       ),
       pattern: "nothing stood in the previous-receipt slot",
     )
