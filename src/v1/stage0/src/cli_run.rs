@@ -20388,9 +20388,10 @@ fn wire_candidates_with_arm(
     v1_interpreter::wire_type_candidates(ctx, type_name)
         .into_iter()
         .filter(|(_, item)| {
-            item.children.iter().any(|arm| {
-                crate::v1_std_core::authored_name_at(ctx.si(), arm.clone()) == variant_name
-            })
+            item.connective == crate::v1_std_core::Connective::Disj
+                && item.children.iter().any(|arm| {
+                    crate::v1_std_core::authored_name_at(ctx.si(), arm.clone()) == variant_name
+                })
         })
         .collect()
 }
@@ -23666,8 +23667,16 @@ mod declared_wire_form_tests {
         )
         .expect("the fixture resolves");
         let value = crate::cli_run::run_named_function(&ctx, "w_absent", &[]).expect("runs");
-        let err = super::value_to_wire_json(&value, &ctx).expect_err("two owners");
-        assert!(err.contains("Optional::Absent"), "{err}");
+        let holder = crate::v1_interpreter::wire_type_candidates(
+            &ctx,
+            "test.fixture.declared_wire_encoding_probe_homonym.Holder",
+        );
+        let place = crate::v1_interpreter::WirePlace::at_declaration(&holder[0].1);
+        let err = super::value_to_wire_json_at(&value, &ctx, place).expect_err("two owners");
+        assert!(
+            err.contains("test.fixture.declared_wire_encoding_probe_homonym"),
+            "{err}"
+        );
     }
 
     #[test]
