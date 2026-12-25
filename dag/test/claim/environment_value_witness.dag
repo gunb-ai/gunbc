@@ -1,0 +1,49 @@
+module test.claim.environment_value_witness
+
+test fn an_unset_value_has_no_value() -> Bool {
+  gunbc.environment_value.environment_value_trimmed_of(value: none) == none
+}
+
+test fn an_empty_value_has_no_value() -> Bool {
+  gunbc.environment_value.environment_value_trimmed_of(value: std.optional.Present { value: "" }) == none
+}
+
+test fn a_whitespace_only_value_has_no_value() -> Bool {
+  gunbc.environment_value.environment_value_trimmed_of(value: std.optional.Present { value: " \t\n\u{a0}" }) == none
+}
+
+test fn surrounding_spaces_are_trimmed() -> Bool {
+  gunbc.environment_value.environment_value_trimmed_of(value: std.optional.Present { value: "  release 1  " }) == std.optional.Present { value: "release 1" }
+}
+
+test fn surrounding_tabs_and_newlines_are_trimmed() -> Bool {
+  gunbc.environment_value.environment_value_trimmed_of(value: std.optional.Present { value: "\trelease\n" }) == std.optional.Present { value: "release" }
+}
+
+test fn surrounding_no_break_spaces_are_trimmed() -> Bool {
+  gunbc.environment_value.environment_value_trimmed_of(value: std.optional.Present { value: "\u{a0}release\u{a0}" }) == std.optional.Present { value: "release" }
+}
+
+test fn zero_width_spaces_stay_inside_the_value() -> Bool {
+  gunbc.environment_value.environment_value_trimmed_of(value: std.optional.Present { value: "\u{200b}release\u{200b}" }) == std.optional.Present { value: "\u{200b}release\u{200b}" }
+}
+
+test fn inner_spaces_stay_inside_the_value() -> Bool {
+  gunbc.environment_value.environment_value_trimmed_of(value: std.optional.Present { value: "  re lease 1  " }) == std.optional.Present { value: "re lease 1" }
+}
+
+test fn an_unset_variable_is_reported_as_not_set() -> Bool {
+  gunbc.actions_run_binding.actions_variable_observation(name: "MY_VAR", value: none) == gunbc.actions_run_binding.ActionsVariableAbsent { variable: "MY_VAR", detail: "not set" }
+}
+
+test fn a_set_but_empty_variable_is_reported_as_set_but_empty() -> Bool {
+  gunbc.actions_run_binding.actions_variable_observation(name: "MY_VAR", value: std.optional.Present { value: "" }) == gunbc.actions_run_binding.ActionsVariableAbsent { variable: "MY_VAR", detail: "set but empty" }
+}
+
+test fn a_whitespace_only_variable_is_reported_as_set_but_empty() -> Bool {
+  gunbc.actions_run_binding.actions_variable_observation(name: "MY_VAR", value: std.optional.Present { value: " \t " }) == gunbc.actions_run_binding.ActionsVariableAbsent { variable: "MY_VAR", detail: "set but empty" }
+}
+
+test fn a_value_with_a_newline_at_the_end_keeps_the_value() -> Bool {
+  gunbc.actions_run_binding.actions_variable_observation(name: "MY_VAR", value: std.optional.Present { value: "release\n" }) == gunbc.actions_run_binding.ActionsVariablePresent { value: "release" }
+}
