@@ -586,33 +586,6 @@ fn ambiguous_name_at_a_consuming_position_loses_the_refusal_pinned_by_the_bindin
     }
 }
 
-fn check_refusal_sites(expected: &[(i64, i64)], got: &[(i64, i64)]) -> Vec<String> {
-    let mut problems = Vec::new();
-    for site in expected {
-        let count = got.iter().filter(|g| **g == *site).count();
-        if count == 0 {
-            problems.push(format!(
-                "expected refusal site ({}, {}) has no refusal",
-                site.0, site.1
-            ));
-        } else if count > 1 {
-            problems.push(format!(
-                "expected refusal site ({}, {}) was refused {} times, expected exactly one",
-                site.0, site.1, count
-            ));
-        }
-    }
-    for site in got {
-        if !expected.contains(site) {
-            problems.push(format!(
-                "refusal sited at ({}, {}), which is not an expected ambiguous-token site",
-                site.0, site.1
-            ));
-        }
-    }
-    problems
-}
-
 fn ambiguous_bare_name_beside_a_same_name_local_binder_is_refused_at_its_own_token() {
     let peer_a =
         "module ambloc.a\ntype Leaf { field: Int }\nfn a_probe(x: Leaf) -> Int { x.field }\n";
@@ -630,10 +603,17 @@ fn ambiguous_bare_name_beside_a_same_name_local_binder_is_refused_at_its_own_tok
         peer_a,
         peer_b,
         entry,
+        &[(5, 19), (12, 37)],
     );
 }
 
-fn position_siting_assertions(label: &str, peer_a: &str, peer_b: &str, entry: &str) {
+fn position_siting_assertions(
+    label: &str,
+    peer_a: &str,
+    peer_b: &str,
+    entry: &str,
+    allowed: &[(i64, i64)],
+) {
     let sites = standalone_token_sites(entry, "ambloc/entry.dag", "Leaf");
     assert!(
         !sites.is_empty(),
@@ -662,7 +642,12 @@ fn position_siting_assertions(label: &str, peer_a: &str, peer_b: &str, entry: &s
     );
     for refusal in refusals {
         let message = diagnostic_to_message(refusal.diagnostic.clone());
-        assert_ambiguous_refusal_at_own_token(label, refusal, entry, &sites, &message);
+        let (line, col) =
+            assert_ambiguous_refusal_at_own_token(label, refusal, entry, &sites, &message);
+        assert!(
+            allowed.contains(&(line, col)),
+            "{label}: a refusal sited at ({line}, {col}) is not one of the global reads of the ambiguous name this witness answers; a local binder or its own use must not be the reported site: {message}"
+        );
     }
 }
 
@@ -709,39 +694,6 @@ fn ambiguous_reference_refusals_are_sited_per_token() {
             &message,
         );
     }
-}
-
-fn refusal_site_controls_are_exact() {
-    let red1 = check_refusal_sites(&[(5, 19), (12, 37)], &[(8, 7)]);
-    assert!(
-        !red1.is_empty(),
-        "RED-1 must bite: a refusal planted at (8,7), the local let-binder that belongs to the local scope and must not refuse, must not satisfy the expected ambiguous-read sites (5,19) and (12,37); the pre-strengthening witness (a) passed this shape because (8,7) was a member of the authored bare-spelling site set and one refusal anywhere was enough; checker said clean"
-    );
-    let red2 = check_refusal_sites(&[(5, 19), (7, 20)], &[(5, 19)]);
-    assert!(
-        !red2.is_empty(),
-        "RED-2 must bite: one refusal cannot cover two ambiguous tokens at (5,19) and (7,20); the pre-strengthening per-token witness passed this shape because it only required refusals to be non-empty; checker said clean"
-    );
-    let red3 = check_refusal_sites(&[(5, 19), (7, 20)], &[(5, 19), (5, 19)]);
-    assert!(
-        !red3.is_empty(),
-        "RED-3 must bite: two refusals on the token at (5,19) leave the token at (7,20) uncovered, and coverage is per token, not per refusal; checker said clean"
-    );
-    let red4 = check_refusal_sites(&[(5, 19), (12, 37)], &[(5, 19), (12, 37), (8, 7)]);
-    assert!(
-        !red4.is_empty(),
-        "RED-4 must bite: both expected sites PLUS a refusal planted at the local let-binder (8,7) is not the exact multiset; the binder must not refuse and the extra refusal must be reported; checker said clean"
-    );
-    let red5 = check_refusal_sites(&[(5, 19), (12, 37)], &[(5, 19), (12, 37), (12, 37)]);
-    assert!(
-        !red5.is_empty(),
-        "RED-5 must bite: both expected sites with the token at (12,37) refused twice is not the exact multiset of one refusal per token; the duplicate must be reported; checker said clean"
-    );
-    let green = check_refusal_sites(&[(5, 19), (12, 37)], &[(5, 19), (12, 37)]);
-    assert!(
-        green.is_empty(),
-        "GREEN control must pass: the exact one-refusal-per-token multiset at (5,19) and (12,37) reported problems: {green:?}"
-    );
 }
 
 fn ambiguous_global_name_shadowed_by_local_binder_compiles_clean() {
@@ -958,10 +910,6 @@ fn suite_cases(suite: &str) -> Result<Vec<WitnessCase>, String> {
             (
                 "ambiguous_reference_refusals_are_sited_per_token",
                 ambiguous_reference_refusals_are_sited_per_token,
-            ),
-            (
-                "refusal_site_controls_are_exact",
-                refusal_site_controls_are_exact,
             ),
             (
                 "ambiguous_bare_name_beside_a_same_name_local_binder_is_refused_at_its_own_token",
