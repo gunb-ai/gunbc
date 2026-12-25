@@ -3512,7 +3512,11 @@ impl crate::shared_codec::SharedCodec for crate::v1_compiler_infer_items::Reache
                 key.encode(enc);
                 requirement.encode(enc);
             }
-            Self::UndeterminedEffect { key, cause, call_site } => {
+            Self::UndeterminedEffect {
+                key,
+                cause,
+                call_site,
+            } => {
                 enc.byte(2);
                 key.encode(enc);
                 cause.encode(enc);
@@ -3523,22 +3527,21 @@ impl crate::shared_codec::SharedCodec for crate::v1_compiler_infer_items::Reache
     fn decode(
         dec: &mut crate::shared_codec::Decoder<'_>,
     ) -> Result<Self, crate::shared_codec::DecodeError> {
-        let t = dec.byte()?;
-        match t {
-            0 => Ok(crate::v1_compiler_infer_items::ReachedEffect::ReachedService {
+        match dec.tag(3, "crate::v1_compiler_infer_items::ReachedEffect")? {
+            0 => Ok(Self::ReachedService {
                 key: crate::shared_codec::SharedCodec::decode(dec)?,
                 service_name: crate::shared_codec::SharedCodec::decode(dec)?,
             }),
-            1 => Ok(crate::v1_compiler_infer_items::ReachedEffect::ReachedResource {
+            1 => Ok(Self::ReachedResource {
                 key: crate::shared_codec::SharedCodec::decode(dec)?,
                 requirement: crate::shared_codec::SharedCodec::decode(dec)?,
             }),
-            2 => Ok(crate::v1_compiler_infer_items::ReachedEffect::UndeterminedEffect {
+            2 => Ok(Self::UndeterminedEffect {
                 key: crate::shared_codec::SharedCodec::decode(dec)?,
                 cause: crate::shared_codec::SharedCodec::decode(dec)?,
                 call_site: crate::shared_codec::SharedCodec::decode(dec)?,
             }),
-            _ => Err(crate::shared_codec::DecodeError::UnknownTag {
+            t => Err(crate::shared_codec::DecodeError::UnknownTag {
                 at: 0,
                 tag: t,
                 decoding: "crate::v1_compiler_infer_items::ReachedEffect",
