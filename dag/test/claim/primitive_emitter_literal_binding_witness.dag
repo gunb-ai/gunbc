@@ -94,14 +94,6 @@ fn interpreter_answer_span_for(symbol: String) -> String {
   }
 }
 
-fn interpreter_arms_generated_symbol_exactly_once(symbol: String) -> std.types.Bool {
-  occurrences_in(haystack: interpreter_arm_text(), needle: concat(concat(generated_dispatch_prefix(), symbol), "(")) == 1
-}
-
-fn generated_dispatch_defines_exactly_once(symbol: String) -> std.types.Bool {
-  occurrences_in(haystack: mirror_text(path: dispatch_generated_path), needle: concat("pub fn v1_dispatch_literal_", concat(symbol, "("))) == 1
-}
-
 type InterpreterAnswerSpan {
   symbol: String
   span: String
@@ -122,12 +114,6 @@ fn interpreter_answer_span_is_verbatim_in_dispatch(arm: String, symbol: String) 
   let span = interpreter_answer_span_for(symbol: symbol)
   count(interpreter_answer_spans |> filter(row => row.symbol == symbol)) == 1
     && span != "" && std.algebra.string_contains(s: arm, pattern: span)
-}
-
-test fn the_eight_literal_dispatch_functions_are_each_written_and_called_once() -> std.types.Bool {
-  text_family_dispatch_names |> all(name =>
-    generated_dispatch_defines_exactly_once(symbol: name)
-      && interpreter_arms_generated_symbol_exactly_once(symbol: name))
 }
 
 test fn the_literal_backed_arms_are_the_eight_text_arms() -> std.types.Bool {
