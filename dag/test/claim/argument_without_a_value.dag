@@ -28,6 +28,12 @@ data awav_bind_else: String = "module k.b\n\nfn probe(c: Bool) -> Int {\n  let x
 
 data awav_undecided: String = "module k.b\n\nfn probe(b: Bool) -> Int {\n  let g = fn(x) { x }\n  k.a.r(v: g(b))\n}\n"
 
+data awav_peer_list: String = "module k.a\n\nimport std.algebra { FreeMonoid, Empty, Cons, list_map }\n\nfn rl<T>(xs: FreeMonoid<T>) -> Int { 1 }\n"
+
+data awav_list_if: String = "module k.b\n\nimport std.algebra { FreeMonoid, Empty, Cons, list_map }\n\nfn probe(c: Bool) -> Int { k.a.rl(xs: if c { Cons { head: 1, tail: Empty } }) }\n"
+
+data awav_list_else: String = "module k.b\n\nimport std.algebra { FreeMonoid, Empty, Cons, list_map }\n\nfn probe(c: Bool) -> Int { k.a.rl(xs: if c { Cons { head: 1, tail: Empty } } else { Cons { head: 2, tail: Empty } }) }\n"
+
 fn awav_witness(carried: String, id: v2.std.node.Symbol, file_path: String, unit: v2.std.node.Symbol) -> v2.compiler.source_authority.DagSourceReadWitness {
   v2.compiler.source_authority.DagSourceReadWitness {
     source: extdeps.communication.medium.Medium { carried: carried, fidelity: extdeps.communication.medium.Lossless },
@@ -211,4 +217,12 @@ test fn awav_undecided_argument_is_accepted_and_not_refused_by_that_name() -> Bo
   awav_accepted(consumer: awav_undecided)
     && awav_infer_does_not_refuse_by_name(consumer: awav_undecided)
     && awav_note_filed(consumer: awav_undecided, reason: ^infer_grounding_not_derived)
+}
+
+test fn awav_list_element_argument_without_a_value_is_refused_by_name_at_the_if() -> Bool {
+  awav_refused_by_name_at_the_if(consumer: awav_list_if, atom: ^c)
+}
+
+test fn awav_list_element_argument_with_else_is_accepted() -> Bool {
+  awav_accepted(consumer: awav_list_else)
 }
