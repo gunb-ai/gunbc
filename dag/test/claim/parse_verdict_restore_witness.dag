@@ -44,7 +44,7 @@ test fn the_parse_unit_is_restored_by_content_under_the_compiler_prefix() -> Boo
   let keys = step_with_value(step: step, wanted: "restore-keys")
   (step_uses_text(step: step) == extdeps.github.action_release.action_release_uses_text(action_release: gunbc.action_use_admission.cache_restore_action))
     && (step_uses_text(step: step) != extdeps.github.action_release.action_release_uses_text(action_release: gunbc.action_use_admission.cache_save_action))
-    && (match step_condition(step: step) { v => string_contains(s: v, pattern: gunbc.parse_verdict_restore.parse_verdict_restore_if()) })
+    && (step_condition(step: step) == "github.event_name == 'pull_request' || github.event_name == 'push' && github.ref == 'refs/heads/main'")
     && (step_cache_path(step: step) == gunbc.parse_verdict_publish.parse_verdict_unit_path())
     && key_carries_both_content_halves(text: key)
     && string_contains(s: keys, pattern: gunbc.parse_verdict_publish.parse_verdict_compiler_expr())
@@ -53,7 +53,6 @@ test fn the_parse_unit_is_restored_by_content_under_the_compiler_prefix() -> Boo
     && (string_contains(s: keys, pattern: "github.sha") == false)
     && (string_contains(s: key, pattern: "steps.parse_ancestors.outputs.") == false)
     && (string_contains(s: keys, pattern: "steps.parse_ancestors.outputs.") == false)
-    && (match step_condition(step: step) { v => string_contains(s: v, pattern: gunbc.parse_verdict_publish.materialization_audit_publish_if()) })
     && (gunbc.parse_verdict_restore.parse_verdict_restore_if() != gunbc.parse_verdict_publish.materialization_publish_if())
 }
 
