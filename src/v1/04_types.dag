@@ -1968,16 +1968,15 @@ fn wire_node_spells_an_arm(node: v1.std.core.Node) -> Bool {
 }
 
 fn wire_resolved_to_anchor(annotation: v1.std.core.Node, anchor_item: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>, hops: Int) -> Bool {
-  match annotation.inferred {
-    Present { value: v1.std.core.Resolved { node: r } } =>
-      if node_declaration_identity(n: r, source_indices: source_indices) == node_declaration_identity(n: anchor_item, source_indices: source_indices) {
-        true
-      } else if hops <= 0 {
-        false
-      } else {
-        wire_resolved_to_anchor(annotation: r, anchor_item: anchor_item, source_indices: source_indices, hops: hops - 1)
-      }
-    _ => false
+  if node_declaration_identity(n: annotation, source_indices: source_indices) == node_declaration_identity(n: anchor_item, source_indices: source_indices) {
+    true
+  } else if hops <= 0 {
+    false
+  } else {
+    match annotation.inferred {
+      Present { value: v1.std.core.Resolved { node: r } } => wire_resolved_to_anchor(annotation: r, anchor_item: anchor_item, source_indices: source_indices, hops: hops - 1)
+      _ => false
+    }
   }
 }
 

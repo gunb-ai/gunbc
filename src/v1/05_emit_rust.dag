@@ -1998,12 +1998,12 @@ fn data_path_wire_variant_tag(authored: String, policy: RustEnumWireSerde) -> St
   }
 }
 
-fn project_data_variant_spelling(authored_variant: String, declared_fields: Int, policy: RustEnumWireSerde) -> v1.compiler.infer_emit_info.DataVariantWireSpelling {
+fn project_data_variant_spelling(authored_variant: String, policy: RustEnumWireSerde) -> v1.compiler.infer_emit_info.DataVariantWireSpelling {
   match policy.error_message {
     Present { value: message } => v1.compiler.infer_emit_info.DataVariantSpellingRefused { reason: message }
     Absent =>
       if policy_is_untagged(policy: policy) {
-        v1.compiler.infer_emit_info.DataVariantUntagged { declared_fields: declared_fields }
+        v1.compiler.infer_emit_info.DataVariantUntagged
       } else {
         match data_path_wire_variant_tag(authored: authored_variant, policy: policy) {
           Absent => v1.compiler.infer_emit_info.DataVariantSpellingRefused { reason: concat("no wire tag derivable for variant ", authored_variant, " under the parent coproduct's naming policy") }
@@ -2033,9 +2033,9 @@ fn data_variant_wire_spelling_eq(a: v1.compiler.infer_emit_info.DataVariantWireS
         v1.compiler.infer_emit_info.DataVariantBareString { tag: b_t } => a_t == b_t
         _ => false
       }
-    v1.compiler.infer_emit_info.DataVariantUntagged { declared_fields: a_n } =>
+    v1.compiler.infer_emit_info.DataVariantUntagged =>
       match b {
-        v1.compiler.infer_emit_info.DataVariantUntagged { declared_fields: b_n } => a_n == b_n
+        v1.compiler.infer_emit_info.DataVariantUntagged => true
         _ => false
       }
     v1.compiler.infer_emit_info.DataVariantSpellingRefused { reason: a_r } =>
@@ -2085,7 +2085,7 @@ fn build_data_variant_wire_spellings(modules: List<v1.compiler.infer_items.Typed
           insert_data_variant_spelling(
             index: variant_acc,
             key: concat(coproduct_name, ".", variant_name),
-            spelling: project_data_variant_spelling(authored_variant: variant_name, declared_fields: variant.children |> count, policy: policy),
+            spelling: project_data_variant_spelling(authored_variant: variant_name, policy: policy),
             coproduct_name: coproduct_name
           )
         )

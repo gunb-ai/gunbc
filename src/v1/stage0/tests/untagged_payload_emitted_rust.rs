@@ -1,4 +1,4 @@
-//! An untagged coproduct's emitted declaration, constructors, matches and data rows agree, and its
+//! An untagged coproduct's emitted declaration, constructors and matches agree, and its
 //! one-field arms travel as the bare payload, also in a generic coproduct. Emits the module,
 //! builds it with rustc against this crate's dependencies and runs the round trips.
 
@@ -18,10 +18,6 @@ data reply_contract: std.serialization.CoproductWireContract = {
   coproduct: std.decl_ref.DeclarationRef { module_path: "untagged_probe", decl_name: "Reply", field: std.decl_ref.WholeDeclaration },
   encoding: std.serialization.UntaggedVariant
 }
-
-type Holder { first: Reply, second: Reply }
-
-data held: Holder = { first: Plain { text: "hi" }, second: Rich { text: "hi", extra: 2 } }
 
 fn plain() -> Reply { Plain { text: "hi" } }
 
@@ -54,8 +50,7 @@ fn main() {
     round(Reply::Rich { text: "a".into(), extra: 2 }, "{\"text\":\"a\",\"extra\":2}");
     round(Reply::Nothing, "null");
     round(Boxed::Full { value: 7i64 }, "7");
-    assert_eq!(*held().first, *plain());
-    assert_eq!(text_of(held().second.clone()), "hi");
+    assert_eq!(text_of(plain()), "hi");
     let _: Rc<Reply> = plain();
 }
 "#;
@@ -107,14 +102,13 @@ fn named_modules(
     }
 }
 
-#[test]
-fn an_untagged_coproduct_builds_and_round_trips() {
+fn emit(source: &str) -> String {
     let dag = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../dag");
     let mut modules = std::collections::BTreeMap::new();
-    named_modules(SOURCE, &dag, &mut modules);
+    named_modules(source, &dag, &mut modules);
     let mut sources = vec![Rc::new(SourceFile {
         path: "untagged_probe.dag".into(),
-        content: SOURCE.into(),
+        content: source.into(),
     })];
     sources.extend(modules.into_iter().map(|(path, content)| {
         Rc::new(SourceFile {
@@ -123,7 +117,7 @@ fn an_untagged_coproduct_builds_and_round_trips() {
         })
     }));
     let result = compile_sources(Rc::new(sources.into()), RenderTarget::Rust);
-    let emitted = result
+    result
         .files
         .iter()
         .find(|file| file.path.ends_with("untagged_probe.rs"))
@@ -137,7 +131,23 @@ fn an_untagged_coproduct_builds_and_round_trips() {
                     .map(|d| diagnostic_to_message(d.diagnostic.clone()))
                     .collect::<Vec<_>>()
             )
-        });
+        })
+}
+
+#[test]
+fn a_data_row_with_an_untagged_arm_refuses() {
+    let emitted = emit(&format!(
+        "{SOURCE}\ntype Holder {{ reply: Reply }}\n\ndata held: Holder = {{ reply: Rich {{ text: \"hi\", extra: 2 }} }}\n"
+    ));
+    assert!(
+        emitted.contains("does not say which arm it is"),
+        "{emitted}"
+    );
+}
+
+#[test]
+fn an_untagged_coproduct_builds_and_round_trips() {
+    let emitted = emit(SOURCE);
     let root = std::env::temp_dir().join(format!("gunbc-untagged-{}", std::process::id()));
     std::fs::create_dir(&root).expect("create isolated specimen directory");
     let scratch = Scratch(root);
