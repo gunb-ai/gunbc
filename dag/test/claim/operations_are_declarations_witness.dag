@@ -427,9 +427,9 @@ test fn the_source_text_addition_evaluates_to_its_sum() -> Bool {
 
 data oad_source_add_other_literals_text: String = "module p\n\nfn f() -> Int {\n  7 + 8\n}\n\nfn g() -> Int {\n  f()\n}\n"
 
-data oad_source_swapped_operands_text: String = "module p\n\nfn f(x: Int, y: Int) -> Int {\n  y + x\n}\n\nfn g() -> Int {\n  f(x: 2, y: 3)\n}\n"
+data oad_source_x_bound_text: String = "module p\n\nfn f(x: Int, y: Int) -> Int {\n  x + x\n}\n\nfn g() -> Int {\n  f(y: 3, x: 2)\n}\n"
 
-data oad_source_named_actuals_text: String = "module p\n\nfn f(x: Int, y: Int) -> Int {\n  x + y\n}\n\nfn g() -> Int {\n  f(y: 3, x: 2)\n}\n"
+data oad_source_y_bound_text: String = "module p\n\nfn f(x: Int, y: Int) -> Int {\n  y + y\n}\n\nfn g() -> Int {\n  f(y: 3, x: 2)\n}\n"
 
 test fn the_source_text_addition_of_other_literals_evaluates_to_its_sum() -> Bool {
   match oad_source_add_result(source_text: oad_source_add_other_literals_text) {
@@ -438,79 +438,17 @@ test fn the_source_text_addition_of_other_literals_evaluates_to_its_sum() -> Boo
   }
 }
 
-test fn the_source_text_addition_does_not_answer_a_sum_that_is_not_there() -> Bool {
-  match oad_source_add_result(source_text: oad_source_add_other_literals_text) {
-    OadValue { value: got } => got != 16
+test fn the_source_text_body_reading_x_twice_adds_the_bound_x() -> Bool {
+  match oad_source_add_result(source_text: oad_source_x_bound_text) {
+    OadValue { value: got } => got == 4
     OadRefusedAt { stage: _, reason: _ } => false
   }
 }
 
-test fn the_source_text_body_with_operands_swapped_adds_the_called_pair() -> Bool {
-  match oad_source_add_result(source_text: oad_source_swapped_operands_text) {
-    OadValue { value: got } => got == 5
+test fn the_source_text_body_reading_y_twice_adds_the_bound_y() -> Bool {
+  match oad_source_add_result(source_text: oad_source_y_bound_text) {
+    OadValue { value: got } => got == 6
     OadRefusedAt { stage: _, reason: _ } => false
-  }
-}
-
-test fn the_source_text_actuals_bound_by_name_add_the_pair() -> Bool {
-  match oad_source_add_result(source_text: oad_source_named_actuals_text) {
-    OadValue { value: got } => got == 5
-    OadRefusedAt { stage: _, reason: _ } => false
-  }
-}
-
-fn oad_decoded(operation: v2.std.compilers.target_model.CanonicalOperation) -> std.optional.Optional<v2.std.compilers.target_model.CanonicalOperation> {
-  match v2.std.compilers.target_model.canonical_operation_from_wire_node(wire: oad_resolved_operator_wire(operation: operation)) {
-    v2.std.diagnostic.Accepted { value: decoded, diagnostics: _ } => std.optional.optional_present(value: decoded)
-    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
-  }
-}
-
-fn oad_ordering_eq(a: std.algebra.Ordering, b: std.algebra.Ordering) -> Bool {
-  match a {
-    std.algebra.Less => match b {
-      std.algebra.Less => true
-      _ => false
-    }
-    std.algebra.Equal => match b {
-      std.algebra.Equal => true
-      _ => false
-    }
-    std.algebra.Greater => match b {
-      std.algebra.Greater => true
-      _ => false
-    }
-  }
-}
-
-fn oad_positions_match(xs: std.types.List<std.algebra.Ordering>, expected: std.types.List<std.algebra.Ordering>, index: Int, stop: Int) -> Bool {
-  if index == stop {
-    true
-  } else {
-    match std.algebra.list_at_optional(xs: xs, index: index) {
-      std.optional.Present { value: x } =>
-        match std.algebra.list_at_optional(xs: expected, index: index) {
-          std.optional.Present { value: e } =>
-            oad_ordering_eq(a: x, b: e)
-              && oad_positions_match(xs: xs, expected: expected, index: index + 1, stop: stop)
-          std.optional.Absent => false
-        }
-      std.optional.Absent => false
-    }
-  }
-}
-
-fn oad_accepts_exactly(predicate: v2.std.compilers.target_model.OrderingPredicate, expected: std.types.List<std.algebra.Ordering>) -> Bool {
-  let accepted = v2.std.compilers.target_model.ordering_predicate_accepts(predicate: predicate)
-  count(accepted) == count(expected)
-    && oad_positions_match(xs: accepted, expected: expected, index: 0, stop: count(accepted))
-}
-
-fn oad_round_trip_matches(operation: v2.std.compilers.target_model.CanonicalOperation, on: fn(v2.std.compilers.target_model.CanonicalOperation) -> Bool) -> Bool {
-  match oad_decoded(operation: operation) {
-    std.optional.Present { value: decoded } =>
-      std.decl_ref.declaration_ref_eq(a: decoded.declaration, b: operation.declaration) && on(decoded)
-    std.optional.Absent => false
   }
 }
 
