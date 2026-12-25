@@ -24816,7 +24816,8 @@ pub(crate) fn wire_declared_coproduct_policy(
     coproduct: &Rc<Node>,
 ) -> Option<Rc<crate::v1_compiler_emit_rust::RustEnumWireSerde>> {
     use crate::v1_compiler_emit_rust::{
-        closure_wire_contract_rows, declared_coproduct_wire_policy, wire_context_for_module,
+        closure_wire_contract_rows, declared_coproduct_wire_policy, typed_module_nodes,
+        wire_context_for_module,
     };
     let key = format!("{declaring_module}::{coproduct_name}");
     if let Some(found) = ctx.wire_policy_index.borrow().get(&key) {
@@ -24837,7 +24838,7 @@ pub(crate) fn wire_declared_coproduct_policy(
         ctx.typed_module_for_authored_path(declaring_module),
         ctx.typed_module_for_authored_path(&format!("{declaring_module}_contracts")),
         rows,
-        Rc::new(ctx.modules.iter().map(|tm| tm.module.clone()).collect()),
+        typed_module_nodes(ctx.modules.clone()),
         si.clone(),
     );
     let policy =

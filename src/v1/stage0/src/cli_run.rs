@@ -23654,25 +23654,10 @@ mod declared_wire_form_tests {
     }
 
     fn homonym_ctx() -> crate::v1_interpreter::InterpContext {
-        let root = crate::cli_run::workspace_root();
-        let roots = vec![
-            root.join("dag").display().to_string(),
-            root.join("src/v2").display().to_string(),
-        ];
-        let entry = root
-            .join("dag/test/fixture/declared_wire_encoding_probe_homonym.dag")
-            .display()
-            .to_string();
-        let (_, ctx, _) = crate::cli_run::load_entry_for_functions(
-            &crate::cli_run::EntrySession::per_entry(&roots),
-            crate::cli_run::ProgramEntry::Path(&entry),
+        ctx_of(
+            "declared_wire_encoding_probe_homonym",
             &["w_absent", "w_run_state", "w_reply", "w_notice"],
-            ExecutionMode::Hermetic,
-            None,
-            None,
         )
-        .expect("the fixture resolves");
-        ctx
     }
 
     // The module-wide encoding names another module's row by its full path, as anthropic and
@@ -23708,28 +23693,36 @@ mod declared_wire_form_tests {
         }
     }
 
-    // A row whose type is written by its imported name is read like the full spelling, and an
-    // encoding that is a call is no variant of VariantEncoding, whatever the function is called.
-    #[test]
-    fn an_imported_row_type_is_read_and_a_call_is_no_encoding() {
+    fn ctx_of(fixture: &str, functions: &[&str]) -> crate::v1_interpreter::InterpContext {
         let root = crate::cli_run::workspace_root();
         let roots = vec![
             root.join("dag").display().to_string(),
             root.join("src/v2").display().to_string(),
         ];
         let entry = root
-            .join("dag/test/fixture/declared_wire_encoding_probe_imported.dag")
+            .join(format!("dag/test/fixture/{fixture}.dag"))
             .display()
             .to_string();
         let (_, ctx, _) = crate::cli_run::load_entry_for_functions(
             &crate::cli_run::EntrySession::per_entry(&roots),
             crate::cli_run::ProgramEntry::Path(&entry),
-            &["w_phase", "w_trap"],
+            functions,
             ExecutionMode::Hermetic,
             None,
             None,
         )
         .expect("the fixture resolves");
+        ctx
+    }
+
+    // A row whose type is written by its imported name is read like the full spelling, and an
+    // encoding that is a call is no variant of VariantEncoding, whatever the function is called.
+    #[test]
+    fn an_imported_row_type_is_read_and_a_call_is_no_encoding() {
+        let ctx = ctx_of(
+            "declared_wire_encoding_probe_imported",
+            &["w_phase", "w_trap"],
+        );
         let run =
             |f: &str| crate::cli_run::run_named_function(&ctx, f, &[]).expect("the function runs");
         assert_eq!(
@@ -23737,6 +23730,24 @@ mod declared_wire_form_tests {
             Ok(serde_json::json!("still_running"))
         );
         super::value_to_wire_json(&run("w_trap"), &ctx).expect_err("a call names no variant");
+    }
+
+    // Another module's type of the same name is no wire contract, also with std's loaded beside it.
+    #[test]
+    fn an_imported_type_that_only_shares_the_name_is_no_row() {
+        let ctx = ctx_of(
+            "declared_wire_encoding_probe_foreign_row_user",
+            &["w_foreign_phase"],
+        );
+        let value = crate::v1_interpreter::Value::Variant {
+            type_name: ctx.sym("Phase"),
+            variant_name: ctx.sym("StillRunning"),
+            fields: std::rc::Rc::new(vec![]),
+        };
+        assert_eq!(
+            super::value_to_wire_json(&value, &ctx),
+            Ok(serde_json::json!({ "_variant": "StillRunning" }))
+        );
     }
 
     // A loaded type `Optional = Found | Absent` shares std Optional's name and arm.

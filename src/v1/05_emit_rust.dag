@@ -1783,17 +1783,25 @@ fn declared_coproduct_wire_rows(items: List<v1.std.core.Node>, current_module: v
   })
 }
 
+fn typed_module_node(tm: v1.compiler.infer_items.TypedModule) -> v1.std.core.Node {
+  with(tm.module, { children: tm.items })
+}
+
+fn typed_module_nodes(modules: List<v1.compiler.infer_items.TypedModule>) -> List<v1.std.core.Node> {
+  modules |> map(m => typed_module_node(tm: m))
+}
+
 fn closure_wire_contract_rows(modules: List<v1.compiler.infer_items.TypedModule>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<v1.compiler.infer_types.DeclaredWireContractRow> {
-  let module_nodes = modules |> map(m => m.module)
+  let module_nodes = typed_module_nodes(modules: modules)
   modules
-    |> flat_map(tm => declared_coproduct_wire_rows(items: tm.items, current_module: tm.module, modules: module_nodes, source_indices: source_indices))
+    |> flat_map(tm => declared_coproduct_wire_rows(items: tm.items, current_module: typed_module_node(tm: tm), modules: module_nodes, source_indices: source_indices))
     |> map(row => v1.compiler.infer_types.wire_row_with_target_checked(row: row, modules: module_nodes, source_indices: source_indices))
 }
 
 fn typed_module_wire_encoding(tm: v1.compiler.infer_items.TypedModule?, module_nodes: List<v1.std.core.Node>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> v1.compiler.infer_types.WireEncodingDecision? {
   match tm {
     Absent => none
-    Present { value: m } => v1.compiler.infer_types.declared_module_wire_encoding_in_items(items: m.items, module: m.module, modules: module_nodes, source_indices: source_indices)
+    Present { value: m } => v1.compiler.infer_types.declared_module_wire_encoding_in_items(items: m.items, module: typed_module_node(tm: m), modules: module_nodes, source_indices: source_indices)
   }
 }
 
@@ -4616,7 +4624,7 @@ fn build_module_index(modules: List<v1.compiler.infer_items.TypedModule>, leaf_o
     Absent => []
     Present { value: tm } => closure_wire_contract_rows(modules: modules, source_indices: tm.type_env.source_indices)
   }
-  ModuleIndex { by_name: by_name, by_filename: by_filename, leaf_owner_modules: leaf_owner_modules, module_nodes: modules |> map(m => m.module), wire_rows: wire_rows }
+  ModuleIndex { by_name: by_name, by_filename: by_filename, leaf_owner_modules: leaf_owner_modules, module_nodes: typed_module_nodes(modules: modules), wire_rows: wire_rows }
 }
 
 fn typed_module_by_name(module_name: String, typed_modules: List<v1.compiler.infer_items.TypedModule>, source_indices: Map<String, v1.std.core.NewlineIndex>, module_index: ModuleIndex) -> v1.compiler.infer_items.TypedModule? {
@@ -7155,36 +7163,17 @@ fn emit_variant_from_child(child: v1.std.core.Node, enum_name: String, generic_p
   let rename_attr = wire_variant_rename_attr_for_policy(authored: child_text, policy: serde_policy)
   if child.children |> count == 0 {
     concat(rename_attr, "    ", child_text, ",")
-  } else if child.children |> count == 1 {
-    let positional_payload = variant_is_synthetic_positional_payload(fields: child.children, source_indices: env.source_indices)
-    let tuple_style = positional_payload || (serde_policy.enum_attr == "#[serde(untagged)]")
-    if tuple_style {
-      match child.children |> first {
-        Present { value: f } =>
-          let fallback = v1.compiler.infer_types.resolved_type(n: f)
-          let type_node = if positional_payload {
-            enum_variant_field_type_node(env: env, enum_name: enum_name, variant_name: child_text, field_name: "0", fallback: fallback, source_indices: env.source_indices)
-          } else { fallback }
-          let ty = if positional_payload {
-            render_variant_payload_type(n: type_node, shared_types: shared_types, source_indices: env.source_indices)
-          } else {
-            render_rust_type(n: type_node, shared_types: shared_types, source_indices: env.source_indices, emit_info: emit_info)
-          }
-          let final_ty = if needs_box_wrapping(n: type_node, recursive_types: recursive_types, shared_types: shared_types, source_indices: env.source_indices) {
-            v1.compiler.emit_core_support.apply_type_template1(template: extdeps.languages.rust.types.box_template, arg0: ty)
-          } else { ty }
-          concat(rename_attr, "    ", child_text, "(", final_ty, "),")
-        Absent => concat(rename_attr, "    ", child_text, ",")
-      }
-    } else {
-      let field_lines = child.children |> map(f =>
-        let rt_f = v1.compiler.infer_types.resolved_type(n: f)
-        let ty = render_rust_field_type_with_applied_binding(field: f, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: env.source_indices, variant_to_enum: emit_info.value_refs.variant_to_enum, env: env)
-        let final_ty = rust_field_carrier_final_type(rt_field: rt_f, ty: ty, recursive_types: recursive_types, shared_types: shared_types, source_indices: env.source_indices, env: env)
-        emit_rust_field_definition(authored: v1.compiler.infer_env.authored_name(env: env, node: f), final_ty: final_ty, rename_attr: declared_field_rename_attr(field: f, indent: "        ", source_indices: env.source_indices), indent: "        ", visibility: "", needs_serde: true)
-      )
-      let fields_str = field_lines |> join(separator: "\n")
-      concat(rename_attr, "    ", child_text, " {\n", fields_str, "\n    },")
+  } else if variant_is_synthetic_positional_payload(fields: child.children, source_indices: env.source_indices) {
+    match child.children |> first {
+      Present { value: f } =>
+        let fallback = v1.compiler.infer_types.resolved_type(n: f)
+        let type_node = enum_variant_field_type_node(env: env, enum_name: enum_name, variant_name: child_text, field_name: "0", fallback: fallback, source_indices: env.source_indices)
+        let ty = render_variant_payload_type(n: type_node, shared_types: shared_types, source_indices: env.source_indices)
+        let final_ty = if needs_box_wrapping(n: type_node, recursive_types: recursive_types, shared_types: shared_types, source_indices: env.source_indices) {
+          v1.compiler.emit_core_support.apply_type_template1(template: extdeps.languages.rust.types.box_template, arg0: ty)
+        } else { ty }
+        concat(rename_attr, "    ", child_text, "(", final_ty, "),")
+      Absent => concat(rename_attr, "    ", child_text, ",")
     }
   } else {
     let field_lines = child.children |> map(f =>
@@ -7194,7 +7183,10 @@ fn emit_variant_from_child(child: v1.std.core.Node, enum_name: String, generic_p
       emit_rust_field_definition(authored: v1.compiler.infer_env.authored_name(env: env, node: f), final_ty: final_ty, rename_attr: declared_field_rename_attr(field: f, indent: "        ", source_indices: env.source_indices), indent: "        ", visibility: "", needs_serde: true)
     )
     let fields_str = field_lines |> join(separator: "\n")
-    concat(rename_attr, "    ", child_text, " {\n", fields_str, "\n    },")
+    let bare_payload_attr = if policy_is_untagged(policy: serde_policy) && child.children |> count == 1 {
+      "    #[serde(serialize_with = \"serde::Serialize::serialize\", deserialize_with = \"serde::Deserialize::deserialize\")]\n"
+    } else { "" }
+    concat(bare_payload_attr, rename_attr, "    ", child_text, " {\n", fields_str, "\n    },")
   }
 }
 
