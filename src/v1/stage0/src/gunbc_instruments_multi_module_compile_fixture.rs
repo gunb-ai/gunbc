@@ -14,8 +14,6 @@ use self::ResolvedRustFnLookup::*;
 use self::RunnerFixtureBody::*;
 use self::Severity::*;
 use self::SubjectFilter::*;
-pub use crate::std_algebra::list_flat_map;
-pub use crate::std_types::{Bool, List, NonEmptyStr};
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -95,14 +93,18 @@ pub fn resolved_rust_fn_has_parameter(
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "_variant")]
 pub enum RunnerFixtureBody {
-    InlineFixtureContent { content: String },
-    TreeFileFixtureContent { read_from: NonEmptyStr },
+    InlineFixtureContent {
+        content: String,
+    },
+    TreeFileFixtureContent {
+        read_from: crate::std_types::NonEmptyStr,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RunnerFixtureModule {
-    pub path: NonEmptyStr,
+    pub path: crate::std_types::NonEmptyStr,
     pub body: Rc<RunnerFixtureBody>,
 }
 
@@ -119,21 +121,21 @@ pub enum FixtureAcquisition {
 #[serde(deny_unknown_fields)]
 pub struct RunnerFixtureManifest {
     pub modules: Rc<Vec<Rc<RunnerFixtureModule>>>,
-    pub entry: NonEmptyStr,
+    pub entry: crate::std_types::NonEmptyStr,
     pub acquisition: FixtureAcquisition,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ExpectedBlockingDiagnostic {
-    pub diagnostic_class: NonEmptyStr,
+    pub diagnostic_class: crate::std_types::NonEmptyStr,
     pub subject_name: String,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ExpectedCensusRow {
-    pub diagnostic_class: NonEmptyStr,
+    pub diagnostic_class: crate::std_types::NonEmptyStr,
     pub subject_name: String,
     pub count: i64,
 }
@@ -141,7 +143,7 @@ pub struct ExpectedCensusRow {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CensusRelationKey {
-    pub diagnostic_class: NonEmptyStr,
+    pub diagnostic_class: crate::std_types::NonEmptyStr,
     pub subject_name: String,
 }
 
@@ -189,7 +191,7 @@ pub enum CensusPredicate {
         selector_b: Rc<CensusSelector>,
     },
     PrimaryBlockingClass {
-        expected_class: NonEmptyStr,
+        expected_class: crate::std_types::NonEmptyStr,
     },
 }
 
@@ -213,12 +215,12 @@ pub enum CensusSelector {
         severity: Severity,
     },
     Located {
-        diagnostic_class: NonEmptyStr,
+        diagnostic_class: crate::std_types::NonEmptyStr,
         subject_name: String,
         severity: Severity,
     },
     NotLocated {
-        diagnostic_class: NonEmptyStr,
+        diagnostic_class: crate::std_types::NonEmptyStr,
         subject_name: String,
         severity: Severity,
     },
@@ -253,10 +255,12 @@ impl CensusSelector {
 #[serde(tag = "_variant")]
 pub enum ClassFilter {
     ClassAny,
-    ClassIs { diagnostic_class: NonEmptyStr },
+    ClassIs {
+        diagnostic_class: crate::std_types::NonEmptyStr,
+    },
 }
 impl ClassFilter {
-    pub fn diagnostic_class(&self) -> NonEmptyStr {
+    pub fn diagnostic_class(&self) -> crate::std_types::NonEmptyStr {
         match self {
             ClassFilter::ClassAny => panic!("no diagnostic_class on unit variant"),
             ClassFilter::ClassIs {
@@ -271,9 +275,15 @@ impl ClassFilter {
 #[serde(tag = "_variant")]
 pub enum SubjectFilter {
     SubjectAny,
-    SubjectContains { subject_substring: NonEmptyStr },
-    SubjectIs { subject_name: String },
-    SubjectIsNot { subject_name: String },
+    SubjectContains {
+        subject_substring: crate::std_types::NonEmptyStr,
+    },
+    SubjectIs {
+        subject_name: String,
+    },
+    SubjectIsNot {
+        subject_name: String,
+    },
 }
 
 #[derive(
@@ -298,7 +308,7 @@ pub enum CensusMeasure {
 #[serde(tag = "_variant")]
 pub enum CompileExpectation {
     EmittedTextExpected {
-        emitted_file: NonEmptyStr,
+        emitted_file: crate::std_types::NonEmptyStr,
         includes: Rc<Vec<String>>,
         excludes: Rc<Vec<String>>,
     },
@@ -306,11 +316,11 @@ pub enum CompileExpectation {
         paths: Rc<Vec<String>>,
     },
     RefusalExpected {
-        rendered_path: NonEmptyStr,
+        rendered_path: crate::std_types::NonEmptyStr,
         diagnostics: Rc<Vec<Rc<ExpectedBlockingDiagnostic>>>,
     },
     UnnamedRefusalExpected {
-        rendered_path: NonEmptyStr,
+        rendered_path: crate::std_types::NonEmptyStr,
     },
     CensusExpected {
         predicate: Rc<CensusPredicate>,
@@ -325,19 +335,19 @@ pub enum CompileExpectation {
         k: i64,
     },
     ResolvedRustFnsExpected {
-        owner_module: NonEmptyStr,
-        declaration_name: NonEmptyStr,
+        owner_module: crate::std_types::NonEmptyStr,
+        declaration_name: crate::std_types::NonEmptyStr,
         ordered_parameter_names: Rc<Vec<String>>,
     },
     ResolvedRustFnContainsExpected {
-        owner_module: NonEmptyStr,
-        declaration_name: NonEmptyStr,
-        parameter_name: NonEmptyStr,
+        owner_module: crate::std_types::NonEmptyStr,
+        declaration_name: crate::std_types::NonEmptyStr,
+        parameter_name: crate::std_types::NonEmptyStr,
     },
     ResolvedRustFnLacksExpected {
-        owner_module: NonEmptyStr,
-        declaration_name: NonEmptyStr,
-        parameter_name: NonEmptyStr,
+        owner_module: crate::std_types::NonEmptyStr,
+        declaration_name: crate::std_types::NonEmptyStr,
+        parameter_name: crate::std_types::NonEmptyStr,
     },
 }
 
@@ -354,14 +364,14 @@ pub struct CompileFixtureRow {
     pub checks: Rc<Vec<Rc<CompileFixtureCheck>>>,
 }
 
-pub fn emit_check_fixture_entry_path() -> NonEmptyStr {
+pub fn emit_check_fixture_entry_path() -> crate::std_types::NonEmptyStr {
     thread_local! {
-        static CACHED: NonEmptyStr = {
+        static CACHED: crate::std_types::NonEmptyStr = {
             serde_json::from_str("\"test.dag\"")
                 .expect("valid data definition")
         };
     }
-    CACHED.with(|c: &NonEmptyStr| c.clone())
+    CACHED.with(|c: &crate::std_types::NonEmptyStr| c.clone())
 }
 
 pub fn inline_fixture_module(content: String) -> Rc<RunnerFixtureModule> {
