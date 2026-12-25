@@ -317,7 +317,7 @@ fn stage0_partition_owned_module_basenames(
 ) -> std.types.List<String> {
   partition_rows
     |> map(row => gunbc.crate_partition.stage0_partition_crate_row_to_owner_input(row: row))
-    |> filter(owner => gunbc.stage0.stage0_partition_package_graph.stage0_partition_kind_is_module_bearing(kind: owner.kind))
+    |> filter(owner => match owner.kind { PartitionModuleBearingFoundation => false _ => gunbc.stage0.stage0_partition_package_graph.stage0_partition_kind_is_module_bearing(kind: owner.kind) })
     |> fold(init: [], f: fn(acc, owner) { concat(acc, owner.modules) })
 }
 
