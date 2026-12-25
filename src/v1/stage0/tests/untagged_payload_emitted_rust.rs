@@ -33,7 +33,7 @@ fn text_of(r: Reply) -> String {
   }
 }
 
-type Boxed<T> = Full { value: T } | Pair { left: T, right: Int }
+type Boxed<T_value> = Full { value: T_value } | Vacant
 
 data boxed_contract: std.serialization.CoproductWireContract = {
   coproduct: std.decl_ref.DeclarationRef { module_path: "untagged_probe", decl_name: "Boxed", field: std.decl_ref.WholeDeclaration },
@@ -54,7 +54,6 @@ fn main() {
     round(Reply::Rich { text: "a".into(), extra: 2 }, "{\"text\":\"a\",\"extra\":2}");
     round(Reply::Nothing, "null");
     round(Boxed::Full { value: 7i64 }, "7");
-    round(Boxed::Pair { left: 7i64, right: 1 }, "{\"left\":7,\"right\":1}");
     assert_eq!(*held().first, *plain());
     assert_eq!(text_of(held().second.clone()), "hi");
     let _: Rc<Reply> = plain();

@@ -1791,8 +1791,7 @@ fn typed_module_nodes(modules: List<v1.compiler.infer_items.TypedModule>) -> Lis
   modules |> map(m => typed_module_node(tm: m))
 }
 
-fn closure_wire_contract_rows(modules: List<v1.compiler.infer_items.TypedModule>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<v1.compiler.infer_types.DeclaredWireContractRow> {
-  let module_nodes = typed_module_nodes(modules: modules)
+fn closure_wire_contract_rows(modules: List<v1.compiler.infer_items.TypedModule>, module_nodes: List<v1.std.core.Node>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<v1.compiler.infer_types.DeclaredWireContractRow> {
   modules
     |> flat_map(tm => declared_coproduct_wire_rows(items: tm.items, current_module: typed_module_node(tm: tm), modules: module_nodes, source_indices: source_indices))
     |> map(row => v1.compiler.infer_types.wire_row_with_target_checked(row: row, modules: module_nodes, source_indices: source_indices))
@@ -4620,11 +4619,12 @@ fn build_module_index(modules: List<v1.compiler.infer_items.TypedModule>, leaf_o
       Absent => map_insert(acc, fname, [tm])
     }
   )
+  let module_nodes = typed_module_nodes(modules: modules)
   let wire_rows = match modules |> first {
     Absent => []
-    Present { value: tm } => closure_wire_contract_rows(modules: modules, source_indices: tm.type_env.source_indices)
+    Present { value: tm } => closure_wire_contract_rows(modules: modules, module_nodes: module_nodes, source_indices: tm.type_env.source_indices)
   }
-  ModuleIndex { by_name: by_name, by_filename: by_filename, leaf_owner_modules: leaf_owner_modules, module_nodes: typed_module_nodes(modules: modules), wire_rows: wire_rows }
+  ModuleIndex { by_name: by_name, by_filename: by_filename, leaf_owner_modules: leaf_owner_modules, module_nodes: module_nodes, wire_rows: wire_rows }
 }
 
 fn typed_module_by_name(module_name: String, typed_modules: List<v1.compiler.infer_items.TypedModule>, source_indices: Map<String, v1.std.core.NewlineIndex>, module_index: ModuleIndex) -> v1.compiler.infer_items.TypedModule? {
@@ -7162,8 +7162,9 @@ fn bare_payload_bounds(generic_param_names: List<String>) -> String {
   if generic_param_names |> count == 0 {
     ""
   } else {
-    let serialize = generic_param_names |> map(p => concat(p, ": serde::Serialize")) |> join(separator: ", ")
-    let deserialize = generic_param_names |> map(p => concat(p, ": serde::Deserialize<'de>")) |> join(separator: ", ")
+    let names = generic_param_names |> map(p => v1.compiler.emit_core_support.to_pascal(name: p))
+    let serialize = names |> map(p => concat(p, ": serde::Serialize")) |> join(separator: ", ")
+    let deserialize = names |> map(p => concat(p, ": serde::Deserialize<'de>")) |> join(separator: ", ")
     concat(", bound(serialize = \"", serialize, "\", deserialize = \"", deserialize, "\")")
   }
 }

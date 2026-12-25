@@ -24841,10 +24841,9 @@ pub(crate) fn wire_declared_coproduct_policy(
     let (module_nodes, rows) = match cached {
         Some(read) => read,
         None => {
-            let read = (
-                typed_module_nodes(ctx.modules.clone()),
-                closure_wire_contract_rows(ctx.modules.clone(), si.clone()),
-            );
+            let nodes = typed_module_nodes(ctx.modules.clone());
+            let rows = closure_wire_contract_rows(ctx.modules.clone(), nodes.clone(), si.clone());
+            let read = (nodes, rows);
             *ctx.wire_contract_rows.borrow_mut() = Some(read.clone());
             read
         }

@@ -1967,59 +1967,35 @@ fn wire_node_spells_an_arm(node: v1.std.core.Node) -> Bool {
   }
 }
 
-fn wire_modules_declaring_type(modules: List<v1.std.core.Node>, leaf: String, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<String> {
-  modules
-    |> filter(m => match wire_type_item(module: m, decl_name: leaf, source_indices: source_indices) {
-      Present { value: _ } => true
-      Absent => false
-    })
-    |> map(m => v1.std.core.authored_name_at(source_indices: source_indices, node: m))
-}
-
-fn wire_bare_name_is_anchor(
-  leaf: String,
-  anchor: std.decl_ref.DeclarationRef,
-  current_module: v1.std.core.Node,
-  modules: List<v1.std.core.Node>,
-  source_indices: Map<String, v1.std.core.NewlineIndex>,
-) -> Bool {
-  let owners = wire_modules_declaring_type(modules: modules, leaf: leaf, source_indices: source_indices)
-  let anchor_module = anchor.module_path as String
-  let named_by = v1.std.core.module_imports(n: current_module)
-    |> filter(i => v1.std.core.import_specific_names_at(n: i, source_indices: source_indices) |> any(name => name == leaf))
-    |> map(i => v1.std.core.authored_name_at(source_indices: source_indices, node: i))
-  let opened_by = v1.std.core.module_imports(n: current_module)
-    |> filter(i => v1.std.core.import_is_all(n: i))
-    |> map(i => v1.std.core.authored_name_at(source_indices: source_indices, node: i))
-    |> filter(m => owners |> any(o => o == m))
-  if (named_by |> count) != 0 {
-    named_by |> any(m => m == anchor_module)
-  } else if (opened_by |> count) != 0 {
-    opened_by |> any(m => m == anchor_module)
-  } else {
-    owners == [anchor_module]
+fn wire_resolved_to_anchor(annotation: v1.std.core.Node, anchor_item: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>, hops: Int) -> Bool {
+  match annotation.inferred {
+    Present { value: v1.std.core.Resolved { node: r } } =>
+      if node_declaration_identity(n: r, source_indices: source_indices) == node_declaration_identity(n: anchor_item, source_indices: source_indices) {
+        true
+      } else if hops <= 0 {
+        false
+      } else {
+        wire_resolved_to_anchor(annotation: r, anchor_item: anchor_item, source_indices: source_indices, hops: hops - 1)
+      }
+    _ => false
   }
 }
 
 fn wire_annotation_names(
   annotation: v1.std.core.Node,
   anchor: std.decl_ref.DeclarationRef,
-  current_module: v1.std.core.Node,
   modules: List<v1.std.core.Node>,
   source_indices: Map<String, v1.std.core.NewlineIndex>,
 ) -> Bool {
   match v1.compiler.infer_types.declaration_carried_through_resolution(n: annotation, hops: 3) {
     Present { value: d } => wire_declaration_names(d: d, anchor: anchor)
-    Absent =>
-      let spelled = v1.std.core.authored_name_at(source_indices: source_indices, node: annotation)
-      if spelled == (anchor.decl_name as String) {
-        match wire_type_item(module: current_module, decl_name: spelled, source_indices: source_indices) {
-          Present { value: _ } => false
-          Absent => wire_bare_name_is_anchor(leaf: spelled, anchor: anchor, current_module: current_module, modules: modules, source_indices: source_indices)
-        }
-      } else {
-        spelled == declared_anchor_name(anchor: anchor)
+    Absent => match wire_module_node(modules: modules, module_path: anchor.module_path as String, source_indices: source_indices) {
+      Absent => false
+      Present { value: module } => match wire_type_item(module: module, decl_name: anchor.decl_name as String, source_indices: source_indices) {
+        Absent => false
+        Present { value: item } => wire_resolved_to_anchor(annotation: annotation, anchor_item: item, source_indices: source_indices, hops: 3)
       }
+    }
   }
 }
 
@@ -2194,10 +2170,10 @@ fn resolve_declared_wire_encoding(
   }
 }
 
-fn wire_row_is_coproduct_wire_contract(item: v1.std.core.Node, current_module: v1.std.core.Node, modules: List<v1.std.core.Node>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
+fn wire_row_is_coproduct_wire_contract(item: v1.std.core.Node, modules: List<v1.std.core.Node>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
   match item.type_annotation {
     Absent => false
-    Present { value: ta } => wire_annotation_names(annotation: ta, anchor: coproduct_wire_contract_declaration, current_module: current_module, modules: modules, source_indices: source_indices)
+    Present { value: ta } => wire_annotation_names(annotation: ta, anchor: coproduct_wire_contract_declaration, modules: modules, source_indices: source_indices)
   }
 }
 
@@ -2209,7 +2185,7 @@ fn declared_wire_contract_row(
 ) -> DeclaredWireContractRow? {
   if item.module_item_kind != v1.std.core.ModuleItemDataValue {
     none
-  } else if !wire_row_is_coproduct_wire_contract(item: item, current_module: current_module, modules: modules, source_indices: source_indices) {
+  } else if !wire_row_is_coproduct_wire_contract(item: item, modules: modules, source_indices: source_indices) {
     none
   } else {
     let declared_in = v1.std.core.authored_name_at(source_indices: source_indices, node: current_module)
@@ -2286,7 +2262,7 @@ fn declared_module_wire_encoding(
     match item.type_annotation {
       Absent => none
       Present { value: ta } =>
-        if !wire_annotation_names(annotation: ta, anchor: variant_encoding_declaration, current_module: current_module, modules: modules, source_indices: source_indices) {
+        if !wire_annotation_names(annotation: ta, anchor: variant_encoding_declaration, modules: modules, source_indices: source_indices) {
           none
         } else {
           match item.body {

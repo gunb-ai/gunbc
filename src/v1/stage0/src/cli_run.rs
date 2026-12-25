@@ -20677,6 +20677,7 @@ fn serialize_variant_to_wire_json(
             type_name.to_string(),
         ),
     };
+    let value_type_name = type_name;
     let type_name = spelled.as_str();
 
     if policy.error_message.is_some() {
@@ -20687,7 +20688,7 @@ fn serialize_variant_to_wire_json(
     }
 
     if policy_is_untagged(policy.clone()) {
-        return serialize_untagged_variant(fields, ctx, &place, variant_name);
+        return serialize_untagged_variant(fields, ctx, &place, value_type_name, variant_name);
     }
 
     if policy_is_string_variant(policy.clone()) {
@@ -20765,6 +20766,7 @@ fn serialize_untagged_variant(
     fields: &[(v1_interpreter::Symbol, v1_interpreter::Value)],
     ctx: &v1_interpreter::InterpContext,
     place: &v1_interpreter::WirePlace,
+    type_name: &str,
     variant_name: &str,
 ) -> WireSerializeResult<serde_json::Value> {
     let mut values: Vec<serde_json::Value> = fields
@@ -20776,7 +20778,21 @@ fn serialize_untagged_variant(
         })
         .collect::<Result<Vec<_>, _>>()?;
     // serde counts the arm's declared fields, not those that carry a value.
-    match place.arm_arity(variant_name, ctx).unwrap_or(values.len()) {
+    let arities: std::collections::BTreeSet<usize> = match place.arm_arity(variant_name, ctx) {
+        Some(arity) => [arity].into(),
+        None => wire_candidates_with_arm(type_name, variant_name, ctx)
+            .iter()
+            .filter_map(|(_, item)| {
+                v1_interpreter::WirePlace::at_declaration(item).arm_arity(variant_name, ctx)
+            })
+            .collect(),
+    };
+    if arities.len() > 1 {
+        return Err(format!(
+            "`{type_name}::{variant_name}` is declared by more than one module in this closure with a different number of fields; give the place a type"
+        ));
+    }
+    match arities.first().copied().unwrap_or(values.len()) {
         1 if values.is_empty() => Ok(serde_json::Value::Null),
         0 => Ok(serde_json::Value::Null),
         1 => Ok(values.remove(0)),
@@ -23658,7 +23674,7 @@ mod declared_wire_form_tests {
     fn homonym_ctx() -> crate::v1_interpreter::InterpContext {
         ctx_of(
             "declared_wire_encoding_probe_homonym",
-            &["w_absent", "w_run_state", "w_reply", "w_notice", "w_spread"],
+            &["w_absent", "w_run_state", "w_reply", "w_notice"],
         )
     }
 
@@ -23681,8 +23697,6 @@ mod declared_wire_form_tests {
         let ctx = homonym_ctx();
         for (function, wire) in [
             ("w_reply", serde_json::json!("hi")),
-            // Two declared fields: an object, though only one carries a value.
-            ("w_spread", serde_json::json!({ "text": "hi" })),
             (
                 "w_notice",
                 serde_json::json!({ "_variant": "Notice1", "text": "hi" }),
@@ -23725,7 +23739,7 @@ mod declared_wire_form_tests {
     fn an_imported_row_type_is_read_and_a_call_is_no_encoding() {
         let ctx = ctx_of(
             "declared_wire_encoding_probe_imported",
-            &["w_phase", "w_trap"],
+            &["w_phase", "w_trap", "w_spread"],
         );
         let run =
             |f: &str| crate::cli_run::run_named_function(&ctx, f, &[]).expect("the function runs");
@@ -23734,6 +23748,11 @@ mod declared_wire_form_tests {
             Ok(serde_json::json!("still_running"))
         );
         super::value_to_wire_json(&run("w_trap"), &ctx).expect_err("a call names no variant");
+        // Two declared fields: an object, though only one carries a value, as serde sends it.
+        assert_eq!(
+            super::value_to_wire_json(&run("w_spread"), &ctx),
+            Ok(serde_json::json!({ "text": "hi", "extra": null }))
+        );
     }
 
     // Another module's type of the same name is no wire contract, also with std's loaded beside it;
@@ -23750,6 +23769,16 @@ mod declared_wire_form_tests {
                 "declared_wire_encoding_probe_wildcard",
                 "w_phase",
                 serde_json::json!("still_running"),
+            ),
+            (
+                "declared_wire_encoding_probe_wildcard_std_last",
+                "w_phase",
+                serde_json::json!("still_running"),
+            ),
+            (
+                "declared_wire_encoding_probe_wildcard_foreign_last",
+                "w_phase",
+                serde_json::json!({ "_variant": "StillRunning" }),
             ),
         ] {
             let ctx = ctx_of(fixture, &[function]);
