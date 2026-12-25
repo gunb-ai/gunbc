@@ -9,6 +9,15 @@ fn probe_clock_secs() -> String {
   std.algebra.trim(s: result.unix_secs)
 }
 
+fn probe_clock_outcome() -> ClaimOutcome {
+  let shown = probe_clock_secs()
+  if shown == "1798070400" {
+    Held(label: "clock full path grounds 1798070400", evidence: [shown])
+  } else {
+    Failed(finding: "clock full path did not ground the fixed value: " + shown, evidence: [shown])
+  }
+}
+
 fn probe_env_full_secs() -> String {
   let full = extdeps.shell.shell.Env.Get(name: "HOME")
   match full.value {
@@ -25,20 +34,7 @@ fn probe_env_short_secs() -> String {
   }
 }
 
-fn probe_posix_command_v_exists() -> Bool {
-  let r = extdeps.shell.shell.PosixCommandV.Check(command: "git" as std.types.NonEmptyStr)
-  r.exists
-}
-
-test data clock_full_path_grounds_fixed_secs: ClaimOutcome =
-  let shown = probe_clock_secs()
-  if shown == "1798070400" {
-    Held(label: "clock full path grounds 1798070400", evidence: [shown])
-  } else {
-    Failed(finding: "clock full path did not ground the fixed value: " + shown, evidence: [shown])
-  }
-
-test data env_full_and_short_present_and_equal: ClaimOutcome =
+fn probe_env_outcome() -> ClaimOutcome {
   let full_home = probe_env_full_secs()
   let short_home = probe_env_short_secs()
   if full_home != "" && full_home == short_home {
@@ -46,6 +42,18 @@ test data env_full_and_short_present_and_equal: ClaimOutcome =
   } else {
     Failed(finding: "HOME missing via some spelling or spellings disagree", evidence: ["present_or_equal"])
   }
+}
+
+fn probe_posix_command_v_exists() -> Bool {
+  let r = extdeps.shell.shell.PosixCommandV.Check(command: "git" as std.types.NonEmptyStr)
+  r.exists
+}
+
+test data clock_full_path_grounds_fixed_secs: ClaimOutcome =
+  probe_clock_outcome()
+
+test data env_full_and_short_present_and_equal: ClaimOutcome =
+  probe_env_outcome()
 
 test data right_module_full_path_accepted: Bool =
   probe_posix_command_v_exists()
