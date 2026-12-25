@@ -26,13 +26,6 @@ data message_kind_wire_contract: std.serialization.CoproductWireContract = {
   encoding: std.serialization.StringVariant { naming: std.serialization.StripPrefixAndSnakeCase { prefix: "MessageKind" } }
 }
 
-type Tagged = TextArm { text: String } | NumberArm { number: Int }
-
-data tagged_wire_contract: std.serialization.CoproductWireContract = {
-  coproduct: std.decl_ref.DeclarationRef { module_path: "test.fixture.declared_wire_encoding_probe", decl_name: "Tagged", field: std.decl_ref.WholeDeclaration },
-  encoding: std.serialization.InternallyTaggedObject { tag_field: "kind", naming: std.serialization.SnakeCase }
-}
-
 type SameName = Alpha | Beta
 
 data same_name_wire_contract: std.serialization.CoproductWireContract = {
@@ -83,30 +76,11 @@ fn build_state_label(s: BuildState) -> String {
   }
 }
 
-fn uncontracted_label(u: test.fixture.declared_wire_encoding_probe_uncontracted.Uncontracted) -> String {
-  match u {
-    test.fixture.declared_wire_encoding_probe_uncontracted.First => "first"
-    test.fixture.declared_wire_encoding_probe_uncontracted.Second => "second"
-  }
-}
-
 fn message_kind_label(k: MessageKind) -> String {
   match k {
     MessageKindText => "text"
     MessageKindImage => "image"
   }
-}
-
-fn w_verdict_sent() -> Verdict {
-  Approve
-}
-
-fn w_message_kind_sent() -> MessageKind {
-  MessageKindText
-}
-
-fn w_tagged_sent() -> Tagged {
-  TextArm { text: "hi" }
 }
 
 fn same_name_label(s: SameName) -> String {
@@ -126,50 +100,6 @@ fn issue_state_label(s: extdeps.github.issues.IssueState) -> String {
     extdeps.github.issues.Closed => "closed"
   }
 }
-
-type TaggedRenamed = RenamedArm { text: String from "content" } | CollidingArm { text: String from "kind" }
-
-data tagged_renamed_wire_contract: std.serialization.CoproductWireContract = {
-  coproduct: std.decl_ref.DeclarationRef { module_path: "test.fixture.declared_wire_encoding_probe", decl_name: "TaggedRenamed", field: std.decl_ref.WholeDeclaration },
-  encoding: std.serialization.InternallyTaggedObject { tag_field: "kind", naming: std.serialization.SnakeCase }
-}
-
-type CollidingRecord {
-  id: String from "key"
-  key: String
-}
-
-type Envelope<T> {
-  item: T from "payload"
-}
-
-fn w_tagged_renamed_sent() -> TaggedRenamed { RenamedArm { text: "hi" } }
-
-fn w_tagged_colliding() -> TaggedRenamed { CollidingArm { text: "hi" } }
-
-fn w_record_colliding() -> CollidingRecord { CollidingRecord { id: "a", key: "b" } }
-
-fn w_enveloped() -> std.types.Map<String, Envelope<Verdict>> { empty_map() }
-
-type Twin = TwinArm { text: String from "content" } | OtherTwinArm
-
-fn w_twin() -> Twin { TwinArm { text: "hi" } }
-
-fn w_enveloped_lists() -> std.types.Map<String, std.types.List<Envelope<Verdict>>> { empty_map() }
-
-fn w_own_optional() -> test.fixture.declared_wire_encoding_probe_foreign.Optional { test.fixture.declared_wire_encoding_probe_foreign.Found }
-
-type ChoiceShape {
-  choice: test.fixture.declared_wire_encoding_probe_foreign.Optional?
-}
-
-fn w_choice_absent() -> ChoiceShape { ChoiceShape { choice: std.optional.Absent } }
-
-fn w_choice_found() -> ChoiceShape {
-  ChoiceShape { choice: std.optional.Present { value: test.fixture.declared_wire_encoding_probe_foreign.Found } }
-}
-
-fn w_own_map() -> test.fixture.declared_wire_encoding_probe_foreign.Map { { issuer_uri: "u" } }
 
 service test.DeclaredWireProbe {
   config { endpoint: "https://declared-wire.invalid" }
