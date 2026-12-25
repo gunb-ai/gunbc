@@ -1504,8 +1504,9 @@ fn restricted_compile_answer_lines_fitting(lines: std.types.List<String>, bound:
 }
 
 fn restricted_compile_answer_head_excerpt(text: String, head_bound: Int) -> String {
-  let lines = split(s: text, delimiter: "\n")
-  join(lines |> take(n: restricted_compile_answer_lines_fitting(lines: lines, bound: head_bound)), "\n")
+  let whole = string_length(s: text)
+  let capped = if head_bound < 0 { 0 } else if head_bound < whole { head_bound } else { whole }
+  substring(s: text, start: 0, end: capped)
 }
 
 fn restricted_compile_answer_last_received_excerpt(text: String, last_bound: Int) -> String {
