@@ -295,6 +295,16 @@ fn run_rows(rows: std.types.List<v1.compiler.infer_items.ItemInfo>, items: std.t
   )
 }
 
+fn run_bound(rows: std.types.List<v1.compiler.infer_items.ItemInfo>, items: std.types.List<v1.compiler.infer_service.ItemCallees>) -> v1.compiler.infer_service.ServiceEffectAnalysis {
+  let reg = registry_keyed(rows: rows)
+  v1.compiler.infer_service.expand_transitive_services_loop(
+    module_callees: [v1.compiler.infer_service.ModuleCallees { items: items }],
+    registry: reg,
+    remaining_passes: v1.compiler.infer_service.expansion_pass_bound(registry: reg),
+    before: v1.compiler.infer_service.total_effect_count(registry: reg)
+  )
+}
+
 fn clock_chain_rows() -> std.types.List<v1.compiler.infer_items.ItemInfo> {
   [
     row(module: "specimen.top", name: "f0", services: [], resources: []),
@@ -731,14 +741,14 @@ fn cycle_items(reverse: Bool) -> std.types.List<v1.compiler.infer_service.ItemCa
 }
 
 test fn a_recursive_cycle_seeded_only_by_an_undetermined_call_closes_in_declaration_order() -> Bool {
-  let r = run_rows(rows: cycle_rows(), items: cycle_items(reverse: false), passes: 10)
+  let r = run_bound(rows: cycle_rows(), items: cycle_items(reverse: false))
   is_complete(r)
     && undetermined_causes_in(analysis: r, module: "specimen.rec", name: "a") == ["function_value_call"]
     && undetermined_causes_in(analysis: r, module: "specimen.rec", name: "b") == ["function_value_call"]
 }
 
 test fn a_recursive_cycle_seeded_only_by_an_undetermined_call_closes_in_the_opposite_order() -> Bool {
-  let r = run_rows(rows: cycle_rows(), items: cycle_items(reverse: true), passes: 10)
+  let r = run_bound(rows: cycle_rows(), items: cycle_items(reverse: true))
   is_complete(r)
     && undetermined_causes_in(analysis: r, module: "specimen.rec", name: "a") == ["function_value_call"]
     && undetermined_causes_in(analysis: r, module: "specimen.rec", name: "b") == ["function_value_call"]
@@ -784,4 +794,91 @@ test fn a_service_value_reference_outside_a_service_receiver_is_an_edge() -> Boo
     Absent => false
   }
   one_edge && no_service && edge_is_a_reference
+}
+
+test fn an_effect_in_a_later_child_of_a_binder_marks_the_declaration() -> Bool {
+  let param = specimen_node(expr_data: v1.std.core.NoExprData, children: [], name: "param", body: none)
+  let binder = specimen_node(
+    expr_data: v1.std.core.NoExprData,
+    children: [param, service_call_node(service_name: "LateProbe", receiver: service_value_var(name: "specimen.Late"))],
+    name: "binder",
+    body: none
+  )
+  let got = v1.compiler.infer_service.collect_declaration_effect_sources(item: declaration_of(body: binder), source_indices: empty_map())
+  let reached_both_spellings = got.effect_services |> count == 2
+    && got.effect_services |> any(s => s == "LateProbe")
+    && got.effect_services |> any(s => s == "specimen.Late")
+  let emission_field_unchanged = got.body_services == ["specimen.Late"]
+  reached_both_spellings && emission_field_unchanged
+}
+
+fn carrier_cache(items: std.types.List<v1.std.core.Node>) -> v1.compiler.infer_items.TypedModule {
+  let e = v1.compiler.infer_env.empty_type_env()
+  v1.compiler.infer_items.TypedModule {
+    progress: v1.compiler.infer_items.ItemsChecked,
+    module: specimen_node(expr_data: v1.std.core.NoExprData, children: items, name: "specimen.carrier", body: none),
+    items: items,
+    type_env: e,
+    type_env_cache: v1.compiler.infer_env.TypeEnvCache { deps_map: empty_map(), str_bindings: empty_map(), cycle_set_str: empty_map(), variant_locals: empty_map() },
+    interface: v1.compiler.infer_items.ModuleInterface {
+      summary: std.interface_summary.InterfaceSummary { module_path: "specimen.carrier", exports: [], interface_hash: std.interface_summary.interface_summary_rollup(exports: []) },
+      env: e,
+      cache: v1.compiler.infer_env.TypeEnvCache { deps_map: empty_map(), str_bindings: empty_map(), cycle_set_str: empty_map(), variant_locals: empty_map() }
+    },
+    func_env: v1.compiler.infer_sigs.ResolvedFuncEnv { name: "specimen.carrier", local: empty_map(), parents: [] },
+    item_registry: empty_map(),
+    occurrence_transport: none
+  }
+}
+
+fn carrier_decl(body: v1.std.core.Node) -> v1.std.core.Node {
+  specimen_node(expr_data: v1.std.core.NoExprData, children: [body], name: "carrier_owner", body: Present { value: body })
+}
+
+fn carried_function_value_edge() -> std.types.List<v1.compiler.infer_service.MarkedCalleeEdge> {
+  [v1.compiler.infer_service.MarkedCalleeEdge {
+    edge: v1.compiler.infer_service.FunctionValueCallee { call_site: v1.std.core.no_span() },
+    from_default: false
+  }]
+}
+
+fn carried_key() -> String {
+  v1.std.core.callable_identity(id: v1.std.core.DeclaredCallableIdentity { owner_module_path: "specimen.carrier", decl_name: "carrier_owner" })
+}
+
+fn single_edge_is_function_value(called: std.types.List<v1.compiler.infer_service.MarkedCalleeEdge>) -> Bool {
+  called |> count == 1
+    && match called |> first {
+      Present { value: marked } =>
+        match marked.edge {
+          v1.compiler.infer_service.FunctionValueCallee { call_site: _ } => !marked.from_default
+          _ => false
+        }
+      Absent => false
+    }
+}
+
+fn single_edge_is_service_reference(called: std.types.List<v1.compiler.infer_service.MarkedCalleeEdge>, name: String) -> Bool {
+  called |> count == 1
+    && match called |> first {
+      Present { value: marked } =>
+        match marked.edge {
+          v1.compiler.infer_service.ServiceReferenceCallee { name: n, call_site: _ } => n == name && !marked.from_default
+          _ => false
+        }
+      Absent => false
+    }
+}
+
+test fn the_callee_edges_carried_from_the_registry_refresh_are_the_ones_the_pass_walks() -> Bool {
+  let decl = carrier_decl(body: service_value_var(name: "specimen.Probe"))
+  let carried = map_insert(empty_map(), carried_key(), carried_function_value_edge())
+  let row = v1.compiler.infer_service.item_callees_for(m: carrier_cache(items: [decl]), module_name: "specimen.carrier", item: decl, carried: carried)
+  row.has_body && single_edge_is_function_value(called: row.called)
+}
+
+test fn an_item_the_registry_refresh_did_not_visit_still_has_its_edges_collected() -> Bool {
+  let decl = carrier_decl(body: service_value_var(name: "specimen.Probe"))
+  let row = v1.compiler.infer_service.item_callees_for(m: carrier_cache(items: [decl]), module_name: "specimen.carrier", item: decl, carried: empty_map())
+  row.has_body && single_edge_is_service_reference(called: row.called, name: "specimen.Probe")
 }

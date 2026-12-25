@@ -187,7 +187,7 @@ fn a_function_passed_as_a_value_marks_the_row_undetermined_whereas_a_pure_lambda
         ),
         source(
             "setsw/valtop.dag",
-            "module setsw.valtop\nimport setsw.valleaf { pure }\nimport setsw.valapply { apply }\nservice setsw.Probe {\n  operation Ping {\n    input { tag: String }\n    output { line: String from \"stdout\" }\n    readonly\n    transport shell { argv: [\"echo\", \"{tag}\"] }\n    exit {\n      0 => Unit\n    }\n  }\n}\nfn pass(tag: String) -> String { apply(f: pure, tag: tag) }\nfn mapped(xs: List<String>) -> List<String> { xs |> map(x => x) }\nfn chain(n: Int) -> Int { twice(n) + 1 }\nfn twice(n: Int) -> Int { n * 2 }\nfn calls_service(tag: String) -> String { setsw.Probe.Ping(tag: tag).line }\n",
+            "module setsw.valtop\nimport setsw.valleaf { pure }\nimport setsw.valapply { apply }\nservice setsw.Probe {\n  operation Ping {\n    input { tag: String }\n    output { line: String from \"stdout\" }\n    readonly\n    transport shell { argv: [\"echo\", \"{tag}\"] }\n    exit {\n      0 => Unit\n    }\n  }\n}\nfn pass(tag: String) -> String { apply(f: pure, tag: tag) }\nfn mapped(xs: List<String>) -> List<String> { xs |> map(x => x) }\nfn chain(n: Int) -> Int { twice(n) + 1 }\nfn twice(n: Int) -> Int { n * 2 }\nfn calls_service(tag: String) -> String { setsw.Probe.Ping(tag: tag).line }\nfn mapping_effectful(xs: List<String>) -> List<String> { xs |> map(x => setsw.Probe.Ping(tag: x).line) }\nfn calls_mapping_effectful(xs: List<String>) -> List<String> { mapping_effectful(xs: xs) }\n",
         ),
     ]);
     let resolved = compile_to_resolved(sources);
@@ -242,6 +242,16 @@ fn a_function_passed_as_a_value_marks_the_row_undetermined_whereas_a_pure_lambda
         reached_keys_of("setsw.valtop", "chain"),
         reached_keys_of("setsw.valtop", "twice"),
         reached_keys_of("setsw.valleaf", "pure")
+    );
+    assert_eq!(
+        reached_keys_of("setsw.valtop", "mapping_effectful"),
+        vec!["s:m:setsw.valtop:setsw.Probe".to_string()],
+        "a lambda's body is walked: the effect it reaches marks the function that owns the lambda"
+    );
+    assert_eq!(
+        reached_keys_of("setsw.valtop", "calls_mapping_effectful"),
+        vec!["s:m:setsw.valtop:setsw.Probe".to_string()],
+        "and the caller of that function inherits it"
     );
     let service_call = row_in(&graph.item_registry, "setsw.valtop", "calls_service");
     assert_eq!(

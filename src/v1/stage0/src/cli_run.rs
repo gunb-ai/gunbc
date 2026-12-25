@@ -9462,12 +9462,21 @@ fn finish_resolved_graph_assembly(
 ) -> Result<(Rc<ResolvedGraph>, provider_acquire::ProviderDemands), String> {
     let mut modules = im::Vector::new();
     let mut diagnostics = im::Vector::new();
+    let mut callee_edges_by_module = v1_rt::rc_empty_map();
     let mut demand_chunks = Vec::with_capacity(slots.len());
     let mut same_tree_fork_count = 0usize;
     let mut cross_tree_fork_count = 0usize;
     for (parent_diags, result) in slots {
         let graph_started = std::time::Instant::now();
         modules.push_back(result.typed.clone());
+        callee_edges_by_module = v1_rt::rc_map_insert(
+            callee_edges_by_module,
+            crate::v1_std_core::authored_name_at(
+                source_indices.clone(),
+                result.typed.module.clone(),
+            ),
+            result.callee_edges.clone(),
+        );
         resolve_stage_slot_add(|s| s.assembly_graph += graph_started.elapsed().as_nanos());
         let diagnostics_started = std::time::Instant::now();
         diagnostics.extend(parent_diags.iter().cloned());
@@ -9495,6 +9504,7 @@ fn finish_resolved_graph_assembly(
     let effect_analysis = crate::v1_compiler_infer_service::expand_transitive_services(
         modules.clone(),
         item_registry,
+        callee_edges_by_module,
     );
     // ONE AUTHORITY FOR THE CAUSE-TO-DIAGNOSTIC MAPPING, called rather than mirrored by hand. This
     // block used to hand-copy `typecheck`'s five-arm `EffectIncompleteness` match,

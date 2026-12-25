@@ -279,7 +279,7 @@ type ModuleCallees {
   items: List<ItemCallees>
 }
 
-fn item_callees_for(m: v1.compiler.infer_items.TypedModule, module_name: String, item: v1.std.core.Node) -> ItemCallees {
+fn item_callees_for(m: v1.compiler.infer_items.TypedModule, module_name: String, item: v1.std.core.Node, carried: Map<String, List<MarkedCalleeEdge>>) -> ItemCallees {
   let item_identity = v1.std.core.DeclaredCallableIdentity {
     owner_module_path: module_name,
     decl_name: v1.std.core.authored_name_at(source_indices: m.type_env.source_indices, node: item)
@@ -288,18 +288,25 @@ fn item_callees_for(m: v1.compiler.infer_items.TypedModule, module_name: String,
   if has_no_body {
     ItemCallees { item_identity: item_identity, has_body: false, called: [] }
   } else {
-    ItemCallees {
-      item_identity: item_identity,
-      has_body: true,
-      called: collect_declaration_effect_sources(item: item, source_indices: m.type_env.source_indices).edges
+    match map_get(carried, v1.std.core.callable_identity(id: item_identity)) {
+      Present { value: edges } => ItemCallees { item_identity: item_identity, has_body: true, called: edges }
+      Absent => ItemCallees {
+        item_identity: item_identity,
+        has_body: true,
+        called: collect_declaration_effect_sources(item: item, source_indices: m.type_env.source_indices).edges
+      }
     }
   }
 }
 
-fn build_module_callees(modules: List<v1.compiler.infer_items.TypedModule>) -> List<ModuleCallees> {
+fn build_module_callees(modules: List<v1.compiler.infer_items.TypedModule>, carried_by_module: Map<String, Map<String, List<MarkedCalleeEdge>>>) -> List<ModuleCallees> {
   modules |> map(m =>
     let module_name = v1.std.core.authored_name_at(source_indices: m.type_env.source_indices, node: m.module)
-    ModuleCallees { items: m.items |> map(item => item_callees_for(m: m, module_name: module_name, item: item)) }
+    let carried = match map_get(carried_by_module, module_name) {
+      Present { value: c } => c
+      Absent => empty_map()
+    }
+    ModuleCallees { items: m.items |> map(item => item_callees_for(m: m, module_name: module_name, item: item, carried: carried)) }
   )
 }
 
@@ -511,8 +518,8 @@ fn expansion_pass_bound(registry: Map<String, v1.compiler.infer_items.ItemInfo>)
   depth_rooms + 1
 }
 
-fn expand_transitive_services(modules: List<v1.compiler.infer_items.TypedModule>, registry: Map<String, v1.compiler.infer_items.ItemInfo>) -> ServiceEffectAnalysis {
-  let module_callees = build_module_callees(modules: modules)
+fn expand_transitive_services(modules: List<v1.compiler.infer_items.TypedModule>, registry: Map<String, v1.compiler.infer_items.ItemInfo>, carried_by_module: Map<String, Map<String, List<MarkedCalleeEdge>>>) -> ServiceEffectAnalysis {
+  let module_callees = build_module_callees(modules: modules, carried_by_module: carried_by_module)
   let unresolved = concat(
     unresolved_callee_edges(module_callees: module_callees),
     unjoinable_callee_edges(module_callees: module_callees, registry: registry)

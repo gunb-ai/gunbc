@@ -608,6 +608,7 @@ pub fn item_callees_for(
     m: Rc<TypedModule>,
     module_name: String,
     item: Rc<Node>,
+    carried: Rc<HashMap<String, Rc<Vec<Rc<MarkedCalleeEdge>>>>>,
 ) -> Rc<ItemCallees> {
     {
         let item_identity = Rc::new(crate::v1_std_core::DeclaredCallableIdentity {
@@ -625,21 +626,34 @@ pub fn item_callees_for(
                 called: Rc::new(vec![]),
             })
         } else {
-            Rc::new(ItemCallees {
-                item_identity: item_identity.clone(),
-                has_body: true,
-                called: collect_declaration_effect_sources(
-                    item.clone(),
-                    m.type_env.source_indices.clone(),
-                )
-                .edges
-                .clone(),
-            })
+            match v1_rt::map_get(
+                carried.as_ref(),
+                crate::v1_std_core::callable_identity(item_identity.clone()),
+            ) {
+                Some(edges) => Rc::new(ItemCallees {
+                    item_identity: item_identity.clone(),
+                    has_body: true,
+                    called: edges,
+                }),
+                None => Rc::new(ItemCallees {
+                    item_identity: item_identity.clone(),
+                    has_body: true,
+                    called: collect_declaration_effect_sources(
+                        item.clone(),
+                        m.type_env.source_indices.clone(),
+                    )
+                    .edges
+                    .clone(),
+                }),
+            }
         }
     }
 }
 
-pub fn build_module_callees(modules: Rc<Vec<Rc<TypedModule>>>) -> Rc<Vec<Rc<ModuleCallees>>> {
+pub fn build_module_callees(
+    modules: Rc<Vec<Rc<TypedModule>>>,
+    carried_by_module: Rc<HashMap<String, Rc<HashMap<String, Rc<Vec<Rc<MarkedCalleeEdge>>>>>>>,
+) -> Rc<Vec<Rc<ModuleCallees>>> {
     Rc::new({
         let mut __result = Vec::new();
         for m in modules.iter().cloned() {
@@ -648,6 +662,8 @@ pub fn build_module_callees(modules: Rc<Vec<Rc<TypedModule>>>) -> Rc<Vec<Rc<Modu
                     m.type_env.source_indices.clone(),
                     m.module.clone(),
                 );
+                let carried = v1_rt::map_get(carried_by_module.as_ref(), module_name.clone())
+                    .unwrap_or_else(v1_rt::rc_empty_map::<String, Rc<Vec<Rc<MarkedCalleeEdge>>>>);
                 Rc::new(ModuleCallees {
                     items: Rc::new({
                         let mut __result = Vec::new();
@@ -656,6 +672,7 @@ pub fn build_module_callees(modules: Rc<Vec<Rc<TypedModule>>>) -> Rc<Vec<Rc<Modu
                                 m.clone(),
                                 module_name.clone(),
                                 item.clone(),
+                                carried.clone(),
                             ));
                         }
                         __result
@@ -1158,9 +1175,10 @@ info.reached_effects.clone().iter().cloned().fold(with_services.clone(), |inner:
 pub fn expand_transitive_services(
     modules: Rc<Vec<Rc<TypedModule>>>,
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
+    carried_by_module: Rc<HashMap<String, Rc<HashMap<String, Rc<Vec<Rc<MarkedCalleeEdge>>>>>>>,
 ) -> Rc<ServiceEffectAnalysis> {
     {
-        let module_callees = build_module_callees(modules);
+        let module_callees = build_module_callees(modules, carried_by_module);
         let unresolved = v1_rt::concat(
             unresolved_callee_edges(module_callees.clone()),
             unjoinable_callee_edges(module_callees.clone(), registry.clone()),
