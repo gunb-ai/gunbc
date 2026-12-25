@@ -106,10 +106,10 @@ fn route_subject_of(card: product.printed_chassis.duct_card_catalog.DuctCard) ->
 fn route_refusal_of(card: product.printed_chassis.duct_card_catalog.DuctCard) -> String { product.printed_chassis.duct_card_catalog.duct_card_unread_reason(card: card) }
 
 fn route_report_of(s: RouteSubject) -> std.types.List<String> {
-  [route_admission_display(a: admit_home(s: s, home: PlaneOnEnd)),
-   route_admission_display(a: admit_home(s: s, home: PlaneAcrossRowStanding)),
-   route_admission_display(a: admit_home(s: s, home: OverTheRow {riser: std.measure.micrometer(count: 6000)})),
-   route_admission_display(a: admit_home(s: s, home: BesideTheRow))]
+  [route_admission_display(a: admit_home(s: s, home: PlaneOnEnd, head: plane_on_end_head_stored())),
+   route_admission_display(a: admit_home(s: s, home: PlaneAcrossRowStanding, head: plane_on_end_head_stored())),
+   route_admission_display(a: admit_home(s: s, home: OverTheRow {riser: std.measure.micrometer(count: 6000)}, head: plane_on_end_head_stored())),
+   route_admission_display(a: admit_home(s: s, home: BesideTheRow, head: plane_on_end_head_stored()))]
 }
 
 type RouteReport
@@ -123,11 +123,13 @@ fn route_report_for(card: product.printed_chassis.duct_card_catalog.DuctCard) ->
   }
 }
 
-fn admit_home(s: RouteSubject, home: BlowerHome) -> RouteAdmission {
-  admit_home_over(s: s, home: home, rear: product.printed_chassis.chassis_clearances.card_end_rear_fan_clearance, lane: product.printed_chassis.chassis_clearances.neighbour_lane_width)
+fn plane_on_end_head_stored() -> product.printed_chassis.gpu_duct.PlaneOnEndHeadReach { product.printed_chassis.gpu_duct.plane_on_end_plug_head_reach(head_gap: product.printed_chassis.chassis_clearances.power_connector_head_protrusion) }
+
+fn admit_home(s: RouteSubject, home: BlowerHome, head: product.printed_chassis.gpu_duct.PlaneOnEndHeadReach) -> RouteAdmission {
+  admit_home_over(s: s, home: home, rear: product.printed_chassis.chassis_clearances.card_end_rear_fan_clearance, lane: product.printed_chassis.chassis_clearances.neighbour_lane_width, head: head)
 }
 
-fn admit_plane_on_end(s: RouteSubject, rear: product.printed_chassis.chassis_clearances.ChassisGap, lane: product.printed_chassis.chassis_clearances.ChassisGap) -> RouteAdmission {
+fn admit_plane_on_end(s: RouteSubject, rear: product.printed_chassis.chassis_clearances.ChassisGap, lane: product.printed_chassis.chassis_clearances.ChassisGap, head: product.printed_chassis.gpu_duct.PlaneOnEndHeadReach) -> RouteAdmission {
   let b = s.fan.blower
   let d = s.wall
   let home = PlaneOnEnd
@@ -136,9 +138,9 @@ fn admit_plane_on_end(s: RouteSubject, rear: product.printed_chassis.chassis_cle
   match ask(gap: lane, need: overhang.needed, home: home, unmet: overhang, over: std.optional.Absent) {
     std.optional.Present { value: refused } => refused
     std.optional.Absent => {
-      match plugged_head_reach() {
-        std.optional.Absent => RouteHomeUnmeasured { home: home, unmet: RouteDemand { name: "behind the plug end, for the fan alone; the seat before it is sized by the plugged head's reach, which is unread", needed: std.measure.micrometer(count: std.nat.nat_add(a: std.measure.micrometer_count(m: s.fan.blower.thickness), b: std.measure.micrometer_count(m: s.fan.blower.thickness_tolerance))), of_gap: "plug end to rear chassis fan" }, gap: product.printed_chassis.chassis_clearances.power_connector_head_protrusion }
-        std.optional.Present { value: reach_value } => {
+      match head {
+        product.printed_chassis.gpu_duct.PlugHeadUnmeasured { gap: _, head_gap: g } => RouteHomeUnmeasured { home: home, unmet: RouteDemand { name: "behind the plug end, for the fan alone; the seat before it is sized by the plugged head's reach, which is unread", needed: std.measure.micrometer(count: std.nat.nat_add(a: std.measure.micrometer_count(m: s.fan.blower.thickness), b: std.measure.micrometer_count(m: s.fan.blower.thickness_tolerance))), of_gap: "plug end to rear chassis fan" }, gap: g }
+        product.printed_chassis.gpu_duct.HeadReach { reach: reach_value } => {
           let back = RouteDemand { name: "behind the plug end", needed: std.measure.micrometer(count: plane_on_end_run_back(fan: s.fan, head_reach: reach_value, d: d)), of_gap: "plug end to rear chassis fan" }
           finish(home: home, needs: [slot, overhang, back], gap: rear, unmet: back, over: governing_rear(rear: rear))
         }
@@ -147,12 +149,12 @@ fn admit_plane_on_end(s: RouteSubject, rear: product.printed_chassis.chassis_cle
   }
 }
 
-fn admit_home_over(s: RouteSubject, home: BlowerHome, rear: product.printed_chassis.chassis_clearances.ChassisGap, lane: product.printed_chassis.chassis_clearances.ChassisGap) -> RouteAdmission {
+fn admit_home_over(s: RouteSubject, home: BlowerHome, rear: product.printed_chassis.chassis_clearances.ChassisGap, lane: product.printed_chassis.chassis_clearances.ChassisGap, head: product.printed_chassis.gpu_duct.PlaneOnEndHeadReach) -> RouteAdmission {
   let f = s.face
   let d = s.wall
   let b = s.fan.blower
   match home {
-    PlaneOnEnd => admit_plane_on_end(s: s, rear: rear, lane: lane)
+    PlaneOnEnd => admit_plane_on_end(s: s, rear: rear, lane: lane, head: head)
     PlaneAcrossRowStanding => {
       let back = RouteDemand { name: "behind the plug end", needed: std.measure.micrometer(count: plane_across_row_run_back(fan: s.fan, d: d)), of_gap: "plug end to rear chassis fan" }
       match ask(gap: rear, need: back.needed, home: home, unmet: back, over: governing_rear(rear: rear)) {
@@ -339,7 +341,7 @@ fn unread_extent(obligation: std.types.NonEmptyStr) -> ShapeExtent { Unread { ob
 
 type BlowerShape { across_the_binding_gap: ShapeExtent, along_the_row: ShapeExtent, behind_the_end: ShapeExtent }
 
-fn shape_max_for_home(home: BlowerHome, s: RouteSubject, riser: std.measure.Micrometer) -> BlowerShape {
+fn shape_max_for_home(home: BlowerHome, s: RouteSubject, riser: std.measure.Micrometer, head: product.printed_chassis.gpu_duct.PlaneOnEndHeadReach) -> BlowerShape {
   let rear = product.printed_chassis.chassis_clearances.gap_room(g: product.printed_chassis.chassis_clearances.card_end_rear_fan_clearance)
   let d = s.wall
   let walls_two = [d.wall, d.wall]
@@ -362,7 +364,10 @@ fn shape_max_for_home(home: BlowerHome, s: RouteSubject, riser: std.measure.Micr
     PlaneOnEnd => BlowerShape {
       across_the_binding_gap: extent_of(room: flat_on_end_housing_length_cap(s: s), why: "one slot pitch plus the declared side lane on each side -- the pair question is flat_on_end_twin_verdict, not this"),
       along_the_row: extent_of(room: room_of(m: s.face.face_length, from: face_origin(s: s)), why: "beyond it the housing overhangs into the slot above, and no reading covers that"),
-      behind_the_end: extent_of(room: room_less(room: rear, deductions: walls_two), why: "less the two duct walls the stack needs"),
+      behind_the_end: match head {
+        product.printed_chassis.gpu_duct.HeadReach { reach: reach_value } => extent_of(room: room_less(room: rear, deductions: [product.printed_chassis.gpu_duct.plane_on_end_blower_bottom_standoff(head_reach: reach_value, d: d)]), why: "less the printed blower seat behind the end, sized at the plugged head's worst-case reach plus the edge allowance on both faces in the gap")
+        product.printed_chassis.gpu_duct.PlugHeadUnmeasured { gap: g, head_gap: _ } => unread_extent(obligation: concat("the seat behind the end is sized at the plugged head's worst-case reach, and the head is unread: ", g))
+      },
     }
     PlaneAcrossRowStanding => BlowerShape {
       across_the_binding_gap: extent_of(room: room_of(m: s.fan.slot_pitch, from: slot_pitch_origin(s: s)), why: "the housing may not overhang into a neighbouring card's lane"),
@@ -466,22 +471,22 @@ fn verdict_against_2026_10_27_readings(s: RouteSubject) -> std.types.List<String
    route_admission_display(a: match twins { std.optional.Present { value: r } => r std.optional.Absent => RouteAdmitted { home: PlaneOnEnd, needs: [] } }),
    flat_on_end_twin_verdict(s: s),
    "and the one home the operator declared a bound for, unchanged by any of this: ",
-   route_admission_display(a: admit_home(s: s, home: PlaneOnEnd))]
+   route_admission_display(a: admit_home(s: s, home: PlaneOnEnd, head: plane_on_end_head_stored()))]
 }
 
-fn largest_planform_per_home(s: RouteSubject) -> std.types.List<String> {
+fn largest_planform_per_home(s: RouteSubject, head: product.printed_chassis.gpu_duct.PlaneOnEndHeadReach) -> std.types.List<String> {
   let d = s.wall
   let b = s.fan.blower
-  [join(["beside the row, against the '60mm' side: ", shape_display(s: shape_max_for_home(home: BesideTheRow, s: s, riser: shape_um(m: 6000)))], ""),
-   join(["over the row on a 6 mm riser: ", shape_display(s: shape_max_for_home(home: OverTheRow {riser: shape_um(m: 6000)}, s: s, riser: shape_um(m: 6000)))], ""),
-   join(["flat on the plug end, two ducted cards across the inter-card gap: ", shape_display(s: shape_max_for_home(home: PlaneOnEnd, s: s, riser: shape_um(m: 6000)))], ""),
-   match plugged_head_reach() {
-     std.optional.Present { value: reach_value } => join(["what the BFB1012M actually asks for: across the slot ", mm_text(m: std.measure.micrometer(count: longest_face_edge(b: b))),
+  [join(["beside the row, against the '60mm' side: ", shape_display(s: shape_max_for_home(home: BesideTheRow, s: s, riser: shape_um(m: 6000), head: head))], ""),
+   join(["over the row on a 6 mm riser: ", shape_display(s: shape_max_for_home(home: OverTheRow {riser: shape_um(m: 6000)}, s: s, riser: shape_um(m: 6000), head: head))], ""),
+   join(["flat on the plug end, two ducted cards across the inter-card gap: ", shape_display(s: shape_max_for_home(home: PlaneOnEnd, s: s, riser: shape_um(m: 6000), head: head))], ""),
+   match head {
+     product.printed_chassis.gpu_duct.HeadReach { reach: reach_value } => join(["what the BFB1012M actually asks for: across the slot ", mm_text(m: std.measure.micrometer(count: longest_face_edge(b: b))),
          "; up the end face ", mm_text(m: std.measure.micrometer(count: shortest_face_edge(b: b))),
          "; behind the end ", mm_text(m: std.measure.micrometer(count: plane_on_end_run_back(fan: s.fan, head_reach: reach_value, d: d))), " (fan envelope from extdeps.fans.delta delta_bfb1012m_envelope, cited)"], "")
-     std.optional.Absent => join(["what the BFB1012M actually asks for: across the slot ", mm_text(m: std.measure.micrometer(count: longest_face_edge(b: b))),
+     product.printed_chassis.gpu_duct.PlugHeadUnmeasured { gap: g, head_gap: _ } => join(["what the BFB1012M actually asks for: across the slot ", mm_text(m: std.measure.micrometer(count: longest_face_edge(b: b))),
          "; up the end face ", mm_text(m: std.measure.micrometer(count: shortest_face_edge(b: b))),
-         "; behind the end: the seat is sized by the plugged head's reach, which is unread -- no number is claimed until it is read"], "")
+         concat("; behind the end: the seat is sized by the plugged head's reach, which is unread: ", g), " -- no number is claimed until it is read"], "")
    }]
 }
 

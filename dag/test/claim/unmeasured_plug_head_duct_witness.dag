@@ -35,11 +35,21 @@ test fn w_the_selection_refuses_the_unread_head_at_its_entry() -> Bool {
 }
 
 test fn w_the_fan_only_demand_says_it_is_the_fan_alone() -> Bool {
-  product.printed_chassis.card_cooling_route.demand_display(n: product.printed_chassis.card_cooling_route.RouteDemand { name: "behind the plug end, for the fan alone; the seat before it is sized by the plugged head's reach, which is unread", needed: std.measure.micrometer(count: 33500), of_gap: "plug end to rear chassis fan" }) == "behind the plug end, for the fan alone; the seat before it is sized by the plugged head's reach, which is unread 33.5 mm (against the gap named plug end to rear chassis fan)"
+  match product.printed_chassis.printable_assembly_selection.plane_on_end_selection_of(root: plane_on_end_root(), dims: a16_dims(), head_gap: unread_head_gap()) {
+    product.printed_chassis.printable_assembly.PrintableAssemblyRefused { reason: r } => r == join([
+      "flat-on-end home refused by the chassis: the fan behind the end face must fit in the gap the chassis gives; it does not: ",
+      "fan plane on the end (intake looking back, outlet turned by a leg): REFUSED -- needs ",
+      "behind the plug end, for the fan alone; the seat before it is sized by the plugged head's reach, which is unread 33.5 mm (against the gap named plug end to rear chassis fan)",
+      " and that gap is UNMEASURED -- witness: plugged 8-pin head, unread: UNMEASURED (from the card's plug end face, around the connector opening to the outermost point of the plugged 8-pin head) -- witness: read the head's reach with a depth gauge before the seat is sized",
+      "; the seat before it, the blower's seat on the duct bottom, is sized at the head's worst-case reach",
+    ], "")
+    product.printed_chassis.printable_assembly.PrintableAssemblyReady { assembly: _ } => false
+  }
 }
 
+
 test fn w_todays_admission_names_the_back_demand_plainly() -> Bool {
-  match product.printed_chassis.card_cooling_route.admit_home(s: product.printed_chassis.card_cooling_route.a16_route_subject(), home: product.printed_chassis.card_cooling_route.PlaneOnEnd) {
+  match product.printed_chassis.card_cooling_route.admit_home(s: product.printed_chassis.card_cooling_route.a16_route_subject(), home: product.printed_chassis.card_cooling_route.PlaneOnEnd, head: product.printed_chassis.card_cooling_route.plane_on_end_head_stored()) {
     product.printed_chassis.card_cooling_route.RouteAdmittedOnOperatorBound {home: _, needs: ns, on_bound: _, governed_by: _, margin: _} =>
       any(ns, n => n.name == "behind the plug end")
         && !any(ns, n => string_contains(s: n.name as String, pattern: "for the fan alone"))
@@ -66,5 +76,44 @@ test fn w_todays_geometry_is_the_seat_on_the_read_reach_to_the_number() -> Bool 
           product.printed_chassis.gpu_duct.PlugHeadUnmeasured { gap: _ } => false
         }
     product.printed_chassis.printable_assembly.PrintableAssemblyRefused { reason: _ } => false
+  }
+}
+
+test fn w_a_twenty_six_mm_head_is_refused_against_the_governing_room() -> Bool {
+  match product.printed_chassis.printable_assembly_selection.plane_on_end_selection_of(root: plane_on_end_root(), dims: a16_dims(), head_gap: product.printed_chassis.chassis_clearances.Measured { name: "witness: plugged 8-pin head, 26 mm", from_point: "the card's plug end face, around the connector opening", to_point: "the outermost point of the plugged 8-pin head", distance: std.measure.micrometer(count: 26000), standing: product.printed_chassis.chassis_clearances.CaliperByOperator { instrument: "witness caliper", date: "2026-12-25", positions: "witness: read at the outermost point of the head" } }) {
+    product.printed_chassis.printable_assembly.PrintableAssemblyRefused { reason: r } => r == "flat-on-end home refused by the chassis: fan plane on the end (intake looking back, outlet turned by a leg): REFUSED -- needs behind the plug end 60 mm (against the gap named plug end to rear chassis fan) and the chassis gives plug end to rear chassis fan: 70 mm DECLARED BY THE OPERATOR as a conservative bound, on 2026-10-26 (one A16, one slot, said at the deck; the operator offered no instrument, no repeated slot, and no blade/shroud distinction); the operator reads it as about 73 mm and wrote the bound BELOW it; operator's words: operator, 2026-10-26: 'i would put 70mm for now - its like 73mm but i want to be conservative'; not a caliper reading, and the bound itself is the design allowance -- 70 mm may be spent; what it does NOT settle: what the gap actually measures, and whether the near surface the 73 mm was judged against is the fan's blades or its shroud -- a shroud 6 mm ahead of the blades turns a 70 mm allowance into a 64 mm one"
+    product.printed_chassis.printable_assembly.PrintableAssemblyReady { assembly: _ } => false
+  }
+}
+
+test fn w_the_admitted_need_is_the_built_stack_at_two_heads() -> Bool {
+  let head7 = std.measure.micrometer(count: 7000)
+  let head26 = std.measure.micrometer(count: 26000)
+  product.printed_chassis.card_cooling_route.plane_on_end_run_back(fan: product.printed_chassis.card_cooling_route.a16_route_subject().fan, head_reach: head7, d: product.printed_chassis.gpu_duct.a16_duct_design) == 41000
+    && product.printed_chassis.card_cooling_route.plane_on_end_run_back(fan: product.printed_chassis.card_cooling_route.a16_route_subject().fan, head_reach: head26, d: product.printed_chassis.gpu_duct.a16_duct_design) == 60000
+    && match product.printed_chassis.card_cooling_route.admit_home(s: product.printed_chassis.card_cooling_route.a16_route_subject(), home: product.printed_chassis.card_cooling_route.PlaneOnEnd, head: product.printed_chassis.gpu_duct.HeadReach { reach: head26 }) {
+      product.printed_chassis.card_cooling_route.RouteRefusedByChassis { home: _, unmet: n, gap: _ } => std.measure.micrometer_count(m: n.needed) == 60000
+      product.printed_chassis.card_cooling_route.RouteAdmitted { home: _, needs: _ } => false
+      product.printed_chassis.card_cooling_route.RouteAdmittedOnOperatorBound { home: _, needs: _, on_bound: _, governed_by: _, margin: _ } => false
+      product.printed_chassis.card_cooling_route.RouteProposalOnly { home: _, needs: _, on_estimate: _, margin: _ } => false
+      product.printed_chassis.card_cooling_route.RouteHomeUnmeasured { home: _, unmet: _, gap: _ } => false
+    }
+}
+
+test fn w_the_plane_on_end_shape_deducts_the_head_sized_seat() -> Bool {
+  let sh = product.printed_chassis.card_cooling_route.shape_max_for_home(home: product.printed_chassis.card_cooling_route.PlaneOnEnd, s: product.printed_chassis.card_cooling_route.a16_route_subject(), riser: std.measure.micrometer(count: 6000), head: product.printed_chassis.card_cooling_route.plane_on_end_head_stored())
+  match sh.behind_the_end {
+    product.printed_chassis.card_cooling_route.Fits { at_most: a, capped_by: c } => std.measure.micrometer_count(m: a) == 51500
+      && c == join(["plug end to rear chassis fan, declared by the operator on 2026-10-26: one A16, one slot, said at the deck; the operator offered no instrument, no repeated slot, and no blade/shroud distinction", "; ", "less the printed blower seat behind the end, sized at the plugged head's worst-case reach plus the edge allowance on both faces in the gap"], "")
+    product.printed_chassis.card_cooling_route.FullySubscribed { short_by: _, capped_by: _ } => false
+    product.printed_chassis.card_cooling_route.Unread { obligation: _ } => false
+  }
+}
+
+test fn w_the_planform_refuses_a_number_behind_the_end_for_an_unread_head() -> Bool {
+  let lines = product.printed_chassis.card_cooling_route.largest_planform_per_home(s: product.printed_chassis.card_cooling_route.a16_route_subject(), head: product.printed_chassis.gpu_duct.PlugHeadUnmeasured { gap: "witness: plugged 8-pin head, unread", head_gap: unread_head_gap() })
+  match std.algebra.list_at_optional(xs: lines, index: 2) {
+    std.optional.Present { value: l } => string_contains(s: l, pattern: "behind the end: the seat is sized by the plugged head's reach, which is unread: witness: plugged 8-pin head, unread") && !string_contains(s: l, pattern: "behind the end 51.5 mm")
+    std.optional.Absent => false
   }
 }
