@@ -322,6 +322,58 @@ pub fn write_emitted_workspace(
     })
 }
 
+/// What every crate of the emitted workspace is built with, whichever modules it holds: the runtime
+/// crate (its manifest carries the registry dependencies, features and edition every member gets),
+/// the runtime module and the lock's registry packages. The lock's member packages are left out,
+/// because they follow the module graph.
+pub(super) fn emitted_build_inputs(
+    emitted: &EmittedWorkspace,
+) -> Result<Vec<(String, Vec<u8>)>, String> {
+    let read = |rel: String| -> Result<(String, Vec<u8>), String> {
+        if !emitted.files.contains(&rel) {
+            return Err(refusal("BuildInputAbsent", rel));
+        }
+        let bytes = std::fs::read(emitted.root.join(&rel))
+            .map_err(|e| refusal("BuildInputUnreadable", format!("{rel}: {e}")))?;
+        Ok((rel, bytes))
+    };
+    let runtime = crate::gunbc_emitted_crate_workspace::emitted_workspace_crate_dir(
+        crate::gunbc_emitted_crate_workspace::emitted_workspace_runtime_package(),
+    );
+    let module = format!(
+        "{}.rs",
+        crate::gunbc_rust_emitted_edge::rust_runtime_prelude_module()
+    );
+    let module = emitted
+        .files
+        .iter()
+        .find(|p| {
+            Path::new(p)
+                .file_name()
+                .is_some_and(|n| n == module.as_str())
+        })
+        .cloned()
+        .unwrap_or(module);
+    let mut inputs = vec![
+        read(format!("{runtime}/Cargo.toml"))?,
+        read(format!("{runtime}/src/lib.rs"))?,
+        read(module)?,
+    ];
+    let (lock, bytes) = read("Cargo.lock".to_string())?;
+    let text = String::from_utf8(bytes).map_err(|e| refusal("BuildInputUnreadable", e))?;
+    let packages = parse_committed_lock(&text);
+    if packages.is_empty() {
+        return Err(refusal("LockNoRegistryPackages", lock));
+    }
+    for package in packages {
+        inputs.push((
+            format!("{lock}#{}@{}", package.name, package.version),
+            package.body.trim_end().as_bytes().to_vec(),
+        ));
+    }
+    Ok(inputs)
+}
+
 struct EmittedManifest {
     package: String,
     version: String,
@@ -859,6 +911,35 @@ mod tests {
             false,
         ));
         assert!(!content_of(&without, "Cargo.toml").contains("reqwest"));
+    }
+
+    /// `emitted_build_inputs` reads the registry dependencies from the runtime crate alone.
+    #[test]
+    fn every_emitted_manifest_carries_the_runtime_crates_registry_dependencies() {
+        for services in [false, true] {
+            let files = realized_files(&realize(
+                base_files(vec![]),
+                edges(&["fx_a"], vec![]),
+                services,
+            ));
+            let shared = |text: &str| -> Vec<String> {
+                let edition = text.lines().filter(|l| l.starts_with("edition = "));
+                let (_, rest) = text.split_once("[dependencies]\n").unwrap();
+                let registry = rest
+                    .lines()
+                    .take_while(|l| !l.starts_with('['))
+                    .filter(|l| !l.is_empty() && !l.contains("path ="));
+                edition.chain(registry).map(str::to_string).collect()
+            };
+            let runtime = shared(content_of(&files, "src/v1/v2-emitted-runtime/Cargo.toml"));
+            assert!(runtime.len() > 10, "{runtime:?}");
+            let mut manifests = 0;
+            for (path, text) in files.iter().filter(|(p, _)| p.ends_with("Cargo.toml")) {
+                assert_eq!(shared(text), runtime, "{path}");
+                manifests += 1;
+            }
+            assert!(manifests > 1);
+        }
     }
 
     fn inline_targets(content: &str) -> Vec<String> {

@@ -280,7 +280,7 @@ struct EmittedPreparation {
 // inputs into its own private probe root and admits that workspace only under the closure identity
 // the manifest records beside the verified binary hash (`serve_workspace_verification`); the
 // `parse_compiler_identity` of a served preparation is derived from those served emitted inputs
-// through the same single derivation the fresh path uses (`parse_compiler_identity_digest`). An
+// through the same single derivation the fresh path uses (`parse_compiler_identity`). An
 // admitted serve therefore discharges both required entries' obligations; a serve whose closure
 // differs is counted once and falls to the cold path, and a preparation that carries no workspace
 // is refused by the identity- and calibration-owing operations.
@@ -516,7 +516,7 @@ fn native_hit_consumer_refusal(
 // usable is still decided per CONSUMING OPERATION, not per entry — read off the preparation's evidence:
 //
 // * CLI PRODUCT (publishes the gated parse-compiler identity). It owes the ORIGINAL PARSE-COMPILER IDENTITY,
-//   which `parse_compiler_identity_digest` derives from THIS run's own EMITTED Rust of the parse-compiler
+//   which `parse_compiler_identity` derives from THIS run's own EMITTED Rust of the parse-compiler
 //   modules (+ the runtime crate + rustc). A served preparation carries exactly that: the identity is
 //   computed by THIS run from the emitted inputs IT wrote, under the closure identity the manifest records —
 //   never a manifest-carried identity to trust (a carried claim has no recomputable value to bind to, since
@@ -1157,11 +1157,10 @@ fn prepare_emitted_compiler_for_entry(
                         break 'product;
                     }
                     let parse_compiler_identity = if entry == V2_NATIVE_CLI_ENTRY {
-                        parse_compiler_identity_digest(
+                        parse_compiler_identity(
                             source_roots,
                             &workspace,
-                            PARSE_COMPILER_ENTRY,
-                            Some(&emitted),
+                            &emitted,
                             &manifest.rustc_identity,
                         )
                         .map_err(PreparationRefusal::from)?
@@ -1486,17 +1485,12 @@ fn prepare_emitted_compiler_for_entry(
     // so there is no consumer for a committed copy, and a never-trusted identity in the manifest only invites
     // someone to trust it later (gunbc.design_argument::consumption).
     let parse_compiler_identity = if entry == V2_NATIVE_CLI_ENTRY {
-        let digest = parse_compiler_identity_digest(
-            source_roots,
-            &workspace,
-            PARSE_COMPILER_ENTRY,
-            Some(&emitted),
-            &build.rustc_identity,
-        )?;
+        let digest =
+            parse_compiler_identity(source_roots, &workspace, &emitted, &build.rustc_identity)?;
         eprintln!(
             "v2-native-route: parse-compiler identity {digest} \
-             (every module the per-file parse answer reaches; emitted rust of those modules; \
-             src/v1/stage0_runtime; rustc)"
+             (every module the per-file parse answer reaches; their emitted Rust; the emitted \
+             runtime; the locked registry packages; the build configuration; rustc)"
         );
         digest
     } else {
@@ -4199,7 +4193,6 @@ fn walk_reference_controls(binary: &Path, workspace: &Path) -> Result<(), String
 }
 
 const PARSE_COMPILER_ENTRY: &str = "src/v2/compiler/member_parse.dag";
-const PARSE_COMPILER_RUNTIME_CRATE: &str = "src/v1/stage0_runtime";
 
 fn feed_identity_file(hasher: &mut sha2::Sha256, rel: &str, bytes: &[u8]) {
     use sha2::Digest;
@@ -4226,59 +4219,6 @@ pub(super) fn dag_module_name_from_path(rel: &str) -> Option<String> {
         Some(p) => format!("{p}.{dotted}"),
         None => dotted,
     })
-}
-
-fn feed_runtime_crate(hasher: &mut sha2::Sha256, workspace: &Path) -> Result<(), String> {
-    let root = workspace.join(PARSE_COMPILER_RUNTIME_CRATE);
-    if !root.is_dir() {
-        return Err(format!(
-            "V2-NATIVE REFUSAL cause=IdentityUnknown: missing runtime crate {}",
-            root.display()
-        ));
-    }
-    let mut files = Vec::new();
-    let mut stack = vec![root.clone()];
-    while let Some(dir) = stack.pop() {
-        let entries = std::fs::read_dir(&dir).map_err(|e| {
-            format!(
-                "V2-NATIVE REFUSAL cause=IdentityUnknown: read {}: {e}",
-                dir.display()
-            )
-        })?;
-        for entry in entries {
-            let entry = entry.map_err(|e| {
-                format!(
-                    "V2-NATIVE REFUSAL cause=IdentityUnknown: read {}: {e}",
-                    dir.display()
-                )
-            })?;
-            let path = entry.path();
-            let name = entry.file_name();
-            if name == "target" || name == ".git" {
-                continue;
-            }
-            if path.is_dir() {
-                stack.push(path);
-            } else if path.is_file() {
-                files.push(path);
-            }
-        }
-    }
-    files.sort();
-    for path in files {
-        let rel = path
-            .strip_prefix(workspace)
-            .map(|p| p.to_string_lossy().replace('\\', "/"))
-            .unwrap_or_else(|_| path.display().to_string());
-        let bytes = std::fs::read(&path).map_err(|e| {
-            format!(
-                "V2-NATIVE REFUSAL cause=IdentityUnknown: read {}: {e}",
-                path.display()
-            )
-        })?;
-        feed_identity_file(hasher, &rel, &bytes);
-    }
-    Ok(())
 }
 
 /// Retain, in path order, the source bytes of every module the entry reaches, by the closure the
@@ -4314,50 +4254,59 @@ fn parse_compiler_sources(
     Ok(sources)
 }
 
-/// Hash the sources the entry of the per-file parse answer reaches and their emitted Rust, followed by
-/// the runtime crate and rustc identity.
-fn parse_compiler_identity_digest(
+/// The identity of the per-file parse answer this run emitted. The fresh build and the admitted
+/// product hit both call this.
+fn parse_compiler_identity(
     source_roots: &[String],
     workspace: &Path,
-    entry: &str,
-    emitted: Option<&super::EmittedWorkspace>,
+    emitted: &super::EmittedWorkspace,
+    rustc_identity: &str,
+) -> Result<String, String> {
+    let sources = parse_compiler_sources(workspace, source_roots, PARSE_COMPILER_ENTRY)?;
+    parse_compiler_identity_digest(&sources, emitted, rustc_identity)
+}
+
+/// Hash the sources and their emitted Rust, then what every emitted crate is built with, the build
+/// configuration and the rustc identity.
+fn parse_compiler_identity_digest(
+    sources: &std::collections::BTreeMap<String, Vec<u8>>,
+    emitted: &super::EmittedWorkspace,
     rustc_identity: &str,
 ) -> Result<String, String> {
     use sha2::Digest;
-    let sources = parse_compiler_sources(workspace, source_roots, entry)?;
+    let unknown = |cause: String| format!("V2-NATIVE REFUSAL cause=IdentityUnknown: {cause}");
     let mut hasher = sha2::Sha256::new();
-    for (rel, bytes) in &sources {
+    for (rel, bytes) in sources {
         feed_identity_file(&mut hasher, rel, bytes);
-        if let Some(emitted) = emitted {
-            let Some(module_name) = dag_module_name_from_path(rel) else {
-                return Err(format!(
-                    "V2-NATIVE REFUSAL cause=IdentityUnknown: {rel} is outside the source layout"
-                ));
-            };
-            let want = format!(
-                "{}.rs",
-                crate::gunbc_rust_emitted_edge::rust_module_emit_filename(module_name)
-            );
-            let Some(emitted_rel) = emitted
-                .files
-                .iter()
-                .find(|p| Path::new(p).file_name().is_some_and(|n| n == want.as_str()))
-            else {
-                return Err(format!(
-                    "V2-NATIVE REFUSAL cause=IdentityUnknown: no emitted Rust {want} for {rel}"
-                ));
-            };
-            let emitted_path = emitted.root.join(emitted_rel);
-            let emitted_bytes = std::fs::read(&emitted_path).map_err(|e| {
-                format!(
-                    "V2-NATIVE REFUSAL cause=IdentityUnknown: read {}: {e}",
-                    emitted_path.display()
-                )
-            })?;
-            feed_identity_file(&mut hasher, emitted_rel, &emitted_bytes);
-        }
+        let module_name = dag_module_name_from_path(rel)
+            .ok_or_else(|| unknown(format!("{rel} is outside the source layout")))?;
+        let want = format!(
+            "{}.rs",
+            crate::gunbc_rust_emitted_edge::rust_module_emit_filename(module_name)
+        );
+        let emitted_rel = emitted
+            .files
+            .iter()
+            .find(|p| Path::new(p).file_name().is_some_and(|n| n == want.as_str()))
+            .ok_or_else(|| unknown(format!("no emitted Rust {want} for {rel}")))?;
+        let emitted_path = emitted.root.join(emitted_rel);
+        let emitted_bytes = std::fs::read(&emitted_path)
+            .map_err(|e| unknown(format!("read {}: {e}", emitted_path.display())))?;
+        feed_identity_file(&mut hasher, emitted_rel, &emitted_bytes);
     }
-    feed_runtime_crate(&mut hasher, workspace)?;
+    for (rel, bytes) in
+        super::emitted_crate_workspace_host::emitted_build_inputs(emitted).map_err(unknown)?
+    {
+        feed_identity_file(&mut hasher, &rel, &bytes);
+    }
+    let build_configuration =
+        super::emitted_closure_compile_host::probe_build_configuration_for_key(&emitted.root)
+            .map_err(unknown)?;
+    feed_identity_file(
+        &mut hasher,
+        "build_configuration",
+        build_configuration.as_bytes(),
+    );
     feed_identity_file(&mut hasher, "rustc_identity", rustc_identity.as_bytes());
     Ok(format!("{:x}", hasher.finalize()))
 }
@@ -5472,18 +5421,52 @@ fn run_required_v2_native_inner(
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn write_identity_file(root: &Path, rel: &str, content: &str) {
+        let path = root.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, content).unwrap();
+    }
+
+    const IDENTITY_FIXTURE_RUNTIME: &str = "src/v1/v2-emitted-runtime";
+    const IDENTITY_FIXTURE_LOCK: &str = "version = 4\n\n[[package]]\nname = \"im\"\nversion = \"15.1.0\"\nsource = \"registry+x\"\nchecksum = \"aa\"\n\n[[package]]\nname = \"v2-emitted-u1\"\nversion = \"0.1.0\"\n";
+
+    fn identity_fixture_emission(root: &Path, modules: &[&str]) -> super::super::EmittedWorkspace {
+        let module_dir = "src/v1/stage0/src";
+        let mut files: Vec<(String, &str)> = modules
+            .iter()
+            .map(|m| (format!("{module_dir}/{m}.rs"), "pub fn f() {}\n"))
+            .collect();
+        files.push((format!("{module_dir}/v1_rt.rs"), "pub fn rt() {}\n"));
+        files.push((
+            format!("{IDENTITY_FIXTURE_RUNTIME}/Cargo.toml"),
+            "[dependencies]\nim = \"15.1\"\n",
+        ));
+        files.push((
+            format!("{IDENTITY_FIXTURE_RUNTIME}/src/lib.rs"),
+            "pub mod v1_rt;\n",
+        ));
+        files.push(("Cargo.toml".to_string(), "[workspace]\nmembers = []\n"));
+        files.push(("Cargo.lock".to_string(), IDENTITY_FIXTURE_LOCK));
+        for (rel, content) in &files {
+            write_identity_file(root, rel, content);
+        }
+        super::super::EmittedWorkspace {
+            root: root.to_path_buf(),
+            module_dir: root.join(module_dir),
+            modules: modules.iter().map(|m| m.to_string()).collect(),
+            crate_count: 2,
+            files: files.into_iter().map(|(rel, _)| rel).collect(),
+        }
+    }
+
     #[test]
     fn parse_compiler_identity_reads_every_reached_module_and_hashes_its_current_bytes() {
         let workspace = super::super::workspace_root();
         let relative = format!("target/native-parse-closure-{}", std::process::id());
         let dir = workspace.join(&relative);
-        std::fs::create_dir_all(&dir).unwrap();
-        let entry = format!("{relative}/entry.dag");
-        let file = |name: &str| format!("{relative}/{name}.dag");
-        let write = |name: &str, content: &str| {
-            std::fs::write(workspace.join(file(name)), content).unwrap();
-        };
-        let roots = [dir.display().to_string()];
+        let file = |name: &str| format!("dag/fx/native/{name}.dag");
+        let write = |name: &str, content: &str| write_identity_file(&dir, &file(name), content);
+        let entry = format!("{relative}/{}", file("entry"));
         write(
             "entry",
             "module fx.native.entry\nimport fx.native.imported { one }\n\
@@ -5505,16 +5488,33 @@ mod tests {
             "outside",
             "module fx.native.outside\nfn unused() -> Int { 4 }\n",
         );
-        let read = || parse_compiler_sources(&workspace, &roots, &entry).unwrap();
-        let digest =
-            || parse_compiler_identity_digest(&roots, &workspace, &entry, None, "rustc").unwrap();
-        let baseline = read();
+        let roots = [dir.join("dag").display().to_string()];
+        let emitted = identity_fixture_emission(
+            &dir.join("emitted"),
+            &[
+                "fx_native_entry",
+                "fx_native_imported",
+                "fx_native_named",
+                "fx_native_behind",
+            ],
+        );
+        let read = || -> std::collections::BTreeMap<String, Vec<u8>> {
+            parse_compiler_sources(&workspace, &roots, &entry)
+                .unwrap()
+                .into_iter()
+                .map(|(rel, bytes)| {
+                    let rel = rel.strip_prefix(&format!("{relative}/")).unwrap();
+                    (rel.to_string(), bytes)
+                })
+                .collect()
+        };
+        let digest = || parse_compiler_identity_digest(&read(), &emitted, "rustc").unwrap();
         let mut reached: Vec<_> = ["entry", "imported", "named", "behind"]
             .iter()
             .map(|name| file(name))
             .collect();
         reached.sort();
-        assert_eq!(baseline.keys().cloned().collect::<Vec<_>>(), reached);
+        assert_eq!(read().keys().cloned().collect::<Vec<_>>(), reached);
         let identity = digest();
         write(
             "outside",
@@ -5523,8 +5523,17 @@ mod tests {
         assert_eq!(digest(), identity);
         for (name, body) in [
             (
+                "entry",
+                "module fx.native.entry\nimport fx.native.imported { one }\n\
+                 fn use_both() -> Int { one() + fx.native.named.two() + 1 }\n",
+            ),
+            (
                 "imported",
                 "module fx.native.imported\nfn one() -> Int { 6 }\n",
+            ),
+            (
+                "named",
+                "module fx.native.named\nfn two() -> Int { fx.native.behind.three() + 1 }\n",
             ),
             (
                 "behind",
@@ -5536,7 +5545,8 @@ mod tests {
             assert_ne!(digest(), before, "{name} is not hashed");
         }
         write("alone", "module fx.native.alone\nfn eight() -> Int { 8 }\n");
-        let alone = parse_compiler_sources(&workspace, &roots, &file("alone")).unwrap_err();
+        let alone = format!("{relative}/{}", file("alone"));
+        let alone = parse_compiler_sources(&workspace, &roots, &alone).unwrap_err();
         assert!(alone.contains("reaches no other module"), "{alone}");
         write(
             "behind",
@@ -5544,6 +5554,68 @@ mod tests {
         );
         assert!(parse_compiler_sources(&workspace, &roots, &entry).is_err());
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn parse_compiler_identity_hashes_what_the_emitted_compiler_is_built_with() {
+        let base = std::env::temp_dir().join(format!("parse-identity-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let sources: std::collections::BTreeMap<String, Vec<u8>> =
+            [("dag/fx/a.dag".to_string(), b"module fx.a\n".to_vec())].into();
+        let emitted = identity_fixture_emission(&base.join("fresh/crate"), &["fx_a", "fx_b"]);
+        let digest = |e: &super::super::EmittedWorkspace| {
+            parse_compiler_identity_digest(&sources, e, "rustc 1")
+        };
+        let identity = digest(&emitted).unwrap();
+        let elsewhere = identity_fixture_emission(&base.join("served/crate"), &["fx_a", "fx_b"]);
+        assert_eq!(digest(&elsewhere).unwrap(), identity);
+        assert_ne!(
+            parse_compiler_identity_digest(&sources, &emitted, "rustc 2").unwrap(),
+            identity
+        );
+
+        let root = &emitted.root;
+        let runtime_manifest = format!("{IDENTITY_FIXTURE_RUNTIME}/Cargo.toml");
+        let runtime_root = format!("{IDENTITY_FIXTURE_RUNTIME}/src/lib.rs");
+        let locked = IDENTITY_FIXTURE_LOCK.replace("checksum = \"aa\"", "checksum = \"bb\"");
+        let members = IDENTITY_FIXTURE_LOCK.replace("v2-emitted-u1", "v2-emitted-u2");
+        for (rel, content, moves) in [
+            ("src/v1/stage0/src/fx_a.rs", "pub fn g() {}\n", true),
+            ("src/v1/stage0/src/v1_rt.rs", "pub fn other() {}\n", true),
+            (
+                runtime_manifest.as_str(),
+                "[dependencies]\nim = \"16\"\n",
+                true,
+            ),
+            (runtime_root.as_str(), "pub mod other;\n", true),
+            ("Cargo.lock", locked.as_str(), true),
+            ("Cargo.lock", members.as_str(), false),
+            (
+                "Cargo.toml",
+                "[workspace]\nmembers = [\"src/v1/v2-emitted-u2\"]\n",
+                false,
+            ),
+            ("src/v1/stage0/src/fx_b.rs", "pub fn g() {}\n", false),
+        ] {
+            let was = std::fs::read_to_string(root.join(rel)).unwrap();
+            write_identity_file(root, rel, content);
+            assert_eq!(digest(&emitted).unwrap() != identity, moves, "{rel}");
+            std::fs::remove_file(root.join(rel)).unwrap();
+            assert_eq!(
+                digest(&emitted).is_err(),
+                moves || rel == "Cargo.lock",
+                "{rel} absent"
+            );
+            write_identity_file(root, rel, &was);
+        }
+        assert_eq!(digest(&emitted).unwrap(), identity);
+        write_identity_file(
+            &base.join("fresh"),
+            ".cargo/config.toml",
+            "[profile.release]\nopt-level = 0\n",
+        );
+        assert_ne!(digest(&emitted).unwrap(), identity);
+        std::fs::remove_dir_all(base).unwrap();
     }
 
     #[test]
@@ -7130,14 +7202,8 @@ mod native_served_fixture {
             super::super::emitted_closure_compile_host::resolve_local_compiler(&workspace)
                 .expect("seed compiler");
         let expected_parse_identity = if entry == V2_NATIVE_CLI_ENTRY {
-            parse_compiler_identity_digest(
-                roots,
-                &workspace,
-                PARSE_COMPILER_ENTRY,
-                Some(&emitted),
-                &rustc_identity,
-            )
-            .expect("seed parse identity")
+            parse_compiler_identity(roots, &workspace, &emitted, &rustc_identity)
+                .expect("seed parse identity")
         } else {
             String::new()
         };
