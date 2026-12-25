@@ -20367,8 +20367,20 @@ fn is_std_optional(
     if type_name != "Optional" || !matches!(variant_name, "Present" | "Absent") {
         return Ok(false);
     }
-    if let Some((_, leaf, _)) = place.declaration(ctx) {
-        return Ok(leaf != "Optional");
+    if let Some((module, leaf, item)) = place.declaration(ctx) {
+        let declares_arm = item
+            .children
+            .iter()
+            .any(|arm| crate::v1_std_core::authored_name_at(ctx.si(), arm.clone()) == variant_name);
+        if leaf != "Optional" || !declares_arm {
+            return Ok(true);
+        }
+        if place.is_optional() {
+            return Err(format!(
+                "`Optional::{variant_name}` may be the optional layer of this place or a value of {module}.Optional"
+            ));
+        }
+        return Ok(false);
     }
     let foreign: Vec<String> = wire_candidates_with_arm(type_name, variant_name, ctx)
         .into_iter()
@@ -20476,9 +20488,9 @@ pub fn value_to_wire_json_at(
             // `Option`). Routing it through the coproduct policy emitted `{"_variant":"Present",
             // "value":...}`, which Google's IAM setIamPolicy refuses at policy.bindings[].condition.
             v1_interpreter::Value::Variant {
-                type_name,
                 variant_name,
                 fields,
+                ..
             } if is_optional => match wire_resolve_sym(ctx, *variant_name).as_str() {
                 "Absent" => Ok(serde_json::Value::Null),
                 "Present" => match fields
@@ -23585,6 +23597,8 @@ mod declared_wire_form_tests {
                 "w_tagged_colliding",
                 "w_record_colliding",
                 "w_twin",
+                "w_choice_absent",
+                "w_choice_found",
                 "w_own_optional",
             ],
             ExecutionMode::Hermetic,
@@ -23593,6 +23607,15 @@ mod declared_wire_form_tests {
         )
         .expect("the declared-wire probe fixture resolves and typechecks");
         ctx
+    }
+
+    fn sent_at(function: &str, type_name: &str) -> serde_json::Value {
+        let ctx = probe_ctx();
+        let value = crate::cli_run::run_named_function(&ctx, function, &[]).expect("runs");
+        let written = format!("test.fixture.declared_wire_encoding_probe.{type_name}");
+        let candidates = crate::v1_interpreter::wire_type_candidates(&ctx, &written);
+        let place = crate::v1_interpreter::WirePlace::at_declaration(&candidates[0].1);
+        super::value_to_wire_json_at(&value, &ctx, place).expect("serializes")
     }
 
     fn sent(fn_name: &str) -> serde_json::Value {
@@ -23623,6 +23646,19 @@ mod declared_wire_form_tests {
         let value = crate::cli_run::run_named_function(&ctx, "w_twin", &[]).expect("runs");
         let err = super::value_to_wire_json(&value, &ctx).expect_err("two owners");
         assert!(err.contains("more than one module"), "{err}");
+    }
+
+    // `choice: foreign.Optional?`: the absent layer is omitted, the present one sends the payload.
+    #[test]
+    fn an_optional_value_of_a_type_named_optional_keeps_both_layers() {
+        assert_eq!(
+            sent_at("w_choice_absent", "ChoiceShape"),
+            serde_json::json!({})
+        );
+        assert_eq!(
+            sent_at("w_choice_found", "ChoiceShape"),
+            serde_json::json!({ "choice": "found" })
+        );
     }
 
     #[test]

@@ -16840,10 +16840,12 @@ pub(crate) fn unowned_field_wire_key(
 /// Values gain no label for this, so their printed form and portable digest do not change.
 #[derive(Clone)]
 pub enum WirePlace {
-    /// `shape` writes the fields, arms or type arguments; `reference` is the type as written there.
+    /// `shape` writes the fields, arms or type arguments; `reference` is the type as written there;
+    /// `optional` whether that is `T?`, also where resolution dropped the wrapper node.
     Declared {
         shape: Rc<Node>,
         reference: Rc<Node>,
+        optional: bool,
     },
     Undeclared,
 }
@@ -16906,13 +16908,26 @@ impl WirePlace {
         WirePlace::Declared {
             shape: item.clone(),
             reference: item.clone(),
+            optional: false,
         }
     }
 
     /// The place an expression occupies: the type checking gave it.
     pub(crate) fn at_expr(node: &Rc<Node>, ctx: &InterpContext) -> Self {
         match node.inferred.as_deref() {
-            Some(InferredNode::Resolved { node: ty }) => WirePlace::at_type(ty, ctx),
+            Some(InferredNode::Resolved { node: ty }) => match WirePlace::at_type(ty, ctx) {
+                WirePlace::Declared {
+                    shape,
+                    reference,
+                    optional,
+                } => WirePlace::Declared {
+                    shape,
+                    reference,
+                    optional: optional
+                        || node.return_cardinality == crate::v1_std_core::Cardinality::CardOptional,
+                },
+                undeclared => undeclared,
+            },
             _ => WirePlace::Undeclared,
         }
     }
@@ -16921,6 +16936,7 @@ impl WirePlace {
         WirePlace::Declared {
             shape: wire_type_shape(ty, ctx),
             reference: ty.clone(),
+            optional: ty.return_cardinality == crate::v1_std_core::Cardinality::CardOptional,
         }
     }
 
@@ -16945,6 +16961,10 @@ impl WirePlace {
         }
     }
 
+    pub(crate) fn is_optional(&self) -> bool {
+        matches!(self, WirePlace::Declared { optional: true, .. })
+    }
+
     /// The payload's place when this place declares `T?`.
     pub(crate) fn optional_payload(&self, ctx: &InterpContext) -> Option<WirePlace> {
         (self.container(ctx) == Some("Optional")).then(|| self.argument(false, ctx))
@@ -16965,7 +16985,10 @@ impl WirePlace {
 
     /// The declaration this place denotes, by module and name.
     pub(crate) fn declaration(&self, ctx: &InterpContext) -> Option<(String, String, Rc<Node>)> {
-        let WirePlace::Declared { shape, reference } = self else {
+        let WirePlace::Declared {
+            shape, reference, ..
+        } = self
+        else {
             return None;
         };
         [shape, reference].into_iter().find_map(|ty| {
