@@ -1,0 +1,375 @@
+module test.claim.np903_r7_check
+
+import test.claim.bare_primitive_head_witness
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn r7_reason(subject_src: String, peers: std.types.List<v2.compiler.source_authority.DagSourceReadWitness>) -> v2.std.node.Symbol {
+  match v2.test.claim.body_let_annotation.bla_assemble_with_peers(p_src: subject_src, peers: peers) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d)
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => ^accepted
+  }
+}
+
+test fn r7_roster_concat_admits() -> Bool {
+  r7_reason(subject_src: test.claim.bare_primitive_head_witness.bph_subject_plain, peers: test.claim.bare_primitive_head_witness.bph_peers(contract_src: test.claim.bare_primitive_head_witness.bph_algebra_with_roster_rows)) == ^accepted
+}
+
+test fn r7_roster_count_admits() -> Bool {
+  r7_reason(subject_src: test.claim.bare_primitive_head_witness.bph_subject_count_stmt, peers: test.claim.bare_primitive_head_witness.bph_peers(contract_src: test.claim.bare_primitive_head_witness.bph_algebra_with_roster_rows)) == ^accepted
+}
+
+test fn r7_generic_row_admits() -> Bool {
+  r7_reason(subject_src: test.claim.bare_primitive_head_witness.bph_subject_plain, peers: test.claim.bare_primitive_head_witness.bph_peers(contract_src: test.claim.bare_primitive_head_witness.bph_algebra_with_generic_roster_row)) == ^accepted
+}
+
+test fn r7_record_default_concat_admits() -> Bool {
+  r7_reason(subject_src: test.claim.bare_primitive_head_witness.bph_subject_record_default_concat, peers: test.claim.bare_primitive_head_witness.bph_peers(contract_src: test.claim.bare_primitive_head_witness.bph_algebra_with_roster_rows)) == ^accepted
+}
+
+test fn r7_param_default_concat_admits() -> Bool {
+  r7_reason(subject_src: test.claim.bare_primitive_head_witness.bph_subject_param_default_concat, peers: test.claim.bare_primitive_head_witness.bph_peers(contract_src: test.claim.bare_primitive_head_witness.bph_algebra_with_roster_rows)) == ^accepted
+}
+
+test fn r7_alias_row_still_refuses() -> Bool {
+  r7_reason(subject_src: test.claim.bare_primitive_head_witness.bph_subject_plain, peers: test.claim.bare_primitive_head_witness.bph_peers(contract_src: test.claim.bare_primitive_head_witness.bph_algebra_concat_row_is_alias)) == ^resolve_reason_unbound_symbol
+}
+
+test fn r7_no_row_still_refuses() -> Bool {
+  r7_reason(subject_src: test.claim.bare_primitive_head_witness.bph_subject_plain, peers: test.claim.bare_primitive_head_witness.bph_peers(contract_src: test.claim.bare_primitive_head_witness.bph_algebra_without_roster_rows)) == ^resolve_reason_unbound_symbol
+}
+
+test fn r7_probe_reason_not_unbound() -> Bool {
+  r7_reason(subject_src: test.claim.bare_primitive_head_witness.bph_subject_plain, peers: test.claim.bare_primitive_head_witness.bph_peers(contract_src: test.claim.bare_primitive_head_witness.bph_algebra_with_roster_rows)) != ^resolve_reason_unbound_symbol
+}
+
+test fn r7_probe_reason_not_row_disagree() -> Bool {
+  r7_reason(subject_src: test.claim.bare_primitive_head_witness.bph_subject_plain, peers: test.claim.bare_primitive_head_witness.bph_peers(contract_src: test.claim.bare_primitive_head_witness.bph_algebra_with_roster_rows)) != ^resolve_reason_primitive_row_name_disagrees
+}
+
+test fn r7_probe_reason_not_analyze() -> Bool {
+  r7_reason(subject_src: test.claim.bare_primitive_head_witness.bph_subject_plain, peers: test.claim.bare_primitive_head_witness.bph_peers(contract_src: test.claim.bare_primitive_head_witness.bph_algebra_with_roster_rows)) == ^accepted
+}
+
+data r7_shape_src: String = "module std.algebra\n\nfn collection_concat_shape() -> Int {\n  0\n}\n\nfn collection_count_shape() -> Int {\n  0\n}\n"
+
+data r7_shape_generic_src: String = "module std.algebra\n\nfn collection_concat_shape<T>(x: T) -> T {\n  x\n}\n"
+
+data r7_data_fn_typed_src: String = "module std.algebra\n\nfn other_shape() -> Int {\n  0\n}\n\ndata collection_concat_shape: fn(Int) -> Int = fn(x) { x }\n"
+
+fn r7_normalized(text: String, file: v2.std.node.Symbol) -> v2.std.diagnostic.Outcome<v2.compiler.normalized_tree.NormalizedTree> {
+  let lm = v2.extdeps.languages.dag.dag_language_model()
+  match v2.compiler.tokenize.tokenize_prepared(text: text, file: file, prepared: v2.compiler.program_assembly.dag_prepared_lex()) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+    v2.std.diagnostic.Accepted { value: ts, diagnostics: _ } =>
+      match v2.compiler.parse.parse_module(tokens: ts, grammar: lm.grammar) {
+        v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+        v2.std.diagnostic.Accepted { value: a, diagnostics: _ } => v2.compiler.normalize.normalize(parse_tree: a.tree)
+      }
+  }
+}
+
+fn r7_child_target(src: String, name: v2.std.node.Symbol) -> v2.std.node.Node? {
+  match r7_normalized(text: src, file: ^np903_r7_probe) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: t, diagnostics: _ } =>
+      match v2.std.node_query.named_child_lookup(root: t.root, name: name) {
+        v2.std.node_query.NamedChildFound { target: tgt } => std.optional.optional_present(value: tgt)
+        v2.std.node_query.NamedChildMissing => std.optional.optional_absent()
+        v2.std.node_query.NamedChildAmbiguous => std.optional.optional_absent()
+      }
+  }
+}
+
+test fn r7_n_shape_fn_is_fn_decl() -> Bool {
+  match r7_child_target(src: r7_shape_src, name: ^collection_concat_shape) {
+    std.optional.Present { value: tgt } => v2.extdeps.languages.dag.dag_node_is_fn_decl(node: tgt)
+    std.optional.Absent => false
+  }
+}
+
+test fn r7_n_shape_fn_subtree_finds_fn_decl() -> Bool {
+  match r7_child_target(src: r7_shape_src, name: ^collection_concat_shape) {
+    std.optional.Present { value: tgt } =>
+      match v2.extdeps.languages.dag.parse_subtree_locate_production(root: tgt, emitted: ^dag_surface_fn_decl) {
+        std.optional.Present { value: _ } => true
+        std.optional.Absent => false
+      }
+    std.optional.Absent => false
+  }
+}
+
+test fn r7_n_generic_fn_is_fn_decl() -> Bool {
+  match r7_child_target(src: r7_shape_generic_src, name: ^collection_concat_shape) {
+    std.optional.Present { value: tgt } =>
+      v2.extdeps.languages.dag.dag_node_is_fn_decl(node: tgt)
+        || match v2.extdeps.languages.dag.parse_subtree_locate_production(root: tgt, emitted: ^dag_surface_fn_decl) {
+            std.optional.Present { value: _ } => true
+            std.optional.Absent => false
+          }
+    std.optional.Absent => false
+  }
+}
+
+test fn r7_n_data_fn_typed_not_found() -> Bool {
+  match r7_child_target(src: r7_data_fn_typed_src, name: ^collection_concat_shape) {
+    std.optional.Present { value: tgt } =>
+      match v2.extdeps.languages.dag.parse_subtree_locate_production(root: tgt, emitted: ^dag_surface_fn_decl) {
+        std.optional.Absent => true
+        std.optional.Present { value: _ } => false
+      }
+    std.optional.Absent => false
+  }
+}
+
+fn r7_connective_text(n: v2.std.node.Node) -> String {
+  match n.kind {
+    v2.std.node.TypeNode { connective: c } =>
+      match c {
+        v2.std.node.Atom { identity: id } => "atom:" + v2.std.node.symbol_lexeme(sym: id)
+        v2.std.node.Conj => "conj"
+        v2.std.node.Disj => "disj"
+        v2.std.node.Arrow => "arrow"
+        v2.std.node.Instantiation => "inst"
+      }
+    v2.std.node.ComputationNode { behavior: _ } => "comp"
+  }
+}
+
+fn r7_edge_text(e: v2.std.node.Edge) -> String {
+  let lbl = match e.label {
+    v2.std.node.Authored { name: nm } => "auth:" + v2.std.node.symbol_lexeme(sym: nm)
+    v2.std.node.StructuralLabel { label: lb } => "struct:" + v2.std.node.symbol_lexeme(sym: lb)
+    v2.std.node.Positional => "pos"
+  }
+  let emitted = match v2.std.grammar.parse_production_emitted_identity_optional(node: e.target) {
+    std.optional.Present { value: id } => "@" + v2.std.node.symbol_lexeme(sym: id)
+    std.optional.Absent => ""
+  }
+  lbl + "->" + r7_connective_text(n: e.target) + emitted + "\n"
+}
+
+fn r7_dump_edges(edges: std.types.List<v2.std.node.Edge>) -> String {
+  std.algebra.fold_list(xs: edges, empty: "", cons: fn(acc, e) { acc + r7_edge_text(e: e) })
+}
+
+fn r7_dump_root() -> std.process.ProcessExit {
+  match r7_normalized(text: r7_shape_src, file: ^np903_r7_probe) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.process.exit_failure(reason: "DUMP parse refused")
+    v2.std.diagnostic.Accepted { value: t, diagnostics: _ } =>
+      std.process.exit_failure(reason: "DUMP-ROOT " + r7_connective_text(n: t.root) + "\n" + r7_dump_edges(edges: t.root.children))
+  }
+}
+
+fn r7_dump_shape_target() -> std.process.ProcessExit {
+  match r7_normalized(text: r7_shape_src, file: ^np903_r7_probe) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.process.exit_failure(reason: "DUMP parse refused")
+    v2.std.diagnostic.Accepted { value: t, diagnostics: _ } =>
+      match v2.std.node_query.named_child_lookup(root: t.root, name: ^collection_concat_shape) {
+        v2.std.node_query.NamedChildFound { target: tgt } =>
+          std.process.exit_failure(reason: "DUMP-TGT " + r7_connective_text(n: tgt) + "\n" + r7_dump_edges(edges: tgt.children))
+        v2.std.node_query.NamedChildMissing => std.process.exit_failure(reason: "DUMP-TGT child-missing")
+        v2.std.node_query.NamedChildAmbiguous => std.process.exit_failure(reason: "DUMP-TGT child-ambiguous")
+      }
+  }
+}
+
+fn r7_member_target(t: v2.compiler.normalized_tree.NormalizedTree, name: v2.std.node.Symbol) -> v2.std.node.Node? {
+  match v2.extdeps.languages.dag.namespace_graft_spine_body_optional(node: t.root) {
+    std.optional.Present { value: body } => r7_find_edge(edges: body.children, name: name)
+    std.optional.Absent => r7_find_edge(edges: t.root.children, name: name)
+  }
+}
+
+fn r7_find_edge(edges: std.types.List<v2.std.node.Edge>, name: v2.std.node.Symbol) -> v2.std.node.Node? {
+  match edges {
+    std.algebra.Cons { head: e, tail: rest } =>
+      match e.label {
+        v2.std.node.Authored { name: nm } =>
+          if nm == name {
+            std.optional.optional_present(value: e.target)
+          } else {
+            r7_find_edge(edges: rest, name: name)
+          }
+        v2.std.node.StructuralLabel { label: _ } => r7_find_edge(edges: rest, name: name)
+        v2.std.node.Positional => r7_find_edge(edges: rest, name: name)
+      }
+    std.algebra.Empty => std.optional.optional_absent()
+  }
+}
+
+fn r7_dump_target_of(src: String, name: v2.std.node.Symbol, tag: String) -> std.process.ProcessExit {
+  match r7_normalized(text: src, file: ^np903_r7_probe) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.process.exit_failure(reason: tag + " parse refused")
+    v2.std.diagnostic.Accepted { value: t, diagnostics: _ } =>
+      match r7_member_target(t: t, name: name) {
+        std.optional.Present { value: tgt } =>
+          std.process.exit_failure(reason: tag + " " + r7_connective_text(n: tgt) + "\n" + r7_dump_edges(edges: tgt.children))
+        std.optional.Absent => std.process.exit_failure(reason: tag + " child-missing")
+      }
+  }
+}
+
+fn r7_dump_data_target() -> std.process.ProcessExit {
+  r7_dump_target_of(src: r7_data_fn_typed_src, name: ^collection_concat_shape, tag: "DUMP-DATA")
+}
+
+fn r7_dump_generic_target() -> std.process.ProcessExit {
+  r7_dump_target_of(src: r7_shape_generic_src, name: ^collection_concat_shape, tag: "DUMP-GEN")
+}
+
+data r7_service_src: String = "module std.algebra\n\nfn collection_count_shape() -> Int {\n  0\n}\n\nservice Probe {\n  operation collection_concat_shape {\n    input {}\n    output { stdout: String from \"stdout\" }\n    transport shell { argv: [\"true\"] }\n  }\n}\n"
+
+fn r7_body_verdict(t: v2.std.node.Node) -> String {
+  match v2.std.node_query.find_arrow_body_child(root: t) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => "BODY-ACCEPTED"
+    v2.std.diagnostic.Rejected { diagnostics: _ } => "BODY-REJECTED"
+  }
+}
+
+fn r7_dump_data_body() -> std.process.ProcessExit {
+  match r7_normalized(text: r7_data_fn_typed_src, file: ^np903_r7_probe) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.process.exit_failure(reason: "E parse refused")
+    v2.std.diagnostic.Accepted { value: t, diagnostics: _ } =>
+      match r7_member_target(t: t, name: ^collection_concat_shape) {
+        std.optional.Present { value: tgt } =>
+          std.process.exit_failure(reason: "E data-target " + r7_connective_text(n: tgt) + " " + r7_body_verdict(t: tgt) + "\n" + r7_dump_edges(edges: tgt.children))
+        std.optional.Absent => std.process.exit_failure(reason: "E child-missing")
+      }
+  }
+}
+
+fn r7_dump_service_probe() -> std.process.ProcessExit {
+  match r7_normalized(text: r7_service_src, file: ^np903_r7_probe) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.process.exit_failure(reason: "S parse refused")
+    v2.std.diagnostic.Accepted { value: t, diagnostics: _ } =>
+      match r7_member_target(t: t, name: ^Probe) {
+        std.optional.Present { value: tgt } =>
+          std.process.exit_failure(reason: "S svc-target " + r7_connective_text(n: tgt) + " " + r7_body_verdict(t: tgt) + "\n" + r7_dump_edges(edges: tgt.children))
+        std.optional.Absent => std.process.exit_failure(reason: "S child-missing")
+      }
+  }
+}
+
+fn r7_dump_bodies() -> std.process.ProcessExit {
+  match r7_normalized(text: r7_shape_src, file: ^np903_r7_probe) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.process.exit_failure(reason: "B parse refused")
+    v2.std.diagnostic.Accepted { value: t, diagnostics: _ } =>
+      match r7_member_target(t: t, name: ^collection_concat_shape) {
+        std.optional.Present { value: tgt } =>
+          match v2.std.node_query.find_arrow_body_child(root: tgt) {
+            v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => std.process.exit_failure(reason: "B fn-body-child ACCEPTED")
+            v2.std.diagnostic.Rejected { diagnostics: _ } => std.process.exit_failure(reason: "B fn-body-child REJECTED")
+          }
+        std.optional.Absent => std.process.exit_failure(reason: "B child-missing")
+      }
+  }
+}
+
+fn r7_tree_text(n: v2.std.node.Node, depth: Int) -> String {
+  if depth > 5 {
+    "..."
+  } else {
+    let pad = if depth > 0 { r7_pad(depth: depth) } else { "" }
+    pad + r7_connective_text(n: n) + "\n" + r7_tree_children(n: n, depth: depth)
+  }
+}
+
+fn r7_pad(depth: Int) -> String {
+  if depth > 0 {
+    "  " + r7_pad(depth: depth - 1)
+  } else {
+    ""
+  }
+}
+
+fn r7_tree_children(n: v2.std.node.Node, depth: Int) -> String {
+  std.algebra.fold_list(xs: n.children, empty: "", cons: fn(acc, e) {
+    let lbl = match e.label {
+      v2.std.node.Authored { name: nm } => "auth:" + v2.std.node.symbol_lexeme(sym: nm)
+      v2.std.node.StructuralLabel { label: lb } => "struct:" + v2.std.node.symbol_lexeme(sym: lb)
+      v2.std.node.Positional => "pos"
+    }
+    acc + "  " + lbl + " => " + r7_tree_text(n: e.target, depth: depth + 1)
+  })
+}
+
+fn r7_dump_tree() -> std.process.ProcessExit {
+  match r7_normalized(text: r7_shape_src, file: ^np903_r7_probe) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.process.exit_failure(reason: "T parse refused")
+    v2.std.diagnostic.Accepted { value: t, diagnostics: _ } =>
+      std.process.exit_failure(reason: "T-TREE\n" + r7_tree_text(n: t.root, depth: 0))
+  }
+}
+
+fn r7_dump_data_tree() -> std.process.ProcessExit {
+  match r7_normalized(text: r7_data_fn_typed_src, file: ^np903_r7_probe) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.process.exit_failure(reason: "U parse refused")
+    v2.std.diagnostic.Accepted { value: t, diagnostics: _ } =>
+      std.process.exit_failure(reason: "U-TREE\n" + r7_tree_text(n: t.root, depth: 0))
+  }
+}
+
+fn r7_dump_captured() -> std.process.ProcessExit {
+  match r7_normalized(text: r7_shape_src, file: ^np903_r7_probe) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.process.exit_failure(reason: "C parse refused")
+    v2.std.diagnostic.Accepted { value: t, diagnostics: _ } =>
+      match v2.std.node_query.named_child_lookup(root: t.root, name: ^grammar_production_captured_node_projection) {
+        v2.std.node_query.NamedChildFound { target: body } =>
+          std.process.exit_failure(reason: "C-CAP " + r7_connective_text(n: body) + "\n" + r7_dump_edges(edges: body.children))
+        v2.std.node_query.NamedChildMissing => std.process.exit_failure(reason: "C cap-missing")
+        v2.std.node_query.NamedChildAmbiguous => std.process.exit_failure(reason: "C cap-ambiguous")
+      }
+  }
+}
+
+fn r7_dump_data_bodies() -> std.process.ProcessExit {
+  match r7_normalized(text: r7_data_fn_typed_src, file: ^np903_r7_probe) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.process.exit_failure(reason: "D parse refused")
+    v2.std.diagnostic.Accepted { value: t, diagnostics: _ } =>
+      match r7_member_target(t: t, name: ^collection_concat_shape) {
+        std.optional.Present { value: tgt } =>
+          match v2.std.node_query.find_arrow_body_child(root: tgt) {
+            v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => std.process.exit_failure(reason: "D data-body-child ACCEPTED")
+            v2.std.diagnostic.Rejected { diagnostics: _ } => std.process.exit_failure(reason: "D data-body-child REJECTED")
+          }
+        std.optional.Absent => std.process.exit_failure(reason: "D child-missing")
+      }
+  }
+}
+
+fn r7_reason_of(contract: String) -> String {
+  match v2.test.claim.body_let_annotation.bla_assemble_with_peers(
+    p_src: "module p\n\nfn join(a: String, b: String) -> String {\n  concat(a, b)\n}\n",
+    peers: [ test.claim.bare_primitive_head_witness.bph_contract_peer(contract_src: contract) ]
+  ) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => "rejected:" + v2.std.node.symbol_lexeme(sym: v2.std.diagnostic.diagnostics_fatal_reason(d: d))
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => "accepted"
+  }
+}
+
+fn r7_dump_row_rows() -> std.process.ProcessExit {
+  std.process.exit_failure(reason: "RR data=" + r7_reason_of(contract: test.claim.bare_primitive_head_witness.bph_algebra_concat_row_is_data_fn_typed) + " svc=" + r7_reason_of(contract: test.claim.bare_primitive_head_witness.bph_algebra_concat_row_with_service_op))
+}
+
+data r7_svc_no_rows: String = "module std.algebra\n\nfn collection_count_shape() -> Int {\n  0\n}\n\nfn concat_impl(x: Int) -> Int {\n  x\n}\n\ndata collection_concat_shape: fn(Int) -> Int = concat_impl\n"
+
+data r7_svc_other_name: String = "module std.algebra\n\nfn other_shape() -> Int {\n  0\n}\n\nservice Probe {\n  operation probe_op {\n    input {}\n    output { stdout: String from \"stdout\" }\n    transport shell { argv: [\"true\"] }\n  }\n}\n"
+
+data r7_subject_tslot: String = "module p\n\nfn f(x: concat) -> Int {\n  0\n}\n"
+
+data r7_subject_plain2: String = "module p\n\nfn join(a: String, b: String) -> String {\n  concat(a, b)\n}\n"
+
+fn r7_reason2(p_src: String, contract: String) -> String {
+  match v2.test.claim.body_let_annotation.bla_assemble_with_peers(
+    p_src: p_src,
+    peers: [ test.claim.bare_primitive_head_witness.bph_contract_peer(contract_src: contract) ]
+  ) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => "rejected:" + v2.std.node.symbol_lexeme(sym: v2.std.diagnostic.diagnostics_fatal_reason(d: d))
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => "accepted"
+  }
+}
+
+fn r7_dump_svc_probes() -> std.process.ProcessExit {
+  std.process.exit_failure(reason: "SP1 plain+data-rowname=" + r7_reason2(p_src: r7_subject_plain2, contract: r7_svc_no_rows) + " SP2 tslot+svc=" + r7_reason2(p_src: r7_subject_tslot, contract: r7_service_src) + " SP3 plain+svc-rowname=" + r7_reason2(p_src: r7_subject_plain2, contract: r7_service_src))
+}
