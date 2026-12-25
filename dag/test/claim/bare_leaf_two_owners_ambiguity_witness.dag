@@ -1,0 +1,20 @@
+module test.claim.bare_leaf_two_owners_ambiguity_witness
+
+
+data owner_a_source: String = "module qai.owner_a\n\ntype BitWidth {\n  n: Int\n}\n"
+data owner_b_source: String = "module qai.owner_b\n\ntype BitWidth {\n  m: Int\n}\n"
+data bare_leaf_entry_source: String = "module qai.entry\n\nfn takes_both(bits: qai.owner_a.BitWidth, other: BitWidth, loaded: qai.owner_b.BitWidth) -> Bool { true }\n"
+
+fn bare_leaf_manifest() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+    [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("qai/entry.dag", bare_leaf_entry_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("qai/owner_a.dag", owner_a_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("qai/owner_b.dag", owner_b_source),
+    ],
+    "qai/entry.dag"
+  )
+}
+
+test data a_bare_leaf_with_two_owners_in_the_closure_refuses_as_ambiguous: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(bare_leaf_manifest(), "src/qai_entry.rs", [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "AmbiguousReference", subject: "BitWidth")])
