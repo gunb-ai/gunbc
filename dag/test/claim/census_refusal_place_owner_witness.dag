@@ -373,9 +373,32 @@ fn cpo_evidence_names_file(
   file: v2.compiler.source_authority.ModuleFileRef
 ) -> Bool {
   match evidence {
-    v2.compiler.source_root_eval.CensusRefusalMemberFile { file: f } => f == file
+    v2.compiler.source_root_eval.CensusRefusalMemberFile { file: f } => cpo_file_is(f: f, want: file)
     _ => false
   }
+}
+
+fn cpo_evidence_is_unlocated(evidence: v2.compiler.source_root_eval.CensusObligationRefusalEvidence) -> Bool {
+  match evidence {
+    v2.compiler.source_root_eval.CensusRefusalUnlocated => true
+    _ => false
+  }
+}
+
+fn cpo_file_is(f: v2.compiler.source_authority.ModuleFileRef, want: v2.compiler.source_authority.ModuleFileRef) -> Bool {
+  let same_tree = match f.tree {
+    v2.std.cross_tree.import_model.V2Tree =>
+      match want.tree {
+        v2.std.cross_tree.import_model.V2Tree => true
+        v2.std.cross_tree.import_model.DagTree => false
+      }
+    v2.std.cross_tree.import_model.DagTree =>
+      match want.tree {
+        v2.std.cross_tree.import_model.V2Tree => false
+        v2.std.cross_tree.import_model.DagTree => true
+      }
+  }
+  same_tree && f.relative_path == want.relative_path
 }
 
 fn cpo_outcome_answers_without_a_file(
@@ -386,7 +409,7 @@ fn cpo_outcome_answers_without_a_file(
     std.optional.Present { value: found } =>
       match found {
         v2.compiler.source_root_eval.CensusObligationRefused { reason: _, at: at, evidence: evidence, occurrence: _ } =>
-          cpo_is_whole_file(at: at) && evidence == v2.compiler.source_root_eval.CensusRefusalUnlocated
+          cpo_is_whole_file(at: at) && cpo_evidence_is_unlocated(evidence: evidence)
         _ => false
       }
   }
