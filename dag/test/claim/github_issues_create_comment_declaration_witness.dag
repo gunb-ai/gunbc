@@ -1,0 +1,32 @@
+module test.claim.github_issues_create_comment_declaration_witness
+
+
+data claim_subject: String = "the CreateComment operation of github.Issues is declared exactly once, and its declared transport path is the issue comments collection: the repositories issues path carrying the issue_number placeholder"
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+data issues_dag_relative_path: String = "dag/extdeps/github/issues.dag"
+
+fn issues_dag_text() -> String {
+  let toplevel = extdeps.git.inspect.git.Inspect.Toplevel()
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(
+    path: concat(toplevel.path as String, concat("/", issues_dag_relative_path))
+  )
+  if read.success { read.content } else { "" }
+}
+
+test fn create_comment_is_declared_once_posting_to_the_issue_comments_path() -> Bool {
+  let text = issues_dag_text()
+  let lines = split(s: text, delimiter: "\n")
+  let declared_once = count(lines, l => contains(l, "operation CreateComment {")) == 1
+  let comments_paths = filter(lines, l => contains(l, "path:") && contains(l, "/comments"))
+  let path_is_the_issue_comments_collection = count(
+    comments_paths,
+    p => contains(p, "/repos/")
+      && contains(p, "/issues/")
+      && contains(p, "issue_number")
+      && contains(p, "/comments")
+  ) == 1
+  let posts_declared = count(lines, l => contains(l, "method: extdeps.ietf.http_semantics.POST,")) > 0
+  declared_once && path_is_the_issue_comments_collection && posts_declared
+}
