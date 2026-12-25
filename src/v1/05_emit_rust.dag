@@ -17511,10 +17511,7 @@ fn emit_data_def(name: String, type_node: v1.std.core.Node, value: v1.std.core.N
     render_rust_type(n: render_type_node, shared_types: shared_types, source_indices: scope.type_env.source_indices, emit_info: v1.compiler.infer_emit_info.emit_info_with_fn_type_context(emit_info: v1.compiler.infer_emit_info.empty_emit_graph_info(), generic_param_names: [], env: scope.type_env))
   }
   let raw_ty_str = if preserves_declared_brand || data_def_annotation_is_named_refinement(annotation: annotation_type_node, source_indices: scope.type_env.source_indices) {
-    match external_type_owner(n: annotation_type_node, leaf: raw_ty_str, env: scope.type_env) {
-      Present { value: m } => concat("crate::", gunbc.rust_emitted_edge.module_to_filename(name: m), "::", raw_ty_str)
-      Absent => raw_ty_str
-    }
+    rust_reference_rendering(n: annotation_type_node, rendered: raw_ty_str, this_module_name: scope.module_name, source_indices: scope.type_env.source_indices, env: scope.type_env).spelling
   } else { raw_ty_str }
   let ty_str = if raw_ty_str == "BoundedLattice" || raw_ty_str == "Rc<BoundedLattice>" {
     match field_value_by_name(record: value, field_name: "top", source_indices: scope.type_env.source_indices) {
