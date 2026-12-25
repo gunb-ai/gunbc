@@ -254,15 +254,7 @@ fn v2_eval_runtime_bool_is_false(value: v2.std.runtime.RuntimeValue) -> Bool {
 fn v2_eval_transform_is_int_add(node: v2.std.node.Node) -> Bool {
   match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: node), index: 0) {
     std.optional.Present { value: op_node } =>
-      match v2.std.grammar.node_atom_identity_optional(node: op_node) {
-        std.optional.Present { value: id } =>
-          id == ^dag_token_plus
-            || v2.std.compilers.target_model.canonical_operation_wire_matches_operation(
-              wire: op_node,
-              operation: v2.std.compilers.target_model.canonical_operation_op_add()
-            )
-        std.optional.Absent => false
-      }
+      v2.std.compilers.target_model.canonical_operation_wire_matches_operation(wire: op_node, operation: v2.std.compilers.target_model.canonical_operation_op_add())
     std.optional.Absent => false
   }
 }
