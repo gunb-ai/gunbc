@@ -2,19 +2,21 @@ module test.claim.sc611_lens_two_types
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data exp_home: String = "sc611_lens_two_types"
+data exp_home_bare: String = "sc611_bare_carrier"
+
+data exp_home_full: String = "sc611_full_carrier"
 
 data exp_bare_text: String = "module sc611_bare_carrier\ntype TheCarrier {\n  pool_roots: List<String>\n  roster: FreeMonoid<QualifiedName>\n  qn_by_path: Map<String, QualifiedName>\n  declared_paths: FreeMonoid<String>\n}\n"
 
 data exp_full_text: String = "module sc611_full_carrier\ntype TheCarrier {\n  pool_roots: std.types.List<String>\n  roster: std.algebra.FreeMonoid<v2.std.qualified_name.QualifiedName>\n  qn_by_path: std.types.Map<String, v2.std.qualified_name.QualifiedName>\n  declared_paths: std.algebra.FreeMonoid<String>\n}\n"
 
-fn exp_read(text: String) -> std.optional.Optional<v2.compiler.module_file_read.HomeModuleRead> {
+fn exp_read(home: String, text: String) -> std.optional.Optional<v2.compiler.module_file_read.HomeModuleRead> {
   match v2.compiler.program_assembly.dag_prepared_grammar() {
     v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
     v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
       std.optional.optional_present(
         value: v2.compiler.module_file_read.home_module_text_read(
-          home: exp_home,
+          home: home,
           file: "sc611_lens_two_types.dag",
           text: text,
           prepared: prepared,
@@ -24,8 +26,8 @@ fn exp_read(text: String) -> std.optional.Optional<v2.compiler.module_file_read.
   }
 }
 
-fn exp_decl(text: String) -> std.optional.Optional<v2.std.node.Node> {
-  match exp_read(text: text) {
+fn exp_decl(home: String, text: String) -> std.optional.Optional<v2.std.node.Node> {
+  match exp_read(home: home, text: text) {
     std.optional.Absent => std.optional.optional_absent()
     std.optional.Present { value: read } =>
       match v2.compiler.module_file_read.home_module_bindings_named(read: read, name: "TheCarrier") {
@@ -35,15 +37,15 @@ fn exp_decl(text: String) -> std.optional.Optional<v2.std.node.Node> {
   }
 }
 
-fn exp_readability(text: String) -> std.optional.Optional<gunbc.namespace_cut.namespace_reference_derived_residency_qualification.CarrierReadability> {
-  match exp_decl(text: text) {
+fn exp_readability(home: String, text: String) -> std.optional.Optional<gunbc.namespace_cut.namespace_reference_derived_residency_qualification.CarrierReadability> {
+  match exp_decl(home: home, text: text) {
     std.optional.Absent => std.optional.optional_absent()
     std.optional.Present { value: d } => std.optional.optional_present(value: v2.lens.reference_derived_residency_reading.carrier_readability_of(decl: d))
   }
 }
 
 test fn e_bare_recognized() -> Bool {
-  match exp_readability(text: exp_bare_text) {
+  match exp_readability(home: exp_home_bare, text: exp_bare_text) {
     std.optional.Absent => false
     std.optional.Present { value: r } =>
       r == gunbc.namespace_cut.namespace_reference_derived_residency_qualification.CarrierTypeRecognized
@@ -51,7 +53,7 @@ test fn e_bare_recognized() -> Bool {
 }
 
 test fn e_full_unrecognized() -> Bool {
-  match exp_readability(text: exp_full_text) {
+  match exp_readability(home: exp_home_full, text: exp_full_text) {
     std.optional.Absent => false
     std.optional.Present { value: r } =>
       match r {
@@ -62,7 +64,7 @@ test fn e_full_unrecognized() -> Bool {
 }
 
 test fn e_full_spelling_std() -> Bool {
-  match exp_readability(text: exp_full_text) {
+  match exp_readability(home: exp_home_full, text: exp_full_text) {
     std.optional.Absent => false
     std.optional.Present { value: r } =>
       match r {
@@ -73,7 +75,7 @@ test fn e_full_spelling_std() -> Bool {
 }
 
 test fn e_full_spelling_v2() -> Bool {
-  match exp_readability(text: exp_full_text) {
+  match exp_readability(home: exp_home_full, text: exp_full_text) {
     std.optional.Absent => false
     std.optional.Present { value: r } =>
       match r {
