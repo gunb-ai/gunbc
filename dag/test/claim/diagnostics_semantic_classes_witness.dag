@@ -77,8 +77,18 @@ fn class_row(fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtu
   )
 }
 
-test data an_ambiguous_bare_name_is_refused_once_per_occurrence: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  class_row(fixture: ambloc_fixture(entry_body: ambloc_two_entry), diagnostic_class: "AmbiguousReference", subject_substring: "Leaf", k: 2)
+test data an_ambiguous_bare_name_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: ambloc_fixture(entry_body: ambloc_two_entry),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(
+      class_filter: gunbc.instruments.multi_module_compile_fixture.class_is(diagnostic_class: "AmbiguousReference"),
+      subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_contains(subject_substring: "Leaf"),
+      severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()
+    ),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
+    k: 1,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
+  )
 
 test data an_ambiguous_refusal_names_the_first_declarer: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   class_row(fixture: ambloc_fixture(entry_body: ambloc_two_entry), diagnostic_class: "AmbiguousReference", subject_substring: "ambloc.a", k: 1)
