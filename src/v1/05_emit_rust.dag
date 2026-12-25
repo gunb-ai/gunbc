@@ -2984,40 +2984,14 @@ fn admission_evidence_check_node(
         std.optional.Absent => []
         std.optional.Present { value: v1.std.core.FunctionValueCallSemantics } => []
         std.optional.Present { value: v1.std.core.LookupCallSemantics { target: t } } =>
-          match t {
-            v1.std.core.SourceDeclarationCall { owner_module_path: owner, decl_name: decl } =>
-              match map_get(registry, v1.std.core.callable_identity(id: (v1.std.core.DeclaredCallableIdentity { owner_module_path: owner, decl_name: decl }))) {
-                std.optional.Present { value: info } =>
-                  if v1.compiler.infer_items.item_is_effectful_callee(info: info) {
-                    [v1.std.core.make_error_node(
-                      diagnostic: v1.std.core.CallerResourceEmissionInvariantBreached { caller: caller_identity, callee: concat(owner, ".", decl), reason: "the lookup route carried a source declaration that requires resources to emission; the lookup carries no admission evidence", span: n.span },
-                      module_name: module_name
-                    )]
-                  } else { [] }
-                std.optional.Absent => [v1.std.core.make_error_node(
-                  diagnostic: v1.std.core.CallerResourceEmissionInvariantBreached { caller: caller_identity, callee: concat(owner, ".", decl), reason: "the lookup route carried a declaration absent from the analyzed registry to emission", span: n.span },
-                  module_name: module_name
-                )]
-              }
-            v1.std.core.RuntimePrimitiveCall { primitive_name: p, projected_from: std.optional.Present { value: pid } } =>
-              let callee_label = concat(concat(p, " projected from ", concat(pid.owner_module_path, ".", pid.decl_name)), "")
-              match map_get(registry, v1.std.core.callable_identity(id: pid)) {
-                std.optional.Present { value: info } =>
-                  if v1.compiler.infer_items.item_is_effectful_callee(info: info) {
-                    [v1.std.core.make_error_node(
-                      diagnostic: v1.std.core.CallerResourceEmissionInvariantBreached { caller: caller_identity, callee: callee_label, reason: "the lookup route carried an effectful projected primitive to emission; the lookup carries no admission evidence", span: n.span },
-                      module_name: module_name
-                    )]
-                  } else { [] }
-                std.optional.Absent => [v1.std.core.make_error_node(
-                  diagnostic: v1.std.core.CallerResourceEmissionInvariantBreached { caller: caller_identity, callee: callee_label, reason: "the lookup route carried a projected primitive of a declaration absent from the analyzed registry to emission", span: n.span },
-                  module_name: module_name
-                )]
-              }
-            v1.std.core.RuntimePrimitiveCall { primitive_name: _, projected_from: std.optional.Absent } => []
-            v1.std.core.LocallyBoundCall { name: _ } => []
-            v1.std.core.CallableTargetUndetermined => [v1.std.core.make_error_node(
-              diagnostic: v1.std.core.CallerResourceEmissionInvariantBreached { caller: caller_identity, callee: "", reason: "the lookup route carried an undetermined target to emission", span: n.span },
+          match v1.compiler.infer.admission_lookup_target_status(t: t, registry: registry) {
+            v1.compiler.infer.TargetPure => []
+            v1.compiler.infer.TargetNeedsResources { label: l } => [v1.std.core.make_error_node(
+              diagnostic: v1.std.core.CallerResourceEmissionInvariantBreached { caller: caller_identity, callee: l, reason: "the lookup route carried a target that requires resources to emission; the lookup carries no admission evidence", span: n.span },
+              module_name: module_name
+            )]
+            v1.compiler.infer.TargetUnknown { label: l } => [v1.std.core.make_error_node(
+              diagnostic: v1.std.core.CallerResourceEmissionInvariantBreached { caller: caller_identity, callee: l, reason: "the lookup route carried a target absent from the analyzed registry to emission; absence is not a proof of purity", span: n.span },
               module_name: module_name
             )]
           }

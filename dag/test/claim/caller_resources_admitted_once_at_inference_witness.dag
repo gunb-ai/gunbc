@@ -390,6 +390,52 @@ test data an_imported_data_name_used_bare_is_admitted_by_its_declaration: gunbc.
     k: 0,
     measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 
+data same_name_data_k_source: String = "module k\nimport std.types { String }\ndata token: String = \"t\"\n"
+
+data same_name_data_qb_source: String = "module q.b\nimport std.types { String }\ndata token: String = \"u\"\n"
+
+data same_name_caller_source: String = "module k.c\nimport std.types { String }\nfn go() -> String {\n  token\n}\nfn o() -> String {\n  concat(q.b.token, k.token)\n}\n"
+
+data same_name_fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest =
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(modules: [gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "k.dag", content: same_name_data_k_source),
+     gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "q/b.dag", content: same_name_data_qb_source),
+     gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "k/c.dag", content: same_name_caller_source)],
+    entry: "k/c.dag")
+
+test data a_bare_name_shared_by_two_modules_is_admitted_for_the_owner_on_the_callers_path: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: same_name_fixture,
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes([caller_resource_not_established_class, caller_resource_admission_refused_class, caller_resource_emission_invariant_breached_class], gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 0,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+
+data same_name_effect_k_source: String = "module k\nimport std.types { String }\nimport std.resources { Network }\nfn token() -> String uses net: Network {\n  \"t\"\n}\n"
+
+data same_name_effect_caller_source: String = "module k.c\nimport std.types { String }\nfn go() -> String {\n  token()\n}\n"
+
+data same_name_effect_fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest =
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(modules: [gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "k.dag", content: same_name_effect_k_source),
+     gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "q/b.dag", content: same_name_data_qb_source),
+     gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "k/c.dag", content: same_name_effect_caller_source)],
+    entry: "k/c.dag")
+
+test data a_bare_call_to_an_effectful_declaration_names_the_owner_the_resolver_used: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: same_name_effect_fixture,
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(class_filter: gunbc.instruments.multi_module_compile_fixture.class_is(caller_resource_not_established_class), subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_contains("k.token"), severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 1,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+
+test data the_refusal_of_a_bare_effectful_call_never_names_the_same_named_other_module: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: same_name_effect_fixture,
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(class_filter: gunbc.instruments.multi_module_compile_fixture.class_is(caller_resource_not_established_class), subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_contains("q.b.token"), severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 0,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+
 data lambda_refuse_source: String = "module probe.ra_lambda_refuse\nimport std.types { String }\nimport std.resources { Network }\nfn fetch(url: String) -> String uses net: Network {\n  url\n}\nfn run_with<R>(use: fn(String) -> R) -> R {\n  use(\"x\")\n}\nfn go() -> String {\n  run_with(use: u => fetch(url: u))\n}\n"
 
 data lambda_bound_source: String = "module probe.ra_lambda_bound\nimport std.types { String }\nimport std.resources { Network }\nfn fetch(url: String) -> String uses net: Network {\n  url\n}\nfn run_with<R>(use: fn(String) -> R) -> R {\n  use(\"x\")\n}\nfn go() -> String uses net: Network {\n  run_with(use: u => fetch(url: u))\n}\n"
