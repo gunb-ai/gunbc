@@ -1,0 +1,84 @@
+module test.claim.sc611_lens_two_types
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+data exp_home: String = "sc611_lens_two_types"
+
+data exp_bare_text: String = "module sc611_bare_carrier\ntype TheCarrier {\n  pool_roots: List<String>\n  roster: FreeMonoid<QualifiedName>\n  qn_by_path: Map<String, QualifiedName>\n  declared_paths: FreeMonoid<String>\n}\n"
+
+data exp_full_text: String = "module sc611_full_carrier\ntype TheCarrier {\n  pool_roots: std.types.List<String>\n  roster: std.algebra.FreeMonoid<v2.std.qualified_name.QualifiedName>\n  qn_by_path: std.types.Map<String, v2.std.qualified_name.QualifiedName>\n  declared_paths: std.algebra.FreeMonoid<String>\n}\n"
+
+fn exp_read(text: String) -> std.optional.Optional<v2.compiler.module_file_read.HomeModuleRead> {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      std.optional.optional_present(
+        value: v2.compiler.module_file_read.home_module_text_read(
+          home: exp_home,
+          file: "sc611_lens_two_types.dag",
+          text: text,
+          prepared: prepared,
+          lex: v2.compiler.program_assembly.dag_prepared_lex()
+        )
+      )
+  }
+}
+
+fn exp_decl(text: String) -> std.optional.Optional<v2.std.node.Node> {
+  match exp_read(text: text) {
+    std.optional.Absent => std.optional.optional_absent()
+    std.optional.Present { value: read } =>
+      match v2.compiler.module_file_read.home_module_bindings_named(read: read, name: "TheCarrier") {
+        std.algebra.Cons { head: binding, tail: std.algebra.Empty } => std.optional.optional_present(value: binding.declaration)
+        _ => std.optional.optional_absent()
+      }
+  }
+}
+
+fn exp_readability(text: String) -> std.optional.Optional<gunbc.namespace_cut.namespace_reference_derived_residency_qualification.CarrierReadability> {
+  match exp_decl(text: text) {
+    std.optional.Absent => std.optional.optional_absent()
+    std.optional.Present { value: d } => std.optional.optional_present(value: v2.lens.reference_derived_residency_reading.carrier_readability_of(decl: d))
+  }
+}
+
+test fn e_bare_recognized() -> Bool {
+  match exp_readability(text: exp_bare_text) {
+    std.optional.Absent => false
+    std.optional.Present { value: r } =>
+      r == gunbc.namespace_cut.namespace_reference_derived_residency_qualification.CarrierTypeRecognized
+  }
+}
+
+test fn e_full_unrecognized() -> Bool {
+  match exp_readability(text: exp_full_text) {
+    std.optional.Absent => false
+    std.optional.Present { value: r } =>
+      match r {
+        gunbc.namespace_cut.namespace_reference_derived_residency_qualification.CarrierTypeUnrecognized { spelling: _ } => true
+        _ => false
+      }
+  }
+}
+
+test fn e_full_spelling_std() -> Bool {
+  match exp_readability(text: exp_full_text) {
+    std.optional.Absent => false
+    std.optional.Present { value: r } =>
+      match r {
+        gunbc.namespace_cut.namespace_reference_derived_residency_qualification.CarrierTypeUnrecognized { spelling: s } => s == ^std
+        _ => false
+      }
+  }
+}
+
+test fn e_full_spelling_v2() -> Bool {
+  match exp_readability(text: exp_full_text) {
+    std.optional.Absent => false
+    std.optional.Present { value: r } =>
+      match r {
+        gunbc.namespace_cut.namespace_reference_derived_residency_qualification.CarrierTypeUnrecognized { spelling: s } => s == ^v2
+        _ => false
+      }
+  }
+}
