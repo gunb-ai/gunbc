@@ -1,0 +1,29 @@
+module test.claim.np903_service_frame_control
+
+import test.claim.bare_primitive_head_witness
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+data frame_base: String = "module p\n\nfn use(a: String) -> Int {\n  0\n}\n\nservice Probe {\n  operation Read {\n    input {}\n    output { stdout: String from \"stdout\" }\n    transport shell { argv: [\"true\"] }\n  }\n}\n"
+
+data frame_exit_int: String = "module p\n\nfn use(a: String) -> Int {\n  0\n}\n\nservice Probe {\n  operation Read {\n    input {}\n    output { stdout: String from \"stdout\" }\n    transport shell { argv: [\"true\"] }\n    exit {\n      0 => Int\n    }\n  }\n}\n"
+
+data frame_input_string: String = "module p\n\nfn use(a: String) -> Int {\n  0\n}\n\nservice Probe {\n  operation Read {\n    input { a: String }\n    output { stdout: String from \"stdout\" }\n    transport shell { argv: [\"true\"] }\n  }\n}\n"
+
+data frame_mock_ok: String = "module p\n\nfn use(a: String) -> Int {\n  0\n}\n\nservice Probe {\n  operation Read {\n    input {}\n    output { stdout: String from \"stdout\" }\n    transport shell { argv: [\"true\"] }\n    mock_response {\n      0 => { stdout: \"a\" } \"ok\"\n    }\n  }\n}\n"
+
+test fn np903_frame_base_accepted() -> Bool {
+  test.claim.bare_primitive_head_witness.bph_resolve_reason(subject_src: frame_base, peers: test.claim.bare_primitive_head_witness.bph_peers(contract_src: test.claim.bare_primitive_head_witness.bph_algebra_with_roster_rows)) == ^accepted
+}
+
+test fn np903_frame_exit_int_accepted() -> Bool {
+  test.claim.bare_primitive_head_witness.bph_resolve_reason(subject_src: frame_exit_int, peers: test.claim.bare_primitive_head_witness.bph_peers(contract_src: test.claim.bare_primitive_head_witness.bph_algebra_with_roster_rows)) == ^accepted
+}
+
+test fn np903_frame_input_string_accepted() -> Bool {
+  test.claim.bare_primitive_head_witness.bph_resolve_reason(subject_src: frame_input_string, peers: test.claim.bare_primitive_head_witness.bph_peers(contract_src: test.claim.bare_primitive_head_witness.bph_algebra_with_roster_rows)) == ^accepted
+}
+
+test fn np903_frame_mock_ok_accepted() -> Bool {
+  test.claim.bare_primitive_head_witness.bph_resolve_reason(subject_src: frame_mock_ok, peers: test.claim.bare_primitive_head_witness.bph_peers(contract_src: test.claim.bare_primitive_head_witness.bph_algebra_with_roster_rows)) == ^accepted
+}
