@@ -59,11 +59,30 @@ fn undetermined_effect_of(owner_module: String, decl_name: String, cause: String
   UndeterminedEffect { key: concat("u:", owner_module, ".", decl_name, ":", cause), cause: cause, call_site: call_site }
 }
 
+type ReachedMergeStep {
+  keys: Map<String, Bool>
+  merged: List<ReachedEffect>
+}
+
+fn reached_merge_step_of(existing: List<ReachedEffect>) -> ReachedMergeStep {
+  ReachedMergeStep { keys: existing |> fold(init: empty_map(), f: (acc, held) => map_insert(acc, reached_effect_key(effect: held), true)), merged: existing }
+}
+
+fn merge_reached_one_into_step(step: ReachedMergeStep, effect: ReachedEffect) -> ReachedMergeStep {
+  let key = reached_effect_key(effect: effect)
+  match map_get(step.keys, key) {
+    Present { value: _ } => step
+    Absent => ReachedMergeStep { keys: map_insert(step.keys, key, true), merged: list_push(step.merged, effect) }
+  }
+}
+
+fn merge_reached_into_step(step: ReachedMergeStep, extra: List<ReachedEffect>) -> ReachedMergeStep {
+  extra |> fold(init: step, f: (acc, effect) => merge_reached_one_into_step(step: acc, effect: effect))
+}
+
 fn merge_reached_effects(existing: List<ReachedEffect>, extra: List<ReachedEffect>) -> List<ReachedEffect> {
-  extra |> fold(init: existing, f: (acc, effect) =>
-    if acc |> any(held => reached_effect_key(effect: held) == reached_effect_key(effect: effect)) { acc }
-    else { list_push(acc, effect) }
-  )
+  let merged = (merge_reached_into_step(step: reached_merge_step_of(existing: existing), extra: extra)).merged
+  if merged |> count == existing |> count { existing } else { merged }
 }
 
 fn declaration_reached_effects(requirements: List<ResourceRequirement>, body_services: List<String>, default_services: List<String>, effect_services: List<String>, owner_module: String) -> List<ReachedEffect> {

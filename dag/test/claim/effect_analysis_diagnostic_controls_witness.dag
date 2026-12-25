@@ -1,0 +1,92 @@
+module test.claim.effect_analysis_diagnostic_controls_witness
+
+
+data duplicate_first_order_source: String = "module effx.dup\nfn probe_effect_duplicate_answer() -> Int { 1 }\nfn probe_effect_duplicate_answer() -> Int { 2 }\n"
+
+data duplicate_second_order_source: String = "module effx.dup\nfn probe_effect_duplicate_answer() -> Int { 2 }\nfn probe_effect_duplicate_answer() -> Int { 1 }\n"
+
+data function_parameter_call_source: String = "module effx.callable\nfn probe_effect_parameter_call(pick: fn() -> Int) -> Int { pick() }\n"
+
+data local_binding_call_source: String = "module effx.callable\nfn probe_effect_binding_call(pick: fn() -> Int) -> Int {\n  let inner = pick\n  inner()\n}\n"
+
+data resource_owner_module: String = "module effx.resources\nresource Clock {\n  kind: Observation\n  mode: Read\n  acquire {}\n  release {}\n}\n"
+
+data resource_leaf_module: String = "module effx.leaf\nimport effx.resources { Clock }\nfn probe_effect_reach_leaf(tag: Int) -> Int\n  uses clk: Clock\n{ tag }\n"
+
+data resource_helper_module: String = "module effx.helper\nimport effx.leaf { probe_effect_reach_leaf }\nfn probe_effect_reach_helper(tag: Int) -> Int { probe_effect_reach_leaf(tag: tag) }\n"
+
+data resource_top_module: String = "module effx.top\nimport effx.helper { probe_effect_reach_helper }\nfn probe_effect_reach_top(tag: Int) -> Int { probe_effect_reach_helper(tag: tag) }\n"
+
+data plain_leaf_module: String = "module effx2.leaf\nfn probe_effect_plain_leaf(value: Int) -> Int { value + value }\n"
+
+data plain_top_module: String = "module effx2.top\nimport effx2.leaf { probe_effect_plain_leaf }\nfn probe_effect_plain_top(value: Int) -> Int { probe_effect_plain_leaf(value: value) }\n"
+
+fn refused_by(diagnostic_class: String, severity: gunbc.instruments.multi_module_compile_fixture.Severity, fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: fixture,
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(
+      classes: [diagnostic_class],
+      severity: severity),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
+    k: 1,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+}
+
+fn no_blocking_diagnostic(fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: fixture, rows: [])
+}
+
+fn single_module(source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(source))
+}
+
+fn resource_reach_fixture() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+    modules: [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "effx/resources.dag", content: resource_owner_module),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "effx/leaf.dag", content: resource_leaf_module),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "effx/helper.dag", content: resource_helper_module),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "effx/top.dag", content: resource_top_module),
+    ],
+    entry: "effx/top.dag")
+}
+
+fn plain_chain_fixture() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+    modules: [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "effx2/leaf.dag", content: plain_leaf_module),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "effx2/top.dag", content: plain_top_module),
+    ],
+    entry: "effx2/top.dag")
+}
+
+test data duplicate_name_first_order_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  refused_by(
+    diagnostic_class: "DuplicateDeclaration",
+    severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
+    fixture: single_module(duplicate_first_order_source))
+
+test data duplicate_name_second_order_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  refused_by(
+    diagnostic_class: "DuplicateDeclaration",
+    severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
+    fixture: single_module(duplicate_second_order_source))
+
+test data call_through_a_function_parameter_is_recorded: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  refused_by(
+    diagnostic_class: "EffectSummaryIncompleteAtFunctionValue",
+    severity: gunbc.instruments.multi_module_compile_fixture.severity_advisory(),
+    fixture: single_module(function_parameter_call_source))
+
+test data call_through_a_local_binding_holding_a_function_value_is_recorded: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  refused_by(
+    diagnostic_class: "EffectSummaryIncompleteAtFunctionValue",
+    severity: gunbc.instruments.multi_module_compile_fixture.severity_advisory(),
+    fixture: single_module(local_binding_call_source))
+
+test data resource_reached_through_two_helpers_adds_no_refusal: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  no_blocking_diagnostic(resource_reach_fixture())
+
+test data effect_free_chain_across_modules_stays_clean: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  no_blocking_diagnostic(plain_chain_fixture())

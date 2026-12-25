@@ -316,7 +316,7 @@ fn build_module_callees(modules: List<v1.compiler.infer_items.TypedModule>, carr
 
 type CalleeEffectAccum {
   services: List<String>
-  effects: List<v1.compiler.infer_items.ReachedEffect>
+  step: v1.compiler.infer_items.ReachedMergeStep
 }
 
 fn fold_callee_effects(called: List<MarkedCalleeEdge>, owner: v1.std.core.DeclaredCallableIdentity, registry: Map<String, v1.compiler.infer_items.ItemInfo>, acc: CalleeEffectAccum) -> CalleeEffectAccum {
@@ -329,50 +329,50 @@ fn fold_callee_effects(called: List<MarkedCalleeEdge>, owner: v1.std.core.Declar
               if marked.from_default {
                 CalleeEffectAccum {
                   services: a.services,
-                  effects: v1.compiler.infer_items.merge_reached_effects(existing: a.effects, extra: callee_info.reached_effects)
+                  step: v1.compiler.infer_items.merge_reached_into_step(step: a.step, extra: callee_info.reached_effects)
                 }
               } else {
                 CalleeEffectAccum {
                   services: concat(a.services, callee_info.service_names),
-                  effects: v1.compiler.infer_items.merge_reached_effects(existing: a.effects, extra: callee_info.reached_effects)
+                  step: v1.compiler.infer_items.merge_reached_into_step(step: a.step, extra: callee_info.reached_effects)
                 }
               }
             match callee_info.kind {
               v1.compiler.infer_items.FnItem => joined
               _ => CalleeEffectAccum {
                 services: joined.services,
-                effects: list_push(joined.effects, v1.compiler.infer_items.undetermined_effect_of(owner_module: owner.owner_module_path, decl_name: owner.decl_name, cause: "callee_without_body", call_site: call_site))
+                step: v1.compiler.infer_items.merge_reached_one_into_step(step: joined.step, effect: v1.compiler.infer_items.undetermined_effect_of(owner_module: owner.owner_module_path, decl_name: owner.decl_name, cause: "callee_without_body", call_site: call_site))
               }
             }
           Absent => CalleeEffectAccum {
             services: a.services,
-            effects: list_push(a.effects, v1.compiler.infer_items.undetermined_effect_of(owner_module: owner.owner_module_path, decl_name: owner.decl_name, cause: "resolved_callee_row_absent", call_site: call_site))
+            step: v1.compiler.infer_items.merge_reached_one_into_step(step: a.step, effect: v1.compiler.infer_items.undetermined_effect_of(owner_module: owner.owner_module_path, decl_name: owner.decl_name, cause: "resolved_callee_row_absent", call_site: call_site))
           }
         }
       PrimitiveCallee => a
       FunctionValueCallee { call_site: call_site } => CalleeEffectAccum {
         services: a.services,
-        effects: list_push(a.effects, v1.compiler.infer_items.undetermined_effect_of(owner_module: owner.owner_module_path, decl_name: owner.decl_name, cause: "function_value_call", call_site: call_site))
+        step: v1.compiler.infer_items.merge_reached_one_into_step(step: a.step, effect: v1.compiler.infer_items.undetermined_effect_of(owner_module: owner.owner_module_path, decl_name: owner.decl_name, cause: "function_value_call", call_site: call_site))
       }
       LocalBindingCallee { name: n, call_site: call_site } => CalleeEffectAccum {
         services: a.services,
-        effects: list_push(a.effects, v1.compiler.infer_items.undetermined_effect_of(owner_module: owner.owner_module_path, decl_name: owner.decl_name, cause: concat("local_binding_call:", n), call_site: call_site))
+        step: v1.compiler.infer_items.merge_reached_one_into_step(step: a.step, effect: v1.compiler.infer_items.undetermined_effect_of(owner_module: owner.owner_module_path, decl_name: owner.decl_name, cause: concat("local_binding_call:", n), call_site: call_site))
       }
       UnresolvedCallee { spelling: spelling, call_site: call_site } => CalleeEffectAccum {
         services: a.services,
-        effects: list_push(a.effects, v1.compiler.infer_items.undetermined_effect_of(owner_module: owner.owner_module_path, decl_name: owner.decl_name, cause: concat("unresolved_callee:", spelling), call_site: call_site))
+        step: v1.compiler.infer_items.merge_reached_one_into_step(step: a.step, effect: v1.compiler.infer_items.undetermined_effect_of(owner_module: owner.owner_module_path, decl_name: owner.decl_name, cause: concat("unresolved_callee:", spelling), call_site: call_site))
       }
       ValueReferenceCallee { name: n, call_site: call_site } => CalleeEffectAccum {
         services: a.services,
-        effects: list_push(a.effects, v1.compiler.infer_items.undetermined_effect_of(owner_module: owner.owner_module_path, decl_name: owner.decl_name, cause: concat("function_referenced_as_value:", n), call_site: call_site))
+        step: v1.compiler.infer_items.merge_reached_one_into_step(step: a.step, effect: v1.compiler.infer_items.undetermined_effect_of(owner_module: owner.owner_module_path, decl_name: owner.decl_name, cause: concat("function_referenced_as_value:", n), call_site: call_site))
       }
       ServiceReferenceCallee { name: n, call_site: call_site } => CalleeEffectAccum {
         services: a.services,
-        effects: list_push(a.effects, v1.compiler.infer_items.undetermined_effect_of(owner_module: owner.owner_module_path, decl_name: owner.decl_name, cause: concat("service_referenced_as_value:", n), call_site: call_site))
+        step: v1.compiler.infer_items.merge_reached_one_into_step(step: a.step, effect: v1.compiler.infer_items.undetermined_effect_of(owner_module: owner.owner_module_path, decl_name: owner.decl_name, cause: concat("service_referenced_as_value:", n), call_site: call_site))
       }
       PlainMethodCallee { name: n, call_site: call_site } => CalleeEffectAccum {
         services: a.services,
-        effects: list_push(a.effects, v1.compiler.infer_items.undetermined_effect_of(owner_module: owner.owner_module_path, decl_name: owner.decl_name, cause: concat("method_without_semantics:", n), call_site: call_site))
+        step: v1.compiler.infer_items.merge_reached_one_into_step(step: a.step, effect: v1.compiler.infer_items.undetermined_effect_of(owner_module: owner.owner_module_path, decl_name: owner.decl_name, cause: concat("method_without_semantics:", n), call_site: call_site))
       }
     }
   )
@@ -387,7 +387,7 @@ fn expand_transitive_services_once(module_callees: List<ModuleCallees>, registry
         let has_no_body = !entry.has_body
         if has_no_body { reg2 }
         else {
-          let effects = fold_callee_effects(called: entry.called, owner: item_identity, registry: reg2, acc: CalleeEffectAccum { services: [], effects: [] })
+          let effects = fold_callee_effects(called: entry.called, owner: item_identity, registry: reg2, acc: CalleeEffectAccum { services: [], step: v1.compiler.infer_items.reached_merge_step_of(existing: info.reached_effects) })
           let seeded = UniqueAccum {
             seen: info.service_names |> fold(init: empty_map(), f: (seen, svc) => map_insert(seen, svc, true)),
             result: info.service_names
@@ -396,7 +396,7 @@ fn expand_transitive_services_once(module_callees: List<ModuleCallees>, registry
             if v1.compiler.infer_types.emit_map_has(m: acc.seen, key: svc) { acc }
             else { UniqueAccum { seen: map_insert(acc.seen, svc, true), result: list_push(acc.result, svc) } }
           )).result
-          let merged_effects = v1.compiler.infer_items.merge_reached_effects(existing: info.reached_effects, extra: effects.effects)
+          let merged_effects = effects.step.merged
           let same_count = merged |> count == info.service_names |> count && merged_effects |> count == info.reached_effects |> count
           if same_count { reg2 }
           else {
@@ -509,17 +509,7 @@ fn expand_transitive_services_loop(module_callees: List<ModuleCallees>, registry
 
 fn expansion_pass_bound(registry: Map<String, v1.compiler.infer_items.ItemInfo>) -> Int {
   let item_count = registry |> map_keys |> count
-  let distinct_effect_keys = registry |> map_keys |> fold(init: empty_map(), f: (acc, key) =>
-    match map_get(registry, key) {
-      Present { value: info } =>
-        let with_services = info.service_names |> fold(init: acc, f: (inner, svc) => map_insert(inner, svc, true))
-        info.reached_effects |> fold(init: with_services, f: (inner, e) => map_insert(inner, concat("r:", v1.compiler.infer_items.reached_effect_key(effect: e)), true))
-      Absent => acc
-    }
-  )
-  let declared_rooms = item_count * (distinct_effect_keys |> map_keys |> count)
-  let depth_rooms = if declared_rooms > item_count { declared_rooms } else { item_count }
-  depth_rooms + 1
+  item_count + 1
 }
 
 fn expand_transitive_services(modules: List<v1.compiler.infer_items.TypedModule>, registry: Map<String, v1.compiler.infer_items.ItemInfo>, carried_by_module: Map<String, Map<String, List<MarkedCalleeEdge>>>) -> ServiceEffectAnalysis {
