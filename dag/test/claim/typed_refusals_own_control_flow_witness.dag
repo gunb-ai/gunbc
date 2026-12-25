@@ -68,38 +68,13 @@ test fn a_carrier_with_no_realization_row_still_gets_its_bare_form() -> Bool {
   }
 }
 
-fn realization_row_for_bool() -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetAtomRealization> {
-  match v2.compiler.target_serialize.target_bundle_optional_child(
-    target: realization_catalog_target_model(),
-    edge_name: ^target_model_edge_atom_realizations
-  ) {
-    v2.std.diagnostic.Accepted { value: std.optional.Present { value: catalog }, diagnostics: _ } =>
-      v2.std.compilers.target_model.target_atom_realization_lookup_in_catalog_node(
-        catalog: catalog,
-        source_carrier: v2.std.logic.bool_node(),
-        host_target_model: realization_catalog_target_model()
-      )
-    v2.std.diagnostic.Accepted { value: std.optional.Absent, diagnostics: _ } =>
-      v2.std.diagnostic.outcome_rejected(
-        d: v2.std.compilers.target_model.target_atom_realization_lookup_miss_diagnostic(
-          source_carrier: v2.std.logic.bool_node()
-        )
-      )
-    v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
-  }
-}
-
 test fn a_carrier_with_a_realization_row_gets_the_rows_type_form() -> Bool {
-  match realization_row_for_bool() {
-    v2.std.diagnostic.Accepted { value: row, diagnostics: _ } =>
-      match v2.compiler.translate.translate_coerced_shell_base(
-        coerced: v2.std.logic.bool_node(),
-        target: realization_catalog_target_model()
-      ) {
-        v2.std.diagnostic.Accepted { value: emitted, diagnostics: _ } =>
-          same_node(a: emitted, b: row.type_form.node)
-        v2.std.diagnostic.Rejected { diagnostics: _ } => false
-      }
+  match v2.compiler.translate.translate_coerced_shell_base(
+    coerced: v2.std.logic.bool_node(),
+    target: realization_catalog_target_model()
+  ) {
+    v2.std.diagnostic.Accepted { value: emitted, diagnostics: _ } =>
+      same_node(a: emitted, b: v2.extdeps.languages.typescript.ts_target_atom_realization_bool.type_form.node)
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
@@ -115,7 +90,9 @@ test fn an_arrow_without_a_body_child_carries_no_body() -> Bool {
 }
 
 test fn a_node_that_is_not_an_arrow_carries_no_body() -> Bool {
-  !(v2.compiler.translate.translate_arrow_carries_body(node: probe_node()))
+  !(v2.compiler.translate.translate_arrow_carries_body(
+    node: conj_node([arrow_body_edge(target: v2.std.logic.bool_node())])
+  ))
 }
 
 fn path_reason(root: v2.std.node.Node, name: v2.std.node.Symbol) -> v2.std.node.Symbol {
@@ -126,10 +103,13 @@ fn path_reason(root: v2.std.node.Node, name: v2.std.node.Symbol) -> v2.std.node.
 }
 
 test fn a_unique_authored_child_is_found_by_label() -> Bool {
-  path_reason(
+  match v2.lens.application.find_child_by_label(
     root: conj_node([authored_edge(^typed_refusals_own_control_flow_child, probe_node())]),
-    name: ^typed_refusals_own_control_flow_child
-  ) == ^accepted
+    label: v2.std.node.Authored { name: ^typed_refusals_own_control_flow_child }
+  ) {
+    v2.std.diagnostic.Accepted { value: child, diagnostics: _ } => same_node(a: child, b: probe_node())
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+  }
 }
 
 test fn two_children_under_the_same_label_answer_the_ambiguous_path_reason() -> Bool {
@@ -378,5 +358,123 @@ test fn a_hole_whose_expression_lowers_to_nothing_refuses_the_hole_reason_at_its
     v2.std.diagnostic.Rejected { diagnostics: d } =>
       (refusal_reason_at(diagnostics: d) == ^body_lowering_reason_string_template_hole_unlowered)
         && refusal_is_at(diagnostics: d, node: at)
+  }
+}
+
+fn one_row_signature_catalog_target_model() -> v2.std.compilers.target_model.TargetModel {
+  let base = v2.extdeps.languages.typescript.ts_sg2_type_expr_target_model()
+  v2.std.compilers.target_model.TargetModel {
+    bundle: conj_node(
+      std.algebra.list_snoc_item(
+        xs: base.bundle.children,
+        item: authored_edge(
+          name: ^target_model_edge_signature_realizations,
+          target: conj_node([typed_refusals_positional_edge(target: signature_row_node())])
+        )
+      )
+    ),
+    lex: base.lex,
+    binding_spellings: base.binding_spellings,
+    token_class_emit_transforms: base.token_class_emit_transforms,
+    authority_source_text: base.authority_source_text,
+    runtime_row: base.runtime_row,
+    produced_decl_support: base.produced_decl_support,
+    primitive_realizations: base.primitive_realizations
+  }
+}
+
+test fn a_boundary_with_one_matching_signature_row_is_handed_that_row() -> Bool {
+  match v2.compiler.target_serialize.translate_target_function_signature_realization_for_boundary(
+    target: one_row_signature_catalog_target_model(),
+    emitted: signature_boundary_carrier(),
+    boundary_site: v2.std.compilers.target_model.FunctionBoundaryParam
+  ) {
+    v2.std.diagnostic.Accepted { value: std.optional.Present { value: row }, diagnostics: _ } =>
+      same_node(a: row.signature_type_form.node, b: typed_refusals_signature_type_form())
+    v2.std.diagnostic.Accepted { value: std.optional.Absent, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+  }
+}
+
+test fn a_carrier_with_no_realization_row_gives_the_use_site_no_value() -> Bool {
+  match v2.compiler.translate.translate_atom_realization_value_from_source_at_use_site(
+    source: v2.std.compilers.target_model.target_value_expression_bool_atom(value: true),
+    coerced: v2.std.logic.bool_node(),
+    target: catalog_free_target_model(),
+    use_site: v2.std.compilers.target_model.OwnershipAtFunctionParameter
+  ) {
+    v2.std.diagnostic.Accepted { value: std.optional.Absent, diagnostics: _ } => true
+    v2.std.diagnostic.Accepted { value: std.optional.Present { value: _ }, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+  }
+}
+
+test fn a_carrier_with_a_realization_row_gives_the_use_site_a_value() -> Bool {
+  match v2.compiler.translate.translate_atom_realization_value_from_source_at_use_site(
+    source: v2.std.compilers.target_model.target_value_expression_bool_atom(value: true),
+    coerced: v2.std.logic.bool_node(),
+    target: realization_catalog_target_model(),
+    use_site: v2.std.compilers.target_model.OwnershipAtFunctionParameter
+  ) {
+    v2.std.diagnostic.Accepted { value: std.optional.Present { value: _ }, diagnostics: _ } => true
+    v2.std.diagnostic.Accepted { value: std.optional.Absent, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+  }
+}
+
+fn typed_refusals_unlowerable_statement_node() -> v2.std.node.Node {
+  conj_node([
+    authored_edge(
+      name: ^grammar_production_identity_node_projection,
+      target: v2.std.node.Node {
+        kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^typed_refusals_deep_unlowerable_stmt } },
+        children: [],
+        occurrence_id: std.occurrence_identity.OccurrenceSynthetic
+      }
+    )
+  ])
+}
+
+fn typed_refusals_statement_spine_node() -> v2.std.node.Node {
+  conj_node([
+    authored_edge(name: ^grammar_sequence_left_node_projection, target: typed_refusals_unlowerable_statement_node())
+  ])
+}
+
+fn typed_refusals_stmt_seq_production_node() -> v2.std.node.Node {
+  conj_node([
+    authored_edge(
+      name: ^grammar_production_identity_node_projection,
+      target: v2.std.node.Node {
+        kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^dag_surface_stmt_seq } },
+        children: [],
+        occurrence_id: std.occurrence_identity.OccurrenceSynthetic
+      }
+    ),
+    authored_edge(name: ^grammar_production_captured_node_projection, target: typed_refusals_statement_spine_node())
+  ])
+}
+
+fn typed_refusals_block_hole_expr_node() -> v2.std.node.Node {
+  conj_node([
+    authored_edge(
+      name: ^grammar_production_identity_node_projection,
+      target: v2.std.node.Node {
+        kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^dag_surface_fn_body } },
+        children: [],
+        occurrence_id: std.occurrence_identity.OccurrenceSynthetic
+      }
+    ),
+    typed_refusals_positional_edge(target: typed_refusals_stmt_seq_production_node())
+  ])
+}
+
+test fn a_hole_whose_statement_refuses_value_unlowered_keeps_the_statements_reason_and_place() -> Bool {
+  let stmt = typed_refusals_unlowerable_statement_node()
+  match v2.compiler.body_lowering_fold.body_lower_string_template_hole(expr: typed_refusals_block_hole_expr_node()) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      (refusal_reason_at(diagnostics: d) == ^body_lowering_reason_value_unlowered)
+        && refusal_is_at(diagnostics: d, node: stmt)
   }
 }
