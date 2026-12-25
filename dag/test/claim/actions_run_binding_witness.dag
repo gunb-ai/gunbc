@@ -47,3 +47,23 @@ test fn optional_expected_revision_has_three_arms() -> Bool {
         e == "not-a-sha" && o == expected_revision_fixture_sha
     })
 }
+
+test fn a_variable_without_a_value_is_absent_and_says_which_kind() -> Bool {
+  test.claim.actions_run_binding_witness.absent_detail(r: gunbc.actions_run_binding.actions_variable_reading(name: "GUNBC_HOST_KEY_READBACK_GO", value: none)) == "GUNBC_HOST_KEY_READBACK_GO not set"
+    && test.claim.actions_run_binding_witness.absent_detail(r: gunbc.actions_run_binding.actions_variable_reading(name: "GUNBC_HOST_KEY_READBACK_GO", value: std.optional.Present { value: "" })) == "GUNBC_HOST_KEY_READBACK_GO set but empty"
+    && test.claim.actions_run_binding_witness.absent_detail(r: gunbc.actions_run_binding.actions_variable_reading(name: "GUNBC_HOST_KEY_READBACK_GO", value: std.optional.Present { value: "  \n" })) == "GUNBC_HOST_KEY_READBACK_GO set but empty"
+}
+
+test fn a_variable_with_a_value_is_present_with_it() -> Bool {
+  match gunbc.actions_run_binding.actions_variable_reading(name: "GUNBC_HOST_KEY_READBACK_GO", value: std.optional.Present { value: " go\n" }) {
+    gunbc.actions_run_binding.ActionsVariablePresent { value: v } => v == "go"
+    gunbc.actions_run_binding.ActionsVariableAbsent { variable: _, detail: _ } => false
+  }
+}
+
+fn absent_detail(r: gunbc.actions_run_binding.ActionsVariableRead) -> String {
+  match r {
+    gunbc.actions_run_binding.ActionsVariableAbsent { variable: v, detail: d } => join([v, " ", d], "")
+    gunbc.actions_run_binding.ActionsVariablePresent { value: _ } => "present"
+  }
+}

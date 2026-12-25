@@ -310,7 +310,7 @@ test fn an_anchor_for_another_machine_refuses_the_row() -> Bool {
   }
 }
 
-fn anchored_pairing_refused(b: AnchoredHostBinding) -> Bool admit_callers: [
+fn anchored_pairing_refused(b: gunbc.host.anchored_host_transport.AnchoredHostBinding) -> Bool admit_callers: [
   std.decl_ref.decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "an_anchor_for_another_machine_refuses_the_row"),
 ] {
   match b {
@@ -459,7 +459,7 @@ fn per_boot_pin_ok(boot_id: String, key_b64: String) -> gunbc.host.per_boot_cons
   per_boot_pin_of(boot_id: boot_id, key_type: "ssh-ed25519", key_b64: key_b64, fingerprint: per_boot_fixture_fingerprint)
 }
 
-fn per_boot_binding_kind(b: AnchoredHostBinding) -> String {
+fn per_boot_binding_kind(b: gunbc.host.anchored_host_transport.AnchoredHostBinding) -> String {
   match b {
     gunbc.host.anchored_host_transport.AnchoredBindingBound { bound: _, anchor: _ } => "bound"
     gunbc.host.anchored_host_transport.AnchoredBindingNotTheAnchoredHost { cause: _ } => "not-the-anchored-host"
@@ -521,7 +521,7 @@ test fn no_per_boot_pin_refuses_and_so_does_every_key_the_checked_constructor_re
   && per_boot_binding(pin_in: per_boot_pin_ok(boot_id: per_boot_a, key_b64: "AAAAC3NzaC1lZDI1NTE5"), expected_boot: per_boot_a as std.types.NonEmptyStr, key_b64: key) == "anchor-absent"
 }
 
-fn per_boot_bound() -> AnchoredHostBinding {
+fn per_boot_bound() -> gunbc.host.anchored_host_transport.AnchoredHostBinding {
   let row = anchored_fixture_row()
   match fleet_transport_to(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df) {
     std.optional.Absent => gunbc.host.anchored_host_transport.AnchoredBindingRefused { cause: "no hermetic fleet transport to mtcollins1" }
@@ -601,7 +601,7 @@ fn unattested_fixture_receipt() -> gunbc.provisioning.network_install_receipt.Ne
       readings: test.claim.provisioning.network_install_receipt_witness.readings(
         class: gunbc.provisioning.network_install_receipt.ClientClassUnread { why: "fixture: the client class was never read" },
         fetches: test.claim.provisioning.network_install_receipt_witness.all_fetches(),
-        host: test.claim.provisioning.network_install_receipt_witness.installed_host(secure_boot: SecureBootDisabled),
+        host: test.claim.provisioning.network_install_receipt_witness.installed_host(secure_boot: gunbc.secure_boot_observation.SecureBootDisabled),
       ),
     ) }
   }
