@@ -1,0 +1,133 @@
+module test.claim.callback_parameter_type_owner_module_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
+
+
+data pcb_a_all: String = "module pcb.a\n\ntype T {\n  x: Int\n}\n\nfn each(read: fn(T) -> Int) -> Int {\n  read(T { x: 1 })\n}\n\nfn twice(f: fn(Int) -> T) -> Int {\n  let made = f(2)\n  made.x\n}\n\ntype Handler {\n  run: fn(T) -> Int\n}\n\nfn call_h(h: Handler) -> Int {\n  let go = h.run\n  go(T { x: 5 })\n}\n\nfn run_all(fs: List<fn(T) -> Int>) -> Int {\n  fold(fs, init: 0, f: fn(acc, g) {\n    acc + g(T { x: 1 })\n  })\n}\n\nfn id_cb<A>(f: fn(A) -> A, v: A) -> A {\n  f(v)\n}\n"
+
+data pcb_b_param: String = "module pcb.b\n\nfn probe() -> Int {\n  pcb.a.each(read: t => t.x)\n}\n"
+
+data pcb_b_param_import: String = "module pcb.b\n\nimport pcb.a\n\nfn probe() -> Int {\n  pcb.a.each(read: t => t.x)\n}\n"
+
+data pcb_b_ret: String = "module pcb.b\n\nfn probe() -> Int {\n  pcb.a.twice(f: i => pcb.a.T { x: i })\n}\n"
+
+data pcb_b_ret_import: String = "module pcb.b\n\nimport pcb.a\n\nfn probe() -> Int {\n  pcb.a.twice(f: i => pcb.a.T { x: i })\n}\n"
+
+data pcb_b_field: String = "module pcb.b\n\nfn probe() -> Int {\n  pcb.a.call_h(h: pcb.a.Handler { run: t => t.x })\n}\n"
+
+data pcb_b_field_import: String = "module pcb.b\n\nimport pcb.a\n\nfn probe() -> Int {\n  pcb.a.call_h(h: pcb.a.Handler { run: t => t.x })\n}\n"
+
+data pcb_b_list: String = "module pcb.b\n\nfn probe() -> Int {\n  pcb.a.run_all(fs: [t => t.x, t => t.x + 1])\n}\n"
+
+data pcb_b_list_import: String = "module pcb.b\n\nimport pcb.a\n\nfn probe() -> Int {\n  pcb.a.run_all(fs: [t => t.x, t => t.x + 1])\n}\n"
+
+data pcb_b_y: String = "module pcb.b\n\nfn probe() -> Int {\n  pcb.a.each(read: t => t.y)\n}\n"
+
+data pcb_b_ret_bool: String = "module pcb.b\n\nfn probe() -> Int {\n  pcb.a.twice(f: i => true)\n}\n"
+
+data pcb_b_field_wrong: String = "module pcb.b\n\nfn probe() -> Int {\n  pcb.a.call_h(h: pcb.a.T { x: 1 })\n}\n"
+
+data pcb_b_list_wrong: String = "module pcb.b\n\nfn probe() -> Int {\n  pcb.a.run_all(fs: [pcb.a.T { x: 1 }])\n}\n"
+
+data pcb_b_own_t_x: String = "module pcb.b\n\ntype T {\n  y: Int\n}\n\nfn probe() -> Int {\n  pcb.a.each(read: t => t.x)\n}\n"
+
+data pcb_b_own_t_y: String = "module pcb.b\n\ntype T {\n  y: Int\n}\n\nfn probe() -> Int {\n  pcb.a.each(read: t => t.y)\n}\n"
+
+data pcb_b_generic: String = "module pcb.b\n\nfn probe() -> Int {\n  pcb.a.id_cb(f: i => i + 1, v: 1)\n}\n"
+
+fn pcb_run(a_src: String, b_src: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+    [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("pcb/a.dag", a_src),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("pcb/b.dag", b_src)
+    ],
+    "pcb/b.dag")
+}
+
+fn pcb_run_b(b_src: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  pcb_run(a_src: pcb_a_all, b_src: b_src)
+}
+
+fn pcb_blocking(fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: fixture,
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: k,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+}
+
+fn pcb_accepted(b_src: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  pcb_blocking(fixture: pcb_run_b(b_src), k: 0)
+}
+
+fn pcb_refused(b_src: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: pcb_run_b(b_src),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
+    k: 1,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+}
+
+test fn a_callback_parameter_type_is_read_in_the_declaring_module() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  pcb_accepted(pcb_b_param)
+}
+
+test fn the_same_callback_parameter_with_an_import_line_answers_the_same() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  pcb_accepted(pcb_b_param_import)
+}
+
+test fn a_callback_return_type_is_read_in_the_declaring_module() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  pcb_accepted(pcb_b_ret)
+}
+
+test fn the_same_callback_return_with_an_import_line_answers_the_same() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  pcb_accepted(pcb_b_ret_import)
+}
+
+test fn a_function_type_in_a_record_field_is_read_in_the_declaring_module() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  pcb_accepted(pcb_b_field)
+}
+
+test fn the_same_record_field_function_type_with_an_import_line_answers_the_same() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  pcb_accepted(pcb_b_field_import)
+}
+
+test fn a_list_element_function_type_is_read_in_the_declaring_module() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  pcb_accepted(pcb_b_list)
+}
+
+test fn the_same_list_element_function_type_with_an_import_line_answers_the_same() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  pcb_accepted(pcb_b_list_import)
+}
+
+test fn a_field_the_declaring_type_lacks_is_refused_in_a_callback() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  pcb_refused(pcb_b_y)
+}
+
+test fn a_callback_returning_a_bool_where_the_named_type_is_required_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  pcb_refused(pcb_b_ret_bool)
+}
+
+test fn a_wrong_record_in_a_function_typed_record_field_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  pcb_refused(pcb_b_field_wrong)
+}
+
+test fn a_wrong_record_in_a_list_element_of_a_function_type_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  pcb_refused(pcb_b_list_wrong)
+}
+
+test fn the_declaring_modules_type_wins_over_a_callers_type_named_the_same() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  pcb_accepted(pcb_b_own_t_x)
+}
+
+test fn a_callers_own_field_is_refused_at_the_declaring_type() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  pcb_refused(pcb_b_own_t_y)
+}
+
+test fn a_type_parameter_in_a_callbacks_position_stays_free() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  pcb_accepted(pcb_b_generic)
+}
+
