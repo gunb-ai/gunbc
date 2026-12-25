@@ -4,31 +4,56 @@ import std.types { Bool, String }
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
-test data clock_full_path_grounds_fixed_secs: ClaimOutcome =
+fn probe_clock_secs() -> String {
   let result = extdeps.clock.Clock.TimestampToUnixSecs(timestamp: "2026-12-24T00:00:00Z")
-  let shown: String = std.algebra.trim(s: result.unix_secs)
-  if shown == "1798070400" then
-    Held(label: "clock full path grounds 1798070400", evidence: [shown])
+  std.algebra.trim(s: result.unix_secs)
+}
+
+fn probe_env_pair_agree() -> Bool {
+  let full = extdeps.shell.shell.Env.Get(name: "HOME")
+  let short = shell.Env.Get(name: "HOME")
+  match full.value {
+    Present { value: fh } =>
+      match short.value {
+        Present { value: sh } -> fh == sh && fh != ""
+        Absent -> false
+      }
+    Absent -> false
+  }
+}
+
+fn probe_env_both_present() -> Bool {
+  let full = extdeps.shell.shell.Env.Get(name: "HOME")
+  match full.value {
+    Present { value: fh } -> fh != "" && probe_env_short_present()
+    Absent -> false
+  }
+}
+
+fn probe_env_short_present() -> Bool {
+  let short = shell.Env.Get(name: "HOME")
+  match short.value {
+    Present { value: sh } -> sh != ""
+    Absent -> false
+  }
+}
+
+fn probe_posix_command_v() -> Bool {
+  let r = extdeps.shell.shell.PosixCommandV.Check(command: "git" as std.types.NonEmptyStr)
+  r.exists
+}
+
+test data clock_full_path_grounds_fixed_secs: ClaimOutcome =
+  if probe_clock_secs() == "1798070400" then
+    Held(label: "clock full path grounds 1798070400", evidence: [probe_clock_secs()])
   else
-    Failed(finding: "clock full path did not ground the fixed value: " + shown, evidence: [shown])
+    Failed(finding: "clock full path did not ground the fixed value: " + probe_clock_secs(), evidence: [probe_clock_secs()])
 
 test data env_full_and_short_present_and_equal: ClaimOutcome =
-  match extdeps.shell.shell.Env.Get(name: "HOME") {
-    Present(value: full_home) ->
-      match shell.Env.Get(name: "HOME") {
-        Present(value: short_home) -> {
-          if full_home == short_home && full_home != "" then
-            Held(label: "HOME present via full and short path, equal", evidence: ["present", "equal"])
-          else
-            Failed(finding: "HOME spellings disagree or empty", evidence: ["equal_or_empty"])
-        }
-        Absent -> Failed(finding: "short path found no HOME while full path did", evidence: ["full=present", "short=absent"])
-      }
-    Absent -> Failed(finding: "full path found no HOME", evidence: ["full=absent"])
-  }
+  if probe_env_both_present() && probe_env_pair_agree() then
+    Held(label: "HOME present via full and short path, equal", evidence: ["present", "equal"])
+  else
+    Failed(finding: "HOME missing via some spelling or spellings disagree", evidence: ["present_or_equal"])
 
 test data right_module_full_path_accepted: Bool =
-  match extdeps.shell.shell.Version() {
-    Present(value: version) -> version != ""
-    Absent -> true
-  }
+  probe_posix_command_v()
