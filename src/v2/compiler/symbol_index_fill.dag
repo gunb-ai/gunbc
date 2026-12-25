@@ -83,7 +83,12 @@ fn fill_target_is_direct_module_fn(target: v2.std.node.Node) -> Bool {
       v2.std.type_binder.PlainTypeDecl { member: _ } => false
       v2.std.type_binder.TypeAlias { binders: _, aliased: _ } => false
       v2.std.type_binder.OpaqueTypeDecl { binders: _ } => false
-      v2.std.type_binder.NotATypeDecl => fill_arrow_with_declared_return(n: target)
+      v2.std.type_binder.NotATypeDecl =>
+        if v2.extdeps.languages.dag.dag_node_is_fn_decl(node: target) {
+          fill_arrow_with_declared_return(n: target)
+        } else {
+          false
+        }
     }
   }
 }
