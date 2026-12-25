@@ -1,16 +1,21 @@
 module test.fixture.serve_seam_direct_ingress
 
+import test.fixture.serve_seam_ingress { serve_seam_ingress_served_handlers }
 
 fn serve_seam_direct_mode_ingress(socket_path: String) -> gunbc.http_ingress.HttpIngressAdmission {
-  gunbc.http_ingress.HttpIngressBound { binding: gunbc.http_ingress.HttpIngressBinding {
-    handler: std.decl_ref.DeclarationRef { module_path: "test.fixture.serve_seam_probe" as std.types.NonEmptyStr, decl_name: "serve_seam_probe" as std.types.NonEmptyStr, field: std.decl_ref.WholeDeclaration },
-    listener: gunbc.http_ingress.HttpIngressUnixSocket { path: socket_path as std.types.NonEmptyStr, mode: 4096 },
-    release_revision: "0123456789abcdef0123456789abcdef01234567" as std.types.CommitSha,
-    head_limit: gunbc.native_serve.native_serve_head_limit,
-    body_limit: gunbc.native_serve.native_serve_body_limit,
-    read_timeout: gunbc.native_serve.native_serve_read_timeout,
-    cpu_limit: std.measure.millisecond(count: 5000),
-    wall_limit: std.measure.millisecond(count: 10000),
-    answered_before_evaluation: [],
-  } }
+  if !gunbc.http_ingress.http_ingress_serves_declared_handler(served_handlers: serve_seam_ingress_served_handlers, handler_module: "test.fixture.serve_seam_probe", handler: "serve_seam_probe") {
+    gunbc.http_ingress.HttpIngressRefused { reason: gunbc.http_ingress.http_ingress_undeclared_handler_reason(entry: "serve_seam_direct_mode_ingress", row: "serve_seam_ingress_served_handlers", handler: "serve_seam_probe") }
+  } else {
+    gunbc.http_ingress.HttpIngressBound { binding: gunbc.http_ingress.HttpIngressBinding {
+      handler: std.decl_ref.DeclarationRef { module_path: "test.fixture.serve_seam_probe" as std.types.NonEmptyStr, decl_name: "serve_seam_probe" as std.types.NonEmptyStr, field: std.decl_ref.WholeDeclaration },
+      listener: gunbc.http_ingress.HttpIngressUnixSocket { path: socket_path as std.types.NonEmptyStr, mode: 4096 },
+      release_revision: "0123456789abcdef0123456789abcdef01234567" as std.types.CommitSha,
+      head_limit: gunbc.native_serve.native_serve_head_limit,
+      body_limit: gunbc.native_serve.native_serve_body_limit,
+      read_timeout: gunbc.native_serve.native_serve_read_timeout,
+      cpu_limit: std.measure.millisecond(count: 5000),
+      wall_limit: std.measure.millisecond(count: 10000),
+      answered_before_evaluation: [],
+    } }
+  }
 }
