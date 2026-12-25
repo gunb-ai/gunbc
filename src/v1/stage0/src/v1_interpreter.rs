@@ -5354,6 +5354,39 @@ fn ordinary() -> String { concat(to_string(plain()), keep(x: 1)) }
     }
 
     #[test]
+    fn a_placeholder_and_a_boolean_keep_the_checked_variable_cast_answer() {
+        use super::*;
+        let result = compile_fixture(
+            "pc/m.dag",
+            r#"module pc.m
+fn collision<lambda_param>(seed: lambda_param) -> lambda_param {
+  let k = fn(x) { x as lambda_param }
+  k("abc")
+}
+fn flag<Bool>(seed: Bool) -> Bool { true as Bool }
+fn untyped() -> Int { collision(seed: 7) }
+fn boolean() -> Bool { flag(seed: false) }
+"#
+            .into(),
+        );
+        assert!(!result.diagnostics.iter().any(|d| {
+            crate::v1_std_core::is_interpreter_blocking_diagnostic(d.diagnostic.clone())
+        }));
+        let ctx = InterpContext::new(
+            result.graph.as_ref().unwrap(),
+            result.source_indices.clone(),
+            ExecutionMode::Hermetic,
+        );
+        let untyped = run_in_context_with_args(&ctx, "pc.m.untyped", &[]);
+        let boolean = run_in_context_with_args(&ctx, "pc.m.boolean", &[]);
+        assert!(
+            matches!(&untyped, Err(InterpError::TypeError { msg }) if msg == "cannot cast String to lambda_param")
+                && matches!(&boolean, Ok(Value::Bool(true))),
+            "untyped: {untyped:?}, boolean: {boolean:?}"
+        );
+    }
+
+    #[test]
     fn a_cast_rejects_another_declarations_type_parameter_with_the_same_id() {
         use super::*;
         let result = compile_fixture(
