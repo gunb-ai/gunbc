@@ -3197,12 +3197,14 @@ fn body_lower_string_template_hole(expr: v2.std.node.Node) -> v2.std.diagnostic.
     v2.std.diagnostic.Accepted { value: std.optional.Present { value: lowered }, diagnostics: d } =>
       v2.std.diagnostic.outcome_with_diagnostics(value: lowered, diagnostics: d)
     v2.std.diagnostic.Accepted { value: std.optional.Absent, diagnostics: d } =>
-      v2.std.diagnostic.rejected_with_pending(
-        pending: d,
-        rejected: v2.std.diagnostic.diagnostics_singleton(
-          d: body_lower_diagnostic(reason: ^body_lowering_reason_string_template_hole_unlowered, n: expr)
+      v2.std.diagnostic.Rejected {
+        diagnostics: v2.std.diagnostic.rejected_with_pending(
+          pending: d,
+          rejected: v2.std.diagnostic.diagnostics_singleton(
+            d: body_lower_diagnostic(reason: ^body_lowering_reason_string_template_hole_unlowered, n: expr)
+          )
         )
-      )
+      }
     v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
   }
 }
