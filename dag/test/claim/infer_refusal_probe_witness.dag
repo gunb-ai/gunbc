@@ -19,7 +19,7 @@ fn prb_all(body: String) -> std.types.List<v2.std.diagnostic.Diagnostic> {
   match prb_assemble(body: body) {
     v2.std.diagnostic.Rejected { diagnostics: _ } => []
     v2.std.diagnostic.Accepted { value: resolved, diagnostics: pending } =>
-      match v2.compiler.infer.infer(tree: resolved.root) {
+      match v2.compiler.infer.infer(tree: resolved) {
         v2.std.diagnostic.Accepted { value: _, diagnostics: dd } =>
           concat(prb_diagnostics_list(d: pending), prb_diagnostics_list(d: dd))
         v2.std.diagnostic.Rejected { diagnostics: nds } =>
@@ -39,7 +39,7 @@ fn prb_infer_outcome_is_accepted(body: String) -> Bool {
   match prb_assemble(body: body) {
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
     v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } =>
-      match v2.compiler.infer.infer(tree: resolved.root) {
+      match v2.compiler.infer.infer(tree: resolved) {
         v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
         v2.std.diagnostic.Rejected { diagnostics: _ } => false
       }
@@ -50,7 +50,7 @@ fn prb_infer_outcome_is_rejected(body: String) -> Bool {
   match prb_assemble(body: body) {
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
     v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } =>
-      match v2.compiler.infer.infer(tree: resolved.root) {
+      match v2.compiler.infer.infer(tree: resolved) {
         v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
         v2.std.diagnostic.Rejected { diagnostics: _ } => true
       }
