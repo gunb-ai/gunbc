@@ -600,7 +600,7 @@ fn native_hit_product_from_preparation(
     consumer: NativeProductConsumer,
 ) -> NativeHitProduct {
     let binary_present = prepared.binary_path.is_file();
-    let served_from_shared_this_run = !prepared.restored || prepared.served_from_shared_this_run;
+    let served_from_shared_this_run = true;
     match consumer {
         // The CLI-product operation owes the parse-compiler identity. A fresh preparation holds this run's own
         // identity (derived from its emitted inputs, bound to the binary it built); a restored preparation
