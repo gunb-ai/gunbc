@@ -206,7 +206,11 @@ data incident_runner_class_labels: std.types.List<std.types.NonEmptyStr> = [
 ]
 
 fn incident_runner_labels(host: product.host_identity.HostIdentity) -> std.types.List<std.types.NonEmptyStr> {
-  concat(incident_runner_class_labels, [host as std.types.NonEmptyStr])
+  let host_label: std.types.List<std.types.NonEmptyStr> = match gunbc.runner.runner_machine_name.runner_host_label(host: host) {
+    std.optional.Present { value: name } => [name as std.types.NonEmptyStr]
+    std.optional.Absent => []
+  }
+  concat(incident_runner_class_labels, host_label)
 }
 
 fn github_organization_ref() -> extdeps.github.effect.GitHubOrganizationRef {
