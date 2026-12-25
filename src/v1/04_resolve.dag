@@ -1504,14 +1504,21 @@ fn binder_marked_inferred(inferred: v1.std.core.InferredNode?, owner: std.decl_r
   }
 }
 
-fn binder_marked_default(expr: v1.std.core.Node, owner: std.decl_ref.DeclarationRef, env: v1.compiler.infer_env.TypeEnv) -> v1.std.core.Node {
-  let children = expr.children |> map(child => binder_marked_default(expr: child, owner: owner, env: env))
-  let resolved = with(expr, { children: children })
+fn binder_marked_default(expr: v1.std.core.Node, owner: std.decl_ref.DeclarationRef, binders: List<String>, env: v1.compiler.infer_env.TypeEnv) -> v1.std.core.Node {
+  let children = expr.children |> map(child => binder_marked_default(expr: child, owner: owner, binders: binders, env: env))
+  let annotation = match expr.type_annotation {
+    Present { value: t } =>
+      if v1.compiler.infer_types.is_type_expr_annotation(n: t) {
+        Present { value: binder_marked_type(n: t, owner: owner, binders: binders, env: env) }
+      } else { expr.type_annotation }
+    Absent => none
+  }
+  let resolved = with(expr, { children: children, type_annotation: annotation })
   match expr.expr_data {
     v1.std.core.ExprCast =>
       let target = v1.std.core.cast_target(texpr: resolved)
       let reading = v1.compiler.infer_env.type_reference_declaration_reading(n: target, source_indices: env.source_indices, env: env)
-      cast_with_checked_target(expr: resolved, written: expr.type_annotation, target: target, reading: reading, env: env, caller: owner.decl_name as String)
+      cast_with_checked_target(expr: resolved, written: annotation, target: target, reading: reading, env: env, caller: owner.decl_name as String)
     _ => resolved
   }
 }
@@ -1521,7 +1528,7 @@ fn binder_marked_param(param: v1.std.core.Node, owner: std.decl_ref.DeclarationR
     Present { value: te } =>
       let defaults = param.children |> skip(1)
       let marked = if binders |> count == 0 { defaults }
-        else { defaults |> map(d => binder_marked_default(expr: d, owner: owner, env: env)) }
+        else { defaults |> map(d => binder_marked_default(expr: d, owner: owner, binders: binders, env: env)) }
       node_with_children_params_inferred(
         n: param,
         children: concat([binder_marked_type(n: te, owner: owner, binders: binders, env: env)], marked),
