@@ -101,16 +101,16 @@ fn bmc_call_failure_reason(outcome: BmcAuthenticatedCall, rejected_prefix: Strin
 
 type BmcReadbackTarget
   = BmcReadbackAddressed { identity: extdeps.cloud.gcp.secret_manager.SmResolvedVersionIdentity, version: std.types.NonEmptyStr }
-  | BmcReadbackUnaddressable { supplied: String }
+  | BmcReadbackUnaddressable
 
 fn bmc_readback_target(stored_name: String) -> BmcReadbackTarget {
   match extdeps.cloud.gcp.secret_manager.decode_sm_resolved_version_identity_wire(name: stored_name) {
     extdeps.cloud.gcp.secret_manager.SmResolvedVersionIdentityDecodeRefused { cause: _ } =>
-      BmcReadbackUnaddressable { supplied: stored_name }
+      BmcReadbackUnaddressable
     extdeps.cloud.gcp.secret_manager.SmResolvedVersionIdentityDecoded { identity: identity } =>
       match extdeps.cloud.gcp.secret_manager.sm_resolved_version_id(identity: identity) {
-        extdeps.cloud.gcp.secret_manager.SmVersionIdNotAVersionResource { supplied: supplied } =>
-          BmcReadbackUnaddressable { supplied: supplied }
+        extdeps.cloud.gcp.secret_manager.SmVersionIdNotAVersionResource { supplied: _ } =>
+          BmcReadbackUnaddressable
         extdeps.cloud.gcp.secret_manager.SmVersionIdProjected { version: v } =>
           BmcReadbackAddressed { identity: identity, version: v }
       }
@@ -141,28 +141,38 @@ fn bmc_establish_custody_container(secret_id: std.types.NonEmptyStr, token: Secr
 }
 
 fn bmc_add_version_refusal_reason(refusal: extdeps.transports.rest.RestRefusal) -> String {
-  match extdeps.transports.rest.classify_rest_refusal(standing: (extdeps.transports.rest.RestMutationExchange { refusal: refusal })) {
-    extdeps.transports.rest.RestExchangeStatusRefused { status, body } =>
-      concat("store: Secret Manager refused to add the credential version; nothing was sent to the BMC: HTTP ", to_string(status), ": ", body)
-    extdeps.transports.rest.RestExchangeCommitAmbiguous { detail } =>
-      concat("store: AddVersion outcome UNKNOWN -- a version may have been minted; nothing was sent to the BMC: ", detail as String)
-    extdeps.transports.rest.RestExchangeUnreached { cause } =>
-      concat("store: AddVersion outcome UNKNOWN -- a version may have been minted; nothing was sent to the BMC: ", cause as String)
-    extdeps.transports.rest.RestExchangeUndecodable { status: _, cause } =>
-      concat("store: AddVersion outcome UNKNOWN -- a version may have been minted; nothing was sent to the BMC: ", cause as String)
+  match refusal {
+    extdeps.transports.rest.RestStatusRefused { status, body } =>
+      if extdeps.transports.rest.mutation_status_is_commit_ambiguous(status: status) {
+        concat("store: AddVersion outcome UNKNOWN -- a version may have been minted; nothing was sent to the BMC: ", extdeps.cloud.gcp.error_info.gcp_safe_status_and_codes(status: status, body: body))
+      } else {
+        concat("store: Secret Manager refused to add the credential version; nothing was sent to the BMC: ", extdeps.cloud.gcp.error_info.gcp_safe_status_and_codes(status: status, body: body))
+      }
+    extdeps.transports.rest.RestCredentialRefused { refusal: _ } =>
+      concat("store: AddVersion was not sent and nothing was sent to the BMC: ", extdeps.transports.rest.rest_refusal_text(o: refusal))
+    _ => concat("store: AddVersion outcome UNKNOWN -- a version may have been minted; nothing was sent to the BMC: ", extdeps.transports.rest.rest_refusal_text(o: refusal))
   }
 }
 
 fn bmc_read_back_refusal_text(refusal: extdeps.transports.rest.RestRefusal) -> String {
   match refusal {
-    extdeps.transports.rest.RestStatusRefused { status, body } => concat("HTTP ", to_string(status), ": ", body)
-    extdeps.transports.rest.RestTransportRefused { cause } => cause as String
-    extdeps.transports.rest.RestCredentialRefused { refusal: credential_refusal } => {
-      let cause = extdeps.transports.rest.rest_credential_refusal_cause(refusal: credential_refusal)
-      cause as String
-    }
-    extdeps.transports.rest.RestBodyUndecodable { status, cause } => concat("HTTP ", to_string(status), " with an undecodable body: ", cause as String)
+    extdeps.transports.rest.RestStatusRefused { status, body } => extdeps.cloud.gcp.error_info.gcp_safe_status_and_codes(status: status, body: body)
+    _ => extdeps.transports.rest.rest_refusal_text(o: refusal)
   }
+}
+
+fn bmc_read_back_refused_reason(
+  host_label: String,
+  secret_id: std.types.NonEmptyStr,
+  refusal: extdeps.transports.rest.RestRefusal,
+) -> String {
+  concat(
+    "store: the version was added but its read-back was refused, so custody has not proven it holds these bytes -- refusing to use the credential on ",
+    host_label,
+    "; secret ",
+    secret_id,
+    ": ",
+    bmc_read_back_refusal_text(refusal: refusal))
 }
 
 fn bmc_store_credential_verified(secret_id: std.types.NonEmptyStr, token: Secret, credential: Secret, host_label: String) -> BmcCustodyContainer
@@ -179,36 +189,56 @@ fn bmc_store_credential_verified(secret_id: std.types.NonEmptyStr, token: Secret
           return BmcCustodyRefused { reason: bmc_add_version_refusal_reason(refusal: refusal) }
         extdeps.transports.rest.RestAnswered { answer: stored } =>
           match bmc_readback_target(stored_name: stored.name as String) {
-            BmcReadbackUnaddressable { supplied: supplied } =>
-              return BmcCustodyRefused { reason: concat("store: AddVersion returned a name this run cannot address a read-back against: ", supplied) }
+            BmcReadbackUnaddressable =>
+              return BmcCustodyRefused { reason: "store: AddVersion returned a name this run cannot address a read-back against; the name is not shown" }
             BmcReadbackAddressed { identity: stored_identity, version: stored_version } =>
-              match extdeps.cloud.gcp.secret_manager.gcp.SecretManager.AccessVersion(
-                access_token: token,
-                project_id: gunbc.fleet.fleet_secrets_config.fleet_secrets_gcp_project,
-                secret: secret_id,
-                version: stored_version
-              ) {
-                extdeps.transports.rest.RestRefused { refusal } =>
-                  return BmcCustodyRefused { reason: concat("store: the version was added but its read-back was refused, so custody has not proven it holds these bytes -- refusing to use the credential on ", host_label, "; stored version ", stored_identity as String, ": ", bmc_read_back_refusal_text(refusal: refusal)) }
-                extdeps.transports.rest.RestAnswered { answer: readback } => {
-                  let expected_payload = std.bytes.utf8_encode_bytes(s: credential as String)
-                  let readback_ok = match extdeps.cloud.gcp.secret_manager.decode_sm_access_version_payload_wire(data_b64: readback.data_b64) {
-                    extdeps.cloud.gcp.secret_manager.SmAccessVersionPayloadDecoded { payload: stored_payload } =>
-                      stored_payload == expected_payload
-                    extdeps.cloud.gcp.secret_manager.SmAccessVersionPayloadDecodeRefused { cause: _ } => false
+              return bmc_readback_outcome(
+                secret_id: secret_id,
+                host_label: host_label,
+                credential: credential,
+                stored_identity: stored_identity,
+                read: match extdeps.cloud.gcp.secret_manager.gcp.SecretManager.AccessVersion(
+                  access_token: token,
+                  project_id: gunbc.fleet.fleet_secrets_config.fleet_secrets_gcp_project,
+                  secret: secret_id,
+                  version: stored_version
+                ) {
+                  extdeps.transports.rest.RestRefused { refusal } => extdeps.transports.rest.RestRefused { refusal: refusal }
+                  extdeps.transports.rest.RestAnswered { answer: accessed } => extdeps.transports.rest.RestAnswered {
+                    answer: gunbc.secret_provision_actuator.SecretCopyAccessAnswer { data_b64: accessed.data_b64, name: accessed.name }
                   }
-                  match extdeps.cloud.gcp.secret_manager.decode_sm_resolved_version_identity_wire(name: readback.name as String) {
-                    extdeps.cloud.gcp.secret_manager.SmResolvedVersionIdentityDecodeRefused { cause: _ } =>
-                      return BmcCustodyRefused { reason: "store: GCP read-back resolved version identity refused by wire decoder" }
-                    extdeps.cloud.gcp.secret_manager.SmResolvedVersionIdentityDecoded { identity: readback_identity } =>
-                      return if !readback_ok || stored_identity != readback_identity {
-                        BmcCustodyRefused { reason: concat("store: GCP durability read-back mismatch -- refusing to use the credential on ", host_label, "; stored version ", stored_identity as String) }
-                      } else {
-                        BmcCustodyEstablished
-                      }
-                  }
-                }
-              }
+                })
+          }
+      }
+    }
+  }
+}
+
+fn bmc_readback_outcome(
+  secret_id: std.types.NonEmptyStr,
+  host_label: String,
+  credential: Secret,
+  stored_identity: extdeps.cloud.gcp.secret_manager.SmResolvedVersionIdentity,
+  read: extdeps.transports.rest.RestResult<gunbc.secret_provision_actuator.SecretCopyAccessAnswer>,
+) -> BmcCustodyContainer {
+  match read {
+    extdeps.transports.rest.RestRefused { refusal } =>
+      BmcCustodyRefused { reason: bmc_read_back_refused_reason(host_label: host_label, secret_id: secret_id, refusal: refusal) }
+    extdeps.transports.rest.RestAnswered { answer: readback } => {
+      let expected_payload = std.bytes.utf8_encode_bytes(s: credential as String)
+      let readback_ok = match extdeps.cloud.gcp.secret_manager.decode_sm_access_version_payload_wire(data_b64: readback.data_b64) {
+        extdeps.cloud.gcp.secret_manager.SmAccessVersionPayloadDecoded { payload: stored_payload } =>
+          stored_payload == expected_payload
+        extdeps.cloud.gcp.secret_manager.SmAccessVersionPayloadDecodeRefused { cause: _ } => false
+      }
+      match extdeps.cloud.gcp.secret_manager.decode_sm_resolved_version_identity_wire(name: readback.name as String) {
+        extdeps.cloud.gcp.secret_manager.SmResolvedVersionIdentityDecodeRefused { cause: _ } =>
+          BmcCustodyRefused { reason: "store: GCP read-back resolved version identity refused by wire decoder" }
+        extdeps.cloud.gcp.secret_manager.SmResolvedVersionIdentityDecoded { identity: readback_identity } =>
+          if !readback_ok || stored_identity != readback_identity {
+            BmcCustodyRefused { reason: concat("store: GCP durability read-back mismatch -- refusing to use the credential on ", host_label, "; secret ", secret_id) }
+          } else {
+            BmcCustodyEstablished
           }
       }
     }
