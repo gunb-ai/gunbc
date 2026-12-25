@@ -17588,6 +17588,32 @@ mod cast_scope_index_tests {
     }
 }
 
+fn alias_rhs_next_name(ctx: &InterpContext, rhs: Rc<Node>) -> Option<String> {
+    let direct = authored_name_at(ctx.si(), rhs.clone());
+    if !direct.is_empty() {
+        return Some(direct);
+    }
+    if rhs.connective == Connective::Conj {
+        for child in rhs.children.iter() {
+            let base = authored_name_at(ctx.si(), child.clone());
+            if !base.is_empty() {
+                return Some(base);
+            }
+        }
+    }
+    match rhs.inferred.as_deref() {
+        Some(InferredNode::Resolved { node }) => {
+            let inner = authored_name_at(ctx.si(), node.clone());
+            if inner.is_empty() {
+                None
+            } else {
+                Some(inner)
+            }
+        }
+        _ => None,
+    }
+}
+
 struct CastTargetNames {
     seed: String,
     identity: RuntimeTypeIdentity,
@@ -17600,12 +17626,15 @@ fn cast_target_names(ctx: &InterpContext, target: Rc<Node>) -> Rc<CastTargetName
     let existing = ctx.cast_kernel_cache.borrow().get(&key).cloned();
     if let Some(hit) = existing {
         if memo_verify_enabled() {
-            assert_eq!(hit.seed, authored_name_at(ctx.si(), target.clone()));
+            assert_eq!(
+                hit.seed,
+                cast_target_seed_name_uncached(ctx, target.clone())
+            );
             assert_eq!(hit.identity, runtime_type_identity(&target));
         }
         return hit;
     }
-    let seed = authored_name_at(ctx.si(), target.clone());
+    let seed = cast_target_seed_name_uncached(ctx, target.clone());
     let identity = runtime_type_identity(&target);
     let kernel = kernel_of_identity(&identity).map(str::to_owned);
     let fresh = Rc::new(CastTargetNames {
@@ -17624,6 +17653,36 @@ fn cast_target_names(ctx: &InterpContext, target: Rc<Node>) -> Rc<CastTargetName
         .borrow_mut()
         .insert(key, fresh.clone());
     fresh
+}
+
+fn cast_target_seed_name(ctx: &InterpContext, target: Rc<Node>) -> String {
+    cast_target_names(ctx, target).seed.clone()
+}
+
+fn cast_target_seed_name_uncached(ctx: &InterpContext, target: Rc<Node>) -> String {
+    let from_span = authored_name_at(ctx.si(), target.clone());
+    if !from_span.is_empty() {
+        return from_span;
+    }
+    if !target.name.is_empty() {
+        return target.name.clone();
+    }
+    if let Some(name) = alias_rhs_next_name(ctx, target.clone()) {
+        return name;
+    }
+    if let Some(InferredNode::Resolved { node }) = target.inferred.as_deref() {
+        let from_inferred = authored_name_at(ctx.si(), node.clone());
+        if !from_inferred.is_empty() {
+            return from_inferred;
+        }
+        if !node.name.is_empty() {
+            return node.name.clone();
+        }
+        if let Some(name) = alias_rhs_next_name(ctx, node.clone()) {
+            return name;
+        }
+    }
+    String::new()
 }
 
 /// The cast's SOURCE type name. Same defect and repair as the target side: a pure function of
@@ -17779,32 +17838,34 @@ fn eval_cast(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResul
         msg: cast_refusal_message(&source_name, v.type_label(), target),
     };
 
-    if let RuntimeTypeIdentity::TypeVariable { id, owner } = &target.identity {
-        match &source {
+    let target_name = if let RuntimeTypeIdentity::TypeVariable { owner, .. } = &target.identity {
+        let name = cast_target_seed_name(ctx, resolved.clone());
+        if let (
+            Some(to),
             RuntimeTypeIdentity::TypeVariable {
-                id: from,
-                owner: origin,
-            } if from == id => {
-                if matches!((origin, owner), (Some(a), Some(b)) if a != b) {
-                    return Err(refused(&val, &authored_name_at(ctx.si(), resolved.clone())));
-                }
-                return Ok(val);
+                owner: Some(from), ..
+            },
+        ) = (owner, &source)
+        {
+            if from.module_path != to.module_path || from.decl_name != to.decl_name {
+                return Err(refused(&val, &name));
             }
-            RuntimeTypeIdentity::Deferred
-                if !source_name.is_empty()
-                    && source_name == *id
-                    && matches!(inner.inferred.as_deref(), Some(InferredNode::Resolved {node}) if node.declaration.is_none()) =>
-            {
-                return Ok(val);
-            }
-            _ => {}
         }
-    }
-    if let Some(value) = cast_identity_result(&val, ctx, &source, &target).map_err(unresolved)? {
-        return Ok(value);
-    }
-
-    let target_name = authored_name_at(ctx.si(), resolved.clone());
+        if !source_name.is_empty() && source_name == name {
+            if owner.is_some() && matches!(source, RuntimeTypeIdentity::Declared(_)) {
+                return Err(refused(&val, &name));
+            }
+            return Ok(val);
+        }
+        name
+    } else {
+        if let Some(value) =
+            cast_identity_result(&val, ctx, &source, &target).map_err(unresolved)?
+        {
+            return Ok(value);
+        }
+        authored_name_at(ctx.si(), resolved.clone())
+    };
     // The "Int"/"Float" arms convert between runtime CARRIERS, so a value already on the target's
     // carrier is an identity cast whatever its declared type: Nat (grounded onto Int by the numeric
     // tower, std.coercion grounded_primitive_coproduct_identities), Milliseconds, Octet, Int8, ...
@@ -17831,14 +17892,7 @@ fn eval_cast(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResul
     }
     let conversion = runtime_type_identity(&resolved);
     let carrier = match &target.identity {
-        RuntimeTypeIdentity::TypeVariable { .. }
-            if crate::v1_std_core::resolved_node_is_kernel_identity_for_name(
-                resolved.clone(),
-                resolved.name.clone(),
-            ) =>
-        {
-            Some(resolved.name.as_str())
-        }
+        RuntimeTypeIdentity::TypeVariable { .. } => Some(target_name.as_str()),
         _ => target
             .kernel
             .as_deref()
