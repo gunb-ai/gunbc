@@ -108,7 +108,18 @@ test data the_ambiguous_refusal_is_the_only_blocking_diagnostic: gunbc.instrumen
   )
 
 test data an_ambiguous_name_with_one_declarer_is_clean: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  class_row(fixture: ambloc_fixture(entry_body: ambloc_single_entry), diagnostic_class: "AmbiguousReference", subject_substring: "Leaf", k: 0)
+  class_row(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+      modules: [
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "ambloc/a.dag", content: ambloc_a),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "ambloc/entry.dag", content: ambloc_single_entry),
+      ],
+      entry: "ambloc/entry.dag"
+    ),
+    diagnostic_class: "AmbiguousReference",
+    subject_substring: "Leaf",
+    k: 0
+  )
 
 test data an_ambiguous_name_beside_a_same_name_local_binder_is_still_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_count(
