@@ -18,15 +18,17 @@ fn issues_dag_text() -> String {
 test fn create_comment_is_declared_once_posting_to_the_issue_comments_path() -> Bool {
   let text = issues_dag_text()
   let lines = split(s: text, delimiter: "\n")
-  let declared_once = count(lines, l => contains(l, "operation CreateComment {")) == 1
+  let declared_once = std.algebra.count_where(xs: lines, predicate: fn(l) { contains(l, "operation CreateComment {") }) == 1
   let comments_paths = filter(lines, l => contains(l, "path:") && contains(l, "/comments"))
-  let path_is_the_issue_comments_collection = count(
-    comments_paths,
-    p => contains(p, "/repos/")
-      && contains(p, "/issues/")
-      && contains(p, "issue_number")
-      && contains(p, "/comments")
+  let path_is_the_issue_comments_collection = std.algebra.count_where(
+    xs: comments_paths,
+    predicate: fn(p) {
+      contains(p, "/repos/")
+        && contains(p, "/issues/")
+        && contains(p, "issue_number")
+        && contains(p, "/comments")
+    }
   ) == 1
-  let posts_declared = count(lines, l => contains(l, "method: extdeps.ietf.http_semantics.POST,")) > 0
+  let posts_declared = std.algebra.count_where(xs: lines, predicate: fn(l) { contains(l, "method: extdeps.ietf.http_semantics.POST,") }) > 0
   declared_once && path_is_the_issue_comments_collection && posts_declared
 }
