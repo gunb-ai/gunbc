@@ -4603,6 +4603,7 @@ pub(crate) fn qualified_reference_module_paths(
         .filter(|chain| !refs.module_declared.contains(&chain[0]))
         .cloned()
         .chain(dotted_names)
+        .chain(refs.declared_key_chains.iter().cloned())
         .filter_map(|chain| longest_module_prefix(&chain, &holds))
         .collect()
 }
@@ -11089,11 +11090,6 @@ pub fn run_dag_parse_sweep(workspace: &Path, roots: &[&str]) -> Result<DagParseS
                     }
                     stack.push(path);
                 } else if path.extension().map(|ext| ext == "dag").unwrap_or(false) {
-                    if path.strip_prefix(workspace).ok()
-                        == Some(Path::new(namespace_baseline::DUPLICATE_ARM_FIXTURE))
-                    {
-                        continue;
-                    }
                     here.push(path);
                 }
             }
