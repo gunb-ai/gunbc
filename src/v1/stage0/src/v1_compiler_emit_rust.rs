@@ -5239,25 +5239,6 @@ pub fn emit_coproduct_wire_contract_validations(
     }
 }
 
-// LOCAL-VERIFY STUB (hand-written, not generated): lets the interpreter typecheck against the
-// new dag entry point before the mirror is regenerated. Delete on regeneration.
-pub fn coproduct_wire_policy_for_declaration(
-    coproduct_name: String,
-    coproduct: Rc<Node>,
-    declaring_module: String,
-    module_nodes: Rc<Vec<Rc<Node>>>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> Rc<RustEnumWireSerde> {
-    let _ = (
-        coproduct_name,
-        coproduct,
-        declaring_module,
-        module_nodes,
-        source_indices,
-    );
-    rust_tagged_object_policy()
-}
-
 pub fn resolve_local_coproduct_wire_policy(
     coproduct_name: String,
     all_unit_variants: bool,
