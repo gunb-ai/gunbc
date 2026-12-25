@@ -945,11 +945,8 @@ fn probe_early_entry(
         &str,
     ) -> Option<super::native_product_cache::EntryProbe>,
 ) -> Option<super::native_product_cache::EntryProbe> {
-    if consults_perhost_tier(served) {
-        store.and_then(|root| probe(root, workspace, build_location, source_roots, entry))
-    } else {
-        None
-    }
+    let _ = served;
+    store.and_then(|root| probe(root, workspace, build_location, source_roots, entry))
 }
 
 fn prepare_emitted_compiler_for_entry_with_restore(
