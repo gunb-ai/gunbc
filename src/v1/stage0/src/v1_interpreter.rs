@@ -5222,12 +5222,19 @@ fn via_let<T>(x: T) -> T {
   let y = x as T
   y as T
 }
+fn annotated<T>(x: T) -> T {
+  let y: T = x as T
+  y as T
+}
 fn number<Int>(example: Int, x: Int = 7.25 as Int) -> Int { x }
+fn displayed<Int>(example: Int, text: String = to_string(7.25 as Int)) -> String { text }
 fn plain(x: Int = 7.25 as Int) -> Int { x }
 fn keep<T>(x: T, y: String = "abc" as String) -> String { y }
 fn nested() -> String { twice(x: "abc") }
 fn bound() -> String { via_let(x: "def") }
+fn annotated_text() -> String { annotated(x: "ghi") }
 fn omitted() -> Int { number(example: 1) }
+fn display() -> String { displayed(example: 1) }
 fn explicit() -> Int { number(example: 1, x: 8) }
 fn ordinary() -> String { concat(to_string(plain()), keep(x: 1)) }
 "#
@@ -5249,7 +5256,9 @@ fn ordinary() -> String { concat(to_string(plain()), keep(x: 1)) }
         for (f, expected) in [
             ("nested", "abc"),
             ("bound", "def"),
+            ("annotated_text", "ghi"),
             ("omitted", "7"),
+            ("display", "7"),
             ("explicit", "8"),
             ("ordinary", "7abc"),
         ] {
@@ -5258,7 +5267,13 @@ fn ordinary() -> String { concat(to_string(plain()), keep(x: 1)) }
                 failures.push(format!("{f}: {answer:?}"));
             }
         }
-        for (f, parameter) in [("number", "Int"), ("twice", "T"), ("via_let", "T")] {
+        for (f, parameter) in [
+            ("number", "Int"),
+            ("displayed", "Int"),
+            ("twice", "T"),
+            ("via_let", "T"),
+            ("annotated", "T"),
+        ] {
             let item = ctx.lookup_fn_node(&format!("pc.m.{f}")).unwrap();
             let binder = crate::std_decl_ref::decl_type_parameter_ref(
                 "pc.m".into(),
@@ -5290,9 +5305,32 @@ fn ordinary() -> String { concat(to_string(plain()), keep(x: 1)) }
                     }
                 }
             }
-            assert_eq!(casts, if f == "number" { 1 } else { 2 });
+            assert_eq!(casts, if parameter == "Int" { 1 } else { 2 });
         }
         assert!(failures.is_empty(), "{}", failures.join("\n"));
+    }
+
+    #[test]
+    fn a_default_does_not_inherit_the_functions_constructor_permission() {
+        use crate::v1_std_core::{diagnostic_to_message, is_interpreter_blocking_diagnostic};
+        let header = r#"module pc.m
+type Hidden sole_constructor { raw: String }
+fn mint() -> Hidden
+  admit_callers: [decl_ref(module_path: "pc.m", decl_name: "consume")]
+  = Hidden { raw: "abc" }
+"#;
+        let errors = |body: &str| {
+            let result = compile_fixture("pc/m.dag", format!("{header}{body}\n"));
+            result
+                .diagnostics
+                .iter()
+                .filter(|d| is_interpreter_blocking_diagnostic(d.diagnostic.clone()))
+                .map(|d| diagnostic_to_message(d.diagnostic.clone()))
+                .collect::<Vec<_>>()
+        };
+        assert!(errors("fn consume() -> String { mint().raw }").is_empty());
+        assert_eq!(errors("fn consume(value: Hidden = mint()) -> String { value.raw }"),
+            ["constructor call admission refused: 'pc.m.mint' refuses call from 'pc.m.<unknown>' — permitted callers: [pc.m.consume]"]);
     }
 
     #[test]
