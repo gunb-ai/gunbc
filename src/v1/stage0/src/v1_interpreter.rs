@@ -33229,6 +33229,36 @@ mod demand_share_tests {
     }
 
     #[test]
+    fn a_cast_with_a_missing_owner_escapes_a_witness_frame() {
+        let authority = "module v2.std.witness_evaluation\ntype WitnessEvaluationFrame { label: Int }\ntype WitnessEvaluation<A> = WitnessReturned { value: A } | WitnessRefused { code: Int }\nfn evaluate_in_witness_frame<A>(frame: WitnessEvaluationFrame, subject: fn(Bool) -> A) -> WitnessEvaluation<A> { WitnessRefused { code: 0 } }\n";
+        let consumer = r#"module frame_cast
+import v2.std.witness_evaluation { WitnessEvaluationFrame, WitnessEvaluation, WitnessReturned, WitnessRefused, evaluate_in_witness_frame }
+fn convert() -> Bool { (("abc" as Secret) as String) == "abc" }
+fn inside() -> Bool {
+  match evaluate_in_witness_frame(frame: WitnessEvaluationFrame { label: 1 }, subject: fn(_scope) { convert() }) {
+    WitnessReturned { value: v } => v
+    WitnessRefused { code: _ } => false
+  }
+}
+"#;
+        with_ctx(
+            &[
+                ("witness_evaluation.dag", authority),
+                ("frame_cast.dag", consumer),
+            ],
+            |ctx| {
+                let result = run_in_context_with_args(ctx, "frame_cast.inside", &[]);
+                assert!(
+                    result
+                        .as_ref()
+                        .is_err_and(|e| e.to_string().contains("Secret")),
+                    "{result:?}"
+                );
+            },
+        );
+    }
+
+    #[test]
     fn a_data_row_over_a_frame_read_is_read_again_after_its_frame_exits_on_either_route() {
         let authority = "module v2.std.witness_evaluation\n\
             type WitnessEvaluationFrame { label: Int }\n\
@@ -35149,7 +35179,9 @@ mod env_frame_scoping_tests {
 #[cfg(test)]
 mod coproduct_scope_refusal_tests {
     use super::{match_pattern, ExecutionMode, InterpContext, InterpError, Value};
-    use crate::std_target_representation::VariantParentIdentity::VariantParentBeforeInference;
+    use crate::std_target_representation::{
+        VariantParentIdentity::VariantParentIdentified, VariantParentKey::VariantParentDeclaration,
+    };
     use crate::v1_compiler_compile::{ResolvedGraph, SourceFile};
     use crate::v1_std_core::{authored_name_at, MatchPattern};
     use std::rc::Rc;
@@ -35159,13 +35191,22 @@ mod coproduct_scope_refusal_tests {
     // The fixture's prepared scope, with the `Tree` declaration left out when `without_tree`: a
     // program whose scope does not carry the coproduct a pattern names.
     fn ctx(without_tree: bool) -> InterpContext {
-        let result =
-            crate::v1_compiler_compile::compile_to_resolved(Rc::new(im::vector![Rc::new(
-                SourceFile {
-                    path: "fixture/coproduct_scope.dag".to_string(),
-                    content: FIXTURE.to_string(),
-                }
-            )]));
+        scoped_trees(without_tree, false)
+    }
+
+    fn scoped_trees(without_tree: bool, extra: bool) -> InterpContext {
+        let mut files = im::vector![Rc::new(SourceFile {
+            path: "fixture/coproduct_scope.dag".to_string(),
+            content: FIXTURE.to_string(),
+        })];
+        if extra {
+            files.push_back(Rc::new(SourceFile {
+                path: "fixture/other.dag".into(),
+                content: "module fixture.other\ntype Tree = Bare {} | Wrong {}\n".into(),
+            }));
+        }
+        let result = crate::v1_compiler_compile::compile_to_resolved(Rc::new(files));
+        assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
         let graph = result.graph.as_ref().expect("fixture resolves");
         let si = result.source_indices.clone();
         let modules: Vec<_> = graph
@@ -35176,7 +35217,9 @@ mod coproduct_scope_refusal_tests {
                     .items
                     .iter()
                     .filter(|item| {
-                        !without_tree || authored_name_at(si.clone(), (*item).clone()) != "Tree"
+                        !without_tree
+                            || m.type_env.module_path != "fixture.coproduct_scope"
+                            || authored_name_at(si.clone(), (*item).clone()) != "Tree"
                     })
                     .cloned()
                     .collect();
@@ -35198,7 +35241,14 @@ mod coproduct_scope_refusal_tests {
             name: "Bare".to_string(),
             parent_enum: Some("fixture.coproduct_scope.Tree".to_string()),
             field_bindings: Rc::new(im::vector![]),
-            parent_identity: Rc::new(VariantParentBeforeInference),
+            parent_identity: Rc::new(VariantParentIdentified {
+                key: Rc::new(VariantParentDeclaration {
+                    declaration: crate::std_decl_ref::decl_ref(
+                        "fixture.coproduct_scope".into(),
+                        "Tree".into(),
+                    ),
+                }),
+            }),
         };
         let value = Value::Variant {
             type_name: ctx.sym("Tree"),
@@ -35210,6 +35260,19 @@ mod coproduct_scope_refusal_tests {
 
     // The arm read on its own: a parent spelled `fixture.coproduct_scope.Tree` against a value
     // carrying `Tree` is decided by resolving both spellings to the one declaration.
+    #[test]
+    fn a_foreign_tree_cannot_supply_the_missing_pattern_owner() {
+        let both = scoped_trees(false, true);
+        assert!(bare_arm_read(&both));
+        let only_other = scoped_trees(true, true);
+        assert!(only_other
+            .indexes
+            .fn_nodes
+            .contains_key("fixture.other.Tree"));
+        assert!(!bare_arm_read(&only_other));
+        assert!(only_other.coproduct_type_refusal.borrow().is_some());
+    }
+
     #[test]
     fn an_arm_read_resolves_a_differently_spelled_parent_through_the_scope() {
         let declared = ctx(false);

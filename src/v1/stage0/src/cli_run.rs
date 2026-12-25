@@ -12411,6 +12411,81 @@ pub fn load_entry_for_functions(
     Ok((graph, ctx, subject))
 }
 
+#[cfg(test)]
+#[test]
+fn a_full_load_cast_follows_its_declaration_in_either_file_order() {
+    let workspace = workspace_root();
+    let dir = workspace
+        .join("target")
+        .join(format!("cast-owner-{}", std::process::id()));
+    let mut differences = Vec::new();
+    for (owner, other) in [("a", "z"), ("z", "a")] {
+        for wide in [false, true] {
+            let root = dir.join(format!("{owner}-{wide}"));
+            let store = dir.join(format!("store-{owner}-{wide}"));
+            std::fs::create_dir_all(root.join("pc")).unwrap();
+            std::fs::create_dir(&store).unwrap();
+            std::fs::write(
+            root.join(format!("pc/{owner}.dag")),
+            format!("module pc.{owner}\ntype Secret nominal_opaque = String\ntype Credential = Secret\ntype Ticket nominal_opaque = String\nfn through_alias() -> String {{ (\"abc\" as Credential) as String }}\nfn ticket() -> String {{ (\"abc\" as Ticket) as String }}\nfn read_value() -> String {{ (\"abc\" as Secret) as String }}\n"),
+        ).unwrap();
+            let extra = if wide {
+                std::fs::write(
+            root.join(format!("pc/{other}.dag")),
+            format!("module pc.{other}\ntype Secret nominal_opaque = Int\ntype Ticket nominal_opaque = Int\n"),
+        )
+        .unwrap();
+                format!("import pc.{other}\n")
+            } else {
+                String::new()
+            };
+            let entry = root.join("pc/m.dag");
+            std::fs::write(
+            &entry,
+            format!("module pc.m\nimport pc.{owner}\n{extra}fn main() -> String {{ pc.{owner}.read_value() }}\n"),
+        ).unwrap();
+            let roots = [root.to_string_lossy().into_owned()];
+            for stored in [false, true] {
+                let loaded = load_program(
+                    &EntrySession::per_entry(&roots),
+                    ProgramEntry::Path(entry.to_str().unwrap()),
+                    &[],
+                    Some(&store),
+                    &workspace,
+                )
+                .unwrap_or_else(|e| panic!("pc.{owner} stored={stored} {e}"));
+                assert_eq!(matches!(loaded.route, LoadRoute::Stored { .. }), stored);
+                let (graph, ctx) = enter_loaded_program(
+                    loaded,
+                    &roots,
+                    v1_interpreter::ExecutionMode::Hermetic,
+                    None,
+                );
+                let owners: Vec<_> = graph
+                    .modules
+                    .iter()
+                    .filter(|m| m.items.iter().any(|item| item.name == "Secret"))
+                    .map(|m| m.type_env.module_path.as_str())
+                    .collect();
+                assert_eq!(owners.len(), if wide { 2 } else { 1 });
+                for function in [
+                    "pc.m.main".to_owned(),
+                    format!("pc.{owner}.through_alias"),
+                    format!("pc.{owner}.ticket"),
+                ] {
+                    let result = run_named_function(&ctx, &function, &[]);
+                    if !matches!(&result, Ok(v1_interpreter::Value::Str(v)) if v.as_str()=="abc") {
+                        differences
+                            .push(format!("{function} {owners:?} stored={stored} {result:?}"));
+                    }
+                }
+            }
+        }
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+    assert!(differences.is_empty(), "{}", differences.join("\n"));
+}
+
 /// Hand a loaded program to the evaluator and print its pre-entry receipt: the reuse phases for a
 /// stored program, the resolve phases for a resolved one. Shared by [`load_entry_for_functions`] and
 /// [`load_entry_from_binary_slice`], so both origins report one receipt shape.
