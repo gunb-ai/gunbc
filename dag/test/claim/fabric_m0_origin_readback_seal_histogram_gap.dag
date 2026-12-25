@@ -1,0 +1,52 @@
+module test.claim.fabric_m0_origin_readback_seal_histogram_gap
+
+fn origin_reading_probe_source(body: String) -> String {
+  "module probe_fabric_m0_axis\nimport std.types { NonEmptyStr }\nimport gunbc.fabric.fabric_m0_origin_readback { OriginReading, OriginReadingOutcome, OriginReadingTaken, read_origin_staged_file }\nimport std.content_hash { Sha256Digest, Sha256DigestHex }\nfn subject(p: NonEmptyStr) -> OriginReadingOutcome {\n  "
+    + body + "\n}\n"
+}
+
+data forged_reading_source: String = "OriginReadingTaken { reading: OriginReading { observed_digest: Sha256Digest { hex: \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\" as Sha256DigestHex } } }"
+
+data sanctioned_body: String = "read_origin_staged_file(staged_path: p)"
+
+fn sole_constructor_on_origin_reading(source: String) -> Int {
+  keyed_count(source: source, wanted_class: "SoleConstructorViolation", wanted_subject: "OriginReading")
+}
+
+fn keyed_count(source: String, wanted_class: String, wanted_subject: String) -> Int {
+  match census_of(source: source) {
+    gunbc.compile_diagnostic_census.CensusObserved { rows: rows } =>
+      gunbc.compile_diagnostic_census.census_count_at_key(rows: rows, diagnostic_class: wanted_class, subject_name: wanted_subject, blocking: true)
+    gunbc.compile_diagnostic_census.CensusNotRunnable { cause: _ } => 0 - 1
+  }
+}
+
+fn census_of(source: String) -> gunbc.compile_diagnostic_census.CompileDiagnosticCensus {
+  compile_dag_diagnostic_census(source)
+}
+
+fn census_rows_or_refuse(source: String) -> List<gunbc.compile_diagnostic_census.CompileDiagnosticCensusRow> {
+  match census_of(source: source) {
+    gunbc.compile_diagnostic_census.CensusObserved { rows: rows } => rows
+    gunbc.compile_diagnostic_census.CensusNotRunnable { cause: _ } => [unrunnable_sentinel_row()]
+  }
+}
+
+fn unrunnable_sentinel_row() -> gunbc.compile_diagnostic_census.CompileDiagnosticCensusRow {
+  gunbc.compile_diagnostic_census.CompileDiagnosticCensusRow {
+    diagnostic_class: "CENSUS-NOT-RUNNABLE",
+    subject_name: "census",
+    blocking: true,
+    count: 1,
+    rendered_pair: std.optional.Absent {},
+  }
+}
+
+test fn the_forged_and_sanctioned_arms_differ_by_exactly_this_wall() -> Bool {
+  gunbc.compile_diagnostic_census.censuses_differ_by_exactly_the_target_key(
+    red: census_rows_or_refuse(source: origin_reading_probe_source(body: forged_reading_source)),
+    green: census_rows_or_refuse(source: origin_reading_probe_source(body: sanctioned_body)),
+    target_class: "SoleConstructorViolation",
+    target_subject: "OriginReading",
+  )
+}
