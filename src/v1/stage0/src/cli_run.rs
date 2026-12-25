@@ -15853,15 +15853,14 @@ mod node_frontier_plumbing_controls {
             !base.is_empty(),
             "the live roster must parse to a non-empty population, else this control is vacuous"
         );
-        const ANCHOR: &str = "data frozen_path_deferrals: List<FrozenPathDeferral> = [";
-        let planted = content.replacen(
-            ANCHOR,
-            &format!(
-                "{ANCHOR}\n  FrozenPathDeferral {{ entry: \
-                 \"src/v2/test/claim/long/relocated_matrix_test.dag\", functions: \
-                 [\"relocated_matrix_holds\"] }},"
-            ),
-            1,
+        let (open, _) = super::dag_data_decl_span(&content, "frozen_path_deferrals")
+            .expect("the live freeze authority declares data frozen_path_deferrals");
+        let planted = format!(
+            "{}\n  FrozenPathDeferral {{ entry: \
+             \"src/v2/test/claim/long/relocated_matrix_test.dag\", functions: \
+             [\"relocated_matrix_holds\"] }},{}",
+            &content[..=open],
+            &content[open + 1..]
         );
         assert_ne!(
             planted, content,
@@ -18353,6 +18352,61 @@ mod nfr_observation_roster_test {
 
 const NON_FOLD_RESIDUE_AUTHORITY_REL: &str = "dag/gunbc/non_fold_residue.dag";
 const NON_FOLD_RESIDUE_FRONTIER_DATA_NAME: &str = "non_fold_residue_frontier";
+
+#[cfg(test)]
+pub(crate) fn dag_data_decl_span(source: &str, name: &str) -> Option<(usize, usize)> {
+    let needle = format!("data {name}");
+    let mut from = 0usize;
+    while let Some(rel) = source[from..].find(&needle) {
+        let head = from + rel;
+        let at_line_start = head == 0 || source[..head].ends_with('\n');
+        let after = head + needle.len();
+        let rest = source[after..].trim_start();
+        if at_line_start && rest.starts_with(':') {
+            let Some(open_rel) = rest.find('[') else {
+                return None;
+            };
+            let open = after + (source[after..].len() - rest.len()) + open_rel;
+            let mut depth = 0usize;
+            let mut in_string = false;
+            let mut escaped = false;
+            let mut at = open;
+            while let Some(ch) = source[at..].chars().next() {
+                if in_string {
+                    if escaped {
+                        escaped = false;
+                    } else if ch == '\\' {
+                        escaped = true;
+                    } else if ch == '"' {
+                        in_string = false;
+                    }
+                } else if ch == '"' {
+                    in_string = true;
+                } else if ch == '[' {
+                    depth += 1;
+                } else if ch == ']' {
+                    let Some(next) = depth.checked_sub(1) else {
+                        return None;
+                    };
+                    depth = next;
+                    if depth == 0 {
+                        return Some((open, at));
+                    }
+                }
+                at += ch.len_utf8();
+            }
+            return None;
+        }
+        from = after;
+    }
+    None
+}
+
+#[cfg(test)]
+pub(crate) fn dag_data_decl_body<'a>(source: &'a str, name: &str) -> Option<&'a str> {
+    let (open, close) = dag_data_decl_span(source, name)?;
+    Some(&source[open + 1..close])
+}
 
 #[cfg(test)]
 mod nfr_tests {
