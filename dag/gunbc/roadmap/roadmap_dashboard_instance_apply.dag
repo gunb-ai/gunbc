@@ -550,9 +550,12 @@ fn dashboard_identity_is_regular(identity: DashboardEntryIdentity) -> Bool {
 
 fn dashboard_identity_is_carried(carried: DashboardEntryIdentity, now: DashboardEntryIdentity) -> Bool {
   match carried {
-    EntryIdentity { device_inode: carried_inode, kind: _, regular: carried_regular } => match now {
-      EntryIdentity { device_inode: now_inode, kind: _, regular: now_regular } =>
-        (carried_inode as String) == (now_inode as String) && carried_regular && now_regular
+    EntryIdentity { device_inode: carried_inode, kind: carried_kind, regular: carried_regular } => match now {
+      EntryIdentity { device_inode: now_inode, kind: now_kind, regular: now_regular } =>
+        (carried_inode as String) == (now_inode as String)
+          && (carried_kind as String) == (now_kind as String)
+          && carried_regular
+          && now_regular
     }
   }
 }
