@@ -78,6 +78,19 @@ fn pcb_blocking(fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFi
     measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
+fn pcb_accepted_fixture(fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  pcb_blocking(fixture: fixture, k: 0)
+}
+
+fn pcb_refused_fixture(fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: fixture,
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
+    k: 1,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+}
+
 fn pcb_accepted(b_src: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   pcb_blocking(fixture: pcb_run_b(b_src), k: 0)
 }
@@ -140,11 +153,11 @@ test fn a_callers_own_field_is_refused_at_the_declaring_type() -> gunbc.instrume
 }
 
 test fn a_callback_parameter_type_is_the_callees_when_a_third_imported_module_declares_the_same_name() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  pcb_accepted(pcb_run_b_with_c(pcb_b_third_x))
+  pcb_accepted_fixture(pcb_run_b_with_c(pcb_b_third_x))
 }
 
 test fn a_field_of_the_third_module_is_refused_at_the_callees_callback_parameter() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  pcb_refused(pcb_run_b_with_c(pcb_b_third_z))
+  pcb_refused_fixture(pcb_run_b_with_c(pcb_b_third_z))
 }
 
 test fn a_type_parameter_in_a_callbacks_position_stays_free() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
