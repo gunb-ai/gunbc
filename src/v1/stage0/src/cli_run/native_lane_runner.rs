@@ -998,19 +998,16 @@ fn prepare_emitted_compiler_for_entry_with_restore(
             "V2-NATIVE REFUSAL cause=BuildLocationUnprepared — {build_location:?}: {e}"
         ))
     })?;
-    let early = if consults_perhost_tier(served) {
-        store.as_ref().and_then(|root| {
-            super::native_product_cache::probe_entry(
-                root,
-                &workspace,
-                &build_location,
-                source_roots,
-                entry,
-            )
-        })
-    } else {
-        None
-    };
+    let _ = served;
+    let early = store.as_ref().and_then(|root| {
+        super::native_product_cache::probe_entry(
+            root,
+            &workspace,
+            &build_location,
+            source_roots,
+            entry,
+        )
+    });
     let prepare = || {
         let resolve = || super::emission::prepare(&request, residency);
         let (prepared, reads) = if store.is_some()
