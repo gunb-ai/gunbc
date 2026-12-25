@@ -828,6 +828,7 @@ fn last_qualified_segment(name: &str) -> &str {
 #[derive(Clone, Debug, PartialEq)]
 enum RuntimeTypeIdentity {
     Declared(Rc<crate::std_decl_ref::DeclarationRef>),
+    TypeVariable(Rc<crate::std_decl_ref::DeclarationRef>),
     Kernel(String),
     Deferred,
 }
@@ -838,8 +839,17 @@ fn runtime_type_identity(node: &Rc<Node>) -> RuntimeTypeIdentity {
             crate::std_decl_ref::DeclField::WholeDeclaration => {
                 RuntimeTypeIdentity::Declared(d.clone())
             }
+            crate::std_decl_ref::DeclField::TypeParameter { .. } => {
+                RuntimeTypeIdentity::TypeVariable(d.clone())
+            }
             _ => RuntimeTypeIdentity::Deferred,
         };
+    }
+    if matches!(
+        node.inferred.as_deref(),
+        Some(InferredNode::TypeVariable { .. })
+    ) {
+        return RuntimeTypeIdentity::Deferred;
     }
     if crate::v1_std_core::resolved_node_is_kernel_identity_for_name(
         node.clone(),
@@ -866,6 +876,7 @@ fn kernel_of_identity(identity: &RuntimeTypeIdentity) -> Option<&str> {
 }
 
 enum RuntimeTypeHead {
+    TypeVariable,
     Kernel(String),
     Structural(Rc<Node>),
 }
@@ -879,6 +890,7 @@ fn runtime_type_head(
     loop {
         let d = match &identity {
             RuntimeTypeIdentity::Declared(d) => d,
+            RuntimeTypeIdentity::TypeVariable(_) => return Ok(RuntimeTypeHead::TypeVariable),
             RuntimeTypeIdentity::Kernel(name) => return Ok(RuntimeTypeHead::Kernel(name.clone())),
             RuntimeTypeIdentity::Deferred => return Err(reference.to_owned()),
         };
@@ -5155,15 +5167,15 @@ fn plain() -> B<String> { "abc" as B<String> }
         let mut failures = Vec::new();
         for f in ["text", "boxed", "nominal"] {
             let answer = run(f);
-            if !matches!(&answer,Ok(Value::Str(v)) if v.as_str()=="abc") {
+            if !matches!(&answer, Ok(Value::Str(v)) if v.as_str() == "abc") {
                 failures.push(format!("{f}: {answer:?}"));
             }
         }
         assert!(matches!(run("integer"), Ok(Value::Int(7))));
         for (f, ty) in [("unrelated", "T"), ("shadowed", "A"), ("plain", "B")] {
             let answer = run(f);
-            if !matches!(&answer,Err(InterpError::TypeError{msg}) if *msg==format!("cannot cast String to {ty}"))
-            {
+            let expected = format!("cannot cast String to {ty}");
+            if !matches!(&answer, Err(InterpError::TypeError { msg }) if msg == &expected) {
                 failures.push(format!("{f}: {answer:?}"));
             }
         }
@@ -5181,8 +5193,13 @@ fn plain() -> B<String> { "abc" as B<String> }
             jobs.extend(n.children.iter().cloned());
         };
         for (n, owner, parameter) in [(node, "A", "Secret"), (&target, "number", "Int")] {
-            if !n.declaration.as_deref().is_some_and(|d|d.module_path=="pc.m" && d.decl_name==owner && matches!(&*d.field,crate::std_decl_ref::DeclField::TypeParameter{name} if name==parameter)) {
-              failures.push(format!("{owner}: {:?}",n.declaration));
+            let binder = crate::std_decl_ref::decl_type_parameter_ref(
+                "pc.m".into(),
+                owner.into(),
+                parameter.into(),
+            );
+            if runtime_type_identity(n) != RuntimeTypeIdentity::TypeVariable(binder) {
+                failures.push(format!("{owner}: {:?}", n.declaration));
             }
         }
         assert!(failures.is_empty(), "{}", failures.join("\n"));
@@ -5192,12 +5209,36 @@ fn plain() -> B<String> { "abc" as B<String> }
     fn a_qualified_numeric_alias_converts_by_the_checked_kernel() {
         use super::*;
         use crate::v1_compiler_compile::{compile_to_resolved, SourceFile};
-        let files=[
-            ("pc/b.dag","module pc.b\ntype N = Int\ntype S = String\ntype B = N\n"),
-            ("pc/m.dag","module pc.m\nfn number() -> pc.b.N { 7.25 as pc.b.N }\nfn text() -> pc.b.S { \"abc\" as pc.b.S }\nfn twice() -> pc.b.B { 7.25 as pc.b.B }\n"),
-            ("pc/named.dag","module pc.named\nimport pc.b { N }\nfn number() -> N { 7.25 as N }\n"),
-            ("pc/all.dag","module pc.all\nimport pc.b\nfn number() -> N { 7.25 as N }\n"),
-        ].into_iter().map(|(path,content)|Rc::new(SourceFile{path:path.into(),content:content.into()})).collect();
+        let files = [
+            (
+                "pc/b.dag",
+                "module pc.b\ntype N = Int\ntype S = String\ntype B = N\n",
+            ),
+            (
+                "pc/m.dag",
+                r#"module pc.m
+fn number() -> pc.b.N { 7.25 as pc.b.N }
+fn text() -> pc.b.S { "abc" as pc.b.S }
+fn twice() -> pc.b.B { 7.25 as pc.b.B }
+"#,
+            ),
+            (
+                "pc/named.dag",
+                "module pc.named\nimport pc.b { N }\nfn number() -> N { 7.25 as N }\n",
+            ),
+            (
+                "pc/all.dag",
+                "module pc.all\nimport pc.b\nfn number() -> N { 7.25 as N }\n",
+            ),
+        ]
+        .into_iter()
+        .map(|(path, content)| {
+            Rc::new(SourceFile {
+                path: path.into(),
+                content: content.into(),
+            })
+        })
+        .collect();
         let result = compile_to_resolved(Rc::new(files));
         assert!(!result
             .diagnostics
@@ -5238,7 +5279,7 @@ fn plain() -> B<String> { "abc" as B<String> }
         }
         let twice = run_in_context_with_args(&ctx, "pc.m.twice", &[]);
         assert!(
-            matches!(&twice, Err(InterpError::TypeError{msg}) if msg=="cannot cast Float to B"),
+            matches!(&twice, Err(InterpError::TypeError { msg }) if msg == "cannot cast Float to B"),
             "{twice:?}"
         );
     }
@@ -5281,7 +5322,7 @@ service pc.Probe {
             &ctx,
         );
         assert!(
-            matches!(&answer,Err(InterpError::CastTypeUnresolved{name,..}) if name.contains("Secret")),
+            matches!(&answer, Err(InterpError::CastTypeUnresolved { name, .. }) if name.contains("Secret")),
             "{answer:?}"
         );
     }
@@ -17322,11 +17363,21 @@ fn eval_cast(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResul
         });
     }
     let conversion = runtime_type_identity(&resolved);
-    match target
-        .kernel
-        .as_deref()
-        .or_else(|| kernel_of_identity(&conversion))
-    {
+    let carrier = match &target.identity {
+        RuntimeTypeIdentity::TypeVariable(_)
+            if crate::v1_std_core::resolved_node_is_kernel_identity_for_name(
+                resolved.clone(),
+                resolved.name.clone(),
+            ) =>
+        {
+            Some(resolved.name.as_str())
+        }
+        _ => target
+            .kernel
+            .as_deref()
+            .or_else(|| kernel_of_identity(&conversion)),
+    };
+    match carrier {
         Some("Float") => match val {
             Value::Float(n) => Ok(Value::Float(n)),
             Value::Int(n) => Ok(Value::Float(n as f64)),
@@ -17344,8 +17395,12 @@ fn eval_cast(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResul
             Value::Str(ref s) => Ok(Value::Str(s.clone())),
             v => Err(refused(&v, "String")),
         },
-        _ if source == RuntimeTypeIdentity::Deferred => Err(unresolved(source_name)),
-        _ => Err(refused(&val, &target.seed)),
+        _ if source == RuntimeTypeIdentity::Deferred
+            && !matches!(target.identity, RuntimeTypeIdentity::TypeVariable(_)) =>
+        {
+            Err(unresolved(source_name))
+        }
+        _ => Err(refused(&val, &target_name)),
     }
 }
 
@@ -23223,22 +23278,7 @@ fn dispatch_rest(
     // the same `RelativeUrlWithoutBase` as a garbage one, so `unwrap_or_default()` was a
     // second unlocated route for one defect. An ABSENT key is its own refusal: "declared
     // nothing" and "declared something unreadable" are different mistakes with different fixes.
-    let base_url =
-        match find_service_config_string(service_node, "svc_endpoint", &si, param_env, ctx) {
-            Some(Ok(url)) => url,
-            Some(Err(spelled)) => {
-                return Err(InterpError::ServiceConfigUnresolved {
-                    key: "endpoint".to_string(),
-                    spelled,
-                })
-            }
-            None => {
-                return Err(InterpError::ServiceConfigMissing {
-                    key: "endpoint".to_string(),
-                    service: service_node.name.clone(),
-                })
-            }
-        };
+    let base_url = find_service_config_string(service_node, "endpoint", &si, param_env, ctx)?;
 
     let path = match find_property(transport.properties.clone(), "path".to_string(), si.clone()) {
         Some(path_node) => {
@@ -23247,12 +23287,6 @@ fn dispatch_rest(
             substitute_template(&path_str, param_env, ctx)
         }
         None => String::new(),
-    };
-
-    let url = if path.is_empty() {
-        base_url
-    } else {
-        format!("{}{}", base_url, path)
     };
 
     let method = match find_property(
@@ -23277,20 +23311,16 @@ fn dispatch_rest(
     let auth = resolve_auth(service_node, transport, param_env, &si, ctx);
     if let AuthResolution::DeclaredButUnwired { ref reason } = auth {
         return Err(InterpError::AuthDeclaredButUnwired {
-            service: match find_service_config_string(
-                service_node,
-                "svc_endpoint",
-                &si,
-                param_env,
-                ctx,
-            ) {
-                Some(Ok(url)) => url,
-                Some(Err(spelled)) => format!("<unresolved: {}>", spelled),
-                None => "<unknown>".to_string(),
-            },
+            service: base_url,
             reason: reason.clone(),
         });
     }
+
+    let url = if path.is_empty() {
+        base_url
+    } else {
+        format!("{}{}", base_url, path)
+    };
 
     let reserved_props = [
         "base_url",
@@ -23748,23 +23778,30 @@ fn find_service_config_string(
     si: &Rc<HashMap<String, Rc<NewlineIndex>>>,
     param_env: &Rc<Env>,
     ctx: &InterpContext,
-) -> Option<Result<String, String>> {
+) -> InterpResult<String> {
+    let property = format!("svc_{key}");
     for prop in service_node.properties.iter() {
         let name = field_init_node_name_at(prop.clone(), si.clone());
-        if name == key {
+        if name == property {
             let val_node = field_init_node_value(prop.clone());
             let spelled = authored_name_at(si.clone(), val_node.clone());
             // Narrowed to Str as the deleted branch narrowed to LitStr: Display renders every
             // Value, so `format!` would turn Null into "null" and Int into digits, and the
             // non-empty check would pass both as a base URL — the original defect one layer down.
-            return Some(match eval_expr(&val_node, param_env, ctx) {
+            return match eval_expr(&val_node, param_env, ctx) {
                 Ok(Value::Str(ref s)) if !s.is_empty() => Ok(s.to_string()),
-                Ok(_) => Err(spelled),
-                Err(_) => Err(spelled),
-            });
+                Err(error) if error.escapes_witness_frame() => Err(error),
+                _ => Err(InterpError::ServiceConfigUnresolved {
+                    key: key.to_owned(),
+                    spelled,
+                }),
+            };
         }
     }
-    None
+    Err(InterpError::ServiceConfigMissing {
+        key: key.to_owned(),
+        service: service_node.name.clone(),
+    })
 }
 fn substitute_template(template: &str, env: &Rc<Env>, ctx: &InterpContext) -> String {
     let mut result = String::new();
