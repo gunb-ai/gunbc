@@ -5228,6 +5228,14 @@ fn annotated<T>(x: T) -> T {
 }
 fn number<Int>(example: Int, x: Int = 7.25 as Int) -> Int { x }
 fn displayed<Int>(example: Int, text: String = to_string(7.25 as Int)) -> String { text }
+fn default_let<T>(seed: T, n: Int = if true {
+  let y: T = 7
+  let z = y as T
+  z as Int
+} else { 0 }) -> Int { n }
+fn default_lambda<T>(seed: T, g: fn(T) -> T = v => v as T) -> T { g(seed) }
+fn binder_from_let() -> Int { default_let(seed: 7) }
+fn binder_from_lambda() -> String { default_lambda(seed: "abc") }
 fn plain(x: Int = 7.25 as Int) -> Int { x }
 fn keep<T>(x: T, y: String = "abc" as String) -> String { y }
 fn nested() -> String { twice(x: "abc") }
@@ -5259,6 +5267,7 @@ fn ordinary() -> String { concat(to_string(plain()), keep(x: 1)) }
             ("annotated_text", "ghi"),
             ("omitted", "7"),
             ("display", "7"),
+            ("binder_from_let", "7"),
             ("explicit", "8"),
             ("ordinary", "7abc"),
         ] {
@@ -5266,6 +5275,10 @@ fn ordinary() -> String { concat(to_string(plain()), keep(x: 1)) }
             if !matches!(&answer, Ok(v) if v.to_string() == expected) {
                 failures.push(format!("{f}: {answer:?}"));
             }
+        }
+        let answer = run_in_context_with_args(&ctx, "pc.m.binder_from_lambda", &[]);
+        if !matches!(&answer, Err(InterpError::TypeError {msg}) if msg=="cannot cast String to T") {
+            failures.push(format!("default lambda: {answer:?}"));
         }
         for (f, parameter) in [
             ("number", "Int"),
