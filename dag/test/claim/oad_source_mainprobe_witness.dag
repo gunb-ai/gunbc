@@ -1,0 +1,149 @@
+module test.claim.oad_source_mainprobe_witness
+
+data oad_source_add_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact {
+  kind: v2.std.artifact.SourceFile,
+  id: ^oad_source_add_artifact,
+  file_path: "src/v2/pilot/operations_are_declarations_source_add.dag"
+}
+
+data oad_source_add_text: String = "module p\n\nfn f() -> Int {\n  2 + 3\n}\n\nfn g() -> Int {\n  f()\n}\n"
+
+type OadSourceResult
+  = OadValue { value: Int }
+  | OadRefusedAt { stage: v2.std.node.Symbol, reason: v2.std.node.Symbol }
+
+fn oad_source_assemble(carried: String) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.compiler.program_assembly.assemble_program_from_ingest(
+    ingest: std.algebra.Cons {
+      head: v2.compiler.source_authority.DagSourceReadWitness {
+        source: extdeps.communication.medium.Medium { carried: carried, fidelity: extdeps.communication.medium.Lossless },
+        artifact: oad_source_add_artifact,
+        compilation_unit: ^oad_source_add_cu,
+        source_root: v2.std.cross_tree.import_model.V2Tree
+      },
+      tail: std.algebra.Empty
+    },
+    admission: v2.compiler.name_resolve.Admission {
+      subject: v2.compiler.name_resolve.ResolutionSubject { name: std.algebra.Cons { head: ^p, tail: std.algebra.Empty } },
+      imports: std.algebra.Empty
+    },
+    lm: v2.extdeps.languages.dag.dag_language_model()
+  )
+}
+
+fn oad_calls_to(root: v2.std.node.Node, name: v2.std.node.Symbol) -> std.types.List<v2.std.node.Node> {
+  v2.std.node.fold_node(
+    n: root,
+    algebra: v2.std.node.NodeFold {
+      init: fn(n0) {
+        match v2.compiler.infer.infer_application_callee_use(node: n0) {
+          std.optional.Absent => []
+          std.optional.Present { value: callee } =>
+            match v2.std.qualified_name.declaration_reference_path_optional(node: callee) {
+              std.optional.Absent => []
+              std.optional.Present { value: path } =>
+                if path == (std.algebra.Cons { head: ^p, tail: (std.algebra.Cons { head: name, tail: std.algebra.Empty }) }) { [n0] } else { [] }
+            }
+        }
+      },
+      step: fn(acc, _e, child) {
+        concat(acc, child)
+      }
+    }
+  )
+}
+
+fn oad_int_of(v: v2.std.runtime.RuntimeValue) -> std.optional.Optional<Int> {
+  match v {
+    v2.std.runtime.RuntimePrimitive { value: p } =>
+      match v2.std.integer.integer_signed_i32_le_bytes_to_int(bytes: p.bytes) {
+        v2.std.diagnostic.Accepted { value: magnitude, diagnostics: _ } => std.optional.optional_present(value: magnitude)
+        v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+      }
+    _ => std.optional.optional_absent()
+  }
+}
+
+fn oad_source_add_result(source_text: String) -> OadSourceResult {
+  match oad_source_assemble(carried: source_text) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => OadRefusedAt { stage: ^oad_stage_assemble, reason: v2.std.diagnostic.diagnostics_fatal_reason(d: d) }
+    v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: resolved) {
+        v2.std.diagnostic.Rejected { diagnostics: d } => OadRefusedAt { stage: ^oad_stage_infer, reason: v2.std.diagnostic.diagnostics_fatal_reason(d: d) }
+        v2.std.diagnostic.Accepted { value: obligated, diagnostics: _ } =>
+          match v2.compiler.refinement_discharge.discharge_refinement_obligations(t: obligated) {
+            v2.std.diagnostic.Rejected { diagnostics: d } => OadRefusedAt { stage: ^oad_stage_discharge, reason: v2.std.diagnostic.diagnostics_fatal_reason(d: d) }
+            v2.std.diagnostic.Accepted { value: inferred, diagnostics: _ } =>
+              match oad_calls_to(root: inferred.root, name: ^f) {
+                std.algebra.Cons { head: call, tail: std.algebra.Empty } =>
+                  match v2.compiler.eval.eval(
+                    tree: inferred,
+                    interpretation: v2.extdeps.runtimes.v2_evaluator.v2_evaluator_interpretation(),
+                    inputs: v2.compiler.eval.inputs_root_only(root: call)
+                  ) {
+                    v2.std.diagnostic.Rejected { diagnostics: d } => OadRefusedAt { stage: ^oad_stage_eval, reason: v2.std.diagnostic.diagnostics_fatal_reason(d: d) }
+                    v2.std.diagnostic.Accepted { value: v, diagnostics: _ } =>
+                      match oad_int_of(v: v) {
+                        std.optional.Present { value: i } => OadValue { value: i }
+                        std.optional.Absent => OadRefusedAt { stage: ^oad_stage_value, reason: ^oad_source_value_not_an_int }
+                      }
+                  }
+                _ => OadRefusedAt { stage: ^oad_stage_call, reason: ^oad_source_call_not_found_once }
+              }
+          }
+      }
+  }
+}
+
+test fn p8_main_source_text_addition_answers_its_sum() -> Bool {
+  match oad_source_add_result(source_text: oad_source_add_text) {
+    OadValue { value: got } => got == 5
+    OadRefusedAt { stage: _, reason: _ } => false
+  }
+}
+
+data oad_source_add_other_literals_text: String = "module p\n\nfn f() -> Int {\n  7 + 8\n}\n\nfn g() -> Int {\n  f()\n}\n"
+
+data oad_source_x_bound_text: String = "module p\n\nfn f(x: Int, y: Int) -> Int {\n  x + x\n}\n\nfn g() -> Int {\n  f(y: 3, x: 2)\n}\n"
+
+data oad_source_y_bound_text: String = "module p\n\nfn f(x: Int, y: Int) -> Int {\n  y + y\n}\n\nfn g() -> Int {\n  f(y: 3, x: 2)\n}\n"
+
+test fn p8_main_other_literals_answer_their_sum() -> Bool {
+  match oad_source_add_result(source_text: oad_source_add_other_literals_text) {
+    OadValue { value: got } => got == 15
+    OadRefusedAt { stage: _, reason: _ } => false
+  }
+}
+
+test fn p8_main_body_reading_x_twice_answers_four() -> Bool {
+  match oad_source_add_result(source_text: oad_source_x_bound_text) {
+    OadValue { value: got } => got == 4
+    OadRefusedAt { stage: _, reason: _ } => false
+  }
+}
+
+test fn p8_main_body_reading_y_twice_answers_six() -> Bool {
+  match oad_source_add_result(source_text: oad_source_y_bound_text) {
+    OadValue { value: got } => got == 6
+    OadRefusedAt { stage: _, reason: _ } => false
+  }
+
+fn p8_stage(text: String) -> v2.std.node.Symbol {
+  match oad_source_add_result(source_text: text) {
+    OadValue { value: _ } => ^oad_stage_answered
+    OadRefusedAt { stage: s, reason: _ } => s
+  }
+}
+
+fn p8_reason(text: String) -> v2.std.node.Symbol {
+  match oad_source_add_result(source_text: text) {
+    OadValue { value: _ } => ^oad_stage_answered
+    OadRefusedAt { stage: _, reason: r } => r
+  }
+}
+
+test fn p8_main_first_program_is_refused_at_eval() -> Bool { p8_stage(text: oad_source_add_text) == ^oad_stage_eval }
+
+test fn p8_main_first_program_defers_with_the_eval_semantics_reason() -> Bool {
+  p8_reason(text: oad_source_add_text) == ^v2_eval_semantics_deferred
+}
