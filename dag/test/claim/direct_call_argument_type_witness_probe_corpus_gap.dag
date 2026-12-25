@@ -1,6 +1,6 @@
 module test.claim.direct_call_argument_type_witness_probe_corpus_gap
 
-data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data direct_call_arg_type_v2_red_source: String = "module v2.probe_direct_call_arg_type_red\nfn takes_int(n: Int) -> Int { n }\nfn f() -> Int { takes_int(n: \"not an int\") }\n"
 
@@ -8,53 +8,80 @@ data direct_call_arg_type_ordinary_red_source: String = "module probe_direct_cal
 
 data direct_call_arg_type_v2_green_source: String = "module v2.probe_direct_call_arg_type_green\nfn takes_int(n: Int) -> Int { n }\nfn f() -> Int { takes_int(n: 7) }\n"
 
-fn direct_call_arg_type_census_of(source: String) -> gunbc.compile_diagnostic_census.CompileDiagnosticCensus {
-  compile_dag_diagnostic_census(source)
+fn red_fixture(source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source))
 }
 
-fn blocking_class_count(census: gunbc.compile_diagnostic_census.CompileDiagnosticCensus, wanted_class: String) -> Int {
-  match census {
-    gunbc.compile_diagnostic_census.CensusObserved { rows: rows } =>
-      rows |> filter(r => r.diagnostic_class == wanted_class && r.blocking) |> map(r => r.count) |> fold(init: 0, f: (acc, n) => acc + n)
-    gunbc.compile_diagnostic_census.CensusNotRunnable { cause: _ } => 0
-  }
+fn source_blocking_type_mismatch_row(source: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: red_fixture(source: source),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(class_filter: gunbc.instruments.multi_module_compile_fixture.class_is(diagnostic_class: "TypeMismatch"), subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_any(), severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
+    k: 1,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
+  )
 }
 
-fn source_blocking_type_mismatch_verdict(source: String) -> gunbc.compile_census_probe.CensusVerdict {
-  gunbc.compile_census_probe.census_verdict(census: direct_call_arg_type_census_of(source: source), holds: fn(n) { blocking_class_count(census: direct_call_arg_type_census_of(source: source), wanted_class: "TypeMismatch") >= 1 })
+fn unsatisfiable_probe_row(source: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: red_fixture(source: source),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(class_filter: gunbc.instruments.multi_module_compile_fixture.class_is(diagnostic_class: "ProbeRowCannotHold"), subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_any(), severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
+    k: 1,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
+  )
 }
 
-fn probe_row_premise(census: gunbc.compile_diagnostic_census.CompileDiagnosticCensus, probe: gunbc.guarantee_measurement.GuaranteeProbeId) -> gunbc.compile_census_probe.CensusVerdict {
+fn probe_expectation_row(source: String, probe: gunbc.guarantee_measurement.GuaranteeProbeId) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   match gunbc.guarantee_probe_corpus.active_probe_row(probe: probe) {
-    std.optional.Present { value: row } => gunbc.compile_census_probe.census_premise(name: "the rostered probe row's expectation holds", holds: gunbc.guarantee_probe_corpus.probe_row_expectation_holds(census: census, row: row))
-    std.optional.Absent => gunbc.compile_census_probe.census_premise(name: "the probe row is active", holds: false)
+    std.optional.Present { value: row } =>
+      gunbc.guarantee_probe_corpus.probe_expectation_fold(
+        e: row.expectation,
+        fold: gunbc.guarantee_probe_corpus.ProbeExpectationFold {
+          blocking_refusal: fn(cls) {
+            gunbc.instruments.multi_module_compile_fixture.row_primary_blocking_class(
+              fixture: red_fixture(source: source),
+              expected_class: cls,
+            )
+          },
+          zero_diagnostics: gunbc.instruments.multi_module_compile_fixture.row_count(
+            fixture: red_fixture(source: source),
+            selector: gunbc.instruments.multi_module_compile_fixture.selector_all_rows(),
+            cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+            k: 0,
+            measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
+          ),
+          accepted_counted: fn(_) {
+            unsatisfiable_probe_row(source: source)
+          },
+          silent_acceptance_hole: fn(_) {
+            gunbc.instruments.multi_module_compile_fixture.row_count(
+              fixture: red_fixture(source: source),
+              selector: gunbc.instruments.multi_module_compile_fixture.selector_all_rows(),
+              cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+              k: 0,
+              measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
+            )
+          },
+        },
+      )
+    std.optional.Absent => unsatisfiable_probe_row(source: source)
   }
 }
 
-fn census_gated_verdict(census: gunbc.compile_diagnostic_census.CompileDiagnosticCensus, verdicts: std.types.List<gunbc.compile_census_probe.CensusVerdict>) -> gunbc.compile_census_probe.CensusVerdict {
-  match census {
-    gunbc.compile_diagnostic_census.CensusNotRunnable { cause: cause } => gunbc.compile_census_probe.CensusUnobserved { cause: cause }
-    gunbc.compile_diagnostic_census.CensusObserved { rows: _ } => gunbc.compile_census_probe.worst_census_verdict(verdicts: verdicts)
-  }
-}
+test data direct_call_arg_type_v2_module_red_refuses_blocking_type_mismatch: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    probe_expectation_row(source: direct_call_arg_type_v2_red_source, probe: gunbc.guarantee_probe_corpus.direct_call_arg_type_v2_module_red_probe),
+    source_blocking_type_mismatch_row(source: direct_call_arg_type_v2_red_source),
+  ])
 
-test fn direct_call_arg_type_v2_module_red_refuses_blocking_type_mismatch() -> std.process.ProcessExit {
-  let census = direct_call_arg_type_census_of(source: direct_call_arg_type_v2_red_source)
-  gunbc.compile_census_probe.census_exit(census_gated_verdict(census: census, verdicts: [
-    probe_row_premise(census: census, probe: gunbc.guarantee_probe_corpus.direct_call_arg_type_v2_module_red_probe),
-    source_blocking_type_mismatch_verdict(source: direct_call_arg_type_v2_red_source)
-  ]))
-}
+test data direct_call_arg_type_ordinary_module_red_refuses_blocking_type_mismatch: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    probe_expectation_row(source: direct_call_arg_type_ordinary_red_source, probe: gunbc.guarantee_probe_corpus.direct_call_arg_type_ordinary_module_red_probe),
+    source_blocking_type_mismatch_row(source: direct_call_arg_type_ordinary_red_source),
+  ])
 
-test fn direct_call_arg_type_ordinary_module_red_refuses_blocking_type_mismatch() -> std.process.ProcessExit {
-  let census = direct_call_arg_type_census_of(source: direct_call_arg_type_ordinary_red_source)
-  gunbc.compile_census_probe.census_exit(census_gated_verdict(census: census, verdicts: [
-    probe_row_premise(census: census, probe: gunbc.guarantee_probe_corpus.direct_call_arg_type_ordinary_module_red_probe),
-    source_blocking_type_mismatch_verdict(source: direct_call_arg_type_ordinary_red_source)
-  ]))
-}
-
-test fn direct_call_arg_type_v2_green_control_has_zero_diagnostics() -> std.process.ProcessExit {
-  let census = direct_call_arg_type_census_of(source: direct_call_arg_type_v2_green_source)
-  gunbc.compile_census_probe.census_exit(census_gated_verdict(census: census, verdicts: [probe_row_premise(census: census, probe: gunbc.guarantee_probe_corpus.direct_call_arg_type_v2_green_control_probe)]))
-}
+test data direct_call_arg_type_v2_green_control_has_zero_diagnostics: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    probe_expectation_row(source: direct_call_arg_type_v2_green_source, probe: gunbc.guarantee_probe_corpus.direct_call_arg_type_v2_green_control_probe),
+  ])
