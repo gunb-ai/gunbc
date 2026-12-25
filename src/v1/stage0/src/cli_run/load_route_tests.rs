@@ -1184,14 +1184,16 @@ fn the_census_records_the_comparison_that_skipped_a_candidate_outside_the_walked
     let swapped_store = tree.path().join("swapped-store");
     std::fs::create_dir_all(&swapped_store).expect("a store with nothing in it");
     let fourth = EntrySession::per_entry(&all);
-    read_set_collect_begin();
-    let swapped = load_with(
-        &fourth,
-        ProgramEntry::Path(&entry_rel),
-        &functions,
-        Some(swapped_store.as_path()),
-    );
-    let after_swap = read_set_collect_take().expect("collected");
+    // The frame is this call's own: the global collector is another consumer's and can be taken
+    // between begin and take.
+    let (swapped, after_swap) = with_read_facts(|| {
+        load_with(
+            &fourth,
+            ProgramEntry::Path(&entry_rel),
+            &functions,
+            Some(swapped_store.as_path()),
+        )
+    });
     let _ = swapped.expect("the swapped tree resolves on a cold store too");
     assert!(
         contain_fact_recorded(&after_swap, "R/a/sub/x.dag"),
@@ -1305,14 +1307,14 @@ fn a_candidate_reached_by_a_link_to_a_pruned_duplicate_refuses_warm_as_it_refuse
     let swapped_store = tree.path().join("swapped-store");
     std::fs::create_dir_all(&swapped_store).expect("a store with nothing in it");
     let fifth = EntrySession::per_entry(&all);
-    read_set_collect_begin();
-    let _ = load_with(
-        &fifth,
-        ProgramEntry::Path(&entry_rel),
-        &functions,
-        Some(swapped_store.as_path()),
-    );
-    let after_swap = read_set_collect_take().expect("collected");
+    let (_refused, after_swap) = with_read_facts(|| {
+        load_with(
+            &fifth,
+            ProgramEntry::Path(&entry_rel),
+            &functions,
+            Some(swapped_store.as_path()),
+        )
+    });
     assert!(
         contain_fact_recorded(&after_swap, "R/a/sub/x.dag"),
         "PRUNED_DUPLICATE_UNRECORDED: the candidate the census skipped at R/a/sub/x.dag, which the \
@@ -1437,14 +1439,14 @@ fn an_observation_carrying_a_line_break_refuses_publication() {
         }
     }
     let third = EntrySession::per_entry(&all);
-    read_set_collect_begin();
-    let _ = load_with(
-        &third,
-        ProgramEntry::Path(&entry_rel),
-        &functions,
-        Some(package.store.as_path()),
-    );
-    let reads = read_set_collect_take().expect("collected");
+    let (_answered, reads) = with_read_facts(|| {
+        load_with(
+            &third,
+            ProgramEntry::Path(&entry_rel),
+            &functions,
+            Some(package.store.as_path()),
+        )
+    });
     assert!(
         contain_fact_recorded(&reads, "R/sub/x.dag"),
         "LINE_BREAK_UNRECORDED: the containment of R/sub/x.dag was compared and not recorded, so \
