@@ -1651,22 +1651,33 @@ fn rust_serde_tag_attr() -> String {
   }
 }
 
+type RustWireForm =
+  WireFormBareString
+| WireFormTaggedObject { tag_field: String }
+| WireFormUntaggedObject
+
 type RustEnumWireSerde {
   enum_attr: String
   rename_prefix: String?
   rename_suffix: String?
   rename_style: String?
   error_message: String?
+  wire_form: RustWireForm?
 }
 
-fn rust_serde_policy(enum_attr: String, rename_prefix: String?, rename_suffix: String?, rename_style: String?) -> RustEnumWireSerde {
+fn rust_serde_policy_with_form(enum_attr: String, rename_prefix: String?, rename_suffix: String?, rename_style: String?, wire_form: RustWireForm?) -> RustEnumWireSerde {
   RustEnumWireSerde {
     enum_attr: enum_attr,
     rename_prefix: rename_prefix,
     rename_suffix: rename_suffix,
     rename_style: rename_style,
-    error_message: none
+    error_message: none,
+    wire_form: wire_form
   }
+}
+
+fn rust_serde_policy(enum_attr: String, rename_prefix: String?, rename_suffix: String?, rename_style: String?) -> RustEnumWireSerde {
+  rust_serde_policy_with_form(enum_attr: enum_attr, rename_prefix: rename_prefix, rename_suffix: rename_suffix, rename_style: rename_style, wire_form: none)
 }
 
 fn rust_serde_policy_error(message: String) -> RustEnumWireSerde {
@@ -1675,16 +1686,41 @@ fn rust_serde_policy_error(message: String) -> RustEnumWireSerde {
     rename_prefix: none,
     rename_suffix: none,
     rename_style: none,
-    error_message: Present { value: message }
+    error_message: Present { value: message },
+    wire_form: none
+  }
+}
+
+fn rust_serde_default_tag_field() -> String {
+  let attr = rust_serde_tag_attr()
+  let needle = "tag = \""
+  match string_index_of(haystack: attr, needle: needle) {
+    Absent => "_variant"
+    Present { value: start } =>
+      let after = start + string_length(s: needle)
+      match string_index_of_from(haystack: attr, needle: "\"", pos: after) {
+        Absent => "_variant"
+        Present { value: end } => substring(s: attr, start: after, end: end)
+      }
   }
 }
 
 fn rust_tagged_object_policy() -> RustEnumWireSerde {
-  rust_serde_policy(enum_attr: rust_serde_tag_attr(), rename_prefix: none, rename_suffix: none, rename_style: none)
+  rust_serde_policy_with_form(
+    enum_attr: rust_serde_tag_attr(),
+    rename_prefix: none,
+    rename_suffix: none,
+    rename_style: none,
+    wire_form: Present { value: WireFormTaggedObject { tag_field: rust_serde_default_tag_field() } })
 }
 
 fn rust_untagged_policy() -> RustEnumWireSerde {
-  rust_serde_policy(enum_attr: "#[serde(untagged)]", rename_prefix: none, rename_suffix: none, rename_style: none)
+  rust_serde_policy_with_form(
+    enum_attr: "#[serde(untagged)]",
+    rename_prefix: none,
+    rename_suffix: none,
+    rename_style: none,
+    wire_form: Present { value: WireFormUntaggedObject })
 }
 
 fn rust_serde_error_policy(message: String) -> RustEnumWireSerde {
@@ -1692,15 +1728,15 @@ fn rust_serde_error_policy(message: String) -> RustEnumWireSerde {
 }
 
 fn rust_string_as_authored_policy() -> RustEnumWireSerde {
-  rust_serde_policy(enum_attr: "", rename_prefix: none, rename_suffix: none, rename_style: none)
+  rust_serde_policy_with_form(enum_attr: "", rename_prefix: none, rename_suffix: none, rename_style: none, wire_form: Present { value: WireFormBareString })
 }
 
 fn rust_snake_string_policy() -> RustEnumWireSerde {
-  rust_serde_policy(enum_attr: extdeps.languages.rust.emit.rust_serde_rename_all_snake_case, rename_prefix: none, rename_suffix: none, rename_style: none)
+  rust_serde_policy_with_form(enum_attr: extdeps.languages.rust.emit.rust_serde_rename_all_snake_case, rename_prefix: none, rename_suffix: none, rename_style: none, wire_form: Present { value: WireFormBareString })
 }
 
 fn rust_screaming_snake_string_policy() -> RustEnumWireSerde {
-  rust_serde_policy(enum_attr: extdeps.languages.rust.emit.rust_serde_rename_all_screaming_snake_case, rename_prefix: none, rename_suffix: none, rename_style: none)
+  rust_serde_policy_with_form(enum_attr: extdeps.languages.rust.emit.rust_serde_rename_all_screaming_snake_case, rename_prefix: none, rename_suffix: none, rename_style: none, wire_form: Present { value: WireFormBareString })
 }
 
 fn field_value_by_name(record: v1.std.core.Node, field_name: String, source_indices: Map<String, v1.std.core.NewlineIndex>) -> v1.std.core.Node? {
@@ -1757,29 +1793,22 @@ fn module_wire_encoding_row(items: List<v1.std.core.Node>, current_module: v1.st
   }
 }
 
+fn closure_wire_contract_rows(modules: List<v1.compiler.infer_items.TypedModule>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<v1.compiler.infer_types.DeclaredWireContractRow> {
+  let module_nodes = modules |> map(m => m.module)
+  modules |> flat_map(tm => declared_coproduct_wire_rows(items: tm.items, current_module: tm.module, modules: module_nodes, source_indices: source_indices))
+}
+
+fn closure_wire_contract_rows_of_nodes(module_nodes: List<v1.std.core.Node>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<v1.compiler.infer_types.DeclaredWireContractRow> {
+  module_nodes |> flat_map(n => declared_coproduct_wire_rows(items: v1.std.core.module_items(n: n), current_module: n, modules: module_nodes, source_indices: source_indices))
+}
+
 fn emission_wire_context(tm: v1.compiler.infer_items.TypedModule, modules: List<v1.compiler.infer_items.TypedModule>, module_index: ModuleIndex, source_indices: Map<String, v1.std.core.NewlineIndex>) -> EmissionWireContext {
   let module_name = v1.std.core.authored_name_at(source_indices: source_indices, node: tm.module)
   let module_nodes = modules |> map(m => m.module)
-  let contracts = typed_module_by_name(module_name: concat(module_name, "_contracts"), typed_modules: modules, source_indices: source_indices, module_index: module_index)
-  let own_rows = declared_coproduct_wire_rows(items: tm.items, current_module: tm.module, modules: module_nodes, source_indices: source_indices)
-  let own_encoding = module_wire_encoding_row(items: tm.items, current_module: tm.module, modules: module_nodes, source_indices: source_indices)
-  match contracts {
-    Absent => EmissionWireContext { declaring_module: module_name, rows: own_rows, module_encoding: own_encoding }
-    Present { value: cm } =>
-      match module_wire_encoding_row(items: cm.items, current_module: cm.module, modules: module_nodes, source_indices: source_indices) {
-        Present { value: encoding } =>
-          EmissionWireContext {
-            declaring_module: module_name,
-            rows: concat(own_rows, declared_coproduct_wire_rows(items: cm.items, current_module: cm.module, modules: module_nodes, source_indices: source_indices)),
-            module_encoding: Present { value: encoding }
-          }
-        Absent =>
-          EmissionWireContext {
-            declaring_module: module_name,
-            rows: concat(own_rows, declared_coproduct_wire_rows(items: cm.items, current_module: cm.module, modules: module_nodes, source_indices: source_indices)),
-            module_encoding: own_encoding
-          }
-      }
+  EmissionWireContext {
+    declaring_module: module_name,
+    rows: closure_wire_contract_rows(modules: modules, source_indices: source_indices),
+    module_encoding: v1.compiler.infer_types.declared_module_wire_encoding_for_module(module_path: module_name, modules: module_nodes, source_indices: source_indices)
   }
 }
 
@@ -1789,11 +1818,11 @@ fn rust_serde_policy_for_naming_decision(naming: v1.compiler.infer_types.WireNam
     v1.compiler.infer_types.NamingSnakeCase => rust_snake_string_policy()
     v1.compiler.infer_types.NamingScreamingSnakeCase => rust_screaming_snake_string_policy()
     v1.compiler.infer_types.NamingStripPrefixAndSnakeCase { prefix: prefix } =>
-      rust_serde_policy(enum_attr: "", rename_prefix: Present { value: prefix }, rename_suffix: none, rename_style: Present { value: "StripAffixAndSnakeCase" })
+      rust_serde_policy_with_form(enum_attr: "", rename_prefix: Present { value: prefix }, rename_suffix: none, rename_style: Present { value: "StripAffixAndSnakeCase" }, wire_form: Present { value: WireFormBareString })
     v1.compiler.infer_types.NamingStripSuffixAndSnakeCase { suffix: suffix } =>
-      rust_serde_policy(enum_attr: "", rename_prefix: none, rename_suffix: Present { value: suffix }, rename_style: Present { value: "StripAffixAndSnakeCase" })
+      rust_serde_policy_with_form(enum_attr: "", rename_prefix: none, rename_suffix: Present { value: suffix }, rename_style: Present { value: "StripAffixAndSnakeCase" }, wire_form: Present { value: WireFormBareString })
     v1.compiler.infer_types.NamingStripPrefixSuffixAndSnakeCase { prefix: prefix, suffix: suffix } =>
-      rust_serde_policy(enum_attr: "", rename_prefix: Present { value: prefix }, rename_suffix: Present { value: suffix }, rename_style: Present { value: "StripAffixAndSnakeCase" })
+      rust_serde_policy_with_form(enum_attr: "", rename_prefix: Present { value: prefix }, rename_suffix: Present { value: suffix }, rename_style: Present { value: "StripAffixAndSnakeCase" }, wire_form: Present { value: WireFormBareString })
     v1.compiler.infer_types.NamingRefused { message: message } => rust_serde_error_policy(message: message)
   }
 }
@@ -1812,18 +1841,18 @@ fn wire_policy_internally_tagged(coproduct_name: String, arm_names: List<String>
   if naming_policy.error_message != none {
     naming_policy
   } else {
-    let policy = rust_serde_policy(
+    let policy = rust_serde_policy_with_form(
       enum_attr: concat("#[serde(tag = \"", concat(tag_field, "\")]")),
       rename_prefix: naming_policy.rename_prefix,
       rename_suffix: naming_policy.rename_suffix,
-      rename_style: naming_policy.rename_style
-    )
+      rename_style: naming_policy.rename_style,
+      wire_form: Present { value: WireFormTaggedObject { tag_field: tag_field } })
     wire_policy_arms_refusal(coproduct_name: coproduct_name, arm_names: arm_names, policy: policy)
   }
 }
 
 fn wire_policy_arms_refusal(coproduct_name: String, arm_names: List<String>, policy: RustEnumWireSerde) -> RustEnumWireSerde {
-  match arm_names |> filter(arm => match wire_variant_tag_for_policy(authored: arm, policy: policy) {
+  match arm_names |> filter(arm => match data_path_wire_variant_tag(authored: arm, policy: policy) {
     Present { value: tag } => tag == ""
     Absent => true
   }) |> first {
@@ -1854,7 +1883,9 @@ fn wire_policy_for_declared_encoding(coproduct_name: String, arm_names: List<Str
 }
 
 fn resolve_local_coproduct_wire_policy(coproduct_name: String, arm_names: List<String>, payload_arm_names: List<String>, wire: EmissionWireContext, source_indices: Map<String, v1.std.core.NewlineIndex>) -> RustEnumWireSerde? {
-  let rows = wire.rows |> filter(row => row.target.module_path as String == wire.declaring_module && row.target.decl_name as String == coproduct_name)
+  let rows = wire.rows |> filter(row => row.problem == none
+    && (row.target.module_path as String) == wire.declaring_module
+    && (row.target.decl_name as String) == coproduct_name)
   if rows |> count == 0 {
     none
   } else if rows |> count == 1 {
@@ -1864,8 +1895,9 @@ fn resolve_local_coproduct_wire_policy(coproduct_name: String, arm_names: List<S
         Present { value: wire_policy_for_declared_encoding(coproduct_name: coproduct_name, arm_names: arm_names, payload_arm_names: payload_arm_names, encoding: row.encoding) }
     }
   } else {
+    let owners = rows |> map(row => concat(row.declared_in as String, concat(" (data ", concat(row.target.decl_name as String, ")")))) |> join(separator: " and ")
     Present {
-      value: rust_serde_error_policy(message: concat("ambiguous CoproductWireContract rows for ", coproduct_name))
+      value: rust_serde_error_policy(message: concat("two CoproductWireContract rows name ", concat(wire.declaring_module, concat("::", concat(coproduct_name, concat(" — in ", concat(owners, "; the type cannot pick one"))))))
     }
   }
 }
@@ -1873,7 +1905,9 @@ fn resolve_local_coproduct_wire_policy(coproduct_name: String, arm_names: List<S
 fn declared_coproduct_wire_policy(coproduct_name: String, item: v1.std.core.Node, wire: EmissionWireContext, source_indices: Map<String, v1.std.core.NewlineIndex>) -> RustEnumWireSerde? {
   let arm_names = item.children |> map(child => v1.std.core.authored_name_at(source_indices: source_indices, node: child))
   let payload_arm_names = item.children |> filter(child => child.children |> count != 0) |> map(child => v1.std.core.authored_name_at(source_indices: source_indices, node: child))
-  match resolve_local_coproduct_wire_policy(coproduct_name: coproduct_name, arm_names: arm_names, payload_arm_names: payload_arm_names, wire: wire, source_indices: source_indices) {
+  match module_wire_contract_problem(wire: wire) {
+    Present { value: why } => Present { value: rust_serde_error_policy(message: why) }
+    Absent => match resolve_local_coproduct_wire_policy(coproduct_name: coproduct_name, arm_names: arm_names, payload_arm_names: payload_arm_names, wire: wire, source_indices: source_indices) {
     Present { value: local_policy } => Present { value: local_policy }
     Absent =>
       if payload_arm_names |> count == 0 {
@@ -1884,6 +1918,7 @@ fn declared_coproduct_wire_policy(coproduct_name: String, item: v1.std.core.Node
       } else {
         none
       }
+    }
   }
 }
 
@@ -1894,33 +1929,22 @@ fn resolve_emission_coproduct_wire_policy(coproduct_name: String, item: v1.std.c
   }
 }
 
-fn module_node_named(module_nodes: List<v1.std.core.Node>, module_path: String, source_indices: Map<String, v1.std.core.NewlineIndex>) -> v1.std.core.Node? {
-  module_nodes |> filter(n => v1.std.core.authored_name_at(source_indices: source_indices, node: n) == module_path) |> first
-}
-
-fn declared_rows_of_module_node(module_nodes: List<v1.std.core.Node>, module_path: String, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<v1.compiler.infer_types.DeclaredWireContractRow> {
-  match module_node_named(module_nodes: module_nodes, module_path: module_path, source_indices: source_indices) {
-    Absent => []
-    Present { value: n } =>
-      declared_coproduct_wire_rows(items: v1.std.core.module_items(n: n), current_module: n, modules: module_nodes, source_indices: source_indices)
-  }
-}
-
-fn declared_module_encoding_of_module_node(module_nodes: List<v1.std.core.Node>, module_path: String, source_indices: Map<String, v1.std.core.NewlineIndex>) -> v1.compiler.infer_types.WireEncodingDecision? {
-  match module_node_named(module_nodes: module_nodes, module_path: module_path, source_indices: source_indices) {
-    Absent => none
-    Present { value: n } =>
-      module_wire_encoding_row(items: v1.std.core.module_items(n: n), current_module: n, modules: module_nodes, source_indices: source_indices)
-  }
-}
-
 fn emission_wire_context_for_module(declaring_module: String, module_nodes: List<v1.std.core.Node>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> EmissionWireContext {
   EmissionWireContext {
     declaring_module: declaring_module,
-    rows: concat(declared_rows_of_module_node(module_nodes: module_nodes, module_path: declaring_module, source_indices: source_indices), declared_rows_of_module_node(module_nodes: module_nodes, module_path: concat(declaring_module, "_contracts"), source_indices: source_indices)),
-    module_encoding: match declared_module_encoding_of_module_node(module_nodes: module_nodes, module_path: declaring_module, source_indices: source_indices) {
-      Present { value: encoding } => Present { value: encoding }
-      Absent => declared_module_encoding_of_module_node(module_nodes: module_nodes, module_path: concat(declaring_module, "_contracts"), source_indices: source_indices)
+    rows: closure_wire_contract_rows_of_nodes(module_nodes: module_nodes, source_indices: source_indices),
+    module_encoding: v1.compiler.infer_types.declared_module_wire_encoding_for_module(module_path: declaring_module, modules: module_nodes, source_indices: source_indices)
+  }
+}
+
+fn module_wire_contract_problem(wire: EmissionWireContext) -> String? {
+  let sidecar = concat(wire.declaring_module, "_contracts")
+  match wire.rows |> filter(row => row.problem != none
+    && ((row.declared_in as String) == wire.declaring_module || (row.declared_in as String) == sidecar)) |> first {
+    Absent => none
+    Present { value: row } => match row.problem {
+      Absent => none
+      Present { value: message } => Present { value: message }
     }
   }
 }
@@ -1944,13 +1968,18 @@ fn emit_coproduct_wire_contract_target_validation(row: v1.compiler.infer_types.D
 }
 
 fn emit_coproduct_wire_contract_validations(wire: EmissionWireContext, local_coproduct_names: List<String>) -> String {
-  if local_coproduct_names |> count == 0 {
-    ""
-  } else {
-    wire.rows
+  match module_wire_contract_problem(wire: wire) {
+    Present { value: why } => emit_rust_compile_error_item(message: why)
+    Absent =>
+      if local_coproduct_names |> count == 0 {
+        ""
+      } else {
+        wire.rows
+      |> filter(row => (row.declared_in as String) == wire.declaring_module)
       |> map(row => emit_coproduct_wire_contract_target_validation(row: row, declaring_module: wire.declaring_module, local_coproduct_names: local_coproduct_names))
       |> filter(text => text != "")
       |> join(separator: "\n")
+      }
   }
 }
 
@@ -7020,29 +7049,36 @@ fn wire_variant_tag_for_policy(authored: String, policy: RustEnumWireSerde) -> S
 }
 
 fn policy_serde_tag_field(policy: RustEnumWireSerde) -> String? {
-  let needle = "tag = \""
-  match string_index_of(haystack: policy.enum_attr, needle: needle) {
-    Present { value: start } =>
-      let after = start + string_length(s: needle)
-      match string_index_of_from(haystack: policy.enum_attr, needle: "\"", pos: after) {
-        Present { value: end } =>
-          Present { value: substring(s: policy.enum_attr, start: after, end: end) }
-        Absent => none
-      }
+  match policy.wire_form {
     Absent => none
+    Present { value: form } => match form {
+      WireFormTaggedObject { tag_field: tag_field } => Present { value: tag_field }
+      WireFormBareString => none
+      WireFormUntaggedObject => none
+    }
   }
 }
 
 fn policy_is_untagged(policy: RustEnumWireSerde) -> Bool {
-  contains(policy.enum_attr, "untagged")
+  match policy.wire_form {
+    Absent => false
+    Present { value: form } => match form {
+      WireFormUntaggedObject => true
+      WireFormBareString => false
+      WireFormTaggedObject { tag_field: tag_field } => false
+    }
+  }
 }
 
 fn policy_is_string_variant(policy: RustEnumWireSerde) -> Bool {
-  !policy_is_untagged(policy: policy)
-    && !contains(policy.enum_attr, "tag =")
-    && policy.rename_prefix == none
-    && policy.rename_suffix == none
-    && policy.rename_style == none
+  match policy.wire_form {
+    Absent => false
+    Present { value: form } => match form {
+      WireFormBareString => true
+      WireFormUntaggedObject => false
+      WireFormTaggedObject { tag_field: tag_field } => false
+    }
+  }
 }
 
 fn wire_variant_rename_attr_for_policy(authored: String, policy: RustEnumWireSerde) -> String {
