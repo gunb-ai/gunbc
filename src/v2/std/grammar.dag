@@ -1876,11 +1876,11 @@ fn resolution_production_for_lhs_exact(
   }
 }
 
-fn resolution_unique_emitted_match(
+fn resolution_emitted_production_match(
   resolution: EmittedProductionResolution
-) -> v2.std.witness.Witness<FormalProduction> {
+) -> LhsExactProductionMatchFold {
   if emitted_shape_supported_for_lhs_exact(child: resolution.emitted) {
-    match std.algebra.fold_list(
+    std.algebra.fold_list(
       xs: resolution.matched,
       empty: LhsExactProductionMatchNone,
       cons: fn(acc, candidate) {
@@ -1890,33 +1890,9 @@ fn resolution_unique_emitted_match(
           LhsExactProductionMatchMany => LhsExactProductionMatchMany
         }
       }
-    ) {
-      LhsExactProductionMatchNone =>
-        v2.std.witness.Violates {
-          diagnostic: v2.std.diagnostic.Diagnostic {
-            reason: ^grammar_relation_production_not_found,
-            at: v2.std.diagnostic.node_locus(node: resolution.emitted),
-            correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
-          }
-        }
-      LhsExactProductionMatchMany =>
-        v2.std.witness.Violates {
-          diagnostic: v2.std.diagnostic.Diagnostic {
-            reason: ^grammar_relation_row_backward_selection_ambiguous,
-            at: v2.std.diagnostic.node_locus(node: resolution.emitted),
-            correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
-          }
-        }
-      LhsExactProductionMatchOne { production: production } => v2.std.witness.Holds { value: production }
-    }
+    )
   } else {
-    v2.std.witness.Violates {
-      diagnostic: v2.std.diagnostic.Diagnostic {
-        reason: ^grammar_relation_emitted_not_conj,
-        at: v2.std.diagnostic.node_locus(node: resolution.emitted),
-        correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
-      }
-    }
+    LhsExactProductionMatchNone
   }
 }
 
@@ -2498,15 +2474,6 @@ type LhsExactProductionMatchFold
   | LhsExactProductionMatchOne { production: FormalProduction }
   | LhsExactProductionMatchMany
 
-fn formal_production_unique_emitted_match(
-  productions: std.types.List<FormalProduction>,
-  child: v2.std.node.Node
-) -> v2.std.witness.Witness<FormalProduction> {
-  resolution_unique_emitted_match(
-    resolution: resolve_emitted_productions(productions: productions, emitted: child)
-  )
-}
-
 type RebuildRhsWalkState
   = RebuildRhsWalkOk { children: std.types.List<v2.std.node.Node>, token_index: Int }
   | RebuildRhsWalkFail
@@ -2788,24 +2755,6 @@ fn grammar_relation_emitted_rebuild_from_token_spine(
   }
 }
 
-fn grammar_relation_row_derived_from_productions(
-  productions: std.types.List<FormalProduction>,
-  emitted: v2.std.node.Node
-) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
-  let resolution = resolve_emitted_productions(productions: productions, emitted: emitted)
-  match resolution_unique_emitted_match(resolution: resolution) {
-    v2.std.witness.Holds { value: production } =>
-      match derive_grammar_relation_row_node_resolved(
-        production: production,
-        resolution: resolution
-      ) {
-        v2.std.witness.Holds { value: row } => v2.std.diagnostic.outcome_accepted(value: row)
-        v2.std.witness.Violates { diagnostic: d } => v2.std.diagnostic.outcome_rejected(d)
-      }
-    v2.std.witness.Violates { diagnostic: d } => v2.std.diagnostic.outcome_rejected(d)
-  }
-}
-
 fn formal_production_unique_lhs_exact_match(
   productions: std.types.List<FormalProduction>,
   lhs: v2.std.node.Symbol,
@@ -2894,14 +2843,37 @@ fn backward_row_select_step(
 
 type GrammarRelationRowBackwardAnswer
   = GrammarRelationRowBackwardSelected { row: v2.std.node.Node }
-  | GrammarRelationRowBackwardAmbiguous
+  | GrammarRelationRowBackwardAmbiguous { diagnostic: v2.std.diagnostic.Diagnostic }
   | GrammarRelationRowBackwardNotFound
+  | GrammarRelationRowBackwardDerivationRefused { diagnostic: v2.std.diagnostic.Diagnostic }
 
 fn grammar_relation_row_backward_selection_ambiguous_diagnostic(emitted: v2.std.node.Node) -> v2.std.diagnostic.Diagnostic {
   v2.std.diagnostic.Diagnostic {
     reason: ^grammar_relation_row_backward_selection_ambiguous,
     at: v2.std.diagnostic.node_locus(node: emitted),
     correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
+  }
+}
+
+fn grammar_relation_row_backward_answer_from_productions(
+  productions: std.types.List<FormalProduction>,
+  emitted: v2.std.node.Node
+) -> GrammarRelationRowBackwardAnswer {
+  let resolution = resolve_emitted_productions(productions: productions, emitted: emitted)
+  match resolution_emitted_production_match(resolution: resolution) {
+    LhsExactProductionMatchOne { production: production } =>
+      match derive_grammar_relation_row_node_resolved(
+        production: production,
+        resolution: resolution
+      ) {
+        v2.std.witness.Holds { value: row } => GrammarRelationRowBackwardSelected { row: row }
+        v2.std.witness.Violates { diagnostic: d } => GrammarRelationRowBackwardDerivationRefused { diagnostic: d }
+      }
+    LhsExactProductionMatchMany =>
+      GrammarRelationRowBackwardAmbiguous {
+        diagnostic: grammar_relation_row_backward_selection_ambiguous_diagnostic(emitted: resolution.emitted)
+      }
+    LhsExactProductionMatchNone => GrammarRelationRowBackwardNotFound
   }
 }
 
@@ -2912,15 +2884,12 @@ fn grammar_relation_row_backward_answer_from_selection(
 ) -> GrammarRelationRowBackwardAnswer {
   match selection {
     BackwardRowOne { row: row } => GrammarRelationRowBackwardSelected { row: row }
-    BackwardRowMany => GrammarRelationRowBackwardAmbiguous
-    BackwardRowNone =>
-      match grammar_relation_row_derived_from_productions(
-        productions: productions,
-        emitted: emitted
-      ) {
-        v2.std.diagnostic.Accepted { value: row, diagnostics: _ } => GrammarRelationRowBackwardSelected { row: row }
-        v2.std.diagnostic.Rejected { diagnostics: _ } => GrammarRelationRowBackwardNotFound
+    BackwardRowMany =>
+      GrammarRelationRowBackwardAmbiguous {
+        diagnostic: grammar_relation_row_backward_selection_ambiguous_diagnostic(emitted: emitted)
       }
+    BackwardRowNone =>
+      grammar_relation_row_backward_answer_from_productions(productions: productions, emitted: emitted)
   }
 }
 

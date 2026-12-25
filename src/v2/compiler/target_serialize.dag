@@ -179,12 +179,12 @@ fn grammar_relation_row_for_emitted(rules: v2.std.node.Node, emitted: v2.std.nod
   match v2.std.grammar.grammar_relation_row_reverse_parse_answer(rules: rules, emitted: emitted) {
     v2.std.grammar.GrammarRelationRowBackwardSelected { row: row } =>
       v2.std.diagnostic.outcome_accepted(value: row)
-    v2.std.grammar.GrammarRelationRowBackwardAmbiguous =>
-      v2.std.diagnostic.outcome_rejected(
-        v2.std.grammar.grammar_relation_row_backward_selection_ambiguous_diagnostic(emitted: emitted)
-      )
+    v2.std.grammar.GrammarRelationRowBackwardAmbiguous { diagnostic: d } =>
+      v2.std.diagnostic.outcome_rejected(d)
     v2.std.grammar.GrammarRelationRowBackwardNotFound =>
       v2.std.diagnostic.outcome_rejected(translate_grammar_relation_row_not_found_diagnostic(emitted: emitted))
+    v2.std.grammar.GrammarRelationRowBackwardDerivationRefused { diagnostic: d } =>
+      v2.std.diagnostic.outcome_rejected(d)
   }
 }
 
