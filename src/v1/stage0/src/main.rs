@@ -1312,6 +1312,28 @@ mod test_route_emitted_entry_tests {
         );
     }
 
+    /// The refusal a refused `gunbc test` prints is the emitted call site's own sentence: the
+    /// prefix belongs to the emitted host body, the cause after it to the module's rendering. The
+    /// row above reads the cause words alone, which a host could invent; this one reads prefix and
+    /// cause joined, a text nothing but the emitted boundary produces -- `target_invocation_host`
+    /// opens with the same prefix for a different refusal, so the prefix alone would prove nothing.
+    #[test]
+    fn the_emitted_entry_prints_the_refusal_the_emitted_boundary_renders() {
+        let (status, printed) = spawned(
+            "test_route_emitted_entry_tests::child_a_declared_label_with_an_undeclared_instrument",
+            &[],
+        );
+        assert_eq!(status, 2, "{printed}");
+        assert!(
+            printed.contains("gunbc test: REFUSED: this request mixes targets that run remotely ("),
+            "the child did not print the emitted boundary's own refusal: {printed}"
+        );
+        assert!(
+            printed.contains("with //gunbc/instruments:self-host (which run here)"),
+            "the refusal did not name the operand that runs here: {printed}"
+        );
+    }
+
     #[test]
     fn the_emitted_entry_hands_the_declared_answer_per_operand_not_for_the_batch() {
         let (status, printed) = spawned(
