@@ -245,7 +245,7 @@ test fn the_honest_pair_lane_ignores_the_retired_staged_path_and_refuses_a_direc
     && !verdict2.success
     && std.algebra.string_contains(s: verdict2.stderr, pattern: "the receipt destination is a directory — refusing to bury the receipt inside it (fail-closed)")
     && std.algebra.string_contains(s: verdict2.stderr, pattern: "the current sibling receipt could not be kept in its slot")
-    && std.algebra.string_contains(s: verdict2.stderr, pattern: "there was no previous binary to restore")
+    && std.algebra.string_contains(s: verdict2.stderr, pattern: "this run changed nothing at the install path")
     && extdeps.filesystem.filesystem_io.Filesystem.Read(path: serve2).content == old_bytes
     && sh_ok(script: "test -d \"$1\" && test -f \"$1/contained\"", arg: receipt2)
     && sh_ok(script: "test ! -e \"$1\"", arg: slot2)
@@ -420,7 +420,7 @@ test fn a_drifted_previous_receipt_is_never_restored_beside_a_binary_it_does_not
     && sh_ok(script: "test -f \"$1\"", arg: receipt_slot)
     && std.algebra.string_contains(s: disposition.stderr, pattern: "never restored beside that binary")
     && std.algebra.string_contains(s: disposition.stderr, pattern: "the next run converges forward")
-    && std.algebra.string_contains(s: disposition.stderr, pattern: "there was no previous binary to restore")
+    && std.algebra.string_contains(s: disposition.stderr, pattern: "this run changed nothing at the install path")
   let matched_twin = extdeps.filesystem.filesystem_io.Filesystem.Write(path: receipt_slot, content: minted_body(revision: rev_a(), digest: standing_sum)).success
   let twin_disposition = gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_restore_previous_after_refused_install(
     instance: instance,
@@ -501,7 +501,7 @@ test fn the_pair_lane_refuses_a_destination_link_and_hands_a_file_destination_to
     && !verdict1.success
     && std.algebra.string_contains(s: verdict1.stderr, pattern: "the receipt destination is a link")
     && std.algebra.string_contains(s: verdict1.stderr, pattern: "nothing of this run was written at the receipt locus; nothing was removed from it")
-    && std.algebra.string_contains(s: verdict1.stderr, pattern: "there was no previous binary to restore")
+    && std.algebra.string_contains(s: verdict1.stderr, pattern: "this run changed nothing at the install path")
     && extdeps.filesystem.filesystem_io.Filesystem.Read(path: serve1).content == old_bytes
     && extdeps.filesystem.filesystem_io.Filesystem.Read(path: join([root1, "/sentinel"], "")).content == sentinel_body
     && sh_ok2(script: "test -L \"$1\" && test \"$(readlink \"$1\")\" = \"$2/sentinel\"", arg: receipt1, arg2: root1)
