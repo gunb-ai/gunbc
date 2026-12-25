@@ -262,52 +262,6 @@ fn mabr_resolved_two_module_variant() -> v2.std.diagnostic.Outcome<v2.compiler.r
   )
 }
 
-fn mabr_resolved_unimported_bare_nullary_read() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
-  v2.compiler.program_assembly.assemble_program_from_ingest(
-    ingest: std.algebra.Cons {
-      head: mabr_file(src: "module p.o\n\ntype Opt = Present { value: Int } | Absent\n", id: ^match_arm_binder_unimported_bare_o_cu),
-      tail: std.algebra.Cons {
-        head: mabr_file(src: "module p.q\n\nfn pick(o: Int) -> Int {\n  match o {\n    Absent => Absent\n  }\n}\n", id: ^match_arm_binder_unimported_bare_q_cu),
-        tail: std.algebra.Empty
-      }
-    },
-    admission: v2.compiler.name_resolve.Admission {
-      subject: v2.compiler.name_resolve.ResolutionSubject { name: std.algebra.Cons { head: ^p, tail: std.algebra.Cons { head: ^q, tail: std.algebra.Empty } } },
-      imports: std.algebra.Empty
-    },
-    lm: v2.extdeps.languages.dag.dag_language_model()
-  )
-}
-
-fn mabr_resolved_unimported_constructor() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
-  v2.compiler.program_assembly.assemble_program_from_ingest(
-    ingest: std.algebra.Cons {
-      head: mabr_file(src: "module p.o\n\ntype Opt = Some(Int) | None\n", id: ^match_arm_binder_unimported_o_cu),
-      tail: std.algebra.Cons {
-        head: mabr_file(src: "module p.q\n\ntype C = A(Int) | B\n\nfn pick(c: C) -> Int {\n  match c {\n    A(None) => None\n    B => 0\n  }\n}\n", id: ^match_arm_binder_unimported_q_cu),
-        tail: std.algebra.Empty
-      }
-    },
-    admission: v2.compiler.name_resolve.Admission {
-      subject: v2.compiler.name_resolve.ResolutionSubject { name: std.algebra.Cons { head: ^p, tail: std.algebra.Cons { head: ^q, tail: std.algebra.Empty } } },
-      imports: std.algebra.Empty
-    },
-    lm: v2.extdeps.languages.dag.dag_language_model()
-  )
-}
-
-fn mabr_resolved_unread_catch_all() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
-  mabr_assemble(src: "module p\n\ntype C = A(Int) | B\n\nfn pick(c: C) -> Int {\n  match c {\n    A(y) => y\n    other => 0\n  }\n}\n")
-}
-
-fn mabr_resolved_unshadowed_binder() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
-  mabr_assemble(src: "module p\n\nfn lower_hex_64(v: Int) -> Bool { true }\n\ntype V = Int where lower_hex_64\n\ntype C = A(Int) | B\n\nfn pick(c: C) -> Int {\n  match c {\n    A(W) => W\n    B => 0\n  }\n}\n")
-}
-
-fn mabr_resolved_where_alias_binder() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
-  mabr_assemble(src: "module p\n\nfn lower_hex_64(v: Int) -> Bool { true }\n\ntype W = Int where lower_hex_64\n\ntype C = A(Int) | B\n\nfn pick(c: C) -> Int {\n  match c {\n    A(W) => W\n    B => 0\n  }\n}\n")
-}
-
 fn mabr_refuses_at_infer(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>, reason: v2.std.node.Symbol) -> Bool {
   match o {
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
