@@ -514,7 +514,7 @@ data applied_generic_field_read_source: String = "module probe.applied_generic_f
 data error_child_source: String = "module probe.error_child_unknown_a\nfn f(x: Int) -> Int \{ x + notthere }\n"
 data brand_twin_refuse_source: String = "module probe.brand_twin_refuse\ntype UserId = std.types.NonEmptyStr where brand(\"UserId\")\ntype AccountId = std.types.NonEmptyStr where brand(\"AccountId\")\nfn take_account(id: AccountId) -> std.types.NonEmptyStr \{ id \}\nfn caller(uid: UserId) -> std.types.NonEmptyStr \{ take_account(uid) \}\n"
 
-test fn an_Optional_with_only_a_Present_arm_refuses_once_naming_the_gap() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+test fn an_Optional_with_only_a_Present_arm_refuses_once_as_non_exhaustive() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
     gunbc.instruments.multi_module_compile_fixture.row_count(
       fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.infer_witness_surface_semantics.opt_missing_absent_source)),
@@ -537,7 +537,7 @@ test fn an_Optional_with_only_a_Present_arm_refuses_once_naming_the_gap() -> gun
 }
 
 
-test fn an_Optional_matched_with_Some_and_None_arms_refuses_both_names_and_the_pair() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+test fn an_Optional_matched_with_Some_and_None_arms_refuses_both_names_and_gains_one_non_exhaustive_row() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
     gunbc.instruments.multi_module_compile_fixture.row_count(
       fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.infer_witness_surface_semantics.opt_some_none_source)),
