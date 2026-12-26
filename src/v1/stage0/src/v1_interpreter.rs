@@ -4887,7 +4887,7 @@ mod cross_claim_memo_tests {
 
     // INTERPRETER-LAYER fail-closed control for the claim-run route defect (gunbc.design_argument::fail_closed). A claim run is
     // executed in Hermetic mode — the mode is chosen by the ONE shared authority
-    // `cli_run::execution_mode_for` (a claim ⇒ Hermetic), which the `run` verb
+    // `gunbc.test_admission` `test_execution_mode_default` (a claim ⇒ Hermetic), which the `run` verb
     // calls; this unit test pins the interpreter half of that guarantee (Hermetic ⇒ refuses an unbound
     // mock), while `main.rs::claim_run_mode_tests` pins the route half (the claim route selects Hermetic
     // AND discriminates Wet). This is the INTERPRETER layer, so it drives `InterpContext::new(.., Hermetic)`

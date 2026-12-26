@@ -1179,7 +1179,7 @@ fn main_wet_one_evaluates_service_surface_on_the_run_grain() {
                         panic!("main_wet_one resolve failed: {cause}");
                     }
                 };
-            let mode = crate::cli_run::execution_mode_for(None, false, false);
+            let mode = crate::gunbc_test_admission::test_execution_mode_default(false, false);
             let ctx =
                 crate::cli_run::make_eval_context(graph.as_ref(), source_indices.clone(), mode);
             let run_args: Vec<(String, String)> = vec![(

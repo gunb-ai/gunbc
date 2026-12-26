@@ -5375,10 +5375,12 @@ impl TestOperandClasses {
     fn admitted_execution_mode(
         &self,
         options: &TestInvocationOptions,
-    ) -> Result<Option<crate::v1_interpreter::ExecutionMode>, String> {
+    ) -> Result<crate::v1_interpreter::ExecutionMode, String> {
         match self.admit_execution_mode(options).as_ref() {
-            TestExecutionModeAdmission::TestExecutionModeGranted { mode } => Ok(Some(*mode)),
-            TestExecutionModeAdmission::TestExecutionModeGrantedUnspelled => Ok(None),
+            TestExecutionModeAdmission::TestExecutionModeGranted { mode } => Ok(*mode),
+            TestExecutionModeAdmission::TestExecutionModeGrantedUnspelled => Ok(
+                crate::gunbc_test_admission::test_execution_mode_default(true, options.dry_run),
+            ),
             TestExecutionModeAdmission::TestExecutionModeDenied { cause } => Err(
                 admission::test_execution_mode_refusal_rendered(cause.clone()),
             ),
@@ -5729,9 +5731,7 @@ pub fn test_verb(options: &TestInvocationOptions) -> InvocationOutcome {
     );
     if !claim.is_empty() {
         let execution_mode = match classes.admitted_execution_mode(options) {
-            Ok(explicit) => {
-                cli_run::execution_mode_for(explicit, /*is_claim*/ true, options.dry_run)
-            }
+            Ok(mode) => mode,
             Err(reason) => {
                 return InvocationOutcome {
                     termination: InvocationTermination::InvocationRefused,
@@ -6847,7 +6847,7 @@ mod claim_route_result_contract_tests {
         let mut roots = vec![scratch];
         roots.extend(cli_run::witness_layer_roots());
         // The witness exercises SELECTION, not a mode: it asks the question an unspelled `gunbc test`
-        // asks, which `execution_mode_for` answers Hermetic, and passes no fixture store.
+        // asks, which `gunbc.test_admission` `test_execution_mode_default` answers Hermetic, and passes no fixture store.
         cli_run::run_claim_route(
             &roots,
             &[],
@@ -8048,25 +8048,15 @@ mod test_batch_admission_controls {
 
     /// THE DEFAULT IS A GRANT, NOT A REFUSAL. `gunbc test //test/claim/x:y` is today's contributor and
     /// remote-build test command; an admission that demanded a spelled mode would break every one of them,
-    /// so an unspelled mode must reach `execution_mode_for` and come back Hermetic -- the same answer the
+    /// so an unspelled mode must reach `gunbc.test_admission` `test_execution_mode_default` and come back Hermetic -- the same answer the
     /// claim path gets today.
     #[test]
     fn an_unspelled_mode_grants_hermetic() {
         let request = request(&["//test/claim/github_pull_request_decode_witness:the_recorded_pull_request_body_decodes_at_all"]);
-        assert_eq!(
-            batch_of(&request)
-                .admitted_execution_mode(&request)
-                .unwrap(),
-            None
-        );
         let granted = batch_of(&request)
             .admitted_execution_mode(&request)
             .expect("no mode spelled is not a refusal");
-        assert_eq!(granted, None);
-        assert_eq!(
-            cli_run::execution_mode_for(granted, true, false),
-            crate::v1_interpreter::ExecutionMode::Hermetic
-        );
+        assert_eq!(granted, crate::v1_interpreter::ExecutionMode::Hermetic);
     }
 
     /// THE THREE ARMS OF `std.execution_mode` `ExecutionMode`, each reached by the option that names it.
@@ -8079,13 +8069,9 @@ mod test_batch_admission_controls {
             ..request(&["//test/claim/x:y"])
         };
         assert_eq!(
-            cli_run::execution_mode_for(
-                batch_of(&hermetic)
-                    .admitted_execution_mode(&hermetic)
-                    .expect("--hermetic is admissible"),
-                true,
-                false
-            ),
+            batch_of(&hermetic)
+                .admitted_execution_mode(&hermetic)
+                .expect("--hermetic is admissible"),
             crate::v1_interpreter::ExecutionMode::Hermetic
         );
 
@@ -8094,13 +8080,9 @@ mod test_batch_admission_controls {
             ..request(&["//test/claim/x:y"])
         };
         assert_eq!(
-            cli_run::execution_mode_for(
-                batch_of(&wet)
-                    .admitted_execution_mode(&wet)
-                    .expect("--wet is admissible"),
-                true,
-                false
-            ),
+            batch_of(&wet)
+                .admitted_execution_mode(&wet)
+                .expect("--wet is admissible"),
             crate::v1_interpreter::ExecutionMode::Wet
         );
 
@@ -8110,13 +8092,9 @@ mod test_batch_admission_controls {
             ..request(&["//test/claim/x:y"])
         };
         assert_eq!(
-            cli_run::execution_mode_for(
-                batch_of(&record)
-                    .admitted_execution_mode(&record)
-                    .expect("--record with a store is admissible"),
-                true,
-                false
-            ),
+            batch_of(&record)
+                .admitted_execution_mode(&record)
+                .expect("--record with a store is admissible"),
             crate::v1_interpreter::ExecutionMode::Record
         );
     }
@@ -8185,10 +8163,7 @@ mod test_batch_admission_controls {
         let granted = batch_of(&request)
             .admitted_execution_mode(&request)
             .expect("--hermetic with a store is one mode plus its argument");
-        assert_eq!(
-            cli_run::execution_mode_for(granted, true, false),
-            crate::v1_interpreter::ExecutionMode::Hermetic
-        );
+        assert_eq!(granted, crate::v1_interpreter::ExecutionMode::Hermetic);
         assert!(cli_run::claim_fixture_store_rc(&request.fixture_store_path()).is_some());
     }
 
@@ -8703,7 +8678,7 @@ mod test_batch_admission_controls {
     }
 
     /// HONOURED WHERE IT CAN BE: on the claim route with no mode spelled, `--dry-run` is no mode of its
-    /// own -- it reaches `execution_mode_for` and comes back Hermetic, the same answer the claim
+    /// own -- it reaches `gunbc.test_admission` `test_execution_mode_default` and comes back Hermetic, the same answer the claim
     /// default gives, which is why no existing `gunbc test <label>` changes. `--hermetic --dry-run`
     /// agrees with itself.
     #[test]
@@ -8713,13 +8688,9 @@ mod test_batch_admission_controls {
             ..request(&["//test/claim/x:y"])
         };
         assert_eq!(
-            cli_run::execution_mode_for(
-                batch_of(&unspelled)
-                    .admitted_execution_mode(&unspelled)
-                    .expect("--dry-run is admissible on the claim route"),
-                true,
-                unspelled.dry_run,
-            ),
+            batch_of(&unspelled)
+                .admitted_execution_mode(&unspelled)
+                .expect("--dry-run is admissible on the claim route"),
             crate::v1_interpreter::ExecutionMode::Hermetic
         );
 
@@ -8729,13 +8700,9 @@ mod test_batch_admission_controls {
             ..request(&["//test/claim/x:y"])
         };
         assert_eq!(
-            cli_run::execution_mode_for(
-                batch_of(&spelled)
-                    .admitted_execution_mode(&spelled)
-                    .expect("--hermetic beside --dry-run is admissible"),
-                true,
-                spelled.dry_run,
-            ),
+            batch_of(&spelled)
+                .admitted_execution_mode(&spelled)
+                .expect("--hermetic beside --dry-run is admissible"),
             crate::v1_interpreter::ExecutionMode::Hermetic
         );
     }
