@@ -1,324 +1,313 @@
 module v2.test.claim.caller_admission_native_wall
 
-import std.algebra { Cons, Empty, empty_map }
-import std.occurrence_identity { NodeOccurrenceIdentity, OccurrenceId, OccurrenceMinted, OccurrenceProjected, OccurrencePending, OccurrenceSynthetic }
-import v2.compiler.infer { InferAdmissionCallerKey, infer_admission_judge_entries, infer_admit_clause_entries, infer_admit_record_check, infer_caller_admission_application_diags, infer_caller_admission_judged_diags }
-import v2.std.node_query { declaration_reference_path_optional }
-import v2.std.qualified_name { declaration_reference_node, qualified_name_from_dotted_string }
-import v2.std.symbol_index { empty_symbol_index, symbol_index_insert }
-import std.optional { optional_absent, optional_present }
-import v2.std.diagnostic { None, Some, Suggested, Unavailable, diagnostics_has_reason }
-import v2.std.logic { Bool }
-import v2.std.node { Edge, Node, Symbol, symbol_eq, Atom, Conj, TypeNode, Authored, StructuralLabel, CoreMarker, DeclarationReferenceEdge, Positional, NotADeclaration }
-import std.optional { Absent, Present }
 
-data wall_call_site_locus: NodeOccurrenceIdentity = OccurrenceMinted { id: OccurrenceId { value: 910 } }
-data wall_record_locus: NodeOccurrenceIdentity = OccurrenceMinted { id: OccurrenceId { value: 911 } }
-data wall_marker_locus: NodeOccurrenceIdentity = OccurrenceMinted { id: OccurrenceId { value: 912 } }
-data wall_roster_locus: NodeOccurrenceIdentity = OccurrenceMinted { id: OccurrenceId { value: 913 } }
-data wall_clause_fallback_locus: NodeOccurrenceIdentity = OccurrenceMinted { id: OccurrenceId { value: 914 } }
+data wall_call_site_locus: std.occurrence_identity.NodeOccurrenceIdentity = std.occurrence_identity.OccurrenceMinted { id: std.occurrence_identity.OccurrenceId { value: 910 } }
+data wall_record_locus: std.occurrence_identity.NodeOccurrenceIdentity = std.occurrence_identity.OccurrenceMinted { id: std.occurrence_identity.OccurrenceId { value: 911 } }
+data wall_marker_locus: std.occurrence_identity.NodeOccurrenceIdentity = std.occurrence_identity.OccurrenceMinted { id: std.occurrence_identity.OccurrenceId { value: 912 } }
+data wall_roster_locus: std.occurrence_identity.NodeOccurrenceIdentity = std.occurrence_identity.OccurrenceMinted { id: std.occurrence_identity.OccurrenceId { value: 913 } }
+data wall_clause_fallback_locus: std.occurrence_identity.NodeOccurrenceIdentity = std.occurrence_identity.OccurrenceMinted { id: std.occurrence_identity.OccurrenceId { value: 914 } }
 
-data wall_application: Node = Node {
-  kind: TypeNode { connective: Atom { identity: ^wall_call_site } },
+data wall_application: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^wall_call_site } },
   children: [],
   occurrence_id: wall_call_site_locus
 }
 
-fn wall_record(mp: Symbol, dn: Symbol) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn wall_record(mp: v2.std.node.Symbol, dn: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge {
-        label: Authored { name: ^decl_ref },
-        target: Node { kind: TypeNode { connective: Atom { identity: ^decl_ref } }, children: [], occurrence_id: OccurrenceSynthetic },
-        declaration: NotADeclaration
+      v2.std.node.Edge {
+        label: v2.std.node.Authored { name: ^decl_ref },
+        target: v2.std.node.Node { kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^decl_ref } }, children: [], occurrence_id: std.occurrence_identity.OccurrenceSynthetic },
+        declaration: v2.std.node.NotADeclaration
       },
-      Edge {
-        label: Authored { name: ^module_path },
-        target: Node { kind: TypeNode { connective: Atom { identity: mp } }, children: [], occurrence_id: OccurrenceSynthetic },
-        declaration: NotADeclaration
+      v2.std.node.Edge {
+        label: v2.std.node.Authored { name: ^module_path },
+        target: v2.std.node.Node { kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: mp } }, children: [], occurrence_id: std.occurrence_identity.OccurrenceSynthetic },
+        declaration: v2.std.node.NotADeclaration
       },
-      Edge {
-        label: Authored { name: ^decl_name },
-        target: Node { kind: TypeNode { connective: Atom { identity: dn } }, children: [], occurrence_id: OccurrenceSynthetic },
-        declaration: NotADeclaration
+      v2.std.node.Edge {
+        label: v2.std.node.Authored { name: ^decl_name },
+        target: v2.std.node.Node { kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: dn } }, children: [], occurrence_id: std.occurrence_identity.OccurrenceSynthetic },
+        declaration: v2.std.node.NotADeclaration
       }
     ],
     occurrence_id: wall_record_locus
   }
 }
 
-data wall_marker_entry: Node = Node {
-  kind: TypeNode { connective: Conj },
+data wall_marker_entry: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
   children: [
-    Edge {
-      label: Authored { name: ^infer_reason_admit_callers_entry_not_decl_ref },
-      target: Node { kind: TypeNode { connective: Atom { identity: ^infer_reason_admit_callers_entry_not_decl_ref } }, children: [], occurrence_id: OccurrenceSynthetic },
-      declaration: NotADeclaration
+    v2.std.node.Edge {
+      label: v2.std.node.Authored { name: ^infer_reason_admit_callers_entry_not_decl_ref },
+      target: v2.std.node.Node { kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^infer_reason_admit_callers_entry_not_decl_ref } }, children: [], occurrence_id: std.occurrence_identity.OccurrenceSynthetic },
+      declaration: v2.std.node.NotADeclaration
     }
   ],
   occurrence_id: wall_marker_locus
 }
 
-data wall_clause_fallback: Node = Node {
-  kind: TypeNode { connective: Atom { identity: ^infer_reason_admit_callers_entries_unreadable } },
+data wall_clause_fallback: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^infer_reason_admit_callers_entries_unreadable } },
   children: [],
   occurrence_id: wall_clause_fallback_locus
 }
 
-data wall_roster_single: Node = Node {
-  kind: TypeNode { connective: Conj },
+data wall_roster_single: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
   children: [
-    Edge {
-      label: Authored { name: ^grammar_sequence_left_node_projection },
+    v2.std.node.Edge {
+      label: v2.std.node.Authored { name: ^grammar_sequence_left_node_projection },
       target: wall_record(mp: ^bcb, dn: ^listed_caller),
-      declaration: NotADeclaration
+      declaration: v2.std.node.NotADeclaration
     },
-    Edge {
-      label: Authored { name: ^grammar_sequence_right_node_projection },
-      target: Node { kind: TypeNode { connective: Conj }, children: [], occurrence_id: OccurrenceSynthetic },
-      declaration: NotADeclaration
+    v2.std.node.Edge {
+      label: v2.std.node.Authored { name: ^grammar_sequence_right_node_projection },
+      target: v2.std.node.Node { kind: v2.std.node.TypeNode { connective: v2.std.node.Conj }, children: [], occurrence_id: std.occurrence_identity.OccurrenceSynthetic },
+      declaration: v2.std.node.NotADeclaration
     }
   ],
   occurrence_id: wall_roster_locus
 }
 
 test fn the_wall_refuses_a_call_from_a_declaration_outside_the_list_holds() -> Bool {
-  match infer_admission_judge_entries(
+  match v2.compiler.infer.infer_admission_judge_entries(
     application: wall_application,
     entries: [wall_record(mp: ^bcb, dn: ^listed_caller)],
-    caller: InferAdmissionCallerKey { decl_name: ^outside_caller },
+    caller: (v2.compiler.infer.InferAdmissionCallerKey { decl_name: ^outside_caller }),
     module_symbol: ^bcb
   ) {
-    None => false
-    Some { diagnostics: d } =>
-      diagnostics_has_reason(d: Some { diagnostics: d }, reason: ^infer_reason_caller_admission_refused)
+    v2.std.diagnostic.None => false
+    v2.std.diagnostic.Some { diagnostics: d } =>
+      v2.std.diagnostic.diagnostics_has_reason(d: v2.std.diagnostic.Some { diagnostics: d }, reason: ^infer_reason_caller_admission_refused)
   }
 }
 
 test fn the_wall_admits_a_call_from_the_listed_declaration_holds() -> Bool {
-  match infer_admission_judge_entries(
+  match v2.compiler.infer.infer_admission_judge_entries(
     application: wall_application,
     entries: [wall_record(mp: ^bcb, dn: ^listed_caller)],
-    caller: InferAdmissionCallerKey { decl_name: ^listed_caller },
+    caller: (v2.compiler.infer.InferAdmissionCallerKey { decl_name: ^listed_caller }),
     module_symbol: ^bcb
   ) {
-    None => true
-    Some { diagnostics: _ } => false
+    v2.std.diagnostic.None => true
+    v2.std.diagnostic.Some { diagnostics: _ } => false
   }
 }
 
 test fn an_entry_that_is_not_a_decl_ref_call_refuses_at_the_entry_holds() -> Bool {
-  match infer_admission_judge_entries(
+  match v2.compiler.infer.infer_admission_judge_entries(
     application: wall_application,
     entries: [wall_marker_entry],
-    caller: InferAdmissionCallerKey { decl_name: ^outside_caller },
+    caller: (v2.compiler.infer.InferAdmissionCallerKey { decl_name: ^outside_caller }),
     module_symbol: ^bcb
   ) {
-    None => false
-    Some { diagnostics: d } =>
-      diagnostics_has_reason(d: Some { diagnostics: d }, reason: ^infer_reason_admit_callers_entry_not_decl_ref)
+    v2.std.diagnostic.None => false
+    v2.std.diagnostic.Some { diagnostics: d } =>
+      v2.std.diagnostic.diagnostics_has_reason(d: v2.std.diagnostic.Some { diagnostics: d }, reason: ^infer_reason_admit_callers_entry_not_decl_ref)
   }
 }
 
 test fn a_clause_the_carrier_cannot_read_refuses_as_entries_unreadable_holds() -> Bool {
-  match infer_admit_clause_entries(roster: wall_clause_fallback) {
+  match v2.compiler.infer.infer_admit_clause_entries(roster: wall_clause_fallback) {
     Rejected { diagnostics: d } =>
-      diagnostics_has_reason(d: Some { diagnostics: d }, reason: ^infer_reason_admit_callers_entries_unreadable)
+      v2.std.diagnostic.diagnostics_has_reason(d: v2.std.diagnostic.Some { diagnostics: d }, reason: ^infer_reason_admit_callers_entries_unreadable)
     Accepted { value: _, diagnostics: _ } => false
   }
 }
 
 test fn a_well_formed_roster_reads_as_the_authored_coordinates_holds() -> Bool {
-  match infer_admit_clause_entries(roster: wall_roster_single) {
+  match v2.compiler.infer.infer_admit_clause_entries(roster: wall_roster_single) {
     Rejected { diagnostics: _ } => false
     Accepted { value: records, diagnostics: _ } =>
       match records {
-        Empty => false
-        Cons { head: record, tail: tail } =>
+        std.algebra.Empty => false
+        std.algebra.Cons { head: record, tail: tail } =>
           match tail {
-            Empty =>
-              match infer_admit_record_check(record: record) {
-                Absent => false
-                Present { value: coords } =>
-                  if symbol_eq(a: coords.module_path, b: ^bcb) {
-                    symbol_eq(a: coords.decl_name, b: ^listed_caller)
+            std.algebra.Empty =>
+              match v2.compiler.infer.infer_admit_record_check(record: record) {
+                std.optional.Absent => false
+                std.optional.Present { value: coords } =>
+                  if v2.std.node.symbol_eq(a: coords.module_path, b: ^bcb) {
+                    v2.std.node.symbol_eq(a: coords.decl_name, b: ^listed_caller)
                   } else {
                     false
                   }
               }
-            Cons { head: _, tail: _ } => false
+            std.algebra.Cons { head: _, tail: _ } => false
           }
       }
   }
 }
 
-data wall_decl_ref_locus: NodeOccurrenceIdentity = OccurrenceMinted { id: OccurrenceId { value: 915 } }
+data wall_decl_ref_locus: std.occurrence_identity.NodeOccurrenceIdentity = std.occurrence_identity.OccurrenceMinted { id: std.occurrence_identity.OccurrenceId { value: 915 } }
 
-fn wall_decl_ref_target() -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn wall_decl_ref_target() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge {
-        label: StructuralLabel { label: CoreMarker { marker: DeclarationReferenceEdge } },
-        target: Node {
-          kind: TypeNode { connective: Conj },
+      v2.std.node.Edge {
+        label: v2.std.node.StructuralLabel { label: v2.std.node.CoreMarker { marker: v2.std.node.DeclarationReferenceEdge } },
+        target: v2.std.node.Node {
+          kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
           children: [
-            Edge {
-              label: Authored { name: ^fold_list_node_head },
-              target: Node {
-                kind: TypeNode { connective: Atom { identity: ^wall_callee } },
+            v2.std.node.Edge {
+              label: v2.std.node.Authored { name: ^fold_list_node_head },
+              target: v2.std.node.Node {
+                kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^wall_callee } },
                 children: [],
                 occurrence_id: wall_call_site_locus
               },
-              declaration: NotADeclaration
+              declaration: v2.std.node.NotADeclaration
             },
-            Edge {
-              label: Authored { name: ^fold_list_node_tail },
-              target: Node {
-                kind: TypeNode { connective: Conj },
+            v2.std.node.Edge {
+              label: v2.std.node.Authored { name: ^fold_list_node_tail },
+              target: v2.std.node.Node {
+                kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
                 children: [],
                 occurrence_id: wall_call_site_locus
               },
-              declaration: NotADeclaration
+              declaration: v2.std.node.NotADeclaration
             }
           ],
           occurrence_id: wall_call_site_locus
         },
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       }
     ],
     occurrence_id: wall_decl_ref_locus
   }
 }
 
-fn wall_unreadable_callee_application() -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
-    children: [Edge { label: Positional, target: wall_decl_ref_target(), declaration: NotADeclaration }],
+fn wall_unreadable_callee_application() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+    children: [v2.std.node.Edge { label: v2.std.node.Positional, target: wall_decl_ref_target(), declaration: v2.std.node.NotADeclaration }],
     occurrence_id: wall_call_site_locus
   }
 }
 
 fn wall_index_with_unreadable_arrow() -> SymbolIndex {
-  match declaration_reference_path_optional(node: wall_decl_ref_target()) {
-    Absent => empty_symbol_index()
-    Present { value: qn } =>
-      symbol_index_insert(
-        index: empty_symbol_index(),
+  match v2.std.qualified_name.declaration_reference_path_optional(node: wall_decl_ref_target()) {
+    std.optional.Absent => v2.std.symbol_index.empty_symbol_index()
+    std.optional.Present { value: qn } =>
+      v2.std.symbol_index.symbol_index_insert(
+        index: v2.std.symbol_index.empty_symbol_index(),
         qualified_path: qn,
-        resolved: Node {
-          kind: TypeNode { connective: Conj },
+        resolved: v2.std.node.Node {
+          kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
           children: [],
-          occurrence_id: OccurrenceSynthetic
+          occurrence_id: std.occurrence_identity.OccurrenceSynthetic
         }
       )
   }
 }
 
 test fn a_declared_callee_whose_arrow_is_unreadable_refuses_holds() -> Bool {
-  match infer_caller_admission_application_diags(
+  match v2.compiler.infer.infer_caller_admission_application_diags(
     application: wall_unreadable_callee_application(),
-    caller: optional_present(value: InferAdmissionCallerKey { decl_name: ^outside_caller }),
-    module_symbol: optional_present(value: ^bcb),
-    entries: empty_map(),
+    caller: std.optional.optional_present(value: (v2.compiler.infer.InferAdmissionCallerKey { decl_name: ^outside_caller })),
+    module_symbol: std.optional.optional_present(value: ^bcb),
+    entries: std.algebra.empty_map(),
     declarations: wall_index_with_unreadable_arrow()
   ) {
-    None => false
-    Some { diagnostics: d } =>
-      diagnostics_has_reason(d: Some { diagnostics: d }, reason: ^infer_reason_caller_admission_callee_unreadable)
+    v2.std.diagnostic.None => false
+    v2.std.diagnostic.Some { diagnostics: d } =>
+      v2.std.diagnostic.diagnostics_has_reason(d: v2.std.diagnostic.Some { diagnostics: d }, reason: ^infer_reason_caller_admission_callee_unreadable)
         && match d.head.correction {
-          Suggested { node: key } =>
+          v2.std.diagnostic.Suggested { node: key } =>
             match key.occurrence_id {
-              OccurrenceMinted { id: kid } => kid.value == 915
-              OccurrenceProjected { id: kid, caused_by: _ } => kid.value == 915
-              OccurrencePending { caused_by: _ } => false
-              OccurrenceSynthetic => false
+              std.occurrence_identity.OccurrenceMinted { id: kid } => kid.value == 915
+              std.occurrence_identity.OccurrenceProjected { id: kid, caused_by: _ } => kid.value == 915
+              std.occurrence_identity.OccurrencePending { caused_by: _ } => false
+              std.occurrence_identity.OccurrenceSynthetic => false
             }
-          Unavailable { reason: _ } => false
+          v2.std.diagnostic.Unavailable { reason: _ } => false
         }
   }
 }
 
 test fn a_marked_callee_whose_declaration_is_unavailable_refuses_holds() -> Bool {
-  match infer_caller_admission_application_diags(
+  match v2.compiler.infer.infer_caller_admission_application_diags(
     application: wall_unreadable_callee_application(),
-    caller: optional_present(value: InferAdmissionCallerKey { decl_name: ^outside_caller }),
-    module_symbol: optional_present(value: ^bcb),
-    entries: empty_map(),
-    declarations: empty_symbol_index()
+    caller: std.optional.optional_present(value: (v2.compiler.infer.InferAdmissionCallerKey { decl_name: ^outside_caller })),
+    module_symbol: std.optional.optional_present(value: ^bcb),
+    entries: std.algebra.empty_map(),
+    declarations: v2.std.symbol_index.empty_symbol_index()
   ) {
-    None => false
-    Some { diagnostics: d } => diagnostics_has_reason(d: Some { diagnostics: d }, reason: ^infer_reason_caller_admission_callee_unresolved)
+    v2.std.diagnostic.None => false
+    v2.std.diagnostic.Some { diagnostics: d } => v2.std.diagnostic.diagnostics_has_reason(d: v2.std.diagnostic.Some { diagnostics: d }, reason: ^infer_reason_caller_admission_callee_unresolved)
   }
 }
 
-fn wall_unmarked_application() -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
-    children: [Edge { label: Positional, target: Node {
-      kind: TypeNode { connective: Atom { identity: ^wall_not_a_declaration } },
+fn wall_unmarked_application() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+    children: [v2.std.node.Edge { label: v2.std.node.Positional, target: v2.std.node.Node {
+      kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^wall_not_a_declaration } },
       children: [],
-      occurrence_id: OccurrenceSynthetic
-    }, declaration: NotADeclaration }],
+      occurrence_id: std.occurrence_identity.OccurrenceSynthetic
+    }, declaration: v2.std.node.NotADeclaration }],
     occurrence_id: wall_call_site_locus
   }
 }
 
 test fn an_unmarked_callee_is_not_judged_holds() -> Bool {
-  match infer_caller_admission_application_diags(
+  match v2.compiler.infer.infer_caller_admission_application_diags(
     application: wall_unmarked_application(),
-    caller: optional_present(value: InferAdmissionCallerKey { decl_name: ^outside_caller }),
-    module_symbol: optional_present(value: ^bcb),
-    entries: empty_map(),
-    declarations: empty_symbol_index()
+    caller: std.optional.optional_present(value: (v2.compiler.infer.InferAdmissionCallerKey { decl_name: ^outside_caller })),
+    module_symbol: std.optional.optional_present(value: ^bcb),
+    entries: std.algebra.empty_map(),
+    declarations: v2.std.symbol_index.empty_symbol_index()
   ) {
-    None => true
-    Some { diagnostics: _ } => false
+    v2.std.diagnostic.None => true
+    v2.std.diagnostic.Some { diagnostics: _ } => false
   }
 }
 
-fn wall_roster_concat_application() -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
-    children: [Edge {
-      label: Positional,
-      target: declaration_reference_node(qn: qualified_name_from_dotted_string(dotted: "std.algebra.concat"), occurrence_id: OccurrenceSynthetic),
-      declaration: NotADeclaration
+fn wall_roster_concat_application() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+    children: [v2.std.node.Edge {
+      label: v2.std.node.Positional,
+      target: v2.std.qualified_name.declaration_reference_node(qn: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: "std.algebra.concat_roster_signature"), occurrence_id: std.occurrence_identity.OccurrenceSynthetic),
+      declaration: v2.std.node.NotADeclaration
     }],
     occurrence_id: wall_call_site_locus
   }
 }
 
 test fn a_roster_primitive_call_callee_imposes_no_admission_holds() -> Bool {
-  match infer_caller_admission_application_diags(
+  match v2.compiler.infer.infer_caller_admission_application_diags(
     application: wall_roster_concat_application(),
-    caller: optional_present(value: InferAdmissionCallerKey { decl_name: ^outside_caller }),
-    module_symbol: optional_present(value: ^bcb),
-    entries: empty_map(),
-    declarations: empty_symbol_index()
+    caller: std.optional.optional_present(value: (v2.compiler.infer.InferAdmissionCallerKey { decl_name: ^outside_caller })),
+    module_symbol: std.optional.optional_present(value: ^bcb),
+    entries: std.algebra.empty_map(),
+    declarations: v2.std.symbol_index.empty_symbol_index()
   ) {
-    None => true
-    Some { diagnostics: _ } => false
+    v2.std.diagnostic.None => true
+    v2.std.diagnostic.Some { diagnostics: _ } => false
   }
 }
 
-fn wall_arrow_without_the_carrier_edge() -> Node {
-  Node {
-    kind: TypeNode { connective: Arrow },
+fn wall_arrow_without_the_carrier_edge() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: Arrow },
     children: [],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
 test fn a_facts_arrow_without_the_carrier_edge_and_an_unresolved_declaration_refuses_holds() -> Bool {
-  diagnostics_has_reason(
-    d: infer_caller_admission_judged_diags(
+  v2.std.diagnostic.diagnostics_has_reason(
+    d: v2.compiler.infer.infer_caller_admission_judged_diags(
       application: wall_unreadable_callee_application(),
-      caller: optional_present(value: InferAdmissionCallerKey { decl_name: ^outside_caller }),
-      module_symbol: optional_present(value: ^bcb),
+      caller: std.optional.optional_present(value: v2.compiler.infer.InferAdmissionCallerKey { decl_name: ^outside_caller }),
+      module_symbol: std.optional.optional_present(value: ^bcb),
       arrow: wall_arrow_without_the_carrier_edge(),
-      declarations: empty_symbol_index()
+      declarations: v2.std.symbol_index.empty_symbol_index()
     ),
     reason: ^infer_reason_caller_admission_callee_unresolved
   )

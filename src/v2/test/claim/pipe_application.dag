@@ -1,78 +1,55 @@
 module v2.test.claim.pipe_application
 
-import std.types { List }
-import extdeps.communication.medium { Lossless, Medium }
-import v2.compiler.name_resolve { Admission, ResolutionSubject }
-import v2.compiler.program_assembly { assemble_program_from_ingest }
-import v2.compiler.resolve { ResolvedTree }
-import v2.compiler.infer { infer_application_callee_use }
-import v2.compiler.inferred_tree { InferredTree }
-import v2.compiler.refinement_discharge { infer_and_discharge }
-import v2.compiler.eval { eval, inputs_root_only }
-import v2.extdeps.runtimes.v2_evaluator { v2_evaluator_interpretation }
-import v2.compiler.source_authority { DagSourceReadWitness }
-import v2.extdeps.languages.dag { dag_language_model }
-import std.algebra { Cons, Empty, list_at_optional }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.cross_tree.import_model { V2Tree }
-import v2.std.artifact { Artifact, SourceFile }
-import v2.std.diagnostic { Accepted, Outcome, Rejected, diagnostics_fatal_reason }
-import v2.std.node { Hash, Node, NodeFold, Symbol, content_hash, fold_node }
-import v2.std.qualified_name { declaration_reference_path_optional }
-import v2.std.runtime { RuntimePrimitive, RuntimeValue }
-import v2.std.integer { Int, integer_signed_i32_le_bytes_to_int }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import v2.std.text { String }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn pipe_witness(src: String, path: String, cu: Symbol) -> DagSourceReadWitness {
-  DagSourceReadWitness {
-    source: Medium { carried: src, fidelity: Lossless },
-    artifact: Artifact { kind: SourceFile, id: cu, file_path: path },
+fn pipe_witness(src: String, path: String, cu: v2.std.node.Symbol) -> v2.compiler.source_authority.DagSourceReadWitness {
+  v2.compiler.source_authority.DagSourceReadWitness {
+    source: extdeps.communication.medium.Medium { carried: src, fidelity: extdeps.communication.medium.Lossless },
+    artifact: v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: cu, file_path: path },
     compilation_unit: cu,
-    source_root: V2Tree
+    source_root: v2.std.cross_tree.import_model.V2Tree
   }
 }
 
-fn pipe_assemble(imports: String, body: String) -> Outcome<ResolvedTree> {
-  assemble_program_from_ingest(
-    ingest: Cons {
+fn pipe_assemble(imports: String, body: String) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.compiler.program_assembly.assemble_program_from_ingest(
+    ingest: std.algebra.Cons {
       head: pipe_witness(src: "module pa\n\nfn f(xs: Int, a: Bool) -> Int { xs }\n\nfn h(xs: Int) -> Int { xs }\n", path: "src/v2/pa.dag", cu: ^pipe_application_pa_cu),
-      tail: Cons {
+      tail: std.algebra.Cons {
         head: pipe_witness(src: "module pc\n\nfn h(xs: Int) -> Int { xs }\n", path: "src/v2/pc.dag", cu: ^pipe_application_pc_cu),
-        tail: Cons {
+        tail: std.algebra.Cons {
           head: pipe_witness(src: concat("module pb\n\n", concat(imports, concat("\n\nfn g() -> Int { ", concat(body, " }\n")))), path: "src/v2/pb.dag", cu: ^pipe_application_pb_cu),
-          tail: Empty
+          tail: std.algebra.Empty
         }
       }
     },
-    admission: Admission { subject: ResolutionSubject { name: Cons { head: ^pb, tail: Empty } }, imports: Empty },
-    lm: dag_language_model()
+    admission: v2.compiler.name_resolve.Admission { subject: v2.compiler.name_resolve.ResolutionSubject { name: std.algebra.Cons { head: ^pb, tail: std.algebra.Empty } }, imports: std.algebra.Empty },
+    lm: v2.extdeps.languages.dag.dag_language_model()
   )
 }
 
-fn pipe_program(body: String) -> Outcome<ResolvedTree> {
+fn pipe_program(body: String) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   pipe_assemble(imports: "import pa { f, h }", body: body)
 }
 
-fn pipe_is_call_into_pa(n: Node) -> Bool {
-  match infer_application_callee_use(node: n) {
-    Absent => false
-    Present { value: callee } =>
-      match declaration_reference_path_optional(node: callee) {
-        Absent => false
-        Present { value: path } =>
-          (path == Cons { head: ^pa, tail: Cons { head: ^f, tail: Empty } })
-            || (path == Cons { head: ^pa, tail: Cons { head: ^h, tail: Empty } })
+fn pipe_is_call_into_pa(n: v2.std.node.Node) -> Bool {
+  match v2.compiler.infer.infer_application_callee_use(node: n) {
+    std.optional.Absent => false
+    std.optional.Present { value: callee } =>
+      match v2.std.qualified_name.declaration_reference_path_optional(node: callee) {
+        std.optional.Absent => false
+        std.optional.Present { value: path } =>
+          (path == std.algebra.Cons { head: ^pa, tail: std.algebra.Cons { head: ^f, tail: std.algebra.Empty } })
+            || (path == std.algebra.Cons { head: ^pa, tail: std.algebra.Cons { head: ^h, tail: std.algebra.Empty } })
       }
   }
 }
 
-fn pipe_calls_into_pa(root: Node) -> List<Node> {
-  fold_node(
+fn pipe_calls_into_pa(root: v2.std.node.Node) -> std.types.List<v2.std.node.Node> {
+  v2.std.node.fold_node(
     n: root,
-    algebra: NodeFold {
+    algebra: v2.std.node.NodeFold {
       init: fn(n0) { if pipe_is_call_into_pa(n: n0) { [n0] } else { [] } },
       step: fn(acc, _e, child) { concat(acc, child) }
     }
@@ -81,38 +58,38 @@ fn pipe_calls_into_pa(root: Node) -> List<Node> {
 
 type PipeVerdict
   = PipeEvaluated { value: Int }
-  | PipeRefused { reason: Symbol }
+  | PipeRefused { reason: v2.std.node.Symbol }
   | PipeUnevaluated
 
-fn pipe_value(v: RuntimeValue) -> PipeVerdict {
+fn pipe_value(v: v2.std.runtime.RuntimeValue) -> PipeVerdict {
   match v {
-    RuntimePrimitive { value: p } =>
-      match integer_signed_i32_le_bytes_to_int(bytes: p.bytes) {
-        Accepted { value: n, diagnostics: _ } => PipeEvaluated { value: n }
-        Rejected { diagnostics: _ } => PipeUnevaluated
+    v2.std.runtime.RuntimePrimitive { value: p } =>
+      match v2.std.integer.integer_signed_i32_le_bytes_to_int(bytes: p.bytes) {
+        v2.std.diagnostic.Accepted { value: n, diagnostics: _ } => PipeEvaluated { value: n }
+        v2.std.diagnostic.Rejected { diagnostics: _ } => PipeUnevaluated
       }
     _ => PipeUnevaluated
   }
 }
 
-fn pipe_eval_outermost(tree: InferredTree) -> PipeVerdict {
-  match list_at_optional(xs: pipe_calls_into_pa(root: tree.root), index: 0) {
-    Absent => PipeUnevaluated
-    Present { value: call } =>
-      match eval(tree: tree, interpretation: v2_evaluator_interpretation(), inputs: inputs_root_only(root: call)) {
-        Accepted { value: v, diagnostics: _ } => pipe_value(v: v)
-        Rejected { diagnostics: d } => PipeRefused { reason: diagnostics_fatal_reason(d: d) }
+fn pipe_eval_outermost(tree: v2.compiler.inferred_tree.InferredTree) -> PipeVerdict {
+  match std.algebra.list_at_optional(xs: pipe_calls_into_pa(root: tree.root), index: 0) {
+    std.optional.Absent => PipeUnevaluated
+    std.optional.Present { value: call } =>
+      match v2.compiler.eval.eval(tree: tree, interpretation: v2.extdeps.runtimes.v2_evaluator.v2_evaluator_interpretation(), inputs: v2.compiler.eval.inputs_root_only(root: call)) {
+        v2.std.diagnostic.Accepted { value: v, diagnostics: _ } => pipe_value(v: v)
+        v2.std.diagnostic.Rejected { diagnostics: d } => PipeRefused { reason: v2.std.diagnostic.diagnostics_fatal_reason(d: d) }
       }
   }
 }
 
-fn pipe_verdict_of(o: Outcome<ResolvedTree>) -> PipeVerdict {
+fn pipe_verdict_of(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> PipeVerdict {
   match o {
-    Rejected { diagnostics: d } => PipeRefused { reason: diagnostics_fatal_reason(d: d) }
-    Accepted { value: resolved, diagnostics: _ } =>
-      match infer_and_discharge(tree: resolved) {
-        Rejected { diagnostics: d } => PipeRefused { reason: diagnostics_fatal_reason(d: d) }
-        Accepted { value: inferred, diagnostics: _ } => pipe_eval_outermost(tree: inferred)
+    v2.std.diagnostic.Rejected { diagnostics: d } => PipeRefused { reason: v2.std.diagnostic.diagnostics_fatal_reason(d: d) }
+    v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } =>
+      match v2.compiler.refinement_discharge.infer_and_discharge(tree: resolved) {
+        v2.std.diagnostic.Rejected { diagnostics: d } => PipeRefused { reason: v2.std.diagnostic.diagnostics_fatal_reason(d: d) }
+        v2.std.diagnostic.Accepted { value: inferred, diagnostics: _ } => pipe_eval_outermost(tree: inferred)
       }
   }
 }
@@ -129,7 +106,7 @@ fn pipe_evaluates_to(body: String, expected: Int) -> Bool {
   }
 }
 
-fn pipe_refuses_with(o: Outcome<ResolvedTree>, reason: Symbol) -> Bool {
+fn pipe_refuses_with(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>, reason: v2.std.node.Symbol) -> Bool {
   match pipe_verdict_of(o: o) {
     PipeRefused { reason: r } => r == reason
     PipeEvaluated { value: _ } => false
@@ -137,13 +114,13 @@ fn pipe_refuses_with(o: Outcome<ResolvedTree>, reason: Symbol) -> Bool {
   }
 }
 
-fn pipe_outermost_call_hash(body: String) -> Optional<Hash> {
+fn pipe_outermost_call_hash(body: String) -> std.optional.Optional<v2.std.node.Hash> {
   match pipe_program(body: body) {
-    Rejected { diagnostics: _ } => optional_absent()
-    Accepted { value: resolved, diagnostics: _ } =>
-      match list_at_optional(xs: pipe_calls_into_pa(root: resolved.root), index: 0) {
-        Absent => optional_absent()
-        Present { value: call } => optional_present(value: content_hash(n: call))
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } =>
+      match std.algebra.list_at_optional(xs: pipe_calls_into_pa(root: resolved.root), index: 0) {
+        std.optional.Absent => std.optional.optional_absent()
+        std.optional.Present { value: call } => std.optional.optional_present(value: v2.std.node.content_hash(n: call))
       }
   }
 }
@@ -166,11 +143,11 @@ test fn the_left_operand_fills_the_first_slot() -> Bool {
 
 test fn a_pipe_and_its_direct_call_lower_to_one_node() -> Bool {
   match pipe_outermost_call_hash(body: "7 |> f(a: true)") {
-    Absent => false
-    Present { value: piped } =>
+    std.optional.Absent => false
+    std.optional.Present { value: piped } =>
       match pipe_outermost_call_hash(body: "f(7, a: true)") {
-        Absent => false
-        Present { value: direct } => piped == direct
+        std.optional.Absent => false
+        std.optional.Present { value: direct } => piped == direct
       }
   }
 }

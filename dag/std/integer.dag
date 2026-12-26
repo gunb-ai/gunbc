@@ -1,32 +1,24 @@
 module std.integer
-import std.optional { Absent, Present }
 
-import std.algebra { GroupCompletion, OrderedRing, TotalOrder, Ordering, Less, Equal, Greater, concat_roster_signature }
-import std.error_primitives { DivError, Result, DivideByZero, Ok, Err }
-import std.nat { Nat, DecimalDigit, D0, D1, D2, D3, D4, D5, D6, D7, D8, D9, decimal_digit_value, decimal_digit_glyph, decimal_digit_successor, DecimalDigitNext, DecimalDigitCarry }
-import std.machine_constraints { Compose, MachineWidth, PointerWidth }
-import std.measure { bit_width, bit_width_count, bits_per_byte }
-import std.induction { int_pow_bounded }
-import std.types { Bool, gt_zero, List, String }
 
-type Int8 = Compose<Int, MachineWidth<8>>
-type Int16 = Compose<Int, MachineWidth<16>>
-type Int32 = Compose<Int, MachineWidth<32>>
-type Int64 = Compose<Int, MachineWidth<64>>
-type Int128 = Compose<Int, MachineWidth<128>>
+type Int8 = std.machine_constraints.Compose<Int, std.machine_constraints.MachineWidth<8>>
+type Int16 = std.machine_constraints.Compose<Int, std.machine_constraints.MachineWidth<16>>
+type Int32 = std.machine_constraints.Compose<Int, std.machine_constraints.MachineWidth<32>>
+type Int64 = std.machine_constraints.Compose<Int, std.machine_constraints.MachineWidth<64>>
+type Int128 = std.machine_constraints.Compose<Int, std.machine_constraints.MachineWidth<128>>
 
-type UInt8 = Compose<UInt, MachineWidth<8>>
-type UInt16 = Compose<UInt, MachineWidth<16>>
-type UInt32 = Compose<UInt, MachineWidth<32>>
-type UInt64 = Compose<UInt, MachineWidth<64>>
-type UInt128 = Compose<UInt, MachineWidth<128>>
+type UInt8 = std.machine_constraints.Compose<UInt, std.machine_constraints.MachineWidth<8>>
+type UInt16 = std.machine_constraints.Compose<UInt, std.machine_constraints.MachineWidth<16>>
+type UInt32 = std.machine_constraints.Compose<UInt, std.machine_constraints.MachineWidth<32>>
+type UInt64 = std.machine_constraints.Compose<UInt, std.machine_constraints.MachineWidth<64>>
+type UInt128 = std.machine_constraints.Compose<UInt, std.machine_constraints.MachineWidth<128>>
 
 type Int
-  = NonNegative { n: Nat }
-  | Negative { pred: Nat }
-type UInt = Nat
+  = NonNegative { n: std.nat.Nat }
+  | Negative { pred: std.nat.Nat }
+type UInt = std.nat.Nat
 
-fn nat_to_int(n: Nat) -> Int {
+fn nat_to_int(n: std.nat.Nat) -> Int {
   NonNegative { n: n }
 }
 
@@ -35,9 +27,9 @@ type UInt8Result
   | UInt8OutOfRange { observed: Int }
 
 fn uint8_of_int(value: Int) -> UInt8Result {
-  match int_pow_bounded(base: 2, exp: uint8_channel_bit_width_int()) {
-    Absent => UInt8OutOfRange { observed: value }
-    Present { value: modulus } =>
+  match std.induction.int_pow_bounded(base: 2, exp: uint8_channel_bit_width_int()) {
+    std.optional.Absent => UInt8OutOfRange { observed: value }
+    std.optional.Present { value: modulus } =>
       if value < 0 || value >= modulus {
         UInt8OutOfRange { observed: value }
       } else {
@@ -47,14 +39,14 @@ fn uint8_of_int(value: Int) -> UInt8Result {
 }
 
 type QualifiedOctets sole_constructor {
-  members: List<Int>
+  members: std.types.List<Int>
 }
 
 type QualifiedOctetsResult
   = QualifiedOctetsReady { value: QualifiedOctets }
   | QualifiedOctetsRefused { observed: Int }
 
-fn qualified_octets(members: List<Int>) -> QualifiedOctets
+fn qualified_octets(members: std.types.List<Int>) -> QualifiedOctets
   admit_callers: [
     decl_ref(module_path: "std.integer", decl_name: "uint8_octets_of_ints"),
     decl_ref(module_path: "std.machine_word", decl_name: "word_to_octets"),
@@ -65,25 +57,25 @@ fn qualified_octets(members: List<Int>) -> QualifiedOctets
   QualifiedOctets { members: members }
 }
 
-fn uint8_octets_of_ints(values: List<Int>) -> QualifiedOctetsResult {
+fn uint8_octets_of_ints(values: std.types.List<Int>) -> QualifiedOctetsResult {
   match first_uint8_out_of_range(remaining: values) {
-    Present { value: observed } => QualifiedOctetsRefused { observed: observed }
-    Absent => QualifiedOctetsReady { value: qualified_octets(members: values) }
+    std.optional.Present { value: observed } => QualifiedOctetsRefused { observed: observed }
+    std.optional.Absent => QualifiedOctetsReady { value: qualified_octets(members: values) }
   }
 }
 
-fn first_uint8_out_of_range(remaining: List<Int>) -> Int? {
+fn first_uint8_out_of_range(remaining: std.types.List<Int>) -> Int? {
   match remaining.first() {
-    Absent => Absent
-    Present { value: head } =>
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: head } =>
       match uint8_of_int(value: head) {
-        UInt8OutOfRange { observed: o } => Present { value: o }
+        UInt8OutOfRange { observed: o } => std.optional.Present { value: o }
         UInt8Ready { value: _ } => first_uint8_out_of_range(remaining: remaining.skip(n: 1))
       }
   }
 }
 
-fn qualified_octet_members(q: QualifiedOctets) -> List<Int> {
+fn qualified_octet_members(q: QualifiedOctets) -> std.types.List<Int> {
   q.members
 }
 
@@ -100,24 +92,24 @@ type IntegerOverflowSemantics<E>
   | OverflowRaises { effect: E }
   | OverflowUndefined
 
-type IntPlatform  = Compose<Int,  MachineWidth<PointerWidth>>
-type UIntPlatform = Compose<UInt, MachineWidth<PointerWidth>>
+type IntPlatform  = std.machine_constraints.Compose<Int,  std.machine_constraints.MachineWidth<std.machine_constraints.PointerWidth>>
+type UIntPlatform = std.machine_constraints.Compose<UInt, std.machine_constraints.MachineWidth<std.machine_constraints.PointerWidth>>
 
-type NonNegativeInt = Nat
-type PositiveInt    = Nat where gt_zero
+type NonNegativeInt = std.nat.Nat
+type PositiveInt    = std.nat.Nat where gt_zero
 
 fn uint8_channel_bit_width_int() -> Int {
-  NonNegative { n: bit_width_count(b: bit_width(count: bits_per_byte())) }
+  NonNegative { n: std.measure.bit_width_count(b: std.measure.bit_width(count: std.measure.bits_per_byte())) }
 }
 
 fn uint8_channel_inclusive_max_value_derived() -> Int? {
-  match int_pow_bounded(base: 2, exp: uint8_channel_bit_width_int()) {
-    Present { value: two_pow } => Present { value: two_pow - 1 }
-    Absent => none
+  match std.induction.int_pow_bounded(base: 2, exp: uint8_channel_bit_width_int()) {
+    std.optional.Present { value: two_pow } => std.optional.Present { value: two_pow - 1 }
+    std.optional.Absent => none
   }
 }
 
-fn decimal_digit_of_units(value: Int) -> DecimalDigit {
+fn decimal_digit_of_units(value: Int) -> std.nat.DecimalDigit {
   if value >= 10 {
     decimal_digit_of_units(value: value - 10)
   } else if value < -9 {
@@ -125,16 +117,16 @@ fn decimal_digit_of_units(value: Int) -> DecimalDigit {
   } else if value < 0 {
     decimal_digit_of_units(value: 0 - value)
   } else if value == 0 {
-    D0
+    std.nat.D0
   } else {
     decimal_digit_advance(d: decimal_digit_of_units(value: value - 1))
   }
 }
 
-fn decimal_digit_advance(d: DecimalDigit) -> DecimalDigit {
-  match decimal_digit_successor(d: d) {
-    DecimalDigitNext { digit: next } => next
-    DecimalDigitCarry => D0
+fn decimal_digit_advance(d: std.nat.DecimalDigit) -> std.nat.DecimalDigit {
+  match std.nat.decimal_digit_successor(d: d) {
+    std.nat.DecimalDigitNext { digit: next } => next
+    std.nat.DecimalDigitCarry => std.nat.D0
   }
 }
 
@@ -148,7 +140,7 @@ fn int_to_decimal_string(value: Int) -> String {
 
 fn int_digits_to_decimal_string(value: Int) -> String {
   let rest = value / 10
-  let digit = decimal_digit_glyph(d: decimal_digit_of_units(value: value - (rest * 10)))
+  let digit = std.nat.decimal_digit_glyph(d: decimal_digit_of_units(value: value - (rest * 10)))
   if rest == 0 {
     digit
   } else {
@@ -172,43 +164,43 @@ fn int_mul(a: Int, b: Int) -> Int {
   a * b
 }
 
-fn int_div_result(a: Int, b: Int) -> Result<Int, DivError> {
+fn int_div_result(a: Int, b: Int) -> std.error_primitives.Result<Int, std.error_primitives.DivError> {
   if b == 0 {
-    Err { value: DivideByZero }
+    std.error_primitives.Err { value: std.error_primitives.DivideByZero }
   } else {
-    Ok { value: a / b }
+    std.error_primitives.Ok { value: a / b }
   }
 }
 
-fn int_compare(a: Int, b: Int) -> Ordering {
+fn int_compare(a: Int, b: Int) -> std.algebra.Ordering {
   if a < b {
-    Less
+    std.algebra.Less
   } else {
     if a == b {
-      Equal
+      std.algebra.Equal
     } else {
-      Greater
+      std.algebra.Greater
     }
   }
 }
 
 fn int_eq(a: Int, b: Int) -> Bool {
   match int_compare(a: a, b: b) {
-    Less => false
-    Equal => true
-    Greater => false
+    std.algebra.Less => false
+    std.algebra.Equal => true
+    std.algebra.Greater => false
   }
 }
 
 fn int_ne(a: Int, b: Int) -> Bool {
   match int_compare(a: a, b: b) {
-    Less => true
-    Equal => false
-    Greater => true
+    std.algebra.Less => true
+    std.algebra.Equal => false
+    std.algebra.Greater => true
   }
 }
 
-data int_ordered_ring: OrderedRing<Int> = OrderedRing {
+data int_ordered_ring: std.algebra.OrderedRing<Int> = std.algebra.OrderedRing {
   add: int_add,
   sub: int_sub,
   zero: 0,
@@ -216,12 +208,12 @@ data int_ordered_ring: OrderedRing<Int> = OrderedRing {
   mul: int_mul,
   div: int_div_result,
   one: 1,
-  order: TotalOrder { compare: int_compare },
+  order: std.algebra.TotalOrder { compare: int_compare },
   eq: int_eq,
   ne: int_ne
 }
 
-fn int_of_group_completion(g: GroupCompletion<Nat>) -> Int {
+fn int_of_group_completion(g: std.algebra.GroupCompletion<std.nat.Nat>) -> Int {
   if g.pos >= g.neg {
     NonNegative { n: g.pos - g.neg }
   } else {
@@ -229,9 +221,9 @@ fn int_of_group_completion(g: GroupCompletion<Nat>) -> Int {
   }
 }
 
-fn group_completion_of_int(i: Int) -> GroupCompletion<Nat> {
+fn group_completion_of_int(i: Int) -> std.algebra.GroupCompletion<std.nat.Nat> {
   match i {
-    NonNegative { n: n } => GroupCompletion { pos: n, neg: 0 }
-    Negative { pred: p } => GroupCompletion { pos: 0, neg: p + 1 }
+    NonNegative { n: n } => std.algebra.GroupCompletion { pos: n, neg: 0 }
+    Negative { pred: p } => std.algebra.GroupCompletion { pos: 0, neg: p + 1 }
   }
 }

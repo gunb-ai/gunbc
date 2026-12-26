@@ -1,52 +1,46 @@
 module gunbc.instruments.native_serve_roadmap_probe
 
-import std.types { String, Int, List }
-import std.optional { Present, Absent }
-import std.process { ProcessExit, ExitSuccess, ExitFailure }
-import gunbc.native_serve_probe_plan {
-  NativeServePhase, native_serve_phase_refusals, native_serve_wire_parse, native_serve_probe_launch,
-}
 
-fn native_serve_probe_phases() -> List<NativeServePhase> { [] }
+fn native_serve_probe_phases() -> std.types.List<gunbc.native_serve_probe_plan.NativeServePhase> { [] }
 
-fn native_serve_probe_phases_refused(declared: List<String>) -> List<String> {
-  native_serve_phase_refusals(declared: declared, judged: native_serve_probe_phases())
+fn native_serve_probe_phases_refused(declared: std.types.List<String>) -> std.types.List<String> {
+  gunbc.native_serve_probe_plan.native_serve_phase_refusals(declared: declared, judged: native_serve_probe_phases())
 }
 
 fn native_serve_probe_release_revision() -> String {
   "0123456789abcdef0123456789abcdef01234567"
 }
 
-fn native_serve_probe_launch_argv() -> List<String> {
-  native_serve_probe_launch(
+fn native_serve_probe_launch_argv() -> std.types.List<String> {
+  gunbc.http_ingress.native_serve_probe_launch(
     handler: "roadmap_serve_handle",
     release_revision: native_serve_probe_release_revision(),
     cpu_limit_ms: 30000, wall_limit_ms: 30000,
   )
 }
 
-fn native_serve_probe_requests(peer_port: Int) -> List<String> {
+fn native_serve_probe_requests(peer_port: Int) -> std.types.List<String> {
   ["GET /livez HTTP/1.1\r\nHost: probe\r\n\r\n",
    "GET / HTTP/1.1\r\nHost: probe\r\n\r\n"]
 }
 
 fn native_serve_probe_standing(announcement: String, peer_announcement: String, peer_port: Int,
-  responses: List<String>, refused_statuses: List<Int>, refused_stderrs: List<String>, deadline_announcements: List<String>, deadline_responses: List<String>, deadline_exit_statuses: List<Int>, unix_peer_account: String, unix_contended_statuses: List<Int>, unix_contended_stderrs: List<String>, unix_contended_kept: List<Bool>) -> ProcessExit {
+  responses: std.types.List<String>, refused_statuses: std.types.List<Int>, refused_stderrs: std.types.List<String>, deadline_announcements: std.types.List<String>, deadline_responses: std.types.List<String>, deadline_exit_statuses: std.types.List<Int>, unix_peer_account: String, unix_contended_statuses: std.types.List<Int>, unix_contended_stderrs: std.types.List<String>, unix_contended_kept: std.types.List<Bool>) -> std.process.ProcessExit {
   if !starts_with(s: announcement, prefix: "native-serve listening on 127.0.0.1:") {
-    return ExitFailure { code: 2, reason: "roadmap native serve did not start listening (emit/build/start refusal precedes serving)" }
+    return std.process.ExitFailure { code: 2, reason: "roadmap native serve did not start listening (emit/build/start refusal precedes serving)" }
   }
   if count(responses) != 2 {
-    return ExitFailure { code: 3, reason: "roadmap native serve did not answer both fixed requests" }
+    return std.process.ExitFailure { code: 3, reason: "roadmap native serve did not answer both fixed requests" }
   }
-  if !all(responses, response => match native_serve_wire_parse(response: response) {
-    Present { value: _ } => true
-    Absent => false
+  if !all(responses, response => match gunbc.native_serve_probe_plan.native_serve_wire_parse(response: response) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   }) {
-    return ExitFailure { code: 1, reason: "roadmap native serve returned an unparseable wire response" }
+    return std.process.ExitFailure { code: 1, reason: "roadmap native serve returned an unparseable wire response" }
   }
-  if all(responses, response => match native_serve_wire_parse(response: response) {
-    Present { value: wire } => wire.status >= 200 && wire.status < 300
-    Absent => false
-  }) { ExitSuccess }
-  else { ExitFailure { code: 4, reason: "roadmap native serve did not answer a 2xx status (a 5xx handler error is red)" } }
+  if all(responses, response => match gunbc.native_serve_probe_plan.native_serve_wire_parse(response: response) {
+    std.optional.Present { value: wire } => wire.status >= 200 && wire.status < 300
+    std.optional.Absent => false
+  }) { std.process.ExitSuccess }
+  else { std.process.ExitFailure { code: 4, reason: "roadmap native serve did not answer a 2xx status (a 5xx handler error is red)" } }
 }

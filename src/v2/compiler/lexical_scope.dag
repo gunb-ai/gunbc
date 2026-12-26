@@ -1,90 +1,51 @@
 module v2.compiler.lexical_scope
 
-import std.types { List }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import std.algebra { length, list_snoc_item, list_map, concat_roster_signature }
-import v2.std.integer { Int }
-import v2.std.diagnostic { Accepted, Rejected }
-import v2.std.node {
-  Arrow,
-  DeclaresAt,
-  ArrowResourceRequirementsEdge,
-  ArrowSignatureOrderEdge,
-  Atom,
-  Authored,
-  Bind,
-  ComputationNode,
-  Conj,
-  NotADeclaration,
-  Edge,
-  FirstPositionalAbsent,
-  FirstPositionalFound,
-  Match,
-  MatchArmPatternEdge,
-  MatchArmScopeExitEdge,
-  Node,
-  Positional,
-  StructuralLabel,
-  Symbol,
-  TypeNode,
-  arrow_first_positional_target,
-  arrow_named_edge_is_metadata,
-  edge_is_core,
-  MatchArmSlot,
-  MatchScrutineeSlot,
-  bind_slot_target,
-  match_positional_slot
-}
-import v2.std.node_query { construct_field_edges, construct_tag_optional, find_core_child, is_wildcard_pattern }
-import v2.std.type_binder { edge_is_cast_target, edge_is_type_annotation, edge_is_type_params }
-import v2.compiler.namespace_graft { namespace_graft_module_body_optional }
-import v2.extdeps.languages.dag { dag_pattern_atom_is_literal, namespace_graft_node_is_module_body }
 
 type DeclaredBinding {
-  name: Symbol
+  name: v2.std.node.Symbol
 }
 
-fn try_edge_declared_binding(e: Edge) -> DeclaredBinding? {
+fn try_edge_declared_binding(e: v2.std.node.Edge) -> DeclaredBinding? {
   match e.label {
-    Authored { name: sym } => Present { value: DeclaredBinding { name: sym } }
-    StructuralLabel { label: _ } => Absent
-    Positional => Absent
+    v2.std.node.Authored { name: sym } => std.optional.Present { value: DeclaredBinding { name: sym } }
+    v2.std.node.StructuralLabel { label: _ } => std.optional.Absent
+    v2.std.node.Positional => std.optional.Absent
   }
 }
 
 type ArrowDomainBinder {
-  name: Symbol
-  edge: Edge
+  name: v2.std.node.Symbol
+  edge: v2.std.node.Edge
 }
 
-fn arrow_domain_binders(n: Node) -> List<ArrowDomainBinder> {
+fn arrow_domain_binders(n: v2.std.node.Node) -> std.types.List<ArrowDomainBinder> {
   match n.kind {
-    TypeNode { connective: Arrow } =>
-      match arrow_first_positional_target(children: n.children) {
-        FirstPositionalFound { target: domain } => conj_declared_binders(root: domain)
-        FirstPositionalAbsent => []
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } =>
+      match v2.std.node.arrow_first_positional_target(children: n.children) {
+        v2.std.node.FirstPositionalFound { target: domain } => conj_declared_binders(root: domain)
+        v2.std.node.FirstPositionalAbsent => []
       }
-    TypeNode { connective: _ } => []
-    ComputationNode { behavior: _ } => []
+    v2.std.node.TypeNode { connective: _ } => []
+    v2.std.node.ComputationNode { behavior: _ } => []
   }
 }
 
-fn conj_declared_binders(root: Node) -> List<ArrowDomainBinder> {
+fn conj_declared_binders(root: v2.std.node.Node) -> std.types.List<ArrowDomainBinder> {
   match root.kind {
-    TypeNode { connective: Conj } =>
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
       fold(root.children, init: [], f: fn(acc, e) {
         match try_edge_declared_binding(e: e) {
-          Present { value: b } => list_snoc_item(xs: acc, item: ArrowDomainBinder { name: b.name, edge: e })
-          Absent => acc
+          std.optional.Present { value: b } => std.algebra.list_snoc_item(xs: acc, item: ArrowDomainBinder { name: b.name, edge: e })
+          std.optional.Absent => acc
         }
       })
-    TypeNode { connective: _ } => []
-    ComputationNode { behavior: _ } => []
+    v2.std.node.TypeNode { connective: _ } => []
+    v2.std.node.ComputationNode { behavior: _ } => []
   }
 }
 
-fn arrow_domain_binder_names(n: Node) -> List<Symbol> {
-  list_map(xs: arrow_domain_binders(n: n), f: fn(b) { b.name })
+fn arrow_domain_binder_names(n: v2.std.node.Node) -> std.types.List<v2.std.node.Symbol> {
+  std.algebra.list_map(xs: arrow_domain_binders(n: n), f: fn(b) { b.name })
 }
 
 type ArrowSlot
@@ -96,22 +57,22 @@ type ArrowSlot
   | ArrowDomainSlot
   | ArrowCodomainSlot
 
-fn arrow_slot(e: Edge, ordinal: Int) -> ArrowSlot {
+fn arrow_slot(e: v2.std.node.Edge, ordinal: Int) -> ArrowSlot {
   match e.label {
-    StructuralLabel { label: _ } =>
-      if edge_is_type_params(e: e) {
+    v2.std.node.StructuralLabel { label: _ } =>
+      if v2.std.type_binder.edge_is_type_params(e: e) {
         ArrowTypeParamsSlot
-      } else if edge_is_core(e: e, marker: ArrowSignatureOrderEdge) {
+      } else if v2.std.node.edge_is_core(e: e, marker: v2.std.node.ArrowSignatureOrderEdge) {
         ArrowCarriedSlot
-      } else if edge_is_core(e: e, marker: ArrowResourceRequirementsEdge) {
+      } else if v2.std.node.edge_is_core(e: e, marker: v2.std.node.ArrowResourceRequirementsEdge) {
         ArrowResourceRequirementsSlot
-      } else if arrow_named_edge_is_metadata(e: e) {
+      } else if v2.std.node.arrow_named_edge_is_metadata(e: e) {
         ArrowCarriedSlot
       } else {
         ArrowBodyOrNamedSlot
       }
-    Authored { name: _ } => ArrowAuthoredSlot
-    Positional =>
+    v2.std.node.Authored { name: _ } => ArrowAuthoredSlot
+    v2.std.node.Positional =>
       if ordinal == 0 {
         ArrowDomainSlot
       } else {
@@ -160,122 +121,122 @@ fn arrow_slot_scope_binds_value_params(scope: ArrowSlotScope) -> Bool {
 }
 
 type BindBinder {
-  name: Symbol
-  atom: Node
+  name: v2.std.node.Symbol
+  atom: v2.std.node.Node
 }
 
-fn bind_binder(n: Node) -> Optional<BindBinder> {
+fn bind_binder(n: v2.std.node.Node) -> std.optional.Optional<BindBinder> {
   match n.kind {
-    ComputationNode { behavior: Bind } =>
-      match bind_slot_target(n: n, slot: std.occurrence_identity.BindBinderSlot) {
-        Present { value: binder } =>
+    v2.std.node.ComputationNode { behavior: v2.std.node.Bind } =>
+      match v2.std.node.bind_slot_target(n: n, slot: std.occurrence_identity.BindBinderSlot) {
+        std.optional.Present { value: binder } =>
           match binder.kind {
-            TypeNode { connective: Atom { identity: sym } } => optional_present(value: BindBinder { name: sym, atom: binder })
-            TypeNode { connective: _ } => optional_absent()
-            ComputationNode { behavior: _ } => optional_absent()
+            v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: sym } } => std.optional.optional_present(value: BindBinder { name: sym, atom: binder })
+            v2.std.node.TypeNode { connective: _ } => std.optional.optional_absent()
+            v2.std.node.ComputationNode { behavior: _ } => std.optional.optional_absent()
           }
-        Absent => optional_absent()
+        std.optional.Absent => std.optional.optional_absent()
       }
-    TypeNode { connective: _ } => optional_absent()
-    ComputationNode { behavior: _ } => optional_absent()
+    v2.std.node.TypeNode { connective: _ } => std.optional.optional_absent()
+    v2.std.node.ComputationNode { behavior: _ } => std.optional.optional_absent()
   }
 }
 
-fn bind_value(n: Node) -> Optional<Node> {
-  bind_slot_target(n: n, slot: std.occurrence_identity.BindValueSlot)
+fn bind_value(n: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
+  v2.std.node.bind_slot_target(n: n, slot: std.occurrence_identity.BindValueSlot)
 }
 
 type PatternBinderCandidate {
-  name: Symbol
-  atom: Node
+  name: v2.std.node.Symbol
+  atom: v2.std.node.Node
   site: PatternBinderSite
 }
 
 type PatternBinderSite
-  = FieldBinderSite { pattern: Node, field: Edge }
+  = FieldBinderSite { pattern: v2.std.node.Node, field: v2.std.node.Edge }
   | ArmPatternBinderSite
 
-fn pattern_binder_candidates(pat: Node) -> List<PatternBinderCandidate> {
-  match construct_tag_optional(n: pat) {
-    Absent => pattern_atom_binder_candidates(atom: pat, site: ArmPatternBinderSite)
-    Present { value: _ } =>
-      fold(construct_field_edges(n: pat), init: [], f: fn(acc, e) {
+fn pattern_binder_candidates(pat: v2.std.node.Node) -> std.types.List<PatternBinderCandidate> {
+  match v2.std.node_query.construct_tag_optional(n: pat) {
+    std.optional.Absent => pattern_atom_binder_candidates(atom: pat, site: ArmPatternBinderSite)
+    std.optional.Present { value: _ } =>
+      fold(v2.std.node_query.construct_field_edges(n: pat), init: [], f: fn(acc, e) {
         match e.target.kind {
-          TypeNode { connective: Atom { identity: _ } } =>
+          v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } =>
             concat(acc, pattern_atom_binder_candidates(atom: e.target, site: FieldBinderSite { pattern: pat, field: e }))
-          TypeNode { connective: _ } => concat(acc, pattern_binder_candidates(pat: e.target))
-          ComputationNode { behavior: _ } => concat(acc, pattern_binder_candidates(pat: e.target))
+          v2.std.node.TypeNode { connective: _ } => concat(acc, pattern_binder_candidates(pat: e.target))
+          v2.std.node.ComputationNode { behavior: _ } => concat(acc, pattern_binder_candidates(pat: e.target))
         }
       })
   }
 }
 
-fn pattern_atom_binder_candidates(atom: Node, site: PatternBinderSite) -> List<PatternBinderCandidate> {
-  if is_wildcard_pattern(pattern: atom) || dag_pattern_atom_is_literal(node: atom) {
+fn pattern_atom_binder_candidates(atom: v2.std.node.Node, site: PatternBinderSite) -> std.types.List<PatternBinderCandidate> {
+  if v2.std.node_query.is_wildcard_pattern(pattern: atom) || v2.extdeps.languages.dag.dag_pattern_atom_is_literal(node: atom) {
     []
   } else {
     match atom.kind {
-      TypeNode { connective: Atom { identity: id } } =>
-        if length(xs: atom.children) == 0 {
+      v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } } =>
+        if std.algebra.length(xs: atom.children) == 0 {
           [PatternBinderCandidate { name: id, atom: atom, site: site }]
         } else {
           []
         }
-      TypeNode { connective: _ } => []
-      ComputationNode { behavior: _ } => []
+      v2.std.node.TypeNode { connective: _ } => []
+      v2.std.node.ComputationNode { behavior: _ } => []
     }
   }
 }
 
-fn match_arm_candidate_names(arm: Node) -> List<Symbol> {
-  match find_core_child(root: arm, marker: MatchArmPatternEdge) {
-    Accepted { value: pat, diagnostics: _ } => list_map(xs: pattern_binder_candidates(pat: pat), f: fn(c) { c.name })
-    Rejected { diagnostics: _ } => []
+fn match_arm_candidate_names(arm: v2.std.node.Node) -> std.types.List<v2.std.node.Symbol> {
+  match v2.std.node_query.find_core_child(root: arm, marker: v2.std.node.MatchArmPatternEdge) {
+    v2.std.diagnostic.Accepted { value: pat, diagnostics: _ } => std.algebra.list_map(xs: pattern_binder_candidates(pat: pat), f: fn(c) { c.name })
+    v2.std.diagnostic.Rejected { diagnostics: _ } => []
   }
 }
 
 type ValueFrame
   = NoValueFrame
-  | ArrowValueFrame { params: List<Symbol> }
-  | BindValueFrame { binder: Symbol, exits_arm: Bool }
+  | ArrowValueFrame { params: std.types.List<v2.std.node.Symbol> }
+  | BindValueFrame { binder: v2.std.node.Symbol, exits_arm: Bool }
   | MatchValueFrame
 
-fn node_value_frame(n: Node) -> ValueFrame {
+fn node_value_frame(n: v2.std.node.Node) -> ValueFrame {
   match n.kind {
-    TypeNode { connective: Arrow } => ArrowValueFrame { params: arrow_domain_binder_names(n: n) }
-    ComputationNode { behavior: Bind } =>
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } => ArrowValueFrame { params: arrow_domain_binder_names(n: n) }
+    v2.std.node.ComputationNode { behavior: v2.std.node.Bind } =>
       match bind_binder(n: n) {
-        Present { value: b } => BindValueFrame { binder: b.name, exits_arm: bind_carries_arm_scope_exit(n: n) }
-        Absent => NoValueFrame
+        std.optional.Present { value: b } => BindValueFrame { binder: b.name, exits_arm: bind_carries_arm_scope_exit(n: n) }
+        std.optional.Absent => NoValueFrame
       }
-    ComputationNode { behavior: Match } => MatchValueFrame
-    TypeNode { connective: _ } => NoValueFrame
-    ComputationNode { behavior: _ } => NoValueFrame
+    v2.std.node.ComputationNode { behavior: v2.std.node.Match } => MatchValueFrame
+    v2.std.node.TypeNode { connective: _ } => NoValueFrame
+    v2.std.node.ComputationNode { behavior: _ } => NoValueFrame
   }
 }
 
 type ChildValueScope
   = ChildSeesParentValues
   | ChildSeesNoValues
-  | ChildSeesParentValuesAnd { names: List<Symbol> }
-  | ChildSeesParentValuesAndUndecided { names: List<Symbol> }
-  | ChildSeesParentValuesBeyondCurrentArm { names: List<Symbol> }
+  | ChildSeesParentValuesAnd { names: std.types.List<v2.std.node.Symbol> }
+  | ChildSeesParentValuesAndUndecided { names: std.types.List<v2.std.node.Symbol> }
+  | ChildSeesParentValuesBeyondCurrentArm { names: std.types.List<v2.std.node.Symbol> }
 
-fn child_value_scope(frame: ValueFrame, edge: Edge, ordinal: Int, positional_ordinal: Int) -> ChildValueScope {
-  if edge_is_cast_target(e: edge) || edge_is_type_annotation(e: edge) {
+fn child_value_scope(frame: ValueFrame, edge: v2.std.node.Edge, ordinal: Int, positional_ordinal: Int) -> ChildValueScope {
+  if v2.std.type_binder.edge_is_cast_target(e: edge) || v2.std.type_binder.edge_is_type_annotation(e: edge) {
     ChildSeesNoValues
   } else {
     match frame {
       NoValueFrame => ChildSeesParentValues
       MatchValueFrame =>
         match edge.label {
-          Positional =>
-            match match_positional_slot(ordinal: positional_ordinal) {
-              MatchScrutineeSlot => ChildSeesParentValues
-              MatchArmSlot => ChildSeesParentValuesAndUndecided { names: match_arm_candidate_names(arm: edge.target) }
+          v2.std.node.Positional =>
+            match v2.std.node.match_positional_slot(ordinal: positional_ordinal) {
+              v2.std.node.MatchScrutineeSlot => ChildSeesParentValues
+              v2.std.node.MatchArmSlot => ChildSeesParentValuesAndUndecided { names: match_arm_candidate_names(arm: edge.target) }
             }
-          Authored { name: _ } => ChildSeesParentValues
-          StructuralLabel { label: _ } => ChildSeesParentValues
+          v2.std.node.Authored { name: _ } => ChildSeesParentValues
+          v2.std.node.StructuralLabel { label: _ } => ChildSeesParentValues
         }
       ArrowValueFrame { params: ps } =>
         if arrow_slot_scope_binds_value_params(scope: arrow_slot_scope(slot: arrow_slot(e: edge, ordinal: ordinal))) {
@@ -285,21 +246,21 @@ fn child_value_scope(frame: ValueFrame, edge: Edge, ordinal: Int, positional_ord
         }
       BindValueFrame { binder: name, exits_arm: exits_arm } =>
         match edge.label {
-          Positional => bind_slot_child_scope(slot: std.occurrence_identity.bind_positional_slot(ordinal: positional_ordinal), binder: name, exits_arm: exits_arm)
-          Authored { name: _ } => ChildSeesParentValues
-          StructuralLabel { label: _ } => ChildSeesParentValues
+          v2.std.node.Positional => bind_slot_child_scope(slot: std.occurrence_identity.bind_positional_slot(ordinal: positional_ordinal), binder: name, exits_arm: exits_arm)
+          v2.std.node.Authored { name: _ } => ChildSeesParentValues
+          v2.std.node.StructuralLabel { label: _ } => ChildSeesParentValues
         }
     }
   }
 }
 
-fn child_is_declaring_occurrence(frame: ValueFrame, edge: Edge, positional_ordinal: Int) -> Bool {
+fn child_is_declaring_occurrence(frame: ValueFrame, edge: v2.std.node.Edge, positional_ordinal: Int) -> Bool {
   match frame {
     BindValueFrame { binder: _, exits_arm: _ } =>
       match edge.label {
-        Positional => std.occurrence_identity.bind_positional_slot(ordinal: positional_ordinal) == std.occurrence_identity.BindBinderSlot
-        Authored { name: _ } => false
-        StructuralLabel { label: _ } => false
+        v2.std.node.Positional => std.occurrence_identity.bind_positional_slot(ordinal: positional_ordinal) == std.occurrence_identity.BindBinderSlot
+        v2.std.node.Authored { name: _ } => false
+        v2.std.node.StructuralLabel { label: _ } => false
       }
     NoValueFrame => false
     ArrowValueFrame { params: _ } => false
@@ -307,12 +268,12 @@ fn child_is_declaring_occurrence(frame: ValueFrame, edge: Edge, positional_ordin
   }
 }
 
-fn bind_carries_arm_scope_exit(n: Node) -> Bool {
+fn bind_carries_arm_scope_exit(n: v2.std.node.Node) -> Bool {
   match n.kind {
-    ComputationNode { behavior: Bind } =>
-      fold(n.children, init: false, f: fn(acc, e) { acc || edge_is_core(e: e, marker: MatchArmScopeExitEdge) })
-    TypeNode { connective: _ } => false
-    ComputationNode { behavior: _ } => false
+    v2.std.node.ComputationNode { behavior: v2.std.node.Bind } =>
+      fold(n.children, init: false, f: fn(acc, e) { acc || v2.std.node.edge_is_core(e: e, marker: v2.std.node.MatchArmScopeExitEdge) })
+    v2.std.node.TypeNode { connective: _ } => false
+    v2.std.node.ComputationNode { behavior: _ } => false
   }
 }
 
@@ -324,15 +285,15 @@ fn bind_slot_leaves_arm(slot: std.occurrence_identity.BindSlot) -> Bool {
   }
 }
 
-fn bind_slot_binder_names(slot: std.occurrence_identity.BindSlot, binder: Symbol) -> List<Symbol> {
+fn bind_slot_binder_names(slot: std.occurrence_identity.BindSlot, binder: v2.std.node.Symbol) -> std.types.List<v2.std.node.Symbol> {
   if std.occurrence_identity.bind_slot_sees_binder(slot: slot) {
-    list_snoc_item(xs: [], item: binder)
+    std.algebra.list_snoc_item(xs: [], item: binder)
   } else {
     []
   }
 }
 
-fn bind_slot_child_scope(slot: std.occurrence_identity.BindSlot, binder: Symbol, exits_arm: Bool) -> ChildValueScope {
+fn bind_slot_child_scope(slot: std.occurrence_identity.BindSlot, binder: v2.std.node.Symbol, exits_arm: Bool) -> ChildValueScope {
   if exits_arm && bind_slot_leaves_arm(slot: slot) {
     ChildSeesParentValuesBeyondCurrentArm { names: bind_slot_binder_names(slot: slot, binder: binder) }
   } else if std.occurrence_identity.bind_slot_sees_binder(slot: slot) {
@@ -343,85 +304,85 @@ fn bind_slot_child_scope(slot: std.occurrence_identity.BindSlot, binder: Symbol,
 }
 
 type ModuleRootBinding {
-  name: Symbol
-  declaration: Node
+  name: v2.std.node.Symbol
+  declaration: v2.std.node.Node
 }
 
-fn module_binding_edge_is_namespace_body(e: Edge) -> Bool {
+fn module_binding_edge_is_namespace_body(e: v2.std.node.Edge) -> Bool {
   match e.label {
-    Authored { name: _ } => namespace_graft_node_is_module_body(node: e.target)
-    StructuralLabel { label: _ } => false
-    Positional => false
+    v2.std.node.Authored { name: _ } => v2.extdeps.languages.dag.namespace_graft_node_is_module_body(node: e.target)
+    v2.std.node.StructuralLabel { label: _ } => false
+    v2.std.node.Positional => false
   }
 }
 
-fn module_root_bindings(root: Node) -> List<ModuleRootBinding> {
+fn module_root_bindings(root: v2.std.node.Node) -> std.types.List<ModuleRootBinding> {
   let at_root = module_node_root_bindings(root: root, acc: [])
-  match namespace_graft_module_body_optional(root: root) {
-    Present { value: body } => module_node_root_bindings(root: body, acc: at_root)
-    Absent => at_root
+  match v2.compiler.namespace_graft.namespace_graft_module_body_optional(root: root) {
+    std.optional.Present { value: body } => module_node_root_bindings(root: body, acc: at_root)
+    std.optional.Absent => at_root
   }
 }
 
-fn module_node_root_bindings(root: Node, acc: List<ModuleRootBinding>) -> List<ModuleRootBinding> {
+fn module_node_root_bindings(root: v2.std.node.Node, acc: std.types.List<ModuleRootBinding>) -> std.types.List<ModuleRootBinding> {
   match root.kind {
-    TypeNode { connective: Conj } =>
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
       fold(root.children, init: acc, f: fn(a, e) {
         if module_binding_edge_is_namespace_body(e: e) {
           a
         } else {
           match try_edge_declared_binding(e: e) {
-            Present { value: b } => list_snoc_item(xs: a, item: ModuleRootBinding { name: b.name, declaration: e.target })
-            Absent => a
+            std.optional.Present { value: b } => std.algebra.list_snoc_item(xs: a, item: ModuleRootBinding { name: b.name, declaration: e.target })
+            std.optional.Absent => a
           }
         }
       })
-    TypeNode { connective: _ } => acc
-    ComputationNode { behavior: _ } => acc
+    v2.std.node.TypeNode { connective: _ } => acc
+    v2.std.node.ComputationNode { behavior: _ } => acc
   }
 }
 
-fn try_edge_declares_binding(e: Edge) -> Optional<DeclaredBinding> {
+fn try_edge_declares_binding(e: v2.std.node.Edge) -> std.optional.Optional<DeclaredBinding> {
   match try_edge_declared_binding(e: e) {
-    Present { value: b } =>
+    std.optional.Present { value: b } =>
       match e.declaration {
-        DeclaresAt { occurrence: _ } => optional_present(value: b)
-        NotADeclaration => optional_absent()
+        v2.std.node.DeclaresAt { occurrence: _ } => std.optional.optional_present(value: b)
+        v2.std.node.NotADeclaration => std.optional.optional_absent()
       }
-    Absent => optional_absent()
+    std.optional.Absent => std.optional.optional_absent()
   }
 }
 
-fn module_node_declaration_bindings(root: Node, acc: List<ModuleRootBinding>) -> List<ModuleRootBinding> {
+fn module_node_declaration_bindings(root: v2.std.node.Node, acc: std.types.List<ModuleRootBinding>) -> std.types.List<ModuleRootBinding> {
   match root.kind {
-    TypeNode { connective: Conj } =>
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
       fold(root.children, init: acc, f: fn(a, e) {
         if module_binding_edge_is_namespace_body(e: e) {
           a
         } else {
           match try_edge_declares_binding(e: e) {
-            Present { value: b } => list_snoc_item(xs: a, item: ModuleRootBinding { name: b.name, declaration: e.target })
-            Absent => a
+            std.optional.Present { value: b } => std.algebra.list_snoc_item(xs: a, item: ModuleRootBinding { name: b.name, declaration: e.target })
+            std.optional.Absent => a
           }
         }
       })
-    TypeNode { connective: _ } => acc
-    ComputationNode { behavior: _ } => acc
+    v2.std.node.TypeNode { connective: _ } => acc
+    v2.std.node.ComputationNode { behavior: _ } => acc
   }
 }
 
-fn module_root_declaration_bindings(root: Node) -> List<ModuleRootBinding> {
+fn module_root_declaration_bindings(root: v2.std.node.Node) -> std.types.List<ModuleRootBinding> {
   let at_root = module_node_declaration_bindings(root: root, acc: [])
-  match namespace_graft_module_body_optional(root: root) {
-    Present { value: body } => module_node_declaration_bindings(root: body, acc: at_root)
-    Absent => at_root
+  match v2.compiler.namespace_graft.namespace_graft_module_body_optional(root: root) {
+    std.optional.Present { value: body } => module_node_declaration_bindings(root: body, acc: at_root)
+    std.optional.Absent => at_root
   }
 }
 
-fn declaration_names_value(declaration: Node) -> Bool {
+fn declaration_names_value(declaration: v2.std.node.Node) -> Bool {
   match declaration.kind {
-    TypeNode { connective: Arrow } => true
-    TypeNode { connective: _ } => false
-    ComputationNode { behavior: _ } => false
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } => true
+    v2.std.node.TypeNode { connective: _ } => false
+    v2.std.node.ComputationNode { behavior: _ } => false
   }
 }

@@ -1,71 +1,59 @@
 module extdeps.gpu.amd
 
-import std.types { List, NonEmptyStr }
-import std.optional { Present }
-import std.measure { bandwidth, watt, gibibyte, gibibyte_to_byte_size }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.gpu.types {
-  GpuDeviceCatalogRow, GpuBoardCatalogFacts, GpuBoardAdmission, admit_gpu_board, Rocm, RatedBoardPower,
-  PcieAddInBoard, ActiveThermalSolution, SingleGpu }
-import extdeps.memory.types { MemoryFacts, Dram }
-import extdeps.storage.types { Gen5, PcieLink }
-import extdeps.vendor.amd { amd }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef, CitedFigureStanding, TranscribedUncited }
-import extdeps.uri { Uri, Https }
 
-data r9700_product_page_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data r9700_product_page_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.amd.com/en/products/graphics/workstations/radeon-ai-pro/ai-9000-series/amd-radeon-ai-pro-r9700.html"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef { declaration: DeclarationRef {
-    module_path: "extdeps.gpu.amd", decl_name: "amd_board_catalogs", field: WholeDeclaration
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef { declaration: std.decl_ref.DeclarationRef {
+    module_path: "extdeps.gpu.amd", decl_name: "amd_board_catalogs", field: std.decl_ref.WholeDeclaration
   } },
   first_citation: r9700_product_page_authority,
   further_citations: []
 }
 
-data r9700_figures_standing: CitedFigureStanding = TranscribedUncited {
+data r9700_figures_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
   read_obligation: "Read AMD's Radeon AI PRO R9700 specification table (memory size and type, memory bandwidth, architecture, PCIe interface, total board power, cooling) and cite each figure to it in figure_citations, in place of the partner and retailer transcription.",
 }
 
-data amd_declared_figure_standings: List<CitedFigureStanding> = [
+data amd_declared_figure_standings: std.types.List<extdeps.external_authority.CitedFigureStanding> = [
   r9700_figures_standing,
 ]
 
-data amd_radeon_ai_pro_r9700_catalog: GpuDeviceCatalogRow = GpuDeviceCatalogRow {
-  vendor: amd,
+data amd_radeon_ai_pro_r9700_catalog: extdeps.gpu.types.GpuDeviceCatalogRow = extdeps.gpu.types.GpuDeviceCatalogRow {
+  vendor: extdeps.vendor.amd.amd,
   model: "Radeon AI PRO R9700",
   microarchitecture: "RDNA 4",
   execution_lane_count: none,
-  memory: MemoryFacts { capacity: gibibyte_to_byte_size(g: gibibyte(count: 32)), memory_kind: Dram },
-  memory_bandwidth: Present { value: bandwidth(count: 640000000000) },
+  memory: extdeps.memory.types.MemoryFacts { capacity: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 32)), memory_kind: extdeps.memory.types.Dram },
+  memory_bandwidth: std.optional.Present { value: std.measure.bandwidth(count: 640000000000) },
   boost_clock: none,
   compute_capability: none,
-  supported_runtimes: [Rocm],
+  supported_runtimes: [extdeps.gpu.types.Rocm],
   sm_cache: none,
   sm_cache_citations: [],
   figure_citations: [],
   dense_tensor_throughput: [],
 }
 
-data amd_radeon_ai_pro_r9700_board_facts: GpuBoardCatalogFacts = GpuBoardCatalogFacts {
-  vendor: amd,
+data amd_radeon_ai_pro_r9700_board_facts: extdeps.gpu.types.GpuBoardCatalogFacts = extdeps.gpu.types.GpuBoardCatalogFacts {
+  vendor: extdeps.vendor.amd.amd,
   model: "Radeon AI PRO R9700",
   gpu: amd_radeon_ai_pro_r9700_catalog,
-  composition: SingleGpu,
-  attachment: PcieAddInBoard { link: Present { value: PcieLink { generation: Gen5, lane_count: 16 } } },
-  board_power: Present { value: RatedBoardPower { rated: watt(count: 300) } },
+  composition: extdeps.gpu.types.SingleGpu,
+  attachment: extdeps.gpu.types.PcieAddInBoard { link: std.optional.Present { value: extdeps.storage.types.PcieLink { generation: extdeps.storage.types.Gen5, lane_count: 16 } } },
+  board_power: std.optional.Present { value: extdeps.gpu.types.RatedBoardPower { rated: std.measure.watt(count: 300) } },
   zero_power: none,
-  thermal: Present { value: ActiveThermalSolution },
+  thermal: std.optional.Present { value: extdeps.gpu.types.ActiveThermalSolution },
   pci_device_id: none,
   driver_listed_name: none,
   figure_citations: [],
 }
 
-data amd_radeon_ai_pro_r9700_board_catalog: GpuBoardAdmission = admit_gpu_board(facts: amd_radeon_ai_pro_r9700_board_facts)
+data amd_radeon_ai_pro_r9700_board_catalog: extdeps.gpu.types.GpuBoardAdmission = extdeps.gpu.types.admit_gpu_board(facts: amd_radeon_ai_pro_r9700_board_facts)
 
-data amd_board_catalogs: List<GpuBoardAdmission> = [amd_radeon_ai_pro_r9700_board_catalog]
+data amd_board_catalogs: std.types.List<extdeps.gpu.types.GpuBoardAdmission> = [amd_radeon_ai_pro_r9700_board_catalog]

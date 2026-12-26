@@ -1,145 +1,43 @@
 module test.claim.run_disposition_witness
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2 }
 
-import extdeps.github.workflow_runs { GitHubWorkflowRunId }
-import std.types { Bool, String, NonEmptyStr, List }
-import product.host_identity { HostIdentity }
-import std.measure { hardware_thread_count }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.github.actions_runs {
-  WorkflowRunRecord,
-  RunSettlementInFlight,
-  run_conclusion_from_wire,
-  run_conclusion_wire,
-  run_settled
-}
-import gunbc.compile_permit_scope {
-  FleetCompileCancellationStanding,
-  FleetCancellationSafe,
-  FleetCancellationNotSafe,
-  HostCompileCancellationStanding,
-  HostCancellationObserved,
-  HostCancellationUnreadable,
-  HostCancellationUnobserved,
-  InvocationLocalCargo,
-  fleet_cancellation_standing,
-  producer_absent_standing,
-  fleet_compile_cancellation_standing,
-  FleetCancellationFoldAcc,
-  CapacityPreservedByServerReclamation,
-  CapacityLostUntilPoolRestart,
-  accumulate_observed_disposition,
-  finalize_fleet_standing
-}
-import gunbc.witness.witness_floor_workflow {
-  running_supersession_for_fleet_standing,
-  cancel_in_progress_of_policy,
-  WitnessFloorConcurrencyPolicy,
-  PendingReplacementPolicy,
-  ReplaceExistingPending,
-  RetainPendingQueue,
-  RunningSupersessionPolicy,
-  NeverSupersedeRunning,
-  SupersedeRunningForEvent,
-  github_event_name_equals,
-  witness_floor_concurrency_policy,
-  witness_floor_running_supersession_policy,
-  concurrency_of_policy
-}
-import extdeps.github.expressions { interpolate }
-import extdeps.github.actions {
-  ConcurrencySpec,
-  ConcurrencyScalar,
-  ConcurrencyMappingQueueMax,
-  ConcurrencyMappingQueueNotMax,
-  CancelInProgressSpec,
-  CancelInProgressBool,
-  CancelInProgressExpression,
-  CancelInProgressWhenQueueMax,
-  QueueMaxCancelInProgressFalse,
-  QueueMaxCancelInProgressExpression
-}
-import gunbc.run_disposition {
-  CancellationExecutionStanding,
-  CancelledWhilePending,
-  CancelledAfterExecutionStarted,
-  CancellationStandingUnobserved,
-  cancellation_execution_standing,
-  classify_cancellation_under,
-  GoverningPolicyProvenance,
-  PolicyKnownForRun,
-  PolicyProvenanceUnestablished,
-  classify_run_with_provenance,
-  ReplacementUnobserved,
-  ReplacementAbsent,
-  ReplacementObserved,
-  DispositionSuperseded,
-  DispositionExternallyCancelled,
-  DispositionCancelAttributionUnestablished,
-  DispositionVerdictGreen,
-  DispositionVerdictRed,
-  DispositionInFlight,
-  DispositionOtherSettlement,
-  classify_run,
-  disposition_name,
-  disposition_superseded_name,
-  disposition_externally_cancelled_name,
-  disposition_attribution_unestablished_name,
-  disposition_verdict_green_name,
-  disposition_verdict_red_name,
-  disposition_in_flight_name,
-  disposition_other_settlement_name,
-  disposition_reached_verdict,
-  disposition_lost_a_verdict,
-  verdict_loss_judgement_name,
-  verdict_lost_name,
-  verdict_not_lost_name,
-  verdict_loss_unestablished_name,
-  disposition_in_verdict_bearing_denominator,
-  supersession_available_for_event,
-  supersession_available_under,
-  supersession_availability_rule_text_under,
-  classify_run_under,
-  classifier_rule_rows
-}
 
-fn superseding_policy() -> RunningSupersessionPolicy {
-  SupersedeRunningForEvent { event: "pull_request" }
+fn superseding_policy() -> gunbc.witness.witness_floor_workflow.RunningSupersessionPolicy {
+  gunbc.witness.witness_floor_workflow.SupersedeRunningForEvent { event: "pull_request" }
 }
 
 data superseding_policy_event: String = "pull_request"
 
 test fn w_live_cancel_policy_supersedes_nothing() -> Bool {
-  supersession_available_under(policy: witness_floor_running_supersession_policy, event: "pull_request") == false
-    && supersession_available_under(policy: witness_floor_running_supersession_policy, event: "push") == false
-    && supersession_available_for_event(event: "pull_request") == false
+  gunbc.run_disposition.supersession_available_under(policy: gunbc.witness.witness_floor_workflow.witness_floor_running_supersession_policy, event: "pull_request") == false
+    && gunbc.run_disposition.supersession_available_under(policy: gunbc.witness.witness_floor_workflow.witness_floor_running_supersession_policy, event: "push") == false
+    && gunbc.run_disposition.supersession_available_for_event(event: "pull_request") == false
 }
 
 test fn w_live_policy_makes_a_cancelled_pr_run_an_eviction() -> Bool {
   let pr = cancelled_run(event: "pull_request")
-  let d = classify_run_with_provenance(
-    provenance: PolicyKnownForRun { policy: witness_floor_concurrency_policy },
+  let d = gunbc.run_disposition.classify_run_with_provenance(
+    provenance: gunbc.run_disposition.PolicyKnownForRun { policy: gunbc.witness.witness_floor_workflow.witness_floor_concurrency_policy },
     record: pr,
-    replacement: ReplacementObserved { lag_seconds: 27 }
+    replacement: gunbc.run_disposition.ReplacementObserved { lag_seconds: 27 }
   )
-  disposition_name(disposition: d) == disposition_externally_cancelled_name
+  gunbc.run_disposition.disposition_name(disposition: d) == gunbc.run_disposition.disposition_externally_cancelled_name
 }
 
 test fn w_live_policy_does_not_supersede_a_cancelled_merge_group_run() -> Bool {
   let mg = cancelled_run(event: "merge_group")
-  let d = classify_run_with_provenance(
-    provenance: PolicyKnownForRun { policy: witness_floor_concurrency_policy },
+  let d = gunbc.run_disposition.classify_run_with_provenance(
+    provenance: gunbc.run_disposition.PolicyKnownForRun { policy: gunbc.witness.witness_floor_workflow.witness_floor_concurrency_policy },
     record: mg,
-    replacement: ReplacementObserved { lag_seconds: 27 }
+    replacement: gunbc.run_disposition.ReplacementObserved { lag_seconds: 27 }
   )
-  disposition_name(disposition: d) == disposition_externally_cancelled_name
+  gunbc.run_disposition.disposition_name(disposition: d) == gunbc.run_disposition.disposition_externally_cancelled_name
 }
 
-data witness_live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data witness_live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn cancelled_run(event: String) -> WorkflowRunRecord {
-  WorkflowRunRecord {
-    run_id: GitHubWorkflowRunId { value: 33037610090 },
+fn cancelled_run(event: String) -> extdeps.github.actions_runs.WorkflowRunRecord {
+  extdeps.github.actions_runs.WorkflowRunRecord {
+    run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 33037610090 },
     event: event,
     head_branch: "main",
     status: "completed",
@@ -152,506 +50,506 @@ fn cancelled_run(event: String) -> WorkflowRunRecord {
 
 test fn w_RED_a_replacement_created_after_the_cancel_is_never_superseded() -> Bool {
   let pr = cancelled_run(event: superseding_policy_event)
-  let superseded = classify_run_under(spec: superseding_policy(), pending: ReplaceExistingPending, record: pr, replacement: ReplacementObserved { lag_seconds: 27 })
-  let retried = classify_run_under(spec: superseding_policy(), pending: ReplaceExistingPending, record: pr, replacement: ReplacementObserved { lag_seconds: 0 - 27 })
-  disposition_name(disposition: superseded) == disposition_superseded_name
-    && disposition_name(disposition: retried) == disposition_externally_cancelled_name
-    && verdict_loss_judgement_name(judgement: disposition_lost_a_verdict(disposition: superseded)) == verdict_not_lost_name
-    && verdict_loss_judgement_name(judgement: disposition_lost_a_verdict(disposition: retried)) == verdict_lost_name
+  let superseded = gunbc.run_disposition.classify_run_under(spec: superseding_policy(), pending: gunbc.witness.witness_floor_workflow.ReplaceExistingPending, record: pr, replacement: gunbc.run_disposition.ReplacementObserved { lag_seconds: 27 })
+  let retried = gunbc.run_disposition.classify_run_under(spec: superseding_policy(), pending: gunbc.witness.witness_floor_workflow.ReplaceExistingPending, record: pr, replacement: gunbc.run_disposition.ReplacementObserved { lag_seconds: 0 - 27 })
+  gunbc.run_disposition.disposition_name(disposition: superseded) == gunbc.run_disposition.disposition_superseded_name
+    && gunbc.run_disposition.disposition_name(disposition: retried) == gunbc.run_disposition.disposition_externally_cancelled_name
+    && gunbc.run_disposition.verdict_loss_judgement_name(judgement: gunbc.run_disposition.disposition_lost_a_verdict(disposition: superseded)) == gunbc.run_disposition.verdict_not_lost_name
+    && gunbc.run_disposition.verdict_loss_judgement_name(judgement: gunbc.run_disposition.disposition_lost_a_verdict(disposition: retried)) == gunbc.run_disposition.verdict_lost_name
 }
 
 test fn w_RED_a_push_cancel_is_external_even_with_a_prior_replacement() -> Bool {
   let push = cancelled_run(event: "push")
-  let d = classify_run_under(spec: superseding_policy(), pending: ReplaceExistingPending, record: push, replacement: ReplacementObserved { lag_seconds: 27 })
-  disposition_name(disposition: d) == disposition_externally_cancelled_name
-    && supersession_available_under(policy: superseding_policy(), event: "push") == false
-    && supersession_available_under(policy: superseding_policy(), event: superseding_policy_event) == true
+  let d = gunbc.run_disposition.classify_run_under(spec: superseding_policy(), pending: gunbc.witness.witness_floor_workflow.ReplaceExistingPending, record: push, replacement: gunbc.run_disposition.ReplacementObserved { lag_seconds: 27 })
+  gunbc.run_disposition.disposition_name(disposition: d) == gunbc.run_disposition.disposition_externally_cancelled_name
+    && gunbc.run_disposition.supersession_available_under(policy: superseding_policy(), event: "push") == false
+    && gunbc.run_disposition.supersession_available_under(policy: superseding_policy(), event: superseding_policy_event) == true
 }
 
 test fn w_RED_an_unobserved_replacement_is_not_an_absent_one() -> Bool {
   let pr = cancelled_run(event: superseding_policy_event)
-  let unobserved = classify_run_under(spec: superseding_policy(), pending: ReplaceExistingPending, record: pr, replacement: ReplacementUnobserved { cause: "run list truncated" })
-  let absent = classify_run_under(spec: superseding_policy(), pending: ReplaceExistingPending, record: pr, replacement: ReplacementAbsent)
-  disposition_name(disposition: unobserved) == disposition_attribution_unestablished_name
-    && disposition_name(disposition: absent) == disposition_externally_cancelled_name
-    && verdict_loss_judgement_name(judgement: disposition_lost_a_verdict(disposition: unobserved)) == verdict_loss_unestablished_name
-    && verdict_loss_judgement_name(judgement: disposition_lost_a_verdict(disposition: absent)) == verdict_lost_name
-    && disposition_in_verdict_bearing_denominator(disposition: unobserved) == true
+  let unobserved = gunbc.run_disposition.classify_run_under(spec: superseding_policy(), pending: gunbc.witness.witness_floor_workflow.ReplaceExistingPending, record: pr, replacement: gunbc.run_disposition.ReplacementUnobserved { cause: "run list truncated" })
+  let absent = gunbc.run_disposition.classify_run_under(spec: superseding_policy(), pending: gunbc.witness.witness_floor_workflow.ReplaceExistingPending, record: pr, replacement: gunbc.run_disposition.ReplacementAbsent)
+  gunbc.run_disposition.disposition_name(disposition: unobserved) == gunbc.run_disposition.disposition_attribution_unestablished_name
+    && gunbc.run_disposition.disposition_name(disposition: absent) == gunbc.run_disposition.disposition_externally_cancelled_name
+    && gunbc.run_disposition.verdict_loss_judgement_name(judgement: gunbc.run_disposition.disposition_lost_a_verdict(disposition: unobserved)) == gunbc.run_disposition.verdict_loss_unestablished_name
+    && gunbc.run_disposition.verdict_loss_judgement_name(judgement: gunbc.run_disposition.disposition_lost_a_verdict(disposition: absent)) == gunbc.run_disposition.verdict_lost_name
+    && gunbc.run_disposition.disposition_in_verdict_bearing_denominator(disposition: unobserved) == true
 }
 
 test fn w_RED_supersessions_leave_the_verdict_bearing_denominator() -> Bool {
   let pr = cancelled_run(event: superseding_policy_event)
-  let superseded = classify_run_under(spec: superseding_policy(), pending: ReplaceExistingPending, record: pr, replacement: ReplacementObserved { lag_seconds: 27 })
-  let external = classify_run_under(spec: superseding_policy(), pending: ReplaceExistingPending, record: pr, replacement: ReplacementAbsent)
-  disposition_in_verdict_bearing_denominator(disposition: superseded) == false
-    && disposition_in_verdict_bearing_denominator(disposition: external) == true
-    && disposition_reached_verdict(disposition: superseded) == false
-    && disposition_reached_verdict(disposition: external) == false
+  let superseded = gunbc.run_disposition.classify_run_under(spec: superseding_policy(), pending: gunbc.witness.witness_floor_workflow.ReplaceExistingPending, record: pr, replacement: gunbc.run_disposition.ReplacementObserved { lag_seconds: 27 })
+  let external = gunbc.run_disposition.classify_run_under(spec: superseding_policy(), pending: gunbc.witness.witness_floor_workflow.ReplaceExistingPending, record: pr, replacement: gunbc.run_disposition.ReplacementAbsent)
+  gunbc.run_disposition.disposition_in_verdict_bearing_denominator(disposition: superseded) == false
+    && gunbc.run_disposition.disposition_in_verdict_bearing_denominator(disposition: external) == true
+    && gunbc.run_disposition.disposition_reached_verdict(disposition: superseded) == false
+    && gunbc.run_disposition.disposition_reached_verdict(disposition: external) == false
 }
 
 test fn w_RED_reaching_a_verdict_and_losing_one_are_two_questions() -> Bool {
-  let green = classify_run(
-    record: WorkflowRunRecord {
-      run_id: GitHubWorkflowRunId { value: 1 }, event: superseding_policy_event, head_branch: "b",
+  let green = gunbc.run_disposition.classify_run(
+    record: extdeps.github.actions_runs.WorkflowRunRecord {
+      run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 1 }, event: superseding_policy_event, head_branch: "b",
       status: "completed", conclusion: "success",
       created_at_epoch_s: 1, run_started_at_epoch_s: 2, updated_at_epoch_s: 3
     },
-    replacement: ReplacementAbsent
+    replacement: gunbc.run_disposition.ReplacementAbsent
   )
-  let red = classify_run(
-    record: WorkflowRunRecord {
-      run_id: GitHubWorkflowRunId { value: 2 }, event: superseding_policy_event, head_branch: "b",
+  let red = gunbc.run_disposition.classify_run(
+    record: extdeps.github.actions_runs.WorkflowRunRecord {
+      run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 2 }, event: superseding_policy_event, head_branch: "b",
       status: "completed", conclusion: "failure",
       created_at_epoch_s: 1, run_started_at_epoch_s: 2, updated_at_epoch_s: 3
     },
-    replacement: ReplacementAbsent
+    replacement: gunbc.run_disposition.ReplacementAbsent
   )
-  disposition_name(disposition: green) == disposition_verdict_green_name
-    && disposition_name(disposition: red) == disposition_verdict_red_name
-    && disposition_reached_verdict(disposition: green) == true
-    && disposition_reached_verdict(disposition: red) == true
-    && verdict_loss_judgement_name(judgement: disposition_lost_a_verdict(disposition: green)) == verdict_not_lost_name
-    && verdict_loss_judgement_name(judgement: disposition_lost_a_verdict(disposition: red)) == verdict_not_lost_name
+  gunbc.run_disposition.disposition_name(disposition: green) == gunbc.run_disposition.disposition_verdict_green_name
+    && gunbc.run_disposition.disposition_name(disposition: red) == gunbc.run_disposition.disposition_verdict_red_name
+    && gunbc.run_disposition.disposition_reached_verdict(disposition: green) == true
+    && gunbc.run_disposition.disposition_reached_verdict(disposition: red) == true
+    && gunbc.run_disposition.verdict_loss_judgement_name(judgement: gunbc.run_disposition.disposition_lost_a_verdict(disposition: green)) == gunbc.run_disposition.verdict_not_lost_name
+    && gunbc.run_disposition.verdict_loss_judgement_name(judgement: gunbc.run_disposition.disposition_lost_a_verdict(disposition: red)) == gunbc.run_disposition.verdict_not_lost_name
 }
 
 test fn w_RED_an_in_flight_run_is_classified_by_status_not_conclusion() -> Bool {
-  let running = classify_run(
-    record: WorkflowRunRecord {
-      run_id: GitHubWorkflowRunId { value: 3 }, event: superseding_policy_event, head_branch: "b",
+  let running = gunbc.run_disposition.classify_run(
+    record: extdeps.github.actions_runs.WorkflowRunRecord {
+      run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 3 }, event: superseding_policy_event, head_branch: "b",
       status: "in_progress", conclusion: "",
       created_at_epoch_s: 1, run_started_at_epoch_s: 2, updated_at_epoch_s: 3
     },
-    replacement: ReplacementAbsent
+    replacement: gunbc.run_disposition.ReplacementAbsent
   )
-  disposition_name(disposition: running) == disposition_in_flight_name
-    && disposition_in_verdict_bearing_denominator(disposition: running) == false
-    && disposition_reached_verdict(disposition: running) == false
-    && run_settled(settlement: RunSettlementInFlight) == false
+  gunbc.run_disposition.disposition_name(disposition: running) == gunbc.run_disposition.disposition_in_flight_name
+    && gunbc.run_disposition.disposition_in_verdict_bearing_denominator(disposition: running) == false
+    && gunbc.run_disposition.disposition_reached_verdict(disposition: running) == false
+    && extdeps.github.actions_runs.run_settled(settlement: extdeps.github.actions_runs.RunSettlementInFlight) == false
 }
 
 test fn w_RED_an_unknown_conclusion_survives_as_its_own_spelling() -> Bool {
-  let d = classify_run(
-    record: WorkflowRunRecord {
-      run_id: GitHubWorkflowRunId { value: 4 }, event: superseding_policy_event, head_branch: "b",
+  let d = gunbc.run_disposition.classify_run(
+    record: extdeps.github.actions_runs.WorkflowRunRecord {
+      run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 4 }, event: superseding_policy_event, head_branch: "b",
       status: "completed", conclusion: "evicted",
       created_at_epoch_s: 1, run_started_at_epoch_s: 2, updated_at_epoch_s: 3
     },
-    replacement: ReplacementAbsent
+    replacement: gunbc.run_disposition.ReplacementAbsent
   )
-  disposition_name(disposition: d) == disposition_other_settlement_name
-    && run_conclusion_wire(conclusion: run_conclusion_from_wire(spelling: "evicted")) == "evicted"
-    && run_conclusion_wire(conclusion: run_conclusion_from_wire(spelling: "timed_out")) == "timed_out"
+  gunbc.run_disposition.disposition_name(disposition: d) == gunbc.run_disposition.disposition_other_settlement_name
+    && extdeps.github.actions_runs.run_conclusion_wire(conclusion: extdeps.github.actions_runs.run_conclusion_from_wire(spelling: "evicted")) == "evicted"
+    && extdeps.github.actions_runs.run_conclusion_wire(conclusion: extdeps.github.actions_runs.run_conclusion_from_wire(spelling: "timed_out")) == "timed_out"
 }
 
 test fn w_RED_the_classifier_event_occurs_in_the_emitted_concurrency_expression() -> Bool {
-  supersession_available_under(policy: superseding_policy(), event: superseding_policy_event)
-    && supersession_available_under(policy: superseding_policy(), event: "push") == false
+  gunbc.run_disposition.supersession_available_under(policy: superseding_policy(), event: superseding_policy_event)
+    && gunbc.run_disposition.supersession_available_under(policy: superseding_policy(), event: "push") == false
 }
 
 test fn w_RED_the_report_carries_its_classifier_rule() -> Bool {
-  let rows = classifier_rule_rows()
+  let rows = gunbc.run_disposition.classifier_rule_rows()
   count(rows) == 5
     && string_contains(s: join(rows, "\n"), pattern: "lag < 0")
     && string_contains(s: join(rows, "\n"), pattern: "never external")
     && string_contains(s: join(rows, "\n"), pattern: "unconditionally false")
     && string_contains(
-         s: supersession_availability_rule_text_under(spec: superseding_policy()),
+         s: gunbc.run_disposition.supersession_availability_rule_text_under(spec: superseding_policy()),
          pattern: superseding_policy_event
        )
 }
 
 test fn w_RED_an_ungrounded_settlement_refuses_the_loss_judgement() -> Bool {
-  let startup = classify_run_under(
+  let startup = gunbc.run_disposition.classify_run_under(
     spec: superseding_policy(),
-    pending: ReplaceExistingPending,
-    record: WorkflowRunRecord {
-      run_id: GitHubWorkflowRunId { value: 5 }, event: superseding_policy_event, head_branch: "b",
+    pending: gunbc.witness.witness_floor_workflow.ReplaceExistingPending,
+    record: extdeps.github.actions_runs.WorkflowRunRecord {
+      run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 5 }, event: superseding_policy_event, head_branch: "b",
       status: "completed", conclusion: "startup_failure",
       created_at_epoch_s: 1, run_started_at_epoch_s: 2, updated_at_epoch_s: 3
     },
-    replacement: ReplacementAbsent
+    replacement: gunbc.run_disposition.ReplacementAbsent
   )
-  let unattributable = classify_run_under(
+  let unattributable = gunbc.run_disposition.classify_run_under(
     spec: superseding_policy(),
-    pending: ReplaceExistingPending,
+    pending: gunbc.witness.witness_floor_workflow.ReplaceExistingPending,
     record: cancelled_run(event: superseding_policy_event),
-    replacement: ReplacementUnobserved { cause: "window truncated" }
+    replacement: gunbc.run_disposition.ReplacementUnobserved { cause: "window truncated" }
   )
-  verdict_loss_judgement_name(judgement: disposition_lost_a_verdict(disposition: startup)) == verdict_loss_unestablished_name
-    && verdict_loss_judgement_name(judgement: disposition_lost_a_verdict(disposition: unattributable)) == verdict_loss_unestablished_name
-    && verdict_loss_judgement_name(judgement: disposition_lost_a_verdict(disposition: startup)) != verdict_not_lost_name
-    && verdict_loss_judgement_name(judgement: disposition_lost_a_verdict(disposition: startup)) != verdict_lost_name
+  gunbc.run_disposition.verdict_loss_judgement_name(judgement: gunbc.run_disposition.disposition_lost_a_verdict(disposition: startup)) == gunbc.run_disposition.verdict_loss_unestablished_name
+    && gunbc.run_disposition.verdict_loss_judgement_name(judgement: gunbc.run_disposition.disposition_lost_a_verdict(disposition: unattributable)) == gunbc.run_disposition.verdict_loss_unestablished_name
+    && gunbc.run_disposition.verdict_loss_judgement_name(judgement: gunbc.run_disposition.disposition_lost_a_verdict(disposition: startup)) != gunbc.run_disposition.verdict_not_lost_name
+    && gunbc.run_disposition.verdict_loss_judgement_name(judgement: gunbc.run_disposition.disposition_lost_a_verdict(disposition: startup)) != gunbc.run_disposition.verdict_lost_name
 }
 
-fn pending_shaped_run(event: String) -> WorkflowRunRecord {
-  WorkflowRunRecord {
-    run_id: GitHubWorkflowRunId { value: 7 }, event: event, head_branch: "b",
+fn pending_shaped_run(event: String) -> extdeps.github.actions_runs.WorkflowRunRecord {
+  extdeps.github.actions_runs.WorkflowRunRecord {
+    run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 7 }, event: event, head_branch: "b",
     status: "completed", conclusion: "cancelled",
     created_at_epoch_s: 1000, run_started_at_epoch_s: 1000, updated_at_epoch_s: 1200
   }
 }
 
 test fn w_a_pending_run_is_lawfully_superseded_even_under_the_live_policy() -> Bool {
-  match classify_cancellation_under(
-    spec: witness_floor_running_supersession_policy,
-    pending: ReplaceExistingPending,
-    standing: CancelledWhilePending,
+  match gunbc.run_disposition.classify_cancellation_under(
+    spec: gunbc.witness.witness_floor_workflow.witness_floor_running_supersession_policy,
+    pending: gunbc.witness.witness_floor_workflow.ReplaceExistingPending,
+    standing: gunbc.run_disposition.CancelledWhilePending,
     record: pending_shaped_run(event: "push"),
-    replacement: ReplacementObserved { lag_seconds: 27 }
+    replacement: (gunbc.run_disposition.ReplacementObserved { lag_seconds: 27 })
   ) {
-    DispositionSuperseded { lag_seconds: _ } => true
-    DispositionInFlight => false
-    DispositionVerdictGreen => false
-    DispositionVerdictRed => false
-    DispositionExternallyCancelled { supersession_was_available: _ } => false
-    DispositionCancelAttributionUnestablished { cause: _ } => false
-    DispositionOtherSettlement { conclusion: _ } => false
+    gunbc.run_disposition.DispositionSuperseded { lag_seconds: _ } => true
+    gunbc.run_disposition.DispositionInFlight => false
+    gunbc.run_disposition.DispositionVerdictGreen => false
+    gunbc.run_disposition.DispositionVerdictRed => false
+    gunbc.run_disposition.DispositionExternallyCancelled { supersession_was_available: _ } => false
+    gunbc.run_disposition.DispositionCancelAttributionUnestablished { cause: _ } => false
+    gunbc.run_disposition.DispositionOtherSettlement { conclusion: _ } => false
   }
 }
 
 test fn w_a_pending_run_under_a_retaining_queue_is_not_supersession() -> Bool {
-  match classify_cancellation_under(
-    spec: witness_floor_running_supersession_policy,
-    pending: RetainPendingQueue,
-    standing: CancelledWhilePending,
+  match gunbc.run_disposition.classify_cancellation_under(
+    spec: gunbc.witness.witness_floor_workflow.witness_floor_running_supersession_policy,
+    pending: gunbc.witness.witness_floor_workflow.RetainPendingQueue,
+    standing: gunbc.run_disposition.CancelledWhilePending,
     record: pending_shaped_run(event: "push"),
-    replacement: ReplacementObserved { lag_seconds: 27 }
+    replacement: (gunbc.run_disposition.ReplacementObserved { lag_seconds: 27 })
   ) {
-    DispositionExternallyCancelled { supersession_was_available: a } => a == false
-    DispositionSuperseded { lag_seconds: _ } => false
-    DispositionInFlight => false
-    DispositionVerdictGreen => false
-    DispositionVerdictRed => false
-    DispositionCancelAttributionUnestablished { cause: _ } => false
-    DispositionOtherSettlement { conclusion: _ } => false
+    gunbc.run_disposition.DispositionExternallyCancelled { supersession_was_available: a } => a == false
+    gunbc.run_disposition.DispositionSuperseded { lag_seconds: _ } => false
+    gunbc.run_disposition.DispositionInFlight => false
+    gunbc.run_disposition.DispositionVerdictGreen => false
+    gunbc.run_disposition.DispositionVerdictRed => false
+    gunbc.run_disposition.DispositionCancelAttributionUnestablished { cause: _ } => false
+    gunbc.run_disposition.DispositionOtherSettlement { conclusion: _ } => false
   }
 }
 
 test fn w_a_started_run_cancelled_under_the_live_policy_is_an_eviction() -> Bool {
-  match classify_cancellation_under(
-    spec: witness_floor_running_supersession_policy,
-    pending: ReplaceExistingPending,
-    standing: CancelledAfterExecutionStarted,
+  match gunbc.run_disposition.classify_cancellation_under(
+    spec: gunbc.witness.witness_floor_workflow.witness_floor_running_supersession_policy,
+    pending: gunbc.witness.witness_floor_workflow.ReplaceExistingPending,
+    standing: gunbc.run_disposition.CancelledAfterExecutionStarted,
     record: cancelled_run(event: "push"),
-    replacement: ReplacementObserved { lag_seconds: 27 }
+    replacement: (gunbc.run_disposition.ReplacementObserved { lag_seconds: 27 })
   ) {
-    DispositionExternallyCancelled { supersession_was_available: a } => a == false
-    DispositionInFlight => false
-    DispositionVerdictGreen => false
-    DispositionVerdictRed => false
-    DispositionSuperseded { lag_seconds: _ } => false
-    DispositionCancelAttributionUnestablished { cause: _ } => false
-    DispositionOtherSettlement { conclusion: _ } => false
+    gunbc.run_disposition.DispositionExternallyCancelled { supersession_was_available: a } => a == false
+    gunbc.run_disposition.DispositionInFlight => false
+    gunbc.run_disposition.DispositionVerdictGreen => false
+    gunbc.run_disposition.DispositionVerdictRed => false
+    gunbc.run_disposition.DispositionSuperseded { lag_seconds: _ } => false
+    gunbc.run_disposition.DispositionCancelAttributionUnestablished { cause: _ } => false
+    gunbc.run_disposition.DispositionOtherSettlement { conclusion: _ } => false
   }
 }
 
 test fn w_an_undecidable_execution_standing_refuses_rather_than_defaulting() -> Bool {
-  match cancellation_execution_standing(record: pending_shaped_run(event: "push")) {
-    CancellationStandingUnobserved { cause: _ } => true
-    CancelledWhilePending => false
-    CancelledAfterExecutionStarted => false
+  match gunbc.run_disposition.cancellation_execution_standing(record: pending_shaped_run(event: "push")) {
+    gunbc.run_disposition.CancellationStandingUnobserved { cause: _ } => true
+    gunbc.run_disposition.CancelledWhilePending => false
+    gunbc.run_disposition.CancelledAfterExecutionStarted => false
   }
 }
 
-fn old_event_scoped_policy() -> WitnessFloorConcurrencyPolicy {
-  WitnessFloorConcurrencyPolicy { pending: ReplaceExistingPending, running: SupersedeRunningForEvent { event: "pull_request" } }
+fn old_event_scoped_policy() -> gunbc.witness.witness_floor_workflow.WitnessFloorConcurrencyPolicy {
+  gunbc.witness.witness_floor_workflow.WitnessFloorConcurrencyPolicy { pending: gunbc.witness.witness_floor_workflow.ReplaceExistingPending, running: gunbc.witness.witness_floor_workflow.SupersedeRunningForEvent { event: "pull_request" } }
 }
 
 test fn w_the_same_started_cancellation_classifies_differently_across_a_policy_change() -> Bool {
   let pr = cancelled_run(event: "pull_request")
-  let obs = ReplacementObserved { lag_seconds: 27 }
-  let under_old = classify_run_with_provenance(
-    provenance: PolicyKnownForRun { policy: old_event_scoped_policy() }, record: pr, replacement: obs)
-  let under_new = classify_run_with_provenance(
-    provenance: PolicyKnownForRun { policy: witness_floor_concurrency_policy }, record: pr, replacement: obs)
+  let obs = gunbc.run_disposition.ReplacementObserved { lag_seconds: 27 }
+  let under_old = gunbc.run_disposition.classify_run_with_provenance(
+    provenance: gunbc.run_disposition.PolicyKnownForRun { policy: old_event_scoped_policy() }, record: pr, replacement: obs)
+  let under_new = gunbc.run_disposition.classify_run_with_provenance(
+    provenance: gunbc.run_disposition.PolicyKnownForRun { policy: gunbc.witness.witness_floor_workflow.witness_floor_concurrency_policy }, record: pr, replacement: obs)
   let lawful_then = match under_old {
-    DispositionSuperseded { lag_seconds: _ } => true
-    DispositionInFlight => false
-    DispositionVerdictGreen => false
-    DispositionVerdictRed => false
-    DispositionExternallyCancelled { supersession_was_available: _ } => false
-    DispositionCancelAttributionUnestablished { cause: _ } => false
-    DispositionOtherSettlement { conclusion: _ } => false
+    gunbc.run_disposition.DispositionSuperseded { lag_seconds: _ } => true
+    gunbc.run_disposition.DispositionInFlight => false
+    gunbc.run_disposition.DispositionVerdictGreen => false
+    gunbc.run_disposition.DispositionVerdictRed => false
+    gunbc.run_disposition.DispositionExternallyCancelled { supersession_was_available: _ } => false
+    gunbc.run_disposition.DispositionCancelAttributionUnestablished { cause: _ } => false
+    gunbc.run_disposition.DispositionOtherSettlement { conclusion: _ } => false
   }
   let evicted_now = match under_new {
-    DispositionExternallyCancelled { supersession_was_available: a } => a == false
-    DispositionInFlight => false
-    DispositionVerdictGreen => false
-    DispositionVerdictRed => false
-    DispositionSuperseded { lag_seconds: _ } => false
-    DispositionCancelAttributionUnestablished { cause: _ } => false
-    DispositionOtherSettlement { conclusion: _ } => false
+    gunbc.run_disposition.DispositionExternallyCancelled { supersession_was_available: a } => a == false
+    gunbc.run_disposition.DispositionInFlight => false
+    gunbc.run_disposition.DispositionVerdictGreen => false
+    gunbc.run_disposition.DispositionVerdictRed => false
+    gunbc.run_disposition.DispositionSuperseded { lag_seconds: _ } => false
+    gunbc.run_disposition.DispositionCancelAttributionUnestablished { cause: _ } => false
+    gunbc.run_disposition.DispositionOtherSettlement { conclusion: _ } => false
   }
   lawful_then && evicted_now
 }
 
 test fn w_the_live_entry_refuses_to_attribute_a_cancellation_it_cannot_date() -> Bool {
-  match classify_run(record: cancelled_run(event: "pull_request"), replacement: ReplacementObserved { lag_seconds: 27 }) {
-    DispositionCancelAttributionUnestablished { cause: _ } => true
-    DispositionInFlight => false
-    DispositionVerdictGreen => false
-    DispositionVerdictRed => false
-    DispositionSuperseded { lag_seconds: _ } => false
-    DispositionExternallyCancelled { supersession_was_available: _ } => false
-    DispositionOtherSettlement { conclusion: _ } => false
+  match gunbc.run_disposition.classify_run(record: cancelled_run(event: "pull_request"), replacement: (gunbc.run_disposition.ReplacementObserved { lag_seconds: 27 })) {
+    gunbc.run_disposition.DispositionCancelAttributionUnestablished { cause: _ } => true
+    gunbc.run_disposition.DispositionInFlight => false
+    gunbc.run_disposition.DispositionVerdictGreen => false
+    gunbc.run_disposition.DispositionVerdictRed => false
+    gunbc.run_disposition.DispositionSuperseded { lag_seconds: _ } => false
+    gunbc.run_disposition.DispositionExternallyCancelled { supersession_was_available: _ } => false
+    gunbc.run_disposition.DispositionOtherSettlement { conclusion: _ } => false
   }
 }
 
 
-fn queue_regime_name(spec: ConcurrencySpec) -> String {
+fn queue_regime_name(spec: extdeps.github.actions.ConcurrencySpec) -> String {
   match spec {
-    ConcurrencyScalar { group: _ } => "scalar"
-    ConcurrencyMappingQueueMax { group: _, cancel_in_progress: _ } => "queue-max"
-    ConcurrencyMappingQueueNotMax { group: _, cancel_in_progress: _, explicit_single: _ } => "queue-not-max"
+    extdeps.github.actions.ConcurrencyScalar { group: _ } => "scalar"
+    extdeps.github.actions.ConcurrencyMappingQueueMax { group: _, cancel_in_progress: _ } => "queue-max"
+    extdeps.github.actions.ConcurrencyMappingQueueNotMax { group: _, cancel_in_progress: _, explicit_single: _ } => "queue-not-max"
   }
 }
 
-fn retaining_policy() -> WitnessFloorConcurrencyPolicy {
-  WitnessFloorConcurrencyPolicy {
-    pending: RetainPendingQueue,
-    running: witness_floor_running_supersession_policy
+fn retaining_policy() -> gunbc.witness.witness_floor_workflow.WitnessFloorConcurrencyPolicy {
+  gunbc.witness.witness_floor_workflow.WitnessFloorConcurrencyPolicy {
+    pending: gunbc.witness.witness_floor_workflow.RetainPendingQueue,
+    running: gunbc.witness.witness_floor_workflow.witness_floor_running_supersession_policy
   }
 }
 
-fn retaining_superseding_policy() -> WitnessFloorConcurrencyPolicy {
-  WitnessFloorConcurrencyPolicy {
-    pending: RetainPendingQueue,
-    running: SupersedeRunningForEvent { event: "pull_request" }
+fn retaining_superseding_policy() -> gunbc.witness.witness_floor_workflow.WitnessFloorConcurrencyPolicy {
+  gunbc.witness.witness_floor_workflow.WitnessFloorConcurrencyPolicy {
+    pending: gunbc.witness.witness_floor_workflow.RetainPendingQueue,
+    running: gunbc.witness.witness_floor_workflow.SupersedeRunningForEvent { event: "pull_request" }
   }
 }
 
 test fn w_the_live_policy_emits_the_replacing_queue_regime() -> Bool {
-  queue_regime_name(spec: concurrency_of_policy(policy: witness_floor_concurrency_policy, group: "g")) == "queue-not-max"
+  queue_regime_name(spec: gunbc.witness.witness_floor_workflow.concurrency_of_policy(policy: gunbc.witness.witness_floor_workflow.witness_floor_concurrency_policy, group: "g")) == "queue-not-max"
 }
 
 test fn w_a_retaining_policy_emits_the_queue_max_regime() -> Bool {
-  queue_regime_name(spec: concurrency_of_policy(policy: retaining_policy(), group: "g")) == "queue-max"
+  queue_regime_name(spec: gunbc.witness.witness_floor_workflow.concurrency_of_policy(policy: retaining_policy(), group: "g")) == "queue-max"
 }
 
 test fn w_the_running_axis_crosses_into_the_queue_max_vocabulary() -> Bool {
-  let live = concurrency_of_policy(policy: witness_floor_concurrency_policy, group: "g")
-  let retaining = concurrency_of_policy(policy: retaining_policy(), group: "g")
+  let live = gunbc.witness.witness_floor_workflow.concurrency_of_policy(policy: gunbc.witness.witness_floor_workflow.witness_floor_concurrency_policy, group: "g")
+  let retaining = gunbc.witness.witness_floor_workflow.concurrency_of_policy(policy: retaining_policy(), group: "g")
   let live_holds = match live {
-    ConcurrencyMappingQueueNotMax { group: _, cancel_in_progress: c, explicit_single: _ } =>
+    extdeps.github.actions.ConcurrencyMappingQueueNotMax { group: _, cancel_in_progress: c, explicit_single: _ } =>
       match c {
         Present { value: v } =>
           match v {
-            CancelInProgressBool { value: b } => b == false
-            CancelInProgressExpression { expression: _ } => false
+            extdeps.github.actions.CancelInProgressBool { value: b } => b == false
+            extdeps.github.actions.CancelInProgressExpression { expression: _ } => false
           }
         none => false
       }
-    ConcurrencyMappingQueueMax { group: _, cancel_in_progress: _ } => false
-    ConcurrencyScalar { group: _ } => false
+    extdeps.github.actions.ConcurrencyMappingQueueMax { group: _, cancel_in_progress: _ } => false
+    extdeps.github.actions.ConcurrencyScalar { group: _ } => false
   }
   let retaining_holds = match retaining {
-    ConcurrencyMappingQueueMax { group: _, cancel_in_progress: c } =>
+    extdeps.github.actions.ConcurrencyMappingQueueMax { group: _, cancel_in_progress: c } =>
       match c {
         Present { value: v } =>
           match v {
-            QueueMaxCancelInProgressFalse => true
-            QueueMaxCancelInProgressExpression { expression: _ } => false
+            extdeps.github.actions.QueueMaxCancelInProgressFalse => true
+            extdeps.github.actions.QueueMaxCancelInProgressExpression { expression: _ } => false
           }
         none => false
       }
-    ConcurrencyMappingQueueNotMax { group: _, cancel_in_progress: _, explicit_single: _ } => false
-    ConcurrencyScalar { group: _ } => false
+    extdeps.github.actions.ConcurrencyMappingQueueNotMax { group: _, cancel_in_progress: _, explicit_single: _ } => false
+    extdeps.github.actions.ConcurrencyScalar { group: _ } => false
   }
-  let superseding = concurrency_of_policy(policy: retaining_superseding_policy(), group: "g")
+  let superseding = gunbc.witness.witness_floor_workflow.concurrency_of_policy(policy: retaining_superseding_policy(), group: "g")
   let superseding_holds = match superseding {
-    ConcurrencyMappingQueueMax { group: _, cancel_in_progress: c } =>
+    extdeps.github.actions.ConcurrencyMappingQueueMax { group: _, cancel_in_progress: c } =>
       match c {
         Present { value: v } =>
           match v {
-            QueueMaxCancelInProgressFalse => false
-            QueueMaxCancelInProgressExpression { expression: e } =>
+            extdeps.github.actions.QueueMaxCancelInProgressFalse => false
+            extdeps.github.actions.QueueMaxCancelInProgressExpression { expression: e } =>
               e == "${{ github.event_name == 'pull_request' }}"
           }
         none => false
       }
-    ConcurrencyMappingQueueNotMax { group: _, cancel_in_progress: _, explicit_single: _ } => false
-    ConcurrencyScalar { group: _ } => false
+    extdeps.github.actions.ConcurrencyMappingQueueNotMax { group: _, cancel_in_progress: _, explicit_single: _ } => false
+    extdeps.github.actions.ConcurrencyScalar { group: _ } => false
   }
   live_holds && retaining_holds && superseding_holds
 }
 
 
-fn two_host_fleet() -> List<HostIdentity> {
-  [operator_host_srv1, operator_host_srv2]
+fn two_host_fleet() -> std.types.List<product.host_identity.HostIdentity> {
+  [gunbc.fleet.fleet_host_identity.operator_host_dc8318, gunbc.fleet.fleet_host_identity.operator_host_c7e1f9]
 }
 
-fn safe_host(name: String) -> HostCompileCancellationStanding {
-  HostCancellationObserved {
-    host: name as HostIdentity,
-    realization: InvocationLocalCargo { jobs_per_slot: hardware_thread_count(count: 8) },
+fn safe_host(name: String) -> gunbc.compile_permit_scope.HostCompileCancellationStanding {
+  gunbc.compile_permit_scope.HostCancellationObserved {
+    host: name as product.host_identity.HostIdentity,
+    realization: gunbc.compile_permit_scope.InvocationLocalCargo { jobs_per_slot: std.measure.hardware_thread_count(count: 8) },
   }
 }
 
-fn observed_safe_fleet() -> FleetCompileCancellationStanding {
-  fleet_cancellation_standing(eligible_hosts: two_host_fleet(), observations: [
+fn observed_safe_fleet() -> gunbc.compile_permit_scope.FleetCompileCancellationStanding {
+  gunbc.compile_permit_scope.fleet_cancellation_standing(eligible_hosts: two_host_fleet(), observations: [
     safe_host(name: "srv1"),
     safe_host(name: "srv2"),
   ])
 }
 
 test fn w_running_cancel_four_cell_through_the_producer() -> Bool {
-  let unproven = running_supersession_for_fleet_standing(standing: producer_absent_standing(eligible_hosts: two_host_fleet()))
-  let safe = running_supersession_for_fleet_standing(standing: observed_safe_fleet())
+  let unproven = gunbc.witness.witness_floor_workflow.running_supersession_for_fleet_standing(standing: gunbc.compile_permit_scope.producer_absent_standing(eligible_hosts: two_host_fleet()))
+  let safe = gunbc.witness.witness_floor_workflow.running_supersession_for_fleet_standing(standing: observed_safe_fleet())
   let unproven_is_never = match unproven {
-    NeverSupersedeRunning => true
-    SupersedeRunningForEvent { event: _ } => false
+    gunbc.witness.witness_floor_workflow.NeverSupersedeRunning => true
+    gunbc.witness.witness_floor_workflow.SupersedeRunningForEvent { event: _ } => false
   }
   let safe_is_pr = match safe {
-    SupersedeRunningForEvent { event: e } => e == "pull_request"
-    NeverSupersedeRunning => false
+    gunbc.witness.witness_floor_workflow.SupersedeRunningForEvent { event: e } => e == "pull_request"
+    gunbc.witness.witness_floor_workflow.NeverSupersedeRunning => false
   }
-  let unproven_cancel = match cancel_in_progress_of_policy(policy: unproven) {
-    CancelInProgressBool { value: b } => b == false
-    CancelInProgressExpression { expression: _ } => false
+  let unproven_cancel = match gunbc.witness.witness_floor_workflow.cancel_in_progress_of_policy(policy: unproven) {
+    extdeps.github.actions.CancelInProgressBool { value: b } => b == false
+    extdeps.github.actions.CancelInProgressExpression { expression: _ } => false
   }
-  let safe_cancel = match cancel_in_progress_of_policy(policy: safe) {
-    CancelInProgressExpression { expression: e } => e == interpolate(expression: github_event_name_equals(event: "pull_request"))
-    CancelInProgressBool { value: _ } => false
+  let safe_cancel = match gunbc.witness.witness_floor_workflow.cancel_in_progress_of_policy(policy: safe) {
+    extdeps.github.actions.CancelInProgressExpression { expression: e } => e == extdeps.github.expressions.interpolate(expression: gunbc.witness.witness_floor_workflow.github_event_name_equals(event: "pull_request"))
+    extdeps.github.actions.CancelInProgressBool { value: _ } => false
   }
   unproven_is_never
     && safe_is_pr
-    && supersession_available_under(policy: unproven, event: "pull_request") == false
-    && supersession_available_under(policy: unproven, event: "merge_group") == false
-    && supersession_available_under(policy: safe, event: "pull_request") == true
-    && supersession_available_under(policy: safe, event: "push") == false
-    && supersession_available_under(policy: safe, event: "merge_group") == false
+    && gunbc.run_disposition.supersession_available_under(policy: unproven, event: "pull_request") == false
+    && gunbc.run_disposition.supersession_available_under(policy: unproven, event: "merge_group") == false
+    && gunbc.run_disposition.supersession_available_under(policy: safe, event: "pull_request") == true
+    && gunbc.run_disposition.supersession_available_under(policy: safe, event: "push") == false
+    && gunbc.run_disposition.supersession_available_under(policy: safe, event: "merge_group") == false
     && unproven_cancel
     && safe_cancel
 }
 
 test fn w_emitted_cancel_in_progress_is_the_live_unproven_projection() -> Bool {
-  match cancel_in_progress_of_policy(policy: witness_floor_running_supersession_policy) {
-    CancelInProgressBool { value: b } => b == false
-    CancelInProgressExpression { expression: _ } => false
+  match gunbc.witness.witness_floor_workflow.cancel_in_progress_of_policy(policy: gunbc.witness.witness_floor_workflow.witness_floor_running_supersession_policy) {
+    extdeps.github.actions.CancelInProgressBool { value: b } => b == false
+    extdeps.github.actions.CancelInProgressExpression { expression: _ } => false
   }
 }
 
 test fn w_an_unobserved_fleet_refuses_to_supersede_a_running_run() -> Bool {
-  match running_supersession_for_fleet_standing(
-    standing: fleet_cancellation_standing(eligible_hosts: two_host_fleet(), observations: []),
+  match gunbc.witness.witness_floor_workflow.running_supersession_for_fleet_standing(
+    standing: gunbc.compile_permit_scope.fleet_cancellation_standing(eligible_hosts: two_host_fleet(), observations: []),
   ) {
-    NeverSupersedeRunning => true
-    SupersedeRunningForEvent { event: _ } => false
+    gunbc.witness.witness_floor_workflow.NeverSupersedeRunning => true
+    gunbc.witness.witness_floor_workflow.SupersedeRunningForEvent { event: _ } => false
   }
 }
 
 test fn w_a_single_unobserved_host_holds_the_containment() -> Bool {
-  match running_supersession_for_fleet_standing(
-    standing: fleet_cancellation_standing(eligible_hosts: two_host_fleet(), observations: [
+  match gunbc.witness.witness_floor_workflow.running_supersession_for_fleet_standing(
+    standing: gunbc.compile_permit_scope.fleet_cancellation_standing(eligible_hosts: two_host_fleet(), observations: [
       safe_host(name: "srv1"),
-      HostCancellationUnobserved {
-        host: operator_host_srv2,
-        cause: "no active unit readback" as NonEmptyStr,
-      },
+      (gunbc.compile_permit_scope.HostCancellationUnobserved {
+        host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
+        cause: "no active unit readback" as std.types.NonEmptyStr,
+      }),
     ]),
   ) {
-    NeverSupersedeRunning => true
-    SupersedeRunningForEvent { event: _ } => false
+    gunbc.witness.witness_floor_workflow.NeverSupersedeRunning => true
+    gunbc.witness.witness_floor_workflow.SupersedeRunningForEvent { event: _ } => false
   }
 }
 
 test fn w_a_single_unreadable_host_holds_the_containment() -> Bool {
-  match running_supersession_for_fleet_standing(
-    standing: fleet_cancellation_standing(eligible_hosts: two_host_fleet(), observations: [
+  match gunbc.witness.witness_floor_workflow.running_supersession_for_fleet_standing(
+    standing: gunbc.compile_permit_scope.fleet_cancellation_standing(eligible_hosts: two_host_fleet(), observations: [
       safe_host(name: "srv1"),
-      HostCancellationUnreadable {
-        host: operator_host_srv2,
-        cause: "systemctl show returned no Environment property" as NonEmptyStr,
-      },
+      (gunbc.compile_permit_scope.HostCancellationUnreadable {
+        host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
+        cause: "systemctl show returned no Environment property" as std.types.NonEmptyStr,
+      }),
     ]),
   ) {
-    NeverSupersedeRunning => true
-    SupersedeRunningForEvent { event: _ } => false
+    gunbc.witness.witness_floor_workflow.NeverSupersedeRunning => true
+    gunbc.witness.witness_floor_workflow.SupersedeRunningForEvent { event: _ } => false
   }
 }
 
 test fn w_a_fully_observed_safe_fleet_restores_supersession() -> Bool {
-  match running_supersession_for_fleet_standing(
-    standing: fleet_cancellation_standing(eligible_hosts: two_host_fleet(), observations: [
+  match gunbc.witness.witness_floor_workflow.running_supersession_for_fleet_standing(
+    standing: gunbc.compile_permit_scope.fleet_cancellation_standing(eligible_hosts: two_host_fleet(), observations: [
       safe_host(name: "srv1"),
       safe_host(name: "srv2"),
     ]),
   ) {
-    NeverSupersedeRunning => false
-    SupersedeRunningForEvent { event: e } => e == "pull_request"
+    gunbc.witness.witness_floor_workflow.NeverSupersedeRunning => false
+    gunbc.witness.witness_floor_workflow.SupersedeRunningForEvent { event: e } => e == "pull_request"
   }
 }
 
 test fn w_the_live_fleet_standing_still_refuses_running_supersession() -> Bool {
-  match running_supersession_for_fleet_standing(standing: fleet_compile_cancellation_standing) {
-    NeverSupersedeRunning => true
-    SupersedeRunningForEvent { event: _ } => false
+  match gunbc.witness.witness_floor_workflow.running_supersession_for_fleet_standing(standing: gunbc.compile_permit_scope.fleet_compile_cancellation_standing) {
+    gunbc.witness.witness_floor_workflow.NeverSupersedeRunning => true
+    gunbc.witness.witness_floor_workflow.SupersedeRunningForEvent { event: _ } => false
   }
 }
 
 
 test fn w_a_partially_observed_fleet_is_not_safe() -> Bool {
-  match running_supersession_for_fleet_standing(
-    standing: fleet_cancellation_standing(
+  match gunbc.witness.witness_floor_workflow.running_supersession_for_fleet_standing(
+    standing: gunbc.compile_permit_scope.fleet_cancellation_standing(
       eligible_hosts: two_host_fleet(),
       observations: [safe_host(name: "srv1")],
     ),
   ) {
-    NeverSupersedeRunning => true
-    SupersedeRunningForEvent { event: _ } => false
+    gunbc.witness.witness_floor_workflow.NeverSupersedeRunning => true
+    gunbc.witness.witness_floor_workflow.SupersedeRunningForEvent { event: _ } => false
   }
 }
 
 test fn w_an_observation_outside_the_roster_does_not_complete_it() -> Bool {
-  match running_supersession_for_fleet_standing(
-    standing: fleet_cancellation_standing(
+  match gunbc.witness.witness_floor_workflow.running_supersession_for_fleet_standing(
+    standing: gunbc.compile_permit_scope.fleet_cancellation_standing(
       eligible_hosts: two_host_fleet(),
       observations: [safe_host(name: "srv1"), safe_host(name: "srv9")],
     ),
   ) {
-    NeverSupersedeRunning => true
-    SupersedeRunningForEvent { event: _ } => false
+    gunbc.witness.witness_floor_workflow.NeverSupersedeRunning => true
+    gunbc.witness.witness_floor_workflow.SupersedeRunningForEvent { event: _ } => false
   }
 }
 
 
-fn reclaiming_fleet_acc() -> FleetCancellationFoldAcc {
-  accumulate_observed_disposition(
-    acc: accumulate_observed_disposition(
-      acc: FleetCancellationFoldAcc { unsafe_hosts: [], unobserved_hosts: [], safe_hosts: [] },
-      host: operator_host_srv1,
-      disposition: CapacityPreservedByServerReclamation,
+fn reclaiming_fleet_acc() -> gunbc.compile_permit_scope.FleetCancellationFoldAcc {
+  gunbc.compile_permit_scope.accumulate_observed_disposition(
+    acc: gunbc.compile_permit_scope.accumulate_observed_disposition(
+      acc: gunbc.compile_permit_scope.FleetCancellationFoldAcc { unsafe_hosts: [], unobserved_hosts: [], safe_hosts: [] },
+      host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
+      disposition: gunbc.compile_permit_scope.CapacityPreservedByServerReclamation,
     ),
-    host: operator_host_srv2,
-    disposition: CapacityPreservedByServerReclamation,
+    host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
+    disposition: gunbc.compile_permit_scope.CapacityPreservedByServerReclamation,
   )
 }
 
 test fn w_a_server_reclaiming_fleet_restores_supersession() -> Bool {
-  match running_supersession_for_fleet_standing(
-    standing: finalize_fleet_standing(acc: reclaiming_fleet_acc(), eligible_hosts: two_host_fleet()),
+  match gunbc.witness.witness_floor_workflow.running_supersession_for_fleet_standing(
+    standing: gunbc.compile_permit_scope.finalize_fleet_standing(acc: reclaiming_fleet_acc(), eligible_hosts: two_host_fleet()),
   ) {
-    NeverSupersedeRunning => false
-    SupersedeRunningForEvent { event: e } => e == "pull_request"
+    gunbc.witness.witness_floor_workflow.NeverSupersedeRunning => false
+    gunbc.witness.witness_floor_workflow.SupersedeRunningForEvent { event: e } => e == "pull_request"
   }
 }
 
 test fn w_one_losing_host_among_reclaiming_hosts_holds_the_containment() -> Bool {
-  match running_supersession_for_fleet_standing(
-    standing: finalize_fleet_standing(
-      acc: accumulate_observed_disposition(
-        acc: accumulate_observed_disposition(
-          acc: FleetCancellationFoldAcc { unsafe_hosts: [], unobserved_hosts: [], safe_hosts: [] },
-          host: operator_host_srv1,
-          disposition: CapacityPreservedByServerReclamation,
+  match gunbc.witness.witness_floor_workflow.running_supersession_for_fleet_standing(
+    standing: gunbc.compile_permit_scope.finalize_fleet_standing(
+      acc: gunbc.compile_permit_scope.accumulate_observed_disposition(
+        acc: gunbc.compile_permit_scope.accumulate_observed_disposition(
+          acc: (gunbc.compile_permit_scope.FleetCancellationFoldAcc { unsafe_hosts: [], unobserved_hosts: [], safe_hosts: [] }),
+          host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
+          disposition: gunbc.compile_permit_scope.CapacityPreservedByServerReclamation,
         ),
-        host: operator_host_srv2,
-        disposition: CapacityLostUntilPoolRestart,
+        host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
+        disposition: gunbc.compile_permit_scope.CapacityLostUntilPoolRestart,
       ),
       eligible_hosts: two_host_fleet(),
     ),
   ) {
-    NeverSupersedeRunning => true
-    SupersedeRunningForEvent { event: _ } => false
+    gunbc.witness.witness_floor_workflow.NeverSupersedeRunning => true
+    gunbc.witness.witness_floor_workflow.SupersedeRunningForEvent { event: _ } => false
   }
 }

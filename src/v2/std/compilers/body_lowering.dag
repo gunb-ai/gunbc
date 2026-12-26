@@ -1,344 +1,291 @@
 module v2.std.compilers.body_lowering
 
-import std.types { List }
-import v2.std.compilers.lowered_shape { LoweredShape }
-import v2.std.type_binder { edge_is_cast_target, type_annotation_edge }
-import std.algebra { Cons, Empty, FreeMonoid, list_append, list_snoc_item, contains, fold_list, list_at_optional, count_roster_signature }
 
-import v2.std.diagnostic {
-  Accepted,
-  Diagnostic,
-  NonEmptyDiagnostics,
-  diagnostics_singleton,
-  Rejected,
-  ExternalContractUnknown,
-  Outcome,
-  Unavailable,
-  node_locus,
-  outcome_accepted,
-  outcome_rejected
-}
-import v2.std.integer { Int }
-import std.optional { Optional, Absent, Present }
-import v2.std.node {
-  Bind,
-  Branch,
-  ComputationNode,
-  Conj,
-  Disj,
-  Edge,
-  Instantiation,
-  Loop,
-  Match,
-  Atom,
-  Arrow,
-  Authored,
-  Node,
-  Positional,
-  StructuralLabel,
-  Symbol,
-  Transform,
-  Value,
-  TypeNode,
-  positional_prefix_then_labeled_conform,
-  is_empty_conj_root,
-  node_synthetic,
-  symbol_eq,
-  LoopBoundEdge,
-  core_edge_label,
-  MatchArmBodyEdge,
-  MatchArmPatternEdge,
-  edge_is_core,
-  NotADeclaration
-}
-import v2.std.compilers.sugar { sugar_sequence_pair_optional }
-import v2.std.list_introduction { list_introduction_elements_optional }
-import v2.std.node_query { NamedChildAmbiguous, NamedChildFound, NamedChildMissing, named_child_lookup }
 
-fn body_lowering_diagnostic(reason: Symbol, n: Node) -> Diagnostic {
-  Diagnostic {
+fn body_lowering_diagnostic(reason: v2.std.node.Symbol, n: v2.std.node.Node) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: reason,
-    at: node_locus(node: n),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.node_locus(node: n),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 
-fn lower_binary_infix(left: Node, operator: Node, right: Node) -> Node {
-  node_synthetic(
-    kind: ComputationNode { behavior: Transform },
+fn lower_binary_infix(left: v2.std.node.Node, operator: v2.std.node.Node, right: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Transform },
     children: [
-      Edge { label: Positional, target: operator, declaration: NotADeclaration },
-      Edge { label: Positional, target: left, declaration: NotADeclaration },
-      Edge { label: Positional, target: right, declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: operator, declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: left, declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: right, declaration: v2.std.node.NotADeclaration }
     ]
   )
 }
 
-fn lower_unary_prefix(operator: Node, operand: Node) -> Node {
-  node_synthetic(
-    kind: ComputationNode { behavior: Transform },
+fn lower_unary_prefix(operator: v2.std.node.Node, operand: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Transform },
     children: [
-      Edge { label: Positional, target: operator, declaration: NotADeclaration },
-      Edge { label: Positional, target: operand, declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: operator, declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: operand, declaration: v2.std.node.NotADeclaration }
     ]
   )
 }
 
-fn lower_branch(condition: Node, then_arm: Node, else_arm: Node) -> Node {
-  node_synthetic(
-    kind: ComputationNode { behavior: Branch },
+fn lower_branch(condition: v2.std.node.Node, then_arm: v2.std.node.Node, else_arm: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Branch },
     children: [
-      Edge { label: Positional, target: condition, declaration: NotADeclaration },
-      Edge { label: Positional, target: then_arm, declaration: NotADeclaration },
-      Edge { label: Positional, target: else_arm, declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: condition, declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: then_arm, declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: else_arm, declaration: v2.std.node.NotADeclaration }
     ]
   )
 }
 
-fn lower_branch_else_less(condition: Node, then_arm: Node) -> Node {
-  node_synthetic(
-    kind: ComputationNode { behavior: Branch },
+fn lower_branch_else_less(condition: v2.std.node.Node, then_arm: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Branch },
     children: [
-      Edge { label: Positional, target: condition, declaration: NotADeclaration },
-      Edge { label: Positional, target: then_arm, declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: condition, declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: then_arm, declaration: v2.std.node.NotADeclaration }
     ]
   )
 }
 
-fn lower_bind_statement(value: Node, body_binding: Node) -> Node {
-  node_synthetic(
-    kind: ComputationNode { behavior: Bind },
+fn lower_bind_statement(value: v2.std.node.Node, body_binding: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Bind },
     children: [
-      Edge { label: Positional, target: value, declaration: NotADeclaration },
-      Edge { label: Positional, target: body_binding, declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: value, declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: body_binding, declaration: v2.std.node.NotADeclaration }
     ]
   )
 }
 
-fn lower_loop(value: Node, bound: Node) -> Node {
-  node_synthetic(
-    kind: ComputationNode { behavior: Loop },
+fn lower_loop(value: v2.std.node.Node, bound: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Loop },
     children: [
-      Edge { label: Positional, target: value, declaration: NotADeclaration },
-      Edge { label: core_edge_label(marker: LoopBoundEdge), target: bound, declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: value, declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.core_edge_label(marker: v2.std.node.LoopBoundEdge), target: bound, declaration: v2.std.node.NotADeclaration }
     ]
   )
 }
 
-fn lower_bind(key_binding: Node, value: Node, body_binding: Node) -> Node {
-  node_synthetic(
-    kind: ComputationNode { behavior: Bind },
+fn lower_bind(key_binding: v2.std.node.Node, value: v2.std.node.Node, body_binding: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Bind },
     children: [
-      Edge { label: Positional, target: key_binding, declaration: NotADeclaration },
-      Edge { label: Positional, target: value, declaration: NotADeclaration },
-      Edge { label: Positional, target: body_binding, declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: key_binding, declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: value, declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: body_binding, declaration: v2.std.node.NotADeclaration }
     ]
   )
 }
 
-fn lower_bind_annotated(key_binding: Node, value: Node, body_binding: Node, annotation: Node) -> Node {
-  node_synthetic(
-    kind: ComputationNode { behavior: Bind },
+fn lower_bind_annotated(key_binding: v2.std.node.Node, value: v2.std.node.Node, body_binding: v2.std.node.Node, annotation: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Bind },
     children: [
-      Edge { label: Positional, target: key_binding, declaration: NotADeclaration },
-      Edge { label: Positional, target: value, declaration: NotADeclaration },
-      Edge { label: Positional, target: body_binding, declaration: NotADeclaration },
-      type_annotation_edge(annotation: annotation)
+      v2.std.node.Edge { label: v2.std.node.Positional, target: key_binding, declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: value, declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: body_binding, declaration: v2.std.node.NotADeclaration },
+      v2.std.type_binder.type_annotation_edge(annotation: annotation)
     ]
   )
 }
 
-fn lower_match(scrutinee: Node, arms: List<Node>) -> Node {
-  node_synthetic(
-    kind: ComputationNode { behavior: Match },
-    children: list_append(
-      left: [Edge { label: Positional, target: scrutinee, declaration: NotADeclaration }],
-      right: fold(arms, init: Empty, f: fn(acc, arm) {
-        list_snoc_item(xs: acc, item: Edge { label: Positional, target: arm, declaration: NotADeclaration })
+fn lower_match(scrutinee: v2.std.node.Node, arms: std.types.List<v2.std.node.Node>) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Match },
+    children: std.algebra.list_append(
+      left: [v2.std.node.Edge { label: v2.std.node.Positional, target: scrutinee, declaration: v2.std.node.NotADeclaration }],
+      right: fold(arms, init: std.algebra.Empty, f: fn(acc, arm) {
+        std.algebra.list_snoc_item(xs: acc, item: v2.std.node.Edge { label: v2.std.node.Positional, target: arm, declaration: v2.std.node.NotADeclaration })
       })
     )
   )
 }
 
-fn lower_block_body_atoms(atoms: List<Node>, witness: Node) -> Outcome<Node> {
-  match list_at_optional(xs: atoms, index: 0) {
-    Present { value: left } =>
-      match list_at_optional(xs: atoms, index: 1) {
-        Present { value: operator } =>
-          match list_at_optional(xs: atoms, index: 2) {
-            Present { value: right } =>
+fn lower_block_body_atoms(atoms: std.types.List<v2.std.node.Node>, witness: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  match std.algebra.list_at_optional(xs: atoms, index: 0) {
+    std.optional.Present { value: left } =>
+      match std.algebra.list_at_optional(xs: atoms, index: 1) {
+        std.optional.Present { value: operator } =>
+          match std.algebra.list_at_optional(xs: atoms, index: 2) {
+            std.optional.Present { value: right } =>
               if count(atoms) == 3 {
-                outcome_accepted(value: lower_binary_infix(left: left, operator: operator, right: right))
+                v2.std.diagnostic.outcome_accepted(value: lower_binary_infix(left: left, operator: operator, right: right))
               } else {
-                outcome_rejected(
+                v2.std.diagnostic.outcome_rejected(
                   d: body_lowering_diagnostic(reason: ^body_lowering_reason_unsupported_form, n: witness)
                 )
               }
-            Absent =>
-              outcome_rejected(
+            std.optional.Absent =>
+              v2.std.diagnostic.outcome_rejected(
                 d: body_lowering_diagnostic(reason: ^body_lowering_reason_unsupported_form, n: witness)
               )
           }
-        Absent =>
-          outcome_rejected(
+        std.optional.Absent =>
+          v2.std.diagnostic.outcome_rejected(
             d: body_lowering_diagnostic(reason: ^body_lowering_reason_unsupported_form, n: witness)
           )
       }
-    Absent =>
-      outcome_rejected(
+    std.optional.Absent =>
+      v2.std.diagnostic.outcome_rejected(
         d: body_lowering_diagnostic(reason: ^body_lowering_reason_unsupported_form, n: witness)
       )
   }
 }
 
 type MatchArmView {
-  arm: Node
-  pattern: Node
-  body: Node
+  arm: v2.std.node.Node
+  pattern: v2.std.node.Node
+  body: v2.std.node.Node
 }
 
 type MatchView {
-  site: Node
-  scrutinee: Node
-  arms: List<MatchArmView>
+  site: v2.std.node.Node
+  scrutinee: v2.std.node.Node
+  arms: std.types.List<MatchArmView>
 }
 
 type BindView {
-  site: Node
-  key: Node
-  key_identity: Symbol
-  value: Node
-  body: Node
+  site: v2.std.node.Node
+  key: v2.std.node.Node
+  key_identity: v2.std.node.Symbol
+  value: v2.std.node.Node
+  body: v2.std.node.Node
 }
 
 type BranchView {
-  site: Node
-  condition: Node
-  then_arm: Node
-  else_arm: Node
+  site: v2.std.node.Node
+  condition: v2.std.node.Node
+  then_arm: v2.std.node.Node
+  else_arm: v2.std.node.Node
 }
 
-fn view_refusal<T>(reason: Symbol, at: Node) -> Outcome<T> {
-  outcome_rejected(d: body_lowering_diagnostic(reason: reason, n: at))
+fn view_refusal<T>(reason: v2.std.node.Symbol, at: v2.std.node.Node) -> v2.std.diagnostic.Outcome<T> {
+  v2.std.diagnostic.outcome_rejected(d: body_lowering_diagnostic(reason: reason, n: at))
 }
 
 
-fn view_whole_positional_children(site: Node) -> Outcome<List<Node>> {
-  fold(site.children, init: outcome_accepted(value: Empty), f: fn(acc, e) {
+fn view_whole_positional_children(site: v2.std.node.Node) -> v2.std.diagnostic.Outcome<std.types.List<v2.std.node.Node>> {
+  fold(site.children, init: v2.std.diagnostic.outcome_accepted(value: std.algebra.Empty), f: fn(acc, e) {
     match acc {
-      Rejected { diagnostics: r } => Rejected { diagnostics: r }
-      Accepted { value: xs, diagnostics: _ } =>
+      v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+      v2.std.diagnostic.Accepted { value: xs, diagnostics: _ } =>
         match e.label {
-          Authored { name: _ } => view_refusal(reason: ^body_view_unexpected_named_edge, at: site)
-          StructuralLabel { label: _ } => view_refusal(reason: ^body_view_unexpected_named_edge, at: site)
-          Positional =>
+          v2.std.node.Authored { name: _ } => view_refusal(reason: ^body_view_unexpected_named_edge, at: site)
+          v2.std.node.StructuralLabel { label: _ } => view_refusal(reason: ^body_view_unexpected_named_edge, at: site)
+          v2.std.node.Positional =>
             match operand_slot_of(n: e.target) {
               ResidueOperand { node: r } => view_refusal(reason: ^body_view_operand_residue, at: r)
-              WholeOperand { node: t } => outcome_accepted(value: list_snoc_item(xs: xs, item: t))
+              WholeOperand { node: t } => v2.std.diagnostic.outcome_accepted(value: std.algebra.list_snoc_item(xs: xs, item: t))
             }
         }
     }
   })
 }
 
-fn view_atom_identity_optional(n: Node) -> Optional<Symbol> {
+fn view_atom_identity_optional(n: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Symbol> {
   match n.kind {
-    TypeNode { connective: Atom { identity: id } } =>
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } } =>
       match n.children {
-        Empty => Present { value: id }
-        Cons { head: _, tail: _ } => Absent
+        std.algebra.Empty => std.optional.Present { value: id }
+        std.algebra.Cons { head: _, tail: _ } => std.optional.Absent
       }
-    TypeNode { connective: Conj } => Absent
-    TypeNode { connective: Disj } => Absent
-    TypeNode { connective: Arrow } => Absent
-    TypeNode { connective: Instantiation } => Absent
-    ComputationNode { behavior: _ } => Absent
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } => std.optional.Absent
+    v2.std.node.TypeNode { connective: v2.std.node.Disj } => std.optional.Absent
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } => std.optional.Absent
+    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => std.optional.Absent
+    v2.std.node.ComputationNode { behavior: _ } => std.optional.Absent
   }
 }
 
 
 type ApplicationHead
-  = AtomHead { identity: Symbol }
+  = AtomHead { identity: v2.std.node.Symbol }
   | ArrowHead
 
 type ApplicationView {
-  head: Node
+  head: v2.std.node.Node
   head_identity: ApplicationHead
-  operands: List<Node>
+  operands: std.types.List<v2.std.node.Node>
 }
 
 type ApplicationRead
   = NotApplication
   | Application { view: ApplicationView }
-  | ApplicationRefused { diagnostics: NonEmptyDiagnostics }
+  | ApplicationRefused { diagnostics: v2.std.diagnostic.NonEmptyDiagnostics }
 
-fn application_head_optional(n: Node) -> Optional<ApplicationHead> {
+fn application_head_optional(n: v2.std.node.Node) -> std.optional.Optional<ApplicationHead> {
   match n.kind {
-    TypeNode { connective: Arrow } => Present { value: ArrowHead }
-    TypeNode { connective: Atom { identity: _ } } => application_head_optional_otherwise(n: n)
-    TypeNode { connective: Conj } => application_head_optional_otherwise(n: n)
-    TypeNode { connective: Disj } => application_head_optional_otherwise(n: n)
-    TypeNode { connective: Instantiation } => application_head_optional_otherwise(n: n)
-    ComputationNode { behavior: _ } => application_head_optional_otherwise(n: n)
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } => std.optional.Present { value: ArrowHead }
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } => application_head_optional_otherwise(n: n)
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } => application_head_optional_otherwise(n: n)
+    v2.std.node.TypeNode { connective: v2.std.node.Disj } => application_head_optional_otherwise(n: n)
+    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => application_head_optional_otherwise(n: n)
+    v2.std.node.ComputationNode { behavior: _ } => application_head_optional_otherwise(n: n)
   }
 }
 
-fn application_head_optional_otherwise(n: Node) -> Optional<ApplicationHead> {
+fn application_head_optional_otherwise(n: v2.std.node.Node) -> std.optional.Optional<ApplicationHead> {
   match view_atom_identity_optional(n: n) {
-    Present { value: id } => Present { value: AtomHead { identity: id } }
-    Absent => Absent
+    std.optional.Present { value: id } => std.optional.Present { value: AtomHead { identity: id } }
+    std.optional.Absent => std.optional.Absent
   }
 }
 
-fn application_refused(reason: Symbol, at: Node) -> ApplicationRead {
-  ApplicationRefused { diagnostics: diagnostics_singleton(d: body_lowering_diagnostic(reason: reason, n: at)) }
+fn application_refused(reason: v2.std.node.Symbol, at: v2.std.node.Node) -> ApplicationRead {
+  ApplicationRefused { diagnostics: v2.std.diagnostic.diagnostics_singleton(d: body_lowering_diagnostic(reason: reason, n: at)) }
 }
 
 type OperandSlot
-  = WholeOperand { node: Node }
-  | ResidueOperand { node: Node }
+  = WholeOperand { node: v2.std.node.Node }
+  | ResidueOperand { node: v2.std.node.Node }
 
 type ApplicationSlots {
-  head: Node
+  head: v2.std.node.Node
   head_identity: ApplicationHead
-  operands: List<OperandSlot>
+  operands: std.types.List<OperandSlot>
 }
 
 type ApplicationSlotsRead
   = NotApplicationSlots
   | ApplicationSlotsFound { slots: ApplicationSlots }
-  | ApplicationSlotsRefused { diagnostics: NonEmptyDiagnostics }
+  | ApplicationSlotsRefused { diagnostics: v2.std.diagnostic.NonEmptyDiagnostics }
 
-fn application_positional_targets(site: Node) -> Outcome<List<Node>> {
-  if !positional_prefix_then_labeled_conform(children: site.children) {
+fn application_positional_targets(site: v2.std.node.Node) -> v2.std.diagnostic.Outcome<std.types.List<v2.std.node.Node>> {
+  if !v2.std.node.positional_prefix_then_labeled_conform(children: site.children) {
     view_refusal(reason: ^body_view_unexpected_named_edge, at: site)
   } else {
-    match list_at_optional(xs: site.children, index: 0) {
-      Absent => outcome_accepted(value: Empty)
-      Present { value: first } =>
+    match std.algebra.list_at_optional(xs: site.children, index: 0) {
+      std.optional.Absent => v2.std.diagnostic.outcome_accepted(value: std.algebra.Empty)
+      std.optional.Present { value: first } =>
         match first.label {
-          Authored { name: _ } => view_refusal(reason: ^body_view_unexpected_named_edge, at: site)
-          StructuralLabel { label: _ } => view_refusal(reason: ^body_view_unexpected_named_edge, at: site)
-          Positional =>
-            outcome_accepted(value: fold(site.children, init: Empty, f: fn(acc, e) {
-              if edge_is_cast_target(e: e) { acc } else { list_snoc_item(xs: acc, item: e.target) }
+          v2.std.node.Authored { name: _ } => view_refusal(reason: ^body_view_unexpected_named_edge, at: site)
+          v2.std.node.StructuralLabel { label: _ } => view_refusal(reason: ^body_view_unexpected_named_edge, at: site)
+          v2.std.node.Positional =>
+            v2.std.diagnostic.outcome_accepted(value: fold(site.children, init: std.algebra.Empty, f: fn(acc, e) {
+              if v2.std.type_binder.edge_is_cast_target(e: e) { acc } else { std.algebra.list_snoc_item(xs: acc, item: e.target) }
             }))
         }
     }
   }
 }
 
-fn operand_slot_of(n: Node) -> OperandSlot {
-  if is_empty_conj_root(n: n) {
+fn operand_slot_of(n: v2.std.node.Node) -> OperandSlot {
+  if v2.std.node.is_empty_conj_root(n: n) {
     ResidueOperand { node: n }
   } else {
-    match sugar_sequence_pair_optional(node: n) {
-      Present { value: _ } => ResidueOperand { node: n }
-      Absent =>
-        match named_child_lookup(root: n, name: ^grammar_production_captured_node_projection) {
-          NamedChildFound { target: _ } => ResidueOperand { node: n }
-          NamedChildAmbiguous => ResidueOperand { node: n }
-          NamedChildMissing => WholeOperand { node: n }
+    match v2.std.compilers.sugar.sugar_sequence_pair_optional(node: n) {
+      std.optional.Present { value: _ } => ResidueOperand { node: n }
+      std.optional.Absent =>
+        match v2.std.node_query.named_child_lookup(root: n, name: ^grammar_production_captured_node_projection) {
+          v2.std.node_query.NamedChildFound { target: _ } => ResidueOperand { node: n }
+          v2.std.node_query.NamedChildAmbiguous => ResidueOperand { node: n }
+          v2.std.node_query.NamedChildMissing => WholeOperand { node: n }
         }
     }
   }
@@ -346,38 +293,38 @@ fn operand_slot_of(n: Node) -> OperandSlot {
 
 type ApplicationHeadRead
   = NotApplicationHead
-  | ApplicationHeadFound { head: Node, head_identity: ApplicationHead, operands: List<Node> }
-  | ApplicationHeadRefused { diagnostics: NonEmptyDiagnostics }
+  | ApplicationHeadFound { head: v2.std.node.Node, head_identity: ApplicationHead, operands: std.types.List<v2.std.node.Node> }
+  | ApplicationHeadRefused { diagnostics: v2.std.diagnostic.NonEmptyDiagnostics }
 
-fn application_head_refused(reason: Symbol, at: Node) -> ApplicationHeadRead {
-  ApplicationHeadRefused { diagnostics: diagnostics_singleton(d: body_lowering_diagnostic(reason: reason, n: at)) }
+fn application_head_refused(reason: v2.std.node.Symbol, at: v2.std.node.Node) -> ApplicationHeadRead {
+  ApplicationHeadRefused { diagnostics: v2.std.diagnostic.diagnostics_singleton(d: body_lowering_diagnostic(reason: reason, n: at)) }
 }
 
-fn application_head_read(site: Node) -> ApplicationHeadRead {
-  match list_introduction_elements_optional(node: site) {
-    Present { value: _ } => NotApplicationHead
-    Absent => application_head_read_transform(site: site)
+fn application_head_read(site: v2.std.node.Node) -> ApplicationHeadRead {
+  match v2.std.list_introduction.list_introduction_elements_optional(node: site) {
+    std.optional.Present { value: _ } => NotApplicationHead
+    std.optional.Absent => application_head_read_transform(site: site)
   }
 }
 
-fn application_head_read_transform(site: Node) -> ApplicationHeadRead {
+fn application_head_read_transform(site: v2.std.node.Node) -> ApplicationHeadRead {
   match site.kind {
-    ComputationNode { behavior: Transform } =>
+    v2.std.node.ComputationNode { behavior: v2.std.node.Transform } =>
       match application_positional_targets(site: site) {
-        Rejected { diagnostics: r } => ApplicationHeadRefused { diagnostics: r }
-        Accepted { value: children, diagnostics: _ } =>
+        v2.std.diagnostic.Rejected { diagnostics: r } => ApplicationHeadRefused { diagnostics: r }
+        v2.std.diagnostic.Accepted { value: children, diagnostics: _ } =>
           match children {
-            Empty => application_head_refused(reason: ^body_view_transform_head_absent, at: site)
-            Cons { head: head, tail: rest } =>
+            std.algebra.Empty => application_head_refused(reason: ^body_view_transform_head_absent, at: site)
+            std.algebra.Cons { head: head, tail: rest } =>
               match application_head_optional(n: head) {
-                Present { value: AtomHead { identity: id } } =>
+                std.optional.Present { value: AtomHead { identity: id } } =>
                   ApplicationHeadFound { head: head, head_identity: AtomHead { identity: id }, operands: rest }
-                Present { value: ArrowHead } =>
+                std.optional.Present { value: ArrowHead } =>
                   match operand_slot_of(n: head) {
                     ResidueOperand { node: _ } => application_head_refused(reason: ^body_view_operand_residue, at: head)
                     WholeOperand { node: _ } => ApplicationHeadFound { head: head, head_identity: ArrowHead, operands: rest }
                   }
-                Absent =>
+                std.optional.Absent =>
                   match operand_slot_of(n: head) {
                     ResidueOperand { node: _ } => application_head_refused(reason: ^body_view_operand_residue, at: head)
                     WholeOperand { node: _ } => application_head_refused(reason: ^body_view_transform_head_not_callee, at: head)
@@ -385,16 +332,16 @@ fn application_head_read_transform(site: Node) -> ApplicationHeadRead {
               }
           }
       }
-    TypeNode { connective: _ } => NotApplicationHead
-    ComputationNode { behavior: Value } => NotApplicationHead
-    ComputationNode { behavior: Branch } => NotApplicationHead
-    ComputationNode { behavior: Loop } => NotApplicationHead
-    ComputationNode { behavior: Bind } => NotApplicationHead
-    ComputationNode { behavior: Match } => NotApplicationHead
+    v2.std.node.TypeNode { connective: _ } => NotApplicationHead
+    v2.std.node.ComputationNode { behavior: v2.std.node.Value } => NotApplicationHead
+    v2.std.node.ComputationNode { behavior: v2.std.node.Branch } => NotApplicationHead
+    v2.std.node.ComputationNode { behavior: v2.std.node.Loop } => NotApplicationHead
+    v2.std.node.ComputationNode { behavior: v2.std.node.Bind } => NotApplicationHead
+    v2.std.node.ComputationNode { behavior: v2.std.node.Match } => NotApplicationHead
   }
 }
 
-fn application_slots(site: Node) -> ApplicationSlotsRead {
+fn application_slots(site: v2.std.node.Node) -> ApplicationSlotsRead {
   match application_head_read(site: site) {
     NotApplicationHead => NotApplicationSlots
     ApplicationHeadRefused { diagnostics: d } => ApplicationSlotsRefused { diagnostics: d }
@@ -403,71 +350,71 @@ fn application_slots(site: Node) -> ApplicationSlotsRead {
         slots: ApplicationSlots {
           head: head,
           head_identity: identity,
-          operands: fold(rest, init: Empty, f: fn(xs, n) { list_snoc_item(xs: xs, item: operand_slot_of(n: n)) })
+          operands: fold(rest, init: std.algebra.Empty, f: fn(xs, n) { std.algebra.list_snoc_item(xs: xs, item: operand_slot_of(n: n)) })
         }
       }
   }
 }
 
-fn application_read(site: Node) -> ApplicationRead {
+fn application_read(site: v2.std.node.Node) -> ApplicationRead {
   match application_slots(site: site) {
     NotApplicationSlots => NotApplication
     ApplicationSlotsRefused { diagnostics: d } => ApplicationRefused { diagnostics: d }
     ApplicationSlotsFound { slots: sl } =>
-      match fold(sl.operands, init: outcome_accepted(value: Empty), f: fn(acc, slot) {
+      match fold(sl.operands, init: v2.std.diagnostic.outcome_accepted(value: std.algebra.Empty), f: fn(acc, slot) {
         match acc {
-          Rejected { diagnostics: r } => Rejected { diagnostics: r }
-          Accepted { value: xs, diagnostics: _ } =>
+          v2.std.diagnostic.Rejected { diagnostics: r } => (v2.std.diagnostic.Rejected { diagnostics: r })
+          v2.std.diagnostic.Accepted { value: xs, diagnostics: _ } =>
             match slot {
-              WholeOperand { node: n } => outcome_accepted(value: list_snoc_item(xs: xs, item: n))
+              WholeOperand { node: n } => v2.std.diagnostic.outcome_accepted(value: std.algebra.list_snoc_item(xs: xs, item: n))
               ResidueOperand { node: n } => view_refusal(reason: ^body_view_operand_residue, at: n)
             }
         }
       }) {
-        Rejected { diagnostics: r } => ApplicationRefused { diagnostics: r }
-        Accepted { value: operands, diagnostics: _ } =>
+        v2.std.diagnostic.Rejected { diagnostics: r } => ApplicationRefused { diagnostics: r }
+        v2.std.diagnostic.Accepted { value: operands, diagnostics: _ } =>
           Application { view: ApplicationView { head: sl.head, head_identity: sl.head_identity, operands: operands } }
       }
   }
 }
 
 type CallView {
-  site: Node
-  callee: Node
+  site: v2.std.node.Node
+  callee: v2.std.node.Node
   callee_identity: ApplicationHead
-  arguments: List<Node>
+  arguments: std.types.List<v2.std.node.Node>
 }
 
 type CallRead
   = NotCall
   | Call { view: CallView }
-  | CallRefused { diagnostics: NonEmptyDiagnostics }
+  | CallRefused { diagnostics: v2.std.diagnostic.NonEmptyDiagnostics }
 
 type OperatorView {
-  site: Node
-  operator: Symbol
-  operands: List<Node>
+  site: v2.std.node.Node
+  operator: v2.std.node.Symbol
+  operands: std.types.List<v2.std.node.Node>
 }
 
 type OperatorRead
   = NotOperator
   | Operator { view: OperatorView }
-  | OperatorRefused { diagnostics: NonEmptyDiagnostics }
+  | OperatorRefused { diagnostics: v2.std.diagnostic.NonEmptyDiagnostics }
 
-fn call_read(site: Node, operators: List<Symbol>) -> CallRead {
+fn call_read(site: v2.std.node.Node, operators: std.types.List<v2.std.node.Symbol>) -> CallRead {
   match application_read(site: site) {
     NotApplication => NotCall
     ApplicationRefused { diagnostics: r } => CallRefused { diagnostics: r }
     Application { view: a } =>
       let call = Call { view: CallView { site: site, callee: a.head, callee_identity: a.head_identity, arguments: a.operands } }
       match a.head_identity {
-        AtomHead { identity: id } => if contains(xs: operators, item: id, eq: symbol_eq) { NotCall } else { call }
+        AtomHead { identity: id } => if std.algebra.contains(xs: operators, item: id, eq: v2.std.node.symbol_eq) { NotCall } else { call }
         ArrowHead => call
       }
   }
 }
 
-fn operator_read(site: Node, binary_operators: List<Symbol>, prefix_operators: List<Symbol>) -> OperatorRead {
+fn operator_read(site: v2.std.node.Node, binary_operators: std.types.List<v2.std.node.Symbol>, prefix_operators: std.types.List<v2.std.node.Symbol>) -> OperatorRead {
   match application_read(site: site) {
     NotApplication => NotOperator
     ApplicationRefused { diagnostics: r } => OperatorRefused { diagnostics: r }
@@ -476,12 +423,12 @@ fn operator_read(site: Node, binary_operators: List<Symbol>, prefix_operators: L
         ArrowHead => NotOperator
         AtomHead { identity: id } =>
           let arity = count(a.operands)
-          let binary = contains(xs: binary_operators, item: id, eq: symbol_eq)
-          let prefix = contains(xs: prefix_operators, item: id, eq: symbol_eq)
+          let binary = std.algebra.contains(xs: binary_operators, item: id, eq: v2.std.node.symbol_eq)
+          let prefix = std.algebra.contains(xs: prefix_operators, item: id, eq: v2.std.node.symbol_eq)
           if (binary && arity == 2) || (prefix && arity == 1) {
             Operator { view: OperatorView { site: site, operator: id, operands: a.operands } }
           } else if binary || prefix {
-            OperatorRefused { diagnostics: diagnostics_singleton(d: body_lowering_diagnostic(reason: ^body_view_operator_arity, n: site)) }
+            OperatorRefused { diagnostics: v2.std.diagnostic.diagnostics_singleton(d: body_lowering_diagnostic(reason: ^body_view_operator_arity, n: site)) }
           } else {
             NotOperator
           }
@@ -489,104 +436,104 @@ fn operator_read(site: Node, binary_operators: List<Symbol>, prefix_operators: L
   }
 }
 
-fn match_arm_view(arm: Node) -> Outcome<MatchArmView> {
+fn match_arm_view(arm: v2.std.node.Node) -> v2.std.diagnostic.Outcome<MatchArmView> {
   match arm.kind {
-    TypeNode { connective: Conj } =>
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
       if count(arm.children) == 2 {
-        match list_at_optional(xs: arm.children, index: 0) {
-          Present { value: p } =>
-            match list_at_optional(xs: arm.children, index: 1) {
-              Present { value: b } =>
-                if edge_is_core(e: p, marker: MatchArmPatternEdge) && edge_is_core(e: b, marker: MatchArmBodyEdge) {
+        match std.algebra.list_at_optional(xs: arm.children, index: 0) {
+          std.optional.Present { value: p } =>
+            match std.algebra.list_at_optional(xs: arm.children, index: 1) {
+              std.optional.Present { value: b } =>
+                if v2.std.node.edge_is_core(e: p, marker: v2.std.node.MatchArmPatternEdge) && v2.std.node.edge_is_core(e: b, marker: v2.std.node.MatchArmBodyEdge) {
                   match operand_slot_of(n: b.target) {
                     ResidueOperand { node: r } => view_refusal(reason: ^body_view_operand_residue, at: r)
-                    WholeOperand { node: body } => outcome_accepted(value: MatchArmView { arm: arm, pattern: p.target, body: body })
+                    WholeOperand { node: body } => v2.std.diagnostic.outcome_accepted(value: MatchArmView { arm: arm, pattern: p.target, body: body })
                   }
                 } else {
                   view_refusal(reason: ^body_view_match_arm_malformed, at: arm)
                 }
-              Absent => view_refusal(reason: ^body_view_match_arm_malformed, at: arm)
+              std.optional.Absent => view_refusal(reason: ^body_view_match_arm_malformed, at: arm)
             }
-          Absent => view_refusal(reason: ^body_view_match_arm_malformed, at: arm)
+          std.optional.Absent => view_refusal(reason: ^body_view_match_arm_malformed, at: arm)
         }
       } else {
         view_refusal(reason: ^body_view_match_arm_malformed, at: arm)
       }
-    TypeNode { connective: Atom { identity: _ } } => view_refusal(reason: ^body_view_match_arm_malformed, at: arm)
-    TypeNode { connective: Disj } => view_refusal(reason: ^body_view_match_arm_malformed, at: arm)
-    TypeNode { connective: Arrow } => view_refusal(reason: ^body_view_match_arm_malformed, at: arm)
-    TypeNode { connective: Instantiation } => view_refusal(reason: ^body_view_match_arm_malformed, at: arm)
-    ComputationNode { behavior: _ } => view_refusal(reason: ^body_view_match_arm_malformed, at: arm)
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } => view_refusal(reason: ^body_view_match_arm_malformed, at: arm)
+    v2.std.node.TypeNode { connective: v2.std.node.Disj } => view_refusal(reason: ^body_view_match_arm_malformed, at: arm)
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } => view_refusal(reason: ^body_view_match_arm_malformed, at: arm)
+    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => view_refusal(reason: ^body_view_match_arm_malformed, at: arm)
+    v2.std.node.ComputationNode { behavior: _ } => view_refusal(reason: ^body_view_match_arm_malformed, at: arm)
   }
 }
 
-fn match_view(site: Node) -> Outcome<MatchView> {
+fn match_view(site: v2.std.node.Node) -> v2.std.diagnostic.Outcome<MatchView> {
   match site.kind {
-    ComputationNode { behavior: Match } =>
+    v2.std.node.ComputationNode { behavior: v2.std.node.Match } =>
       match view_whole_positional_children(site: site) {
-        Rejected { diagnostics: r } => Rejected { diagnostics: r }
-        Accepted { value: children, diagnostics: _ } =>
+        v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+        v2.std.diagnostic.Accepted { value: children, diagnostics: _ } =>
           match children {
-            Empty => view_refusal(reason: ^body_view_match_scrutinee_absent, at: site)
-            Cons { head: scrutinee, tail: arm_nodes } =>
+            std.algebra.Empty => view_refusal(reason: ^body_view_match_scrutinee_absent, at: site)
+            std.algebra.Cons { head: scrutinee, tail: arm_nodes } =>
               match arm_nodes {
-                Empty => view_refusal(reason: ^body_view_match_arms_absent, at: site)
-                Cons { head: _, tail: _ } =>
-                  match fold(arm_nodes, init: outcome_accepted(value: Empty), f: fn(acc, arm) {
+                std.algebra.Empty => view_refusal(reason: ^body_view_match_arms_absent, at: site)
+                std.algebra.Cons { head: _, tail: _ } =>
+                  match fold(arm_nodes, init: v2.std.diagnostic.outcome_accepted(value: std.algebra.Empty), f: fn(acc, arm) {
                     match acc {
-                      Rejected { diagnostics: r } => Rejected { diagnostics: r }
-                      Accepted { value: xs, diagnostics: _ } =>
+                      v2.std.diagnostic.Rejected { diagnostics: r } => (v2.std.diagnostic.Rejected { diagnostics: r })
+                      v2.std.diagnostic.Accepted { value: xs, diagnostics: _ } =>
                         match match_arm_view(arm: arm) {
-                          Rejected { diagnostics: r } => Rejected { diagnostics: r }
-                          Accepted { value: a, diagnostics: _ } =>
-                            outcome_accepted(value: list_snoc_item(xs: xs, item: a))
+                          v2.std.diagnostic.Rejected { diagnostics: r } => (v2.std.diagnostic.Rejected { diagnostics: r })
+                          v2.std.diagnostic.Accepted { value: a, diagnostics: _ } =>
+                            v2.std.diagnostic.outcome_accepted(value: std.algebra.list_snoc_item(xs: xs, item: a))
                         }
                     }
                   }) {
-                    Rejected { diagnostics: r } => Rejected { diagnostics: r }
-                    Accepted { value: arms, diagnostics: _ } =>
-                      outcome_accepted(value: MatchView { site: site, scrutinee: scrutinee, arms: arms })
+                    v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+                    v2.std.diagnostic.Accepted { value: arms, diagnostics: _ } =>
+                      v2.std.diagnostic.outcome_accepted(value: MatchView { site: site, scrutinee: scrutinee, arms: arms })
                   }
               }
           }
       }
-    TypeNode { connective: _ } => view_refusal(reason: ^body_view_not_match, at: site)
-    ComputationNode { behavior: Value } => view_refusal(reason: ^body_view_not_match, at: site)
-    ComputationNode { behavior: Transform } => view_refusal(reason: ^body_view_not_match, at: site)
-    ComputationNode { behavior: Branch } => view_refusal(reason: ^body_view_not_match, at: site)
-    ComputationNode { behavior: Loop } => view_refusal(reason: ^body_view_not_match, at: site)
-    ComputationNode { behavior: Bind } => view_refusal(reason: ^body_view_not_match, at: site)
+    v2.std.node.TypeNode { connective: _ } => view_refusal(reason: ^body_view_not_match, at: site)
+    v2.std.node.ComputationNode { behavior: v2.std.node.Value } => view_refusal(reason: ^body_view_not_match, at: site)
+    v2.std.node.ComputationNode { behavior: v2.std.node.Transform } => view_refusal(reason: ^body_view_not_match, at: site)
+    v2.std.node.ComputationNode { behavior: v2.std.node.Branch } => view_refusal(reason: ^body_view_not_match, at: site)
+    v2.std.node.ComputationNode { behavior: v2.std.node.Loop } => view_refusal(reason: ^body_view_not_match, at: site)
+    v2.std.node.ComputationNode { behavior: v2.std.node.Bind } => view_refusal(reason: ^body_view_not_match, at: site)
   }
 }
 
 type ViewTriple {
-  first: Node
-  second: Node
-  third: Node
+  first: v2.std.node.Node
+  second: v2.std.node.Node
+  third: v2.std.node.Node
 }
 
-fn view_exactly_three(site: Node, reason: Symbol) -> Outcome<ViewTriple> {
+fn view_exactly_three(site: v2.std.node.Node, reason: v2.std.node.Symbol) -> v2.std.diagnostic.Outcome<ViewTriple> {
   match view_whole_positional_children(site: site) {
-    Rejected { diagnostics: r } => Rejected { diagnostics: r }
-    Accepted { value: children, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+    v2.std.diagnostic.Accepted { value: children, diagnostics: _ } =>
       match children {
-        Cons { head: first, tail: Cons { head: second, tail: Cons { head: third, tail: Empty } } } =>
-          outcome_accepted(value: ViewTriple { first: first, second: second, third: third })
+        std.algebra.Cons { head: first, tail: std.algebra.Cons { head: second, tail: std.algebra.Cons { head: third, tail: std.algebra.Empty } } } =>
+          v2.std.diagnostic.outcome_accepted(value: ViewTriple { first: first, second: second, third: third })
         _ => view_refusal(reason: reason, at: site)
       }
   }
 }
 
-fn bind_view(site: Node) -> Outcome<BindView> {
+fn bind_view(site: v2.std.node.Node) -> v2.std.diagnostic.Outcome<BindView> {
   match site.kind {
-    ComputationNode { behavior: Bind } =>
+    v2.std.node.ComputationNode { behavior: v2.std.node.Bind } =>
       match view_exactly_three(site: site, reason: ^body_view_bind_arity) {
-        Rejected { diagnostics: r } => Rejected { diagnostics: r }
-        Accepted { value: t, diagnostics: _ } =>
+        v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+        v2.std.diagnostic.Accepted { value: t, diagnostics: _ } =>
           match view_atom_identity_optional(n: t.first) {
-            Absent => view_refusal(reason: ^body_view_bind_key_not_atom, at: t.first)
-            Present { value: id } =>
-              outcome_accepted(value: BindView {
+            std.optional.Absent => view_refusal(reason: ^body_view_bind_key_not_atom, at: t.first)
+            std.optional.Present { value: id } =>
+              v2.std.diagnostic.outcome_accepted(value: BindView {
                 site: site,
                 key: t.first,
                 key_identity: id,
@@ -595,39 +542,39 @@ fn bind_view(site: Node) -> Outcome<BindView> {
               })
           }
       }
-    TypeNode { connective: _ } => view_refusal(reason: ^body_view_not_bind, at: site)
-    ComputationNode { behavior: Value } => view_refusal(reason: ^body_view_not_bind, at: site)
-    ComputationNode { behavior: Transform } => view_refusal(reason: ^body_view_not_bind, at: site)
-    ComputationNode { behavior: Branch } => view_refusal(reason: ^body_view_not_bind, at: site)
-    ComputationNode { behavior: Loop } => view_refusal(reason: ^body_view_not_bind, at: site)
-    ComputationNode { behavior: Match } => view_refusal(reason: ^body_view_not_bind, at: site)
+    v2.std.node.TypeNode { connective: _ } => view_refusal(reason: ^body_view_not_bind, at: site)
+    v2.std.node.ComputationNode { behavior: v2.std.node.Value } => view_refusal(reason: ^body_view_not_bind, at: site)
+    v2.std.node.ComputationNode { behavior: v2.std.node.Transform } => view_refusal(reason: ^body_view_not_bind, at: site)
+    v2.std.node.ComputationNode { behavior: v2.std.node.Branch } => view_refusal(reason: ^body_view_not_bind, at: site)
+    v2.std.node.ComputationNode { behavior: v2.std.node.Loop } => view_refusal(reason: ^body_view_not_bind, at: site)
+    v2.std.node.ComputationNode { behavior: v2.std.node.Match } => view_refusal(reason: ^body_view_not_bind, at: site)
   }
 }
 
-fn branch_view(site: Node) -> Outcome<BranchView> {
+fn branch_view(site: v2.std.node.Node) -> v2.std.diagnostic.Outcome<BranchView> {
   match site.kind {
-    ComputationNode { behavior: Branch } =>
+    v2.std.node.ComputationNode { behavior: v2.std.node.Branch } =>
       match view_exactly_three(site: site, reason: ^body_view_branch_arity) {
-        Rejected { diagnostics: r } => Rejected { diagnostics: r }
-        Accepted { value: t, diagnostics: _ } =>
-          outcome_accepted(value: BranchView {
+        v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+        v2.std.diagnostic.Accepted { value: t, diagnostics: _ } =>
+          v2.std.diagnostic.outcome_accepted(value: BranchView {
             site: site,
             condition: t.first,
             then_arm: t.second,
             else_arm: t.third
           })
       }
-    TypeNode { connective: _ } => view_refusal(reason: ^body_view_not_branch, at: site)
-    ComputationNode { behavior: Value } => view_refusal(reason: ^body_view_not_branch, at: site)
-    ComputationNode { behavior: Transform } => view_refusal(reason: ^body_view_not_branch, at: site)
-    ComputationNode { behavior: Loop } => view_refusal(reason: ^body_view_not_branch, at: site)
-    ComputationNode { behavior: Bind } => view_refusal(reason: ^body_view_not_branch, at: site)
-    ComputationNode { behavior: Match } => view_refusal(reason: ^body_view_not_branch, at: site)
+    v2.std.node.TypeNode { connective: _ } => view_refusal(reason: ^body_view_not_branch, at: site)
+    v2.std.node.ComputationNode { behavior: v2.std.node.Value } => view_refusal(reason: ^body_view_not_branch, at: site)
+    v2.std.node.ComputationNode { behavior: v2.std.node.Transform } => view_refusal(reason: ^body_view_not_branch, at: site)
+    v2.std.node.ComputationNode { behavior: v2.std.node.Loop } => view_refusal(reason: ^body_view_not_branch, at: site)
+    v2.std.node.ComputationNode { behavior: v2.std.node.Bind } => view_refusal(reason: ^body_view_not_branch, at: site)
+    v2.std.node.ComputationNode { behavior: v2.std.node.Match } => view_refusal(reason: ^body_view_not_branch, at: site)
   }
 }
 
 
 type BodyTerm
-  = RawParse { node: Node }
-  | RawLeaf { node: Node }
-  | Lowered { node: Node, shape: LoweredShape }
+  = RawParse { node: v2.std.node.Node }
+  | RawLeaf { node: v2.std.node.Node }
+  | Lowered { node: v2.std.node.Node, shape: v2.std.compilers.lowered_shape.LoweredShape }

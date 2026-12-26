@@ -1,45 +1,27 @@
 module test.claim.roadmap.roadmap_dashboard_target_write_witness
 
-import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Prod, Stage, Test, Dev }
-import std.types { Bool, String, FilePath, NonEmptyStr, List }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.shell
-import extdeps.filesystem.filesystem_io { Filesystem }
-import gunbc.roadmap.roadmap_dashboard_instance {
-  HostDashboardInstance,
-  macbook_local_dashboard_instance,
-  srv1_live_dashboard_instance,
-}
-import gunbc.roadmap.roadmap_dashboard_target_write {
-  DashboardCreateNewOutcome,
-  CreateNewWritten,
-  CreateNewRefused,
-  CreateNewNotDispatched,
-  CreateNewStagingResidue,
-  dashboard_target_write_create_new,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data first_body: String = "first-bytes\n"
 data second_body: String = "second-bytes\n"
 
 fn fx_root() -> String {
-  shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_target_write.XXXXXX").path
+  extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_target_write.XXXXXX").path
 }
 
-fn local_instance_with_workdir(root: String) -> HostDashboardInstance {
-  let i = macbook_local_dashboard_instance()
-  HostDashboardInstance {
+fn local_instance_with_workdir(root: String) -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
+  let i = gunbc.roadmap.roadmap_dashboard_instance.macbook_local_dashboard_instance()
+  gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
     deployment: i.deployment,
     instance_id: i.instance_id,
-    stage: Dev,
+    stage: gunbc.roadmap.roadmap_deployment_stage.Dev,
     host_identity: i.host_identity,
     provision_parent_root: i.provision_parent_root,
     instance_root: i.instance_root,
     local_origin_root: i.local_origin_root,
     local_origin_publish_ref: i.local_origin_publish_ref,
-    repo_root: root as FilePath,
+    repo_root: root as std.types.FilePath,
     dispatch_base_ref: i.dispatch_base_ref,
     publication_base_branch: i.publication_base_branch,
     dispatch_state_scope: i.dispatch_state_scope,
@@ -67,30 +49,30 @@ fn local_instance_with_workdir(root: String) -> HostDashboardInstance {
   }
 }
 
-fn is_written(outcome: DashboardCreateNewOutcome) -> Bool {
+fn is_written(outcome: gunbc.roadmap.roadmap_dashboard_target_write.DashboardCreateNewOutcome) -> Bool {
   match outcome {
-    CreateNewWritten => true
-    CreateNewRefused { exit_code: _, stderr: _ } => false
-    CreateNewNotDispatched { reason: _ } => false
-    CreateNewStagingResidue { stage: _, landed: _, stderr: _ } => false
+    gunbc.roadmap.roadmap_dashboard_target_write.CreateNewWritten => true
+    gunbc.roadmap.roadmap_dashboard_target_write.CreateNewRefused { exit_code: _, stderr: _ } => false
+    gunbc.roadmap.roadmap_dashboard_target_write.CreateNewNotDispatched { reason: _ } => false
+    gunbc.roadmap.roadmap_dashboard_target_write.CreateNewStagingResidue { stage: _, landed: _, stderr: _ } => false
   }
 }
 
-fn is_refused(outcome: DashboardCreateNewOutcome) -> Bool {
+fn is_refused(outcome: gunbc.roadmap.roadmap_dashboard_target_write.DashboardCreateNewOutcome) -> Bool {
   match outcome {
-    CreateNewWritten => false
-    CreateNewRefused { exit_code: _, stderr: _ } => true
-    CreateNewNotDispatched { reason: _ } => false
-    CreateNewStagingResidue { stage: _, landed: _, stderr: _ } => false
+    gunbc.roadmap.roadmap_dashboard_target_write.CreateNewWritten => false
+    gunbc.roadmap.roadmap_dashboard_target_write.CreateNewRefused { exit_code: _, stderr: _ } => true
+    gunbc.roadmap.roadmap_dashboard_target_write.CreateNewNotDispatched { reason: _ } => false
+    gunbc.roadmap.roadmap_dashboard_target_write.CreateNewStagingResidue { stage: _, landed: _, stderr: _ } => false
   }
 }
 
-fn is_not_dispatched(outcome: DashboardCreateNewOutcome) -> Bool {
+fn is_not_dispatched(outcome: gunbc.roadmap.roadmap_dashboard_target_write.DashboardCreateNewOutcome) -> Bool {
   match outcome {
-    CreateNewWritten => false
-    CreateNewRefused { exit_code: _, stderr: _ } => false
-    CreateNewNotDispatched { reason: _ } => true
-    CreateNewStagingResidue { stage: _, landed: _, stderr: _ } => false
+    gunbc.roadmap.roadmap_dashboard_target_write.CreateNewWritten => false
+    gunbc.roadmap.roadmap_dashboard_target_write.CreateNewRefused { exit_code: _, stderr: _ } => false
+    gunbc.roadmap.roadmap_dashboard_target_write.CreateNewNotDispatched { reason: _ } => true
+    gunbc.roadmap.roadmap_dashboard_target_write.CreateNewStagingResidue { stage: _, landed: _, stderr: _ } => false
   }
 }
 
@@ -98,13 +80,13 @@ test fn create_new_lands_then_refuses_over_existing_and_keeps_bytes_by_real_exec
   let root = fx_root()
   let path = concat(root, "/entry")
   let instance = local_instance_with_workdir(root: root)
-  let first = dashboard_target_write_create_new(instance: instance, path: path as FilePath, content: first_body)
-  let after_first = Filesystem.Read(path: path)
-  let listed_first = Filesystem.List(path: root)
-  let second = dashboard_target_write_create_new(instance: instance, path: path as FilePath, content: second_body)
-  let after_second = Filesystem.Read(path: path)
-  let listed_second = Filesystem.List(path: root)
-  let cleaned = shell.Remove.RecursiveForce(path: root)
+  let first = gunbc.roadmap.roadmap_dashboard_target_write.dashboard_target_write_create_new(instance: instance, path: path as std.types.FilePath, content: first_body)
+  let after_first = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+  let listed_first = extdeps.filesystem.filesystem_io.Filesystem.List(path: root)
+  let second = gunbc.roadmap.roadmap_dashboard_target_write.dashboard_target_write_create_new(instance: instance, path: path as std.types.FilePath, content: second_body)
+  let after_second = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+  let listed_second = extdeps.filesystem.filesystem_io.Filesystem.List(path: root)
+  let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: root)
   is_written(outcome: first)
     && after_first.content == first_body
     && listed_first.entries == "entry"
@@ -117,21 +99,21 @@ test fn create_new_lands_then_refuses_over_existing_and_keeps_bytes_by_real_exec
 test fn create_new_into_a_missing_parent_refuses_and_publishes_nothing_by_real_execution() -> Bool {
   let root = fx_root()
   let path = concat(root, "/absent_dir/entry")
-  let outcome = dashboard_target_write_create_new(instance: local_instance_with_workdir(root: root), path: path as FilePath, content: first_body)
-  let probe = Filesystem.Read(path: path)
-  let listed = Filesystem.List(path: root)
-  let cleaned = shell.Remove.RecursiveForce(path: root)
+  let outcome = gunbc.roadmap.roadmap_dashboard_target_write.dashboard_target_write_create_new(instance: local_instance_with_workdir(root: root), path: path as std.types.FilePath, content: first_body)
+  let probe = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+  let listed = extdeps.filesystem.filesystem_io.Filesystem.List(path: root)
+  let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: root)
   is_refused(outcome: outcome) && !probe.success && listed.entries == "" && cleaned.success
 }
 
 test fn create_new_over_an_existing_directory_refuses_and_creates_nothing_inside_by_real_execution() -> Bool {
   let root = fx_root()
   let path = concat(root, "/entry")
-  let made = shell.Exec.RunArgv(program: "mkdir", arguments: ["--", path])
-  let outcome = dashboard_target_write_create_new(instance: local_instance_with_workdir(root: root), path: path as FilePath, content: first_body)
-  let inside = Filesystem.List(path: path)
-  let listed = Filesystem.List(path: root)
-  let cleaned = shell.Remove.RecursiveForce(path: root)
+  let made = extdeps.shell.exec.shell.Exec.RunArgv(program: "mkdir", arguments: ["--", path])
+  let outcome = gunbc.roadmap.roadmap_dashboard_target_write.dashboard_target_write_create_new(instance: local_instance_with_workdir(root: root), path: path as std.types.FilePath, content: first_body)
+  let inside = extdeps.filesystem.filesystem_io.Filesystem.List(path: path)
+  let listed = extdeps.filesystem.filesystem_io.Filesystem.List(path: root)
+  let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: root)
   made.exit_code == 0 && is_refused(outcome: outcome) && inside.entries == "" && listed.entries == "entry" && cleaned.success
 }
 
@@ -139,17 +121,17 @@ test fn create_new_over_a_symlink_to_a_directory_refuses_and_creates_nothing_ins
   let root = fx_root()
   let dir = concat(root, "/dir")
   let path = concat(root, "/entry")
-  let made = shell.Exec.RunArgv(program: "mkdir", arguments: ["--", dir])
-  let linked = shell.Exec.RunArgv(program: "ln", arguments: ["-s", "--", dir, path])
-  let outcome = dashboard_target_write_create_new(instance: local_instance_with_workdir(root: root), path: path as FilePath, content: first_body)
-  let inside = Filesystem.List(path: dir)
-  let cleaned = shell.Remove.RecursiveForce(path: root)
+  let made = extdeps.shell.exec.shell.Exec.RunArgv(program: "mkdir", arguments: ["--", dir])
+  let linked = extdeps.shell.exec.shell.Exec.RunArgv(program: "ln", arguments: ["-s", "--", dir, path])
+  let outcome = gunbc.roadmap.roadmap_dashboard_target_write.dashboard_target_write_create_new(instance: local_instance_with_workdir(root: root), path: path as std.types.FilePath, content: first_body)
+  let inside = extdeps.filesystem.filesystem_io.Filesystem.List(path: dir)
+  let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: root)
   made.exit_code == 0 && linked.exit_code == 0 && is_refused(outcome: outcome) && inside.entries == "" && cleaned.success
 }
 
 test fn ssh_arm_routes_through_typed_argv_and_stops_without_a_staging_path() -> Bool {
-  let instance = srv1_live_dashboard_instance()
-  let routed = dashboard_target_write_create_new(instance: instance, path: "/tmp/x/entry" as FilePath, content: first_body)
-  let relative = dashboard_target_write_create_new(instance: instance, path: "x/entry" as FilePath, content: first_body)
+  let instance = gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance()
+  let routed = gunbc.roadmap.roadmap_dashboard_target_write.dashboard_target_write_create_new(instance: instance, path: "/tmp/x/entry" as std.types.FilePath, content: first_body)
+  let relative = gunbc.roadmap.roadmap_dashboard_target_write.dashboard_target_write_create_new(instance: instance, path: "x/entry" as std.types.FilePath, content: first_body)
   is_not_dispatched(outcome: routed) && is_not_dispatched(outcome: relative)
 }

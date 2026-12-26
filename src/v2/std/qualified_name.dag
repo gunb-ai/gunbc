@@ -1,78 +1,51 @@
 module v2.std.qualified_name
 
-import gunbc.non_fold_residue { nfr_dissolve_owning_fold, nfr_reason_typed_census_ca5ed1724b }
-import std.types { Char, List }
-import v2.std.diagnostic {
-  Accepted,
-  Diagnostic,
-  ExternalContractUnknown,
-  Outcome,
-  Rejected,
-  Unavailable,
-  node_locus,
-  outcome_accepted,
-  outcome_rejected
-}
-import std.algebra { Cons, Empty, FreeMonoid, FreeSemigroup, list_snoc_item, fold_list, fold_list_right, is_empty, is_prefix_of, length, list_head, list_init, concat_roster_signature, count_roster_signature }
-import std.coercion { unicode_scalar_fold, unicode_scalar_unfold }
-import v2.std.text { string_split }
-import std.optional {
-  Absent,
-  Optional,
-  Present,
-  optional_absent,
-  optional_present
-}
-import std.occurrence_identity { NodeOccurrenceIdentity, OccurrenceSynthetic }
-import v2.std.node { Disj, Arrow, Instantiation, Atom, Conj, Edge, EdgeLabel, Node, NodeFold, Positional, Symbol, TypeNode, DeclarationReferenceKind, LexicalReferenceKind, MarkedReference, NotMarkedReference, ParameterReferenceKind, ResolvedReferenceKind, fold_node, resolved_reference_kind_marker, resolved_reference_body_kind, node_synthetic, node_with_occurrence_id, symbol_eq, symbol_intern_lexeme, symbol_lexeme, Authored, core_edge_label, StructuralLabel, ComputationNode, fold_list_node, positional_child_target_nodes, NotADeclaration }
-import std.roster_frontier { FrontierRow, PathSubject }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
 
-type QualifiedName = FreeMonoid<Symbol>
+type QualifiedName = std.algebra.FreeMonoid<v2.std.node.Symbol>
 
 type QnFoldStatus
   = QnFoldInit
-  | QnFoldHeadSeen { sym: Symbol }
+  | QnFoldHeadSeen { sym: v2.std.node.Symbol }
   | QnFoldTailSeen { tail: QualifiedName }
   | QnFoldDone { qn: QualifiedName }
-  | QnFoldError { diag: Diagnostic }
+  | QnFoldError { diag: v2.std.diagnostic.Diagnostic }
 
-fn qn_fold_init(n: Node) -> QnFoldStatus {
+fn qn_fold_init(n: v2.std.node.Node) -> QnFoldStatus {
   match n.kind {
-    TypeNode { connective: Conj } =>
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
       if count(n.children) == 0 {
-        QnFoldDone { qn: Empty }
+        QnFoldDone { qn: std.algebra.Empty }
       } else if count(n.children) == 2 {
         QnFoldInit
       } else {
-        QnFoldError { diag: Diagnostic {
+        QnFoldError { diag: v2.std.diagnostic.Diagnostic {
           reason: ^qualified_name_structure_invalid,
-          at: node_locus(node: n),
-          correction: Unavailable { reason: ExternalContractUnknown }
+          at: v2.std.diagnostic.node_locus(node: n),
+          correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
         }}
       }
-    TypeNode { connective: Atom { identity: sym } } =>
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: sym } } =>
       if count(n.children) == 0 {
-        QnFoldDone { qn: Cons { head: sym, tail: Empty } }
+        QnFoldDone { qn: std.algebra.Cons { head: sym, tail: std.algebra.Empty } }
       } else {
-        QnFoldError { diag: Diagnostic {
+        QnFoldError { diag: v2.std.diagnostic.Diagnostic {
           reason: ^qualified_name_structure_invalid,
-          at: node_locus(node: n),
-          correction: Unavailable { reason: ExternalContractUnknown }
+          at: v2.std.diagnostic.node_locus(node: n),
+          correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
         }}
       }
-    TypeNode { connective: Disj } => qn_fold_init_otherwise(n: n)
-    TypeNode { connective: Arrow } => qn_fold_init_otherwise(n: n)
-    TypeNode { connective: Instantiation } => qn_fold_init_otherwise(n: n)
-    ComputationNode { behavior: _ } => qn_fold_init_otherwise(n: n)
+    v2.std.node.TypeNode { connective: v2.std.node.Disj } => qn_fold_init_otherwise(n: n)
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } => qn_fold_init_otherwise(n: n)
+    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => qn_fold_init_otherwise(n: n)
+    v2.std.node.ComputationNode { behavior: _ } => qn_fold_init_otherwise(n: n)
   }
 }
 
-fn qn_fold_init_otherwise(n: Node) -> QnFoldStatus {
-  QnFoldError { diag: Diagnostic {
+fn qn_fold_init_otherwise(n: v2.std.node.Node) -> QnFoldStatus {
+  QnFoldError { diag: v2.std.diagnostic.Diagnostic {
     reason: ^qualified_name_structure_invalid,
-    at: node_locus(node: n),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.node_locus(node: n),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }}
 }
 
@@ -81,9 +54,9 @@ type QnSpineRole
   | QnSpineTail
   | QnNotSpine
 
-fn qn_spine_role(label: EdgeLabel) -> QnSpineRole {
+fn qn_spine_role(label: v2.std.node.EdgeLabel) -> QnSpineRole {
   match label {
-    Authored { name: sym } =>
+    v2.std.node.Authored { name: sym } =>
       if sym == ^fold_list_node_head {
         QnSpineHead
       } else if sym == ^fold_list_node_tail {
@@ -91,12 +64,12 @@ fn qn_spine_role(label: EdgeLabel) -> QnSpineRole {
       } else {
         QnNotSpine
       }
-    StructuralLabel { label: _ } => QnNotSpine
-    Positional => QnNotSpine
+    v2.std.node.StructuralLabel { label: _ } => QnNotSpine
+    v2.std.node.Positional => QnNotSpine
   }
 }
 
-fn qn_fold_step(acc: QnFoldStatus, edge: Edge, child: QnFoldStatus) -> QnFoldStatus {
+fn qn_fold_step(acc: QnFoldStatus, edge: v2.std.node.Edge, child: QnFoldStatus) -> QnFoldStatus {
   match acc {
     QnFoldError { diag: d } => QnFoldError { diag: d }
     QnFoldInit =>
@@ -106,58 +79,58 @@ fn qn_fold_step(acc: QnFoldStatus, edge: Edge, child: QnFoldStatus) -> QnFoldSta
           match qn_spine_role(label: edge.label) {
             QnSpineHead =>
               match edge.target.kind {
-                TypeNode { connective: Atom { identity: _ } } =>
+                v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } =>
                   match child_qn {
-                    Cons { head: sym, tail: child_tail } =>
-                      match list_head(xs: child_tail) {
-                        Absent => QnFoldHeadSeen { sym: sym }
-                        Present { value: _ } => QnFoldError { diag: Diagnostic {
+                    std.algebra.Cons { head: sym, tail: child_tail } =>
+                      match std.algebra.list_head(xs: child_tail) {
+                        std.optional.Absent => QnFoldHeadSeen { sym: sym }
+                        std.optional.Present { value: _ } => QnFoldError { diag: v2.std.diagnostic.Diagnostic {
                           reason: ^qualified_name_structure_invalid,
-                          at: node_locus(node: edge.target),
-                          correction: Unavailable { reason: ExternalContractUnknown }
+                          at: v2.std.diagnostic.node_locus(node: edge.target),
+                          correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
                         }}
                       }
-                    _ => QnFoldError { diag: Diagnostic {
+                    _ => QnFoldError { diag: v2.std.diagnostic.Diagnostic {
                       reason: ^qualified_name_structure_invalid,
-                      at: node_locus(node: edge.target),
-                      correction: Unavailable { reason: ExternalContractUnknown }
+                      at: v2.std.diagnostic.node_locus(node: edge.target),
+                      correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
                     }}
                   }
-                _ => QnFoldError { diag: Diagnostic {
+                _ => QnFoldError { diag: v2.std.diagnostic.Diagnostic {
                   reason: ^qualified_name_structure_invalid,
-                  at: node_locus(node: edge.target),
-                  correction: Unavailable { reason: ExternalContractUnknown }
+                  at: v2.std.diagnostic.node_locus(node: edge.target),
+                  correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
                 }}
               }
             QnSpineTail =>
               match edge.target.kind {
-                TypeNode { connective: Conj } => QnFoldTailSeen { tail: child_qn }
-                _ => QnFoldError { diag: Diagnostic {
+                v2.std.node.TypeNode { connective: v2.std.node.Conj } => QnFoldTailSeen { tail: child_qn }
+                _ => QnFoldError { diag: v2.std.diagnostic.Diagnostic {
                   reason: ^qualified_name_structure_invalid,
-                  at: node_locus(node: edge.target),
-                  correction: Unavailable { reason: ExternalContractUnknown }
+                  at: v2.std.diagnostic.node_locus(node: edge.target),
+                  correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
                 }}
               }
-            QnNotSpine => QnFoldError { diag: Diagnostic {
+            QnNotSpine => QnFoldError { diag: v2.std.diagnostic.Diagnostic {
               reason: ^qualified_name_structure_invalid,
-              at: node_locus(node: edge.target),
-              correction: Unavailable { reason: ExternalContractUnknown }
+              at: v2.std.diagnostic.node_locus(node: edge.target),
+              correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
             }}
           }
-        QnFoldInit => QnFoldError { diag: Diagnostic {
+        QnFoldInit => QnFoldError { diag: v2.std.diagnostic.Diagnostic {
           reason: ^qualified_name_structure_invalid,
-          at: node_locus(node: edge.target),
-          correction: Unavailable { reason: ExternalContractUnknown }
+          at: v2.std.diagnostic.node_locus(node: edge.target),
+          correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
         }}
-        QnFoldHeadSeen { sym: _ } => QnFoldError { diag: Diagnostic {
+        QnFoldHeadSeen { sym: _ } => QnFoldError { diag: v2.std.diagnostic.Diagnostic {
           reason: ^qualified_name_structure_invalid,
-          at: node_locus(node: edge.target),
-          correction: Unavailable { reason: ExternalContractUnknown }
+          at: v2.std.diagnostic.node_locus(node: edge.target),
+          correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
         }}
-        QnFoldTailSeen { tail: _ } => QnFoldError { diag: Diagnostic {
+        QnFoldTailSeen { tail: _ } => QnFoldError { diag: v2.std.diagnostic.Diagnostic {
           reason: ^qualified_name_structure_invalid,
-          at: node_locus(node: edge.target),
-          correction: Unavailable { reason: ExternalContractUnknown }
+          at: v2.std.diagnostic.node_locus(node: edge.target),
+          correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
         }}
       }
     QnFoldHeadSeen { sym: sym } =>
@@ -165,40 +138,40 @@ fn qn_fold_step(acc: QnFoldStatus, edge: Edge, child: QnFoldStatus) -> QnFoldSta
         QnFoldError { diag: d } => QnFoldError { diag: d }
         QnFoldDone { qn: child_qn } =>
           match qn_spine_role(label: edge.label) {
-            QnSpineHead => QnFoldError { diag: Diagnostic {
+            QnSpineHead => QnFoldError { diag: v2.std.diagnostic.Diagnostic {
               reason: ^qualified_name_structure_invalid,
-              at: node_locus(node: edge.target),
-              correction: Unavailable { reason: ExternalContractUnknown }
+              at: v2.std.diagnostic.node_locus(node: edge.target),
+              correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
             }}
             QnSpineTail =>
               match edge.target.kind {
-                TypeNode { connective: Conj } => QnFoldDone { qn: Cons { head: sym, tail: child_qn } }
-                _ => QnFoldError { diag: Diagnostic {
+                v2.std.node.TypeNode { connective: v2.std.node.Conj } => QnFoldDone { qn: std.algebra.Cons { head: sym, tail: child_qn } }
+                _ => QnFoldError { diag: v2.std.diagnostic.Diagnostic {
                   reason: ^qualified_name_structure_invalid,
-                  at: node_locus(node: edge.target),
-                  correction: Unavailable { reason: ExternalContractUnknown }
+                  at: v2.std.diagnostic.node_locus(node: edge.target),
+                  correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
                 }}
               }
-            QnNotSpine => QnFoldError { diag: Diagnostic {
+            QnNotSpine => QnFoldError { diag: v2.std.diagnostic.Diagnostic {
               reason: ^qualified_name_structure_invalid,
-              at: node_locus(node: edge.target),
-              correction: Unavailable { reason: ExternalContractUnknown }
+              at: v2.std.diagnostic.node_locus(node: edge.target),
+              correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
             }}
           }
-        QnFoldInit => QnFoldError { diag: Diagnostic {
+        QnFoldInit => QnFoldError { diag: v2.std.diagnostic.Diagnostic {
           reason: ^qualified_name_structure_invalid,
-          at: node_locus(node: edge.target),
-          correction: Unavailable { reason: ExternalContractUnknown }
+          at: v2.std.diagnostic.node_locus(node: edge.target),
+          correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
         }}
-        QnFoldHeadSeen { sym: _ } => QnFoldError { diag: Diagnostic {
+        QnFoldHeadSeen { sym: _ } => QnFoldError { diag: v2.std.diagnostic.Diagnostic {
           reason: ^qualified_name_structure_invalid,
-          at: node_locus(node: edge.target),
-          correction: Unavailable { reason: ExternalContractUnknown }
+          at: v2.std.diagnostic.node_locus(node: edge.target),
+          correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
         }}
-        QnFoldTailSeen { tail: _ } => QnFoldError { diag: Diagnostic {
+        QnFoldTailSeen { tail: _ } => QnFoldError { diag: v2.std.diagnostic.Diagnostic {
           reason: ^qualified_name_structure_invalid,
-          at: node_locus(node: edge.target),
-          correction: Unavailable { reason: ExternalContractUnknown }
+          at: v2.std.diagnostic.node_locus(node: edge.target),
+          correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
         }}
       }
     QnFoldTailSeen { tail: tail_qn } =>
@@ -208,112 +181,112 @@ fn qn_fold_step(acc: QnFoldStatus, edge: Edge, child: QnFoldStatus) -> QnFoldSta
           match qn_spine_role(label: edge.label) {
             QnSpineHead =>
               match edge.target.kind {
-                TypeNode { connective: Atom { identity: _ } } =>
+                v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } =>
                   match child_qn {
-                    Cons { head: sym, tail: child_tail } =>
-                      match list_head(xs: child_tail) {
-                        Absent => QnFoldDone { qn: Cons { head: sym, tail: tail_qn } }
-                        Present { value: _ } => QnFoldError { diag: Diagnostic {
+                    std.algebra.Cons { head: sym, tail: child_tail } =>
+                      match std.algebra.list_head(xs: child_tail) {
+                        std.optional.Absent => QnFoldDone { qn: std.algebra.Cons { head: sym, tail: tail_qn } }
+                        std.optional.Present { value: _ } => QnFoldError { diag: v2.std.diagnostic.Diagnostic {
                           reason: ^qualified_name_structure_invalid,
-                          at: node_locus(node: edge.target),
-                          correction: Unavailable { reason: ExternalContractUnknown }
+                          at: v2.std.diagnostic.node_locus(node: edge.target),
+                          correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
                         }}
                       }
-                    _ => QnFoldError { diag: Diagnostic {
+                    _ => QnFoldError { diag: v2.std.diagnostic.Diagnostic {
                       reason: ^qualified_name_structure_invalid,
-                      at: node_locus(node: edge.target),
-                      correction: Unavailable { reason: ExternalContractUnknown }
+                      at: v2.std.diagnostic.node_locus(node: edge.target),
+                      correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
                     }}
                   }
-                _ => QnFoldError { diag: Diagnostic {
+                _ => QnFoldError { diag: v2.std.diagnostic.Diagnostic {
                   reason: ^qualified_name_structure_invalid,
-                  at: node_locus(node: edge.target),
-                  correction: Unavailable { reason: ExternalContractUnknown }
+                  at: v2.std.diagnostic.node_locus(node: edge.target),
+                  correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
                 }}
               }
-            QnSpineTail => QnFoldError { diag: Diagnostic {
+            QnSpineTail => QnFoldError { diag: v2.std.diagnostic.Diagnostic {
               reason: ^qualified_name_structure_invalid,
-              at: node_locus(node: edge.target),
-              correction: Unavailable { reason: ExternalContractUnknown }
+              at: v2.std.diagnostic.node_locus(node: edge.target),
+              correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
             }}
-            QnNotSpine => QnFoldError { diag: Diagnostic {
+            QnNotSpine => QnFoldError { diag: v2.std.diagnostic.Diagnostic {
               reason: ^qualified_name_structure_invalid,
-              at: node_locus(node: edge.target),
-              correction: Unavailable { reason: ExternalContractUnknown }
+              at: v2.std.diagnostic.node_locus(node: edge.target),
+              correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
             }}
           }
-        QnFoldInit => QnFoldError { diag: Diagnostic {
+        QnFoldInit => QnFoldError { diag: v2.std.diagnostic.Diagnostic {
           reason: ^qualified_name_structure_invalid,
-          at: node_locus(node: edge.target),
-          correction: Unavailable { reason: ExternalContractUnknown }
+          at: v2.std.diagnostic.node_locus(node: edge.target),
+          correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
         }}
-        QnFoldHeadSeen { sym: _ } => QnFoldError { diag: Diagnostic {
+        QnFoldHeadSeen { sym: _ } => QnFoldError { diag: v2.std.diagnostic.Diagnostic {
           reason: ^qualified_name_structure_invalid,
-          at: node_locus(node: edge.target),
-          correction: Unavailable { reason: ExternalContractUnknown }
+          at: v2.std.diagnostic.node_locus(node: edge.target),
+          correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
         }}
-        QnFoldTailSeen { tail: _ } => QnFoldError { diag: Diagnostic {
+        QnFoldTailSeen { tail: _ } => QnFoldError { diag: v2.std.diagnostic.Diagnostic {
           reason: ^qualified_name_structure_invalid,
-          at: node_locus(node: edge.target),
-          correction: Unavailable { reason: ExternalContractUnknown }
+          at: v2.std.diagnostic.node_locus(node: edge.target),
+          correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
         }}
       }
     QnFoldDone { qn: _ } =>
       match child {
         QnFoldError { diag: d } => QnFoldError { diag: d }
-        QnFoldDone { qn: _ } => QnFoldError { diag: Diagnostic {
+        QnFoldDone { qn: _ } => QnFoldError { diag: v2.std.diagnostic.Diagnostic {
           reason: ^qualified_name_structure_invalid,
-          at: node_locus(node: edge.target),
-          correction: Unavailable { reason: ExternalContractUnknown }
+          at: v2.std.diagnostic.node_locus(node: edge.target),
+          correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
         }}
-        QnFoldInit => QnFoldError { diag: Diagnostic {
+        QnFoldInit => QnFoldError { diag: v2.std.diagnostic.Diagnostic {
           reason: ^qualified_name_structure_invalid,
-          at: node_locus(node: edge.target),
-          correction: Unavailable { reason: ExternalContractUnknown }
+          at: v2.std.diagnostic.node_locus(node: edge.target),
+          correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
         }}
-        QnFoldHeadSeen { sym: _ } => QnFoldError { diag: Diagnostic {
+        QnFoldHeadSeen { sym: _ } => QnFoldError { diag: v2.std.diagnostic.Diagnostic {
           reason: ^qualified_name_structure_invalid,
-          at: node_locus(node: edge.target),
-          correction: Unavailable { reason: ExternalContractUnknown }
+          at: v2.std.diagnostic.node_locus(node: edge.target),
+          correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
         }}
-        QnFoldTailSeen { tail: _ } => QnFoldError { diag: Diagnostic {
+        QnFoldTailSeen { tail: _ } => QnFoldError { diag: v2.std.diagnostic.Diagnostic {
           reason: ^qualified_name_structure_invalid,
-          at: node_locus(node: edge.target),
-          correction: Unavailable { reason: ExternalContractUnknown }
+          at: v2.std.diagnostic.node_locus(node: edge.target),
+          correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
         }}
       }
   }
 }
 
-fn qualified_name_from_string_segments(segments: List<String>) -> FreeMonoid<Symbol> {
-  fold_list_right(
+fn qualified_name_from_string_segments(segments: std.types.List<String>) -> std.algebra.FreeMonoid<v2.std.node.Symbol> {
+  std.algebra.fold_list_right(
     xs: segments,
-    empty: Empty,
+    empty: std.algebra.Empty,
     snoc: fn(tail, segment) {
-      Cons { head: symbol_intern_lexeme(lexeme: segment), tail: tail }
+      std.algebra.Cons { head: v2.std.node.symbol_intern_lexeme(lexeme: segment), tail: tail }
     }
   )
 }
 
 data qualified_name_dotted_delimiter: std.types.Char = 46
 
-fn qualified_name_from_decl_ref(ref: std.decl_ref.DeclarationRef) -> FreeMonoid<Symbol> {
+fn qualified_name_from_decl_ref(ref: std.decl_ref.DeclarationRef) -> std.algebra.FreeMonoid<v2.std.node.Symbol> {
   std.algebra.list_snoc_item(
     xs: qualified_name_from_dotted_string(dotted: ref.module_path as String),
-    item: symbol_intern_lexeme(lexeme: ref.decl_name as String)
+    item: v2.std.node.symbol_intern_lexeme(lexeme: ref.decl_name as String)
   )
 }
 
-fn qualified_name_from_dotted_string(dotted: String) -> FreeMonoid<Symbol> {
-  let scalars = unicode_scalar_unfold(s: dotted)
+fn qualified_name_from_dotted_string(dotted: String) -> std.algebra.FreeMonoid<v2.std.node.Symbol> {
+  let scalars = std.coercion.unicode_scalar_unfold(s: dotted)
   if std.algebra.is_empty(xs: scalars) {
-    Empty
+    std.algebra.Empty
   } else {
     std.algebra.fold_list_right(
-      xs: string_split(source: scalars, delimiter: FreeSemigroup { head: qualified_name_dotted_delimiter, tail: Empty }),
-      empty: Empty,
+      xs: v2.std.text.string_split(source: scalars, delimiter: std.algebra.FreeSemigroup { head: qualified_name_dotted_delimiter, tail: std.algebra.Empty }),
+      empty: std.algebra.Empty,
       snoc: fn(tail, segment) {
-        Cons { head: symbol_intern_lexeme(lexeme: unicode_scalar_fold(xs: segment)), tail: tail }
+        std.algebra.Cons { head: v2.std.node.symbol_intern_lexeme(lexeme: std.coercion.unicode_scalar_fold(xs: segment)), tail: tail }
       }
     )
   }
@@ -321,10 +294,10 @@ fn qualified_name_from_dotted_string(dotted: String) -> FreeMonoid<Symbol> {
 
 fn qualified_name_to_dotted_string(qn: QualifiedName) -> String {
   match qn {
-    Empty => ""
-    Cons { head: sym, tail: rest } =>
-      let segment = symbol_lexeme(sym: sym)
-      if is_empty(xs: rest) {
+    std.algebra.Empty => ""
+    std.algebra.Cons { head: sym, tail: rest } =>
+      let segment = v2.std.node.symbol_lexeme(sym: sym)
+      if std.algebra.is_empty(xs: rest) {
         segment
       } else {
         concat(segment, ".", qualified_name_to_dotted_string(qn: rest))
@@ -333,28 +306,28 @@ fn qualified_name_to_dotted_string(qn: QualifiedName) -> String {
 }
 
 fn qualified_name_init(qn: QualifiedName) -> QualifiedName {
-  list_init(xs: qn)
+  std.algebra.list_init(xs: qn)
 }
 
-fn qualified_name_last_segment(qn: QualifiedName) -> Optional<Symbol> {
+fn qualified_name_last_segment(qn: QualifiedName) -> std.optional.Optional<v2.std.node.Symbol> {
   match qn {
-    Empty => optional_absent()
-    Cons { head: h, tail: t } =>
-      if is_empty(xs: t) {
-        optional_present(value: h)
+    std.algebra.Empty => std.optional.optional_absent()
+    std.algebra.Cons { head: h, tail: t } =>
+      if std.algebra.is_empty(xs: t) {
+        std.optional.optional_present(value: h)
       } else {
         qualified_name_last_segment(qn: t)
       }
   }
 }
 
-fn qualified_name_snoc(qn: QualifiedName, segment: Symbol) -> QualifiedName {
-  list_snoc_item(xs: qn, item: segment)
+fn qualified_name_snoc(qn: QualifiedName, segment: v2.std.node.Symbol) -> QualifiedName {
+  std.algebra.list_snoc_item(xs: qn, item: segment)
 }
 
-fn qualified_name_spine_shape_present(root: Node) -> Bool {
+fn qualified_name_spine_shape_present(root: v2.std.node.Node) -> Bool {
   match root.kind {
-    TypeNode { connective: Conj } =>
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
       if count(root.children) == 2 {
         fold(root.children, init: true, f: fn(acc, edge) {
           acc && (match qn_spine_role(label: edge.label) {
@@ -366,248 +339,248 @@ fn qualified_name_spine_shape_present(root: Node) -> Bool {
       } else {
         false
       }
-    TypeNode { connective: Atom { identity: _ } } => false
-    TypeNode { connective: Disj } => false
-    TypeNode { connective: Arrow } => false
-    TypeNode { connective: Instantiation } => false
-    ComputationNode { behavior: _ } => false
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } => false
+    v2.std.node.TypeNode { connective: v2.std.node.Disj } => false
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } => false
+    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => false
+    v2.std.node.ComputationNode { behavior: _ } => false
   }
 }
 
-fn qn_spine_role_node_optional(root: Node, wanted_head: Bool) -> Optional<Node> {
-  fold(root.children, init: optional_absent(), f: fn(acc, edge) {
+fn qn_spine_role_node_optional(root: v2.std.node.Node, wanted_head: Bool) -> std.optional.Optional<v2.std.node.Node> {
+  fold(root.children, init: std.optional.optional_absent(), f: fn(acc, edge) {
     match qn_spine_role(label: edge.label) {
-      QnSpineHead => if wanted_head { optional_present(value: edge.target) } else { acc }
-      QnSpineTail => if wanted_head { acc } else { optional_present(value: edge.target) }
+      QnSpineHead => if wanted_head { std.optional.optional_present(value: edge.target) } else { acc }
+      QnSpineTail => if wanted_head { acc } else { std.optional.optional_present(value: edge.target) }
       QnNotSpine => acc
     }
   })
 }
 
-fn qualified_name_spine_segment_nodes(root: Node) -> Optional<List<Node>> {
+fn qualified_name_spine_segment_nodes(root: v2.std.node.Node) -> std.optional.Optional<std.types.List<v2.std.node.Node>> {
   match root.kind {
-    TypeNode { connective: Conj } =>
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
       if count(root.children) == 0 {
-        optional_present(value: Empty)
+        std.optional.optional_present(value: std.algebra.Empty)
       } else if qualified_name_spine_shape_present(root: root) {
         match qn_spine_role_node_optional(root: root, wanted_head: true) {
-          Absent => optional_absent()
-          Present { value: segment } =>
+          std.optional.Absent => std.optional.optional_absent()
+          std.optional.Present { value: segment } =>
             match qn_spine_role_node_optional(root: root, wanted_head: false) {
-              Absent => optional_absent()
-              Present { value: tail } =>
+              std.optional.Absent => std.optional.optional_absent()
+              std.optional.Present { value: tail } =>
                 match qualified_name_spine_segment_nodes(root: tail) {
-                  Absent => optional_absent()
-                  Present { value: rest } =>
-                    optional_present(value: Cons { head: segment, tail: rest })
+                  std.optional.Absent => std.optional.optional_absent()
+                  std.optional.Present { value: rest } =>
+                    std.optional.optional_present(value: std.algebra.Cons { head: segment, tail: rest })
                 }
             }
         }
       } else {
-        optional_absent()
+        std.optional.optional_absent()
       }
-    TypeNode { connective: _ } => optional_absent()
-    ComputationNode { behavior: _ } => optional_absent()
+    v2.std.node.TypeNode { connective: _ } => std.optional.optional_absent()
+    v2.std.node.ComputationNode { behavior: _ } => std.optional.optional_absent()
   }
 }
 
-fn qualified_name_from_node(root: Node) -> Outcome<QualifiedName> {
+fn qualified_name_from_node(root: v2.std.node.Node) -> v2.std.diagnostic.Outcome<QualifiedName> {
   match root.kind {
-    TypeNode { connective: Conj } =>
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
       if count(root.children) == 0 {
-        outcome_accepted(value: Empty)
+        v2.std.diagnostic.outcome_accepted(value: std.algebra.Empty)
       } else if qualified_name_spine_shape_present(root: root) {
-        let acc = fold_node(n: root, algebra: NodeFold { init: qn_fold_init, step: qn_fold_step })
+        let acc = v2.std.node.fold_node(n: root, algebra: v2.std.node.NodeFold { init: qn_fold_init, step: qn_fold_step })
         match acc {
-          QnFoldDone { qn: qn } => outcome_accepted(value: qn)
-          QnFoldError { diag: d } => outcome_rejected(d: d)
+          QnFoldDone { qn: qn } => v2.std.diagnostic.outcome_accepted(value: qn)
+          QnFoldError { diag: d } => v2.std.diagnostic.outcome_rejected(d: d)
           QnFoldInit => qualified_name_from_node_otherwise(root: root)
           QnFoldHeadSeen { sym: _ } => qualified_name_from_node_otherwise(root: root)
           QnFoldTailSeen { tail: _ } => qualified_name_from_node_otherwise(root: root)
         }
       } else {
-        outcome_rejected(d: Diagnostic {
+        v2.std.diagnostic.outcome_rejected(d: v2.std.diagnostic.Diagnostic {
           reason: ^qualified_name_structure_invalid,
-          at: node_locus(node: root),
-          correction: Unavailable { reason: ExternalContractUnknown }
+          at: v2.std.diagnostic.node_locus(node: root),
+          correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
         })
       }
-    TypeNode { connective: Atom { identity: _ } } => qualified_name_from_node_otherwise(root: root)
-    TypeNode { connective: Disj } => qualified_name_from_node_otherwise(root: root)
-    TypeNode { connective: Arrow } => qualified_name_from_node_otherwise(root: root)
-    TypeNode { connective: Instantiation } => qualified_name_from_node_otherwise(root: root)
-    ComputationNode { behavior: _ } => qualified_name_from_node_otherwise(root: root)
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } => qualified_name_from_node_otherwise(root: root)
+    v2.std.node.TypeNode { connective: v2.std.node.Disj } => qualified_name_from_node_otherwise(root: root)
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } => qualified_name_from_node_otherwise(root: root)
+    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => qualified_name_from_node_otherwise(root: root)
+    v2.std.node.ComputationNode { behavior: _ } => qualified_name_from_node_otherwise(root: root)
   }
 }
 
-fn qualified_name_from_node_otherwise(root: Node) -> Outcome<QualifiedName> {
-  outcome_rejected(d: Diagnostic {
+fn qualified_name_from_node_otherwise(root: v2.std.node.Node) -> v2.std.diagnostic.Outcome<QualifiedName> {
+  v2.std.diagnostic.outcome_rejected(d: v2.std.diagnostic.Diagnostic {
     reason: ^qualified_name_structure_invalid,
-    at: node_locus(node: root),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.node_locus(node: root),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   })
 }
 
-fn qualified_name_spine_node(qn: QualifiedName, occurrence_id: NodeOccurrenceIdentity) -> Node {
+fn qualified_name_spine_node(qn: QualifiedName, occurrence_id: std.occurrence_identity.NodeOccurrenceIdentity) -> v2.std.node.Node {
   qualified_name_spine_of_atoms(
-    atoms: fold_list(xs: qn, empty: Empty, cons: fn(acc, sym) {
-      list_snoc_item(xs: acc, item: node_synthetic(kind: TypeNode { connective: Atom { identity: sym } }, children: []))
+    atoms: std.algebra.fold_list(xs: qn, empty: std.algebra.Empty, cons: fn(acc, sym) {
+      std.algebra.list_snoc_item(xs: acc, item: v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: sym } }, children: []))
     }),
     occurrence_id: occurrence_id
   )
 }
 
-fn qualified_name_spine_of_atoms(atoms: FreeMonoid<Node>, occurrence_id: NodeOccurrenceIdentity) -> Node {
-  let spine = fold_list_node(xs: atoms, item_node: fn(atom) { atom })
-  node_with_occurrence_id(kind: spine.kind, children: spine.children, occurrence_id: occurrence_id)
+fn qualified_name_spine_of_atoms(atoms: std.algebra.FreeMonoid<v2.std.node.Node>, occurrence_id: std.occurrence_identity.NodeOccurrenceIdentity) -> v2.std.node.Node {
+  let spine: v2.std.node.Node = v2.std.node.fold_list_node(xs: atoms, item_node: fn(atom) { atom })
+  v2.std.node.node_with_occurrence_id(kind: spine.kind, children: spine.children, occurrence_id: occurrence_id)
 }
 
-fn declaration_reference_node(qn: QualifiedName, occurrence_id: NodeOccurrenceIdentity) -> Node {
-  resolved_reference_node_of_kind(kind: DeclarationReferenceKind, qn: qn, occurrence_id: occurrence_id)
+fn declaration_reference_node(qn: QualifiedName, occurrence_id: std.occurrence_identity.NodeOccurrenceIdentity) -> v2.std.node.Node {
+  resolved_reference_node_of_kind(kind: v2.std.node.DeclarationReferenceKind, qn: qn, occurrence_id: occurrence_id)
 }
 
-fn canonical_introduction_reference(t: QualifiedName) -> Node {
-  declaration_reference_node(qn: t, occurrence_id: OccurrenceSynthetic)
+fn canonical_introduction_reference(t: QualifiedName) -> v2.std.node.Node {
+  declaration_reference_node(qn: t, occurrence_id: std.occurrence_identity.OccurrenceSynthetic)
 }
 
-fn parameter_reference_node(qn: QualifiedName, occurrence_id: NodeOccurrenceIdentity) -> Node {
-  resolved_reference_node_of_kind(kind: ParameterReferenceKind, qn: qn, occurrence_id: occurrence_id)
+fn parameter_reference_node(qn: QualifiedName, occurrence_id: std.occurrence_identity.NodeOccurrenceIdentity) -> v2.std.node.Node {
+  resolved_reference_node_of_kind(kind: v2.std.node.ParameterReferenceKind, qn: qn, occurrence_id: occurrence_id)
 }
 
-fn lexical_reference_node(label: Symbol, occurrence_id: NodeOccurrenceIdentity) -> Node {
-  node_with_occurrence_id(
-    kind: TypeNode { connective: Conj },
+fn lexical_reference_node(label: v2.std.node.Symbol, occurrence_id: std.occurrence_identity.NodeOccurrenceIdentity) -> v2.std.node.Node {
+  v2.std.node.node_with_occurrence_id(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge {
-        label: core_edge_label(marker: resolved_reference_kind_marker(kind: LexicalReferenceKind)),
-        target: node_synthetic(kind: TypeNode { connective: Atom { identity: label } }, children: []),
-        declaration: NotADeclaration
+      v2.std.node.Edge {
+        label: v2.std.node.core_edge_label(marker: v2.std.node.resolved_reference_kind_marker(kind: v2.std.node.LexicalReferenceKind)),
+        target: v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: label } }, children: []),
+        declaration: v2.std.node.NotADeclaration
       },
     ],
     occurrence_id: occurrence_id
   )
 }
 
-fn lexical_reference_label_optional(node: Node) -> Optional<Symbol> {
-  match resolved_reference_spine_optional(node: node, kind: LexicalReferenceKind) {
-    Present { value: label_atom } =>
+fn lexical_reference_label_optional(node: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Symbol> {
+  match resolved_reference_spine_optional(node: node, kind: v2.std.node.LexicalReferenceKind) {
+    std.optional.Present { value: label_atom } =>
       match label_atom.kind {
-        TypeNode { connective: Atom { identity: label } } => optional_present(value: label)
-        TypeNode { connective: _ } => optional_absent()
-        ComputationNode { behavior: _ } => optional_absent()
+        v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: label } } => std.optional.optional_present(value: label)
+        v2.std.node.TypeNode { connective: _ } => std.optional.optional_absent()
+        v2.std.node.ComputationNode { behavior: _ } => std.optional.optional_absent()
       }
-    Absent => optional_absent()
+    std.optional.Absent => std.optional.optional_absent()
   }
 }
 
-fn resolved_reference_node_of_kind(kind: ResolvedReferenceKind, qn: QualifiedName, occurrence_id: NodeOccurrenceIdentity) -> Node {
-  node_with_occurrence_id(
-    kind: TypeNode { connective: Conj },
+fn resolved_reference_node_of_kind(kind: v2.std.node.ResolvedReferenceKind, qn: QualifiedName, occurrence_id: std.occurrence_identity.NodeOccurrenceIdentity) -> v2.std.node.Node {
+  v2.std.node.node_with_occurrence_id(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge {
-        label: core_edge_label(marker: resolved_reference_kind_marker(kind: kind)),
-        target: qualified_name_spine_node(qn: qn, occurrence_id: OccurrenceSynthetic),
-        declaration: NotADeclaration
+      v2.std.node.Edge {
+        label: v2.std.node.core_edge_label(marker: v2.std.node.resolved_reference_kind_marker(kind: kind)),
+        target: qualified_name_spine_node(qn: qn, occurrence_id: std.occurrence_identity.OccurrenceSynthetic),
+        declaration: v2.std.node.NotADeclaration
       },
     ],
     occurrence_id: occurrence_id
   )
 }
 
-fn resolved_reference_spine_optional(node: Node, kind: ResolvedReferenceKind) -> Optional<Node> {
-  match resolved_reference_body_kind(target: node) {
-    MarkedReference { kind: found } =>
+fn resolved_reference_spine_optional(node: v2.std.node.Node, kind: v2.std.node.ResolvedReferenceKind) -> std.optional.Optional<v2.std.node.Node> {
+  match v2.std.node.resolved_reference_body_kind(target: node) {
+    v2.std.node.MarkedReference { kind: found } =>
       if found == kind {
-        fold(node.children, init: optional_absent(), f: fn(acc, edge) { optional_present(value: edge.target) })
+        fold(node.children, init: std.optional.optional_absent(), f: fn(acc, edge) { std.optional.optional_present(value: edge.target) })
       } else {
-        optional_absent()
+        std.optional.optional_absent()
       }
-    NotMarkedReference => optional_absent()
+    v2.std.node.NotMarkedReference => std.optional.optional_absent()
   }
 }
 
-fn declaration_reference_path_optional(node: Node) -> Optional<QualifiedName> {
-  resolved_reference_path_optional(node: node, kind: DeclarationReferenceKind)
+fn declaration_reference_path_optional(node: v2.std.node.Node) -> std.optional.Optional<QualifiedName> {
+  resolved_reference_path_optional(node: node, kind: v2.std.node.DeclarationReferenceKind)
 }
 
 fn optional_declaration_identity() -> QualifiedName {
   [
-    symbol_intern_lexeme(lexeme: "std"),
-    symbol_intern_lexeme(lexeme: "optional"),
-    symbol_intern_lexeme(lexeme: "Optional")
+    v2.std.node.symbol_intern_lexeme(lexeme: "std"),
+    v2.std.node.symbol_intern_lexeme(lexeme: "optional"),
+    v2.std.node.symbol_intern_lexeme(lexeme: "Optional")
   ]
 }
 
 fn absent_declaration_identity() -> QualifiedName {
-  qualified_name_snoc(qn: optional_declaration_identity(), segment: symbol_intern_lexeme(lexeme: "Absent"))
+  qualified_name_snoc(qn: optional_declaration_identity(), segment: v2.std.node.symbol_intern_lexeme(lexeme: "Absent"))
 }
 
 type DeclarationDenotation {
   declaration: QualifiedName
-  type_arguments: List<Node>
+  type_arguments: std.types.List<v2.std.node.Node>
 }
 
 fn declaration_denotation_is_optional(denotation: DeclarationDenotation) -> Bool {
   denotation.declaration == optional_declaration_identity()
 }
 
-fn declaration_denotation_of_type(t: Node) -> Optional<DeclarationDenotation> {
+fn declaration_denotation_of_type(t: v2.std.node.Node) -> std.optional.Optional<DeclarationDenotation> {
   match t.kind {
-    TypeNode { connective: Instantiation } =>
-      match positional_child_target_nodes(node: t) {
-        Empty => optional_absent()
-        Cons { head: head, tail: arguments } =>
+    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } =>
+      match v2.std.node.positional_child_target_nodes(node: t) {
+        std.algebra.Empty => std.optional.optional_absent()
+        std.algebra.Cons { head: head, tail: arguments } =>
           match declaration_reference_path_optional(node: head) {
-            Absent => optional_absent()
-            Present { value: path } =>
-              optional_present(
+            std.optional.Absent => std.optional.optional_absent()
+            std.optional.Present { value: path } =>
+              std.optional.optional_present(
                 value: DeclarationDenotation { declaration: path, type_arguments: arguments }
               )
           }
       }
-    TypeNode { connective: _ } =>
+    v2.std.node.TypeNode { connective: _ } =>
       match declaration_reference_path_optional(node: t) {
-        Absent => optional_absent()
-        Present { value: path } =>
-          optional_present(value: DeclarationDenotation { declaration: path, type_arguments: Empty })
+        std.optional.Absent => std.optional.optional_absent()
+        std.optional.Present { value: path } =>
+          std.optional.optional_present(value: DeclarationDenotation { declaration: path, type_arguments: std.algebra.Empty })
       }
-    ComputationNode { behavior: _ } => optional_absent()
+    v2.std.node.ComputationNode { behavior: _ } => std.optional.optional_absent()
   }
 }
 
-fn parameter_reference_path_optional(node: Node) -> Optional<QualifiedName> {
-  resolved_reference_path_optional(node: node, kind: ParameterReferenceKind)
+fn parameter_reference_path_optional(node: v2.std.node.Node) -> std.optional.Optional<QualifiedName> {
+  resolved_reference_path_optional(node: node, kind: v2.std.node.ParameterReferenceKind)
 }
 
-fn resolved_reference_path_optional(node: Node, kind: ResolvedReferenceKind) -> Optional<QualifiedName> {
+fn resolved_reference_path_optional(node: v2.std.node.Node, kind: v2.std.node.ResolvedReferenceKind) -> std.optional.Optional<QualifiedName> {
   match resolved_reference_spine_optional(node: node, kind: kind) {
-    Present { value: spine } =>
+    std.optional.Present { value: spine } =>
       if qualified_name_spine_shape_present(root: spine) {
         match qualified_name_from_node(root: spine) {
-          Accepted { value: qn, diagnostics: _ } => optional_present(value: qn)
-          Rejected { diagnostics: _ } => optional_absent()
+          v2.std.diagnostic.Accepted { value: qn, diagnostics: _ } => std.optional.optional_present(value: qn)
+          v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
         }
       } else {
-        optional_absent()
+        std.optional.optional_absent()
       }
-    Absent => optional_absent()
+    std.optional.Absent => std.optional.optional_absent()
   }
 }
 
 fn qualified_name_owning_module(
-  roster: FreeMonoid<QualifiedName>,
+  roster: std.algebra.FreeMonoid<QualifiedName>,
   target: QualifiedName
-) -> Optional<QualifiedName> {
-  fold_list(
+) -> std.optional.Optional<QualifiedName> {
+  std.algebra.fold_list(
     xs: roster,
-    empty: optional_absent(),
+    empty: std.optional.optional_absent(),
     cons: fn(best, candidate) {
-      if is_prefix_of(prefix: candidate, xs: target, eq: symbol_eq) {
+      if std.algebra.is_prefix_of(prefix: candidate, xs: target, eq: v2.std.node.symbol_eq) {
         match best {
-          Absent => optional_present(value: candidate)
-          Present { value: current } =>
-            if length(xs: candidate) > length(xs: current) {
-              optional_present(value: candidate)
+          std.optional.Absent => std.optional.optional_present(value: candidate)
+          std.optional.Present { value: current } =>
+            if std.algebra.length(xs: candidate) > std.algebra.length(xs: current) {
+              std.optional.optional_present(value: candidate)
             } else {
               best
             }
@@ -619,6 +592,6 @@ fn qualified_name_owning_module(
   )
 }
 
-data non_fold_residue_frontier: List<FrontierRow> = [
-  FrontierRow { subject: PathSubject { path: "qn_fold_step" }, reason: nfr_reason_typed_census_ca5ed1724b, dissolution: nfr_dissolve_owning_fold },
+data non_fold_residue_frontier: std.types.List<std.roster_frontier.FrontierRow> = [
+  std.roster_frontier.FrontierRow { subject: std.roster_frontier.PathSubject { path: "qn_fold_step" }, reason: gunbc.non_fold_residue.nfr_reason_typed_census_ca5ed1724b, dissolution: gunbc.non_fold_residue.nfr_dissolve_owning_fold },
 ]

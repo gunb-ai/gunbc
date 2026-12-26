@@ -1,24 +1,5 @@
 module gunbc.network_boot_delivery
 
-import std.types { Bool, EpochMs, List, NonEmptyStr, String }
-import std.decl_ref { DeclarationRef, decl_ref }
-import std.roster_frontier { FrontierRow, frontier_row_decl }
-import std.dissolution { unbound_dissolution }
-import std.content_hash { ContentHash, content_hash_equal }
-import std.list { first_where }
-import extdeps.uri { Uri }
-import extdeps.crypto.mac { MacKeyId }
-import std.algebra { FreeSemigroup, non_empty_to_list }
-import extdeps.toolchain.types { Architecture, Aarch64, X86_64 }
-import extdeps.provisioning.dhcp_client_arch {
-  DhcpProcessorArchitecture,
-  dhcp_client_processor_architecture,
-  uefi_processor_architecture,
-}
-import extdeps.provisioning.network_boot { ClientNetworkBootMode, DhcpBootDirection, UefiHttpBoot, UefiPxe, LegacyBiosPxe }
-import product.placement_supply { SiteIdentity, site_identity_eq }
-import gunbc.machine_intake.access { BootDeliveryTarget, boot_delivery_target_subject, same_boot_delivery_target }
-import gunbc.machine_intake.subject { UnitKey, IntakeAttemptId, unit_key_equal }
 
 type NetworkBootRequirement
   = NetworkBootBootSourceOverride
@@ -27,7 +8,7 @@ type NetworkBootRequirement
   | NetworkBootBootArtifacts
 
 type NetworkBootDeliveryEstablishment {
-  target: BootDeliveryTarget
+  target: gunbc.machine_intake.access.BootDeliveryTarget
   fleet: FleetBootServiceReceipt
   site: SitePxeEdgeReceipt
   client: ObservedClientBootModeReceipt
@@ -43,8 +24,8 @@ type EstablishedBootstrapTrust
 
 type SignedBootManifestReceipt {
   identity: SignedBootManifestIdentity
-  observation: DeclarationRef
-  observed_at: EpochMs
+  observation: std.decl_ref.DeclarationRef
+  observed_at: std.types.EpochMs
 }
 
 type NetworkBootSiteAxis
@@ -53,18 +34,18 @@ type NetworkBootSiteAxis
 
 type NetworkBootDeliveryStanding
   = NetworkBootDeliveryEstablished { evidence: NetworkBootDeliveryEstablishment }
-  | NetworkBootDeliveryUnestablished { missing: List<NetworkBootRequirement> }
-  | NetworkBootDeliveryEvidenceRefused { axis: NetworkBootRequirement, observation: DeclarationRef }
+  | NetworkBootDeliveryUnestablished { missing: std.types.List<NetworkBootRequirement> }
+  | NetworkBootDeliveryEvidenceRefused { axis: NetworkBootRequirement, observation: std.decl_ref.DeclarationRef }
   | NetworkBootDeliveryArchitectureRefused { cause: NetworkBootArchitectureRefusal }
-  | NetworkBootDeliveryClientModeRefused { arch: DhcpProcessorArchitecture }
+  | NetworkBootDeliveryClientModeRefused { arch: extdeps.provisioning.dhcp_client_arch.DhcpProcessorArchitecture }
   | NetworkBootDeliveryTargetMismatch { axis: NetworkBootRequirement }
   | NetworkBootDeliveryManifestRefused { cause: NetworkBootManifestRefusal }
   | NetworkBootDeliverySiteUnestablished
-  | NetworkBootDeliverySiteMismatch { axis: NetworkBootSiteAxis, expected: SiteIdentity, observed: SiteIdentity }
+  | NetworkBootDeliverySiteMismatch { axis: NetworkBootSiteAxis, expected: product.placement_supply.SiteIdentity, observed: product.placement_supply.SiteIdentity }
   | NetworkBootDeliveryTrustUnestablished
   | NetworkBootDeliveryTrustRefused { cause: NetworkBootTrustRefusal }
-  | NetworkBootDeliveryRouteMismatch { axis: NetworkBootRouteAxis, expected: Uri, observed: Uri }
-  | NetworkBootDeliveryBundleRefused { member: BootBundleMember, cause: BootBundleObservedRefusal, observation: DeclarationRef }
+  | NetworkBootDeliveryRouteMismatch { axis: NetworkBootRouteAxis, expected: extdeps.uri.Uri, observed: extdeps.uri.Uri }
+  | NetworkBootDeliveryBundleRefused { member: BootBundleMember, cause: BootBundleObservedRefusal, observation: std.decl_ref.DeclarationRef }
 
 type NetworkBootManifestVerificationClass
   = ManifestVerificationMac
@@ -82,11 +63,11 @@ type NetworkBootManifestRefusal
   = ManifestUnsignedIdentity
   | ManifestVerificationRefused {
       class: NetworkBootManifestVerificationClass
-      observation: DeclarationRef
+      observation: std.decl_ref.DeclarationRef
     }
   | ManifestJoinDigestDisagrees
-  | ManifestJoinNotYetValid { not_before: EpochMs, observed_at: EpochMs }
-  | ManifestJoinExpired { expiry: EpochMs, observed_at: EpochMs }
+  | ManifestJoinNotYetValid { not_before: std.types.EpochMs, observed_at: std.types.EpochMs }
+  | ManifestJoinExpired { expiry: std.types.EpochMs, observed_at: std.types.EpochMs }
   | ManifestJoinWrongTarget
   | ManifestJoinWrongAttempt
   | ManifestJoinWrongSigningKey
@@ -95,11 +76,11 @@ type NetworkBootManifestRefusal
   | ManifestJoinBundleDigestDisagrees { member: BootBundleMember }
 
 type NetworkBootArchitectureRefusal
-  = ClientArchitectureNotAdmitted { architecture: Architecture }
-  | TicketNotAdmittedOnEdge { architecture: Architecture }
-  | TicketArchitectureNotAdmitted { architecture: Architecture }
+  = ClientArchitectureNotAdmitted { architecture: extdeps.toolchain.types.Architecture }
+  | TicketNotAdmittedOnEdge { architecture: extdeps.toolchain.types.Architecture }
+  | TicketArchitectureNotAdmitted { architecture: extdeps.toolchain.types.Architecture }
 
-data network_boot_requirements_all: List<NetworkBootRequirement> = [
+data network_boot_requirements_all: std.types.List<NetworkBootRequirement> = [
   NetworkBootBootSourceOverride,
   NetworkBootClientBootMode,
   NetworkBootServingInfrastructure,
@@ -107,89 +88,89 @@ data network_boot_requirements_all: List<NetworkBootRequirement> = [
 ]
 
 type FleetBootServiceReceipt {
-  https_boot_endpoint: Uri
-  origin_custom_domain: Uri
-  signing_key_identity: MacKeyId
-  observation: DeclarationRef
-  observed_at: EpochMs
+  https_boot_endpoint: extdeps.uri.Uri
+  origin_custom_domain: extdeps.uri.Uri
+  signing_key_identity: extdeps.crypto.mac.MacKeyId
+  observation: std.decl_ref.DeclarationRef
+  observed_at: std.types.EpochMs
 }
 
 type FleetBootServiceStanding
   = FleetBootServiceEstablished { receipt: FleetBootServiceReceipt }
-  | FleetBootServicePredecessor { observation: DeclarationRef }
+  | FleetBootServicePredecessor { observation: std.decl_ref.DeclarationRef }
   | FleetBootServiceUnestablished
 
 type BootDiscoveryHint
-  = DhcpFilenameHint { filename: NonEmptyStr }
+  = DhcpFilenameHint { filename: std.types.NonEmptyStr }
 
 type SiteBootstrapDiscovery
-  = SiteAnsweredDhcp { direction: DhcpBootDirection }
+  = SiteAnsweredDhcp { direction: extdeps.provisioning.network_boot.DhcpBootDirection }
   | SiteDhcpRelay
   | SiteDiscoveryUnobserved
 
 type SiteBootstrapTransport
   = ArchitectureChainloader {
-      architecture: Architecture
+      architecture: extdeps.toolchain.types.Architecture
       filename_hint: BootDiscoveryHint
-      chainloader_digest: ContentHash
-      tftp_root: Uri
+      chainloader_digest: std.content_hash.ContentHash
+      tftp_root: extdeps.uri.Uri
     }
 
 type GlobalHttpsReachability
   = GlobalHttpsEndpointReachable {
-      broker_endpoint: Uri
-      artifact_origin: Uri
-      observation: DeclarationRef
-      observed_at: EpochMs
+      broker_endpoint: extdeps.uri.Uri
+      artifact_origin: extdeps.uri.Uri
+      observation: std.decl_ref.DeclarationRef
+      observed_at: std.types.EpochMs
     }
   | GlobalHttpsEndpointUnreachable
 
 type SitePxeEdge {
-  site: SiteIdentity
+  site: product.placement_supply.SiteIdentity
   discovery: SiteBootstrapDiscovery
-  bootstrap_transports: FreeSemigroup<SiteBootstrapTransport>
+  bootstrap_transports: std.algebra.FreeSemigroup<SiteBootstrapTransport>
   global_endpoint_reachability: GlobalHttpsReachability
 }
 
 type SitePxeEdgeReceipt {
   edge: SitePxeEdge
-  observation: DeclarationRef
-  observed_at: EpochMs
+  observation: std.decl_ref.DeclarationRef
+  observed_at: std.types.EpochMs
 }
 
 type SitePxeEdgeStanding
   = SitePxeEdgeEstablished { receipt: SitePxeEdgeReceipt }
   | SitePxeEdgeUnestablished
-  | SitePxeEdgeClientArchitectureNotAdmitted { architecture: Architecture }
+  | SitePxeEdgeClientArchitectureNotAdmitted { architecture: extdeps.toolchain.types.Architecture }
 
-data uefi_pxe_admitted_architectures: List<Architecture> = [Aarch64, X86_64]
+data uefi_pxe_admitted_architectures: std.types.List<extdeps.toolchain.types.Architecture> = [extdeps.toolchain.types.Aarch64, extdeps.toolchain.types.X86_64]
 
-fn architecture_admitted_for_delivery(arch: Architecture) -> Bool {
+fn architecture_admitted_for_delivery(arch: extdeps.toolchain.types.Architecture) -> Bool {
   uefi_pxe_admitted_architectures |> any(a => a == arch)
 }
 
-fn admitted_architecture_for_client(client: DhcpProcessorArchitecture) -> Architecture? {
-  first_where(xs: uefi_pxe_admitted_architectures, keep: a => match uefi_processor_architecture(arch: a) {
+fn admitted_architecture_for_client(client: extdeps.provisioning.dhcp_client_arch.DhcpProcessorArchitecture) -> extdeps.toolchain.types.Architecture? {
+  std.list.first_where(xs: uefi_pxe_admitted_architectures, keep: a => match extdeps.provisioning.dhcp_client_arch.uefi_processor_architecture(arch: a) {
     Present { value: c } => c == client
     Absent => false
   })
 }
 
-fn site_bootstrap_transport_architecture(t: SiteBootstrapTransport) -> Architecture {
+fn site_bootstrap_transport_architecture(t: SiteBootstrapTransport) -> extdeps.toolchain.types.Architecture {
   match t {
     ArchitectureChainloader { architecture: a, filename_hint: _, chainloader_digest: _, tftp_root: _ } => a
   }
 }
 
-fn site_pxe_edge_transports(edge: SitePxeEdge) -> List<SiteBootstrapTransport> {
-  non_empty_to_list(xs: edge.bootstrap_transports)
+fn site_pxe_edge_transports(edge: SitePxeEdge) -> std.types.List<SiteBootstrapTransport> {
+  std.algebra.non_empty_to_list(xs: edge.bootstrap_transports)
 }
 
-fn site_pxe_edge_transport_for(edge: SitePxeEdge, arch: Architecture) -> SiteBootstrapTransport? {
-  first_where(xs: site_pxe_edge_transports(edge: edge), keep: t => site_bootstrap_transport_architecture(t: t) == arch)
+fn site_pxe_edge_transport_for(edge: SitePxeEdge, arch: extdeps.toolchain.types.Architecture) -> SiteBootstrapTransport? {
+  std.list.first_where(xs: site_pxe_edge_transports(edge: edge), keep: t => site_bootstrap_transport_architecture(t: t) == arch)
 }
 
-fn site_pxe_edge_standing(edge: SitePxeEdge, client_architecture: Architecture, observation: DeclarationRef, observed_at: EpochMs) -> SitePxeEdgeStanding {
+fn site_pxe_edge_standing(edge: SitePxeEdge, client_architecture: extdeps.toolchain.types.Architecture, observation: std.decl_ref.DeclarationRef, observed_at: std.types.EpochMs) -> SitePxeEdgeStanding {
   match edge.discovery {
     SiteDiscoveryUnobserved => SitePxeEdgeUnestablished
     SiteAnsweredDhcp { direction: _ } => site_pxe_edge_after_discovery(edge: edge, client_architecture: client_architecture, observation: observation, observed_at: observed_at)
@@ -197,7 +178,7 @@ fn site_pxe_edge_standing(edge: SitePxeEdge, client_architecture: Architecture, 
   }
 }
 
-fn site_pxe_edge_after_discovery(edge: SitePxeEdge, client_architecture: Architecture, observation: DeclarationRef, observed_at: EpochMs) -> SitePxeEdgeStanding {
+fn site_pxe_edge_after_discovery(edge: SitePxeEdge, client_architecture: extdeps.toolchain.types.Architecture, observation: std.decl_ref.DeclarationRef, observed_at: std.types.EpochMs) -> SitePxeEdgeStanding {
   match edge.global_endpoint_reachability {
     GlobalHttpsEndpointUnreachable => SitePxeEdgeUnestablished
     GlobalHttpsEndpointReachable { broker_endpoint: _, artifact_origin: _, observation: _, observed_at: _ } =>
@@ -212,86 +193,86 @@ fn site_pxe_edge_after_discovery(edge: SitePxeEdge, client_architecture: Archite
 }
 
 type ObservedDhcpPxeClient {
-  vendor_class: NonEmptyStr
-  arch: DhcpProcessorArchitecture
+  vendor_class: std.types.NonEmptyStr
+  arch: extdeps.provisioning.dhcp_client_arch.DhcpProcessorArchitecture
 }
 
 type ObservedClientBootModeReceipt {
-  target: BootDeliveryTarget
-  site: SiteIdentity
+  target: gunbc.machine_intake.access.BootDeliveryTarget
+  site: product.placement_supply.SiteIdentity
   client: ObservedDhcpPxeClient
-  observation: DeclarationRef
-  observed_at: EpochMs
+  observation: std.decl_ref.DeclarationRef
+  observed_at: std.types.EpochMs
 }
 
 type ObservedClientBootModeStanding
   = ClientBootModeObserved { receipt: ObservedClientBootModeReceipt }
-  | ClientBootModePredecessor { observation: DeclarationRef }
+  | ClientBootModePredecessor { observation: std.decl_ref.DeclarationRef }
   | ClientBootModeUnobserved
 
 type NetworkBootBootControlReceipt {
-  target: BootDeliveryTarget
-  observation: DeclarationRef
-  observed_at: EpochMs
+  target: gunbc.machine_intake.access.BootDeliveryTarget
+  observation: std.decl_ref.DeclarationRef
+  observed_at: std.types.EpochMs
 }
 
 type BootControlReceiptStanding
   = BootControlObserved { receipt: NetworkBootBootControlReceipt }
-  | BootControlPredecessor { observation: DeclarationRef }
+  | BootControlPredecessor { observation: std.decl_ref.DeclarationRef }
   | BootControlUnobserved
 
 type SignedBootManifestIdentity {
-  target_unit: UnitKey
-  attempt_id: IntakeAttemptId
-  nonce: NonEmptyStr
-  architecture: Architecture
-  boot_mode: ClientNetworkBootMode
-  chainloader_digest: ContentHash
-  kernel_digest: ContentHash
-  initrd_digest: ContentHash
-  root_digest: ContentHash
-  kernel_cmdline: NonEmptyStr
-  not_before: EpochMs
-  expiry: EpochMs
-  signing_key_identity: MacKeyId
-  callback_identity: NonEmptyStr
+  target_unit: gunbc.machine_intake.subject.UnitKey
+  attempt_id: gunbc.machine_intake.subject.IntakeAttemptId
+  nonce: std.types.NonEmptyStr
+  architecture: extdeps.toolchain.types.Architecture
+  boot_mode: extdeps.provisioning.network_boot.ClientNetworkBootMode
+  chainloader_digest: std.content_hash.ContentHash
+  kernel_digest: std.content_hash.ContentHash
+  initrd_digest: std.content_hash.ContentHash
+  root_digest: std.content_hash.ContentHash
+  kernel_cmdline: std.types.NonEmptyStr
+  not_before: std.types.EpochMs
+  expiry: std.types.EpochMs
+  signing_key_identity: extdeps.crypto.mac.MacKeyId
+  callback_identity: std.types.NonEmptyStr
 }
 
 type SignedBootManifestStanding
   = SignedBootManifestVerified {
       identity: SignedBootManifestIdentity
-      observation: DeclarationRef
-      observed_at: EpochMs
+      observation: std.decl_ref.DeclarationRef
+      observed_at: std.types.EpochMs
     }
   | SignedBootManifestIdentified {
       identity: SignedBootManifestIdentity
-      observation: DeclarationRef
-      observed_at: EpochMs
+      observation: std.decl_ref.DeclarationRef
+      observed_at: std.types.EpochMs
     }
   | SignedBootManifestVerificationRefused {
-      observation: DeclarationRef
-      observed_at: EpochMs
+      observation: std.decl_ref.DeclarationRef
+      observed_at: std.types.EpochMs
       class: NetworkBootManifestVerificationClass
     }
   | SignedBootManifestAbsent
 
 type FirmwareHttpsTrustObservation {
-  endpoint: Uri
-  observation: DeclarationRef
-  observed_at: EpochMs
+  endpoint: extdeps.uri.Uri
+  observation: std.decl_ref.DeclarationRef
+  observed_at: std.types.EpochMs
 }
 
 type SecureBootChainloaderTrustObservation {
-  target: BootDeliveryTarget
-  chainloader_digest: ContentHash
-  observation: DeclarationRef
-  observed_at: EpochMs
+  target: gunbc.machine_intake.access.BootDeliveryTarget
+  chainloader_digest: std.content_hash.ContentHash
+  observation: std.decl_ref.DeclarationRef
+  observed_at: std.types.EpochMs
 }
 
 type ControlledNetworkTrustObservation {
-  site: SiteIdentity
-  observation: DeclarationRef
-  observed_at: EpochMs
+  site: product.placement_supply.SiteIdentity
+  observation: std.decl_ref.DeclarationRef
+  observed_at: std.types.EpochMs
 }
 
 type ProductionTrustGrounds
@@ -309,10 +290,10 @@ type BootstrapTrustStanding
 
 type NetworkBootTrustRefusal
   = FirmwareHttpsDoesNotAuthenticateTftpChainloader
-  | FirmwareHttpsTrustForOtherEndpoint { expected: Uri, observed: Uri }
+  | FirmwareHttpsTrustForOtherEndpoint { expected: extdeps.uri.Uri, observed: extdeps.uri.Uri }
   | SecureBootTrustForOtherTarget
   | SecureBootTrustForOtherChainloader
-  | ControlledNetworkTrustForOtherSite { expected: SiteIdentity, observed: SiteIdentity }
+  | ControlledNetworkTrustForOtherSite { expected: product.placement_supply.SiteIdentity, observed: product.placement_supply.SiteIdentity }
 
 fn bootstrap_trust_standing(
   firmware_https: FirmwareHttpsTrustObservation?,
@@ -359,11 +340,11 @@ fn firmware_https_trust_admission(https: FirmwareHttpsTrustObservation, fleet: F
   }
 }
 
-fn secure_boot_trust_admission(chainloader: SecureBootChainloaderTrustObservation, target: BootDeliveryTarget, id: SignedBootManifestIdentity) -> NetworkBootTrustAdmission {
-  match same_boot_delivery_target(left: chainloader.target, right: target) {
+fn secure_boot_trust_admission(chainloader: SecureBootChainloaderTrustObservation, target: gunbc.machine_intake.access.BootDeliveryTarget, id: SignedBootManifestIdentity) -> NetworkBootTrustAdmission {
+  match gunbc.machine_intake.access.same_boot_delivery_target(left: chainloader.target, right: target) {
     false => TrustNotAdmitted { cause: SecureBootTrustForOtherTarget }
     true =>
-      match content_hash_equal(left: chainloader.chainloader_digest, right: id.chainloader_digest) {
+      match std.content_hash.content_hash_equal(left: chainloader.chainloader_digest, right: id.chainloader_digest) {
         false => TrustNotAdmitted { cause: SecureBootTrustForOtherChainloader }
         true => TrustAdmitted
       }
@@ -372,16 +353,16 @@ fn secure_boot_trust_admission(chainloader: SecureBootChainloaderTrustObservatio
 
 fn production_trust_admission(
   grounds: ProductionTrustGrounds,
-  target: BootDeliveryTarget,
+  target: gunbc.machine_intake.access.BootDeliveryTarget,
   fleet: FleetBootServiceReceipt,
   id: SignedBootManifestIdentity,
 ) -> NetworkBootTrustAdmission {
   match grounds {
     FirmwareHttpsTrusted { firmware_https: https } =>
       match id.boot_mode {
-        UefiHttpBoot => firmware_https_trust_admission(https: https, fleet: fleet)
-        UefiPxe { tftp_root: _ } => TrustNotAdmitted { cause: FirmwareHttpsDoesNotAuthenticateTftpChainloader }
-        LegacyBiosPxe { tftp_root: _ } => TrustNotAdmitted { cause: FirmwareHttpsDoesNotAuthenticateTftpChainloader }
+        extdeps.provisioning.network_boot.UefiHttpBoot => firmware_https_trust_admission(https: https, fleet: fleet)
+        extdeps.provisioning.network_boot.UefiPxe { tftp_root: _ } => TrustNotAdmitted { cause: FirmwareHttpsDoesNotAuthenticateTftpChainloader }
+        extdeps.provisioning.network_boot.LegacyBiosPxe { tftp_root: _ } => TrustNotAdmitted { cause: FirmwareHttpsDoesNotAuthenticateTftpChainloader }
       }
     SecureBootChainloaderTrusted { secure_boot_chainloader: chainloader } =>
       secure_boot_trust_admission(chainloader: chainloader, target: target, id: id)
@@ -398,7 +379,7 @@ type SignedBootManifestWindow
   | ManifestWindowNotYetValid
   | ManifestWindowExpired
 
-fn signed_boot_manifest_window(identity: SignedBootManifestIdentity, at: EpochMs) -> SignedBootManifestWindow {
+fn signed_boot_manifest_window(identity: SignedBootManifestIdentity, at: std.types.EpochMs) -> SignedBootManifestWindow {
   match at < identity.not_before {
     true => ManifestWindowNotYetValid
     false =>
@@ -410,17 +391,17 @@ fn signed_boot_manifest_window(identity: SignedBootManifestIdentity, at: EpochMs
 }
 
 type BootBundleAvailabilityReceipt {
-  kernel_digest: ContentHash
-  initrd_digest: ContentHash
-  root_digest: ContentHash
-  served_from: Uri
-  publication_observation: DeclarationRef
-  readback_observation: DeclarationRef
+  kernel_digest: std.content_hash.ContentHash
+  initrd_digest: std.content_hash.ContentHash
+  root_digest: std.content_hash.ContentHash
+  served_from: extdeps.uri.Uri
+  publication_observation: std.decl_ref.DeclarationRef
+  readback_observation: std.decl_ref.DeclarationRef
 }
 
 type BootBundleAvailabilityStanding
   = BootBundleAvailable { receipt: BootBundleAvailabilityReceipt }
-  | BootBundleRefused { member: BootBundleMember, cause: BootBundleObservedRefusal, observation: DeclarationRef }
+  | BootBundleRefused { member: BootBundleMember, cause: BootBundleObservedRefusal, observation: std.decl_ref.DeclarationRef }
   | BootBundleUnobserved
 
 type BootBundleObservedRefusal
@@ -440,9 +421,9 @@ type NetworkBootRouteAxis
   | RouteBundleServedFrom
 
 type NetworkBootJoinInputs {
-  target: BootDeliveryTarget
-  expected_site: SiteIdentity
-  artifact_digest: ContentHash
+  target: gunbc.machine_intake.access.BootDeliveryTarget
+  expected_site: product.placement_supply.SiteIdentity
+  artifact_digest: std.content_hash.ContentHash
   trust: BootstrapTrustStanding
   fleet: FleetBootServiceStanding
   site: SitePxeEdgeStanding
@@ -463,7 +444,7 @@ fn join_network_boot_delivery(inputs: NetworkBootJoinInputs) -> NetworkBootDeliv
         SitePxeEdgeClientArchitectureNotAdmitted { architecture: a } =>
           NetworkBootDeliveryArchitectureRefused { cause: ClientArchitectureNotAdmitted { architecture: a } }
         SitePxeEdgeEstablished { receipt: site } =>
-          if !site_identity_eq(a: site.edge.site, b: inputs.expected_site) {
+          if !product.placement_supply.site_identity_eq(a: site.edge.site, b: inputs.expected_site) {
             NetworkBootDeliverySiteMismatch { axis: SiteEdgeSite, expected: inputs.expected_site, observed: site.edge.site }
           } else {
           match inputs.client {
@@ -474,10 +455,10 @@ fn join_network_boot_delivery(inputs: NetworkBootJoinInputs) -> NetworkBootDeliv
               match admitted_architecture_for_client(client: client.client.arch) {
                 Absent => NetworkBootDeliveryClientModeRefused { arch: client.client.arch }
                 Present { value: _ } =>
-                  if same_boot_delivery_target(left: client.target, right: inputs.target) == false {
+                  if gunbc.machine_intake.access.same_boot_delivery_target(left: client.target, right: inputs.target) == false {
                     NetworkBootDeliveryTargetMismatch { axis: NetworkBootClientBootMode }
                   } else {
-                  if !site_identity_eq(a: client.site, b: inputs.expected_site) {
+                  if !product.placement_supply.site_identity_eq(a: client.site, b: inputs.expected_site) {
                     NetworkBootDeliverySiteMismatch { axis: ClientObservationSite, expected: inputs.expected_site, observed: client.site }
                   } else {
                     match inputs.boot_control {
@@ -485,7 +466,7 @@ fn join_network_boot_delivery(inputs: NetworkBootJoinInputs) -> NetworkBootDeliv
                       BootControlPredecessor { observation: o } =>
                         NetworkBootDeliveryEvidenceRefused { axis: NetworkBootBootSourceOverride, observation: o }
                       BootControlObserved { receipt: control } =>
-                        if same_boot_delivery_target(left: control.target, right: inputs.target) == false {
+                        if gunbc.machine_intake.access.same_boot_delivery_target(left: control.target, right: inputs.target) == false {
                           NetworkBootDeliveryTargetMismatch { axis: NetworkBootBootSourceOverride }
                         } else {
                           match inputs.manifest {
@@ -526,8 +507,8 @@ fn join_verified_ticket(
   client: ObservedClientBootModeReceipt,
   control: NetworkBootBootControlReceipt,
   id: SignedBootManifestIdentity,
-  manifest_obs: DeclarationRef,
-  manifest_at: EpochMs,
+  manifest_obs: std.decl_ref.DeclarationRef,
+  manifest_at: std.types.EpochMs,
 ) -> NetworkBootDeliveryStanding {
   match inputs.trust {
     BootstrapTrustUnestablished => NetworkBootDeliveryTrustUnestablished
@@ -540,7 +521,7 @@ fn join_verified_ticket(
         )
       }
     ControlledNetworkBootstrap { evidence: e } =>
-      if !site_identity_eq(a: e.site, b: inputs.expected_site) {
+      if !product.placement_supply.site_identity_eq(a: e.site, b: inputs.expected_site) {
         NetworkBootDeliveryTrustRefused {
           cause: ControlledNetworkTrustForOtherSite { expected: inputs.expected_site, observed: e.site },
         }
@@ -560,8 +541,8 @@ fn join_verified_ticket_after_trust(
   client: ObservedClientBootModeReceipt,
   control: NetworkBootBootControlReceipt,
   id: SignedBootManifestIdentity,
-  manifest_obs: DeclarationRef,
-  manifest_at: EpochMs,
+  manifest_obs: std.decl_ref.DeclarationRef,
+  manifest_at: std.types.EpochMs,
   trust: EstablishedBootstrapTrust,
 ) -> NetworkBootDeliveryStanding {
   if architecture_admitted_for_delivery(arch: id.architecture) == false {
@@ -570,13 +551,13 @@ fn join_verified_ticket_after_trust(
     match site_pxe_edge_transport_for(edge: site.edge, arch: id.architecture) {
       Absent => NetworkBootDeliveryArchitectureRefused { cause: TicketNotAdmittedOnEdge { architecture: id.architecture } }
       Present { value: ArchitectureChainloader { architecture: _, filename_hint: _, chainloader_digest: loader_digest, tftp_root: edge_tftp } } =>
-            if content_hash_equal(left: loader_digest, right: id.chainloader_digest) == false {
+            if std.content_hash.content_hash_equal(left: loader_digest, right: id.chainloader_digest) == false {
               NetworkBootDeliveryManifestRefused { cause: ManifestJoinChainloaderDigestDisagrees }
             } else {
               if fleet.signing_key_identity != id.signing_key_identity {
                 NetworkBootDeliveryManifestRefused { cause: ManifestJoinWrongSigningKey }
               } else {
-                if content_hash_equal(left: id.root_digest, right: inputs.artifact_digest) == false {
+                if std.content_hash.content_hash_equal(left: id.root_digest, right: inputs.artifact_digest) == false {
                   NetworkBootDeliveryManifestRefused { cause: ManifestJoinDigestDisagrees }
                 } else {
                   match signed_boot_manifest_window(identity: id, at: manifest_at) {
@@ -589,13 +570,13 @@ fn join_verified_ticket_after_trust(
                         cause: ManifestJoinExpired { expiry: id.expiry, observed_at: manifest_at },
                       }
                     ManifestWindowOpen =>
-                      if unit_key_equal(a: id.target_unit, b: boot_delivery_target_subject(target: inputs.target).subject.unit_key) == false {
+                      if gunbc.machine_intake.subject.unit_key_equal(a: id.target_unit, b: gunbc.machine_intake.access.boot_delivery_target_subject(target: inputs.target).subject.unit_key) == false {
                         NetworkBootDeliveryManifestRefused { cause: ManifestJoinWrongTarget }
                       } else {
-                        if (id.attempt_id as NonEmptyStr) != (boot_delivery_target_subject(target: inputs.target).attempt_id as NonEmptyStr) {
+                        if (id.attempt_id as std.types.NonEmptyStr) != (gunbc.machine_intake.access.boot_delivery_target_subject(target: inputs.target).attempt_id as std.types.NonEmptyStr) {
                           NetworkBootDeliveryManifestRefused { cause: ManifestJoinWrongAttempt }
                         } else {
-                          match dhcp_client_processor_architecture(arch: id.architecture, mode: id.boot_mode) {
+                          match extdeps.provisioning.dhcp_client_arch.dhcp_client_processor_architecture(arch: id.architecture, mode: id.boot_mode) {
                             Absent => NetworkBootDeliveryManifestRefused { cause: ManifestJoinWrongFirmwareClass }
                             Present { value: ticket_dhcp } =>
                               if ticket_dhcp != client.client.arch {
@@ -629,14 +610,14 @@ fn join_bound_routes(
   site: SitePxeEdgeReceipt,
   client: ObservedClientBootModeReceipt,
   control: NetworkBootBootControlReceipt,
-  edge_tftp: Uri,
+  edge_tftp: extdeps.uri.Uri,
   manifest: SignedBootManifestReceipt,
   trust: EstablishedBootstrapTrust,
 ) -> NetworkBootDeliveryStanding {
   match manifest.identity.boot_mode {
-    UefiHttpBoot => NetworkBootDeliveryManifestRefused { cause: ManifestJoinWrongFirmwareClass }
-    LegacyBiosPxe { tftp_root: _ } => NetworkBootDeliveryManifestRefused { cause: ManifestJoinWrongFirmwareClass }
-    UefiPxe { tftp_root: ticket_tftp } =>
+    extdeps.provisioning.network_boot.UefiHttpBoot => NetworkBootDeliveryManifestRefused { cause: ManifestJoinWrongFirmwareClass }
+    extdeps.provisioning.network_boot.LegacyBiosPxe { tftp_root: _ } => NetworkBootDeliveryManifestRefused { cause: ManifestJoinWrongFirmwareClass }
+    extdeps.provisioning.network_boot.UefiPxe { tftp_root: ticket_tftp } =>
       if ticket_tftp != edge_tftp {
         NetworkBootDeliveryRouteMismatch { axis: RouteTftpRoot, expected: ticket_tftp, observed: edge_tftp }
       } else {
@@ -678,13 +659,13 @@ fn join_available_bundle(
   if bundle.served_from != fleet.origin_custom_domain {
     NetworkBootDeliveryRouteMismatch { axis: RouteBundleServedFrom, expected: fleet.origin_custom_domain, observed: bundle.served_from }
   } else {
-    if content_hash_equal(left: bundle.kernel_digest, right: manifest.identity.kernel_digest) == false {
+    if std.content_hash.content_hash_equal(left: bundle.kernel_digest, right: manifest.identity.kernel_digest) == false {
       NetworkBootDeliveryManifestRefused { cause: ManifestJoinBundleDigestDisagrees { member: BootBundleKernel } }
     } else {
-      if content_hash_equal(left: bundle.initrd_digest, right: manifest.identity.initrd_digest) == false {
+      if std.content_hash.content_hash_equal(left: bundle.initrd_digest, right: manifest.identity.initrd_digest) == false {
         NetworkBootDeliveryManifestRefused { cause: ManifestJoinBundleDigestDisagrees { member: BootBundleInitrd } }
       } else {
-        if content_hash_equal(left: bundle.root_digest, right: manifest.identity.root_digest) == false {
+        if std.content_hash.content_hash_equal(left: bundle.root_digest, right: manifest.identity.root_digest) == false {
           NetworkBootDeliveryManifestRefused { cause: ManifestJoinBundleDigestDisagrees { member: BootBundleRoot } }
         } else {
           NetworkBootDeliveryEstablished {
@@ -705,18 +686,18 @@ fn join_available_bundle(
   }
 }
 
-data network_boot_delivery_frontier_rows: List<FrontierRow> = [
-  frontier_row_decl(
-    ref: decl_ref(module_path: "gunbc.network_boot_delivery", decl_name: "join_network_boot_delivery"),
+data network_boot_delivery_frontier_rows: std.types.List<std.roster_frontier.FrontierRow> = [
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "gunbc.network_boot_delivery", decl_name: "join_network_boot_delivery"),
     reason: "no intake assembler calls join_network_boot_delivery yet; BoundBootDeliveryEvidence.network_boot, read by gunbc.boot_artifact_delivery pxe_chain_candidate, is constructed only by witnesses over supplied inputs",
-    dissolution: unbound_dissolution(
+    dissolution: std.dissolution.unbound_dissolution(
       description: "dissolves when the machine-intake assembler holding the fleet receipt, the site edge standing observed from the srv4 edge, the client, the control, SignedBootManifestVerified and the 0B BootBundleAvailabilityReceipt calls join_network_boot_delivery and binds its standing into BoundBootDeliveryEvidence.network_boot on a real boot attempt; a witness over supplied answers does not fire this"
     )
   ),
-  frontier_row_decl(
-    ref: decl_ref(module_path: "gunbc.network_boot_delivery", decl_name: "BootBundleAvailabilityStanding"),
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "gunbc.network_boot_delivery", decl_name: "BootBundleAvailabilityStanding"),
     reason: "no producer in this tree mints BootBundleAvailable or BootBundleRefused; the join consumes the standing and witnesses supply it. Its producer is 0B's boot-origin publish/readback fold (gunbc.cloudflare.boot_origin boot_bundle_availability, #11603)",
-    dissolution: unbound_dissolution(
+    dissolution: std.dissolution.unbound_dissolution(
       description: "dissolves when gunbc.cloudflare.boot_origin boot_bundle_availability lands and mints this standing from an executed publication and custom-domain readback, emitting BootBundleRefused with its member and cause for a stale readback, a key occupied by other bytes, or a member in the wrong slot, rather than BootBundleUnobserved; a producer that folds those observed disagreements into Unobserved does not fire this"
     )
   ),

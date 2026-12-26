@@ -1,39 +1,33 @@
 module extdeps.libxcrypt.crypt_scheme
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.measure { CharacterCount, character_count, measure_le }
-import std.optional { Optional, Absent, Present }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { CitedFigureStanding, CitedToAuthority, ExternalAuthority, ExternalModelScope, ExternalSubjectRef, cited_figure_read_obligation }
-import extdeps.uri { Https, Uri }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "raw.githubusercontent.com/besser82/libxcrypt/v4.4.36/doc/crypt.5"
   }
 }
 
-data extdeps_libxcrypt_crypt_c_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_libxcrypt_crypt_c_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "raw.githubusercontent.com/besser82/libxcrypt/v4.4.36/lib/crypt.c"
   }
 }
 
-data extdeps_libxcrypt_sha512_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_libxcrypt_sha512_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "raw.githubusercontent.com/besser82/libxcrypt/v4.4.36/lib/crypt-sha512.c"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.libxcrypt.crypt_scheme",
       decl_name: "CryptSchemeFormat",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -41,24 +35,24 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 }
 
 type CryptSchemeFormat = Sha512CryptFormat {
-  scheme_token: NonEmptyStr,
-  cost_marker: NonEmptyStr,
-  salt_forbidden_characters: List<NonEmptyStr>,
-  salt_least_characters: CharacterCount,
-  salt_greatest_characters: CharacterCount,
-  digest_alphabet: List<NonEmptyStr>,
-  digest_exact_characters: CharacterCount,
-  cost_least_digits: CharacterCount,
-  cost_greatest_digits: CharacterCount,
-  figure_standing: CitedFigureStanding,
+  scheme_token: std.types.NonEmptyStr,
+  cost_marker: std.types.NonEmptyStr,
+  salt_forbidden_characters: std.types.List<std.types.NonEmptyStr>,
+  salt_least_characters: std.measure.CharacterCount,
+  salt_greatest_characters: std.measure.CharacterCount,
+  digest_alphabet: std.types.List<std.types.NonEmptyStr>,
+  digest_exact_characters: std.measure.CharacterCount,
+  cost_least_digits: std.measure.CharacterCount,
+  cost_greatest_digits: std.measure.CharacterCount,
+  figure_standing: extdeps.external_authority.CitedFigureStanding,
 }
 
 data sha512_crypt_format: CryptSchemeFormat = Sha512CryptFormat {
   scheme_token: "6",
   cost_marker: "rounds=",
   salt_forbidden_characters: ["$", ":", "\r", "\n"],
-  salt_least_characters: character_count(count: 1),
-  salt_greatest_characters: character_count(count: 16),
+  salt_least_characters: std.measure.character_count(count: 1),
+  salt_greatest_characters: std.measure.character_count(count: 16),
   digest_alphabet: [
     ".", "/", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9",
     "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M",
@@ -66,10 +60,10 @@ data sha512_crypt_format: CryptSchemeFormat = Sha512CryptFormat {
     "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m",
     "n", "o", "p", "q", "r", "s", "t", "u", "v", "w", "x", "y", "z",
   ],
-  digest_exact_characters: character_count(count: 86),
-  cost_least_digits: character_count(count: 4),
-  cost_greatest_digits: character_count(count: 9),
-  figure_standing: CitedToAuthority { authority: extdeps_external_authority_anchor },
+  digest_exact_characters: std.measure.character_count(count: 86),
+  cost_least_digits: std.measure.character_count(count: 4),
+  cost_greatest_digits: std.measure.character_count(count: 9),
+  figure_standing: extdeps.external_authority.CitedToAuthority { authority: extdeps_external_authority_anchor },
 }
 
 fn salt_holds_only_admitted_characters(salt: String) -> Bool {
@@ -90,9 +84,9 @@ fn digest_characters_are_admitted(digest: String) -> Bool {
 }
 
 fn cost_field_is_well_formed(digits: String) -> Bool {
-  let digit_width = character_count(count: digits.length())
-  match measure_le(a: sha512_crypt_format.cost_least_digits, b: digit_width)
-    && measure_le(a: digit_width, b: sha512_crypt_format.cost_greatest_digits)
+  let digit_width = std.measure.character_count(count: digits.length())
+  match std.measure.measure_le(a: sha512_crypt_format.cost_least_digits, b: digit_width)
+    && std.measure.measure_le(a: digit_width, b: sha512_crypt_format.cost_greatest_digits)
   {
     False => false
     True =>
@@ -113,14 +107,14 @@ fn cost_field_is_well_formed(digits: String) -> Bool {
 }
 
 type CryptSharedRestriction = PrintableAsciiMinusReserved {
-  reserved_characters: List<NonEmptyStr>,
-  rule_standing: CitedFigureStanding,
-  ordering_authority: ExternalAuthority,
+  reserved_characters: std.types.List<std.types.NonEmptyStr>,
+  rule_standing: extdeps.external_authority.CitedFigureStanding,
+  ordering_authority: extdeps.external_authority.ExternalAuthority,
 }
 
 data crypt_shared_restriction: CryptSharedRestriction = PrintableAsciiMinusReserved {
   reserved_characters: ["!", "*", ":", ";", "\\"],
-  rule_standing: CitedToAuthority { authority: extdeps_external_authority_anchor },
+  rule_standing: extdeps.external_authority.CitedToAuthority { authority: extdeps_external_authority_anchor },
   ordering_authority: extdeps_libxcrypt_crypt_c_anchor,
 }
 
@@ -139,7 +133,7 @@ fn shared_restriction_character_is_printable(code: Int) -> Bool {
   code >= 33 && code <= 126
 }
 
-fn crypt_reserved_characters() -> List<NonEmptyStr> {
+fn crypt_reserved_characters() -> std.types.List<std.types.NonEmptyStr> {
   match crypt_shared_restriction {
     PrintableAsciiMinusReserved {
       reserved_characters: reserved, rule_standing: _, ordering_authority: _,
@@ -147,27 +141,27 @@ fn crypt_reserved_characters() -> List<NonEmptyStr> {
   }
 }
 
-type CryptAcceptanceRule = SharedReservedCharacterScan { authority: ExternalAuthority } | SchemeFormatRules { authority: ExternalAuthority }
+type CryptAcceptanceRule = SharedReservedCharacterScan { authority: extdeps.external_authority.ExternalAuthority } | SchemeFormatRules { authority: extdeps.external_authority.ExternalAuthority }
 
-data crypt_acceptance_rules: List<CryptAcceptanceRule> = [
+data crypt_acceptance_rules: std.types.List<CryptAcceptanceRule> = [
   SharedReservedCharacterScan { authority: extdeps_libxcrypt_crypt_c_anchor },
   SchemeFormatRules { authority: extdeps_external_authority_anchor },
 ]
 
 
-fn cost_leading_digit_characters() -> List<NonEmptyStr> {
+fn cost_leading_digit_characters() -> std.types.List<std.types.NonEmptyStr> {
   ["1", "2", "3", "4", "5", "6", "7", "8", "9"]
 }
 
-fn cost_trailing_digit_characters() -> List<NonEmptyStr> {
+fn cost_trailing_digit_characters() -> std.types.List<std.types.NonEmptyStr> {
   ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"]
 }
 
-fn sha512_crypt_figure_read_obligation() -> Optional<NonEmptyStr> {
-  cited_figure_read_obligation(standing: sha512_crypt_format.figure_standing)
+fn sha512_crypt_figure_read_obligation() -> std.optional.Optional<std.types.NonEmptyStr> {
+  extdeps.external_authority.cited_figure_read_obligation(standing: sha512_crypt_format.figure_standing)
 }
 
-data crypt_hashing_method_prefixes: List<NonEmptyStr> = ["$y$", "$gy$", "$7$", "$2a$", "$2b$", "$2x$", "$2y$", "$6$", "$5$", "$sha1", "$md5", "$1$", "$3$"]
+data crypt_hashing_method_prefixes: std.types.List<std.types.NonEmptyStr> = ["$y$", "$gy$", "$7$", "$2a$", "$2b$", "$2x$", "$2y$", "$6$", "$5$", "$sha1", "$md5", "$1$", "$3$"]
 
 fn crypt_bsdicrypt_shaped(text: String) -> Bool {
   length(text) == 20 && starts_with(s: text, prefix: "_") && digest_characters_are_admitted(digest: substring(s: text, start: 1, end: 20))

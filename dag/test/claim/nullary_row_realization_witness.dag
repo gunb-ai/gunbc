@@ -1,21 +1,6 @@
 module test.claim.nullary_row_realization_witness
 
-import std.types { Bool, List, String }
-import v2.std.node { Symbol, symbol_intern_lexeme }
-import v2.std.diagnostic { Accepted, diagnostics_reason_lexemes, outcome_accepted, Outcome, Rejected }
-import v2.std.node_reflection { coproduct_nullary_inhabitants }
-import extdeps.languages.rust.capabilities { RustCapability }
-import test.claim.nullary_identity_b { NullaryIdentitySum }
-import test.claim.nullary_identity_owner { nullary_identity_disc }
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  inline_fixture_module,
-  row_located_blocking_eq,
-  row_with_emitted_text,
-  rows_all,
-  single_module_fixture,
-}
 
 data probe_prelude: String = "module nullary_row.probe\nimport std.types { Int, List }\nimport v2.std.node { Connective, Symbol }\nimport v2.std.diagnostic { Outcome }\nimport v2.std.node_reflection { coproduct_nullary_inhabitants }\nimport extdeps.languages.rust.capabilities { RustCapability }\n"
 fn all_nullary_probe_source() -> String {
@@ -31,7 +16,7 @@ data requested_a_subject: String = "coproduct_nullary_inhabitants: requested typ
 data not_a_coproduct_subject: String = "coproduct_nullary_inhabitants: NullaryRowRecord is not a visible closed coproduct"
 data connective_payload_subject: String = "coproduct_nullary_inhabitants: arm Atom of Connective carries a payload, so Connective has no nullary inhabitant list"
 data type_parameter_subject: String = "coproduct_nullary_inhabitants called with arguments the route cannot read statically"
-data rust_capability_arm_symbols: List<Symbol> = [
+data rust_capability_arm_symbols: std.types.List<v2.std.node.Symbol> = [
   ^RustDebug,
   ^RustClone,
   ^RustCopy,
@@ -49,9 +34,9 @@ data rust_capability_arm_symbols: List<Symbol> = [
   ^RustRem,
   ^RustNeg,
 ]
-test data witness_nullary_row_synthesizes_the_named_item_in_the_calling_module: CompileFixtureRow =
-  row_with_emitted_text(
-    single_module_fixture(inline_fixture_module(all_nullary_probe_source())),
+test data witness_nullary_row_synthesizes_the_named_item_in_the_calling_module: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(all_nullary_probe_source())),
     "src/nullary_row_probe.rs",
     [
       "fn coproduct_nullary_inhabitants_extdeps_languages_rust_capabilities___rust_capability(",
@@ -63,9 +48,9 @@ test data witness_nullary_row_synthesizes_the_named_item_in_the_calling_module: 
     ],
     ["impl Fn(RustCapability) -> ()"]
   )
-test data witness_nullary_row_synthesizes_a_same_module_named_sum: CompileFixtureRow =
-  row_with_emitted_text(
-    single_module_fixture(inline_fixture_module(local_sum_probe_source())),
+test data witness_nullary_row_synthesizes_a_same_module_named_sum: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(local_sum_probe_source())),
     "src/nullary_row_probe.rs",
     [
       "fn coproduct_nullary_inhabitants_nullary_row_probe___nullary_row_local_sum(",
@@ -74,42 +59,42 @@ test data witness_nullary_row_synthesizes_a_same_module_named_sum: CompileFixtur
     ],
     []
   )
-test data witness_the_green_control_carries_no_refusal_key: CompileFixtureRow =
-  rows_all([
-    row_located_blocking_eq(
-      fixture: single_module_fixture(inline_fixture_module(all_nullary_probe_source())),
+test data witness_the_green_control_carries_no_refusal_key: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(all_nullary_probe_source())),
       diagnostic_class: mismatch_class,
       subject_name: payload_arm_subject,
       k: 0),
-    row_located_blocking_eq(
-      fixture: single_module_fixture(inline_fixture_module(all_nullary_probe_source())),
+    gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(all_nullary_probe_source())),
       diagnostic_class: mismatch_class,
       subject_name: requested_a_subject,
       k: 0),
-    row_located_blocking_eq(
-      fixture: single_module_fixture(inline_fixture_module(all_nullary_probe_source())),
+    gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(all_nullary_probe_source())),
       diagnostic_class: mismatch_class,
       subject_name: not_a_coproduct_subject,
       k: 0),
-    row_located_blocking_eq(
-      fixture: single_module_fixture(inline_fixture_module(all_nullary_probe_source())),
+    gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(all_nullary_probe_source())),
       diagnostic_class: mismatch_class,
       subject_name: connective_payload_subject,
       k: 0),
-    row_located_blocking_eq(
-      fixture: single_module_fixture(inline_fixture_module(all_nullary_probe_source())),
+    gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(all_nullary_probe_source())),
       diagnostic_class: type_parameter_class,
       subject_name: type_parameter_subject,
       k: 0),
   ])
 type NullaryRowExecutedSum = ExecutedFirst | ExecutedSecond | ExecutedThird
-fn nullary_row_executed_discriminant(value: NullaryRowExecutedSum) -> Symbol {
+fn nullary_row_executed_discriminant(value: NullaryRowExecutedSum) -> v2.std.node.Symbol {
   ^ExecutedFirst
 }
-fn nullary_row_rust_capability_discriminant(value: RustCapability) -> Symbol {
+fn nullary_row_rust_capability_discriminant(value: extdeps.languages.rust.capabilities.RustCapability) -> v2.std.node.Symbol {
   ^RustDebug
 }
-fn arm_of(name: String) -> Symbol {
+fn arm_of(name: String) -> v2.std.node.Symbol {
   match name {
     "RustDebug" => ^RustDebug
     "RustClone" => ^RustClone
@@ -130,12 +115,12 @@ fn arm_of(name: String) -> Symbol {
     _ => ^RustDebug
   }
 }
-fn discriminant_listed(sym: Symbol, inhabitants: List<Symbol>) -> Bool {
+fn discriminant_listed(sym: v2.std.node.Symbol, inhabitants: std.types.List<v2.std.node.Symbol>) -> Bool {
   fold(inhabitants, init: false, f: (acc, d) => acc || d == sym)
 }
 test fn witness_nullary_row_executes_a_same_module_sum() -> Bool {
-  match coproduct_nullary_inhabitants(type_name: ^NullaryRowExecutedSum, discriminant_of: nullary_row_executed_discriminant) {
-    Accepted { value: inhabitants, diagnostics: _ } =>
+  match v2.std.node_reflection.coproduct_nullary_inhabitants(type_name: ^NullaryRowExecutedSum, discriminant_of: nullary_row_executed_discriminant) {
+    v2.std.diagnostic.Accepted { value: inhabitants, diagnostics: _ } =>
       count(inhabitants) == 3
         && fold(
           [^ExecutedFirst, ^ExecutedSecond, ^ExecutedThird],
@@ -143,12 +128,12 @@ test fn witness_nullary_row_executes_a_same_module_sum() -> Bool {
           f: (acc, arm) =>
             acc && discriminant_listed(sym: arm, inhabitants: map(xs: inhabitants, f: fn(v) { discriminant(v: v) }))
         )
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 test fn witness_nullary_row_executes_the_imported_sum() -> Bool {
-  match coproduct_nullary_inhabitants(type_name: ^RustCapability, discriminant_of: nullary_row_rust_capability_discriminant) {
-    Accepted { value: inhabitants, diagnostics: _ } =>
+  match v2.std.node_reflection.coproduct_nullary_inhabitants(type_name: ^RustCapability, discriminant_of: nullary_row_rust_capability_discriminant) {
+    v2.std.diagnostic.Accepted { value: inhabitants, diagnostics: _ } =>
       count(inhabitants) == 16
         && fold(
           rust_capability_arm_symbols,
@@ -160,12 +145,12 @@ test fn witness_nullary_row_executes_the_imported_sum() -> Bool {
                 inhabitants: map(xs: inhabitants, f: fn(v) { discriminant(v: v) })
               )
         )
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 test fn witness_nullary_row_captures_the_qualified_call() -> Bool {
   match v2.std.node_reflection.coproduct_nullary_inhabitants(type_name: ^NullaryRowExecutedSum, discriminant_of: nullary_row_executed_discriminant) {
-    Accepted { value: inhabitants, diagnostics: _ } =>
+    v2.std.diagnostic.Accepted { value: inhabitants, diagnostics: _ } =>
       count(inhabitants) == 3
         && fold(
           [^ExecutedFirst, ^ExecutedSecond, ^ExecutedThird],
@@ -173,47 +158,47 @@ test fn witness_nullary_row_captures_the_qualified_call() -> Bool {
           f: (acc, arm) =>
             acc && discriminant_listed(sym: arm, inhabitants: map(xs: inhabitants, f: fn(v) { discriminant(v: v) }))
         )
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 fn nullary_row_executed_local_marker(
-  type_name: Symbol,
-  discriminant_of: fn(NullaryRowExecutedSum) -> Symbol
-) -> Outcome<List<NullaryRowExecutedSum>> {
-  outcome_accepted(value: [])
+  type_name: v2.std.node.Symbol,
+  discriminant_of: fn(NullaryRowExecutedSum) -> v2.std.node.Symbol
+) -> v2.std.diagnostic.Outcome<std.types.List<NullaryRowExecutedSum>> {
+  v2.std.diagnostic.outcome_accepted(value: [])
 }
 fn nullary_row_call_through_local(
-  coproduct_nullary_inhabitants: fn(Symbol, fn(NullaryRowExecutedSum) -> Symbol) -> Outcome<List<NullaryRowExecutedSum>>,
-  type_name: Symbol,
-  discriminant_of: fn(NullaryRowExecutedSum) -> Symbol
-) -> Outcome<List<NullaryRowExecutedSum>> {
+  coproduct_nullary_inhabitants: fn(v2.std.node.Symbol, fn(NullaryRowExecutedSum) -> v2.std.node.Symbol) -> v2.std.diagnostic.Outcome<std.types.List<NullaryRowExecutedSum>>,
+  type_name: v2.std.node.Symbol,
+  discriminant_of: fn(NullaryRowExecutedSum) -> v2.std.node.Symbol
+) -> v2.std.diagnostic.Outcome<std.types.List<NullaryRowExecutedSum>> {
   coproduct_nullary_inhabitants(type_name, discriminant_of)
 }
 test fn witness_nullary_row_does_not_capture_a_shadowed_spelling() -> Bool {
   match nullary_row_call_through_local(
     nullary_row_executed_local_marker, ^NullaryRowExecutedSum, nullary_row_executed_discriminant
   ) {
-    Accepted { value: inhabitants, diagnostics: _ } => count(inhabitants) == 0
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: inhabitants, diagnostics: _ } => count(inhabitants) == 0
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 test fn witness_nullary_row_accepts_a_computed_matching_request() -> Bool {
-  let requested: Symbol = symbol_intern_lexeme("NullaryRowExecutedSum")
-  match coproduct_nullary_inhabitants(type_name: requested, discriminant_of: nullary_row_executed_discriminant) {
-    Accepted { value: inhabitants, diagnostics: _ } => count(inhabitants) == 3
-    Rejected { diagnostics: _ } => false
+  let requested: v2.std.node.Symbol = v2.std.node.symbol_intern_lexeme("NullaryRowExecutedSum")
+  match v2.std.node_reflection.coproduct_nullary_inhabitants(type_name: requested, discriminant_of: nullary_row_executed_discriminant) {
+    v2.std.diagnostic.Accepted { value: inhabitants, diagnostics: _ } => count(inhabitants) == 3
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 test fn witness_nullary_row_refuses_a_computed_mismatching_request() -> Bool {
-  let requested: Symbol = symbol_intern_lexeme("UriScheme")
-  match coproduct_nullary_inhabitants(type_name: requested, discriminant_of: nullary_row_executed_discriminant) {
-    Accepted { value: inhabitants, diagnostics: _ } => false
-    Rejected { diagnostics: d } => diagnostics_reason_lexemes(diagnostics: d) == "coproduct_nullary_inhabitants_type_name_mismatch"
+  let requested: v2.std.node.Symbol = v2.std.node.symbol_intern_lexeme("UriScheme")
+  match v2.std.node_reflection.coproduct_nullary_inhabitants(type_name: requested, discriminant_of: nullary_row_executed_discriminant) {
+    v2.std.diagnostic.Accepted { value: inhabitants, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d) == "coproduct_nullary_inhabitants_type_name_mismatch"
   }
 }
 test fn witness_nullary_row_identifies_the_owners_import_not_the_callers() -> Bool {
-  match coproduct_nullary_inhabitants(type_name: ^NullaryIdentitySum, discriminant_of: nullary_identity_disc) {
-    Accepted { value: inhabitants, diagnostics: _ } =>
+  match v2.std.node_reflection.coproduct_nullary_inhabitants(type_name: ^NullaryIdentitySum, discriminant_of: test.claim.nullary_identity_owner.nullary_identity_disc) {
+    v2.std.diagnostic.Accepted { value: inhabitants, diagnostics: _ } =>
       count(inhabitants) == 2
         && fold(
           ["IdentityAlpha", "IdentityBeta"],
@@ -221,7 +206,7 @@ test fn witness_nullary_row_identifies_the_owners_import_not_the_callers() -> Bo
           f: (acc, arm) =>
             acc
               && discriminant_listed(
-                sym: symbol_intern_lexeme(lexeme: arm),
+                sym: v2.std.node.symbol_intern_lexeme(lexeme: arm),
                 inhabitants: map(xs: inhabitants, f: fn(v) { discriminant(v: v) })
               )
         )
@@ -231,10 +216,10 @@ test fn witness_nullary_row_identifies_the_owners_import_not_the_callers() -> Bo
           f: (acc, arm) =>
             acc
               && !discriminant_listed(
-                sym: symbol_intern_lexeme(lexeme: arm),
+                sym: v2.std.node.symbol_intern_lexeme(lexeme: arm),
                 inhabitants: map(xs: inhabitants, f: fn(v) { discriminant(v: v) })
               )
         )
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }

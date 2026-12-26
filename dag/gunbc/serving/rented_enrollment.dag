@@ -1,69 +1,52 @@
 module gunbc.serving.rented_enrollment
 
-import std.types { String, NonEmptyStr, List, Map, Int }
-import std.content_hash { identity_frame }
-import std.optional { Present, Absent }
-import gunbc.serving.rented_replica { RentedReplicaIdentity, rented_replica_wire }
-import gunbc.serving.serving_enrollment {
-  ServingRoute, ServingRouteResolved, ServingRouteUnresolved, ServingRouteEndpoint, ServingRouteTurnCeiling,
-}
-import std.scoped_authorization { ScopedAuthorization }
-import gunbc.serving.rented_host_grant { RentedHostSubject, RentedHostClock, RentedHostPermitted, RentedHostNotPermitted, rented_host_permit }
-import gunbc.serving.rented_host_access {
-  RentedHostAccessDeclaration, RentedHostAccessReady, RentedHostAccessRefused, rented_host_access,
-}
-import gunbc.serving.replica_endpoint_launch { ReplicaEndpointLaunch }
-import gunbc.fleet.fleet_known_hosts_anchor { ProbeLeg }
-import gunbc.serving.replica_incarnation {
-  ReplicaIncarnationStanding, replica_incarnation_unread, observe_replica_incarnation,
-}
 
 type RentedEnrollment {
-  endpoint: ServingRouteEndpoint
-  ceiling: ServingRouteTurnCeiling
-  access: RentedHostAccessDeclaration
-  engine_pattern: NonEmptyStr
+  endpoint: gunbc.serving.serving_enrollment.ServingRouteEndpoint
+  ceiling: gunbc.serving.serving_enrollment.ServingRouteTurnCeiling
+  access: gunbc.serving.rented_host_access.RentedHostAccessDeclaration
+  engine_pattern: std.types.NonEmptyStr
 }
 
-data rented_cohort_enrollments: List<RentedEnrollment> = []
+data rented_cohort_enrollments: std.types.List<RentedEnrollment> = []
 
-data rented_replica_enrolled_twice_obligation: NonEmptyStr = "more than one enrollment row answers for this replica; which endpoint and host the replica is reached at must not depend on roster order" as NonEmptyStr
+data rented_replica_enrolled_twice_obligation: std.types.NonEmptyStr = "more than one enrollment row answers for this replica; which endpoint and host the replica is reached at must not depend on roster order" as std.types.NonEmptyStr
 
-data rented_replica_unenrolled_obligation: NonEmptyStr = "no enrollment row names this replica, so there is no recorded host through which its process can be read" as NonEmptyStr
+data rented_replica_unenrolled_obligation: std.types.NonEmptyStr = "no enrollment row names this replica, so there is no recorded host through which its process can be read" as std.types.NonEmptyStr
 
-data rented_endpoint_enrolled_twice_obligation: NonEmptyStr = "more than one enrollment row claims this serving address and port; one engine cannot back two replicas' capacity pools, so the operator must settle which replica owns the endpoint" as NonEmptyStr
+data rented_endpoint_enrolled_twice_obligation: std.types.NonEmptyStr = "more than one enrollment row claims this serving address and port; one engine cannot back two replicas' capacity pools, so the operator must settle which replica owns the endpoint" as std.types.NonEmptyStr
 
-data rented_replica_node_differs_from_access_node_obligation: NonEmptyStr = "the enrollment row's replica is on one node but its host access names another; process evidence read from the access host cannot be attributed to this replica" as NonEmptyStr
+data rented_replica_node_differs_from_access_node_obligation: std.types.NonEmptyStr = "the enrollment row's replica is on one node but its host access names another; process evidence read from the access host cannot be attributed to this replica" as std.types.NonEmptyStr
 
 type RentedEnrollmentDecision
   = RentedEnrollmentAdmitted { enrollment: RentedEnrollment }
-  | RentedEnrollmentRefused { replica: RentedReplicaIdentity, obligation: NonEmptyStr }
+  | RentedEnrollmentRefused { replica: gunbc.serving.rented_replica.RentedReplicaIdentity, obligation: std.types.NonEmptyStr }
 
 type RentedEnrollmentIndex {
-  decisions: List<RentedEnrollmentDecision>
-  by_replica: Map<String, RentedEnrollmentDecision>
+  decisions: std.types.List<RentedEnrollmentDecision>
+  by_replica: std.types.Map<String, RentedEnrollmentDecision>
 }
 
-fn rented_endpoint_wire(e: ServingRouteEndpoint) -> String {
-  concat(identity_frame(label: "address", value: e.address as String), identity_frame(label: "port", value: to_string(e.port)))
+fn rented_endpoint_wire(e: gunbc.serving.serving_enrollment.ServingRouteEndpoint) -> String {
+  concat(std.content_hash.identity_frame(label: "address", value: e.address as String), std.content_hash.identity_frame(label: "port", value: to_string(e.port)))
 }
 
-fn rented_count_bump(counts: Map<String, Int>, key: String) -> Map<String, Int> {
+fn rented_count_bump(counts: std.types.Map<String, Int>, key: String) -> std.types.Map<String, Int> {
   match map_get(counts, key) {
-    Present { value: n } => map_insert(counts, key, n + 1)
-    Absent => map_insert(counts, key, 1)
+    std.optional.Present { value: n } => map_insert(counts, key, n + 1)
+    std.optional.Absent => map_insert(counts, key, 1)
   }
 }
 
-fn rented_count_of(counts: Map<String, Int>, key: String) -> Int {
+fn rented_count_of(counts: std.types.Map<String, Int>, key: String) -> Int {
   match map_get(counts, key) {
-    Present { value: n } => n
-    Absent => 0
+    std.optional.Present { value: n } => n
+    std.optional.Absent => 0
   }
 }
 
-fn rented_enrollment_decision(e: RentedEnrollment, replicas: Map<String, Int>, endpoints: Map<String, Int>) -> RentedEnrollmentDecision {
-  if rented_count_of(counts: replicas, key: rented_replica_wire(id: e.endpoint.replica)) > 1 {
+fn rented_enrollment_decision(e: RentedEnrollment, replicas: std.types.Map<String, Int>, endpoints: std.types.Map<String, Int>) -> RentedEnrollmentDecision {
+  if rented_count_of(counts: replicas, key: gunbc.serving.rented_replica.rented_replica_wire(id: e.endpoint.replica)) > 1 {
     RentedEnrollmentRefused { replica: e.endpoint.replica, obligation: rented_replica_enrolled_twice_obligation }
   } else if rented_count_of(counts: endpoints, key: rented_endpoint_wire(e: e.endpoint)) > 1 {
     RentedEnrollmentRefused { replica: e.endpoint.replica, obligation: rented_endpoint_enrolled_twice_obligation }
@@ -76,13 +59,13 @@ fn rented_enrollment_decision(e: RentedEnrollment, replicas: Map<String, Int>, e
 
 fn rented_decision_replica(d: RentedEnrollmentDecision) -> String {
   match d {
-    RentedEnrollmentAdmitted { enrollment: e } => rented_replica_wire(id: e.endpoint.replica)
-    RentedEnrollmentRefused { replica: r, obligation: _ } => rented_replica_wire(id: r)
+    RentedEnrollmentAdmitted { enrollment: e } => gunbc.serving.rented_replica.rented_replica_wire(id: e.endpoint.replica)
+    RentedEnrollmentRefused { replica: r, obligation: _ } => gunbc.serving.rented_replica.rented_replica_wire(id: r)
   }
 }
 
-fn rented_enrollment_index(rows: List<RentedEnrollment>) -> RentedEnrollmentIndex {
-  let replicas = fold(rows, init: empty_map(), f: (acc, e) => rented_count_bump(counts: acc, key: rented_replica_wire(id: e.endpoint.replica)))
+fn rented_enrollment_index(rows: std.types.List<RentedEnrollment>) -> RentedEnrollmentIndex {
+  let replicas = fold(rows, init: empty_map(), f: (acc, e) => rented_count_bump(counts: acc, key: gunbc.serving.rented_replica.rented_replica_wire(id: e.endpoint.replica)))
   let endpoints = fold(rows, init: empty_map(), f: (acc, e) => rented_count_bump(counts: acc, key: rented_endpoint_wire(e: e.endpoint)))
   let decisions = map(rows, e => rented_enrollment_decision(e: e, replicas: replicas, endpoints: endpoints))
   RentedEnrollmentIndex {
@@ -93,22 +76,22 @@ fn rented_enrollment_index(rows: List<RentedEnrollment>) -> RentedEnrollmentInde
 
 data rented_cohort_index: RentedEnrollmentIndex = rented_enrollment_index(rows: rented_cohort_enrollments)
 
-fn rented_enrolled_routes(index: RentedEnrollmentIndex) -> List<ServingRoute> {
+fn rented_enrolled_routes(index: RentedEnrollmentIndex) -> std.types.List<gunbc.serving.serving_enrollment.ServingRoute> {
   map(index.decisions, d =>
     match d {
-      RentedEnrollmentAdmitted { enrollment: e } => ServingRouteResolved { endpoint: e.endpoint, ceiling: e.ceiling }
-      RentedEnrollmentRefused { replica: r, obligation: o } => ServingRouteUnresolved { replica: r, obligation: o }
+      RentedEnrollmentAdmitted { enrollment: e } => gunbc.serving.serving_enrollment.ServingRouteResolved { endpoint: e.endpoint, ceiling: e.ceiling }
+      RentedEnrollmentRefused { replica: r, obligation: o } => gunbc.serving.serving_enrollment.ServingRouteUnresolved { replica: r, obligation: o }
     })
 }
 
 type RentedEnrollmentLookup
   = RentedEnrollmentFound { enrollment: RentedEnrollment }
-  | RentedEnrollmentNotFound { replica: RentedReplicaIdentity, obligation: NonEmptyStr }
+  | RentedEnrollmentNotFound { replica: gunbc.serving.rented_replica.RentedReplicaIdentity, obligation: std.types.NonEmptyStr }
 
-fn rented_enrollment_for(index: RentedEnrollmentIndex, replica: RentedReplicaIdentity) -> RentedEnrollmentLookup {
-  match map_get(index.by_replica, rented_replica_wire(id: replica)) {
-    Absent => RentedEnrollmentNotFound { replica: replica, obligation: rented_replica_unenrolled_obligation }
-    Present { value: d } =>
+fn rented_enrollment_for(index: RentedEnrollmentIndex, replica: gunbc.serving.rented_replica.RentedReplicaIdentity) -> RentedEnrollmentLookup {
+  match map_get(index.by_replica, gunbc.serving.rented_replica.rented_replica_wire(id: replica)) {
+    std.optional.Absent => RentedEnrollmentNotFound { replica: replica, obligation: rented_replica_unenrolled_obligation }
+    std.optional.Present { value: d } =>
       match d {
         RentedEnrollmentAdmitted { enrollment: e } => RentedEnrollmentFound { enrollment: e }
         RentedEnrollmentRefused { replica: _, obligation: o } => RentedEnrollmentNotFound { replica: replica, obligation: o }
@@ -118,25 +101,25 @@ fn rented_enrollment_for(index: RentedEnrollmentIndex, replica: RentedReplicaIde
 
 fn rented_incarnation_standing(
   index: RentedEnrollmentIndex,
-  authorizations: List<ScopedAuthorization<RentedHostSubject>>,
-  clock: RentedHostClock,
-  endpoint: ServingRouteEndpoint,
-  launch: ReplicaEndpointLaunch,
+  authorizations: std.types.List<std.scoped_authorization.ScopedAuthorization<gunbc.serving.rented_host_grant.RentedHostSubject>>,
+  clock: gunbc.serving.rented_host_grant.RentedHostClock,
+  endpoint: gunbc.serving.serving_enrollment.ServingRouteEndpoint,
+  launch: gunbc.serving.replica_endpoint_launch.ReplicaEndpointLaunch,
   attempt_raw: String,
-) -> ReplicaIncarnationStanding {
-  if rented_replica_wire(id: launch.replica) != rented_replica_wire(id: endpoint.replica) {
-    replica_incarnation_unread(cause: "the launch read names another replica than the endpoint it is observed at")
+) -> gunbc.serving.replica_incarnation.ReplicaIncarnationStanding {
+  if gunbc.serving.rented_replica.rented_replica_wire(id: launch.replica) != gunbc.serving.rented_replica.rented_replica_wire(id: endpoint.replica) {
+    gunbc.serving.replica_incarnation.replica_incarnation_unread(cause: "the launch read names another replica than the endpoint it is observed at")
   } else {
     match rented_enrollment_for(index: index, replica: endpoint.replica) {
-      RentedEnrollmentNotFound { replica: _, obligation: o } => replica_incarnation_unread(cause: o as String)
+      RentedEnrollmentNotFound { replica: _, obligation: o } => gunbc.serving.replica_incarnation.replica_incarnation_unread(cause: o as String)
       RentedEnrollmentFound { enrollment: e } =>
-        match rented_host_permit(authorizations: authorizations, declaration: e.access, attempt_raw: attempt_raw, clock: clock) {
-          RentedHostNotPermitted { cause: why } => replica_incarnation_unread(cause: why)
-          RentedHostPermitted =>
-            match rented_host_access(declaration: e.access, attempt_raw: attempt_raw, kind: ProbeLeg) {
-              RentedHostAccessRefused { node: _, cause: why } => replica_incarnation_unread(cause: why)
-              RentedHostAccessReady { node: _, transport: t, receipt: _ } =>
-                observe_replica_incarnation(transport: t, launch: launch, engine_pattern: e.engine_pattern)
+        match gunbc.serving.rented_host_grant.rented_host_permit(authorizations: authorizations, declaration: e.access, attempt_raw: attempt_raw, clock: clock) {
+          gunbc.serving.rented_host_grant.RentedHostNotPermitted { cause: why } => gunbc.serving.replica_incarnation.replica_incarnation_unread(cause: why)
+          gunbc.serving.rented_host_grant.RentedHostPermitted =>
+            match gunbc.serving.rented_host_access.rented_host_access(declaration: e.access, attempt_raw: attempt_raw, kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg) {
+              gunbc.serving.rented_host_access.RentedHostAccessRefused { node: _, cause: why } => gunbc.serving.replica_incarnation.replica_incarnation_unread(cause: why)
+              gunbc.serving.rented_host_access.RentedHostAccessReady { node: _, transport: t, receipt: _ } =>
+                gunbc.serving.replica_incarnation.observe_replica_incarnation(transport: t, launch: launch, engine_pattern: e.engine_pattern)
             }
         }
     }

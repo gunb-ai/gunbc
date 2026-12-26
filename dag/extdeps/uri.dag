@@ -1,10 +1,6 @@
 module extdeps.uri
-import std.optional { Absent, Optional, Present }
 
-import std.algebra { trim, concat_roster_signature, collection_join_shape, skip }
-import std.host_text { string_split_on }
 
-import std.types { NonEmptyStr, List }
 
 type UriScheme
   = Http
@@ -19,10 +15,10 @@ type UriScheme
 
 type Uri {
   scheme: UriScheme
-  locator: NonEmptyStr
+  locator: std.types.NonEmptyStr
 }
 
-fn uri_https(locator: NonEmptyStr) -> Uri {
+fn uri_https(locator: std.types.NonEmptyStr) -> Uri {
   Uri {
     scheme: Https
     locator: locator
@@ -47,11 +43,11 @@ fn uri_is_url(uri: Uri) -> Bool {
   uri_scheme_is_http(s: uri.scheme)
 }
 
-fn uri_scheme_inhabitants() -> List<UriScheme> {
+fn uri_scheme_inhabitants() -> std.types.List<UriScheme> {
   [Http, Https, Tftp, File, Ftp, Javascript, Data, Vbscript, Mailto]
 }
 
-fn uri_scheme_wire(s: UriScheme) -> NonEmptyStr {
+fn uri_scheme_wire(s: UriScheme) -> std.types.NonEmptyStr {
   match s {
     Http => "http://"
     Https => "https://"
@@ -65,23 +61,23 @@ fn uri_scheme_wire(s: UriScheme) -> NonEmptyStr {
   }
 }
 
-fn uri_wire(uri: Uri) -> NonEmptyStr {
+fn uri_wire(uri: Uri) -> std.types.NonEmptyStr {
   concat(uri_scheme_wire(s: uri.scheme), uri.locator)
 }
 
 fn uri_from_wire(url: String) -> Uri? {
-  let s = trim(url)
+  let s = std.algebra.trim(url)
   match parse_href_scheme(url: s) {
     RelativeHref => none
     UnknownHref => none
     HrefScheme { scheme: scheme } => {
       let prefix = uri_scheme_wire(s: scheme) as String
-      let locator = join(skip(xs: string_split_on(s: s, delimiter: prefix), n: 1), prefix)
+      let locator = join(std.algebra.skip(xs: std.host_text.string_split_on(s: s, delimiter: prefix), n: 1), prefix)
       if starts_with(s, prefix: prefix) && !(locator == "") {
-        Present {
+        std.optional.Present {
           value: Uri {
             scheme: scheme,
-            locator: locator as NonEmptyStr,
+            locator: locator as std.types.NonEmptyStr,
           }
         }
       } else {
@@ -105,7 +101,7 @@ fn href_is_relative_reference(s: String) -> Bool {
 }
 
 fn parse_href_scheme(url: String) -> ParsedHrefScheme {
-  let s = trim(url)
+  let s = std.algebra.trim(url)
   if starts_with(s, prefix: "//") {
     UnknownHref
   } else if href_is_relative_reference(s: s) {

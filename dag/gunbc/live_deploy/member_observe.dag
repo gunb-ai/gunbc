@@ -1,145 +1,23 @@
 module gunbc.live_deploy.member_observe
 
-import gunbc.live_deploy.serve_binary { fixed_serve_binary_path }
-import std.types { String, Bool, List, Int, NonEmptyStr, CommitSha, FilePath }
-import std.measure { Second }
-import std.optional { Optional, Present, Absent }
-import std.algebra { trim, Cons, Empty }
-import std.filesystem { path_basename }
-import std.content_hash { content_hash_atom }
-import extdeps.crypto.hash { Digest, sha256sum_argv, sha256sum_line_digest }
-import extdeps.sudo.elevation { sudo_elevate_argv }
-import extdeps.crypto.hash
-import extdeps.systemd { systemd_unit_property_wire, parse_systemd_unit_active_state, ActiveState, NeedDaemonReload, Active, SystemdUnitActiveState }
-import extdeps.systemd.systemctl
-import extdeps.git.inspect
-import extdeps.shell
-import extdeps.tools.gnu_coreutils { coreutils_rm_force_argv }
-import extdeps.filesystem.filesystem_io {
-  Filesystem, filesystem_listing_observation, filesystem_read_outcome, filesystem_file_observation,
-  FilesystemFileAbsent, FilesystemFileRead, FilesystemFileIndeterminate, FilesystemFileObservationsDisagree, FilesystemFileSubjectRefused,
-  FilesystemEntryLookup, FilesystemEntryPresentByLookup, FilesystemEntryAbsentByLookup, FilesystemEntryUnobservable,
-  filesystem_entry_lookup_reading_of_exit,
-}
-import extdeps.tools.ls {
-  ls_long_numeric_entries_command, ls_entry_query_reading_of_output,
-  LsEntryQueryPresent, LsEntryQueryMissing, LsEntryQueryRefused, LsEntryQueryUnreadable,
-  LsLongEntry, LsLongEntryRead, LsLongEntryRefused,
-}
-import std.env_binding { EnvSet }
-import gunbc.host.host_effect { HostEffectTransport, LocalShell, SshShell, FleetSsh, EmitArtifactThenThinRun }
-import gunbc.host.host_effect_realize { run_typed_argv_transport }
-import gunbc.typed_argv_exec {  TypedArgvExecOutcome, TypedArgvExecConverged, TypedArgvExecRefused, TypedArgvExecOverran, typed_argv_exec_overran_reason }
-import gunbc.live_deploy.spec {
-  DeploymentSpec, deployment_systemd_unit_path, deployment_plan_listen_port,
-  deployment_directory_demands, deployment_directory_acl_grants_at,
-  DeploymentArtifactStep, DeploymentStep, ArtifactStep, Dependency, UpsertOwned, UpsertArtifactKind,
-  AttemptUnitDrainPathUnit, ApprovalBrokerFrontDoor,
-  deployment_attempt_unit_drain_path_unit_path, deployment_attempt_unit_drain_service_unit_path,
-  tailscale_default_https_port,
-}
-import gunbc.cli_invoke { NamedArgumentAdmission, NamedArgumentAdmitted, NamedArgumentNameEmpty, NamedArgumentNameHoldsSeparator }
-import gunbc.live_deploy.candidate_identity { CandidateRelease }
-import gunbc.executor_privileged_operation { ExecutorPrivilegedOperation, ListDirectoryEntries, ReadDirectoryIdentity, executor_privileged_operation_elevated_command, executor_privileged_operation_elevated_argv }
-import gunbc.command_runner { run_shell_command_observe_outcome }
-import extdeps.exec.command { LocalExec, ArgvCommand, argv_words, env_prefixed_command }
-import extdeps.shell.exec { ProcessRan, ProcessNotSpawned }
-import gunbc.ensure { EnsureMayApply, EnsureObservation, EnsureObserved, EnsureAbsent, EnsureInaccessible }
-import std.upsert_decision { Noop, Apply, Refuse }
-import extdeps.access.posix { file_mode_octal }
-import gunbc.owned_directory {
-  OwnedDirectoryTarget, OwnedDirectoryReading, owned_directory_path, owned_directory_demand_at,
-  owned_directory_observe, owned_directory_decide,
-  ObserverRead, ObserverReadOut, ObserverReadFailed, ObserverNotSpawned, ObserverTransportRefused, ObserverExited,
-  DirectoryAclGrant, directory_acl_grant_readback_command, directory_acl_grant_readback_refusal,
-}
-import gunbc.live_deploy.emit {
-  live_deploy_systemd_unit_for,
-  live_deploy_attempt_unit_drain_path_unit_file, live_deploy_attempt_unit_drain_service_unit_file,
-  AttemptUnitDrainServiceReady, AttemptUnitDrainServiceRefused,
-}
-import gunbc.live_deploy.deploy_artifact_read_sets { deployment_artifact_read_set }
-import gunbc.live_deploy.deploy_artifact_closure { ArtifactReadSet, Declared, DeclaredRead, ReadKind, DirectoryExists, FileContent, TreeContent }
-import extdeps.systemd.unit_file { serialize_systemd_unit_file }
-import extdeps.tailscale.serve {
-  TailscaleServeEndpoint,
-  tailscale_serve_status_json_argv, tailscale_serve_status_json_command,
-  tailscale_serve_status_route_proxy_targets, ServeStatusProxies, ServeStatusUnreadable,
-  tailscale_serve_route_key, tailscale_serve_route_member_path, tailscale_serve_proxy_url,
-}
-import gunbc.auth.approval_broker_endpoint { approval_broker_approve_front_door, approval_broker_listen_port }
-import gunbc.auth.approval_broker_cutover { approval_broker_front_door_endpoints }
-import gunbc.auth.tracker_web_oauth_client {
-  tracker_web_oidc_serve_placement, tracker_web_oidc_config_document, TrackerWebOidcServeConfig,
-  tracker_web_oidc_deploy_now_epoch,
-  TrackerWebOidcServeReady, TrackerWebOidcPlacementUnassigned, TrackerWebOidcPlacementUnbound,
-  TrackerWebOidcPlacementMissingRealization,
-}
-import gunbc.live_deploy.release_locus { ReleaseRevisionBinding, RevisionBoundAtEmission }
-import gunbc.live_deploy.readiness { live_deploy_healthz_get_for_port, healthz_release_identity_refusal, healthz_refusal_reason }
-import gunbc.roadmap.roadmap_site_surface_types { HealthzEffectiveRead, HealthzBodyRead, HealthzAnsweredUnhealthy, HealthzProbeRefused }
-import gunbc.running_release_identity { observe_running_release_identity, RunningReleaseIdentified, RunningReleaseUnidentified }
-import extdeps.git {
-  git_in_trusted_repository_head_revision_command,
-  git_in_trusted_repository_read_tree_command,
-  git_in_trusted_repository_status_command,
-  git_in_trusted_repository_ls_files_ignored_command,
-}
-import extdeps.exec.command { argv_words }
-import gunbc.live_deploy.deployed_tree_observation {
-  deployed_tree_content_reading, ContentRead, ContentUnreadable,
-  DeployedScopeMatchesCommit, DeployedScopeDiverged,
-}
-import gunbc.live_deploy.member_identity {
-  ConvergedMember, TreePublication, Executable, UnitFile, UnitManager, ServiceProcess, OidcConfigFile,
-  TreePublicationIdentity, UnitFileIdentity, UnitManagerStanding, ManagerLoadedCurrent, ManagerNeedsReload,
-  ServiceProcessIdentity, ProcessRunningRelease, ProcessNotRunning, ProcessObservedUnhealthy,
-  MemberIdentity, TreeIdentity, ExecutableIdentity, UnitFileAt, UnitManagerAt, ProcessAt, OidcConfigAt, OidcConfigFileIdentity,
-  ObservedMember, MemberObserved, MemberAbsentOnHost, MemberUnobservable,
-  MemberDecision, MemberRefused, DesiredExecutableUnreadable, DesiredExecutableAbsent, DesiredIdentityIsForAnotherMember,
-  decide_member, release_member_roster, MemberDecision, ConvergedMember, ReleaseTarget,
-  DirectoryRoot, DirectoryRootIdentity, RootAt, DirectoryRootStanding, RootConverged, RootModeRepairable, RootAccessRepairable, MemberRefusedOnHost,
-  EffectDerivation, EffectsDerived, EffectsRefused, derive_member_plan, effect_labels, plan_mutation_count,
-  GitWorkerSubtree, GitWorkerSubtreeAt, SubtreeConverged, SubtreeNeedsRegroup,
-  RepositorySharedPosture, RepositorySharedPostureAt, RepositorySharedPostureIdentity,
-  DrainPathUnit, DrainPathUnitAt, DrainPathUnitIdentity,
-  ServeRoute, ServeRouteAt, ServeRouteIdentity, ServeRouteBackend,
-  ServeRouteServing, RouteServesDeclared, RouteServesAnother, RouteNotServed,
-  ReadStanding, AllReadsHeld, ReadsMissing,
-}
-import extdeps.rust.cargo { cargo_default_release_dir_rel }
 
-import gunbc.roadmap.roadmap_dashboard_instance {
-  HostDashboardInstance,
-  dashboard_instance_worker_identity,
-  dashboard_instance_for_id, DashboardInstanceForId, DashboardInstanceIdUnknown,
-  dashboard_git_worker_directory_children, dashboard_git_worker_subtree_path,
-  dashboard_git_worker_subtree_confined_children, dashboard_git_worker_subtree_walk_depth,
-  dashboard_git_subtree_readback_is_granted, dashboard_git_worker_subtree_acl_grants, dashboard_git_worker_publication_reader,
-  dashboard_git_worker_posture_readback_keys, DashboardGitConfigPosturePair,
-  dashboard_git_shared_repository_posture_document, dashboard_git_shared_repository_posture_desired_document,
-  dashboard_git_maintenance_service_unit_path, dashboard_git_maintenance_timer_unit_path,
-}
-import extdeps.git { git_local_config_get_command }
-import extdeps.tools.findutils { find_subtree_mode_readback_command }
-import gunbc.fleet.fleet_posix_accounts { fleet_posix_worker_shared_group_name }
 
 type ListingPrivilege = BareListing | ElevatedListing
 
 type ObservationArm
   = OnTheHostItself
-  | OverTransport { transport: HostEffectTransport, listing: ListingPrivilege }
+  | OverTransport { transport: gunbc.host.host_effect.HostEffectTransport, listing: ListingPrivilege }
 
-fn observation_arm(transport: HostEffectTransport) -> ObservationArm {
+fn observation_arm(transport: gunbc.host.host_effect.HostEffectTransport) -> ObservationArm {
   match transport {
-    LocalShell => OnTheHostItself
-    SshShell { ssh_host: _ } => OverTransport { transport: transport, listing: BareListing }
-    FleetSsh { target: _, context: _, kind: _} => OverTransport { transport: transport, listing: BareListing }
-    EmitArtifactThenThinRun { bootstrap: _, invocation: _ } => OverTransport { transport: transport, listing: BareListing }
+    gunbc.host.host_effect.LocalShell => OnTheHostItself
+    gunbc.host.host_effect.SshShell { ssh_host: _ } => OverTransport { transport: transport, listing: BareListing }
+    gunbc.host.host_effect.FleetSsh { target: _, context: _, kind: _} => OverTransport { transport: transport, listing: BareListing }
+    gunbc.host.host_effect.EmitArtifactThenThinRun { bootstrap: _, invocation: _ } => OverTransport { transport: transport, listing: BareListing }
   }
 }
 
-fn observation_arm_elevated_listing(transport: HostEffectTransport) -> ObservationArm {
+fn observation_arm_elevated_listing(transport: gunbc.host.host_effect.HostEffectTransport) -> ObservationArm {
   match observation_arm(transport: transport) {
     OverTransport { transport: t, listing: _ } => OverTransport { transport: t, listing: ElevatedListing }
     OnTheHostItself => OnTheHostItself
@@ -150,14 +28,14 @@ type Leg
   = LegOut { stdout: String }
   | LegRefused { cause: String }
 
-fn remote_leg(transport: HostEffectTransport, argv: List<String>, leg: String) -> Leg {
-  match run_typed_argv_transport(argv: argv, transport: transport) {
-    TypedArgvExecRefused { reason } => LegRefused { cause: join([leg, ": ", reason], "") }
-    TypedArgvExecConverged { result: r } =>
+fn remote_leg(transport: gunbc.host.host_effect.HostEffectTransport, argv: std.types.List<String>, leg: String) -> Leg {
+  match gunbc.host.host_effect_realize.run_typed_argv_transport(argv: argv, transport: transport) {
+    gunbc.typed_argv_exec.TypedArgvExecRefused { reason } => LegRefused { cause: join([leg, ": ", reason], "") }
+    gunbc.typed_argv_exec.TypedArgvExecConverged { result: r } =>
       if r.exit_code != 0 { LegRefused { cause: join([leg, " failed (exit ", to_string(value: r.exit_code), "): ", r.stderr], "") } }
       else { LegOut { stdout: r.stdout } }
-      TypedArgvExecOverran { deadline: d } =>
-        LegRefused { cause: join([leg, ": ", typed_argv_exec_overran_reason(leg_hint: leg, deadline: d)], "") }
+      gunbc.typed_argv_exec.TypedArgvExecOverran { deadline: d } =>
+        LegRefused { cause: join([leg, ": ", gunbc.typed_argv_exec.typed_argv_exec_overran_reason(leg_hint: leg, deadline: d)], "") }
   }
 }
 
@@ -181,10 +59,10 @@ fn path_parent(path: String) -> String {
 type ParentWalk {
   count: Int
   at: Int
-  acc: List<String>
+  acc: std.types.List<String>
 }
 
-fn parent_listing_argv(parent: String) -> List<String> {
+fn parent_listing_argv(parent: String) -> std.types.List<String> {
   ["ls", "-1", "-A", "--", parent]
 }
 
@@ -192,41 +70,41 @@ fn listing_contains_entry(stdout: String, name: String) -> Bool {
   any(split(s: stdout, delimiter: "\n"), entry => entry == name)
 }
 
-fn elevated_leg_argv(privilege: ListingPrivilege, argv: List<String>) -> List<String> {
+fn elevated_leg_argv(privilege: ListingPrivilege, argv: std.types.List<String>) -> std.types.List<String> {
   match privilege {
     BareListing => argv
-    ElevatedListing => sudo_elevate_argv(command: argv)
+    ElevatedListing => extdeps.sudo.elevation.sudo_elevate_argv(command: argv)
   }
 }
 
-fn sha256_leg_argv(path: String, privilege: ListingPrivilege) -> List<String> {
-  elevated_leg_argv(privilege: privilege, argv: sha256sum_argv(path: path))
+fn sha256_leg_argv(path: String, privilege: ListingPrivilege) -> std.types.List<String> {
+  elevated_leg_argv(privilege: privilege, argv: extdeps.crypto.hash.sha256sum_argv(path: path))
 }
 
-fn unit_document_leg_argv(path: String, privilege: ListingPrivilege) -> List<String> {
+fn unit_document_leg_argv(path: String, privilege: ListingPrivilege) -> std.types.List<String> {
   elevated_leg_argv(privilege: privilege, argv: ["cat", "--", path])
 }
 
-fn entry_lookup_command(path: String) -> ArgvCommand {
-  env_prefixed_command(bindings: [EnvSet { name: "LC_ALL", value: "C" }], command: ls_long_numeric_entries_command(paths: [path]))
+fn entry_lookup_command(path: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.env_prefixed_command(bindings: [std.env_binding.EnvSet { name: "LC_ALL", value: "C" }], command: extdeps.tools.ls.ls_long_numeric_entries_command(paths: [path]))
 }
 
-fn entry_lookup_leg_argv(path: String, privilege: ListingPrivilege) -> List<String> {
-  elevated_leg_argv(privilege: privilege, argv: argv_words(command: entry_lookup_command(path: path)))
+fn entry_lookup_leg_argv(path: String, privilege: ListingPrivilege) -> std.types.List<String> {
+  elevated_leg_argv(privilege: privilege, argv: extdeps.exec.command.argv_words(command: entry_lookup_command(path: path)))
 }
 
-fn host_entry_lookup_reading(path: String) -> FilesystemEntryLookup {
-  match run_shell_command_observe_outcome(command: entry_lookup_command(path: path), transport: LocalExec) {
-    ProcessRan { observation: observation } => filesystem_entry_lookup_reading_of_exit(path: path, exit_code: observation.exit_code, stdout: observation.stdout, stderr: observation.stderr)
-    ProcessNotSpawned { program: program, cause: cause } => FilesystemEntryUnobservable { path: path, cause: join([program, " did not spawn: ", cause], "") }
+fn host_entry_lookup_reading(path: String) -> extdeps.filesystem.filesystem_io.FilesystemEntryLookup {
+  match gunbc.command_runner.run_shell_command_observe_outcome(command: entry_lookup_command(path: path), transport: extdeps.exec.command.LocalExec) {
+    extdeps.shell.exec.ProcessRan { observation: observation } => extdeps.filesystem.filesystem_io.filesystem_entry_lookup_reading_of_exit(path: path, exit_code: observation.exit_code, stdout: observation.stdout, stderr: observation.stderr)
+    extdeps.shell.exec.ProcessNotSpawned { program: program, cause: cause } => extdeps.filesystem.filesystem_io.FilesystemEntryUnobservable { path: path, cause: join([program, " did not spawn: ", cause], "") }
   }
 }
 
-fn peer_entry_lookup_reading(transport: HostEffectTransport, path: String, privilege: ListingPrivilege) -> FilesystemEntryLookup {
-  match run_typed_argv_transport(argv: entry_lookup_leg_argv(path: path, privilege: privilege), transport: transport) {
-  TypedArgvExecOverran { deadline: d } => FilesystemEntryUnobservable { path: path, cause: join(["the lookup leg could not be carried to the peer: ", typed_argv_exec_overran_reason(leg_hint: "member observe", deadline: d)], "") }
-    TypedArgvExecRefused { reason: reason } => FilesystemEntryUnobservable { path: path, cause: join(["the lookup leg could not be carried to the peer: ", reason], "") }
-    TypedArgvExecConverged { result: result } => filesystem_entry_lookup_reading_of_exit(path: path, exit_code: result.exit_code, stdout: result.stdout, stderr: result.stderr)
+fn peer_entry_lookup_reading(transport: gunbc.host.host_effect.HostEffectTransport, path: String, privilege: ListingPrivilege) -> extdeps.filesystem.filesystem_io.FilesystemEntryLookup {
+  match gunbc.host.host_effect_realize.run_typed_argv_transport(argv: entry_lookup_leg_argv(path: path, privilege: privilege), transport: transport) {
+  gunbc.typed_argv_exec.TypedArgvExecOverran { deadline: d } => extdeps.filesystem.filesystem_io.FilesystemEntryUnobservable { path: path, cause: join(["the lookup leg could not be carried to the peer: ", gunbc.typed_argv_exec.typed_argv_exec_overran_reason(leg_hint: "member observe", deadline: d)], "") }
+    gunbc.typed_argv_exec.TypedArgvExecRefused { reason: reason } => extdeps.filesystem.filesystem_io.FilesystemEntryUnobservable { path: path, cause: join(["the lookup leg could not be carried to the peer: ", reason], "") }
+    gunbc.typed_argv_exec.TypedArgvExecConverged { result: result } => extdeps.filesystem.filesystem_io.filesystem_entry_lookup_reading_of_exit(path: path, exit_code: result.exit_code, stdout: result.stdout, stderr: result.stderr)
   }
 }
 
@@ -242,36 +120,36 @@ fn host_entry_presence_in_parent(parent: String, name: String) -> EntryPresence 
   entry_lookup_to_presence(lookup: host_entry_lookup_reading(path: join([parent, "/", name], "")))
 }
 
-fn peer_entry_presence_in_parent(transport: HostEffectTransport, privilege: ListingPrivilege, parent: String, name: String) -> EntryPresence {
+fn peer_entry_presence_in_parent(transport: gunbc.host.host_effect.HostEffectTransport, privilege: ListingPrivilege, parent: String, name: String) -> EntryPresence {
   entry_lookup_to_presence(lookup: peer_entry_lookup_reading(transport: transport, path: join([parent, "/", name], ""), privilege: privilege))
 }
 
-fn entry_lookup_to_presence(lookup: FilesystemEntryLookup) -> EntryPresence {
+fn entry_lookup_to_presence(lookup: extdeps.filesystem.filesystem_io.FilesystemEntryLookup) -> EntryPresence {
   match lookup {
-    FilesystemEntryPresentByLookup { path: _ } => EntryPresent
-    FilesystemEntryAbsentByLookup { path: _, cause: _ } => EntryAbsent
-    FilesystemEntryUnobservable { path: _, cause: cause } => EntryPresenceIndeterminate { cause: cause }
+    extdeps.filesystem.filesystem_io.FilesystemEntryPresentByLookup { path: _ } => EntryPresent
+    extdeps.filesystem.filesystem_io.FilesystemEntryAbsentByLookup { path: _, cause: _ } => EntryAbsent
+    extdeps.filesystem.filesystem_io.FilesystemEntryUnobservable { path: _, cause: cause } => EntryPresenceIndeterminate { cause: cause }
   }
 }
 
 fn entry_presence(arm: ObservationArm, path: String) -> EntryPresence {
-  entry_presence_above(arm: arm, path: path, below: Absent)
+  entry_presence_above(arm: arm, path: path, below: std.optional.Absent)
 }
 
-fn entry_presence_above(arm: ObservationArm, path: String, below: Optional<String>) -> EntryPresence {
+fn entry_presence_above(arm: ObservationArm, path: String, below: std.optional.Optional<String>) -> EntryPresence {
   let parent = path_parent(path: path)
-  let name = path_basename(path: path)
+  let name = std.filesystem.path_basename(path: path)
   match entry_presence_in_parent(arm: arm, parent: parent, name: name) {
     EntryPresent => match below {
-      Absent => EntryPresent
-      Present { value: cause } => EntryPresenceIndeterminate { cause: cause }
+      std.optional.Absent => EntryPresent
+      std.optional.Present { value: cause } => EntryPresenceIndeterminate { cause: cause }
     }
     EntryAbsent => EntryAbsent
     EntryPresenceIndeterminate { cause } =>
       if parent == "/" {
         EntryPresenceIndeterminate { cause: cause }
       } else {
-        entry_presence_above(arm: arm, path: parent, below: Present { value: cause })
+        entry_presence_above(arm: arm, path: parent, below: std.optional.Present { value: cause })
       }
   }
 }
@@ -279,30 +157,30 @@ fn entry_presence_above(arm: ObservationArm, path: String, below: Optional<Strin
 fn sha256_leg(arm: ObservationArm, path: String) -> Leg {
   match arm {
     OnTheHostItself => {
-      let r = crypto.Sha256Sum.File(path: path)
+      let r = extdeps.crypto.hash.crypto.Sha256Sum.File(path: path)
       leg_of(success: r.success, stdout: r.line, stderr: r.stderr, leg: join(["sha256sum ", path], ""))
     }
     OverTransport { transport: transport, listing: privilege } => remote_leg(transport: transport, argv: sha256_leg_argv(path: path, privilege: privilege), leg: join(["sha256sum ", path], ""))
   }
 }
 
-fn observe_executable(arm: ObservationArm, path: String) -> ObservedMember {
+fn observe_executable(arm: ObservationArm, path: String) -> gunbc.live_deploy.member_identity.ObservedMember {
   match entry_presence(arm: arm, path: path) {
-    EntryPresenceIndeterminate { cause } => MemberUnobservable { member: Executable, cause: cause }
-    EntryAbsent => MemberAbsentOnHost { member: Executable }
+    EntryPresenceIndeterminate { cause } => gunbc.live_deploy.member_identity.MemberUnobservable { member: gunbc.live_deploy.member_identity.Executable, cause: cause }
+    EntryAbsent => gunbc.live_deploy.member_identity.MemberAbsentOnHost { member: gunbc.live_deploy.member_identity.Executable }
     EntryPresent => match sha256_leg(arm: arm, path: path) {
-      LegRefused { cause } => MemberUnobservable { member: Executable, cause: cause }
-      LegOut { stdout } => match sha256sum_line_digest(line: stdout) {
-        Absent => MemberUnobservable { member: Executable, cause: join(["sha256sum output is not a digest line: ", stdout], "") }
-        Present { value: digest } => MemberObserved { identity: ExecutableIdentity { digest: digest } }
+      LegRefused { cause } => gunbc.live_deploy.member_identity.MemberUnobservable { member: gunbc.live_deploy.member_identity.Executable, cause: cause }
+      LegOut { stdout } => match extdeps.crypto.hash.sha256sum_line_digest(line: stdout) {
+        std.optional.Absent => gunbc.live_deploy.member_identity.MemberUnobservable { member: gunbc.live_deploy.member_identity.Executable, cause: join(["sha256sum output is not a digest line: ", stdout], "") }
+        std.optional.Present { value: digest } => gunbc.live_deploy.member_identity.MemberObserved { identity: gunbc.live_deploy.member_identity.ExecutableIdentity { digest: digest } }
       }
     }
   }
 }
 
-data release_executable_source_path: String = concat(cargo_default_release_dir_rel, "/gunbc")
+data release_executable_source_path: String = concat(extdeps.rust.cargo.cargo_default_release_dir_rel, "/gunbc")
 
-fn desired_executable() -> ObservedMember {
+fn desired_executable() -> gunbc.live_deploy.member_identity.ObservedMember {
   observe_executable(arm: OnTheHostItself, path: release_executable_source_path)
 }
 
@@ -314,28 +192,28 @@ fn unit_document_leg(arm: ObservationArm, path: String, absent: UnitDocumentAbse
   match arm {
     OnTheHostItself => {
       let parent = path_parent(path: path)
-      let listing = Filesystem.List(path: parent)
-      let read = Filesystem.Read(path: path)
-      match filesystem_file_observation(
-        listing: filesystem_listing_observation(directory: parent, success: listing.success, entries: listing.entries, error: listing.error),
-        name: path_basename(path: path),
+      let listing = extdeps.filesystem.filesystem_io.Filesystem.List(path: parent)
+      let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+      match extdeps.filesystem.filesystem_io.filesystem_file_observation(
+        listing: extdeps.filesystem.filesystem_io.filesystem_listing_observation(directory: parent, success: listing.success, entries: listing.entries, error: listing.error),
+        name: std.filesystem.path_basename(path: path),
         path: path,
-        read: filesystem_read_outcome(content: read.content, success: read.success, error: read.error),
+        read: extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: read.content, success: read.success, error: read.error),
       ) {
-        FilesystemFileRead { path: _, content } => LegOut { stdout: content }
-        FilesystemFileAbsent(_) => match absent {
+        extdeps.filesystem.filesystem_io.FilesystemFileRead { path: _, content } => LegOut { stdout: content }
+        extdeps.filesystem.filesystem_io.FilesystemFileAbsent(_) => match absent {
           AbsentContradictsListing => LegRefused { cause: join([path, " vanished between listing and read"], "") }
           AbsentIsTheStanding => LegOut { stdout: posture_missing_sentinel }
         }
-        FilesystemFileIndeterminate { cause } => match absent {
+        extdeps.filesystem.filesystem_io.FilesystemFileIndeterminate { cause } => match absent {
           AbsentContradictsListing => LegRefused { cause: cause }
           AbsentIsTheStanding => LegRefused { cause: join(["reading ", path, ": ", cause], "") }
         }
-        FilesystemFileObservationsDisagree { path: _, cause } => match absent {
+        extdeps.filesystem.filesystem_io.FilesystemFileObservationsDisagree { path: _, cause } => match absent {
           AbsentContradictsListing => LegRefused { cause: cause }
           AbsentIsTheStanding => LegRefused { cause: join(["reading ", path, ": ", cause], "") }
         }
-        FilesystemFileSubjectRefused { directory: _, name: _, cause } => match absent {
+        extdeps.filesystem.filesystem_io.FilesystemFileSubjectRefused { directory: _, name: _, cause } => match absent {
           AbsentContradictsListing => LegRefused { cause: cause }
           AbsentIsTheStanding => LegRefused { cause: join(["reading ", path, ": ", cause], "") }
         }
@@ -345,43 +223,43 @@ fn unit_document_leg(arm: ObservationArm, path: String, absent: UnitDocumentAbse
   }
 }
 
-fn observe_unit_file(arm: ObservationArm, spec: DeploymentSpec) -> ObservedMember {
+fn observe_unit_file(arm: ObservationArm, spec: gunbc.live_deploy.spec.DeploymentSpec) -> gunbc.live_deploy.member_identity.ObservedMember {
   let unit = spec.service.unit_name
-  let path = deployment_systemd_unit_path(names: spec.names) as String
+  let path = gunbc.live_deploy.spec.deployment_systemd_unit_path(names: spec.names) as String
   match entry_presence(arm: arm, path: path) {
-    EntryPresenceIndeterminate { cause } => MemberUnobservable { member: UnitFile, cause: cause }
-    EntryAbsent => MemberAbsentOnHost { member: UnitFile }
+    EntryPresenceIndeterminate { cause } => gunbc.live_deploy.member_identity.MemberUnobservable { member: gunbc.live_deploy.member_identity.UnitFile, cause: cause }
+    EntryAbsent => gunbc.live_deploy.member_identity.MemberAbsentOnHost { member: gunbc.live_deploy.member_identity.UnitFile }
     EntryPresent => match unit_document_leg(arm: arm, path: path, absent: AbsentContradictsListing) {
-      LegRefused { cause } => MemberUnobservable { member: UnitFile, cause: cause }
+      LegRefused { cause } => gunbc.live_deploy.member_identity.MemberUnobservable { member: gunbc.live_deploy.member_identity.UnitFile, cause: cause }
       LegOut { stdout: document } =>
-        MemberObserved { identity: UnitFileAt { file: UnitFileIdentity { unit: unit, document: content_hash_atom(value: document as NonEmptyStr) } } }
+        gunbc.live_deploy.member_identity.MemberObserved { identity: gunbc.live_deploy.member_identity.UnitFileAt { file: gunbc.live_deploy.member_identity.UnitFileIdentity { unit: unit, document: std.content_hash.content_hash_atom(value: document as std.types.NonEmptyStr) } } }
     }
   }
 }
 
-fn desired_unit_file(spec: DeploymentSpec, candidate: CandidateRelease, now_epoch: Second?) -> MemberIdentity {
-  UnitFileAt { file: UnitFileIdentity {
+fn desired_unit_file(spec: gunbc.live_deploy.spec.DeploymentSpec, candidate: gunbc.live_deploy.candidate_identity.CandidateRelease, now_epoch: std.measure.Second?) -> gunbc.live_deploy.member_identity.MemberIdentity {
+  gunbc.live_deploy.member_identity.UnitFileAt { file: gunbc.live_deploy.member_identity.UnitFileIdentity {
     unit: spec.service.unit_name,
-    document: content_hash_atom(value: live_deploy_systemd_unit_for(spec: spec, revision: RevisionBoundAtEmission { revision: candidate.revision }, now_epoch: now_epoch) as NonEmptyStr),
+    document: std.content_hash.content_hash_atom(value: gunbc.live_deploy.emit.live_deploy_systemd_unit_for(spec: spec, revision: gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: candidate.revision }, now_epoch: now_epoch) as std.types.NonEmptyStr),
   } }
 }
 
-fn observe_oidc_config_file(arm: ObservationArm, spec: DeploymentSpec) -> ObservedMember {
-  match tracker_web_oidc_serve_placement(instance_id: spec.instance_id) {
-    TrackerWebOidcPlacementUnassigned { instance_id: _ } => MemberAbsentOnHost { member: OidcConfigFile }
-    TrackerWebOidcPlacementUnbound { instance_id: _, reason: _ } => MemberAbsentOnHost { member: OidcConfigFile }
-    TrackerWebOidcPlacementMissingRealization { instance_id: _, environment: _ } => MemberAbsentOnHost { member: OidcConfigFile }
-    TrackerWebOidcServeReady { config: cfg } => {
+fn observe_oidc_config_file(arm: ObservationArm, spec: gunbc.live_deploy.spec.DeploymentSpec) -> gunbc.live_deploy.member_identity.ObservedMember {
+  match gunbc.auth.tracker_web_oauth_client.tracker_web_oidc_serve_placement(instance_id: spec.instance_id) {
+    gunbc.auth.tracker_web_oauth_client.TrackerWebOidcPlacementUnassigned { instance_id: _ } => gunbc.live_deploy.member_identity.MemberAbsentOnHost { member: gunbc.live_deploy.member_identity.OidcConfigFile }
+    gunbc.auth.tracker_web_oauth_client.TrackerWebOidcPlacementUnbound { instance_id: _, reason: _ } => gunbc.live_deploy.member_identity.MemberAbsentOnHost { member: gunbc.live_deploy.member_identity.OidcConfigFile }
+    gunbc.auth.tracker_web_oauth_client.TrackerWebOidcPlacementMissingRealization { instance_id: _, environment: _ } => gunbc.live_deploy.member_identity.MemberAbsentOnHost { member: gunbc.live_deploy.member_identity.OidcConfigFile }
+    gunbc.auth.tracker_web_oauth_client.TrackerWebOidcServeReady { config: cfg } => {
       let path = cfg.config_path as String
       match entry_presence(arm: arm, path: path) {
-        EntryPresenceIndeterminate { cause } => MemberUnobservable { member: OidcConfigFile, cause: cause }
-        EntryAbsent => MemberAbsentOnHost { member: OidcConfigFile }
+        EntryPresenceIndeterminate { cause } => gunbc.live_deploy.member_identity.MemberUnobservable { member: gunbc.live_deploy.member_identity.OidcConfigFile, cause: cause }
+        EntryAbsent => gunbc.live_deploy.member_identity.MemberAbsentOnHost { member: gunbc.live_deploy.member_identity.OidcConfigFile }
         EntryPresent => match unit_document_leg(arm: arm, path: path, absent: AbsentContradictsListing) {
-          LegRefused { cause } => MemberUnobservable { member: OidcConfigFile, cause: cause }
+          LegRefused { cause } => gunbc.live_deploy.member_identity.MemberUnobservable { member: gunbc.live_deploy.member_identity.OidcConfigFile, cause: cause }
           LegOut { stdout: document } =>
-            MemberObserved { identity: OidcConfigAt { file: OidcConfigFileIdentity {
+            gunbc.live_deploy.member_identity.MemberObserved { identity: gunbc.live_deploy.member_identity.OidcConfigAt { file: gunbc.live_deploy.member_identity.OidcConfigFileIdentity {
               path: cfg.config_path,
-              document: content_hash_atom(value: document as NonEmptyStr),
+              document: std.content_hash.content_hash_atom(value: document as std.types.NonEmptyStr),
             } } }
         }
       }
@@ -389,92 +267,92 @@ fn observe_oidc_config_file(arm: ObservationArm, spec: DeploymentSpec) -> Observ
   }
 }
 
-fn desired_oidc_config_file(cfg: TrackerWebOidcServeConfig) -> MemberIdentity {
-  OidcConfigAt { file: OidcConfigFileIdentity {
+fn desired_oidc_config_file(cfg: gunbc.auth.tracker_web_oauth_client.TrackerWebOidcServeConfig) -> gunbc.live_deploy.member_identity.MemberIdentity {
+  gunbc.live_deploy.member_identity.OidcConfigAt { file: gunbc.live_deploy.member_identity.OidcConfigFileIdentity {
     path: cfg.config_path,
-    document: content_hash_atom(value: tracker_web_oidc_config_document(cfg: cfg) as NonEmptyStr),
+    document: std.content_hash.content_hash_atom(value: gunbc.auth.tracker_web_oauth_client.tracker_web_oidc_config_document(cfg: cfg) as std.types.NonEmptyStr),
   } }
 }
 
-fn manager_standing_leg(arm: ObservationArm, unit: NonEmptyStr) -> Leg {
+fn manager_standing_leg(arm: ObservationArm, unit: std.types.NonEmptyStr) -> Leg {
   match arm {
     OnTheHostItself => {
-      let r = systemd.Systemctl.ShowProperty(unit: unit, property: systemd_unit_property_wire(property: NeedDaemonReload))
+      let r = extdeps.systemd.systemctl.systemd.Systemctl.ShowProperty(unit: unit, property: extdeps.systemd.systemd_unit_property_wire(property: extdeps.systemd.NeedDaemonReload))
       leg_of(success: r.success, stdout: r.value, stderr: "systemctl show failed", leg: join(["systemctl show NeedDaemonReload ", unit as String], ""))
     }
     OverTransport { transport: transport, listing: _ } => remote_leg(transport: transport, argv: ["systemctl", "show", unit as String, "--property=NeedDaemonReload", "--value"], leg: join(["systemctl show NeedDaemonReload ", unit as String], ""))
   }
 }
 
-fn observe_unit_manager(arm: ObservationArm, unit: NonEmptyStr) -> ObservedMember {
+fn observe_unit_manager(arm: ObservationArm, unit: std.types.NonEmptyStr) -> gunbc.live_deploy.member_identity.ObservedMember {
   match manager_standing_leg(arm: arm, unit: unit) {
-    LegRefused { cause } => MemberUnobservable { member: UnitManager, cause: cause }
+    LegRefused { cause } => gunbc.live_deploy.member_identity.MemberUnobservable { member: gunbc.live_deploy.member_identity.UnitManager, cause: cause }
     LegOut { stdout: raw } => {
-      let answer = trim(s: raw)
-      if answer == "no" { MemberObserved { identity: UnitManagerAt { standing: ManagerLoadedCurrent } } }
-      else if answer == "yes" { MemberObserved { identity: UnitManagerAt { standing: ManagerNeedsReload } } }
-      else { MemberUnobservable { member: UnitManager, cause: join(["NeedDaemonReload is neither yes nor no: ", answer], "") } }
+      let answer = std.algebra.trim(s: raw)
+      if answer == "no" { gunbc.live_deploy.member_identity.MemberObserved { identity: gunbc.live_deploy.member_identity.UnitManagerAt { standing: gunbc.live_deploy.member_identity.ManagerLoadedCurrent } } }
+      else if answer == "yes" { gunbc.live_deploy.member_identity.MemberObserved { identity: gunbc.live_deploy.member_identity.UnitManagerAt { standing: gunbc.live_deploy.member_identity.ManagerNeedsReload } } }
+      else { gunbc.live_deploy.member_identity.MemberUnobservable { member: gunbc.live_deploy.member_identity.UnitManager, cause: join(["NeedDaemonReload is neither yes nor no: ", answer], "") } }
     }
   }
 }
 
-fn desired_unit_manager() -> MemberIdentity {
-  UnitManagerAt { standing: ManagerLoadedCurrent }
+fn desired_unit_manager() -> gunbc.live_deploy.member_identity.MemberIdentity {
+  gunbc.live_deploy.member_identity.UnitManagerAt { standing: gunbc.live_deploy.member_identity.ManagerLoadedCurrent }
 }
 
-fn active_state_leg(arm: ObservationArm, unit: NonEmptyStr) -> Leg {
+fn active_state_leg(arm: ObservationArm, unit: std.types.NonEmptyStr) -> Leg {
   match arm {
     OnTheHostItself => {
-      let r = systemd.Systemctl.ShowProperty(unit: unit, property: systemd_unit_property_wire(property: ActiveState))
+      let r = extdeps.systemd.systemctl.systemd.Systemctl.ShowProperty(unit: unit, property: extdeps.systemd.systemd_unit_property_wire(property: extdeps.systemd.ActiveState))
       leg_of(success: r.success, stdout: r.value, stderr: "systemctl show failed", leg: join(["systemctl show ActiveState ", unit as String], ""))
     }
     OverTransport { transport: transport, listing: _ } => remote_leg(transport: transport, argv: ["systemctl", "show", unit as String, "--property=ActiveState", "--value"], leg: join(["systemctl show ActiveState ", unit as String], ""))
   }
 }
 
-fn running_process_identity(active: SystemdUnitActiveState, spec: DeploymentSpec, transport: HostEffectTransport) -> ObservedMember {
-  match live_deploy_healthz_get_for_port(port: deployment_plan_listen_port(spec: spec), spec: spec, transport: transport) {
-    HealthzProbeRefused { probe_error } => MemberUnobservable { member: ServiceProcess, cause: join(["the process is active but /healthz refused: ", probe_error], "") }
-    HealthzAnsweredUnhealthy { status, detail } =>
-      MemberObserved { identity: ProcessAt { process: ProcessObservedUnhealthy { active: active, status: status, detail: detail } } }
-    HealthzBodyRead { body } => match observe_running_release_identity(healthz_body: body) {
-      RunningReleaseUnidentified { cause } =>
-        MemberUnobservable { member: ServiceProcess, cause: healthz_refusal_reason(cause: healthz_release_identity_refusal(body: body, cause: cause)) }
-      RunningReleaseIdentified { observation } =>
-        MemberObserved { identity: ProcessAt { process: ProcessRunningRelease { revision: observation.revision } } }
+fn running_process_identity(active: extdeps.systemd.SystemdUnitActiveState, spec: gunbc.live_deploy.spec.DeploymentSpec, transport: gunbc.host.host_effect.HostEffectTransport) -> gunbc.live_deploy.member_identity.ObservedMember {
+  match gunbc.live_deploy.readiness.live_deploy_healthz_get_for_port(port: gunbc.live_deploy.spec.deployment_plan_listen_port(spec: spec), spec: spec, transport: transport) {
+    gunbc.roadmap.roadmap_site_surface_types.HealthzProbeRefused { probe_error } => gunbc.live_deploy.member_identity.MemberUnobservable { member: gunbc.live_deploy.member_identity.ServiceProcess, cause: join(["the process is active but /healthz refused: ", probe_error], "") }
+    gunbc.roadmap.roadmap_site_surface_types.HealthzAnsweredUnhealthy { status, detail } =>
+      gunbc.live_deploy.member_identity.MemberObserved { identity: gunbc.live_deploy.member_identity.ProcessAt { process: gunbc.live_deploy.member_identity.ProcessObservedUnhealthy { active: active, status: status, detail: detail } } }
+    gunbc.roadmap.roadmap_site_surface_types.HealthzBodyRead { body } => match gunbc.running_release_identity.observe_running_release_identity(healthz_body: body) {
+      gunbc.running_release_identity.RunningReleaseUnidentified { cause } =>
+        gunbc.live_deploy.member_identity.MemberUnobservable { member: gunbc.live_deploy.member_identity.ServiceProcess, cause: gunbc.live_deploy.readiness.healthz_refusal_reason(cause: gunbc.live_deploy.readiness.healthz_release_identity_refusal(body: body, cause: cause)) }
+      gunbc.running_release_identity.RunningReleaseIdentified { observation } =>
+        gunbc.live_deploy.member_identity.MemberObserved { identity: gunbc.live_deploy.member_identity.ProcessAt { process: gunbc.live_deploy.member_identity.ProcessRunningRelease { revision: observation.revision } } }
     }
   }
 }
 
-fn observe_service_process(spec: DeploymentSpec, transport: HostEffectTransport) -> ObservedMember {
+fn observe_service_process(spec: gunbc.live_deploy.spec.DeploymentSpec, transport: gunbc.host.host_effect.HostEffectTransport) -> gunbc.live_deploy.member_identity.ObservedMember {
   let arm = observation_arm(transport: transport)
   match active_state_leg(arm: arm, unit: spec.service.unit_name) {
-    LegRefused { cause } => MemberUnobservable { member: ServiceProcess, cause: cause }
-    LegOut { stdout: raw } => match parse_systemd_unit_active_state(raw: trim(s: raw)) {
-      Absent => MemberUnobservable { member: ServiceProcess, cause: join(["ActiveState not in the systemd vocabulary: ", trim(s: raw)], "") }
-      Present { value: active } => match active {
-        Active => running_process_identity(active: active, spec: spec, transport: transport)
-        Inactive => MemberObserved { identity: ProcessAt { process: ProcessNotRunning { active: active } } }
-        Activating => MemberObserved { identity: ProcessAt { process: ProcessNotRunning { active: active } } }
-        Deactivating => MemberObserved { identity: ProcessAt { process: ProcessNotRunning { active: active } } }
-        Reloading => MemberObserved { identity: ProcessAt { process: ProcessNotRunning { active: active } } }
-        Failed => MemberObserved { identity: ProcessAt { process: ProcessNotRunning { active: active } } }
+    LegRefused { cause } => gunbc.live_deploy.member_identity.MemberUnobservable { member: gunbc.live_deploy.member_identity.ServiceProcess, cause: cause }
+    LegOut { stdout: raw } => match extdeps.systemd.parse_systemd_unit_active_state(raw: std.algebra.trim(s: raw)) {
+      std.optional.Absent => gunbc.live_deploy.member_identity.MemberUnobservable { member: gunbc.live_deploy.member_identity.ServiceProcess, cause: join(["ActiveState not in the systemd vocabulary: ", std.algebra.trim(s: raw)], "") }
+      std.optional.Present { value: active } => match active {
+        extdeps.systemd.Active => running_process_identity(active: active, spec: spec, transport: transport)
+        Inactive => gunbc.live_deploy.member_identity.MemberObserved { identity: gunbc.live_deploy.member_identity.ProcessAt { process: gunbc.live_deploy.member_identity.ProcessNotRunning { active: active } } }
+        Activating => gunbc.live_deploy.member_identity.MemberObserved { identity: gunbc.live_deploy.member_identity.ProcessAt { process: gunbc.live_deploy.member_identity.ProcessNotRunning { active: active } } }
+        Deactivating => gunbc.live_deploy.member_identity.MemberObserved { identity: gunbc.live_deploy.member_identity.ProcessAt { process: gunbc.live_deploy.member_identity.ProcessNotRunning { active: active } } }
+        Reloading => gunbc.live_deploy.member_identity.MemberObserved { identity: gunbc.live_deploy.member_identity.ProcessAt { process: gunbc.live_deploy.member_identity.ProcessNotRunning { active: active } } }
+        Failed => gunbc.live_deploy.member_identity.MemberObserved { identity: gunbc.live_deploy.member_identity.ProcessAt { process: gunbc.live_deploy.member_identity.ProcessNotRunning { active: active } } }
       }
     }
   }
 }
 
-fn desired_service_process(candidate: CandidateRelease) -> MemberIdentity {
-  ProcessAt { process: ProcessRunningRelease { revision: candidate.revision } }
+fn desired_service_process(candidate: gunbc.live_deploy.candidate_identity.CandidateRelease) -> gunbc.live_deploy.member_identity.MemberIdentity {
+  gunbc.live_deploy.member_identity.ProcessAt { process: gunbc.live_deploy.member_identity.ProcessRunningRelease { revision: candidate.revision } }
 }
 
 fn head_leg(arm: ObservationArm, repo: String) -> Leg {
   match arm {
     OnTheHostItself => {
-      let r = git.Inspect.HeadCommitIn(repository_path: repo)
+      let r = extdeps.git.inspect.git.Inspect.HeadCommitIn(repository_path: repo)
       leg_of(success: r.success, stdout: r.sha, stderr: r.stderr, leg: "head")
     }
-    OverTransport { transport: transport, listing: _ } => remote_leg(transport: transport, argv: argv_words(command: git_in_trusted_repository_head_revision_command(repo: repo as NonEmptyStr)), leg: "head")
+    OverTransport { transport: transport, listing: _ } => remote_leg(transport: transport, argv: extdeps.exec.command.argv_words(command: extdeps.git.git_in_trusted_repository_head_revision_command(repo: repo as std.types.NonEmptyStr)), leg: "head")
   }
 }
 
@@ -487,12 +365,12 @@ data scratch_index_directory: String = "/tmp"
 fn scratch_index(arm: ObservationArm) -> ScratchPath {
   match arm {
     OnTheHostItself => {
-      let r = shell.Mktemp.FileInDirectory(dir: scratch_index_directory as FilePath)
-      if r.success { ScratchAt { path: trim(s: r.path as String) } } else { ScratchRefused { cause: "mktemp for the scratch index failed" } }
+      let r = extdeps.shell.shell.Mktemp.FileInDirectory(dir: scratch_index_directory as std.types.FilePath)
+      if r.success { ScratchAt { path: std.algebra.trim(s: r.path as String) } } else { ScratchRefused { cause: "mktemp for the scratch index failed" } }
     }
     OverTransport { transport: transport, listing: _ } => match remote_leg(transport: transport, argv: ["mktemp", "-p", scratch_index_directory], leg: "scratch index") {
       LegRefused { cause } => ScratchRefused { cause: cause }
-      LegOut { stdout } => ScratchAt { path: trim(s: stdout) }
+      LegOut { stdout } => ScratchAt { path: std.algebra.trim(s: stdout) }
     }
   }
 }
@@ -500,50 +378,50 @@ fn scratch_index(arm: ObservationArm) -> ScratchPath {
 fn scratch_release(arm: ObservationArm, path: String) -> Leg {
   match arm {
     OnTheHostItself => {
-      let r = Filesystem.Delete(path: path)
+      let r = extdeps.filesystem.filesystem_io.Filesystem.Delete(path: path)
       leg_of(success: r.success, stdout: "", stderr: r.error, leg: join(["scratch index removal ", path], ""))
     }
-    OverTransport { transport: transport, listing: _ } => remote_leg(transport: transport, argv: coreutils_rm_force_argv(paths: [path]), leg: join(["scratch index removal ", path], ""))
+    OverTransport { transport: transport, listing: _ } => remote_leg(transport: transport, argv: extdeps.tools.gnu_coreutils.coreutils_rm_force_argv(paths: [path]), leg: join(["scratch index removal ", path], ""))
   }
 }
 
-fn read_tree_leg(arm: ObservationArm, repo: NonEmptyStr, revision_hex: String, index_path: String) -> Leg {
+fn read_tree_leg(arm: ObservationArm, repo: std.types.NonEmptyStr, revision_hex: String, index_path: String) -> Leg {
   match arm {
     OnTheHostItself => {
-      let r = git.Inspect.ReadTreeIntoIndex(repository_path: repo as String, revision_hex: revision_hex, index_path: index_path)
+      let r = extdeps.git.inspect.git.Inspect.ReadTreeIntoIndex(repository_path: repo as String, revision_hex: revision_hex, index_path: index_path)
       leg_of(success: r.success, stdout: "", stderr: r.stderr, leg: "index materialization")
     }
     OverTransport { transport: transport, listing: _ } => remote_leg(
         transport: transport,
-        argv: argv_words(command: git_in_trusted_repository_read_tree_command(repo: repo, index_path: index_path, revision_hex: revision_hex)),
+        argv: extdeps.exec.command.argv_words(command: extdeps.git.git_in_trusted_repository_read_tree_command(repo: repo, index_path: index_path, revision_hex: revision_hex)),
         leg: "index materialization",
       )
   }
 }
 
-fn status_leg(arm: ObservationArm, repo: NonEmptyStr, index_path: String) -> Leg {
+fn status_leg(arm: ObservationArm, repo: std.types.NonEmptyStr, index_path: String) -> Leg {
   match arm {
     OnTheHostItself => {
-      let r = git.Inspect.StatusAgainstIndex(repository_path: repo as String, index_path: index_path)
+      let r = extdeps.git.inspect.git.Inspect.StatusAgainstIndex(repository_path: repo as String, index_path: index_path)
       leg_of(success: r.success, stdout: r.entries_nul, stderr: r.stderr, leg: "worktree comparison")
     }
     OverTransport { transport: transport, listing: _ } => remote_leg(
         transport: transport,
-        argv: argv_words(command: git_in_trusted_repository_status_command(repo: repo, index_path: index_path)),
+        argv: extdeps.exec.command.argv_words(command: extdeps.git.git_in_trusted_repository_status_command(repo: repo, index_path: index_path)),
         leg: "worktree comparison",
       )
   }
 }
 
-fn ignored_leg(arm: ObservationArm, repo: NonEmptyStr, index_path: String) -> Leg {
+fn ignored_leg(arm: ObservationArm, repo: std.types.NonEmptyStr, index_path: String) -> Leg {
   match arm {
     OnTheHostItself => {
-      let r = git.Inspect.IgnoredAgainstIndex(repository_path: repo as String, index_path: index_path)
+      let r = extdeps.git.inspect.git.Inspect.IgnoredAgainstIndex(repository_path: repo as String, index_path: index_path)
       leg_of(success: r.success, stdout: r.paths_nul, stderr: r.stderr, leg: "ignored deployed paths")
     }
     OverTransport { transport: transport, listing: _ } => remote_leg(
         transport: transport,
-        argv: argv_words(command: git_in_trusted_repository_ls_files_ignored_command(repo: repo, index_path: index_path)),
+        argv: extdeps.exec.command.argv_words(command: extdeps.git.git_in_trusted_repository_ls_files_ignored_command(repo: repo, index_path: index_path)),
         leg: "ignored deployed paths",
       )
   }
@@ -554,24 +432,24 @@ type ProjectionReading
   | ProjectionDirty
   | ProjectionUnreadable { cause: String }
 
-fn projection_legs(arm: ObservationArm, repo: NonEmptyStr, revision_hex: String, index_path: String) -> ProjectionReading {
+fn projection_legs(arm: ObservationArm, repo: std.types.NonEmptyStr, revision_hex: String, index_path: String) -> ProjectionReading {
   match read_tree_leg(arm: arm, repo: repo, revision_hex: revision_hex, index_path: index_path) {
     LegRefused { cause } => ProjectionUnreadable { cause: cause }
     LegOut { stdout: _ } => match status_leg(arm: arm, repo: repo, index_path: index_path) {
       LegRefused { cause } => ProjectionUnreadable { cause: cause }
       LegOut { stdout: status } => match ignored_leg(arm: arm, repo: repo, index_path: index_path) {
         LegRefused { cause } => ProjectionUnreadable { cause: cause }
-        LegOut { stdout: ignored } => match deployed_tree_content_reading(entries_nul: status, ignored_nul: ignored) {
-          ContentUnreadable { detail } => ProjectionUnreadable { cause: detail }
-          ContentRead { state: DeployedScopeMatchesCommit } => ProjectionClean
-          ContentRead { state: DeployedScopeDiverged { changed_paths: _ } } => ProjectionDirty
+        LegOut { stdout: ignored } => match gunbc.live_deploy.deployed_tree_observation.deployed_tree_content_reading(entries_nul: status, ignored_nul: ignored) {
+          gunbc.live_deploy.deployed_tree_observation.ContentUnreadable { detail } => ProjectionUnreadable { cause: detail }
+          gunbc.live_deploy.deployed_tree_observation.ContentRead { state: gunbc.live_deploy.deployed_tree_observation.DeployedScopeMatchesCommit } => ProjectionClean
+          gunbc.live_deploy.deployed_tree_observation.ContentRead { state: gunbc.live_deploy.deployed_tree_observation.DeployedScopeDiverged { changed_paths: _ } } => ProjectionDirty
         }
       }
     }
   }
 }
 
-fn tracked_projection(arm: ObservationArm, repo: NonEmptyStr, revision_hex: String) -> ProjectionReading {
+fn tracked_projection(arm: ObservationArm, repo: std.types.NonEmptyStr, revision_hex: String) -> ProjectionReading {
   match scratch_index(arm: arm) {
     ScratchRefused { cause } => ProjectionUnreadable { cause: cause }
     ScratchAt { path } => {
@@ -584,25 +462,25 @@ fn tracked_projection(arm: ObservationArm, repo: NonEmptyStr, revision_hex: Stri
   }
 }
 
-fn tree_at(local: String, clean: Bool) -> ObservedMember {
-  MemberObserved { identity: TreeIdentity { tree: TreePublicationIdentity { revision: local as CommitSha, tracked_projection_clean: clean } } }
+fn tree_at(local: String, clean: Bool) -> gunbc.live_deploy.member_identity.ObservedMember {
+  gunbc.live_deploy.member_identity.MemberObserved { identity: gunbc.live_deploy.member_identity.TreeIdentity { tree: gunbc.live_deploy.member_identity.TreePublicationIdentity { revision: local as std.types.CommitSha, tracked_projection_clean: clean } } }
 }
 
-fn observe_tree(arm: ObservationArm, spec: DeploymentSpec, candidate: CandidateRelease) -> ObservedMember {
+fn observe_tree(arm: ObservationArm, spec: gunbc.live_deploy.spec.DeploymentSpec, candidate: gunbc.live_deploy.candidate_identity.CandidateRelease) -> gunbc.live_deploy.member_identity.ObservedMember {
   let repo = spec.service.repo_root
   let revision_hex = candidate.revision as String
   match entry_presence(arm: arm, path: repo as String) {
-    EntryPresenceIndeterminate { cause } => MemberUnobservable { member: TreePublication, cause: cause }
-    EntryAbsent => MemberAbsentOnHost { member: TreePublication }
+    EntryPresenceIndeterminate { cause } => gunbc.live_deploy.member_identity.MemberUnobservable { member: gunbc.live_deploy.member_identity.TreePublication, cause: cause }
+    EntryAbsent => gunbc.live_deploy.member_identity.MemberAbsentOnHost { member: gunbc.live_deploy.member_identity.TreePublication }
     EntryPresent => match head_leg(arm: arm, repo: repo as String) {
-      LegRefused { cause } => MemberUnobservable { member: TreePublication, cause: cause }
+      LegRefused { cause } => gunbc.live_deploy.member_identity.MemberUnobservable { member: gunbc.live_deploy.member_identity.TreePublication, cause: cause }
       LegOut { stdout: head } => {
-        let local = trim(s: head)
+        let local = std.algebra.trim(s: head)
         if local != revision_hex {
           tree_at(local: local, clean: false)
         } else {
           match tracked_projection(arm: arm, repo: repo, revision_hex: revision_hex) {
-            ProjectionUnreadable { cause } => MemberUnobservable { member: TreePublication, cause: cause }
+            ProjectionUnreadable { cause } => gunbc.live_deploy.member_identity.MemberUnobservable { member: gunbc.live_deploy.member_identity.TreePublication, cause: cause }
             ProjectionClean => tree_at(local: local, clean: true)
             ProjectionDirty => tree_at(local: local, clean: false)
           }
@@ -612,16 +490,16 @@ fn observe_tree(arm: ObservationArm, spec: DeploymentSpec, candidate: CandidateR
   }
 }
 
-fn desired_tree(candidate: CandidateRelease) -> MemberIdentity {
-  TreeIdentity { tree: TreePublicationIdentity { revision: candidate.revision, tracked_projection_clean: true } }
+fn desired_tree(candidate: gunbc.live_deploy.candidate_identity.CandidateRelease) -> gunbc.live_deploy.member_identity.MemberIdentity {
+  gunbc.live_deploy.member_identity.TreeIdentity { tree: gunbc.live_deploy.member_identity.TreePublicationIdentity { revision: candidate.revision, tracked_projection_clean: true } }
 }
 
-fn deployment_member_roster(spec: DeploymentSpec) -> List<ConvergedMember> {
+fn deployment_member_roster(spec: gunbc.live_deploy.spec.DeploymentSpec) -> std.types.List<gunbc.live_deploy.member_identity.ConvergedMember> {
   concat(
     concat(
       concat(
-        release_member_roster(),
-        map(deployment_directory_demands(spec: spec), t => DirectoryRoot { path: owned_directory_path(t: t) as String as NonEmptyStr }),
+        gunbc.live_deploy.member_identity.release_member_roster(),
+        map(gunbc.live_deploy.spec.deployment_directory_demands(spec: spec), t => gunbc.live_deploy.member_identity.DirectoryRoot { path: gunbc.owned_directory.owned_directory_path(t: t) as String as std.types.NonEmptyStr }),
       ),
       deployment_git_worker_subtree_members(spec: spec),
     ),
@@ -639,92 +517,92 @@ fn deployment_member_roster(spec: DeploymentSpec) -> List<ConvergedMember> {
 }
 
 fn deployment_owned_step_member(
-  spec: DeploymentSpec,
-  kind: UpsertArtifactKind,
-  mint: fn(DeploymentArtifactStep) -> ConvergedMember,
-) -> List<ConvergedMember> {
+  spec: gunbc.live_deploy.spec.DeploymentSpec,
+  kind: gunbc.live_deploy.spec.UpsertArtifactKind,
+  mint: fn(gunbc.live_deploy.spec.DeploymentArtifactStep) -> gunbc.live_deploy.member_identity.ConvergedMember,
+) -> std.types.List<gunbc.live_deploy.member_identity.ConvergedMember> {
   match deployment_step_for_upsert_kind(spec: spec, kind: kind) {
-    Absent => []
-    Present { value: step } => [mint(step)]
+    std.optional.Absent => []
+    std.optional.Present { value: step } => [mint(step)]
   }
 }
 
-fn deployment_drain_path_unit_members(spec: DeploymentSpec) -> List<ConvergedMember> {
-  deployment_owned_step_member(spec: spec, kind: AttemptUnitDrainPathUnit, mint: s => DrainPathUnit { path: s.path })
+fn deployment_drain_path_unit_members(spec: gunbc.live_deploy.spec.DeploymentSpec) -> std.types.List<gunbc.live_deploy.member_identity.ConvergedMember> {
+  deployment_owned_step_member(spec: spec, kind: gunbc.live_deploy.spec.AttemptUnitDrainPathUnit, mint: s => gunbc.live_deploy.member_identity.DrainPathUnit { path: s.path })
 }
 
-fn deployment_serve_route_members(spec: DeploymentSpec) -> List<ConvergedMember> {
-  deployment_owned_step_member(spec: spec, kind: ApprovalBrokerFrontDoor, mint: s => ServeRoute { route: s.path })
+fn deployment_serve_route_members(spec: gunbc.live_deploy.spec.DeploymentSpec) -> std.types.List<gunbc.live_deploy.member_identity.ConvergedMember> {
+  deployment_owned_step_member(spec: spec, kind: gunbc.live_deploy.spec.ApprovalBrokerFrontDoor, mint: s => gunbc.live_deploy.member_identity.ServeRoute { route: s.path })
 }
 
-fn deployment_step_for_upsert_kind(spec: DeploymentSpec, kind: UpsertArtifactKind) -> Optional<DeploymentArtifactStep> {
+fn deployment_step_for_upsert_kind(spec: gunbc.live_deploy.spec.DeploymentSpec, kind: gunbc.live_deploy.spec.UpsertArtifactKind) -> std.optional.Optional<gunbc.live_deploy.spec.DeploymentArtifactStep> {
   find_step_for_upsert_kind(steps: spec.steps, kind: kind)
 }
 
-fn find_step_for_upsert_kind(steps: List<DeploymentStep>, kind: UpsertArtifactKind) -> Optional<DeploymentArtifactStep> {
+fn find_step_for_upsert_kind(steps: std.types.List<gunbc.live_deploy.spec.DeploymentStep>, kind: gunbc.live_deploy.spec.UpsertArtifactKind) -> std.optional.Optional<gunbc.live_deploy.spec.DeploymentArtifactStep> {
   match steps {
-    Empty => Absent
-    Cons { head: st, tail: rest } => match st {
-      ArtifactStep { step: art } =>
-        if art.kind == UpsertOwned { kind: kind } { Present { value: art } } else { find_step_for_upsert_kind(steps: rest, kind: kind) }
-      Dependency { step: _ } => find_step_for_upsert_kind(steps: rest, kind: kind)
+    std.algebra.Empty => std.optional.Absent
+    std.algebra.Cons { head: st, tail: rest } => match st {
+      gunbc.live_deploy.spec.ArtifactStep { step: art } =>
+        if art.kind == (gunbc.live_deploy.spec.UpsertOwned { kind: kind }) { std.optional.Present { value: art } } else { find_step_for_upsert_kind(steps: rest, kind: kind) }
+      gunbc.live_deploy.spec.Dependency { step: _ } => find_step_for_upsert_kind(steps: rest, kind: kind)
     }
   }
 }
 
-fn deployment_instance_row(spec: DeploymentSpec) -> Optional<HostDashboardInstance> {
-  match dashboard_instance_for_id(instance_id: spec.instance_id as String) {
-    DashboardInstanceForId { instance: instance } => Present { value: instance }
-    DashboardInstanceIdUnknown { instance_id: _ } => none
+fn deployment_instance_row(spec: gunbc.live_deploy.spec.DeploymentSpec) -> std.optional.Optional<gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance> {
+  match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_for_id(instance_id: spec.instance_id as String) {
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceForId { instance: instance } => std.optional.Present { value: instance }
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceIdUnknown { instance_id: _ } => none
   }
 }
 
-fn deployment_dedicated_worker_instance(spec: DeploymentSpec) -> Optional<HostDashboardInstance> {
-  match dashboard_instance_for_id(instance_id: spec.instance_id as String) {
-    DashboardInstanceForId { instance } =>
-      match dashboard_instance_worker_identity(instance: instance) {
-        WorkerDedicatedAccount => Present { value: instance }
+fn deployment_dedicated_worker_instance(spec: gunbc.live_deploy.spec.DeploymentSpec) -> std.optional.Optional<gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance> {
+  match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_for_id(instance_id: spec.instance_id as String) {
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceForId { instance } =>
+      match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_worker_identity(instance: instance) {
+        WorkerDedicatedAccount => std.optional.Present { value: instance }
         WorkerIsServiceUser => none
       }
-    DashboardInstanceIdUnknown { instance_id: _ } => none
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceIdUnknown { instance_id: _ } => none
   }
 }
 
-fn deployment_git_worker_subtree_members(spec: DeploymentSpec) -> List<ConvergedMember> {
+fn deployment_git_worker_subtree_members(spec: gunbc.live_deploy.spec.DeploymentSpec) -> std.types.List<gunbc.live_deploy.member_identity.ConvergedMember> {
   match deployment_dedicated_worker_instance(spec: spec) {
     none => []
-    Present { value: instance } =>
+    std.optional.Present { value: instance } =>
       map(
-        dashboard_git_worker_directory_children,
-        child => GitWorkerSubtree {
-          path: dashboard_git_worker_subtree_path(instance: instance, child: child) as NonEmptyStr,
+        gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_directory_children,
+        child => gunbc.live_deploy.member_identity.GitWorkerSubtree {
+          path: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_subtree_path(instance: instance, child: child) as std.types.NonEmptyStr,
           child: child,
         },
       )
   }
 }
 
-fn deployment_repository_shared_posture_members(spec: DeploymentSpec) -> List<ConvergedMember> {
+fn deployment_repository_shared_posture_members(spec: gunbc.live_deploy.spec.DeploymentSpec) -> std.types.List<gunbc.live_deploy.member_identity.ConvergedMember> {
   match deployment_dedicated_worker_instance(spec: spec) {
     none => []
-    Present { value: instance } => [RepositorySharedPosture { path: instance.repo_root as NonEmptyStr }]
+    std.optional.Present { value: instance } => [gunbc.live_deploy.member_identity.RepositorySharedPosture { path: instance.repo_root as std.types.NonEmptyStr }]
   }
 }
 
-fn observe_git_worker_subtree(arm: ObservationArm, instance: HostDashboardInstance, path: String, child: NonEmptyStr) -> ObservedMember {
-  let member = GitWorkerSubtree { path: path as NonEmptyStr, child: child }
+fn observe_git_worker_subtree(arm: ObservationArm, instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, path: String, child: std.types.NonEmptyStr) -> gunbc.live_deploy.member_identity.ObservedMember {
+  let member = gunbc.live_deploy.member_identity.GitWorkerSubtree { path: path as std.types.NonEmptyStr, child: child }
   match subtree_readback_leg(arm: arm, instance: instance, child: child) {
-    SubtreeReadUnobservable { cause } => MemberUnobservable { member: member, cause: cause }
+    SubtreeReadUnobservable { cause } => gunbc.live_deploy.member_identity.MemberUnobservable { member: member, cause: cause }
     SubtreeReadOut { receipt } =>
-      if !dashboard_git_subtree_readback_is_granted(child: child, group: fleet_posix_worker_shared_group_name, receipt: receipt) {
-        MemberObserved { identity: GitWorkerSubtreeAt { path: path as NonEmptyStr, child: child, standing: SubtreeNeedsRegroup { observed: subtree_receipt_note(receipt: receipt) } } }
+      if !gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_subtree_readback_is_granted(child: child, group: gunbc.fleet.fleet_posix_accounts.fleet_posix_worker_shared_group_name, receipt: receipt) {
+        gunbc.live_deploy.member_identity.MemberObserved { identity: gunbc.live_deploy.member_identity.GitWorkerSubtreeAt { path: path as std.types.NonEmptyStr, child: child, standing: gunbc.live_deploy.member_identity.SubtreeNeedsRegroup { observed: subtree_receipt_note(receipt: receipt) } } }
       } else {
-        match subtree_acl_read(arm: arm, grants: dashboard_git_worker_subtree_acl_grants(instance: instance, child: child, reader: dashboard_git_worker_publication_reader(instance: instance))) {
-          SubtreeAclUnobservable { cause } => MemberUnobservable { member: member, cause: cause }
+        match subtree_acl_read(arm: arm, grants: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_subtree_acl_grants(instance: instance, child: child, reader: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_publication_reader(instance: instance))) {
+          SubtreeAclUnobservable { cause } => gunbc.live_deploy.member_identity.MemberUnobservable { member: member, cause: cause }
           SubtreeAclMissing { note } =>
-            MemberObserved { identity: GitWorkerSubtreeAt { path: path as NonEmptyStr, child: child, standing: SubtreeNeedsRegroup { observed: note } } }
+            gunbc.live_deploy.member_identity.MemberObserved { identity: gunbc.live_deploy.member_identity.GitWorkerSubtreeAt { path: path as std.types.NonEmptyStr, child: child, standing: gunbc.live_deploy.member_identity.SubtreeNeedsRegroup { observed: note } } }
           SubtreeAclHeld =>
-            MemberObserved { identity: GitWorkerSubtreeAt { path: path as NonEmptyStr, child: child, standing: SubtreeConverged } }
+            gunbc.live_deploy.member_identity.MemberObserved { identity: gunbc.live_deploy.member_identity.GitWorkerSubtreeAt { path: path as std.types.NonEmptyStr, child: child, standing: gunbc.live_deploy.member_identity.SubtreeConverged } }
         }
       }
   }
@@ -735,10 +613,10 @@ type SubtreeAclRead
   | SubtreeAclMissing { note: String }
   | SubtreeAclUnobservable { cause: String }
 
-fn subtree_acl_read(arm: ObservationArm, grants: List<DirectoryAclGrant>) -> SubtreeAclRead {
+fn subtree_acl_read(arm: ObservationArm, grants: std.types.List<gunbc.owned_directory.DirectoryAclGrant>) -> SubtreeAclRead {
   match grants {
-    Empty => SubtreeAclHeld
-    Cons { head: g, tail: rest } =>
+    std.algebra.Empty => SubtreeAclHeld
+    std.algebra.Cons { head: g, tail: rest } =>
       match subtree_acl_grant_read(arm: arm, grant: g) {
         SubtreeAclHeld => subtree_acl_read(arm: arm, grants: rest)
         SubtreeAclMissing { note } => SubtreeAclMissing { note: note }
@@ -747,31 +625,31 @@ fn subtree_acl_read(arm: ObservationArm, grants: List<DirectoryAclGrant>) -> Sub
   }
 }
 
-fn subtree_acl_grant_judged(grant: DirectoryAclGrant, exit_code: Int, stdout: String, stderr: String) -> SubtreeAclRead {
+fn subtree_acl_grant_judged(grant: gunbc.owned_directory.DirectoryAclGrant, exit_code: Int, stdout: String, stderr: String) -> SubtreeAclRead {
   if exit_code != 0 {
-    SubtreeAclMissing { note: join(["getfacl exited ", to_string(value: exit_code), ": ", trim(s: stderr)], "") }
+    SubtreeAclMissing { note: join(["getfacl exited ", to_string(value: exit_code), ": ", std.algebra.trim(s: stderr)], "") }
   } else {
-    match directory_acl_grant_readback_refusal(g: grant, receipt: stdout) {
-      Present { value: why } => SubtreeAclMissing { note: why as String }
-      Absent => SubtreeAclHeld
+    match gunbc.owned_directory.directory_acl_grant_readback_refusal(g: grant, receipt: stdout) {
+      std.optional.Present { value: why } => SubtreeAclMissing { note: why as String }
+      std.optional.Absent => SubtreeAclHeld
     }
   }
 }
 
-fn subtree_acl_grant_read(arm: ObservationArm, grant: DirectoryAclGrant) -> SubtreeAclRead {
-  let command = directory_acl_grant_readback_command(g: grant)
+fn subtree_acl_grant_read(arm: ObservationArm, grant: gunbc.owned_directory.DirectoryAclGrant) -> SubtreeAclRead {
+  let command = gunbc.owned_directory.directory_acl_grant_readback_command(g: grant)
   match arm {
     OnTheHostItself =>
-      match run_shell_command_observe_outcome(command: command, transport: LocalExec) {
-        ProcessNotSpawned { program: _, cause } => SubtreeAclUnobservable { cause: cause as String }
-        ProcessRan { observation: o } => subtree_acl_grant_judged(grant: grant, exit_code: o.exit_code, stdout: o.stdout, stderr: o.stderr)
+      match gunbc.command_runner.run_shell_command_observe_outcome(command: command, transport: extdeps.exec.command.LocalExec) {
+        extdeps.shell.exec.ProcessNotSpawned { program: _, cause } => SubtreeAclUnobservable { cause: cause as String }
+        extdeps.shell.exec.ProcessRan { observation: o } => subtree_acl_grant_judged(grant: grant, exit_code: o.exit_code, stdout: o.stdout, stderr: o.stderr)
       }
     OverTransport { transport: transport, listing: _ } =>
-      match run_typed_argv_transport(argv: argv_words(command: command), transport: transport) {
-        TypedArgvExecRefused { reason } => SubtreeAclUnobservable { cause: reason }
-        TypedArgvExecConverged { result: r } => subtree_acl_grant_judged(grant: grant, exit_code: r.exit_code, stdout: r.stdout, stderr: r.stderr)
-        TypedArgvExecOverran { deadline: d } =>
-          SubtreeAclUnobservable { cause: typed_argv_exec_overran_reason(leg_hint: "member observe subtree acl read", deadline: d) }
+      match gunbc.host.host_effect_realize.run_typed_argv_transport(argv: extdeps.exec.command.argv_words(command: command), transport: transport) {
+        gunbc.typed_argv_exec.TypedArgvExecRefused { reason } => SubtreeAclUnobservable { cause: reason }
+        gunbc.typed_argv_exec.TypedArgvExecConverged { result: r } => subtree_acl_grant_judged(grant: grant, exit_code: r.exit_code, stdout: r.stdout, stderr: r.stderr)
+        gunbc.typed_argv_exec.TypedArgvExecOverran { deadline: d } =>
+          SubtreeAclUnobservable { cause: gunbc.typed_argv_exec.typed_argv_exec_overran_reason(leg_hint: "member observe subtree acl read", deadline: d) }
       }
   }
 }
@@ -780,50 +658,50 @@ type SubtreeRead
   = SubtreeReadOut { receipt: String }
   | SubtreeReadUnobservable { cause: String }
 
-fn subtree_readback_leg(arm: ObservationArm, instance: HostDashboardInstance, child: NonEmptyStr) -> SubtreeRead {
-  let command = find_subtree_mode_readback_command(
-    target: dashboard_git_worker_subtree_path(instance: instance, child: child),
-    pruned: dashboard_git_worker_subtree_confined_children(child: child),
-    depth: dashboard_git_worker_subtree_walk_depth,
+fn subtree_readback_leg(arm: ObservationArm, instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, child: std.types.NonEmptyStr) -> SubtreeRead {
+  let command = extdeps.tools.findutils.find_subtree_mode_readback_command(
+    target: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_subtree_path(instance: instance, child: child),
+    pruned: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_subtree_confined_children(child: child),
+    depth: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_subtree_walk_depth,
   )
   match arm {
     OnTheHostItself =>
-      match run_shell_command_observe_outcome(command: command, transport: LocalExec) {
-        ProcessNotSpawned { program: _, cause } => SubtreeReadUnobservable { cause: cause as String }
-        ProcessRan { observation: o } => SubtreeReadOut { receipt: o.stdout }
+      match gunbc.command_runner.run_shell_command_observe_outcome(command: command, transport: extdeps.exec.command.LocalExec) {
+        extdeps.shell.exec.ProcessNotSpawned { program: _, cause } => SubtreeReadUnobservable { cause: cause as String }
+        extdeps.shell.exec.ProcessRan { observation: o } => SubtreeReadOut { receipt: o.stdout }
       }
     OverTransport { transport: transport, listing: _ } =>
-      match run_typed_argv_transport(argv: command.arguments, transport: transport) {
-        TypedArgvExecRefused { reason } => SubtreeReadUnobservable { cause: reason }
-        TypedArgvExecConverged { result: r } => SubtreeReadOut { receipt: r.stdout }
-        TypedArgvExecOverran { deadline: d } =>
-          SubtreeReadUnobservable { cause: typed_argv_exec_overran_reason(leg_hint: "member observe subtree read", deadline: d) }
+      match gunbc.host.host_effect_realize.run_typed_argv_transport(argv: command.arguments, transport: transport) {
+        gunbc.typed_argv_exec.TypedArgvExecRefused { reason } => SubtreeReadUnobservable { cause: reason }
+        gunbc.typed_argv_exec.TypedArgvExecConverged { result: r } => SubtreeReadOut { receipt: r.stdout }
+        gunbc.typed_argv_exec.TypedArgvExecOverran { deadline: d } =>
+          SubtreeReadUnobservable { cause: gunbc.typed_argv_exec.typed_argv_exec_overran_reason(leg_hint: "member observe subtree read", deadline: d) }
       }
   }
 }
 
-fn subtree_receipt_note(receipt: String) -> NonEmptyStr {
-  let lines = filter(split(s: receipt, delimiter: "\n"), l => trim(s: l) != "")
-  join(["lines=", to_string(value: length(lines))], "") as NonEmptyStr
+fn subtree_receipt_note(receipt: String) -> std.types.NonEmptyStr {
+  let lines = filter(split(s: receipt, delimiter: "\n"), l => std.algebra.trim(s: l) != "")
+  join(["lines=", to_string(value: length(lines))], "") as std.types.NonEmptyStr
 }
 
-fn observe_repository_shared_posture(arm: ObservationArm, instance: HostDashboardInstance) -> ObservedMember {
-  let member = RepositorySharedPosture { path: instance.repo_root as NonEmptyStr }
-  let repo = instance.repo_root as FilePath
+fn observe_repository_shared_posture(arm: ObservationArm, instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> gunbc.live_deploy.member_identity.ObservedMember {
+  let member = gunbc.live_deploy.member_identity.RepositorySharedPosture { path: instance.repo_root as std.types.NonEmptyStr }
+  let repo = instance.repo_root as std.types.FilePath
   match entry_presence(arm: arm, path: repo as String) {
-    EntryPresenceIndeterminate { cause } => MemberUnobservable { member: member, cause: join(["listing the parent of ", repo as String, " to establish the repository: ", cause], "") }
-    EntryAbsent => MemberAbsentOnHost { member: member }
+    EntryPresenceIndeterminate { cause } => gunbc.live_deploy.member_identity.MemberUnobservable { member: member, cause: join(["listing the parent of ", repo as String, " to establish the repository: ", cause], "") }
+    EntryAbsent => gunbc.live_deploy.member_identity.MemberAbsentOnHost { member: member }
     EntryPresent => {
-      let key_reads = map(dashboard_git_worker_posture_readback_keys(), key =>
+      let key_reads = map(gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_posture_readback_keys(), key =>
         posture_config_leg(arm: arm, repo: repo, key: key))
-      let service_leg = unit_document_leg(arm: arm, path: dashboard_git_maintenance_service_unit_path(instance: instance) as String, absent: AbsentIsTheStanding)
-      let timer_leg = unit_document_leg(arm: arm, path: dashboard_git_maintenance_timer_unit_path(instance: instance) as String, absent: AbsentIsTheStanding)
+      let service_leg = unit_document_leg(arm: arm, path: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_maintenance_service_unit_path(instance: instance) as String, absent: AbsentIsTheStanding)
+      let timer_leg = unit_document_leg(arm: arm, path: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_maintenance_timer_unit_path(instance: instance) as String, absent: AbsentIsTheStanding)
       match posture_document_from_legs(key_legs: key_reads, service_leg: service_leg, timer_leg: timer_leg) {
-      PostureReadUnobservable { cause } => MemberUnobservable { member: member, cause: cause }
+      PostureReadUnobservable { cause } => gunbc.live_deploy.member_identity.MemberUnobservable { member: member, cause: cause }
       PostureReadOut { document } =>
-        MemberObserved { identity: RepositorySharedPostureAt { posture: RepositorySharedPostureIdentity {
-          path: instance.repo_root as NonEmptyStr,
-          document: content_hash_atom(value: document as NonEmptyStr),
+        gunbc.live_deploy.member_identity.MemberObserved { identity: gunbc.live_deploy.member_identity.RepositorySharedPostureAt { posture: gunbc.live_deploy.member_identity.RepositorySharedPostureIdentity {
+          path: instance.repo_root as std.types.NonEmptyStr,
+          document: std.content_hash.content_hash_atom(value: document as std.types.NonEmptyStr),
         } } }
       }
     }
@@ -835,38 +713,38 @@ type PostureRead
   | PostureReadUnobservable { cause: String }
 
 type PostureConfigLeg
-  = PostureConfigPair { key: NonEmptyStr, value: String }
+  = PostureConfigPair { key: std.types.NonEmptyStr, value: String }
   | PostureConfigUnobservable { cause: String }
 
 data posture_missing_sentinel: String = "\u{0}absent"
 
-fn posture_config_leg(arm: ObservationArm, repo: FilePath, key: NonEmptyStr) -> PostureConfigLeg {
-  let command = git_local_config_get_command(repo: repo, key: key as String)
+fn posture_config_leg(arm: ObservationArm, repo: std.types.FilePath, key: std.types.NonEmptyStr) -> PostureConfigLeg {
+  let command = extdeps.git.git_local_config_get_command(repo: repo, key: key as String)
   let read_failure_cause = join(["git config --get ", key as String, " at ", repo as String], "")
   match arm {
     OnTheHostItself =>
-      match run_shell_command_observe_outcome(command: command, transport: LocalExec) {
-        ProcessNotSpawned { program: _, cause } => PostureConfigUnobservable { cause: join([read_failure_cause, ": ", cause], "") }
-        ProcessRan { observation: o } =>
-          if o.exit_code == 0 { PostureConfigPair { key: key, value: trim(s: o.stdout) } }
+      match gunbc.command_runner.run_shell_command_observe_outcome(command: command, transport: extdeps.exec.command.LocalExec) {
+        extdeps.shell.exec.ProcessNotSpawned { program: _, cause } => PostureConfigUnobservable { cause: join([read_failure_cause, ": ", cause], "") }
+        extdeps.shell.exec.ProcessRan { observation: o } =>
+          if o.exit_code == 0 { PostureConfigPair { key: key, value: std.algebra.trim(s: o.stdout) } }
           else if o.exit_code == 1 { PostureConfigPair { key: key, value: posture_missing_sentinel } }
           else { PostureConfigUnobservable { cause: join([read_failure_cause, " failed: git exited ", to_string(o.exit_code)], "") } }
       }
     OverTransport { transport: transport, listing: _ } =>
-      match run_typed_argv_transport(argv: command.arguments, transport: transport) {
-        TypedArgvExecRefused { reason } => PostureConfigUnobservable { cause: join([read_failure_cause, ": ", reason], "") }
-        TypedArgvExecConverged { result: r } =>
-          if r.exit_code == 0 { PostureConfigPair { key: key, value: trim(s: r.stdout) } }
+      match gunbc.host.host_effect_realize.run_typed_argv_transport(argv: command.arguments, transport: transport) {
+        gunbc.typed_argv_exec.TypedArgvExecRefused { reason } => PostureConfigUnobservable { cause: join([read_failure_cause, ": ", reason], "") }
+        gunbc.typed_argv_exec.TypedArgvExecConverged { result: r } =>
+          if r.exit_code == 0 { PostureConfigPair { key: key, value: std.algebra.trim(s: r.stdout) } }
           else if r.exit_code == 1 { PostureConfigPair { key: key, value: posture_missing_sentinel } }
           else { PostureConfigUnobservable { cause: join([read_failure_cause, " failed: git exited ", to_string(r.exit_code)], "") } }
-          TypedArgvExecOverran { deadline: d } =>
-            PostureConfigUnobservable { cause: join([read_failure_cause, ": ", typed_argv_exec_overran_reason(leg_hint: "member observe posture read", deadline: d)], "") }
+          gunbc.typed_argv_exec.TypedArgvExecOverran { deadline: d } =>
+            PostureConfigUnobservable { cause: join([read_failure_cause, ": ", gunbc.typed_argv_exec.typed_argv_exec_overran_reason(leg_hint: "member observe posture read", deadline: d)], "") }
       }
   }
 }
 
 fn posture_document_from_legs(
-  key_legs: List<PostureConfigLeg>,
+  key_legs: std.types.List<PostureConfigLeg>,
   service_leg: Leg,
   timer_leg: Leg,
 ) -> PostureRead {
@@ -876,7 +754,7 @@ fn posture_document_from_legs(
       LegRefused { cause } => PostureReadUnobservable { cause: cause }
       LegOut { stdout: service_document } => match timer_leg {
         LegRefused { cause } => PostureReadUnobservable { cause: cause }
-        LegOut { stdout: timer_document } => PostureReadOut { document: dashboard_git_shared_repository_posture_document(
+        LegOut { stdout: timer_document } => PostureReadOut { document: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_shared_repository_posture_document(
           pairs: pairs, service_unit_document: service_document, timer_unit_document: timer_document) }
       }
     }
@@ -884,10 +762,10 @@ fn posture_document_from_legs(
 }
 
 type PosturePairs
-  = PosturePairs { pairs: List<DashboardGitConfigPosturePair> }
+  = PosturePairs { pairs: std.types.List<gunbc.roadmap.roadmap_dashboard_instance.DashboardGitConfigPosturePair> }
   | PosturePairsRefused { cause: String }
 
-fn collect_posture_pairs(key_legs: List<PostureConfigLeg>) -> PosturePairs {
+fn collect_posture_pairs(key_legs: std.types.List<PostureConfigLeg>) -> PosturePairs {
   fold(
     key_legs,
     init: PosturePairs { pairs: [] } as PosturePairs,
@@ -895,120 +773,120 @@ fn collect_posture_pairs(key_legs: List<PostureConfigLeg>) -> PosturePairs {
       PosturePairsRefused { cause: _ } => acc
       PosturePairs { pairs } => match leg {
         PostureConfigUnobservable { cause } => PosturePairsRefused { cause: cause }
-        PostureConfigPair { key, value } => PosturePairs { pairs: concat(pairs, [DashboardGitConfigPosturePair { key: key, value: value }]) }
+        PostureConfigPair { key, value } => PosturePairs { pairs: concat(pairs, [gunbc.roadmap.roadmap_dashboard_instance.DashboardGitConfigPosturePair { key: key, value: value }]) }
       }
     },
   )
 }
 
-fn desired_git_worker_subtree(instance: HostDashboardInstance, child: NonEmptyStr) -> MemberIdentity {
-  GitWorkerSubtreeAt {
-    path: dashboard_git_worker_subtree_path(instance: instance, child: child) as NonEmptyStr,
+fn desired_git_worker_subtree(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, child: std.types.NonEmptyStr) -> gunbc.live_deploy.member_identity.MemberIdentity {
+  gunbc.live_deploy.member_identity.GitWorkerSubtreeAt {
+    path: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_subtree_path(instance: instance, child: child) as std.types.NonEmptyStr,
     child: child,
-    standing: SubtreeConverged,
+    standing: gunbc.live_deploy.member_identity.SubtreeConverged,
   }
 }
 
-fn desired_repository_shared_posture(instance: HostDashboardInstance) -> MemberIdentity {
-  RepositorySharedPostureAt { posture: RepositorySharedPostureIdentity {
-    path: instance.repo_root as NonEmptyStr,
-    document: content_hash_atom(value: dashboard_git_shared_repository_posture_desired_document(instance: instance) as NonEmptyStr),
+fn desired_repository_shared_posture(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> gunbc.live_deploy.member_identity.MemberIdentity {
+  gunbc.live_deploy.member_identity.RepositorySharedPostureAt { posture: gunbc.live_deploy.member_identity.RepositorySharedPostureIdentity {
+    path: instance.repo_root as std.types.NonEmptyStr,
+    document: std.content_hash.content_hash_atom(value: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_shared_repository_posture_desired_document(instance: instance) as std.types.NonEmptyStr),
   } }
 }
 
 
-fn deployment_oidc_config_members(spec: DeploymentSpec) -> List<ConvergedMember> {
-  match tracker_web_oidc_serve_placement(instance_id: spec.instance_id) {
-    TrackerWebOidcServeReady { config: _ } => [OidcConfigFile]
-    TrackerWebOidcPlacementUnassigned { instance_id: _ } => []
-    TrackerWebOidcPlacementUnbound { instance_id: _, reason: _ } => []
-    TrackerWebOidcPlacementMissingRealization { instance_id: _, environment: _ } => []
+fn deployment_oidc_config_members(spec: gunbc.live_deploy.spec.DeploymentSpec) -> std.types.List<gunbc.live_deploy.member_identity.ConvergedMember> {
+  match gunbc.auth.tracker_web_oauth_client.tracker_web_oidc_serve_placement(instance_id: spec.instance_id) {
+    gunbc.auth.tracker_web_oauth_client.TrackerWebOidcServeReady { config: _ } => [gunbc.live_deploy.member_identity.OidcConfigFile]
+    gunbc.auth.tracker_web_oauth_client.TrackerWebOidcPlacementUnassigned { instance_id: _ } => []
+    gunbc.auth.tracker_web_oauth_client.TrackerWebOidcPlacementUnbound { instance_id: _, reason: _ } => []
+    gunbc.auth.tracker_web_oauth_client.TrackerWebOidcPlacementMissingRealization { instance_id: _, environment: _ } => []
   }
 }
 
-fn privileged_directory_read(arm: ObservationArm, op: ExecutorPrivilegedOperation) -> ObserverRead {
+fn privileged_directory_read(arm: ObservationArm, op: gunbc.executor_privileged_operation.ExecutorPrivilegedOperation) -> gunbc.owned_directory.ObserverRead {
   match arm {
     OnTheHostItself =>
-      match run_shell_command_observe_outcome(command: executor_privileged_operation_elevated_command(op: op), transport: LocalExec) {
-        ProcessNotSpawned { program: _, cause } => ObserverReadFailed { origin: ObserverNotSpawned { cause: cause as String } }
-        ProcessRan { observation: o } =>
-          if o.exit_code == 0 { ObserverReadOut { stdout: o.stdout } }
-          else { ObserverReadFailed { origin: ObserverExited { exit_code: o.exit_code, stderr: o.stderr } } }
+      match gunbc.command_runner.run_shell_command_observe_outcome(command: gunbc.executor_privileged_operation.executor_privileged_operation_elevated_command(op: op), transport: extdeps.exec.command.LocalExec) {
+        extdeps.shell.exec.ProcessNotSpawned { program: _, cause } => gunbc.owned_directory.ObserverReadFailed { origin: gunbc.owned_directory.ObserverNotSpawned { cause: cause as String } }
+        extdeps.shell.exec.ProcessRan { observation: o } =>
+          if o.exit_code == 0 { gunbc.owned_directory.ObserverReadOut { stdout: o.stdout } }
+          else { gunbc.owned_directory.ObserverReadFailed { origin: gunbc.owned_directory.ObserverExited { exit_code: o.exit_code, stderr: o.stderr } } }
       }
     OverTransport { transport: transport, listing: _ } =>
-      match run_typed_argv_transport(argv: executor_privileged_operation_elevated_argv(op: op), transport: transport) {
-        TypedArgvExecRefused { reason } => ObserverReadFailed { origin: ObserverTransportRefused { cause: reason } }
-        TypedArgvExecConverged { result: r } =>
-          if r.exit_code == 0 { ObserverReadOut { stdout: r.stdout } }
-          else { ObserverReadFailed { origin: ObserverExited { exit_code: r.exit_code, stderr: r.stderr } } }
-          TypedArgvExecOverran { deadline: d } =>
-            ObserverReadFailed { origin: ObserverTransportRefused { cause: typed_argv_exec_overran_reason(leg_hint: "member observe executor read", deadline: d) } }
+      match gunbc.host.host_effect_realize.run_typed_argv_transport(argv: gunbc.executor_privileged_operation.executor_privileged_operation_elevated_argv(op: op), transport: transport) {
+        gunbc.typed_argv_exec.TypedArgvExecRefused { reason } => gunbc.owned_directory.ObserverReadFailed { origin: gunbc.owned_directory.ObserverTransportRefused { cause: reason } }
+        gunbc.typed_argv_exec.TypedArgvExecConverged { result: r } =>
+          if r.exit_code == 0 { gunbc.owned_directory.ObserverReadOut { stdout: r.stdout } }
+          else { gunbc.owned_directory.ObserverReadFailed { origin: gunbc.owned_directory.ObserverExited { exit_code: r.exit_code, stderr: r.stderr } } }
+          gunbc.typed_argv_exec.TypedArgvExecOverran { deadline: d } =>
+            gunbc.owned_directory.ObserverReadFailed { origin: gunbc.owned_directory.ObserverTransportRefused { cause: gunbc.typed_argv_exec.typed_argv_exec_overran_reason(leg_hint: "member observe executor read", deadline: d) } }
       }
   }
 }
 
-fn owned_directory_observation_on_host(arm: ObservationArm, path: String) -> EnsureObservation<OwnedDirectoryReading> {
-  owned_directory_observe(
-    path: path as FilePath,
-    list: p => privileged_directory_read(arm: arm, op: ListDirectoryEntries { path: p as String as NonEmptyStr }),
-    stat: p => privileged_directory_read(arm: arm, op: ReadDirectoryIdentity { path: p as String as NonEmptyStr }),
+fn owned_directory_observation_on_host(arm: ObservationArm, path: String) -> gunbc.ensure.EnsureObservation<gunbc.owned_directory.OwnedDirectoryReading> {
+  gunbc.owned_directory.owned_directory_observe(
+    path: path as std.types.FilePath,
+    list: p => privileged_directory_read(arm: arm, op: gunbc.executor_privileged_operation.ListDirectoryEntries { path: p as String as std.types.NonEmptyStr }),
+    stat: p => privileged_directory_read(arm: arm, op: gunbc.executor_privileged_operation.ReadDirectoryIdentity { path: p as String as std.types.NonEmptyStr }),
   )
 }
 
-fn observe_owned_directory(arm: ObservationArm, spec: DeploymentSpec, path: NonEmptyStr) -> ObservedMember {
-  let member = DirectoryRoot { path: path }
-  match owned_directory_demand_at(ts: deployment_directory_demands(spec: spec), path: path as String) {
-    Absent => MemberRefusedOnHost { member: member, cause: join(["no owned-directory demand names ", path as String], "") }
-    Present { value: target } => {
+fn observe_owned_directory(arm: ObservationArm, spec: gunbc.live_deploy.spec.DeploymentSpec, path: std.types.NonEmptyStr) -> gunbc.live_deploy.member_identity.ObservedMember {
+  let member = gunbc.live_deploy.member_identity.DirectoryRoot { path: path }
+  match gunbc.owned_directory.owned_directory_demand_at(ts: gunbc.live_deploy.spec.deployment_directory_demands(spec: spec), path: path as String) {
+    std.optional.Absent => gunbc.live_deploy.member_identity.MemberRefusedOnHost { member: member, cause: join(["no owned-directory demand names ", path as String], "") }
+    std.optional.Present { value: target } => {
       let observation = owned_directory_observation_on_host(arm: arm, path: path as String)
       match observation {
-        EnsureInaccessible { reason } => MemberUnobservable { member: member, cause: reason }
-        EnsureAbsent { reason: _ } => owned_directory_member_of_decision(member: member, path: path, target: target, observation: observation)
-        EnsureObserved { evidence: _ } =>
+        gunbc.ensure.EnsureInaccessible { reason } => gunbc.live_deploy.member_identity.MemberUnobservable { member: member, cause: reason }
+        gunbc.ensure.EnsureAbsent { reason: _ } => owned_directory_member_of_decision(member: member, path: path, target: target, observation: observation)
+        gunbc.ensure.EnsureObserved { evidence: _ } =>
           owned_directory_access_of(arm: arm, spec: spec, path: path, observed: owned_directory_member_of_decision(member: member, path: path, target: target, observation: observation))
       }
     }
   }
 }
 
-fn owned_directory_access_of(arm: ObservationArm, spec: DeploymentSpec, path: NonEmptyStr, observed: ObservedMember) -> ObservedMember {
+fn owned_directory_access_of(arm: ObservationArm, spec: gunbc.live_deploy.spec.DeploymentSpec, path: std.types.NonEmptyStr, observed: gunbc.live_deploy.member_identity.ObservedMember) -> gunbc.live_deploy.member_identity.ObservedMember {
   match observed {
-    MemberObserved { identity: RootAt { root: DirectoryRootIdentity { path: _, standing: RootConverged } } } =>
-      match subtree_acl_read(arm: arm, grants: deployment_directory_acl_grants_at(spec: spec, path: path as String)) {
+    gunbc.live_deploy.member_identity.MemberObserved { identity: gunbc.live_deploy.member_identity.RootAt { root: gunbc.live_deploy.member_identity.DirectoryRootIdentity { path: _, standing: gunbc.live_deploy.member_identity.RootConverged } } } =>
+      match subtree_acl_read(arm: arm, grants: gunbc.live_deploy.spec.deployment_directory_acl_grants_at(spec: spec, path: path as String)) {
         SubtreeAclHeld => observed
-        SubtreeAclUnobservable { cause } => MemberUnobservable { member: DirectoryRoot { path: path }, cause: cause }
+        SubtreeAclUnobservable { cause } => gunbc.live_deploy.member_identity.MemberUnobservable { member: gunbc.live_deploy.member_identity.DirectoryRoot { path: path }, cause: cause }
         SubtreeAclMissing { note } =>
-          MemberObserved { identity: RootAt { root: DirectoryRootIdentity { path: path, standing: RootAccessRepairable { observed: nonempty_note(text: note) } } } }
+          gunbc.live_deploy.member_identity.MemberObserved { identity: gunbc.live_deploy.member_identity.RootAt { root: gunbc.live_deploy.member_identity.DirectoryRootIdentity { path: path, standing: gunbc.live_deploy.member_identity.RootAccessRepairable { observed: nonempty_note(text: note) } } } }
       }
     _ => observed
   }
 }
 
-fn nonempty_note(text: String) -> NonEmptyStr {
-  if trim(s: text) == "" { "grant not shown" as NonEmptyStr } else { text as NonEmptyStr }
+fn nonempty_note(text: String) -> std.types.NonEmptyStr {
+  if std.algebra.trim(s: text) == "" { "grant not shown" as std.types.NonEmptyStr } else { text as std.types.NonEmptyStr }
 }
 
 fn owned_directory_member_of_decision(
-  member: ConvergedMember,
-  path: NonEmptyStr,
-  target: OwnedDirectoryTarget,
-  observation: EnsureObservation<OwnedDirectoryReading>,
-) -> ObservedMember {
-  match owned_directory_decide(policy: EnsureMayApply, target: target, observation: observation) {
-    Noop => MemberObserved { identity: RootAt { root: DirectoryRootIdentity { path: path, standing: RootConverged } } }
-    Refuse { reason } => match observation {
-      EnsureInaccessible { reason: why } => MemberUnobservable { member: member, cause: why }
-      EnsureObserved { evidence: _ } => MemberRefusedOnHost { member: member, cause: reason as String }
-      EnsureAbsent { reason: _ } => MemberRefusedOnHost { member: member, cause: reason as String }
+  member: gunbc.live_deploy.member_identity.ConvergedMember,
+  path: std.types.NonEmptyStr,
+  target: gunbc.owned_directory.OwnedDirectoryTarget,
+  observation: gunbc.ensure.EnsureObservation<gunbc.owned_directory.OwnedDirectoryReading>,
+) -> gunbc.live_deploy.member_identity.ObservedMember {
+  match gunbc.owned_directory.owned_directory_decide(policy: gunbc.ensure.EnsureMayApply, target: target, observation: observation) {
+    std.upsert_decision.Noop => gunbc.live_deploy.member_identity.MemberObserved { identity: gunbc.live_deploy.member_identity.RootAt { root: gunbc.live_deploy.member_identity.DirectoryRootIdentity { path: path, standing: gunbc.live_deploy.member_identity.RootConverged } } }
+    std.upsert_decision.Refuse { reason } => match observation {
+      gunbc.ensure.EnsureInaccessible { reason: why } => gunbc.live_deploy.member_identity.MemberUnobservable { member: member, cause: why }
+      gunbc.ensure.EnsureObserved { evidence: _ } => gunbc.live_deploy.member_identity.MemberRefusedOnHost { member: member, cause: reason as String }
+      gunbc.ensure.EnsureAbsent { reason: _ } => gunbc.live_deploy.member_identity.MemberRefusedOnHost { member: member, cause: reason as String }
     }
-    Apply { plan: _ } => match observation {
-      EnsureObserved { evidence } =>
-        MemberObserved { identity: RootAt { root: DirectoryRootIdentity {
+    std.upsert_decision.Apply { plan: _ } => match observation {
+      gunbc.ensure.EnsureObserved { evidence } =>
+        gunbc.live_deploy.member_identity.MemberObserved { identity: gunbc.live_deploy.member_identity.RootAt { root: gunbc.live_deploy.member_identity.DirectoryRootIdentity {
           path: path,
-          standing: RootModeRepairable { observed_mode: file_mode_octal(mode: evidence.mode) as NonEmptyStr },
+          standing: gunbc.live_deploy.member_identity.RootModeRepairable { observed_mode: extdeps.access.posix.file_mode_octal(mode: evidence.mode) as std.types.NonEmptyStr },
         } } }
-      EnsureAbsent { reason: _ } => MemberAbsentOnHost { member: member }
-      EnsureInaccessible { reason } => MemberUnobservable { member: member, cause: reason }
+      gunbc.ensure.EnsureAbsent { reason: _ } => gunbc.live_deploy.member_identity.MemberAbsentOnHost { member: member }
+      gunbc.ensure.EnsureInaccessible { reason } => gunbc.live_deploy.member_identity.MemberUnobservable { member: member, cause: reason }
     }
   }
 }
@@ -1019,203 +897,203 @@ type DrainPathUnitDocuments
   = DrainStepDocumentsAt { documents: DrainPathUnitStepDocuments }
   | DrainStepDocumentsUnavailable { cause: String }
 
-fn drain_service_refusal_words(cause: NamedArgumentAdmission) -> String {
+fn drain_service_refusal_words(cause: gunbc.cli_invoke.NamedArgumentAdmission) -> String {
   match cause {
-    NamedArgumentAdmitted { argument: argument } =>
+    gunbc.cli_invoke.NamedArgumentAdmitted { argument: argument } =>
       join(["the drain service unit's launch argument [", argument.name, "] was admitted where the emitter refused it"], "")
-    NamedArgumentNameEmpty => "the drain service unit's launch argument has an empty name"
-    NamedArgumentNameHoldsSeparator { name: name } =>
+    gunbc.cli_invoke.NamedArgumentNameEmpty => "the drain service unit's launch argument has an empty name"
+    gunbc.cli_invoke.NamedArgumentNameHoldsSeparator { name: name } =>
       join(["the drain service unit's launch argument name [", name, "] holds the separator the grammar reserves"], "")
   }
 }
 
-fn drain_path_unit_step_documents(spec: DeploymentSpec, candidate: CandidateRelease) -> DrainPathUnitDocuments {
+fn drain_path_unit_step_documents(spec: gunbc.live_deploy.spec.DeploymentSpec, candidate: gunbc.live_deploy.candidate_identity.CandidateRelease) -> DrainPathUnitDocuments {
   match deployment_instance_row(spec: spec) {
-    Absent => DrainStepDocumentsUnavailable { cause: "no dashboard instance row backs this deployment, so the drain step has no locus to render against" }
-    Present { value: instance } =>
-      match live_deploy_attempt_unit_drain_service_unit_file(
+    std.optional.Absent => DrainStepDocumentsUnavailable { cause: "no dashboard instance row backs this deployment, so the drain step has no locus to render against" }
+    std.optional.Present { value: instance } =>
+      match gunbc.live_deploy.emit.live_deploy_attempt_unit_drain_service_unit_file(
         spec: spec,
         instance: instance,
-        revision: RevisionBoundAtEmission { revision: candidate.revision },
+        revision: (gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: candidate.revision }),
       ) {
-        AttemptUnitDrainServiceRefused { cause } => DrainStepDocumentsUnavailable { cause: drain_service_refusal_words(cause: cause) }
-        AttemptUnitDrainServiceReady { file: service } => DrainStepDocumentsAt { documents: DrainPathUnitStepDocuments {
-          document: serialize_systemd_unit_file(file: live_deploy_attempt_unit_drain_path_unit_file(spec: spec)),
-          service_document: serialize_systemd_unit_file(file: service),
+        gunbc.live_deploy.emit.AttemptUnitDrainServiceRefused { cause } => DrainStepDocumentsUnavailable { cause: drain_service_refusal_words(cause: cause) }
+        gunbc.live_deploy.emit.AttemptUnitDrainServiceReady { file: service } => DrainStepDocumentsAt { documents: DrainPathUnitStepDocuments {
+          document: extdeps.systemd.unit_file.serialize_systemd_unit_file(file: gunbc.live_deploy.emit.live_deploy_attempt_unit_drain_path_unit_file(spec: spec)),
+          service_document: extdeps.systemd.unit_file.serialize_systemd_unit_file(file: service),
         } }
       }
   }
 }
 
 fn desired_member_identity(
-  member: ConvergedMember,
-  spec: DeploymentSpec,
-  candidate: CandidateRelease,
-  desired_bin: MemberIdentity,
-  now_epoch: Second?,
-) -> MemberIdentity? {
+  member: gunbc.live_deploy.member_identity.ConvergedMember,
+  spec: gunbc.live_deploy.spec.DeploymentSpec,
+  candidate: gunbc.live_deploy.candidate_identity.CandidateRelease,
+  desired_bin: gunbc.live_deploy.member_identity.MemberIdentity,
+  now_epoch: std.measure.Second?,
+) -> gunbc.live_deploy.member_identity.MemberIdentity? {
   match member {
-    Executable => Present { value: desired_bin }
-    TreePublication => Present { value: desired_tree(candidate: candidate) }
-    UnitFile => Present { value: desired_unit_file(spec: spec, candidate: candidate, now_epoch: now_epoch) }
-    UnitManager => Present { value: desired_unit_manager() }
-    ServiceProcess => Present { value: desired_service_process(candidate: candidate) }
-    DirectoryRoot { path } => Present { value: RootAt { root: DirectoryRootIdentity { path: path, standing: RootConverged } } }
-    OidcConfigFile => match tracker_web_oidc_serve_placement(instance_id: spec.instance_id) {
-      TrackerWebOidcServeReady { config: cfg } => Present { value: desired_oidc_config_file(cfg: cfg) }
-      TrackerWebOidcPlacementUnassigned { instance_id: _ } => none
-      TrackerWebOidcPlacementUnbound { instance_id: _, reason: _ } => none
-      TrackerWebOidcPlacementMissingRealization { instance_id: _, environment: _ } => none
+    gunbc.live_deploy.member_identity.Executable => std.optional.Present { value: desired_bin }
+    gunbc.live_deploy.member_identity.TreePublication => std.optional.Present { value: desired_tree(candidate: candidate) }
+    gunbc.live_deploy.member_identity.UnitFile => std.optional.Present { value: desired_unit_file(spec: spec, candidate: candidate, now_epoch: now_epoch) }
+    gunbc.live_deploy.member_identity.UnitManager => std.optional.Present { value: desired_unit_manager() }
+    gunbc.live_deploy.member_identity.ServiceProcess => std.optional.Present { value: desired_service_process(candidate: candidate) }
+    gunbc.live_deploy.member_identity.DirectoryRoot { path } => std.optional.Present { value: gunbc.live_deploy.member_identity.RootAt { root: gunbc.live_deploy.member_identity.DirectoryRootIdentity { path: path, standing: gunbc.live_deploy.member_identity.RootConverged } } }
+    gunbc.live_deploy.member_identity.OidcConfigFile => match gunbc.auth.tracker_web_oauth_client.tracker_web_oidc_serve_placement(instance_id: spec.instance_id) {
+      gunbc.auth.tracker_web_oauth_client.TrackerWebOidcServeReady { config: cfg } => std.optional.Present { value: desired_oidc_config_file(cfg: cfg) }
+      gunbc.auth.tracker_web_oauth_client.TrackerWebOidcPlacementUnassigned { instance_id: _ } => none
+      gunbc.auth.tracker_web_oauth_client.TrackerWebOidcPlacementUnbound { instance_id: _, reason: _ } => none
+      gunbc.auth.tracker_web_oauth_client.TrackerWebOidcPlacementMissingRealization { instance_id: _, environment: _ } => none
     }
-    GitWorkerSubtree { path: _, child } => match deployment_dedicated_worker_instance(spec: spec) {
+    gunbc.live_deploy.member_identity.GitWorkerSubtree { path: _, child } => match deployment_dedicated_worker_instance(spec: spec) {
       none => none
-      Present { value: instance } => Present { value: desired_git_worker_subtree(instance: instance, child: child) }
+      std.optional.Present { value: instance } => std.optional.Present { value: desired_git_worker_subtree(instance: instance, child: child) }
     }
-    RepositorySharedPosture { path: _ } => match deployment_dedicated_worker_instance(spec: spec) {
+    gunbc.live_deploy.member_identity.RepositorySharedPosture { path: _ } => match deployment_dedicated_worker_instance(spec: spec) {
       none => none
-      Present { value: instance } => Present { value: desired_repository_shared_posture(instance: instance) }
+      std.optional.Present { value: instance } => std.optional.Present { value: desired_repository_shared_posture(instance: instance) }
     }
-    DrainPathUnit { path: _ } => match drain_path_unit_step_documents(spec: spec, candidate: candidate) {
+    gunbc.live_deploy.member_identity.DrainPathUnit { path: _ } => match drain_path_unit_step_documents(spec: spec, candidate: candidate) {
       DrainStepDocumentsUnavailable { cause: _ } => none
-      DrainStepDocumentsAt { documents: docs } => Present { value: DrainPathUnitAt { unit: DrainPathUnitIdentity {
-        path: deployment_attempt_unit_drain_path_unit_path(names: spec.names),
-        document: content_hash_atom(value: docs.document as NonEmptyStr),
-        service_document: content_hash_atom(value: docs.service_document as NonEmptyStr),
-        covered: AllReadsHeld,
+      DrainStepDocumentsAt { documents: docs } => std.optional.Present { value: gunbc.live_deploy.member_identity.DrainPathUnitAt { unit: gunbc.live_deploy.member_identity.DrainPathUnitIdentity {
+        path: gunbc.live_deploy.spec.deployment_attempt_unit_drain_path_unit_path(names: spec.names),
+        document: std.content_hash.content_hash_atom(value: docs.document as std.types.NonEmptyStr),
+        service_document: std.content_hash.content_hash_atom(value: docs.service_document as std.types.NonEmptyStr),
+        covered: gunbc.live_deploy.member_identity.AllReadsHeld,
       } } }
     }
-    ServeRoute { route: _ } => Present { value: ServeRouteAt { route: ServeRouteIdentity {
-      route: tailscale_serve_route_member_path(endpoint: approval_broker_approve_front_door(https_port: tailscale_default_https_port, backend_port: approval_broker_listen_port)),
+    gunbc.live_deploy.member_identity.ServeRoute { route: _ } => std.optional.Present { value: gunbc.live_deploy.member_identity.ServeRouteAt { route: gunbc.live_deploy.member_identity.ServeRouteIdentity {
+      route: extdeps.tailscale.serve.tailscale_serve_route_member_path(endpoint: gunbc.auth.approval_broker_endpoint.approval_broker_approve_front_door(https_port: gunbc.live_deploy.spec.tailscale_default_https_port, backend_port: gunbc.auth.approval_broker_endpoint.approval_broker_listen_port)),
       backends: map(
-        approval_broker_front_door_endpoints(https_port: tailscale_default_https_port, backend_port: approval_broker_listen_port),
-        e => ServeRouteBackend { key: tailscale_serve_route_member_path(endpoint: e), serving: RouteServesDeclared },
+        gunbc.auth.approval_broker_cutover.approval_broker_front_door_endpoints(https_port: gunbc.live_deploy.spec.tailscale_default_https_port, backend_port: gunbc.auth.approval_broker_endpoint.approval_broker_listen_port),
+        e => gunbc.live_deploy.member_identity.ServeRouteBackend { key: extdeps.tailscale.serve.tailscale_serve_route_member_path(endpoint: e), serving: gunbc.live_deploy.member_identity.RouteServesDeclared },
       ),
-      covered: AllReadsHeld,
+      covered: gunbc.live_deploy.member_identity.AllReadsHeld,
     } } }
   }
 }
 
 fn observed_member_on_host(
-  member: ConvergedMember,
-  spec: DeploymentSpec,
-  candidate: CandidateRelease,
-  transport: HostEffectTransport,
+  member: gunbc.live_deploy.member_identity.ConvergedMember,
+  spec: gunbc.live_deploy.spec.DeploymentSpec,
+  candidate: gunbc.live_deploy.candidate_identity.CandidateRelease,
+  transport: gunbc.host.host_effect.HostEffectTransport,
   arm: ObservationArm,
-) -> ObservedMember {
+) -> gunbc.live_deploy.member_identity.ObservedMember {
   match member {
-    Executable => observe_executable(arm: arm, path: fixed_serve_binary_path(binary: spec.service.serve_binary))
-    TreePublication => observe_tree(arm: arm, spec: spec, candidate: candidate)
-    UnitFile => observe_unit_file(arm: arm, spec: spec)
-    UnitManager => observe_unit_manager(arm: arm, unit: spec.service.unit_name)
-    ServiceProcess => observe_service_process(spec: spec, transport: transport)
-    DirectoryRoot { path } => observe_owned_directory(arm: arm, spec: spec, path: path)
-    OidcConfigFile => observe_oidc_config_file(arm: arm, spec: spec)
-    GitWorkerSubtree { path, child } => match deployment_dedicated_worker_instance(spec: spec) {
-      none => MemberUnobservable { member: member, cause: "git-worker subtree on a non-dedicated-worker instance" }
-      Present { value: instance } => observe_git_worker_subtree(arm: arm, instance: instance, path: path as String, child: child)
+    gunbc.live_deploy.member_identity.Executable => observe_executable(arm: arm, path: gunbc.live_deploy.serve_binary.fixed_serve_binary_path(binary: spec.service.serve_binary))
+    gunbc.live_deploy.member_identity.TreePublication => observe_tree(arm: arm, spec: spec, candidate: candidate)
+    gunbc.live_deploy.member_identity.UnitFile => observe_unit_file(arm: arm, spec: spec)
+    gunbc.live_deploy.member_identity.UnitManager => observe_unit_manager(arm: arm, unit: spec.service.unit_name)
+    gunbc.live_deploy.member_identity.ServiceProcess => observe_service_process(spec: spec, transport: transport)
+    gunbc.live_deploy.member_identity.DirectoryRoot { path } => observe_owned_directory(arm: arm, spec: spec, path: path)
+    gunbc.live_deploy.member_identity.OidcConfigFile => observe_oidc_config_file(arm: arm, spec: spec)
+    gunbc.live_deploy.member_identity.GitWorkerSubtree { path, child } => match deployment_dedicated_worker_instance(spec: spec) {
+      none => gunbc.live_deploy.member_identity.MemberUnobservable { member: member, cause: "git-worker subtree on a non-dedicated-worker instance" }
+      std.optional.Present { value: instance } => observe_git_worker_subtree(arm: arm, instance: instance, path: path as String, child: child)
     }
-    RepositorySharedPosture { path: _ } => match deployment_dedicated_worker_instance(spec: spec) {
-      none => MemberUnobservable { member: member, cause: "repository shared posture on a non-dedicated-worker instance" }
-      Present { value: instance } => observe_repository_shared_posture(arm: arm, instance: instance)
+    gunbc.live_deploy.member_identity.RepositorySharedPosture { path: _ } => match deployment_dedicated_worker_instance(spec: spec) {
+      none => gunbc.live_deploy.member_identity.MemberUnobservable { member: member, cause: "repository shared posture on a non-dedicated-worker instance" }
+      std.optional.Present { value: instance } => observe_repository_shared_posture(arm: arm, instance: instance)
     }
-    DrainPathUnit { path } =>
+    gunbc.live_deploy.member_identity.DrainPathUnit { path } =>
       observe_drain_path_unit(arm: arm, spec: spec, candidate: candidate, member: member, path: path as String)
-    ServeRoute { route } =>
+    gunbc.live_deploy.member_identity.ServeRoute { route } =>
       observe_serve_route(arm: arm, spec: spec, candidate: candidate, member: member, route: route as String)
   }
 }
 
 type CoveredReads
-  = CoveredReadsStanding { standing: ReadStanding }
+  = CoveredReadsStanding { standing: gunbc.live_deploy.member_identity.ReadStanding }
   | CoveredReadsRefused { cause: String }
-  | CoveredReadsWrongKind { path: NonEmptyStr, declared: String, observed: NonEmptyStr }
+  | CoveredReadsWrongKind { path: std.types.NonEmptyStr, declared: String, observed: std.types.NonEmptyStr }
 
-fn covered_reads_standing(reads: List<DeclaredRead>, kind_of: fn(String) -> EntryKind) -> CoveredReads {
+fn covered_reads_standing(reads: std.types.List<gunbc.live_deploy.deploy_artifact_closure.DeclaredRead>, kind_of: fn(String) -> EntryKind) -> CoveredReads {
   match fold(reads, init: CoveredWalk { missing: [], wrong: none, refused: none }, f: (acc, r) => match acc.wrong {
-    Present { value: _ } => acc
-    Absent => match acc.refused {
-      Present { value: _ } => acc
-      Absent => match kind_of(r.path) {
-        EntryKindAbsent { path: _, cause: _ } => CoveredWalk { missing: list_append(left: acc.missing, right: [r.path as NonEmptyStr]), wrong: none, refused: none }
-        EntryKindUnobservable { path: p, cause: c } => CoveredWalk { missing: acc.missing, wrong: none, refused: Present { value: join([p, ": ", c], "") } }
+    std.optional.Present { value: _ } => acc
+    std.optional.Absent => match acc.refused {
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent => match kind_of(r.path) {
+        EntryKindAbsent { path: _, cause: _ } => CoveredWalk { missing: std.algebra.list_append(left: acc.missing, right: [r.path as std.types.NonEmptyStr]), wrong: none, refused: none }
+        EntryKindUnobservable { path: p, cause: c } => CoveredWalk { missing: acc.missing, wrong: none, refused: (std.optional.Present { value: join([p, ": ", c], "") }) }
         EntryKindPresent { path: p, entry_type: entry_type } =>
           if declared_kind_honored(kind: r.kind, entry_type: entry_type) {
             acc
           } else {
             CoveredWalk {
               missing: acc.missing,
-              wrong: Present { value: CoveredReadsWrongKind { path: r.path as NonEmptyStr, declared: declared_kind_words(kind: r.kind), observed: entry_type_word(entry_type: entry_type) } },
+              wrong: (std.optional.Present { value: CoveredReadsWrongKind { path: r.path as std.types.NonEmptyStr, declared: declared_kind_words(kind: r.kind), observed: entry_type_word(entry_type: entry_type) } }),
               refused: none,
             }
           }
       }
     }
   }) {
-    CoveredWalk { missing: _, wrong: Present { value: CoveredReadsWrongKind { path: at, declared: declared, observed: observed } }, refused: _ } =>
+    CoveredWalk { missing: _, wrong: std.optional.Present { value: CoveredReadsWrongKind { path: at, declared: declared, observed: observed } }, refused: _ } =>
       CoveredReadsWrongKind { path: at, declared: declared, observed: observed }
-    CoveredWalk { missing: missing, wrong: Absent, refused: Present { value: why } } => CoveredReadsRefused { cause: why }
-    CoveredWalk { missing: missing, wrong: Absent, refused: Absent } =>
-      if 0 == count(missing) { CoveredReadsStanding { standing: AllReadsHeld } }
-      else { CoveredReadsStanding { standing: ReadsMissing { missing: missing } } }
+    CoveredWalk { missing: missing, wrong: std.optional.Absent, refused: std.optional.Present { value: why } } => CoveredReadsRefused { cause: why }
+    CoveredWalk { missing: missing, wrong: std.optional.Absent, refused: std.optional.Absent } =>
+      if 0 == count(missing) { CoveredReadsStanding { standing: gunbc.live_deploy.member_identity.AllReadsHeld } }
+      else { CoveredReadsStanding { standing: gunbc.live_deploy.member_identity.ReadsMissing { missing: missing } } }
   }
 }
 
 type CoveredWalk {
-  missing: List<NonEmptyStr>
-  wrong: Optional<CoveredReadsWrongKind>
-  refused: Optional<String>
+  missing: std.types.List<std.types.NonEmptyStr>
+  wrong: std.optional.Optional<CoveredReadsWrongKind>
+  refused: std.optional.Optional<String>
 }
 
 type EntryKind
-  = EntryKindPresent { path: String, entry_type: NonEmptyStr }
+  = EntryKindPresent { path: String, entry_type: std.types.NonEmptyStr }
   | EntryKindAbsent { path: String, cause: String }
   | EntryKindUnobservable { path: String, cause: String }
 
 fn entry_kind_reading_of_exit(path: String, exit_code: Int, stdout: String, stderr: String) -> EntryKind {
-  match ls_entry_query_reading_of_output(path: path, exit_code: exit_code, stdout: stdout, stderr: stderr) {
-    LsEntryQueryPresent { path: p, entry: LsLongEntryRead { name: _, directory: _, entry_type: entry_type, ownership: _, mode: _ } } => EntryKindPresent { path: p, entry_type: entry_type }
-    LsEntryQueryPresent { path: p, entry: LsLongEntryRefused { name: _, reason: reason } } => EntryKindUnobservable { path: p, cause: reason }
-    LsEntryQueryMissing { path: p, diagnostic: d } => EntryKindAbsent { path: p, cause: d }
-    LsEntryQueryRefused { path: p, diagnostic: d } => EntryKindUnobservable { path: p, cause: d }
-    LsEntryQueryUnreadable { path: p, cause: c } => EntryKindUnobservable { path: p, cause: c }
+  match extdeps.tools.ls.ls_entry_query_reading_of_output(path: path, exit_code: exit_code, stdout: stdout, stderr: stderr) {
+    extdeps.tools.ls.LsEntryQueryPresent { path: p, entry: extdeps.tools.ls.LsLongEntryRead { name: _, directory: _, entry_type: entry_type, ownership: _, mode: _ } } => EntryKindPresent { path: p, entry_type: entry_type }
+    extdeps.tools.ls.LsEntryQueryPresent { path: p, entry: extdeps.tools.ls.LsLongEntryRefused { name: _, reason: reason } } => EntryKindUnobservable { path: p, cause: reason }
+    extdeps.tools.ls.LsEntryQueryMissing { path: p, diagnostic: d } => EntryKindAbsent { path: p, cause: d }
+    extdeps.tools.ls.LsEntryQueryRefused { path: p, diagnostic: d } => EntryKindUnobservable { path: p, cause: d }
+    extdeps.tools.ls.LsEntryQueryUnreadable { path: p, cause: c } => EntryKindUnobservable { path: p, cause: c }
   }
 }
 
 fn entry_kind(arm: ObservationArm, path: String) -> EntryKind {
   match arm {
     OnTheHostItself =>
-      match run_shell_command_observe_outcome(command: entry_lookup_command(path: path), transport: LocalExec) {
-        ProcessRan { observation: observation } =>
+      match gunbc.command_runner.run_shell_command_observe_outcome(command: entry_lookup_command(path: path), transport: extdeps.exec.command.LocalExec) {
+        extdeps.shell.exec.ProcessRan { observation: observation } =>
           entry_kind_reading_of_exit(path: path, exit_code: observation.exit_code, stdout: observation.stdout, stderr: observation.stderr)
-        ProcessNotSpawned { program: program, cause: cause } => EntryKindUnobservable { path: path, cause: join([program, " did not spawn: ", cause], "") }
+        extdeps.shell.exec.ProcessNotSpawned { program: program, cause: cause } => EntryKindUnobservable { path: path, cause: join([program, " did not spawn: ", cause], "") }
       }
     OverTransport { transport: transport, listing: privilege } =>
-      match run_typed_argv_transport(argv: entry_lookup_leg_argv(path: path, privilege: privilege), transport: transport) {
-        TypedArgvExecOverran { deadline: d } => EntryKindUnobservable { path: path, cause: join(["the kind leg could not be carried to the peer: ", typed_argv_exec_overran_reason(leg_hint: "member observe", deadline: d)], "") }
-        TypedArgvExecRefused { reason: reason } => EntryKindUnobservable { path: path, cause: join(["the kind leg could not be carried to the peer: ", reason], "") }
-        TypedArgvExecConverged { result: result } =>
+      match gunbc.host.host_effect_realize.run_typed_argv_transport(argv: entry_lookup_leg_argv(path: path, privilege: privilege), transport: transport) {
+        gunbc.typed_argv_exec.TypedArgvExecOverran { deadline: d } => EntryKindUnobservable { path: path, cause: join(["the kind leg could not be carried to the peer: ", gunbc.typed_argv_exec.typed_argv_exec_overran_reason(leg_hint: "member observe", deadline: d)], "") }
+        gunbc.typed_argv_exec.TypedArgvExecRefused { reason: reason } => EntryKindUnobservable { path: path, cause: join(["the kind leg could not be carried to the peer: ", reason], "") }
+        gunbc.typed_argv_exec.TypedArgvExecConverged { result: result } =>
           entry_kind_reading_of_exit(path: path, exit_code: result.exit_code, stdout: result.stdout, stderr: result.stderr)
       }
   }
 }
 
-fn declared_kind_honored(kind: ReadKind, entry_type: NonEmptyStr) -> Bool {
+fn declared_kind_honored(kind: gunbc.live_deploy.deploy_artifact_closure.ReadKind, entry_type: std.types.NonEmptyStr) -> Bool {
   match kind {
-    DirectoryExists => entry_type == "d"
-    TreeContent => entry_type == "d"
-    FileContent => entry_type == "-"
+    gunbc.live_deploy.deploy_artifact_closure.DirectoryExists => entry_type == "d"
+    gunbc.live_deploy.deploy_artifact_closure.TreeContent => entry_type == "d"
+    gunbc.live_deploy.deploy_artifact_closure.FileContent => entry_type == "-"
   }
 }
 
-fn declared_kind_words(kind: ReadKind) -> String {
+fn declared_kind_words(kind: gunbc.live_deploy.deploy_artifact_closure.ReadKind) -> String {
   match kind {
-    DirectoryExists => "a directory"
-    TreeContent => "a directory subtree"
-    FileContent => "a regular file"
+    gunbc.live_deploy.deploy_artifact_closure.DirectoryExists => "a directory"
+    gunbc.live_deploy.deploy_artifact_closure.TreeContent => "a directory subtree"
+    gunbc.live_deploy.deploy_artifact_closure.FileContent => "a regular file"
   }
 }
 
-fn entry_type_word(entry_type: NonEmptyStr) -> String {
+fn entry_type_word(entry_type: std.types.NonEmptyStr) -> String {
   if entry_type == "d" { "a directory" }
   else if entry_type == "-" { "a regular file" }
   else if entry_type == "l" { "a symbolic link" }
@@ -1223,28 +1101,28 @@ fn entry_type_word(entry_type: NonEmptyStr) -> String {
 }
 
 fn drain_path_unit_covered_reads(
-  spec: DeploymentSpec,
-  candidate: CandidateRelease,
-  member: ConvergedMember,
+  spec: gunbc.live_deploy.spec.DeploymentSpec,
+  candidate: gunbc.live_deploy.candidate_identity.CandidateRelease,
+  member: gunbc.live_deploy.member_identity.ConvergedMember,
   kind_of: fn(String) -> EntryKind,
 ) -> CoveredReads {
-  covered_reads_of_owned_step(spec: spec, candidate: candidate, member: member, kind: AttemptUnitDrainPathUnit, kind_of: kind_of)
+  covered_reads_of_owned_step(spec: spec, candidate: candidate, member: member, kind: gunbc.live_deploy.spec.AttemptUnitDrainPathUnit, kind_of: kind_of)
 }
 
 fn serve_route_covered_reads(
-  spec: DeploymentSpec,
-  candidate: CandidateRelease,
-  member: ConvergedMember,
+  spec: gunbc.live_deploy.spec.DeploymentSpec,
+  candidate: gunbc.live_deploy.candidate_identity.CandidateRelease,
+  member: gunbc.live_deploy.member_identity.ConvergedMember,
   kind_of: fn(String) -> EntryKind,
 ) -> CoveredReads {
-  covered_reads_of_owned_step(spec: spec, candidate: candidate, member: member, kind: ApprovalBrokerFrontDoor, kind_of: kind_of)
+  covered_reads_of_owned_step(spec: spec, candidate: candidate, member: member, kind: gunbc.live_deploy.spec.ApprovalBrokerFrontDoor, kind_of: kind_of)
 }
 
 fn covered_reads_of_owned_step(
-  spec: DeploymentSpec,
-  candidate: CandidateRelease,
-  member: ConvergedMember,
-  kind: UpsertArtifactKind,
+  spec: gunbc.live_deploy.spec.DeploymentSpec,
+  candidate: gunbc.live_deploy.candidate_identity.CandidateRelease,
+  member: gunbc.live_deploy.member_identity.ConvergedMember,
+  kind: gunbc.live_deploy.spec.UpsertArtifactKind,
   kind_of: fn(String) -> EntryKind,
 ) -> CoveredReads {
   match member_covered_reads(spec: spec, candidate: candidate, member: member, kind: kind) {
@@ -1254,31 +1132,31 @@ fn covered_reads_of_owned_step(
 }
 
 type MemberCoveredReadSet
-  = MemberCoveredReadSet { reads: List<DeclaredRead> }
+  = MemberCoveredReadSet { reads: std.types.List<gunbc.live_deploy.deploy_artifact_closure.DeclaredRead> }
   | MemberCoveredReadSetUnavailable { cause: String }
 
 fn member_covered_reads(
-  spec: DeploymentSpec,
-  candidate: CandidateRelease,
-  member: ConvergedMember,
-  kind: UpsertArtifactKind,
+  spec: gunbc.live_deploy.spec.DeploymentSpec,
+  candidate: gunbc.live_deploy.candidate_identity.CandidateRelease,
+  member: gunbc.live_deploy.member_identity.ConvergedMember,
+  kind: gunbc.live_deploy.spec.UpsertArtifactKind,
 ) -> MemberCoveredReadSet {
   match deployment_step_for_upsert_kind(spec: spec, kind: kind) {
-    Absent => MemberCoveredReadSetUnavailable { cause: join([member_kind_wire(m: member), ": the deployment owns no such step, so the member names no read of record"], "") }
-    Present { value: step } => match deployment_instance_row(spec: spec) {
-      Absent => MemberCoveredReadSetUnavailable { cause: join([member_kind_wire(m: member), ": no dashboard instance row for instance ", spec.instance_id as String, ", so the step has no locus to read against"], "") }
-      Present { value: instance } =>
-        match deployment_artifact_read_set(step: step, spec: spec, instance: instance, revision: RevisionBoundAtEmission { revision: candidate.revision }) {
-          Declared { reads: reads } => MemberCoveredReadSet { reads: reads }
+    std.optional.Absent => MemberCoveredReadSetUnavailable { cause: join([member_kind_wire(m: member), ": the deployment owns no such step, so the member names no read of record"], "") }
+    std.optional.Present { value: step } => match deployment_instance_row(spec: spec) {
+      std.optional.Absent => MemberCoveredReadSetUnavailable { cause: join([member_kind_wire(m: member), ": no dashboard instance row for instance ", spec.instance_id as String, ", so the step has no locus to read against"], "") }
+      std.optional.Present { value: instance } =>
+        match gunbc.live_deploy.deploy_artifact_read_sets.deployment_artifact_read_set(step: step, spec: spec, instance: instance, revision: (gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: candidate.revision })) {
+          gunbc.live_deploy.deploy_artifact_closure.Declared { reads: reads } => MemberCoveredReadSet { reads: reads }
           other => MemberCoveredReadSetUnavailable { cause: join([member_kind_wire(m: member), ": the step's read of record is ", artifact_read_set_wire(set: other), ", not a declared set of paths"], "") }
         }
     }
   }
 }
 
-fn artifact_read_set_wire(set: ArtifactReadSet) -> String {
+fn artifact_read_set_wire(set: gunbc.live_deploy.deploy_artifact_closure.ArtifactReadSet) -> String {
   match set {
-    Declared { reads: _ } => "declared"
+    gunbc.live_deploy.deploy_artifact_closure.Declared { reads: _ } => "declared"
     NoReadOfRecord => "no read of record"
     EndpointDependency { endpoint } => join(["an endpoint dependency on ", endpoint], "")
     InstalledArtifact => "an installed artifact"
@@ -1286,37 +1164,37 @@ fn artifact_read_set_wire(set: ArtifactReadSet) -> String {
   }
 }
 
-fn member_kind_wire(m: ConvergedMember) -> String {
+fn member_kind_wire(m: gunbc.live_deploy.member_identity.ConvergedMember) -> String {
   match m {
-    DrainPathUnit { path } => join(["drain path unit at ", path as String], "")
-    ServeRoute { route } => join(["serve route ", route as String], "")
+    gunbc.live_deploy.member_identity.DrainPathUnit { path } => join(["drain path unit at ", path as String], "")
+    gunbc.live_deploy.member_identity.ServeRoute { route } => join(["serve route ", route as String], "")
     _ => "member"
   }
 }
 
 fn observe_drain_path_unit(
   arm: ObservationArm,
-  spec: DeploymentSpec,
-  candidate: CandidateRelease,
-  member: ConvergedMember,
+  spec: gunbc.live_deploy.spec.DeploymentSpec,
+  candidate: gunbc.live_deploy.candidate_identity.CandidateRelease,
+  member: gunbc.live_deploy.member_identity.ConvergedMember,
   path: String,
-) -> ObservedMember {
-  let service_path = deployment_attempt_unit_drain_service_unit_path(names: spec.names) as String
+) -> gunbc.live_deploy.member_identity.ObservedMember {
+  let service_path = gunbc.live_deploy.spec.deployment_attempt_unit_drain_service_unit_path(names: spec.names) as String
   match entry_presence(arm: arm, path: path) {
-    EntryPresenceIndeterminate { cause } => MemberUnobservable { member: member, cause: cause }
-    EntryAbsent => MemberAbsentOnHost { member: member }
+    EntryPresenceIndeterminate { cause } => gunbc.live_deploy.member_identity.MemberUnobservable { member: member, cause: cause }
+    EntryAbsent => gunbc.live_deploy.member_identity.MemberAbsentOnHost { member: member }
     EntryPresent => match entry_presence(arm: arm, path: service_path) {
-      EntryPresenceIndeterminate { cause } => MemberUnobservable { member: member, cause: cause }
-      EntryAbsent => MemberAbsentOnHost { member: member }
+      EntryPresenceIndeterminate { cause } => gunbc.live_deploy.member_identity.MemberUnobservable { member: member, cause: cause }
+      EntryAbsent => gunbc.live_deploy.member_identity.MemberAbsentOnHost { member: member }
       EntryPresent => match unit_document_leg(arm: arm, path: path, absent: AbsentContradictsListing) {
-        LegRefused { cause } => MemberUnobservable { member: member, cause: cause }
+        LegRefused { cause } => gunbc.live_deploy.member_identity.MemberUnobservable { member: member, cause: cause }
         LegOut { stdout: document } => match unit_document_leg(arm: arm, path: service_path, absent: AbsentContradictsListing) {
-          LegRefused { cause } => MemberUnobservable { member: member, cause: cause }
+          LegRefused { cause } => gunbc.live_deploy.member_identity.MemberUnobservable { member: member, cause: cause }
           LegOut { stdout: service_document } =>
             match drain_path_unit_covered_reads(spec: spec, candidate: candidate, member: member, kind_of: p => entry_kind(arm: arm, path: p)) {
               CoveredReadsWrongKind { path: at, declared: declared, observed: observed } =>
-                MemberRefusedOnHost { member: member, cause: join(["the step's read of record declares ", declared, " at ", at as String, " and the host has ", observed, " there"], "") }
-              CoveredReadsRefused { cause } => MemberUnobservable { member: member, cause: cause }
+                gunbc.live_deploy.member_identity.MemberRefusedOnHost { member: member, cause: join(["the step's read of record declares ", declared, " at ", at as String, " and the host has ", observed, " there"], "") }
+              CoveredReadsRefused { cause } => gunbc.live_deploy.member_identity.MemberUnobservable { member: member, cause: cause }
               CoveredReadsStanding { standing: standing } =>
                 drain_path_unit_observation_of(
                   member: member,
@@ -1334,43 +1212,43 @@ fn observe_drain_path_unit(
 
 fn serve_status_leg(arm: ObservationArm) -> Leg {
   match arm {
-    OnTheHostItself => match run_shell_command_observe_outcome(command: tailscale_serve_status_json_command(), transport: LocalExec) {
-      ProcessRan { observation: o } => leg_of(success: o.exit_code == 0, stdout: o.stdout, stderr: o.stderr, leg: "tailscale serve status")
-      ProcessNotSpawned { program: _, cause: why } => LegRefused { cause: join(["tailscale serve status was not spawned: ", why as String], "") }
+    OnTheHostItself => match gunbc.command_runner.run_shell_command_observe_outcome(command: extdeps.tailscale.serve.tailscale_serve_status_json_command(), transport: extdeps.exec.command.LocalExec) {
+      extdeps.shell.exec.ProcessRan { observation: o } => leg_of(success: o.exit_code == 0, stdout: o.stdout, stderr: o.stderr, leg: "tailscale serve status")
+      extdeps.shell.exec.ProcessNotSpawned { program: _, cause: why } => LegRefused { cause: join(["tailscale serve status was not spawned: ", why as String], "") }
     }
     OverTransport { transport: transport, listing: privilege } =>
-      remote_leg(transport: transport, argv: elevated_leg_argv(privilege: privilege, argv: tailscale_serve_status_json_argv()), leg: "tailscale serve status")
+      remote_leg(transport: transport, argv: elevated_leg_argv(privilege: privilege, argv: extdeps.tailscale.serve.tailscale_serve_status_json_argv()), leg: "tailscale serve status")
   }
 }
 
-fn serve_route_serving_of(status: String, endpoint: TailscaleServeEndpoint) -> ServeRouteServing? {
-  match tailscale_serve_status_route_proxy_targets(status_json: status, key: tailscale_serve_route_key(endpoint: endpoint)) {
-    ServeStatusUnreadable => none
-    ServeStatusProxies { targets: targets } =>
+fn serve_route_serving_of(status: String, endpoint: extdeps.tailscale.serve.TailscaleServeEndpoint) -> gunbc.live_deploy.member_identity.ServeRouteServing? {
+  match extdeps.tailscale.serve.tailscale_serve_status_route_proxy_targets(status_json: status, key: extdeps.tailscale.serve.tailscale_serve_route_key(endpoint: endpoint)) {
+    extdeps.tailscale.serve.ServeStatusUnreadable => none
+    extdeps.tailscale.serve.ServeStatusProxies { targets: targets } =>
       if count(targets) == 0 {
-        Present { value: RouteNotServed }
-      } else if any(targets, t => t == tailscale_serve_proxy_url(endpoint: endpoint)) {
-        Present { value: RouteServesDeclared }
+        std.optional.Present { value: gunbc.live_deploy.member_identity.RouteNotServed }
+      } else if any(targets, t => t == extdeps.tailscale.serve.tailscale_serve_proxy_url(endpoint: endpoint)) {
+        std.optional.Present { value: gunbc.live_deploy.member_identity.RouteServesDeclared }
       } else {
-        Present { value: RouteServesAnother { targets: targets } }
+        std.optional.Present { value: gunbc.live_deploy.member_identity.RouteServesAnother { targets: targets } }
       }
   }
 }
 
 fn observe_serve_route(
   arm: ObservationArm,
-  spec: DeploymentSpec,
-  candidate: CandidateRelease,
-  member: ConvergedMember,
+  spec: gunbc.live_deploy.spec.DeploymentSpec,
+  candidate: gunbc.live_deploy.candidate_identity.CandidateRelease,
+  member: gunbc.live_deploy.member_identity.ConvergedMember,
   route: String,
-) -> ObservedMember {
+) -> gunbc.live_deploy.member_identity.ObservedMember {
   match serve_status_leg(arm: arm) {
-    LegRefused { cause } => MemberUnobservable { member: member, cause: cause }
+    LegRefused { cause } => gunbc.live_deploy.member_identity.MemberUnobservable { member: member, cause: cause }
     LegOut { stdout: status } =>
       match serve_route_covered_reads(spec: spec, candidate: candidate, member: member, kind_of: p => entry_kind(arm: arm, path: p)) {
         CoveredReadsWrongKind { path: at, declared: declared, observed: observed } =>
-          MemberRefusedOnHost { member: member, cause: join(["the step's read of record declares ", declared, " at ", at as String, " and the host has ", observed, " there"], "") }
-        CoveredReadsRefused { cause } => MemberUnobservable { member: member, cause: cause }
+          gunbc.live_deploy.member_identity.MemberRefusedOnHost { member: member, cause: join(["the step's read of record declares ", declared, " at ", at as String, " and the host has ", observed, " there"], "") }
+        CoveredReadsRefused { cause } => gunbc.live_deploy.member_identity.MemberUnobservable { member: member, cause: cause }
         CoveredReadsStanding { standing: standing } =>
           serve_route_observation_of(
             member: member,
@@ -1382,66 +1260,66 @@ fn observe_serve_route(
   }
 }
 
-fn all_serve_route_servings(status: String, endpoints: List<TailscaleServeEndpoint>) -> Optional<List<ServeRouteBackend>> {
-  fold(endpoints, init: Present { value: [] as List<ServeRouteBackend> }, f: (acc, e) => match acc {
-    Absent => Absent
-    Present { value: seen } => match serve_route_serving_of(status: status, endpoint: e) {
-      Absent => Absent
-      Present { value: serving } => Present { value: list_append(left: seen, right: [ServeRouteBackend { key: tailscale_serve_route_member_path(endpoint: e), serving: serving }]) }
+fn all_serve_route_servings(status: String, endpoints: std.types.List<extdeps.tailscale.serve.TailscaleServeEndpoint>) -> std.optional.Optional<std.types.List<gunbc.live_deploy.member_identity.ServeRouteBackend>> {
+  fold(endpoints, init: std.optional.Present { value: [] as std.types.List<gunbc.live_deploy.member_identity.ServeRouteBackend> }, f: (acc, e) => match acc {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: seen } => match serve_route_serving_of(status: status, endpoint: e) {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: serving } => std.optional.Present { value: std.algebra.list_append(left: seen, right: [gunbc.live_deploy.member_identity.ServeRouteBackend { key: extdeps.tailscale.serve.tailscale_serve_route_member_path(endpoint: e), serving: serving }]) }
     }
   })
 }
 
 fn drain_path_unit_observation_of(
-  member: ConvergedMember,
+  member: gunbc.live_deploy.member_identity.ConvergedMember,
   path: String,
   document: String,
   service_document: String,
   covered: CoveredReads,
-) -> ObservedMember {
+) -> gunbc.live_deploy.member_identity.ObservedMember {
   match covered {
     CoveredReadsWrongKind { path: at, declared: declared, observed: observed } =>
-      MemberRefusedOnHost { member: member, cause: join(["the step's read of record declares ", declared, " at ", at as String, " and the host has ", observed, " there"], "") }
-    CoveredReadsRefused { cause } => MemberUnobservable { member: member, cause: cause }
+      gunbc.live_deploy.member_identity.MemberRefusedOnHost { member: member, cause: join(["the step's read of record declares ", declared, " at ", at as String, " and the host has ", observed, " there"], "") }
+    CoveredReadsRefused { cause } => gunbc.live_deploy.member_identity.MemberUnobservable { member: member, cause: cause }
     CoveredReadsStanding { standing: standing } =>
-      MemberObserved { identity: DrainPathUnitAt { unit: DrainPathUnitIdentity {
-        path: path as NonEmptyStr,
-        document: content_hash_atom(value: document as NonEmptyStr),
-        service_document: content_hash_atom(value: service_document as NonEmptyStr),
+      gunbc.live_deploy.member_identity.MemberObserved { identity: gunbc.live_deploy.member_identity.DrainPathUnitAt { unit: gunbc.live_deploy.member_identity.DrainPathUnitIdentity {
+        path: path as std.types.NonEmptyStr,
+        document: std.content_hash.content_hash_atom(value: document as std.types.NonEmptyStr),
+        service_document: std.content_hash.content_hash_atom(value: service_document as std.types.NonEmptyStr),
         covered: standing,
       } } }
   }
 }
 
 fn serve_route_observation_of(
-  member: ConvergedMember,
+  member: gunbc.live_deploy.member_identity.ConvergedMember,
   route: String,
   status: String,
   covered: CoveredReads,
-) -> ObservedMember {
-  let endpoints = approval_broker_front_door_endpoints(https_port: tailscale_default_https_port, backend_port: approval_broker_listen_port)
+) -> gunbc.live_deploy.member_identity.ObservedMember {
+  let endpoints = gunbc.auth.approval_broker_cutover.approval_broker_front_door_endpoints(https_port: gunbc.live_deploy.spec.tailscale_default_https_port, backend_port: gunbc.auth.approval_broker_endpoint.approval_broker_listen_port)
   match all_serve_route_servings(status: status, endpoints: endpoints) {
-    Absent => MemberUnobservable { member: member, cause: "tailscale serve status printed a document that could not be read" }
-    Present { value: backends } => match covered {
+    std.optional.Absent => gunbc.live_deploy.member_identity.MemberUnobservable { member: member, cause: "tailscale serve status printed a document that could not be read" }
+    std.optional.Present { value: backends } => match covered {
       CoveredReadsWrongKind { path: at, declared: declared, observed: observed } =>
-        MemberRefusedOnHost { member: member, cause: join(["the step's read of record declares ", declared, " at ", at as String, " and the host has ", observed, " there"], "") }
-      CoveredReadsRefused { cause } => MemberUnobservable { member: member, cause: cause }
+        gunbc.live_deploy.member_identity.MemberRefusedOnHost { member: member, cause: join(["the step's read of record declares ", declared, " at ", at as String, " and the host has ", observed, " there"], "") }
+      CoveredReadsRefused { cause } => gunbc.live_deploy.member_identity.MemberUnobservable { member: member, cause: cause }
       CoveredReadsStanding { standing: standing } =>
-        MemberObserved { identity: ServeRouteAt { route: ServeRouteIdentity { route: route as NonEmptyStr, backends: backends, covered: standing } } }
+        gunbc.live_deploy.member_identity.MemberObserved { identity: gunbc.live_deploy.member_identity.ServeRouteAt { route: gunbc.live_deploy.member_identity.ServeRouteIdentity { route: route as std.types.NonEmptyStr, backends: backends, covered: standing } } }
     }
   }
 }
 
 fn release_member_plan(
-  spec: DeploymentSpec,
-  candidate: CandidateRelease,
-  transport: HostEffectTransport,
-  desired_bin: MemberIdentity,
-  target: ReleaseTarget,
-  now_epoch: Second?,
-) -> EffectDerivation {
+  spec: gunbc.live_deploy.spec.DeploymentSpec,
+  candidate: gunbc.live_deploy.candidate_identity.CandidateRelease,
+  transport: gunbc.host.host_effect.HostEffectTransport,
+  desired_bin: gunbc.live_deploy.member_identity.MemberIdentity,
+  target: gunbc.live_deploy.member_identity.ReleaseTarget,
+  now_epoch: std.measure.Second?,
+) -> gunbc.live_deploy.member_identity.EffectDerivation {
   let arm = observation_arm(transport: transport)
-  derive_member_plan(
+  gunbc.live_deploy.member_identity.derive_member_plan(
     roster: deployment_member_roster(spec: spec),
     desired: m => desired_member_identity(member: m, spec: spec, candidate: candidate, desired_bin: desired_bin, now_epoch: now_epoch),
     observed: m => observed_member_on_host(member: m, spec: spec, candidate: candidate, transport: transport, arm: arm),
@@ -1449,48 +1327,48 @@ fn release_member_plan(
   )
 }
 
-fn desired_executable_is_another_member(desired_bin: MemberIdentity) -> EffectDerivation {
-  EffectsRefused { refusals: [MemberRefused { member: Executable, cause: DesiredIdentityIsForAnotherMember { desired: gunbc.live_deploy.member_identity.member_identity_member(i: desired_bin) } }] }
+fn desired_executable_is_another_member(desired_bin: gunbc.live_deploy.member_identity.MemberIdentity) -> gunbc.live_deploy.member_identity.EffectDerivation {
+  gunbc.live_deploy.member_identity.EffectsRefused { refusals: [gunbc.live_deploy.member_identity.MemberRefused { member: gunbc.live_deploy.member_identity.Executable, cause: gunbc.live_deploy.member_identity.DesiredIdentityIsForAnotherMember { desired: gunbc.live_deploy.member_identity.member_identity_member(i: desired_bin) } }] }
 }
 
-fn deployment_effect_plan(spec: DeploymentSpec, candidate: CandidateRelease, transport: HostEffectTransport) -> EffectDerivation {
-  let now_epoch = tracker_web_oidc_deploy_now_epoch()
+fn deployment_effect_plan(spec: gunbc.live_deploy.spec.DeploymentSpec, candidate: gunbc.live_deploy.candidate_identity.CandidateRelease, transport: gunbc.host.host_effect.HostEffectTransport) -> gunbc.live_deploy.member_identity.EffectDerivation {
+  let now_epoch = gunbc.auth.tracker_web_oauth_client.tracker_web_oidc_deploy_now_epoch()
   match desired_executable() {
-    MemberUnobservable { member: _, cause } =>
-      EffectsRefused { refusals: [MemberRefused { member: Executable, cause: DesiredExecutableUnreadable { cause: cause } }] }
-    MemberAbsentOnHost { member: _ } =>
-      EffectsRefused { refusals: [MemberRefused { member: Executable, cause: DesiredExecutableAbsent }] }
-    MemberRefusedOnHost { member: _, cause } =>
-      EffectsRefused { refusals: [MemberRefused { member: Executable, cause: DesiredExecutableUnreadable { cause: cause } }] }
-    MemberObserved { identity: desired_bin } => match desired_bin {
-      ExecutableIdentity { digest } =>
+    gunbc.live_deploy.member_identity.MemberUnobservable { member: _, cause } =>
+      gunbc.live_deploy.member_identity.EffectsRefused { refusals: [gunbc.live_deploy.member_identity.MemberRefused { member: gunbc.live_deploy.member_identity.Executable, cause: gunbc.live_deploy.member_identity.DesiredExecutableUnreadable { cause: cause } }] }
+    gunbc.live_deploy.member_identity.MemberAbsentOnHost { member: _ } =>
+      gunbc.live_deploy.member_identity.EffectsRefused { refusals: [gunbc.live_deploy.member_identity.MemberRefused { member: gunbc.live_deploy.member_identity.Executable, cause: gunbc.live_deploy.member_identity.DesiredExecutableAbsent }] }
+    gunbc.live_deploy.member_identity.MemberRefusedOnHost { member: _, cause } =>
+      gunbc.live_deploy.member_identity.EffectsRefused { refusals: [gunbc.live_deploy.member_identity.MemberRefused { member: gunbc.live_deploy.member_identity.Executable, cause: gunbc.live_deploy.member_identity.DesiredExecutableUnreadable { cause: cause } }] }
+    gunbc.live_deploy.member_identity.MemberObserved { identity: desired_bin } => match desired_bin {
+      gunbc.live_deploy.member_identity.ExecutableIdentity { digest } =>
         release_member_plan(
           spec: spec,
           candidate: candidate,
           transport: transport,
           desired_bin: desired_bin,
-          target: ReleaseTarget { revision: candidate.revision, executable: digest, unit: spec.service.unit_name },
+          target: gunbc.live_deploy.member_identity.ReleaseTarget { revision: candidate.revision, executable: digest, unit: spec.service.unit_name },
           now_epoch: now_epoch,
         )
-      TreeIdentity { tree: _ } =>
+      gunbc.live_deploy.member_identity.TreeIdentity { tree: _ } =>
         desired_executable_is_another_member(desired_bin: desired_bin)
-      UnitFileAt { file: _ } =>
+      gunbc.live_deploy.member_identity.UnitFileAt { file: _ } =>
         desired_executable_is_another_member(desired_bin: desired_bin)
-      UnitManagerAt { standing: _ } =>
+      gunbc.live_deploy.member_identity.UnitManagerAt { standing: _ } =>
         desired_executable_is_another_member(desired_bin: desired_bin)
-      ProcessAt { process: _ } =>
+      gunbc.live_deploy.member_identity.ProcessAt { process: _ } =>
         desired_executable_is_another_member(desired_bin: desired_bin)
-      RootAt { root: _ } =>
+      gunbc.live_deploy.member_identity.RootAt { root: _ } =>
         desired_executable_is_another_member(desired_bin: desired_bin)
-      OidcConfigAt { file: _ } =>
+      gunbc.live_deploy.member_identity.OidcConfigAt { file: _ } =>
         desired_executable_is_another_member(desired_bin: desired_bin)
-      GitWorkerSubtreeAt { path: _, child: _, standing: _ } =>
+      gunbc.live_deploy.member_identity.GitWorkerSubtreeAt { path: _, child: _, standing: _ } =>
         desired_executable_is_another_member(desired_bin: desired_bin)
-      RepositorySharedPostureAt { posture: _ } =>
+      gunbc.live_deploy.member_identity.RepositorySharedPostureAt { posture: _ } =>
         desired_executable_is_another_member(desired_bin: desired_bin)
-      DrainPathUnitAt { unit: _ } =>
+      gunbc.live_deploy.member_identity.DrainPathUnitAt { unit: _ } =>
         desired_executable_is_another_member(desired_bin: desired_bin)
-      ServeRouteAt { route: _ } =>
+      gunbc.live_deploy.member_identity.ServeRouteAt { route: _ } =>
         desired_executable_is_another_member(desired_bin: desired_bin)
     }
   }
@@ -1498,14 +1376,14 @@ fn deployment_effect_plan(spec: DeploymentSpec, candidate: CandidateRelease, tra
 
 type IdentityReadback
   = IdentityReadbackConverged
-  | IdentityReadbackDrift { remaining: List<String> }
-  | IdentityReadbackRefused { refusals: List<MemberDecision> }
+  | IdentityReadbackDrift { remaining: std.types.List<String> }
+  | IdentityReadbackRefused { refusals: std.types.List<gunbc.live_deploy.member_identity.MemberDecision> }
 
-fn deployment_identity_readback(spec: DeploymentSpec, candidate: CandidateRelease, transport: HostEffectTransport) -> IdentityReadback {
+fn deployment_identity_readback(spec: gunbc.live_deploy.spec.DeploymentSpec, candidate: gunbc.live_deploy.candidate_identity.CandidateRelease, transport: gunbc.host.host_effect.HostEffectTransport) -> IdentityReadback {
   match deployment_effect_plan(spec: spec, candidate: candidate, transport: transport) {
-    EffectsRefused { refusals } => IdentityReadbackRefused { refusals: refusals }
-    EffectsDerived { plan } =>
-      if plan_mutation_count(plan: plan) == 0 { IdentityReadbackConverged }
-      else { IdentityReadbackDrift { remaining: effect_labels(plan: plan) } }
+    gunbc.live_deploy.member_identity.EffectsRefused { refusals } => IdentityReadbackRefused { refusals: refusals }
+    gunbc.live_deploy.member_identity.EffectsDerived { plan } =>
+      if gunbc.live_deploy.member_identity.plan_mutation_count(plan: plan) == 0 { IdentityReadbackConverged }
+      else { IdentityReadbackDrift { remaining: gunbc.live_deploy.member_identity.effect_labels(plan: plan) } }
   }
 }

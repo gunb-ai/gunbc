@@ -1,119 +1,11 @@
 module test.claim.machine_intake.mtcollins1_ui_status_asset_observation_witness
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.algebra { count_roster_signature, collection_join_shape, string_contains }
-import std.bytes { octets_bytes }
-import std.integer { QualifiedOctets, QualifiedOctetsReady, QualifiedOctetsRefused, qualified_octet_members, uint8_octets_of_ints }
-import extdeps.numeric.base16 { base16_decode_any, base16_encode_lower }
-import std.content_hash { Sha256Digest, sha256_hex_digest, sha256_hex_of_text }
-import std.encoding { utf8_decode_bytes }
-import std.measure { byte_size, byte_size_count, second_count }
-import gunbc.machine_intake.megarac_media_attach { megarac_media_read_max_time }
-import extdeps.whatwg.html_attribute_tokenization { html_index_of_octet, html_octets_index_from, html_octets_count_walk, html_octets_first_starts }
-import extdeps.tools.curl { CurlCookieJarParsed, CurlCookieJarMalformedRow, CurlCookieJarRow, curl_cookie_jar_read }
-import extdeps.uri_reference { ResolvedPathReference, EmptyPathReference, PathReferenceCarriesQueryOrFragment, PathReferenceCarriesSchemeOrAuthority, uri_resolve_path_reference, uri_remove_dot_segments }
-import std.optional { Absent, Present }
-import gunbc.machine_intake.mtcollins1_ui_status_asset_observation {
-  AdmittedUiAssetPath,
-  AssetHttpNotOkay,
-  AssetNotFetchedPathRefused,
-  AssetPathCarriesParentTraversal,
-  AssetPathCarriesQueryOrFragment,
-  AssetPathCarriesSchemeOrAuthority,
-  AssetPathDoesNotStartAtWebRoot,
-  AssetPathIsNotJavaScript,
-  AssetPathNotFromTheCommittedPage,
-  AssetTransportIncomplete,
-  CdRowMarkerAbsent,
-  ExcerptCarriesNonAsciiOctet,
-  ExcerptFound,
-  ExcerptRefused,
-  MegaRacUiHttpGet,
-  MegaRacUiPageReading,
-  MegaRacUiStatusExcerpt,
-  RefusedUiAssetPath,
-  StatusBranchNotForMediaRows,
-  StatusLabelTableNamesNoZero,
-  StatusZeroValueIsNotALabel,
-  megarac_ui_excerpt_checkable_against_asset,
-  megarac_ui_refusal_text,
-  megarac_ui_status_branch_window_octets,
-  megarac_ui_cd_row_marker_token, megarac_ui_status_feeding_token, megarac_ui_count_text,
-  megarac_ui_status_excerpt_of_asset,
-  ui_asset_path_admission,
-  ui_text_needle_scan,
-  ConstructedKeyCandidate,
-  MarkerContextNotEstablished,
-  ConstructedKeyRefused,
-  ConstructedKeyZeroBranchAbsent,
-  ConstructedKeyAbsentInBranch,
-  ConstructedKeyUnsupportedLexicalForm,
-  ConstructedKeyNoGuardGroup,
-  ConstructedKeyBranchExceedsWindow,
-  ConstructedKeyGroupUnclosed,
-  megarac_ui_constructed_key_of_asset,
-  MegaRacUiConstructedKey,
-  ui_asset_path_shape_refusal,
-  ui_ref_admission,
-  ui_resolved_refs,
-  ui_ref_diagnostic_line,
-  ui_page_diagnostic_lines,
-  ui_status_token_diagnostic_lines,
-  ui_catalog_lines,
-  ui_asset_refs_of_page,
-  ui_page_shape_of,
-  ui_page_shape_line,
-  ui_no_reference_conclusion,
-  MegaRacUiNoReferenceConclusion,
-  ScriptTagsWithoutDerivedReference,
-  NoPageNamingAScript,
-  ui_refusal_receipt_text,
-  ui_octets_index_of,
-  ui_string_ends_with,
-  ui_first_page_reading,
-  ui_http_of,
-  ui_octets_of,
-  ui_asset_line,
-  MegaRacUiAssetAttempt,
-  ui_octets_slice,
-  mtcollins1_ui_page_web_root,
-  mtcollins1_ui_page_candidates,
-  mtcollins1_ui_page_viewer_html,
-  mtcollins1_ui_page_index_html,
-  mtcollins1_ui_status_asset_probe_bound,
-  megarac_ui_asset_fetch_limit,
-  ui_page_line,
-  ui_page_reading_of,
-  ui_receipt_text,
-  MegaRacUiCapturedText,
-  CapturedTextNotOwed,
-  CapturedTextWritten,
-  CapturedTextTooLarge,
-  CapturedTextMatchSecret,
-  CapturedTextNothingToCheckAgainst,
-  CapturedTextNotRenderable,
-  CapturedTextHexDoesNotRoundTrip,
-  CapturedTextDigestUnreadable,
-  FirstTextOctetNone,
-  FirstTextOctetControl1f,
-  FirstTextOctetByteOrderMark,
-  FirstTextOctetMarkup,
-  FirstTextOctetOther,
-  ui_first_text_octet_of,
-  ui_first_text_octet_text,
-  ui_octets_text,
-  ui_cookie_values_of_jar,
-  ui_captured_text_of,
-  ui_page_text_lines,
-  megarac_ui_page_text_limit,
-  MegaRacUiRunOutcome,
-}
 
 type WitnessExcerptRecord sole_constructor {
   label: String
   offset: Int
   length: Int
-  excerpt_sha256: Sha256Digest
+  excerpt_sha256: std.content_hash.Sha256Digest
   asset_hex: String
 }
 
@@ -125,12 +17,12 @@ fn witness_fill(n: Int, acc: String) -> String {
   }
 }
 
-fn witness_release() -> NonEmptyStr {
-  "0.45" as NonEmptyStr
+fn witness_release() -> std.types.NonEmptyStr {
+  "0.45" as std.types.NonEmptyStr
 }
 
-fn witness_asset_path() -> NonEmptyStr {
-  "/ui/source.min.js" as NonEmptyStr
+fn witness_asset_path() -> std.types.NonEmptyStr {
+  "/ui/source.min.js" as std.types.NonEmptyStr
 }
 
 fn witness_asset(head: String, gap: Int) -> String {
@@ -147,8 +39,8 @@ fn witness_asset(head: String, gap: Int) -> String {
   ], "")
 }
 
-fn witness_extract(asset: String) -> MegaRacUiStatusExcerpt {
-  megarac_ui_status_excerpt_of_asset(
+fn witness_extract(asset: String) -> gunbc.machine_intake.mtcollins1_ui_status_asset_observation.MegaRacUiStatusExcerpt {
+  gunbc.machine_intake.mtcollins1_ui_status_asset_observation.megarac_ui_status_excerpt_of_asset(
     asset_text: asset,
     asset_path: witness_asset_path(),
     served_release: witness_release(),
@@ -158,49 +50,49 @@ fn witness_extract(asset: String) -> MegaRacUiStatusExcerpt {
   )
 }
 
-fn witness_found(head: String, gap: Int) -> MegaRacUiStatusExcerpt {
+fn witness_found(head: String, gap: Int) -> gunbc.machine_intake.mtcollins1_ui_status_asset_observation.MegaRacUiStatusExcerpt {
   witness_extract(witness_asset(head: head, gap: gap))
 }
 
-fn witness_fields(finding: MegaRacUiStatusExcerpt) -> WitnessExcerptRecord? {
+fn witness_fields(finding: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.MegaRacUiStatusExcerpt) -> WitnessExcerptRecord? {
   match finding {
-    ExcerptFound {
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ExcerptFound {
       asset_path: _, served_release: _, read_release: _, asset_sha256: asset_sha256,
       excerpt_sha256: excerpt_sha256, excerpt_byte_offset: offset, excerpt_byte_length: length,
       excerpt_text: _, label_text: label, feeding_site_offset: _, zero_key_offset: _,
-    } => Present {
+    } => std.optional.Present {
       value: WitnessExcerptRecord {
         label: label as String,
-        offset: byte_size_count(offset),
-        length: byte_size_count(length),
+        offset: std.measure.byte_size_count(offset),
+        length: std.measure.byte_size_count(length),
         excerpt_sha256: excerpt_sha256,
         asset_hex: asset_sha256.hex as String,
       },
     }
-    ExcerptRefused { cause: cause } => none
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ExcerptRefused { cause: cause } => none
   }
 }
 
-fn witness_window_bytes(text: String) -> QualifiedOctets? {
-  match uint8_octets_of_ints(values: ui_octets_of(text)) {
-    QualifiedOctetsReady { value: qualified } => Present { value: qualified }
-    QualifiedOctetsRefused { observed: _ } => none
+fn witness_window_bytes(text: String) -> std.integer.QualifiedOctets? {
+  match std.integer.uint8_octets_of_ints(values: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_of(text)) {
+    std.integer.QualifiedOctetsReady { value: qualified } => std.optional.Present { value: qualified }
+    std.integer.QualifiedOctetsRefused { observed: _ } => none
   }
 }
 
-fn witness_digest(text: String) -> Sha256Digest? {
-  sha256_hex_digest(hex: sha256_hex_of_text(text: text))
+fn witness_digest(text: String) -> std.content_hash.Sha256Digest? {
+  std.content_hash.sha256_hex_digest(hex: std.content_hash.sha256_hex_of_text(text: text))
 }
 
 fn witness_excerpt_text(asset: String, offset: Int, length: Int) -> String {
-  utf8_decode_bytes(payload: octets_bytes(o: ui_octets_slice(octets: ui_octets_of(asset), at: offset, n: length)))
+  std.encoding.utf8_decode_bytes(payload: std.bytes.octets_bytes(o: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_slice(octets: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_of(asset), at: offset, n: length)))
 }
 
-fn witness_checkable(asset: String, offset: Int, length: Int, excerpt_sha256: Sha256Digest, asset_digest: Sha256Digest) -> Bool {
-  megarac_ui_excerpt_checkable_against_asset(
+fn witness_checkable(asset: String, offset: Int, length: Int, excerpt_sha256: std.content_hash.Sha256Digest, asset_digest: std.content_hash.Sha256Digest) -> Bool {
+  gunbc.machine_intake.mtcollins1_ui_status_asset_observation.megarac_ui_excerpt_checkable_against_asset(
     excerpt_text: witness_excerpt_text(asset: asset, offset: offset, length: length),
-    excerpt_byte_offset: byte_size(count: offset),
-    excerpt_byte_length: byte_size(count: length),
+    excerpt_byte_offset: std.measure.byte_size(count: offset),
+    excerpt_byte_length: std.measure.byte_size(count: length),
     excerpt_sha256: excerpt_sha256,
     asset_text: asset,
     asset_sha256: asset_digest,
@@ -208,51 +100,51 @@ fn witness_checkable(asset: String, offset: Int, length: Int, excerpt_sha256: Sh
 }
 
 fn witness_non_ascii() -> String {
-  utf8_decode_bytes(payload: octets_bytes(o: [195, 169]))
+  std.encoding.utf8_decode_bytes(payload: std.bytes.octets_bytes(o: [195, 169]))
 }
 
-fn witness_ref_at(refs: List<NonEmptyStr>, at: Int) -> String {
+fn witness_ref_at(refs: std.types.List<std.types.NonEmptyStr>, at: Int) -> String {
   match refs |> get(at) {
     null => ""
     reference => reference as String
   }
 }
 
-fn witness_page(path: NonEmptyStr, status: Int, body: String) -> MegaRacUiPageReading {
+fn witness_page(path: std.types.NonEmptyStr, status: Int, body: String) -> gunbc.machine_intake.mtcollins1_ui_status_asset_observation.MegaRacUiPageReading {
   witness_page_transport(path: path, status: status, body: body, transport_ok: true)
 }
 
-fn witness_page_transport(path: NonEmptyStr, status: Int, body: String, transport_ok: Bool) -> MegaRacUiPageReading {
-  MegaRacUiPageReading {
+fn witness_page_transport(path: std.types.NonEmptyStr, status: Int, body: String, transport_ok: Bool) -> gunbc.machine_intake.mtcollins1_ui_status_asset_observation.MegaRacUiPageReading {
+  gunbc.machine_intake.mtcollins1_ui_status_asset_observation.MegaRacUiPageReading {
     path: path,
     http_status: status,
     transport_ok: transport_ok,
-    why: "witness fixture page" as NonEmptyStr,
-    asset_refs: ui_asset_refs_of_page(page_text: body),
-    shape: ui_page_shape_of(body: body),
-    captured_text: CapturedTextNotOwed,
+    why: "witness fixture page" as std.types.NonEmptyStr,
+    asset_refs: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_asset_refs_of_page(page_text: body),
+    shape: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_page_shape_of(body: body),
+    captured_text: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.CapturedTextNotOwed,
     diagnostic_lines: [],
   }
 }
 
 test fn w_the_status_read_and_the_zero_label_in_one_span_produce_an_excerpt() -> Bool {
   match witness_found(head: "/*", gap: 0) {
-    ExcerptFound {
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ExcerptFound {
       asset_path: path, served_release: served, read_release: read,
       asset_sha256: _, excerpt_sha256: _, excerpt_byte_offset: offset, excerpt_byte_length: _,
       excerpt_text: text, label_text: label, feeding_site_offset: feeding, zero_key_offset: _,
-    } => label == "Ejected" && path == witness_asset_path() && served == witness_release() && read == witness_release() && text == witness_expected_mapping && byte_size_count(b: feeding) < byte_size_count(b: offset)
-    ExcerptRefused { cause: cause } => false
+    } => label == "Ejected" && path == witness_asset_path() && served == witness_release() && read == witness_release() && text == witness_expected_mapping && std.measure.byte_size_count(b: feeding) < std.measure.byte_size_count(b: offset)
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ExcerptRefused { cause: cause } => false
   }
 }
 
 test fn w_the_same_mapping_past_the_window_is_not_a_branch() -> Bool {
-  match witness_found(head: "/*", gap: byte_size_count(b: megarac_ui_status_branch_window_octets) + 64) {
-    ExcerptRefused { cause: cause } => match cause {
-      StatusLabelTableNamesNoZero { feeding_site_offset: offset } => byte_size_count(b: offset) > 0
+  match witness_found(head: "/*", gap: std.measure.byte_size_count(b: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.megarac_ui_status_branch_window_octets) + 64) {
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ExcerptRefused { cause: cause } => match cause {
+      gunbc.machine_intake.mtcollins1_ui_status_asset_observation.StatusLabelTableNamesNoZero { feeding_site_offset: offset } => std.measure.byte_size_count(b: offset) > 0
       another_cause => false
     }
-    ExcerptFound {
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ExcerptFound {
       asset_path: _, served_release: _, read_release: _, asset_sha256: _,
       excerpt_sha256: _, excerpt_byte_offset: _, excerpt_byte_length: _, excerpt_text: _,
       label_text: _, feeding_site_offset: _, zero_key_offset: _,
@@ -262,11 +154,11 @@ test fn w_the_same_mapping_past_the_window_is_not_a_branch() -> Bool {
 
 test fn w_an_asset_that_never_reads_the_rows_status_has_nothing_to_quote() -> Bool {
   match witness_extract("function r(e)\{return e.media_type===1?0:\"Ejected\":1:\"Inserted\"\}") {
-    ExcerptRefused { cause: cause } => match cause {
-      StatusBranchNotForMediaRows { property_name_present: present } => !present
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ExcerptRefused { cause: cause } => match cause {
+      gunbc.machine_intake.mtcollins1_ui_status_asset_observation.StatusBranchNotForMediaRows { property_name_present: present } => !present
       another_cause => false
     }
-    ExcerptFound {
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ExcerptFound {
       asset_path: _, served_release: _, read_release: _, asset_sha256: _,
       excerpt_sha256: _, excerpt_byte_offset: _, excerpt_byte_length: _, excerpt_text: _,
       label_text: _, feeding_site_offset: _, zero_key_offset: _,
@@ -276,11 +168,11 @@ test fn w_an_asset_that_never_reads_the_rows_status_has_nothing_to_quote() -> Bo
 
 test fn w_a_marker_outside_the_window_is_not_the_row_renderer() -> Bool {
   match witness_extract("e.media_type===1&&function(r)\{return r.redirection_status===0?0:\"Ejected\":1:\"Inserted\"\}") {
-    ExcerptRefused { cause: cause } => match cause {
-      CdRowMarkerAbsent { context_start: start, context_length: length } => byte_size_count(b: length) > 0
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ExcerptRefused { cause: cause } => match cause {
+      gunbc.machine_intake.mtcollins1_ui_status_asset_observation.CdRowMarkerAbsent { context_start: start, context_length: length } => std.measure.byte_size_count(b: length) > 0
       another_cause => false
     }
-    ExcerptFound {
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ExcerptFound {
       asset_path: _, served_release: _, read_release: _, asset_sha256: _,
       excerpt_sha256: _, excerpt_byte_offset: _, excerpt_byte_length: _, excerpt_text: _,
       label_text: _, feeding_site_offset: _, zero_key_offset: _,
@@ -290,11 +182,11 @@ test fn w_a_marker_outside_the_window_is_not_the_row_renderer() -> Bool {
 
 test fn w_a_zero_entry_without_a_quoted_label_refuses() -> Bool {
   match witness_extract("function r(e)\{return e.redirection_status===0&&e.media_type===1?0:status_label[1]:1:\"Inserted\"\}") {
-    ExcerptRefused { cause: cause } => match cause {
-      StatusZeroValueIsNotALabel { zero_key_offset: offset } => byte_size_count(b: offset) > 0
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ExcerptRefused { cause: cause } => match cause {
+      gunbc.machine_intake.mtcollins1_ui_status_asset_observation.StatusZeroValueIsNotALabel { zero_key_offset: offset } => std.measure.byte_size_count(b: offset) > 0
       another_cause => false
     }
-    ExcerptFound {
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ExcerptFound {
       asset_path: _, served_release: _, read_release: _, asset_sha256: _,
       excerpt_sha256: _, excerpt_byte_offset: _, excerpt_byte_length: _, excerpt_text: _,
       label_text: _, feeding_site_offset: _, zero_key_offset: _,
@@ -304,12 +196,12 @@ test fn w_a_zero_entry_without_a_quoted_label_refuses() -> Bool {
 
 test fn w_a_key_ten_written_first_does_not_become_the_words_for_zero() -> Bool {
   match witness_extract("function r(e)\{return e.redirection_status===0&&e.media_type===1?10:\"Stopped - Device Ejected\":0:\"Not Mounted\":1:\"Inserted\"\}") {
-    ExcerptFound {
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ExcerptFound {
       asset_path: _, served_release: _, read_release: _, asset_sha256: _,
       excerpt_sha256: _, excerpt_byte_offset: _, excerpt_byte_length: _, excerpt_text: _,
       label_text: label, feeding_site_offset: _, zero_key_offset: _,
     } => label == "Not Mounted"
-    ExcerptRefused { cause: cause } => false
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ExcerptRefused { cause: cause } => false
   }
 }
 
@@ -317,10 +209,10 @@ test fn w_a_status_table_that_never_names_a_media_row_is_refused() -> Bool {
   match witness_extract(
     "function r(e)\{return e.redirection_status===0&&e.vusb_cd===1?0:\"Stopped - Device Ejected\":1:\"Inserted\"\}"
   ) {
-    ExcerptRefused { cause: CdRowMarkerAbsent { context_start: start, context_length: length } } =>
-      byte_size_count(b: start) >= 0 && byte_size_count(b: length) > 0
-    ExcerptRefused { cause: another_cause } => false
-    ExcerptFound {
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ExcerptRefused { cause: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.CdRowMarkerAbsent { context_start: start, context_length: length } } =>
+      std.measure.byte_size_count(b: start) >= 0 && std.measure.byte_size_count(b: length) > 0
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ExcerptRefused { cause: another_cause } => false
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ExcerptFound {
       asset_path: _, served_release: _, read_release: _, asset_sha256: _,
       excerpt_sha256: _, excerpt_byte_offset: _, excerpt_byte_length: _, excerpt_text: _,
       label_text: _, feeding_site_offset: _, zero_key_offset: _,
@@ -332,8 +224,8 @@ test fn w_the_same_status_table_on_media_rows_admits() -> Bool {
   match witness_extract(
     "function r(e)\{return e.redirection_status===0&&e.media_type===1?0:\"Stopped - Device Ejected\":1:\"Inserted\"\}"
   ) {
-    ExcerptRefused { cause: cause } => false
-    ExcerptFound {
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ExcerptRefused { cause: cause } => false
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ExcerptFound {
       asset_path: _, served_release: _, read_release: _, asset_sha256: _,
       excerpt_sha256: _, excerpt_byte_offset: _, excerpt_byte_length: _, excerpt_text: _,
       label_text: label, feeding_site_offset: _, zero_key_offset: _,
@@ -343,9 +235,9 @@ test fn w_the_same_status_table_on_media_rows_admits() -> Bool {
 
 test fn w_a_table_whose_only_zero_shaped_key_is_ten_names_no_zero() -> Bool {
   match witness_extract("function r(e)\{return e.redirection_status===0&&e.media_type===1?10:\"Stopped - Device Ejected\":20:\"Inserted\"\}") {
-    ExcerptRefused { cause: StatusLabelTableNamesNoZero { feeding_site_offset: offset } } => byte_size_count(b: offset) > 0
-    ExcerptRefused { cause: another_cause } => false
-    ExcerptFound {
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ExcerptRefused { cause: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.StatusLabelTableNamesNoZero { feeding_site_offset: offset } } => std.measure.byte_size_count(b: offset) > 0
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ExcerptRefused { cause: another_cause } => false
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ExcerptFound {
       asset_path: _, served_release: _, read_release: _, asset_sha256: _,
       excerpt_sha256: _, excerpt_byte_offset: _, excerpt_byte_length: _, excerpt_text: _,
       label_text: _, feeding_site_offset: _, zero_key_offset: _,
@@ -355,9 +247,9 @@ test fn w_a_table_whose_only_zero_shaped_key_is_ten_names_no_zero() -> Bool {
 
 test fn w_an_identifier_ending_in_zero_is_not_the_zero_key() -> Bool {
   match witness_extract("function r(e)\{return e.redirection_status===0&&e.media_type===1?status0:\"Stopped - Device Ejected\":1:\"Inserted\"\}") {
-    ExcerptRefused { cause: StatusLabelTableNamesNoZero { feeding_site_offset: offset } } => byte_size_count(b: offset) > 0
-    ExcerptRefused { cause: another_cause } => false
-    ExcerptFound {
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ExcerptRefused { cause: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.StatusLabelTableNamesNoZero { feeding_site_offset: offset } } => std.measure.byte_size_count(b: offset) > 0
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ExcerptRefused { cause: another_cause } => false
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ExcerptFound {
       asset_path: _, served_release: _, read_release: _, asset_sha256: _,
       excerpt_sha256: _, excerpt_byte_offset: _, excerpt_byte_length: _, excerpt_text: _,
       label_text: _, feeding_site_offset: _, zero_key_offset: _,
@@ -368,10 +260,10 @@ test fn w_an_identifier_ending_in_zero_is_not_the_zero_key() -> Bool {
 test fn w_the_excerpt_is_checkable_against_the_asset_it_came_from() -> Bool {
   let asset = witness_asset(head: "/*!AMI*/", gap: 3)
   match witness_fields(witness_extract(asset)) {
-    Absent => false
-    Present { value: record } => match witness_digest(text: asset) {
-      Absent => false
-      Present { value: asset_digest } => witness_checkable(
+    std.optional.Absent => false
+    std.optional.Present { value: record } => match witness_digest(text: asset) {
+      std.optional.Absent => false
+      std.optional.Present { value: asset_digest } => witness_checkable(
         asset: asset,
         offset: record.offset,
         length: record.length,
@@ -385,10 +277,10 @@ test fn w_the_excerpt_is_checkable_against_the_asset_it_came_from() -> Bool {
 test fn w_the_excerpt_is_not_checkable_when_the_offset_moves_by_one() -> Bool {
   let asset = witness_asset(head: "/*!AMI*/", gap: 3)
   match witness_fields(witness_extract(asset)) {
-    Absent => false
-    Present { value: record } => match witness_digest(text: asset) {
-      Absent => false
-      Present { value: asset_digest } => !witness_checkable(
+    std.optional.Absent => false
+    std.optional.Present { value: record } => match witness_digest(text: asset) {
+      std.optional.Absent => false
+      std.optional.Present { value: asset_digest } => !witness_checkable(
         asset: asset,
         offset: record.offset + 1,
         length: record.length,
@@ -402,10 +294,10 @@ test fn w_the_excerpt_is_not_checkable_when_the_offset_moves_by_one() -> Bool {
 test fn w_the_excerpt_is_not_checkable_when_the_length_is_short_by_one() -> Bool {
   let asset = witness_asset(head: "/*!AMI*/", gap: 3)
   match witness_fields(witness_extract(asset)) {
-    Absent => false
-    Present { value: record } => match witness_digest(text: asset) {
-      Absent => false
-      Present { value: asset_digest } => record.length > 1 && !witness_checkable(
+    std.optional.Absent => false
+    std.optional.Present { value: record } => match witness_digest(text: asset) {
+      std.optional.Absent => false
+      std.optional.Present { value: asset_digest } => record.length > 1 && !witness_checkable(
         asset: asset,
         offset: record.offset,
         length: record.length - 1,
@@ -420,10 +312,10 @@ test fn w_an_excerpt_from_one_asset_is_not_checkable_against_another() -> Bool {
   let asset = witness_asset(head: "/*!AMI*/", gap: 3)
   let other = witness_asset(head: "/*!OTHER*/", gap: 3)
   match witness_fields(witness_extract(asset)) {
-    Absent => false
-    Present { value: record } => match witness_digest(text: other) {
-      Absent => false
-      Present { value: other_digest } => record.asset_hex != other_digest.hex as String && !witness_checkable(
+    std.optional.Absent => false
+    std.optional.Present { value: record } => match witness_digest(text: other) {
+      std.optional.Absent => false
+      std.optional.Present { value: other_digest } => record.asset_hex != other_digest.hex as String && !witness_checkable(
         asset: asset,
         offset: record.offset,
         length: record.length,
@@ -437,22 +329,22 @@ test fn w_an_excerpt_from_one_asset_is_not_checkable_against_another() -> Bool {
 test fn w_the_offsets_are_octet_positions_and_not_character_indices() -> Bool {
   let asset = witness_asset(head: "/*éé*/", gap: 2)
   match witness_fields(witness_extract(asset)) {
-    Absent => false
-    Present { value: record } => count(ui_octets_of(witness_excerpt_text(asset: asset, offset: record.offset, length: record.length))) == record.length && record.offset >= count(ui_octets_of("/*éé*/"))
+    std.optional.Absent => false
+    std.optional.Present { value: record } => count(gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_of(witness_excerpt_text(asset: asset, offset: record.offset, length: record.length))) == record.length && record.offset >= count(gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_of("/*éé*/"))
   }
 }
 
 test fn w_a_label_from_another_release_is_not_this_rows_label() -> Bool {
-  match megarac_ui_status_excerpt_of_asset(
+  match gunbc.machine_intake.mtcollins1_ui_status_asset_observation.megarac_ui_status_excerpt_of_asset(
     asset_text: witness_asset(head: "", gap: 0),
     asset_path: witness_asset_path(),
-    served_release: "0.32" as NonEmptyStr,
+    served_release: "0.32" as std.types.NonEmptyStr,
     read_release: witness_release(),
     http_status: 200,
     transport_ok: true,
   ) {
-    ExcerptRefused { cause: cause } => true
-    ExcerptFound {
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ExcerptRefused { cause: cause } => true
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ExcerptFound {
       asset_path: _, served_release: _, read_release: _, asset_sha256: _,
       excerpt_sha256: _, excerpt_byte_offset: _, excerpt_byte_length: _, excerpt_text: _,
       label_text: _, feeding_site_offset: _, zero_key_offset: _,
@@ -461,7 +353,7 @@ test fn w_a_label_from_another_release_is_not_this_rows_label() -> Bool {
 }
 
 test fn w_a_non_200_asset_refuses_before_any_label_is_read() -> Bool {
-  match megarac_ui_status_excerpt_of_asset(
+  match gunbc.machine_intake.mtcollins1_ui_status_asset_observation.megarac_ui_status_excerpt_of_asset(
     asset_text: witness_asset(head: "", gap: 0),
     asset_path: witness_asset_path(),
     served_release: witness_release(),
@@ -469,11 +361,11 @@ test fn w_a_non_200_asset_refuses_before_any_label_is_read() -> Bool {
     http_status: 401,
     transport_ok: true,
   ) {
-    ExcerptRefused { cause: cause } => match cause {
-      AssetHttpNotOkay { http_status: status } => status == 401
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ExcerptRefused { cause: cause } => match cause {
+      gunbc.machine_intake.mtcollins1_ui_status_asset_observation.AssetHttpNotOkay { http_status: status } => status == 401
       another_cause => false
     }
-    ExcerptFound {
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ExcerptFound {
       asset_path: _, served_release: _, read_release: _, asset_sha256: _,
       excerpt_sha256: _, excerpt_byte_offset: _, excerpt_byte_length: _, excerpt_text: _,
       label_text: _, feeding_site_offset: _, zero_key_offset: _,
@@ -494,11 +386,11 @@ fn witness_asset_with_non_ascii_label() -> String {
 
 test fn w_a_non_ascii_octet_in_the_window_refuses_the_excerpt() -> Bool {
   match witness_extract(witness_asset_with_non_ascii_label()) {
-    ExcerptRefused { cause: cause } => match cause {
-      ExcerptCarriesNonAsciiOctet { window_start: start } => byte_size_count(b: start) >= 0
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ExcerptRefused { cause: cause } => match cause {
+      gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ExcerptCarriesNonAsciiOctet { window_start: start } => std.measure.byte_size_count(b: start) >= 0
       another_cause => false
     }
-    ExcerptFound {
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ExcerptFound {
       asset_path: _, served_release: _, read_release: _, asset_sha256: _,
       excerpt_sha256: _, excerpt_byte_offset: _, excerpt_byte_length: _, excerpt_text: _,
       label_text: _, feeding_site_offset: _, zero_key_offset: _,
@@ -508,12 +400,12 @@ test fn w_a_non_ascii_octet_in_the_window_refuses_the_excerpt() -> Bool {
 
 test fn w_the_page_names_its_scripts_and_only_its_scripts() -> Bool {
   let page = "<html><head><script src=\"/ui/source.min.js\"></script><link href=\"/ui/style.css\"><div data-src=\"/ui/planted.js\"></div>"
-  let refs = ui_asset_refs_of_page(page_text: page)
+  let refs = gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_asset_refs_of_page(page_text: page)
   count(refs) == 2 && witness_ref_at(refs: refs, at: 0) == "/ui/source.min.js" && witness_ref_at(refs: refs, at: 1) == "/ui/style.css"
 }
 
 fn witness_single_ref(page: String) -> String {
-  let refs = ui_asset_refs_of_page(page_text: page)
+  let refs = gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_asset_refs_of_page(page_text: page)
   if count(refs) == 1 { witness_ref_at(refs: refs, at: 0) } else { "" }
 }
 
@@ -540,8 +432,8 @@ test fn w_a_newline_or_tab_before_the_attribute_is_read() -> Bool {
 }
 
 test fn w_a_longer_attribute_name_and_an_unterminated_quote_are_not_references() -> Bool {
-  count(ui_asset_refs_of_page(page_text: "<div data-src='/ui/planted.js'></div><i xsrc=/ui/x.js>")) == 0 &&
-    count(ui_asset_refs_of_page(page_text: "<script src=\"/ui/cut.js")) == 0
+  count(gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_asset_refs_of_page(page_text: "<div data-src='/ui/planted.js'></div><i xsrc=/ui/x.js>")) == 0 &&
+    count(gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_asset_refs_of_page(page_text: "<script src=\"/ui/cut.js")) == 0
 }
 
 fn witness_shape_page() -> String {
@@ -549,151 +441,151 @@ fn witness_shape_page() -> String {
 }
 
 test fn w_the_page_shape_counts_what_distinguishes_a_stub_from_a_loader_page() -> Bool {
-  let shape = ui_page_shape_of(body: witness_shape_page())
+  let shape = gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_page_shape_of(body: witness_shape_page())
   shape.script_tags == 2 && shape.ref_single_quoted == 1 && shape.ref_double_quoted == 0 &&
     shape.refresh_markers == 1 && shape.forms == 1 && shape.password_markers == 1 &&
     shape.module_markers == 1 && shape.data_main_markers == 1 && shape.frames == 1 && shape.noscript_tags == 1
 }
 
 test fn w_the_page_shape_line_carries_counts_and_a_digest_and_none_of_the_body() -> Bool {
-  let line = ui_page_shape_line(reading: witness_page_transport(
-    path: "/" as NonEmptyStr, status: 200, body: witness_shape_page(), transport_ok: true,
+  let line = gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_page_shape_line(reading: witness_page_transport(
+    path: "/" as std.types.NonEmptyStr, status: 200, body: witness_shape_page(), transport_ok: true,
   )) as String
-  string_contains(s: line, pattern: concat(" body_sha256=", sha256_hex_of_text(text: witness_shape_page()))) &&
-    string_contains(s: line, pattern: " script_tags=2 ") &&
-    string_contains(s: line, pattern: " ref_sq=1 ") &&
-    !string_contains(s: line, pattern: "sess_tok_Zq81") &&
-    !string_contains(s: line, pattern: "/ui/r.js") &&
-    !string_contains(s: line, pattern: "<")
+  std.algebra.string_contains(s: line, pattern: concat(" body_sha256=", std.content_hash.sha256_hex_of_text(text: witness_shape_page()))) &&
+    std.algebra.string_contains(s: line, pattern: " script_tags=2 ") &&
+    std.algebra.string_contains(s: line, pattern: " ref_sq=1 ") &&
+    !std.algebra.string_contains(s: line, pattern: "sess_tok_Zq81") &&
+    !std.algebra.string_contains(s: line, pattern: "/ui/r.js") &&
+    !std.algebra.string_contains(s: line, pattern: "<")
 }
 
-fn witness_conclusion_is_scripts_without_reference(conclusion: MegaRacUiNoReferenceConclusion) -> Bool {
+fn witness_conclusion_is_scripts_without_reference(conclusion: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.MegaRacUiNoReferenceConclusion) -> Bool {
   match conclusion {
-    ScriptTagsWithoutDerivedReference => true
-    NoPageNamingAScript => false
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ScriptTagsWithoutDerivedReference => true
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.NoPageNamingAScript => false
   }
 }
 
 test fn w_script_tags_without_a_derived_reference_are_not_called_an_empty_page() -> Bool {
   let loader = witness_page_transport(
-    path: "/" as NonEmptyStr, status: 200, body: "<script>boot()</script>", transport_ok: true,
+    path: "/" as std.types.NonEmptyStr, status: 200, body: "<script>boot()</script>", transport_ok: true,
   )
   let plain = witness_page_transport(
-    path: "/" as NonEmptyStr, status: 200, body: "<html>login</html>", transport_ok: true,
+    path: "/" as std.types.NonEmptyStr, status: 200, body: "<html>login</html>", transport_ok: true,
   )
-  witness_conclusion_is_scripts_without_reference(conclusion: ui_no_reference_conclusion(pages: [loader])) &&
-    !witness_conclusion_is_scripts_without_reference(conclusion: ui_no_reference_conclusion(pages: [plain]))
+  witness_conclusion_is_scripts_without_reference(conclusion: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_no_reference_conclusion(pages: [loader])) &&
+    !witness_conclusion_is_scripts_without_reference(conclusion: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_no_reference_conclusion(pages: [plain]))
 }
 
 test fn w_an_invented_path_is_refused_although_it_looks_ordinary() -> Bool {
-  match ui_asset_path_admission(path: "/ui/source.min.js", derived: ["/ui/other.js" as NonEmptyStr]) {
-    RefusedUiAssetPath { path: path, cause: cause } => match cause {
-      AssetPathNotFromTheCommittedPage { path: named } => named == "/ui/source.min.js" && path == named
+  match gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_asset_path_admission(path: "/ui/source.min.js", derived: ["/ui/other.js" as std.types.NonEmptyStr]) {
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.RefusedUiAssetPath { path: path, cause: cause } => match cause {
+      gunbc.machine_intake.mtcollins1_ui_status_asset_observation.AssetPathNotFromTheCommittedPage { path: named } => named == "/ui/source.min.js" && path == named
       another_cause => false
     }
-    AdmittedUiAssetPath { path: path } => false
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.AdmittedUiAssetPath { path: path } => false
   }
 }
 
 test fn w_a_path_the_page_did_name_is_admitted() -> Bool {
-  match ui_asset_path_admission(path: "/ui/source.min.js", derived: ["/ui/source.min.js" as NonEmptyStr]) {
-    AdmittedUiAssetPath { path: path } => path == witness_asset_path()
-    RefusedUiAssetPath { path: path, cause: cause } => false
+  match gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_asset_path_admission(path: "/ui/source.min.js", derived: ["/ui/source.min.js" as std.types.NonEmptyStr]) {
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.AdmittedUiAssetPath { path: path } => path == witness_asset_path()
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.RefusedUiAssetPath { path: path, cause: cause } => false
   }
 }
 
 test fn w_a_path_that_walks_out_of_the_web_root_is_refused_before_it_is_fetched() -> Bool {
-  match ui_asset_path_admission(path: "/ui/../../etc/shadow.js", derived: ["/ui/../../etc/shadow.js" as NonEmptyStr]) {
-    RefusedUiAssetPath { path: path, cause: cause } => match cause {
-      AssetPathCarriesParentTraversal { path: named } => named == path
+  match gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_asset_path_admission(path: "/ui/../../etc/shadow.js", derived: ["/ui/../../etc/shadow.js" as std.types.NonEmptyStr]) {
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.RefusedUiAssetPath { path: path, cause: cause } => match cause {
+      gunbc.machine_intake.mtcollins1_ui_status_asset_observation.AssetPathCarriesParentTraversal { path: named } => named == path
       another_cause => false
     }
-    AdmittedUiAssetPath { path: path } => false
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.AdmittedUiAssetPath { path: path } => false
   }
 }
 
 test fn w_a_path_naming_another_origin_is_refused() -> Bool {
-  match ui_asset_path_admission(path: "//attacker.example/x.js", derived: ["//attacker.example/x.js" as NonEmptyStr]) {
-    RefusedUiAssetPath { path: path, cause: cause } => match cause {
-      AssetPathCarriesSchemeOrAuthority { path: named } => named == path
+  match gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_asset_path_admission(path: "//attacker.example/x.js", derived: ["//attacker.example/x.js" as std.types.NonEmptyStr]) {
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.RefusedUiAssetPath { path: path, cause: cause } => match cause {
+      gunbc.machine_intake.mtcollins1_ui_status_asset_observation.AssetPathCarriesSchemeOrAuthority { path: named } => named == path
       another_cause => false
     }
-    AdmittedUiAssetPath { path: path } => false
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.AdmittedUiAssetPath { path: path } => false
   }
 }
 
 test fn w_a_path_with_a_query_is_refused() -> Bool {
-  match ui_asset_path_admission(path: "/ui/source.min.js?v=2", derived: ["/ui/source.min.js?v=2" as NonEmptyStr]) {
-    RefusedUiAssetPath { path: path, cause: cause } => match cause {
-      AssetPathCarriesQueryOrFragment { path: named } => named == path
+  match gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_asset_path_admission(path: "/ui/source.min.js?v=2", derived: ["/ui/source.min.js?v=2" as std.types.NonEmptyStr]) {
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.RefusedUiAssetPath { path: path, cause: cause } => match cause {
+      gunbc.machine_intake.mtcollins1_ui_status_asset_observation.AssetPathCarriesQueryOrFragment { path: named } => named == path
       another_cause => false
     }
-    AdmittedUiAssetPath { path: path } => false
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.AdmittedUiAssetPath { path: path } => false
   }
 }
 
 test fn w_a_stylesheet_the_page_named_is_still_not_fetched() -> Bool {
-  match ui_asset_path_admission(path: "/ui/style.css", derived: ["/ui/style.css" as NonEmptyStr]) {
-    RefusedUiAssetPath { path: path, cause: cause } => match cause {
-      AssetPathIsNotJavaScript { path: named } => named == path
+  match gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_asset_path_admission(path: "/ui/style.css", derived: ["/ui/style.css" as std.types.NonEmptyStr]) {
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.RefusedUiAssetPath { path: path, cause: cause } => match cause {
+      gunbc.machine_intake.mtcollins1_ui_status_asset_observation.AssetPathIsNotJavaScript { path: named } => named == path
       another_cause => false
     }
-    AdmittedUiAssetPath { path: path } => false
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.AdmittedUiAssetPath { path: path } => false
   }
 }
 
 test fn w_a_path_that_is_not_under_the_web_root_is_refused() -> Bool {
-  match ui_asset_path_admission(path: "ui/source.min.js", derived: ["ui/source.min.js" as NonEmptyStr]) {
-    RefusedUiAssetPath { path: path, cause: cause } => match cause {
-      AssetPathDoesNotStartAtWebRoot { path: named } => named == path
+  match gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_asset_path_admission(path: "ui/source.min.js", derived: ["ui/source.min.js" as std.types.NonEmptyStr]) {
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.RefusedUiAssetPath { path: path, cause: cause } => match cause {
+      gunbc.machine_intake.mtcollins1_ui_status_asset_observation.AssetPathDoesNotStartAtWebRoot { path: named } => named == path
       another_cause => false
     }
-    AdmittedUiAssetPath { path: path } => false
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.AdmittedUiAssetPath { path: path } => false
   }
 }
 
 test fn w_a_200_that_names_no_script_is_not_the_table_page() -> Bool {
   let readings = [
-    witness_page(path: "/" as NonEmptyStr, status: 200, body: "<html><head><title>SP-X</title></head></html>"),
-    witness_page(path: "/index.html" as NonEmptyStr, status: 200, body: "<script src=\"/ui/source.min.js\"></script>"),
+    witness_page(path: "/" as std.types.NonEmptyStr, status: 200, body: "<html><head><title>SP-X</title></head></html>"),
+    witness_page(path: "/index.html" as std.types.NonEmptyStr, status: 200, body: "<script src=\"/ui/source.min.js\"></script>"),
   ]
-  match ui_first_page_reading(readings: readings, at: 0) {
-    Present { value: page } => page.path == "/index.html" as NonEmptyStr
-    Absent => false
+  match gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_first_page_reading(readings: readings, at: 0) {
+    std.optional.Present { value: page } => page.path == "/index.html" as std.types.NonEmptyStr
+    std.optional.Absent => false
   }
 }
 
 test fn w_a_404_candidate_is_kept_as_a_404_and_the_ladder_moves_on() -> Bool {
   let readings = [
-    witness_page(path: "/" as NonEmptyStr, status: 404, body: "not found"),
-    witness_page(path: "/index.html" as NonEmptyStr, status: 200, body: "<script src=\"/ui/source.min.js\"></script>"),
+    witness_page(path: "/" as std.types.NonEmptyStr, status: 404, body: "not found"),
+    witness_page(path: "/index.html" as std.types.NonEmptyStr, status: 200, body: "<script src=\"/ui/source.min.js\"></script>"),
   ]
   match readings |> get(0) {
     null => false
-    first => count(readings) == 2 && first.http_status == 404 && match ui_first_page_reading(readings: readings, at: 0) {
-      Present { value: page } => page.path == "/index.html" as NonEmptyStr
-      Absent => false
+    first => count(readings) == 2 && first.http_status == 404 && match gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_first_page_reading(readings: readings, at: 0) {
+      std.optional.Present { value: page } => page.path == "/index.html" as std.types.NonEmptyStr
+      std.optional.Absent => false
     }
   }
 }
 
 test fn w_no_response_at_all_is_recorded_as_no_response() -> Bool {
-  let http = ui_http_of(get_body: "curl: (7) failed to connect\n000", get_succeeded: false)
+  let http = gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_http_of(get_body: "curl: (7) failed to connect\n000", get_succeeded: false)
   http.http_status == 0 && !http.transport_ok
 }
 
 test fn w_the_status_is_read_from_the_last_line_and_not_the_last_three_characters() -> Bool {
-  let http = ui_http_of(get_body: "var t=\"0004\";\n404", get_succeeded: false)
+  let http = gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_http_of(get_body: "var t=\"0004\";\n404", get_succeeded: false)
   http.http_status == 404 && http.body == "var t=\"0004\";"
 }
 
 test fn w_a_bare_mention_of_the_property_is_not_an_access() -> Bool {
   match witness_extract("function r(e)\{var t=\"redirection_status\";return e.media_type===1?0:\"Ejected\":1\}") {
-    ExcerptRefused { cause: cause } => match cause {
-      StatusBranchNotForMediaRows { property_name_present: present } => present
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ExcerptRefused { cause: cause } => match cause {
+      gunbc.machine_intake.mtcollins1_ui_status_asset_observation.StatusBranchNotForMediaRows { property_name_present: present } => present
       another_cause => false
     }
-    ExcerptFound {
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ExcerptFound {
       asset_path: _, served_release: _, read_release: _, asset_sha256: _,
       excerpt_sha256: _, excerpt_byte_offset: _, excerpt_byte_length: _, excerpt_text: _,
       label_text: _, feeding_site_offset: _, zero_key_offset: _,
@@ -702,90 +594,90 @@ test fn w_a_bare_mention_of_the_property_is_not_an_access() -> Bool {
 }
 
 test fn w_a_refused_path_claims_nothing_about_the_asset_it_never_fetched() -> Bool {
-  match megarac_ui_refusal_text(cause: AssetNotFetchedPathRefused) {
-    text => ui_string_ends_with(text, "about its contents; no excerpt committed")
+  match gunbc.machine_intake.mtcollins1_ui_status_asset_observation.megarac_ui_refusal_text(cause: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.AssetNotFetchedPathRefused) {
+    text => gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_string_ends_with(text, "about its contents; no excerpt committed")
   }
 }
 
 test fn w_a_gate_refusal_still_names_its_gate_and_its_reason() -> Bool {
-  let text = ui_refusal_receipt_text(stage: "credential" as NonEmptyStr, reason: "no credential materialized")
-  let hay = ui_octets_of(text as NonEmptyStr)
-  (match ui_octets_index_of(hay, ui_octets_of("refused_at=credential" as NonEmptyStr)) { Present { value: _ } => true Absent => false }) &&
-    (match ui_octets_index_of(hay, ui_octets_of("reason=no credential materialized" as NonEmptyStr)) { Present { value: _ } => true Absent => false }) &&
-    ui_string_ends_with(text, "cited as the controller's mapping")
+  let text = gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_refusal_receipt_text(stage: "credential" as std.types.NonEmptyStr, reason: "no credential materialized")
+  let hay = gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_of(text as std.types.NonEmptyStr)
+  (match gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_index_of(hay, gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_of("refused_at=credential" as std.types.NonEmptyStr)) { std.optional.Present { value: _ } => true std.optional.Absent => false }) &&
+    (match gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_index_of(hay, gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_of("reason=no credential materialized" as std.types.NonEmptyStr)) { std.optional.Present { value: _ } => true std.optional.Absent => false }) &&
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_string_ends_with(text, "cited as the controller's mapping")
 }
 
 test fn w_a_refusal_for_one_gate_does_not_borrow_another_gate_s_stage() -> Bool {
-  let hay = ui_octets_of(ui_refusal_receipt_text(stage: "release" as NonEmptyStr, reason: "no committed release") as NonEmptyStr)
-  (match ui_octets_index_of(hay, ui_octets_of("refused_at=credential" as NonEmptyStr)) { Present { value: _ } => false Absent => true })
+  let hay = gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_of(gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_refusal_receipt_text(stage: "release" as std.types.NonEmptyStr, reason: "no committed release") as std.types.NonEmptyStr)
+  (match gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_index_of(hay, gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_of("refused_at=credential" as std.types.NonEmptyStr)) { std.optional.Present { value: _ } => false std.optional.Absent => true })
 }
 
 test fn w_a_page_body_carrying_a_cookie_and_token_leaves_nothing_of_them_in_the_receipt() -> Bool {
   let get_body = concat(
     "<html><head><script src=\"/js/redirection_status.js\"></script></head>",
     "<body data-cookie=\"SESSIONJARSENTINELdd8f\" data-xsrf=\"XSRFTOKENSENTINEL71ab\">ready</body></html>\n200")
-  let http = ui_http_of(get_body: get_body, get_succeeded: true)
-  let reading = ui_page_reading_of(candidate: mtcollins1_ui_page_web_root, response: http, session_values: [ui_octets_of("witness-session-value")])
-  let outcome = MegaRacUiRunOutcome {
-    lines: [ui_page_line(reading)],
+  let http = gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_http_of(get_body: get_body, get_succeeded: true)
+  let reading = gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_page_reading_of(candidate: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.mtcollins1_ui_page_web_root, response: http, session_values: [gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_of("witness-session-value")])
+  let outcome = gunbc.machine_intake.mtcollins1_ui_status_asset_observation.MegaRacUiRunOutcome {
+    lines: [gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_page_line(reading)],
     attempts: [],
     session_closed: true,
   }
-  let receipt = ui_receipt_text(outcome: outcome, credential_env: "mtcollins1_fan_password_file" as NonEmptyStr)
+  let receipt = gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_receipt_text(outcome: outcome, credential_env: "mtcollins1_fan_password_file" as std.types.NonEmptyStr)
   http.http_status == 200 &&
     count(reading.asset_refs) == 1 &&
-    !string_contains(s: receipt, pattern: "SESSIONJARSENTINEL") &&
-    !string_contains(s: receipt, pattern: "XSRFTOKENSENTINEL") &&
-    !string_contains(s: receipt, pattern: "data-cookie") &&
-    !string_contains(s: receipt, pattern: "data-xsrf") &&
-    !string_contains(s: receipt, pattern: "/js/redirection_status.js") &&
-    string_contains(s: receipt, pattern: "mtcollins1_fan_password_file") &&
-    string_contains(s: receipt, pattern: "refs=1")
+    !std.algebra.string_contains(s: receipt, pattern: "SESSIONJARSENTINEL") &&
+    !std.algebra.string_contains(s: receipt, pattern: "XSRFTOKENSENTINEL") &&
+    !std.algebra.string_contains(s: receipt, pattern: "data-cookie") &&
+    !std.algebra.string_contains(s: receipt, pattern: "data-xsrf") &&
+    !std.algebra.string_contains(s: receipt, pattern: "/js/redirection_status.js") &&
+    std.algebra.string_contains(s: receipt, pattern: "mtcollins1_fan_password_file") &&
+    std.algebra.string_contains(s: receipt, pattern: "refs=1")
 }
 
 test fn w_the_printed_window_decodes_back_to_the_fetched_octets() -> Bool {
-  let window = "redirection_status[0]=\"Stopped\",\n16:" as NonEmptyStr
+  let window = "redirection_status[0]=\"Stopped\",\n16:" as std.types.NonEmptyStr
   match witness_window_bytes(text: window) {
-    Absent => false
-    Present { value: window_bytes } =>
-      match sha256_hex_digest(hex: sha256_hex_of_text(text: window)) {
-        Absent => false
-        Present { value: window_digest } => match sha256_hex_digest(hex: sha256_hex_of_text(text: "asset")) {
-          Absent => false
-          Present { value: asset_digest } => {
-            let line = ui_asset_line(attempt: MegaRacUiAssetAttempt {
+    std.optional.Absent => false
+    std.optional.Present { value: window_bytes } =>
+      match std.content_hash.sha256_hex_digest(hex: std.content_hash.sha256_hex_of_text(text: window)) {
+        std.optional.Absent => false
+        std.optional.Present { value: window_digest } => match std.content_hash.sha256_hex_digest(hex: std.content_hash.sha256_hex_of_text(text: "asset")) {
+          std.optional.Absent => false
+          std.optional.Present { value: asset_digest } => {
+            let line = gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_asset_line(attempt: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.MegaRacUiAssetAttempt {
               path: "/ui/source.min.js",
               path_refusal: none,
               http_status: 200,
-              excerpt: ExcerptFound {
+              excerpt: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ExcerptFound {
                 asset_path: witness_asset_path(),
                 served_release: witness_release(),
                 read_release: witness_release(),
                 asset_sha256: asset_digest,
                 excerpt_sha256: window_digest,
-                excerpt_byte_offset: byte_size(count: 34),
-                excerpt_byte_length: byte_size(count: 36),
-                marker_token: megarac_ui_cd_row_marker_token,
-                marker_offset: byte_size(count: 18),
-                marker_gap: byte_size(count: 12),
-                context_start: byte_size(count: 6),
-                context_length: byte_size(count: 40),
+                excerpt_byte_offset: std.measure.byte_size(count: 34),
+                excerpt_byte_length: std.measure.byte_size(count: 36),
+                marker_token: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.megarac_ui_cd_row_marker_token,
+                marker_offset: std.measure.byte_size(count: 18),
+                marker_gap: std.measure.byte_size(count: 12),
+                context_start: std.measure.byte_size(count: 6),
+                context_length: std.measure.byte_size(count: 40),
                 excerpt_text: window,
                 excerpt_octets: window_bytes,
-                label_text: "Stopped" as NonEmptyStr,
-                feeding_site_offset: byte_size(count: 17),
-                zero_key_offset: byte_size(count: 33),
+                label_text: "Stopped" as std.types.NonEmptyStr,
+                feeding_site_offset: std.measure.byte_size(count: 17),
+                zero_key_offset: std.measure.byte_size(count: 33),
               },
             })
-            let marker = ui_octets_of("window_hex=")
-            match ui_octets_index_of(hay: ui_octets_of(line), needle: marker) {
-              Absent => false
-              Present { value: at } => {
+            let marker = gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_of("window_hex=")
+            match gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_index_of(hay: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_of(line), needle: marker) {
+              std.optional.Absent => false
+              std.optional.Present { value: at } => {
                 let start = at + count(marker)
-                let tail = count(ui_octets_of(line)) - start
-                match base16_decode_any(hex: utf8_decode_bytes(payload: octets_bytes(o: ui_octets_slice(octets: ui_octets_of(line), at: start, n: tail)))) {
-                  Absent => false
-                  Present { value: decoded } => qualified_octet_members(q: decoded) == ui_octets_of(window)
+                let tail = count(gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_of(line)) - start
+                match extdeps.numeric.base16.base16_decode_any(hex: std.encoding.utf8_decode_bytes(payload: std.bytes.octets_bytes(o: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_slice(octets: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_of(line), at: start, n: tail)))) {
+                  std.optional.Absent => false
+                  std.optional.Present { value: decoded } => std.integer.qualified_octet_members(q: decoded) == gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_of(window)
                 }
               }
             }
@@ -796,52 +688,52 @@ test fn w_the_printed_window_decodes_back_to_the_fetched_octets() -> Bool {
 }
 
 test fn w_the_decoded_window_rehashes_to_the_digest_on_the_same_line() -> Bool {
-  let window = "redirection_status[0]=\"Stopped\",\n16:" as NonEmptyStr
+  let window = "redirection_status[0]=\"Stopped\",\n16:" as std.types.NonEmptyStr
   match witness_window_bytes(text: window) {
-    Absent => false
-    Present { value: window_bytes } =>
-      match sha256_hex_digest(hex: sha256_hex_of_text(text: window)) {
-        Absent => false
-        Present { value: window_digest } => match sha256_hex_digest(hex: sha256_hex_of_text(text: "asset")) {
-          Absent => false
-          Present { value: asset_digest } => {
-            let line = ui_asset_line(attempt: MegaRacUiAssetAttempt {
+    std.optional.Absent => false
+    std.optional.Present { value: window_bytes } =>
+      match std.content_hash.sha256_hex_digest(hex: std.content_hash.sha256_hex_of_text(text: window)) {
+        std.optional.Absent => false
+        std.optional.Present { value: window_digest } => match std.content_hash.sha256_hex_digest(hex: std.content_hash.sha256_hex_of_text(text: "asset")) {
+          std.optional.Absent => false
+          std.optional.Present { value: asset_digest } => {
+            let line = gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_asset_line(attempt: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.MegaRacUiAssetAttempt {
               path: "/ui/source.min.js",
               path_refusal: none,
               http_status: 200,
-              excerpt: ExcerptFound {
+              excerpt: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ExcerptFound {
                 asset_path: witness_asset_path(),
                 served_release: witness_release(),
                 read_release: witness_release(),
                 asset_sha256: asset_digest,
                 excerpt_sha256: window_digest,
-                excerpt_byte_offset: byte_size(count: 34),
-                excerpt_byte_length: byte_size(count: 36),
-                marker_token: megarac_ui_cd_row_marker_token,
-                marker_offset: byte_size(count: 18),
-                marker_gap: byte_size(count: 12),
-                context_start: byte_size(count: 6),
-                context_length: byte_size(count: 40),
+                excerpt_byte_offset: std.measure.byte_size(count: 34),
+                excerpt_byte_length: std.measure.byte_size(count: 36),
+                marker_token: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.megarac_ui_cd_row_marker_token,
+                marker_offset: std.measure.byte_size(count: 18),
+                marker_gap: std.measure.byte_size(count: 12),
+                context_start: std.measure.byte_size(count: 6),
+                context_length: std.measure.byte_size(count: 40),
                 excerpt_text: window,
                 excerpt_octets: window_bytes,
-                label_text: "Stopped" as NonEmptyStr,
-                feeding_site_offset: byte_size(count: 17),
-                zero_key_offset: byte_size(count: 33),
+                label_text: "Stopped" as std.types.NonEmptyStr,
+                feeding_site_offset: std.measure.byte_size(count: 17),
+                zero_key_offset: std.measure.byte_size(count: 33),
               },
             })
-            let marker = ui_octets_of("window_hex=")
-            match ui_octets_index_of(hay: ui_octets_of(line), needle: marker) {
-              Absent => false
-              Present { value: at } => {
+            let marker = gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_of("window_hex=")
+            match gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_index_of(hay: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_of(line), needle: marker) {
+              std.optional.Absent => false
+              std.optional.Present { value: at } => {
                 let start = at + count(marker)
-                let tail = count(ui_octets_of(line)) - start
-                match base16_decode_any(hex: utf8_decode_bytes(payload: octets_bytes(o: ui_octets_slice(octets: ui_octets_of(line), at: start, n: tail)))) {
-                  Absent => false
-                  Present { value: decoded } => {
-                    let rehashed = sha256_hex_of_text(text: utf8_decode_bytes(payload: octets_bytes(o: qualified_octet_members(q: decoded))))
-                    match ui_octets_index_of(hay: ui_octets_of(line), needle: ui_octets_of(concat("excerpt_sha256=", rehashed))) {
-                      Absent => false
-                      Present { value: _ } => true
+                let tail = count(gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_of(line)) - start
+                match extdeps.numeric.base16.base16_decode_any(hex: std.encoding.utf8_decode_bytes(payload: std.bytes.octets_bytes(o: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_slice(octets: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_of(line), at: start, n: tail)))) {
+                  std.optional.Absent => false
+                  std.optional.Present { value: decoded } => {
+                    let rehashed = std.content_hash.sha256_hex_of_text(text: std.encoding.utf8_decode_bytes(payload: std.bytes.octets_bytes(o: std.integer.qualified_octet_members(q: decoded))))
+                    match gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_index_of(hay: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_of(line), needle: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_of(concat("excerpt_sha256=", rehashed))) {
+                      std.optional.Absent => false
+                      std.optional.Present { value: _ } => true
                     }
                   }
                 }
@@ -854,29 +746,29 @@ test fn w_the_decoded_window_rehashes_to_the_digest_on_the_same_line() -> Bool {
 }
 
 test fn w_a_refused_excerpt_prints_no_window_bytes() -> Bool {
-  match megarac_ui_status_excerpt_of_asset(
+  match gunbc.machine_intake.mtcollins1_ui_status_asset_observation.megarac_ui_status_excerpt_of_asset(
     asset_text: witness_asset(head: "", gap: 0),
     asset_path: witness_asset_path(),
-    served_release: "0.32" as NonEmptyStr,
+    served_release: "0.32" as std.types.NonEmptyStr,
     read_release: witness_release(),
     http_status: 200,
     transport_ok: true,
   ) {
-    ExcerptRefused { cause: cause } => {
-      match ui_octets_index_of(
-        hay: ui_octets_of(ui_asset_line(attempt: MegaRacUiAssetAttempt {
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ExcerptRefused { cause: cause } => {
+      match gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_index_of(
+        hay: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_of(gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_asset_line(attempt: (gunbc.machine_intake.mtcollins1_ui_status_asset_observation.MegaRacUiAssetAttempt {
           path: "/ui/source.min.js",
           path_refusal: none,
           http_status: 200,
-          excerpt: ExcerptRefused { cause: cause },
-        })),
-        needle: ui_octets_of("window_hex="),
+          excerpt: (gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ExcerptRefused { cause: cause }),
+        }))),
+        needle: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_of("window_hex="),
       ) {
-        Absent => true
-        Present { value: _ } => false
+        std.optional.Absent => true
+        std.optional.Present { value: _ } => false
       }
     }
-    ExcerptFound {
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ExcerptFound {
       asset_path: _, served_release: _, read_release: _, asset_sha256: _,
       excerpt_sha256: _, excerpt_byte_offset: _, excerpt_byte_length: _, excerpt_text: _,
       label_text: _, feeding_site_offset: _, zero_key_offset: _,
@@ -898,8 +790,8 @@ fn witness_asset_with_payloads(filler: String, tail: String) -> String {
   ], "")
 }
 
-data witness_injected_credential: NonEmptyStr = "session_token=\"aB3xQ7pZr0\"" as NonEmptyStr
-data witness_expected_mapping: NonEmptyStr = "0:\"Ejected\"" as NonEmptyStr
+data witness_injected_credential: std.types.NonEmptyStr = "session_token=\"aB3xQ7pZr0\"" as std.types.NonEmptyStr
+data witness_expected_mapping: std.types.NonEmptyStr = "0:\"Ejected\"" as std.types.NonEmptyStr
 
 test fn w_a_credential_between_the_sites_never_reaches_the_receipt() -> Bool {
   let asset = witness_asset_with_payloads(
@@ -907,35 +799,35 @@ test fn w_a_credential_between_the_sites_never_reaches_the_receipt() -> Bool {
     tail: ":1:\"Inserted\"\}",
   )
   let found = witness_extract(asset)
-  match ui_octets_index_of(hay: ui_octets_of(asset), needle: ui_octets_of(witness_injected_credential)) {
-    Absent => false
-    Present { value: credential_at } => match found {
-      ExcerptRefused { cause: _ } => false
-      ExcerptFound {
+  match gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_index_of(hay: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_of(asset), needle: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_of(witness_injected_credential)) {
+    std.optional.Absent => false
+    std.optional.Present { value: credential_at } => match found {
+      gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ExcerptRefused { cause: _ } => false
+      gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ExcerptFound {
         asset_path: _, served_release: _, read_release: _, asset_sha256: _,
         excerpt_sha256: _, excerpt_byte_offset: offset, excerpt_byte_length: length,
         excerpt_text: text, label_text: _,
         feeding_site_offset: feeding, zero_key_offset: zero,
       } => {
         let inside_the_old_span =
-          credential_at > byte_size_count(b: feeding) && credential_at < byte_size_count(b: zero)
-        let line = ui_asset_line(attempt: MegaRacUiAssetAttempt {
+          credential_at > std.measure.byte_size_count(b: feeding) && credential_at < std.measure.byte_size_count(b: zero)
+        let line = gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_asset_line(attempt: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.MegaRacUiAssetAttempt {
           path: witness_asset_path(),
           path_refusal: none,
           http_status: 200,
           excerpt: found,
         })
-        let credential_absent = match ui_octets_index_of(hay: ui_octets_of(line), needle: ui_octets_of(witness_injected_credential)) {
-          Absent => true
-          Present { value: _ } => false
+        let credential_absent = match gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_index_of(hay: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_of(line), needle: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_of(witness_injected_credential)) {
+          std.optional.Absent => true
+          std.optional.Present { value: _ } => false
         }
-        let published_decodes = match ui_octets_index_of(hay: ui_octets_of(line), needle: ui_octets_of("window_hex=")) {
-          Absent => false
-          Present { value: at } => {
-            let start = at + count(ui_octets_of("window_hex="))
-            match base16_decode_any(hex: utf8_decode_bytes(payload: octets_bytes(o: ui_octets_slice(octets: ui_octets_of(line), at: start, n: count(ui_octets_of(line)) - start)))) {
-              Absent => false
-              Present { value: decoded } => qualified_octet_members(q: decoded) == ui_octets_of(text)
+        let published_decodes = match gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_index_of(hay: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_of(line), needle: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_of("window_hex=")) {
+          std.optional.Absent => false
+          std.optional.Present { value: at } => {
+            let start = at + count(gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_of("window_hex="))
+            match extdeps.numeric.base16.base16_decode_any(hex: std.encoding.utf8_decode_bytes(payload: std.bytes.octets_bytes(o: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_slice(octets: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_of(line), at: start, n: count(gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_of(line)) - start)))) {
+              std.optional.Absent => false
+              std.optional.Present { value: decoded } => std.integer.qualified_octet_members(q: decoded) == gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_of(text)
             }
           }
         }
@@ -951,26 +843,26 @@ test fn w_a_credential_adjacent_to_the_mapping_is_outside_the_excerpt() -> Bool 
     tail: concat(concat(":1:\"Inserted\";document.cookie=", witness_injected_credential), "\}"),
   )
   let found = witness_extract(asset)
-  match ui_octets_index_of(hay: ui_octets_of(asset), needle: ui_octets_of(witness_injected_credential)) {
-    Absent => false
-    Present { value: credential_at } => match found {
-      ExcerptRefused { cause: _ } => false
-      ExcerptFound {
+  match gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_index_of(hay: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_of(asset), needle: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_of(witness_injected_credential)) {
+    std.optional.Absent => false
+    std.optional.Present { value: credential_at } => match found {
+      gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ExcerptRefused { cause: _ } => false
+      gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ExcerptFound {
         asset_path: _, served_release: _, read_release: _, asset_sha256: _,
         excerpt_sha256: _, excerpt_byte_offset: offset, excerpt_byte_length: length,
         excerpt_text: text, label_text: _,
         feeding_site_offset: _, zero_key_offset: _,
       } => {
-        let after_the_excerpt = credential_at > byte_size_count(b: offset) + byte_size_count(b: length)
-        let line = ui_asset_line(attempt: MegaRacUiAssetAttempt {
+        let after_the_excerpt = credential_at > std.measure.byte_size_count(b: offset) + std.measure.byte_size_count(b: length)
+        let line = gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_asset_line(attempt: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.MegaRacUiAssetAttempt {
           path: witness_asset_path(),
           path_refusal: none,
           http_status: 200,
           excerpt: found,
         })
-        let credential_absent = match ui_octets_index_of(hay: ui_octets_of(line), needle: ui_octets_of(witness_injected_credential)) {
-          Absent => true
-          Present { value: _ } => false
+        let credential_absent = match gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_index_of(hay: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_of(line), needle: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_of(witness_injected_credential)) {
+          std.optional.Absent => true
+          std.optional.Present { value: _ } => false
         }
         after_the_excerpt && credential_absent && text == witness_expected_mapping
       }
@@ -979,7 +871,7 @@ test fn w_a_credential_adjacent_to_the_mapping_is_outside_the_excerpt() -> Bool 
 }
 
 test fn w_a_non_ascii_octet_refuses_before_any_window_is_printed() -> Bool {
-  match megarac_ui_status_excerpt_of_asset(
+  match gunbc.machine_intake.mtcollins1_ui_status_asset_observation.megarac_ui_status_excerpt_of_asset(
     asset_text: witness_asset_with_non_ascii_label(),
     asset_path: witness_asset_path(),
     served_release: witness_release(),
@@ -987,23 +879,23 @@ test fn w_a_non_ascii_octet_refuses_before_any_window_is_printed() -> Bool {
     http_status: 200,
     transport_ok: true,
   ) {
-    ExcerptFound {
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ExcerptFound {
       asset_path: _, served_release: _, read_release: _, asset_sha256: _,
       excerpt_sha256: _, excerpt_byte_offset: _, excerpt_byte_length: _, excerpt_text: _,
       label_text: _, feeding_site_offset: _, zero_key_offset: _,
     } => false
-    ExcerptRefused { cause: cause } => {
-      match ui_octets_index_of(
-        hay: ui_octets_of(ui_asset_line(attempt: MegaRacUiAssetAttempt {
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ExcerptRefused { cause: cause } => {
+      match gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_index_of(
+        hay: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_of(gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_asset_line(attempt: (gunbc.machine_intake.mtcollins1_ui_status_asset_observation.MegaRacUiAssetAttempt {
           path: witness_asset_path(),
           path_refusal: none,
           http_status: 200,
-          excerpt: ExcerptRefused { cause: cause },
-        })),
-        needle: ui_octets_of("window_hex="),
+          excerpt: (gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ExcerptRefused { cause: cause }),
+        }))),
+        needle: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_of("window_hex="),
       ) {
-        Absent => true
-        Present { value: _ } => false
+        std.optional.Absent => true
+        std.optional.Present { value: _ } => false
       }
     }
   }
@@ -1011,31 +903,31 @@ test fn w_a_non_ascii_octet_refuses_before_any_window_is_printed() -> Bool {
 
 test fn w_the_printed_marker_values_are_the_located_ones() -> Bool {
   let asset = witness_asset(head: "/*", gap: 0)
-  let asset_octets = ui_octets_of(asset)
+  let asset_octets = gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_of(asset)
   let found = witness_extract(asset)
-  match ui_octets_index_of(hay: asset_octets, needle: ui_octets_of(megarac_ui_status_feeding_token)) {
-    Absent => false
-    Present { value: feeding } => match found {
-      ExcerptRefused { cause: _ } => false
-      ExcerptFound {
+  match gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_index_of(hay: asset_octets, needle: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_of(gunbc.machine_intake.mtcollins1_ui_status_asset_observation.megarac_ui_status_feeding_token)) {
+    std.optional.Absent => false
+    std.optional.Present { value: feeding } => match found {
+      gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ExcerptRefused { cause: _ } => false
+      gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ExcerptFound {
         asset_path: _, served_release: _, read_release: _, asset_sha256: _,
         excerpt_sha256: _, excerpt_byte_offset: _, excerpt_byte_length: _, excerpt_text: _,
         marker_token: token, marker_offset: marker_at, marker_gap: gap,
         context_start: ctx_start, context_length: ctx_len,
         label_text: _, feeding_site_offset: _, zero_key_offset: zero,
       } => {
-        let zero_at = byte_size_count(b: zero)
-        let located = match ui_octets_index_of(hay: ui_octets_slice(octets: asset_octets, at: feeding, n: zero_at - feeding), needle: ui_octets_of(megarac_ui_cd_row_marker_token)) {
-          Absent => false
-          Present { value: at } => byte_size_count(b: marker_at) == feeding + at && byte_size_count(b: gap) == at && byte_size_count(b: ctx_start) == feeding && byte_size_count(b: ctx_len) == zero_at - feeding
+        let zero_at = std.measure.byte_size_count(b: zero)
+        let located = match gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_index_of(hay: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_slice(octets: asset_octets, at: feeding, n: zero_at - feeding), needle: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_of(gunbc.machine_intake.mtcollins1_ui_status_asset_observation.megarac_ui_cd_row_marker_token)) {
+          std.optional.Absent => false
+          std.optional.Present { value: at } => std.measure.byte_size_count(b: marker_at) == feeding + at && std.measure.byte_size_count(b: gap) == at && std.measure.byte_size_count(b: ctx_start) == feeding && std.measure.byte_size_count(b: ctx_len) == zero_at - feeding
         }
-        let printed = string_contains(s: ui_asset_line(attempt: MegaRacUiAssetAttempt {
+        let printed = std.algebra.string_contains(s: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_asset_line(attempt: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.MegaRacUiAssetAttempt {
           path: witness_asset_path(),
           path_refusal: none,
           http_status: 200,
           excerpt: found,
-        }) as String, pattern: join([" marker_token=", megarac_ui_cd_row_marker_token as String, " marker_offset=", megarac_ui_count_text(byte_size_count(b: marker_at)), " marker_gap=", megarac_ui_count_text(byte_size_count(b: gap)), " context_start=", megarac_ui_count_text(byte_size_count(b: ctx_start)), " context_length=", megarac_ui_count_text(byte_size_count(b: ctx_len))], ""))
-        token == megarac_ui_cd_row_marker_token && located && printed
+        }) as String, pattern: join([" marker_token=", gunbc.machine_intake.mtcollins1_ui_status_asset_observation.megarac_ui_cd_row_marker_token as String, " marker_offset=", gunbc.machine_intake.mtcollins1_ui_status_asset_observation.megarac_ui_count_text(std.measure.byte_size_count(b: marker_at)), " marker_gap=", gunbc.machine_intake.mtcollins1_ui_status_asset_observation.megarac_ui_count_text(std.measure.byte_size_count(b: gap)), " context_start=", gunbc.machine_intake.mtcollins1_ui_status_asset_observation.megarac_ui_count_text(std.measure.byte_size_count(b: ctx_start)), " context_length=", gunbc.machine_intake.mtcollins1_ui_status_asset_observation.megarac_ui_count_text(std.measure.byte_size_count(b: ctx_len))], ""))
+        token == gunbc.machine_intake.mtcollins1_ui_status_asset_observation.megarac_ui_cd_row_marker_token && located && printed
       }
     }
   }
@@ -1043,89 +935,89 @@ test fn w_the_printed_marker_values_are_the_located_ones() -> Bool {
 
 test fn w_the_marker_sits_between_the_status_read_and_the_zero_key() -> Bool {
   match witness_found(head: "/*", gap: 0) {
-    ExcerptRefused { cause: _ } => false
-    ExcerptFound {
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ExcerptRefused { cause: _ } => false
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ExcerptFound {
       asset_path: _, served_release: _, read_release: _, asset_sha256: _,
       excerpt_sha256: _, excerpt_byte_offset: _, excerpt_byte_length: _, excerpt_text: _,
       marker_token: token, marker_offset: marker_at, marker_gap: gap,
       context_start: ctx_start, context_length: ctx_len,
       label_text: _, feeding_site_offset: feeding, zero_key_offset: zero,
-    } => byte_size_count(b: feeding) < byte_size_count(b: marker_at) && byte_size_count(b: marker_at) < byte_size_count(b: zero) && byte_size_count(b: ctx_start) == byte_size_count(b: feeding) && byte_size_count(b: ctx_len) == byte_size_count(b: zero) - byte_size_count(b: feeding) && byte_size_count(b: marker_at) == byte_size_count(b: ctx_start) + byte_size_count(b: gap) && token == megarac_ui_cd_row_marker_token
+    } => std.measure.byte_size_count(b: feeding) < std.measure.byte_size_count(b: marker_at) && std.measure.byte_size_count(b: marker_at) < std.measure.byte_size_count(b: zero) && std.measure.byte_size_count(b: ctx_start) == std.measure.byte_size_count(b: feeding) && std.measure.byte_size_count(b: ctx_len) == std.measure.byte_size_count(b: zero) - std.measure.byte_size_count(b: feeding) && std.measure.byte_size_count(b: marker_at) == std.measure.byte_size_count(b: ctx_start) + std.measure.byte_size_count(b: gap) && token == gunbc.machine_intake.mtcollins1_ui_status_asset_observation.megarac_ui_cd_row_marker_token
   }
 }
 
 test fn w_a_refused_reference_publishes_its_category_and_digest_never_its_bytes() -> Bool {
   let secret_path = concat("/ui/source.min.js?session_token=", witness_injected_credential)
-  match ui_asset_path_shape_refusal(secret_path) {
-    Absent => false
-    Present { value: cause } => {
-      let line = ui_asset_line(attempt: MegaRacUiAssetAttempt {
+  match gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_asset_path_shape_refusal(secret_path) {
+    std.optional.Absent => false
+    std.optional.Present { value: cause } => {
+      let line = gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_asset_line(attempt: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.MegaRacUiAssetAttempt {
         path: secret_path,
-        path_refusal: Present { value: cause },
+        path_refusal: std.optional.Present { value: cause },
         http_status: 0,
-        excerpt: ExcerptRefused { cause: AssetNotFetchedPathRefused },
+        excerpt: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ExcerptRefused { cause: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.AssetNotFetchedPathRefused },
       })
-      !string_contains(s: line, pattern: "aB3xQ7pZr0") &&
-        !string_contains(s: line, pattern: "session_token") &&
-        string_contains(s: line, pattern: "disposition=query_or_fragment") &&
-        string_contains(s: line, pattern: join(["length=", to_string(value: count(ui_octets_of(secret_path)))], "")) &&
-        string_contains(s: line, pattern: sha256_hex_of_text(text: secret_path))
+      !std.algebra.string_contains(s: line, pattern: "aB3xQ7pZr0") &&
+        !std.algebra.string_contains(s: line, pattern: "session_token") &&
+        std.algebra.string_contains(s: line, pattern: "disposition=query_or_fragment") &&
+        std.algebra.string_contains(s: line, pattern: join(["length=", to_string(value: count(gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_of(secret_path)))], "")) &&
+        std.algebra.string_contains(s: line, pattern: std.content_hash.sha256_hex_of_text(text: secret_path))
     }
   }
 }
 
 test fn w_an_admitted_path_whose_name_is_a_credential_is_published_as_length_digest_disposition_only() -> Bool {
   let risky_path = "/ui/session_token_aB3xQ7pZr0.js"
-  match ui_asset_path_shape_refusal(risky_path) {
-    Present { value: _ } => false
-    Absent => {
-      let line = ui_asset_line(attempt: MegaRacUiAssetAttempt {
+  match gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_asset_path_shape_refusal(risky_path) {
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => {
+      let line = gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_asset_line(attempt: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.MegaRacUiAssetAttempt {
         path: risky_path,
         path_refusal: none,
         http_status: 200,
-        excerpt: ExcerptRefused { cause: StatusBranchNotForMediaRows { property_name_present: false } },
+        excerpt: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ExcerptRefused { cause: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.StatusBranchNotForMediaRows { property_name_present: false } },
       })
-      !string_contains(s: line, pattern: "aB3xQ7pZr0") &&
-        !string_contains(s: line, pattern: "session_token") &&
-        !string_contains(s: line, pattern: risky_path) &&
-        string_contains(s: line, pattern: "disposition=admitted") &&
-        string_contains(s: line, pattern: join(["length=", to_string(value: count(ui_octets_of(risky_path)))], "")) &&
-        string_contains(s: line, pattern: sha256_hex_of_text(text: risky_path))
+      !std.algebra.string_contains(s: line, pattern: "aB3xQ7pZr0") &&
+        !std.algebra.string_contains(s: line, pattern: "session_token") &&
+        !std.algebra.string_contains(s: line, pattern: risky_path) &&
+        std.algebra.string_contains(s: line, pattern: "disposition=admitted") &&
+        std.algebra.string_contains(s: line, pattern: join(["length=", to_string(value: count(gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_of(risky_path)))], "")) &&
+        std.algebra.string_contains(s: line, pattern: std.content_hash.sha256_hex_of_text(text: risky_path))
     }
   }
 }
 
 test fn w_a_plain_vendor_path_is_also_published_as_length_digest_and_disposition() -> Bool {
-  let line = ui_asset_line(attempt: MegaRacUiAssetAttempt {
+  let line = gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_asset_line(attempt: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.MegaRacUiAssetAttempt {
     path: witness_asset_path() as String,
     path_refusal: none,
     http_status: 200,
-    excerpt: ExcerptRefused { cause: StatusBranchNotForMediaRows { property_name_present: false } },
+    excerpt: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ExcerptRefused { cause: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.StatusBranchNotForMediaRows { property_name_present: false } },
   })
-  match ui_octets_index_of(ui_octets_of(line), ui_octets_of("asset_ref length=")) {
-    Absent => false
-    Present { value: at } => at == 0 &&
-      !string_contains(s: line, pattern: "/ui/source.min.js") &&
-      string_contains(s: line, pattern: "disposition=admitted") &&
-      string_contains(s: line, pattern: sha256_hex_of_text(text: witness_asset_path() as String))
+  match gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_index_of(gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_of(line), gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_of("asset_ref length=")) {
+    std.optional.Absent => false
+    std.optional.Present { value: at } => at == 0 &&
+      !std.algebra.string_contains(s: line, pattern: "/ui/source.min.js") &&
+      std.algebra.string_contains(s: line, pattern: "disposition=admitted") &&
+      std.algebra.string_contains(s: line, pattern: std.content_hash.sha256_hex_of_text(text: witness_asset_path() as String))
   }
 }
 
 test fn w_an_alphanumeric_credential_in_an_admissible_script_name_never_reaches_the_receipt() -> Bool {
   let risky_path = "/ui/session_token_aB3xQ7pZr0.js"
   let page_body = concat("<html><head><script src=\"", concat(risky_path, "\"></script></head><body>ready</body></html>\n200"))
-  let http = ui_http_of(get_body: page_body, get_succeeded: true)
-  let reading = ui_page_reading_of(candidate: mtcollins1_ui_page_web_root, response: http, session_values: [ui_octets_of("witness-session-value")])
-  match ui_first_page_reading(readings: [reading], at: 0) {
-    Absent => false
-    Present { value: page } => match ui_asset_path_admission(path: risky_path, derived: page.asset_refs) {
-      RefusedUiAssetPath { path: _, cause: _ } => false
-      AdmittedUiAssetPath { path: admitted } => {
-        let attempt = MegaRacUiAssetAttempt {
+  let http = gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_http_of(get_body: page_body, get_succeeded: true)
+  let reading = gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_page_reading_of(candidate: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.mtcollins1_ui_page_web_root, response: http, session_values: [gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_of("witness-session-value")])
+  match gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_first_page_reading(readings: [reading], at: 0) {
+    std.optional.Absent => false
+    std.optional.Present { value: page } => match gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_asset_path_admission(path: risky_path, derived: page.asset_refs) {
+      gunbc.machine_intake.mtcollins1_ui_status_asset_observation.RefusedUiAssetPath { path: _, cause: _ } => false
+      gunbc.machine_intake.mtcollins1_ui_status_asset_observation.AdmittedUiAssetPath { path: admitted } => {
+        let attempt = gunbc.machine_intake.mtcollins1_ui_status_asset_observation.MegaRacUiAssetAttempt {
           path: admitted as String,
           path_refusal: none,
           http_status: 200,
-          excerpt: megarac_ui_status_excerpt_of_asset(
+          excerpt: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.megarac_ui_status_excerpt_of_asset(
             asset_text: witness_asset(head: "r();", gap: 3),
             asset_path: admitted,
             served_release: witness_release(),
@@ -1134,18 +1026,18 @@ test fn w_an_alphanumeric_credential_in_an_admissible_script_name_never_reaches_
             transport_ok: true,
           ),
         }
-        let outcome = MegaRacUiRunOutcome {
-          lines: [ui_page_line(reading: page), ui_asset_line(attempt: attempt)],
+        let outcome = gunbc.machine_intake.mtcollins1_ui_status_asset_observation.MegaRacUiRunOutcome {
+          lines: [gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_page_line(reading: page), gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_asset_line(attempt: attempt)],
           attempts: [attempt],
           session_closed: true,
         }
-        let receipt = ui_receipt_text(outcome: outcome, credential_env: "mtcollins1_fan_password_file" as NonEmptyStr)
-        !string_contains(s: receipt, pattern: "aB3xQ7pZr0") &&
-          !string_contains(s: receipt, pattern: "session_token") &&
-          !string_contains(s: receipt, pattern: risky_path) &&
-          string_contains(s: receipt, pattern: "disposition=admitted") &&
-          string_contains(s: receipt, pattern: sha256_hex_of_text(text: risky_path)) &&
-          string_contains(s: receipt, pattern: "window_hex=")
+        let receipt = gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_receipt_text(outcome: outcome, credential_env: "mtcollins1_fan_password_file" as std.types.NonEmptyStr)
+        !std.algebra.string_contains(s: receipt, pattern: "aB3xQ7pZr0") &&
+          !std.algebra.string_contains(s: receipt, pattern: "session_token") &&
+          !std.algebra.string_contains(s: receipt, pattern: risky_path) &&
+          std.algebra.string_contains(s: receipt, pattern: "disposition=admitted") &&
+          std.algebra.string_contains(s: receipt, pattern: std.content_hash.sha256_hex_of_text(text: risky_path)) &&
+          std.algebra.string_contains(s: receipt, pattern: "window_hex=")
       }
     }
   }
@@ -1153,7 +1045,7 @@ test fn w_an_alphanumeric_credential_in_an_admissible_script_name_never_reaches_
 
 test fn w_a_status_200_over_a_broken_transport_is_not_evidence() -> Bool {
   let asset = witness_asset(head: "", gap: 0)
-  let whole = match megarac_ui_status_excerpt_of_asset(
+  let whole = match gunbc.machine_intake.mtcollins1_ui_status_asset_observation.megarac_ui_status_excerpt_of_asset(
     asset_text: asset,
     asset_path: witness_asset_path(),
     served_release: witness_release(),
@@ -1161,10 +1053,10 @@ test fn w_a_status_200_over_a_broken_transport_is_not_evidence() -> Bool {
     http_status: 200,
     transport_ok: true,
   ) {
-    ExcerptRefused { cause: _ } => false
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ExcerptRefused { cause: _ } => false
     outcome => true
   }
-  match megarac_ui_status_excerpt_of_asset(
+  match gunbc.machine_intake.mtcollins1_ui_status_asset_observation.megarac_ui_status_excerpt_of_asset(
     asset_text: asset,
     asset_path: witness_asset_path(),
     served_release: witness_release(),
@@ -1172,8 +1064,8 @@ test fn w_a_status_200_over_a_broken_transport_is_not_evidence() -> Bool {
     http_status: 200,
     transport_ok: false,
   ) {
-    ExcerptRefused { cause: cause } => match cause {
-      AssetTransportIncomplete { http_status: status } => status == 200 && whole
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ExcerptRefused { cause: cause } => match cause {
+      gunbc.machine_intake.mtcollins1_ui_status_asset_observation.AssetTransportIncomplete { http_status: status } => status == 200 && whole
       another_cause => false
     }
     outcome => false
@@ -1182,16 +1074,16 @@ test fn w_a_status_200_over_a_broken_transport_is_not_evidence() -> Bool {
 
 test fn w_a_page_read_over_a_broken_transport_is_never_the_evidence_page() -> Bool {
   let body = "<script src=\"/ui/source.min.js\"></script>"
-  let broken = witness_page_transport(path: "/index.html" as NonEmptyStr, status: 200, body: body, transport_ok: false)
-  let sound = witness_page(path: "/secondary.html" as NonEmptyStr, status: 200, body: body)
+  let broken = witness_page_transport(path: "/index.html" as std.types.NonEmptyStr, status: 200, body: body, transport_ok: false)
+  let sound = witness_page(path: "/secondary.html" as std.types.NonEmptyStr, status: 200, body: body)
   let fixture_is_a_200_with_references = broken.http_status == 200 && !broken.transport_ok && count(broken.asset_refs) == 1
-  let picks_the_sound_page = match ui_first_page_reading(readings: [broken, sound], at: 0) {
-    Absent => false
-    Present { value: page } => page.path == "/secondary.html" as NonEmptyStr && page.transport_ok && count(page.asset_refs) == 1
+  let picks_the_sound_page = match gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_first_page_reading(readings: [broken, sound], at: 0) {
+    std.optional.Absent => false
+    std.optional.Present { value: page } => page.path == "/secondary.html" as std.types.NonEmptyStr && page.transport_ok && count(page.asset_refs) == 1
   }
-  let no_evidence_page_when_only_the_broken_one_arrived = match ui_first_page_reading(readings: [broken], at: 0) {
-    Absent => true
-    Present { value: _ } => false
+  let no_evidence_page_when_only_the_broken_one_arrived = match gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_first_page_reading(readings: [broken], at: 0) {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   }
   fixture_is_a_200_with_references && picks_the_sound_page && no_evidence_page_when_only_the_broken_one_arrived
 }
@@ -1201,59 +1093,59 @@ test fn w_an_attribute_is_read_only_on_a_start_tag() -> Bool {
     witness_single_ref(page: "<script>var t = ' src=\"/ui/evil.js\" ';</script><script src=\"/ui/a.js\"></script>") == "/ui/a.js" &&
     witness_single_ref(page: "<!-- <script src=\"/ui/evil.js\"></script> --><script src=\"/ui/a.js\"></script>") == "/ui/a.js" &&
     witness_single_ref(page: "<p>write src=\"/ui/evil.js\" here</p><script src=\"/ui/a.js\"></script>") == "/ui/a.js" &&
-    count(ui_asset_refs_of_page(page_text: "<script>var t = ' src=\"/ui/evil.js\" ';</script>")) == 0 &&
-    count(ui_asset_refs_of_page(page_text: "<script>document.write('<script src=\"/ui/inner.js\">');</script>")) == 0 &&
-    count(ui_asset_refs_of_page(page_text: "<!-- <script src=\"/ui/evil.js\"></script> -->")) == 0 &&
-    count(ui_asset_refs_of_page(page_text: "<p>write src=\"/ui/evil.js\" here</p>")) == 0 &&
-    count(ui_asset_refs_of_page(page_text: "</script src=\"/ui/evil.js\">")) == 0 &&
+    count(gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_asset_refs_of_page(page_text: "<script>var t = ' src=\"/ui/evil.js\" ';</script>")) == 0 &&
+    count(gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_asset_refs_of_page(page_text: "<script>document.write('<script src=\"/ui/inner.js\">');</script>")) == 0 &&
+    count(gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_asset_refs_of_page(page_text: "<!-- <script src=\"/ui/evil.js\"></script> -->")) == 0 &&
+    count(gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_asset_refs_of_page(page_text: "<p>write src=\"/ui/evil.js\" here</p>")) == 0 &&
+    count(gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_asset_refs_of_page(page_text: "</script src=\"/ui/evil.js\">")) == 0 &&
     witness_single_ref(page: "<script src=\"/ui/good.js\"></script><script src=\"/ui/fake.js\"") == "/ui/good.js" &&
-    count(ui_asset_refs_of_page(page_text: "<script src=\"/ui/fake.js\"")) == 0 &&
-    count(ui_asset_refs_of_page(page_text: "<script> x=\"</scripture><img src='/ui/fake.js'>\" </script>")) == 0 &&
+    count(gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_asset_refs_of_page(page_text: "<script src=\"/ui/fake.js\"")) == 0 &&
+    count(gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_asset_refs_of_page(page_text: "<script> x=\"</scripture><img src='/ui/fake.js'>\" </script>")) == 0 &&
     witness_single_ref(page: "<script> x=1 </script><img src=\"/ui/real.js\">") == "/ui/real.js" &&
     witness_single_ref(page: "<script> x=\"</scripture>\" </SCRIPT ><img src=\"/ui/real.js\">") == "/ui/real.js"
 }
 
 test fn w_the_page_ladder_names_viewer_html_and_the_probe_bound_counts_one_read_per_page() -> Bool {
-  let paths = map(mtcollins1_ui_page_candidates, c => c.path as String)
+  let paths = map(gunbc.machine_intake.mtcollins1_ui_status_asset_observation.mtcollins1_ui_page_candidates, c => c.path as String)
   paths == ["/", "/index.html", "/viewer.html"] &&
-    string_contains(s: mtcollins1_ui_page_viewer_html.why as String, pattern: "37102391062") &&
-    string_contains(s: mtcollins1_ui_page_index_html.why as String, pattern: "42219034455") &&
-    (second_count(s: mtcollins1_ui_status_asset_probe_bound()) as Int) == (second_count(s: megarac_media_read_max_time) as Int) * (1 + count(mtcollins1_ui_page_candidates) + megarac_ui_asset_fetch_limit + 1)
+    std.algebra.string_contains(s: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.mtcollins1_ui_page_viewer_html.why as String, pattern: "37102391062") &&
+    std.algebra.string_contains(s: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.mtcollins1_ui_page_index_html.why as String, pattern: "42219034455") &&
+    (std.measure.second_count(s: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.mtcollins1_ui_status_asset_probe_bound()) as Int) == (std.measure.second_count(s: gunbc.machine_intake.megarac_media_attach.megarac_media_read_max_time) as Int) * (1 + count(gunbc.machine_intake.mtcollins1_ui_status_asset_observation.mtcollins1_ui_page_candidates) + gunbc.machine_intake.mtcollins1_ui_status_asset_observation.megarac_ui_asset_fetch_limit + 1)
 }
 
-fn witness_body_reading(body: String, session_values: List<List<Int>>) -> MegaRacUiPageReading {
-  ui_page_reading_of(
-    candidate: mtcollins1_ui_page_web_root,
-    response: ui_http_of(get_body: concat(body, "\n200"), get_succeeded: true),
+fn witness_body_reading(body: String, session_values: std.types.List<std.types.List<Int>>) -> gunbc.machine_intake.mtcollins1_ui_status_asset_observation.MegaRacUiPageReading {
+  gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_page_reading_of(
+    candidate: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.mtcollins1_ui_page_web_root,
+    response: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_http_of(get_body: concat(body, "\n200"), get_succeeded: true),
     session_values: session_values,
   )
 }
 
-fn witness_body_kind(o: MegaRacUiCapturedText) -> String {
+fn witness_body_kind(o: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.MegaRacUiCapturedText) -> String {
   match o {
-    CapturedTextNotOwed => "not_owed"
-    CapturedTextWritten { text_utf8_length: _, text_sha256: _, hex: _, hex_sha256: _, first_text_octet: _, replacement_characters: _ } => "written"
-    CapturedTextTooLarge { text_utf8_length: _, limit: _, text_sha256: _ } => "too_large"
-    CapturedTextMatchSecret => "match_secret"
-    CapturedTextNothingToCheckAgainst => "nothing_to_check"
-    CapturedTextNotRenderable { observed: _ } => "not_renderable"
-    CapturedTextHexDoesNotRoundTrip => "no_round_trip"
-    CapturedTextDigestUnreadable => "digest_unreadable"
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.CapturedTextNotOwed => "not_owed"
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.CapturedTextWritten { text_utf8_length: _, text_sha256: _, hex: _, hex_sha256: _, first_text_octet: _, replacement_characters: _ } => "written"
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.CapturedTextTooLarge { text_utf8_length: _, limit: _, text_sha256: _ } => "too_large"
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.CapturedTextMatchSecret => "match_secret"
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.CapturedTextNothingToCheckAgainst => "nothing_to_check"
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.CapturedTextNotRenderable { observed: _ } => "not_renderable"
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.CapturedTextHexDoesNotRoundTrip => "no_round_trip"
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.CapturedTextDigestUnreadable => "digest_unreadable"
   }
 }
 
-fn witness_lines_text(reading: MegaRacUiPageReading) -> String {
-  join(map(ui_page_text_lines(reading: reading), l => l as String), "\n")
+fn witness_lines_text(reading: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.MegaRacUiPageReading) -> String {
+  join(map(gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_page_text_lines(reading: reading), l => l as String), "\n")
 }
 
-fn witness_session_values() -> List<List<Int>> {
-  [ui_octets_of("CSRFTOKENVALUE9z"), ui_octets_of("jarcookievalue42")]
+fn witness_session_values() -> std.types.List<std.types.List<Int>> {
+  [gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_of("CSRFTOKENVALUE9z"), gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_of("jarcookievalue42")]
 }
 
 fn base16_encode_lower_of_text(text: String) -> String {
-  match uint8_octets_of_ints(values: ui_octets_of(text)) {
-    QualifiedOctetsReady { value: q } => base16_encode_lower(octets: q)
-    QualifiedOctetsRefused { observed: _ } => ""
+  match std.integer.uint8_octets_of_ints(values: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_of(text)) {
+    std.integer.QualifiedOctetsReady { value: q } => extdeps.numeric.base16.base16_encode_lower(octets: q)
+    std.integer.QualifiedOctetsRefused { observed: _ } => ""
   }
 }
 
@@ -1261,27 +1153,27 @@ test fn w_the_written_text_decodes_back_to_the_captured_text_octets() -> Bool {
   let body = "<html><body>\"login\"\n</body></html>"
   let reading = witness_body_reading(body: body, session_values: witness_session_values())
   match reading.captured_text {
-    CapturedTextWritten { text_utf8_length: n, text_sha256: _, hex: hex, hex_sha256: hex_digest, first_text_octet: first, replacement_characters: r } =>
-      match base16_decode_any(hex: hex) {
-        Absent => false
-        Present { value: decoded } =>
-          qualified_octet_members(q: decoded) == ui_octets_of(body) &&
-            byte_size_count(b: n) == count(ui_octets_of(body)) &&
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.CapturedTextWritten { text_utf8_length: n, text_sha256: _, hex: hex, hex_sha256: hex_digest, first_text_octet: first, replacement_characters: r } =>
+      match extdeps.numeric.base16.base16_decode_any(hex: hex) {
+        std.optional.Absent => false
+        std.optional.Present { value: decoded } =>
+          std.integer.qualified_octet_members(q: decoded) == gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_of(body) &&
+            std.measure.byte_size_count(b: n) == count(gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_of(body)) &&
             r == 0 &&
-            ui_first_text_octet_text(first: first) == "markup_3c" &&
-            (match sha256_hex_digest(hex: sha256_hex_of_text(text: hex)) {
-              Absent => false
-              Present { value: recomputed } => recomputed == hex_digest
+            gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_first_text_octet_text(first: first) == "markup_3c" &&
+            (match std.content_hash.sha256_hex_digest(hex: std.content_hash.sha256_hex_of_text(text: hex)) {
+              std.optional.Absent => false
+              std.optional.Present { value: recomputed } => recomputed == hex_digest
             }) &&
-            string_contains(s: witness_lines_text(reading: reading), pattern: concat(" text_hex=", hex))
+            std.algebra.string_contains(s: witness_lines_text(reading: reading), pattern: concat(" text_hex=", hex))
       }
-    CapturedTextNotOwed => false
-    CapturedTextTooLarge { text_utf8_length: _, limit: _, text_sha256: _ } => false
-    CapturedTextMatchSecret => false
-    CapturedTextNothingToCheckAgainst => false
-    CapturedTextNotRenderable { observed: _ } => false
-    CapturedTextHexDoesNotRoundTrip => false
-    CapturedTextDigestUnreadable => false
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.CapturedTextNotOwed => false
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.CapturedTextTooLarge { text_utf8_length: _, limit: _, text_sha256: _ } => false
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.CapturedTextMatchSecret => false
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.CapturedTextNothingToCheckAgainst => false
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.CapturedTextNotRenderable { observed: _ } => false
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.CapturedTextHexDoesNotRoundTrip => false
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.CapturedTextDigestUnreadable => false
   }
 }
 
@@ -1293,17 +1185,17 @@ test fn w_a_body_carrying_the_csrf_token_never_reaches_the_receipt() -> Bool {
   let token_hex = base16_encode_lower_of_text(text: "CSRFTOKENVALUE9z")
   witness_body_kind(o: control.captured_text) == "written" &&
     witness_body_kind(o: red.captured_text) == "match_secret" &&
-    !string_contains(s: witness_lines_text(reading: red), pattern: "CSRFTOKENVALUE9z") &&
-    !string_contains(s: witness_lines_text(reading: red), pattern: token_hex) &&
-    !string_contains(s: witness_lines_text(reading: red), pattern: " text_hex=") &&
-    string_contains(s: witness_lines_text(reading: red), pattern: "refused=matches_session_value")
+    !std.algebra.string_contains(s: witness_lines_text(reading: red), pattern: "CSRFTOKENVALUE9z") &&
+    !std.algebra.string_contains(s: witness_lines_text(reading: red), pattern: token_hex) &&
+    !std.algebra.string_contains(s: witness_lines_text(reading: red), pattern: " text_hex=") &&
+    std.algebra.string_contains(s: witness_lines_text(reading: red), pattern: "refused=matches_session_value")
 }
 
 test fn w_a_body_carrying_a_cookie_value_never_reaches_the_receipt() -> Bool {
   let red = witness_body_reading(body: "<html><body>x jarcookievalue42 y</body></html>", session_values: witness_session_values())
   witness_body_kind(o: red.captured_text) == "match_secret" &&
-    !string_contains(s: witness_lines_text(reading: red), pattern: "jarcookievalue42") &&
-    !string_contains(s: witness_lines_text(reading: red), pattern: " text_hex=")
+    !std.algebra.string_contains(s: witness_lines_text(reading: red), pattern: "jarcookievalue42") &&
+    !std.algebra.string_contains(s: witness_lines_text(reading: red), pattern: " text_hex=")
 }
 
 test fn w_the_body_limit_refuses_without_truncating_and_admits_the_boundary() -> Bool {
@@ -1311,27 +1203,27 @@ test fn w_the_body_limit_refuses_without_truncating_and_admits_the_boundary() ->
   let over = witness_body_reading(body: concat("<p>", witness_fill(n: 4094, acc: "")), session_values: witness_session_values())
   witness_body_kind(o: at_limit.captured_text) == "written" &&
     witness_body_kind(o: over.captured_text) == "too_large" &&
-    string_contains(s: witness_lines_text(reading: over), pattern: "refused=too_large text_utf8_length=4097 limit=4096") &&
-    !string_contains(s: witness_lines_text(reading: over), pattern: " text_hex=")
+    std.algebra.string_contains(s: witness_lines_text(reading: over), pattern: "refused=too_large text_utf8_length=4097 limit=4096") &&
+    !std.algebra.string_contains(s: witness_lines_text(reading: over), pattern: " text_hex=")
 }
 
 test fn w_no_session_value_to_check_against_writes_nothing() -> Bool {
   let r = witness_body_reading(body: "<html><body>x</body></html>", session_values: [])
   witness_body_kind(o: r.captured_text) == "nothing_to_check" &&
-    !string_contains(s: witness_lines_text(reading: r), pattern: " text_hex=")
+    !std.algebra.string_contains(s: witness_lines_text(reading: r), pattern: " text_hex=")
 }
 
 test fn w_a_page_that_names_a_script_or_failed_owes_no_body_octets() -> Bool {
   let scripted = witness_body_reading(body: "<html><script src=\"/ui/a.js\"></script></html>", session_values: witness_session_values())
-  let missing = ui_page_reading_of(
-    candidate: mtcollins1_ui_page_web_root,
-    response: ui_http_of(get_body: "<html>x</html>\n404", get_succeeded: false),
+  let missing = gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_page_reading_of(
+    candidate: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.mtcollins1_ui_page_web_root,
+    response: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_http_of(get_body: "<html>x</html>\n404", get_succeeded: false),
     session_values: witness_session_values(),
   )
   witness_body_kind(o: scripted.captured_text) == "not_owed" &&
     witness_body_kind(o: missing.captured_text) == "not_owed" &&
-    count(ui_page_text_lines(reading: scripted)) == 0 &&
-    count(ui_page_text_lines(reading: missing)) == 0
+    count(gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_page_text_lines(reading: scripted)) == 0 &&
+    count(gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_page_text_lines(reading: missing)) == 0
 }
 
 test fn w_the_cookie_jar_parser_reads_cookie_lines_and_skips_comments() -> Bool {
@@ -1347,28 +1239,28 @@ test fn w_a_malformed_jar_row_beside_a_valid_one_writes_nothing() -> Bool {
   let bad = concat(valid_plain, "\nshort\tline\n")
   let refused = witness_jar_values(jar: bad)
   let session_values = match refused {
-    Absent => []
-    Present { value: values } => values
+    std.optional.Absent => []
+    std.optional.Present { value: values } => values
   }
   let reading = witness_body_reading(body: "<html><body>x</body></html>", session_values: session_values)
   witness_jar_summary(jar: concat(valid_plain, "\n")) == "plainvalue2" &&
     witness_jar_summary(jar: bad) == "REFUSED" &&
     witness_body_kind(o: reading.captured_text) == "nothing_to_check" &&
-    !string_contains(s: witness_lines_text(reading: reading), pattern: " text_hex=")
+    !std.algebra.string_contains(s: witness_lines_text(reading: reading), pattern: " text_hex=")
 }
 
-fn witness_jar_values(jar: String) -> List<List<Int>>? {
-  ui_cookie_values_of_jar(jar_text: jar)
+fn witness_jar_values(jar: String) -> std.types.List<std.types.List<Int>>? {
+  gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_cookie_values_of_jar(jar_text: jar)
 }
 
 fn witness_jar_summary(jar: String) -> String {
   match witness_jar_values(jar: jar) {
-    Absent => "REFUSED"
-    Present { value: values } => join(map(values, v => ui_octets_text(octets: v)), ",")
+    std.optional.Absent => "REFUSED"
+    std.optional.Present { value: values } => join(map(values, v => gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_text(octets: v)), ",")
   }
 }
 
-fn witness_doubled(octets: List<Int>, times: Int) -> List<Int> {
+fn witness_doubled(octets: std.types.List<Int>, times: Int) -> std.types.List<Int> {
   if times <= 0 { octets } else { witness_doubled(concat(octets, octets), times - 1) }
 }
 
@@ -1377,11 +1269,11 @@ test fn w_the_octet_scans_read_a_page_longer_than_the_call_depth() -> Bool {
   let hay = concat(concat(filler, [120, 121, 122]), concat([97, 97], [120, 121, 122]))
   let total = count(hay)
   count(filler) == 131072 &&
-    (match html_octets_index_from(hay, [120, 121, 122], 0) { Present { value: i } => i == 131072 Absent => false }) &&
-    (match html_octets_index_from(hay, [120, 121, 123], 0) { Present { value: _ } => false Absent => true }) &&
-    (match html_index_of_octet(hay, 122, 0) { Present { value: i } => i == 131074 Absent => false }) &&
-    html_octets_count_walk(hay, [120, 121, 122], 3, total, 0, 0, 0) == 2 &&
-    html_octets_count_walk(hay, [97, 97], 2, total, 0, 0, 0) == 65537
+    (match extdeps.whatwg.html_attribute_tokenization.html_octets_index_from(hay, [120, 121, 122], 0) { std.optional.Present { value: i } => i == 131072 std.optional.Absent => false }) &&
+    (match extdeps.whatwg.html_attribute_tokenization.html_octets_index_from(hay, [120, 121, 123], 0) { std.optional.Present { value: _ } => false std.optional.Absent => true }) &&
+    (match extdeps.whatwg.html_attribute_tokenization.html_index_of_octet(hay, 122, 0) { std.optional.Present { value: i } => i == 131074 std.optional.Absent => false }) &&
+    extdeps.whatwg.html_attribute_tokenization.html_octets_count_walk(hay, [120, 121, 122], 3, total, 0, 0, 0) == 2 &&
+    extdeps.whatwg.html_attribute_tokenization.html_octets_count_walk(hay, [97, 97], 2, total, 0, 0, 0) == 65537
 }
 
 test fn w_the_first_octet_classes_are_distinguished() -> Bool {
@@ -1392,59 +1284,59 @@ test fn w_the_first_octet_classes_are_distinguished() -> Bool {
     witness_first_class(octets: [123]) == "other"
 }
 
-fn witness_first_class(octets: List<Int>) -> String {
-  ui_first_text_octet_text(first: ui_first_text_octet_of(octets: octets))
+fn witness_first_class(octets: std.types.List<Int>) -> String {
+  gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_first_text_octet_text(first: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_first_text_octet_of(octets: octets))
 }
 
 test fn w_the_captured_text_lines_state_that_wire_bytes_are_not_established() -> Bool {
   let written = witness_body_reading(body: "<html><body>x</body></html>", session_values: witness_session_values())
   let refused = witness_body_reading(body: "<p>CSRFTOKENVALUE9z</p>", session_values: witness_session_values())
   let too_large = witness_body_reading(body: concat("<p>", witness_fill(n: 4094, acc: "")), session_values: witness_session_values())
-  string_contains(s: witness_lines_text(reading: written), pattern: "wire_bytes=not_established") &&
-    string_contains(s: witness_lines_text(reading: too_large), pattern: "wire_bytes=not_established") &&
-    string_contains(s: witness_lines_text(reading: refused), pattern: "wire_bytes=not_established") &&
-    !string_contains(s: witness_lines_text(reading: written), pattern: "gzip") &&
-    string_contains(s: join([ui_page_shape_line(reading: written) as String], ""), pattern: "basis=captured_text_utf8")
+  std.algebra.string_contains(s: witness_lines_text(reading: written), pattern: "wire_bytes=not_established") &&
+    std.algebra.string_contains(s: witness_lines_text(reading: too_large), pattern: "wire_bytes=not_established") &&
+    std.algebra.string_contains(s: witness_lines_text(reading: refused), pattern: "wire_bytes=not_established") &&
+    !std.algebra.string_contains(s: witness_lines_text(reading: written), pattern: "gzip") &&
+    std.algebra.string_contains(s: join([gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_page_shape_line(reading: written) as String], ""), pattern: "basis=captured_text_utf8")
 }
 
 test fn w_the_curl_cookie_jar_model_types_the_row_and_locates_a_bad_one() -> Bool {
   let http_only_row = "#HttpOnly_192.168.1.228\tFALSE\t/\tTRUE\t1700000000\tSID\tabc"
   let plain_row = "192.168.1.228\tTRUE\t/x\tFALSE\t0\tOTHER\tdef"
-  let parsed = match curl_cookie_jar_read(jar_text: concat("# c\n", concat(http_only_row, concat("\n\n", plain_row)))) {
-    CurlCookieJarParsed { rows: rows } =>
+  let parsed = match extdeps.tools.curl.curl_cookie_jar_read(jar_text: concat("# c\n", concat(http_only_row, concat("\n\n", plain_row)))) {
+    extdeps.tools.curl.CurlCookieJarParsed { rows: rows } =>
       count(rows) == 2 &&
         witness_first_row_is_http_only(rows: rows) &&
         count(rows |> filter(r => !r.http_only && r.include_subdomains && r.path == "/x" && r.expiry_epoch_seconds == 0 && r.name == "OTHER" && r.value == "def")) == 1
-    CurlCookieJarMalformedRow { row_number: _, cause: _ } => false
+    extdeps.tools.curl.CurlCookieJarMalformedRow { row_number: _, cause: _ } => false
   }
-  let located = match curl_cookie_jar_read(jar_text: concat(plain_row, "\nshort\tline")) {
-    CurlCookieJarParsed { rows: _ } => false
-    CurlCookieJarMalformedRow { row_number: n, cause: _ } => n == 2
+  let located = match extdeps.tools.curl.curl_cookie_jar_read(jar_text: concat(plain_row, "\nshort\tline")) {
+    extdeps.tools.curl.CurlCookieJarParsed { rows: _ } => false
+    extdeps.tools.curl.CurlCookieJarMalformedRow { row_number: n, cause: _ } => n == 2
   }
-  let bad_flag = match curl_cookie_jar_read(jar_text: "192.168.1.228\tMAYBE\t/\tFALSE\t0\tN\tv") {
-    CurlCookieJarParsed { rows: _ } => false
-    CurlCookieJarMalformedRow { row_number: n, cause: _ } => n == 1
+  let bad_flag = match extdeps.tools.curl.curl_cookie_jar_read(jar_text: "192.168.1.228\tMAYBE\t/\tFALSE\t0\tN\tv") {
+    extdeps.tools.curl.CurlCookieJarParsed { rows: _ } => false
+    extdeps.tools.curl.CurlCookieJarMalformedRow { row_number: n, cause: _ } => n == 1
   }
   parsed && located && bad_flag
 }
 
-fn witness_first_row_is_http_only(rows: List<CurlCookieJarRow>) -> Bool {
+fn witness_first_row_is_http_only(rows: std.types.List<extdeps.tools.curl.CurlCookieJarRow>) -> Bool {
   count(rows |> filter(r => r.http_only && r.domain == "192.168.1.228" && r.secure && r.expiry_epoch_seconds == 1700000000 && r.name == "SID" && r.value == "abc")) == 1
 }
 
 fn witness_resolved(base: String, raw: String) -> String {
-  match uri_resolve_path_reference(base_path: base, reference: raw) {
-    ResolvedPathReference { path: path } => path
-    EmptyPathReference => "empty"
-    PathReferenceCarriesQueryOrFragment => "query_or_fragment"
-    PathReferenceCarriesSchemeOrAuthority => "scheme_or_authority"
+  match extdeps.uri_reference.uri_resolve_path_reference(base_path: base, reference: raw) {
+    extdeps.uri_reference.ResolvedPathReference { path: path } => path
+    extdeps.uri_reference.EmptyPathReference => "empty"
+    extdeps.uri_reference.PathReferenceCarriesQueryOrFragment => "query_or_fragment"
+    extdeps.uri_reference.PathReferenceCarriesSchemeOrAuthority => "scheme_or_authority"
   }
 }
 
-fn witness_admitted_path(base: String, raw: String, derived: List<NonEmptyStr>) -> String {
-  match ui_ref_admission(base_path: base, raw: raw, derived: derived) {
-    AdmittedUiAssetPath { path: path } => path as String
-    RefusedUiAssetPath { path: _, cause: _ } => "refused"
+fn witness_admitted_path(base: String, raw: String, derived: std.types.List<std.types.NonEmptyStr>) -> String {
+  match gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_ref_admission(base_path: base, raw: raw, derived: derived) {
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.AdmittedUiAssetPath { path: path } => path as String
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.RefusedUiAssetPath { path: _, cause: _ } => "refused"
   }
 }
 
@@ -1456,8 +1348,8 @@ test fn w_the_resolver_reproduces_the_rfc_3986_worked_examples() -> Bool {
     witness_resolved("/b/c/d;p", "../..") == "/" &&
     witness_resolved("/b/c/d;p", "../../g") == "/g" &&
     witness_resolved("/b/c/d;p", "/g") == "/g" &&
-    uri_remove_dot_segments("/a/b/c/./../../g") == "/a/g" &&
-    uri_remove_dot_segments("/mid/content=5/../6") == "/mid/6"
+    extdeps.uri_reference.uri_remove_dot_segments("/a/b/c/./../../g") == "/a/g" &&
+    extdeps.uri_reference.uri_remove_dot_segments("/mid/content=5/../6") == "/mid/6"
 }
 
 test fn w_a_parent_reference_clamps_at_the_root_instead_of_leaving_it() -> Bool {
@@ -1467,78 +1359,78 @@ test fn w_a_parent_reference_clamps_at_the_root_instead_of_leaving_it() -> Bool 
 }
 
 test fn w_a_page_relative_reference_resolves_against_the_pages_own_path_and_is_admitted() -> Bool {
-  witness_admitted_path("/", "js/x.js", ["/js/x.js" as NonEmptyStr]) == "/js/x.js" &&
-    witness_admitted_path("/index.html", "js/x.js", ["/js/x.js" as NonEmptyStr]) == "/js/x.js" &&
-    witness_admitted_path("/ui/page.html", "js/x.js", ["/ui/js/x.js" as NonEmptyStr]) == "/ui/js/x.js" &&
-    witness_admitted_path("/", "../x.js", ["/x.js" as NonEmptyStr]) == "/x.js"
+  witness_admitted_path("/", "js/x.js", ["/js/x.js" as std.types.NonEmptyStr]) == "/js/x.js" &&
+    witness_admitted_path("/index.html", "js/x.js", ["/js/x.js" as std.types.NonEmptyStr]) == "/js/x.js" &&
+    witness_admitted_path("/ui/page.html", "js/x.js", ["/ui/js/x.js" as std.types.NonEmptyStr]) == "/ui/js/x.js" &&
+    witness_admitted_path("/", "../x.js", ["/x.js" as std.types.NonEmptyStr]) == "/x.js"
 }
 
 test fn w_a_reference_naming_another_origin_a_query_or_nothing_still_refuses() -> Bool {
-  witness_admitted_path("/", "https://attacker.example/x.js", ["/x.js" as NonEmptyStr]) == "refused" &&
-    witness_admitted_path("/", "//attacker.example/x.js", ["/x.js" as NonEmptyStr]) == "refused" &&
-    witness_admitted_path("/", "js/x.js?v=1", ["/js/x.js" as NonEmptyStr]) == "refused" &&
-    witness_admitted_path("/", "", ["/x.js" as NonEmptyStr]) == "refused" &&
+  witness_admitted_path("/", "https://attacker.example/x.js", ["/x.js" as std.types.NonEmptyStr]) == "refused" &&
+    witness_admitted_path("/", "//attacker.example/x.js", ["/x.js" as std.types.NonEmptyStr]) == "refused" &&
+    witness_admitted_path("/", "js/x.js?v=1", ["/js/x.js" as std.types.NonEmptyStr]) == "refused" &&
+    witness_admitted_path("/", "", ["/x.js" as std.types.NonEmptyStr]) == "refused" &&
     witness_resolved("/", "https://attacker.example/x.js") == "scheme_or_authority" &&
     witness_resolved("/", "js/x.js#a") == "query_or_fragment"
 }
 
 test fn w_a_resolved_path_the_page_did_not_name_is_refused() -> Bool {
-  witness_admitted_path("/", "js/x.js", ["/js/other.js" as NonEmptyStr]) == "refused" &&
+  witness_admitted_path("/", "js/x.js", ["/js/other.js" as std.types.NonEmptyStr]) == "refused" &&
     witness_admitted_path("/", "js/x.js", []) == "refused"
 }
 
 test fn w_the_derived_set_holds_the_resolved_paths_and_drops_the_unresolvable() -> Bool {
-  join(ui_resolved_refs(base_path: "/", refs: ["js/x.js" as NonEmptyStr, "https://e.example/x.js" as NonEmptyStr, "../y.js" as NonEmptyStr]) |> map(p => p as String), ",") == "/js/x.js,/y.js"
+  join(gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_resolved_refs(base_path: "/", refs: ["js/x.js" as std.types.NonEmptyStr, "https://e.example/x.js" as std.types.NonEmptyStr, "../y.js" as std.types.NonEmptyStr]) |> map(p => p as String), ",") == "/js/x.js,/y.js"
 }
 
 test fn w_a_ref_line_prints_the_raw_text_and_the_resolved_path() -> Bool {
-  let line = ui_ref_diagnostic_line(index: 2, raw: "js/x.js", base_path: "/", session_values: witness_session_values()) as String
-  string_contains(s: line, pattern: "ref index=2 raw=js/x.js resolved=/js/x.js")
+  let line = gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_ref_diagnostic_line(index: 2, raw: "js/x.js", base_path: "/", session_values: witness_session_values()) as String
+  std.algebra.string_contains(s: line, pattern: "ref index=2 raw=js/x.js resolved=/js/x.js")
 }
 
 test fn w_a_ref_carrying_a_session_value_is_withheld_not_printed() -> Bool {
   let raw = "js/CSRFTOKENVALUE9z.js"
-  let line = ui_ref_diagnostic_line(index: 0, raw: raw, base_path: "/", session_values: witness_session_values()) as String
-  let nothing = ui_ref_diagnostic_line(index: 0, raw: "js/x.js", base_path: "/", session_values: []) as String
-  !string_contains(s: line, pattern: "CSRFTOKENVALUE9z") &&
-    string_contains(s: line, pattern: "raw=withheld_matches_session_value") &&
-    string_contains(s: line, pattern: "resolved=withheld_matches_session_value") &&
-    string_contains(s: nothing, pattern: "raw=withheld_nothing_to_check_against")
+  let line = gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_ref_diagnostic_line(index: 0, raw: raw, base_path: "/", session_values: witness_session_values()) as String
+  let nothing = gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_ref_diagnostic_line(index: 0, raw: "js/x.js", base_path: "/", session_values: []) as String
+  !std.algebra.string_contains(s: line, pattern: "CSRFTOKENVALUE9z") &&
+    std.algebra.string_contains(s: line, pattern: "raw=withheld_matches_session_value") &&
+    std.algebra.string_contains(s: line, pattern: "resolved=withheld_matches_session_value") &&
+    std.algebra.string_contains(s: nothing, pattern: "raw=withheld_nothing_to_check_against")
 }
 
 test fn w_the_data_main_value_is_printed_beside_the_refs() -> Bool {
   let page = "<script data-main=\"app/main\" src=\"lib/require.js\"></script>"
-  let lines = ui_page_diagnostic_lines(path: "/", page_text: page, refs: ui_asset_refs_of_page(page_text: page), session_values: witness_session_values()) |> map(l => l as String)
+  let lines = gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_page_diagnostic_lines(path: "/", page_text: page, refs: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_asset_refs_of_page(page_text: page), session_values: witness_session_values()) |> map(l => l as String)
   count(lines |> filter(l => l == "data_main index=0 value=app/main")) == 1 &&
     count(lines |> filter(l => l == "ref index=0 raw=lib/require.js resolved=/lib/require.js")) == 1
 }
 
 test fn w_the_status_token_lines_count_both_spellings_and_window_every_occurrence_to_the_limit() -> Bool {
   let asset = "x.redirection_status;redirection_status;a.redirection_status;redirection_status;.redirection_status"
-  let lines = ui_status_token_diagnostic_lines(asset_text: asset, session_values: witness_session_values()) |> map(l => l as String)
+  let lines = gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_status_token_diagnostic_lines(asset_text: asset, session_values: witness_session_values()) |> map(l => l as String)
   let joined = join(lines, "\n")
-  string_contains(s: joined, pattern: "dotted=3 bare=5") &&
-    string_contains(s: joined, pattern: "status_window index=0 at=2 from=0 hex=") &&
-    string_contains(s: joined, pattern: "status_window index=4 at=") &&
-    !string_contains(s: joined, pattern: "status_window index=5") &&
-    string_contains(s: joined, pattern: base16_encode_lower_of_text(asset))
+  std.algebra.string_contains(s: joined, pattern: "dotted=3 bare=5") &&
+    std.algebra.string_contains(s: joined, pattern: "status_window index=0 at=2 from=0 hex=") &&
+    std.algebra.string_contains(s: joined, pattern: "status_window index=4 at=") &&
+    !std.algebra.string_contains(s: joined, pattern: "status_window index=5") &&
+    std.algebra.string_contains(s: joined, pattern: base16_encode_lower_of_text(asset))
 }
 
 test fn w_the_probes_report_the_zero_branch_and_the_label_call_with_trailing_context() -> Bool {
   let asset = join(["var r=this.model.get(\"redirection_status\"),l=!1;\"0\"==r&&(l=!0,this.$(\".x\").html(a.t(\"lmedia:KEYNAME\")))", witness_x(300)], "")
-  let joined = join(ui_status_token_diagnostic_lines(asset_text: asset, session_values: witness_session_values()) |> map(l => l as String), "\n")
-  string_contains(s: joined, pattern: "probe name=zero_branch count=1") &&
-    string_contains(s: joined, pattern: "probe name=label_key_call count=1") &&
-    string_contains(s: joined, pattern: "probe name=locales_path count=0") &&
-    string_contains(s: joined, pattern: "probe_window name=zero_branch index=0 at=") &&
-    string_contains(s: joined, pattern: base16_encode_lower_of_text("lmedia:KEYNAME"))
+  let joined = join(gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_status_token_diagnostic_lines(asset_text: asset, session_values: witness_session_values()) |> map(l => l as String), "\n")
+  std.algebra.string_contains(s: joined, pattern: "probe name=zero_branch count=1") &&
+    std.algebra.string_contains(s: joined, pattern: "probe name=label_key_call count=1") &&
+    std.algebra.string_contains(s: joined, pattern: "probe name=locales_path count=0") &&
+    std.algebra.string_contains(s: joined, pattern: "probe_window name=zero_branch index=0 at=") &&
+    std.algebra.string_contains(s: joined, pattern: base16_encode_lower_of_text("lmedia:KEYNAME"))
 }
 
 test fn w_a_status_window_holding_a_session_value_is_withheld() -> Bool {
   let asset = "x.redirection_status=jarcookievalue42;"
-  let joined = join(ui_status_token_diagnostic_lines(asset_text: asset, session_values: witness_session_values()) |> map(l => l as String), "\n")
-  string_contains(s: joined, pattern: "status_window index=0 at=2 withheld_asset_holds_session_value") &&
-    !string_contains(s: joined, pattern: base16_encode_lower_of_text("jarcookievalue42"))
+  let joined = join(gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_status_token_diagnostic_lines(asset_text: asset, session_values: witness_session_values()) |> map(l => l as String), "\n")
+  std.algebra.string_contains(s: joined, pattern: "status_window index=0 at=2 withheld_asset_holds_session_value") &&
+    !std.algebra.string_contains(s: joined, pattern: base16_encode_lower_of_text("jarcookievalue42"))
 }
 
 fn witness_x(n: Int) -> String {
@@ -1551,30 +1443,30 @@ fn witness_x_walk(n: Int, acc: String) -> String {
 
 test fn w_a_session_value_straddling_a_window_edge_withholds_every_window() -> Bool {
   let asset = join(["redirection_status", witness_x(252), "jarcookievalue42", witness_x(244), "redirection_status"], "")
-  let joined = join(ui_status_token_diagnostic_lines(asset_text: asset, session_values: witness_session_values()) |> map(l => l as String), "\n")
-  !string_contains(s: joined, pattern: " hex=") &&
-    string_contains(s: joined, pattern: "status_window index=1 at=530 withheld_asset_holds_session_value") &&
-    !string_contains(s: joined, pattern: base16_encode_lower_of_text("jarc")) &&
-    !string_contains(s: joined, pattern: base16_encode_lower_of_text("ookievalue42"))
+  let joined = join(gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_status_token_diagnostic_lines(asset_text: asset, session_values: witness_session_values()) |> map(l => l as String), "\n")
+  !std.algebra.string_contains(s: joined, pattern: " hex=") &&
+    std.algebra.string_contains(s: joined, pattern: "status_window index=1 at=530 withheld_asset_holds_session_value") &&
+    !std.algebra.string_contains(s: joined, pattern: base16_encode_lower_of_text("jarc")) &&
+    !std.algebra.string_contains(s: joined, pattern: base16_encode_lower_of_text("ookievalue42"))
 }
 
 test fn w_a_session_value_straddling_a_window_edge_is_withheld() -> Bool {
   let before = join(["redirection_status", witness_x(100), "CSRFTOKENVALUE9z", witness_x(100), "redirection_status"], "")
   let after = join(["redirection_status", witness_x(300), "CSRFTOKENVALUE9z", "redirection_status"], "")
-  let lines_before = join(ui_status_token_diagnostic_lines(asset_text: before, session_values: witness_session_values()) |> map(l => l as String), "\n")
-  let lines_after = join(ui_status_token_diagnostic_lines(asset_text: after, session_values: witness_session_values()) |> map(l => l as String), "\n")
-  !string_contains(s: lines_before, pattern: " hex=") && !string_contains(s: lines_after, pattern: " hex=")
+  let lines_before = join(gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_status_token_diagnostic_lines(asset_text: before, session_values: witness_session_values()) |> map(l => l as String), "\n")
+  let lines_after = join(gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_status_token_diagnostic_lines(asset_text: after, session_values: witness_session_values()) |> map(l => l as String), "\n")
+  !std.algebra.string_contains(s: lines_before, pattern: " hex=") && !std.algebra.string_contains(s: lines_after, pattern: " hex=")
 }
 
 test fn w_the_native_search_equals_the_octet_fold_oracle() -> Bool {
   let texts = ["redirection_status;aaaa;é.redirection_status;redirection_status", "aaaaa", "xx"]
-  let needles = [ui_octets_of(".redirection_status"), ui_octets_of("redirection_status"), ui_octets_of("aa"), [], ui_octets_of("absent")]
+  let needles = [gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_of(".redirection_status"), gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_of("redirection_status"), gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_of("aa"), [], gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_of("absent")]
   all(texts, t => {
-    let hay = ui_octets_of(t)
+    let hay = gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_of(t)
     all(needles, n => {
-      let native = ui_text_needle_scan(text: t, needle: n, limit: 2)
-      native.count == html_octets_count_walk(hay, n, count(n), count(hay), 0, 0, 0) &&
-        native.starts == html_octets_first_starts(hay, n, 2)
+      let native = gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_text_needle_scan(text: t, needle: n, limit: 2)
+      native.count == extdeps.whatwg.html_attribute_tokenization.html_octets_count_walk(hay, n, count(n), count(hay), 0, 0, 0) &&
+        native.starts == extdeps.whatwg.html_attribute_tokenization.html_octets_first_starts(hay, n, 2)
     })
   })
 }
@@ -1582,73 +1474,73 @@ test fn w_the_native_search_equals_the_octet_fold_oracle() -> Bool {
 data witness_constructed_asset: String = "é;x=1,\"1\"==r&&(l=!0,a.t(\"lmedia:started\")),\"0\"==r&&(l=!0,this.$(\".s\").html(a.t(\"lmedia:status_\"+r))),\"100\"==r&&(a.t(\"lmedia:status_\"+r))"
 
 test fn w_the_constructed_status_zero_key_is_found_with_octet_offsets() -> Bool {
-  match megarac_ui_constructed_key_of_asset(asset_text: witness_constructed_asset, asset_path: "/source.min.js" as NonEmptyStr) {
-    ConstructedKeyRefused { cause: _ } => false
-    ConstructedKeyCandidate { asset_path: _, asset_sha256: _, marker_offset: branch, key_prefix_offset: key, key_prefix_text: prefix, operand_text: operand, candidate_span_length: _, marker_context: _ } =>
+  match gunbc.machine_intake.mtcollins1_ui_status_asset_observation.megarac_ui_constructed_key_of_asset(asset_text: witness_constructed_asset, asset_path: "/source.min.js" as std.types.NonEmptyStr) {
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ConstructedKeyRefused { cause: _ } => false
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ConstructedKeyCandidate { asset_path: _, asset_sha256: _, marker_offset: branch, key_prefix_offset: key, key_prefix_text: prefix, operand_text: operand, candidate_span_length: _, marker_context: _ } =>
       branch == 44 && key == 81 && prefix as String == "lmedia:status_" && operand as String == "r" &&
         slice_text_at(witness_constructed_asset, key, 14) == "lmedia:status_"
   }
 }
 
 test fn w_a_branch_without_the_constructed_call_is_refused_not_bound_to_the_next_branch() -> Bool {
-  match megarac_ui_constructed_key_of_asset(asset_text: "x,\"0\"==r&&(l=!0,a.t(\"lmedia:started\")),\"100\"==r&&(a.t(\"lmedia:status_\"+r))", asset_path: "/source.min.js" as NonEmptyStr) {
-    ConstructedKeyRefused { cause: ConstructedKeyAbsentInBranch { marker_offset: at } } => at == 2
+  match gunbc.machine_intake.mtcollins1_ui_status_asset_observation.megarac_ui_constructed_key_of_asset(asset_text: "x,\"0\"==r&&(l=!0,a.t(\"lmedia:started\")),\"100\"==r&&(a.t(\"lmedia:status_\"+r))", asset_path: "/source.min.js" as std.types.NonEmptyStr) {
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ConstructedKeyRefused { cause: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ConstructedKeyAbsentInBranch { marker_offset: at } } => at == 2
     _ => false
   }
 }
 
 test fn w_an_asset_without_the_zero_branch_is_refused() -> Bool {
-  match megarac_ui_constructed_key_of_asset(asset_text: "nothing here", asset_path: "/source.min.js" as NonEmptyStr) {
-    ConstructedKeyRefused { cause: ConstructedKeyZeroBranchAbsent } => true
+  match gunbc.machine_intake.mtcollins1_ui_status_asset_observation.megarac_ui_constructed_key_of_asset(asset_text: "nothing here", asset_path: "/source.min.js" as std.types.NonEmptyStr) {
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ConstructedKeyRefused { cause: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ConstructedKeyZeroBranchAbsent } => true
     _ => false
   }
 }
 
 test fn w_a_call_in_a_later_comparison_is_not_the_zero_branch() -> Bool {
-  match megarac_ui_constructed_key_of_asset(asset_text: "x,\"0\"==r&&(l=!0,a.t(\"lmedia:started\")),1==r&&(a.t(\"lmedia:status_\"+r))", asset_path: "/source.min.js" as NonEmptyStr) {
-    ConstructedKeyRefused { cause: ConstructedKeyAbsentInBranch { marker_offset: _ } } => true
+  match gunbc.machine_intake.mtcollins1_ui_status_asset_observation.megarac_ui_constructed_key_of_asset(asset_text: "x,\"0\"==r&&(l=!0,a.t(\"lmedia:started\")),1==r&&(a.t(\"lmedia:status_\"+r))", asset_path: "/source.min.js" as std.types.NonEmptyStr) {
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ConstructedKeyRefused { cause: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ConstructedKeyAbsentInBranch { marker_offset: _ } } => true
     _ => false
   }
 }
 
 test fn w_a_call_after_a_string_comparison_is_not_the_zero_branch() -> Bool {
-  match megarac_ui_constructed_key_of_asset(asset_text: "x,\"0\"==r&&(l=!0),r==\"1\"&&(a.t(\"lmedia:status_\"+r))", asset_path: "/source.min.js" as NonEmptyStr) {
-    ConstructedKeyRefused { cause: ConstructedKeyAbsentInBranch { marker_offset: _ } } => true
+  match gunbc.machine_intake.mtcollins1_ui_status_asset_observation.megarac_ui_constructed_key_of_asset(asset_text: "x,\"0\"==r&&(l=!0),r==\"1\"&&(a.t(\"lmedia:status_\"+r))", asset_path: "/source.min.js" as std.types.NonEmptyStr) {
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ConstructedKeyRefused { cause: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ConstructedKeyAbsentInBranch { marker_offset: _ } } => true
     _ => false
   }
 }
 
 test fn w_a_call_in_a_separate_statement_is_not_the_zero_branch() -> Bool {
-  match megarac_ui_constructed_key_of_asset(asset_text: "x,\"0\"==r&&(l=!0);a.t(\"lmedia:status_\"+r)", asset_path: "/source.min.js" as NonEmptyStr) {
-    ConstructedKeyRefused { cause: ConstructedKeyAbsentInBranch { marker_offset: _ } } => true
+  match gunbc.machine_intake.mtcollins1_ui_status_asset_observation.megarac_ui_constructed_key_of_asset(asset_text: "x,\"0\"==r&&(l=!0);a.t(\"lmedia:status_\"+r)", asset_path: "/source.min.js" as std.types.NonEmptyStr) {
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ConstructedKeyRefused { cause: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ConstructedKeyAbsentInBranch { marker_offset: _ } } => true
     _ => false
   }
 }
 
 test fn w_a_longer_identifier_is_not_the_zero_marker() -> Bool {
-  match megarac_ui_constructed_key_of_asset(asset_text: "x,\"0\"==result&&(a.t(\"lmedia:status_\"+r))", asset_path: "/source.min.js" as NonEmptyStr) {
-    ConstructedKeyRefused { cause: ConstructedKeyNoGuardGroup { marker_offset: _ } } => true
+  match gunbc.machine_intake.mtcollins1_ui_status_asset_observation.megarac_ui_constructed_key_of_asset(asset_text: "x,\"0\"==result&&(a.t(\"lmedia:status_\"+r))", asset_path: "/source.min.js" as std.types.NonEmptyStr) {
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ConstructedKeyRefused { cause: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ConstructedKeyNoGuardGroup { marker_offset: _ } } => true
     _ => false
   }
 }
 
 test fn w_a_regex_literal_in_the_zero_branch_is_an_unsupported_form() -> Bool {
-  match megarac_ui_constructed_key_of_asset(asset_text: "x,\"0\"==r&&(/[(]/.test(s)),1==r&&(a.t(\"lmedia:status_\"+r))", asset_path: "/source.min.js" as NonEmptyStr) {
-    ConstructedKeyRefused { cause: ConstructedKeyUnsupportedLexicalForm { marker_offset: _ } } => true
+  match gunbc.machine_intake.mtcollins1_ui_status_asset_observation.megarac_ui_constructed_key_of_asset(asset_text: "x,\"0\"==r&&(/[(]/.test(s)),1==r&&(a.t(\"lmedia:status_\"+r))", asset_path: "/source.min.js" as std.types.NonEmptyStr) {
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ConstructedKeyRefused { cause: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ConstructedKeyUnsupportedLexicalForm { marker_offset: _ } } => true
     _ => false
   }
 }
 
 test fn w_a_comment_in_the_zero_branch_is_an_unsupported_form() -> Bool {
-  match megarac_ui_constructed_key_of_asset(asset_text: "x,\"0\"==r&&(l=!0/*x*/)", asset_path: "/source.min.js" as NonEmptyStr) {
-    ConstructedKeyRefused { cause: ConstructedKeyUnsupportedLexicalForm { marker_offset: _ } } => true
+  match gunbc.machine_intake.mtcollins1_ui_status_asset_observation.megarac_ui_constructed_key_of_asset(asset_text: "x,\"0\"==r&&(l=!0/*x*/)", asset_path: "/source.min.js" as std.types.NonEmptyStr) {
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ConstructedKeyRefused { cause: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ConstructedKeyUnsupportedLexicalForm { marker_offset: _ } } => true
     _ => false
   }
 }
 
 test fn w_call_shaped_text_inside_a_string_is_not_a_call() -> Bool {
-  match megarac_ui_constructed_key_of_asset(asset_text: "x,\"0\"==r&&(s='a.t(\"lmedia:status_\"+r)')", asset_path: "/source.min.js" as NonEmptyStr) {
-    ConstructedKeyRefused { cause: ConstructedKeyAbsentInBranch { marker_offset: _ } } => true
+  match gunbc.machine_intake.mtcollins1_ui_status_asset_observation.megarac_ui_constructed_key_of_asset(asset_text: "x,\"0\"==r&&(s='a.t(\"lmedia:status_\"+r)')", asset_path: "/source.min.js" as std.types.NonEmptyStr) {
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ConstructedKeyRefused { cause: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ConstructedKeyAbsentInBranch { marker_offset: _ } } => true
     _ => false
   }
 }
@@ -1656,35 +1548,35 @@ test fn w_call_shaped_text_inside_a_string_is_not_a_call() -> Bool {
 data witness_long_branch_text: String = "x,\"0\"==r&&(pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp,a.t(\"lmedia:status_\"+r))"
 
 test fn w_a_branch_longer_than_the_window_is_not_reported_as_call_absent() -> Bool {
-  match megarac_ui_constructed_key_of_asset(asset_text: witness_long_branch_text, asset_path: "/source.min.js" as NonEmptyStr) {
-    ConstructedKeyRefused { cause: ConstructedKeyBranchExceedsWindow { marker_offset: _, window_limit: limit } } => limit == 400
+  match gunbc.machine_intake.mtcollins1_ui_status_asset_observation.megarac_ui_constructed_key_of_asset(asset_text: witness_long_branch_text, asset_path: "/source.min.js" as std.types.NonEmptyStr) {
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ConstructedKeyRefused { cause: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ConstructedKeyBranchExceedsWindow { marker_offset: _, window_limit: limit } } => limit == 400
     _ => false
   }
 }
 
 test fn w_an_unterminated_group_at_the_end_of_the_asset_is_unclosed() -> Bool {
-  match megarac_ui_constructed_key_of_asset(asset_text: "x,\"0\"==r&&(a.t(\"lmedia:status_\"+r)", asset_path: "/source.min.js" as NonEmptyStr) {
-    ConstructedKeyRefused { cause: ConstructedKeyGroupUnclosed { marker_offset: _ } } => true
+  match gunbc.machine_intake.mtcollins1_ui_status_asset_observation.megarac_ui_constructed_key_of_asset(asset_text: "x,\"0\"==r&&(a.t(\"lmedia:status_\"+r)", asset_path: "/source.min.js" as std.types.NonEmptyStr) {
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ConstructedKeyRefused { cause: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ConstructedKeyGroupUnclosed { marker_offset: _ } } => true
     _ => false
   }
 }
 
 test fn w_a_marker_inside_a_string_literal_is_only_a_candidate() -> Bool {
-  match megarac_ui_constructed_key_of_asset(asset_text: "x,s='\"0\"==r&&(a.t(\"lmedia:status_\"+r))'", asset_path: "/source.min.js" as NonEmptyStr) {
-    ConstructedKeyCandidate { asset_path: _, asset_sha256: _, marker_offset: _, key_prefix_offset: _, key_prefix_text: _, operand_text: _, candidate_span_length: _, marker_context: MarkerContextNotEstablished } => true
+  match gunbc.machine_intake.mtcollins1_ui_status_asset_observation.megarac_ui_constructed_key_of_asset(asset_text: "x,s='\"0\"==r&&(a.t(\"lmedia:status_\"+r))'", asset_path: "/source.min.js" as std.types.NonEmptyStr) {
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ConstructedKeyCandidate { asset_path: _, asset_sha256: _, marker_offset: _, key_prefix_offset: _, key_prefix_text: _, operand_text: _, candidate_span_length: _, marker_context: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.MarkerContextNotEstablished } => true
     _ => false
   }
 }
 
 test fn w_a_marker_inside_a_comment_is_only_a_candidate() -> Bool {
-  match megarac_ui_constructed_key_of_asset(asset_text: "x,/*\"0\"==r&&(a.t(\"lmedia:status_\"+r))*/", asset_path: "/source.min.js" as NonEmptyStr) {
-    ConstructedKeyCandidate { asset_path: _, asset_sha256: _, marker_offset: _, key_prefix_offset: _, key_prefix_text: _, operand_text: _, candidate_span_length: _, marker_context: MarkerContextNotEstablished } => true
+  match gunbc.machine_intake.mtcollins1_ui_status_asset_observation.megarac_ui_constructed_key_of_asset(asset_text: "x,/*\"0\"==r&&(a.t(\"lmedia:status_\"+r))*/", asset_path: "/source.min.js" as std.types.NonEmptyStr) {
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ConstructedKeyCandidate { asset_path: _, asset_sha256: _, marker_offset: _, key_prefix_offset: _, key_prefix_text: _, operand_text: _, candidate_span_length: _, marker_context: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.MarkerContextNotEstablished } => true
     _ => false
   }
 }
 
 fn slice_text_at(text: String, octet_offset: Int, n: Int) -> String {
-  ui_octets_text(ui_octets_slice(ui_octets_of(text), octet_offset, n))
+  gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_text(gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_slice(gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_octets_of(text), octet_offset, n))
 }
 
 fn witness_text_doubled(text: String, times: Int) -> String {
@@ -1693,88 +1585,88 @@ fn witness_text_doubled(text: String, times: Int) -> String {
 
 test fn w_the_diagnostics_read_a_three_mebibyte_asset() -> Bool {
   let asset = join([witness_text_doubled("a", 21), witness_text_doubled("a", 20), "redirection_status"], "")
-  let joined = join(ui_status_token_diagnostic_lines(asset_text: asset, session_values: witness_session_values()) |> map(l => l as String), "\n")
-  string_contains(s: joined, pattern: "asset_octets=3145746 dotted=0 bare=1") &&
-    string_contains(s: joined, pattern: "status_window index=0 at=3145728 from=")
+  let joined = join(gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_status_token_diagnostic_lines(asset_text: asset, session_values: witness_session_values()) |> map(l => l as String), "\n")
+  std.algebra.string_contains(s: joined, pattern: "asset_octets=3145746 dotted=0 bare=1") &&
+    std.algebra.string_contains(s: joined, pattern: "status_window index=0 at=3145728 from=")
 }
 
 data witness_js_block: String = "var a=this.model.get(\"x\"),l=i18n.load(\"locales/en\"),r=a.length;if(r>0&&\"1\"==r)\{this.$(\".t\").html(a.t(\"lmedia:started\"))}else\{loadPath:resGetPath}return l;"
 
 test fn w_the_diagnostics_read_two_and_a_half_mebibytes_of_js_shaped_text() -> Bool {
   let asset = join([witness_text_doubled(witness_js_block, 14), "var r=this.model.get(\"redirection_status\"),l=!1;\"0\"==r&&(l=!0,a.t(\"lmedia:KEYNAME\"))"], "")
-  let joined = join(ui_status_token_diagnostic_lines(asset_text: asset, session_values: witness_session_values()) |> map(l => l as String), "\n")
-  string_contains(s: joined, pattern: "probe name=zero_branch count=1") &&
-    string_contains(s: joined, pattern: "probe name=load_path count=16384") &&
-    string_contains(s: joined, pattern: "probe name=label_key_call count=16385") &&
-    string_contains(s: joined, pattern: "bare=1")
+  let joined = join(gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_status_token_diagnostic_lines(asset_text: asset, session_values: witness_session_values()) |> map(l => l as String), "\n")
+  std.algebra.string_contains(s: joined, pattern: "probe name=zero_branch count=1") &&
+    std.algebra.string_contains(s: joined, pattern: "probe name=load_path count=16384") &&
+    std.algebra.string_contains(s: joined, pattern: "probe name=label_key_call count=16385") &&
+    std.algebra.string_contains(s: joined, pattern: "bare=1")
 }
 
 test fn w_the_page_derived_admission_still_refuses_a_json_path() -> Bool {
-  match ui_asset_path_admission(path: "/locales/en-US/lmedia.json", derived: ["/locales/en-US/lmedia.json" as NonEmptyStr]) {
-    RefusedUiAssetPath { path: _, cause: AssetPathIsNotJavaScript { path: _ } } => true
+  match gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_asset_path_admission(path: "/locales/en-US/lmedia.json", derived: ["/locales/en-US/lmedia.json" as std.types.NonEmptyStr]) {
+    gunbc.machine_intake.mtcollins1_ui_status_asset_observation.RefusedUiAssetPath { path: _, cause: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.AssetPathIsNotJavaScript { path: _ } } => true
     other => false
   }
 }
 
 test fn w_a_data_main_is_reported_and_never_derived_into_a_fetch() -> Bool {
-  (ui_asset_refs_of_page("<script data-main=\"/app/main\" src=\"/require.js\"></script>") |> map(r => r as String)) == ["/require.js"] &&
-    count(ui_asset_refs_of_page("<script data-main=\"/app/main\"></script>")) == 0
+  (gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_asset_refs_of_page("<script data-main=\"/app/main\" src=\"/require.js\"></script>") |> map(r => r as String)) == ["/require.js"] &&
+    count(gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_asset_refs_of_page("<script data-main=\"/app/main\"></script>")) == 0
 }
 
 fn witness_catalog_text(asset: String) -> String {
-  join(ui_catalog_lines(asset_text: asset, withheld: false, session_values: witness_session_values()) |> map(l => l as String), "\n")
+  join(gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_catalog_lines(asset_text: asset, withheld: false, session_values: witness_session_values()) |> map(l => l as String), "\n")
 }
 
 test fn w_the_flat_catalog_members_are_read_with_octet_offsets() -> Bool {
   let asset = "xx lmedia:\{halted:\"S\",status_0:\"~\",status_1:\" - A\"} yy"
   let joined = witness_catalog_text(asset)
-  string_contains(s: joined, pattern: "lmedia_blocks total=1 read=1") &&
-    string_contains(s: joined, pattern: "lmedia_block index=0 block_offset=3 claim=raw_member_shaped_occurrence_not_binding") &&
-    string_contains(s: joined, pattern: "key=halted state=read value_offset=19 value_length=1 hex=53") &&
-    string_contains(s: joined, pattern: "key=status_0 state=read value_offset=32 value_length=1 hex=7e") &&
-    string_contains(s: joined, pattern: "key=status_16 state=absent")
+  std.algebra.string_contains(s: joined, pattern: "lmedia_blocks total=1 read=1") &&
+    std.algebra.string_contains(s: joined, pattern: "lmedia_block index=0 block_offset=3 claim=raw_member_shaped_occurrence_not_binding") &&
+    std.algebra.string_contains(s: joined, pattern: "key=halted state=read value_offset=19 value_length=1 hex=53") &&
+    std.algebra.string_contains(s: joined, pattern: "key=status_0 state=read value_offset=32 value_length=1 hex=7e") &&
+    std.algebra.string_contains(s: joined, pattern: "key=status_16 state=absent")
 }
 
 test fn w_a_nested_object_is_refused_and_not_truncated() -> Bool {
   let joined = witness_catalog_text("lmedia:\{halted:\"S\",x:\{y:1},status_0:\"~\"}")
-  string_contains(s: joined, pattern: "refused=nested_object") && !string_contains(s: joined, pattern: "state=read")
+  std.algebra.string_contains(s: joined, pattern: "refused=nested_object") && !std.algebra.string_contains(s: joined, pattern: "state=read")
 }
 
 test fn w_a_key_inside_another_members_string_is_not_read() -> Bool {
   let joined = witness_catalog_text("lmedia:\{a:\"p,status_0:\\\"Q\",halted:\"S\"}")
-  string_contains(s: joined, pattern: "key=status_0 state=absent") && string_contains(s: joined, pattern: "key=halted state=read")
+  std.algebra.string_contains(s: joined, pattern: "key=status_0 state=absent") && std.algebra.string_contains(s: joined, pattern: "key=halted state=read")
 }
 
 test fn w_a_key_past_the_block_end_is_absent() -> Bool {
   let joined = witness_catalog_text("lmedia:\{halted:\"S\"},status_0:\"~\"")
-  string_contains(s: joined, pattern: "key=halted state=read") && string_contains(s: joined, pattern: "key=status_0 state=absent")
+  std.algebra.string_contains(s: joined, pattern: "key=halted state=read") && std.algebra.string_contains(s: joined, pattern: "key=status_0 state=absent")
 }
 
 test fn w_a_duplicated_escaped_or_unterminated_member_is_refused_by_name() -> Bool {
-  string_contains(s: witness_catalog_text("lmedia:\{halted:\"S\",halted:\"T\"}"), pattern: "key=halted state=duplicated occurrences=2") &&
-    string_contains(s: witness_catalog_text("lmedia:\{halted:\"S\\n\"}"), pattern: "key=halted state=escaped") &&
-    string_contains(s: witness_catalog_text("lmedia:\{halted:\"S}"), pattern: "key=halted state=unterminated") &&
-    string_contains(s: witness_catalog_text("lmedia:\{halted:\"S\""), pattern: "refused=block_unclosed")
+  std.algebra.string_contains(s: witness_catalog_text("lmedia:\{halted:\"S\",halted:\"T\"}"), pattern: "key=halted state=duplicated occurrences=2") &&
+    std.algebra.string_contains(s: witness_catalog_text("lmedia:\{halted:\"S\\n\"}"), pattern: "key=halted state=escaped") &&
+    std.algebra.string_contains(s: witness_catalog_text("lmedia:\{halted:\"S}"), pattern: "key=halted state=unterminated") &&
+    std.algebra.string_contains(s: witness_catalog_text("lmedia:\{halted:\"S\""), pattern: "refused=block_unclosed")
 }
 
 test fn w_the_catalog_reader_withholds_when_the_asset_holds_a_session_value() -> Bool {
-  let joined = join(ui_catalog_lines(asset_text: "lmedia:\{halted:\"S\"}", withheld: true, session_values: witness_session_values()) |> map(l => l as String), "\n")
-  string_contains(s: joined, pattern: "key=halted state=read") && string_contains(s: joined, pattern: "hex=withheld")
+  let joined = join(gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_catalog_lines(asset_text: "lmedia:\{halted:\"S\"}", withheld: true, session_values: witness_session_values()) |> map(l => l as String), "\n")
+  std.algebra.string_contains(s: joined, pattern: "key=halted state=read") && std.algebra.string_contains(s: joined, pattern: "hex=withheld")
 }
 
 test fn w_the_resource_store_probes_count_their_spellings() -> Bool {
-  let joined = join(ui_status_token_diagnostic_lines(asset_text: "x resStore y resources z res:\{lmedia:\{a}} \"lmedia\":\{b} \"res_\" w", session_values: witness_session_values()) |> map(l => l as String), "\n")
-  string_contains(s: joined, pattern: "probe name=res_store count=1") &&
-    string_contains(s: joined, pattern: "probe name=resources count=1") &&
-    string_contains(s: joined, pattern: "probe name=res_option count=1") &&
-    string_contains(s: joined, pattern: "probe name=lmedia_object count=1") &&
-    string_contains(s: joined, pattern: "probe name=lmedia_object_quoted count=1") &&
-    string_contains(s: joined, pattern: "probe name=local_storage_res count=1")
+  let joined = join(gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_status_token_diagnostic_lines(asset_text: "x resStore y resources z res:\{lmedia:\{a}} \"lmedia\":\{b} \"res_\" w", session_values: witness_session_values()) |> map(l => l as String), "\n")
+  std.algebra.string_contains(s: joined, pattern: "probe name=res_store count=1") &&
+    std.algebra.string_contains(s: joined, pattern: "probe name=resources count=1") &&
+    std.algebra.string_contains(s: joined, pattern: "probe name=res_option count=1") &&
+    std.algebra.string_contains(s: joined, pattern: "probe name=lmedia_object count=1") &&
+    std.algebra.string_contains(s: joined, pattern: "probe name=lmedia_object_quoted count=1") &&
+    std.algebra.string_contains(s: joined, pattern: "probe name=local_storage_res count=1")
 }
 
 test fn w_the_cd_error_probes_count_their_spellings_and_window_the_render_site() -> Bool {
-  let joined = join(ui_status_token_diagnostic_lines(asset_text: "x cd_error_code y error_code z cd_error", session_values: witness_session_values()) |> map(l => l as String), "\n")
-  string_contains(s: joined, pattern: "probe name=cd_error count=2") &&
-    string_contains(s: joined, pattern: "probe name=error_code count=2") &&
-    string_contains(s: joined, pattern: "probe_window name=cd_error index=0 at=2 ")
+  let joined = join(gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_status_token_diagnostic_lines(asset_text: "x cd_error_code y error_code z cd_error", session_values: witness_session_values()) |> map(l => l as String), "\n")
+  std.algebra.string_contains(s: joined, pattern: "probe name=cd_error count=2") &&
+    std.algebra.string_contains(s: joined, pattern: "probe name=error_code count=2") &&
+    std.algebra.string_contains(s: joined, pattern: "probe_window name=cd_error index=0 at=2 ")
 }

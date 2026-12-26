@@ -1,41 +1,7 @@
 module test.claim.srv3.srv3_runner_memory_converge_witness
 
-import extdeps.systemd { systemd_memory_high_property, systemd_memory_max_property }
-import gunbc.fleet.fleet_enrollment { apply_mode_for_host, converge_apply_mode_label }
-import gunbc.fleet.fleet_host_identity { operator_host_srv3 }
-import gunbc.host.host_converge {
-  ConvergeKnob,
-  GunbcSlice,
-  HostConverge,
-  PerSlotMemoryCap,
-  RunnerSlice,
-  SessionsSlice,
-  VerdictAbsent,
-  VerdictConverged,
-  gunbc_runner_per_slot_dropin_path,
-  gunbc_runner_per_slot_high_dropin_path,
-  legacy_converge_knob,
-  runner_instance_glob,
-}
-import gunbc.host.host_converge_slice1 { converge_knob_by_name, host_converge_from_policy }
-import gunbc.host.host_runner_memory_provision { provision_runner_memory_caps_routes_through_host_effect_apply, runner_memory_cap_readback_verdict }
-import gunbc.host.host_standup { host_standup_fleet_converge_policy }
-import gunbc.runner.runner_slot_allocation {
-  HostSlotAllocationAdmitted,
-  HostSlotAllocationWidthUnresolved,
-  gunbc_committed_host_runner_slot_allocation,
-  gunbc_floor_minimum_viable_armed_budget,
-}
-import gunbc.runner.runner_slot_desired { gunbc_runner_slot_desired }
-import gunbc.runner.runner_unit_live_read { gunbc_srv1_runner_unit_live_read_fixture, runner_unit_live_read_typed }
-import std.algebra { string_contains }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.measure { byte_size_count }
-import std.types { Bool, List, String }
-import std.upsert_decision { Absent, Drifted }
-import std.optional { Present }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 fn srv3_memory_max_knob_name() -> String {
   "per_slot_memory_max_bytes"
@@ -45,129 +11,129 @@ fn srv3_memory_high_knob_name() -> String {
   "per_slot_memory_high_bytes"
 }
 
-fn srv3_host_converge_from_standup_policy() -> HostConverge? {
-  host_converge_from_policy(policy: host_standup_fleet_converge_policy(), host: operator_host_srv3)
+fn srv3_host_converge_from_standup_policy() -> gunbc.host.host_converge.HostConverge? {
+  gunbc.host.host_converge_slice1.host_converge_from_policy(policy: gunbc.host.host_standup.host_standup_fleet_converge_policy(), host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
 }
 
-fn srv3_memory_knob(host: HostConverge, name: String) -> ConvergeKnob? {
-  converge_knob_by_name(host: host, name: name)
+fn srv3_memory_knob(host: gunbc.host.host_converge.HostConverge, name: String) -> gunbc.host.host_converge.ConvergeKnob? {
+  gunbc.host.host_converge_slice1.converge_knob_by_name(host: host, name: name)
 }
 
-fn last_runner_slice_knob_name(knobs: List<ConvergeKnob>) -> String {
+fn last_runner_slice_knob_name(knobs: std.types.List<gunbc.host.host_converge.ConvergeKnob>) -> String {
   fold(knobs, init: "", f: (acc, k) => match k.slice {
-    GunbcSlice => acc
-    RunnerSlice => k.name
-    SessionsSlice => acc
+    gunbc.host.host_converge.GunbcSlice => acc
+    gunbc.host.host_converge.RunnerSlice => k.name
+    gunbc.host.host_converge.SessionsSlice => acc
   })
 }
 
 test fn witness_srv3_committed_allocation_matches_authority() -> Bool {
-  let desired = gunbc_runner_slot_desired()
-  match gunbc_committed_host_runner_slot_allocation(host: operator_host_srv3) {
-    HostSlotAllocationWidthUnresolved { host: _, cause: _ } => false
-    HostSlotAllocationAdmitted { allocation: alloc } =>
-      alloc.host == operator_host_srv3
-        && byte_size_count(b: alloc.per_slot.memory_max) == byte_size_count(b: desired.memory_max)
-        && byte_size_count(b: alloc.per_slot.memory_high) == byte_size_count(b: desired.memory_high)
+  let desired = gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired()
+  match gunbc.runner.runner_slot_allocation.gunbc_committed_host_runner_slot_allocation(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) {
+    gunbc.runner.runner_slot_allocation.HostSlotAllocationWidthUnresolved { host: _, cause: _ } => false
+    gunbc.runner.runner_slot_allocation.HostSlotAllocationAdmitted { allocation: alloc } =>
+      alloc.host == gunbc.fleet.fleet_host_identity.operator_host_74c35a
+        && std.measure.byte_size_count(b: alloc.per_slot.memory_max) == std.measure.byte_size_count(b: desired.memory_max)
+        && std.measure.byte_size_count(b: alloc.per_slot.memory_high) == std.measure.byte_size_count(b: desired.memory_high)
   }
 }
 
 test fn witness_srv3_standup_converge_policy_includes_host() -> Bool {
   match srv3_host_converge_from_standup_policy() {
-    Present { value: host } => host.identity == operator_host_srv3
-    Absent => false
+    std.optional.Present { value: host } => host.identity == gunbc.fleet.fleet_host_identity.operator_host_74c35a
+    std.optional.Absent => false
   }
 }
 
 test fn witness_srv3_memory_max_knob_grounds_authority() -> Bool {
   match srv3_host_converge_from_standup_policy() {
-    Present { value: host } =>
+    std.optional.Present { value: host } =>
       match srv3_memory_knob(host: host, name: srv3_memory_max_knob_name()) {
-        Present { value: knob } =>
-          knob.desired == to_string(byte_size_count(b: gunbc_runner_slot_desired().memory_max))
+        std.optional.Present { value: knob } =>
+          knob.desired == to_string(std.measure.byte_size_count(b: gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired().memory_max))
             && match knob.target {
-              PerSlotMemoryCap { dropin_path: _, instance_glob: glob, property: p, bytes_value: b } =>
-                p == systemd_memory_max_property
+              gunbc.host.host_converge.PerSlotMemoryCap { dropin_path: _, instance_glob: glob, property: p, bytes_value: b } =>
+                p == extdeps.systemd.systemd_memory_max_property
                   && b == knob.desired
-                  && string_contains(s: glob, pattern: "srv3")
+                  && std.algebra.string_contains(s: glob, pattern: "srv3")
               _ => false
             }
-        Absent => false
+        std.optional.Absent => false
       }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
 test fn witness_srv3_memory_high_knob_grounds_authority() -> Bool {
   match srv3_host_converge_from_standup_policy() {
-    Present { value: host } =>
+    std.optional.Present { value: host } =>
       match srv3_memory_knob(host: host, name: srv3_memory_high_knob_name()) {
-        Present { value: knob } =>
-          knob.desired == to_string(byte_size_count(b: gunbc_runner_slot_desired().memory_high))
+        std.optional.Present { value: knob } =>
+          knob.desired == to_string(std.measure.byte_size_count(b: gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired().memory_high))
             && match knob.target {
-              PerSlotMemoryCap {
+              gunbc.host.host_converge.PerSlotMemoryCap {
                 dropin_path: path,
                 instance_glob: glob,
                 property: p,
                 bytes_value: b,
               } =>
-                path == gunbc_runner_per_slot_high_dropin_path
-                  && p == systemd_memory_high_property
+                path == gunbc.host.host_converge.gunbc_runner_per_slot_high_dropin_path
+                  && p == extdeps.systemd.systemd_memory_high_property
                   && b == knob.desired
-                  && string_contains(s: glob, pattern: "srv3")
+                  && std.algebra.string_contains(s: glob, pattern: "srv3")
               _ => false
             }
-        Absent => false
+        std.optional.Absent => false
       }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
 test fn witness_srv3_memory_high_is_the_max_with_no_throttle_band() -> Bool {
-  let desired = gunbc_runner_slot_desired()
-  byte_size_count(b: desired.memory_high) == byte_size_count(b: desired.memory_max)
-    && byte_size_count(b: desired.memory_high) >= byte_size_count(b: gunbc_floor_minimum_viable_armed_budget)
+  let desired = gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired()
+  std.measure.byte_size_count(b: desired.memory_high) == std.measure.byte_size_count(b: desired.memory_max)
+    && std.measure.byte_size_count(b: desired.memory_high) >= std.measure.byte_size_count(b: gunbc.runner.runner_slot_allocation.gunbc_floor_minimum_viable_armed_budget)
 }
 
 test fn witness_srv3_apply_mode_is_fresh_standup() -> Bool {
-  match apply_mode_for_host(host: operator_host_srv3) {
-    Present { value: mode } => converge_apply_mode_label(m: mode) == "fresh_standup"
-    Absent => false
+  match gunbc.fleet.fleet_enrollment.apply_mode_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) {
+    std.optional.Present { value: mode } => gunbc.fleet.fleet_enrollment.converge_apply_mode_label(m: mode) == "fresh_standup"
+    std.optional.Absent => false
   }
 }
 
 test fn witness_srv3_memory_knobs_precede_runner_width_widen() -> Bool {
   match srv3_host_converge_from_standup_policy() {
-    Present { value: host } =>
+    std.optional.Present { value: host } =>
       last_runner_slice_knob_name(knobs: host.knobs) == "runner_count"
         && fold(host.knobs, init: false, f: (acc, k) => acc || k.name == srv3_memory_max_knob_name())
         && fold(host.knobs, init: false, f: (acc, k) => acc || k.name == srv3_memory_high_knob_name())
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
 test fn witness_provision_routes_through_host_effect_apply() -> Bool {
-  provision_runner_memory_caps_routes_through_host_effect_apply()
+  gunbc.host.host_runner_memory_provision.provision_runner_memory_caps_routes_through_host_effect_apply()
 }
 
 test fn witness_readback_verdict_drifts_RED_when_live_mismatch() -> Bool {
-  match runner_memory_cap_readback_verdict(
-    read: runner_unit_live_read_typed(row: gunbc_srv1_runner_unit_live_read_fixture),
-    knob: legacy_converge_knob(
-      slice: RunnerSlice,
+  match gunbc.host.host_runner_memory_provision.runner_memory_cap_readback_verdict(
+    read: gunbc.runner.runner_unit_live_read.runner_unit_live_read_typed(row: gunbc.runner.runner_unit_live_read.gunbc_srv1_runner_unit_live_read_fixture),
+    knob: gunbc.host.host_converge.legacy_converge_knob(
+      slice: gunbc.host.host_converge.RunnerSlice,
       name: srv3_memory_max_knob_name(),
-      desired: to_string(byte_size_count(b: gunbc_runner_slot_desired().memory_max)),
-      target: PerSlotMemoryCap {
-        dropin_path: gunbc_runner_per_slot_dropin_path,
-        instance_glob: runner_instance_glob(host: operator_host_srv3),
-        property: systemd_memory_max_property,
-        bytes_value: to_string(byte_size_count(b: gunbc_runner_slot_desired().memory_max)),
-      }
+      desired: to_string(std.measure.byte_size_count(b: gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired().memory_max)),
+      target: (gunbc.host.host_converge.PerSlotMemoryCap {
+        dropin_path: gunbc.host.host_converge.gunbc_runner_per_slot_dropin_path,
+        instance_glob: gunbc.host.host_converge.runner_instance_glob(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a),
+        property: extdeps.systemd.systemd_memory_max_property,
+        bytes_value: to_string(std.measure.byte_size_count(b: gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired().memory_max)),
+      })
     ),
   ) {
-    Present { value: Drifted } => true
-    Present { value: VerdictConverged } => false
-    Absent => false
-    Present { value: VerdictAbsent } => false
+    std.optional.Present { value: gunbc.host.host_converge.Drifted } => true
+    std.optional.Present { value: gunbc.host.host_converge.VerdictConverged } => false
+    std.optional.Absent => false
+    std.optional.Present { value: gunbc.host.host_converge.VerdictAbsent } => false
   }
 }

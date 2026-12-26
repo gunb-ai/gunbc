@@ -1,77 +1,64 @@
 module v2.test.claim.module_acquisition
-import std.optional { Absent, Optional, Present }
-import std.types { Bool, List, Map }
-import v2.compiler.module_acquisition { AcquiredFromFile, AcquireEntry, AcquireImportedModule, AcquireImportedMember, AcquireQualifiedReference, AcquiredModule, AcquisitionAdvanced, AcquisitionExact, AcquisitionExactness, AcquisitionEntryUnderivable, AcquireImportClosure, AcquisitionEnv, AcquisitionGrammarUnprepared, AcquisitionKind, AcquisitionMemberNotRead, AcquisitionMarkedDeclaration, AcquisitionMarkerRead, AcquisitionMarkersRead, AcquisitionMarkersRefused, AcquisitionMemberRead, AcquisitionMemberRefused, AcquisitionMemberIdentityDisagrees, AcquisitionDerivedRosterRefused, AcquisitionMemberSitesUnreadable, AcquisitionLookupRefused, AcquisitionMemberReadOk, AcquisitionMemberReadRefused, AcquisitionReadNotRequested, AcquisitionReadTwice, AcquisitionReadWithoutMember, AcquisitionRequest, AcquisitionRequestedNotRead, AcquisitionTreeUnbound, AcquisitionUnknownModule, AcquisitionState, AcquisitionStepRefused, MemberParseRefused, MemberParses, SourceRootBinding, acquisition_env_over, acquisition_exactness, acquisition_ingest, acquisition_member_requests, acquisition_module_path, acquisition_parse, acquisition_step, acquisition_test_markers, acquisition_refusal_text, bound_modules_prepended, namespace_directory_is_the_absent_path, namespace_module_name, namespace_relative_directory, namespace_top_level, top_level_namespaces, bound_modules_admitted, BoundModules, BoundModulesListed, BoundModulesRefused, AcquisitionEntriesDerived, AcquisitionEntriesRefused, AcquisitionEntryNamespaceUndeclared, acquisition_entry_requests, acquisition_verified, AcquisitionRefused, AcquisitionVerified, AcquisitionNotVerified, VerifiedAcquisition }
-import v2.cli.repository_layout { repository_storage_layout }
-import v2.compiler.parse { PreparedGrammar, prepare_grammar }
-import v2.compiler.tokenize { prepare_lex_rules }
-import v2.extdeps.languages.dag { dag_language_model }
-import v2.std.diagnostic { Accepted, Rejected, Diagnostic, NonEmptyDiagnostics, Locus, InvariantPortLocus, Unavailable, ExternalContractUnknown, declaration_locus }
-import v2.compiler.source_authority { ModuleFileRef, ReferenceModuleHeaderRefused, ReferenceModuleLineDisagrees, ReferenceModuleLineMissing, ReferenceNextReadDenied, ReferenceNextReadFile, ReferenceNextReadNone, module_file_key, ReferenceCrossTreeDenied, ReferenceRefused, ReferenceResolved, ReferenceUnknownModule, reference_next_read, reference_prefixes }
-import std.algebra { string_contains, length, list_head, list_map, empty_map, map_insert, concat_roster_signature, collection_join_shape, Empty }
-import v2.std.cross_tree.import_model { CrossTreeFromTreeNotInRootSet, CrossTreeNamespaceUndeclared, CrossTreeToTreeNotInRootSet, DagTree, V2Tree }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.text { String }
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn exactness_kind(verdict: AcquisitionExactness) -> String {
+fn exactness_kind(verdict: v2.compiler.module_acquisition.AcquisitionExactness) -> String {
   match verdict {
-    AcquisitionExact => "exact"
-    AcquisitionReadWithoutMember { key: key } => concat("read-without-member:", key)
-    AcquisitionReadTwice { key: key } => concat("read-twice:", key)
-    AcquisitionMemberNotRead { key: key } => concat("member-not-read:", key)
-    AcquisitionReadNotRequested { module: unrequested } => concat("read-not-requested:", unrequested)
-    AcquisitionRequestedNotRead { spelling: spelling, from_module: from_module } =>
+    v2.compiler.module_acquisition.AcquisitionExact => "exact"
+    v2.compiler.module_acquisition.AcquisitionReadWithoutMember { key: key } => concat("read-without-member:", key)
+    v2.compiler.module_acquisition.AcquisitionReadTwice { key: key } => concat("read-twice:", key)
+    v2.compiler.module_acquisition.AcquisitionMemberNotRead { key: key } => concat("member-not-read:", key)
+    v2.compiler.module_acquisition.AcquisitionReadNotRequested { module: unrequested } => concat("read-not-requested:", unrequested)
+    v2.compiler.module_acquisition.AcquisitionRequestedNotRead { spelling: spelling, from_module: from_module } =>
       concat("requested-not-read:", spelling, "@", from_module)
   }
 }
 
-fn a_request(from_module: String, spelling: String, kind: AcquisitionKind) -> AcquisitionRequest {
-  AcquisitionRequest { from_module: from_module, from_tree: V2Tree {}, spelling: spelling, kind: kind }
+fn a_request(from_module: String, spelling: String, kind: v2.compiler.module_acquisition.AcquisitionKind) -> v2.compiler.module_acquisition.AcquisitionRequest {
+  v2.compiler.module_acquisition.AcquisitionRequest { from_module: from_module, from_tree: v2.std.cross_tree.import_model.V2Tree {}, spelling: spelling, kind: kind }
 }
 
-fn a_member(name: String, path: String, requests: List<AcquisitionRequest>) -> AcquiredModule {
-  AcquiredModule {
+fn a_member(name: String, path: String, requests: std.types.List<v2.compiler.module_acquisition.AcquisitionRequest>) -> v2.compiler.module_acquisition.AcquiredModule {
+  v2.compiler.module_acquisition.AcquiredModule {
     name: name,
-    file: ModuleFileRef { tree: V2Tree {}, relative_path: path },
+    file: v2.compiler.source_authority.ModuleFileRef { tree: v2.std.cross_tree.import_model.V2Tree {}, relative_path: path },
     host_directory: "src/v2",
     content: "",
     requests: requests,
     test_markers: [],
-    origin: AcquiredFromFile
+    origin: v2.compiler.module_acquisition.AcquiredFromFile
   }
 }
 
-fn key_of(member: AcquiredModule) -> String {
-  module_file_key(file: member.file)
+fn key_of(member: v2.compiler.module_acquisition.AcquiredModule) -> String {
+  v2.compiler.source_authority.module_file_key(file: member.file)
 }
 
-fn subject_importing(spelling: String) -> AcquiredModule {
+fn subject_importing(spelling: String) -> v2.compiler.module_acquisition.AcquiredModule {
   a_member(
     name: "v2.test.subject",
     path: "test/subject.dag",
-    requests: [a_request(from_module: "v2.test.subject", spelling: spelling, kind: AcquireImportedModule {})]
+    requests: [a_request(from_module: "v2.test.subject", spelling: spelling, kind: v2.compiler.module_acquisition.AcquireImportedModule {})]
   )
 }
 
-fn subject_member() -> AcquiredModule {
+fn subject_member() -> v2.compiler.module_acquisition.AcquiredModule {
   subject_importing(spelling: "v2.std.logic")
 }
 
-fn logic_member() -> AcquiredModule {
+fn logic_member() -> v2.compiler.module_acquisition.AcquiredModule {
   a_member(name: "v2.std.logic", path: "std/logic.dag", requests: [])
 }
 
-fn outsider_member() -> AcquiredModule {
+fn outsider_member() -> v2.compiler.module_acquisition.AcquiredModule {
   a_member(name: "v2.unrelated.outsider", path: "unrelated/outsider.dag", requests: [])
 }
 
-fn closure_entries() -> List<String> {
+fn closure_entries() -> std.types.List<String> {
   ["v2.test.subject"]
 }
 
-fn verdict_over(entries: List<String>, modules: List<AcquiredModule>, reads: List<String>) -> String {
-  exactness_kind(verdict: acquisition_exactness(entries: entries, modules: modules, reads: reads))
+fn verdict_over(entries: std.types.List<String>, modules: std.types.List<v2.compiler.module_acquisition.AcquiredModule>, reads: std.types.List<String>) -> String {
+  exactness_kind(verdict: v2.compiler.module_acquisition.acquisition_exactness(entries: entries, modules: modules, reads: reads))
 }
 
 test fn a_read_set_that_is_the_requested_closure_is_exact() -> Bool {
@@ -137,7 +124,7 @@ test fn a_qualified_reference_requests_the_module_that_owns_it() -> Bool {
       a_member(
         name: "v2.test.subject",
         path: "test/subject.dag",
-        requests: [a_request(from_module: "v2.test.subject", spelling: "v2.std.logic.and", kind: AcquireQualifiedReference {})]
+        requests: [a_request(from_module: "v2.test.subject", spelling: "v2.std.logic.and", kind: v2.compiler.module_acquisition.AcquireQualifiedReference {})]
       ),
       logic_member()
     ],
@@ -152,7 +139,7 @@ test fn a_qualified_reference_that_names_no_module_is_not_owed_a_read() -> Bool 
       a_member(
         name: "v2.test.subject",
         path: "test/subject.dag",
-        requests: [a_request(from_module: "v2.test.subject", spelling: "local.record.field", kind: AcquireQualifiedReference {})]
+        requests: [a_request(from_module: "v2.test.subject", spelling: "local.record.field", kind: v2.compiler.module_acquisition.AcquireQualifiedReference {})]
       )
     ],
     reads: [key_of(member: subject_member())]
@@ -160,39 +147,39 @@ test fn a_qualified_reference_that_names_no_module_is_not_owed_a_read() -> Bool 
 }
 
 test fn the_ingest_holds_exactly_the_acquired_modules() -> Bool {
-  length(xs: acquisition_ingest(modules: [subject_member(), logic_member()])) == 2
+  std.algebra.length(xs: v2.compiler.module_acquisition.acquisition_ingest(modules: [subject_member(), logic_member()])) == 2
 }
 
 test fn a_member_is_named_by_the_host_path_it_was_read_from() -> Bool {
-  acquisition_module_path(module: subject_member()) == "src/v2/test/subject.dag"
+  v2.compiler.module_acquisition.acquisition_module_path(module: subject_member()) == "src/v2/test/subject.dag"
 }
 
-fn member_read_text(read: AcquisitionMemberRead) -> String {
+fn member_read_text(read: v2.compiler.module_acquisition.AcquisitionMemberRead) -> String {
   match read {
-    AcquisitionMemberReadOk { requests: requests, test_markers: markers } =>
+    v2.compiler.module_acquisition.AcquisitionMemberReadOk { requests: requests, test_markers: markers } =>
       concat("read|", join(requests.imports, ","), "|", join(markers, ","))
-    AcquisitionMemberReadRefused { refusal: refusal } => acquisition_refusal_text(refusal: refusal)
+    v2.compiler.module_acquisition.AcquisitionMemberReadRefused { refusal: refusal } => v2.compiler.module_acquisition.acquisition_refusal_text(refusal: refusal)
   }
 }
 
-fn member_env(prepared: PreparedGrammar) -> AcquisitionEnv {
-  acquisition_env_over(
-    layout: repository_storage_layout(),
+fn member_env(prepared: v2.compiler.parse.PreparedGrammar) -> v2.compiler.module_acquisition.AcquisitionEnv {
+  v2.compiler.module_acquisition.acquisition_env_over(
+    layout: v2.cli.repository_layout.repository_storage_layout(),
     bindings: [],
-    lex: prepare_lex_rules(rules: dag_language_model().lex),
+    lex: v2.compiler.tokenize.prepare_lex_rules(rules: v2.extdeps.languages.dag.dag_language_model().lex),
     grammar: prepared
   )
 }
 
 fn member_read_of(content: String) -> String {
-  match prepare_grammar(grammar: dag_language_model().grammar) {
-    Rejected { diagnostics: _ } => "grammar-unprepared"
-    Accepted { value: prepared, diagnostics: _ } =>
+  match v2.compiler.parse.prepare_grammar(grammar: v2.extdeps.languages.dag.dag_language_model().grammar) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => "grammar-unprepared"
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
       member_read_text(
-        read: acquisition_member_requests(
+        read: v2.compiler.module_acquisition.acquisition_member_requests(
           env: member_env(prepared: prepared),
           module: "v2.test.subject",
-          file: ModuleFileRef { tree: V2Tree {}, relative_path: "test/subject.dag" },
+          file: v2.compiler.source_authority.ModuleFileRef { tree: v2.std.cross_tree.import_model.V2Tree {}, relative_path: "test/subject.dag" },
           content: content
         )
       )
@@ -236,33 +223,33 @@ test fn a_member_whose_parsed_module_extends_or_truncates_the_requested_one_is_r
       == "module v2.test.subject at v2:test/subject.dag parses as module v2.test"
 }
 
-fn requested_text(read: AcquisitionMemberRead, spelling: String) -> String {
+fn requested_text(read: v2.compiler.module_acquisition.AcquisitionMemberRead, spelling: String) -> String {
   match read {
-    AcquisitionMemberReadOk { requests: requests, test_markers: _ } =>
-      if length(xs: requests.references |> filter(fn(r) { r == spelling })) == 0 {
+    v2.compiler.module_acquisition.AcquisitionMemberReadOk { requests: requests, test_markers: _ } =>
+      if std.algebra.length(xs: requests.references |> filter(fn(r) { r == spelling })) == 0 {
         "not-requested"
       } else {
         "requested"
       }
-    AcquisitionMemberReadRefused { refusal: refusal } => acquisition_refusal_text(refusal: refusal)
+    v2.compiler.module_acquisition.AcquisitionMemberReadRefused { refusal: refusal } => v2.compiler.module_acquisition.acquisition_refusal_text(refusal: refusal)
   }
 }
 
-fn member_read_under(env: AcquisitionEnv, content: String) -> AcquisitionMemberRead {
-  acquisition_member_requests(
+fn member_read_under(env: v2.compiler.module_acquisition.AcquisitionEnv, content: String) -> v2.compiler.module_acquisition.AcquisitionMemberRead {
+  v2.compiler.module_acquisition.acquisition_member_requests(
     env: env,
     module: "v2.test.subject",
-    file: ModuleFileRef { tree: V2Tree {}, relative_path: "test/subject.dag" },
+    file: v2.compiler.source_authority.ModuleFileRef { tree: v2.std.cross_tree.import_model.V2Tree {}, relative_path: "test/subject.dag" },
     content: content
   )
 }
 
-fn env_for(prepared: PreparedGrammar, bound: Bool) -> AcquisitionEnv {
+fn env_for(prepared: v2.compiler.parse.PreparedGrammar, bound: Bool) -> v2.compiler.module_acquisition.AcquisitionEnv {
   if bound {
-    acquisition_env_over(
-      layout: repository_storage_layout(),
-      bindings: [SourceRootBinding { tree: V2Tree {}, host_directory: "src/v2" }],
-      lex: prepare_lex_rules(rules: dag_language_model().lex),
+    v2.compiler.module_acquisition.acquisition_env_over(
+      layout: v2.cli.repository_layout.repository_storage_layout(),
+      bindings: [v2.compiler.module_acquisition.SourceRootBinding { tree: v2.std.cross_tree.import_model.V2Tree {}, host_directory: "src/v2" }],
+      lex: v2.compiler.tokenize.prepare_lex_rules(rules: v2.extdeps.languages.dag.dag_language_model().lex),
       grammar: prepared
     )
   } else {
@@ -271,9 +258,9 @@ fn env_for(prepared: PreparedGrammar, bound: Bool) -> AcquisitionEnv {
 }
 
 fn request_verdict_bound(content: String, spelling: String, bound: Bool) -> String {
-  match prepare_grammar(grammar: dag_language_model().grammar) {
-    Rejected { diagnostics: _ } => "grammar-unprepared"
-    Accepted { value: prepared, diagnostics: _ } =>
+  match v2.compiler.parse.prepare_grammar(grammar: v2.extdeps.languages.dag.dag_language_model().grammar) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => "grammar-unprepared"
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
       requested_text(read: member_read_under(env: env_for(prepared: prepared, bound: bound), content: content), spelling: spelling)
   }
 }
@@ -340,17 +327,17 @@ test fn an_authored_list_literal_requests_the_free_monoid_declaration() -> Bool 
   request_verdict_of(content: "module v2.test.subject\n\nfn subject(x: Bool) -> Bool {\n  let ys = [x, x]\n  x\n}\n", spelling: "std.algebra.FreeMonoid") == "requested"
 }
 
-fn owed_as_member(read: AcquisitionMemberRead, spelling: String) -> Bool {
+fn owed_as_member(read: v2.compiler.module_acquisition.AcquisitionMemberRead, spelling: String) -> Bool {
   match read {
-    AcquisitionMemberReadOk { requests: requests, test_markers: _ } => length(xs: requests.members |> filter(fn(r) { r == spelling })) > 0
-    AcquisitionMemberReadRefused { refusal: _ } => false
+    v2.compiler.module_acquisition.AcquisitionMemberReadOk { requests: requests, test_markers: _ } => std.algebra.length(xs: requests.members |> filter(fn(r) { r == spelling })) > 0
+    v2.compiler.module_acquisition.AcquisitionMemberReadRefused { refusal: _ } => false
   }
 }
 
 fn sugar_owed(content: String) -> Bool {
-  match prepare_grammar(grammar: dag_language_model().grammar) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: prepared, diagnostics: _ } =>
+  match v2.compiler.parse.prepare_grammar(grammar: v2.extdeps.languages.dag.dag_language_model().grammar) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
       owed_as_member(read: member_read_under(env: env_for(prepared: prepared, bound: false), content: content), spelling: "std.optional.Optional")
   }
 }
@@ -363,23 +350,23 @@ test fn a_type_without_optional_sugar_owes_no_std_optional_declaration() -> Bool
   !sugar_owed(content: "module v2.test.subject\n\nfn subject(x: Bool) -> Bool {\n  true\n}\n")
 }
 
-fn sugar_step_refused(kind: AcquisitionKind) -> Bool {
-  match prepare_grammar(grammar: dag_language_model().grammar) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: prepared, diagnostics: _ } =>
-      match acquisition_step(
+fn sugar_step_refused(kind: v2.compiler.module_acquisition.AcquisitionKind) -> Bool {
+  match v2.compiler.parse.prepare_grammar(grammar: v2.extdeps.languages.dag.dag_language_model().grammar) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      match v2.compiler.module_acquisition.acquisition_step(
         env: env_for(prepared: prepared, bound: true),
-        state: idle_acquisition_state(known: empty_map()),
-        request: AcquisitionRequest { from_module: "v2.test.subject", from_tree: V2Tree {}, spelling: "std.optional.Optional", kind: kind }
+        state: idle_acquisition_state(known: std.algebra.empty_map()),
+        request: (v2.compiler.module_acquisition.AcquisitionRequest { from_module: "v2.test.subject", from_tree: (v2.std.cross_tree.import_model.V2Tree {}), spelling: "std.optional.Optional", kind: kind })
       ) {
-        AcquisitionStepRefused { refusal: _, state: _ } => true
-        AcquisitionAdvanced { state: _ } => false
+        v2.compiler.module_acquisition.AcquisitionStepRefused { refusal: _, state: _ } => true
+        v2.compiler.module_acquisition.AcquisitionAdvanced { state: _ } => false
       }
   }
 }
 
 test fn an_unsatisfied_std_optional_member_request_refuses() -> Bool {
-  sugar_step_refused(kind: AcquireImportedMember {})
+  sugar_step_refused(kind: v2.compiler.module_acquisition.AcquireImportedMember {})
 }
 
 test fn a_string_literal_naming_a_module_is_not_requested() -> Bool {
@@ -411,11 +398,11 @@ test fn adding_same_named_module_does_not_change_lexical_projection_receipt() ->
     && request_verdict_bound(content: subject_body(body: "v2.std.logic.and(a: true, b: true)"), spelling: "v2.std.logic.and", bound: true) == "requested"
 }
 
-fn same_named_member() -> AcquiredModule {
+fn same_named_member() -> v2.compiler.module_acquisition.AcquiredModule {
   a_member(name: "x", path: "x.dag", requests: [])
 }
 
-fn projection_subject_member() -> AcquiredModule {
+fn projection_subject_member() -> v2.compiler.module_acquisition.AcquiredModule {
   a_member(name: "v2.test.subject", path: "test/subject.dag", requests: [])
 }
 
@@ -434,53 +421,53 @@ test fn malformed_same_named_module_does_not_change_projection_verdict() -> Bool
     ) == "read-not-requested:x"
 }
 
-fn dag_member_read_under(env: AcquisitionEnv, content: String) -> AcquisitionMemberRead {
-  acquisition_member_requests(
+fn dag_member_read_under(env: v2.compiler.module_acquisition.AcquisitionEnv, content: String) -> v2.compiler.module_acquisition.AcquisitionMemberRead {
+  v2.compiler.module_acquisition.acquisition_member_requests(
     env: env,
     module: "test.subject",
-    file: ModuleFileRef { tree: DagTree {}, relative_path: "test/subject.dag" },
+    file: v2.compiler.source_authority.ModuleFileRef { tree: v2.std.cross_tree.import_model.DagTree {}, relative_path: "test/subject.dag" },
     content: content
   )
 }
 
 fn dag_storage_verdict(spelling: String) -> String {
-  match reference_next_read(
-    layout: repository_storage_layout(),
-    from_tree: DagTree {},
+  match v2.compiler.source_authority.reference_next_read(
+    layout: v2.cli.repository_layout.repository_storage_layout(),
+    from_tree: (v2.std.cross_tree.import_model.DagTree {}),
     from_module: "test.subject",
     reference: spelling,
-    candidates: reference_prefixes(reference: spelling)
+    candidates: v2.compiler.source_authority.reference_prefixes(reference: spelling)
   ) {
-    ReferenceNextReadDenied { module: _, file: _, reason: _ } => "denied"
-    ReferenceNextReadFile { module: named, file: _, rest: _ } => concat("reads ", named)
-    ReferenceNextReadNone { reference: _ } => "none"
+    v2.compiler.source_authority.ReferenceNextReadDenied { module: _, file: _, reason: _ } => "denied"
+    v2.compiler.source_authority.ReferenceNextReadFile { module: named, file: _, rest: _ } => concat("reads ", named)
+    v2.compiler.source_authority.ReferenceNextReadNone { reference: _ } => "none"
   }
 }
 
 fn dag_request_verdict(content: String, spelling: String) -> String {
-  match prepare_grammar(grammar: dag_language_model().grammar) {
-    Rejected { diagnostics: _ } => "grammar-unprepared"
-    Accepted { value: prepared, diagnostics: _ } =>
+  match v2.compiler.parse.prepare_grammar(grammar: v2.extdeps.languages.dag.dag_language_model().grammar) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => "grammar-unprepared"
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
       match dag_member_read_under(env: member_env(prepared: prepared), content: content) {
-        AcquisitionMemberReadOk { requests: requests, test_markers: _ } =>
-          if length(xs: requests.references |> filter(fn(r) { r == spelling })) == 0 {
+        v2.compiler.module_acquisition.AcquisitionMemberReadOk { requests: requests, test_markers: _ } =>
+          if std.algebra.length(xs: requests.references |> filter(fn(r) { r == spelling })) == 0 {
             "not-requested"
           } else {
             concat("requested, ", dag_storage_verdict(spelling: spelling))
           }
-        AcquisitionMemberReadRefused { refusal: refusal } => acquisition_refusal_text(refusal: refusal)
+        v2.compiler.module_acquisition.AcquisitionMemberReadRefused { refusal: refusal } => v2.compiler.module_acquisition.acquisition_refusal_text(refusal: refusal)
       }
   }
 }
 
 fn dag_denied_requests(content: String) -> String {
-  match prepare_grammar(grammar: dag_language_model().grammar) {
-    Rejected { diagnostics: _ } => "grammar-unprepared"
-    Accepted { value: prepared, diagnostics: _ } =>
+  match v2.compiler.parse.prepare_grammar(grammar: v2.extdeps.languages.dag.dag_language_model().grammar) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => "grammar-unprepared"
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
       match dag_member_read_under(env: member_env(prepared: prepared), content: content) {
-        AcquisitionMemberReadOk { requests: requests, test_markers: _ } =>
+        v2.compiler.module_acquisition.AcquisitionMemberReadOk { requests: requests, test_markers: _ } =>
           join(requests.references |> filter(fn(r) { dag_storage_verdict(spelling: r) == "denied" }), ",")
-        AcquisitionMemberReadRefused { refusal: refusal } => acquisition_refusal_text(refusal: refusal)
+        v2.compiler.module_acquisition.AcquisitionMemberReadRefused { refusal: refusal } => v2.compiler.module_acquisition.acquisition_refusal_text(refusal: refusal)
       }
   }
 }
@@ -559,10 +546,10 @@ fn dag_nested_let_match_subject() -> String {
   "module test.subject\n\ntype Slot = SlotHeld { version: Bool } | SlotEmpty\n\nfn subject(o: Slot, p: Slot) -> Bool {\n  match o {\n    SlotHeld { version: v2 } => {\n      let x = match p {\n        SlotHeld { version: std } => std.y\n        SlotEmpty => return false\n      }\n      std.logic.and(a: x, b: v2.member)\n    }\n    SlotEmpty => false\n  }\n}\n"
 }
 
-fn markers_text(read: AcquisitionMarkerRead) -> String {
+fn markers_text(read: v2.compiler.module_acquisition.AcquisitionMarkerRead) -> String {
   match read {
-    AcquisitionMarkersRead { declarations: declarations } => concat("read|", join(list_map(xs: declarations, f: fn(d) { d.name }), ","))
-    AcquisitionMarkersRefused { cause: cause } => concat("refused|", cause)
+    v2.compiler.module_acquisition.AcquisitionMarkersRead { declarations: declarations } => concat("read|", join(std.algebra.list_map(xs: declarations, f: fn(d) { d.name }), ","))
+    v2.compiler.module_acquisition.AcquisitionMarkersRefused { cause: cause } => concat("refused|", cause)
   }
 }
 
@@ -570,13 +557,13 @@ fn markers_of(content: String) -> String {
   markers_text(read: marker_read_of(content: content))
 }
 
-fn marker_read_of(content: String) -> AcquisitionMarkerRead {
-  match prepare_grammar(grammar: dag_language_model().grammar) {
-    Rejected { diagnostics: _ } => AcquisitionMarkersRefused { cause: "grammar-unprepared" }
-    Accepted { value: prepared, diagnostics: _ } =>
-      acquisition_test_markers(
+fn marker_read_of(content: String) -> v2.compiler.module_acquisition.AcquisitionMarkerRead {
+  match v2.compiler.parse.prepare_grammar(grammar: v2.extdeps.languages.dag.dag_language_model().grammar) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => v2.compiler.module_acquisition.AcquisitionMarkersRefused { cause: "grammar-unprepared" }
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      v2.compiler.module_acquisition.acquisition_test_markers(
         env: member_env(prepared: prepared),
-        file: ModuleFileRef { tree: V2Tree {}, relative_path: "test/subject.dag" },
+        file: v2.compiler.source_authority.ModuleFileRef { tree: v2.std.cross_tree.import_model.V2Tree {}, relative_path: "test/subject.dag" },
         content: content
       )
   }
@@ -584,15 +571,15 @@ fn marker_read_of(content: String) -> AcquisitionMarkerRead {
 
 fn marked_content_of(content: String, name: String) -> String {
   match marker_read_of(content: content) {
-    AcquisitionMarkersRefused { cause: _ } => ""
-    AcquisitionMarkersRead { declarations: declarations } => first_content_named(declarations: declarations, name: name)
+    v2.compiler.module_acquisition.AcquisitionMarkersRefused { cause: _ } => ""
+    v2.compiler.module_acquisition.AcquisitionMarkersRead { declarations: declarations } => first_content_named(declarations: declarations, name: name)
   }
 }
 
-fn first_content_named(declarations: List<AcquisitionMarkedDeclaration>, name: String) -> String {
-  match list_head(xs: declarations |> filter(fn(d) { d.name == name })) {
-    Absent => ""
-    Present { value: d } => d.content
+fn first_content_named(declarations: std.types.List<v2.compiler.module_acquisition.AcquisitionMarkedDeclaration>, name: String) -> String {
+  match std.algebra.list_head(xs: declarations |> filter(fn(d) { d.name == name })) {
+    std.optional.Absent => ""
+    std.optional.Present { value: d } => d.content
   }
 }
 
@@ -654,114 +641,131 @@ test fn a_member_that_does_not_parse_has_no_content_to_pair() -> Bool {
   marked_content_of(content: "module v2.test.subject\ntest fn a_claim( -> Bool { true }\n", name: "a_claim") == ""
 }
 
-fn joined(names: List<String>) -> String {
+fn joined(names: std.types.List<String>) -> String {
   join(names, ",")
 }
 
 test fn nested_rows_collapse_to_their_distinct_top_level_namespaces_in_first_named_order() -> Bool {
-  joined(top_level_namespaces(namespaces: ["gunbc", "gunbc.auth", "std", "v2.compiler", "v2.std", "std.algebra"])) == "gunbc,std,v2"
+  joined(v2.compiler.module_acquisition.top_level_namespaces(namespaces: ["gunbc", "gunbc.auth", "std", "v2.compiler", "v2.std", "std.algebra"])) == "gunbc,std,v2"
 }
 
 test fn no_declared_namespace_walks_nothing() -> Bool {
-  length(xs: top_level_namespaces(namespaces: [])) == 0
+  std.algebra.length(xs: v2.compiler.module_acquisition.top_level_namespaces(namespaces: [])) == 0
 }
 
 test fn a_single_segment_namespace_is_its_own_top_level() -> Bool {
-  namespace_top_level(namespace: "std") == "std"
+  v2.compiler.module_acquisition.namespace_top_level(namespace: "std") == "std"
 }
 
 test fn a_dotted_namespace_names_its_first_segment() -> Bool {
-  namespace_top_level(namespace: "gunbc.auth.access") == "gunbc"
+  v2.compiler.module_acquisition.namespace_top_level(namespace: "gunbc.auth.access") == "gunbc"
 }
 
 test fn a_namespace_stored_at_the_tree_root_occupies_the_root() -> Bool {
-  namespace_relative_directory(probe_relative_path: "x.dag") == ""
+  v2.compiler.module_acquisition.namespace_relative_directory(probe_relative_path: "x.dag") == ""
 }
 
 test fn a_namespace_occupies_the_directory_its_probe_module_sits_in() -> Bool {
-  namespace_relative_directory(probe_relative_path: "std/x.dag") == "std"
+  v2.compiler.module_acquisition.namespace_relative_directory(probe_relative_path: "std/x.dag") == "std"
 }
 
 test fn a_nested_namespace_occupies_a_nested_directory() -> Bool {
-  namespace_relative_directory(probe_relative_path: "gunbc/auth/x.dag") == "gunbc/auth"
+  v2.compiler.module_acquisition.namespace_relative_directory(probe_relative_path: "gunbc/auth/x.dag") == "gunbc/auth"
 }
 
 test fn a_walked_path_below_the_namespace_directory_names_its_module() -> Bool {
-  namespace_module_name(namespace: "gunbc", directory: "dag/gunbc", path: "dag/gunbc/auth/access.dag") == "gunbc.auth.access"
+  v2.compiler.module_acquisition.namespace_module_name(namespace: "gunbc", directory: "dag/gunbc", path: "dag/gunbc/auth/access.dag") == "gunbc.auth.access"
 }
 
 test fn a_walked_path_directly_in_the_namespace_directory_names_a_direct_member() -> Bool {
-  namespace_module_name(namespace: "std", directory: "dag/std", path: "dag/std/logic.dag") == "std.logic"
+  v2.compiler.module_acquisition.namespace_module_name(namespace: "std", directory: "dag/std", path: "dag/std/logic.dag") == "std.logic"
 }
 
 test fn a_listing_is_added_ahead_of_the_names_already_listed() -> Bool {
-  joined(bound_modules_prepended(listed: ["a.x", "a.y"], acc: ["b.z"])) == "a.x,a.y,b.z"
+  joined(v2.compiler.module_acquisition.bound_modules_prepended(listed: ["a.x", "a.y"], acc: ["b.z"])) == "a.x,a.y,b.z"
 }
 
-fn population_admission_of(paths: List<String>) -> BoundModules {
-  bound_modules_admitted(
-    layout: repository_storage_layout(),
-    listed: list_map(xs: paths, f: fn(path) { namespace_module_name(namespace: "test", directory: "dag/test", path: path) })
+fn population_admission_of(paths: std.types.List<String>) -> v2.compiler.module_acquisition.BoundModules {
+  v2.compiler.module_acquisition.bound_modules_admitted(
+    layout: v2.cli.repository_layout.repository_storage_layout(),
+    listed: std.algebra.list_map(xs: paths, f: fn(path) { v2.compiler.module_acquisition.namespace_module_name(namespace: "test", directory: "dag/test", path: path) })
   )
 }
 
 test fn a_population_member_in_an_undeclared_sub_namespace_refuses_at_the_module() -> Bool {
   match population_admission_of(paths: ["dag/test/claim/ok.dag", "dag/test/zzz/m.dag"]) {
-    BoundModulesRefused { subject: subject, cause: cause } =>
+    v2.compiler.module_acquisition.BoundModulesRefused { subject: subject, cause: cause } =>
       subject == "test.zzz.m" && cause == "namespace test.zzz has no row in the declared layout, so its modules are not compilable"
-    BoundModulesListed { modules: _ } => false
+    v2.compiler.module_acquisition.BoundModulesListed { modules: _ } => false
   }
 }
 
 test fn a_population_of_declared_namespaces_is_admitted_whole() -> Bool {
   match population_admission_of(paths: ["dag/test/claim/ok.dag", "dag/test/fixture/m.dag"]) {
-    BoundModulesListed { modules: modules } => joined(modules) == "test.claim.ok,test.fixture.m"
-    BoundModulesRefused { subject: _, cause: _ } => false
+    v2.compiler.module_acquisition.BoundModulesListed { modules: modules } => joined(modules) == "test.claim.ok,test.fixture.m"
+    v2.compiler.module_acquisition.BoundModulesRefused { subject: _, cause: _ } => false
   }
 }
 
 test fn the_namespace_directory_not_being_found_is_the_absent_path() -> Bool {
-  namespace_directory_is_the_absent_path(path: "dag/std", directory: "dag/std", kind: "not_found")
+  v2.compiler.module_acquisition.namespace_directory_is_the_absent_path(path: "dag/std", directory: "dag/std", kind: "not_found")
 }
 
 test fn a_missing_entry_beneath_the_namespace_directory_is_not_the_absent_path() -> Bool {
-  namespace_directory_is_the_absent_path(path: "dag/std/x", directory: "dag/std", kind: "not_found") == false
+  v2.compiler.module_acquisition.namespace_directory_is_the_absent_path(path: "dag/std/x", directory: "dag/std", kind: "not_found") == false
 }
 
 test fn an_unreadable_namespace_directory_is_not_the_absent_path() -> Bool {
-  namespace_directory_is_the_absent_path(path: "dag/std", directory: "dag/std", kind: "permission_denied") == false
+  v2.compiler.module_acquisition.namespace_directory_is_the_absent_path(path: "dag/std", directory: "dag/std", kind: "permission_denied") == false
 }
 
 test fn a_failure_kind_the_filesystem_authority_does_not_name_is_not_the_absent_path() -> Bool {
-  namespace_directory_is_the_absent_path(path: "dag/std", directory: "dag/std", kind: "no_such_kind") == false
+  v2.compiler.module_acquisition.namespace_directory_is_the_absent_path(path: "dag/std", directory: "dag/std", kind: "no_such_kind") == false
 }
 
 fn member_parse_text(content: String) -> String {
-  member_parse_at(file: ModuleFileRef { tree: V2Tree {}, relative_path: "test/subject.dag" }, content: content)
+  member_parse_at(file: v2.compiler.source_authority.ModuleFileRef { tree: v2.std.cross_tree.import_model.V2Tree {}, relative_path: "test/subject.dag" }, content: content)
 }
 
-fn member_parse_at(file: ModuleFileRef, content: String) -> String {
-  match prepare_grammar(grammar: dag_language_model().grammar) {
-    Rejected { diagnostics: _ } => "grammar-unprepared"
-    Accepted { value: prepared, diagnostics: _ } =>
-      match acquisition_parse(
-        env: acquisition_env_over(
-          layout: repository_storage_layout(),
+fn member_parse_at(file: v2.compiler.source_authority.ModuleFileRef, content: String) -> String {
+  match v2.compiler.parse.prepare_grammar(grammar: v2.extdeps.languages.dag.dag_language_model().grammar) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => "grammar-unprepared"
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      match v2.compiler.module_acquisition.acquisition_parse(
+        env: v2.compiler.module_acquisition.acquisition_env_over(
+          layout: v2.cli.repository_layout.repository_storage_layout(),
           bindings: [],
-          lex: prepare_lex_rules(rules: dag_language_model().lex),
+          lex: v2.compiler.tokenize.prepare_lex_rules(rules: v2.extdeps.languages.dag.dag_language_model().lex),
           grammar: prepared
         ),
         file: file,
         content: content
       ) {
-        MemberParses => "parses"
-        MemberParseRefused { cause: cause, at: at } => concat("refused:", cause, match at { Present { value: locus } => concat("@", locus)  Absent => "" })
+        v2.compiler.module_acquisition.MemberParses => "parses"
+        v2.compiler.module_acquisition.MemberParseRefused { cause: cause, at: at } => concat("refused:", cause, match at { std.optional.Present { value: locus } => concat("@", locus)  std.optional.Absent => "" })
       }
   }
 }
 
 test fn a_well_formed_member_parses() -> Bool {
   member_parse_text(content: "module v2.test.subject\nfn subject() -> Bool { true }\n") == "parses"
+}
+
+test fn population_refuses_authored_imports_on_both_roots() -> Bool {
+  let content = "module test.subject\nimport std.types { Bool }\nfn subject() -> Bool { true }\n"
+  member_parse_text(content: content) == "refused:authored_import_forbidden" &&
+    member_parse_at(file: v2.compiler.source_authority.ModuleFileRef { tree: v2.std.cross_tree.import_model.DagTree {}, relative_path: "test/fixture/other.dag" }, content: content) == "refused:authored_import_forbidden"
+}
+
+test fn population_admits_import_specimens_only_at_their_declared_paths() -> Bool {
+  let path = "test/fixture/import_view_union/wrapper.dag"
+  let content = "module test.fixture.import_view_union.wrapper\nimport std.types { Bool }\n"
+  member_parse_at(file: v2.compiler.source_authority.ModuleFileRef { tree: v2.std.cross_tree.import_model.DagTree {}, relative_path: path }, content: content) == "parses" &&
+    member_parse_at(file: v2.compiler.source_authority.ModuleFileRef { tree: v2.std.cross_tree.import_model.V2Tree {}, relative_path: path }, content: content) == "refused:authored_import_forbidden"
+}
+
+test fn population_preserves_import_text_in_a_string() -> Bool {
+  member_parse_text(content: "module test.subject\ndata source: String = \"import std.types { Bool }\"\n") == "parses"
 }
 
 test fn roadmap_comment_positions_are_refused() -> Bool {
@@ -794,8 +798,8 @@ test fn a_member_with_an_unclosed_body_is_refused() -> Bool {
 }
 
 fn parse_at_two_paths_agree(content: String) -> Bool {
-  member_parse_at(file: ModuleFileRef { tree: V2Tree {}, relative_path: "test/subject.dag" }, content: content)
-    == member_parse_at(file: ModuleFileRef { tree: DagTree {}, relative_path: "other/deeper/place.dag" }, content: content)
+  member_parse_at(file: v2.compiler.source_authority.ModuleFileRef { tree: v2.std.cross_tree.import_model.V2Tree {}, relative_path: "test/subject.dag" }, content: content)
+    == member_parse_at(file: v2.compiler.source_authority.ModuleFileRef { tree: v2.std.cross_tree.import_model.DagTree {}, relative_path: "other/deeper/place.dag" }, content: content)
 }
 
 test fn a_well_formed_member_parses_the_same_at_two_paths() -> Bool {
@@ -812,168 +816,168 @@ test fn a_refused_member_is_refused_the_same_at_two_paths() -> Bool {
 
 test fn a_data_decl_missing_its_value_reports_the_line_and_column_of_the_equals_sign() -> Bool {
   let verdict = member_parse_text(content: "module v2.test.subject\n\ndata x: Int =\n")
-  string_contains(verdict, "parse_data_value_missing_after_eq") && string_contains(verdict, "@3:13")
+  std.algebra.string_contains(verdict, "parse_data_value_missing_after_eq") && std.algebra.string_contains(verdict, "@3:13")
 }
 
 test fn the_same_data_decl_with_its_value_parses_and_reports_no_position() -> Bool {
   member_parse_text(content: "module v2.test.subject\n\ndata x: Int = 1\n") == "parses"
 }
 
-fn idle_acquisition_state(known: Map<String, Bool>) -> AcquisitionState {
-  AcquisitionState {
+fn idle_acquisition_state(known: std.types.Map<String, Bool>) -> v2.compiler.module_acquisition.AcquisitionState {
+  v2.compiler.module_acquisition.AcquisitionState {
     pending: [],
     modules: [],
     known: known,
-    absent: empty_map(),
+    absent: std.algebra.empty_map(),
     absent_probes: 0,
     reads: [],
-    held: empty_map()
+    held: std.algebra.empty_map()
   }
 }
 
-fn undeclared_dag_import_of_v2_kind() -> AcquisitionRequest {
-  AcquisitionRequest {
+fn undeclared_dag_import_of_v2_kind() -> v2.compiler.module_acquisition.AcquisitionRequest {
+  v2.compiler.module_acquisition.AcquisitionRequest {
     from_module: "undeclared_namespace_probe.importer",
-    from_tree: DagTree {},
+    from_tree: v2.std.cross_tree.import_model.DagTree {},
     spelling: "v2.std.kind",
-    kind: AcquireImportedModule
+    kind: v2.compiler.module_acquisition.AcquireImportedModule
   }
 }
 
-fn test_import_of_v2_kind() -> AcquisitionRequest {
-  AcquisitionRequest {
+fn test_import_of_v2_kind() -> v2.compiler.module_acquisition.AcquisitionRequest {
+  v2.compiler.module_acquisition.AcquisitionRequest {
     from_module: "test.claim.importer",
-    from_tree: DagTree {},
+    from_tree: v2.std.cross_tree.import_model.DagTree {},
     spelling: "v2.std.kind",
-    kind: AcquireImportedModule
+    kind: v2.compiler.module_acquisition.AcquireImportedModule
   }
 }
 
-fn v2_import_of_v2_kind() -> AcquisitionRequest {
-  AcquisitionRequest {
+fn v2_import_of_v2_kind() -> v2.compiler.module_acquisition.AcquisitionRequest {
+  v2.compiler.module_acquisition.AcquisitionRequest {
     from_module: "v2.compiler.compile",
-    from_tree: V2Tree {},
+    from_tree: v2.std.cross_tree.import_model.V2Tree {},
     spelling: "v2.std.kind",
-    kind: AcquireImportedModule
+    kind: v2.compiler.module_acquisition.AcquireImportedModule
   }
 }
 
 test fn acquisition_lookup_refusal_text_formats_an_undeclared_namespace_crossing_denial() -> Bool {
-  acquisition_refusal_text(
-    refusal: AcquisitionLookupRefused {
-      request: AcquisitionRequest {
+  v2.compiler.module_acquisition.acquisition_refusal_text(
+    refusal: v2.compiler.module_acquisition.AcquisitionLookupRefused {
+      request: v2.compiler.module_acquisition.AcquisitionRequest {
         from_module: "undeclared_namespace_probe.importer",
-        from_tree: DagTree {},
+        from_tree: v2.std.cross_tree.import_model.DagTree {},
         spelling: "v2.std.cardinality",
-        kind: AcquireImportedModule
+        kind: v2.compiler.module_acquisition.AcquireImportedModule
       },
-      lookup: ReferenceCrossTreeDenied {
+      lookup: v2.compiler.source_authority.ReferenceCrossTreeDenied {
         module: "v2.std.cardinality",
-        file: ModuleFileRef { tree: V2Tree {}, relative_path: "std/cardinality.dag" },
-        reason: CrossTreeNamespaceUndeclared
+        file: v2.compiler.source_authority.ModuleFileRef { tree: v2.std.cross_tree.import_model.V2Tree {}, relative_path: "std/cardinality.dag" },
+        reason: v2.std.cross_tree.import_model.CrossTreeNamespaceUndeclared
       }
     }
   ) == "v2.std.cardinality (requested by undeclared_namespace_probe.importer): module v2.std.cardinality at v2:std/cardinality.dag is across a tree crossing from or to a namespace with no row in the declared layout"
 }
 
 test fn an_undeclared_namespace_dag_to_v2_acquisition_refuses_without_reading() -> Bool {
-  match prepare_grammar(grammar: dag_language_model().grammar) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: prepared, diagnostics: _ } =>
-      match acquisition_step(
+  match v2.compiler.parse.prepare_grammar(grammar: v2.extdeps.languages.dag.dag_language_model().grammar) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      match v2.compiler.module_acquisition.acquisition_step(
         env: env_for(prepared: prepared, bound: true),
-        state: idle_acquisition_state(known: empty_map()),
+        state: idle_acquisition_state(known: std.algebra.empty_map()),
         request: undeclared_dag_import_of_v2_kind(),
       ) {
-        AcquisitionStepRefused { refusal: refusal, state: stopped } =>
+        v2.compiler.module_acquisition.AcquisitionStepRefused { refusal: refusal, state: stopped } =>
           match refusal {
-            AcquisitionLookupRefused { request: request, lookup: lookup } =>
+            v2.compiler.module_acquisition.AcquisitionLookupRefused { request: request, lookup: lookup } =>
               request.spelling == "v2.std.kind"
                 && request.from_module == "undeclared_namespace_probe.importer"
-                && length(xs: stopped.reads) == 0
+                && std.algebra.length(xs: stopped.reads) == 0
                 && match lookup {
-                  ReferenceCrossTreeDenied { module: named, file: file, reason: reason } =>
+                  v2.compiler.source_authority.ReferenceCrossTreeDenied { module: named, file: file, reason: reason } =>
                     named == "v2.std.kind"
                       && file.relative_path == "std/kind.dag"
                       && match reason {
-                        CrossTreeNamespaceUndeclared => true
-                        CrossTreeToTreeNotInRootSet => false
-                        CrossTreeFromTreeNotInRootSet => false
+                        v2.std.cross_tree.import_model.CrossTreeNamespaceUndeclared => true
+                        v2.std.cross_tree.import_model.CrossTreeToTreeNotInRootSet => false
+                        v2.std.cross_tree.import_model.CrossTreeFromTreeNotInRootSet => false
                       }
-                  ReferenceResolved { module: _, member: _, file: _, content: _ } => false
-                  ReferenceUnknownModule { reference: _ } => false
-                  ReferenceRefused { module: _, file: _, cause: _ } => false
-                  ReferenceModuleLineMissing { module: _, file: _ } => false
-                  ReferenceModuleLineDisagrees { module: _, declared: _, file: _ } => false
-                  ReferenceModuleHeaderRefused { module: _, file: _, cause: _ } => false
+                  v2.compiler.source_authority.ReferenceResolved { module: _, member: _, file: _, content: _ } => false
+                  v2.compiler.source_authority.ReferenceUnknownModule { reference: _ } => false
+                  v2.compiler.source_authority.ReferenceRefused { module: _, file: _, cause: _ } => false
+                  v2.compiler.source_authority.ReferenceModuleLineMissing { module: _, file: _ } => false
+                  v2.compiler.source_authority.ReferenceModuleLineDisagrees { module: _, declared: _, file: _ } => false
+                  v2.compiler.source_authority.ReferenceModuleHeaderRefused { module: _, file: _, cause: _ } => false
                 }
-            AcquisitionGrammarUnprepared { diagnostics: _ } => false
-            AcquisitionEntryUnderivable { entry: _, cause: _ } => false
-            AcquisitionEntryNamespaceUndeclared { entry: _, namespace: _ } => false
-            AcquisitionTreeUnbound { tree: _, request: _ } => false
-            AcquisitionUnknownModule { request: _ } => false
-            AcquisitionMemberRefused { module: _, file: _, diagnostics: _ } => false
-            AcquisitionMemberSitesUnreadable { module: _, file: _ } => false
-            AcquisitionMemberIdentityDisagrees { module: _, file: _, declared: _ } => false
-            AcquisitionDerivedRosterRefused { module: _, refusal: _ } => false
+            v2.compiler.module_acquisition.AcquisitionGrammarUnprepared { diagnostics: _ } => false
+            v2.compiler.module_acquisition.AcquisitionEntryUnderivable { entry: _, cause: _ } => false
+            v2.compiler.module_acquisition.AcquisitionEntryNamespaceUndeclared { entry: _, namespace: _ } => false
+            v2.compiler.module_acquisition.AcquisitionTreeUnbound { tree: _, request: _ } => false
+            v2.compiler.module_acquisition.AcquisitionUnknownModule { request: _ } => false
+            v2.compiler.module_acquisition.AcquisitionMemberRefused { module: _, file: _, diagnostics: _ } => false
+            v2.compiler.module_acquisition.AcquisitionMemberSitesUnreadable { module: _, file: _ } => false
+            v2.compiler.module_acquisition.AcquisitionMemberIdentityDisagrees { module: _, file: _, declared: _ } => false
+            v2.compiler.module_acquisition.AcquisitionDerivedRosterRefused { module: _, refusal: _ } => false
           }
-        AcquisitionAdvanced { state: _ } => false
+        v2.compiler.module_acquisition.AcquisitionAdvanced { state: _ } => false
       }
   }
 }
 
 test fn a_test_to_v2_acquisition_advances() -> Bool {
-  match prepare_grammar(grammar: dag_language_model().grammar) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: prepared, diagnostics: _ } =>
-      match acquisition_step(
+  match v2.compiler.parse.prepare_grammar(grammar: v2.extdeps.languages.dag.dag_language_model().grammar) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      match v2.compiler.module_acquisition.acquisition_step(
         env: env_for(prepared: prepared, bound: true),
         state: idle_acquisition_state(
-          known: map_insert(m: empty_map(), key: "v2.std.kind", value: true),
+          known: std.algebra.map_insert(m: std.algebra.empty_map(), key: "v2.std.kind", value: true),
         ),
         request: test_import_of_v2_kind(),
       ) {
-        AcquisitionAdvanced { state: _ } => true
-        AcquisitionStepRefused { refusal: _, state: _ } => false
+        v2.compiler.module_acquisition.AcquisitionAdvanced { state: _ } => true
+        v2.compiler.module_acquisition.AcquisitionStepRefused { refusal: _, state: _ } => false
       }
   }
 }
 
 test fn a_permitted_v2_to_v2_acquisition_advances() -> Bool {
-  match prepare_grammar(grammar: dag_language_model().grammar) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: prepared, diagnostics: _ } =>
-      match acquisition_step(
+  match v2.compiler.parse.prepare_grammar(grammar: v2.extdeps.languages.dag.dag_language_model().grammar) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      match v2.compiler.module_acquisition.acquisition_step(
         env: env_for(prepared: prepared, bound: true),
         state: idle_acquisition_state(
-          known: map_insert(m: empty_map(), key: "v2.std.kind", value: true),
+          known: std.algebra.map_insert(m: std.algebra.empty_map(), key: "v2.std.kind", value: true),
         ),
         request: v2_import_of_v2_kind(),
       ) {
-        AcquisitionAdvanced { state: _ } => true
-        AcquisitionStepRefused { refusal: _, state: _ } => false
+        v2.compiler.module_acquisition.AcquisitionAdvanced { state: _ } => true
+        v2.compiler.module_acquisition.AcquisitionStepRefused { refusal: _, state: _ } => false
       }
   }
 }
 
-fn import_depth_env(prepared: PreparedGrammar) -> AcquisitionEnv {
+fn import_depth_env(prepared: v2.compiler.parse.PreparedGrammar) -> v2.compiler.module_acquisition.AcquisitionEnv {
   let full = member_env(prepared: prepared)
-  AcquisitionEnv { layout: full.layout, bindings: full.bindings, lex: full.lex, grammar: full.grammar, header_tail: full.header_tail, depth: AcquireImportClosure {} }
+  v2.compiler.module_acquisition.AcquisitionEnv { layout: full.layout, bindings: full.bindings, lex: full.lex, grammar: full.grammar, header_tail: full.header_tail, depth: v2.compiler.module_acquisition.AcquireImportClosure {} }
 }
 
-fn depth_read_text(read: AcquisitionMemberRead) -> String {
+fn depth_read_text(read: v2.compiler.module_acquisition.AcquisitionMemberRead) -> String {
   match read {
-    AcquisitionMemberReadOk { requests: requests, test_markers: _ } =>
-      let bare = length(xs: requests.members) == 0 && length(xs: requests.references) == 0
+    v2.compiler.module_acquisition.AcquisitionMemberReadOk { requests: requests, test_markers: _ } =>
+      let bare = std.algebra.length(xs: requests.members) == 0 && std.algebra.length(xs: requests.references) == 0
       concat("read|", join(requests.imports, ","), if bare { "|imports-only" } else { "|more-than-imports" })
-    AcquisitionMemberReadRefused { refusal: refusal } => acquisition_refusal_text(refusal: refusal)
+    v2.compiler.module_acquisition.AcquisitionMemberReadRefused { refusal: refusal } => v2.compiler.module_acquisition.acquisition_refusal_text(refusal: refusal)
   }
 }
 
 fn depth_text_at(content: String, import_depth: Bool) -> String {
-  match prepare_grammar(grammar: dag_language_model().grammar) {
-    Rejected { diagnostics: _ } => "grammar-unprepared"
-    Accepted { value: prepared, diagnostics: _ } =>
+  match v2.compiler.parse.prepare_grammar(grammar: v2.extdeps.languages.dag.dag_language_model().grammar) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => "grammar-unprepared"
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
       depth_read_text(read: member_read_under(env: if import_depth { import_depth_env(prepared: prepared) } else { member_env(prepared: prepared) }, content: content))
   }
 }
@@ -1003,89 +1007,89 @@ test fn the_import_depth_read_refuses_a_member_that_declares_another_module_exac
 }
 
 test fn an_entry_in_an_undeclared_namespace_refuses_before_any_request() -> Bool {
-  match acquisition_entry_requests(
-    layout: repository_storage_layout(),
+  match v2.compiler.module_acquisition.acquisition_entry_requests(
+    layout: v2.cli.repository_layout.repository_storage_layout(),
     pending: ["fixture.native_ingest.copied_dag"],
     acc: []
   ) {
-    AcquisitionEntriesRefused { refusal: refusal } =>
+    v2.compiler.module_acquisition.AcquisitionEntriesRefused { refusal: refusal } =>
       match refusal {
-        AcquisitionEntryNamespaceUndeclared { entry: named, namespace: space } =>
+        v2.compiler.module_acquisition.AcquisitionEntryNamespaceUndeclared { entry: named, namespace: space } =>
           named == "fixture.native_ingest.copied_dag"
             && space == "fixture.native_ingest"
-        AcquisitionGrammarUnprepared { diagnostics: _ } => false
-        AcquisitionEntryUnderivable { entry: _, cause: _ } => false
-        AcquisitionTreeUnbound { tree: _, request: _ } => false
-        AcquisitionUnknownModule { request: _ } => false
-        AcquisitionLookupRefused { request: _, lookup: _ } => false
-        AcquisitionMemberRefused { module: _, file: _, diagnostics: _ } => false
-        AcquisitionMemberSitesUnreadable { module: _, file: _ } => false
-        AcquisitionMemberIdentityDisagrees { module: _, file: _, declared: _ } => false
-        AcquisitionDerivedRosterRefused { module: _, refusal: _ } => false
+        v2.compiler.module_acquisition.AcquisitionGrammarUnprepared { diagnostics: _ } => false
+        v2.compiler.module_acquisition.AcquisitionEntryUnderivable { entry: _, cause: _ } => false
+        v2.compiler.module_acquisition.AcquisitionTreeUnbound { tree: _, request: _ } => false
+        v2.compiler.module_acquisition.AcquisitionUnknownModule { request: _ } => false
+        v2.compiler.module_acquisition.AcquisitionLookupRefused { request: _, lookup: _ } => false
+        v2.compiler.module_acquisition.AcquisitionMemberRefused { module: _, file: _, diagnostics: _ } => false
+        v2.compiler.module_acquisition.AcquisitionMemberSitesUnreadable { module: _, file: _ } => false
+        v2.compiler.module_acquisition.AcquisitionMemberIdentityDisagrees { module: _, file: _, declared: _ } => false
+        v2.compiler.module_acquisition.AcquisitionDerivedRosterRefused { module: _, refusal: _ } => false
       }
-    AcquisitionEntriesDerived { requests: _ } => false
+    v2.compiler.module_acquisition.AcquisitionEntriesDerived { requests: _ } => false
   }
 }
 
 test fn an_entry_in_a_declared_namespace_still_enters_the_acquisition() -> Bool {
-  match acquisition_entry_requests(
-    layout: repository_storage_layout(),
+  match v2.compiler.module_acquisition.acquisition_entry_requests(
+    layout: v2.cli.repository_layout.repository_storage_layout(),
     pending: ["gunbc.native_cli_door_probe"],
     acc: []
   ) {
-    AcquisitionEntriesDerived { requests: requests } =>
-      match list_head(xs: requests) {
-        Present { value: request } =>
+    v2.compiler.module_acquisition.AcquisitionEntriesDerived { requests: requests } =>
+      match std.algebra.list_head(xs: requests) {
+        std.optional.Present { value: request } =>
           request.spelling == "gunbc.native_cli_door_probe"
-            && length(xs: requests) == 1
+            && std.algebra.length(xs: requests) == 1
             && match request.kind {
-              AcquireEntry => true
-              AcquireImportedModule => false
-              AcquireImportedMember => false
-              AcquireQualifiedReference => false
+              v2.compiler.module_acquisition.AcquireEntry => true
+              v2.compiler.module_acquisition.AcquireImportedModule => false
+              v2.compiler.module_acquisition.AcquireImportedMember => false
+              v2.compiler.module_acquisition.AcquireQualifiedReference => false
             }
-        Absent => false
+        std.optional.Absent => false
       }
-    AcquisitionEntriesRefused { refusal: _ } => false
+    v2.compiler.module_acquisition.AcquisitionEntriesRefused { refusal: _ } => false
   }
 }
 
 test fn the_undeclared_entry_refusal_names_the_namespace() -> Bool {
-  acquisition_refusal_text(
-    refusal: AcquisitionEntryNamespaceUndeclared { entry: "fixture.native_ingest.copied_dag", namespace: "fixture.native_ingest" }
+  v2.compiler.module_acquisition.acquisition_refusal_text(
+    refusal: v2.compiler.module_acquisition.AcquisitionEntryNamespaceUndeclared { entry: "fixture.native_ingest.copied_dag", namespace: "fixture.native_ingest" }
   ) == "entry fixture.native_ingest.copied_dag lies in namespace fixture.native_ingest, which has no row in the declared layout, so no module of it is a compilable entry"
 }
 
-fn ma_control_located_diagnostic() -> Diagnostic {
-  Diagnostic {
+fn ma_control_located_diagnostic() -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^ma_member_refusal_control,
-    at: declaration_locus(declaration: Empty),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.declaration_locus(declaration: std.algebra.Empty),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 
-fn ma_control_locus_is_not_invariant(l: Locus) -> Bool {
+fn ma_control_locus_is_not_invariant(l: v2.std.diagnostic.Locus) -> Bool {
   match l {
-    InvariantPortLocus { anchor: _, invariant: _ } => false
+    v2.std.diagnostic.InvariantPortLocus { anchor: _, invariant: _ } => false
     _ => true
   }
 }
 
 test fn a_member_refusal_keeps_its_locus_through_verified_acquisition() -> Bool {
-  match acquisition_verified(acquisition: AcquisitionRefused {
-    refusal: AcquisitionMemberRefused {
+  match v2.compiler.module_acquisition.acquisition_verified(acquisition: (v2.compiler.module_acquisition.AcquisitionRefused {
+    refusal: (v2.compiler.module_acquisition.AcquisitionMemberRefused {
       module: "v2.test.subject",
-      file: ModuleFileRef { tree: V2Tree {}, relative_path: "test/subject.dag" },
-      diagnostics: NonEmptyDiagnostics { head: ma_control_located_diagnostic(), tail: [] }
-    },
+      file: (v2.compiler.source_authority.ModuleFileRef { tree: (v2.std.cross_tree.import_model.V2Tree {}), relative_path: "test/subject.dag" }),
+      diagnostics: (v2.std.diagnostic.NonEmptyDiagnostics { head: ma_control_located_diagnostic(), tail: [] })
+    }),
     reads: []
-  }) {
-    AcquisitionNotVerified { reason: _, cause: _, carried: carried } =>
-      length(xs: carried) == 1 &&
-        (match list_head(xs: carried) {
-          Present { value: c } => ma_control_locus_is_not_invariant(l: c.at)
-          Absent => false
+  })) {
+    v2.compiler.module_acquisition.AcquisitionNotVerified { reason: _, cause: _, carried: carried } =>
+      std.algebra.length(xs: carried) == 1 &&
+        (match std.algebra.list_head(xs: carried) {
+          std.optional.Present { value: c } => ma_control_locus_is_not_invariant(l: c.at)
+          std.optional.Absent => false
         })
-    AcquisitionVerified { modules: _, reads: _, absent_probes: _ } => false
+    v2.compiler.module_acquisition.AcquisitionVerified { modules: _, reads: _, absent_probes: _ } => false
   }
 }

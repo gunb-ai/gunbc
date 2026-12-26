@@ -1,80 +1,60 @@
 module product.printed_chassis.cassette_review
 
-import product.printed_chassis.assembly_inventory { required_slots_json }
-import std.types { Int, String, List }
-import std.measure { micrometer_count, millimeter_count, Micrometer }
-import std.affine_space { Point3, signed_frame_component_count }
-import std.euclidean_geometry { Axis3X, Axis3Y, Axis3Z }
-import extdeps.languages.json.emit { JsonValue,JsonKeyValue,json_object,json_kv,json_string,json_int,json_array,json_bool,json_null,serialize_json }
-import product.printed_chassis.printable_assembly { PrintedAssemblyRoot,CassetteRackReview,PrintableAssembly,PrintableAssemblySelection,PrintableAssemblyReady,PrintableAssemblyRefused,printable_manifest,review_release,text }
-import product.printed_chassis.board_seat { BoardSeat,altra_seat,BoardSeatReady,BoardSeatRefused }
-import product.printed_chassis.tray { tray_realization,tray_parts,TrayRealization,TrayRealized,TrayRefused,tray_placement_steps }
-import product.printed_chassis.puzzle_join { Connection }
-import gunbc.cli_wire { CliWireResponse,CliWirePrintable }
-import std.process { ExitSuccess,exit_failure }
-import product.printed_chassis.assembly_review_checks {review_model_checks}
-import product.printed_chassis.assembly_geometry { Primitive,Block,RoundPrism,AssemblyPart,MechanicalInterface,Printed,Purchased,Metal,Clearance,Cassette,FixedFrame,LayOnXZ,LayOnXY,LayOnYZ,InterfaceStatus,FastenerKind,PrintedRetainingPin,M4FanThroughBolt,M4SocketThroughBolt,BoardSupportPending,ProtectedDcBranch,BondingHardwarePending,FanSelfTappingScrew,FrictionFitPlug,PrintedPuzzleTab,ScrewIntoPrintedPilotHole,Proposed,OriginalPlateFitOnly,Unresolved }
-import product.printed_chassis.cassette {cassette_revision, printed_parts_with,interfaces_with,board_w,board_d,tray_w,tray_d,bay_w,bay_pitch,fan_hole_d }
-import product.printed_chassis.fit_observations {fan_fit_display,cassette_r06_print_display,cassette_r09_print_display}
-import product.printed_chassis.rack_assembly { hardware,fixed_parts }
-import product.printed_chassis.export_profile { exercised_stl_knobs }
-import extdeps.printing.bambu_lab_a1_mini { a1_mini_build_envelope }
-import extdeps.printing.fdm { build_envelope_x,build_envelope_y,build_envelope_z }
 
-fn all_parts() -> List<AssemblyPart> { all_parts_with(tray:tray_parts()) }
-fn all_parts_with(tray:List<AssemblyPart>) -> List<AssemblyPart> { concat(printed_parts_with(tray:tray),concat(hardware(),fixed_parts())) }
-fn vector(x:Int,y:Int,z:Int) -> JsonValue { json_array(elements:[json_int(n:x),json_int(n:y),json_int(n:z)]) }
-fn node(id:String,x:Int,y:Int) -> JsonValue { json_object(members:[json_kv(key:"id",value:text(s:id)),json_kv(key:"at_um",value:vector(x:x,y:y,z:0))]) }
-fn um(m:Micrometer) -> Int { micrometer_count(m: m) as Int }
-fn airflow(x:Int) -> JsonValue { json_object(members:[json_kv(key:"direction",value:vector(x:0,y:0,z:-1)),json_kv(key:"start_um",value:vector(x:x,y:105000,z:um(m: tray_d)/2+55000)),json_kv(key:"length_um",value:json_int(n:um(m: tray_d)+140000))]) }
-fn assembly_steps(connections:List<Connection>,joints:List<MechanicalInterface>) -> List<String> {
- concat(tray_placement_steps(cs:connections),concat(map(filter(joints,j=>match j.fastener {ScrewIntoPrintedPilotHole=>true _=>false}),j=>j.requirement),
+fn all_parts() -> std.types.List<product.printed_chassis.assembly_geometry.AssemblyPart> { all_parts_with(tray:product.printed_chassis.tray.tray_parts()) }
+fn all_parts_with(tray:std.types.List<product.printed_chassis.assembly_geometry.AssemblyPart>) -> std.types.List<product.printed_chassis.assembly_geometry.AssemblyPart> { concat(product.printed_chassis.cassette.printed_parts_with(tray:tray),concat(product.printed_chassis.rack_assembly.hardware(),product.printed_chassis.rack_assembly.fixed_parts())) }
+fn vector(x:Int,y:Int,z:Int) -> extdeps.languages.json.emit.JsonValue { extdeps.languages.json.emit.json_array(elements:[extdeps.languages.json.emit.json_int(n:x),extdeps.languages.json.emit.json_int(n:y),extdeps.languages.json.emit.json_int(n:z)]) }
+fn node(id:String,x:Int,y:Int) -> extdeps.languages.json.emit.JsonValue { extdeps.languages.json.emit.json_object(members:[extdeps.languages.json.emit.json_kv(key:"id",value:product.printed_chassis.printable_assembly.text(s:id)),extdeps.languages.json.emit.json_kv(key:"at_um",value:vector(x:x,y:y,z:0))]) }
+fn um(m:std.measure.Micrometer) -> Int { std.measure.micrometer_count(m: m) as Int }
+fn airflow(x:Int) -> extdeps.languages.json.emit.JsonValue { extdeps.languages.json.emit.json_object(members:[extdeps.languages.json.emit.json_kv(key:"direction",value:vector(x:0,y:0,z:-1)),extdeps.languages.json.emit.json_kv(key:"start_um",value:vector(x:x,y:105000,z:um(m: product.printed_chassis.cassette.tray_d)/2+55000)),extdeps.languages.json.emit.json_kv(key:"length_um",value:extdeps.languages.json.emit.json_int(n:um(m: product.printed_chassis.cassette.tray_d)+140000))]) }
+fn assembly_steps(connections:std.types.List<product.printed_chassis.puzzle_join.Connection>,joints:std.types.List<product.printed_chassis.assembly_geometry.MechanicalInterface>) -> std.types.List<String> {
+ concat(product.printed_chassis.tray.tray_placement_steps(cs:connections),concat(map(filter(joints,j=>match j.fastener {product.printed_chassis.assembly_geometry.ScrewIntoPrintedPilotHole=>true _=>false}),j=>j.requirement),
  ["Slide the two rear arms into the tray sockets and insert their two broad-grip retainers.",
  "Slide the center fan frame over the two outer frames; insert the center retainer.",
  "Seat the fan bank on the arms and insert the two rear retainers.",
  "Fit each fan and its guard over the locating pins; install two diagonal M4 bolts per fan."]))
 }
-fn cassette_presentation_members(connections:List<Connection>,joints:List<MechanicalInterface>) -> List<JsonKeyValue> {
- [json_kv(key:"revision",value:text(s:cassette_revision)),
- json_kv(key:"axes",value:text(s:"X across rear I/O; Y up; +Z toward front handle")),
- json_kv(key:"fan_fit",value:text(s:fan_fit_display())),
- json_kv(key:"print_record",value:text(s:join([cassette_r06_print_display(),cassette_r09_print_display()]," "))),
- json_kv(key:"board_um",value:json_array(elements:[json_int(n:um(m: board_w)),json_int(n:um(m: board_d))])),
- json_kv(key:"tray_um",value:json_array(elements:[json_int(n:um(m: tray_w)),json_int(n:um(m: tray_d))])),
- json_kv(key:"bay_pitch_um",value:json_int(n:micrometer_count(m: bay_pitch))),
- json_kv(key:"bay_width_um",value:json_int(n:um(m: bay_w))),
- json_kv(key:"nodes_per_block",value:json_int(n:4)),
- json_kv(key:"intended_nodes",value:json_int(n:8)),
- json_kv(key:"assembly_steps",value:json_array(elements:map(assembly_steps(connections:connections,joints:joints),s=>text(s:s)))),
- json_kv(key:"fastener_clearance_um",value:json_array(elements:[json_int(n:um(m: fan_hole_d))])),
- json_kv(key:"nodes",value:json_array(elements:[node(id:"N1",x:0-um(m: bay_w)/2,y:0),node(id:"N2",x:um(m: bay_w)/2,y:0),node(id:"N3",x:0-um(m: bay_w)/2,y:micrometer_count(m: bay_pitch) as Int),node(id:"N4",x:um(m: bay_w)/2,y:micrometer_count(m: bay_pitch) as Int)])),
- json_kv(key:"airflow",value:json_array(elements:[airflow(x:-75000),airflow(x:75000)])),
- json_kv(key:"power",value:json_object(members:[json_kv(key:"placement",value:text(s:"fixed-frame shared 12 V system per four-node block")),json_kv(key:"branches",value:json_int(n:4)),json_kv(key:"rated_watts",value:json_null()),json_kv(key:"live_hot_swap",value:json_bool(b:false)),json_kv(key:"redundancy",value:json_null())])),
- json_kv(key:"unresolved",value:json_array(elements:[text(s:"r10 screws the board to printed posts and opens a window under the CPU socket backplate; r06 carried neither (print_record). Post height, underside clearance and the backplate outline are estimates until the board is screwed to the first printed tray."),text(s:"Fastener lengths/engagement, support material, rail clearance and loaded joint performance."),text(s:"Cooler location/orientation and rear I/O/cable service access."),text(s:"Shared supply selection, branch circuitry, protective earth and thermal validation."),text(s:"Drives and expansion cards are unspecified, not silently omitted requirements.")]))]
+fn cassette_presentation_members(connections:std.types.List<product.printed_chassis.puzzle_join.Connection>,joints:std.types.List<product.printed_chassis.assembly_geometry.MechanicalInterface>) -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
+ [extdeps.languages.json.emit.json_kv(key:"revision",value:product.printed_chassis.printable_assembly.text(s:product.printed_chassis.cassette.cassette_revision)),
+ extdeps.languages.json.emit.json_kv(key:"axes",value:product.printed_chassis.printable_assembly.text(s:"X across rear I/O; Y up; +Z toward front handle")),
+ extdeps.languages.json.emit.json_kv(key:"fan_fit",value:product.printed_chassis.printable_assembly.text(s:product.printed_chassis.fit_observations.fan_fit_display())),
+ extdeps.languages.json.emit.json_kv(key:"print_record",value:product.printed_chassis.printable_assembly.text(s:join([product.printed_chassis.fit_observations.cassette_r06_print_display(),product.printed_chassis.fit_observations.cassette_r09_print_display()]," "))),
+ extdeps.languages.json.emit.json_kv(key:"board_um",value:extdeps.languages.json.emit.json_array(elements:[extdeps.languages.json.emit.json_int(n:um(m: product.printed_chassis.cassette.board_w)),extdeps.languages.json.emit.json_int(n:um(m: product.printed_chassis.cassette.board_d))])),
+ extdeps.languages.json.emit.json_kv(key:"tray_um",value:extdeps.languages.json.emit.json_array(elements:[extdeps.languages.json.emit.json_int(n:um(m: product.printed_chassis.cassette.tray_w)),extdeps.languages.json.emit.json_int(n:um(m: product.printed_chassis.cassette.tray_d))])),
+ extdeps.languages.json.emit.json_kv(key:"bay_pitch_um",value:extdeps.languages.json.emit.json_int(n:std.measure.micrometer_count(m: product.printed_chassis.cassette.bay_pitch))),
+ extdeps.languages.json.emit.json_kv(key:"bay_width_um",value:extdeps.languages.json.emit.json_int(n:um(m: product.printed_chassis.cassette.bay_w))),
+ extdeps.languages.json.emit.json_kv(key:"nodes_per_block",value:extdeps.languages.json.emit.json_int(n:4)),
+ extdeps.languages.json.emit.json_kv(key:"intended_nodes",value:extdeps.languages.json.emit.json_int(n:8)),
+ extdeps.languages.json.emit.json_kv(key:"assembly_steps",value:extdeps.languages.json.emit.json_array(elements:map(assembly_steps(connections:connections,joints:joints),s=>product.printed_chassis.printable_assembly.text(s:s)))),
+ extdeps.languages.json.emit.json_kv(key:"fastener_clearance_um",value:extdeps.languages.json.emit.json_array(elements:[extdeps.languages.json.emit.json_int(n:um(m: product.printed_chassis.cassette.fan_hole_d))])),
+ extdeps.languages.json.emit.json_kv(key:"nodes",value:extdeps.languages.json.emit.json_array(elements:[node(id:"N1",x:0-um(m: product.printed_chassis.cassette.bay_w)/2,y:0),node(id:"N2",x:um(m: product.printed_chassis.cassette.bay_w)/2,y:0),node(id:"N3",x:0-um(m: product.printed_chassis.cassette.bay_w)/2,y:std.measure.micrometer_count(m: product.printed_chassis.cassette.bay_pitch) as Int),node(id:"N4",x:um(m: product.printed_chassis.cassette.bay_w)/2,y:std.measure.micrometer_count(m: product.printed_chassis.cassette.bay_pitch) as Int)])),
+ extdeps.languages.json.emit.json_kv(key:"airflow",value:extdeps.languages.json.emit.json_array(elements:[airflow(x:-75000),airflow(x:75000)])),
+ extdeps.languages.json.emit.json_kv(key:"power",value:extdeps.languages.json.emit.json_object(members:[extdeps.languages.json.emit.json_kv(key:"placement",value:product.printed_chassis.printable_assembly.text(s:"fixed-frame shared 12 V system per four-node block")),extdeps.languages.json.emit.json_kv(key:"branches",value:extdeps.languages.json.emit.json_int(n:4)),extdeps.languages.json.emit.json_kv(key:"rated_watts",value:extdeps.languages.json.emit.json_null()),extdeps.languages.json.emit.json_kv(key:"live_hot_swap",value:extdeps.languages.json.emit.json_bool(b:false)),extdeps.languages.json.emit.json_kv(key:"redundancy",value:extdeps.languages.json.emit.json_null())])),
+ extdeps.languages.json.emit.json_kv(key:"unresolved",value:extdeps.languages.json.emit.json_array(elements:[product.printed_chassis.printable_assembly.text(s:"r10 screws the board to printed posts and opens a window under the CPU socket backplate; r06 carried neither (print_record). Post height, underside clearance and the backplate outline are estimates until the board is screwed to the first printed tray."),product.printed_chassis.printable_assembly.text(s:"Fastener lengths/engagement, support material, rail clearance and loaded joint performance."),product.printed_chassis.printable_assembly.text(s:"Cooler location/orientation and rear I/O/cable service access."),product.printed_chassis.printable_assembly.text(s:"Shared supply selection, branch circuitry, protective earth and thermal validation."),product.printed_chassis.printable_assembly.text(s:"Drives and expansion cards are unspecified, not silently omitted requirements.")]))]
 }
-fn cassette_scope_members(parts:List<AssemblyPart>) -> List<String> {
- map(filter(parts,p=>match p.scope {Cassette=>match p.kind {Clearance=>false Printed=>true Purchased=>true Metal=>true} FixedFrame=>false}),p=>p.id)
+fn cassette_scope_members(parts:std.types.List<product.printed_chassis.assembly_geometry.AssemblyPart>) -> std.types.List<String> {
+ map(filter(parts,p=>match p.scope {product.printed_chassis.assembly_geometry.Cassette=>match p.kind {product.printed_chassis.assembly_geometry.Clearance=>false product.printed_chassis.assembly_geometry.Printed=>true product.printed_chassis.assembly_geometry.Purchased=>true product.printed_chassis.assembly_geometry.Metal=>true} product.printed_chassis.assembly_geometry.FixedFrame=>false}),p=>p.id)
 }
-data cassette_readme:String=join(["Cassette r",cassette_revision," review package. Generated from product.printed_chassis.cassette_review.\n",review_release,"\nSTLs are bed-oriented; individual STEPs and assembly STEP use assembly-local axes.\nparts.csv / print-list.csv list all parts and repeat quantities. One M fan plate is already fit-tested.\nNo additional gauge sequence. Review assembly, fasteners and unresolved board support before scheduling cassette prints.\n"],"")
-fn cassette_printable(root:PrintedAssemblyRoot,parts:List<AssemblyPart>,joints:List<MechanicalInterface>,connections:List<Connection>,keepouts:List<String>) -> PrintableAssembly {
- PrintableAssembly {root:root,parts:parts,interfaces:joints,required_keepouts:keepouts,assembly_members:cassette_scope_members(parts:parts),package:"cassette",schema:"gunbc.cassette-review.v1",readme:cassette_readme,presentation:cassette_presentation_members(connections:connections,joints:joints)}
+data cassette_readme:String=join(["Cassette r",product.printed_chassis.cassette.cassette_revision," review package. Generated from product.printed_chassis.cassette_review.\n",product.printed_chassis.printable_assembly.review_release,"\nSTLs are bed-oriented; individual STEPs and assembly STEP use assembly-local axes.\nparts.csv / print-list.csv list all parts and repeat quantities. One M fan plate is already fit-tested.\nNo additional gauge sequence. Review assembly, fasteners and unresolved board support before scheduling cassette prints.\n"],"")
+fn cassette_printable(root:product.printed_chassis.printable_assembly.PrintedAssemblyRoot,parts:std.types.List<product.printed_chassis.assembly_geometry.AssemblyPart>,joints:std.types.List<product.printed_chassis.assembly_geometry.MechanicalInterface>,connections:std.types.List<product.printed_chassis.puzzle_join.Connection>,keepouts:std.types.List<String>) -> product.printed_chassis.printable_assembly.PrintableAssembly {
+ product.printed_chassis.printable_assembly.PrintableAssembly {root:root,parts:parts,interfaces:joints,required_keepouts:keepouts,assembly_members:cassette_scope_members(parts:parts),package:"cassette",schema:"gunbc.cassette-review.v1",readme:cassette_readme,presentation:cassette_presentation_members(connections:connections,joints:joints)}
 }
-fn rack_review_selection_for(seat:BoardSeat) -> PrintableAssemblySelection {rack_review_selection_with(seat:seat,tray:tray_realization())}
-fn rack_review_selection_with(seat:BoardSeat,tray:TrayRealization) -> PrintableAssemblySelection {
+fn rack_review_selection_for(seat:product.printed_chassis.board_seat.BoardSeat) -> product.printed_chassis.printable_assembly.PrintableAssemblySelection {rack_review_selection_with(seat:seat,tray:product.printed_chassis.tray.tray_realization())}
+fn rack_review_selection_with(seat:product.printed_chassis.board_seat.BoardSeat,tray:product.printed_chassis.tray.TrayRealization) -> product.printed_chassis.printable_assembly.PrintableAssemblySelection {
  match seat {
-  BoardSeatRefused {cause:c}=>PrintableAssemblyRefused {reason:concat("The board seat refused, so the cassette panels would carry no posts and no socket window: ",c as String)}
-  BoardSeatReady {posts:_,window:_}=>match tray {
-   TrayRefused {reason:r}=>PrintableAssemblyRefused {reason:concat("The tray cannot be realized for the selected printer: ",r)}
-   TrayRealized {parts:pieces,connections:cs,interfaces:tray_joints,dock_holders:docks,report:_}=>PrintableAssemblyReady {assembly:cassette_printable(root:CassetteRackReview,parts:all_parts_with(tray:pieces),joints:interfaces_with(seat:seat,tray_ids:map(pieces,p=>p.id),tray_joints:tray_joints,dock_holders:docks),connections:cs,keepouts:[])}
+  product.printed_chassis.board_seat.BoardSeatRefused {cause:c}=>product.printed_chassis.printable_assembly.PrintableAssemblyRefused {reason:concat("The board seat refused, so the cassette panels would carry no posts and no socket window: ",c as String)}
+  product.printed_chassis.board_seat.BoardSeatReady {posts:_,window:_}=>match tray {
+   product.printed_chassis.tray.TrayRefused {reason:r}=>product.printed_chassis.printable_assembly.PrintableAssemblyRefused {reason:concat("The tray cannot be realized for the selected printer: ",r)}
+   product.printed_chassis.tray.TrayRealized {parts:pieces,connections:cs,interfaces:tray_joints,dock_holders:docks,report:_}=>product.printed_chassis.printable_assembly.PrintableAssemblyReady {assembly:cassette_printable(root:product.printed_chassis.printable_assembly.CassetteRackReview,parts:all_parts_with(tray:pieces),joints:product.printed_chassis.cassette.interfaces_with(seat:seat,tray_ids:map(pieces,p=>p.id),tray_joints:tray_joints,dock_holders:docks),connections:cs,keepouts:[])}
   }
  }
 }
-fn rack_review_selection() -> PrintableAssemblySelection {rack_review_selection_for(seat:altra_seat())}
-fn main() -> CliWireResponse {review_main_for(seat:altra_seat())}
-fn review_main_for(seat:BoardSeat) -> CliWireResponse {
+fn rack_review_selection() -> product.printed_chassis.printable_assembly.PrintableAssemblySelection {rack_review_selection_for(seat:product.printed_chassis.board_seat.altra_seat())}
+fn main() -> gunbc.cli_wire.CliWireResponse {review_main_for(seat:product.printed_chassis.board_seat.altra_seat())}
+fn review_main_for(seat:product.printed_chassis.board_seat.BoardSeat) -> gunbc.cli_wire.CliWireResponse {
  match rack_review_selection_for(seat:seat) {
- PrintableAssemblyRefused {reason:r}=>CliWirePrintable {bytes:r,exit:exit_failure(reason:r)}
- PrintableAssemblyReady {assembly:a}=>
- if review_model_checks(parts:a.parts,interfaces:a.interfaces) {CliWirePrintable {bytes:serialize_json(v:printable_manifest(a:a)),exit:ExitSuccess}} else {CliWirePrintable {bytes:"Assembly source checks refused",exit:exit_failure(reason:"Assembly source checks refused")}}
+ product.printed_chassis.printable_assembly.PrintableAssemblyRefused {reason:r}=>gunbc.cli_wire.CliWirePrintable {bytes:r,exit:std.process.exit_failure(reason:r)}
+ product.printed_chassis.printable_assembly.PrintableAssemblyReady {assembly:a}=>
+ if product.printed_chassis.assembly_review_checks.review_model_checks(parts:a.parts,interfaces:a.interfaces) {gunbc.cli_wire.CliWirePrintable {bytes:extdeps.languages.json.emit.serialize_json(v:product.printed_chassis.printable_assembly.printable_manifest(a:a)),exit:std.process.ExitSuccess}} else {gunbc.cli_wire.CliWirePrintable {bytes:"Assembly source checks refused",exit:std.process.exit_failure(reason:"Assembly source checks refused")}}
  }
 }

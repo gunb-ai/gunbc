@@ -1,8 +1,5 @@
 module test.claim.compiler_identity_from_sources_witness
 
-import std.types { Bool }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import gunbc.output_policy { ExpectSuccess }
 
 data closure_identity_source_path: String = "src/v1/stage0/src/closure_identity.rs"
 data build_script_source_path: String = "src/v1/stage0/build.rs"
@@ -14,7 +11,7 @@ fn rust_str_const_line(name: String, value: String) -> String {
 }
 
 test fn the_identity_folds_both_causal_inputs_under_its_own_tag() -> Bool {
-  let source = Filesystem.Read(path: closure_identity_source_path, expect: ExpectSuccess).content
+  let source = extdeps.filesystem.filesystem_io.Filesystem.Read(path: closure_identity_source_path, expect: gunbc.output_policy.ExpectSuccess).content
   string_contains(s: source, pattern: rust_str_const_line(name: "COMPILER_IDENTITY_TAG", value: "gunbc.native-compiler.identity.v1"))
     && string_contains(s: source, pattern: "pub fn compiler_identity_from_sources(read_set_identity: &str, toolchain_identity: &str) -> String")
     && string_contains(s: source, pattern: "census_key_field(&mut hash, COMPILER_IDENTITY_TAG.as_bytes())")
@@ -26,7 +23,7 @@ test fn the_identity_folds_both_causal_inputs_under_its_own_tag() -> Bool {
 }
 
 test fn the_source_subject_arm_is_folded_under_its_own_axis() -> Bool {
-  let source = Filesystem.Read(path: closure_identity_source_path, expect: ExpectSuccess).content
+  let source = extdeps.filesystem.filesystem_io.Filesystem.Read(path: closure_identity_source_path, expect: gunbc.output_policy.ExpectSuccess).content
   string_contains(s: source, pattern: "const SOURCE_SUBJECT_AXIS: &[u8] = b\"source-subject\";")
     && string_contains(s: source, pattern: "pub enum CompilerIdentityCause {")
     && string_contains(s: source, pattern: "ReadSet { read_set_identity: String },")
@@ -37,7 +34,7 @@ test fn the_source_subject_arm_is_folded_under_its_own_axis() -> Bool {
 }
 
 test fn the_identity_producer_observes_nothing_at_all_at_identity_time() -> Bool {
-  let source = Filesystem.Read(path: closure_identity_source_path, expect: ExpectSuccess).content
+  let source = extdeps.filesystem.filesystem_io.Filesystem.Read(path: closure_identity_source_path, expect: gunbc.output_policy.ExpectSuccess).content
   !string_contains(s: source, pattern: "/proc/self/exe")
     && !string_contains(s: source, pattern: "current_exe")
     && !string_contains(s: source, pattern: "std::fs::read")
@@ -46,8 +43,8 @@ test fn the_identity_producer_observes_nothing_at_all_at_identity_time() -> Bool
 }
 
 test fn the_build_observes_both_causal_inputs() -> Bool {
-  let script = Filesystem.Read(path: build_script_source_path, expect: ExpectSuccess).content
-  let observer = Filesystem.Read(path: build_slice_identity_source_path, expect: ExpectSuccess).content
+  let script = extdeps.filesystem.filesystem_io.Filesystem.Read(path: build_script_source_path, expect: gunbc.output_policy.ExpectSuccess).content
+  let observer = extdeps.filesystem.filesystem_io.Filesystem.Read(path: build_slice_identity_source_path, expect: gunbc.output_policy.ExpectSuccess).content
   string_contains(s: script, pattern: "build_slice_identity::observed_build_toolchain_identity()")
     && string_contains(s: script, pattern: "build_slice_identity::BUILD_TOOLCHAIN_IDENTITY_ENV")
     && string_contains(s: script, pattern: "cargo:rerun-if-env-changed=RUSTC")
@@ -58,21 +55,21 @@ test fn the_build_observes_both_causal_inputs() -> Bool {
 }
 
 test fn the_toolchain_axis_is_one_line_so_no_field_is_lost_to_the_stamp() -> Bool {
-  let observer = Filesystem.Read(path: build_slice_identity_source_path, expect: ExpectSuccess).content
+  let observer = extdeps.filesystem.filesystem_io.Filesystem.Read(path: build_slice_identity_source_path, expect: gunbc.output_policy.ExpectSuccess).content
   string_contains(s: observer, pattern: ".lines()")
     && string_contains(s: observer, pattern: "Ok(lines.join(\"; \"))")
     && !string_contains(s: observer, pattern: "Ok(raw)")
 }
 
 test fn the_reuse_authorities_take_the_identity_through_the_one_authority() -> Bool {
-  let source = Filesystem.Read(path: closure_identity_source_path, expect: ExpectSuccess).content
+  let source = extdeps.filesystem.filesystem_io.Filesystem.Read(path: closure_identity_source_path, expect: gunbc.output_policy.ExpectSuccess).content
   string_contains(s: source, pattern: "KeyInputMaterials::new(closure_content_digest(sources), transform_content_digest())")
     && string_contains(s: source, pattern: "let image = transform_content_digest();")
     && string_contains(s: source, pattern: "census_key_field(&mut hash, image.as_bytes())")
 }
 
 test fn the_read_set_is_the_declared_members_and_carries_no_corpus_root() -> Bool {
-  let observer = Filesystem.Read(path: build_slice_identity_source_path, expect: ExpectSuccess).content
+  let observer = extdeps.filesystem.filesystem_io.Filesystem.Read(path: build_slice_identity_source_path, expect: gunbc.output_policy.ExpectSuccess).content
   string_contains(s: observer, pattern: "const SEED_BUILD_INPUT_FILES: &[&str] = &[")
     && string_contains(s: observer, pattern: "\"rust-toolchain.toml\",")
     && string_contains(s: observer, pattern: "const SEED_BUILD_INPUT_DIRS: &[&str] = &[\".cargo\"];")
@@ -86,7 +83,7 @@ test fn the_read_set_is_the_declared_members_and_carries_no_corpus_root() -> Boo
 }
 
 test fn the_three_controls_are_admitted_and_named() -> Bool {
-  let fixture = Filesystem.Read(path: controls_fixture_path, expect: ExpectSuccess).content
+  let fixture = extdeps.filesystem.filesystem_io.Filesystem.Read(path: controls_fixture_path, expect: gunbc.output_policy.ExpectSuccess).content
   string_contains(s: fixture, pattern: "fn the_identity_is_the_fold_of_its_causal_inputs_and_not_the_running_image()")
     && string_contains(s: fixture, pattern: "fn two_fresh_processes_over_one_cause_set_print_one_identity()")
     && string_contains(s: fixture, pattern: "fn changing_one_causal_source_changes_the_identity()")

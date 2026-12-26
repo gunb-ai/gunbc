@@ -1,37 +1,30 @@
 module gunbc.test_operands
 
-import std.types { String, Bool, List }
-import extdeps.bazel.label { Label }
-import extdeps.bazel.target_pattern {
-  TargetPattern, SingleTarget, PackageTargets, SubtreeTargets,
-  TargetPatternParsed, TargetPatternRefused, TargetPatternRefusal,
-  parse_target_pattern, target_pattern_refusal_text, target_pattern_within,
-}
 
 type TestOperandAdmission
-  = TestOperandExactTarget { label: Label }
-  | TestOperandNativeRoute { pattern: TargetPattern }
-  | TestOperandClaimRoute { pattern: TargetPattern }
-  | TestOperandSetForm { pattern: TargetPattern }
-  | TestOperandRefused { operand: String, cause: TargetPatternRefusal }
+  = TestOperandExactTarget { label: extdeps.bazel.label.Label }
+  | TestOperandNativeRoute { pattern: extdeps.bazel.target_pattern.TargetPattern }
+  | TestOperandClaimRoute { pattern: extdeps.bazel.target_pattern.TargetPattern }
+  | TestOperandSetForm { pattern: extdeps.bazel.target_pattern.TargetPattern }
+  | TestOperandRefused { operand: String, cause: extdeps.bazel.target_pattern.TargetPatternRefusal }
 
 fn admit_test_operand(
   operand: String,
-  native_universe: TargetPattern,
-  claim_universe: TargetPattern
+  native_universe: extdeps.bazel.target_pattern.TargetPattern,
+  claim_universe: extdeps.bazel.target_pattern.TargetPattern
 ) -> TestOperandAdmission {
-  match parse_target_pattern(text: operand) {
-    TargetPatternRefused { cause: c } => TestOperandRefused { operand: operand, cause: c }
-    TargetPatternParsed { pattern: p } =>
-      if target_pattern_within(inner: p, outer: native_universe) {
+  match extdeps.bazel.target_pattern.parse_target_pattern(text: operand) {
+    extdeps.bazel.target_pattern.TargetPatternRefused { cause: c } => TestOperandRefused { operand: operand, cause: c }
+    extdeps.bazel.target_pattern.TargetPatternParsed { pattern: p } =>
+      if extdeps.bazel.target_pattern.target_pattern_within(inner: p, outer: native_universe) {
         TestOperandNativeRoute { pattern: p }
-      } else if target_pattern_within(inner: p, outer: claim_universe) {
+      } else if extdeps.bazel.target_pattern.target_pattern_within(inner: p, outer: claim_universe) {
         TestOperandClaimRoute { pattern: p }
       } else {
         match p {
-          SingleTarget { label: l } => TestOperandExactTarget { label: l }
-          PackageTargets { package: _ } => TestOperandSetForm { pattern: p }
-          SubtreeTargets { package: _ } => TestOperandSetForm { pattern: p }
+          extdeps.bazel.target_pattern.SingleTarget { label: l } => TestOperandExactTarget { label: l }
+          extdeps.bazel.target_pattern.PackageTargets { package: _ } => TestOperandSetForm { pattern: p }
+          extdeps.bazel.target_pattern.SubtreeTargets { package: _ } => TestOperandSetForm { pattern: p }
         }
       }
   }
@@ -45,18 +38,18 @@ fn test_operand_set_form_refusal_rendered(operand: String) -> String {
 }
 
 type TestOperandSelection
-  = TestOperandsSelected { exact: List<Label>, native: List<TargetPattern>, claim: List<TargetPattern>, seen: List<String> }
+  = TestOperandsSelected { exact: std.types.List<extdeps.bazel.label.Label>, native: std.types.List<extdeps.bazel.target_pattern.TargetPattern>, claim: std.types.List<extdeps.bazel.target_pattern.TargetPattern>, seen: std.types.List<String> }
   | TestOperandsEmpty
   | TestOperandsRefused { operand: String, cause: TestOperandFoldRefusal }
 
 type TestOperandFoldRefusal
-  = FoldPatternRefused { cause: TargetPatternRefusal }
-  | FoldSetFormOutsideEveryUniverse { pattern: TargetPattern }
+  = FoldPatternRefused { cause: extdeps.bazel.target_pattern.TargetPatternRefusal }
+  | FoldSetFormOutsideEveryUniverse { pattern: extdeps.bazel.target_pattern.TargetPattern }
 
 fn test_operands_admit_one(
   operand: String,
-  native_universe: TargetPattern,
-  claim_universe: TargetPattern
+  native_universe: extdeps.bazel.target_pattern.TargetPattern,
+  claim_universe: extdeps.bazel.target_pattern.TargetPattern
 ) -> TestOperandSelection {
   match admit_test_operand(operand: operand, native_universe: native_universe, claim_universe: claim_universe) {
     TestOperandExactTarget { label: l } =>
@@ -90,9 +83,9 @@ fn test_operands_merge(acc: TestOperandSelection, next: TestOperandSelection) ->
 }
 
 fn admit_test_operands(
-  operands: List<String>,
-  native_universe: TargetPattern,
-  claim_universe: TargetPattern
+  operands: std.types.List<String>,
+  native_universe: extdeps.bazel.target_pattern.TargetPattern,
+  claim_universe: extdeps.bazel.target_pattern.TargetPattern
 ) -> TestOperandSelection {
   if length(operands) == 0 {
     TestOperandsEmpty
@@ -126,9 +119,9 @@ fn admit_test_operands(
   }
 }
 
-fn test_operand_refusal_rendered(operand: String, cause: TargetPatternRefusal) -> String {
+fn test_operand_refusal_rendered(operand: String, cause: extdeps.bazel.target_pattern.TargetPatternRefusal) -> String {
   concat(
     concat("gunbc test: operand is not an admitted target pattern: ", operand),
-    concat("\n  cause: ", target_pattern_refusal_text(r: cause))
+    concat("\n  cause: ", extdeps.bazel.target_pattern.target_pattern_refusal_text(r: cause))
   )
 }

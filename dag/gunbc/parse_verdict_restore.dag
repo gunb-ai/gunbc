@@ -1,66 +1,5 @@
 module gunbc.parse_verdict_restore
 
-import std.types { String, List, Int }
-import std.algebra { fold_list, length, list_append }
-import std.integer { int_to_decimal_string }
-import v2.std.node { Node }
-import v2.std.diagnostic { Outcome, Accepted, Rejected }
-import v2.workflow.bash_emit { bash_emit_stmts }
-import v2.extdeps.languages.bash_build {
-  bash_build_word_lit, bash_build_word_var, bash_build_word_cmdsubst, bash_build_word_concat_from_nodes,
-  bash_build_assign, bash_build_pipe, bash_build_command_with_words, bash_build_or_else,
-  bash_build_command_from_lits, bash_build_with_redir_to_file,
-  BracketQuoted, bash_build_test_bracket, bash_build_and_then, bash_build_if_from_stmts,
-}
-import std.optional { Optional, Present }
-import extdeps.languages.yaml.types { YamlKeyValue, yaml_string, kv }
-import extdeps.github.actions { Step, RunStep, UsesStep }
-import gunbc.action_use_admission { cache_restore_action }
-import gunbc.instrument_targets { v2_native_cli_source_roots }
-import v2.cli.population_verb_names { cli_verb_parse_population }
-import v2.cli.parse_verdict_invocation {
-  ParseVerdictInvocationArg, cli_option_compiler, cli_option_reuse_from,
-  parse_verdict_invocation_command, parse_verdict_invocation_source_root_args
-}
-import extdeps.cache.github_actions { GhaCachePullRequestMergeRefScope }
-import extdeps.github.expressions {
-  Expression,
-  ContextAccess,
-  Github,
-  Steps,
-  ExpressionTemplate,
-  Interpolation,
-  serialize_expression,
-  serialize_template,
-  Equals,
-  NotEquals,
-  LogicalAnd,
-  LogicalOr,
-  StringLiteral,
-}
-import gunbc.parse_verdict_schema {
-  parse_verdict_request_family,
-  parse_verdict_restore_identity_basename,
-  parse_verdict_restore_receipts_basename,
-  parse_verdict_restore_cache_key_basename,
-  parse_verdict_restore_ancestor_ordinals,
-}
-import gunbc.parse_verdict_publish {
-  materialization_gha_cache_key_prefix,
-  materialization_scope_guard,
-  parse_verdict_compiler_expr,
-  native_cli_bin,
-  parse_verdict_identity_blob_file,
-  parse_verdict_receipts_file,
-  parse_verdict_unit_path,
-  parse_verdict_publish_memory_env,
-  parse_verdict_digest_step_id,
-  parse_verdict_digest_step_name,
-  parse_verdict_digest_trusted_output,
-  parse_verdict_digest_trusted_value,
-  parse_verdict_population_digest_expr,
-  parse_verdict_cache_working_directory,
-}
 
 data parse_verdict_locate_step_name: String = "Locate first-parent ancestors of base.sha"
 data parse_verdict_locate_step_id: String = "parse_ancestors"
@@ -68,26 +7,26 @@ data parse_verdict_record_step_name: String = "Record the restored parse-verdict
 data parse_verdict_reuse_walk_step_name: String = "Walk parse-population reusing the published receipts for this content"
 
 fn parse_verdict_restore_if() -> String {
-  serialize_expression(expression: materialization_scope_guard(scope: GhaCachePullRequestMergeRefScope))
+  extdeps.github.expressions.serialize_expression(expression: gunbc.parse_verdict_publish.materialization_scope_guard(scope: extdeps.cache.github_actions.GhaCachePullRequestMergeRefScope))
 }
 
 fn pull_request_base_sha_expr() -> String {
-  serialize_template(template: ExpressionTemplate {
-    segments: [Interpolation {
-      expression: ContextAccess { context: Github, path: ["event", "pull_request", "base", "sha"] }
+  extdeps.github.expressions.serialize_template(template: extdeps.github.expressions.ExpressionTemplate {
+    segments: [extdeps.github.expressions.Interpolation {
+      expression: extdeps.github.expressions.ContextAccess { context: extdeps.github.expressions.Github, path: ["event", "pull_request", "base", "sha"] }
     }]
   })
 }
 
 fn parse_verdict_ordinal_output(ordinal: Int) -> String {
-  join(["a", int_to_decimal_string(value: ordinal)], "")
+  join(["a", std.integer.int_to_decimal_string(value: ordinal)], "")
 }
 
 fn parse_verdict_ancestor_sha_expr(ordinal: Int) -> String {
-  serialize_template(template: ExpressionTemplate {
-    segments: [Interpolation {
-      expression: ContextAccess {
-        context: Steps,
+  extdeps.github.expressions.serialize_template(template: extdeps.github.expressions.ExpressionTemplate {
+    segments: [extdeps.github.expressions.Interpolation {
+      expression: extdeps.github.expressions.ContextAccess {
+        context: extdeps.github.expressions.Steps,
         path: [parse_verdict_locate_step_id, "outputs", parse_verdict_ordinal_output(ordinal: ordinal)]
       }
     }]
@@ -97,10 +36,10 @@ fn parse_verdict_ancestor_sha_expr(ordinal: Int) -> String {
 fn parse_verdict_restore_receipts_key() -> String {
   join(
     [
-      materialization_gha_cache_key_prefix(family: parse_verdict_request_family),
-      parse_verdict_compiler_expr(),
+      gunbc.parse_verdict_publish.materialization_gha_cache_key_prefix(family: gunbc.parse_verdict_schema.parse_verdict_request_family),
+      gunbc.parse_verdict_publish.parse_verdict_compiler_expr(),
       "-",
-      parse_verdict_population_digest_expr()
+      gunbc.parse_verdict_publish.parse_verdict_population_digest_expr()
     ],
     ""
   )
@@ -108,41 +47,41 @@ fn parse_verdict_restore_receipts_key() -> String {
 
 fn parse_verdict_restore_receipts_restore_keys() -> String {
   join(
-    [materialization_gha_cache_key_prefix(family: parse_verdict_request_family), parse_verdict_compiler_expr(), "-"],
+    [gunbc.parse_verdict_publish.materialization_gha_cache_key_prefix(family: gunbc.parse_verdict_schema.parse_verdict_request_family), gunbc.parse_verdict_publish.parse_verdict_compiler_expr(), "-"],
     ""
   )
 }
 
-fn parse_verdict_lit(t: String) -> Node { bash_build_word_lit(text: t) }
-fn parse_verdict_var(n: String) -> Node { bash_build_word_var(name: n) }
-fn parse_verdict_words(ws: List<Node>) -> Node { bash_build_word_concat_from_nodes(parts: ws) }
+fn parse_verdict_lit(t: String) -> v2.std.node.Node { v2.extdeps.languages.bash_build.bash_build_word_lit(text: t) }
+fn parse_verdict_var(n: String) -> v2.std.node.Node { v2.extdeps.languages.bash_build.bash_build_word_var(name: n) }
+fn parse_verdict_words(ws: std.types.List<v2.std.node.Node>) -> v2.std.node.Node { v2.extdeps.languages.bash_build.bash_build_word_concat_from_nodes(parts: ws) }
 
-fn parse_verdict_tee_append(line: Node, path: Node) -> Node {
-  bash_build_with_redir_to_file(
-    inner: bash_build_pipe(
-      left: bash_build_command_with_words(words: [parse_verdict_lit(t: "echo"), line]),
-      right: bash_build_command_with_words(words: [parse_verdict_lit(t: "tee"), parse_verdict_lit(t: "-a"), path])
+fn parse_verdict_tee_append(line: v2.std.node.Node, path: v2.std.node.Node) -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_with_redir_to_file(
+    inner: v2.extdeps.languages.bash_build.bash_build_pipe(
+      left: v2.extdeps.languages.bash_build.bash_build_command_with_words(words: [parse_verdict_lit(t: "echo"), line]),
+      right: v2.extdeps.languages.bash_build.bash_build_command_with_words(words: [parse_verdict_lit(t: "tee"), parse_verdict_lit(t: "-a"), path])
     ),
     path: parse_verdict_lit(t: "/dev/null")
   )
 }
 
-fn parse_verdict_locate_statements(ordinal: Int) -> List<Node> {
-  let variable = join(["ANCESTOR_", int_to_decimal_string(value: ordinal)], "")
+fn parse_verdict_locate_statements(ordinal: Int) -> std.types.List<v2.std.node.Node> {
+  let variable = join(["ANCESTOR_", std.integer.int_to_decimal_string(value: ordinal)], "")
   [
-    bash_build_or_else(
-      left: bash_build_assign(
+    v2.extdeps.languages.bash_build.bash_build_or_else(
+      left: v2.extdeps.languages.bash_build.bash_build_assign(
         name: variable,
-        value: bash_build_word_cmdsubst(body: bash_build_command_with_words(words: [
+        value: v2.extdeps.languages.bash_build.bash_build_word_cmdsubst(body: v2.extdeps.languages.bash_build.bash_build_command_with_words(words: [
           parse_verdict_lit(t: "git"),
           parse_verdict_lit(t: "rev-list"),
           parse_verdict_lit(t: "--first-parent"),
-          parse_verdict_lit(t: join(["--skip=", int_to_decimal_string(value: ordinal)], "")),
+          parse_verdict_lit(t: join(["--skip=", std.integer.int_to_decimal_string(value: ordinal)], "")),
           parse_verdict_lit(t: "--max-count=1"),
           parse_verdict_lit(t: "HEAD^1")
         ]))
       ),
-      right: bash_build_command_from_lits(lits: ["true"])
+      right: v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["true"])
     ),
     parse_verdict_tee_append(
       line: parse_verdict_words(ws: [parse_verdict_lit(t: join([parse_verdict_ordinal_output(ordinal: ordinal), "="], "")), parse_verdict_var(n: variable)]),
@@ -153,19 +92,19 @@ fn parse_verdict_locate_statements(ordinal: Int) -> List<Node> {
 
 data parse_verdict_locate_unemittable_marker: String = "__GUNBC_PARSE_VERDICT_LOCATE_UNEMITTABLE__"
 
-fn parse_verdict_anchor_probe_statements() -> List<Node> {
+fn parse_verdict_anchor_probe_statements() -> std.types.List<v2.std.node.Node> {
   [
-    bash_build_assign(
+    v2.extdeps.languages.bash_build.bash_build_assign(
       name: "PARSE_VERDICT_ANCHOR",
-      value: bash_build_word_cmdsubst(body: bash_build_or_else(
-        left: bash_build_command_with_words(words: [
+      value: v2.extdeps.languages.bash_build.bash_build_word_cmdsubst(body: v2.extdeps.languages.bash_build.bash_build_or_else(
+        left: v2.extdeps.languages.bash_build.bash_build_command_with_words(words: [
           parse_verdict_lit(t: "git"), parse_verdict_lit(t: "rev-parse"),
           parse_verdict_lit(t: "--verify"), parse_verdict_lit(t: "--quiet"), parse_verdict_lit(t: "HEAD^1")
         ]),
-        right: bash_build_command_with_words(words: [parse_verdict_lit(t: "echo"), parse_verdict_lit(t: "none")])
+        right: v2.extdeps.languages.bash_build.bash_build_command_with_words(words: [parse_verdict_lit(t: "echo"), parse_verdict_lit(t: "none")])
       ))
     ),
-    bash_build_command_with_words(words: [
+    v2.extdeps.languages.bash_build.bash_build_command_with_words(words: [
       parse_verdict_lit(t: "echo"),
       parse_verdict_words(ws: [parse_verdict_lit(t: "fast lane: anchor="), parse_verdict_var(n: "PARSE_VERDICT_ANCHOR")])
     ]),
@@ -173,24 +112,24 @@ fn parse_verdict_anchor_probe_statements() -> List<Node> {
 }
 
 fn parse_verdict_locate_script() -> String {
-  match bash_emit_stmts(
-    statements: fold_list(xs: parse_verdict_restore_ancestor_ordinals, empty: parse_verdict_anchor_probe_statements(), cons: fn(acc, ordinal) { concat(acc, parse_verdict_locate_statements(ordinal: ordinal)) }),
+  match v2.workflow.bash_emit.bash_emit_stmts(
+    statements: std.algebra.fold_list(xs: gunbc.parse_verdict_schema.parse_verdict_restore_ancestor_ordinals, empty: parse_verdict_anchor_probe_statements(), cons: fn(acc, ordinal) { concat(acc, parse_verdict_locate_statements(ordinal: ordinal)) }),
     set_e: true
   ) {
-    Accepted { value: v, diagnostics: _ } => v
-    Rejected { diagnostics: _ } => parse_verdict_locate_unemittable_marker
+    v2.std.diagnostic.Accepted { value: v, diagnostics: _ } => v
+    v2.std.diagnostic.Rejected { diagnostics: _ } => parse_verdict_locate_unemittable_marker
   }
 }
 
-fn parse_verdict_locate_step() -> Step {
-  RunStep {
-    name: Present { value: parse_verdict_locate_step_name },
-    id: Present { value: parse_verdict_locate_step_id },
+fn parse_verdict_locate_step() -> extdeps.github.actions.Step {
+  extdeps.github.actions.RunStep {
+    name: std.optional.Present { value: parse_verdict_locate_step_name },
+    id: std.optional.Present { value: parse_verdict_locate_step_id },
     run: parse_verdict_locate_script(),
     shell: none,
     env: none,
     working_directory: none,
-    if_condition: Present { value: parse_verdict_restore_if() },
+    if_condition: std.optional.Present { value: parse_verdict_restore_if() },
     continue_on_error: none,
     timeout_minutes: none
   }
@@ -199,26 +138,26 @@ fn parse_verdict_locate_step() -> Step {
 data parse_verdict_receipts_restore_id_prefix: String = "parse_receipts_"
 
 fn materialization_restore_step_id(id_prefix: String, ordinal: Int) -> String {
-  join([id_prefix, int_to_decimal_string(value: ordinal)], "")
+  join([id_prefix, std.integer.int_to_decimal_string(value: ordinal)], "")
 }
 
-fn materialization_restore_hit_output(id_prefix: String, ordinal: Int) -> Expression {
-  ContextAccess { context: Steps, path: [materialization_restore_step_id(id_prefix: id_prefix, ordinal: ordinal), "outputs", "cache-hit"] }
+fn materialization_restore_hit_output(id_prefix: String, ordinal: Int) -> extdeps.github.expressions.Expression {
+  extdeps.github.expressions.ContextAccess { context: extdeps.github.expressions.Steps, path: [materialization_restore_step_id(id_prefix: id_prefix, ordinal: ordinal), "outputs", "cache-hit"] }
 }
 
-fn materialization_restore_hit(id_prefix: String, ordinal: Int) -> Expression {
-  Equals { left: materialization_restore_hit_output(id_prefix: id_prefix, ordinal: ordinal), right: StringLiteral { value: "true" } }
+fn materialization_restore_hit(id_prefix: String, ordinal: Int) -> extdeps.github.expressions.Expression {
+  extdeps.github.expressions.Equals { left: materialization_restore_hit_output(id_prefix: id_prefix, ordinal: ordinal), right: extdeps.github.expressions.StringLiteral { value: "true" } }
 }
 
 fn parse_verdict_receipts_restore_id() -> String { parse_verdict_receipts_restore_id_prefix }
 
-fn materialization_restore_chain_condition(id_prefix: String, ordinal: Int) -> Expression {
-  fold_list(
-    xs: parse_verdict_restore_ancestor_ordinals,
-    empty: materialization_scope_guard(scope: GhaCachePullRequestMergeRefScope),
+fn materialization_restore_chain_condition(id_prefix: String, ordinal: Int) -> extdeps.github.expressions.Expression {
+  std.algebra.fold_list(
+    xs: gunbc.parse_verdict_schema.parse_verdict_restore_ancestor_ordinals,
+    empty: gunbc.parse_verdict_publish.materialization_scope_guard(scope: extdeps.cache.github_actions.GhaCachePullRequestMergeRefScope),
     cons: fn(acc, earlier) {
       if earlier < ordinal {
-        LogicalAnd { left: acc, right: NotEquals { left: materialization_restore_hit_output(id_prefix: id_prefix, ordinal: earlier), right: StringLiteral { value: "true" } } }
+        extdeps.github.expressions.LogicalAnd { left: acc, right: extdeps.github.expressions.NotEquals { left: materialization_restore_hit_output(id_prefix: id_prefix, ordinal: earlier), right: extdeps.github.expressions.StringLiteral { value: "true" } } }
       } else {
         acc
       }
@@ -226,25 +165,25 @@ fn materialization_restore_chain_condition(id_prefix: String, ordinal: Int) -> E
   )
 }
 
-fn parse_verdict_cache_restore_step(name: String, id: Optional<String>, path: String, cache_key: String, restore_keys: Optional<String>, condition: Expression) -> Step {
-  UsesStep {
-    name: Present { value: name },
+fn parse_verdict_cache_restore_step(name: String, id: std.optional.Optional<String>, path: String, cache_key: String, restore_keys: std.optional.Optional<String>, condition: extdeps.github.expressions.Expression) -> extdeps.github.actions.Step {
+  extdeps.github.actions.UsesStep {
+    name: std.optional.Present { value: name },
     id: id,
-    uses: cache_restore_action,
-    with: Present {
+    uses: gunbc.action_use_admission.cache_restore_action,
+    with: std.optional.Present {
       value: concat(
         [
-          kv(key: "path", value: yaml_string(s: path)),
-          kv(key: "key", value: yaml_string(s: cache_key))
+          extdeps.languages.yaml.types.kv(key: "path", value: extdeps.languages.yaml.types.yaml_string(s: path)),
+          extdeps.languages.yaml.types.kv(key: "key", value: extdeps.languages.yaml.types.yaml_string(s: cache_key))
         ],
         match restore_keys {
-          Present { value: keys } => [kv(key: "restore-keys", value: yaml_string(s: keys))]
+          std.optional.Present { value: keys } => [extdeps.languages.yaml.types.kv(key: "restore-keys", value: extdeps.languages.yaml.types.yaml_string(s: keys))]
           Absent => []
         }
       )
     },
     env: none,
-    if_condition: Present { value: serialize_expression(expression: condition) },
+    if_condition: std.optional.Present { value: extdeps.github.expressions.serialize_expression(expression: condition) },
     continue_on_error: none,
     timeout_minutes: none
   }
@@ -254,58 +193,58 @@ fn parse_verdict_receipts_restore_step_name() -> String {
   "Restore the newest published parse-verdict unit for this compiler"
 }
 
-fn parse_verdict_receipts_restore_step() -> Step {
+fn parse_verdict_receipts_restore_step() -> extdeps.github.actions.Step {
   parse_verdict_cache_restore_step(
     name: parse_verdict_receipts_restore_step_name(),
-    id: Present { value: parse_verdict_receipts_restore_id() },
-    path: parse_verdict_unit_path(),
+    id: std.optional.Present { value: parse_verdict_receipts_restore_id() },
+    path: gunbc.parse_verdict_publish.parse_verdict_unit_path(),
     cache_key: parse_verdict_restore_receipts_key(),
-    restore_keys: Present { value: parse_verdict_restore_receipts_restore_keys() },
-    condition: materialization_scope_guard(scope: GhaCachePullRequestMergeRefScope)
+    restore_keys: std.optional.Present { value: parse_verdict_restore_receipts_restore_keys() },
+    condition: gunbc.parse_verdict_publish.materialization_scope_guard(scope: extdeps.cache.github_actions.GhaCachePullRequestMergeRefScope)
   )
 }
 
-fn parse_verdict_restored_publication_expression() -> Expression {
-  ContextAccess {
-    context: Steps,
+fn parse_verdict_restored_publication_expression() -> extdeps.github.expressions.Expression {
+  extdeps.github.expressions.ContextAccess {
+    context: extdeps.github.expressions.Steps,
     path: [parse_verdict_receipts_restore_id(), "outputs", "cache-matched-key"]
   }
 }
 
-fn parse_verdict_root_present_test(index: Int) -> Node {
-  bash_build_test_bracket(
+fn parse_verdict_root_present_test(index: Int) -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_test_bracket(
     words: [
       parse_verdict_lit(t: "-n"),
-      parse_verdict_var(n: join(["PARSE_VERDICT_ROOT_", int_to_decimal_string(value: index)], ""))
+      parse_verdict_var(n: join(["PARSE_VERDICT_ROOT_", std.integer.int_to_decimal_string(value: index)], ""))
     ],
-    spelling: BracketQuoted
+    spelling: v2.extdeps.languages.bash_build.BracketQuoted
   )
 }
 
-fn parse_verdict_all_roots_present_condition(roots: List<String>) -> Node {
-  let tests = fold_list(
+fn parse_verdict_all_roots_present_condition(roots: std.types.List<String>) -> v2.std.node.Node {
+  let tests = std.algebra.fold_list(
     xs: roots,
     empty: [],
     cons: fn(acc, root) {
-      list_append(left: acc, right: [parse_verdict_root_present_test(index: length(xs: acc))])
+      std.algebra.list_append(left: acc, right: [parse_verdict_root_present_test(index: std.algebra.length(xs: acc))])
     }
   )
-  fold_list(
+  std.algebra.fold_list(
     xs: tests,
-    empty: bash_build_command_from_lits(lits: ["true"]),
+    empty: v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["true"]),
     cons: fn(acc, t) {
-      bash_build_and_then(left: acc, right: t)
+      v2.extdeps.languages.bash_build.bash_build_and_then(left: acc, right: t)
     }
   )
 }
 
-fn parse_verdict_digest_trust_statement(roots: List<String>) -> Node {
-  bash_build_if_from_stmts(
+fn parse_verdict_digest_trust_statement(roots: std.types.List<String>) -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_if_from_stmts(
     cond: parse_verdict_all_roots_present_condition(roots: roots),
     then_stmts: [
       parse_verdict_tee_append(
         line: parse_verdict_words(ws: [
-          parse_verdict_lit(t: join([parse_verdict_digest_trusted_output, "=", parse_verdict_digest_trusted_value], ""))
+          parse_verdict_lit(t: join([gunbc.parse_verdict_publish.parse_verdict_digest_trusted_output, "=", gunbc.parse_verdict_publish.parse_verdict_digest_trusted_value], ""))
         ]),
         path: parse_verdict_var(n: "GITHUB_OUTPUT")
       )
@@ -313,15 +252,15 @@ fn parse_verdict_digest_trust_statement(roots: List<String>) -> Node {
   )
 }
 
-fn parse_verdict_population_digest_statements(roots: List<String>) -> List<Node> {
-  let assignments = fold_list(
+fn parse_verdict_population_digest_statements(roots: std.types.List<String>) -> std.types.List<v2.std.node.Node> {
+  let assignments = std.algebra.fold_list(
     xs: roots,
     empty: [],
     cons: fn(acc, root) {
-      concat(acc, [bash_build_or_else(
-        left: bash_build_assign(
-          name: join(["PARSE_VERDICT_ROOT_", int_to_decimal_string(value: length(xs: acc))], ""),
-          value: bash_build_word_cmdsubst(body: bash_build_command_with_words(words: [
+      concat(acc, [v2.extdeps.languages.bash_build.bash_build_or_else(
+        left: v2.extdeps.languages.bash_build.bash_build_assign(
+          name: join(["PARSE_VERDICT_ROOT_", std.integer.int_to_decimal_string(value: std.algebra.length(xs: acc))], ""),
+          value: v2.extdeps.languages.bash_build.bash_build_word_cmdsubst(body: v2.extdeps.languages.bash_build.bash_build_command_with_words(words: [
             parse_verdict_lit(t: "git"),
             parse_verdict_lit(t: "rev-parse"),
             parse_verdict_lit(t: "--verify"),
@@ -329,19 +268,19 @@ fn parse_verdict_population_digest_statements(roots: List<String>) -> List<Node>
             parse_verdict_lit(t: join(["HEAD:", root], ""))
           ]))
         ),
-        right: bash_build_command_from_lits(lits: ["true"])
+        right: v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["true"])
       )])
     }
   )
-  let line = fold_list(
+  let line = std.algebra.fold_list(
     xs: roots,
     empty: [parse_verdict_lit(t: "population-digest=")],
     cons: fn(acc, root) {
-      let variable = parse_verdict_var(n: join(["PARSE_VERDICT_ROOT_", int_to_decimal_string(value: length(xs: acc) - 1)], ""))
-      if length(xs: acc) == 1 {
-        list_append(left: acc, right: [variable])
+      let variable = parse_verdict_var(n: join(["PARSE_VERDICT_ROOT_", std.integer.int_to_decimal_string(value: std.algebra.length(xs: acc) - 1)], ""))
+      if std.algebra.length(xs: acc) == 1 {
+        std.algebra.list_append(left: acc, right: [variable])
       } else {
-        list_append(left: acc, right: [parse_verdict_lit(t: "-"), variable])
+        std.algebra.list_append(left: acc, right: [parse_verdict_lit(t: "-"), variable])
       }
     }
   )
@@ -355,19 +294,19 @@ fn parse_verdict_population_digest_statements(roots: List<String>) -> List<Node>
 }
 
 fn parse_verdict_population_digest_script() -> String {
-  match bash_emit_stmts(
-    statements: parse_verdict_population_digest_statements(roots: v2_native_cli_source_roots()),
+  match v2.workflow.bash_emit.bash_emit_stmts(
+    statements: parse_verdict_population_digest_statements(roots: gunbc.instrument_targets.v2_native_cli_source_roots()),
     set_e: true
   ) {
-    Accepted { value: v, diagnostics: _ } => v
-    Rejected { diagnostics: _ } => parse_verdict_digest_unemittable_marker
+    v2.std.diagnostic.Accepted { value: v, diagnostics: _ } => v
+    v2.std.diagnostic.Rejected { diagnostics: _ } => gunbc.parse_verdict_publish.parse_verdict_digest_unemittable_marker
   }
 }
 
-fn parse_verdict_population_digest_step() -> Step {
-  RunStep {
-    name: Present { value: parse_verdict_digest_step_name },
-    id: Present { value: parse_verdict_digest_step_id },
+fn parse_verdict_population_digest_step() -> extdeps.github.actions.Step {
+  extdeps.github.actions.RunStep {
+    name: std.optional.Present { value: gunbc.parse_verdict_publish.parse_verdict_digest_step_name },
+    id: std.optional.Present { value: gunbc.parse_verdict_publish.parse_verdict_digest_step_id },
     run: parse_verdict_population_digest_script(),
     shell: none,
     env: none,
@@ -378,80 +317,80 @@ fn parse_verdict_population_digest_step() -> Step {
   }
 }
 
-fn materialization_restored_ancestor_expression(id_prefix: String) -> Expression {
-  LogicalOr {
-    left: fold_list(
-      xs: parse_verdict_restore_ancestor_ordinals,
-      empty: StringLiteral { value: "" },
+fn materialization_restored_ancestor_expression(id_prefix: String) -> extdeps.github.expressions.Expression {
+  extdeps.github.expressions.LogicalOr {
+    left: std.algebra.fold_list(
+      xs: gunbc.parse_verdict_schema.parse_verdict_restore_ancestor_ordinals,
+      empty: extdeps.github.expressions.StringLiteral { value: "" },
       cons: fn(acc, ordinal) {
-        LogicalOr {
+        extdeps.github.expressions.LogicalOr {
           left: acc,
-          right: LogicalAnd {
+          right: extdeps.github.expressions.LogicalAnd {
             left: materialization_restore_hit(id_prefix: id_prefix, ordinal: ordinal),
-            right: ContextAccess { context: Steps, path: [parse_verdict_locate_step_id, "outputs", parse_verdict_ordinal_output(ordinal: ordinal)] }
+            right: extdeps.github.expressions.ContextAccess { context: extdeps.github.expressions.Steps, path: [parse_verdict_locate_step_id, "outputs", parse_verdict_ordinal_output(ordinal: ordinal)] }
           }
         }
       }
     ),
-    right: StringLiteral { value: "" }
+    right: extdeps.github.expressions.StringLiteral { value: "" }
   }
 }
 
 fn parse_verdict_record_script() -> String {
-  match bash_emit_stmts(
-    statements: [parse_verdict_tee_append(line: parse_verdict_var(n: "RESTORED_PUBLICATION"), path: parse_verdict_lit(t: parse_verdict_restore_cache_key_basename))],
+  match v2.workflow.bash_emit.bash_emit_stmts(
+    statements: [parse_verdict_tee_append(line: parse_verdict_var(n: "RESTORED_PUBLICATION"), path: parse_verdict_lit(t: gunbc.parse_verdict_schema.parse_verdict_restore_cache_key_basename))],
     set_e: true
   ) {
-    Accepted { value: v, diagnostics: _ } => v
-    Rejected { diagnostics: _ } => parse_verdict_locate_unemittable_marker
+    v2.std.diagnostic.Accepted { value: v, diagnostics: _ } => v
+    v2.std.diagnostic.Rejected { diagnostics: _ } => parse_verdict_locate_unemittable_marker
   }
 }
 
-fn parse_verdict_record_step() -> Step {
-  RunStep {
-    name: Present { value: parse_verdict_record_step_name },
+fn parse_verdict_record_step() -> extdeps.github.actions.Step {
+  extdeps.github.actions.RunStep {
+    name: std.optional.Present { value: parse_verdict_record_step_name },
     id: none,
     run: parse_verdict_record_script(),
     shell: none,
-    env: Present {
-      value: [kv(key: "RESTORED_PUBLICATION", value: yaml_string(s: serialize_template(template: ExpressionTemplate {
-        segments: [Interpolation { expression: parse_verdict_restored_publication_expression() }]
+    env: std.optional.Present {
+      value: [extdeps.languages.yaml.types.kv(key: "RESTORED_PUBLICATION", value: extdeps.languages.yaml.types.yaml_string(s: extdeps.github.expressions.serialize_template(template: extdeps.github.expressions.ExpressionTemplate {
+        segments: [extdeps.github.expressions.Interpolation { expression: parse_verdict_restored_publication_expression() }]
       })))]
     },
     working_directory: none,
-    if_condition: Present { value: parse_verdict_restore_if() },
+    if_condition: std.optional.Present { value: parse_verdict_restore_if() },
     continue_on_error: none,
     timeout_minutes: none
   }
 }
 
-fn parse_verdict_reuse_args() -> List<ParseVerdictInvocationArg> {
-  list_append(
+fn parse_verdict_reuse_args() -> std.types.List<v2.cli.parse_verdict_invocation.ParseVerdictInvocationArg> {
+  std.algebra.list_append(
     left: [
-      ParseVerdictInvocationArg { option: cli_option_compiler, value: parse_verdict_compiler_expr() },
-      ParseVerdictInvocationArg { option: cli_option_reuse_from, value: parse_verdict_cache_working_directory }
+      v2.cli.parse_verdict_invocation.ParseVerdictInvocationArg { option: v2.cli.parse_verdict_invocation.cli_option_compiler, value: gunbc.parse_verdict_publish.parse_verdict_compiler_expr() },
+      v2.cli.parse_verdict_invocation.ParseVerdictInvocationArg { option: v2.cli.parse_verdict_invocation.cli_option_reuse_from, value: gunbc.parse_verdict_publish.parse_verdict_cache_working_directory }
     ],
-    right: parse_verdict_invocation_source_root_args(roots: v2_native_cli_source_roots())
+    right: v2.cli.parse_verdict_invocation.parse_verdict_invocation_source_root_args(roots: gunbc.instrument_targets.v2_native_cli_source_roots())
   )
 }
 
 fn parse_verdict_reuse_command() -> String {
-  parse_verdict_invocation_command(
-    bin: native_cli_bin(),
-    verb: cli_verb_parse_population,
+  v2.cli.parse_verdict_invocation.parse_verdict_invocation_command(
+    bin: gunbc.parse_verdict_publish.native_cli_bin(),
+    verb: v2.cli.population_verb_names.cli_verb_parse_population,
     args: parse_verdict_reuse_args()
   )
 }
 
-fn parse_verdict_reuse_walk_step() -> Step {
-  RunStep {
-    name: Present { value: parse_verdict_reuse_walk_step_name },
+fn parse_verdict_reuse_walk_step() -> extdeps.github.actions.Step {
+  extdeps.github.actions.RunStep {
+    name: std.optional.Present { value: parse_verdict_reuse_walk_step_name },
     id: none,
     run: concat(parse_verdict_reuse_command(), "\n"),
     shell: none,
-    env: Present { value: parse_verdict_publish_memory_env() },
+    env: std.optional.Present { value: gunbc.parse_verdict_publish.parse_verdict_publish_memory_env() },
     working_directory: none,
-    if_condition: Present { value: parse_verdict_restore_if() },
+    if_condition: std.optional.Present { value: parse_verdict_restore_if() },
     continue_on_error: none,
     timeout_minutes: none
   }

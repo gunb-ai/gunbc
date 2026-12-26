@@ -1,75 +1,69 @@
 module v2.test.claim.interface_summary.interface_summary_firewall
 
-import v2.std.decl_index { export_signature_declared_arrow }
-import v2.std.diagnostic { Accepted, Rejected }
-import v2.std.node { Arrow, Atom, Conj, Edge, Node, Positional, TypeNode, symbol_intern_lexeme, Authored, NotADeclaration }
-import std.occurrence_identity { OccurrenceSynthetic }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import v2.std.node_query { binder_edge }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 test fn export_signature_positional_types_arrow_refuses() -> Bool {
-  let int_atom = Node { kind: TypeNode { connective: Atom { identity: symbol_intern_lexeme(lexeme: "Int") } }, children: [], occurrence_id: OccurrenceSynthetic }
-  let positional = Node {
-    kind: TypeNode { connective: Arrow },
-    children: [Edge { label: Positional, target: int_atom, declaration: NotADeclaration }, Edge { label: Positional, target: int_atom, declaration: NotADeclaration }],
-    occurrence_id: OccurrenceSynthetic
+  let int_atom = v2.std.node.Node { kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: v2.std.node.symbol_intern_lexeme(lexeme: "Int") } }, children: [], occurrence_id: std.occurrence_identity.OccurrenceSynthetic }
+  let positional = v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Arrow },
+    children: [v2.std.node.Edge { label: v2.std.node.Positional, target: int_atom, declaration: v2.std.node.NotADeclaration }, v2.std.node.Edge { label: v2.std.node.Positional, target: int_atom, declaration: v2.std.node.NotADeclaration }],
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
-  match export_signature_declared_arrow(arrow: positional) {
-    Rejected { diagnostics: _ } => true
-    Accepted { value: _, diagnostics: _ } => false
+  match v2.std.decl_index.export_signature_declared_arrow(arrow: positional) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => true
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
   }
 }
 
-fn export_signature_host_int_atom() -> Node {
-  Node { kind: TypeNode { connective: Atom { identity: symbol_intern_lexeme(lexeme: "Int") } }, children: [], occurrence_id: OccurrenceSynthetic }
+fn export_signature_host_int_atom() -> v2.std.node.Node {
+  v2.std.node.Node { kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: v2.std.node.symbol_intern_lexeme(lexeme: "Int") } }, children: [], occurrence_id: std.occurrence_identity.OccurrenceSynthetic }
 }
 
-fn export_signature_host_named_domain() -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
-    children: [binder_edge(name: symbol_intern_lexeme(lexeme: "x"), type_node: export_signature_host_int_atom())],
-    occurrence_id: OccurrenceSynthetic
+fn export_signature_host_named_domain() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+    children: [v2.std.node_query.binder_edge(name: v2.std.node.symbol_intern_lexeme(lexeme: "x"), type_node: export_signature_host_int_atom())],
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
 test fn export_signature_well_shaped_host_arrow_accepts() -> Bool {
-  let arrow = Node {
-    kind: TypeNode { connective: Arrow },
-    children: [Edge { label: Positional, target: export_signature_host_named_domain(), declaration: NotADeclaration }, Edge { label: Positional, target: export_signature_host_int_atom(), declaration: NotADeclaration }],
-    occurrence_id: OccurrenceSynthetic
+  let arrow = v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Arrow },
+    children: [v2.std.node.Edge { label: v2.std.node.Positional, target: export_signature_host_named_domain(), declaration: v2.std.node.NotADeclaration }, v2.std.node.Edge { label: v2.std.node.Positional, target: export_signature_host_int_atom(), declaration: v2.std.node.NotADeclaration }],
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
-  match export_signature_declared_arrow(arrow: arrow) {
-    Accepted { value: _, diagnostics: _ } => true
-    Rejected { diagnostics: _ } => false
+  match v2.std.decl_index.export_signature_declared_arrow(arrow: arrow) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn export_signature_wrong_connective_refuses() -> Bool {
-  let not_arrow = Node {
-    kind: TypeNode { connective: Conj },
-    children: [Edge { label: Positional, target: export_signature_host_named_domain(), declaration: NotADeclaration }, Edge { label: Positional, target: export_signature_host_int_atom(), declaration: NotADeclaration }],
-    occurrence_id: OccurrenceSynthetic
+  let not_arrow = v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+    children: [v2.std.node.Edge { label: v2.std.node.Positional, target: export_signature_host_named_domain(), declaration: v2.std.node.NotADeclaration }, v2.std.node.Edge { label: v2.std.node.Positional, target: export_signature_host_int_atom(), declaration: v2.std.node.NotADeclaration }],
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
-  match export_signature_declared_arrow(arrow: not_arrow) {
-    Rejected { diagnostics: _ } => true
-    Accepted { value: _, diagnostics: _ } => false
+  match v2.std.decl_index.export_signature_declared_arrow(arrow: not_arrow) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => true
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
   }
 }
 
 test fn export_signature_extra_named_outer_edge_refuses() -> Bool {
-  let arrow = Node {
-    kind: TypeNode { connective: Arrow },
+  let arrow = v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Arrow },
     children: [
-      Edge { label: Positional, target: export_signature_host_named_domain(), declaration: NotADeclaration },
-      Edge { label: Positional, target: export_signature_host_int_atom(), declaration: NotADeclaration },
-      Edge { label: Authored { name: symbol_intern_lexeme(lexeme: "extra") }, target: export_signature_host_int_atom(), declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: export_signature_host_named_domain(), declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: export_signature_host_int_atom(), declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Authored { name: v2.std.node.symbol_intern_lexeme(lexeme: "extra") }, target: export_signature_host_int_atom(), declaration: v2.std.node.NotADeclaration }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
-  match export_signature_declared_arrow(arrow: arrow) {
-    Rejected { diagnostics: _ } => true
-    Accepted { value: _, diagnostics: _ } => false
+  match v2.std.decl_index.export_signature_declared_arrow(arrow: arrow) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => true
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
   }
 }

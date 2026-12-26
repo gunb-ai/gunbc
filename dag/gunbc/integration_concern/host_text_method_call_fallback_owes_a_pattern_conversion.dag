@@ -1,35 +1,30 @@
 module gunbc.integration_concern.host_text_method_call_fallback_owes_a_pattern_conversion
 
-import std.algebra { FreeSemigroup }
-import std.decl_ref { decl_ref }
-import gunbc.integration_concern {
-  CitesDeclaration, ConcernSighting, IntegrationConcern, Open, RequirementUnestablished, SuspectedCapabilityGap,
-}
 
-data host_text_method_call_fallback_owes_a_pattern_conversion: IntegrationConcern = IntegrationConcern {
+data host_text_method_call_fallback_owes_a_pattern_conversion: gunbc.integration_concern.IntegrationConcern = gunbc.integration_concern.IntegrationConcern {
   identity: "host_text_method_call_fallback_owes_a_pattern_conversion",
-  kind: SuspectedCapabilityGap {
-    model: decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "emit_typed_method_call"),
+  kind: gunbc.integration_concern.SuspectedCapabilityGap {
+    model: std.decl_ref.decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "emit_typed_method_call"),
     requirement: "A method call that no specification answers is lowered to a host method call by concatenating receiver, name and arguments. On the Rust target that is only sound where the target signature accepts what the concatenation supplies: a host-text `contains` needs a borrowed pattern, so the emitted `s.clone().contains(\"needle\".to_string())` on a receiver emitted as `String` is refused, and nothing between the accepted source and rustc ever judges the host signature.",
-    standing: RequirementUnestablished {
+    standing: gunbc.integration_concern.RequirementUnestablished {
       decided_by: "no standing names a host-signature conformance judgment for emitted method calls; the target compiler is the only wall that fires, and only where the emitted artifact is compiled at all",
     },
   },
-  affected: FreeSemigroup {
-    head: decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "emit_typed_method_call"),
-    tail: [decl_ref(module_path: "v1.compiler.infer_lookup", decl_name: "resolve_known_method_node")],
+  affected: std.algebra.FreeSemigroup {
+    head: std.decl_ref.decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "emit_typed_method_call"),
+    tail: [std.decl_ref.decl_ref(module_path: "v1.compiler.infer_lookup", decl_name: "resolve_known_method_node")],
   },
   question: "Who owes the target signature for a host method call the seed has no specification for? The frontier row for method `contains` on receiver shape `Primitive(NonEmptyStr)` is the corpus's only remaining unresolved-method row: the call is admitted and stamped PlainMethodSemantics, no rust_simple_method_spec row answers it, and the fallback in emit_typed_method_call renders `recv.method(args)` with the converted argument values. rustc then refuses `String` where a `Pattern` is owed. Is the obligation the emitter's (convert per target signature), the spec table's (a row for the method), or the judgment route's (refuse the call where no target route exists)?",
-  sightings: FreeSemigroup {
-    head: ConcernSighting {
+  sightings: std.algebra.FreeSemigroup {
+    head: gunbc.integration_concern.ConcernSighting {
       revision: "60ccefd8927aecdc66928294dd60485153ddccaa",
-      evidence: FreeSemigroup {
-        head: CitesDeclaration { declaration: decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "emit_typed_method_call") },
-        tail: [CitesDeclaration { declaration: decl_ref(module_path: "gunbc.recurring_failure_mode.accepted_source_emits_uncompilable_target", decl_name: "accepted_source_emits_uncompilable_target") }],
+      evidence: std.algebra.FreeSemigroup {
+        head: gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "emit_typed_method_call") },
+        tail: [gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "gunbc.recurring_failure_mode.accepted_source_emits_uncompilable_target", decl_name: "accepted_source_emits_uncompilable_target") }],
       },
       account: "Seen while pinning the field/method split in emit_typed_method_call (PR #18425, work item v1-tlc-field-calls). The fixture `fn host_method(s: NonEmptyStr) -> Bool { s.contains(\"needle\") }` emits `s.clone().contains(\"needle\".to_string())`; the emitted cargo workspace built on the pinned 1.93.0 channel reports error[E0277]: the trait bound `String: Pattern` is not satisfied. Byte-identical at 60ccefd8927aecdc66928294dd60485153ddccaa and at that PR's head, so it is not that PR's output. It is an instance of gunbc.recurring_failure_mode.accepted_source_emits_uncompilable_target at a location that row does not carry. The mechanism is the specification-less host-call fallback, and the refinement is what routes into it: `NonEmptyStr` is a refinement of `String` in std.types, emitted as `String`, and the same call text on a plain `String` parameter is answered by the runtime helper instead -- it emits `v1_rt::contains(s.clone(), \"needle\".to_string())`, which builds. Recorded instead of certified: the witness test.claim.v1_tlc_field_calls_witness drops the row that pinned this spelling as correct. No fix is attempted there.",
     },
     tail: [],
   },
-  disposition: Open,
+  disposition: gunbc.integration_concern.Open,
 }

@@ -1,18 +1,9 @@
 module extdeps.github.rulesets
-import std.types { Bearer }
 
-import extdeps.github.github { default_api_base, default_per_page }
-import extdeps.github.errors { GitHubErrorShape }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import std.measure { Minute, minute, minute_count, MergeQueueEntryCount, merge_queue_entry_count, merge_queue_entry_count_value }
-import std.optional { Absent, Present }
-import std.resources { Network }
-import extdeps.transports.rest { RestResult }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.github.com/en/rest/repos/rules"
   }
 }
@@ -59,7 +50,7 @@ data github_repository_role_id_maintain: Int = 2
 
 type BypassActorRosterObservation
   = BypassRosterObserved { actors: List<RulesetBypassActor> }
-  | BypassRosterUnavailable { reader: NonEmptyStr, cause: NonEmptyStr }
+  | BypassRosterUnavailable { reader: std.types.NonEmptyStr, cause: std.types.NonEmptyStr }
 
 type RequiredStatusCheckWire {
   context: String
@@ -187,7 +178,7 @@ fn reader_bypass_standing_wire_label(b: ReaderBypassStanding) -> String {
   }
 }
 
-fn bypass_roster_unavailable_from_get(reader: NonEmptyStr) -> BypassActorRosterObservation {
+fn bypass_roster_unavailable_from_get(reader: std.types.NonEmptyStr) -> BypassActorRosterObservation {
   BypassRosterUnavailable {
     reader: reader,
     cause: "GitHub omits bypass_actors from the single-ruleset GET when the roster is empty AND when the reading credential is not authorized to see it, and the response carries nothing that separates those two",
@@ -225,15 +216,15 @@ type RequiredStatusCheckStanding
 
 fn missing_bool_field(name: String, v: Bool?) -> List<String> {
   match v {
-    Absent => [name]
-    Present { value: _ } => []
+    std.optional.Absent => [name]
+    std.optional.Present { value: _ } => []
   }
 }
 
 fn missing_check_roster_field(name: String, v: List<RequiredStatusCheckWire>?) -> List<String> {
   match v {
-    Absent => [name]
-    Present { value: _ } => []
+    std.optional.Absent => [name]
+    std.optional.Present { value: _ } => []
   }
 }
 
@@ -250,15 +241,15 @@ fn required_status_check_missing_fields(p: RulesetRuleParametersWire) -> List<St
 
 fn rsc_bool(v: Bool?) -> Bool {
   match v {
-    Absent => false
-    Present { value: x } => x
+    std.optional.Absent => false
+    std.optional.Present { value: x } => x
   }
 }
 
 fn rsc_checks(v: List<RequiredStatusCheckWire>?) -> List<RequiredStatusCheckWire> {
   match v {
-    Absent => []
-    Present { value: xs } => xs
+    std.optional.Absent => []
+    std.optional.Present { value: xs } => xs
   }
 }
 
@@ -272,8 +263,8 @@ fn required_status_check_standing(rules: List<RulesetRuleWire>) -> RequiredStatu
     } else {
       fold(matched, init: NoRequiredStatusChecksRule, f: fn(_, rule) {
         match rule.parameters {
-          Absent => RequiredStatusChecksParametersIncomplete { missing: ["parameters"] }
-          Present { value: params } =>
+          std.optional.Absent => RequiredStatusChecksParametersIncomplete { missing: ["parameters"] }
+          std.optional.Present { value: params } =>
             let missing = required_status_check_missing_fields(p: params)
             if length(missing) > 0 {
               RequiredStatusChecksParametersIncomplete { missing: missing }
@@ -355,26 +346,26 @@ type MergeQueueStanding
   | MergeQueueConfigured {
       grouping_strategy: MergeQueueGroupingStrategy
       merge_method: MergeQueueMergeMethod
-      check_response_timeout: Minute
-      max_entries_to_build: MergeQueueEntryCount
-      max_entries_to_merge: MergeQueueEntryCount
-      min_entries_to_merge: MergeQueueEntryCount
-      min_entries_to_merge_wait: Minute
+      check_response_timeout: std.measure.Minute
+      max_entries_to_build: std.measure.MergeQueueEntryCount
+      max_entries_to_merge: std.measure.MergeQueueEntryCount
+      min_entries_to_merge: std.measure.MergeQueueEntryCount
+      min_entries_to_merge_wait: std.measure.Minute
     }
   | MergeQueueParametersIncomplete { missing: List<String> }
   | MultipleMergeQueueRules { count: Int }
 
 fn missing_str_field(name: String, v: String?) -> List<String> {
   match v {
-    Absent => [name]
-    Present { value: _ } => []
+    std.optional.Absent => [name]
+    std.optional.Present { value: _ } => []
   }
 }
 
 fn missing_int_field(name: String, v: Int?) -> List<String> {
   match v {
-    Absent => [name]
-    Present { value: _ } => []
+    std.optional.Absent => [name]
+    std.optional.Present { value: _ } => []
   }
 }
 
@@ -395,15 +386,15 @@ fn merge_queue_missing_fields(p: RulesetRuleParametersWire) -> List<String> {
 
 fn merge_queue_str(v: String?) -> String {
   match v {
-    Absent => ""
-    Present { value: x } => x
+    std.optional.Absent => ""
+    std.optional.Present { value: x } => x
   }
 }
 
 fn merge_queue_int(v: Int?) -> Int {
   match v {
-    Absent => 0
-    Present { value: x } => x
+    std.optional.Absent => 0
+    std.optional.Present { value: x } => x
   }
 }
 
@@ -417,8 +408,8 @@ fn merge_queue_standing(rules: List<RulesetRuleWire>) -> MergeQueueStanding {
     } else {
       fold(matched, init: NoMergeQueueRule, f: fn(_, rule) {
         match rule.parameters {
-          Absent => MergeQueueParametersIncomplete { missing: ["parameters"] }
-          Present { value: params } =>
+          std.optional.Absent => MergeQueueParametersIncomplete { missing: ["parameters"] }
+          std.optional.Present { value: params } =>
             let missing = merge_queue_missing_fields(p: params)
             if length(missing) > 0 {
               MergeQueueParametersIncomplete { missing: missing }
@@ -428,15 +419,15 @@ fn merge_queue_standing(rules: List<RulesetRuleWire>) -> MergeQueueStanding {
                   raw: merge_queue_str(v: params.grouping_strategy)),
                 merge_method: parse_merge_queue_merge_method(
                   raw: merge_queue_str(v: params.merge_method)),
-                check_response_timeout: minute(
+                check_response_timeout: std.measure.minute(
                   count: merge_queue_int(v: params.check_response_timeout_minutes)),
-                max_entries_to_build: merge_queue_entry_count(
+                max_entries_to_build: std.measure.merge_queue_entry_count(
                   count: merge_queue_int(v: params.max_entries_to_build)),
-                max_entries_to_merge: merge_queue_entry_count(
+                max_entries_to_merge: std.measure.merge_queue_entry_count(
                   count: merge_queue_int(v: params.max_entries_to_merge)),
-                min_entries_to_merge: merge_queue_entry_count(
+                min_entries_to_merge: std.measure.merge_queue_entry_count(
                   count: merge_queue_int(v: params.min_entries_to_merge)),
-                min_entries_to_merge_wait: minute(
+                min_entries_to_merge_wait: std.measure.minute(
                   count: merge_queue_int(v: params.min_entries_to_merge_wait_minutes)),
               }
             }
@@ -458,9 +449,9 @@ fn required_status_checks_rule(
   RulesetRuleWire {
     type: ruleset_rule_type_wire_label(t: RequiredStatusChecksRule),
     parameters: RulesetRuleParametersWire {
-      strict_required_status_checks_policy: Present { value: strict },
-      do_not_enforce_on_create: Present { value: do_not_enforce_on_create },
-      required_status_checks: Present { value: checks },
+      strict_required_status_checks_policy: std.optional.Present { value: strict },
+      do_not_enforce_on_create: std.optional.Present { value: do_not_enforce_on_create },
+      required_status_checks: std.optional.Present { value: checks },
       check_response_timeout_minutes: none,
       grouping_strategy: none,
       max_entries_to_build: none,
@@ -475,11 +466,11 @@ fn required_status_checks_rule(
 fn merge_queue_rule(
   grouping_strategy: MergeQueueGroupingStrategy,
   merge_method: MergeQueueMergeMethod,
-  check_response_timeout: Minute,
-  max_entries_to_build: MergeQueueEntryCount,
-  max_entries_to_merge: MergeQueueEntryCount,
-  min_entries_to_merge: MergeQueueEntryCount,
-  min_entries_to_merge_wait: Minute,
+  check_response_timeout: std.measure.Minute,
+  max_entries_to_build: std.measure.MergeQueueEntryCount,
+  max_entries_to_merge: std.measure.MergeQueueEntryCount,
+  min_entries_to_merge: std.measure.MergeQueueEntryCount,
+  min_entries_to_merge_wait: std.measure.Minute,
 ) -> RulesetRuleWire {
   RulesetRuleWire {
     type: ruleset_rule_type_wire_label(t: MergeQueueRule),
@@ -487,13 +478,13 @@ fn merge_queue_rule(
       strict_required_status_checks_policy: none,
       do_not_enforce_on_create: none,
       required_status_checks: none,
-      check_response_timeout_minutes: Present { value: minute_count(check_response_timeout) },
-      grouping_strategy: Present { value: merge_queue_grouping_strategy_wire_label(g: grouping_strategy) },
-      max_entries_to_build: Present { value: merge_queue_entry_count_value(max_entries_to_build) },
-      max_entries_to_merge: Present { value: merge_queue_entry_count_value(max_entries_to_merge) },
-      merge_method: Present { value: merge_queue_merge_method_wire_label(m: merge_method) },
-      min_entries_to_merge: Present { value: merge_queue_entry_count_value(min_entries_to_merge) },
-      min_entries_to_merge_wait_minutes: Present { value: minute_count(min_entries_to_merge_wait) },
+      check_response_timeout_minutes: std.optional.Present { value: std.measure.minute_count(check_response_timeout) },
+      grouping_strategy: std.optional.Present { value: merge_queue_grouping_strategy_wire_label(g: grouping_strategy) },
+      max_entries_to_build: std.optional.Present { value: std.measure.merge_queue_entry_count_value(max_entries_to_build) },
+      max_entries_to_merge: std.optional.Present { value: std.measure.merge_queue_entry_count_value(max_entries_to_merge) },
+      merge_method: std.optional.Present { value: merge_queue_merge_method_wire_label(m: merge_method) },
+      min_entries_to_merge: std.optional.Present { value: std.measure.merge_queue_entry_count_value(min_entries_to_merge) },
+      min_entries_to_merge_wait_minutes: std.optional.Present { value: std.measure.minute_count(min_entries_to_merge_wait) },
     },
   }
 }
@@ -512,18 +503,18 @@ data default_branch_ref_alias: String = "~DEFAULT_BRANCH"
 
 service github.Rulesets {
   config {
-    endpoint: default_api_base
-    auth: Bearer
+    endpoint: extdeps.github.github.default_api_base
+    auth: std.types.Bearer
     auth_input: auth_token
   }
 
   operation List {
-    requires Network
+    requires std.resources.Network
     input {
       auth_token: Secret
       owner: String
       repo: String
-      per_page: Int = default_per_page
+      per_page: Int = extdeps.github.github.default_per_page
     }
     output {
       rulesets: List<RulesetSummaryWire>
@@ -536,15 +527,15 @@ service github.Rulesets {
     }
     response {
       200 => List<RulesetSummaryWire>
-      401 => GitHubErrorShape
-      403 => GitHubErrorShape
-      404 => GitHubErrorShape
-      5xx => GitHubErrorShape
+      401 => extdeps.github.errors.GitHubErrorShape
+      403 => extdeps.github.errors.GitHubErrorShape
+      404 => extdeps.github.errors.GitHubErrorShape
+      5xx => extdeps.github.errors.GitHubErrorShape
     }
   }
 
   operation Get {
-    requires Network
+    requires std.resources.Network
     input {
       auth_token: Secret
       owner: String
@@ -568,15 +559,15 @@ service github.Rulesets {
     }
     response {
       200 => RulesetWire
-      401 => GitHubErrorShape
-      403 => GitHubErrorShape
-      404 => GitHubErrorShape
-      5xx => GitHubErrorShape
+      401 => extdeps.github.errors.GitHubErrorShape
+      403 => extdeps.github.errors.GitHubErrorShape
+      404 => extdeps.github.errors.GitHubErrorShape
+      5xx => extdeps.github.errors.GitHubErrorShape
     }
   }
 
   operation Update {
-    requires Network
+    requires std.resources.Network
     input {
       auth_token: Secret
       owner: String
@@ -613,11 +604,11 @@ service github.Rulesets {
     }
     response {
       200 => RulesetWire
-      401 => GitHubErrorShape
-      403 => GitHubErrorShape
-      404 => GitHubErrorShape
-      422 => GitHubErrorShape
-      5xx => GitHubErrorShape
+      401 => extdeps.github.errors.GitHubErrorShape
+      403 => extdeps.github.errors.GitHubErrorShape
+      404 => extdeps.github.errors.GitHubErrorShape
+      422 => extdeps.github.errors.GitHubErrorShape
+      5xx => extdeps.github.errors.GitHubErrorShape
     }
   }
 }

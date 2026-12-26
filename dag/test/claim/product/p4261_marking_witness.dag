@@ -1,334 +1,289 @@
 module test.claim.product.p4261_marking_witness
 
-import std.types { Bool, List, NonEmptyStr }
-import std.optional { Absent, Present }
-import std.algebra { is_empty }
-import std.content_hash { Sha256Digest, Sha256DigestHex }
-import product.electrical.connectivity { ComponentInstanceIdentity, component_identity_eq }
-import extdeps.electronic_component.ti_sn74lv165a { sn74lv165a_pw }
-import product.electrical.continuity { OperatorPhotograph }
-import product.electrical.photograph {
-  BoardSightings,
-  BytesNotInStore,
-  InStore,
-  PixelRegion,
-  PhotographCitation,
-  SpecimenSighting,
-}
-import product.electrical.identification {
-  GlyphSpan,
-  Glyphs,
-  LookedNothingReadable,
-  IdentifiedByMarking,
-  identify_by_marking,
-  observation_subject,
-  observation_relied_on,
-  MarkingReading,
-  MarkingReadingSet,
-  MarkingSpan,
-  PrintedLogo,
-  ReadingCircumstance,
-  Transcribed,
-  consumes_no_dispute,
-  disputed_glyphs,
-  duplicate_channel_claim,
-  glyph_spans,
-  no_dissent,
-  only_reading,
-  prefer_checkable,
-  read_no_glyphs,
-  reading_set_is_wellformed,
-  reduced_content,
-  Reduced,
-  reliance_may_rest_on,
-  same_glyph_text,
-}
-import product.p4261.e1_design { e1_component }
-import product.p4261.e1_photographs { e1_photo_b4_02, e1_photo_b4_01 }
 
-fn frame_a() -> Sha256Digest {
-  e1_photo_b4_02.content
+fn frame_a() -> std.content_hash.Sha256Digest {
+  product.p4261.e1_photographs.e1_photo_b4_02.content
 }
 
-fn frame_b() -> Sha256Digest {
-  e1_photo_b4_01.content
+fn frame_b() -> std.content_hash.Sha256Digest {
+  product.p4261.e1_photographs.e1_photo_b4_01.content
 }
 
-fn frame_unknown() -> Sha256Digest {
-  Sha256Digest { hex: "0000000000000000000000000000000000000000000000000000000000000000" as Sha256DigestHex }
+fn frame_unknown() -> std.content_hash.Sha256Digest {
+  std.content_hash.Sha256Digest { hex: "0000000000000000000000000000000000000000000000000000000000000000" as std.content_hash.Sha256DigestHex }
 }
 
-fn box_one() -> PixelRegion {
-  PixelRegion { left: 100, top: 200, width: 300, height: 90 }
+fn box_one() -> product.electrical.photograph.PixelRegion {
+  product.electrical.photograph.PixelRegion { left: 100, top: 200, width: 300, height: 90 }
 }
 
-fn box_other() -> PixelRegion {
-  PixelRegion { left: 100, top: 200, width: 300, height: 91 }
+fn box_other() -> product.electrical.photograph.PixelRegion {
+  product.electrical.photograph.PixelRegion { left: 100, top: 200, width: 300, height: 91 }
 }
 
-fn boxed(digest: Sha256Digest, box: PixelRegion) -> PhotographCitation {
-  InStore { content: digest, region: Present { value: box } }
+fn boxed(digest: std.content_hash.Sha256Digest, box: product.electrical.photograph.PixelRegion) -> product.electrical.photograph.PhotographCitation {
+  product.electrical.photograph.InStore { content: digest, region: std.optional.Present { value: box } }
 }
 
-fn boxed_a() -> PhotographCitation {
+fn boxed_a() -> product.electrical.photograph.PhotographCitation {
   boxed(digest: frame_a(), box: box_one())
 }
 
-fn boxed_a_other_box() -> PhotographCitation {
+fn boxed_a_other_box() -> product.electrical.photograph.PhotographCitation {
   boxed(digest: frame_a(), box: box_other())
 }
 
-fn boxed_b() -> PhotographCitation {
+fn boxed_b() -> product.electrical.photograph.PhotographCitation {
   boxed(digest: frame_b(), box: box_one())
 }
 
-fn boxed_unknown() -> PhotographCitation {
+fn boxed_unknown() -> product.electrical.photograph.PhotographCitation {
   boxed(digest: frame_unknown(), box: box_one())
 }
 
-fn unboxed_a() -> PhotographCitation {
-  InStore { content: frame_a(), region: Absent }
+fn unboxed_a() -> product.electrical.photograph.PhotographCitation {
+  product.electrical.photograph.InStore { content: frame_a(), region: std.optional.Absent }
 }
 
-fn gap_citation() -> PhotographCitation {
-  BytesNotInStore {
+fn gap_citation() -> product.electrical.photograph.PhotographCitation {
+  product.electrical.photograph.BytesNotInStore {
     taken_on: "2026-10-20",
     locator: "session upload, chat attachment 7",
     obligation: "the operator re-supplies the original upload so it can be hashed",
   }
 }
 
-fn read_citation(c: PhotographCitation) -> MarkingReading {
-  MarkingReading {
-    content: Transcribed { leading: [], first: GlyphSpan { preceded_by: "", span: "LV165A", sighting: Present { value: c } }, rest: [], followed_by: "" },
-    evidence: OperatorPhotograph { citation: c }
+fn read_citation(c: product.electrical.photograph.PhotographCitation) -> product.electrical.identification.MarkingReading {
+  product.electrical.identification.MarkingReading {
+    content: product.electrical.identification.Transcribed { leading: [], first: product.electrical.identification.GlyphSpan { preceded_by: "", span: "LV165A", sighting: std.optional.Present { value: c } }, rest: [], followed_by: "" },
+    evidence: product.electrical.continuity.OperatorPhotograph { citation: c }
   }
 }
 
-fn read_glyphs_on_board_frame(text: NonEmptyStr, c: PhotographCitation?, rest: List<MarkingSpan>) -> MarkingReading {
-  MarkingReading {
-    content: Transcribed { leading: [], first: GlyphSpan { preceded_by: "", span: text, sighting: c }, rest: rest, followed_by: "" },
-    evidence: OperatorPhotograph { citation: boxed_a() }
+fn read_glyphs_on_board_frame(text: std.types.NonEmptyStr, c: product.electrical.photograph.PhotographCitation?, rest: std.types.List<product.electrical.identification.MarkingSpan>) -> product.electrical.identification.MarkingReading {
+  product.electrical.identification.MarkingReading {
+    content: product.electrical.identification.Transcribed { leading: [], first: product.electrical.identification.GlyphSpan { preceded_by: "", span: text, sighting: c }, rest: rest, followed_by: "" },
+    evidence: product.electrical.continuity.OperatorPhotograph { citation: boxed_a() }
   }
 }
 
-fn read_glyphs_from(text: NonEmptyStr, citation: PhotographCitation, rest: List<MarkingSpan>) -> MarkingReading {
-  MarkingReading {
-    content: Transcribed {
+fn read_glyphs_from(text: std.types.NonEmptyStr, citation: product.electrical.photograph.PhotographCitation, rest: std.types.List<product.electrical.identification.MarkingSpan>) -> product.electrical.identification.MarkingReading {
+  product.electrical.identification.MarkingReading {
+    content: product.electrical.identification.Transcribed {
       leading: [],
-      first: GlyphSpan { preceded_by: "", span: text, sighting: Present { value: citation } },
+      first: product.electrical.identification.GlyphSpan { preceded_by: "", span: text, sighting: std.optional.Present { value: citation } },
       rest: rest,
       followed_by: ""
     },
-    evidence: OperatorPhotograph { citation: citation }
+    evidence: product.electrical.continuity.OperatorPhotograph { citation: citation }
   }
 }
 
-fn read_no_citation(text: NonEmptyStr) -> MarkingReading {
-  MarkingReading {
-    content: Transcribed { leading: [], first: GlyphSpan { preceded_by: "", span: text, sighting: Absent }, rest: [], followed_by: "" },
-    evidence: OperatorPhotograph { citation: unboxed_a() }
+fn read_no_citation(text: std.types.NonEmptyStr) -> product.electrical.identification.MarkingReading {
+  product.electrical.identification.MarkingReading {
+    content: product.electrical.identification.Transcribed { leading: [], first: product.electrical.identification.GlyphSpan { preceded_by: "", span: text, sighting: std.optional.Absent }, rest: [], followed_by: "" },
+    evidence: product.electrical.continuity.OperatorPhotograph { citation: unboxed_a() }
   }
 }
 
-fn roster_of(who: ComponentInstanceIdentity, c: PhotographCitation) -> BoardSightings {
-  BoardSightings { rows: [SpecimenSighting { specimen: who, sighting: c }] }
+fn roster_of(who: product.electrical.connectivity.ComponentInstanceIdentity, c: product.electrical.photograph.PhotographCitation) -> product.electrical.photograph.BoardSightings {
+  product.electrical.photograph.BoardSightings { rows: [product.electrical.photograph.SpecimenSighting { specimen: who, sighting: c }] }
 }
 
-fn empty_roster() -> BoardSightings {
-  BoardSightings { rows: [] }
+fn empty_roster() -> product.electrical.photograph.BoardSightings {
+  product.electrical.photograph.BoardSightings { rows: [] }
 }
 
-fn u49() -> ComponentInstanceIdentity {
-  e1_component(local: "U49")
+fn u49() -> product.electrical.connectivity.ComponentInstanceIdentity {
+  product.p4261.e1_design.e1_component(local: "U49")
 }
 
-fn u51() -> ComponentInstanceIdentity {
-  e1_component(local: "U51")
+fn u51() -> product.electrical.connectivity.ComponentInstanceIdentity {
+  product.p4261.e1_design.e1_component(local: "U51")
 }
 
-fn set_of(who: ComponentInstanceIdentity, relied: MarkingReading, others: List<MarkingReading>) -> MarkingReadingSet {
-  MarkingReadingSet { subject: who, relied_on: relied, others: others }
+fn set_of(who: product.electrical.connectivity.ComponentInstanceIdentity, relied: product.electrical.identification.MarkingReading, others: std.types.List<product.electrical.identification.MarkingReading>) -> product.electrical.identification.MarkingReadingSet {
+  product.electrical.identification.MarkingReadingSet { subject: who, relied_on: relied, others: others }
 }
 
 test fn control_1_spacing_alone_is_not_a_difference() -> Bool {
-  let a = read_glyphs_on_board_frame(text: "LV165A / 2BK G4 / AECQ", c: Present { value: boxed_a() }, rest: [])
-  let b = read_glyphs_on_board_frame(text: "LV165A /  2BK G4 /AECQ", c: Present { value: boxed_a() }, rest: [])
-  same_glyph_text(a: a.content, b: b.content)
+  let a = read_glyphs_on_board_frame(text: "LV165A / 2BK G4 / AECQ", c: std.optional.Present { value: boxed_a() }, rest: [])
+  let b = read_glyphs_on_board_frame(text: "LV165A /  2BK G4 /AECQ", c: std.optional.Present { value: boxed_a() }, rest: [])
+  product.electrical.identification.same_glyph_text(a: a.content, b: b.content)
 }
 
 test fn control_2_an_unread_mark_dissents_with_nothing() -> Bool {
-  let a = read_glyphs_on_board_frame(text: "LV165A / 2BK G4", c: Present { value: boxed_a() }, rest: [])
-  let b = read_glyphs_on_board_frame(text: "LV165A / 2?K G4", c: Present { value: boxed_a() }, rest: [])
-  consumes_no_dispute(c: b.content)
-    && is_empty(xs: disputed_glyphs(relied: a, others: [b]))
-    && !is_empty(
-      xs: disputed_glyphs(
+  let a = read_glyphs_on_board_frame(text: "LV165A / 2BK G4", c: std.optional.Present { value: boxed_a() }, rest: [])
+  let b = read_glyphs_on_board_frame(text: "LV165A / 2?K G4", c: std.optional.Present { value: boxed_a() }, rest: [])
+  product.electrical.identification.consumes_no_dispute(c: b.content)
+    && std.algebra.is_empty(xs: product.electrical.identification.disputed_glyphs(relied: a, others: [b]))
+    && !std.algebra.is_empty(
+      xs: product.electrical.identification.disputed_glyphs(
         relied: a,
-        others: [read_glyphs_on_board_frame(text: "LV165A / 2XK G4", c: Present { value: boxed_a() }, rest: [])]
+        others: [read_glyphs_on_board_frame(text: "LV165A / 2XK G4", c: std.optional.Present { value: boxed_a() }, rest: [])]
       )
     )
 }
 
 test fn control_3_a_real_difference_is_a_dispute_and_not_a_coincidence() -> Bool {
-  let a = read_glyphs_on_board_frame(text: "LV165A / 2BKG4", c: Present { value: boxed_a() }, rest: [])
-  let b = read_glyphs_on_board_frame(text: "LV165A / 9BKG4", c: Present { value: boxed_a() }, rest: [])
-  let d = disputed_glyphs(relied: a, others: [b])
-  !same_glyph_text(a: a.content, b: b.content)
-    && !is_empty(xs: d)
+  let a = read_glyphs_on_board_frame(text: "LV165A / 2BKG4", c: std.optional.Present { value: boxed_a() }, rest: [])
+  let b = read_glyphs_on_board_frame(text: "LV165A / 9BKG4", c: std.optional.Present { value: boxed_a() }, rest: [])
+  let d = product.electrical.identification.disputed_glyphs(relied: a, others: [b])
+  !product.electrical.identification.same_glyph_text(a: a.content, b: b.content)
+    && !std.algebra.is_empty(xs: d)
 }
 
 test fn control_4_a_comparison_that_never_ran_supports_nothing() -> Bool {
-  let corpus_shaped = read_glyphs_on_board_frame(text: "P617A / 01 14 / 226", c: Present { value: boxed_a() }, rest: [])
-  let unread_only = read_glyphs_on_board_frame(text: "?", c: Present { value: boxed_a() }, rest: [])
+  let corpus_shaped = read_glyphs_on_board_frame(text: "P617A / 01 14 / 226", c: std.optional.Present { value: boxed_a() }, rest: [])
+  let unread_only = read_glyphs_on_board_frame(text: "?", c: std.optional.Present { value: boxed_a() }, rest: [])
   let nobody = roster_of(who: u49(), c: boxed_a())
-  (match reduced_content(c: corpus_shaped.content) {
-     Reduced { lines: _ } => true
+  (match product.electrical.identification.reduced_content(c: corpus_shaped.content) {
+     product.electrical.identification.Reduced { lines: _ } => true
      _ => false
    })
-    && (match reduced_content(c: unread_only.content) {
-         Reduced { lines: _ } => true
+    && (match product.electrical.identification.reduced_content(c: unread_only.content) {
+         product.electrical.identification.Reduced { lines: _ } => true
          _ => false
        })
-    && (match only_reading(
+    && (match product.electrical.identification.only_reading(
       roster: nobody,
       readings: set_of(
         who: u49(),
-        relied: MarkingReading {
-          content: LookedNothingReadable { circumstances: [], followed_by: "" },
-          evidence: OperatorPhotograph { citation: boxed_a() }
-        },
+        relied: (product.electrical.identification.MarkingReading {
+          content: (product.electrical.identification.LookedNothingReadable { circumstances: [], followed_by: "" }),
+          evidence: (product.electrical.continuity.OperatorPhotograph { citation: boxed_a() })
+        }),
         others: []
       )
     ) {
-       Absent => true
-       Present { value: _ } => false
+       std.optional.Absent => true
+       std.optional.Present { value: _ } => false
      })
 }
 
 test fn control_5_a_look_that_yielded_nothing_is_legal_but_carries_nothing() -> Bool {
-  let looked = MarkingReading {
-    content: LookedNothingReadable { circumstances: [ReadingCircumstance { preceded_by: "",
+  let looked = product.electrical.identification.MarkingReading {
+    content: product.electrical.identification.LookedNothingReadable { circumstances: [product.electrical.identification.ReadingCircumstance { preceded_by: "",
         span: "faint unreadable glyph",
         noted: "the print is worn; the bench recorded that nothing resolved",
-        sighting: Absent
+        sighting: std.optional.Absent
       }], followed_by: "" },
-    evidence: OperatorPhotograph { citation: boxed_a() }
+    evidence: product.electrical.continuity.OperatorPhotograph { citation: boxed_a() }
   }
-  let readable = read_glyphs_on_board_frame(text: "LV165A", c: Present { value: boxed_a() }, rest: [])
+  let readable = read_glyphs_on_board_frame(text: "LV165A", c: std.optional.Present { value: boxed_a() }, rest: [])
   let nobody = roster_of(who: u49(), c: boxed_a())
-  read_no_glyphs(c: looked.content)
-    && (match no_dissent(roster: nobody, readings: set_of(who: u49(), relied: readable, others: [looked])) {
-         Present { value: _ } => true
-         Absent => false
+  product.electrical.identification.read_no_glyphs(c: looked.content)
+    && (match product.electrical.identification.no_dissent(roster: nobody, readings: set_of(who: u49(), relied: readable, others: [looked])) {
+         std.optional.Present { value: _ } => true
+         std.optional.Absent => false
        })
-    && (match only_reading(roster: nobody, readings: set_of(who: u49(), relied: looked, others: [])) {
-         Absent => true
-         Present { value: _ } => false
+    && (match product.electrical.identification.only_reading(roster: nobody, readings: set_of(who: u49(), relied: looked, others: [])) {
+         std.optional.Absent => true
+         std.optional.Present { value: _ } => false
        })
 }
 
 test fn control_6_a_logo_alone_is_not_a_transcription() -> Bool {
-  let logo_only = MarkingReading {
-    content: LookedNothingReadable { circumstances: [PrintedLogo { preceded_by: "",
+  let logo_only = product.electrical.identification.MarkingReading {
+    content: product.electrical.identification.LookedNothingReadable { circumstances: [product.electrical.identification.PrintedLogo { preceded_by: "",
         span: "ON logo",
         whose: "onsemi -- the ON mark",
-        sighting: Absent
+        sighting: std.optional.Absent
       }], followed_by: "" },
-    evidence: OperatorPhotograph { citation: boxed_a() }
+    evidence: product.electrical.continuity.OperatorPhotograph { citation: boxed_a() }
   }
-  is_empty(xs: glyph_spans(c: logo_only.content)) && read_no_glyphs(c: logo_only.content)
+  std.algebra.is_empty(xs: product.electrical.identification.glyph_spans(c: logo_only.content)) && product.electrical.identification.read_no_glyphs(c: logo_only.content)
 }
 
 test fn control_7_one_span_may_not_be_claimed_in_two_channels() -> Bool {
   let c = boxed_a()
-  let twice = MarkingReading {
-    content: Transcribed { leading: [], first: GlyphSpan { preceded_by: "", span: "ON", sighting: Present { value: c } }, rest: [Annotation { annotation: PrintedLogo { preceded_by: "",
+  let twice = product.electrical.identification.MarkingReading {
+    content: product.electrical.identification.Transcribed { leading: [], first: product.electrical.identification.GlyphSpan { preceded_by: "", span: "ON", sighting: std.optional.Present { value: c } }, rest: [Annotation { annotation: product.electrical.identification.PrintedLogo { preceded_by: "",
         span: "ON",
         whose: "onsemi",
-        sighting: Present { value: c }
+        sighting: std.optional.Present { value: c }
       } }], followed_by: "" },
-    evidence: OperatorPhotograph { citation: c }
+    evidence: product.electrical.continuity.OperatorPhotograph { citation: c }
   }
   let twice_set = set_of(who: u49(), relied: twice, others: [])
   let nobody = roster_of(who: u49(), c: c)
-  duplicate_channel_claim(r: twice)
-    && (match only_reading(roster: nobody, readings: twice_set) {
-         Absent => true
-         Present { value: _ } => false
+  product.electrical.identification.duplicate_channel_claim(r: twice)
+    && (match product.electrical.identification.only_reading(roster: nobody, readings: twice_set) {
+         std.optional.Absent => true
+         std.optional.Present { value: _ } => false
        })
-    && !duplicate_channel_claim(
-      r: read_glyphs_on_board_frame(text: "LV165A", c: Present { value: boxed_a() }, rest: [Annotation { annotation: ReadingCircumstance { preceded_by: "",
+    && !product.electrical.identification.duplicate_channel_claim(
+      r: read_glyphs_on_board_frame(text: "LV165A", c: std.optional.Present { value: boxed_a() }, rest: [Annotation { annotation: product.electrical.identification.ReadingCircumstance { preceded_by: "",
         span: "LV165A",
         noted: "the bench wrote the code again in its note",
-        sighting: Absent
+        sighting: std.optional.Absent
       } }])
     )
 }
 
 test fn control_8_preference_mints_only_when_the_other_reading_is_the_uncheckable_one() -> Bool {
   let c = boxed_a()
-  let good = read_glyphs_on_board_frame(text: "LV165A / 2BKG4", c: Present { value: c }, rest: [])
+  let good = read_glyphs_on_board_frame(text: "LV165A / 2BKG4", c: std.optional.Present { value: c }, rest: [])
   let bad = read_no_citation(text: "LV165A / 9BKG4")
   let mine = roster_of(who: u49(), c: c)
-  (match prefer_checkable(roster: mine, readings: set_of(who: u49(), relied: good, others: [bad])) {
-     Present { value: _ } => true
-     Absent => false
+  (match product.electrical.identification.prefer_checkable(roster: mine, readings: set_of(who: u49(), relied: good, others: [bad])) {
+     std.optional.Present { value: _ } => true
+     std.optional.Absent => false
    })
-    && (match prefer_checkable(
+    && (match product.electrical.identification.prefer_checkable(
       roster: mine,
       readings: set_of(
         who: u49(),
         relied: good,
-        others: [read_glyphs_on_board_frame(text: "LV165A / 9BKG4", c: Present { value: c }, rest: [])]
+        others: [read_glyphs_on_board_frame(text: "LV165A / 9BKG4", c: (std.optional.Present { value: c }), rest: [])]
       )
     ) {
-       Absent => true
-       Present { value: _ } => false
+       std.optional.Absent => true
+       std.optional.Present { value: _ } => false
      })
-    && (match prefer_checkable(
+    && (match product.electrical.identification.prefer_checkable(
       roster: mine,
       readings: set_of(
         who: u49(),
         relied: good,
         others: [
-          read_glyphs_on_board_frame(text: "LV165A / 9BKG4", c: Present { value: c }, rest: []),
+          read_glyphs_on_board_frame(text: "LV165A / 9BKG4", c: (std.optional.Present { value: c }), rest: []),
           read_no_citation(text: "LV165A / 7BKG4")
         ]
       )
     ) {
-       Absent => true
-       Present { value: _ } => false
+       std.optional.Absent => true
+       std.optional.Present { value: _ } => false
      })
-    && (match prefer_checkable(
+    && (match product.electrical.identification.prefer_checkable(
       roster: mine,
       readings: set_of(who: u49(), relied: good, others: [bad, read_no_citation(text: "LV165A / 7BKG4")])
     ) {
-       Present { value: _ } => true
-       Absent => false
+       std.optional.Present { value: _ } => true
+       std.optional.Absent => false
      })
-    && (match prefer_checkable(
+    && (match product.electrical.identification.prefer_checkable(
       roster: mine,
       readings: set_of(
         who: u49(),
-        relied: read_glyphs_on_board_frame(text: "LV165A / 2BKG4", c: Absent, rest: []),
+        relied: read_glyphs_on_board_frame(text: "LV165A / 2BKG4", c: std.optional.Absent, rest: []),
         others: [bad]
       )
     ) {
-       Absent => true
-       Present { value: _ } => false
+       std.optional.Absent => true
+       std.optional.Present { value: _ } => false
      })
 }
 
 test fn control_9_no_dissent_refuses_a_reading_with_no_company() -> Bool {
   let c = boxed_a()
-  let alone = read_glyphs_on_board_frame(text: "LV165A", c: Present { value: c }, rest: [])
+  let alone = read_glyphs_on_board_frame(text: "LV165A", c: std.optional.Present { value: c }, rest: [])
   let mine = roster_of(who: u49(), c: c)
-  (match no_dissent(roster: mine, readings: set_of(who: u49(), relied: alone, others: [])) {
-     Absent => true
-     Present { value: _ } => false
+  (match product.electrical.identification.no_dissent(roster: mine, readings: set_of(who: u49(), relied: alone, others: [])) {
+     std.optional.Absent => true
+     std.optional.Present { value: _ } => false
    })
-    && (match no_dissent(
+    && (match product.electrical.identification.no_dissent(
       roster: mine,
       readings: set_of(
         who: u49(),
@@ -336,15 +291,15 @@ test fn control_9_no_dissent_refuses_a_reading_with_no_company() -> Bool {
         others: [read_glyphs_from(text: "LV165A ", citation: boxed_b(), rest: [])]
       )
     ) {
-       Present { value: _ } => true
-       Absent => false
+       std.optional.Present { value: _ } => true
+       std.optional.Absent => false
      })
 }
 
 test fn control_9a_the_two_reading_set_is_wellformed() -> Bool {
   let c = boxed_a()
-  let alone = read_glyphs_on_board_frame(text: "LV165A", c: Present { value: c }, rest: [])
-  reading_set_is_wellformed(
+  let alone = read_glyphs_on_board_frame(text: "LV165A", c: std.optional.Present { value: c }, rest: [])
+  product.electrical.identification.reading_set_is_wellformed(
     readings: set_of(
       who: u49(),
       relied: alone,
@@ -355,18 +310,18 @@ test fn control_9a_the_two_reading_set_is_wellformed() -> Bool {
 
 test fn control_9b_reliance_may_rest_on_the_relied_reading() -> Bool {
   let c = boxed_a()
-  reliance_may_rest_on(
+  product.electrical.identification.reliance_may_rest_on(
     roster: roster_of(who: u49(), c: c),
     subject: u49(),
-    reading: read_glyphs_on_board_frame(text: "LV165A", c: Present { value: c }, rest: [])
+    reading: read_glyphs_on_board_frame(text: "LV165A", c: std.optional.Present { value: c }, rest: [])
   )
 }
 
 test fn control_9c_the_second_reading_disputes_nothing() -> Bool {
   let c = boxed_a()
-  let relied = read_glyphs_on_board_frame(text: "LV165A", c: Present { value: c }, rest: [])
-  is_empty(
-    xs: disputed_glyphs(
+  let relied = read_glyphs_on_board_frame(text: "LV165A", c: std.optional.Present { value: c }, rest: [])
+  std.algebra.is_empty(
+    xs: product.electrical.identification.disputed_glyphs(
       relied: relied,
       others: [read_glyphs_from(text: "LV165A ", citation: boxed_b(), rest: [])]
     )
@@ -375,60 +330,60 @@ test fn control_9c_the_second_reading_disputes_nothing() -> Bool {
 
 test fn control_10_a_minted_observation_reports_the_subject_it_was_minted_for() -> Bool {
   let c = boxed_a()
-  let good = read_glyphs_on_board_frame(text: "LV165A", c: Present { value: c }, rest: [])
-  match identify_by_marking(
+  let good = read_glyphs_on_board_frame(text: "LV165A", c: std.optional.Present { value: c }, rest: [])
+  match product.electrical.identification.identify_by_marking(
     roster: roster_of(who: u49(), c: c),
-    row: sn74lv165a_pw,
+    row: extdeps.electronic_component.ti_sn74lv165a.sn74lv165a_pw,
     readings: set_of(who: u49(), relied: good, others: []),
     discriminator: "x"
   ) {
-    IdentifiedByMarking { row: _, observation } =>
-      component_identity_eq(a: observation_subject(o: observation), b: u49())
-      && !component_identity_eq(a: observation_subject(o: observation), b: u51())
+    product.electrical.identification.IdentifiedByMarking { row: _, observation } =>
+      product.electrical.connectivity.component_identity_eq(a: product.electrical.identification.observation_subject(o: observation), b: u49())
+      && !product.electrical.connectivity.component_identity_eq(a: product.electrical.identification.observation_subject(o: observation), b: u51())
     _ => false
   }
 }
 
 test fn control_16_a_minted_observation_reports_the_exact_reading_it_was_issued_for() -> Bool {
   let c = boxed_a()
-  let issued_for = read_glyphs_on_board_frame(text: "LV165A", c: Present { value: c }, rest: [])
-  match identify_by_marking(
+  let issued_for = read_glyphs_on_board_frame(text: "LV165A", c: std.optional.Present { value: c }, rest: [])
+  match product.electrical.identification.identify_by_marking(
     roster: roster_of(who: u49(), c: c),
-    row: sn74lv165a_pw,
+    row: extdeps.electronic_component.ti_sn74lv165a.sn74lv165a_pw,
     readings: set_of(who: u49(), relied: issued_for, others: []),
     discriminator: "x"
   ) {
-    IdentifiedByMarking { row: _, observation } =>
-      observation_relied_on(o: observation) == issued_for
-      && observation_relied_on(o: observation) != read_glyphs_from(text: "LV165A", citation: boxed_b(), rest: [])
-      && observation_relied_on(o: observation) != read_glyphs_on_board_frame(text: "LV165A ", c: Present { value: c }, rest: [])
+    product.electrical.identification.IdentifiedByMarking { row: _, observation } =>
+      product.electrical.identification.observation_relied_on(o: observation) == issued_for
+      && product.electrical.identification.observation_relied_on(o: observation) != read_glyphs_from(text: "LV165A", citation: boxed_b(), rest: [])
+      && product.electrical.identification.observation_relied_on(o: observation) != read_glyphs_on_board_frame(text: "LV165A ", c: std.optional.Present { value: c }, rest: [])
     _ => false
   }
 }
 
 test fn control_11_only_reading_refuses_a_set_that_has_a_second_reading() -> Bool {
   let c = boxed_a()
-  let good = read_glyphs_on_board_frame(text: "LV165A", c: Present { value: c }, rest: [])
+  let good = read_glyphs_on_board_frame(text: "LV165A", c: std.optional.Present { value: c }, rest: [])
   let mine = roster_of(who: u49(), c: c)
-  (match only_reading(
+  (match product.electrical.identification.only_reading(
     roster: mine,
-    readings: set_of(who: u49(), relied: good, others: [read_glyphs_on_board_frame(text: "SN74LV165A", c: Present { value: c }, rest: [])])
+    readings: set_of(who: u49(), relied: good, others: [read_glyphs_on_board_frame(text: "SN74LV165A", c: (std.optional.Present { value: c }), rest: [])])
   ) {
-     Absent => true
-     Present { value: _ } => false
+     std.optional.Absent => true
+     std.optional.Present { value: _ } => false
    })
-    && (match only_reading(roster: mine, readings: set_of(who: u49(), relied: good, others: [])) {
-         Present { value: _ } => true
-         Absent => false
+    && (match product.electrical.identification.only_reading(roster: mine, readings: set_of(who: u49(), relied: good, others: [])) {
+         std.optional.Present { value: _ } => true
+         std.optional.Absent => false
        })
 }
 
 test fn control_12_a_frame_the_store_does_not_attribute_mint_nothing() -> Bool {
   let unknown = read_glyphs_from(text: "LV165A", citation: boxed_unknown(), rest: [])
-  let roster_knows_the_frame_but_says_nobody = BoardSightings {
-    rows: [SpecimenSighting { specimen: u51(), sighting: boxed_b() }]
+  let roster_knows_the_frame_but_says_nobody = product.electrical.photograph.BoardSightings {
+    rows: [product.electrical.photograph.SpecimenSighting { specimen: u51(), sighting: boxed_b() }]
   }
-  (match only_reading(
+  (match product.electrical.identification.only_reading(
     roster: roster_knows_the_frame_but_says_nobody,
     readings: set_of(
       who: u49(),
@@ -436,76 +391,76 @@ test fn control_12_a_frame_the_store_does_not_attribute_mint_nothing() -> Bool {
       others: []
     )
   ) {
-     Absent => true
-     Present { value: _ } => false
+     std.optional.Absent => true
+     std.optional.Present { value: _ } => false
    })
-    && (match only_reading(
+    && (match product.electrical.identification.only_reading(
       roster: empty_roster(),
       readings: set_of(
         who: u49(),
-        relied: read_glyphs_on_board_frame(text: "LV165A", c: Present { value: boxed_a() }, rest: []),
+        relied: read_glyphs_on_board_frame(text: "LV165A", c: (std.optional.Present { value: boxed_a() }), rest: []),
         others: []
       )
     ) {
-       Absent => true
-       Present { value: _ } => false
+       std.optional.Absent => true
+       std.optional.Present { value: _ } => false
      })
 }
 
 test fn control_13_a_frame_belonging_to_another_specimen_mint_nothing() -> Bool {
   let c = boxed_a()
-  let reading_of_u49 = read_glyphs_on_board_frame(text: "LV165A", c: Present { value: c }, rest: [])
+  let reading_of_u49 = read_glyphs_on_board_frame(text: "LV165A", c: std.optional.Present { value: c }, rest: [])
   let roster_says_u51 = roster_of(who: u51(), c: c)
-  match only_reading(roster: roster_says_u51, readings: set_of(who: u49(), relied: reading_of_u49, others: [])) {
-    Absent =>
-      match only_reading(roster: roster_says_u51, readings: set_of(who: u51(), relied: reading_of_u49, others: [])) {
-        Present { value: _ } => true
-        Absent => false
+  match product.electrical.identification.only_reading(roster: roster_says_u51, readings: set_of(who: u49(), relied: reading_of_u49, others: [])) {
+    std.optional.Absent =>
+      match product.electrical.identification.only_reading(roster: roster_says_u51, readings: set_of(who: u51(), relied: reading_of_u49, others: [])) {
+        std.optional.Present { value: _ } => true
+        std.optional.Absent => false
       }
-    Present { value: _ } => false
+    std.optional.Present { value: _ } => false
   }
 }
 
 test fn control_14_the_same_bytes_in_another_box_are_not_the_same_sighting() -> Bool {
-  let right = read_glyphs_on_board_frame(text: "LV165A", c: Present { value: boxed_a() }, rest: [])
-  let shifted = read_glyphs_on_board_frame(text: "LV165A", c: Present { value: boxed_a_other_box() }, rest: [])
+  let right = read_glyphs_on_board_frame(text: "LV165A", c: std.optional.Present { value: boxed_a() }, rest: [])
+  let shifted = read_glyphs_on_board_frame(text: "LV165A", c: std.optional.Present { value: boxed_a_other_box() }, rest: [])
   let roster_has_the_right_box = roster_of(who: u49(), c: boxed_a())
-  match only_reading(roster: roster_has_the_right_box, readings: set_of(who: u49(), relied: right, others: [])) {
-    Present { value: _ } =>
-      match only_reading(roster: roster_has_the_right_box, readings: set_of(who: u49(), relied: shifted, others: [])) {
-        Absent => true
-        Present { value: _ } => false
+  match product.electrical.identification.only_reading(roster: roster_has_the_right_box, readings: set_of(who: u49(), relied: right, others: [])) {
+    std.optional.Present { value: _ } =>
+      match product.electrical.identification.only_reading(roster: roster_has_the_right_box, readings: set_of(who: u49(), relied: shifted, others: [])) {
+        std.optional.Absent => true
+        std.optional.Present { value: _ } => false
       }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
 test fn control_15_an_unboxed_frame_never_carries_an_identification() -> Bool {
-  let whole_frame = read_glyphs_on_board_frame(text: "LV165A", c: Present { value: unboxed_a() }, rest: [])
+  let whole_frame = read_glyphs_on_board_frame(text: "LV165A", c: std.optional.Present { value: unboxed_a() }, rest: [])
   let roster_attributes_the_frame = roster_of(who: u49(), c: unboxed_a())
-  match only_reading(roster: roster_attributes_the_frame, readings: set_of(who: u49(), relied: whole_frame, others: [])) {
-    Absent =>
-      match only_reading(
+  match product.electrical.identification.only_reading(roster: roster_attributes_the_frame, readings: set_of(who: u49(), relied: whole_frame, others: [])) {
+    std.optional.Absent =>
+      match product.electrical.identification.only_reading(
         roster: roster_of(who: u49(), c: boxed_a()),
-        readings: set_of(who: u49(), relied: read_glyphs_on_board_frame(text: "LV165A", c: Present { value: boxed_a() }, rest: []), others: [])
+        readings: set_of(who: u49(), relied: read_glyphs_on_board_frame(text: "LV165A", c: (std.optional.Present { value: boxed_a() }), rest: []), others: [])
       ) {
-        Present { value: _ } => true
-        Absent => false
+        std.optional.Present { value: _ } => true
+        std.optional.Absent => false
       }
-    Present { value: _ } => false
+    std.optional.Present { value: _ } => false
   }
 }
 
 test fn unstored_bytes_are_a_recorded_gap_and_not_a_reliance() -> Bool {
-  let gap = MarkingReading {
-    content: Transcribed { leading: [], first: GlyphSpan { preceded_by: "", span: "P617A", sighting: Present { value: gap_citation() } }, rest: [], followed_by: "" },
-    evidence: OperatorPhotograph { citation: gap_citation() }
+  let gap = product.electrical.identification.MarkingReading {
+    content: product.electrical.identification.Transcribed { leading: [], first: product.electrical.identification.GlyphSpan { preceded_by: "", span: "P617A", sighting: std.optional.Present { value: gap_citation() } }, rest: [], followed_by: "" },
+    evidence: product.electrical.continuity.OperatorPhotograph { citation: gap_citation() }
   }
-  match only_reading(
+  match product.electrical.identification.only_reading(
     roster: roster_of(who: u49(), c: boxed_a()),
     readings: set_of(who: u49(), relied: gap, others: [])
   ) {
-    Absent => true
-    Present { value: _ } => false
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   }
 }

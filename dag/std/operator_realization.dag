@@ -1,23 +1,16 @@
 module std.operator_realization
-import std.optional { Absent, Optional, Present }
 
 
-import std.coercion { TypeDeclarationProvenance, CorpusDeclared, KernelMinted, DeclarationIdentityAbsent }
-import std.integer { int_to_decimal_string }
 
-import std.types { List, String, Bool, Int, NonEmptyStr }
-import std.decl_ref { DeclarationRef, declaration_ref_eq }
-import std.syntax { BinOp, Add, Sub, Mul, Div, Mod, Eq, Ne, Lt, Gt, Le, Ge, And, Or, NullCoalesce }
-import std.algebra { concat_roster_signature, count_roster_signature, list_head }
 
 type OperandDeclaration {
-  declaration: DeclarationRef
-  provenance: TypeDeclarationProvenance
+  declaration: std.decl_ref.DeclarationRef
+  provenance: std.coercion.TypeDeclarationProvenance
 }
 
 type EqualityStep
   = EqualityByTarget
-  | EqualityRouted { function: DeclarationRef }
+  | EqualityRouted { function: std.decl_ref.DeclarationRef }
   | EqualityThroughPlan { declaration: String }
   | EqualityPresence { inner: EqualityStep }
   | EqualityElements { element: EqualityStep }
@@ -30,15 +23,15 @@ type EqualityPlanField {
 
 type EqualityVariantArm {
   arm: String
-  fields: List<EqualityPlanField>
+  fields: std.types.List<EqualityPlanField>
 }
 
 type EqualityStructure
-  = ProductPlan { fields: List<EqualityPlanField> }
-  | CoproductPlan { first: EqualityVariantArm, rest: List<EqualityVariantArm> }
+  = ProductPlan { fields: std.types.List<EqualityPlanField> }
+  | CoproductPlan { first: EqualityVariantArm, rest: std.types.List<EqualityVariantArm> }
 
 type EqualityDeclarationReading
-  = DeclarationRead { reference: DeclarationRef }
+  = DeclarationRead { reference: std.decl_ref.DeclarationRef }
   | DeclarationUnreadable { declaration_name: String }
 
 type DeclarationEqualityPlan {
@@ -50,14 +43,14 @@ type DeclarationEqualityPlan {
 
 type EqualityPlan {
   root: EqualityStep
-  declarations: List<DeclarationEqualityPlan>
+  declarations: std.types.List<DeclarationEqualityPlan>
 }
 
 
 type OperandRealization
   = HostNumericOperand
   | HostRealizedOperand { reason: HostRealizationReason }
-  | StructuralOperand { declaration: DeclarationRef }
+  | StructuralOperand { declaration: std.decl_ref.DeclarationRef }
   | OperandIdentityUnavailable { facts: OperandShapeFacts }
 
 type HostRealizationReason
@@ -67,11 +60,11 @@ type HostRealizationReason
   | UnnamedSynthesizedType
   | HostTextCarrier
 
-fn provenance_label(p: TypeDeclarationProvenance) -> String {
+fn provenance_label(p: std.coercion.TypeDeclarationProvenance) -> String {
   match p {
-    CorpusDeclared { decl_file: f } => concat("declared in `", f, "`")
-    KernelMinted { minted_name: nm } => concat("kernel-minted `", nm, "`")
-    DeclarationIdentityAbsent => "no declaration identity"
+    std.coercion.CorpusDeclared { decl_file: f } => concat("declared in `", f, "`")
+    std.coercion.KernelMinted { minted_name: nm } => concat("kernel-minted `", nm, "`")
+    std.coercion.DeclarationIdentityAbsent => "no declaration identity"
   }
 }
 
@@ -80,13 +73,13 @@ type OperandShapeFacts {
   connective: String
   child_count: Int
   resolved: Bool
-  provenance: TypeDeclarationProvenance
+  provenance: std.coercion.TypeDeclarationProvenance
 }
 
 type StructuralOrderingBinding {
-  carrier: DeclarationRef
-  compare: DeclarationRef
-  ordering: DeclarationRef
+  carrier: std.decl_ref.DeclarationRef
+  compare: std.decl_ref.DeclarationRef
+  ordering: std.decl_ref.DeclarationRef
 }
 
 type StructuralOrderingLookup
@@ -94,15 +87,15 @@ type StructuralOrderingLookup
   | StructuralOrderingAbsent
   | StructuralOrderingAmbiguous { row_count: Int }
 
-fn structural_ordering_for(rows: List<StructuralOrderingBinding>, carrier: DeclarationRef) -> StructuralOrderingLookup {
-  let matching = rows |> filter(r => declaration_ref_eq(a: r.carrier, b: carrier))
+fn structural_ordering_for(rows: std.types.List<StructuralOrderingBinding>, carrier: std.decl_ref.DeclarationRef) -> StructuralOrderingLookup {
+  let matching = rows |> filter(r => std.decl_ref.declaration_ref_eq(a: r.carrier, b: carrier))
   let n = matching |> count
   if n == 0 {
     StructuralOrderingAbsent
   } else if n == 1 {
-    match list_head(xs: matching) {
-      Present { value: row } => StructuralOrderingFound { row: row }
-      Absent => StructuralOrderingAbsent
+    match std.algebra.list_head(xs: matching) {
+      std.optional.Present { value: row } => StructuralOrderingFound { row: row }
+      std.optional.Absent => StructuralOrderingAbsent
     }
   } else {
     StructuralOrderingAmbiguous { row_count: n }
@@ -110,44 +103,44 @@ fn structural_ordering_for(rows: List<StructuralOrderingBinding>, carrier: Decla
 }
 
 type OrderingTest
-  = OrderingIs { variant: NonEmptyStr }
-  | OrderingIsNot { variant: NonEmptyStr }
+  = OrderingIs { variant: std.types.NonEmptyStr }
+  | OrderingIsNot { variant: std.types.NonEmptyStr }
 
-fn ordering_test_for(op: BinOp) -> OrderingTest? {
+fn ordering_test_for(op: std.syntax.BinOp) -> OrderingTest? {
   match op {
-    Lt => Present { value: OrderingIs { variant: "Less" as NonEmptyStr } }
-    Gt => Present { value: OrderingIs { variant: "Greater" as NonEmptyStr } }
-    Le => Present { value: OrderingIsNot { variant: "Greater" as NonEmptyStr } }
-    Ge => Present { value: OrderingIsNot { variant: "Less" as NonEmptyStr } }
-    Add => none
-    Sub => none
-    Mul => none
-    Div => none
-    Mod => none
-    Eq => none
-    Ne => none
-    And => none
-    Or => none
-    NullCoalesce => none
+    std.syntax.Lt => std.optional.Present { value: OrderingIs { variant: "Less" as std.types.NonEmptyStr } }
+    std.syntax.Gt => std.optional.Present { value: OrderingIs { variant: "Greater" as std.types.NonEmptyStr } }
+    std.syntax.Le => std.optional.Present { value: OrderingIsNot { variant: "Greater" as std.types.NonEmptyStr } }
+    std.syntax.Ge => std.optional.Present { value: OrderingIsNot { variant: "Less" as std.types.NonEmptyStr } }
+    std.syntax.Add => none
+    std.syntax.Sub => none
+    std.syntax.Mul => none
+    std.syntax.Div => none
+    std.syntax.Mod => none
+    std.syntax.Eq => none
+    std.syntax.Ne => none
+    std.syntax.And => none
+    std.syntax.Or => none
+    std.syntax.NullCoalesce => none
   }
 }
 
-fn binop_label(op: BinOp) -> String {
+fn binop_label(op: std.syntax.BinOp) -> String {
   match op {
-    Add => "+"
-    Sub => "-"
-    Mul => "*"
-    Div => "/"
-    Mod => "%"
-    Eq => "=="
-    Ne => "!="
-    Lt => "<"
-    Gt => ">"
-    Le => "<="
-    Ge => ">="
-    And => "&&"
-    Or => "||"
-    NullCoalesce => "??"
+    std.syntax.Add => "+"
+    std.syntax.Sub => "-"
+    std.syntax.Mul => "*"
+    std.syntax.Div => "/"
+    std.syntax.Mod => "%"
+    std.syntax.Eq => "=="
+    std.syntax.Ne => "!="
+    std.syntax.Lt => "<"
+    std.syntax.Gt => ">"
+    std.syntax.Le => "<="
+    std.syntax.Ge => ">="
+    std.syntax.And => "&&"
+    std.syntax.Or => "||"
+    std.syntax.NullCoalesce => "??"
   }
 }
 
@@ -156,34 +149,34 @@ type OperandDemand
   | DemandsRightOnlyWhenLeftIs { deciding: Bool }
   | DemandsRightOnlyWhenLeftIsAbsent
 
-fn operand_demand(op: BinOp) -> OperandDemand {
+fn operand_demand(op: std.syntax.BinOp) -> OperandDemand {
   match op {
-    And => DemandsRightOnlyWhenLeftIs { deciding: true }
-    Or => DemandsRightOnlyWhenLeftIs { deciding: false }
-    Add => DemandsBothOperands
-    Sub => DemandsBothOperands
-    Mul => DemandsBothOperands
-    Div => DemandsBothOperands
-    Mod => DemandsBothOperands
-    Eq => DemandsBothOperands
-    Ne => DemandsBothOperands
-    Lt => DemandsBothOperands
-    Gt => DemandsBothOperands
-    Le => DemandsBothOperands
-    Ge => DemandsBothOperands
-    NullCoalesce => DemandsRightOnlyWhenLeftIsAbsent
+    std.syntax.And => DemandsRightOnlyWhenLeftIs { deciding: true }
+    std.syntax.Or => DemandsRightOnlyWhenLeftIs { deciding: false }
+    std.syntax.Add => DemandsBothOperands
+    std.syntax.Sub => DemandsBothOperands
+    std.syntax.Mul => DemandsBothOperands
+    std.syntax.Div => DemandsBothOperands
+    std.syntax.Mod => DemandsBothOperands
+    std.syntax.Eq => DemandsBothOperands
+    std.syntax.Ne => DemandsBothOperands
+    std.syntax.Lt => DemandsBothOperands
+    std.syntax.Gt => DemandsBothOperands
+    std.syntax.Le => DemandsBothOperands
+    std.syntax.Ge => DemandsBothOperands
+    std.syntax.NullCoalesce => DemandsRightOnlyWhenLeftIsAbsent
   }
 }
 
 type OperatorRealizationRefusal
-  = NoStructuralOperationDeclared { declaration: DeclarationRef, operator: BinOp }
-  | StructuralOrderingDuplicated { declaration: DeclarationRef, row_count: Int }
-  | OperandIdentityUnavailableAt { operator: BinOp, facts: OperandShapeFacts }
+  = NoStructuralOperationDeclared { declaration: std.decl_ref.DeclarationRef, operator: std.syntax.BinOp }
+  | StructuralOrderingDuplicated { declaration: std.decl_ref.DeclarationRef, row_count: Int }
+  | OperandIdentityUnavailableAt { operator: std.syntax.BinOp, facts: OperandShapeFacts }
 
 type OperatorRealization
   = HostOperator
-  | StructuralEquality { declaration: DeclarationRef }
-  | StructuralComparison { declaration: DeclarationRef, binding: StructuralOrderingBinding, test: OrderingTest }
+  | StructuralEquality { declaration: std.decl_ref.DeclarationRef }
+  | StructuralComparison { declaration: std.decl_ref.DeclarationRef, binding: StructuralOrderingBinding, test: OrderingTest }
   | OperatorRealizationRefused { cause: OperatorRealizationRefusal }
 
 fn operator_realization_refusal_message(cause: OperatorRealizationRefusal) -> String {
@@ -203,65 +196,65 @@ fn operator_realization_refusal_message(cause: OperatorRealizationRefusal) -> St
     OperandIdentityUnavailableAt { operator: o, facts: f } =>
       concat(
         "operator realization: host operator `", binop_label(op: o), "` on an operand whose declaration could not be read",
-        " (authored `", f.authored_name, "`, connective ", f.connective, ", children ", int_to_decimal_string(value: f.child_count),
+        " (authored `", f.authored_name, "`, connective ", f.connective, ", children ", std.integer.int_to_decimal_string(value: f.child_count),
         ", resolved ", if f.resolved { "yes" } else { "no" }, ", provenance ", provenance_label(p: f.provenance), ")"
       )
   }
 }
 
 fn operator_realization_for(
-  op: BinOp,
+  op: std.syntax.BinOp,
   operand: OperandRealization,
-  ordering_rows: List<StructuralOrderingBinding>
+  ordering_rows: std.types.List<StructuralOrderingBinding>
 ) -> OperatorRealization {
   match operand {
     HostNumericOperand => HostOperator
     HostRealizedOperand { reason: _ } => HostOperator
     OperandIdentityUnavailable { facts: f } =>
       match op {
-        Eq => HostOperator
-        Ne => HostOperator
-        And => HostOperator
-        Or => HostOperator
-        NullCoalesce => HostOperator
-        Lt => OperatorRealizationRefused { cause: OperandIdentityUnavailableAt { operator: op, facts: f } }
-        Gt => OperatorRealizationRefused { cause: OperandIdentityUnavailableAt { operator: op, facts: f } }
-        Le => OperatorRealizationRefused { cause: OperandIdentityUnavailableAt { operator: op, facts: f } }
-        Ge => OperatorRealizationRefused { cause: OperandIdentityUnavailableAt { operator: op, facts: f } }
-        Add => OperatorRealizationRefused { cause: OperandIdentityUnavailableAt { operator: op, facts: f } }
-        Sub => OperatorRealizationRefused { cause: OperandIdentityUnavailableAt { operator: op, facts: f } }
-        Mul => OperatorRealizationRefused { cause: OperandIdentityUnavailableAt { operator: op, facts: f } }
-        Div => OperatorRealizationRefused { cause: OperandIdentityUnavailableAt { operator: op, facts: f } }
-        Mod => OperatorRealizationRefused { cause: OperandIdentityUnavailableAt { operator: op, facts: f } }
+        std.syntax.Eq => HostOperator
+        std.syntax.Ne => HostOperator
+        std.syntax.And => HostOperator
+        std.syntax.Or => HostOperator
+        std.syntax.NullCoalesce => HostOperator
+        std.syntax.Lt => OperatorRealizationRefused { cause: OperandIdentityUnavailableAt { operator: op, facts: f } }
+        std.syntax.Gt => OperatorRealizationRefused { cause: OperandIdentityUnavailableAt { operator: op, facts: f } }
+        std.syntax.Le => OperatorRealizationRefused { cause: OperandIdentityUnavailableAt { operator: op, facts: f } }
+        std.syntax.Ge => OperatorRealizationRefused { cause: OperandIdentityUnavailableAt { operator: op, facts: f } }
+        std.syntax.Add => OperatorRealizationRefused { cause: OperandIdentityUnavailableAt { operator: op, facts: f } }
+        std.syntax.Sub => OperatorRealizationRefused { cause: OperandIdentityUnavailableAt { operator: op, facts: f } }
+        std.syntax.Mul => OperatorRealizationRefused { cause: OperandIdentityUnavailableAt { operator: op, facts: f } }
+        std.syntax.Div => OperatorRealizationRefused { cause: OperandIdentityUnavailableAt { operator: op, facts: f } }
+        std.syntax.Mod => OperatorRealizationRefused { cause: OperandIdentityUnavailableAt { operator: op, facts: f } }
       }
     StructuralOperand { declaration: d } =>
       match op {
-        Eq => StructuralEquality { declaration: d }
-        Ne => StructuralEquality { declaration: d }
-        Lt => structural_ordering_realization(op: op, declaration: d, ordering_rows: ordering_rows)
-        Gt => structural_ordering_realization(op: op, declaration: d, ordering_rows: ordering_rows)
-        Le => structural_ordering_realization(op: op, declaration: d, ordering_rows: ordering_rows)
-        Ge => structural_ordering_realization(op: op, declaration: d, ordering_rows: ordering_rows)
-        And => structural_arithmetic_refusal(op: op, declaration: d)
-        Or => structural_arithmetic_refusal(op: op, declaration: d)
-        NullCoalesce => HostOperator
-        Add => structural_arithmetic_refusal(op: op, declaration: d)
-        Sub => structural_arithmetic_refusal(op: op, declaration: d)
-        Mul => structural_arithmetic_refusal(op: op, declaration: d)
-        Div => structural_arithmetic_refusal(op: op, declaration: d)
-        Mod => structural_arithmetic_refusal(op: op, declaration: d)
+        std.syntax.Eq => StructuralEquality { declaration: d }
+        std.syntax.Ne => StructuralEquality { declaration: d }
+        std.syntax.Lt => structural_ordering_realization(op: op, declaration: d, ordering_rows: ordering_rows)
+        std.syntax.Gt => structural_ordering_realization(op: op, declaration: d, ordering_rows: ordering_rows)
+        std.syntax.Le => structural_ordering_realization(op: op, declaration: d, ordering_rows: ordering_rows)
+        std.syntax.Ge => structural_ordering_realization(op: op, declaration: d, ordering_rows: ordering_rows)
+        std.syntax.And => structural_arithmetic_refusal(op: op, declaration: d)
+        std.syntax.Or => structural_arithmetic_refusal(op: op, declaration: d)
+        std.syntax.NullCoalesce => HostOperator
+        std.syntax.Add => structural_arithmetic_refusal(op: op, declaration: d)
+        std.syntax.Sub => structural_arithmetic_refusal(op: op, declaration: d)
+        std.syntax.Mul => structural_arithmetic_refusal(op: op, declaration: d)
+        std.syntax.Div => structural_arithmetic_refusal(op: op, declaration: d)
+        std.syntax.Mod => structural_arithmetic_refusal(op: op, declaration: d)
       }
   }
 }
 
-fn structural_arithmetic_refusal(op: BinOp, declaration: DeclarationRef) -> OperatorRealization {
+fn structural_arithmetic_refusal(op: std.syntax.BinOp, declaration: std.decl_ref.DeclarationRef) -> OperatorRealization {
   OperatorRealizationRefused { cause: NoStructuralOperationDeclared { declaration: declaration, operator: op } }
 }
 
-fn structural_ordering_realization(op: BinOp, declaration: DeclarationRef, ordering_rows: List<StructuralOrderingBinding>) -> OperatorRealization {
+fn structural_ordering_realization(op: std.syntax.BinOp, declaration: std.decl_ref.DeclarationRef, ordering_rows: std.types.List<StructuralOrderingBinding>) -> OperatorRealization {
   match ordering_test_for(op: op) {
-    Absent => structural_arithmetic_refusal(op: op, declaration: declaration)
-    Present { value: test } =>
+    std.optional.Absent => structural_arithmetic_refusal(op: op, declaration: declaration)
+    std.optional.Present { value: test } =>
       match structural_ordering_for(rows: ordering_rows, carrier: declaration) {
         StructuralOrderingFound { row: row } => StructuralComparison { declaration: declaration, binding: row, test: test }
         StructuralOrderingAbsent => structural_arithmetic_refusal(op: op, declaration: declaration)

@@ -1,192 +1,85 @@
 module test.claim.fleet.fleet_fan_tier_policy_witness
 
-import std.types { Bool, Int, List, NonEmptyStr }
-import std.nat { Nat }
-import std.optional { Absent, Present }
-import std.measure { celsius, celsius_count, hertz_count, millikelvin_per_watt_count, percent, percent_count, rpm, rpm_count, second, second_count, watt_count }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.units.iec_61672 { AWeightedLevelDifference, dba_tenths, tenths_dba }
-import extdeps.fans.dynatron { dynatron_df126025bu_pwmh_catalog }
-import extdeps.fans.noctua { noctua_nf_a9_hs_pwm_catalog }
-import extdeps.cooling.dynatron { dynatron_w1_catalog }
-import product.host_identity { HostIdentity }
-import product.acoustic_ceiling {
-  AcousticCeiling,
-  AcousticTierAt,
-  AcousticTierPositionIncomparable,
-  AcrossRoomQuiet,
-  Audible,
-  DeadQuiet,
-  ExtremelyAudible,
-  FanDatasheetPosition,
-  ListeningOffset,
-  ListeningOffsetAssumed,
-  OperatorStatedTolerance,
-  SiteListeningPosition,
-  acoustic_tier_of,
-  datasheet_budget_for_listening_ceiling,
-  levels_sum,
-}
-import product.fan_noise_prior {
-  FanFrameSizeOnly,
-  FanLevelPriorBand,
-  FanVendorTableOnly,
-  fan_catalog_level_evidence,
-  fan_level_estimate_at,
-}
-import product.cooler_heat_rejection {
-  CoolerLawEstablished,
-  HeatCarried,
-  HeatCarriedTargetAllowsNoRise,
-  HeatRejectionTarget,
-  heat_carried_at_fan_speed,
-  law_from_rated_power,
-}
-import product.fan_policy_standing {
-  FanDutySteadyCurveOverCeiling,
-  FanDutyWithinCeiling,
-  FanPolicyAuthority,
-  FanPolicySample,
-  FanPolicyStanding,
-  FanDriveDuty,
-  HostPosted,
-  fan_policy_standing_of_sample,
-}
-import product.fan_tach { FanTachEndpointIdentity }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import gunbc.fleet.fleet_acoustic_intent { operator_site_listening_offset, operator_site_tier_scale, thermal_allowance_episode_at_most }
-import gunbc.fleet.fleet_cpu_heat_rejection { CoolerNotRated, ProcessorUnread, fleet_cpu_heat_rejection_target }
-import gunbc.fleet.fleet_host_identity {
-  operator_host_6ce85c,
-  operator_host_mtcollins1,
-  operator_host_srv1,
-  operator_host_srv2,
-  operator_host_srv3,
-  operator_host_srv4,
-  operator_host_3598aa,
-  operator_host_021171,
-}
-import gunbc.fleet.fleet_fan_tier_policy {
-  CapCoolerLawGap,
-  CapProcessorUnread,
-  ChassisFans,
-  ClockFitsUnderLaw,
-  CpuClockCapDerived,
-  CpuClockCapRefused,
-  CpuCoolerFans,
-  FanGroupDutyCeiling,
-  FanGroupDuties,
-  FanGroupDutyHold,
-  FanGroupMembersNotRead,
-  GroupLevelPriced,
-  PassiveAcceleratorsInZone,
-  ResidenceAgainstGroupCeiling,
-  ResidenceGroupCeilingUnresolved,
-  ResidenceHeaderUnattributed,
-  ResidenceHostExcluded,
-  TierTwoUnreachableUnderLaw,
-  catalog_member,
-  fan_group_duties_under,
-  group_level_at,
-  group_share_reduction_tenths,
-  host_fan_group_duties,
-  host_fan_tier_policy,
-  host_selected_clock_cap,
-  operator_interim_fan_duty_holds,
-  residence_against,
-  residence_duty_verdict,
-  speed_at_duty,
-  catalog_duty_speed_points,
-  fan_tier_policy_frozen_listening_offset,
-}
-import gunbc.bmc.altrad8ud_fan_program {
-  SocBackstopAtThrottle,
-  SocBackstopOperatorThreshold,
-  butch_fan_host,
-  fan_host_program,
-  soc_backstop_for,
-  srv3_fan_host,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn w_level_sum_leans_loud_and_never_adds_linearly() -> Bool {
-  let two = levels_sum(levels: [tenths_dba(count: 444), tenths_dba(count: 444)])
-  let four = levels_sum(levels: [tenths_dba(count: 0), tenths_dba(count: 0), tenths_dba(count: 0), tenths_dba(count: 0)])
-  let gap = levels_sum(levels: [tenths_dba(count: 300), tenths_dba(count: 200)])
-  let far = levels_sum(levels: [tenths_dba(count: 400), tenths_dba(count: 200)])
-  match two { Present { value: l } => dba_tenths(level: l) == 475  Absent => false }
-    && match four { Present { value: l } => dba_tenths(level: l) == 64  Absent => false }
-    && match gap { Present { value: l } => dba_tenths(level: l) == 305  Absent => false }
-    && match far { Present { value: l } => dba_tenths(level: l) == 401  Absent => false }
-    && match levels_sum(levels: []) { Absent => true  Present { value: _ } => false }
+  let two = product.acoustic_ceiling.levels_sum(levels: [extdeps.units.iec_61672.tenths_dba(count: 444), extdeps.units.iec_61672.tenths_dba(count: 444)])
+  let four = product.acoustic_ceiling.levels_sum(levels: [extdeps.units.iec_61672.tenths_dba(count: 0), extdeps.units.iec_61672.tenths_dba(count: 0), extdeps.units.iec_61672.tenths_dba(count: 0), extdeps.units.iec_61672.tenths_dba(count: 0)])
+  let gap = product.acoustic_ceiling.levels_sum(levels: [extdeps.units.iec_61672.tenths_dba(count: 300), extdeps.units.iec_61672.tenths_dba(count: 200)])
+  let far = product.acoustic_ceiling.levels_sum(levels: [extdeps.units.iec_61672.tenths_dba(count: 400), extdeps.units.iec_61672.tenths_dba(count: 200)])
+  match two { std.optional.Present { value: l } => extdeps.units.iec_61672.dba_tenths(level: l) == 475  std.optional.Absent => false }
+    && match four { std.optional.Present { value: l } => extdeps.units.iec_61672.dba_tenths(level: l) == 64  std.optional.Absent => false }
+    && match gap { std.optional.Present { value: l } => extdeps.units.iec_61672.dba_tenths(level: l) == 305  std.optional.Absent => false }
+    && match far { std.optional.Present { value: l } => extdeps.units.iec_61672.dba_tenths(level: l) == 401  std.optional.Absent => false }
+    && match product.acoustic_ceiling.levels_sum(levels: []) { std.optional.Absent => true  std.optional.Present { value: _ } => false }
 }
 
 test fn w_site_tiers_are_inclusive_and_position_bound() -> Bool {
-  match acoustic_tier_of(level: tenths_dba(count: 250), at: SiteListeningPosition, scale: operator_site_tier_scale) { AcousticTierAt { tier: DeadQuiet } => true  _ => false }
-    && match acoustic_tier_of(level: tenths_dba(count: 251), at: SiteListeningPosition, scale: operator_site_tier_scale) { AcousticTierAt { tier: AcrossRoomQuiet } => true  _ => false }
-    && match acoustic_tier_of(level: tenths_dba(count: 320), at: SiteListeningPosition, scale: operator_site_tier_scale) { AcousticTierAt { tier: AcrossRoomQuiet } => true  _ => false }
-    && match acoustic_tier_of(level: tenths_dba(count: 321), at: SiteListeningPosition, scale: operator_site_tier_scale) { AcousticTierAt { tier: Audible } => true  _ => false }
-    && match acoustic_tier_of(level: tenths_dba(count: 451), at: SiteListeningPosition, scale: operator_site_tier_scale) { AcousticTierAt { tier: ExtremelyAudible } => true  _ => false }
-    && match acoustic_tier_of(level: tenths_dba(count: 200), at: FanDatasheetPosition, scale: operator_site_tier_scale) { AcousticTierPositionIncomparable => true  _ => false }
+  match product.acoustic_ceiling.acoustic_tier_of(level: extdeps.units.iec_61672.tenths_dba(count: 250), at: product.acoustic_ceiling.SiteListeningPosition, scale: gunbc.fleet.fleet_acoustic_intent.operator_site_tier_scale) { product.acoustic_ceiling.AcousticTierAt { tier: product.acoustic_ceiling.DeadQuiet } => true  _ => false }
+    && match product.acoustic_ceiling.acoustic_tier_of(level: extdeps.units.iec_61672.tenths_dba(count: 251), at: product.acoustic_ceiling.SiteListeningPosition, scale: gunbc.fleet.fleet_acoustic_intent.operator_site_tier_scale) { product.acoustic_ceiling.AcousticTierAt { tier: product.acoustic_ceiling.AcrossRoomQuiet } => true  _ => false }
+    && match product.acoustic_ceiling.acoustic_tier_of(level: extdeps.units.iec_61672.tenths_dba(count: 320), at: product.acoustic_ceiling.SiteListeningPosition, scale: gunbc.fleet.fleet_acoustic_intent.operator_site_tier_scale) { product.acoustic_ceiling.AcousticTierAt { tier: product.acoustic_ceiling.AcrossRoomQuiet } => true  _ => false }
+    && match product.acoustic_ceiling.acoustic_tier_of(level: extdeps.units.iec_61672.tenths_dba(count: 321), at: product.acoustic_ceiling.SiteListeningPosition, scale: gunbc.fleet.fleet_acoustic_intent.operator_site_tier_scale) { product.acoustic_ceiling.AcousticTierAt { tier: product.acoustic_ceiling.Audible } => true  _ => false }
+    && match product.acoustic_ceiling.acoustic_tier_of(level: extdeps.units.iec_61672.tenths_dba(count: 451), at: product.acoustic_ceiling.SiteListeningPosition, scale: gunbc.fleet.fleet_acoustic_intent.operator_site_tier_scale) { product.acoustic_ceiling.AcousticTierAt { tier: product.acoustic_ceiling.ExtremelyAudible } => true  _ => false }
+    && match product.acoustic_ceiling.acoustic_tier_of(level: extdeps.units.iec_61672.tenths_dba(count: 200), at: product.acoustic_ceiling.FanDatasheetPosition, scale: gunbc.fleet.fleet_acoustic_intent.operator_site_tier_scale) { product.acoustic_ceiling.AcousticTierPositionIncomparable => true  _ => false }
 }
 
 test fn w_listening_offset_raises_the_one_metre_budget_by_the_attenuation() -> Bool {
-  let ceiling = AcousticCeiling {
-    site: operator_site_tier_scale.site,
-    level: tenths_dba(count: 320),
-    position: SiteListeningPosition,
-    basis: OperatorStatedTolerance { statement: "witness fixture" },
+  let ceiling = product.acoustic_ceiling.AcousticCeiling {
+    site: gunbc.fleet.fleet_acoustic_intent.operator_site_tier_scale.site,
+    level: extdeps.units.iec_61672.tenths_dba(count: 320),
+    position: product.acoustic_ceiling.SiteListeningPosition,
+    basis: product.acoustic_ceiling.OperatorStatedTolerance { statement: "witness fixture" },
   }
-  let six = ListeningOffset {
-    attenuation: AWeightedLevelDifference { tenths_dba: 60 },
-    basis: ListeningOffsetAssumed { statement: "witness fixture" },
+  let six = product.acoustic_ceiling.ListeningOffset {
+    attenuation: extdeps.units.iec_61672.AWeightedLevelDifference { tenths_dba: 60 },
+    basis: product.acoustic_ceiling.ListeningOffsetAssumed { statement: "witness fixture" },
   }
-  dba_tenths(level: datasheet_budget_for_listening_ceiling(ceiling: ceiling, offset: six)) == 380
+  extdeps.units.iec_61672.dba_tenths(level: product.acoustic_ceiling.datasheet_budget_for_listening_ceiling(ceiling: ceiling, offset: six)) == 380
 }
 
 test fn w_frozen_policy_budgets_at_its_pinned_offset_not_the_sites() -> Bool {
-  let expected = dba_tenths(level: operator_site_tier_scale.across_room_quiet_at_most) - group_share_reduction_tenths()
-  let hosts = [operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_3598aa]
-  fan_tier_policy_frozen_listening_offset.attenuation.tenths_dba == 0
-    && operator_site_listening_offset.attenuation.tenths_dba == 200
+  let expected = extdeps.units.iec_61672.dba_tenths(level: gunbc.fleet.fleet_acoustic_intent.operator_site_tier_scale.across_room_quiet_at_most) - gunbc.fleet.fleet_fan_tier_policy.group_share_reduction_tenths()
+  let hosts = [gunbc.fleet.fleet_host_identity.operator_host_dc8318, gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, gunbc.fleet.fleet_host_identity.operator_host_74c35a, gunbc.fleet.fleet_host_identity.operator_host_ab7230, gunbc.fleet.fleet_host_identity.operator_host_3598aa]
+  gunbc.fleet.fleet_fan_tier_policy.fan_tier_policy_frozen_listening_offset.attenuation.tenths_dba == 0
+    && gunbc.fleet.fleet_acoustic_intent.operator_site_listening_offset.attenuation.tenths_dba == 200
     && expected == 289
-    && count(filter(hosts, h => match host_fan_tier_policy(host: h) {
-      Absent => true
-      Present { value: p } => dba_tenths(level: p.group_budget) != expected
+    && count(filter(hosts, h => match gunbc.fleet.fleet_fan_tier_policy.host_fan_tier_policy(host: h) {
+      std.optional.Absent => true
+      std.optional.Present { value: p } => extdeps.units.iec_61672.dba_tenths(level: p.group_budget) != expected
     })) == 0
 }
 
 test fn w_an_allowance_draw_lasts_at_most_the_operators_ten_minutes() -> Bool {
-  let s = second_count(s: thermal_allowance_episode_at_most)
+  let s = std.measure.second_count(s: gunbc.fleet.fleet_acoustic_intent.thermal_allowance_episode_at_most)
   s == 600 && s > 0 && s < 3600
 }
 
 test fn w_noctua_tables_are_priced_by_frame_and_dynatron_tables_by_vendor() -> Bool {
-  match fan_catalog_level_evidence(row: noctua_nf_a9_hs_pwm_catalog) { FanFrameSizeOnly { frame: _ } => true  _ => false }
-    && match fan_catalog_level_evidence(row: dynatron_df126025bu_pwmh_catalog) { FanVendorTableOnly { row: _ } => true  _ => false }
+  match product.fan_noise_prior.fan_catalog_level_evidence(row: extdeps.fans.noctua.noctua_nf_a9_hs_pwm_catalog) { product.fan_noise_prior.FanFrameSizeOnly { frame: _ } => true  _ => false }
+    && match product.fan_noise_prior.fan_catalog_level_evidence(row: extdeps.fans.dynatron.dynatron_df126025bu_pwmh_catalog) { product.fan_noise_prior.FanVendorTableOnly { row: _ } => true  _ => false }
 }
 
 test fn w_the_w1_fan_at_22_percent_is_priced_by_its_tip_speed_band() -> Bool {
-  match speed_at_duty(points: catalog_duty_speed_points(row: dynatron_df126025bu_pwmh_catalog), duty: 22) {
-    Absent => false
-    Present { value: s } =>
-      rpm_count(s) == 2507
-        && match fan_level_estimate_at(evidence: fan_catalog_level_evidence(row: dynatron_df126025bu_pwmh_catalog), speed: s) {
-          FanLevelPriorBand { band: b, tip_speed_millimetres_per_second: _, sources: _ } => b.tip_speed_metres_per_second == 8 && dba_tenths(level: b.high) == 280
+  match gunbc.fleet.fleet_fan_tier_policy.speed_at_duty(points: gunbc.fleet.fleet_fan_tier_policy.catalog_duty_speed_points(row: extdeps.fans.dynatron.dynatron_df126025bu_pwmh_catalog), duty: 22) {
+    std.optional.Absent => false
+    std.optional.Present { value: s } =>
+      std.measure.rpm_count(s) == 2507
+        && match product.fan_noise_prior.fan_level_estimate_at(evidence: product.fan_noise_prior.fan_catalog_level_evidence(row: extdeps.fans.dynatron.dynatron_df126025bu_pwmh_catalog), speed: s) {
+          product.fan_noise_prior.FanLevelPriorBand { band: b, tip_speed_millimetres_per_second: _, sources: _ } => b.tip_speed_metres_per_second == 8 && extdeps.units.iec_61672.dba_tenths(level: b.high) == 280
           _ => false
         }
   }
 }
 
 test fn w_the_w1_carries_48_watts_at_2507_rpm_and_nothing_without_a_rise() -> Bool {
-  match law_from_rated_power(cooler: dynatron_w1_catalog, fan: dynatron_df126025bu_pwmh_catalog) {
-    CoolerLawEstablished { law } =>
-      match heat_carried_at_fan_speed(law: law, speed: rpm(2507), target: fleet_cpu_heat_rejection_target) {
-        HeatCarried { power: p, resistance: r, speed: _ } => watt_count(w: p) == 48 && millikelvin_per_watt_count(r: r) == 1141
+  match product.cooler_heat_rejection.law_from_rated_power(cooler: extdeps.cooling.dynatron.dynatron_w1_catalog, fan: extdeps.fans.dynatron.dynatron_df126025bu_pwmh_catalog) {
+    product.cooler_heat_rejection.CoolerLawEstablished { law } =>
+      match product.cooler_heat_rejection.heat_carried_at_fan_speed(law: law, speed: std.measure.rpm(2507), target: gunbc.fleet.fleet_cpu_heat_rejection.fleet_cpu_heat_rejection_target) {
+        product.cooler_heat_rejection.HeatCarried { power: p, resistance: r, speed: _ } => std.measure.watt_count(w: p) == 48 && std.measure.millikelvin_per_watt_count(r: r) == 1141
         _ => false
-      } && match heat_carried_at_fan_speed(law: law, speed: rpm(2507), target: HeatRejectionTarget { inlet: celsius(count: 85), held_at: celsius(count: 85) }) {
-        HeatCarriedTargetAllowsNoRise { inlet: _, held_at: _ } => true
+      } && match product.cooler_heat_rejection.heat_carried_at_fan_speed(law: law, speed: std.measure.rpm(2507), target: (product.cooler_heat_rejection.HeatRejectionTarget { inlet: std.measure.celsius(count: 85), held_at: std.measure.celsius(count: 85) })) {
+        product.cooler_heat_rejection.HeatCarriedTargetAllowsNoRise { inlet: _, held_at: _ } => true
         _ => false
       }
     _ => false
@@ -194,176 +87,176 @@ test fn w_the_w1_carries_48_watts_at_2507_rpm_and_nothing_without_a_rise() -> Bo
 }
 
 test fn w_each_group_spends_its_equal_share_of_the_site_budget() -> Bool {
-  group_share_reduction_tenths() == 31
-    && match host_fan_tier_policy(host: operator_host_srv3) {
-      Present { value: p } => dba_tenths(level: p.group_budget) == 289
-      Absent => false
+  gunbc.fleet.fleet_fan_tier_policy.group_share_reduction_tenths() == 31
+    && match gunbc.fleet.fleet_fan_tier_policy.host_fan_tier_policy(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) {
+      std.optional.Present { value: p } => extdeps.units.iec_61672.dba_tenths(level: p.group_budget) == 289
+      std.optional.Absent => false
     }
 }
 
 test fn w_srv3_holds_tier_two_at_22_and_46_percent_and_selects_1500_megahertz() -> Bool {
-  match host_fan_tier_policy(host: operator_host_srv3) {
-    Absent => false
-    Present { value: p } =>
-      match p.cpu { FanGroupDutyCeiling { duty: d, level: l, budget: _ } => percent_count(p: d) == 22 && dba_tenths(level: l) == 280  _ => false }
-        && match group_level_at(members: [catalog_member(row: dynatron_df126025bu_pwmh_catalog, fan_count: 1)], duty: 23) {
-          GroupLevelPriced { level: l } => dba_tenths(level: l) == 329
+  match gunbc.fleet.fleet_fan_tier_policy.host_fan_tier_policy(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) {
+    std.optional.Absent => false
+    std.optional.Present { value: p } =>
+      match p.cpu { gunbc.fleet.fleet_fan_tier_policy.FanGroupDutyCeiling { duty: d, level: l, budget: _ } => std.measure.percent_count(p: d) == 22 && extdeps.units.iec_61672.dba_tenths(level: l) == 280  _ => false }
+        && match gunbc.fleet.fleet_fan_tier_policy.group_level_at(members: [gunbc.fleet.fleet_fan_tier_policy.catalog_member(row: extdeps.fans.dynatron.dynatron_df126025bu_pwmh_catalog, fan_count: 1)], duty: 23) {
+          gunbc.fleet.fleet_fan_tier_policy.GroupLevelPriced { level: l } => extdeps.units.iec_61672.dba_tenths(level: l) == 329
           _ => false
         }
-        && match p.chassis { FanGroupDutyCeiling { duty: d, level: l, budget: _ } => percent_count(p: d) == 46 && dba_tenths(level: l) == 205  _ => false }
-        && match p.host_level { Present { value: l } => dba_tenths(level: l) == 288  Absent => false }
+        && match p.chassis { gunbc.fleet.fleet_fan_tier_policy.FanGroupDutyCeiling { duty: d, level: l, budget: _ } => std.measure.percent_count(p: d) == 46 && extdeps.units.iec_61672.dba_tenths(level: l) == 205  _ => false }
+        && match p.host_level { std.optional.Present { value: l } => extdeps.units.iec_61672.dba_tenths(level: l) == 288  std.optional.Absent => false }
         && match p.clock_cap {
-          CpuClockCapDerived { duty: _, carried: c, selected: x, bound_evidence: b } =>
-            watt_count(w: c) == 48
-              && match x { ClockFitsUnderLaw { clock: f, power: w } => hertz_count(h: f) == 1500000000 && watt_count(w: w) == 47  _ => false }
-              && match b { TierTwoUnreachableUnderLaw { minimum_clock: m, power_at_minimum: w } => hertz_count(h: m) == 1000000000 && watt_count(w: w) == 98  _ => false }
+          gunbc.fleet.fleet_fan_tier_policy.CpuClockCapDerived { duty: _, carried: c, selected: x, bound_evidence: b } =>
+            std.measure.watt_count(w: c) == 48
+              && match x { gunbc.fleet.fleet_fan_tier_policy.ClockFitsUnderLaw { clock: f, power: w } => std.measure.hertz_count(h: f) == 1500000000 && std.measure.watt_count(w: w) == 47  _ => false }
+              && match b { gunbc.fleet.fleet_fan_tier_policy.TierTwoUnreachableUnderLaw { minimum_clock: m, power_at_minimum: w } => std.measure.hertz_count(h: m) == 1000000000 && std.measure.watt_count(w: w) == 98  _ => false }
           _ => false
         }
-  } && match host_selected_clock_cap(host: operator_host_srv3) { Present { value: f } => hertz_count(h: f) == 1500000000  Absent => false }
-    && match host_selected_clock_cap(host: operator_host_srv1) { Absent => true  Present { value: _ } => false }
+  } && match gunbc.fleet.fleet_fan_tier_policy.host_selected_clock_cap(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) { std.optional.Present { value: f } => std.measure.hertz_count(h: f) == 1500000000  std.optional.Absent => false }
+    && match gunbc.fleet.fleet_fan_tier_policy.host_selected_clock_cap(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) { std.optional.Absent => true  std.optional.Present { value: _ } => false }
 }
 
 test fn w_srv1_derives_its_duties_and_refuses_a_cap_on_the_unrated_cooler() -> Bool {
-  match host_fan_tier_policy(host: operator_host_srv1) {
-    Absent => false
-    Present { value: p } =>
-      match p.cpu { FanGroupDutyCeiling { duty: d, level: _, budget: _ } => percent_count(p: d) == 47  _ => false }
-        && match p.chassis { FanGroupDutyCeiling { duty: d, level: _, budget: _ } => percent_count(p: d) == 71  _ => false }
+  match gunbc.fleet.fleet_fan_tier_policy.host_fan_tier_policy(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
+    std.optional.Absent => false
+    std.optional.Present { value: p } =>
+      match p.cpu { gunbc.fleet.fleet_fan_tier_policy.FanGroupDutyCeiling { duty: d, level: _, budget: _ } => std.measure.percent_count(p: d) == 47  _ => false }
+        && match p.chassis { gunbc.fleet.fleet_fan_tier_policy.FanGroupDutyCeiling { duty: d, level: _, budget: _ } => std.measure.percent_count(p: d) == 71  _ => false }
         && match p.clock_cap {
-          CpuClockCapRefused { cause: CapCoolerLawGap { gap: CoolerNotRated { cooler_model: _, read_obligation: _ } } } => true
+          gunbc.fleet.fleet_fan_tier_policy.CpuClockCapRefused { cause: gunbc.fleet.fleet_fan_tier_policy.CapCoolerLawGap { gap: gunbc.fleet.fleet_cpu_heat_rejection.CoolerNotRated { cooler_model: _, read_obligation: _ } } } => true
           _ => false
         }
   }
 }
 
 test fn w_butch_generic_chassis_gets_duties_a_program_and_a_1600_megahertz_cap() -> Bool {
-  match host_fan_tier_policy(host: operator_host_3598aa) {
-    Absent => false
-    Present { value: p } =>
-      match p.chassis { FanGroupDutyCeiling { duty: d, level: l, budget: _ } => percent_count(p: d) == 79 && dba_tenths(level: l) == 205  _ => false }
+  match gunbc.fleet.fleet_fan_tier_policy.host_fan_tier_policy(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa) {
+    std.optional.Absent => false
+    std.optional.Present { value: p } =>
+      match p.chassis { gunbc.fleet.fleet_fan_tier_policy.FanGroupDutyCeiling { duty: d, level: l, budget: _ } => std.measure.percent_count(p: d) == 79 && extdeps.units.iec_61672.dba_tenths(level: l) == 205  _ => false }
         && match p.clock_cap {
-          CpuClockCapDerived { duty: _, carried: _, selected: x, bound_evidence: b } =>
-            match b { TierTwoUnreachableUnderLaw { minimum_clock: _, power_at_minimum: w } => watt_count(w: w) == 86  _ => false }
-              && match x { ClockFitsUnderLaw { clock: c, power: w } => hertz_count(h: c) == 1600000000 && watt_count(w: w) == 45  _ => false }
+          gunbc.fleet.fleet_fan_tier_policy.CpuClockCapDerived { duty: _, carried: _, selected: x, bound_evidence: b } =>
+            match b { gunbc.fleet.fleet_fan_tier_policy.TierTwoUnreachableUnderLaw { minimum_clock: _, power_at_minimum: w } => std.measure.watt_count(w: w) == 86  _ => false }
+              && match x { gunbc.fleet.fleet_fan_tier_policy.ClockFitsUnderLaw { clock: c, power: w } => std.measure.hertz_count(h: c) == 1600000000 && std.measure.watt_count(w: w) == 45  _ => false }
           _ => false
         }
-  } && match host_fan_group_duties(host: operator_host_3598aa) { Present { value: _ } => true  Absent => false }
-    && match fan_host_program(host: butch_fan_host) { Present { value: json } => json.contains("\"setpoint\": 79")  Absent => false }
+  } && match gunbc.fleet.fleet_fan_tier_policy.host_fan_group_duties(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa) { std.optional.Present { value: _ } => true  std.optional.Absent => false }
+    && match gunbc.bmc.altrad8ud_fan_program.fan_host_program(host: gunbc.bmc.altrad8ud_fan_program.butch_fan_host) { std.optional.Present { value: json } => json.contains("\"setpoint\": 79")  std.optional.Absent => false }
 }
 
 test fn w_bobo_refuses_a_cap_on_its_unread_processor() -> Bool {
-  match host_fan_tier_policy(host: operator_host_021171) {
-    Present { value: p } => match p.clock_cap { CpuClockCapRefused { cause: CapProcessorUnread { read_obligation: _ } } => true  _ => false }
-    Absent => false
+  match gunbc.fleet.fleet_fan_tier_policy.host_fan_tier_policy(host: gunbc.fleet.fleet_host_identity.operator_host_021171) {
+    std.optional.Present { value: p } => match p.clock_cap { gunbc.fleet.fleet_fan_tier_policy.CpuClockCapRefused { cause: gunbc.fleet.fleet_fan_tier_policy.CapProcessorUnread { read_obligation: _ } } => true  _ => false }
+    std.optional.Absent => false
   }
 }
 
 test fn w_dan_takes_the_worse_candidate_and_selects_its_1500_megahertz_floor() -> Bool {
-  match host_fan_tier_policy(host: operator_host_6ce85c) {
-    Absent => false
-    Present { value: p } =>
-      match p.cpu { FanGroupDutyCeiling { duty: d, level: _, budget: _ } => percent_count(p: d) == 22  _ => false }
-        && match p.chassis { FanGroupDutyCeiling { duty: d, level: _, budget: _ } => percent_count(p: d) == 43  _ => false }
-        && match p.accelerators { PassiveAcceleratorsInZone { cards: _ } => true  _ => false }
+  match gunbc.fleet.fleet_fan_tier_policy.host_fan_tier_policy(host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c) {
+    std.optional.Absent => false
+    std.optional.Present { value: p } =>
+      match p.cpu { gunbc.fleet.fleet_fan_tier_policy.FanGroupDutyCeiling { duty: d, level: _, budget: _ } => std.measure.percent_count(p: d) == 22  _ => false }
+        && match p.chassis { gunbc.fleet.fleet_fan_tier_policy.FanGroupDutyCeiling { duty: d, level: _, budget: _ } => std.measure.percent_count(p: d) == 43  _ => false }
+        && match p.accelerators { gunbc.fleet.fleet_fan_tier_policy.PassiveAcceleratorsInZone { cards: _ } => true  _ => false }
         && match p.clock_cap {
-          CpuClockCapDerived { duty: _, carried: c, selected: x, bound_evidence: b } =>
-            watt_count(w: c) == 110
-              && match x { ClockFitsUnderLaw { clock: f, power: w } => hertz_count(h: f) == 1500000000 && watt_count(w: w) == 102  _ => false }
-              && match b { TierTwoUnreachableUnderLaw { minimum_clock: _, power_at_minimum: w } => watt_count(w: w) == 165  _ => false }
+          gunbc.fleet.fleet_fan_tier_policy.CpuClockCapDerived { duty: _, carried: c, selected: x, bound_evidence: b } =>
+            std.measure.watt_count(w: c) == 110
+              && match x { gunbc.fleet.fleet_fan_tier_policy.ClockFitsUnderLaw { clock: f, power: w } => std.measure.hertz_count(h: f) == 1500000000 && std.measure.watt_count(w: w) == 102  _ => false }
+              && match b { gunbc.fleet.fleet_fan_tier_policy.TierTwoUnreachableUnderLaw { minimum_clock: _, power_at_minimum: w } => std.measure.watt_count(w: w) == 165  _ => false }
           _ => false
         }
   }
 }
 
 test fn w_srv3_program_runs_its_held_duties_with_a_tm1_backstop_and_no_dimm_backstop() -> Bool {
-  match soc_backstop_for(host: srv3_fan_host) { SocBackstopAtThrottle { at: t } => celsius_count(t) == 105  _ => false }
-    && match soc_backstop_for(host: butch_fan_host) { SocBackstopOperatorThreshold { at: t, read_obligation: _ } => celsius_count(t) == 100  _ => false }
-    && match fan_host_program(host: srv3_fan_host) {
-      Absent => false
-      Present { value: json } =>
+  match gunbc.bmc.altrad8ud_fan_program.soc_backstop_for(host: gunbc.bmc.altrad8ud_fan_program.srv3_fan_host) { gunbc.bmc.altrad8ud_fan_program.SocBackstopAtThrottle { at: t } => std.measure.celsius_count(t) == 105  _ => false }
+    && match gunbc.bmc.altrad8ud_fan_program.soc_backstop_for(host: gunbc.bmc.altrad8ud_fan_program.butch_fan_host) { gunbc.bmc.altrad8ud_fan_program.SocBackstopOperatorThreshold { at: t, read_obligation: _ } => std.measure.celsius_count(t) == 100  _ => false }
+    && match gunbc.bmc.altrad8ud_fan_program.fan_host_program(host: gunbc.bmc.altrad8ud_fan_program.srv3_fan_host) {
+      std.optional.Absent => false
+      std.optional.Present { value: json } =>
         json.contains("\"minThermalOutput\": 22")
           && json.contains("\"inputs\": [\"FAN3\", \"FAN4\", \"FAN5\"], \"setpoint\": 100")
           && json.contains("\"reading\": {\"0\": 0, \"1\": 105}")
           && json.contains("\"name\": \"TEMP_DIMM_A1\"")
           && !json.contains("\"name\": \"TEMP_DIMM\"")
     }
-    && match fan_host_program(host: butch_fan_host) {
-      Absent => false
-      Present { value: json } => json.contains("\"name\": \"TEMP_DIMM\"")
+    && match gunbc.bmc.altrad8ud_fan_program.fan_host_program(host: gunbc.bmc.altrad8ud_fan_program.butch_fan_host) {
+      std.optional.Absent => false
+      std.optional.Present { value: json } => json.contains("\"name\": \"TEMP_DIMM\"")
     }
 }
 
-fn duties_are(d: FanGroupDuties?, cpu: Nat, chassis: Nat) -> Bool {
+fn duties_are(d: gunbc.fleet.fleet_fan_tier_policy.FanGroupDuties?, cpu: std.nat.Nat, chassis: std.nat.Nat) -> Bool {
   match d {
-    Absent => false
-    Present { value: x } => percent_count(p: x.cpu) == cpu && percent_count(p: x.chassis) == chassis
+    std.optional.Absent => false
+    std.optional.Present { value: x } => std.measure.percent_count(p: x.cpu) == cpu && std.measure.percent_count(p: x.chassis) == chassis
   }
 }
 
 test fn w_a_hold_raises_one_group_above_its_ceiling_and_a_lower_hold_refuses() -> Bool {
-  match host_fan_tier_policy(host: operator_host_srv3) {
-    Absent => false
-    Present { value: p } =>
-      duties_are(d: fan_group_duties_under(p: p, holds: []), cpu: 22, chassis: 46)
-        && duties_are(d: fan_group_duties_under(p: p, holds: operator_interim_fan_duty_holds), cpu: 22, chassis: 100)
-        && match p.chassis { FanGroupDutyCeiling { duty: d, level: _, budget: _ } => percent_count(p: d) == 46  _ => false }
-        && match fan_group_duties_under(p: p, holds: [FanGroupDutyHold { host: operator_host_srv3, cpu: Present { value: percent(count: 10) }, chassis: Absent }]) {
-          Absent => true
-          Present { value: _ } => false
+  match gunbc.fleet.fleet_fan_tier_policy.host_fan_tier_policy(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) {
+    std.optional.Absent => false
+    std.optional.Present { value: p } =>
+      duties_are(d: gunbc.fleet.fleet_fan_tier_policy.fan_group_duties_under(p: p, holds: []), cpu: 22, chassis: 46)
+        && duties_are(d: gunbc.fleet.fleet_fan_tier_policy.fan_group_duties_under(p: p, holds: gunbc.fleet.fleet_fan_tier_policy.operator_interim_fan_duty_holds), cpu: 22, chassis: 100)
+        && match p.chassis { gunbc.fleet.fleet_fan_tier_policy.FanGroupDutyCeiling { duty: d, level: _, budget: _ } => std.measure.percent_count(p: d) == 46  _ => false }
+        && match gunbc.fleet.fleet_fan_tier_policy.fan_group_duties_under(p: p, holds: [(gunbc.fleet.fleet_fan_tier_policy.FanGroupDutyHold { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, cpu: (std.optional.Present { value: std.measure.percent(count: 10) }), chassis: std.optional.Absent })]) {
+          std.optional.Absent => true
+          std.optional.Present { value: _ } => false
         }
   }
 }
 
 test fn w_srv1_and_srv4_run_their_held_duties_and_srv2_its_derivation() -> Bool {
-  duties_are(d: host_fan_group_duties(host: operator_host_srv1), cpu: 100, chassis: 100)
-    && duties_are(d: host_fan_group_duties(host: operator_host_srv4), cpu: 22, chassis: 100)
-    && duties_are(d: host_fan_group_duties(host: operator_host_srv2), cpu: 47, chassis: 71)
+  duties_are(d: gunbc.fleet.fleet_fan_tier_policy.host_fan_group_duties(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318), cpu: 100, chassis: 100)
+    && duties_are(d: gunbc.fleet.fleet_fan_tier_policy.host_fan_group_duties(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230), cpu: 22, chassis: 100)
+    && duties_are(d: gunbc.fleet.fleet_fan_tier_policy.host_fan_group_duties(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9), cpu: 47, chassis: 71)
 }
 
-data witness_authority: FanPolicyAuthority = FanPolicyAuthority {
-  declaration: DeclarationRef {
+data witness_authority: product.fan_policy_standing.FanPolicyAuthority = product.fan_policy_standing.FanPolicyAuthority {
+  declaration: std.decl_ref.DeclarationRef {
     module_path: "extdeps.bmc.megarac_fan_policy",
     decl_name: "megarac_fan_policy_standing",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   }
 }
 
-fn witness_standing_at(host: HostIdentity, header: NonEmptyStr, duty: Nat) -> FanPolicyStanding {
-  fan_policy_standing_of_sample(
+fn witness_standing_at(host: product.host_identity.HostIdentity, header: std.types.NonEmptyStr, duty: std.nat.Nat) -> product.fan_policy_standing.FanPolicyStanding {
+  product.fan_policy_standing.fan_policy_standing_of_sample(
     host: host,
     authority: witness_authority,
-    sample: FanPolicySample {
+    sample: product.fan_policy_standing.FanPolicySample {
       observed_at: "witness",
-      endpoint: FanTachEndpointIdentity { host: host, name: header },
-      drive: FanDriveDuty { duty: percent(count: duty) },
-      post_state: HostPosted,
+      endpoint: product.fan_tach.FanTachEndpointIdentity { host: host, name: header },
+      drive: product.fan_policy_standing.FanDriveDuty { duty: std.measure.percent(count: duty) },
+      post_state: product.fan_policy_standing.HostPosted,
     },
-    failsafe_duty: percent(count: 100),
-    catalog_maximum: Absent,
-    at_maximum_tolerance: percent(count: 95),
-    elapsed_since_post: Present { value: second(count: 90) },
-    transition_window: second(count: 60),
+    failsafe_duty: std.measure.percent(count: 100),
+    catalog_maximum: std.optional.Absent,
+    at_maximum_tolerance: std.measure.percent(count: 95),
+    elapsed_since_post: std.optional.Present { value: std.measure.second(count: 90) },
+    transition_window: std.measure.second(count: 60),
   )
 }
 
 test fn w_an_observed_duty_is_held_to_its_own_group_ceiling() -> Bool {
-  match residence_duty_verdict(host: operator_host_srv3, header: "FAN1", standing: witness_standing_at(host: operator_host_srv3, header: "FAN1", duty: 40)) {
-    ResidenceAgainstGroupCeiling { group: CpuCoolerFans, verdict: FanDutySteadyCurveOverCeiling { duty: _, ceiling: c } } => percent_count(p: c) == 22
+  match gunbc.fleet.fleet_fan_tier_policy.residence_duty_verdict(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, header: "FAN1", standing: witness_standing_at(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, header: "FAN1", duty: 40)) {
+    gunbc.fleet.fleet_fan_tier_policy.ResidenceAgainstGroupCeiling { group: gunbc.fleet.fleet_fan_tier_policy.CpuCoolerFans, verdict: product.fan_policy_standing.FanDutySteadyCurveOverCeiling { duty: _, ceiling: c } } => std.measure.percent_count(p: c) == 22
     _ => false
-  } && match residence_duty_verdict(host: operator_host_srv3, header: "FAN3", standing: witness_standing_at(host: operator_host_srv3, header: "FAN3", duty: 40)) {
-    ResidenceAgainstGroupCeiling { group: ChassisFans, verdict: FanDutyWithinCeiling { duty: _, ceiling: c } } => percent_count(p: c) == 46
+  } && match gunbc.fleet.fleet_fan_tier_policy.residence_duty_verdict(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, header: "FAN3", standing: witness_standing_at(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, header: "FAN3", duty: 40)) {
+    gunbc.fleet.fleet_fan_tier_policy.ResidenceAgainstGroupCeiling { group: gunbc.fleet.fleet_fan_tier_policy.ChassisFans, verdict: product.fan_policy_standing.FanDutyWithinCeiling { duty: _, ceiling: c } } => std.measure.percent_count(p: c) == 46
     _ => false
-  } && match residence_duty_verdict(host: operator_host_srv3, header: "FAN9", standing: witness_standing_at(host: operator_host_srv3, header: "FAN9", duty: 40)) {
-    ResidenceHeaderUnattributed { header: _ } => true
+  } && match gunbc.fleet.fleet_fan_tier_policy.residence_duty_verdict(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, header: "FAN9", standing: witness_standing_at(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, header: "FAN9", duty: 40)) {
+    gunbc.fleet.fleet_fan_tier_policy.ResidenceHeaderUnattributed { header: _ } => true
     _ => false
-  } && match residence_duty_verdict(host: operator_host_3598aa, header: "FAN2", standing: witness_standing_at(host: operator_host_3598aa, header: "FAN2", duty: 40)) {
-    ResidenceAgainstGroupCeiling { group: ChassisFans, verdict: FanDutyWithinCeiling { duty: _, ceiling: c } } => percent_count(p: c) == 79
+  } && match gunbc.fleet.fleet_fan_tier_policy.residence_duty_verdict(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa, header: "FAN2", standing: witness_standing_at(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa, header: "FAN2", duty: 40)) {
+    gunbc.fleet.fleet_fan_tier_policy.ResidenceAgainstGroupCeiling { group: gunbc.fleet.fleet_fan_tier_policy.ChassisFans, verdict: product.fan_policy_standing.FanDutyWithinCeiling { duty: _, ceiling: c } } => std.measure.percent_count(p: c) == 79
     _ => false
-  } && match residence_against(group: ChassisFans, ceiling: FanGroupMembersNotRead { read_obligation: "supplied" }, standing: witness_standing_at(host: operator_host_srv3, header: "FAN3", duty: 40)) {
-    ResidenceGroupCeilingUnresolved { group: ChassisFans } => true
+  } && match gunbc.fleet.fleet_fan_tier_policy.residence_against(group: gunbc.fleet.fleet_fan_tier_policy.ChassisFans, ceiling: (gunbc.fleet.fleet_fan_tier_policy.FanGroupMembersNotRead { read_obligation: "supplied" }), standing: witness_standing_at(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, header: "FAN3", duty: 40)) {
+    gunbc.fleet.fleet_fan_tier_policy.ResidenceGroupCeilingUnresolved { group: gunbc.fleet.fleet_fan_tier_policy.ChassisFans } => true
     _ => false
-  } && match residence_duty_verdict(host: operator_host_mtcollins1, header: "FAN1", standing: witness_standing_at(host: operator_host_mtcollins1, header: "FAN1", duty: 40)) {
-    ResidenceHostExcluded { reason: _ } => true
+  } && match gunbc.fleet.fleet_fan_tier_policy.residence_duty_verdict(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df, header: "FAN1", standing: witness_standing_at(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df, header: "FAN1", duty: 40)) {
+    gunbc.fleet.fleet_fan_tier_policy.ResidenceHostExcluded { reason: _ } => true
     _ => false
   }
 }

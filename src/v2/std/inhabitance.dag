@@ -1,101 +1,41 @@
 module v2.std.inhabitance
 
-import gunbc.non_fold_residue { nfr_dissolve_owning_fold, nfr_reason_typed_census_ca5ed1724b }
-import std.types { Bool, List }
-import v2.std.diagnostic {
-  Accepted,
-  Diagnostic,
-  ExternalContractUnknown,
-  None,
-  Outcome,
-  Rejected,
-  Suggested,
-  Unavailable,
-  node_locus,
-  diagnostics_fatal_reason
-}
-import v2.std.find_witness {
-  CandidateSet,
-  PreservationPredicate,
-  UniqueOnly,
-  find_witness
-}
-import v2.std.node { positional_child_target_nodes,
-  Disj,
-  Arrow,
-  Atom,
-  Instantiation,
-  ComputationNode,
-  Conj,
-  Edge,
-  Authored,
-  Node,
-  Positional,
-  Symbol,
-  TypeNode,
-  node_is_arrow,
-  node_subtree_nodes,
-  node_synthetic,
-  NotADeclaration
-}
-import std.algebra { Cons, Empty, list_append, list_snoc_item, empty_map, list_at_optional, map_insert, map_lookup, count_roster_signature }
-import std.optional { Absent, Optional, Present, optional_present }
-import v2.std.witness { HomomorphismWitness, StructuralPropertyWitness }
-import std.nat { Succ, Zero }
 
-import v2.std.arrow_signature {
-  ArrowParameterOrderAbsent,
-  ArrowParameterOrderDeclared,
-  ArrowParameterOrderMalformed,
-  anonymous_signature_arrow,
-  arrow_declared_parameter_order
-}
-import v2.std.node_query { declared_field_from_edge }
-import v2.std.qualified_name { QualifiedName, declaration_reference_path_optional, declaration_denotation_is_optional, declaration_denotation_of_type }
-import v2.std.type_binder { edge_is_type_params }
-import v2.std.optional_layers {
-  OccupancyWrapperMalformed,
-  TypeNodeOccupancy,
-  type_node_occupancy_child,
-  type_node_occupancy_read
-}
-import std.roster_frontier { FrontierRow, PathSubject }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
 
 type FormalDeclaration
-  = DeclaredTypeVariable { binder: Symbol }
-  | DeclaredType { declared: Node }
+  = DeclaredTypeVariable { binder: v2.std.node.Symbol }
+  | DeclaredType { declared: v2.std.node.Node }
 
-fn inhabitance_formal_declaration(declared: Node, type_params: List<Symbol>) -> FormalDeclaration {
+fn inhabitance_formal_declaration(declared: v2.std.node.Node, type_params: std.types.List<v2.std.node.Symbol>) -> FormalDeclaration {
   match declared.kind {
-    TypeNode { connective: Atom { identity: id } } =>
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } } =>
       if (count(declared.children) == 0)
         && fold(type_params, init: false, f: fn(acc, p) { acc || (p == id) }) {
         DeclaredTypeVariable { binder: id }
       } else {
         DeclaredType { declared: declared }
       }
-    TypeNode { connective: Conj } => DeclaredType { declared: declared }
-    TypeNode { connective: Disj } => DeclaredType { declared: declared }
-    TypeNode { connective: Arrow } => DeclaredType { declared: declared }
-    TypeNode { connective: Instantiation } => DeclaredType { declared: declared }
-    ComputationNode { behavior: _ } => DeclaredType { declared: declared }
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } => DeclaredType { declared: declared }
+    v2.std.node.TypeNode { connective: v2.std.node.Disj } => DeclaredType { declared: declared }
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } => DeclaredType { declared: declared }
+    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => DeclaredType { declared: declared }
+    v2.std.node.ComputationNode { behavior: _ } => DeclaredType { declared: declared }
   }
 }
 
 type TypeVariableInstance {
-  binder: Symbol
-  instance: Node
+  binder: v2.std.node.Symbol
+  instance: v2.std.node.Node
 }
 
 fn type_variable_instance_lookup(
-  instances: List<TypeVariableInstance>,
-  binder: Symbol
-) -> Optional<Node> {
-  fold(instances, init: Absent, f: fn(acc, i) {
+  instances: std.types.List<TypeVariableInstance>,
+  binder: v2.std.node.Symbol
+) -> std.optional.Optional<v2.std.node.Node> {
+  fold(instances, init: std.optional.Absent, f: fn(acc, i) {
     match acc {
-      Present { value: _ } => acc
-      Absent => if i.binder == binder { optional_present(value: i.instance) } else { Absent }
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent => if i.binder == binder { std.optional.optional_present(value: i.instance) } else { std.optional.Absent }
     }
   })
 }
@@ -103,24 +43,24 @@ fn type_variable_instance_lookup(
 type DeclaredTypePosition
   = PositionDirectCallArgument
   | PositionDeclaredReturn
-  | PositionRecordField { record: Node }
-  | PositionLetAnnotation { bound: Node }
-  | PositionBinderDefault { default: Node }
-  | PositionMatchCoverage { match_node: Node, scrutinee: Node }
+  | PositionRecordField { record: v2.std.node.Node }
+  | PositionLetAnnotation { bound: v2.std.node.Node }
+  | PositionBinderDefault { default: v2.std.node.Node }
+  | PositionMatchCoverage { match_node: v2.std.node.Node, scrutinee: v2.std.node.Node }
 
 type DeclaredTypeObligation {
   position: DeclaredTypePosition
-  parameter_identity: Symbol
-  declared: Node
-  produced: Node
-  produced_declared_carrier: Optional<Node>
-  application: Node
-  type_variables: List<Symbol>
+  parameter_identity: v2.std.node.Symbol
+  declared: v2.std.node.Node
+  produced: v2.std.node.Node
+  produced_declared_carrier: std.optional.Optional<v2.std.node.Node>
+  application: v2.std.node.Node
+  type_variables: std.types.List<v2.std.node.Symbol>
 }
 
 type InhabitanceFormal {
-  parameter_identity: Symbol
-  declared: Node
+  parameter_identity: v2.std.node.Symbol
+  declared: v2.std.node.Node
 }
 
 type InhabitanceUndecidableReason
@@ -130,8 +70,8 @@ type InhabitanceUndecidableReason
   | UndecidableWherePredicateSubjectUnmodelled
 
 type InhabitanceVerdict
-  = Inhabits { homomorphism: HomomorphismWitness }
-  | InhabitanceRefused { find_witness_reason: Symbol }
+  = Inhabits { homomorphism: v2.std.witness.HomomorphismWitness }
+  | InhabitanceRefused { find_witness_reason: v2.std.node.Symbol }
   | InhabitanceUndecidable { reason: InhabitanceUndecidableReason }
 
 fn position_direct_call_argument() -> DeclaredTypePosition {
@@ -142,31 +82,31 @@ fn position_declared_return() -> DeclaredTypePosition {
   PositionDeclaredReturn
 }
 
-fn position_record_field(record: Node) -> DeclaredTypePosition {
+fn position_record_field(record: v2.std.node.Node) -> DeclaredTypePosition {
   PositionRecordField { record: record }
 }
 
-fn position_match_coverage(match_node: Node, scrutinee: Node) -> DeclaredTypePosition {
+fn position_match_coverage(match_node: v2.std.node.Node, scrutinee: v2.std.node.Node) -> DeclaredTypePosition {
   PositionMatchCoverage { match_node: match_node, scrutinee: scrutinee }
 }
 
-fn position_let_annotation(bound: Node) -> DeclaredTypePosition {
+fn position_let_annotation(bound: v2.std.node.Node) -> DeclaredTypePosition {
   PositionLetAnnotation { bound: bound }
 }
 
-fn position_binder_default(default: Node) -> DeclaredTypePosition {
+fn position_binder_default(default: v2.std.node.Node) -> DeclaredTypePosition {
   PositionBinderDefault { default: default }
 }
 
-fn inhabitance_no_candidate_binder_default_reason() -> Symbol {
+fn inhabitance_no_candidate_binder_default_reason() -> v2.std.node.Symbol {
   ^infer_reason_default_does_not_inhabit_binder_type
 }
 
-fn inhabitance_no_candidate_match_coverage_reason() -> Symbol {
+fn inhabitance_no_candidate_match_coverage_reason() -> v2.std.node.Symbol {
   ^infer_reason_match_arms_do_not_cover_scrutinee
 }
 
-fn inhabitance_position_symbol(position: DeclaredTypePosition) -> Symbol {
+fn inhabitance_position_symbol(position: DeclaredTypePosition) -> v2.std.node.Symbol {
   match position {
     PositionDirectCallArgument => ^position_direct_call_argument
     PositionDeclaredReturn => ^position_declared_return
@@ -177,94 +117,94 @@ fn inhabitance_position_symbol(position: DeclaredTypePosition) -> Symbol {
   }
 }
 
-fn inhabitance_declared_singleton(declared: Node) -> CandidateSet {
-  CandidateSet {
+fn inhabitance_declared_singleton(declared: v2.std.node.Node) -> v2.std.find_witness.CandidateSet {
+  v2.std.find_witness.CandidateSet {
     candidates: [declared],
-    closedness: StructuralPropertyWitness {
+    closedness: v2.std.witness.StructuralPropertyWitness {
       property: ^inhabitance_declared_singleton_closed,
       evidence: declared
     }
   }
 }
 
-fn inhabitance_node_mentions_type_variable(n: Node, type_variables: List<Symbol>) -> Bool {
-  fold(node_subtree_nodes(root: n), init: false, f: fn(acc, m) {
+fn inhabitance_node_mentions_type_variable(n: v2.std.node.Node, type_variables: std.types.List<v2.std.node.Symbol>) -> Bool {
+  fold(v2.std.node.node_subtree_nodes(root: n), init: false, f: fn(acc, m) {
     acc || (match m.kind {
-      TypeNode { connective: Atom { identity: id } } =>
+      v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } } =>
         fold(type_variables, init: false, f: fn(found, v) { found || (v == id) })
-      TypeNode { connective: _ } => false
-      ComputationNode { behavior: _ } => false
+      v2.std.node.TypeNode { connective: _ } => false
+      v2.std.node.ComputationNode { behavior: _ } => false
     })
   })
 }
 
 fn inhabitance_node_undecidable_reason(
-  n: Node,
-  type_variables: List<Symbol>
-) -> Optional<InhabitanceUndecidableReason> {
+  n: v2.std.node.Node,
+  type_variables: std.types.List<v2.std.node.Symbol>
+) -> std.optional.Optional<InhabitanceUndecidableReason> {
   if inhabitance_node_mentions_type_variable(n: n, type_variables: type_variables) {
-    optional_present(value: UndecidableGenericFormal)
+    std.optional.optional_present(value: UndecidableGenericFormal)
   } else {
-    Absent
+    std.optional.Absent
   }
 }
 
 fn inhabitance_pair_undecidable_reason_declared_then_produced(
-  declared: Node,
-  produced: Node,
-  type_variables: List<Symbol>
-) -> Optional<InhabitanceUndecidableReason> {
+  declared: v2.std.node.Node,
+  produced: v2.std.node.Node,
+  type_variables: std.types.List<v2.std.node.Symbol>
+) -> std.optional.Optional<InhabitanceUndecidableReason> {
   match inhabitance_node_undecidable_reason(n: declared, type_variables: type_variables) {
-    Present { value: reason } => optional_present(value: reason)
-    Absent => inhabitance_node_undecidable_reason(n: produced, type_variables: type_variables)
+    std.optional.Present { value: reason } => std.optional.optional_present(value: reason)
+    std.optional.Absent => inhabitance_node_undecidable_reason(n: produced, type_variables: type_variables)
   }
 }
 
-fn inhabitance_declaration_head(t: Node) -> Optional<QualifiedName> {
-  match declaration_denotation_of_type(t: t) {
-    Absent => Absent
-    Present { value: denotation } => Present { value: denotation.declaration }
+fn inhabitance_declaration_head(t: v2.std.node.Node) -> std.optional.Optional<v2.std.qualified_name.QualifiedName> {
+  match v2.std.qualified_name.declaration_denotation_of_type(t: t) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: denotation } => std.optional.Present { value: denotation.declaration }
   }
 }
 
-fn inhabitance_declaration_heads_differ(declared: Node, produced: Node) -> Bool {
+fn inhabitance_declaration_heads_differ(declared: v2.std.node.Node, produced: v2.std.node.Node) -> Bool {
   match inhabitance_declaration_head(t: declared) {
-    Absent => false
-    Present { value: d } =>
+    std.optional.Absent => false
+    std.optional.Present { value: d } =>
       match inhabitance_declaration_head(t: produced) {
-        Absent => false
-        Present { value: p } => !(d == p)
+        std.optional.Absent => false
+        std.optional.Present { value: p } => !(d == p)
       }
   }
 }
 
-fn inhabitance_concrete_pair_disagrees(declared: Node, produced: Node) -> Bool {
-  match find_witness(
+fn inhabitance_concrete_pair_disagrees(declared: v2.std.node.Node, produced: v2.std.node.Node) -> Bool {
+  match v2.std.find_witness.find_witness(
     source_facts: produced,
     candidates: inhabitance_declared_singleton(declared: declared),
-    predicate: PreservationPredicate {
+    predicate: (v2.std.find_witness.PreservationPredicate {
       algebra: produced,
       preservation_rule: ^preservation_rule_exact_structural_equality_zip_fold
-    },
-    multiplicity_policy: UniqueOnly
+    }),
+    multiplicity_policy: v2.std.find_witness.UniqueOnly
   ) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: _ } => true
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => true
   }
 }
 
-fn inhabitance_positions_disagree(declared: Node, produced: Node, type_variables: List<Symbol>) -> Bool {
+fn inhabitance_positions_disagree(declared: v2.std.node.Node, produced: v2.std.node.Node, type_variables: std.types.List<v2.std.node.Symbol>) -> Bool {
   if inhabitance_node_mentions_type_variable(n: declared, type_variables: type_variables)
     || inhabitance_node_mentions_type_variable(n: produced, type_variables: type_variables) {
     if inhabitance_declaration_heads_differ(declared: declared, produced: produced) {
       true
     } else {
-      match declaration_denotation_of_type(t: declared) {
-        Absent => false
-        Present { value: dd } =>
-          match declaration_denotation_of_type(t: produced) {
-            Absent => false
-            Present { value: pd } =>
+      match v2.std.qualified_name.declaration_denotation_of_type(t: declared) {
+        std.optional.Absent => false
+        std.optional.Present { value: dd } =>
+          match v2.std.qualified_name.declaration_denotation_of_type(t: produced) {
+            std.optional.Absent => false
+            std.optional.Present { value: pd } =>
               inhabitance_argument_lists_disagree(declared: dd.type_arguments, produced: pd.type_arguments, type_variables: type_variables)
           }
       }
@@ -274,13 +214,13 @@ fn inhabitance_positions_disagree(declared: Node, produced: Node, type_variables
   }
 }
 
-fn inhabitance_argument_lists_disagree(declared: List<Node>, produced: List<Node>, type_variables: List<Symbol>) -> Bool {
+fn inhabitance_argument_lists_disagree(declared: std.types.List<v2.std.node.Node>, produced: std.types.List<v2.std.node.Node>, type_variables: std.types.List<v2.std.node.Symbol>) -> Bool {
   match declared {
-    Empty => false
-    Cons { head: d, tail: dt } =>
+    std.algebra.Empty => false
+    std.algebra.Cons { head: d, tail: dt } =>
       match produced {
-        Empty => false
-        Cons { head: p, tail: pt } =>
+        std.algebra.Empty => false
+        std.algebra.Cons { head: p, tail: pt } =>
           inhabitance_positions_disagree(declared: d, produced: p, type_variables: type_variables)
             || inhabitance_argument_lists_disagree(declared: dt, produced: pt, type_variables: type_variables)
       }
@@ -288,45 +228,45 @@ fn inhabitance_argument_lists_disagree(declared: List<Node>, produced: List<Node
 }
 
 fn inhabitance_pair_undecidable_reason(
-  declared: Node,
-  produced: Node,
-  type_variables: List<Symbol>
-) -> Optional<InhabitanceUndecidableReason> {
+  declared: v2.std.node.Node,
+  produced: v2.std.node.Node,
+  type_variables: std.types.List<v2.std.node.Symbol>
+) -> std.optional.Optional<InhabitanceUndecidableReason> {
   if inhabitance_declaration_heads_differ(declared: declared, produced: produced)
     || inhabitance_positions_disagree(declared: declared, produced: produced, type_variables: type_variables) {
-    Absent
+    std.optional.Absent
   } else {
     inhabitance_pair_undecidable_reason_declared_then_produced(declared: declared, produced: produced, type_variables: type_variables)
   }
 }
 
 fn inhabitance_optional_produced_at_required_declared(
-  declared: Node,
-  produced: Node,
-  type_variables: List<Symbol>
+  declared: v2.std.node.Node,
+  produced: v2.std.node.Node,
+  type_variables: std.types.List<v2.std.node.Symbol>
 ) -> Bool {
-  match declaration_denotation_of_type(t: produced) {
-    Present { value: denotation } =>
-      declaration_denotation_is_optional(denotation: denotation)
+  match v2.std.qualified_name.declaration_denotation_of_type(t: produced) {
+    std.optional.Present { value: denotation } =>
+      v2.std.qualified_name.declaration_denotation_is_optional(denotation: denotation)
         && (match declared.kind {
-          TypeNode { connective: Atom { identity: _ } } =>
+          v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } =>
             (count(declared.children) == 0)
               && !inhabitance_node_mentions_type_variable(n: declared, type_variables: type_variables)
           _ => false
         })
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
-fn inhabitance_optional_at_required_reason() -> Symbol {
+fn inhabitance_optional_at_required_reason() -> v2.std.node.Symbol {
   ^inhabitance_optional_produced_at_required_declared
 }
 
-fn inhabitance_optional_layer_depth_mismatch_reason() -> Symbol {
+fn inhabitance_optional_layer_depth_mismatch_reason() -> v2.std.node.Symbol {
   ^inhabitance_optional_layer_depth_mismatch
 }
 
-fn inhabitance_optional_layer_wrapper_malformed_reason() -> Symbol {
+fn inhabitance_optional_layer_wrapper_malformed_reason() -> v2.std.node.Symbol {
   ^inhabitance_optional_layer_wrapper_malformed
 }
 
@@ -335,19 +275,19 @@ type OptionalLayerInhabitanceVerdict
   | OptionalLayerDepthMismatch
   | OptionalLayerWrapperMalformed
 
-fn inhabitance_optional_layer_judgement(declared: Node, produced: Node) -> OptionalLayerInhabitanceVerdict {
-  match type_node_occupancy_read(n: declared) {
-    OccupancyWrapperMalformed { wrapper: _ } => OptionalLayerWrapperMalformed
-    TypeNodeOccupancy { depth: dc, base: _ } =>
-      match type_node_occupancy_read(n: produced) {
-        OccupancyWrapperMalformed { wrapper: _ } => OptionalLayerWrapperMalformed
-        TypeNodeOccupancy { depth: pc, base: _ } =>
+fn inhabitance_optional_layer_judgement(declared: v2.std.node.Node, produced: v2.std.node.Node) -> OptionalLayerInhabitanceVerdict {
+  match v2.std.optional_layers.type_node_occupancy_read(n: declared) {
+    v2.std.optional_layers.OccupancyWrapperMalformed { wrapper: _ } => OptionalLayerWrapperMalformed
+    v2.std.optional_layers.TypeNodeOccupancy { depth: dc, base: _ } =>
+      match v2.std.optional_layers.type_node_occupancy_read(n: produced) {
+        v2.std.optional_layers.OccupancyWrapperMalformed { wrapper: _ } => OptionalLayerWrapperMalformed
+        v2.std.optional_layers.TypeNodeOccupancy { depth: pc, base: _ } =>
           match dc {
-            Zero => OptionalLayerInhabitanceHolds
-            Succ { prev: _ } =>
+            std.nat.Zero => OptionalLayerInhabitanceHolds
+            std.nat.Succ { prev: _ } =>
               match pc {
-                Zero => OptionalLayerInhabitanceHolds
-                Succ { prev: _ } =>
+                std.nat.Zero => OptionalLayerInhabitanceHolds
+                std.nat.Succ { prev: _ } =>
                   if dc == pc {
                     OptionalLayerInhabitanceHolds
                   } else {
@@ -378,24 +318,24 @@ fn declared_type_inhabitance(obligation: DeclaredTypeObligation) -> InhabitanceV
 }
 
 type ArrowSignatureRead
-  = ArrowSignatureTypes { domain_types: List<Node>, codomain: Node }
+  = ArrowSignatureTypes { domain_types: std.types.List<v2.std.node.Node>, codomain: v2.std.node.Node }
   | ArrowSignatureUnreadable
 
-fn inhabitance_arrow_signature_read(arrow: Node) -> ArrowSignatureRead {
-  if fold(arrow.children, init: false, f: fn(acc, e) { acc || edge_is_type_params(e: e) }) {
+fn inhabitance_arrow_signature_read(arrow: v2.std.node.Node) -> ArrowSignatureRead {
+  if fold(arrow.children, init: false, f: fn(acc, e) { acc || v2.std.type_binder.edge_is_type_params(e: e) }) {
     ArrowSignatureUnreadable
   } else {
-    match arrow_declared_parameter_order(arrow: arrow) {
-      ArrowParameterOrderAbsent => ArrowSignatureUnreadable
-      ArrowParameterOrderMalformed => ArrowSignatureUnreadable
-      ArrowParameterOrderDeclared { labels: labels } =>
-        let positional = positional_child_target_nodes(node: arrow)
-        match list_at_optional(xs: positional, index: 0) {
-          Absent => ArrowSignatureUnreadable
-          Present { value: domain } =>
-            match list_at_optional(xs: positional, index: 1) {
-              Absent => ArrowSignatureUnreadable
-              Present { value: codomain } =>
+    match v2.std.arrow_signature.arrow_declared_parameter_order(arrow: arrow) {
+      v2.std.arrow_signature.ArrowParameterOrderAbsent => ArrowSignatureUnreadable
+      v2.std.arrow_signature.ArrowParameterOrderMalformed => ArrowSignatureUnreadable
+      v2.std.arrow_signature.ArrowParameterOrderDeclared { labels: labels } =>
+        let positional = v2.std.node.positional_child_target_nodes(node: arrow)
+        match std.algebra.list_at_optional(xs: positional, index: 0) {
+          std.optional.Absent => ArrowSignatureUnreadable
+          std.optional.Present { value: domain } =>
+            match std.algebra.list_at_optional(xs: positional, index: 1) {
+              std.optional.Absent => ArrowSignatureUnreadable
+              std.optional.Present { value: codomain } =>
                 inhabitance_arrow_signature_types(domain: domain, codomain: codomain, labels: labels)
             }
         }
@@ -403,26 +343,26 @@ fn inhabitance_arrow_signature_read(arrow: Node) -> ArrowSignatureRead {
   }
 }
 
-fn inhabitance_arrow_signature_types(domain: Node, codomain: Node, labels: List<Symbol>) -> ArrowSignatureRead {
-  let types_by_label = fold(domain.children, init: empty_map(), f: fn(acc, e) {
-    match declared_field_from_edge(e: e) {
-      Present { value: binder } => map_insert(m: acc, key: binder.name, value: binder.type_node)
-      Absent => acc
+fn inhabitance_arrow_signature_types(domain: v2.std.node.Node, codomain: v2.std.node.Node, labels: std.types.List<v2.std.node.Symbol>) -> ArrowSignatureRead {
+  let types_by_label = fold(domain.children, init: std.algebra.empty_map(), f: fn(acc, e) {
+    match v2.std.node_query.declared_field_from_edge(e: e) {
+      std.optional.Present { value: binder } => std.algebra.map_insert(m: acc, key: binder.name, value: binder.type_node)
+      std.optional.Absent => acc
     }
   })
-  let ordered = fold(labels, init: Present { value: Empty }, f: fn(acc, l) {
+  let ordered = fold(labels, init: std.optional.Present { value: std.algebra.Empty }, f: fn(acc, l) {
     match acc {
-      Absent => Absent
-      Present { value: types } =>
-        match map_lookup(m: types_by_label, key: l) {
-          Present { value: t } => Present { value: list_snoc_item(xs: types, item: t) }
-          Absent => Absent
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: types } =>
+        match std.algebra.map_lookup(m: types_by_label, key: l) {
+          std.optional.Present { value: t } => std.optional.Present { value: std.algebra.list_snoc_item(xs: types, item: t) }
+          std.optional.Absent => std.optional.Absent
         }
     }
   })
   match ordered {
-    Absent => ArrowSignatureUnreadable
-    Present { value: types } =>
+    std.optional.Absent => ArrowSignatureUnreadable
+    std.optional.Present { value: types } =>
       if inhabitance_signature_holds_arrow(domain_types: types, codomain: codomain) {
         ArrowSignatureUnreadable
       } else {
@@ -431,14 +371,14 @@ fn inhabitance_arrow_signature_types(domain: Node, codomain: Node, labels: List<
   }
 }
 
-fn inhabitance_signature_holds_arrow(domain_types: List<Node>, codomain: Node) -> Bool {
-  fold(node_subtree_nodes(root: codomain), init: false, f: fn(acc, m) { acc || node_is_arrow(n: m) })
+fn inhabitance_signature_holds_arrow(domain_types: std.types.List<v2.std.node.Node>, codomain: v2.std.node.Node) -> Bool {
+  fold(v2.std.node.node_subtree_nodes(root: codomain), init: false, f: fn(acc, m) { acc || v2.std.node.node_is_arrow(n: m) })
     || fold(domain_types, init: false, f: fn(acc, t) {
-      acc || fold(node_subtree_nodes(root: t), init: false, f: fn(a, m) { a || node_is_arrow(n: m) })
+      acc || fold(v2.std.node.node_subtree_nodes(root: t), init: false, f: fn(a, m) { a || v2.std.node.node_is_arrow(n: m) })
     })
 }
 
-fn inhabitance_with_payloads(obligation: DeclaredTypeObligation, declared: Node, produced: Node, carrier: Optional<Node>) -> DeclaredTypeObligation {
+fn inhabitance_with_payloads(obligation: DeclaredTypeObligation, declared: v2.std.node.Node, produced: v2.std.node.Node, carrier: std.optional.Optional<v2.std.node.Node>) -> DeclaredTypeObligation {
   DeclaredTypeObligation {
     position: obligation.position,
     parameter_identity: obligation.parameter_identity,
@@ -451,27 +391,27 @@ fn inhabitance_with_payloads(obligation: DeclaredTypeObligation, declared: Node,
 }
 
 fn declared_type_inhabitance_optional(obligation: DeclaredTypeObligation) -> InhabitanceVerdict {
-  match type_node_occupancy_child(n: obligation.declared) {
-    Absent => declared_type_inhabitance_structural(obligation: obligation)
-    Present { value: declared_payload } =>
-      match type_node_occupancy_child(n: obligation.produced) {
-        Present { value: produced_payload } =>
-          match type_node_occupancy_child(n: declared_payload) {
-            Present { value: _ } =>
-              match type_node_occupancy_child(n: produced_payload) {
-                Absent => InhabitanceRefused { find_witness_reason: inhabitance_optional_layer_depth_mismatch_reason() }
-                Present { value: _ } =>
-                  declared_type_inhabitance(obligation: inhabitance_with_payloads(obligation: obligation, declared: declared_payload, produced: produced_payload, carrier: Absent))
+  match v2.std.optional_layers.type_node_occupancy_child(n: obligation.declared) {
+    std.optional.Absent => declared_type_inhabitance_structural(obligation: obligation)
+    std.optional.Present { value: declared_payload } =>
+      match v2.std.optional_layers.type_node_occupancy_child(n: obligation.produced) {
+        std.optional.Present { value: produced_payload } =>
+          match v2.std.optional_layers.type_node_occupancy_child(n: declared_payload) {
+            std.optional.Present { value: _ } =>
+              match v2.std.optional_layers.type_node_occupancy_child(n: produced_payload) {
+                std.optional.Absent => InhabitanceRefused { find_witness_reason: inhabitance_optional_layer_depth_mismatch_reason() }
+                std.optional.Present { value: _ } =>
+                  declared_type_inhabitance(obligation: inhabitance_with_payloads(obligation: obligation, declared: declared_payload, produced: produced_payload, carrier: std.optional.Absent))
               }
-            Absent =>
-              declared_type_inhabitance(obligation: inhabitance_with_payloads(obligation: obligation, declared: declared_payload, produced: produced_payload, carrier: Absent))
+            std.optional.Absent =>
+              declared_type_inhabitance(obligation: inhabitance_with_payloads(obligation: obligation, declared: declared_payload, produced: produced_payload, carrier: std.optional.Absent))
           }
-        Absent => declared_type_inhabitance_structural(obligation: obligation)
+        std.optional.Absent => declared_type_inhabitance_structural(obligation: obligation)
       }
   }
 }
 
-fn inhabitance_judged_type_variables(obligation: DeclaredTypeObligation) -> List<Symbol> {
+fn inhabitance_judged_type_variables(obligation: DeclaredTypeObligation) -> std.types.List<v2.std.node.Symbol> {
   match obligation.position {
     PositionDirectCallArgument => obligation.type_variables
     PositionDeclaredReturn => inhabitance_rigid_type_variables(obligation: obligation)
@@ -482,7 +422,7 @@ fn inhabitance_judged_type_variables(obligation: DeclaredTypeObligation) -> List
   }
 }
 
-fn inhabitance_rigid_type_variables(obligation: DeclaredTypeObligation) -> List<Symbol> {
+fn inhabitance_rigid_type_variables(obligation: DeclaredTypeObligation) -> std.types.List<v2.std.node.Symbol> {
   if inhabitance_node_mentions_type_variable(n: obligation.declared, type_variables: obligation.type_variables) {
     obligation.type_variables
   } else {
@@ -496,9 +436,9 @@ fn declared_type_inhabitance_structural(obligation: DeclaredTypeObligation) -> I
     produced: obligation.produced,
     type_variables: inhabitance_judged_type_variables(obligation: obligation)
   ) {
-    Present { value: reason } => InhabitanceUndecidable { reason: reason }
-    Absent =>
-      if node_is_arrow(n: obligation.declared) && node_is_arrow(n: obligation.produced) {
+    std.optional.Present { value: reason } => InhabitanceUndecidable { reason: reason }
+    std.optional.Absent =>
+      if v2.std.node.node_is_arrow(n: obligation.declared) && v2.std.node.node_is_arrow(n: obligation.produced) {
         declared_type_inhabitance_arrow(obligation: obligation)
       } else {
         declared_type_inhabitance_exact(obligation: obligation)
@@ -516,8 +456,8 @@ fn declared_type_inhabitance_arrow(obligation: DeclaredTypeObligation) -> Inhabi
           declared_type_inhabitance_exact(obligation: DeclaredTypeObligation {
             position: obligation.position,
             parameter_identity: obligation.parameter_identity,
-            declared: anonymous_signature_arrow(domain_types: dd, codomain: dc, source: obligation.declared),
-            produced: anonymous_signature_arrow(domain_types: pd, codomain: pc, source: obligation.produced),
+            declared: v2.std.arrow_signature.anonymous_signature_arrow(domain_types: dd, codomain: dc, source: obligation.declared),
+            produced: v2.std.arrow_signature.anonymous_signature_arrow(domain_types: pd, codomain: pc, source: obligation.produced),
             produced_declared_carrier: obligation.produced_declared_carrier,
             application: obligation.application,
             type_variables: obligation.type_variables
@@ -532,28 +472,28 @@ fn declared_type_inhabitance_exact(obligation: DeclaredTypeObligation) -> Inhabi
     produced: obligation.produced,
     type_variables: inhabitance_judged_type_variables(obligation: obligation)
   ) {
-    Present { value: reason } => InhabitanceUndecidable { reason: reason }
-    Absent =>
-      match find_witness(
+    std.optional.Present { value: reason } => InhabitanceUndecidable { reason: reason }
+    std.optional.Absent =>
+      match v2.std.find_witness.find_witness(
         source_facts: obligation.produced,
         candidates: inhabitance_declared_singleton(declared: obligation.declared),
-        predicate: PreservationPredicate {
+        predicate: (v2.std.find_witness.PreservationPredicate {
           algebra: obligation.produced,
           preservation_rule: ^preservation_rule_exact_structural_equality_zip_fold
-        },
-        multiplicity_policy: UniqueOnly
+        }),
+        multiplicity_policy: v2.std.find_witness.UniqueOnly
       ) {
-        Accepted { value: fw, diagnostics: _ } =>
+        v2.std.diagnostic.Accepted { value: fw, diagnostics: _ } =>
           Inhabits {
-            homomorphism: HomomorphismWitness {
+            homomorphism: v2.std.witness.HomomorphismWitness {
               rule: ^homomorphism_rule_exact_structural_equality,
               evidence: fw.witness.evidence
             }
           }
-        Rejected { diagnostics: r } =>
+        v2.std.diagnostic.Rejected { diagnostics: r } =>
           declared_type_inhabitance_declared_carrier(
             obligation: obligation,
-            exact_refusal: InhabitanceRefused { find_witness_reason: diagnostics_fatal_reason(d: r) }
+            exact_refusal: InhabitanceRefused { find_witness_reason: v2.std.diagnostic.diagnostics_fatal_reason(d: r) }
           )
       }
   }
@@ -564,57 +504,57 @@ fn declared_type_inhabitance_declared_carrier(
   exact_refusal: InhabitanceVerdict
 ) -> InhabitanceVerdict {
   match obligation.produced_declared_carrier {
-    Absent => exact_refusal
-    Present { value: carrier } =>
-      match find_witness(
+    std.optional.Absent => exact_refusal
+    std.optional.Present { value: carrier } =>
+      match v2.std.find_witness.find_witness(
         source_facts: carrier,
         candidates: inhabitance_declared_singleton(declared: obligation.declared),
-        predicate: PreservationPredicate {
+        predicate: (v2.std.find_witness.PreservationPredicate {
           algebra: carrier,
           preservation_rule: ^preservation_rule_exact_structural_equality_zip_fold
-        },
-        multiplicity_policy: UniqueOnly
+        }),
+        multiplicity_policy: v2.std.find_witness.UniqueOnly
       ) {
-        Accepted { value: fw, diagnostics: _ } =>
+        v2.std.diagnostic.Accepted { value: fw, diagnostics: _ } =>
           Inhabits {
-            homomorphism: HomomorphismWitness {
+            homomorphism: v2.std.witness.HomomorphismWitness {
               rule: ^homomorphism_rule_refinement_declared_carrier,
               evidence: fw.witness.evidence
             }
           }
-        Rejected { diagnostics: _ } => exact_refusal
+        v2.std.diagnostic.Rejected { diagnostics: _ } => exact_refusal
       }
   }
 }
 
-fn inhabitance_no_candidate_application_reason() -> Symbol {
+fn inhabitance_no_candidate_application_reason() -> v2.std.node.Symbol {
   ^application_argument_does_not_inhabit
 }
 
-fn inhabitance_no_candidate_return_reason() -> Symbol {
+fn inhabitance_no_candidate_return_reason() -> v2.std.node.Symbol {
   ^arrow_body_does_not_inhabit_declared_return
 }
 
-fn inhabitance_no_candidate_record_field_reason() -> Symbol {
+fn inhabitance_no_candidate_record_field_reason() -> v2.std.node.Symbol {
   ^record_field_value_does_not_inhabit
 }
 
-fn inhabitance_no_candidate_let_annotation_reason() -> Symbol {
+fn inhabitance_no_candidate_let_annotation_reason() -> v2.std.node.Symbol {
   ^infer_reason_bound_value_does_not_inhabit_annotation
 }
 
-fn inhabitance_position_context_edges(position: DeclaredTypePosition) -> List<Edge> {
+fn inhabitance_position_context_edges(position: DeclaredTypePosition) -> std.types.List<v2.std.node.Edge> {
   match position {
     PositionDirectCallArgument => []
     PositionDeclaredReturn => []
-    PositionRecordField { record: record } => [Edge { label: Authored { name: ^inhabitance_record }, target: record, declaration: NotADeclaration }]
-    PositionLetAnnotation { bound: bound } => [Edge { label: Authored { name: ^inhabitance_bound_value }, target: bound, declaration: NotADeclaration }]
-    PositionBinderDefault { default: default } => [Edge { label: Authored { name: ^inhabitance_default_value }, target: default, declaration: NotADeclaration }]
-    PositionMatchCoverage { match_node: _, scrutinee: scrutinee } => [Edge { label: Authored { name: ^inhabitance_scrutinee }, target: scrutinee, declaration: NotADeclaration }]
+    PositionRecordField { record: record } => [v2.std.node.Edge { label: v2.std.node.Authored { name: ^inhabitance_record }, target: record, declaration: v2.std.node.NotADeclaration }]
+    PositionLetAnnotation { bound: bound } => [v2.std.node.Edge { label: v2.std.node.Authored { name: ^inhabitance_bound_value }, target: bound, declaration: v2.std.node.NotADeclaration }]
+    PositionBinderDefault { default: default } => [v2.std.node.Edge { label: v2.std.node.Authored { name: ^inhabitance_default_value }, target: default, declaration: v2.std.node.NotADeclaration }]
+    PositionMatchCoverage { match_node: _, scrutinee: scrutinee } => [v2.std.node.Edge { label: v2.std.node.Authored { name: ^inhabitance_scrutinee }, target: scrutinee, declaration: v2.std.node.NotADeclaration }]
   }
 }
 
-fn inhabitance_no_candidate_reason(position: DeclaredTypePosition) -> Symbol {
+fn inhabitance_no_candidate_reason(position: DeclaredTypePosition) -> v2.std.node.Symbol {
   match position {
     PositionDirectCallArgument => inhabitance_no_candidate_application_reason()
     PositionDeclaredReturn => inhabitance_no_candidate_return_reason()
@@ -627,8 +567,8 @@ fn inhabitance_no_candidate_reason(position: DeclaredTypePosition) -> Symbol {
 
 fn inhabitance_application_refusal_reason(
   position: DeclaredTypePosition,
-  find_witness_reason: Symbol
-) -> Symbol {
+  find_witness_reason: v2.std.node.Symbol
+) -> v2.std.node.Symbol {
   if find_witness_reason == ^find_witness_reason_no_candidate {
     inhabitance_no_candidate_reason(position: position)
   } else {
@@ -650,7 +590,7 @@ fn undecidable_where_predicate_subject_unmodelled() -> InhabitanceUndecidableRea
 
 fn inhabitance_undecidable_reason_symbol(
   reason: InhabitanceUndecidableReason
-) -> Symbol {
+) -> v2.std.node.Symbol {
   match reason {
     UndecidableGenericFormal => ^inhabitance_undecidable_generic_formal
     UndecidableFormalUnresolved => ^inhabitance_undecidable_formal_unresolved
@@ -660,25 +600,25 @@ fn inhabitance_undecidable_reason_symbol(
 }
 
 fn inhabitance_undecidable_diagnostic(
-  application: Node,
+  application: v2.std.node.Node,
   reason: InhabitanceUndecidableReason
-) -> Diagnostic {
-  Diagnostic {
+) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: inhabitance_undecidable_reason_symbol(reason: reason),
-    at: node_locus(node: application),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.node_locus(node: application),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 
-fn application_positional_surplus_reason() -> Symbol {
+fn application_positional_surplus_reason() -> v2.std.node.Symbol {
   ^application_positional_surplus
 }
 
-fn application_positional_deficit_reason() -> Symbol {
+fn application_positional_deficit_reason() -> v2.std.node.Symbol {
   ^application_positional_deficit
 }
 
-fn application_positional_arity_reason(formal_count: Int, argument_count: Int) -> Symbol {
+fn application_positional_arity_reason(formal_count: Int, argument_count: Int) -> v2.std.node.Symbol {
   if argument_count > formal_count {
     application_positional_surplus_reason()
   } else {
@@ -686,70 +626,70 @@ fn application_positional_arity_reason(formal_count: Int, argument_count: Int) -
   }
 }
 
-fn application_parameter_order_absent_reason() -> Symbol {
+fn application_parameter_order_absent_reason() -> v2.std.node.Symbol {
   ^application_parameter_order_absent
 }
 
-fn application_parameter_order_malformed_reason() -> Symbol {
+fn application_parameter_order_malformed_reason() -> v2.std.node.Symbol {
   ^application_parameter_order_malformed
 }
 
-fn application_parameter_order_diagnostic(application: Node, reason: Symbol) -> Diagnostic {
-  Diagnostic {
+fn application_parameter_order_diagnostic(application: v2.std.node.Node, reason: v2.std.node.Symbol) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: reason,
-    at: node_locus(node: application),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.node_locus(node: application),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 
 fn application_positional_arity_mismatch_diagnostic(
-  application: Node,
+  application: v2.std.node.Node,
   formal_count: Int,
   argument_count: Int
-) -> Diagnostic {
-  Diagnostic {
+) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: application_positional_arity_reason(
       formal_count: formal_count,
       argument_count: argument_count
     ),
-    at: node_locus(node: application),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.node_locus(node: application),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 
 fn application_argument_does_not_inhabit_diagnostic(
   obligation: DeclaredTypeObligation,
-  find_witness_reason: Symbol
-) -> Diagnostic {
-  Diagnostic {
+  find_witness_reason: v2.std.node.Symbol
+) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: inhabitance_application_refusal_reason(
       position: obligation.position,
       find_witness_reason: find_witness_reason
     ),
-    at: node_locus(node: obligation.application),
-    correction: Suggested {
-      node: Node {
-        kind: TypeNode { connective: Conj },
-        children: list_append(left: [
-          Edge {
-            label: Authored { name: inhabitance_position_symbol(position: obligation.position) },
+    at: v2.std.diagnostic.node_locus(node: obligation.application),
+    correction: v2.std.diagnostic.Suggested {
+      node: v2.std.node.Node {
+        kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+        children: std.algebra.list_append(left: [
+          v2.std.node.Edge {
+            label: v2.std.node.Authored { name: inhabitance_position_symbol(position: obligation.position) },
             target: obligation.application,
-            declaration: NotADeclaration
+            declaration: v2.std.node.NotADeclaration
           },
-          Edge {
-            label: Authored { name: obligation.parameter_identity },
+          v2.std.node.Edge {
+            label: v2.std.node.Authored { name: obligation.parameter_identity },
             target: obligation.declared,
-            declaration: NotADeclaration
+            declaration: v2.std.node.NotADeclaration
           },
-          Edge {
-            label: Authored { name: ^inhabitance_produced_type },
+          v2.std.node.Edge {
+            label: v2.std.node.Authored { name: ^inhabitance_produced_type },
             target: obligation.produced,
-            declaration: NotADeclaration
+            declaration: v2.std.node.NotADeclaration
           },
-          Edge {
-            label: Authored { name: find_witness_reason },
+          v2.std.node.Edge {
+            label: v2.std.node.Authored { name: find_witness_reason },
             target: obligation.produced,
-            declaration: NotADeclaration
+            declaration: v2.std.node.NotADeclaration
           }
         ], right: inhabitance_position_context_edges(position: obligation.position)),
         occurrence_id: obligation.application.occurrence_id
@@ -758,7 +698,7 @@ fn application_argument_does_not_inhabit_diagnostic(
   }
 }
 
-data non_fold_residue_frontier: List<FrontierRow> = [
-  FrontierRow { subject: PathSubject { path: "inhabitance_node_undecidable_reason" }, reason: nfr_reason_typed_census_ca5ed1724b, dissolution: nfr_dissolve_owning_fold },
-  FrontierRow { subject: PathSubject { path: "inhabitance_optional_produced_at_required_declared" }, reason: nfr_reason_typed_census_ca5ed1724b, dissolution: nfr_dissolve_owning_fold },
+data non_fold_residue_frontier: std.types.List<std.roster_frontier.FrontierRow> = [
+  std.roster_frontier.FrontierRow { subject: std.roster_frontier.PathSubject { path: "inhabitance_node_undecidable_reason" }, reason: gunbc.non_fold_residue.nfr_reason_typed_census_ca5ed1724b, dissolution: gunbc.non_fold_residue.nfr_dissolve_owning_fold },
+  std.roster_frontier.FrontierRow { subject: std.roster_frontier.PathSubject { path: "inhabitance_optional_produced_at_required_declared" }, reason: gunbc.non_fold_residue.nfr_reason_typed_census_ca5ed1724b, dissolution: gunbc.non_fold_residue.nfr_dissolve_owning_fold },
 ]

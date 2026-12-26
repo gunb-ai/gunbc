@@ -1,79 +1,62 @@
 module extdeps.languages.dag.syntax
 
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
 
-import std.algebra { concat_roster_signature }
-import std.host_text { string_split_on }
-import std.types { List, Map }
 
-import std.syntax {
-  ParseEnvironment, SourceCommentBan,
-  ItemForm, ItemFormKind, FuncForm, StructForm, EnumForm, TypeAliasForm, ModuleForm, OtherForm,
-  BodyKind,
-  ExprBody, BlockBody, TypeBody, ValueBody, NoBody, AliasBody,
-  ResourceBody, ServiceBody,
-  OperatorSpec, PrefixOperatorSpec, PostfixOperatorSpec, SyntaxSpec,
-  BinOp, Add, Sub, Mul, Div, Mod,
-  Eq, Ne, Lt, Gt, Le, Ge, And, Or, NullCoalesce,
-  LiteralValue, LitBool, LitNull
-}
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/gunb-ai/gunbc/blob/main/DESIGN.md#4-the-closed-grounded-substrate"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.languages.dag.syntax",
       decl_name: "dag_non_name_keywords",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data dag_item_forms: List<ItemForm> = [
-  ItemForm { kind: OtherForm, keyword: "alias", has_type_params: false, has_params: false,
+data dag_item_forms: std.types.List<std.syntax.ItemForm> = [
+  std.syntax.ItemForm { kind: std.syntax.OtherForm, keyword: "alias", has_type_params: false, has_params: false,
     has_return_type: false, return_required: false,
-    has_uses: false, body_kind: AliasBody },
-  ItemForm { kind: TypeAliasForm, keyword: "type", has_type_params: true, has_params: false,
+    has_uses: false, body_kind: std.syntax.AliasBody },
+  std.syntax.ItemForm { kind: std.syntax.TypeAliasForm, keyword: "type", has_type_params: true, has_params: false,
     has_return_type: false, return_required: false,
-    has_uses: false, body_kind: TypeBody },
-  ItemForm { kind: FuncForm, keyword: "fn", has_type_params: true, has_params: true,
+    has_uses: false, body_kind: std.syntax.TypeBody },
+  std.syntax.ItemForm { kind: std.syntax.FuncForm, keyword: "fn", has_type_params: true, has_params: true,
     has_return_type: true, return_required: true,
-    has_uses: true, body_kind: ExprBody },
-  ItemForm { kind: OtherForm, keyword: "resource", has_type_params: false, has_params: false,
+    has_uses: true, body_kind: std.syntax.ExprBody },
+  std.syntax.ItemForm { kind: std.syntax.OtherForm, keyword: "resource", has_type_params: false, has_params: false,
     has_return_type: false, return_required: false,
-    has_uses: false, body_kind: ResourceBody },
-  ItemForm { kind: OtherForm, keyword: "service", has_type_params: false, has_params: false,
+    has_uses: false, body_kind: std.syntax.ResourceBody },
+  std.syntax.ItemForm { kind: std.syntax.OtherForm, keyword: "service", has_type_params: false, has_params: false,
     has_return_type: false, return_required: false,
-    has_uses: false, body_kind: ServiceBody },
-  ItemForm { kind: OtherForm, keyword: "data", has_type_params: false, has_params: false,
+    has_uses: false, body_kind: std.syntax.ServiceBody },
+  std.syntax.ItemForm { kind: std.syntax.OtherForm, keyword: "data", has_type_params: false, has_params: false,
     has_return_type: false, return_required: false,
-    has_uses: false, body_kind: ValueBody },
-  ItemForm { kind: OtherForm, keyword: "pattern", has_type_params: false, has_params: true,
+    has_uses: false, body_kind: std.syntax.ValueBody },
+  std.syntax.ItemForm { kind: std.syntax.OtherForm, keyword: "pattern", has_type_params: false, has_params: true,
     has_return_type: true, return_required: false,
-    has_uses: true, body_kind: BlockBody },
-  ItemForm { kind: OtherForm, keyword: "interface", has_type_params: false, has_params: true,
+    has_uses: true, body_kind: std.syntax.BlockBody },
+  std.syntax.ItemForm { kind: std.syntax.OtherForm, keyword: "interface", has_type_params: false, has_params: true,
     has_return_type: true, return_required: false,
-    has_uses: false, body_kind: BlockBody }
+    has_uses: false, body_kind: std.syntax.BlockBody }
 ]
 
-data dag_keyword_literals: Map<String, LiteralValue> = {
-  "true": LitBool { value: true },
-  "false": LitBool { value: false },
-  "none": LitNull,
-  "null": LitNull
+data dag_keyword_literals: std.types.Map<String, std.syntax.LiteralValue> = {
+  "true": std.syntax.LitBool { value: true },
+  "false": std.syntax.LitBool { value: false },
+  "none": std.syntax.LitNull,
+  "null": std.syntax.LitNull
 }
 
-data dag_keyword_set: Map<String, Bool> = {
+data dag_keyword_set: std.types.Map<String, Bool> = {
   "module": true, "import": true, "alias": true, "type": true, "fn": true,
   "resource": true, "service": true, "data": true,
   "interface": true, "pipeline": true, "profile": true, "pattern": true,
@@ -85,54 +68,54 @@ data dag_keyword_set: Map<String, Bool> = {
   "idempotent": true, "readonly": true, "hermetic": true
 }
 
-data dag_non_name_keywords: Map<String, Bool> = {
+data dag_non_name_keywords: std.types.Map<String, Bool> = {
   "true": true, "false": true, "none": true, "null": true,
   "acquire": true, "release": true
 }
 
-data dag_non_pattern_binder_keywords: Map<String, Bool> = {
+data dag_non_pattern_binder_keywords: std.types.Map<String, Bool> = {
   "match": true
 }
 
-data dag_operators: List<OperatorSpec> = [
-  OperatorSpec { symbol: "||", left_bp: 5, right_bp: 6, binop: Or, algebra_field: none },
-  OperatorSpec { symbol: "&&", left_bp: 7, right_bp: 8, binop: And, algebra_field: none },
-  OperatorSpec { symbol: "??", left_bp: 8, right_bp: 9, binop: NullCoalesce, algebra_field: none },
-  OperatorSpec { symbol: "==", left_bp: 9, right_bp: 10, binop: Eq, algebra_field: none },
-  OperatorSpec { symbol: "!=", left_bp: 9, right_bp: 10, binop: Ne, algebra_field: none },
-  OperatorSpec { symbol: "<", left_bp: 11, right_bp: 12, binop: Lt, algebra_field: none },
-  OperatorSpec { symbol: ">", left_bp: 11, right_bp: 12, binop: Gt, algebra_field: none },
-  OperatorSpec { symbol: "<=", left_bp: 11, right_bp: 12, binop: Le, algebra_field: none },
-  OperatorSpec { symbol: ">=", left_bp: 11, right_bp: 12, binop: Ge, algebra_field: none },
-  OperatorSpec { symbol: "+", left_bp: 13, right_bp: 14, binop: Add, algebra_field: none },
-  OperatorSpec { symbol: "-", left_bp: 13, right_bp: 14, binop: Sub, algebra_field: none },
-  OperatorSpec { symbol: "*", left_bp: 15, right_bp: 16, binop: Mul, algebra_field: none },
-  OperatorSpec { symbol: "/", left_bp: 15, right_bp: 16, binop: Div, algebra_field: none },
-  OperatorSpec { symbol: "%", left_bp: 15, right_bp: 16, binop: Mod, algebra_field: none },
-  OperatorSpec { symbol: "|>", left_bp: 17, right_bp: 18, binop: none, algebra_field: none },
-  OperatorSpec { symbol: ".", left_bp: 19, right_bp: 20, binop: none, algebra_field: none }
+data dag_operators: std.types.List<std.syntax.OperatorSpec> = [
+  std.syntax.OperatorSpec { symbol: "||", left_bp: 5, right_bp: 6, binop: std.syntax.Or, algebra_field: none },
+  std.syntax.OperatorSpec { symbol: "&&", left_bp: 7, right_bp: 8, binop: std.syntax.And, algebra_field: none },
+  std.syntax.OperatorSpec { symbol: "??", left_bp: 8, right_bp: 9, binop: std.syntax.NullCoalesce, algebra_field: none },
+  std.syntax.OperatorSpec { symbol: "==", left_bp: 9, right_bp: 10, binop: std.syntax.Eq, algebra_field: none },
+  std.syntax.OperatorSpec { symbol: "!=", left_bp: 9, right_bp: 10, binop: std.syntax.Ne, algebra_field: none },
+  std.syntax.OperatorSpec { symbol: "<", left_bp: 11, right_bp: 12, binop: std.syntax.Lt, algebra_field: none },
+  std.syntax.OperatorSpec { symbol: ">", left_bp: 11, right_bp: 12, binop: std.syntax.Gt, algebra_field: none },
+  std.syntax.OperatorSpec { symbol: "<=", left_bp: 11, right_bp: 12, binop: std.syntax.Le, algebra_field: none },
+  std.syntax.OperatorSpec { symbol: ">=", left_bp: 11, right_bp: 12, binop: std.syntax.Ge, algebra_field: none },
+  std.syntax.OperatorSpec { symbol: "+", left_bp: 13, right_bp: 14, binop: std.syntax.Add, algebra_field: none },
+  std.syntax.OperatorSpec { symbol: "-", left_bp: 13, right_bp: 14, binop: std.syntax.Sub, algebra_field: none },
+  std.syntax.OperatorSpec { symbol: "*", left_bp: 15, right_bp: 16, binop: std.syntax.Mul, algebra_field: none },
+  std.syntax.OperatorSpec { symbol: "/", left_bp: 15, right_bp: 16, binop: std.syntax.Div, algebra_field: none },
+  std.syntax.OperatorSpec { symbol: "%", left_bp: 15, right_bp: 16, binop: std.syntax.Mod, algebra_field: none },
+  std.syntax.OperatorSpec { symbol: "|>", left_bp: 17, right_bp: 18, binop: none, algebra_field: none },
+  std.syntax.OperatorSpec { symbol: ".", left_bp: 19, right_bp: 20, binop: none, algebra_field: none }
 ]
 
-data dag_prefix_operators: List<PrefixOperatorSpec> = [
-  PrefixOperatorSpec { symbol: "-", binding_power: 18 },
-  PrefixOperatorSpec { symbol: "!", binding_power: 18 }
+data dag_prefix_operators: std.types.List<std.syntax.PrefixOperatorSpec> = [
+  std.syntax.PrefixOperatorSpec { symbol: "-", binding_power: 18 },
+  std.syntax.PrefixOperatorSpec { symbol: "!", binding_power: 18 }
 ]
 
-data dag_postfix_operators: List<PostfixOperatorSpec> = [
-  PostfixOperatorSpec { symbol: "(", binding_power: 21 },
-  PostfixOperatorSpec { symbol: "[", binding_power: 21 },
-  PostfixOperatorSpec { symbol: "as", binding_power: 19 },
-  PostfixOperatorSpec { symbol: "{", binding_power: 18 }
+data dag_postfix_operators: std.types.List<std.syntax.PostfixOperatorSpec> = [
+  std.syntax.PostfixOperatorSpec { symbol: "(", binding_power: 21 },
+  std.syntax.PostfixOperatorSpec { symbol: "[", binding_power: 21 },
+  std.syntax.PostfixOperatorSpec { symbol: "as", binding_power: 19 },
+  std.syntax.PostfixOperatorSpec { symbol: "{", binding_power: 18 }
 ]
 
-data v3_supported_dag_operators: Map<String, Bool> = {
+data v3_supported_dag_operators: std.types.Map<String, Bool> = {
   "||": true, "&&": true,
   "==": true, "!=": true, "<": true, ">": true, "<=": true, ">=": true,
   "+": true, "-": true, "*": true, "/": true,
   "|>": true, ".": true
 }
 
-data dag_syntax_spec: SyntaxSpec = SyntaxSpec {
+data dag_syntax_spec: std.syntax.SyntaxSpec = std.syntax.SyntaxSpec {
   item_forms: dag_item_forms,
   operators: dag_operators,
   prefix_operators: dag_prefix_operators,
@@ -141,17 +124,17 @@ data dag_syntax_spec: SyntaxSpec = SyntaxSpec {
   keyword_set: dag_keyword_set
 }
 
-data dag_parse_environment: ParseEnvironment = ParseEnvironment {
+data dag_parse_environment: std.syntax.ParseEnvironment = std.syntax.ParseEnvironment {
   syntax_spec: dag_syntax_spec,
   non_name_keywords: dag_non_name_keywords,
   non_pattern_binder_keywords: dag_non_pattern_binder_keywords,
-  source_comment_ban: Present { value: SourceCommentBan {
+  source_comment_ban: Present { value: std.syntax.SourceCommentBan {
     namespaces: ["gunbc.", "test.", "extdeps.", "std.", "product.", "v1.", "v2.", "examples.", "wt.", "ctrl.", "coherence.", "converge.", "node_status.", "placement.", "plans.", "research.", "stage.", "workflows."],
     except_modules: [],
   } },
 }
 
-fn module_refuses_source_comments(env: ParseEnvironment, module_name: String) -> Bool {
+fn module_refuses_source_comments(env: std.syntax.ParseEnvironment, module_name: String) -> Bool {
   match env.source_comment_ban {
     Absent => false
     Present { value: ban } =>
@@ -176,7 +159,7 @@ fn render_line_comment_delimiter(line: String) -> String {
 }
 
 fn render_annotation_block(text: String) -> String {
-  string_split_on(s: text, delimiter: "\n")
+  std.host_text.string_split_on(s: text, delimiter: "\n")
     |> map(line => render_line_comment_delimiter(line: line))
     |> join(separator: "\n")
 }

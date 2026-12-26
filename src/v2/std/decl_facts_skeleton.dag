@@ -1,12 +1,4 @@
 module v2.std.decl_facts_skeleton
-import std.optional { Absent, Optional, Present }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import std.types { List, String }
-import std.algebra { Cons, Empty, count_where, length, list_head, list_reverse }
-import std.occurrence_identity { OccurrenceMinted, OccurrencePending, OccurrenceProjected, OccurrenceSynthetic }
-import v2.std.decl_index { DeclFact }
-import v2.std.node { Edge, Authored, StructuralLabel, Node, NodeFold, Positional, TypeNode, Atom, Symbol, fold_node, labeled_named_is, edge_label_of, symbol_lexeme, EdgeLabel, ConstructTagEdge, edge_is_core, NodeOccurrenceIdentity }
-import v2.extdeps.languages.dag { dag_string_literal_value_payload_optional }
 
 
 
@@ -22,14 +14,14 @@ data decl_facts_nullary_variant_value_identity_gap_note: String = "BOUNDED const
 data decl_facts_outer_record_constructor_lexeme_authority_note: String = "OuterRecordConstructorLexeme is the honest name for ExprRecordLit-authored constructor spelling reflected in decl_facts skeleton atoms. It is not variant identity: parent coproduct, module, declaration, and variant resolution are separate open obligations. skeleton_contains_outer_record_constructor_lexeme reads the same marshal atom spine as skeleton_contains_marshal_atom_lexeme but types the query parameter honestly."
 
 type DeclFactQualifiedNameResolution
-  = DeclFactResolvedUnique { fact: DeclFact }
+  = DeclFactResolvedUnique { fact: v2.std.decl_index.DeclFact }
   | DeclFactResolvedMissing { qualified_name: String }
   | DeclFactResolvedAmbiguous { qualified_name: String, match_count: Int }
 
-fn decl_facts_matching_qualified_name(qn: String, facts: List<DeclFact>) -> List<DeclFact> {
-  list_reverse(xs: fold(facts, init: Empty, f: fn(acc, fact) {
+fn decl_facts_matching_qualified_name(qn: String, facts: std.types.List<v2.std.decl_index.DeclFact>) -> std.types.List<v2.std.decl_index.DeclFact> {
+  std.algebra.list_reverse(xs: fold(facts, init: std.algebra.Empty, f: fn(acc, fact) {
     if fact.qualified_name == qn {
-      Cons { head: fact, tail: acc }
+      std.algebra.Cons { head: fact, tail: acc }
     } else {
       acc
     }
@@ -37,92 +29,92 @@ fn decl_facts_matching_qualified_name(qn: String, facts: List<DeclFact>) -> List
 }
 
 fn resolve_decl_fact_by_qualified_name(
-  facts: List<DeclFact>,
+  facts: std.types.List<v2.std.decl_index.DeclFact>,
   qn: String
 ) -> DeclFactQualifiedNameResolution {
   let matches = decl_facts_matching_qualified_name(qn: qn, facts: facts)
-  let n = length(xs: matches)
+  let n = std.algebra.length(xs: matches)
   if n == 0 {
     DeclFactResolvedMissing { qualified_name: qn }
   } else if n > 1 {
     DeclFactResolvedAmbiguous { qualified_name: qn, match_count: n }
   } else {
-    match list_head(xs: matches) {
-      Absent => DeclFactResolvedMissing { qualified_name: qn }
-      Present { value: sole } => DeclFactResolvedUnique { fact: sole }
+    match std.algebra.list_head(xs: matches) {
+      std.optional.Absent => DeclFactResolvedMissing { qualified_name: qn }
+      std.optional.Present { value: sole } => DeclFactResolvedUnique { fact: sole }
     }
   }
 }
 
-data authored_string_literal_edge_name: Symbol = ^authored_string_literal
+data authored_string_literal_edge_name: v2.std.node.Symbol = ^authored_string_literal
 
-fn skeleton_edge_is_authored_string_literal(e: Edge) -> Bool {
-  labeled_named_is(x: e, label_of: edge_label_of, wanted: authored_string_literal_edge_name)
+fn skeleton_edge_is_authored_string_literal(e: v2.std.node.Edge) -> Bool {
+  v2.std.node.labeled_named_is(x: e, label_of: v2.std.node.edge_label_of, wanted: authored_string_literal_edge_name)
 }
 
-fn node_skeleton_marshal_atom_lexemes(node: Node) -> List<SkeletonMarshalAtomLexeme> {
+fn node_skeleton_marshal_atom_lexemes(node: v2.std.node.Node) -> std.types.List<SkeletonMarshalAtomLexeme> {
   skeleton_atom_lexeme_census_fold(n: node).all_atom_lexemes
 }
 
-fn skeleton_contains_marshal_atom_lexeme(node: Node, lexeme: SkeletonMarshalAtomLexeme) -> Bool {
-  count_where(
+fn skeleton_contains_marshal_atom_lexeme(node: v2.std.node.Node, lexeme: SkeletonMarshalAtomLexeme) -> Bool {
+  std.algebra.count_where(
     xs: node_skeleton_marshal_atom_lexemes(node: node),
     predicate: fn(lex) { lex == lexeme }
   ) > 0
 }
 
-fn skeleton_marshal_atom_lexeme_count(node: Node, lexeme: SkeletonMarshalAtomLexeme) -> Int {
-  count_where(
+fn skeleton_marshal_atom_lexeme_count(node: v2.std.node.Node, lexeme: SkeletonMarshalAtomLexeme) -> Int {
+  std.algebra.count_where(
     xs: node_skeleton_marshal_atom_lexemes(node: node),
     predicate: fn(lex) { lex == lexeme }
   )
 }
 
 fn skeleton_contains_outer_record_constructor_lexeme(
-  node: Node,
+  node: v2.std.node.Node,
   lexeme: OuterRecordConstructorLexeme
 ) -> Bool {
   skeleton_contains_marshal_atom_lexeme(node: node, lexeme: lexeme)
 }
 
 fn skeleton_outer_record_constructor_lexeme_count(
-  node: Node,
+  node: v2.std.node.Node,
   lexeme: OuterRecordConstructorLexeme
 ) -> Int {
   skeleton_marshal_atom_lexeme_count(node: node, lexeme: lexeme)
 }
 
-fn node_skeleton_authored_string_literals(node: Node) -> List<String> {
+fn node_skeleton_authored_string_literals(node: v2.std.node.Node) -> std.types.List<String> {
   skeleton_atom_lexeme_census_fold(n: node).authored_string_lexemes
 }
 
-fn skeleton_contains_authored_string_literal(node: Node, lexeme: String) -> Bool {
-  count_where(
+fn skeleton_contains_authored_string_literal(node: v2.std.node.Node, lexeme: String) -> Bool {
+  std.algebra.count_where(
     xs: node_skeleton_authored_string_literals(node: node),
     predicate: fn(lex) { lex == lexeme }
   ) > 0
 }
 
-fn skeleton_contains_all_authored_string_literals(node: Node, lexemes: List<String>) -> Bool {
+fn skeleton_contains_all_authored_string_literals(node: v2.std.node.Node, lexemes: std.types.List<String>) -> Bool {
   let census = skeleton_atom_lexeme_census_fold(n: node)
-  count_where(
+  std.algebra.count_where(
     xs: lexemes,
     predicate: fn(wanted) {
-      count_where(
+      std.algebra.count_where(
         xs: census.authored_string_lexemes,
         predicate: fn(lex) { lex == wanted }
       ) > 0
     }
-  ) == length(xs: lexemes)
+  ) == std.algebra.length(xs: lexemes)
 }
 
-fn skeleton_authored_string_absent_from_marshal_atom_channel(node: Node, lexeme: String) -> Bool {
+fn skeleton_authored_string_absent_from_marshal_atom_channel(node: v2.std.node.Node, lexeme: String) -> Bool {
   let census = skeleton_atom_lexeme_census_fold(n: node)
-  count_where(
+  std.algebra.count_where(
     xs: census.authored_string_lexemes,
     predicate: fn(lex) { lex == lexeme }
   ) > 0
-    && count_where(
+    && std.algebra.count_where(
       xs: census.all_atom_lexemes,
       predicate: fn(lex) { lex == lexeme }
     ) == 0
@@ -130,75 +122,75 @@ fn skeleton_authored_string_absent_from_marshal_atom_channel(node: Node, lexeme:
 
 fn decl_fact_skeleton_for_resolution(
   resolution: DeclFactQualifiedNameResolution
-) -> Node? {
+) -> v2.std.node.Node? {
   match resolution {
-    DeclFactResolvedUnique { fact } => Present { value: fact.node }
-    DeclFactResolvedMissing { qualified_name: _ } => Absent
-    DeclFactResolvedAmbiguous { qualified_name: _, match_count: _ } => Absent
+    DeclFactResolvedUnique { fact } => std.optional.Present { value: fact.node }
+    DeclFactResolvedMissing { qualified_name: _ } => std.optional.Absent
+    DeclFactResolvedAmbiguous { qualified_name: _, match_count: _ } => std.optional.Absent
   }
 }
 
 type AtomLexemeCensus {
-  all_atom_lexemes: List<SkeletonMarshalAtomLexeme>
-  all_atom_occurrences: List<NodeOccurrenceIdentity>
-  construction_spelling_lexemes: List<SkeletonMarshalAtomLexeme>
-  construction_spelling_occurrences: List<NodeOccurrenceIdentity>
-  authored_string_lexemes: List<String>
+  all_atom_lexemes: std.types.List<SkeletonMarshalAtomLexeme>
+  all_atom_occurrences: std.types.List<std.occurrence_identity.NodeOccurrenceIdentity>
+  construction_spelling_lexemes: std.types.List<SkeletonMarshalAtomLexeme>
+  construction_spelling_occurrences: std.types.List<std.occurrence_identity.NodeOccurrenceIdentity>
+  authored_string_lexemes: std.types.List<String>
   self_is_atom: Bool
   self_lexeme: SkeletonMarshalAtomLexeme
 }
 
-fn skeleton_edge_is_construction_spelling(e: Edge) -> Bool {
+fn skeleton_edge_is_construction_spelling(e: v2.std.node.Edge) -> Bool {
   match e.label {
-    Authored { name: nm } => nm == ^record_construction_spelling
-    StructuralLabel { label: _ } => false
-    Positional => false
+    v2.std.node.Authored { name: nm } => nm == ^record_construction_spelling
+    v2.std.node.StructuralLabel { label: _ } => false
+    v2.std.node.Positional => false
   }
 }
 
-fn skeleton_edge_is_construct_tag(e: Edge) -> Bool {
-  edge_is_core(e: e, marker: ConstructTagEdge)
+fn skeleton_edge_is_construct_tag(e: v2.std.node.Edge) -> Bool {
+  v2.std.node.edge_is_core(e: e, marker: v2.std.node.ConstructTagEdge)
 }
 
-fn skeleton_atom_is_string_literal_token_node(n: Node) -> Bool {
-  match dag_string_literal_value_payload_optional(node: n) {
-    Present { value: _ } => true
-    Absent => false
+fn skeleton_atom_is_string_literal_token_node(n: v2.std.node.Node) -> Bool {
+  match v2.extdeps.languages.dag.dag_string_literal_value_payload_optional(node: n) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   }
 }
 
-fn skeleton_atom_lexeme_census_fold(n: Node) -> AtomLexemeCensus {
-  fold_node(
+fn skeleton_atom_lexeme_census_fold(n: v2.std.node.Node) -> AtomLexemeCensus {
+  v2.std.node.fold_node(
     n: n,
-    algebra: NodeFold {
+    algebra: v2.std.node.NodeFold {
       init: fn(n0) {
         match n0.kind {
-          TypeNode { connective: Atom { identity: s } } =>
+          v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: s } } =>
             if skeleton_atom_is_string_literal_token_node(n: n0) {
               AtomLexemeCensus {
-                all_atom_lexemes: Empty,
-                all_atom_occurrences: Empty,
-                construction_spelling_lexemes: Empty,
-                construction_spelling_occurrences: Empty,
-                authored_string_lexemes: Empty,
+                all_atom_lexemes: std.algebra.Empty,
+                all_atom_occurrences: std.algebra.Empty,
+                construction_spelling_lexemes: std.algebra.Empty,
+                construction_spelling_occurrences: std.algebra.Empty,
+                authored_string_lexemes: std.algebra.Empty,
                 self_is_atom: true,
-                self_lexeme: symbol_lexeme(sym: s)
+                self_lexeme: v2.std.node.symbol_lexeme(sym: s)
               }
             } else {
               AtomLexemeCensus {
-                all_atom_lexemes: [symbol_lexeme(sym: s)],
+                all_atom_lexemes: [v2.std.node.symbol_lexeme(sym: s)],
                 all_atom_occurrences: [n0.occurrence_id],
-                construction_spelling_lexemes: Empty,
-                construction_spelling_occurrences: Empty,
-                authored_string_lexemes: Empty,
+                construction_spelling_lexemes: std.algebra.Empty,
+                construction_spelling_occurrences: std.algebra.Empty,
+                authored_string_lexemes: std.algebra.Empty,
                 self_is_atom: true,
-                self_lexeme: symbol_lexeme(sym: s)
+                self_lexeme: v2.std.node.symbol_lexeme(sym: s)
               }
             }
-          TypeNode { connective: Conj } => skeleton_atom_lexeme_census_fold_otherwise()
-          TypeNode { connective: Disj } => skeleton_atom_lexeme_census_fold_otherwise()
-          TypeNode { connective: Arrow } => skeleton_atom_lexeme_census_fold_otherwise()
-          TypeNode { connective: Instantiation } => skeleton_atom_lexeme_census_fold_otherwise()
+          v2.std.node.TypeNode { connective: Conj } => skeleton_atom_lexeme_census_fold_otherwise()
+          v2.std.node.TypeNode { connective: Disj } => skeleton_atom_lexeme_census_fold_otherwise()
+          v2.std.node.TypeNode { connective: Arrow } => skeleton_atom_lexeme_census_fold_otherwise()
+          v2.std.node.TypeNode { connective: Instantiation } => skeleton_atom_lexeme_census_fold_otherwise()
           ComputationNode { behavior: _ } => skeleton_atom_lexeme_census_fold_otherwise()
         }
       },
@@ -212,7 +204,7 @@ fn skeleton_atom_lexeme_census_fold(n: Node) -> AtomLexemeCensus {
             authored_string_lexemes: concat(
               acc.authored_string_lexemes,
               if child.self_is_atom {
-                Cons { head: child.self_lexeme, tail: child.authored_string_lexemes }
+                std.algebra.Cons { head: child.self_lexeme, tail: child.authored_string_lexemes }
               } else {
                 child.authored_string_lexemes
               }
@@ -227,7 +219,7 @@ fn skeleton_atom_lexeme_census_fold(n: Node) -> AtomLexemeCensus {
             construction_spelling_lexemes: concat(
               acc.construction_spelling_lexemes,
               if skeleton_edge_is_construction_spelling(e: e) && child.self_is_atom {
-                Cons { head: child.self_lexeme, tail: child.construction_spelling_lexemes }
+                std.algebra.Cons { head: child.self_lexeme, tail: child.construction_spelling_lexemes }
               } else {
                 child.construction_spelling_lexemes
               }
@@ -248,70 +240,70 @@ fn skeleton_atom_lexeme_census_fold(n: Node) -> AtomLexemeCensus {
 
 fn skeleton_atom_lexeme_census_fold_otherwise() -> AtomLexemeCensus {
   AtomLexemeCensus {
-    all_atom_lexemes: Empty,
-    all_atom_occurrences: Empty,
-    construction_spelling_lexemes: Empty,
-    construction_spelling_occurrences: Empty,
-    authored_string_lexemes: Empty,
+    all_atom_lexemes: std.algebra.Empty,
+    all_atom_occurrences: std.algebra.Empty,
+    construction_spelling_lexemes: std.algebra.Empty,
+    construction_spelling_occurrences: std.algebra.Empty,
+    authored_string_lexemes: std.algebra.Empty,
     self_is_atom: false,
     self_lexeme: ""
   }
 }
 
 type SkeletonAuthoredLexemeStep {
-  kept: List<SkeletonMarshalAtomLexeme>
-  remaining_occurrences: List<NodeOccurrenceIdentity>
+  kept: std.types.List<SkeletonMarshalAtomLexeme>
+  remaining_occurrences: std.types.List<std.occurrence_identity.NodeOccurrenceIdentity>
 }
 
-fn skeleton_occurrence_equal(a: NodeOccurrenceIdentity, b: NodeOccurrenceIdentity) -> Bool {
+fn skeleton_occurrence_equal(a: std.occurrence_identity.NodeOccurrenceIdentity, b: std.occurrence_identity.NodeOccurrenceIdentity) -> Bool {
   match a {
-    OccurrenceSynthetic => false
-    OccurrenceMinted { id: ida } => match b {
-      OccurrenceMinted { id: idb } => ida.value == idb.value
+    std.occurrence_identity.OccurrenceSynthetic => false
+    std.occurrence_identity.OccurrenceMinted { id: ida } => match b {
+      std.occurrence_identity.OccurrenceMinted { id: idb } => ida.value == idb.value
       _ => false
     }
-    OccurrenceProjected { id: ida, caused_by: _ } => match b {
-      OccurrenceProjected { id: idb, caused_by: _ } => ida.value == idb.value
+    std.occurrence_identity.OccurrenceProjected { id: ida, caused_by: _ } => match b {
+      std.occurrence_identity.OccurrenceProjected { id: idb, caused_by: _ } => ida.value == idb.value
       _ => false
     }
-    OccurrencePending { caused_by: _ } => false
+    std.occurrence_identity.OccurrencePending { caused_by: _ } => false
   }
 }
 
-fn skeleton_occurrence_in_list(occ: NodeOccurrenceIdentity, list: List<NodeOccurrenceIdentity>) -> Bool {
-  count_where(xs: list, predicate: fn(o) { skeleton_occurrence_equal(a: occ, b: o) }) > 0
+fn skeleton_occurrence_in_list(occ: std.occurrence_identity.NodeOccurrenceIdentity, list: std.types.List<std.occurrence_identity.NodeOccurrenceIdentity>) -> Bool {
+  std.algebra.count_where(xs: list, predicate: fn(o) { skeleton_occurrence_equal(a: occ, b: o) }) > 0
 }
 
-fn node_skeleton_authored_non_construction_atom_lexemes(node: Node) -> List<SkeletonMarshalAtomLexeme> {
+fn node_skeleton_authored_non_construction_atom_lexemes(node: v2.std.node.Node) -> std.types.List<SkeletonMarshalAtomLexeme> {
   let census = skeleton_atom_lexeme_census_fold(n: node)
   let excl_lexemes = census.construction_spelling_lexemes
   let excl_occurrences = census.construction_spelling_occurrences
   let stepped = fold(
     census.all_atom_lexemes,
-    init: SkeletonAuthoredLexemeStep { kept: Empty, remaining_occurrences: census.all_atom_occurrences },
+    init: SkeletonAuthoredLexemeStep { kept: std.algebra.Empty, remaining_occurrences: census.all_atom_occurrences },
     f: fn(acc, lex) {
       match acc.remaining_occurrences {
-        Empty => acc
-        Cons { head: occ, tail: rest } =>
+        std.algebra.Empty => acc
+        std.algebra.Cons { head: occ, tail: rest } =>
           if contains(xs: excl_lexemes, item: lex, eq: fn(a, b) { a == b })
             || skeleton_occurrence_in_list(occ: occ, list: excl_occurrences)
           {
             SkeletonAuthoredLexemeStep { kept: acc.kept, remaining_occurrences: rest }
           } else {
-            SkeletonAuthoredLexemeStep { kept: Cons { head: lex, tail: acc.kept }, remaining_occurrences: rest }
+            SkeletonAuthoredLexemeStep { kept: std.algebra.Cons { head: lex, tail: acc.kept }, remaining_occurrences: rest }
           }
       }
     }
   )
-  list_reverse(xs: stepped.kept)
+  std.algebra.list_reverse(xs: stepped.kept)
 }
 
-data authored_non_construction_atom_lexeme_dissolve_on: DissolutionCondition = unbound_dissolution(description: "Dissolve-on: same closed spelling authority as skeleton_marshal_atom_lexeme_dissolve_on. Also widens if a future decl_facts consumer's subject body carries ExprCall/param-reference/nullary-variant-value atoms alongside string literals — this derivation stays over-inclusive rather than under-inclusive for that residue by design (see the function's own note), so a consumer needing an exact string-literal-only set still has an open obligation rather than a false guarantee.")
+data authored_non_construction_atom_lexeme_dissolve_on: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "Dissolve-on: same closed spelling authority as skeleton_marshal_atom_lexeme_dissolve_on. Also widens if a future decl_facts consumer's subject body carries ExprCall/param-reference/nullary-variant-value atoms alongside string literals — this derivation stays over-inclusive rather than under-inclusive for that residue by design (see the function's own note), so a consumer needing an exact string-literal-only set still has an open obligation rather than a false guarantee.")
 
-data outer_record_constructor_lexeme_dissolve_on: DissolutionCondition = unbound_dissolution(description: "Dissolve-on: a closed enum or branded digest for each outer record-constructor spelling atom, grounded on extdeps/languages/dag ingest productions, so String aliases at the skeleton marshal boundary become unwritable.")
+data outer_record_constructor_lexeme_dissolve_on: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "Dissolve-on: a closed enum or branded digest for each outer record-constructor spelling atom, grounded on extdeps/languages/dag ingest productions, so String aliases at the skeleton marshal boundary become unwritable.")
 
-data skeleton_marshal_atom_lexeme_dissolve_on: DissolutionCondition = unbound_dissolution(description: "Dissolve-on: same closed spelling authority as outer_record_constructor_lexeme_dissolve_on — skeleton marshal atoms share one cited production roster rather than parallel String nicknames.")
+data skeleton_marshal_atom_lexeme_dissolve_on: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "Dissolve-on: same closed spelling authority as outer_record_constructor_lexeme_dissolve_on — skeleton marshal atoms share one cited production roster rather than parallel String nicknames.")
 
-data authored_string_literal_edge_host_spelling_dissolve_on: DissolutionCondition = unbound_dissolution(description: "Host AUTHORED_STRING_LITERAL_EDGE in data_initializer_identity.rs is the intern spelling of authored_string_literal_edge_name. Dissolve-on: that host const is emitted from this Symbol row so a rename cannot silently un-skip constructor-spelling walks.")
+data authored_string_literal_edge_host_spelling_dissolve_on: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "Host AUTHORED_STRING_LITERAL_EDGE in data_initializer_identity.rs is the intern spelling of authored_string_literal_edge_name. Dissolve-on: that host const is emitted from this Symbol row so a rename cannot silently un-skip constructor-spelling walks.")
 
-data collect_authored_string_literals_dissolve_on: DissolutionCondition = unbound_dissolution(description: "Host collect_authored_string_literals attaches parse-tree LitStr atoms onto the decl_facts Node for atom_identities_in_node / v1_consumer_discovery. It is not DataInitDecl.literal_fp (one SOURCE fingerprint of a top-level literal for dual-representation / effect_reach). 🟡 skeleton_edge_is_authored_string_literal is Named intern equality / Positional => false over EdgeLabel until that intern is inhabitance of a closed named-edge roster. Dissolve-on: the typechecked projection interns every initializer LitStr into the typechecked Node so this attach and that EdgeLabel skip are deleted together.")
+data collect_authored_string_literals_dissolve_on: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "Host collect_authored_string_literals attaches parse-tree LitStr atoms onto the decl_facts Node for atom_identities_in_node / v1_consumer_discovery. It is not DataInitDecl.literal_fp (one SOURCE fingerprint of a top-level literal for dual-representation / effect_reach). 🟡 skeleton_edge_is_authored_string_literal is Named intern equality / Positional => false over EdgeLabel until that intern is inhabitance of a closed named-edge roster. Dissolve-on: the typechecked projection interns every initializer LitStr into the typechecked Node so this attach and that EdgeLabel skip are deleted together.")

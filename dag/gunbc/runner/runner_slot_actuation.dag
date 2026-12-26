@@ -1,81 +1,34 @@
 module gunbc.runner.runner_slot_actuation
 
-import std.measure { Second, second, second_count, measure_add }
-import std.types { String, List, Bool, Int, NonEmptyStr, EpochSecs }
-import std.nat { Nat }
-import std.measure { Hertz, hertz, hertz_count }
-import std.optional { Absent, Present }
-import std.algebra { trim }
-import gunbc.runner.runner_local_state { RunnerUnitMainProcess, MainProcessUnread, NoMainProcess, MainProcessUngrounded, MainProcess, ProcessAbsoluteStart, StartObserved, StartUnread, runner_unit_main_process_has_main }
-import gunbc.build_cache.build_cache_instance { ProcessIdentity }
-import extdeps.linux.proc_pid_stat { proc_pid_stat_start_time, StartTimeObserved, StartTimeCommUnterminated, StartTimeFieldAbsent, StartTimeUnparseable }
-import extdeps.linux.proc_stat { proc_stat_boot_time, BootTimeObserved, BootTimeLineAbsent, BootTimeUnparseable, BootTimeBeforeEpoch }
-import extdeps.posix.getconf { clock_ticks_reading, ClockTicksObserved, ClockTicksUnparseable, ClockTicksNotPositive, getconf_clock_ticks_command }
-import extdeps.exec.command { argv_words, ArgvCommand }
-import extdeps.tools.gnu_coreutils { cat_command }
-import std.checked_arithmetic { checked_int_to_nat }
-import gunbc.runner.runner_retirement_causes {
-  RetirePendingCause, RetireRefusalCause, RetireUndecidedCause,
-  retire_pending_cause_wire, retire_refusal_cause_wire, retire_undecided_cause_wire,
-}
-import extdeps.systemd {
-  IdProperty, MainPID, LoadState, UnitFileState, ActiveState, ControlGroup, TasksCurrent, systemd_unit_property_wire, SystemdUnitProperty,
-  SystemdUnitLoadState, UnitLoaded, UnitLoadNotFound, UnitLoadBadSetting, UnitLoadError, UnitLoadMasked, parse_systemd_unit_load_state,
-  SystemdUnitActiveState, Active, Inactive, Activating, Deactivating, Reloading, Failed, parse_systemd_unit_active_state, systemd_unit_active_state_wire_label,
-  Result,
-}
-import gunbc.runner.runner_unit_file { runner_unit_restart_delay }
-import extdeps.systemd.service_exec { ServiceResultSuccess, service_result_of_wire, service_result_wire_label, service_result_is_success }
-import extdeps.systemd.systemctl {
-  UnitEnabled, UnitEnabledRuntime, UnitLinked, UnitMasked, UnitStatic, UnitDisabled, UnitIndirect, UnitGenerated, UnitTransient, UnitBad,
-  parse_unit_file_state,
-  systemctl_show_properties_argv,
-  systemctl_restart_argv,
-  systemctl_mask_argv,
-  systemctl_stop_argv,
-}
-import extdeps.procps.ps { ps_unit_comm_listing_argv, ps_unit_runs_command, ps_unit_runs_any_process }
-import gunbc.runner.runner_disk_reclaim { SlotActivityObservation, SlotHasLiveWorker, SlotIdle, SlotActivityUnobserved, runner_job_process_comm }
-import gunbc.runner.runner_lost_agent { LostAgentObservation, LostAgentDetected, JobNotLost, LostAgentReadRefused }
-import extdeps.sudo.elevation { sudo_elevate }
-import gunbc.executor_privileged_operation {
-  ExecutorPrivilegedOperation, SystemdUnmaskUnit, SystemdEnableUnit, SystemdStartUnit, executor_privileged_operation_argv,
-}
-import gunbc.fleet.fleet_known_hosts_anchor { ProbeLeg, ActuationLeg,FleetLegKind,FleetSshExecutionContext, SshTarget }
-import gunbc.typed_argv_exec {  typed_argv_exec_over_fleet_ssh, TypedArgvExecConverged, TypedArgvExecRefused, TypedArgvExecOverran, typed_argv_exec_overran_reason }
-import gunbc.runner.runner_slot_provision { runner_slot_instance_dir }
-import gunbc.runner.runner_slot_retirement { control_group_property_means_cgroup_absent }
-import gunbc.runner.runner_unit { read_runner_unit_name, RunnerUnitInstance, NotARunnerUnit, RunnerUnitInstanceMalformed }
-import extdeps.github.actions_runner { actions_runner_registration_file_name, actions_runner_registration_decode, ActionsRunnerRegistrationDecoded, ActionsRunnerRegistrationUnreadable, ActionsRunnerRegistrationAgentName, AgentNameRead, AgentNameAbsent, AgentNameUnreadable }
 
-data slot_actuation_show_properties: List<SystemdUnitProperty> = [IdProperty, LoadState, UnitFileState, ActiveState, Result, MainPID]
+data slot_actuation_show_properties: std.types.List<extdeps.systemd.SystemdUnitProperty> = [extdeps.systemd.IdProperty, extdeps.systemd.LoadState, extdeps.systemd.UnitFileState, extdeps.systemd.ActiveState, extdeps.systemd.Result, extdeps.systemd.MainPID]
 
 type SlotActuationReading {
-  unit: NonEmptyStr
-  load: SystemdUnitLoadState
+  unit: std.types.NonEmptyStr
+  load: extdeps.systemd.SystemdUnitLoadState
   file: extdeps.systemd.systemctl.UnitFileState?
-  active: SystemdUnitActiveState
+  active: extdeps.systemd.SystemdUnitActiveState
   result: extdeps.systemd.service_exec.ServiceResult
-  main_pid: RunnerUnitMainProcess
+  main_pid: gunbc.runner.runner_local_state.RunnerUnitMainProcess
 }
 
 type SlotActuationReadingResolution
   = SlotReadingTyped { reading: SlotActuationReading }
   | SlotReadingUnknownWord { property: String, raw: String }
 
-fn slot_actuation_reading_typed(unit: NonEmptyStr, load_raw: String, file_raw: String, active_raw: String, result_raw: String, main_pid_raw: String) -> SlotActuationReadingResolution {
-  match parse_systemd_unit_load_state(raw: trim(s: load_raw)) {
-    Absent => SlotReadingUnknownWord { property: "LoadState", raw: load_raw }
-    Present { value: load } =>
-      match parse_systemd_unit_active_state(raw: trim(s: active_raw)) {
-        Absent => SlotReadingUnknownWord { property: "ActiveState", raw: active_raw }
-        Present { value: active } =>
-          if trim(s: file_raw) == "" {
-            SlotReadingTyped { reading: SlotActuationReading { unit: unit, load: load, file: none, active: active, result: service_result_of_wire(word: trim(s: result_raw)), main_pid: slot_main_process_of(raw: trim(s: main_pid_raw), boot: none, stat: none, abs: StartUnread { cause: "the activation readback reads only the MainPID property, so a pid is never an identity here" as NonEmptyStr }) } }
+fn slot_actuation_reading_typed(unit: std.types.NonEmptyStr, load_raw: String, file_raw: String, active_raw: String, result_raw: String, main_pid_raw: String) -> SlotActuationReadingResolution {
+  match extdeps.systemd.parse_systemd_unit_load_state(raw: std.algebra.trim(s: load_raw)) {
+    std.optional.Absent => SlotReadingUnknownWord { property: "LoadState", raw: load_raw }
+    std.optional.Present { value: load } =>
+      match extdeps.systemd.parse_systemd_unit_active_state(raw: std.algebra.trim(s: active_raw)) {
+        std.optional.Absent => SlotReadingUnknownWord { property: "ActiveState", raw: active_raw }
+        std.optional.Present { value: active } =>
+          if std.algebra.trim(s: file_raw) == "" {
+            SlotReadingTyped { reading: SlotActuationReading { unit: unit, load: load, file: none, active: active, result: extdeps.systemd.service_exec.service_result_of_wire(word: std.algebra.trim(s: result_raw)), main_pid: slot_main_process_of(raw: std.algebra.trim(s: main_pid_raw), boot: none, stat: none, abs: gunbc.runner.runner_local_state.StartUnread { cause: "the activation readback reads only the MainPID property, so a pid is never an identity here" as std.types.NonEmptyStr }) } }
           } else {
-            match parse_unit_file_state(raw: trim(s: file_raw)) {
-              Absent => SlotReadingUnknownWord { property: "UnitFileState", raw: file_raw }
-              Present { value: f } => SlotReadingTyped { reading: SlotActuationReading { unit: unit, load: load, file: Present { value: f }, active: active, result: service_result_of_wire(word: trim(s: result_raw)), main_pid: slot_main_process_of(raw: trim(s: main_pid_raw), boot: none, stat: none, abs: StartUnread { cause: "the activation readback reads only the MainPID property, so a pid is never an identity here" as NonEmptyStr }) } }
+            match extdeps.systemd.systemctl.parse_unit_file_state(raw: std.algebra.trim(s: file_raw)) {
+              std.optional.Absent => SlotReadingUnknownWord { property: "UnitFileState", raw: file_raw }
+              std.optional.Present { value: f } => SlotReadingTyped { reading: SlotActuationReading { unit: unit, load: load, file: std.optional.Present { value: f }, active: active, result: extdeps.systemd.service_exec.service_result_of_wire(word: std.algebra.trim(s: result_raw)), main_pid: slot_main_process_of(raw: std.algebra.trim(s: main_pid_raw), boot: none, stat: none, abs: gunbc.runner.runner_local_state.StartUnread { cause: "the activation readback reads only the MainPID property, so a pid is never an identity here" as std.types.NonEmptyStr }) } }
             }
           }
       }
@@ -94,17 +47,17 @@ fn slot_drain_pending_cause_wire(c: SlotDrainPendingCause) -> String {
 }
 
 type SlotActuationOutcome
-  = SlotActuationNoop { unit: NonEmptyStr, state: String }
-  | SlotActivated { unit: NonEmptyStr }
-  | SlotActivationHeldByWithdrawal { unit: NonEmptyStr, cause: NonEmptyStr }
-  | SlotNotInstalled { unit: NonEmptyStr }
-  | SlotDrainedAndMasked { unit: NonEmptyStr }
-  | SlotDrainPending { unit: NonEmptyStr, cause: SlotDrainPendingCause }
-  | SlotRetirementWithheld { unit: NonEmptyStr, cause: RetirePendingCause }
-  | SlotRetirementRefused { unit: NonEmptyStr, cause: RetireRefusalCause }
-  | SlotRetirementUndecided { unit: NonEmptyStr, cause: RetireUndecidedCause }
-  | SlotHandCapacityHeld { unit: NonEmptyStr, notice: String }
-  | SlotActuationRefused { unit: NonEmptyStr, step: String, reason: String }
+  = SlotActuationNoop { unit: std.types.NonEmptyStr, state: String }
+  | SlotActivated { unit: std.types.NonEmptyStr }
+  | SlotActivationHeldByWithdrawal { unit: std.types.NonEmptyStr, cause: std.types.NonEmptyStr }
+  | SlotNotInstalled { unit: std.types.NonEmptyStr }
+  | SlotDrainedAndMasked { unit: std.types.NonEmptyStr }
+  | SlotDrainPending { unit: std.types.NonEmptyStr, cause: SlotDrainPendingCause }
+  | SlotRetirementWithheld { unit: std.types.NonEmptyStr, cause: gunbc.runner.runner_retirement_causes.RetirePendingCause }
+  | SlotRetirementRefused { unit: std.types.NonEmptyStr, cause: gunbc.runner.runner_retirement_causes.RetireRefusalCause }
+  | SlotRetirementUndecided { unit: std.types.NonEmptyStr, cause: gunbc.runner.runner_retirement_causes.RetireUndecidedCause }
+  | SlotHandCapacityHeld { unit: std.types.NonEmptyStr, notice: String }
+  | SlotActuationRefused { unit: std.types.NonEmptyStr, step: String, reason: String }
 
 fn slot_actuation_settled(o: SlotActuationOutcome) -> Bool {
   match o {
@@ -131,41 +84,41 @@ fn slot_actuation_outcome_wire(o: SlotActuationOutcome) -> String {
     SlotDrainedAndMasked { unit: u } => join(["actuation ", u as String, " drained-masked-and-read-back"], "")
     SlotDrainPending { unit: u, cause: c } => join(["actuation ", u as String, " DRAIN-PENDING ", slot_drain_pending_cause_wire(c: c)], "")
     SlotRetirementWithheld { unit: u, cause: why } =>
-      join(["actuation ", u as String, " RETIRE-WITHHELD ", retire_pending_cause_wire(cause: why)], "")
+      join(["actuation ", u as String, " RETIRE-WITHHELD ", gunbc.runner.runner_retirement_causes.retire_pending_cause_wire(cause: why)], "")
     SlotRetirementRefused { unit: u, cause: why } =>
-      join(["actuation ", u as String, " RETIRE-REFUSED ", retire_refusal_cause_wire(cause: why)], "")
+      join(["actuation ", u as String, " RETIRE-REFUSED ", gunbc.runner.runner_retirement_causes.retire_refusal_cause_wire(cause: why)], "")
     SlotRetirementUndecided { unit: u, cause: why } =>
-      join(["actuation ", u as String, " RETIRE-UNDECIDED ", retire_undecided_cause_wire(cause: why)], "")
+      join(["actuation ", u as String, " RETIRE-UNDECIDED ", gunbc.runner.runner_retirement_causes.retire_undecided_cause_wire(cause: why)], "")
     SlotHandCapacityHeld { unit: u, notice: text } => join(["actuation ", u as String, " HAND-HELD ", text], "")
     SlotActuationRefused { unit: u, step: st, reason: r } => join(["actuation ", u as String, " REFUSED step=", st, " ", r], "")
   }
 }
 
-fn slot_state_active(active: SystemdUnitActiveState) -> Bool {
-  match active { Active => true Activating => true Reloading => true Inactive => false Failed => false Deactivating => false }
+fn slot_state_active(active: extdeps.systemd.SystemdUnitActiveState) -> Bool {
+  match active { extdeps.systemd.Active => true extdeps.systemd.Activating => true extdeps.systemd.Reloading => true extdeps.systemd.Inactive => false extdeps.systemd.Failed => false extdeps.systemd.Deactivating => false }
 }
 
-fn slot_state_stopped(active: SystemdUnitActiveState) -> Bool {
-  match active { Inactive => true Failed => true Active => false Activating => false Reloading => false Deactivating => false }
+fn slot_state_stopped(active: extdeps.systemd.SystemdUnitActiveState) -> Bool {
+  match active { extdeps.systemd.Inactive => true extdeps.systemd.Failed => true extdeps.systemd.Active => false extdeps.systemd.Activating => false extdeps.systemd.Reloading => false extdeps.systemd.Deactivating => false }
 }
 
-fn slot_state_stopping(active: SystemdUnitActiveState) -> Bool {
-  match active { Deactivating => true Active => false Activating => false Reloading => false Inactive => false Failed => false }
+fn slot_state_stopping(active: extdeps.systemd.SystemdUnitActiveState) -> Bool {
+  match active { extdeps.systemd.Deactivating => true extdeps.systemd.Active => false extdeps.systemd.Activating => false extdeps.systemd.Reloading => false extdeps.systemd.Inactive => false extdeps.systemd.Failed => false }
 }
 
 fn slot_file_is(file: extdeps.systemd.systemctl.UnitFileState?, enabled: Bool) -> Bool {
   match file {
-    Absent => false
-    Present { value: f } => match f {
-      UnitEnabled => enabled
-      UnitMasked => !enabled
-      UnitEnabledRuntime => false UnitLinked => false UnitStatic => false UnitDisabled => false UnitIndirect => false UnitGenerated => false UnitTransient => false UnitBad => false
+    std.optional.Absent => false
+    std.optional.Present { value: f } => match f {
+      extdeps.systemd.systemctl.UnitEnabled => enabled
+      extdeps.systemd.systemctl.UnitMasked => !enabled
+      extdeps.systemd.systemctl.UnitEnabledRuntime => false extdeps.systemd.systemctl.UnitLinked => false extdeps.systemd.systemctl.UnitStatic => false extdeps.systemd.systemctl.UnitDisabled => false extdeps.systemd.systemctl.UnitIndirect => false extdeps.systemd.systemctl.UnitGenerated => false extdeps.systemd.systemctl.UnitTransient => false extdeps.systemd.systemctl.UnitBad => false
     }
   }
 }
 
 fn slot_is_masked(r: SlotActuationReading) -> Bool {
-  slot_file_is(file: r.file, enabled: false) || match r.load { UnitLoadMasked => true UnitLoaded => false UnitLoadNotFound => false UnitLoadBadSetting => false UnitLoadError => false }
+  slot_file_is(file: r.file, enabled: false) || match r.load { extdeps.systemd.UnitLoadMasked => true extdeps.systemd.UnitLoaded => false extdeps.systemd.UnitLoadNotFound => false extdeps.systemd.UnitLoadBadSetting => false extdeps.systemd.UnitLoadError => false }
 }
 
 fn slot_is_enabled(r: SlotActuationReading) -> Bool {
@@ -177,23 +130,23 @@ type RunnerSlotActivationStep
   | ActivationStepEnable
   | ActivationStepStart
 
-fn runner_slot_activation_steps() -> List<RunnerSlotActivationStep> {
+fn runner_slot_activation_steps() -> std.types.List<RunnerSlotActivationStep> {
   [ActivationStepUnmask, ActivationStepEnable, ActivationStepStart]
 }
 
-fn runner_slot_activation_step_operation(step: RunnerSlotActivationStep, unit: NonEmptyStr) -> ExecutorPrivilegedOperation {
+fn runner_slot_activation_step_operation(step: RunnerSlotActivationStep, unit: std.types.NonEmptyStr) -> gunbc.executor_privileged_operation.ExecutorPrivilegedOperation {
   match step {
-    ActivationStepUnmask => SystemdUnmaskUnit { unit: unit }
-    ActivationStepEnable => SystemdEnableUnit { unit: unit }
-    ActivationStepStart => SystemdStartUnit { unit: unit }
+    ActivationStepUnmask => gunbc.executor_privileged_operation.SystemdUnmaskUnit { unit: unit }
+    ActivationStepEnable => gunbc.executor_privileged_operation.SystemdEnableUnit { unit: unit }
+    ActivationStepStart => gunbc.executor_privileged_operation.SystemdStartUnit { unit: unit }
   }
 }
 
-fn runner_slot_activation_step_argv(step: RunnerSlotActivationStep, unit: NonEmptyStr) -> List<String> {
-  executor_privileged_operation_argv(op: runner_slot_activation_step_operation(step: step, unit: unit))
+fn runner_slot_activation_step_argv(step: RunnerSlotActivationStep, unit: std.types.NonEmptyStr) -> std.types.List<String> {
+  gunbc.executor_privileged_operation.executor_privileged_operation_argv(op: runner_slot_activation_step_operation(step: step, unit: unit))
 }
 
-fn runner_slot_activation_step_argvs(steps: List<RunnerSlotActivationStep>, unit: NonEmptyStr) -> List<List<String>> {
+fn runner_slot_activation_step_argvs(steps: std.types.List<RunnerSlotActivationStep>, unit: std.types.NonEmptyStr) -> std.types.List<std.types.List<String>> {
   map(steps, s => runner_slot_activation_step_argv(step: s, unit: unit))
 }
 
@@ -205,149 +158,149 @@ fn runner_slot_activation_step_word(step: RunnerSlotActivationStep) -> String {
   }
 }
 
-fn runner_slot_activation_plan_operations(unit: NonEmptyStr) -> List<ExecutorPrivilegedOperation> {
+fn runner_slot_activation_plan_operations(unit: std.types.NonEmptyStr) -> std.types.List<gunbc.executor_privileged_operation.ExecutorPrivilegedOperation> {
   map(runner_slot_activation_steps(), s => runner_slot_activation_step_operation(step: s, unit: unit))
 }
 
 type SlotActivationPlan
   = ActivationAlreadyActive
-  | ActivationSteps { steps: List<List<String>> }
+  | ActivationSteps { steps: std.types.List<std.types.List<String>> }
   | ActivationRefused { reason: String }
 
 fn slot_activation_plan(r: SlotActuationReading) -> SlotActivationPlan {
   match r.load {
-    UnitLoadNotFound => ActivationRefused { reason: "the slot's unit is not installed on this host (LoadState=not-found)" }
-    UnitLoadBadSetting => ActivationRefused { reason: "the slot's unit file has a bad setting (LoadState=bad-setting)" }
-    UnitLoadError => ActivationRefused { reason: "the manager failed to load the slot's unit (LoadState=error)" }
-    UnitLoaded => slot_activation_plan_loaded(r: r)
-    UnitLoadMasked => slot_activation_plan_loaded(r: r)
+    extdeps.systemd.UnitLoadNotFound => ActivationRefused { reason: "the slot's unit is not installed on this host (LoadState=not-found)" }
+    extdeps.systemd.UnitLoadBadSetting => ActivationRefused { reason: "the slot's unit file has a bad setting (LoadState=bad-setting)" }
+    extdeps.systemd.UnitLoadError => ActivationRefused { reason: "the manager failed to load the slot's unit (LoadState=error)" }
+    extdeps.systemd.UnitLoaded => slot_activation_plan_loaded(r: r)
+    extdeps.systemd.UnitLoadMasked => slot_activation_plan_loaded(r: r)
   }
 }
 
 fn slot_activation_plan_loaded(r: SlotActuationReading) -> SlotActivationPlan {
   match r.active {
-    Deactivating => ActivationRefused { reason: "the slot's unit is deactivating; activation waits for the stop to finish" }
-    Active => slot_activation_plan_steps(r: r)
-    Activating => slot_activation_plan_steps(r: r)
-    Reloading => slot_activation_plan_steps(r: r)
-    Inactive => slot_activation_plan_steps(r: r)
-    Failed => slot_activation_plan_steps(r: r)
+    extdeps.systemd.Deactivating => ActivationRefused { reason: "the slot's unit is deactivating; activation waits for the stop to finish" }
+    extdeps.systemd.Active => slot_activation_plan_steps(r: r)
+    extdeps.systemd.Activating => slot_activation_plan_steps(r: r)
+    extdeps.systemd.Reloading => slot_activation_plan_steps(r: r)
+    extdeps.systemd.Inactive => slot_activation_plan_steps(r: r)
+    extdeps.systemd.Failed => slot_activation_plan_steps(r: r)
   }
 }
 
 fn slot_activation_plan_steps(r: SlotActuationReading) -> SlotActivationPlan {
   match r.file {
-    Absent => ActivationRefused { reason: "the slot's unit reports no unit file state, so whether it is enabled is unknown" }
-    Present { value: f } =>
+    std.optional.Absent => ActivationRefused { reason: "the slot's unit reports no unit file state, so whether it is enabled is unknown" }
+    std.optional.Present { value: f } =>
       match f {
-        UnitEnabled =>
+        extdeps.systemd.systemctl.UnitEnabled =>
           if slot_state_active(active: r.active) { ActivationAlreadyActive } else { ActivationSteps { steps: runner_slot_activation_step_argvs(steps: [ActivationStepStart], unit: r.unit) } }
-        UnitMasked =>
+        extdeps.systemd.systemctl.UnitMasked =>
           ActivationSteps { steps: runner_slot_activation_step_argvs(steps: concat([ActivationStepUnmask, ActivationStepEnable], if slot_state_active(active: r.active) { [] } else { [ActivationStepStart] }), unit: r.unit) }
-        UnitDisabled =>
+        extdeps.systemd.systemctl.UnitDisabled =>
           ActivationSteps { steps: runner_slot_activation_step_argvs(steps: concat([ActivationStepEnable], if slot_state_active(active: r.active) { [] } else { [ActivationStepStart] }), unit: r.unit) }
-        UnitIndirect =>
+        extdeps.systemd.systemctl.UnitIndirect =>
           ActivationSteps { steps: runner_slot_activation_step_argvs(steps: concat([ActivationStepEnable], if slot_state_active(active: r.active) { [] } else { [ActivationStepStart] }), unit: r.unit) }
-        UnitEnabledRuntime => ActivationRefused { reason: "UnitFileState=enabled-runtime: a runtime enablement this effect does not convert" }
-        UnitLinked => ActivationRefused { reason: "UnitFileState=linked: the unit file is linked from outside the unit path" }
-        UnitStatic => ActivationRefused { reason: "UnitFileState=static: the unit has no install section to enable" }
-        UnitGenerated => ActivationRefused { reason: "UnitFileState=generated: the unit is produced by a generator" }
-        UnitTransient => ActivationRefused { reason: "UnitFileState=transient: the unit is transient" }
-        UnitBad => ActivationRefused { reason: "UnitFileState=bad: the unit file is invalid" }
+        extdeps.systemd.systemctl.UnitEnabledRuntime => ActivationRefused { reason: "UnitFileState=enabled-runtime: a runtime enablement this effect does not convert" }
+        extdeps.systemd.systemctl.UnitLinked => ActivationRefused { reason: "UnitFileState=linked: the unit file is linked from outside the unit path" }
+        extdeps.systemd.systemctl.UnitStatic => ActivationRefused { reason: "UnitFileState=static: the unit has no install section to enable" }
+        extdeps.systemd.systemctl.UnitGenerated => ActivationRefused { reason: "UnitFileState=generated: the unit is produced by a generator" }
+        extdeps.systemd.systemctl.UnitTransient => ActivationRefused { reason: "UnitFileState=transient: the unit is transient" }
+        extdeps.systemd.systemctl.UnitBad => ActivationRefused { reason: "UnitFileState=bad: the unit file is invalid" }
       }
   }
 }
 
 fn slot_activation_read_back_holds(r: SlotActuationReading) -> Bool {
-  (match r.load { UnitLoaded => true UnitLoadMasked => false UnitLoadNotFound => false UnitLoadBadSetting => false UnitLoadError => false })
+  (match r.load { extdeps.systemd.UnitLoaded => true extdeps.systemd.UnitLoadMasked => false extdeps.systemd.UnitLoadNotFound => false extdeps.systemd.UnitLoadBadSetting => false extdeps.systemd.UnitLoadError => false })
     && slot_is_enabled(r: r) && slot_state_active(active: r.active)
 }
 
-data slot_activation_settle_margin: Second = second(3)
-data slot_activation_settle_sleep: Second = measure_add(a: runner_unit_restart_delay, b: slot_activation_settle_margin)
+data slot_activation_settle_margin: std.measure.Second = std.measure.second(3)
+data slot_activation_settle_sleep: std.measure.Second = std.measure.measure_add(a: gunbc.runner.runner_unit_file.runner_unit_restart_delay, b: slot_activation_settle_margin)
 
-fn slot_activation_settle_argv() -> List<String> {
-  ["/bin/sleep", to_string(second_count(slot_activation_settle_sleep))]
+fn slot_activation_settle_argv() -> std.types.List<String> {
+  ["/bin/sleep", to_string(std.measure.second_count(slot_activation_settle_sleep))]
 }
 
 fn slot_activation_fresh_read_back_holds(r: SlotActuationReading) -> Bool {
   slot_activation_read_back_holds(r: r)
-    && service_result_is_success(result: r.result)
-    && runner_unit_main_process_has_main(m: r.main_pid)
+    && extdeps.systemd.service_exec.service_result_is_success(result: r.result)
+    && gunbc.runner.runner_local_state.runner_unit_main_process_has_main(m: r.main_pid)
 }
 
 
 
 fn slot_activation_refusal_detail(r: SlotActuationReading) -> String {
-  join(["ActiveState=", systemd_unit_active_state_wire_label(s: r.active), " result=", service_result_wire_label(result: r.result), " MainPID=", slot_main_process_wire(m: r.main_pid)], "; ")
+  join(["ActiveState=", extdeps.systemd.systemd_unit_active_state_wire_label(s: r.active), " result=", extdeps.systemd.service_exec.service_result_wire_label(result: r.result), " MainPID=", slot_main_process_wire(m: r.main_pid)], "; ")
 }
 
 type SlotRestartPlan
-  = RestartSteps { steps: List<List<String>> }
+  = RestartSteps { steps: std.types.List<std.types.List<String>> }
   | RestartRefused { reason: String }
 
 type SlotBusyStanding
   = Idle
   | Busy { job_id: Int }
-  | Unreadable { cause: NonEmptyStr }
+  | Unreadable { cause: std.types.NonEmptyStr }
 
-fn slot_restart_plan(r: SlotActuationReading, standing: SlotBusyStanding, lost: LostAgentObservation) -> SlotRestartPlan {
+fn slot_restart_plan(r: SlotActuationReading, standing: SlotBusyStanding, lost: gunbc.runner.runner_lost_agent.LostAgentObservation) -> SlotRestartPlan {
   match r.load {
-    UnitLoadNotFound => RestartRefused { reason: "the slot's unit is not installed on this host (LoadState=not-found): restart does not install it" }
-    UnitLoadBadSetting => RestartRefused { reason: "the slot's unit file has a bad setting (LoadState=bad-setting)" }
-    UnitLoadError => RestartRefused { reason: "the manager failed to load the slot's unit (LoadState=error): the state is unreadable, so it is not restarted" }
-    UnitLoadMasked => RestartRefused { reason: "the slot's unit is masked (a drained slot): restart does not unmask — that is a re-provision" }
-    UnitLoaded => match standing {
-      Idle => RestartSteps { steps: [systemctl_restart_argv(unit: r.unit)] }
+    extdeps.systemd.UnitLoadNotFound => RestartRefused { reason: "the slot's unit is not installed on this host (LoadState=not-found): restart does not install it" }
+    extdeps.systemd.UnitLoadBadSetting => RestartRefused { reason: "the slot's unit file has a bad setting (LoadState=bad-setting)" }
+    extdeps.systemd.UnitLoadError => RestartRefused { reason: "the manager failed to load the slot's unit (LoadState=error): the state is unreadable, so it is not restarted" }
+    extdeps.systemd.UnitLoadMasked => RestartRefused { reason: "the slot's unit is masked (a drained slot): restart does not unmask — that is a re-provision" }
+    extdeps.systemd.UnitLoaded => match standing {
+      Idle => RestartSteps { steps: [extdeps.systemd.systemctl.systemctl_restart_argv(unit: r.unit)] }
       Unreadable { cause: c } =>
         RestartRefused { reason: concat("whether the slot is executing a job could not be read, so it is not restarted: ", c as String) }
       Busy { job_id: running } => match lost {
-        LostAgentDetected { job_id: orphaned, over_by: _ } =>
+        gunbc.runner.runner_lost_agent.LostAgentDetected { job_id: orphaned, over_by: _ } =>
           if running == orphaned {
-            RestartSteps { steps: [systemctl_restart_argv(unit: r.unit)] }
+            RestartSteps { steps: [extdeps.systemd.systemctl.systemctl_restart_argv(unit: r.unit)] }
           } else {
             RestartRefused { reason: "the slot is executing a different job than the orphaned one the restart is for; a restart would kill an unrelated live job" }
           }
-        JobNotLost { job_id: _, reason: why } =>
+        gunbc.runner.runner_lost_agent.JobNotLost { job_id: _, reason: why } =>
           RestartRefused { reason: concat("the slot is executing a job that is not the orphaned one (", why as String, "); a restart would kill a live job") }
-        LostAgentReadRefused { job_id: _, reason: why } =>
+        gunbc.runner.runner_lost_agent.LostAgentReadRefused { job_id: _, reason: why } =>
           RestartRefused { reason: concat("the slot is executing a job and the lost-agent reading was refused, so the running job is not presumed orphaned: ", why as String) }
       }
     }
   }
 }
 
-fn slot_main_process_pid(m: RunnerUnitMainProcess) -> Nat? {
+fn slot_main_process_pid(m: gunbc.runner.runner_local_state.RunnerUnitMainProcess) -> std.nat.Nat? {
   match m {
-    MainProcess { process: p, absolute_start: _ } => Present { value: p.pid }
-    MainProcessUngrounded { pid: p, cause: _ } => Present { value: p }
-    NoMainProcess => Absent
-    MainProcessUnread { cause: _ } => Absent
+    gunbc.runner.runner_local_state.MainProcess { process: p, absolute_start: _ } => std.optional.Present { value: p.pid }
+    gunbc.runner.runner_local_state.MainProcessUngrounded { pid: p, cause: _ } => std.optional.Present { value: p }
+    gunbc.runner.runner_local_state.NoMainProcess => std.optional.Absent
+    gunbc.runner.runner_local_state.MainProcessUnread { cause: _ } => std.optional.Absent
   }
 }
 
-fn slot_restart_read_back_holds(r: SlotActuationReading, before: RunnerUnitMainProcess, after_main: RunnerUnitMainProcess) -> Bool {
-  let loaded = match r.load { UnitLoaded => true UnitLoadMasked => false UnitLoadNotFound => false UnitLoadBadSetting => false UnitLoadError => false }
+fn slot_restart_read_back_holds(r: SlotActuationReading, before: gunbc.runner.runner_local_state.RunnerUnitMainProcess, after_main: gunbc.runner.runner_local_state.RunnerUnitMainProcess) -> Bool {
+  let loaded = match r.load { extdeps.systemd.UnitLoaded => true extdeps.systemd.UnitLoadMasked => false extdeps.systemd.UnitLoadNotFound => false extdeps.systemd.UnitLoadBadSetting => false extdeps.systemd.UnitLoadError => false }
   let after_pid = slot_main_process_pid(m: after_main)
   let before_confirms_cycle = match before {
-    NoMainProcess => true
-    MainProcessUnread { cause: _ } => false
-    MainProcess { process: _, absolute_start: _ } => true
-    MainProcessUngrounded { pid: _, cause: _ } => true
+    gunbc.runner.runner_local_state.NoMainProcess => true
+    gunbc.runner.runner_local_state.MainProcessUnread { cause: _ } => false
+    gunbc.runner.runner_local_state.MainProcess { process: _, absolute_start: _ } => true
+    gunbc.runner.runner_local_state.MainProcessUngrounded { pid: _, cause: _ } => true
   }
   let before_changed = match slot_main_process_pid(m: before) {
-    Absent => true
-    Present { value: b } => match after_pid {
-      Absent => false
-      Present { value: a } => a != b
+    std.optional.Absent => true
+    std.optional.Present { value: b } => match after_pid {
+      std.optional.Absent => false
+      std.optional.Present { value: a } => a != b
     }
   }
   loaded
     && slot_state_active(active: r.active)
     && before_confirms_cycle
     && match after_pid {
-      Absent => false
-      Present { value: _ } => before_changed
+      std.optional.Absent => false
+      std.optional.Present { value: _ } => before_changed
     }
 }
 
@@ -355,88 +308,88 @@ fn slot_restart_read_back_holds(r: SlotActuationReading, before: RunnerUnitMainP
 type SlotDrainPlan
   = DrainAlreadyMasked
   | DrainUnitNotInstalled
-  | DrainSteps { steps: List<List<String>> }
-  | DrainWaitForJob { mask: List<List<String>> }
-  | DrainWaitForStop { mask: List<List<String>> }
+  | DrainSteps { steps: std.types.List<std.types.List<String>> }
+  | DrainWaitForJob { mask: std.types.List<std.types.List<String>> }
+  | DrainWaitForStop { mask: std.types.List<std.types.List<String>> }
   | DrainRefused { reason: String }
 
 type SlotDrainAdmission
   = NeverMaskARunningUnit {}
 
-fn slot_drain_plan_under(r: SlotActuationReading, worker: SlotActivityObservation, admission: SlotDrainAdmission) -> SlotDrainPlan {
-  let mask = if slot_is_masked(r: r) { [] } else { [systemctl_mask_argv(unit: r.unit)] }
+fn slot_drain_plan_under(r: SlotActuationReading, worker: gunbc.runner.runner_disk_reclaim.SlotActivityObservation, admission: SlotDrainAdmission) -> SlotDrainPlan {
+  let mask = if slot_is_masked(r: r) { [] } else { [extdeps.systemd.systemctl.systemctl_mask_argv(unit: r.unit)] }
   match r.load {
-    UnitLoadNotFound => DrainUnitNotInstalled
-    UnitLoadBadSetting => DrainRefused { reason: "the slot's unit file has a bad setting (LoadState=bad-setting)" }
-    UnitLoadError => DrainRefused { reason: "the manager failed to load the slot's unit (LoadState=error)" }
-    UnitLoaded => slot_drain_plan_loaded(r: r, worker: worker, mask: mask, admission: admission)
-    UnitLoadMasked => slot_drain_plan_loaded(r: r, worker: worker, mask: mask, admission: admission)
+    extdeps.systemd.UnitLoadNotFound => DrainUnitNotInstalled
+    extdeps.systemd.UnitLoadBadSetting => DrainRefused { reason: "the slot's unit file has a bad setting (LoadState=bad-setting)" }
+    extdeps.systemd.UnitLoadError => DrainRefused { reason: "the manager failed to load the slot's unit (LoadState=error)" }
+    extdeps.systemd.UnitLoaded => slot_drain_plan_loaded(r: r, worker: worker, mask: mask, admission: admission)
+    extdeps.systemd.UnitLoadMasked => slot_drain_plan_loaded(r: r, worker: worker, mask: mask, admission: admission)
   }
 }
 
-fn slot_drain_running_mask(mask: List<List<String>>, admission: SlotDrainAdmission) -> List<List<String>> {
+fn slot_drain_running_mask(mask: std.types.List<std.types.List<String>>, admission: SlotDrainAdmission) -> std.types.List<std.types.List<String>> {
   match admission {
     NeverMaskARunningUnit {} => []
   }
 }
 
-fn slot_drain_plan_loaded(r: SlotActuationReading, worker: SlotActivityObservation, mask: List<List<String>>, admission: SlotDrainAdmission) -> SlotDrainPlan {
+fn slot_drain_plan_loaded(r: SlotActuationReading, worker: gunbc.runner.runner_disk_reclaim.SlotActivityObservation, mask: std.types.List<std.types.List<String>>, admission: SlotDrainAdmission) -> SlotDrainPlan {
   match r.active {
-    Inactive => if slot_is_masked(r: r) { DrainAlreadyMasked } else { DrainSteps { steps: mask } }
-    Failed => if slot_is_masked(r: r) { DrainAlreadyMasked } else { DrainSteps { steps: mask } }
-    Deactivating => DrainWaitForStop { mask: slot_drain_running_mask(mask: mask, admission: admission) }
-    Active => slot_drain_plan_running(r: r, worker: worker, mask: mask, admission: admission)
-    Activating => slot_drain_plan_running(r: r, worker: worker, mask: mask, admission: admission)
-    Reloading => slot_drain_plan_running(r: r, worker: worker, mask: mask, admission: admission)
+    extdeps.systemd.Inactive => if slot_is_masked(r: r) { DrainAlreadyMasked } else { DrainSteps { steps: mask } }
+    extdeps.systemd.Failed => if slot_is_masked(r: r) { DrainAlreadyMasked } else { DrainSteps { steps: mask } }
+    extdeps.systemd.Deactivating => DrainWaitForStop { mask: slot_drain_running_mask(mask: mask, admission: admission) }
+    extdeps.systemd.Active => slot_drain_plan_running(r: r, worker: worker, mask: mask, admission: admission)
+    extdeps.systemd.Activating => slot_drain_plan_running(r: r, worker: worker, mask: mask, admission: admission)
+    extdeps.systemd.Reloading => slot_drain_plan_running(r: r, worker: worker, mask: mask, admission: admission)
   }
 }
 
-fn slot_drain_plan_running(r: SlotActuationReading, worker: SlotActivityObservation, mask: List<List<String>>, admission: SlotDrainAdmission) -> SlotDrainPlan {
+fn slot_drain_plan_running(r: SlotActuationReading, worker: gunbc.runner.runner_disk_reclaim.SlotActivityObservation, mask: std.types.List<std.types.List<String>>, admission: SlotDrainAdmission) -> SlotDrainPlan {
   match worker {
-    SlotActivityUnobserved { cause: c } => DrainRefused { reason: concat("whether the slot is executing a job could not be read, so it is not stopped: ", c as String) }
-    SlotHasLiveWorker => DrainWaitForJob { mask: slot_drain_running_mask(mask: mask, admission: admission) }
-    SlotIdle => DrainSteps { steps: concat([systemctl_stop_argv(unit: r.unit)], mask) }
+    gunbc.runner.runner_disk_reclaim.SlotActivityUnobserved { cause: c } => DrainRefused { reason: concat("whether the slot is executing a job could not be read, so it is not stopped: ", c as String) }
+    gunbc.runner.runner_disk_reclaim.SlotHasLiveWorker => DrainWaitForJob { mask: slot_drain_running_mask(mask: mask, admission: admission) }
+    gunbc.runner.runner_disk_reclaim.SlotIdle => DrainSteps { steps: concat([extdeps.systemd.systemctl.systemctl_stop_argv(unit: r.unit)], mask) }
   }
 }
 
 fn slot_drain_read_back_holds(r: SlotActuationReading) -> Bool {
   match r.load {
-    UnitLoadNotFound => true
-    UnitLoadBadSetting => false
-    UnitLoadError => false
-    UnitLoaded => slot_is_masked(r: r) && slot_state_stopped(active: r.active)
-    UnitLoadMasked => slot_state_stopped(active: r.active)
+    extdeps.systemd.UnitLoadNotFound => true
+    extdeps.systemd.UnitLoadBadSetting => false
+    extdeps.systemd.UnitLoadError => false
+    extdeps.systemd.UnitLoaded => slot_is_masked(r: r) && slot_state_stopped(active: r.active)
+    extdeps.systemd.UnitLoadMasked => slot_state_stopped(active: r.active)
   }
 }
 
-fn slot_show_value(lines: List<String>, property: SystemdUnitProperty) -> String? {
-  let key = concat(systemd_unit_property_wire(property: property) as String, "=")
+fn slot_show_value(lines: std.types.List<String>, property: extdeps.systemd.SystemdUnitProperty) -> String? {
+  let key = concat(extdeps.systemd.systemd_unit_property_wire(property: property) as String, "=")
   fold(lines, init: none, f: (acc, l) =>
-    if starts_with(s: l, prefix: key) { Present { value: substring(s: l, start: string_length(s: key), end: string_length(s: l)) } } else { acc })
+    if starts_with(s: l, prefix: key) { std.optional.Present { value: substring(s: l, start: string_length(s: key), end: string_length(s: l)) } } else { acc })
 }
 
-fn slot_actuation_reading_of(unit: NonEmptyStr, show_stdout: String) -> SlotActuationReadingResolution? {
+fn slot_actuation_reading_of(unit: std.types.NonEmptyStr, show_stdout: String) -> SlotActuationReadingResolution? {
   fold(split(s: show_stdout, delimiter: "\n\n"), init: none, f: (acc, b) => {
-    let lines = map(split(s: b, delimiter: "\n"), l => trim(s: l))
-    match slot_show_value(lines: lines, property: IdProperty) {
-      Absent => acc
-      Present { value: id } =>
-        if trim(s: id) != (unit as String) { acc } else {
-          match slot_show_value(lines: lines, property: LoadState) {
-            Absent => acc
-            Present { value: ls } =>
-              match slot_show_value(lines: lines, property: UnitFileState) {
-                Absent => acc
-                Present { value: fs } =>
-                  match slot_show_value(lines: lines, property: ActiveState) {
-                    Absent => acc
-                    Present { value: a } =>
-                      match slot_show_value(lines: lines, property: Result) {
-                        Absent => acc
-                        Present { value: res } =>
-                          match slot_show_value(lines: lines, property: MainPID) {
-                            Absent => acc
-                            Present { value: pid } => Present { value: slot_actuation_reading_typed(unit: unit, load_raw: ls, file_raw: fs, active_raw: a, result_raw: res, main_pid_raw: pid) }
+    let lines = map(split(s: b, delimiter: "\n"), l => std.algebra.trim(s: l))
+    match slot_show_value(lines: lines, property: extdeps.systemd.IdProperty) {
+      std.optional.Absent => acc
+      std.optional.Present { value: id } =>
+        if std.algebra.trim(s: id) != (unit as String) { acc } else {
+          match slot_show_value(lines: lines, property: extdeps.systemd.LoadState) {
+            std.optional.Absent => acc
+            std.optional.Present { value: ls } =>
+              match slot_show_value(lines: lines, property: extdeps.systemd.UnitFileState) {
+                std.optional.Absent => acc
+                std.optional.Present { value: fs } =>
+                  match slot_show_value(lines: lines, property: extdeps.systemd.ActiveState) {
+                    std.optional.Absent => acc
+                    std.optional.Present { value: a } =>
+                      match slot_show_value(lines: lines, property: extdeps.systemd.Result) {
+                        std.optional.Absent => acc
+                        std.optional.Present { value: res } =>
+                          match slot_show_value(lines: lines, property: extdeps.systemd.MainPID) {
+                            std.optional.Absent => acc
+                            std.optional.Present { value: pid } => std.optional.Present { value: slot_actuation_reading_typed(unit: unit, load_raw: ls, file_raw: fs, active_raw: a, result_raw: res, main_pid_raw: pid) }
                           }
                       }
                   }
@@ -447,17 +400,17 @@ fn slot_actuation_reading_of(unit: NonEmptyStr, show_stdout: String) -> SlotActu
   })
 }
 
-fn slot_actuation_elevated(command: List<String>) -> List<String> {
-  let inv = sudo_elevate(command: command)
+fn slot_actuation_elevated(command: std.types.List<String>) -> std.types.List<String> {
+  let inv = extdeps.sudo.elevation.sudo_elevate(command: command)
   concat([inv.bin_path], inv.args)
 }
 
-fn slot_actuation_argvs(unit: NonEmptyStr) -> List<List<String>> {
+fn slot_actuation_argvs(unit: std.types.NonEmptyStr) -> std.types.List<std.types.List<String>> {
   concat(
-    [systemctl_show_properties_argv(units: [unit], properties: slot_actuation_show_properties), ps_unit_comm_listing_argv(), systemctl_show_properties_argv(units: [unit], properties: [ControlGroup, TasksCurrent])],
+    [extdeps.systemd.systemctl.systemctl_show_properties_argv(units: [unit], properties: slot_actuation_show_properties), extdeps.procps.ps.ps_unit_comm_listing_argv(), extdeps.systemd.systemctl.systemctl_show_properties_argv(units: [unit], properties: [extdeps.systemd.ControlGroup, extdeps.systemd.TasksCurrent])],
     concat(
       map(runner_slot_activation_step_argvs(steps: runner_slot_activation_steps(), unit: unit), c => slot_actuation_elevated(command: c)),
-      map([systemctl_mask_argv(unit: unit), systemctl_stop_argv(unit: unit)], c => slot_actuation_elevated(command: c)),
+      map([extdeps.systemd.systemctl.systemctl_mask_argv(unit: unit), extdeps.systemd.systemctl.systemctl_stop_argv(unit: unit)], c => slot_actuation_elevated(command: c)),
     ),
   )
 }
@@ -466,18 +419,18 @@ type SlotReadOutcome
   = SlotRead { reading: SlotActuationReading }
   | SlotReadRefused { reason: String }
 
-fn read_slot_over(target: SshTarget, context: FleetSshExecutionContext, unit: NonEmptyStr) -> SlotReadOutcome
+fn read_slot_over(target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, unit: std.types.NonEmptyStr) -> SlotReadOutcome
 {
-  match typed_argv_exec_over_fleet_ssh(kind: ProbeLeg,target: target, context: context, argv: systemctl_show_properties_argv(units: [unit], properties: slot_actuation_show_properties)) {
-  TypedArgvExecOverran { deadline: d } => SlotReadRefused { reason: typed_argv_exec_overran_reason(leg_hint: "runner slot actuation", deadline: d) }
-    TypedArgvExecRefused { reason: why } => SlotReadRefused { reason: why }
-    TypedArgvExecConverged { result: r } =>
+  match gunbc.typed_argv_exec.typed_argv_exec_over_fleet_ssh(kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg,target: target, context: context, argv: extdeps.systemd.systemctl.systemctl_show_properties_argv(units: [unit], properties: slot_actuation_show_properties)) {
+  gunbc.typed_argv_exec.TypedArgvExecOverran { deadline: d } => SlotReadRefused { reason: gunbc.typed_argv_exec.typed_argv_exec_overran_reason(leg_hint: "runner slot actuation", deadline: d) }
+    gunbc.typed_argv_exec.TypedArgvExecRefused { reason: why } => SlotReadRefused { reason: why }
+    gunbc.typed_argv_exec.TypedArgvExecConverged { result: r } =>
       if !r.success {
-        SlotReadRefused { reason: join(["systemctl show exit=", to_string(r.exit_code), " ", trim(s: r.stderr)], "") }
+        SlotReadRefused { reason: join(["systemctl show exit=", to_string(r.exit_code), " ", std.algebra.trim(s: r.stderr)], "") }
       } else {
         match slot_actuation_reading_of(unit: unit, show_stdout: r.stdout) {
-          Absent => SlotReadRefused { reason: "systemctl show returned no complete block for the unit" }
-          Present { value: res } =>
+          std.optional.Absent => SlotReadRefused { reason: "systemctl show returned no complete block for the unit" }
+          std.optional.Present { value: res } =>
             match res {
               SlotReadingUnknownWord { property: p, raw: w } => SlotReadRefused { reason: join(["systemctl show printed ", p, "=", w, ", a word outside the systemd vocabulary this effect decides on"], "") }
               SlotReadingTyped { reading: rd } => SlotRead { reading: rd }
@@ -487,13 +440,13 @@ fn read_slot_over(target: SshTarget, context: FleetSshExecutionContext, unit: No
   }
 }
 
-fn slot_activity_of_listing(listing: String, unit: NonEmptyStr) -> SlotActivityObservation {
-  if ps_unit_runs_command(listing: listing, unit: unit as String, comm: runner_job_process_comm) {
-    SlotHasLiveWorker
-  } else if ps_unit_runs_any_process(listing: listing, unit: unit as String) {
-    SlotIdle
+fn slot_activity_of_listing(listing: String, unit: std.types.NonEmptyStr) -> gunbc.runner.runner_disk_reclaim.SlotActivityObservation {
+  if extdeps.procps.ps.ps_unit_runs_command(listing: listing, unit: unit as String, comm: gunbc.runner.runner_disk_reclaim.runner_job_process_comm) {
+    gunbc.runner.runner_disk_reclaim.SlotHasLiveWorker
+  } else if extdeps.procps.ps.ps_unit_runs_any_process(listing: listing, unit: unit as String) {
+    gunbc.runner.runner_disk_reclaim.SlotIdle
   } else {
-    SlotActivityUnobserved { cause: join(["the process listing attributes no process to ", unit as String, ", which an active runner unit always has (its Runner.Listener): the unit column is missing or truncated, so idleness is unproven"], "") as NonEmptyStr }
+    gunbc.runner.runner_disk_reclaim.SlotActivityUnobserved { cause: join(["the process listing attributes no process to ", unit as String, ", which an active runner unit always has (its Runner.Listener): the unit column is missing or truncated, so idleness is unproven"], "") as std.types.NonEmptyStr }
   }
 }
 
@@ -503,87 +456,87 @@ type SlotTaskCount
   | SlotTasksUnread { cause: String }
 
 fn slot_task_count_of_show(show_stdout: String) -> SlotTaskCount {
-  let lines = map(split(s: show_stdout, delimiter: "\n"), l => trim(s: l))
-  match slot_show_value(lines: lines, property: ControlGroup) {
-    Absent => SlotTasksUnread { cause: "systemctl show printed no ControlGroup" }
-    Present { value: cg } =>
-      if control_group_property_means_cgroup_absent(value: cg) { SlotCgroupAbsent } else {
-        match slot_show_value(lines: lines, property: TasksCurrent) {
-          Absent => SlotTasksUnread { cause: "systemctl show printed no TasksCurrent" }
-          Present { value: t } =>
-            match parse_int(s: trim(s: t)) {
-              Absent => SlotTasksUnread { cause: join(["TasksCurrent is not a count: '", trim(s: t), "'"], "") }
-              Present { value: n } => SlotTasks { count: n }
+  let lines = map(split(s: show_stdout, delimiter: "\n"), l => std.algebra.trim(s: l))
+  match slot_show_value(lines: lines, property: extdeps.systemd.ControlGroup) {
+    std.optional.Absent => SlotTasksUnread { cause: "systemctl show printed no ControlGroup" }
+    std.optional.Present { value: cg } =>
+      if gunbc.runner.runner_slot_retirement.control_group_property_means_cgroup_absent(value: cg) { SlotCgroupAbsent } else {
+        match slot_show_value(lines: lines, property: extdeps.systemd.TasksCurrent) {
+          std.optional.Absent => SlotTasksUnread { cause: "systemctl show printed no TasksCurrent" }
+          std.optional.Present { value: t } =>
+            match parse_int(s: std.algebra.trim(s: t)) {
+              std.optional.Absent => SlotTasksUnread { cause: join(["TasksCurrent is not a count: '", std.algebra.trim(s: t), "'"], "") }
+              std.optional.Present { value: n } => SlotTasks { count: n }
             }
         }
       }
   }
 }
 
-fn slot_activity_with_task_count(listing: SlotActivityObservation, tasks: SlotTaskCount) -> SlotActivityObservation {
+fn slot_activity_with_task_count(listing: gunbc.runner.runner_disk_reclaim.SlotActivityObservation, tasks: SlotTaskCount) -> gunbc.runner.runner_disk_reclaim.SlotActivityObservation {
   match listing {
-    SlotHasLiveWorker => SlotHasLiveWorker
-    SlotIdle => SlotIdle
-    SlotActivityUnobserved { cause: c } =>
+    gunbc.runner.runner_disk_reclaim.SlotHasLiveWorker => gunbc.runner.runner_disk_reclaim.SlotHasLiveWorker
+    gunbc.runner.runner_disk_reclaim.SlotIdle => gunbc.runner.runner_disk_reclaim.SlotIdle
+    gunbc.runner.runner_disk_reclaim.SlotActivityUnobserved { cause: c } =>
       match tasks {
-        SlotCgroupAbsent => SlotIdle
+        SlotCgroupAbsent => gunbc.runner.runner_disk_reclaim.SlotIdle
         SlotTasks { count: n } =>
-          if n == 0 { SlotIdle } else {
-            SlotActivityUnobserved { cause: join([c as String, "; TasksCurrent=", to_string(n), ", so a process the listing did not attribute is alive"], "") as NonEmptyStr }
+          if n == 0 { gunbc.runner.runner_disk_reclaim.SlotIdle } else {
+            gunbc.runner.runner_disk_reclaim.SlotActivityUnobserved { cause: join([c as String, "; TasksCurrent=", to_string(n), ", so a process the listing did not attribute is alive"], "") as std.types.NonEmptyStr }
           }
-        SlotTasksUnread { cause: tc } => SlotActivityUnobserved { cause: join([c as String, "; the unit's task count could not be read: ", tc], "") as NonEmptyStr }
+        SlotTasksUnread { cause: tc } => gunbc.runner.runner_disk_reclaim.SlotActivityUnobserved { cause: join([c as String, "; the unit's task count could not be read: ", tc], "") as std.types.NonEmptyStr }
       }
   }
 }
 
-fn read_slot_task_count_over(target: SshTarget, context: FleetSshExecutionContext, unit: NonEmptyStr) -> SlotTaskCount
+fn read_slot_task_count_over(target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, unit: std.types.NonEmptyStr) -> SlotTaskCount
 {
-  match typed_argv_exec_over_fleet_ssh(kind: ProbeLeg,target: target, context: context, argv: systemctl_show_properties_argv(units: [unit], properties: [ControlGroup, TasksCurrent])) {
-  TypedArgvExecOverran { deadline: d } => SlotTasksUnread { cause: typed_argv_exec_overran_reason(leg_hint: "runner slot actuation", deadline: d) }
-    TypedArgvExecRefused { reason: why } => SlotTasksUnread { cause: why }
-    TypedArgvExecConverged { result: r } =>
+  match gunbc.typed_argv_exec.typed_argv_exec_over_fleet_ssh(kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg,target: target, context: context, argv: extdeps.systemd.systemctl.systemctl_show_properties_argv(units: [unit], properties: [extdeps.systemd.ControlGroup, extdeps.systemd.TasksCurrent])) {
+  gunbc.typed_argv_exec.TypedArgvExecOverran { deadline: d } => SlotTasksUnread { cause: gunbc.typed_argv_exec.typed_argv_exec_overran_reason(leg_hint: "runner slot actuation", deadline: d) }
+    gunbc.typed_argv_exec.TypedArgvExecRefused { reason: why } => SlotTasksUnread { cause: why }
+    gunbc.typed_argv_exec.TypedArgvExecConverged { result: r } =>
       if !r.success {
-        SlotTasksUnread { cause: join(["systemctl show exit=", to_string(r.exit_code), " ", trim(s: r.stderr)], "") }
+        SlotTasksUnread { cause: join(["systemctl show exit=", to_string(r.exit_code), " ", std.algebra.trim(s: r.stderr)], "") }
       } else {
         slot_task_count_of_show(show_stdout: r.stdout)
       }
   }
 }
 
-fn read_slot_worker_over(target: SshTarget, context: FleetSshExecutionContext, unit: NonEmptyStr) -> SlotActivityObservation
+fn read_slot_worker_over(target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, unit: std.types.NonEmptyStr) -> gunbc.runner.runner_disk_reclaim.SlotActivityObservation
 {
-  match typed_argv_exec_over_fleet_ssh(kind: ProbeLeg,target: target, context: context, argv: ps_unit_comm_listing_argv()) {
-  TypedArgvExecOverran { deadline: d } => SlotActivityUnobserved { cause: typed_argv_exec_overran_reason(leg_hint: "runner slot actuation", deadline: d) as NonEmptyStr }
-    TypedArgvExecRefused { reason: why } => SlotActivityUnobserved { cause: why as NonEmptyStr }
-    TypedArgvExecConverged { result: r } =>
+  match gunbc.typed_argv_exec.typed_argv_exec_over_fleet_ssh(kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg,target: target, context: context, argv: extdeps.procps.ps.ps_unit_comm_listing_argv()) {
+  gunbc.typed_argv_exec.TypedArgvExecOverran { deadline: d } => gunbc.runner.runner_disk_reclaim.SlotActivityUnobserved { cause: gunbc.typed_argv_exec.typed_argv_exec_overran_reason(leg_hint: "runner slot actuation", deadline: d) as std.types.NonEmptyStr }
+    gunbc.typed_argv_exec.TypedArgvExecRefused { reason: why } => gunbc.runner.runner_disk_reclaim.SlotActivityUnobserved { cause: why as std.types.NonEmptyStr }
+    gunbc.typed_argv_exec.TypedArgvExecConverged { result: r } =>
       if !r.success {
-        SlotActivityUnobserved { cause: join(["ps exit=", to_string(r.exit_code), " ", trim(s: r.stderr)], "") as NonEmptyStr }
+        gunbc.runner.runner_disk_reclaim.SlotActivityUnobserved { cause: join(["ps exit=", to_string(r.exit_code), " ", std.algebra.trim(s: r.stderr)], "") as std.types.NonEmptyStr }
       } else {
         match slot_activity_of_listing(listing: r.stdout, unit: unit) {
-          SlotHasLiveWorker => SlotHasLiveWorker
-          SlotIdle => SlotIdle
-          SlotActivityUnobserved { cause: c } =>
-            slot_activity_with_task_count(listing: SlotActivityUnobserved { cause: c }, tasks: read_slot_task_count_over(target: target, context: context, unit: unit))
+          gunbc.runner.runner_disk_reclaim.SlotHasLiveWorker => gunbc.runner.runner_disk_reclaim.SlotHasLiveWorker
+          gunbc.runner.runner_disk_reclaim.SlotIdle => gunbc.runner.runner_disk_reclaim.SlotIdle
+          gunbc.runner.runner_disk_reclaim.SlotActivityUnobserved { cause: c } =>
+            slot_activity_with_task_count(listing: gunbc.runner.runner_disk_reclaim.SlotActivityUnobserved { cause: c }, tasks: read_slot_task_count_over(target: target, context: context, unit: unit))
         }
       }
   }
 }
 
-fn run_slot_steps_over(target: SshTarget, context: FleetSshExecutionContext, kind: FleetLegKind, steps: List<List<String>>) -> String?
+fn run_slot_steps_over(target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, kind: gunbc.fleet.fleet_known_hosts_anchor.FleetLegKind, steps: std.types.List<std.types.List<String>>) -> String?
 {
   fold(steps, init: none, f: (acc, step) => match acc {
-    Present { value: _ } => acc
-    Absent =>
-      match typed_argv_exec_over_fleet_ssh(kind: kind,target: target, context: context, argv: slot_actuation_elevated(command: step)) {
-      TypedArgvExecOverran { deadline: d } => Present { value: join([join(step, " "), ": ", typed_argv_exec_overran_reason(leg_hint: "runner slot actuation", deadline: d)], "") }
-        TypedArgvExecRefused { reason: why } => Present { value: join([join(step, " "), ": ", why], "") }
-        TypedArgvExecConverged { result: r } =>
-          if r.success { none } else { Present { value: join([join(step, " "), " exit=", to_string(r.exit_code), " ", trim(s: r.stderr)], "") } }
+    std.optional.Present { value: _ } => acc
+    std.optional.Absent =>
+      match gunbc.typed_argv_exec.typed_argv_exec_over_fleet_ssh(kind: kind,target: target, context: context, argv: slot_actuation_elevated(command: step)) {
+      gunbc.typed_argv_exec.TypedArgvExecOverran { deadline: d } => std.optional.Present { value: join([join(step, " "), ": ", gunbc.typed_argv_exec.typed_argv_exec_overran_reason(leg_hint: "runner slot actuation", deadline: d)], "") }
+        gunbc.typed_argv_exec.TypedArgvExecRefused { reason: why } => std.optional.Present { value: join([join(step, " "), ": ", why], "") }
+        gunbc.typed_argv_exec.TypedArgvExecConverged { result: r } =>
+          if r.success { none } else { std.optional.Present { value: join([join(step, " "), " exit=", to_string(r.exit_code), " ", std.algebra.trim(s: r.stderr)], "") } }
       }
   })
 }
 
-fn activate_runner_slot_over(target: SshTarget, context: FleetSshExecutionContext, kind: FleetLegKind, unit: NonEmptyStr) -> SlotActuationOutcome
+fn activate_runner_slot_over(target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, kind: gunbc.fleet.fleet_known_hosts_anchor.FleetLegKind, unit: std.types.NonEmptyStr) -> SlotActuationOutcome
 {
   match read_slot_over(target: target, context: context, unit: unit) {
     SlotReadRefused { reason: why } => SlotActuationRefused { unit: unit, step: "read", reason: why }
@@ -592,17 +545,17 @@ fn activate_runner_slot_over(target: SshTarget, context: FleetSshExecutionContex
         ActivationRefused { reason: why } => SlotActuationRefused { unit: unit, step: "plan", reason: why }
         ActivationAlreadyActive => SlotActuationNoop { unit: unit, state: "active" }
         ActivationSteps { steps: ss } =>
-          match run_slot_steps_over(target: target, context: context, kind: ActuationLeg, steps: ss) {
-            Present { value: why } => SlotActuationRefused { unit: unit, step: "activate", reason: why }
-            Absent =>
+          match run_slot_steps_over(target: target, context: context, kind: gunbc.fleet.fleet_known_hosts_anchor.ActuationLeg, steps: ss) {
+            std.optional.Present { value: why } => SlotActuationRefused { unit: unit, step: "activate", reason: why }
+            std.optional.Absent =>
               match read_slot_over(target: target, context: context, unit: unit) {
                 SlotReadRefused { reason: why } => SlotActuationRefused { unit: unit, step: "readback", reason: why }
                 SlotRead { reading: after } =>
                   if slot_activation_fresh_read_back_holds(r: after) { SlotActivated { unit: unit } } else {
-                    match typed_argv_exec_over_fleet_ssh(kind: kind, target: target, context: context, argv: slot_activation_settle_argv()) {
-                    TypedArgvExecOverran { deadline: d } => SlotActuationRefused { unit: unit, step: "settle", reason: typed_argv_exec_overran_reason(leg_hint: "runner slot actuation", deadline: d) }
-                      TypedArgvExecRefused { reason: why } => SlotActuationRefused { unit: unit, step: "settle", reason: why }
-                      TypedArgvExecConverged { result: _ } =>
+                    match gunbc.typed_argv_exec.typed_argv_exec_over_fleet_ssh(kind: kind, target: target, context: context, argv: slot_activation_settle_argv()) {
+                    gunbc.typed_argv_exec.TypedArgvExecOverran { deadline: d } => SlotActuationRefused { unit: unit, step: "settle", reason: gunbc.typed_argv_exec.typed_argv_exec_overran_reason(leg_hint: "runner slot actuation", deadline: d) }
+                      gunbc.typed_argv_exec.TypedArgvExecRefused { reason: why } => SlotActuationRefused { unit: unit, step: "settle", reason: why }
+                      gunbc.typed_argv_exec.TypedArgvExecConverged { result: _ } =>
                         match read_slot_over(target: target, context: context, unit: unit) {
                           SlotReadRefused { reason: why } => SlotActuationRefused { unit: unit, step: "readback", reason: why }
                           SlotRead { reading: settled } =>
@@ -618,7 +571,7 @@ fn activate_runner_slot_over(target: SshTarget, context: FleetSshExecutionContex
   }
 }
 
-fn restart_runner_slot_over(target: SshTarget, context: FleetSshExecutionContext, unit: NonEmptyStr, before: RunnerUnitMainProcess, standing: SlotBusyStanding, lost: LostAgentObservation) -> SlotActuationOutcome
+fn restart_runner_slot_over(target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, unit: std.types.NonEmptyStr, before: gunbc.runner.runner_local_state.RunnerUnitMainProcess, standing: SlotBusyStanding, lost: gunbc.runner.runner_lost_agent.LostAgentObservation) -> SlotActuationOutcome
 {
   match read_slot_over(target: target, context: context, unit: unit) {
     SlotReadRefused { reason: why } => SlotActuationRefused { unit: unit, step: "read", reason: why }
@@ -626,9 +579,9 @@ fn restart_runner_slot_over(target: SshTarget, context: FleetSshExecutionContext
       match slot_restart_plan(r: r, standing: standing, lost: lost) {
         RestartRefused { reason: why } => SlotActuationRefused { unit: unit, step: "plan", reason: why }
         RestartSteps { steps: ss } =>
-          match run_slot_steps_over(target: target, context: context, kind: ActuationLeg, steps: ss) {
-            Present { value: why } => SlotActuationRefused { unit: unit, step: "restart", reason: why }
-            Absent =>
+          match run_slot_steps_over(target: target, context: context, kind: gunbc.fleet.fleet_known_hosts_anchor.ActuationLeg, steps: ss) {
+            std.optional.Present { value: why } => SlotActuationRefused { unit: unit, step: "restart", reason: why }
+            std.optional.Absent =>
               match read_slot_over(target: target, context: context, unit: unit) {
                 SlotReadRefused { reason: why } => SlotActuationRefused { unit: unit, step: "readback", reason: why }
                 SlotRead { reading: after } =>
@@ -645,30 +598,30 @@ fn restart_runner_slot_over(target: SshTarget, context: FleetSshExecutionContext
 }
 
 
-fn drain_runner_slot_under_over(target: SshTarget, context: FleetSshExecutionContext, unit: NonEmptyStr, admission: SlotDrainAdmission) -> SlotActuationOutcome
+fn drain_runner_slot_under_over(target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, unit: std.types.NonEmptyStr, admission: SlotDrainAdmission) -> SlotActuationOutcome
 {
   match read_slot_over(target: target, context: context, unit: unit) {
     SlotReadRefused { reason: why } => SlotActuationRefused { unit: unit, step: "read", reason: why }
     SlotRead { reading: r } => {
-      let worker = if slot_state_active(active: r.active) { read_slot_worker_over(target: target, context: context, unit: unit) } else { SlotIdle }
+      let worker = if slot_state_active(active: r.active) { read_slot_worker_over(target: target, context: context, unit: unit) } else { gunbc.runner.runner_disk_reclaim.SlotIdle }
       match slot_drain_plan_under(r: r, worker: worker, admission: admission) {
         DrainAlreadyMasked => SlotActuationNoop { unit: unit, state: "masked-and-stopped" }
         DrainUnitNotInstalled => SlotNotInstalled { unit: unit }
         DrainRefused { reason: why } => SlotActuationRefused { unit: unit, step: "plan", reason: why }
         DrainWaitForJob { mask: m } =>
-          match run_slot_steps_over(target: target, context: context, kind: ActuationLeg, steps: m) {
-            Present { value: why } => SlotActuationRefused { unit: unit, step: "mask", reason: why }
-            Absent => SlotDrainPending { unit: unit, cause: match admission { NeverMaskARunningUnit {} => DrainPendingJobRunningLeftUnmasked } }
+          match run_slot_steps_over(target: target, context: context, kind: gunbc.fleet.fleet_known_hosts_anchor.ActuationLeg, steps: m) {
+            std.optional.Present { value: why } => SlotActuationRefused { unit: unit, step: "mask", reason: why }
+            std.optional.Absent => SlotDrainPending { unit: unit, cause: match admission { NeverMaskARunningUnit {} => DrainPendingJobRunningLeftUnmasked } }
           }
         DrainWaitForStop { mask: m } =>
-          match run_slot_steps_over(target: target, context: context, kind: ActuationLeg, steps: m) {
-            Present { value: why } => SlotActuationRefused { unit: unit, step: "mask", reason: why }
-            Absent => SlotDrainPending { unit: unit, cause: match admission { NeverMaskARunningUnit {} => DrainPendingStopInProgressLeftUnmasked } }
+          match run_slot_steps_over(target: target, context: context, kind: gunbc.fleet.fleet_known_hosts_anchor.ActuationLeg, steps: m) {
+            std.optional.Present { value: why } => SlotActuationRefused { unit: unit, step: "mask", reason: why }
+            std.optional.Absent => SlotDrainPending { unit: unit, cause: match admission { NeverMaskARunningUnit {} => DrainPendingStopInProgressLeftUnmasked } }
           }
         DrainSteps { steps: ss } =>
-          match run_slot_steps_over(target: target, context: context, kind: ActuationLeg, steps: ss) {
-            Present { value: why } => SlotActuationRefused { unit: unit, step: "drain", reason: why }
-            Absent =>
+          match run_slot_steps_over(target: target, context: context, kind: gunbc.fleet.fleet_known_hosts_anchor.ActuationLeg, steps: ss) {
+            std.optional.Present { value: why } => SlotActuationRefused { unit: unit, step: "drain", reason: why }
+            std.optional.Absent =>
               match read_slot_over(target: target, context: context, unit: unit) {
                 SlotReadRefused { reason: why } => SlotActuationRefused { unit: unit, step: "readback", reason: why }
                 SlotRead { reading: after } =>
@@ -683,32 +636,32 @@ fn drain_runner_slot_under_over(target: SshTarget, context: FleetSshExecutionCon
 }
 
 type SlotRegistrationIdentity
-  = RegistrationIdentityRead { instance: NonEmptyStr, name: NonEmptyStr }
-  | SlotRegistrationUnreadable { instance: NonEmptyStr, cause: String }
+  = RegistrationIdentityRead { instance: std.types.NonEmptyStr, name: std.types.NonEmptyStr }
+  | SlotRegistrationUnreadable { instance: std.types.NonEmptyStr, cause: String }
 
-fn slot_registration_file_command(instance: NonEmptyStr) -> List<String> {
-  ["cat", join([runner_slot_instance_dir(instance_name: instance) as String, "/", actions_runner_registration_file_name], "")]
+fn slot_registration_file_command(instance: std.types.NonEmptyStr) -> std.types.List<String> {
+  ["cat", join([gunbc.runner.runner_slot_provision.runner_slot_instance_dir(instance_name: instance) as String, "/", extdeps.github.actions_runner.actions_runner_registration_file_name], "")]
 }
 
-fn slot_registration_unreadable(instance: NonEmptyStr, cause: String) -> SlotRegistrationIdentity {
+fn slot_registration_unreadable(instance: std.types.NonEmptyStr, cause: String) -> SlotRegistrationIdentity {
   SlotRegistrationUnreadable { instance: instance, cause: join(["slot ", instance as String, ": ", cause], "") }
 }
 
-fn read_slot_registration_over(target: SshTarget, context: FleetSshExecutionContext, instance: NonEmptyStr) -> SlotRegistrationIdentity
+fn read_slot_registration_over(target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, instance: std.types.NonEmptyStr) -> SlotRegistrationIdentity
 {
-  match typed_argv_exec_over_fleet_ssh(kind: ProbeLeg,target: target, context: context, argv: slot_registration_file_command(instance: instance)) {
-  TypedArgvExecOverran { deadline: d } => slot_registration_unreadable(instance: instance, cause: typed_argv_exec_overran_reason(leg_hint: "runner slot actuation", deadline: d))
-    TypedArgvExecRefused { reason: why } => slot_registration_unreadable(instance: instance, cause: why)
-    TypedArgvExecConverged { result: r } =>
+  match gunbc.typed_argv_exec.typed_argv_exec_over_fleet_ssh(kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg,target: target, context: context, argv: slot_registration_file_command(instance: instance)) {
+  gunbc.typed_argv_exec.TypedArgvExecOverran { deadline: d } => slot_registration_unreadable(instance: instance, cause: gunbc.typed_argv_exec.typed_argv_exec_overran_reason(leg_hint: "runner slot actuation", deadline: d))
+    gunbc.typed_argv_exec.TypedArgvExecRefused { reason: why } => slot_registration_unreadable(instance: instance, cause: why)
+    gunbc.typed_argv_exec.TypedArgvExecConverged { result: r } =>
       if !r.success {
         slot_registration_unreadable(instance: instance, cause: join(["the command could not read the slot's registration file; exit ", to_string(r.exit_code)], ""))
       } else {
-        match actions_runner_registration_decode(raw: r.stdout) {
-          ActionsRunnerRegistrationUnreadable { reason: why } => slot_registration_unreadable(instance: instance, cause: why)
-          ActionsRunnerRegistrationDecoded { registration: _, agent_name: an } => match an {
-            AgentNameRead { value: n } => RegistrationIdentityRead { instance: instance, name: n }
-            AgentNameAbsent => slot_registration_unreadable(instance: instance, cause: "the registration file carries no AgentName, so the host does not say which registration is this slot's")
-            AgentNameUnreadable { reason: why } => slot_registration_unreadable(instance: instance, cause: why)
+        match extdeps.github.actions_runner.actions_runner_registration_decode(raw: r.stdout) {
+          extdeps.github.actions_runner.ActionsRunnerRegistrationUnreadable { reason: why } => slot_registration_unreadable(instance: instance, cause: why)
+          extdeps.github.actions_runner.ActionsRunnerRegistrationDecoded { registration: _, agent_name: an } => match an {
+            extdeps.github.actions_runner.AgentNameRead { value: n } => RegistrationIdentityRead { instance: instance, name: n }
+            extdeps.github.actions_runner.AgentNameAbsent => slot_registration_unreadable(instance: instance, cause: "the registration file carries no AgentName, so the host does not say which registration is this slot's")
+            extdeps.github.actions_runner.AgentNameUnreadable { reason: why } => slot_registration_unreadable(instance: instance, cause: why)
           }
         }
       }
@@ -716,15 +669,15 @@ fn read_slot_registration_over(target: SshTarget, context: FleetSshExecutionCont
 }
 
 type UnitRegistrationReading
-  = UnitRegistrationRead { unit: NonEmptyStr, instance: NonEmptyStr, name: NonEmptyStr }
-  | UnitRegistrationUnreadable { unit: NonEmptyStr, cause: String }
+  = UnitRegistrationRead { unit: std.types.NonEmptyStr, instance: std.types.NonEmptyStr, name: std.types.NonEmptyStr }
+  | UnitRegistrationUnreadable { unit: std.types.NonEmptyStr, cause: String }
 
-fn slot_current_registration_over_unit(target: SshTarget, context: FleetSshExecutionContext, unit: NonEmptyStr) -> UnitRegistrationReading
+fn slot_current_registration_over_unit(target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, unit: std.types.NonEmptyStr) -> UnitRegistrationReading
 {
-  match read_runner_unit_name(observed: unit) {
-    NotARunnerUnit { observed: _ } => UnitRegistrationUnreadable { unit: unit, cause: "the unit is not a runner unit, so it names no registration" }
-    RunnerUnitInstanceMalformed { observed: _, cause: c } => UnitRegistrationUnreadable { unit: unit, cause: c as String }
-    RunnerUnitInstance { registration_name: instance } =>
+  match gunbc.runner.runner_unit.read_runner_unit_name(observed: unit) {
+    gunbc.runner.runner_unit.NotARunnerUnit { observed: _ } => UnitRegistrationUnreadable { unit: unit, cause: "the unit is not a runner unit, so it names no registration" }
+    gunbc.runner.runner_unit.RunnerUnitInstanceMalformed { observed: _, cause: c } => UnitRegistrationUnreadable { unit: unit, cause: c as String }
+    gunbc.runner.runner_unit.RunnerUnitInstance { registration_name: instance } =>
       match read_slot_registration_over(target: target, context: context, instance: instance) {
         RegistrationIdentityRead { instance: i, name: n } => UnitRegistrationRead { unit: unit, instance: i, name: n }
         SlotRegistrationUnreadable { instance: i, cause: c } =>
@@ -734,65 +687,66 @@ fn slot_current_registration_over_unit(target: SshTarget, context: FleetSshExecu
 }
 
 type SlotLocalObservation
-  = SlotLocalObserved { unit: NonEmptyStr, reading: SlotActuationReading, worker: SlotActivityObservation, main: RunnerUnitMainProcess }
-  | SlotLocalUnobserved { unit: NonEmptyStr, step: String, reason: String }
+  = SlotLocalObserved { unit: std.types.NonEmptyStr, reading: SlotActuationReading, worker: gunbc.runner.runner_disk_reclaim.SlotActivityObservation, main: gunbc.runner.runner_local_state.RunnerUnitMainProcess }
+  | SlotLocalUnobserved { unit: std.types.NonEmptyStr, step: String, reason: String }
 
-fn slot_main_pid_raw_over(target: SshTarget, context: FleetSshExecutionContext, unit: NonEmptyStr) -> String
+fn slot_main_pid_raw_over(target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, unit: std.types.NonEmptyStr) -> String
 {
-  match typed_argv_exec_over_fleet_ssh(kind: ProbeLeg,target: target, context: context, argv: systemctl_show_properties_argv(units: [unit], properties: [IdProperty, MainPID])) {
-  TypedArgvExecOverran { deadline: d } => concat("unread:", typed_argv_exec_overran_reason(leg_hint: "runner slot actuation", deadline: d))
-    TypedArgvExecRefused { reason: why } => concat("unread:", why)
-    TypedArgvExecConverged { result: r } =>
+  match gunbc.typed_argv_exec.typed_argv_exec_over_fleet_ssh(kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg,target: target, context: context, argv: extdeps.systemd.systemctl.systemctl_show_properties_argv(units: [unit], properties: [extdeps.systemd.IdProperty, extdeps.systemd.MainPID])) {
+  gunbc.typed_argv_exec.TypedArgvExecOverran { deadline: d } => concat("unread:", gunbc.typed_argv_exec.typed_argv_exec_overran_reason(leg_hint: "runner slot actuation", deadline: d))
+    gunbc.typed_argv_exec.TypedArgvExecRefused { reason: why } => concat("unread:", why)
+    gunbc.typed_argv_exec.TypedArgvExecConverged { result: r } =>
       if !r.success {
         join(["unread:systemctl show exit=", to_string(r.exit_code)], "")
       } else {
         match fold(split(s: r.stdout, delimiter: "\n"), init: none, f: (acc, l) =>
-          if starts_with(s: l, prefix: "MainPID=") { Present { value: trim(s: substring(s: l, start: 8, end: string_length(s: l))) } } else { acc }) {
-          Absent => "unread:no MainPID line"
-          Present { value: v } => v
+          if starts_with(s: l, prefix: "MainPID=") { (std.optional.Present { value: std.algebra.trim(s: substring(s: l, start: 8, end: string_length(s: l))) }) } else { acc }) {
+          std.optional.Absent => "unread:no MainPID line"
+          std.optional.Present { value: v } => v
         }
       }
   }
 }
 
-fn slot_proc_text_over(target: SshTarget, context: FleetSshExecutionContext, path: String) -> String?
+fn slot_proc_text_over(target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, path: String) -> String?
 {
-  match typed_argv_exec_over_fleet_ssh(kind: ProbeLeg,target: target, context: context, argv: argv_words(command: cat_command(path: path))) {
-  TypedArgvExecOverran { deadline: d } => none
-    TypedArgvExecRefused { reason: _ } => none
-    TypedArgvExecConverged { result: r } => if r.success { Present { value: r.stdout } } else { none }
+  match gunbc.typed_argv_exec.typed_argv_exec_over_fleet_ssh(kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg,target: target, context: context, argv: extdeps.exec.command.argv_words(command: extdeps.tools.gnu_coreutils.cat_command(path: path))) {
+  gunbc.typed_argv_exec.TypedArgvExecOverran { deadline: d } => none
+    gunbc.typed_argv_exec.TypedArgvExecRefused { reason: _ } => none
+    gunbc.typed_argv_exec.TypedArgvExecConverged { result: r } => if r.success { std.optional.Present { value: r.stdout } } else { none }
   }
 }
 
-fn slot_main_process_of(raw: String, boot: String?, stat: String?, abs: ProcessAbsoluteStart) -> RunnerUnitMainProcess {
+fn slot_main_process_of(raw: String, boot: String?, stat: String?, abs: gunbc.runner.runner_local_state.ProcessAbsoluteStart) -> gunbc.runner.runner_local_state.RunnerUnitMainProcess {
   if starts_with(s: raw, prefix: "unread:") {
-    MainProcessUnread { cause: raw as NonEmptyStr }
+    gunbc.runner.runner_local_state.MainProcessUnread { cause: raw as std.types.NonEmptyStr }
   } else {
     match parse_int(s: raw) {
-      Absent => MainProcessUnread { cause: concat("MainPID answered something that is not an integer: ", raw) as NonEmptyStr }
-      Present { value: n } =>
+      std.optional.Absent => gunbc.runner.runner_local_state.MainProcessUnread { cause: concat("MainPID answered something that is not an integer: ", raw) as std.types.NonEmptyStr }
+      std.optional.Present { value: n } =>
         if n == 0 {
-          NoMainProcess
+          gunbc.runner.runner_local_state.NoMainProcess
         } else {
-          match checked_int_to_nat(n: n) {
-            Absent => MainProcessUnread { cause: concat("MainPID is not a pid: ", raw) as NonEmptyStr }
-            Present { value: pid } =>
+          match std.checked_arithmetic.checked_int_to_nat(n: n) {
+            std.optional.Absent => gunbc.runner.runner_local_state.MainProcessUnread { cause: concat("MainPID is not a pid: ", raw) as std.types.NonEmptyStr }
+            std.optional.Present { value: pid } =>
               match boot {
-                Absent => MainProcessUngrounded { pid: pid, cause: "the boot id was not read, so the pid is not an identity" as NonEmptyStr }
-                Present { value: b } =>
+                std.optional.Absent => gunbc.runner.runner_local_state.MainProcessUngrounded { pid: pid, cause: "the boot id was not read, so the pid is not an identity" as std.types.NonEmptyStr }
+                std.optional.Present { value: b } =>
                   match stat {
-                    Absent => MainProcessUngrounded { pid: pid, cause: "/proc/PID/stat was not read, so the start time is unknown" as NonEmptyStr }
-                    Present { value: t } =>
-                      match proc_pid_stat_start_time(content: t) {
-                        StartTimeObserved { ticks_since_boot: ticks } =>
-                          if trim(s: b) == "" {
-                            MainProcessUngrounded { pid: pid, cause: "the boot id read was empty" as NonEmptyStr }
+                    std.optional.Absent => gunbc.runner.runner_local_state.MainProcessUngrounded { pid: pid, cause: "/proc/PID/stat was not read, so the start time is unknown" as std.types.NonEmptyStr }
+                    std.optional.Present { value: t } =>
+                      match extdeps.linux.proc_pid_stat.proc_pid_stat_start_time(content: t) {
+                        extdeps.linux.proc_pid_stat.StartTimeObserved { ticks_since_boot: ticks } =>
+                          if std.algebra.trim(s: b) == "" {
+                            gunbc.runner.runner_local_state.MainProcessUngrounded { pid: pid, cause: "the boot id read was empty" as std.types.NonEmptyStr }
                           } else {
-                            MainProcess { process: ProcessIdentity { boot_id: trim(s: b) as NonEmptyStr, pid: pid, start_time: to_string(ticks) as NonEmptyStr }, absolute_start: abs }
+                            gunbc.runner.runner_local_state.MainProcess { process: gunbc.build_cache.build_cache_instance.ProcessIdentity { boot_id: std.algebra.trim(s: b) as std.types.NonEmptyStr, pid: pid, start_time: to_string(ticks) as std.types.NonEmptyStr }, absolute_start: abs }
                           }
-                        StartTimeCommUnterminated => MainProcessUngrounded { pid: pid, cause: "/proc/PID/stat has no terminated comm field" as NonEmptyStr }
-                        StartTimeFieldAbsent { fields_after_comm: _ } => MainProcessUngrounded { pid: pid, cause: "/proc/PID/stat has no start time field" as NonEmptyStr }
-                        StartTimeUnparseable { field: _ } => MainProcessUngrounded { pid: pid, cause: "/proc/PID/stat start time is not an integer" as NonEmptyStr }
+                        extdeps.linux.proc_pid_stat.StartTimeCommUnterminated => gunbc.runner.runner_local_state.MainProcessUngrounded { pid: pid, cause: "/proc/PID/stat has no terminated comm field" as std.types.NonEmptyStr }
+                        extdeps.linux.proc_pid_stat.StartTimeFieldAbsent { fields_after_comm: _ } => gunbc.runner.runner_local_state.MainProcessUngrounded { pid: pid, cause: "/proc/PID/stat has no start time field" as std.types.NonEmptyStr }
+                        extdeps.linux.proc_pid_stat.StartTimeUnparseable { field: f } => gunbc.runner.runner_local_state.MainProcessUngrounded { pid: pid, cause: concat("/proc/PID/stat start time is not an integer: ", f) as std.types.NonEmptyStr }
+                        extdeps.linux.proc_pid_stat.StartTimeNegative { value: n } => gunbc.runner.runner_local_state.MainProcessUngrounded { pid: pid, cause: concat("/proc/PID/stat start time is not a nonnegative integer: ", to_string(n)) as std.types.NonEmptyStr }
                       }
                   }
               }
@@ -802,11 +756,11 @@ fn slot_main_process_of(raw: String, boot: String?, stat: String?, abs: ProcessA
   }
 }
 
-fn slot_main_process_over(target: SshTarget, context: FleetSshExecutionContext, unit: NonEmptyStr) -> RunnerUnitMainProcess
+fn slot_main_process_over(target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, unit: std.types.NonEmptyStr) -> gunbc.runner.runner_local_state.RunnerUnitMainProcess
 {
   let raw = slot_main_pid_raw_over(target: target, context: context, unit: unit)
   match parse_int(s: raw) {
-    Present { value: n } =>
+    std.optional.Present { value: n } =>
       if n > 0 {
         let pid_stat = slot_proc_text_over(target: target, context: context, path: concat("/proc/", concat(raw, "/stat")))
         slot_main_process_of(
@@ -815,59 +769,60 @@ fn slot_main_process_over(target: SshTarget, context: FleetSshExecutionContext, 
           stat: pid_stat,
           abs: proc_absolute_start_of(
             proc_stat: slot_proc_text_over(target: target, context: context, path: "/proc/stat"),
-            clock_ticks_text: slot_command_text_over(target: target, context: context, command: getconf_clock_ticks_command()),
+            clock_ticks_text: slot_command_text_over(target: target, context: context, command: extdeps.posix.getconf.getconf_clock_ticks_command()),
             start_ticks: match pid_stat {
-              Absent => none
-              Present { value: t } => match proc_pid_stat_start_time(content: t) {
-                StartTimeObserved { ticks_since_boot: ticks } => Present { value: ticks }
-                StartTimeCommUnterminated => none
-                StartTimeFieldAbsent { fields_after_comm: _ } => none
-                StartTimeUnparseable { field: _ } => none
+              std.optional.Absent => none
+              std.optional.Present { value: t } => match extdeps.linux.proc_pid_stat.proc_pid_stat_start_time(content: t) {
+                extdeps.linux.proc_pid_stat.StartTimeObserved { ticks_since_boot: ticks } => std.optional.Present { value: ticks }
+                extdeps.linux.proc_pid_stat.StartTimeCommUnterminated => none
+                extdeps.linux.proc_pid_stat.StartTimeFieldAbsent { fields_after_comm: _ } => none
+                extdeps.linux.proc_pid_stat.StartTimeUnparseable { field: _ } => none
+                extdeps.linux.proc_pid_stat.StartTimeNegative { value: _ } => none
               }
             },
           ),
         )
       } else {
-        slot_main_process_of(raw: raw, boot: none, stat: none, abs: StartUnread { cause: "no main process" as NonEmptyStr })
+        slot_main_process_of(raw: raw, boot: none, stat: none, abs: gunbc.runner.runner_local_state.StartUnread { cause: "no main process" as std.types.NonEmptyStr })
       }
-    Absent => slot_main_process_of(raw: raw, boot: none, stat: none, abs: StartUnread { cause: "MainPID unread" as NonEmptyStr })
+    std.optional.Absent => slot_main_process_of(raw: raw, boot: none, stat: none, abs: gunbc.runner.runner_local_state.StartUnread { cause: "MainPID unread" as std.types.NonEmptyStr })
   }
 }
 
-fn slot_command_text_over(target: SshTarget, context: FleetSshExecutionContext, command: ArgvCommand) -> String?
+fn slot_command_text_over(target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, command: extdeps.exec.command.ArgvCommand) -> String?
 {
-  match typed_argv_exec_over_fleet_ssh(kind: ProbeLeg,target: target, context: context, argv: argv_words(command: command)) {
-  TypedArgvExecOverran { deadline: d } => none
-    TypedArgvExecRefused { reason: _ } => none
-    TypedArgvExecConverged { result: r } => if r.success { Present { value: r.stdout } } else { none }
+  match gunbc.typed_argv_exec.typed_argv_exec_over_fleet_ssh(kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg,target: target, context: context, argv: extdeps.exec.command.argv_words(command: command)) {
+  gunbc.typed_argv_exec.TypedArgvExecOverran { deadline: d } => none
+    gunbc.typed_argv_exec.TypedArgvExecRefused { reason: _ } => none
+    gunbc.typed_argv_exec.TypedArgvExecConverged { result: r } => if r.success { std.optional.Present { value: r.stdout } } else { none }
   }
 }
 
-fn proc_absolute_start_of(proc_stat: String?, clock_ticks_text: String?, start_ticks: Int?) -> ProcessAbsoluteStart {
+fn proc_absolute_start_of(proc_stat: String?, clock_ticks_text: String?, start_ticks: std.nat.Nat?) -> gunbc.runner.runner_local_state.ProcessAbsoluteStart {
   match proc_stat {
-    Absent => StartUnread { cause: "/proc/stat was not read, so the boot time is unknown" as NonEmptyStr }
-    Present { value: ps } =>
-      match proc_stat_boot_time(content: ps) {
-        BootTimeLineAbsent => StartUnread { cause: "/proc/stat has no btime line" as NonEmptyStr }
-        BootTimeUnparseable { field: f } => StartUnread { cause: concat("/proc/stat btime is not an integer: ", f) as NonEmptyStr }
-        BootTimeBeforeEpoch { field: f } => StartUnread { cause: concat("/proc/stat btime precedes the epoch: ", f) as NonEmptyStr }
-        BootTimeObserved { epoch_seconds: btime } =>
+    std.optional.Absent => gunbc.runner.runner_local_state.StartUnread { cause: "/proc/stat was not read, so the boot time is unknown" as std.types.NonEmptyStr }
+    std.optional.Present { value: ps } =>
+      match extdeps.linux.proc_stat.proc_stat_boot_time(content: ps) {
+        extdeps.linux.proc_stat.BootTimeLineAbsent => gunbc.runner.runner_local_state.StartUnread { cause: "/proc/stat has no btime line" as std.types.NonEmptyStr }
+        extdeps.linux.proc_stat.BootTimeUnparseable { field: f } => gunbc.runner.runner_local_state.StartUnread { cause: concat("/proc/stat btime is not an integer: ", f) as std.types.NonEmptyStr }
+        extdeps.linux.proc_stat.BootTimeBeforeEpoch { field: f } => gunbc.runner.runner_local_state.StartUnread { cause: concat("/proc/stat btime precedes the epoch: ", f) as std.types.NonEmptyStr }
+        extdeps.linux.proc_stat.BootTimeObserved { epoch_seconds: btime } =>
           match clock_ticks_text {
-            Absent => StartUnread { cause: "the clock tick rate was not read; it is never assumed to be 100" as NonEmptyStr }
-            Present { value: ct } =>
-              match clock_ticks_reading(stdout: ct) {
-                ClockTicksUnparseable { field: f } => StartUnread { cause: concat("the clock tick rate is not an integer: ", f) as NonEmptyStr }
-                ClockTicksNotPositive { value: v } => StartUnread { cause: concat("the clock tick rate is not positive: ", to_string(v)) as NonEmptyStr }
-                ClockTicksObserved { per_second: hz } =>
+            std.optional.Absent => gunbc.runner.runner_local_state.StartUnread { cause: "the clock tick rate was not read; it is never assumed to be 100" as std.types.NonEmptyStr }
+            std.optional.Present { value: ct } =>
+              match extdeps.posix.getconf.clock_ticks_reading(stdout: ct) {
+                extdeps.posix.getconf.ClockTicksUnparseable { field: f } => gunbc.runner.runner_local_state.StartUnread { cause: concat("the clock tick rate is not an integer: ", f) as std.types.NonEmptyStr }
+                extdeps.posix.getconf.ClockTicksNotPositive { value: v } => gunbc.runner.runner_local_state.StartUnread { cause: concat("the clock tick rate is not positive: ", to_string(v)) as std.types.NonEmptyStr }
+                extdeps.posix.getconf.ClockTicksObserved { per_second: hz } =>
                   match start_ticks {
-                    Absent => StartUnread { cause: "the process start time was not read" as NonEmptyStr }
-                    Present { value: ticks } =>
-                      let ticks_per_second: Hertz = hertz(count: hz)
-                      let abs = (btime as Int) + (ticks / hertz_count(h: ticks_per_second))
+                    std.optional.Absent => gunbc.runner.runner_local_state.StartUnread { cause: "the process start time was not read" as std.types.NonEmptyStr }
+                    std.optional.Present { value: ticks } =>
+                      let ticks_per_second: std.measure.Hertz = std.measure.hertz(count: hz)
+                      let abs = (btime as Int) + (ticks / std.measure.hertz_count(h: ticks_per_second))
                       if abs < 0 {
-                        StartUnread { cause: "the computed absolute process start precedes the epoch" as NonEmptyStr }
+                        gunbc.runner.runner_local_state.StartUnread { cause: "the computed absolute process start precedes the epoch" as std.types.NonEmptyStr }
                       } else {
-                        StartObserved { started_at: abs }
+                        gunbc.runner.runner_local_state.StartObserved { started_at: abs }
                       }
                   }
               }
@@ -876,7 +831,7 @@ fn proc_absolute_start_of(proc_stat: String?, clock_ticks_text: String?, start_t
   }
 }
 
-fn observe_runner_slot_local_state_over(target: SshTarget, context: FleetSshExecutionContext, unit: NonEmptyStr) -> SlotLocalObservation
+fn observe_runner_slot_local_state_over(target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, unit: std.types.NonEmptyStr) -> SlotLocalObservation
 {
   match read_slot_over(target: target, context: context, unit: unit) {
     SlotReadRefused { reason: why } => SlotLocalUnobserved { unit: unit, step: "unit-read", reason: why }
@@ -885,28 +840,28 @@ fn observe_runner_slot_local_state_over(target: SshTarget, context: FleetSshExec
   }
 }
 
-fn slot_activity_wire(a: SlotActivityObservation) -> String {
+fn slot_activity_wire(a: gunbc.runner.runner_disk_reclaim.SlotActivityObservation) -> String {
   match a {
-    SlotHasLiveWorker => "worker=live"
-    SlotIdle => "worker=idle"
-    SlotActivityUnobserved { cause: c } => join(["worker=unobserved(", c as String, ")"], "")
+    gunbc.runner.runner_disk_reclaim.SlotHasLiveWorker => "worker=live"
+    gunbc.runner.runner_disk_reclaim.SlotIdle => "worker=idle"
+    gunbc.runner.runner_disk_reclaim.SlotActivityUnobserved { cause: c } => join(["worker=unobserved(", c as String, ")"], "")
   }
 }
 
-fn slot_main_process_wire(m: RunnerUnitMainProcess) -> String {
+fn slot_main_process_wire(m: gunbc.runner.runner_local_state.RunnerUnitMainProcess) -> String {
   match m {
-    MainProcessUnread { cause: c } => concat("main=unread(", concat(c as String, ")"))
-    NoMainProcess => "main=none"
-    MainProcessUngrounded { pid: p, cause: c } => join(["main=ungrounded(pid=", to_string(p), ": ", c as String, ")"], "")
-    MainProcess { process: p, absolute_start: _ } => join(["main=pid ", to_string(p.pid), " boot=", p.boot_id as String, " start=", p.start_time as String], "")
+    gunbc.runner.runner_local_state.MainProcessUnread { cause: c } => concat("main=unread(", concat(c as String, ")"))
+    gunbc.runner.runner_local_state.NoMainProcess => "main=none"
+    gunbc.runner.runner_local_state.MainProcessUngrounded { pid: p, cause: c } => join(["main=ungrounded(pid=", to_string(p), ": ", c as String, ")"], "")
+    gunbc.runner.runner_local_state.MainProcess { process: p, absolute_start: _ } => join(["main=pid ", to_string(p.pid), " boot=", p.boot_id as String, " start=", p.start_time as String], "")
   }
 }
 
 fn slot_local_observation_settled(o: SlotLocalObservation) -> Bool {
   match o {
     SlotLocalObserved { unit: _, reading: _, worker: w, main: m } =>
-      (match m { MainProcessUnread { cause: _ } => false NoMainProcess => true MainProcessUngrounded { pid: _, cause: _ } => true MainProcess { process: _, absolute_start: _ } => true })
-        && match w { SlotActivityUnobserved { cause: _ } => false SlotHasLiveWorker => true SlotIdle => true }
+      (match m { gunbc.runner.runner_local_state.MainProcessUnread { cause: _ } => false gunbc.runner.runner_local_state.NoMainProcess => true gunbc.runner.runner_local_state.MainProcessUngrounded { pid: _, cause: _ } => true gunbc.runner.runner_local_state.MainProcess { process: _, absolute_start: _ } => true })
+        && match w { gunbc.runner.runner_disk_reclaim.SlotActivityUnobserved { cause: _ } => false gunbc.runner.runner_disk_reclaim.SlotHasLiveWorker => true gunbc.runner.runner_disk_reclaim.SlotIdle => true }
     SlotLocalUnobserved { unit: _, step: _, reason: _ } => false
   }
 }

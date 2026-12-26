@@ -1,199 +1,135 @@
 module gunbc.observation_tty_render
 
-import std.types { String, NonEmptyStr, Bool, List }
-import std.nat { Nat }
-import std.measure { Millisecond, ByteSize, millisecond, millisecond_count }
-import std.symbols { SymbolId, Tier, Emoji, Unicode, Ascii, Spinner0, StatusBlocked, StatusFinal, NodeRunning, NodeCompleted }
-import std.render { CursorAction, Overwrite, Append, RenderCapability }
-import std.disposition { Disposition, Terminal }
-import extdeps.render.glyphs { resolve_symbol, reward_animal_at }
-import gunbc.observation_ci_render {
-  RenderedLine,
-  ci_render_line,
-  ci_event_line,
-  ci_event_line_at_attention,
-  ci_human_duration,
-  ci_human_bytes,
-  ci_subject_activity_text,
-  ci_subject_detail_text,
-  ci_subject_leaf_text,
-  ci_hold_cause_text,
-}
-import std.observation {
-  ObservationSubject,
-  Measured,
-  MeasuredValue,
-  ObservationEvent,
-  ObservationTransition,
-  Begin,
-  Step,
-  Concluded,
-  ObservationOutcome,
-  Done,
-  Refused,
-  Failed,
-  TimedOut,
-  Skipped,
-  Final,
-  ObservationEventClass,
-  observation_event_class,
-  observation_class_density,
-  ObservationDensity,
-  RoutineCollapsible,
-  SummaryAlwaysShown,
-  AnomalyExpanded,
-  observation_presentation,
-  AttentionLevel,
-  Ambient,
-  Notable,
-  Anomaly,
-  AttentionBasis,
-  ObservationAttention,
-  AttentionAssigned,
-  AttentionRefused,
-  observation_attention,
-  observation_attention_under,
-  BlockedOn,
-  ContendedResource,
-  MemoryBudget,
-  AdmissionWindow,
-  MaturationReserve,
-  ContentionRemaining,
-  RemainingUnknown,
-  RemainingBounded,
-  SchedulerHold,
-  PsiPressure,
-}
 
 type PreambleFields {
-  run_id: NonEmptyStr
-  trigger: NonEmptyStr
-  diff_summary: NonEmptyStr
-  entry_total: Nat
+  run_id: std.types.NonEmptyStr
+  trigger: std.types.NonEmptyStr
+  diff_summary: std.types.NonEmptyStr
+  entry_total: std.nat.Nat
 }
 
-fn tty_preamble_line(fields: PreambleFields) -> RenderedLine {
-  RenderedLine {
-    glyph: NodeRunning,
+fn tty_preamble_line(fields: PreambleFields) -> gunbc.observation_ci_render.RenderedLine {
+  gunbc.observation_ci_render.RenderedLine {
+    glyph: std.symbols.NodeRunning,
     text: concat(
       "run ", concat(fields.run_id,
       concat(" — ", concat(fields.trigger,
       concat(" — ", concat(fields.diff_summary,
       concat(" — ", concat(to_string(fields.entry_total), " entries to run")))))))
     ),
-    attention: Notable
+    attention: std.observation.Notable
   }
 }
 
-fn tty_cursor_action(density: ObservationDensity, attention: AttentionLevel, cap: RenderCapability) -> CursorAction {
+fn tty_cursor_action(density: std.observation.ObservationDensity, attention: std.observation.AttentionLevel, cap: std.render.RenderCapability) -> std.render.CursorAction {
   match density {
-    SummaryAlwaysShown => Append
-    AnomalyExpanded => Append
-    RoutineCollapsible =>
+    std.observation.SummaryAlwaysShown => std.render.Append
+    std.observation.AnomalyExpanded => std.render.Append
+    std.observation.RoutineCollapsible =>
       if cap.cursor_addressable {
         match attention {
-          Ambient => Overwrite
-          Notable => Append
-          Anomaly => Append
+          std.observation.Ambient => std.render.Overwrite
+          std.observation.Notable => std.render.Append
+          std.observation.Anomaly => std.render.Append
         }
       } else {
-        Append
+        std.render.Append
       }
   }
 }
 
-fn tty_group_line(active: ObservationSubject, k: Nat, n: Nat, spinner: SymbolId) -> RenderedLine {
-  let detail = ci_subject_detail_text(subject: active)
-  RenderedLine {
+fn tty_group_line(active: std.observation.ObservationSubject, k: std.nat.Nat, n: std.nat.Nat, spinner: std.symbols.SymbolId) -> gunbc.observation_ci_render.RenderedLine {
+  let detail = gunbc.observation_ci_render.ci_subject_detail_text(subject: active)
+  gunbc.observation_ci_render.RenderedLine {
     glyph: spinner,
     text: concat(
-      ci_subject_activity_text(subject: active),
+      gunbc.observation_ci_render.ci_subject_activity_text(subject: active),
       concat(" ", concat(to_string(k), concat(" of ", concat(to_string(n),
       if detail == "" { "" } else { concat(" — ", detail) }))))
     ),
-    attention: Ambient
+    attention: std.observation.Ambient
   }
 }
 
-fn tty_remaining_text(remaining: ContentionRemaining) -> String {
+fn tty_remaining_text(remaining: std.observation.ContentionRemaining) -> String {
   match remaining {
-    RemainingBounded { by: b } => concat("about ", concat(ci_human_duration(d: b), " remaining"))
-    RemainingUnknown { cause: c } => concat("no estimate (", concat(c, ")"))
+    std.observation.RemainingBounded { by: b } => concat("about ", concat(gunbc.observation_ci_render.ci_human_duration(d: b), " remaining"))
+    std.observation.RemainingUnknown { cause: c } => concat("no estimate (", concat(c, ")"))
   }
 }
 
-fn tty_blocked_line(blocked: BlockedOn) -> RenderedLine {
+fn tty_blocked_line(blocked: std.observation.BlockedOn) -> gunbc.observation_ci_render.RenderedLine {
   let holders = concat(to_string(count(blocked.holders)), " holder(s)")
-  RenderedLine {
-    glyph: StatusBlocked,
+  gunbc.observation_ci_render.RenderedLine {
+    glyph: std.symbols.StatusBlocked,
     text: concat(
       "blocked — ",
       concat(holders, concat(", ", tty_remaining_text(remaining: blocked.remaining)))
     ),
-    attention: Anomaly
+    attention: std.observation.Anomaly
   }
 }
 
-fn tty_final_line(shown_failures: Nat, run_index: Int, tier: Tier) -> RenderedLine {
-  let animal = match reward_animal_at(index: run_index, tier: tier) {
+fn tty_final_line(shown_failures: std.nat.Nat, run_index: Int, tier: std.symbols.Tier) -> gunbc.observation_ci_render.RenderedLine {
+  let animal = match extdeps.render.glyphs.reward_animal_at(index: run_index, tier: tier) {
     Present { value: a } => a
     Absent => ""
   }
-  RenderedLine {
-    glyph: StatusFinal,
+  gunbc.observation_ci_render.RenderedLine {
+    glyph: std.symbols.StatusFinal,
     text: if shown_failures == 0 {
       concat("all clean ", animal)
     } else {
       concat(to_string(shown_failures), " problems shown above")
     },
-    attention: if shown_failures == 0 { Ambient } else { Anomaly }
+    attention: if shown_failures == 0 { std.observation.Ambient } else { std.observation.Anomaly }
   }
 }
 
 type TtyEmission {
-  line: RenderedLine
-  cursor: CursorAction
+  line: gunbc.observation_ci_render.RenderedLine
+  cursor: std.render.CursorAction
 }
 
 type TtyEmissionProjection
   = TtyEmissionProjected { emission: TtyEmission }
-  | TtyEmissionRefused { cause: NonEmptyStr }
+  | TtyEmissionRefused { cause: std.types.NonEmptyStr }
 
 fn tty_emission_at_attention(
-  event: ObservationEvent,
-  attention: AttentionLevel,
-  cap: RenderCapability
+  event: std.observation.ObservationEvent,
+  attention: std.observation.AttentionLevel,
+  cap: std.render.RenderCapability
 ) -> TtyEmission {
-  let density = observation_class_density(c: observation_event_class(event: event))
-  let line = ci_event_line_at_attention(event: event, attention: attention)
+  let density = std.observation.observation_class_density(c: std.observation.observation_event_class(event: event))
+  let line = gunbc.observation_ci_render.ci_event_line_at_attention(event: event, attention: attention)
   TtyEmission {
     line: line,
     cursor: tty_cursor_action(density: density, attention: attention, cap: cap)
   }
 }
 
-fn tty_event_emission_under(event: ObservationEvent, basis: Measured<AttentionBasis>, cap: RenderCapability) -> TtyEmissionProjection {
-  match observation_attention_under(event: event, basis: basis) {
-    AttentionRefused { cause: c } => TtyEmissionRefused { cause: c }
-    AttentionAssigned { level: attention } =>
+fn tty_event_emission_under(event: std.observation.ObservationEvent, basis: std.observation.Measured<std.observation.AttentionBasis>, cap: std.render.RenderCapability) -> TtyEmissionProjection {
+  match std.observation.observation_attention_under(event: event, basis: basis) {
+    std.observation.AttentionRefused { cause: c } => TtyEmissionRefused { cause: c }
+    std.observation.AttentionAssigned { level: attention } =>
       TtyEmissionProjected {
         emission: tty_emission_at_attention(event: event, attention: attention, cap: cap)
       }
   }
 }
 
-fn tty_event_emission(event: ObservationEvent, basis: AttentionBasis, cap: RenderCapability) -> TtyEmission {
+fn tty_event_emission(event: std.observation.ObservationEvent, basis: std.observation.AttentionBasis, cap: std.render.RenderCapability) -> TtyEmission {
   tty_emission_at_attention(
     event: event,
-    attention: observation_attention(event: event, basis: basis),
+    attention: std.observation.observation_attention(event: event, basis: basis),
     cap: cap
   )
 }
 
-fn tty_render_emission(emission: TtyEmission, tier: Tier) -> String {
-  ci_render_line(line: emission.line, tier: tier)
+fn tty_render_emission(emission: TtyEmission, tier: std.symbols.Tier) -> String {
+  gunbc.observation_ci_render.ci_render_line(line: emission.line, tier: tier)
 }
 
-data observation_tty_render_disposition: Disposition = Terminal {
+data observation_tty_render_disposition: std.disposition.Disposition = std.disposition.Terminal {
   reason: "The TTY renderer is Terminal — an in-place-repaint projection is what an interactive terminal IS. It is a peer of the CI-log renderer and the later dashboard, all projecting one event stream; none is a scaffold for another. What dissolves is the hand-rolled TTY progress code the P3 census will enumerate, not this projection."
 }

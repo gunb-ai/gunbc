@@ -1,28 +1,26 @@
 module gunbc.generated_artifact_assessment
 
-import gunbc.generated_artifact { GeneratedArtifact, artifact_eq, artifact_path }
-import gunbc.ledger_row_coherence { LedgerRowCoherence, ledger_row_coherence, ledger_row_coherence_rendered }
 
 type GeneratedArtifactObservation
   = GeneratedArtifactObserved {
-      artifact: GeneratedArtifact,
+      artifact: gunbc.generated_artifact.GeneratedArtifact,
       path: String,
       generated_content: String,
       committed_content: String,
       extra_validation: Bool
     }
   | GeneratedArtifactCommittedAbsent {
-      artifact: GeneratedArtifact,
+      artifact: gunbc.generated_artifact.GeneratedArtifact,
       path: String,
       detail: String
     }
   | GeneratedArtifactObservationRefused {
-      artifact: GeneratedArtifact,
+      artifact: gunbc.generated_artifact.GeneratedArtifact,
       path: String,
       cause: String
     }
 
-fn observation_artifact(o: GeneratedArtifactObservation) -> GeneratedArtifact {
+fn observation_artifact(o: GeneratedArtifactObservation) -> gunbc.generated_artifact.GeneratedArtifact {
   match o {
     GeneratedArtifactObserved { artifact, path: _, generated_content: _, committed_content: _, extra_validation: _ } => artifact
     GeneratedArtifactCommittedAbsent { artifact, path: _, detail: _ } => artifact
@@ -39,24 +37,24 @@ fn observation_path(o: GeneratedArtifactObservation) -> String {
 }
 
 type ExpectedArtifactCardinalityFinding
-  = ExpectedArtifactObservationMissing { artifact: GeneratedArtifact, path: String }
-  | ExpectedArtifactObservationDuplicated { artifact: GeneratedArtifact, path: String, observation_count: Int }
+  = ExpectedArtifactObservationMissing { artifact: gunbc.generated_artifact.GeneratedArtifact, path: String }
+  | ExpectedArtifactObservationDuplicated { artifact: gunbc.generated_artifact.GeneratedArtifact, path: String, observation_count: Int }
 
 type UnknownArtifactObservationFinding {
-  artifact: GeneratedArtifact
+  artifact: gunbc.generated_artifact.GeneratedArtifact
   path: String
 }
 
 type UnadjudicatedArtifactFinding {
-  artifact: GeneratedArtifact
+  artifact: gunbc.generated_artifact.GeneratedArtifact
   path: String
   cause: String
 }
 
 type GeneratedArtifactObservationFinding
-  = GeneratedArtifactContentDiffers { artifact: GeneratedArtifact, path: String, coherence: LedgerRowCoherence }
-  | GeneratedArtifactCommittedArtifactAbsent { artifact: GeneratedArtifact, path: String, detail: String }
-  | GeneratedArtifactExtraValidationFailed { artifact: GeneratedArtifact, path: String }
+  = GeneratedArtifactContentDiffers { artifact: gunbc.generated_artifact.GeneratedArtifact, path: String, coherence: gunbc.ledger_row_coherence.LedgerRowCoherence }
+  | GeneratedArtifactCommittedArtifactAbsent { artifact: gunbc.generated_artifact.GeneratedArtifact, path: String, detail: String }
+  | GeneratedArtifactExtraValidationFailed { artifact: gunbc.generated_artifact.GeneratedArtifact, path: String }
 
 type GeneratedArtifactPopulationFindings {
   expected_cardinality: List<ExpectedArtifactCardinalityFinding>
@@ -76,7 +74,7 @@ fn observation_findings(o: GeneratedArtifactObservation) -> List<GeneratedArtifa
           [GeneratedArtifactContentDiffers {
             artifact: artifact,
             path: path,
-            coherence: ledger_row_coherence(
+            coherence: gunbc.ledger_row_coherence.ledger_row_coherence(
               a: artifact,
               generated_content: generated_content,
               committed_content: committed_content
@@ -90,22 +88,22 @@ fn observation_findings(o: GeneratedArtifactObservation) -> List<GeneratedArtifa
   }
 }
 
-fn expected_cardinality_findings(expected: List<GeneratedArtifact>, observations: List<GeneratedArtifactObservation>) -> List<ExpectedArtifactCardinalityFinding> {
+fn expected_cardinality_findings(expected: List<gunbc.generated_artifact.GeneratedArtifact>, observations: List<GeneratedArtifactObservation>) -> List<ExpectedArtifactCardinalityFinding> {
   fold(expected, init: [], f: fn(acc, e) {
-    let matched = count(filter(observations, o => artifact_eq(a: observation_artifact(o: o), b: e)))
+    let matched = count(filter(observations, o => gunbc.generated_artifact.artifact_eq(a: observation_artifact(o: o), b: e)))
     if matched == 1 { acc } else {
       if matched == 0 {
-        concat(acc, [ExpectedArtifactObservationMissing { artifact: e, path: artifact_path(a: e) }])
+        concat(acc, [ExpectedArtifactObservationMissing { artifact: e, path: gunbc.generated_artifact.artifact_path(a: e) }])
       } else {
-        concat(acc, [ExpectedArtifactObservationDuplicated { artifact: e, path: artifact_path(a: e), observation_count: matched }])
+        concat(acc, [ExpectedArtifactObservationDuplicated { artifact: e, path: gunbc.generated_artifact.artifact_path(a: e), observation_count: matched }])
       }
     }
   })
 }
 
-fn unknown_observation_findings(expected: List<GeneratedArtifact>, observations: List<GeneratedArtifactObservation>) -> List<UnknownArtifactObservationFinding> {
+fn unknown_observation_findings(expected: List<gunbc.generated_artifact.GeneratedArtifact>, observations: List<GeneratedArtifactObservation>) -> List<UnknownArtifactObservationFinding> {
   fold(observations, init: [], f: fn(acc, o) {
-    if any(expected, e => artifact_eq(a: observation_artifact(o: o), b: e)) { acc } else {
+    if any(expected, e => gunbc.generated_artifact.artifact_eq(a: observation_artifact(o: o), b: e)) { acc } else {
       concat(acc, [UnknownArtifactObservationFinding { artifact: observation_artifact(o: o), path: observation_path(o: o) }])
     }
   })
@@ -126,7 +124,7 @@ fn observation_failure_findings(observations: List<GeneratedArtifactObservation>
   fold(observations, init: [], f: fn(acc, o) { concat(acc, observation_findings(o: o)) })
 }
 
-fn generated_artifact_population_findings(expected: List<GeneratedArtifact>, observations: List<GeneratedArtifactObservation>) -> GeneratedArtifactPopulationFindings {
+fn generated_artifact_population_findings(expected: List<gunbc.generated_artifact.GeneratedArtifact>, observations: List<GeneratedArtifactObservation>) -> GeneratedArtifactPopulationFindings {
   GeneratedArtifactPopulationFindings {
     expected_cardinality: expected_cardinality_findings(expected: expected, observations: observations),
     unknown_observations: unknown_observation_findings(expected: expected, observations: observations),
@@ -143,7 +141,7 @@ fn generated_artifact_population_findings_empty(f: GeneratedArtifactPopulationFi
   generated_artifact_population_findings_count(f: f) == 0
 }
 
-fn assess_generated_artifact_population(expected: List<GeneratedArtifact>, observations: List<GeneratedArtifactObservation>) -> Bool {
+fn assess_generated_artifact_population(expected: List<gunbc.generated_artifact.GeneratedArtifact>, observations: List<GeneratedArtifactObservation>) -> Bool {
   generated_artifact_population_findings_empty(
     f: generated_artifact_population_findings(expected: expected, observations: observations)
   )
@@ -163,7 +161,7 @@ fn observation_finding_rendered(f: GeneratedArtifactObservationFinding) -> Strin
     GeneratedArtifactContentDiffers { artifact: _, path, coherence } =>
       concat(
         concat(path, " — committed content differs from authority → this is a GENERATED projection; do not hand-edit, regenerate via main_wet on dag/gunbc/instruments/generated_artifact_gate.dag"),
-        ledger_row_coherence_rendered(c: coherence)
+        gunbc.ledger_row_coherence.ledger_row_coherence_rendered(c: coherence)
       )
     GeneratedArtifactCommittedArtifactAbsent { artifact: _, path, detail } =>
       concat(

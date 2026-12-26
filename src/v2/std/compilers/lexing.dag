@@ -1,23 +1,6 @@
 module v2.std.compilers.lexing
 
-import std.coercion { unicode_scalar_unfold }
-import std.types { List, Map }
-import std.occurrence_identity { OccurrenceSynthetic }
-import std.algebra { Empty, list_append, list_snoc_item, fold_list, length, list_head, skip, empty_map, list_at_optional, map_insert, map_lookup, concat_roster_signature }
-import std.source_annotation { AnnotationPlacement, LeadingAfterLineIndent, TrailingAfterSemanticToken }
 
-import std.optional {
-  Absent,
-  Optional,
-  Present,
-  optional_absent,
-  optional_present
-}
-import v2.std.diagnostic { ByteRange, Locus, Textual }
-import v2.std.node { Atom, Conj, Node, Symbol, TypeNode }
-import v2.std.node_shape { stamp_node_shape_synthetic, type_shape }
-import v2.std.text { Char, String }
-import std.unicode.char_class { unicode_char_code_point }
 
 type Lexeme = String
 
@@ -36,7 +19,7 @@ type LexPattern
   = EmptyPattern
   | LiteralPattern { text: v2.std.text.String }
   | KeywordPattern { text: v2.std.text.String }
-  | CharPattern { char: Char }
+  | CharPattern { char: std.types.Char }
   | CharClassPattern { class: LexCharClass }
   | SequencePattern { left: LexPattern, right: LexPattern }
   | ChoicePattern { left: LexPattern, right: LexPattern }
@@ -47,39 +30,39 @@ type LexPattern
   | NotFollowedByPattern { element: LexPattern }
 
 type LexRule
-  = TokenRule { token_class: Symbol, pattern: LexPattern }
+  = TokenRule { token_class: v2.std.node.Symbol, pattern: LexPattern }
   | TriviaRule { pattern: LexPattern }
-  | AnnotationRule { annotation_class: Symbol, pattern: LexPattern }
-  | ModeTransitionTokenRule { token_class: Symbol, pattern: LexPattern, transition: LexModeTransition }
+  | AnnotationRule { annotation_class: v2.std.node.Symbol, pattern: LexPattern }
+  | ModeTransitionTokenRule { token_class: v2.std.node.Symbol, pattern: LexPattern, transition: LexModeTransition }
 
 type LexModeTransition
-  = PushLexMode { mode: Symbol }
+  = PushLexMode { mode: v2.std.node.Symbol }
   | PopLexMode
 
 type LexMode {
-  mode: Symbol
-  rules: List<LexRule>
+  mode: v2.std.node.Symbol
+  rules: std.types.List<LexRule>
 }
 
 type LexModeDeclarationRefusal
-  = LexModeDeclaredTwice { mode: Symbol }
+  = LexModeDeclaredTwice { mode: v2.std.node.Symbol }
 
 type LexModeCheck {
-  seen: Map<Symbol, Bool>
-  refusal: Optional<LexModeDeclarationRefusal>
+  seen: std.types.Map<v2.std.node.Symbol, Bool>
+  refusal: std.optional.Optional<LexModeDeclarationRefusal>
 }
 
-fn lex_rule_set_mode_refusal(rules: LexRuleSet) -> Optional<LexModeDeclarationRefusal> {
-  let checked = fold_list(
+fn lex_rule_set_mode_refusal(rules: LexRuleSet) -> std.optional.Optional<LexModeDeclarationRefusal> {
+  let checked = std.algebra.fold_list(
     xs: rules.modes,
-    empty: LexModeCheck { seen: empty_map(), refusal: optional_absent() },
+    empty: LexModeCheck { seen: std.algebra.empty_map(), refusal: std.optional.optional_absent() },
     cons: fn(acc, mode) {
       match acc.refusal {
-        Present { value: _ } => acc
-        Absent =>
-          match map_lookup(m: acc.seen, key: mode.mode) {
-            Present { value: _ } => LexModeCheck { seen: acc.seen, refusal: optional_present(value: LexModeDeclaredTwice { mode: mode.mode }) }
-            Absent => LexModeCheck { seen: map_insert(m: acc.seen, key: mode.mode, value: true), refusal: optional_absent() }
+        std.optional.Present { value: _ } => acc
+        std.optional.Absent =>
+          match std.algebra.map_lookup(m: acc.seen, key: mode.mode) {
+            std.optional.Present { value: _ } => LexModeCheck { seen: acc.seen, refusal: std.optional.optional_present(value: LexModeDeclaredTwice { mode: mode.mode }) }
+            std.optional.Absent => LexModeCheck { seen: std.algebra.map_insert(m: acc.seen, key: mode.mode, value: true), refusal: std.optional.optional_absent() }
           }
       }
     }
@@ -87,26 +70,26 @@ fn lex_rule_set_mode_refusal(rules: LexRuleSet) -> Optional<LexModeDeclarationRe
   checked.refusal
 }
 
-fn lex_rule_set_matching_rules(rules: LexRuleSet) -> List<LexRule> {
-  fold_list(
+fn lex_rule_set_matching_rules(rules: LexRuleSet) -> std.types.List<LexRule> {
+  std.algebra.fold_list(
     xs: rules.modes,
     empty: rules.rules,
-    cons: fn(acc, mode) { list_append(left: acc, right: mode.rules) }
+    cons: fn(acc, mode) { std.algebra.list_append(left: acc, right: mode.rules) }
   )
 }
 
-fn lex_rule_token_class_optional(rule: LexRule) -> Optional<Symbol> {
+fn lex_rule_token_class_optional(rule: LexRule) -> std.optional.Optional<v2.std.node.Symbol> {
   match rule {
-    TokenRule { token_class: c, pattern: _ } => optional_present(value: c)
-    ModeTransitionTokenRule { token_class: c, pattern: _, transition: _ } => optional_present(value: c)
-    TriviaRule { pattern: _ } => optional_absent()
-    AnnotationRule { annotation_class: _, pattern: _ } => optional_absent()
+    TokenRule { token_class: c, pattern: _ } => std.optional.optional_present(value: c)
+    ModeTransitionTokenRule { token_class: c, pattern: _, transition: _ } => std.optional.optional_present(value: c)
+    TriviaRule { pattern: _ } => std.optional.optional_absent()
+    AnnotationRule { annotation_class: _, pattern: _ } => std.optional.optional_absent()
   }
 }
 
 type LexRuleSet {
-  rules: List<LexRule>
-  modes: List<LexMode>
+  rules: std.types.List<LexRule>
+  modes: std.types.List<LexMode>
 }
 
 type LexRules
@@ -114,33 +97,33 @@ type LexRules
   | ModeledLexRules { root: LexRuleSet }
 
 type TokenSpan {
-  token_class: Symbol
+  token_class: v2.std.node.Symbol
   fragment: String
 }
 
 type LexicalPhrase {
-  spans: List<TokenSpan>
+  spans: std.types.List<TokenSpan>
 }
 
-fn span(text: String, class: Symbol) -> TokenSpan {
+fn span(text: String, class: v2.std.node.Symbol) -> TokenSpan {
   TokenSpan { token_class: class, fragment: text }
 }
 
-fn phrase(spans: List<TokenSpan>) -> LexicalPhrase {
+fn phrase(spans: std.types.List<TokenSpan>) -> LexicalPhrase {
   LexicalPhrase { spans: spans }
 }
 
 fn phrase_to_lex_rule_set(p: LexicalPhrase) -> LexRuleSet {
   LexRuleSet {
-    rules: fold_list(
+    rules: std.algebra.fold_list(
       xs: p.spans,
-      empty: Empty,
+      empty: std.algebra.Empty,
       cons: fn(acc, s) {
-        list_snoc_item(
+        std.algebra.list_snoc_item(
           xs: acc,
           item: TokenRule {
             token_class: s.token_class,
-            pattern: LiteralPattern { text: unicode_scalar_unfold(s: s.fragment) }
+            pattern: LiteralPattern { text: std.coercion.unicode_scalar_unfold(s: s.fragment) }
           }
         )
       }
@@ -154,7 +137,7 @@ fn phrase_to_lex_rules(p: LexicalPhrase) -> LexRules {
 }
 
 fn phrase_to_source_text(p: LexicalPhrase) -> String {
-  fold_list(
+  std.algebra.fold_list(
     xs: p.spans,
     empty: "",
     cons: fn(acc, s) { concat(acc, s.fragment) }
@@ -162,37 +145,37 @@ fn phrase_to_source_text(p: LexicalPhrase) -> String {
 }
 
 type Token {
-  class: Symbol
+  class: v2.std.node.Symbol
   lexeme: Lexeme
-  file: Symbol
+  file: v2.std.node.Symbol
   start: Int
   end: Int
 }
 
 type StreamLayout {
-  line_break_before: Map<Int, Int>
+  line_break_before: std.types.Map<Int, Int>
 }
 
 type TokenStream {
-  all: List<Token>
+  all: std.types.List<Token>
   pos: Int
-  layout: Optional<StreamLayout>
-  first_comment_at: Optional<Locus>
+  layout: std.optional.Optional<StreamLayout>
+  first_comment_at: std.optional.Optional<v2.std.diagnostic.Locus>
 }
 
-fn token_stream_new(all: List<Token>) -> TokenStream {
-  TokenStream { all: all, pos: 0, layout: optional_absent(), first_comment_at: optional_absent() }
+fn token_stream_new(all: std.types.List<Token>) -> TokenStream {
+  TokenStream { all: all, pos: 0, layout: std.optional.optional_absent(), first_comment_at: std.optional.optional_absent() }
 }
 
-fn token_stream_lexed(all: List<Token>, layout: StreamLayout) -> TokenStream {
-  TokenStream { all: all, pos: 0, layout: optional_present(value: layout), first_comment_at: optional_absent() }
+fn token_stream_lexed(all: std.types.List<Token>, layout: StreamLayout) -> TokenStream {
+  TokenStream { all: all, pos: 0, layout: std.optional.optional_present(value: layout), first_comment_at: std.optional.optional_absent() }
 }
 
 fn token_stream_empty() -> TokenStream {
-  token_stream_new(all: Empty)
+  token_stream_new(all: std.algebra.Empty)
 }
 
-fn token_stream_layout(stream: TokenStream) -> Optional<StreamLayout> {
+fn token_stream_layout(stream: TokenStream) -> std.optional.Optional<StreamLayout> {
   stream.layout
 }
 
@@ -202,26 +185,26 @@ type LineBreakAnswer
   | LineBreakUnknownWithoutSource
 
 fn stream_layout_empty() -> StreamLayout {
-  StreamLayout { line_break_before: empty_map() }
+  StreamLayout { line_break_before: std.algebra.empty_map() }
 }
 
 fn stream_layout_with_break(layout: StreamLayout, token_start: Int, gap_start: Int) -> StreamLayout {
   StreamLayout {
-    line_break_before: map_insert(m: layout.line_break_before, key: token_start, value: gap_start)
+    line_break_before: std.algebra.map_insert(m: layout.line_break_before, key: token_start, value: gap_start)
   }
 }
 
 fn lexeme_has_line_feed(lexeme: v2.std.text.String) -> Bool {
-  fold_list(xs: lexeme, empty: false, cons: fn(acc, c) { acc || (unicode_char_code_point(c: c) == 10) })
+  std.algebra.fold_list(xs: lexeme, empty: false, cons: fn(acc, c) { acc || (std.unicode.char_class.unicode_char_code_point(c: c) == 10) })
 }
 
-fn token_stream_line_break_before(layout: Optional<StreamLayout>, token_start: Int) -> LineBreakAnswer {
+fn token_stream_line_break_before(layout: std.optional.Optional<StreamLayout>, token_start: Int) -> LineBreakAnswer {
   match layout {
-    Absent => LineBreakUnknownWithoutSource
-    Present { value: l } =>
-      match map_lookup(m: l.line_break_before, key: token_start) {
-        Absent => NoLineBreakInGap
-        Present { value: _ } => LineBreakInGap
+    std.optional.Absent => LineBreakUnknownWithoutSource
+    std.optional.Present { value: l } =>
+      match std.algebra.map_lookup(m: l.line_break_before, key: token_start) {
+        std.optional.Absent => NoLineBreakInGap
+        std.optional.Present { value: _ } => LineBreakInGap
       }
   }
 }
@@ -230,24 +213,24 @@ fn token_stream_position(stream: TokenStream) -> Int {
   stream.pos
 }
 
-fn token_stream_all(stream: TokenStream) -> List<Token> {
+fn token_stream_all(stream: TokenStream) -> std.types.List<Token> {
   stream.all
 }
 
 fn token_stream_remaining_count(stream: TokenStream) -> Int {
-  length(xs: stream.all) - stream.pos
+  std.algebra.length(xs: stream.all) - stream.pos
 }
 
-fn token_stream_remaining(stream: TokenStream) -> List<Token> {
-  skip(xs: stream.all, n: stream.pos)
+fn token_stream_remaining(stream: TokenStream) -> std.types.List<Token> {
+  std.algebra.skip(xs: stream.all, n: stream.pos)
 }
 
-fn token_stream_first(stream: TokenStream) -> Optional<Token> {
-  list_at_optional(xs: stream.all, index: stream.pos)
+fn token_stream_first(stream: TokenStream) -> std.optional.Optional<Token> {
+  std.algebra.list_at_optional(xs: stream.all, index: stream.pos)
 }
 
-fn token_stream_get(stream: TokenStream, offset: Int) -> Optional<Token> {
-  list_at_optional(xs: stream.all, index: stream.pos + offset)
+fn token_stream_get(stream: TokenStream, offset: Int) -> std.optional.Optional<Token> {
+  std.algebra.list_at_optional(xs: stream.all, index: stream.pos + offset)
 }
 
 fn token_stream_advance(stream: TokenStream, n: Int) -> TokenStream {
@@ -255,35 +238,35 @@ fn token_stream_advance(stream: TokenStream, n: Int) -> TokenStream {
 }
 
 type UnboundSourceAnnotation {
-  annotation_class: Symbol
+  annotation_class: v2.std.node.Symbol
   lexeme: Lexeme
-  placement: AnnotationPlacement
+  placement: std.source_annotation.AnnotationPlacement
   preceded_by_blank_line: Bool
   preceded_by_annotation_line: Bool
-  file: Symbol
+  file: v2.std.node.Symbol
   start: Int
   end: Int
 }
 
 type LexArtifact {
   tokens: TokenStream
-  annotations: List<UnboundSourceAnnotation>
+  annotations: std.types.List<UnboundSourceAnnotation>
 }
 
 fn lex_artifact_semantic_tokens(artifact: LexArtifact) -> TokenStream {
   artifact.tokens
 }
 
-fn lex_artifact_annotations(artifact: LexArtifact) -> List<UnboundSourceAnnotation> {
+fn lex_artifact_annotations(artifact: LexArtifact) -> std.types.List<UnboundSourceAnnotation> {
   artifact.annotations
 }
 
-fn lex_artifact_new(tokens: TokenStream, annotations: List<UnboundSourceAnnotation>) -> LexArtifact {
-  let first_comment_at = match list_head(xs: annotations) {
-    Absent => optional_absent()
-    Present { value: comment } => optional_present(value: Textual {
+fn lex_artifact_new(tokens: TokenStream, annotations: std.types.List<UnboundSourceAnnotation>) -> LexArtifact {
+  let first_comment_at = match std.algebra.list_head(xs: annotations) {
+    std.optional.Absent => std.optional.optional_absent()
+    std.optional.Present { value: comment } => std.optional.optional_present(value: v2.std.diagnostic.Textual {
       file: comment.file,
-      extent: ByteRange { start: comment.start, end: comment.end }
+      extent: v2.std.diagnostic.ByteRange { start: comment.start, end: comment.end }
     })
   }
   LexArtifact {
@@ -293,30 +276,30 @@ fn lex_artifact_new(tokens: TokenStream, annotations: List<UnboundSourceAnnotati
 }
 
 fn lex_rule_set_insert_token_classes(
-  m: Map<Symbol, Bool>,
+  m: std.types.Map<v2.std.node.Symbol, Bool>,
   rules: LexRuleSet
-) -> Map<Symbol, Bool> {
-  fold_list(
+) -> std.types.Map<v2.std.node.Symbol, Bool> {
+  std.algebra.fold_list(
     xs: lex_rule_set_matching_rules(rules: rules),
     empty: m,
     cons: fn(acc, rule) {
       match lex_rule_token_class_optional(rule: rule) {
-        Present { value: c } => map_insert(m: acc, key: c, value: true)
-        Absent => acc
+        std.optional.Present { value: c } => std.algebra.map_insert(m: acc, key: c, value: true)
+        std.optional.Absent => acc
       }
     }
   )
 }
 
-fn lex_rule_set_token_class_map(rules: LexRuleSet) -> Map<Symbol, Bool> {
-  lex_rule_set_insert_token_classes(m: empty_map(), rules: rules)
+fn lex_rule_set_token_class_map(rules: LexRuleSet) -> std.types.Map<v2.std.node.Symbol, Bool> {
+  lex_rule_set_insert_token_classes(m: std.algebra.empty_map(), rules: rules)
 }
 
 fn lex_rule_set_insert_keyword_classes(
-  m: Map<Symbol, Bool>,
+  m: std.types.Map<v2.std.node.Symbol, Bool>,
   rules: LexRuleSet
-) -> Map<Symbol, Bool> {
-  fold_list(
+) -> std.types.Map<v2.std.node.Symbol, Bool> {
+  std.algebra.fold_list(
     xs: lex_rule_set_matching_rules(rules: rules),
     empty: m,
     cons: lex_rule_set_insert_keyword_class
@@ -324,19 +307,19 @@ fn lex_rule_set_insert_keyword_classes(
 }
 
 fn lex_rule_set_insert_keyword_class(
-  m: Map<Symbol, Bool>,
+  m: std.types.Map<v2.std.node.Symbol, Bool>,
   rule: LexRule
-) -> Map<Symbol, Bool> {
+) -> std.types.Map<v2.std.node.Symbol, Bool> {
   match rule {
     TokenRule { token_class: c, pattern: p } =>
       if lex_pattern_is_keyword(pattern: p) {
-        map_insert(m: m, key: c, value: true)
+        std.algebra.map_insert(m: m, key: c, value: true)
       } else {
         m
       }
     ModeTransitionTokenRule { token_class: c, pattern: p, transition: _ } =>
       if lex_pattern_is_keyword(pattern: p) {
-        map_insert(m: m, key: c, value: true)
+        std.algebra.map_insert(m: m, key: c, value: true)
       } else {
         m
       }
@@ -345,8 +328,8 @@ fn lex_rule_set_insert_keyword_class(
   }
 }
 
-fn lex_rule_set_keyword_class_map(rules: LexRuleSet) -> Map<Symbol, Bool> {
-  lex_rule_set_insert_keyword_classes(m: empty_map(), rules: rules)
+fn lex_rule_set_keyword_class_map(rules: LexRuleSet) -> std.types.Map<v2.std.node.Symbol, Bool> {
+  lex_rule_set_insert_keyword_classes(m: std.algebra.empty_map(), rules: rules)
 }
 
 fn lex_pattern_is_keyword(pattern: LexPattern) -> Bool {
@@ -373,7 +356,7 @@ type LexPatternFold<R> {
   empty:       R
   literal:     fn(v2.std.text.String) -> R
   keyword:     fn(v2.std.text.String) -> R
-  char:        fn(Char) -> R
+  char:        fn(std.types.Char) -> R
   char_class:  fn(LexCharClass) -> R
   sequence:    fn(R, R) -> R
   choice:      fn(R, R) -> R
@@ -423,19 +406,19 @@ fn fold_lex_pattern<R>(pattern: LexPattern, algebra: LexPatternFold<R>) -> R {
   }
 }
 
-fn lex_empty_node() -> Node {
-  stamp_node_shape_synthetic(shape: type_shape(connective: Conj, children: []))
+fn lex_empty_node() -> v2.std.node.Node {
+  v2.std.node_shape.stamp_node_shape_synthetic(shape: v2.std.node_shape.type_shape(connective: v2.std.node.Conj, children: []))
 }
 
-fn lex_void_lex_rules_evidence_node() -> Node {
-  Node {
-    kind: TypeNode { connective: Atom { identity: ^lex_void_lex_rules_evidence } },
+fn lex_void_lex_rules_evidence_node() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^lex_void_lex_rules_evidence } },
     children: [],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn lex_rules_to_node(rules: LexRules) -> Node {
+fn lex_rules_to_node(rules: LexRules) -> v2.std.node.Node {
   match rules {
     VoidLexRules => lex_void_lex_rules_evidence_node()
     ModeledLexRules { root: _ } => lex_empty_node()

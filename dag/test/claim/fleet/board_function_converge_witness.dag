@@ -1,177 +1,149 @@
 module test.claim.fleet.board_function_converge_witness
 
-import std.types { Bool, Int, List, String, NonEmptyStr }
-import std.algebra { take_prefix, skip }
-import std.decl_ref { decl_ref }
-import extdeps.boards.types { FirmwareSetupSwitch }
-import extdeps.boards.asrock_altrad8ud_setup_varstore { ras_setup_checkbox_row }
-import extdeps.linux.efivarfs { EfiVariableReading, EfiVariableRead, EfiVariableUnread, efivarfs_decode }
-import std.optional { Optional, Present, Absent }
-import extdeps.boards.types { BoardFunction, BmcGraphicsController, PcieErrorFirmwareFirstHandling, OnboardEthernetPort }
-import extdeps.boards.asrock_rack { asrock_altrad8ud_1l2t_catalog, asrock_altrad8ud_1l2t_lan1, asrock_altrad8ud_1l2t_lan2, asrock_altrad8ud_1l2t_lan3 }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
-import gunbc.fleet.board_function_topology { PcieFunctionIdentity, PcieDetachRoute, asrock_altrad8ud_1l2t_bmc_graphics_route, asrock_altrad8ud_1l2t_x550_route }
-import gunbc.fleet.board_function_admission {
-  BoardFunctionRemoval, RemovedByHostAfterBoot, RemovedAtBoard, NothingToRemove, PlannedFunction, PlannedUnreadPorts, HostBoardFunctionPlan, function_plan, board_function_removal, fleet_board_function_plans,
-}
-import gunbc.fleet.board_function_converge {
-  SetupSwitchReadback, SetupSwitchSet, SetupSwitchWrong, SetupSwitchUnrouted, setup_switch_readback,
-  PcieFunctionReading, PcieFunctionEnumerated, PcieFunctionNotEnumerated, PcieFunctionUnread,
-  LinkControlReading, LinkControlRead, LinkControlUnread,
-  RouteFunctionReading, PcieDetachObservation, PcieDetachOutcome,
-  BelowDetachedReading, BelowDetachedListed, BelowDetachedUnread,
-  ChildFunctionsReading, ChildFunctionsListed, ChildFunctionsUnread,
-  PcieDetachPorts, PcieDetachRun, converge_pcie_detach_over,
-  DetachAlreadyConverged, DetachConvergedAfterApply, DetachNotConverged,
-  PcieDetachDecision, DetachConverged, DetachApply, DetachRefused,
-  pcie_detach_decision, converge_plan, converge_plans_over, distinct_plan_routes, host_board_function_plans,
-  BoardFunctionConvergeLine, admission_marker_action, WriteAdmissionMarker, RemoveAdmissionMarker,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn route() -> PcieDetachRoute { asrock_altrad8ud_1l2t_bmc_graphics_route }
+fn route() -> gunbc.fleet.board_function_topology.PcieDetachRoute { gunbc.fleet.board_function_topology.asrock_altrad8ud_1l2t_bmc_graphics_route }
 
-fn present(f: PcieFunctionIdentity) -> PcieFunctionReading {
-  PcieFunctionEnumerated { vendor: f.vendor as String, device: f.device as String }
+fn present(f: gunbc.fleet.board_function_topology.PcieFunctionIdentity) -> gunbc.fleet.board_function_converge.PcieFunctionReading {
+  gunbc.fleet.board_function_converge.PcieFunctionEnumerated { vendor: f.vendor as String, device: f.device as String }
 }
 
-data link_enabled: LinkControlReading = LinkControlRead { value: 64 }
-data link_disabled: LinkControlReading = LinkControlRead { value: 80 }
+data link_enabled: gunbc.fleet.board_function_converge.LinkControlReading = gunbc.fleet.board_function_converge.LinkControlRead { value: 64 }
+data link_disabled: gunbc.fleet.board_function_converge.LinkControlReading = gunbc.fleet.board_function_converge.LinkControlRead { value: 80 }
 
-fn bridge_identity() -> PcieFunctionIdentity {
-  match route().detached.first() { Present { value: f } => f Absent => route().root_port }
+fn bridge_identity() -> gunbc.fleet.board_function_topology.PcieFunctionIdentity {
+  match route().detached.first() { std.optional.Present { value: f } => f std.optional.Absent => route().root_port }
 }
 
-fn named_below() -> BelowDetachedReading {
-  BelowDetachedListed { functions: map(route().behind, f => f.address as String) }
+fn named_below() -> gunbc.fleet.board_function_converge.BelowDetachedReading {
+  gunbc.fleet.board_function_converge.BelowDetachedListed { functions: map(route().behind, f => f.address as String) }
 }
 
-fn observation_full(root: PcieFunctionReading, root_children: ChildFunctionsReading, bridge: PcieFunctionReading, vga: PcieFunctionReading, below: BelowDetachedReading, link: LinkControlReading) -> PcieDetachObservation {
+fn observation_full(root: gunbc.fleet.board_function_converge.PcieFunctionReading, root_children: gunbc.fleet.board_function_converge.ChildFunctionsReading, bridge: gunbc.fleet.board_function_converge.PcieFunctionReading, vga: gunbc.fleet.board_function_converge.PcieFunctionReading, below: gunbc.fleet.board_function_converge.BelowDetachedReading, link: gunbc.fleet.board_function_converge.LinkControlReading) -> gunbc.fleet.board_function_converge.PcieDetachObservation {
   let r = route()
-  PcieDetachObservation {
+  gunbc.fleet.board_function_converge.PcieDetachObservation {
     root_port: root,
     root_children: root_children,
-    detached: map(r.detached, f => RouteFunctionReading { identity: f, reading: bridge }),
-    behind: map(r.behind, f => RouteFunctionReading { identity: f, reading: vga }),
+    detached: map(r.detached, f => gunbc.fleet.board_function_converge.RouteFunctionReading { identity: f, reading: bridge }),
+    behind: map(r.behind, f => gunbc.fleet.board_function_converge.RouteFunctionReading { identity: f, reading: vga }),
     below: below,
     link: link,
   }
 }
 
-fn below_for(bridge: PcieFunctionReading) -> BelowDetachedReading {
+fn below_for(bridge: gunbc.fleet.board_function_converge.PcieFunctionReading) -> gunbc.fleet.board_function_converge.BelowDetachedReading {
   match bridge {
-    PcieFunctionEnumerated { vendor: _, device: _ } => named_below()
-    PcieFunctionNotEnumerated => BelowDetachedListed { functions: [] }
-    PcieFunctionUnread { cause: _ } => BelowDetachedListed { functions: [] }
+    gunbc.fleet.board_function_converge.PcieFunctionEnumerated { vendor: _, device: _ } => named_below()
+    gunbc.fleet.board_function_converge.PcieFunctionNotEnumerated => gunbc.fleet.board_function_converge.BelowDetachedListed { functions: [] }
+    gunbc.fleet.board_function_converge.PcieFunctionUnread { cause: _ } => gunbc.fleet.board_function_converge.BelowDetachedListed { functions: [] }
   }
 }
 
-fn root_children_for(bridge: PcieFunctionReading) -> ChildFunctionsReading {
+fn root_children_for(bridge: gunbc.fleet.board_function_converge.PcieFunctionReading) -> gunbc.fleet.board_function_converge.ChildFunctionsReading {
   match bridge {
-    PcieFunctionEnumerated { vendor: _, device: _ } => ChildFunctionsListed { addresses: [bridge_identity().address as String] }
-    PcieFunctionNotEnumerated => ChildFunctionsListed { addresses: [] }
-    PcieFunctionUnread { cause: _ } => ChildFunctionsListed { addresses: [] }
+    gunbc.fleet.board_function_converge.PcieFunctionEnumerated { vendor: _, device: _ } => gunbc.fleet.board_function_converge.ChildFunctionsListed { addresses: [bridge_identity().address as String] }
+    gunbc.fleet.board_function_converge.PcieFunctionNotEnumerated => gunbc.fleet.board_function_converge.ChildFunctionsListed { addresses: [] }
+    gunbc.fleet.board_function_converge.PcieFunctionUnread { cause: _ } => gunbc.fleet.board_function_converge.ChildFunctionsListed { addresses: [] }
   }
 }
 
-fn observation_below(root: PcieFunctionReading, bridge: PcieFunctionReading, vga: PcieFunctionReading, below: BelowDetachedReading, link: LinkControlReading) -> PcieDetachObservation {
+fn observation_below(root: gunbc.fleet.board_function_converge.PcieFunctionReading, bridge: gunbc.fleet.board_function_converge.PcieFunctionReading, vga: gunbc.fleet.board_function_converge.PcieFunctionReading, below: gunbc.fleet.board_function_converge.BelowDetachedReading, link: gunbc.fleet.board_function_converge.LinkControlReading) -> gunbc.fleet.board_function_converge.PcieDetachObservation {
   observation_full(root: root, root_children: root_children_for(bridge: bridge), bridge: bridge, vga: vga, below: below, link: link)
 }
 
-fn observation(root: PcieFunctionReading, bridge: PcieFunctionReading, vga: PcieFunctionReading, link: LinkControlReading) -> PcieDetachObservation {
+fn observation(root: gunbc.fleet.board_function_converge.PcieFunctionReading, bridge: gunbc.fleet.board_function_converge.PcieFunctionReading, vga: gunbc.fleet.board_function_converge.PcieFunctionReading, link: gunbc.fleet.board_function_converge.LinkControlReading) -> gunbc.fleet.board_function_converge.PcieDetachObservation {
   observation_below(root: root, bridge: bridge, vga: vga, below: below_for(bridge: bridge), link: link)
 }
 
-fn decide(o: PcieDetachObservation) -> PcieDetachDecision { pcie_detach_decision(route: route(), observation: o) }
+fn decide(o: gunbc.fleet.board_function_converge.PcieDetachObservation) -> gunbc.fleet.board_function_converge.PcieDetachDecision { gunbc.fleet.board_function_converge.pcie_detach_decision(route: route(), observation: o) }
 
-fn refused(d: PcieDetachDecision) -> Bool {
-  match d { DetachRefused { cause: _ } => true _ => false }
+fn refused(d: gunbc.fleet.board_function_converge.PcieDetachDecision) -> Bool {
+  match d { gunbc.fleet.board_function_converge.DetachRefused { cause: _ } => true _ => false }
 }
 
-fn vga() -> PcieFunctionIdentity {
-  match route().behind.first() { Present { value: f } => f Absent => route().root_port }
+fn vga() -> gunbc.fleet.board_function_topology.PcieFunctionIdentity {
+  match route().behind.first() { std.optional.Present { value: f } => f std.optional.Absent => route().root_port }
 }
 
 test fn a_fresh_boot_removes_the_bridge_and_disables_the_link() -> Bool {
   let r = route()
   decide(o: observation(root: present(f: r.root_port), bridge: present(f: bridge_identity()), vga: present(f: vga()), link: link_enabled))
-    == DetachApply { remove: [bridge_identity()], disable_link: true }
+    == gunbc.fleet.board_function_converge.DetachApply { remove: [bridge_identity()], disable_link: true }
 }
 
 test fn a_removed_bridge_behind_a_disabled_link_is_converged() -> Bool {
   let r = route()
-  decide(o: observation(root: present(f: r.root_port), bridge: PcieFunctionNotEnumerated, vga: PcieFunctionNotEnumerated, link: link_disabled))
-    == DetachConverged
+  decide(o: observation(root: present(f: r.root_port), bridge: gunbc.fleet.board_function_converge.PcieFunctionNotEnumerated, vga: gunbc.fleet.board_function_converge.PcieFunctionNotEnumerated, link: link_disabled))
+    == gunbc.fleet.board_function_converge.DetachConverged
 }
 
 test fn each_half_of_the_route_is_checked_on_its_own() -> Bool {
   let r = route()
-  decide(o: observation(root: present(f: r.root_port), bridge: PcieFunctionNotEnumerated, vga: PcieFunctionNotEnumerated, link: link_enabled))
-    == DetachApply { remove: [], disable_link: true }
+  decide(o: observation(root: present(f: r.root_port), bridge: gunbc.fleet.board_function_converge.PcieFunctionNotEnumerated, vga: gunbc.fleet.board_function_converge.PcieFunctionNotEnumerated, link: link_enabled))
+    == gunbc.fleet.board_function_converge.DetachApply { remove: [], disable_link: true }
     && decide(o: observation(root: present(f: r.root_port), bridge: present(f: bridge_identity()), vga: present(f: vga()), link: link_disabled))
-    == DetachApply { remove: [bridge_identity()], disable_link: false }
+    == gunbc.fleet.board_function_converge.DetachApply { remove: [bridge_identity()], disable_link: false }
 }
 
 test fn a_different_tree_refuses_before_anything_is_written() -> Bool {
   let r = route()
-  let other = PcieFunctionEnumerated { vendor: "8086", device: "1563" }
+  let other = gunbc.fleet.board_function_converge.PcieFunctionEnumerated { vendor: "8086", device: "1563" }
   refused(d: decide(o: observation(root: other, bridge: present(f: bridge_identity()), vga: present(f: vga()), link: link_enabled)))
-    && refused(d: decide(o: observation(root: PcieFunctionNotEnumerated, bridge: present(f: bridge_identity()), vga: present(f: vga()), link: link_enabled)))
+    && refused(d: decide(o: observation(root: gunbc.fleet.board_function_converge.PcieFunctionNotEnumerated, bridge: present(f: bridge_identity()), vga: present(f: vga()), link: link_enabled)))
     && refused(d: decide(o: observation(root: present(f: r.root_port), bridge: other, vga: present(f: vga()), link: link_enabled)))
     && refused(d: decide(o: observation(root: present(f: r.root_port), bridge: present(f: bridge_identity()), vga: other, link: link_enabled)))
-    && refused(d: decide(o: observation(root: present(f: r.root_port), bridge: PcieFunctionNotEnumerated, vga: present(f: vga()), link: link_disabled)))
+    && refused(d: decide(o: observation(root: present(f: r.root_port), bridge: gunbc.fleet.board_function_converge.PcieFunctionNotEnumerated, vga: present(f: vga()), link: link_disabled)))
 }
 
 test fn an_unnamed_function_below_the_bridge_refuses() -> Bool {
   let r = route()
   let named = map(r.behind, f => f.address as String)
-  refused(d: decide(o: observation_below(root: present(f: r.root_port), bridge: present(f: bridge_identity()), vga: present(f: vga()), below: BelowDetachedListed { functions: concat(named, ["0003:02:00.1"]) }, link: link_enabled)))
-    && refused(d: decide(o: observation_below(root: present(f: r.root_port), bridge: present(f: bridge_identity()), vga: present(f: vga()), below: BelowDetachedListed { functions: [] }, link: link_enabled)))
-    && refused(d: decide(o: observation_below(root: present(f: r.root_port), bridge: present(f: bridge_identity()), vga: present(f: vga()), below: BelowDetachedUnread { cause: "listing refused" }, link: link_enabled)))
+  refused(d: decide(o: observation_below(root: present(f: r.root_port), bridge: present(f: bridge_identity()), vga: present(f: vga()), below: gunbc.fleet.board_function_converge.BelowDetachedListed { functions: concat(named, ["0003:02:00.1"]) }, link: link_enabled)))
+    && refused(d: decide(o: observation_below(root: present(f: r.root_port), bridge: present(f: bridge_identity()), vga: present(f: vga()), below: gunbc.fleet.board_function_converge.BelowDetachedListed { functions: [] }, link: link_enabled)))
+    && refused(d: decide(o: observation_below(root: present(f: r.root_port), bridge: present(f: bridge_identity()), vga: present(f: vga()), below: gunbc.fleet.board_function_converge.BelowDetachedUnread { cause: "listing refused" }, link: link_enabled)))
     && decide(o: observation_below(root: present(f: r.root_port), bridge: present(f: bridge_identity()), vga: present(f: vga()), below: named_below(), link: link_enabled))
-      == DetachApply { remove: [bridge_identity()], disable_link: true }
+      == gunbc.fleet.board_function_converge.DetachApply { remove: [bridge_identity()], disable_link: true }
 }
 
 test fn the_root_port_must_lead_to_the_bridge_alone() -> Bool {
   let r = route()
   let bridge = present(f: bridge_identity())
-  refused(d: decide(o: observation_full(root: present(f: r.root_port), root_children: ChildFunctionsListed { addresses: [bridge_identity().address as String, "0003:01:00.1"] }, bridge: bridge, vga: present(f: vga()), below: named_below(), link: link_enabled)))
-    && refused(d: decide(o: observation_full(root: present(f: r.root_port), root_children: ChildFunctionsListed { addresses: [] }, bridge: bridge, vga: present(f: vga()), below: named_below(), link: link_enabled)))
-    && refused(d: decide(o: observation_full(root: present(f: r.root_port), root_children: ChildFunctionsListed { addresses: ["0003:01:00.0"] }, bridge: PcieFunctionNotEnumerated, vga: PcieFunctionNotEnumerated, below: BelowDetachedListed { functions: [] }, link: link_enabled)))
-    && refused(d: decide(o: observation_full(root: present(f: r.root_port), root_children: ChildFunctionsUnread { cause: "listing refused" }, bridge: PcieFunctionNotEnumerated, vga: PcieFunctionNotEnumerated, below: BelowDetachedListed { functions: [] }, link: link_disabled)))
+  refused(d: decide(o: observation_full(root: present(f: r.root_port), root_children: gunbc.fleet.board_function_converge.ChildFunctionsListed { addresses: [bridge_identity().address as String, "0003:01:00.1"] }, bridge: bridge, vga: present(f: vga()), below: named_below(), link: link_enabled)))
+    && refused(d: decide(o: observation_full(root: present(f: r.root_port), root_children: gunbc.fleet.board_function_converge.ChildFunctionsListed { addresses: [] }, bridge: bridge, vga: present(f: vga()), below: named_below(), link: link_enabled)))
+    && refused(d: decide(o: observation_full(root: present(f: r.root_port), root_children: gunbc.fleet.board_function_converge.ChildFunctionsListed { addresses: ["0003:01:00.0"] }, bridge: gunbc.fleet.board_function_converge.PcieFunctionNotEnumerated, vga: gunbc.fleet.board_function_converge.PcieFunctionNotEnumerated, below: gunbc.fleet.board_function_converge.BelowDetachedListed { functions: [] }, link: link_enabled)))
+    && refused(d: decide(o: observation_full(root: present(f: r.root_port), root_children: gunbc.fleet.board_function_converge.ChildFunctionsUnread { cause: "listing refused" }, bridge: gunbc.fleet.board_function_converge.PcieFunctionNotEnumerated, vga: gunbc.fleet.board_function_converge.PcieFunctionNotEnumerated, below: gunbc.fleet.board_function_converge.BelowDetachedListed { functions: [] }, link: link_disabled)))
 }
 
-fn fresh_boot() -> PcieDetachObservation {
+fn fresh_boot() -> gunbc.fleet.board_function_converge.PcieDetachObservation {
   let r = route()
   observation(root: present(f: r.root_port), bridge: present(f: bridge_identity()), vga: present(f: vga()), link: link_enabled)
 }
 
-fn removed_and_disabled() -> PcieDetachObservation {
+fn removed_and_disabled() -> gunbc.fleet.board_function_converge.PcieDetachObservation {
   let r = route()
-  observation(root: present(f: r.root_port), bridge: PcieFunctionNotEnumerated, vga: PcieFunctionNotEnumerated, link: link_disabled)
+  observation(root: present(f: r.root_port), bridge: gunbc.fleet.board_function_converge.PcieFunctionNotEnumerated, vga: gunbc.fleet.board_function_converge.PcieFunctionNotEnumerated, link: link_disabled)
 }
 
-fn ports(before: PcieDetachObservation, after: PcieDetachObservation, remove_fails: Bool, disable_fails: Bool) -> PcieDetachPorts {
-  PcieDetachPorts {
+fn ports(before: gunbc.fleet.board_function_converge.PcieDetachObservation, after: gunbc.fleet.board_function_converge.PcieDetachObservation, remove_fails: Bool, disable_fails: Bool) -> gunbc.fleet.board_function_converge.PcieDetachPorts {
+  gunbc.fleet.board_function_converge.PcieDetachPorts {
     observe: fn(round) { if round == 0 { before } else { after } },
-    remove: fn(f) { if remove_fails { Present { value: "write refused" } } else { none } },
-    disable: fn(rt) { if disable_fails { Present { value: "setpci exited 1" } } else { none } },
+    remove: fn(f) { if remove_fails { std.optional.Present { value: "write refused" } } else { none } },
+    disable: fn(rt) { if disable_fails { std.optional.Present { value: "setpci exited 1" } } else { none } },
   }
 }
 
-fn run(before: PcieDetachObservation, after: PcieDetachObservation, remove_fails: Bool, disable_fails: Bool) -> PcieDetachRun {
-  converge_pcie_detach_over(route: route(), ports: ports(before: before, after: after, remove_fails: remove_fails, disable_fails: disable_fails))
+fn run(before: gunbc.fleet.board_function_converge.PcieDetachObservation, after: gunbc.fleet.board_function_converge.PcieDetachObservation, remove_fails: Bool, disable_fails: Bool) -> gunbc.fleet.board_function_converge.PcieDetachRun {
+  gunbc.fleet.board_function_converge.converge_pcie_detach_over(route: route(), ports: ports(before: before, after: after, remove_fails: remove_fails, disable_fails: disable_fails))
 }
 
-fn not_converged(r: PcieDetachRun) -> Bool {
-  match r.outcome { DetachNotConverged { cause: _ } => true _ => false }
+fn not_converged(r: gunbc.fleet.board_function_converge.PcieDetachRun) -> Bool {
+  match r.outcome { gunbc.fleet.board_function_converge.DetachNotConverged { cause: _ } => true _ => false }
 }
 
 test fn a_fresh_boot_writes_remove_then_disable_and_converges_on_readback() -> Bool {
   let r = run(before: fresh_boot(), after: removed_and_disabled(), remove_fails: false, disable_fails: false)
-  r.writes == ["remove 0003:01:00.0", "disable"] && r.outcome == DetachConvergedAfterApply { removed: [bridge_identity()], disabled: true }
+  r.writes == ["remove 0003:01:00.0", "disable"] && r.outcome == gunbc.fleet.board_function_converge.DetachConvergedAfterApply { removed: [bridge_identity()], disabled: true }
 }
 
 test fn a_failed_or_unseen_write_never_reports_convergence() -> Bool {
@@ -185,117 +157,117 @@ test fn a_failed_or_unseen_write_never_reports_convergence() -> Bool {
 
 test fn a_refused_or_converged_host_is_not_written() -> Bool {
   let r = route()
-  let foreign_child = observation_full(root: present(f: r.root_port), root_children: ChildFunctionsListed { addresses: [bridge_identity().address as String, "0003:01:00.1"] }, bridge: present(f: bridge_identity()), vga: present(f: vga()), below: named_below(), link: link_enabled)
-  let unnamed_below = observation_below(root: present(f: r.root_port), bridge: present(f: bridge_identity()), vga: present(f: vga()), below: BelowDetachedListed { functions: ["0003:02:00.0", "0003:02:00.1"] }, link: link_enabled)
-  let other_tree = observation(root: PcieFunctionEnumerated { vendor: "8086", device: "1563" }, bridge: present(f: bridge_identity()), vga: present(f: vga()), link: link_enabled)
-  let leads_elsewhere = observation_full(root: present(f: r.root_port), root_children: ChildFunctionsListed { addresses: ["0003:01:00.0"] }, bridge: PcieFunctionNotEnumerated, vga: PcieFunctionNotEnumerated, below: BelowDetachedListed { functions: [] }, link: link_enabled)
+  let foreign_child = observation_full(root: present(f: r.root_port), root_children: gunbc.fleet.board_function_converge.ChildFunctionsListed { addresses: [bridge_identity().address as String, "0003:01:00.1"] }, bridge: present(f: bridge_identity()), vga: present(f: vga()), below: named_below(), link: link_enabled)
+  let unnamed_below = observation_below(root: present(f: r.root_port), bridge: present(f: bridge_identity()), vga: present(f: vga()), below: gunbc.fleet.board_function_converge.BelowDetachedListed { functions: ["0003:02:00.0", "0003:02:00.1"] }, link: link_enabled)
+  let other_tree = observation(root: gunbc.fleet.board_function_converge.PcieFunctionEnumerated { vendor: "8086", device: "1563" }, bridge: present(f: bridge_identity()), vga: present(f: vga()), link: link_enabled)
+  let leads_elsewhere = observation_full(root: present(f: r.root_port), root_children: gunbc.fleet.board_function_converge.ChildFunctionsListed { addresses: ["0003:01:00.0"] }, bridge: gunbc.fleet.board_function_converge.PcieFunctionNotEnumerated, vga: gunbc.fleet.board_function_converge.PcieFunctionNotEnumerated, below: gunbc.fleet.board_function_converge.BelowDetachedListed { functions: [] }, link: link_enabled)
   all([foreign_child, unnamed_below, other_tree, leads_elsewhere], o => {
     let x = run(before: o, after: removed_and_disabled(), remove_fails: false, disable_fails: false)
     not_converged(r: x) && length(x.writes) == 0
   })
-    && run(before: removed_and_disabled(), after: fresh_boot(), remove_fails: false, disable_fails: false) == PcieDetachRun { outcome: DetachAlreadyConverged, writes: [] }
+    && run(before: removed_and_disabled(), after: fresh_boot(), remove_fails: false, disable_fails: false) == gunbc.fleet.board_function_converge.PcieDetachRun { outcome: gunbc.fleet.board_function_converge.DetachAlreadyConverged, writes: [] }
 }
 
 test fn an_unread_reading_refuses() -> Bool {
   let r = route()
-  let unread = PcieFunctionUnread { cause: "listing refused" }
-  refused(d: decide(o: observation(root: present(f: r.root_port), bridge: unread, vga: PcieFunctionNotEnumerated, link: link_disabled)))
-    && refused(d: decide(o: observation(root: present(f: r.root_port), bridge: PcieFunctionNotEnumerated, vga: unread, link: link_disabled)))
-    && refused(d: decide(o: observation(root: present(f: r.root_port), bridge: PcieFunctionNotEnumerated, vga: PcieFunctionNotEnumerated, link: LinkControlUnread { cause: "setpci exited 1" })))
+  let unread = gunbc.fleet.board_function_converge.PcieFunctionUnread { cause: "listing refused" }
+  refused(d: decide(o: observation(root: present(f: r.root_port), bridge: unread, vga: gunbc.fleet.board_function_converge.PcieFunctionNotEnumerated, link: link_disabled)))
+    && refused(d: decide(o: observation(root: present(f: r.root_port), bridge: gunbc.fleet.board_function_converge.PcieFunctionNotEnumerated, vga: unread, link: link_disabled)))
+    && refused(d: decide(o: observation(root: present(f: r.root_port), bridge: gunbc.fleet.board_function_converge.PcieFunctionNotEnumerated, vga: gunbc.fleet.board_function_converge.PcieFunctionNotEnumerated, link: gunbc.fleet.board_function_converge.LinkControlUnread { cause: "setpci exited 1" })))
 }
 
 test fn the_plan_carries_the_route_the_converge_acts_on() -> Bool {
-  match board_function_removal(host: operator_host_srv1, catalog: asrock_altrad8ud_1l2t_catalog, f: BmcGraphicsController) {
-    RemovedByHostAfterBoot { residue: _, route: r } => r == route()
+  match gunbc.fleet.board_function_admission.board_function_removal(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, catalog: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_catalog, f: extdeps.boards.types.BmcGraphicsController) {
+    gunbc.fleet.board_function_admission.RemovedByHostAfterBoot { residue: _, route: r } => r == route()
     _ => false
   }
 }
 
 data aer_menu: String = "Advanced > RAS Configuration"
 data aer_item: String = "PCIe AER Firmware First"
-data srv2_ras_payload: List<Int> = [0, 0, 1, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 120, 0, 0, 0, 176, 4, 0, 0, 1, 0, 0, 0, 160, 5, 0, 0]
+data srv2_ras_payload: std.types.List<Int> = [0, 0, 1, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 120, 0, 0, 0, 176, 4, 0, 0, 1, 0, 0, 0, 160, 5, 0, 0]
 
-fn readback_is_unrouted(r: SetupSwitchReadback) -> Bool {
+fn readback_is_unrouted(r: gunbc.fleet.board_function_converge.SetupSwitchReadback) -> Bool {
   match r {
-    SetupSwitchUnrouted { cause: _ } => true
+    gunbc.fleet.board_function_converge.SetupSwitchUnrouted { cause: _ } => true
     _ => false
   }
 }
 
-fn reading_is_unread(r: EfiVariableReading) -> Bool {
+fn reading_is_unread(r: extdeps.linux.efivarfs.EfiVariableReading) -> Bool {
   match r {
-    EfiVariableUnread { cause: _ } => true
-    EfiVariableRead { attributes: _, payload: _ } => false
+    extdeps.linux.efivarfs.EfiVariableUnread { cause: _ } => true
+    extdeps.linux.efivarfs.EfiVariableRead { attributes: _, payload: _ } => false
   }
 }
 
-fn is_present<T>(o: Optional<T>) -> Bool {
+fn is_present<T>(o: std.optional.Optional<T>) -> Bool {
   match o {
-    Present { value: _ } => true
-    Absent => false
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   }
 }
 
-fn aer_readback(bios: String?, payload: List<Int>) -> SetupSwitchReadback {
-  setup_switch_readback(menu: aer_menu, item: aer_item, board_name: Present { value: "ALTRAD8UD-1L2T" }, bios_version: bios, reading: EfiVariableRead { attributes: 7, payload: payload })
+fn aer_readback(bios: String?, payload: std.types.List<Int>) -> gunbc.fleet.board_function_converge.SetupSwitchReadback {
+  gunbc.fleet.board_function_converge.setup_switch_readback(menu: aer_menu, item: aer_item, board_name: std.optional.Present { value: "ALTRAD8UD-1L2T" }, bios_version: bios, reading: extdeps.linux.efivarfs.EfiVariableRead { attributes: 7, payload: payload })
 }
 
 test fn a_switched_off_aer_item_reads_set() -> Bool {
-  match aer_readback(bios: Present { value: "2.06" }, payload: srv2_ras_payload) {
-    SetupSwitchSet { detail: _ } => true
+  match aer_readback(bios: (std.optional.Present { value: "2.06" }), payload: srv2_ras_payload) {
+    gunbc.fleet.board_function_converge.SetupSwitchSet { detail: _ } => true
     _ => false
   }
 }
 
 test fn an_enabled_aer_item_refuses_with_the_observed_value() -> Bool {
-  match aer_readback(bios: Present { value: "2.06" }, payload: concat(take_prefix(xs: srv2_ras_payload, n: 5), concat([1], skip(xs: srv2_ras_payload, n: 6)))) {
-    SetupSwitchWrong { detail } => contains(detail, "reads 1")
+  match aer_readback(bios: (std.optional.Present { value: "2.06" }), payload: concat(std.algebra.take_prefix(xs: srv2_ras_payload, n: 5), concat([1], std.algebra.skip(xs: srv2_ras_payload, n: 6)))) {
+    gunbc.fleet.board_function_converge.SetupSwitchWrong { detail } => contains(detail, "reads 1")
     _ => false
   }
 }
 
 test fn a_payload_of_another_size_refuses() -> Bool {
-  match aer_readback(bios: Present { value: "2.06" }, payload: take_prefix(xs: srv2_ras_payload, n: 40)) {
-    SetupSwitchWrong { detail: _ } => true
+  match aer_readback(bios: (std.optional.Present { value: "2.06" }), payload: std.algebra.take_prefix(xs: srv2_ras_payload, n: 40)) {
+    gunbc.fleet.board_function_converge.SetupSwitchWrong { detail: _ } => true
     _ => false
   }
 }
 
 test fn another_bios_version_or_none_is_unrouted_not_decoded() -> Bool {
-  readback_is_unrouted(r: aer_readback(bios: Present { value: "3.10" }, payload: srv2_ras_payload))
-    && readback_is_unrouted(r: aer_readback(bios: Absent, payload: srv2_ras_payload))
+  readback_is_unrouted(r: aer_readback(bios: std.optional.Present { value: "3.10" }, payload: srv2_ras_payload))
+    && readback_is_unrouted(r: aer_readback(bios: std.optional.Absent, payload: srv2_ras_payload))
 }
 
 test fn an_unread_variable_refuses() -> Bool {
-  match setup_switch_readback(menu: aer_menu, item: aer_item, board_name: Present { value: "ALTRAD8UD-1L2T" }, bios_version: Present { value: "2.06" }, reading: EfiVariableUnread { cause: "x" }) {
-    SetupSwitchWrong { detail: _ } => true
+  match gunbc.fleet.board_function_converge.setup_switch_readback(menu: aer_menu, item: aer_item, board_name: (std.optional.Present { value: "ALTRAD8UD-1L2T" }), bios_version: (std.optional.Present { value: "2.06" }), reading: (extdeps.linux.efivarfs.EfiVariableUnread { cause: "x" })) {
+    gunbc.fleet.board_function_converge.SetupSwitchWrong { detail: _ } => true
     _ => false
   }
 }
 
 test fn another_setup_item_has_no_route() -> Bool {
-  match setup_switch_readback(menu: aer_menu, item: "An item with no varstore row", board_name: Present { value: "ALTRAD8UD-1L2T" }, bios_version: Present { value: "2.06" }, reading: EfiVariableRead { attributes: 7, payload: srv2_ras_payload }) {
-    SetupSwitchUnrouted { cause: _ } => true
+  match gunbc.fleet.board_function_converge.setup_switch_readback(menu: aer_menu, item: "An item with no varstore row", board_name: (std.optional.Present { value: "ALTRAD8UD-1L2T" }), bios_version: (std.optional.Present { value: "2.06" }), reading: (extdeps.linux.efivarfs.EfiVariableRead { attributes: 7, payload: srv2_ras_payload })) {
+    gunbc.fleet.board_function_converge.SetupSwitchUnrouted { cause: _ } => true
     _ => false
   }
 }
 
 test fn another_board_is_unrouted_even_at_bios_2_06() -> Bool {
-  match setup_switch_readback(menu: aer_menu, item: aer_item, board_name: Present { value: "OTHER" }, bios_version: Present { value: "2.06" }, reading: EfiVariableRead { attributes: 7, payload: srv2_ras_payload }) {
-    SetupSwitchUnrouted { cause: _ } => true
+  match gunbc.fleet.board_function_converge.setup_switch_readback(menu: aer_menu, item: aer_item, board_name: (std.optional.Present { value: "OTHER" }), bios_version: (std.optional.Present { value: "2.06" }), reading: (extdeps.linux.efivarfs.EfiVariableRead { attributes: 7, payload: srv2_ras_payload })) {
+    gunbc.fleet.board_function_converge.SetupSwitchUnrouted { cause: _ } => true
     _ => false
   }
 }
 
 test fn the_real_srv1_aer_plan_resolves_to_a_readback_route() -> Bool {
-  let plans = filter(fleet_board_function_plans(), p => (p.host as String) == (operator_host_srv1 as String)
-    && p.subject == PlannedFunction { board_function: PcieErrorFirmwareFirstHandling })
+  let plans = filter(gunbc.fleet.board_function_admission.fleet_board_function_plans(), p => (p.host as String) == (gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String)
+    && p.subject == gunbc.fleet.board_function_admission.PlannedFunction { board_function: extdeps.boards.types.PcieErrorFirmwareFirstHandling })
   length(plans) == 1 && all(plans, p =>
     match p.removal {
-      RemovedAtBoard { switch: s } =>
+      gunbc.fleet.board_function_admission.RemovedAtBoard { switch: s } =>
         match s {
-          FirmwareSetupSwitch { menu, item, off_meaning: _, citation: _ } =>
-            is_present(o: ras_setup_checkbox_row(menu: menu as String, item: item as String))
+          extdeps.boards.types.FirmwareSetupSwitch { menu, item, off_meaning: _, citation: _ } =>
+            is_present(o: extdeps.boards.asrock_altrad8ud_setup_varstore.ras_setup_checkbox_row(menu: menu as String, item: item as String))
           _ => false
         }
       _ => false
@@ -303,35 +275,35 @@ test fn the_real_srv1_aer_plan_resolves_to_a_readback_route() -> Bool {
 }
 
 test fn the_efivarfs_decode_splits_attributes_from_payload() -> Bool {
-  match efivarfs_decode(stdout: "07 00 00 00 aa 01\n") {
-    EfiVariableRead { attributes, payload } => attributes == 7 && payload == [170, 1]
-    EfiVariableUnread { cause: _ } => false
+  match extdeps.linux.efivarfs.efivarfs_decode(stdout: "07 00 00 00 aa 01\n") {
+    extdeps.linux.efivarfs.EfiVariableRead { attributes, payload } => attributes == 7 && payload == [170, 1]
+    extdeps.linux.efivarfs.EfiVariableUnread { cause: _ } => false
   }
 }
 
 test fn the_efivarfs_decode_refuses_short_or_non_hex_output() -> Bool {
-  reading_is_unread(r: efivarfs_decode(stdout: "07 00\n")) && reading_is_unread(r: efivarfs_decode(stdout: "zz 00 00 00\n"))
+  reading_is_unread(r: extdeps.linux.efivarfs.efivarfs_decode(stdout: "07 00\n")) && reading_is_unread(r: extdeps.linux.efivarfs.efivarfs_decode(stdout: "zz 00 00 00\n"))
 }
 
 test fn the_admission_latch_follows_the_latest_result() -> Bool {
-  let kept = BoardFunctionConvergeLine { text: "kept", refused: false }
-  let refused_line = BoardFunctionConvergeLine { text: "REFUSED", refused: true }
-  admission_marker_action(lines: [kept, kept]) == WriteAdmissionMarker
-    && admission_marker_action(lines: [kept, refused_line]) == RemoveAdmissionMarker
-    && admission_marker_action(lines: []) == WriteAdmissionMarker
+  let kept = gunbc.fleet.board_function_converge.BoardFunctionConvergeLine { text: "kept", refused: false }
+  let refused_line = gunbc.fleet.board_function_converge.BoardFunctionConvergeLine { text: "REFUSED", refused: true }
+  gunbc.fleet.board_function_converge.admission_marker_action(lines: [kept, kept]) == gunbc.fleet.board_function_converge.WriteAdmissionMarker
+    && gunbc.fleet.board_function_converge.admission_marker_action(lines: [kept, refused_line]) == gunbc.fleet.board_function_converge.RemoveAdmissionMarker
+    && gunbc.fleet.board_function_converge.admission_marker_action(lines: []) == gunbc.fleet.board_function_converge.WriteAdmissionMarker
 }
 
-fn x550() -> PcieDetachRoute { asrock_altrad8ud_1l2t_x550_route }
+fn x550() -> gunbc.fleet.board_function_topology.PcieDetachRoute { gunbc.fleet.board_function_topology.asrock_altrad8ud_1l2t_x550_route }
 
-fn x550_function(i: Int) -> PcieFunctionIdentity {
-  match (if i == 0 { x550().detached.first() } else { reverse(x550().detached).first() }) { Present { value: f } => f Absent => x550().root_port }
+fn x550_function(i: Int) -> gunbc.fleet.board_function_topology.PcieFunctionIdentity {
+  match (if i == 0 { x550().detached.first() } else { reverse(x550().detached).first() }) { std.optional.Present { value: f } => f std.optional.Absent => x550().root_port }
 }
 
-fn x550_observation(port0: PcieFunctionReading, port1: PcieFunctionReading, below: BelowDetachedReading, link: LinkControlReading) -> PcieDetachObservation {
-  let readings = [RouteFunctionReading { identity: x550_function(i: 0), reading: port0 }, RouteFunctionReading { identity: x550_function(i: 1), reading: port1 }]
-  PcieDetachObservation {
+fn x550_observation(port0: gunbc.fleet.board_function_converge.PcieFunctionReading, port1: gunbc.fleet.board_function_converge.PcieFunctionReading, below: gunbc.fleet.board_function_converge.BelowDetachedReading, link: gunbc.fleet.board_function_converge.LinkControlReading) -> gunbc.fleet.board_function_converge.PcieDetachObservation {
+  let readings = [gunbc.fleet.board_function_converge.RouteFunctionReading { identity: x550_function(i: 0), reading: port0 }, gunbc.fleet.board_function_converge.RouteFunctionReading { identity: x550_function(i: 1), reading: port1 }]
+  gunbc.fleet.board_function_converge.PcieDetachObservation {
     root_port: present(f: x550().root_port),
-    root_children: ChildFunctionsListed { addresses: map(filter(readings, r => match r.reading { PcieFunctionEnumerated { vendor: _, device: _ } => true _ => false }), r => r.identity.address as String) },
+    root_children: gunbc.fleet.board_function_converge.ChildFunctionsListed { addresses: map(filter(readings, r => match r.reading { gunbc.fleet.board_function_converge.PcieFunctionEnumerated { vendor: _, device: _ } => true _ => false }), r => r.identity.address as String) },
     detached: readings,
     behind: [],
     below: below,
@@ -339,56 +311,56 @@ fn x550_observation(port0: PcieFunctionReading, port1: PcieFunctionReading, belo
   }
 }
 
-fn x550_fresh() -> PcieDetachObservation {
-  x550_observation(port0: present(f: x550_function(i: 0)), port1: present(f: x550_function(i: 1)), below: BelowDetachedListed { functions: [] }, link: link_enabled)
+fn x550_fresh() -> gunbc.fleet.board_function_converge.PcieDetachObservation {
+  x550_observation(port0: present(f: x550_function(i: 0)), port1: present(f: x550_function(i: 1)), below: gunbc.fleet.board_function_converge.BelowDetachedListed { functions: [] }, link: link_enabled)
 }
 
-fn x550_removed() -> PcieDetachObservation {
-  x550_observation(port0: PcieFunctionNotEnumerated, port1: PcieFunctionNotEnumerated, below: BelowDetachedListed { functions: [] }, link: link_disabled)
+fn x550_removed() -> gunbc.fleet.board_function_converge.PcieDetachObservation {
+  x550_observation(port0: gunbc.fleet.board_function_converge.PcieFunctionNotEnumerated, port1: gunbc.fleet.board_function_converge.PcieFunctionNotEnumerated, below: gunbc.fleet.board_function_converge.BelowDetachedListed { functions: [] }, link: link_disabled)
 }
 
-fn x550_run(before: PcieDetachObservation, remove_fails: Bool) -> PcieDetachRun {
-  converge_pcie_detach_over(route: x550(), ports: ports(before: before, after: x550_removed(), remove_fails: remove_fails, disable_fails: false))
+fn x550_run(before: gunbc.fleet.board_function_converge.PcieDetachObservation, remove_fails: Bool) -> gunbc.fleet.board_function_converge.PcieDetachRun {
+  gunbc.fleet.board_function_converge.converge_pcie_detach_over(route: x550(), ports: ports(before: before, after: x550_removed(), remove_fails: remove_fails, disable_fails: false))
 }
 
 test fn the_x550_is_removed_whole_then_its_link_disabled() -> Bool {
   let r = x550_run(before: x550_fresh(), remove_fails: false)
-  pcie_detach_decision(route: x550(), observation: x550_fresh()) == DetachApply { remove: x550().detached, disable_link: true }
+  gunbc.fleet.board_function_converge.pcie_detach_decision(route: x550(), observation: x550_fresh()) == gunbc.fleet.board_function_converge.DetachApply { remove: x550().detached, disable_link: true }
     && r.writes == ["remove 0003:03:00.0", "remove 0003:03:00.1", "disable"]
-    && r.outcome == DetachConvergedAfterApply { removed: x550().detached, disabled: true }
-    && pcie_detach_decision(route: x550(), observation: x550_removed()) == DetachConverged
+    && r.outcome == gunbc.fleet.board_function_converge.DetachConvergedAfterApply { removed: x550().detached, disabled: true }
+    && gunbc.fleet.board_function_converge.pcie_detach_decision(route: x550(), observation: x550_removed()) == gunbc.fleet.board_function_converge.DetachConverged
 }
 
 test fn a_run_stopped_between_removals_is_finished_and_a_failed_removal_stops_the_line() -> Bool {
-  let half = x550_observation(port0: PcieFunctionNotEnumerated, port1: present(f: x550_function(i: 1)), below: BelowDetachedListed { functions: [] }, link: link_enabled)
+  let half = x550_observation(port0: gunbc.fleet.board_function_converge.PcieFunctionNotEnumerated, port1: present(f: x550_function(i: 1)), below: gunbc.fleet.board_function_converge.BelowDetachedListed { functions: [] }, link: link_enabled)
   let failed = x550_run(before: x550_fresh(), remove_fails: true)
-  pcie_detach_decision(route: x550(), observation: half) == DetachApply { remove: [x550_function(i: 1)], disable_link: true }
+  gunbc.fleet.board_function_converge.pcie_detach_decision(route: x550(), observation: half) == gunbc.fleet.board_function_converge.DetachApply { remove: [x550_function(i: 1)], disable_link: true }
     && not_converged(r: failed) && failed.writes == ["remove 0003:03:00.0"]
 }
 
 test fn an_x550_tree_that_is_not_the_observed_one_refuses_unwritten() -> Bool {
   let fresh = x550_fresh()
-  let third = PcieDetachObservation { root_port: fresh.root_port, root_children: ChildFunctionsListed { addresses: ["0003:03:00.0", "0003:03:00.1", "0003:03:00.2"] }, detached: fresh.detached, behind: fresh.behind, below: fresh.below, link: fresh.link }
-  let below = x550_observation(port0: present(f: x550_function(i: 0)), port1: present(f: x550_function(i: 1)), below: BelowDetachedListed { functions: ["0003:04:00.0"] }, link: link_enabled)
-  let foreign = x550_observation(port0: PcieFunctionEnumerated { vendor: "8086", device: "1528" }, port1: present(f: x550_function(i: 1)), below: BelowDetachedListed { functions: [] }, link: link_enabled)
-  let stale = PcieDetachObservation { root_port: fresh.root_port, root_children: ChildFunctionsListed { addresses: ["0003:03:00.0"] }, detached: x550_removed().detached, behind: [], below: fresh.below, link: link_disabled }
+  let third = gunbc.fleet.board_function_converge.PcieDetachObservation { root_port: fresh.root_port, root_children: gunbc.fleet.board_function_converge.ChildFunctionsListed { addresses: ["0003:03:00.0", "0003:03:00.1", "0003:03:00.2"] }, detached: fresh.detached, behind: fresh.behind, below: fresh.below, link: fresh.link }
+  let below = x550_observation(port0: present(f: x550_function(i: 0)), port1: present(f: x550_function(i: 1)), below: gunbc.fleet.board_function_converge.BelowDetachedListed { functions: ["0003:04:00.0"] }, link: link_enabled)
+  let foreign = x550_observation(port0: gunbc.fleet.board_function_converge.PcieFunctionEnumerated { vendor: "8086", device: "1528" }, port1: present(f: x550_function(i: 1)), below: gunbc.fleet.board_function_converge.BelowDetachedListed { functions: [] }, link: link_enabled)
+  let stale = gunbc.fleet.board_function_converge.PcieDetachObservation { root_port: fresh.root_port, root_children: gunbc.fleet.board_function_converge.ChildFunctionsListed { addresses: ["0003:03:00.0"] }, detached: x550_removed().detached, behind: [], below: fresh.below, link: link_disabled }
   all([third, below, foreign, stale], o => {
     let x = x550_run(before: o, remove_fails: false)
     not_converged(r: x) && length(x.writes) == 0
   })
 }
 
-fn always_converged(r: PcieDetachRoute) -> PcieDetachOutcome { DetachAlreadyConverged }
+fn always_converged(r: gunbc.fleet.board_function_topology.PcieDetachRoute) -> gunbc.fleet.board_function_converge.PcieDetachOutcome { gunbc.fleet.board_function_converge.DetachAlreadyConverged }
 
 test fn each_distinct_route_is_run_once_and_reported_on_every_plan() -> Bool {
   let plans = [
-    function_plan(host: operator_host_srv1, f: BmcGraphicsController, removal: RemovedByHostAfterBoot { residue: "the firmware brings the BMC graphics PCIe link up before the host removes it" as NonEmptyStr, route: route() }),
-    function_plan(host: operator_host_srv1, f: OnboardEthernetPort { port: asrock_altrad8ud_1l2t_lan1 }, removal: RemovedByHostAfterBoot { residue: "the X550 LAN1 function is host-side removable" as NonEmptyStr, route: x550() }),
-    function_plan(host: operator_host_srv1, f: OnboardEthernetPort { port: asrock_altrad8ud_1l2t_lan2 }, removal: RemovedByHostAfterBoot { residue: "the X550 LAN2 function is host-side removable" as NonEmptyStr, route: x550() }),
-    function_plan(host: operator_host_srv1, f: OnboardEthernetPort { port: asrock_altrad8ud_1l2t_lan3 }, removal: NothingToRemove { consumer: decl_ref(module_path: "gunbc.host.host_primary_network_desired", decl_name: "host_primary_network_rows") }),
+    gunbc.fleet.board_function_admission.function_plan(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, f: extdeps.boards.types.BmcGraphicsController, removal: gunbc.fleet.board_function_admission.RemovedByHostAfterBoot { residue: "the firmware brings the BMC graphics PCIe link up before the host removes it" as std.types.NonEmptyStr, route: route() }),
+    gunbc.fleet.board_function_admission.function_plan(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, f: extdeps.boards.types.OnboardEthernetPort { port: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_lan1 }, removal: gunbc.fleet.board_function_admission.RemovedByHostAfterBoot { residue: "the X550 LAN1 function is host-side removable" as std.types.NonEmptyStr, route: x550() }),
+    gunbc.fleet.board_function_admission.function_plan(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, f: extdeps.boards.types.OnboardEthernetPort { port: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_lan2 }, removal: gunbc.fleet.board_function_admission.RemovedByHostAfterBoot { residue: "the X550 LAN2 function is host-side removable" as std.types.NonEmptyStr, route: x550() }),
+    gunbc.fleet.board_function_admission.function_plan(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, f: extdeps.boards.types.OnboardEthernetPort { port: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_lan3 }, removal: gunbc.fleet.board_function_admission.NothingToRemove { consumer: std.decl_ref.decl_ref(module_path: "gunbc.host.host_primary_network_desired", decl_name: "host_primary_network_rows") }),
   ]
-  let lines = converge_plans_over(plans: plans, converge: fn(r) { always_converged(r: r) })
-  distinct_plan_routes(plans: plans) == [route(), x550()]
+  let lines = gunbc.fleet.board_function_converge.converge_plans_over(plans: plans, converge: fn(r) { always_converged(r: r) })
+  gunbc.fleet.board_function_converge.distinct_plan_routes(plans: plans) == [route(), x550()]
     && length(lines) == length(plans)
     && length(filter(lines, l => contains(l.text, "onboard Ethernet LAN") && contains(l.text, ": removed --"))) == 2
     && length(filter(lines, l => contains(l.text, "onboard Ethernet LAN3: kept"))) == 1
@@ -396,53 +368,53 @@ test fn each_distinct_route_is_run_once_and_reported_on_every_plan() -> Bool {
 }
 
 test fn the_real_host_board_function_producer_inhabits_the_supplied_converge_fixture() -> Bool {
-  let plans = host_board_function_plans(host: operator_host_srv1)
-  distinct_plan_routes(plans: plans) == [route(), x550()]
-    && !any(plans, p => p.subject == PlannedUnreadPorts)
+  let plans = gunbc.fleet.board_function_converge.host_board_function_plans(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318)
+  gunbc.fleet.board_function_converge.distinct_plan_routes(plans: plans) == [route(), x550()]
+    && !any(plans, p => p.subject == gunbc.fleet.board_function_admission.PlannedUnreadPorts)
     && any(plans, p => subject_bmc_graphics(p: p) && removed_by_route_to(r: p.removal, want: route()))
     && any(plans, p => subject_lan(p: p, designator: "LAN1") && removed_by_route_to(r: p.removal, want: x550()))
     && any(plans, p => subject_lan(p: p, designator: "LAN2") && removed_by_route_to(r: p.removal, want: x550()))
     && any(plans, p => subject_lan(p: p, designator: "LAN3") && kept_no_consumer(r: p.removal))
 }
 
-fn is_bmc_graphics(f: BoardFunction) -> Bool {
+fn is_bmc_graphics(f: extdeps.boards.types.BoardFunction) -> Bool {
   match f {
-    BmcGraphicsController => true
+    extdeps.boards.types.BmcGraphicsController => true
     _ => false
   }
 }
 
-fn is_lan(f: BoardFunction, designator: NonEmptyStr) -> Bool {
+fn is_lan(f: extdeps.boards.types.BoardFunction, designator: std.types.NonEmptyStr) -> Bool {
   match f {
-    OnboardEthernetPort { port } => port.designator == designator
+    extdeps.boards.types.OnboardEthernetPort { port } => port.designator == designator
     _ => false
   }
 }
 
-fn subject_bmc_graphics(p: HostBoardFunctionPlan) -> Bool {
+fn subject_bmc_graphics(p: gunbc.fleet.board_function_admission.HostBoardFunctionPlan) -> Bool {
   match p.subject {
-    PlannedFunction { board_function: f } => is_bmc_graphics(f: f)
-    PlannedUnreadPorts => false
+    gunbc.fleet.board_function_admission.PlannedFunction { board_function: f } => is_bmc_graphics(f: f)
+    gunbc.fleet.board_function_admission.PlannedUnreadPorts => false
   }
 }
 
-fn subject_lan(p: HostBoardFunctionPlan, designator: NonEmptyStr) -> Bool {
+fn subject_lan(p: gunbc.fleet.board_function_admission.HostBoardFunctionPlan, designator: std.types.NonEmptyStr) -> Bool {
   match p.subject {
-    PlannedFunction { board_function: f } => is_lan(f: f, designator: designator)
-    PlannedUnreadPorts => false
+    gunbc.fleet.board_function_admission.PlannedFunction { board_function: f } => is_lan(f: f, designator: designator)
+    gunbc.fleet.board_function_admission.PlannedUnreadPorts => false
   }
 }
 
-fn removed_by_route_to(r: BoardFunctionRemoval, want: PcieDetachRoute) -> Bool {
+fn removed_by_route_to(r: gunbc.fleet.board_function_admission.BoardFunctionRemoval, want: gunbc.fleet.board_function_topology.PcieDetachRoute) -> Bool {
   match r {
-    RemovedByHostAfterBoot { residue: _, route } => route == want
+    gunbc.fleet.board_function_admission.RemovedByHostAfterBoot { residue: _, route } => route == want
     _ => false
   }
 }
 
-fn kept_no_consumer(r: BoardFunctionRemoval) -> Bool {
+fn kept_no_consumer(r: gunbc.fleet.board_function_admission.BoardFunctionRemoval) -> Bool {
   match r {
-    NothingToRemove { consumer: _ } => true
+    gunbc.fleet.board_function_admission.NothingToRemove { consumer: _ } => true
     _ => false
   }
 }

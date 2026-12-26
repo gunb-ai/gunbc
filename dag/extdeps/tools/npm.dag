@@ -1,28 +1,20 @@
 module extdeps.tools.npm
 
-import extdeps.exec.program { ProgramIdentity, cataloged_program }
 
-import std.types { NonEmptyStr, Bool, FilePath, Unit }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.tools { CliTool, SourceApt }
-import extdeps.package_managers.apt { apt_bin_dir, package_npm }
-import std.resources { Network }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.npmjs.com/cli/v10/commands/npm-ci"
   }
 }
 
-fn npm_program() -> ProgramIdentity = cataloged_program(invocation: "npm")
+fn npm_program() -> extdeps.exec.program.ProgramIdentity = extdeps.exec.program.cataloged_program(invocation: "npm")
 
-data npm_cli_tool: CliTool = CliTool {
+data npm_cli_tool: extdeps.tools.CliTool = extdeps.tools.CliTool {
   program: npm_program(),
   min_version: none,
-  installable_via: [SourceApt { package: package_npm, bin_dir: apt_bin_dir }],
+  installable_via: [extdeps.tools.SourceApt { package: extdeps.package_managers.apt.package_npm, bin_dir: extdeps.package_managers.apt.apt_bin_dir }],
 }
 
 service npm.Cli {
@@ -43,12 +35,12 @@ service npm.Cli {
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.tools.npm",
       decl_name: "npm_cli_tool",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps.tools.npm.extdeps_external_authority_anchor,
@@ -57,8 +49,8 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 
 service npm.Cache {
   operation Add {
-    requires Network
-    input { cache: FilePath, tarball: FilePath }
+    requires std.resources.Network
+    input { cache: std.types.FilePath, tarball: std.types.FilePath }
     output {
       success: Bool from "exit_success"
       stdout: String from "stdout"
@@ -77,7 +69,7 @@ service npm.Cache {
 service npm.Ci {
   operation IgnoreScripts {
     requires opaque
-    input { workdir: FilePath }
+    input { workdir: std.types.FilePath }
     output {
       success: Bool from "exit_success"
       stdout: String from "stdout"
@@ -94,7 +86,7 @@ service npm.Ci {
 
   operation IgnoreScriptsOffline {
     requires opaque
-    input { workdir: FilePath, cache: FilePath }
+    input { workdir: std.types.FilePath, cache: std.types.FilePath }
     output {
       success: Bool from "exit_success"
       stdout: String from "stdout"

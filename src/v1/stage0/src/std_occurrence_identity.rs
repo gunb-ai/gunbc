@@ -10,14 +10,9 @@ use self::OccurrenceRole::*;
 use self::OccurrenceTransportRefusal::*;
 use self::OccurrenceTransportValidation::*;
 use self::ReferencePosition::*;
-pub use crate::std_algebra::{
-    concat_roster_signature, is_prefix_of, list_reverse, map_lookup, FreeMonoid,
-};
 pub use crate::std_content_hash::Fnv1a64Structural;
+pub use crate::std_dissolution::DissolutionCondition;
 use crate::std_dissolution::DissolutionCondition::*;
-pub use crate::std_dissolution::{unbound_dissolution, DissolutionCondition};
-pub use crate::std_optional::Optional;
-pub use crate::std_types::{Bool, List, Map, SourceSpan};
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -197,7 +192,7 @@ pub enum ReferencePosition {
 pub struct OccurrenceProjection {
     pub occurrence: OccurrenceId,
     pub authored_name: String,
-    pub diagnostic_span: Rc<SourceSpan>,
+    pub diagnostic_span: Rc<crate::std_types::SourceSpan>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -216,7 +211,7 @@ pub struct DeclarationOccurrence {
     pub occurrence: OccurrenceId,
     pub containment: Rc<OccurrenceContainmentPath>,
     pub category: OccurrenceCategory,
-    pub diagnostic_span: Rc<SourceSpan>,
+    pub diagnostic_span: Rc<crate::std_types::SourceSpan>,
     pub bind_slot: Option<BindSlot>,
 }
 
@@ -275,7 +270,7 @@ pub struct ReferenceOccurrence {
     pub occurrence: OccurrenceId,
     pub containment: Rc<OccurrenceContainmentPath>,
     pub category: OccurrenceCategory,
-    pub diagnostic_span: Rc<SourceSpan>,
+    pub diagnostic_span: Rc<crate::std_types::SourceSpan>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -359,25 +354,25 @@ pub fn occurrence_identity_acceptance_laws() -> Rc<Vec<Rc<OccurrenceIdentityAcce
 #[serde(tag = "_variant")]
 pub enum OccurrenceTransportRefusal {
     MissingAuthoredOccurrenceIdentity {
-        diagnostic_span: Rc<SourceSpan>,
+        diagnostic_span: Rc<crate::std_types::SourceSpan>,
     },
     DuplicateAuthoredOccurrenceIdentity {
         occurrence: OccurrenceId,
-        diagnostic_span: Rc<SourceSpan>,
+        diagnostic_span: Rc<crate::std_types::SourceSpan>,
     },
     DuplicateSuppliedCandidateIdentity {
         occurrence: OccurrenceId,
-        diagnostic_span: Rc<SourceSpan>,
+        diagnostic_span: Rc<crate::std_types::SourceSpan>,
     },
     InconsistentOccurrenceContainment {
         occurrence: OccurrenceId,
-        diagnostic_span: Rc<SourceSpan>,
+        diagnostic_span: Rc<crate::std_types::SourceSpan>,
     },
     WrongOccurrenceRole {
         occurrence: OccurrenceId,
         expected: OccurrenceRole,
         observed: OccurrenceRole,
-        diagnostic_span: Rc<SourceSpan>,
+        diagnostic_span: Rc<crate::std_types::SourceSpan>,
     },
     UnknownOccurrenceIdentity {
         occurrence: OccurrenceId,
@@ -386,7 +381,7 @@ pub enum OccurrenceTransportRefusal {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ScopedOccurrenceRef {
-    pub scope: Rc<Fnv1a64Structural>,
+    pub scope: Rc<crate::std_content_hash::Fnv1a64Structural>,
     pub occurrence: OccurrenceId,
 }
 
@@ -510,7 +505,7 @@ pub fn node_occurrence_identity_projected(
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ScopedOccurrenceAllocator {
     pub alloc: OccurrenceIdAllocator,
-    pub scope: Rc<Fnv1a64Structural>,
+    pub scope: Rc<crate::std_content_hash::Fnv1a64Structural>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]

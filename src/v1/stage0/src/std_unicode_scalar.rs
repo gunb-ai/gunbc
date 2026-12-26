@@ -2,17 +2,8 @@
 // Source module: std.unicode.scalar
 
 use self::NotUnicodeScalar::*;
-pub use crate::std_algebra::{
-    collection_join_shape, concat_roster_signature, list_snoc_item, FreeMonoid,
-};
-pub use crate::std_coercion::unicode_scalar_fold;
 pub use crate::std_error_primitives::Result;
-use crate::std_error_primitives::Result::{Err, Ok};
-pub use crate::std_host_text::string_split_on;
-pub use crate::std_types::{Char, List};
-pub use crate::std_unicode_types::{
-    unicode_scalar, unicode_surrogate_first_code_point, unicode_surrogate_last_code_point,
-};
+use crate::std_error_primitives::Result::*;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -39,12 +30,14 @@ impl NotUnicodeScalar {
     }
 }
 
-pub fn scalar_of_code_point(cp: i64) -> Rc<Result<i64, Rc<NotUnicodeScalar>>> {
+pub fn scalar_of_code_point(
+    cp: i64,
+) -> Rc<crate::std_error_primitives::Result<i64, Rc<NotUnicodeScalar>>> {
     if crate::std_unicode_types::unicode_scalar(cp.clone()) {
         Rc::new(Result::Ok { value: cp.clone() })
     } else {
-        if ((cp.clone() >= unicode_surrogate_first_code_point())
-            && (cp.clone() <= unicode_surrogate_last_code_point()))
+        if ((cp.clone() >= crate::std_unicode_types::unicode_surrogate_first_code_point())
+            && (cp.clone() <= crate::std_unicode_types::unicode_surrogate_last_code_point()))
         {
             Rc::new(Result::Err {
                 value: Rc::new(NotUnicodeScalar::SurrogateCodePoint {
@@ -72,7 +65,9 @@ pub fn not_unicode_scalar_code_point(n: Rc<NotUnicodeScalar>) -> i64 {
     }
 }
 
-pub fn from_code_point(cp: i64) -> Rc<Result<String, Rc<NotUnicodeScalar>>> {
+pub fn from_code_point(
+    cp: i64,
+) -> Rc<crate::std_error_primitives::Result<String, Rc<NotUnicodeScalar>>> {
     match (*scalar_of_code_point(cp)).clone() {
         crate::std_error_primitives::Result::Ok { value: c, .. } => Rc::new(Result::Ok {
             value: crate::std_coercion::unicode_scalar_fold(crate::std_algebra::list_snoc_item(

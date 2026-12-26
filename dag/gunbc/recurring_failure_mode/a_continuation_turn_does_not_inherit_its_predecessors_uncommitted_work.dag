@@ -1,13 +1,10 @@
 module gunbc.recurring_failure_mode.a_continuation_turn_does_not_inherit_its_predecessors_uncommitted_work
 
-import std.types { NonEmptyStr }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import gunbc.recurring_failure_mode { BlockerClassUnstated, RecurringFailureMode, RungUnread }
 
-data a_continuation_turn_does_not_inherit_its_predecessors_uncommitted_work: RecurringFailureMode = RecurringFailureMode {
-  identity: "a_continuation_turn_does_not_inherit_its_predecessors_uncommitted_work" as NonEmptyStr,
+data a_continuation_turn_does_not_inherit_its_predecessors_uncommitted_work: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "a_continuation_turn_does_not_inherit_its_predecessors_uncommitted_work" as std.types.NonEmptyStr,
 
-  rung: RungUnread { cause: BlockerClassUnstated },
+  rung: gunbc.recurring_failure_mode.RungUnread { cause: gunbc.recurring_failure_mode.BlockerClassUnstated },
 
   receipts: [
     "INVALID STATE: a continuation turn is spawned from a predecessor attempt whose unfinished edits exist only in an uncommitted worktree, and the continuation origin carries the committed branch (and verdict) but not those edits, so the next worker starts from a head that dropped the predecessor's uncommitted work. HARM: the loop that was supposed to be write then verify then diagnose then write on one lineage silently restarts from a thinner tree; hours of uncommitted work vanish without a typed refusal (gunbc.design_argument::fail_closed).",
@@ -18,6 +15,6 @@ data a_continuation_turn_does_not_inherit_its_predecessors_uncommitted_work: Rec
   ],
 
   evidence: [
-    DeclarationRef { module_path: "gunbc.roadmap.roadmap_attempt_continuation", decl_name: "AttemptOrigin", field: WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "gunbc.roadmap.roadmap_attempt_continuation", decl_name: "AttemptOrigin", field: std.decl_ref.WholeDeclaration },
   ],
 }

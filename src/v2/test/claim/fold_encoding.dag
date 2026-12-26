@@ -1,14 +1,7 @@
 module v2.test.claim.fold_encoding
 
-import v2.std.node { positional_child_target_nodes, NotADeclaration }
-import std.algebra { Empty }
-import v2.std.anonymous_binder { is_fold_carrier_binder }
-import v2.compiler.reference_conservation_admission { conserved_normalize_of_text  }
-import v2.extdeps.languages.dag { qualified_name_from_module_node }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data fe_path: String = "fold_encoding_probe_file"
 
@@ -33,10 +26,10 @@ fn fe_atom_is(n: Node, sym: Symbol) -> Bool {
   }
 }
 
-fn fe_minted(n: Node) -> Optional<OccurrenceId> {
+fn fe_minted(n: Node) -> std.optional.Optional<OccurrenceId> {
   match n.occurrence_id {
-    OccurrenceMinted { id: id } => Present { value: id }
-    _ => Absent
+    OccurrenceMinted { id: id } => std.optional.Present { value: id }
+    _ => std.optional.Absent
   }
 }
 
@@ -47,31 +40,31 @@ fn fe_is_arrow(n: Node) -> Bool {
   }
 }
 
-fn fe_lookup_target(l: NamedEdgeTargetLookup) -> Optional<Node> {
+fn fe_lookup_target(l: NamedEdgeTargetLookup) -> std.optional.Optional<Node> {
   match l {
-    Found { target: t } => Present { value: t }
-    Ambiguous => Absent
-    NotFound => Absent
+    Found { target: t } => std.optional.Present { value: t }
+    Ambiguous => std.optional.Absent
+    NotFound => std.optional.Absent
   }
 }
 
-fn fe_first_encoding(root: Node) -> Optional<Node> {
-  fold(node_subtree_nodes(root: root), init: Absent, f: fn(acc, n) {
+fn fe_first_encoding(root: Node) -> std.optional.Optional<Node> {
+  fold(node_subtree_nodes(root: root), init: std.optional.Absent, f: fn(acc, n) {
     match acc {
-      Present { value: _ } => acc
-      Absent =>
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent =>
         match fold_recurrence_loop(encoding: n) {
-          Present { value: _ } => Present { value: n }
-          Absent => Absent
+          std.optional.Present { value: _ } => std.optional.Present { value: n }
+          std.optional.Absent => std.optional.Absent
         }
     }
   })
 }
 
-fn fe_normalized(source: String) -> Optional<NormalizedTree> {
-  match conserved_normalize_of_text(path: fe_path, text: source) {
-    Accepted { value: tree, diagnostics: _ } => Present { value: tree }
-    Rejected { diagnostics: _ } => Absent
+fn fe_normalized(source: String) -> std.optional.Optional<NormalizedTree> {
+  match v2.compiler.reference_conservation_admission.conserved_normalize_of_text(path: fe_path, text: source) {
+    Accepted { value: tree, diagnostics: _ } => std.optional.Present { value: tree }
+    Rejected { diagnostics: _ } => std.optional.Absent
   }
 }
 
@@ -83,52 +76,52 @@ type FeSlots {
 
 fn fe_carrier_is_a_generated_slot(n: Node) -> Bool {
   match node_atom_identity_optional(node: n) {
-    Present { value: sym } => is_fold_carrier_binder(sym: sym) && !(sym == ^acc)
-    Absent => false
+    std.optional.Present { value: sym } => v2.std.anonymous_binder.is_fold_carrier_binder(sym: sym) && !(sym == ^acc)
+    std.optional.Absent => false
   }
 }
 
-fn fe_slots(encoding: Node) -> Optional<FeSlots> {
+fn fe_slots(encoding: Node) -> std.optional.Optional<FeSlots> {
   match fold_recurrence_loop(encoding: encoding) {
-    Absent => Absent
-    Present { value: lp } =>
-      match list_at_optional(xs: positional_child_target_nodes(node: encoding), index: 1) {
-        Absent => Absent
-        Present { value: init } =>
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: lp } =>
+      match list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: encoding), index: 1) {
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: init } =>
           match fe_lookup_target(l: loop_domain_value_target(children: lp.children)) {
-            Absent => Absent
-            Present { value: collection } =>
+            std.optional.Absent => std.optional.Absent
+            std.optional.Present { value: collection } =>
               match fe_lookup_target(l: loop_realized_declaration_target(children: lp.children)) {
-                Absent => Absent
-                Present { value: head } =>
+                std.optional.Absent => std.optional.Absent
+                std.optional.Present { value: head } =>
                   match fe_lookup_target(l: loop_carrier_binder_target(children: lp.children)) {
-                    Absent => Absent
-                    Present { value: carrier } =>
-                      match list_at_optional(xs: positional_child_target_nodes(node: lp), index: 0) {
-                        Absent => Absent
-                        Present { value: step } =>
+                    std.optional.Absent => std.optional.Absent
+                    std.optional.Present { value: carrier } =>
+                      match list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: lp), index: 0) {
+                        std.optional.Absent => std.optional.Absent
+                        std.optional.Present { value: step } =>
                           if fe_atom_is(n: init, sym: ^seed) && fe_atom_is(n: collection, sym: ^xs)
                             && fe_atom_is(n: head, sym: ^fold) && fe_carrier_is_a_generated_slot(n: carrier)
                             && fe_is_arrow(n: step) {
                             match fe_minted(n: init) {
-                              Absent => Absent
-                              Present { value: i } =>
+                              std.optional.Absent => std.optional.Absent
+                              std.optional.Present { value: i } =>
                                 match fe_minted(n: collection) {
-                                  Absent => Absent
-                                  Present { value: c } =>
+                                  std.optional.Absent => std.optional.Absent
+                                  std.optional.Present { value: c } =>
                                     match fe_minted(n: head) {
-                                      Absent => Absent
-                                      Present { value: h } =>
+                                      std.optional.Absent => std.optional.Absent
+                                      std.optional.Present { value: h } =>
                                         if (i != c) && (c != h) && (i != h) {
-                                          optional_present(value: FeSlots { init: i, collection: c, head: h })
+                                          std.optional.optional_present(value: FeSlots { init: i, collection: c, head: h })
                                         } else {
-                                          optional_absent()
+                                          std.optional.optional_absent()
                                         }
                                     }
                                 }
                             }
                           } else {
-                            optional_absent()
+                            std.optional.optional_absent()
                           }
                       }
                   }
@@ -140,14 +133,14 @@ fn fe_slots(encoding: Node) -> Optional<FeSlots> {
 
 fn fold_encoding_carries_each_operand_at_its_authored_occurrence_verdict() -> Bool {
   match fe_normalized(source: fe_distinct_operands_source) {
-    Absent => false
-    Present { value: tree } =>
+    std.optional.Absent => false
+    std.optional.Present { value: tree } =>
       match fe_first_encoding(root: tree.root) {
-        Absent => false
-        Present { value: encoding } =>
+        std.optional.Absent => false
+        std.optional.Present { value: encoding } =>
           match fe_slots(encoding: encoding) {
-            Present { value: _ } => true
-            Absent => false
+            std.optional.Present { value: _ } => true
+            std.optional.Absent => false
           }
       }
   }
@@ -155,20 +148,20 @@ fn fold_encoding_carries_each_operand_at_its_authored_occurrence_verdict() -> Bo
 
 fn fe_pipe_slots_hold(source: String) -> Bool {
   match fe_normalized(source: source) {
-    Absent => false
-    Present { value: tree } =>
+    std.optional.Absent => false
+    std.optional.Present { value: tree } =>
       match fe_first_encoding(root: tree.root) {
-        Absent => false
-        Present { value: encoding } =>
+        std.optional.Absent => false
+        std.optional.Present { value: encoding } =>
           match fold_recurrence_loop(encoding: encoding) {
-            Absent => false
-            Present { value: lp } =>
+            std.optional.Absent => false
+            std.optional.Present { value: lp } =>
               match fe_lookup_target(l: loop_domain_value_target(children: lp.children)) {
-                Absent => false
-                Present { value: domain } =>
-                  match list_at_optional(xs: positional_child_target_nodes(node: encoding), index: 1) {
-                    Absent => false
-                    Present { value: init } =>
+                std.optional.Absent => false
+                std.optional.Present { value: domain } =>
+                  match list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: encoding), index: 1) {
+                    std.optional.Absent => false
+                    std.optional.Present { value: init } =>
                       fe_atom_is(n: init, sym: ^seed) && fe_domain_reads_xs(domain: domain)
                   }
               }
@@ -183,17 +176,17 @@ fn fe_domain_reads_xs(domain: Node) -> Bool {
 
 fn fe_domain_is_the_bare_input(source: String) -> Bool {
   match fe_normalized(source: source) {
-    Absent => false
-    Present { value: tree } =>
+    std.optional.Absent => false
+    std.optional.Present { value: tree } =>
       match fe_first_encoding(root: tree.root) {
-        Absent => false
-        Present { value: encoding } =>
+        std.optional.Absent => false
+        std.optional.Present { value: encoding } =>
           match fold_recurrence_loop(encoding: encoding) {
-            Absent => false
-            Present { value: lp } =>
+            std.optional.Absent => false
+            std.optional.Present { value: lp } =>
               match fe_lookup_target(l: loop_domain_value_target(children: lp.children)) {
-                Absent => false
-                Present { value: domain } => fe_atom_is(n: domain, sym: ^xs)
+                std.optional.Absent => false
+                std.optional.Present { value: domain } => fe_atom_is(n: domain, sym: ^xs)
               }
           }
       }
@@ -220,11 +213,11 @@ fn fe_domain_names(domain: Node) -> List<Symbol> {
 
 fn fe_step_binders(encoding: Node) -> List<Symbol> {
   match fold_recurrence_loop(encoding: encoding) {
-    Absent => []
-    Present { value: lp } =>
-      match list_at_optional(xs: positional_child_target_nodes(node: lp), index: 0) {
-        Absent => []
-        Present { value: step } =>
+    std.optional.Absent => []
+    std.optional.Present { value: lp } =>
+      match list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: lp), index: 0) {
+        std.optional.Absent => []
+        std.optional.Present { value: step } =>
           match arrow_first_positional_target(children: step.children) {
             FirstPositionalFound { target: domain } => fe_domain_names(domain: domain)
             FirstPositionalAbsent => []
@@ -235,13 +228,13 @@ fn fe_step_binders(encoding: Node) -> List<Symbol> {
 
 fn fold_step_carries_carrier_and_element_binders_verdict() -> Bool {
   match fe_normalized(source: fe_binders_source) {
-    Absent => false
-    Present { value: tree } =>
+    std.optional.Absent => false
+    std.optional.Present { value: tree } =>
       match fe_first_encoding(root: tree.root) {
-        Absent => false
-        Present { value: encoding } =>
+        std.optional.Absent => false
+        std.optional.Present { value: encoding } =>
           match fe_step_binders(encoding: encoding) {
-            Cons { head: a, tail: Cons { head: b, tail: Empty } } =>
+            Cons { head: a, tail: Cons { head: b, tail: std.algebra.Empty } } =>
               (symbol_lexeme(sym: a) == "found") && (symbol_lexeme(sym: b) == "e")
             _ => false
           }
@@ -263,13 +256,13 @@ type FeDrop
 
 fn fe_mutated(n: Node, drop: FeDrop) -> Node {
   match fold_recurrence_loop(encoding: n) {
-    Present { value: lp } =>
+    std.optional.Present { value: lp } =>
       match drop {
         FeDropInit => fe_mutated(n: lp, drop: drop)
         FeDropCollection => fe_rebuilt(n: n, drop: drop)
         FeDropHead => fe_rebuilt(n: n, drop: drop)
       }
-    Absent => fe_rebuilt(n: n, drop: drop)
+    std.optional.Absent => fe_rebuilt(n: n, drop: drop)
   }
 }
 
@@ -303,7 +296,7 @@ fn fe_rebuilt(n: Node, drop: FeDrop) -> Node {
 fn fe_dropped_identities_under(drop: FeDrop) -> FreeMonoid<Symbol> {
   let subject = conservation_subject_of_text(path: fe_path, text: fe_distinct_operands_source)
   match subject.normalized {
-    Rejected { diagnostics: _ } => Empty
+    Rejected { diagnostics: _ } => std.algebra.Empty
     Accepted { value: tree, diagnostics: _ } =>
       match admit_normalized_tree(
         root: fe_mutated(n: tree.root, drop: drop),
@@ -314,14 +307,14 @@ fn fe_dropped_identities_under(drop: FeDrop) -> FreeMonoid<Symbol> {
         type_declaration_modifiers: tree.type_declaration_modifiers,
         diagnostics: None
       ) {
-        Rejected { diagnostics: _ } => Empty
+        Rejected { diagnostics: _ } => std.algebra.Empty
         Accepted { value: mutated, diagnostics: _ } =>
           fold_list(
             xs: reference_conservation_of_subject(
               subject: ReferenceConservationSubject { path: subject.path, parsed: subject.parsed, normalized: Accepted { value: mutated, diagnostics: None } },
               token_classes: dag_declared_token_classes()
             ).dropped,
-            empty: Empty,
+            empty: std.algebra.Empty,
             cons: fn(acc, row) { list_snoc_item(xs: acc, item: row.atom.identity) }
           )
       }
@@ -330,7 +323,7 @@ fn fe_dropped_identities_under(drop: FeDrop) -> FreeMonoid<Symbol> {
 
 fn fe_is_exactly(xs: FreeMonoid<Symbol>, sym: Symbol) -> Bool {
   match xs {
-    Cons { head: h, tail: Empty } => h == sym
+    Cons { head: h, tail: std.algebra.Empty } => h == sym
     _ => false
   }
 }
@@ -348,18 +341,18 @@ fn dropping_the_head_edge_turns_conservation_red_at_it_verdict() -> Bool {
 }
 
 fn fe_resolved(source: String) -> Outcome<Node> {
-  match conserved_normalize_of_text(path: fe_path, text: source) {
+  match v2.compiler.reference_conservation_admission.conserved_normalize_of_text(path: fe_path, text: source) {
     Rejected { diagnostics: d } => Rejected { diagnostics: d }
     Accepted { value: root, diagnostics: _ } =>
-      match qualified_name_from_module_node(root: root.root) {
+      match v2.extdeps.languages.dag.qualified_name_from_module_node(root: root.root) {
         Rejected { diagnostics: d } => Rejected { diagnostics: d }
         Accepted { value: module_qn, diagnostics: _ } =>
           match resolve_with_admission(
             lm: dag_language_model(),
-            roots: Cons { head: root, tail: Empty },
+            roots: Cons { head: root, tail: std.algebra.Empty },
             admission: Admission {
               subject: ResolutionSubject { name: module_qn },
-              imports: Empty
+              imports: std.algebra.Empty
             }
           ) {
             Accepted { value: resolved, diagnostics: d } => Accepted { value: resolved.root, diagnostics: d }
@@ -374,17 +367,17 @@ fn canary_fold_head_binds_to_the_collection_fold_row_verdict() -> Bool {
     Rejected { diagnostics: _ } => false
     Accepted { value: resolved, diagnostics: _ } =>
       match fe_first_encoding(root: resolved) {
-        Absent => false
-        Present { value: encoding } =>
+        std.optional.Absent => false
+        std.optional.Present { value: encoding } =>
           match fold_recurrence_loop(encoding: encoding) {
-            Absent => false
-            Present { value: lp } =>
+            std.optional.Absent => false
+            std.optional.Present { value: lp } =>
               match fe_lookup_target(l: loop_realized_declaration_target(children: lp.children)) {
-                Absent => false
-                Present { value: head } =>
+                std.optional.Absent => false
+                std.optional.Present { value: head } =>
                   match declaration_reference_path_optional(node: head) {
-                    Present { value: path } => qualified_name_to_dotted_string(qn: path) == "std.algebra.fold"
-                    Absent => false
+                    std.optional.Present { value: path } => qualified_name_to_dotted_string(qn: path) == "std.algebra.fold_roster_signature"
+                    std.optional.Absent => false
                   }
               }
           }
@@ -406,11 +399,11 @@ fn user_declared_fold_refuses_at_the_head_verdict() -> Bool {
 
 fn fold_like_name_outside_the_roster_is_not_desugared_verdict() -> Bool {
   match fe_normalized(source: fe_fold_x_source) {
-    Absent => false
-    Present { value: tree } =>
+    std.optional.Absent => false
+    std.optional.Present { value: tree } =>
       match fe_first_encoding(root: tree.root) {
-        Absent => true
-        Present { value: _ } => false
+        std.optional.Absent => true
+        std.optional.Present { value: _ } => false
       }
   }
 }

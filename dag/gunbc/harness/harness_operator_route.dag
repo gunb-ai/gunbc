@@ -1,51 +1,26 @@
 module gunbc.harness.harness_operator_route
 
-import gunbc.serving.strata_names { srv4_strata_names }
-import std.types { String, Bool, Int, List, NonEmptyStr, FilePath, Port }
-import std.algebra { trim, list_init }
-import std.nat { Nat }
-import std.optional { Present, Absent }
-import std.decl_ref { DeclarationRef, decl_ref }
-import extdeps.shell
-import extdeps.filesystem.filesystem_io { Filesystem, filesystem_read_outcome, FilesystemReadSucceeded, FilesystemReadRefused }
-import extdeps.languages.json.parse { JsonDocumentParsed, JsonDocumentUnreadable, parse_json_document, json_document_gap_text }
-import extdeps.tools.openssl
-import extdeps.tools.curl { curl_exit_outcome, CurlPeerFailedVerification, CurlPinnedPubkeyMismatch }
-import extdeps.vllm.server { vllm_route_models, vllm_route_chat_completions }
-import extdeps.ninfer.ninfer_serve { NinferModelsList, NinferModelsAdvertised, NinferModelsUnreadable, ninfer_models_list, ninfer_authorization_header_line }
-import extdeps.http.header_dump { http_ascii_fold }
-import extdeps.tools.openssl { openssl_fingerprint_from_stdout }
-import gunbc.serving.router_dev_policy { router_dev_srv1_site }
-import gunbc.fleet.fleet_tailnet { fleet_tailnet_name }
-import gunbc.hostname_allocation { fleet_machine_srv1, fleet_machine_srv4 }
-import gunbc.harness.harness_reasoning_wire { HarnessServingUnit, Qwen38FlashNextOnFabricRouter, Qwen38FlashNextIq3sOnSrv4Strata, harness_serving_unit_wire, harness_unit_model_id, PoolBudgetPolicy }
-import extdeps.strata.strata_server { strata_models_path, strata_chat_completions_path }
-import extdeps.cited_field { RowField, FromCitedFigure }
-import extdeps.external_authority { TranscribedUncited }
-import gunbc.serving.turn_admission { ServingCoTenancyClass, InteractiveQualitySensitive, BatchQualityTolerant, serving_co_tenancy_class_wire }
-import gunbc.harness.harness_operator_credential { OperatorCredentialFile, operator_route_credential_file, operator_route_certificate_file, operator_strata_credential_file, operator_strata_certificate_file }
-import std.list { list_member }
 
-data operator_placement_ruling: DeclarationRef = decl_ref(
+data operator_placement_ruling: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(
   module_path: "gunbc.design_ruling",
   decl_name: "harness_default_requirement_places_on_operator_endpoint",
 )
 
-fn operator_router_origin() -> NonEmptyStr {
+fn operator_router_origin() -> std.types.NonEmptyStr {
   join([
     "https://",
-    join(map(fleet_tailnet_name(machine: fleet_machine_srv1), label => (label as String)), "."),
+    join(map(gunbc.fleet.fleet_tailnet.fleet_tailnet_name(machine: gunbc.hostname_allocation.fleet_machine_srv1), label => (label as String)), "."),
     ":",
-    to_string(router_dev_srv1_site().listen_port),
-  ], "") as NonEmptyStr
+    to_string(gunbc.serving.router_dev_policy.router_dev_srv1_site().listen_port),
+  ], "") as std.types.NonEmptyStr
 }
 
 type PinnedServerCertificate {
-  sha256_fingerprint: NonEmptyStr
+  sha256_fingerprint: std.types.NonEmptyStr
 }
 
 fn pinned_server_certificate_canonical(text: String) -> String {
-  http_ascii_fold(s: trim(s: text))
+  extdeps.http.header_dump.http_ascii_fold(s: std.algebra.trim(s: text))
 }
 
 fn pinned_server_certificate_is_pinned(pinned: PinnedServerCertificate, presented: String) -> Bool {
@@ -54,111 +29,111 @@ fn pinned_server_certificate_is_pinned(pinned: PinnedServerCertificate, presente
 }
 
 data operator_router_certificate: PinnedServerCertificate = PinnedServerCertificate {
-  sha256_fingerprint: "F9:F4:6C:61:3C:2F:D7:1D:9B:07:59:1D:D2:AC:C8:35:F5:BE:4D:7D:81:D9:C7:23:34:0B:2B:48:D0:B0:E3:4F" as NonEmptyStr,
+  sha256_fingerprint: "F9:F4:6C:61:3C:2F:D7:1D:9B:07:59:1D:D2:AC:C8:35:F5:BE:4D:7D:81:D9:C7:23:34:0B:2B:48:D0:B0:E3:4F" as std.types.NonEmptyStr,
 }
 
-fn operator_endpoint_origin(route: HarnessOperatorRoute) -> NonEmptyStr? {
-  Present { value: route.origin }
+fn operator_endpoint_origin(route: HarnessOperatorRoute) -> std.types.NonEmptyStr? {
+  std.optional.Present { value: route.origin }
 }
 
-fn operator_endpoint_url(route: HarnessOperatorRoute, path: NonEmptyStr) -> NonEmptyStr? {
-  Present { value: join([route.origin as String, path as String], "") as NonEmptyStr }
+fn operator_endpoint_url(route: HarnessOperatorRoute, path: std.types.NonEmptyStr) -> std.types.NonEmptyStr? {
+  std.optional.Present { value: join([route.origin as String, path as String], "") as std.types.NonEmptyStr }
 }
 
-fn operator_models_url(route: HarnessOperatorRoute) -> NonEmptyStr? {
+fn operator_models_url(route: HarnessOperatorRoute) -> std.types.NonEmptyStr? {
   operator_endpoint_url(route: route, path: route.models_path)
 }
 
-fn operator_chat_completions_url(route: HarnessOperatorRoute) -> NonEmptyStr? {
+fn operator_chat_completions_url(route: HarnessOperatorRoute) -> std.types.NonEmptyStr? {
   operator_endpoint_url(route: route, path: route.chat_completions_path)
 }
 
 type OperatorQualityFloor {
-  admitted_class: ServingCoTenancyClass
-  consequence: NonEmptyStr
+  admitted_class: gunbc.serving.turn_admission.ServingCoTenancyClass
+  consequence: std.types.NonEmptyStr
 }
 
 type HarnessOperatorRoute {
-  unit: HarnessServingUnit
-  origin: NonEmptyStr
-  models_path: NonEmptyStr
-  chat_completions_path: NonEmptyStr
+  unit: gunbc.harness.harness_reasoning_wire.HarnessServingUnit
+  origin: std.types.NonEmptyStr
+  models_path: std.types.NonEmptyStr
+  chat_completions_path: std.types.NonEmptyStr
   pinned_certificate: PinnedServerCertificate
-  group_wire: NonEmptyStr
-  credential: OperatorCredentialFile
-  certificate: OperatorCredentialFile
-  concurrency_ceiling: Nat
+  group_wire: std.types.NonEmptyStr
+  credential: gunbc.harness.harness_operator_credential.OperatorCredentialFile
+  certificate: gunbc.harness.harness_operator_credential.OperatorCredentialFile
+  concurrency_ceiling: std.nat.Nat
   quality_floor: OperatorQualityFloor
 }
 
-data router_concurrency_budget_policy: PoolBudgetPolicy = PoolBudgetPolicy {
+data router_concurrency_budget_policy: gunbc.harness.harness_reasoning_wire.PoolBudgetPolicy = gunbc.harness.harness_reasoning_wire.PoolBudgetPolicy {
   value: 8,
-  reason: "the lab bounds its own fan-out on the srv1 fabric router at 8 concurrent turns, a policy below the sum of the router's declared upstream caps (gunbc.serving.router_dev_policy router_dev_first_party), chosen so the lab cannot crowd the router's other clients; it is not a reading of the router's occupancy" as NonEmptyStr,
+  reason: "the lab bounds its own fan-out on the srv1 fabric router at 8 concurrent turns, a policy below the sum of the router's declared upstream caps (gunbc.serving.router_dev_policy router_dev_first_party), chosen so the lab cannot crowd the router's other clients; it is not a reading of the router's occupancy" as std.types.NonEmptyStr,
 }
 
 data harness_router_operator_route: HarnessOperatorRoute = HarnessOperatorRoute {
-  unit: Qwen38FlashNextOnFabricRouter,
+  unit: gunbc.harness.harness_reasoning_wire.Qwen38FlashNextOnFabricRouter,
   origin: operator_router_origin(),
-  models_path: vllm_route_models.path,
-  chat_completions_path: vllm_route_chat_completions.path,
+  models_path: extdeps.vllm.server.vllm_route_models.path,
+  chat_completions_path: extdeps.vllm.server.vllm_route_chat_completions.path,
   pinned_certificate: operator_router_certificate,
-  group_wire: "operator:fabric-router" as NonEmptyStr,
-  credential: operator_route_credential_file,
-  certificate: operator_route_certificate_file,
+  group_wire: "operator:fabric-router" as std.types.NonEmptyStr,
+  credential: gunbc.harness.harness_operator_credential.operator_route_credential_file,
+  certificate: gunbc.harness.harness_operator_credential.operator_route_certificate_file,
   concurrency_ceiling: router_concurrency_budget_policy.value,
   quality_floor: OperatorQualityFloor {
-    admitted_class: BatchQualityTolerant,
-    consequence: "the operator route is the fabric router: a turn is answered by ANY upstream behind it (srv1 vLLM, srv3 and h11 Strata, or the overflow pool) at THAT UPSTREAM'S quantization, which the caller does not choose and the router may change; it is not the fleet's GLM-5.3-Flash, so a quality-sensitive (interactive) turn is REFUSED here, and a batch turn placed here is answered by it knowingly" as NonEmptyStr,
+    admitted_class: gunbc.serving.turn_admission.BatchQualityTolerant,
+    consequence: "the operator route is the fabric router: a turn is answered by ANY upstream behind it (srv1 vLLM, srv3 and h11 Strata, or the overflow pool) at THAT UPSTREAM'S quantization, which the caller does not choose and the router may change; it is not the fleet's GLM-5.3-Flash, so a quality-sensitive (interactive) turn is REFUSED here, and a batch turn placed here is answered by it knowingly" as std.types.NonEmptyStr,
   },
 }
 
-data strata_srv4_https_port: Port = 18443
+data strata_srv4_https_port: std.types.Port = 18443
 
-data operator_srv4_strata_origin: NonEmptyStr = join(
-  ["https://" as String, join(map(fleet_tailnet_name(machine: fleet_machine_srv4), label => (label as String)), "."), ":" as String, to_string(strata_srv4_https_port) as String],
+data operator_srv4_strata_origin: std.types.NonEmptyStr = join(
+  ["https://" as String, join(map(gunbc.fleet.fleet_tailnet.fleet_tailnet_name(machine: gunbc.hostname_allocation.fleet_machine_srv4), label => (label as String)), "."), ":" as String, to_string(strata_srv4_https_port) as String],
   "",
-) as NonEmptyStr
+) as std.types.NonEmptyStr
 
 data operator_srv4_strata_certificate: PinnedServerCertificate = PinnedServerCertificate {
-  sha256_fingerprint: "E8:1A:D5:74:EB:0D:AB:6A:67:A9:03:90:92:A2:CE:43:08:74:C6:38:FF:38:91:B7:8B:E3:56:87:8E:59:41:8B" as NonEmptyStr,
+  sha256_fingerprint: "E8:1A:D5:74:EB:0D:AB:6A:67:A9:03:90:92:A2:CE:43:08:74:C6:38:FF:38:91:B7:8B:E3:56:87:8E:59:41:8B" as std.types.NonEmptyStr,
 }
 
-data strata_srv4_certificate_not_after: RowField<NonEmptyStr> = FromCitedFigure {
-  value: "2028-10-27" as NonEmptyStr,
-  standing: TranscribedUncited { read_obligation: "read the not_after off the certificate the srv4 strata listener presents, and rotate it with the fingerprint when the lab renews" as NonEmptyStr },
+data strata_srv4_certificate_not_after: extdeps.cited_field.RowField<std.types.NonEmptyStr> = extdeps.cited_field.FromCitedFigure {
+  value: "2028-10-27" as std.types.NonEmptyStr,
+  standing: extdeps.external_authority.TranscribedUncited { read_obligation: "read the not_after off the certificate the srv4 strata listener presents, and rotate it with the fingerprint when the lab renews" as std.types.NonEmptyStr },
 }
 
-data strata_concurrency_budget_policy: PoolBudgetPolicy = PoolBudgetPolicy {
+data strata_concurrency_budget_policy: gunbc.harness.harness_reasoning_wire.PoolBudgetPolicy = gunbc.harness.harness_reasoning_wire.PoolBudgetPolicy {
   value: 2,
-  reason: "the srv4 engine admits two open turns and answers the third with 429 (eager-lynx-183, 2026-10-28), adopted as the harness's ceiling; below the two-card pool's concurrency high, so the engine's cap binds" as NonEmptyStr,
+  reason: "the srv4 engine admits two open turns and answers the third with 429 (eager-lynx-183, 2026-10-28), adopted as the harness's ceiling; below the two-card pool's concurrency high, so the engine's cap binds" as std.types.NonEmptyStr,
 }
 
 data harness_strata_operator_route: HarnessOperatorRoute = HarnessOperatorRoute {
-  unit: Qwen38FlashNextIq3sOnSrv4Strata,
+  unit: gunbc.harness.harness_reasoning_wire.Qwen38FlashNextIq3sOnSrv4Strata,
   origin: operator_srv4_strata_origin,
-  models_path: strata_models_path,
-  chat_completions_path: strata_chat_completions_path,
+  models_path: extdeps.strata.strata_server.strata_models_path,
+  chat_completions_path: extdeps.strata.strata_server.strata_chat_completions_path,
   pinned_certificate: operator_srv4_strata_certificate,
-  group_wire: concat("operator:", srv4_strata_names.deployment as String) as NonEmptyStr,
-  credential: operator_strata_credential_file,
-  certificate: operator_strata_certificate_file,
+  group_wire: concat("operator:", gunbc.serving.strata_names.srv4_strata_names.deployment as String) as std.types.NonEmptyStr,
+  credential: gunbc.harness.harness_operator_credential.operator_strata_credential_file,
+  certificate: gunbc.harness.harness_operator_credential.operator_strata_certificate_file,
   concurrency_ceiling: strata_concurrency_budget_policy.value,
   quality_floor: OperatorQualityFloor {
-    admitted_class: BatchQualityTolerant,
-    consequence: "the operator route on srv4 is the daily strata engine: it answers at IQ3_S quantization, which the caller does not choose; it is not the fleet's GLM-5.3-Flash, so a quality-sensitive (interactive) turn is REFUSED here, and a batch turn placed here is answered by it knowingly" as NonEmptyStr,
+    admitted_class: gunbc.serving.turn_admission.BatchQualityTolerant,
+    consequence: "the operator route on srv4 is the daily strata engine: it answers at IQ3_S quantization, which the caller does not choose; it is not the fleet's GLM-5.3-Flash, so a quality-sensitive (interactive) turn is REFUSED here, and a batch turn placed here is answered by it knowingly" as std.types.NonEmptyStr,
   },
 }
 
-data harness_operator_unit_policy: HarnessServingUnit = Qwen38FlashNextOnFabricRouter
+data harness_operator_unit_policy: gunbc.harness.harness_reasoning_wire.HarnessServingUnit = gunbc.harness.harness_reasoning_wire.Qwen38FlashNextOnFabricRouter
 
-fn operator_route_refusal_detail(unit: HarnessServingUnit) -> String {
-  join(["the operator route policy names ", harness_serving_unit_wire(unit: unit) as String, " and no route row carries it; the bind is refused rather than served by another route"], "")
+fn operator_route_refusal_detail(unit: gunbc.harness.harness_reasoning_wire.HarnessServingUnit) -> String {
+  join(["the operator route policy names ", gunbc.harness.harness_reasoning_wire.harness_serving_unit_wire(unit: unit) as String, " and no route row carries it; the bind is refused rather than served by another route"], "")
 }
 
-fn operator_route_for_unit(unit: HarnessServingUnit) -> HarnessOperatorRoute? {
+fn operator_route_for_unit(unit: gunbc.harness.harness_reasoning_wire.HarnessServingUnit) -> HarnessOperatorRoute? {
   match unit {
-    Qwen38FlashNextOnFabricRouter => Present { value: harness_router_operator_route }
-    Qwen38FlashNextIq3sOnSrv4Strata => Present { value: harness_strata_operator_route }
+    gunbc.harness.harness_reasoning_wire.Qwen38FlashNextOnFabricRouter => std.optional.Present { value: harness_router_operator_route }
+    gunbc.harness.harness_reasoning_wire.Qwen38FlashNextIq3sOnSrv4Strata => std.optional.Present { value: harness_strata_operator_route }
     DeepseekV4FlashOnVllm => none
     Glm53FlashOnVllm => none
     NemotronUltraFreeOnOpenRouter => none
@@ -171,74 +146,74 @@ type OperatorClassAdmission
   = OperatorClassAdmitted
   | OperatorClassRefused { detail: String }
 
-fn operator_class_admission(route: HarnessOperatorRoute, class: ServingCoTenancyClass) -> OperatorClassAdmission {
+fn operator_class_admission(route: HarnessOperatorRoute, class: gunbc.serving.turn_admission.ServingCoTenancyClass) -> OperatorClassAdmission {
   let admitted = match class {
-    InteractiveQualitySensitive => match route.quality_floor.admitted_class { InteractiveQualitySensitive => true  BatchQualityTolerant => false }
-    BatchQualityTolerant => true
+    gunbc.serving.turn_admission.InteractiveQualitySensitive => match route.quality_floor.admitted_class { gunbc.serving.turn_admission.InteractiveQualitySensitive => true  gunbc.serving.turn_admission.BatchQualityTolerant => false }
+    gunbc.serving.turn_admission.BatchQualityTolerant => true
   }
   if admitted {
     OperatorClassAdmitted
   } else {
-    OperatorClassRefused { detail: join(["the operator route admits ", serving_co_tenancy_class_wire(c: route.quality_floor.admitted_class) as String, " turns only (", route.quality_floor.consequence as String, "); this turn is ", serving_co_tenancy_class_wire(c: class) as String, "; placement ruling ", operator_placement_ruling.decl_name as String], "") }
+    OperatorClassRefused { detail: join(["the operator route admits ", gunbc.serving.turn_admission.serving_co_tenancy_class_wire(c: route.quality_floor.admitted_class) as String, " turns only (", route.quality_floor.consequence as String, "); this turn is ", gunbc.serving.turn_admission.serving_co_tenancy_class_wire(c: class) as String, "; placement ruling ", operator_placement_ruling.decl_name as String], "") }
   }
 }
 
 type OperatorCredentialCustody
-  = OperatorCredentialHandedByManager { directory: NonEmptyStr }
-  | OperatorCredentialInHome { home: NonEmptyStr }
+  = OperatorCredentialHandedByManager { directory: std.types.NonEmptyStr }
+  | OperatorCredentialInHome { home: std.types.NonEmptyStr }
   | OperatorCredentialUnlocated
 
 fn operator_credential_custody() -> OperatorCredentialCustody {
   operator_credential_custody_of(
-    credentials_directory: shell.Env.Get(name: "CREDENTIALS_DIRECTORY").value,
-    home: shell.Env.Get(name: "HOME").value,
+    credentials_directory: extdeps.shell.shell.Env.Get(name: "CREDENTIALS_DIRECTORY").value,
+    home: extdeps.shell.shell.Env.Get(name: "HOME").value,
   )
 }
 
 fn operator_credential_custody_of(credentials_directory: String?, home: String?) -> OperatorCredentialCustody {
   match credentials_directory {
-    Present { value: d } => if d == "" { OperatorCredentialUnlocated } else { OperatorCredentialHandedByManager { directory: d as NonEmptyStr } }
-    Absent =>
+    std.optional.Present { value: d } => if d == "" { OperatorCredentialUnlocated } else { OperatorCredentialHandedByManager { directory: d as std.types.NonEmptyStr } }
+    std.optional.Absent =>
       match home {
-        Absent => OperatorCredentialUnlocated
-        Present { value: h } => if h == "" { OperatorCredentialUnlocated } else { OperatorCredentialInHome { home: h as NonEmptyStr } }
+        std.optional.Absent => OperatorCredentialUnlocated
+        std.optional.Present { value: h } => if h == "" { OperatorCredentialUnlocated } else { OperatorCredentialInHome { home: h as std.types.NonEmptyStr } }
       }
   }
 }
 
-fn operator_custody_file_path(custody: OperatorCredentialCustody, file: OperatorCredentialFile) -> NonEmptyStr? {
+fn operator_custody_file_path(custody: OperatorCredentialCustody, file: gunbc.harness.harness_operator_credential.OperatorCredentialFile) -> std.types.NonEmptyStr? {
   match custody {
-    OperatorCredentialHandedByManager { directory: d } => Present { value: join([d as String, "/", file.identifier as String], "") as NonEmptyStr }
-    OperatorCredentialInHome { home: h } => Present { value: join([h as String, "/", file.relative_path as String], "") as NonEmptyStr }
+    OperatorCredentialHandedByManager { directory: d } => std.optional.Present { value: join([d as String, "/", file.identifier as String], "") as std.types.NonEmptyStr }
+    OperatorCredentialInHome { home: h } => std.optional.Present { value: join([h as String, "/", file.relative_path as String], "") as std.types.NonEmptyStr }
     OperatorCredentialUnlocated => none
   }
 }
 
-fn operator_credential_path(route: HarnessOperatorRoute) -> NonEmptyStr? {
+fn operator_credential_path(route: HarnessOperatorRoute) -> std.types.NonEmptyStr? {
   operator_custody_file_path(custody: operator_credential_custody(), file: route.credential)
 }
 
-fn operator_header_line_from_key_text(text: String) -> NonEmptyStr? {
-  let key = trim(s: text)
-  if key == "" { none } else { Present { value: ninfer_authorization_header_line(key: key as NonEmptyStr) as NonEmptyStr } }
+fn operator_header_line_from_key_text(text: String) -> std.types.NonEmptyStr? {
+  let key = std.algebra.trim(s: text)
+  if key == "" { none } else { std.optional.Present { value: extdeps.ninfer.ninfer_serve.ninfer_authorization_header_line(key: key as std.types.NonEmptyStr) as std.types.NonEmptyStr } }
 }
 
 data operator_custody_unlocated_detail: String = "neither CREDENTIALS_DIRECTORY nor HOME is set"
 
-fn operator_certificate_path(route: HarnessOperatorRoute) -> NonEmptyStr? {
+fn operator_certificate_path(route: HarnessOperatorRoute) -> std.types.NonEmptyStr? {
   operator_custody_file_path(custody: operator_credential_custody(), file: route.certificate)
 }
 
-fn operator_header_sibling(header_file: NonEmptyStr, name: String) -> NonEmptyStr {
-  join([join(list_init(xs: split(s: header_file as String, delimiter: "/")), "/"), "/", name], "") as NonEmptyStr
+fn operator_header_sibling(header_file: std.types.NonEmptyStr, name: String) -> std.types.NonEmptyStr {
+  join([join(std.algebra.list_init(xs: split(s: header_file as String, delimiter: "/")), "/"), "/", name], "") as std.types.NonEmptyStr
 }
 
 type OperatorPinPlan {
-  ca_file: NonEmptyStr
-  pubkey_file: NonEmptyStr
+  ca_file: std.types.NonEmptyStr
+  pubkey_file: std.types.NonEmptyStr
 }
 
-fn operator_pin_plan(header_file: NonEmptyStr) -> OperatorPinPlan {
+fn operator_pin_plan(header_file: std.types.NonEmptyStr) -> OperatorPinPlan {
   OperatorPinPlan {
     ca_file: operator_header_sibling(header_file: header_file, name: "pinned-ca.pem"),
     pubkey_file: operator_header_sibling(header_file: header_file, name: "pinned-pubkey.pem"),
@@ -246,16 +221,16 @@ fn operator_pin_plan(header_file: NonEmptyStr) -> OperatorPinPlan {
 }
 
 type OperatorPinnedPostRequest {
-  url: NonEmptyStr
-  request_body_file: NonEmptyStr
-  header_file: NonEmptyStr
-  response_headers_file: NonEmptyStr
-  ca_file: NonEmptyStr
-  pinned_pubkey_file: NonEmptyStr
-  max_seconds: NonEmptyStr
+  url: std.types.NonEmptyStr
+  request_body_file: std.types.NonEmptyStr
+  header_file: std.types.NonEmptyStr
+  response_headers_file: std.types.NonEmptyStr
+  ca_file: std.types.NonEmptyStr
+  pinned_pubkey_file: std.types.NonEmptyStr
+  max_seconds: std.types.NonEmptyStr
 }
 
-fn operator_pinned_post_request(url: NonEmptyStr, request_body_file: NonEmptyStr, response_headers_file: NonEmptyStr, max_seconds: NonEmptyStr, hf: NonEmptyStr) -> OperatorPinnedPostRequest {
+fn operator_pinned_post_request(url: std.types.NonEmptyStr, request_body_file: std.types.NonEmptyStr, response_headers_file: std.types.NonEmptyStr, max_seconds: std.types.NonEmptyStr, hf: std.types.NonEmptyStr) -> OperatorPinnedPostRequest {
   let plan = operator_pin_plan(header_file: hf)
   OperatorPinnedPostRequest {
     url: url,
@@ -269,20 +244,20 @@ fn operator_pinned_post_request(url: NonEmptyStr, request_body_file: NonEmptyStr
 }
 
 type OperatorPinnedProbeRequest {
-  url: NonEmptyStr
-  header_file: NonEmptyStr
-  response_headers_file: NonEmptyStr
-  ca_file: NonEmptyStr
-  pinned_pubkey_file: NonEmptyStr
-  max_seconds: NonEmptyStr
+  url: std.types.NonEmptyStr
+  header_file: std.types.NonEmptyStr
+  response_headers_file: std.types.NonEmptyStr
+  ca_file: std.types.NonEmptyStr
+  pinned_pubkey_file: std.types.NonEmptyStr
+  max_seconds: std.types.NonEmptyStr
 }
 
-fn operator_pinned_probe_request(url: NonEmptyStr, dir: NonEmptyStr, max_seconds: NonEmptyStr, hf: NonEmptyStr) -> OperatorPinnedProbeRequest {
+fn operator_pinned_probe_request(url: std.types.NonEmptyStr, dir: std.types.NonEmptyStr, max_seconds: std.types.NonEmptyStr, hf: std.types.NonEmptyStr) -> OperatorPinnedProbeRequest {
   let plan = operator_pin_plan(header_file: hf)
   OperatorPinnedProbeRequest {
     url: url,
     header_file: hf,
-    response_headers_file: join([dir as String, "/probe-response-headers"], "") as NonEmptyStr,
+    response_headers_file: join([dir as String, "/probe-response-headers"], "") as std.types.NonEmptyStr,
     ca_file: plan.ca_file,
     pinned_pubkey_file: plan.pubkey_file,
     max_seconds: max_seconds,
@@ -290,7 +265,7 @@ fn operator_pinned_probe_request(url: NonEmptyStr, dir: NonEmptyStr, max_seconds
 }
 
 type OperatorHeaderOpen
-  = OperatorHeaderOpened { header_dir: NonEmptyStr, header_file: NonEmptyStr }
+  = OperatorHeaderOpened { header_dir: std.types.NonEmptyStr, header_file: std.types.NonEmptyStr }
   | OperatorHeaderRefused { detail: String }
 
 type OperatorCertificatePin
@@ -298,9 +273,9 @@ type OperatorCertificatePin
   | OperatorCertificateRefused { detail: String }
 
 fn operator_certificate_pin_decision(pinned: PinnedServerCertificate, fingerprint_stdout: String) -> Bool {
-  match openssl_fingerprint_from_stdout(stdout: fingerprint_stdout) {
-    Absent => false
-    Present { value: f } => pinned_server_certificate_is_pinned(pinned: pinned, presented: f)
+  match extdeps.tools.openssl.openssl_fingerprint_from_stdout(stdout: fingerprint_stdout) {
+    std.optional.Absent => false
+    std.optional.Present { value: f } => pinned_server_certificate_is_pinned(pinned: pinned, presented: f)
   }
 }
 
@@ -310,24 +285,24 @@ type OperatorCertificateText
 
 fn operator_read_certificate(route: HarnessOperatorRoute) -> OperatorCertificateText {
   match operator_certificate_path(route: route) {
-    Absent => OperatorCertificateTextRefused { detail: join([operator_custody_unlocated_detail, ", so the route's pinned certificate file cannot be located"], "") }
-    Present { value: path } => {
-      let read = Filesystem.Read(path: path as String)
-      match filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
-        FilesystemReadRefused { error: e } => OperatorCertificateTextRefused { detail: join(["the route's certificate file ", path as String, " could not be read: ", e], "") }
-        FilesystemReadSucceeded { content: pem } => OperatorCertificateTextRead { certificate_pem: pem }
+    std.optional.Absent => OperatorCertificateTextRefused { detail: join([operator_custody_unlocated_detail, ", so the route's pinned certificate file cannot be located"], "") }
+    std.optional.Present { value: path } => {
+      let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path as String)
+      match extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
+        extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: e } => OperatorCertificateTextRefused { detail: join(["the route's certificate file ", path as String, " could not be read: ", e], "") }
+        extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: pem } => OperatorCertificateTextRead { certificate_pem: pem }
       }
     }
   }
 }
 
-fn operator_pin_staged_certificate(route: HarnessOperatorRoute, staged: NonEmptyStr, pem: String) -> OperatorCertificatePin {
-  let fp = openssl.X509.Sha256Fingerprint(cert_file: staged as String)
+fn operator_pin_staged_certificate(route: HarnessOperatorRoute, staged: std.types.NonEmptyStr, pem: String) -> OperatorCertificatePin {
+  let fp = extdeps.tools.openssl.openssl.X509.Sha256Fingerprint(cert_file: staged as String)
   if fp.exit_code != 0 || !operator_certificate_pin_decision(pinned: route.pinned_certificate, fingerprint_stdout: fp.stdout) {
     OperatorCertificateRefused { detail: join(["the route's certificate file is not the pinned certificate (expected SHA-256 ", route.pinned_certificate.sha256_fingerprint as String, "); nothing was sent"], "") }
   } else {
-    let pub = openssl.X509.PublicKeyPem(cert_file: staged as String)
-    if pub.exit_code != 0 || trim(s: pub.stdout) == "" {
+    let pub = extdeps.tools.openssl.openssl.X509.PublicKeyPem(cert_file: staged as String)
+    if pub.exit_code != 0 || std.algebra.trim(s: pub.stdout) == "" {
       OperatorCertificateRefused { detail: "the public key of the route's certificate could not be extracted, so it cannot be pinned" }
     } else {
       OperatorCertificatePinned { certificate_pem: pem, public_key_pem: pub.stdout }
@@ -337,42 +312,42 @@ fn operator_pin_staged_certificate(route: HarnessOperatorRoute, staged: NonEmpty
 
 fn operator_open_header(route: HarnessOperatorRoute) -> OperatorHeaderOpen {
   match operator_credential_path(route: route) {
-    Absent => OperatorHeaderRefused { detail: join([operator_custody_unlocated_detail, ", so the operator endpoint's credential file cannot be located"], "") }
-    Present { value: path } => {
-      let read = Filesystem.Read(path: path as String)
-      match filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
-        FilesystemReadRefused { error: e } => OperatorHeaderRefused { detail: join(["the operator endpoint's credential file ", path as String, " could not be read: ", e], "") }
-        FilesystemReadSucceeded { content: text } =>
+    std.optional.Absent => OperatorHeaderRefused { detail: join([operator_custody_unlocated_detail, ", so the operator endpoint's credential file cannot be located"], "") }
+    std.optional.Present { value: path } => {
+      let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path as String)
+      match extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
+        extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: e } => OperatorHeaderRefused { detail: join(["the operator endpoint's credential file ", path as String, " could not be read: ", e], "") }
+        extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: text } =>
           match operator_header_line_from_key_text(text: text) {
-            Absent => OperatorHeaderRefused { detail: join(["the operator endpoint's credential file ", path as String, " is empty"], "") }
-            Present { value: line } =>
+            std.optional.Absent => OperatorHeaderRefused { detail: join(["the operator endpoint's credential file ", path as String, " is empty"], "") }
+            std.optional.Present { value: line } =>
               match operator_read_certificate(route: route) {
                 OperatorCertificateTextRefused { detail: d } => OperatorHeaderRefused { detail: d }
                 OperatorCertificateTextRead { certificate_pem: pem } => {
-                  let dir = shell.Mktemp.Dir()
+                  let dir = extdeps.shell.shell.Mktemp.Dir()
                   if !dir.success {
                     OperatorHeaderRefused { detail: "mktemp -d failed for the operator bearer header file" }
                   } else {
-                    let header_file = join([dir.path as String, "/authorization"], "") as NonEmptyStr
+                    let header_file = join([dir.path as String, "/authorization"], "") as std.types.NonEmptyStr
                     let plan = operator_pin_plan(header_file: header_file)
-                    let wrote = Filesystem.WriteOwnerOnly(path: header_file as String, content: line as String)
-                    let wrote_ca = Filesystem.Write(path: plan.ca_file as String, content: pem)
+                    let wrote = extdeps.filesystem.filesystem_io.Filesystem.WriteOwnerOnly(path: header_file as String, content: line as String)
+                    let wrote_ca = extdeps.filesystem.filesystem_io.Filesystem.Write(path: plan.ca_file as String, content: pem)
                     if !wrote.success || !wrote_ca.success {
-                      let cleaned = shell.Remove.RecursiveForce(path: dir.path)
+                      let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
                       OperatorHeaderRefused { detail: "could not write the operator bearer header file or the pinned certificate file" }
                     } else {
                       match operator_pin_staged_certificate(route: route, staged: plan.ca_file, pem: pem) {
                         OperatorCertificateRefused { detail: d } => {
-                          let cleaned = shell.Remove.RecursiveForce(path: dir.path)
+                          let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
                           OperatorHeaderRefused { detail: d }
                         }
                         OperatorCertificatePinned { certificate_pem: _, public_key_pem: pub } => {
-                          let wrote_pub = Filesystem.Write(path: plan.pubkey_file as String, content: pub)
+                          let wrote_pub = extdeps.filesystem.filesystem_io.Filesystem.Write(path: plan.pubkey_file as String, content: pub)
                           if !wrote_pub.success {
-                            let cleaned = shell.Remove.RecursiveForce(path: dir.path)
+                            let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
                             OperatorHeaderRefused { detail: "could not write the pinned public key file" }
                           } else {
-                            OperatorHeaderOpened { header_dir: dir.path as String as NonEmptyStr, header_file: header_file }
+                            OperatorHeaderOpened { header_dir: dir.path as String as std.types.NonEmptyStr, header_file: header_file }
                           }
                         }
                       }
@@ -386,8 +361,8 @@ fn operator_open_header(route: HarnessOperatorRoute) -> OperatorHeaderOpen {
   }
 }
 
-fn operator_close_header(header_dir: NonEmptyStr) -> Bool {
-  let removed = shell.Remove.RecursiveForce(path: header_dir as String as FilePath)
+fn operator_close_header(header_dir: std.types.NonEmptyStr) -> Bool {
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: header_dir as String as std.types.FilePath)
   removed.success
 }
 
@@ -399,9 +374,9 @@ fn operator_round_fault(success: Bool, curl_exit: Int) -> OperatorRoundFault? {
   if success {
     none
   } else {
-    match curl_exit_outcome(code: curl_exit) {
-      CurlPeerFailedVerification => Present { value: OperatorCertificateNotVerifiedForHost { curl_exit: curl_exit } }
-      CurlPinnedPubkeyMismatch => Present { value: OperatorCertificateNotPinned { curl_exit: curl_exit } }
+    match extdeps.tools.curl.curl_exit_outcome(code: curl_exit) {
+      extdeps.tools.curl.CurlPeerFailedVerification => std.optional.Present { value: OperatorCertificateNotVerifiedForHost { curl_exit: curl_exit } }
+      extdeps.tools.curl.CurlPinnedPubkeyMismatch => std.optional.Present { value: OperatorCertificateNotPinned { curl_exit: curl_exit } }
       _ => none
     }
   }
@@ -422,7 +397,7 @@ type OperatorModelsReading
   | OperatorModelsAnswered { body: String }
 
 type OperatorRouteStanding
-  = OperatorRouteServing { model: NonEmptyStr }
+  = OperatorRouteServing { model: std.types.NonEmptyStr }
   | OperatorRouteModelNotAdmitted { advertised: String }
   | OperatorRouteUnreachable { url: String }
   | OperatorRouteUnreadable { cause: String }
@@ -434,14 +409,14 @@ fn operator_route_standing(route: HarnessOperatorRoute, reading: OperatorModelsR
     OperatorProbeNotSent { url: u, detail: d } => OperatorRouteUnreadable { cause: join(["the probe of ", u, " was not sent: ", d], "") }
     OperatorModelsRefused { url: u, status: st } => OperatorRouteUnreadable { cause: join(["the router answered ", u, " with HTTP status ", st, " (401 is the client key being rejected)"], "") }
     OperatorModelsAnswered { body: b } =>
-      match parse_json_document(s: b) {
-        JsonDocumentUnreadable { gap: g } => OperatorRouteUnreadable { cause: json_document_gap_text(gap: g) }
-        JsonDocumentParsed { value: doc } => {
-          match ninfer_models_list(doc: doc) {
-            NinferModelsUnreadable { cause: c } => OperatorRouteUnreadable { cause: c as String }
-            NinferModelsAdvertised { ids: ids } => {
-              let wanted = harness_unit_model_id(unit: route.unit)
-              if list_member(xs: ids, x: wanted as String, eq: (a, b) => a == b) {
+      match extdeps.languages.json.parse.parse_json_document(s: b) {
+        extdeps.languages.json.parse.JsonDocumentUnreadable { gap: g } => OperatorRouteUnreadable { cause: extdeps.languages.json.parse.json_document_gap_text(gap: g) }
+        extdeps.languages.json.parse.JsonDocumentParsed { value: doc } => {
+          match extdeps.ninfer.ninfer_serve.ninfer_models_list(doc: doc) {
+            extdeps.ninfer.ninfer_serve.NinferModelsUnreadable { cause: c } => OperatorRouteUnreadable { cause: c as String }
+            extdeps.ninfer.ninfer_serve.NinferModelsAdvertised { ids: ids } => {
+              let wanted = gunbc.harness.harness_reasoning_wire.harness_unit_model_id(unit: route.unit)
+              if std.list.list_member(xs: ids, x: wanted as String, eq: (a, b) => a == b) {
                 OperatorRouteServing { model: wanted }
               } else {
                 OperatorRouteModelNotAdmitted { advertised: join(ids, ", ") }

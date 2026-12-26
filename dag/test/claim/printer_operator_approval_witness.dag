@@ -2,64 +2,55 @@ module test.claim.printer_operator_approval_witness
 
 
 
-import gunbc.host_state_root { host_state_tree }
-import gunbc.fleet.printer_report { report_has_state_and_error }
-
-import extdeps.shell.exec { ProcessObservation }
-import extdeps.tools.mosquitto_pub { mosquitto_pub_help_observation_admitted }
 
 
 
-import std.types { Bool,String }
-import std.algebra { string_contains }
-import gunbc.fleet.printer_actuation { print_subject, report_allows_start, report_readiness_reading, printer_state_generation, attempt_claim_key, printer_start_claim_path }
-import gunbc.fleet.printer_job_monitor { observe_job, JobCompletedAwaitingInspection, JobUnresolved }
-import gunbc.fleet.fleet_asset_identity { printer_01, printer_02 }
+
 
 test fn approval_subject_changes_with_device_bytes_version_or_attempt() -> Bool {
-  let base = print_subject(printer: printer_01, digest: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", version: "1", attempt: "batch-a", printer_state: "s", ams_slot: 4)
+  let base = gunbc.fleet.printer_actuation.print_subject(printer: gunbc.fleet.fleet_asset_identity.printer_01, digest: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", version: "1", attempt: "batch-a", printer_state: "s", ams_slot: 4)
   let variants = [
-    print_subject(printer: printer_02, digest: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", version: "1", attempt: "batch-a", printer_state: "s", ams_slot: 4),
-    print_subject(printer: printer_01, digest: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", version: "1", attempt: "batch-a", printer_state: "s", ams_slot: 4),
-    print_subject(printer: printer_01, digest: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", version: "2", attempt: "batch-a", printer_state: "s", ams_slot: 4),
-    print_subject(printer: printer_01, digest: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", version: "1", attempt: "batch-b", printer_state: "s", ams_slot: 4),
-    print_subject(printer: printer_01, digest: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", version: "1", attempt: "batch-a", printer_state: "s", ams_slot: 1),
+    gunbc.fleet.printer_actuation.print_subject(printer: gunbc.fleet.fleet_asset_identity.printer_02, digest: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", version: "1", attempt: "batch-a", printer_state: "s", ams_slot: 4),
+    gunbc.fleet.printer_actuation.print_subject(printer: gunbc.fleet.fleet_asset_identity.printer_01, digest: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", version: "1", attempt: "batch-a", printer_state: "s", ams_slot: 4),
+    gunbc.fleet.printer_actuation.print_subject(printer: gunbc.fleet.fleet_asset_identity.printer_01, digest: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", version: "2", attempt: "batch-a", printer_state: "s", ams_slot: 4),
+    gunbc.fleet.printer_actuation.print_subject(printer: gunbc.fleet.fleet_asset_identity.printer_01, digest: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", version: "1", attempt: "batch-b", printer_state: "s", ams_slot: 4),
+    gunbc.fleet.printer_actuation.print_subject(printer: gunbc.fleet.fleet_asset_identity.printer_01, digest: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", version: "1", attempt: "batch-a", printer_state: "s", ams_slot: 1),
   ]
   all(variants, changed => base != changed)
 }
 
 test fn completed_or_idle_job_needs_nonblocking_error() -> Bool {
- all(["IDLE","FINISH","FAILED"],state=>all(["0","83935249"],code=>report_allows_start(text:join(["{\"print\":{\"gcode_state\":\"",state,"\",\"print_error\":",code,"}}"],"")))) &&
- all(["RUNNING","PAUSE","PREPARE","SLICING","UNKNOWN",""],state=>all(["0","83935249"],code=>!report_allows_start(text:join(["{\"print\":{\"gcode_state\":\"",state,"\",\"print_error\":",code,"}}"],""))))
+ all(["IDLE","FINISH","FAILED"],state=>all(["0","83935249"],code=>gunbc.fleet.printer_actuation.report_allows_start(text:join(["{\"print\":{\"gcode_state\":\"",state,"\",\"print_error\":",code,"}}"],"")))) &&
+ all(["RUNNING","PAUSE","PREPARE","SLICING","UNKNOWN",""],state=>all(["0","83935249"],code=>!gunbc.fleet.printer_actuation.report_allows_start(text:join(["{\"print\":{\"gcode_state\":\"",state,"\",\"print_error\":",code,"}}"],""))))
 }
 test fn unknown_errors_and_incomplete_reports_remain_refused() -> Bool {
- all(["IDLE","FAILED"],state=>all(["1","50348044","83902511","83935248","83935250"],code=>!report_allows_start(text:join(["{\"print\":{\"gcode_state\":\"",state,"\",\"print_error\":",code,"}}"],"")))) &&
- !report_allows_start(text:"{\"print\":{\"gcode_state\":\"IDLE\"}}") &&
- !report_allows_start(text:"{\"print\":{\"gcode_state\":\"IDLE\",\"print_error\":\"0\"}}") &&
- !report_allows_start(text:"{\"print\":{\"gcode_state\":\"IDLE\",\"print_error\":0,\"print_error\":83902511}}") &&
- !report_allows_start(text:"{}")
+ all(["IDLE","FAILED"],state=>all(["1","50348044","83902511","83935248","83935250"],code=>!gunbc.fleet.printer_actuation.report_allows_start(text:join(["{\"print\":{\"gcode_state\":\"",state,"\",\"print_error\":",code,"}}"],"")))) &&
+ !gunbc.fleet.printer_actuation.report_allows_start(text:"{\"print\":{\"gcode_state\":\"IDLE\"}}") &&
+ !gunbc.fleet.printer_actuation.report_allows_start(text:"{\"print\":{\"gcode_state\":\"IDLE\",\"print_error\":\"0\"}}") &&
+ !gunbc.fleet.printer_actuation.report_allows_start(text:"{\"print\":{\"gcode_state\":\"IDLE\",\"print_error\":0,\"print_error\":83902511}}") &&
+ !gunbc.fleet.printer_actuation.report_allows_start(text:"{}")
 }
 
 
 
 test fn help_exit_one_needs_the_actual_supported_version_banner() -> Bool {
-  mosquitto_pub_help_observation_admitted(observation: ProcessObservation {
+  extdeps.tools.mosquitto_pub.mosquitto_pub_help_observation_admitted(observation: extdeps.shell.exec.ProcessObservation {
     exit_code: 1, stdout: "mosquitto_pub is a simple mqtt client.\nmosquitto_pub version 2.0.18 running on libmosquitto 2.0.18.\n", stderr: "",
   }) &&
-  !mosquitto_pub_help_observation_admitted(observation: ProcessObservation { exit_code: 1, stdout: "", stderr: "failed" }) &&
-  !mosquitto_pub_help_observation_admitted(observation: ProcessObservation { exit_code: 2, stdout: "mosquitto_pub version 2.0.18", stderr: "" })
+  !extdeps.tools.mosquitto_pub.mosquitto_pub_help_observation_admitted(observation: extdeps.shell.exec.ProcessObservation { exit_code: 1, stdout: "", stderr: "failed" }) &&
+  !extdeps.tools.mosquitto_pub.mosquitto_pub_help_observation_admitted(observation: extdeps.shell.exec.ProcessObservation { exit_code: 2, stdout: "mosquitto_pub version 2.0.18", stderr: "" })
 }
 
 
 test fn partial_telemetry_does_not_count_as_a_complete_observation() -> Bool {
-  !report_has_state_and_error(text: "{\"print\":{\"nozzle_temper\":25}}") &&
-  !report_has_state_and_error(text: "{\"print\":{\"gcode_state\":\"IDLE\"}}") &&
-  report_has_state_and_error(text: "{\"print\":{\"gcode_state\":\"IDLE\",\"print_error\":83902511}}")
+  !gunbc.fleet.printer_report.report_has_state_and_error(text: "{\"print\":{\"nozzle_temper\":25}}") &&
+  !gunbc.fleet.printer_report.report_has_state_and_error(text: "{\"print\":{\"gcode_state\":\"IDLE\"}}") &&
+  gunbc.fleet.printer_report.report_has_state_and_error(text: "{\"print\":{\"gcode_state\":\"IDLE\",\"print_error\":83902511}}")
 }
 
 test fn durable_claim_is_bound_to_approval_identity() -> Bool {
- printer_start_claim_path(tree:host_state_tree())=="/var/lib/gunbc/printer-starts/claims" &&
- attempt_claim_key(attempt:"printer-start-a")!=attempt_claim_key(attempt:"printer-start-b")
+ gunbc.fleet.printer_actuation.printer_start_claim_path(tree:gunbc.host_state_root.host_state_tree())=="/var/lib/gunbc/printer-starts/claims" &&
+ gunbc.fleet.printer_actuation.attempt_claim_key(attempt:"printer-start-a")!=gunbc.fleet.printer_actuation.attempt_claim_key(attempt:"printer-start-b")
 }
 
 fn finish_report(name: String) -> String {
@@ -67,35 +58,35 @@ fn finish_report(name: String) -> String {
 }
 
 test fn the_approval_subject_carries_the_printer_state() -> Bool {
-  match (printer_state_generation(text: finish_report(name: "gunbc-a.3mf"))) {
-    Present { value: a } => match printer_state_generation(text: finish_report(name: "manual.3mf")) {
+  match (gunbc.fleet.printer_actuation.printer_state_generation(text: finish_report(name: "gunbc-a.3mf"))) {
+    Present { value: a } => match gunbc.fleet.printer_actuation.printer_state_generation(text: finish_report(name: "manual.3mf")) {
       Present { value: b } => a != b &&
-        print_subject(printer: printer_01, digest: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", version: "1", attempt: "x", printer_state: a, ams_slot: 4) !=
-        print_subject(printer: printer_01, digest: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", version: "1", attempt: "x", printer_state: b, ams_slot: 4)
+        gunbc.fleet.printer_actuation.print_subject(printer: gunbc.fleet.fleet_asset_identity.printer_01, digest: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", version: "1", attempt: "x", printer_state: a, ams_slot: 4) !=
+        gunbc.fleet.printer_actuation.print_subject(printer: gunbc.fleet.fleet_asset_identity.printer_01, digest: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", version: "1", attempt: "x", printer_state: b, ams_slot: 4)
       Absent => false
     }
     Absent => false
-  } && (match printer_state_generation(text: "{\"print\":{\"gcode_state\":\"IDLE\"}}") { Present { value: _ } => false Absent => true })
+  } && (match gunbc.fleet.printer_actuation.printer_state_generation(text: "{\"print\":{\"gcode_state\":\"IDLE\"}}") { Present { value: _ } => false Absent => true })
 }
 
 test fn a_finished_job_is_found_by_subtask_name() -> Bool {
-  (match observe_job(text: finish_report(name: "gunbc-a.3mf"), remote: "gunbc-a.3mf") { JobCompletedAwaitingInspection => true _ => false }) &&
-  (match observe_job(text: finish_report(name: "gunbc-a.3mf"), remote: "gunbc-b.3mf") { JobUnresolved => true _ => false })
+  (match gunbc.fleet.printer_job_monitor.observe_job(text: finish_report(name: "gunbc-a.3mf"), remote: "gunbc-a.3mf") { gunbc.fleet.printer_job_monitor.JobCompletedAwaitingInspection => true _ => false }) &&
+  (match gunbc.fleet.printer_job_monitor.observe_job(text: finish_report(name: "gunbc-a.3mf"), remote: "gunbc-b.3mf") { gunbc.fleet.printer_job_monitor.JobUnresolved => true _ => false })
 }
 
 test fn the_start_claim_is_keyed_by_attempt() -> Bool {
-  attempt_claim_key(attempt: "a") == attempt_claim_key(attempt: "a") && attempt_claim_key(attempt: "a") != attempt_claim_key(attempt: "b")
+  gunbc.fleet.printer_actuation.attempt_claim_key(attempt: "a") == gunbc.fleet.printer_actuation.attempt_claim_key(attempt: "a") && gunbc.fleet.printer_actuation.attempt_claim_key(attempt: "a") != gunbc.fleet.printer_actuation.attempt_claim_key(attempt: "b")
 }
 
 test fn approval_subject_names_the_selected_ams_slot() -> Bool {
   let d = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-  string_contains(s: print_subject(printer: printer_01, digest: d, version: "1", attempt: "a", printer_state: "s", ams_slot: 4), pattern: "ams-slot-4") &&
-  !string_contains(s: print_subject(printer: printer_01, digest: d, version: "1", attempt: "a", printer_state: "s", ams_slot: 4), pattern: "ams-slot-1")
+  std.algebra.string_contains(s: gunbc.fleet.printer_actuation.print_subject(printer: gunbc.fleet.fleet_asset_identity.printer_01, digest: d, version: "1", attempt: "a", printer_state: "s", ams_slot: 4), pattern: "ams-slot-4") &&
+  !std.algebra.string_contains(s: gunbc.fleet.printer_actuation.print_subject(printer: gunbc.fleet.fleet_asset_identity.printer_01, digest: d, version: "1", attempt: "a", printer_state: "s", ams_slot: 4), pattern: "ams-slot-1")
 }
 
 test fn a_refused_start_names_the_state_and_error_it_read() -> Bool {
- report_readiness_reading(text:"{\"print\":{\"gcode_state\":\"PAUSE\",\"print_error\":50348044}}")=="gcode_state=PAUSE print_error=50348044" &&
- report_readiness_reading(text:"{\"print\":{\"gcode_state\":\"RUNNING\"}}")=="gcode_state=RUNNING print_error=unread" &&
- report_readiness_reading(text:"{}")=="report has no print object" &&
- report_readiness_reading(text:"not json")=="report unreadable"
+ gunbc.fleet.printer_actuation.report_readiness_reading(text:"{\"print\":{\"gcode_state\":\"PAUSE\",\"print_error\":50348044}}")=="gcode_state=PAUSE print_error=50348044" &&
+ gunbc.fleet.printer_actuation.report_readiness_reading(text:"{\"print\":{\"gcode_state\":\"RUNNING\"}}")=="gcode_state=RUNNING print_error=unread" &&
+ gunbc.fleet.printer_actuation.report_readiness_reading(text:"{}")=="report has no print object" &&
+ gunbc.fleet.printer_actuation.report_readiness_reading(text:"not json")=="report unreadable"
 }

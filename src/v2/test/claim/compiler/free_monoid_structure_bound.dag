@@ -1,48 +1,28 @@
 module v2.test.claim.compiler.free_monoid_structure_bound
 
-import v2.compiler.resolve { ResolvedTree }
-import v2.test.claim.compiler.infer_fold_member_instance { fmi_assemble, fmi_infer_tree, fmi_reason }
-import v2.std.diagnostic { Accepted, Rejected }
-import v2.std.qualified_name { qualified_name_from_dotted_string, declaration_reference_node, declaration_reference_path_optional, qualified_name_to_dotted_string }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { node_same_occurrence, node_equal_ignoring_provenance, Atom, Authored, BinderStructureEdge, BinderTypeEdge, Conj, CoreEdgeLabel, Edge, Instantiation, Node, Positional, Symbol, TypeNode, core_edge_label, host_text_concatenation, node_subtree_nodes, node_synthetic, NotADeclaration }
-import v2.std.type_binder { ArgumentOutsideKind, KindUnresolved, edge_is_type_params, TypeApplicationArityMismatch, TypeApplicationBinderOrderMalformed, TypeApplicationConformance, TypeApplicationConforms, TypeApplicationForwardedParameterKindDiffers, TypeApplicationForwardedParameterUnkinded, TypeApplicationForwardedParameterUnresolved, TypeApplicationKindNotInhabited, TypeApplicationKindUnresolved, type_application_conformance, type_binder_set_children }
-import v2.std.algebra_structure_signature { algebra_binary_fn_node, algebra_inhabitance_node, free_monoid_structure_node, monoid_type_node }
-import v2.std.node_query { binder_edge }
-import std.types { Bool, List }
-import std.algebra { Empty }
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.compiler.fold_lowering { collection_roster_element_type, collection_roster_carrier_type, collection_roster_primitive_call_row_optional, collection_roster_signature_arrow }
-import v2.compiler.infer { InferFormalMatched, StructureInhabited, StructureNotInhabited, StructureRowMalformed, infer_instance_structure_inhabitance_in, InferFormalShapeMismatch, infer_binder_set_structure_bounds, infer_match_generic_formal, infer_type_instantiated }
-import v2.std.inhabitance { TypeVariableInstance }
-import v2.std.symbol_index { empty_symbol_index }
-import v2.std.list_introduction { list_introduction_head_path }
-import v2.extdeps.languages.dag { dag_algebra_inhabitance_decls, dag_kernel_value_type_first }
-import v2.std.model_core { AlgebraInhabitanceDecl }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data fmb_kernel: String = "module p\n\nimport std.algebra { concat_roster_signature }\n\nfn f(a: String, b: String) -> String {\n  concat(a, b)\n}\n"
 
-fn fmb_binds_row(tree: ResolvedTree) -> Bool {
-  fold(node_subtree_nodes(root: tree.root), init: false, f: fn(acc, n) {
-    acc || (match declaration_reference_path_optional(node: n) {
-      Present { value: p } => qualified_name_to_dotted_string(qn: p) == "std.algebra.concat"
-      Absent => false
+fn fmb_binds_row(tree: v2.compiler.resolve.ResolvedTree) -> Bool {
+  fold(v2.std.node.node_subtree_nodes(root: tree.root), init: false, f: fn(acc, n) {
+    acc || (match v2.std.qualified_name.declaration_reference_path_optional(node: n) {
+      std.optional.Present { value: p } => v2.std.qualified_name.qualified_name_to_dotted_string(qn: p) == "std.algebra.concat_roster_signature"
+      std.optional.Absent => false
     })
   })
 }
 
 type FmbReading {
   binds_row: Bool
-  reason: Symbol
+  reason: v2.std.node.Symbol
 }
 
 fn fmb_kernel_reading() -> FmbReading {
-  match fmi_assemble(src: fmb_kernel) {
-    Rejected { diagnostics: d } => FmbReading { binds_row: false, reason: fmi_reason(o: Rejected { diagnostics: d }) }
-    Accepted { value: tree, diagnostics: _ } => FmbReading { binds_row: fmb_binds_row(tree: tree), reason: fmi_reason(o: fmi_infer_tree(tree: tree)) }
+  match v2.test.claim.compiler.infer_fold_member_instance.fmi_assemble(src: fmb_kernel) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => FmbReading { binds_row: false, reason: v2.test.claim.compiler.infer_fold_member_instance.fmi_reason(o: v2.std.diagnostic.Rejected { diagnostics: d }) }
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } => FmbReading { binds_row: fmb_binds_row(tree: tree), reason: v2.test.claim.compiler.infer_fold_member_instance.fmi_reason(o: v2.test.claim.compiler.infer_fold_member_instance.fmi_infer_tree(tree: tree)) }
   }
 }
 
@@ -52,49 +32,49 @@ test fn fmb_kernel_text_concat_is_accepted_through_its_row() -> Bool {
 }
 
 test fn fmb_kernel_text_concatenation_executes() -> Bool {
-  host_text_concatenation(left: "ab", right: "c") == "abc"
+  v2.std.node.host_text_concatenation(left: "ab", right: "c") == "abc"
 }
 
-fn fmb_kernel_type(spelling: String) -> Node {
-  match dag_kernel_value_type_first(select: fn(row, _binding) {
+fn fmb_kernel_type(spelling: String) -> v2.std.node.Node {
+  match v2.extdeps.languages.dag.dag_kernel_value_type_first(select: fn(row, _binding) {
     match row.kernel {
-      Present { value: kernel } => kernel.spelling == spelling
-      Absent => false
+      std.optional.Present { value: kernel } => kernel.spelling == spelling
+      std.optional.Absent => false
     }
   }) {
-    Present { value: row } => row.value_type
-    Absent => node_synthetic(kind: TypeNode { connective: Atom { identity: ^fmb_kernel_type_unread } }, children: [])
+    std.optional.Present { value: row } => row.value_type
+    std.optional.Absent => v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^fmb_kernel_type_unread } }, children: [])
   }
 }
 
-fn fmb_roster_binders() -> Optional<Node> {
-  match collection_roster_primitive_call_row_optional(head: ^concat) {
-    Absent => optional_absent()
-    Present { value: row } =>
-      match collection_roster_signature_arrow(row: row) {
-        Absent => optional_absent()
-        Present { value: arrow } =>
-          fold(arrow.children, init: optional_absent(), f: fn(acc, e) {
+fn fmb_roster_binders() -> std.optional.Optional<v2.std.node.Node> {
+  match v2.compiler.fold_lowering.collection_roster_primitive_call_row_optional(head: ^concat) {
+    std.optional.Absent => std.optional.optional_absent()
+    std.optional.Present { value: row } =>
+      match v2.compiler.fold_lowering.collection_roster_signature_arrow(row: row) {
+        std.optional.Absent => std.optional.optional_absent()
+        std.optional.Present { value: arrow } =>
+          fold(arrow.children, init: std.optional.optional_absent(), f: fn(acc, e) {
             match acc {
-              Present { value: _ } => acc
-              Absent => if edge_is_type_params(e: e) { optional_present(value: e.target) } else { acc }
+              std.optional.Present { value: _ } => acc
+              std.optional.Absent => if v2.std.type_binder.edge_is_type_params(e: e) { std.optional.optional_present(value: e.target) } else { acc }
             }
           })
       }
   }
 }
 
-fn fmb_bound_reason(instance: Node) -> Symbol {
-  fmb_bound_reason_with(instances: [TypeVariableInstance { binder: ^collection_roster_carrier, instance: instance }])
+fn fmb_bound_reason(instance: v2.std.node.Node) -> v2.std.node.Symbol {
+  fmb_bound_reason_with(instances: [v2.std.inhabitance.TypeVariableInstance { binder: ^collection_roster_carrier, instance: instance }])
 }
 
-fn fmb_bound_reason_with(instances: List<TypeVariableInstance>) -> Symbol {
+fn fmb_bound_reason_with(instances: std.types.List<v2.std.inhabitance.TypeVariableInstance>) -> v2.std.node.Symbol {
   match fmb_roster_binders() {
-    Absent => ^fmb_no_binders
-    Present { value: binders } =>
-      match infer_binder_set_structure_bounds(node: fmb_carrier(), binders: binders, declarations: empty_symbol_index(), bindings: empty_symbol_index(), instances: instances) {
-        Absent => ^accepted
-        Present { value: d } => d.reason
+    std.optional.Absent => ^fmb_no_binders
+    std.optional.Present { value: binders } =>
+      match v2.compiler.infer.infer_binder_set_structure_bounds(node: fmb_carrier(), binders: binders, declarations: v2.std.symbol_index.empty_symbol_index(), bindings: v2.std.symbol_index.empty_symbol_index(), instances: instances) {
+        std.optional.Absent => ^accepted
+        std.optional.Present { value: d } => d.reason
       }
   }
 }
@@ -111,97 +91,97 @@ test fn fmb_bool_refuses_at_the_free_monoid_bound() -> Bool {
   fmb_bound_reason(instance: fmb_kernel_type(spelling: "Bool")) == ^infer_reason_type_argument_does_not_inhabit_bound
 }
 
-fn fmb_malformed_row() -> AlgebraInhabitanceDecl {
-  AlgebraInhabitanceDecl {
-    algebra: node_synthetic(kind: TypeNode { connective: Atom { identity: ^fmb_malformed_algebra } }, children: []),
+fn fmb_malformed_row() -> v2.std.model_core.AlgebraInhabitanceDecl {
+  v2.std.model_core.AlgebraInhabitanceDecl {
+    algebra: v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^fmb_malformed_algebra } }, children: []),
     inhabitant: fmb_kernel_type(spelling: "String"),
     witness: fmb_carrier()
   }
 }
 
 test fn fmb_malformed_inhabitance_row_refuses_with_its_own_cause() -> Bool {
-  match infer_instance_structure_inhabitance_in(rows: [fmb_malformed_row()], instance: fmb_kernel_type(spelling: "String"), structure: free_monoid_structure_node(inhabitant: fmb_carrier(), generator: fmb_carrier()), declarations: empty_symbol_index(), bindings: empty_symbol_index()) {
-    StructureRowMalformed { cause: c } => c != ^infer_reason_type_argument_does_not_inhabit_bound
-    StructureInhabited { generator: _ } => false
-    StructureNotInhabited => false
+  match v2.compiler.infer.infer_instance_structure_inhabitance_in(rows: [fmb_malformed_row()], instance: fmb_kernel_type(spelling: "String"), structure: v2.std.algebra_structure_signature.free_monoid_structure_node(inhabitant: fmb_carrier(), generator: fmb_carrier()), declarations: v2.std.symbol_index.empty_symbol_index(), bindings: v2.std.symbol_index.empty_symbol_index()) {
+    v2.compiler.infer.StructureRowMalformed { cause: c } => c != ^infer_reason_type_argument_does_not_inhabit_bound
+    v2.compiler.infer.StructureInhabited { generator: _ } => false
+    v2.compiler.infer.StructureNotInhabited => false
   }
 }
 
-fn fmb_list_of(element: Node) -> Node {
-  node_synthetic(
-    kind: TypeNode { connective: Instantiation },
+fn fmb_list_of(element: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Instantiation },
     children: [
-      Edge { label: Positional, target: declaration_reference_node(qn: list_introduction_head_path(), occurrence_id: OccurrenceSynthetic), declaration: NotADeclaration },
-      Edge { label: Positional, target: element, declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: v2.std.qualified_name.declaration_reference_node(qn: v2.std.list_introduction.list_introduction_head_path(), occurrence_id: std.occurrence_identity.OccurrenceSynthetic), declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: element, declaration: v2.std.node.NotADeclaration }
     ]
   )
 }
 
 test fn fmb_mixed_carriers_refuse() -> Bool {
-  let carrier = collection_roster_carrier_type()
-  match infer_match_generic_formal(formal: carrier, produced: fmb_kernel_type(spelling: "String"), type_params: [^collection_roster_carrier], instances: Empty, declarations: empty_symbol_index()) {
-    InferFormalShapeMismatch => false
-    InferFormalMatched { instances: bound } =>
-      node_same_occurrence(a: infer_type_instantiated(t: carrier, instances: bound), b: fmb_kernel_type(spelling: "String"))
-        && !node_same_occurrence(a: infer_type_instantiated(t: carrier, instances: bound), b: fmb_list_of(element: fmb_kernel_type(spelling: "Int")))
+  let carrier = v2.compiler.fold_lowering.collection_roster_carrier_type()
+  match v2.compiler.infer.infer_match_generic_formal(formal: carrier, produced: fmb_kernel_type(spelling: "String"), type_params: [^collection_roster_carrier], instances: std.algebra.Empty, declarations: v2.std.symbol_index.empty_symbol_index()) {
+    v2.compiler.infer.InferFormalShapeMismatch => false
+    v2.compiler.infer.InferFormalMatched { instances: bound } =>
+      v2.std.node.node_same_occurrence(a: v2.compiler.infer.infer_type_instantiated(t: carrier, instances: bound), b: fmb_kernel_type(spelling: "String"))
+        && !v2.std.node.node_same_occurrence(a: v2.compiler.infer.infer_type_instantiated(t: carrier, instances: bound), b: fmb_list_of(element: fmb_kernel_type(spelling: "Int")))
   }
 }
 
-fn fmb_carrier() -> Node {
-  node_synthetic(kind: TypeNode { connective: Atom { identity: ^fmb_carrier } }, children: [])
+fn fmb_carrier() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^fmb_carrier } }, children: [])
 }
 
-fn fmb_binders(marker: CoreEdgeLabel, annotation: Node) -> Node {
-  node_synthetic(
-    kind: TypeNode { connective: Conj },
-    children: type_binder_set_children(
-      binders: [Edge { label: Authored { name: ^fmb_carrier }, target: node_synthetic(kind: TypeNode { connective: Atom { identity: ^fmb_carrier } }, children: [Edge { label: core_edge_label(marker: marker), target: annotation, declaration: NotADeclaration }]), declaration: NotADeclaration }],
+fn fmb_binders(marker: v2.std.node.CoreEdgeLabel, annotation: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+    children: v2.std.type_binder.type_binder_set_children(
+      binders: [v2.std.node.Edge { label: v2.std.node.Authored { name: ^fmb_carrier }, target: v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^fmb_carrier } }, children: [v2.std.node.Edge { label: v2.std.node.core_edge_label(marker: marker), target: annotation, declaration: v2.std.node.NotADeclaration }]), declaration: v2.std.node.NotADeclaration }],
       source: fmb_carrier()
     )
   )
 }
 
-fn fmb_conforms(c: TypeApplicationConformance) -> Bool {
+fn fmb_conforms(c: v2.std.type_binder.TypeApplicationConformance) -> Bool {
   match c {
-    TypeApplicationConforms => true
-    TypeApplicationArityMismatch { declared: _, supplied: _ } => false
-    TypeApplicationKindNotInhabited { argument: _, kind: _ } => false
-    TypeApplicationKindUnresolved { argument: _, kind: _ } => false
-    TypeApplicationForwardedParameterUnkinded { argument: _, kind: _ } => false
-    TypeApplicationForwardedParameterKindDiffers { argument: _, kind: _ } => false
-    TypeApplicationForwardedParameterUnresolved { argument: _, kind: _ } => false
-    TypeApplicationBinderOrderMalformed => false
+    v2.std.type_binder.TypeApplicationConforms => true
+    v2.std.type_binder.TypeApplicationArityMismatch { declared: _, supplied: _ } => false
+    v2.std.type_binder.TypeApplicationKindNotInhabited { argument: _, kind: _ } => false
+    v2.std.type_binder.TypeApplicationKindUnresolved { argument: _, kind: _ } => false
+    v2.std.type_binder.TypeApplicationForwardedParameterUnkinded { argument: _, kind: _ } => false
+    v2.std.type_binder.TypeApplicationForwardedParameterKindDiffers { argument: _, kind: _ } => false
+    v2.std.type_binder.TypeApplicationForwardedParameterUnresolved { argument: _, kind: _ } => false
+    v2.std.type_binder.TypeApplicationBinderOrderMalformed => false
   }
 }
 
 test fn fmb_structure_bound_is_not_judged_as_a_kind_at_resolve() -> Bool {
-  let structure_bound = type_application_conformance(binders: fmb_binders(marker: BinderStructureEdge, annotation: free_monoid_structure_node(inhabitant: fmb_carrier(), generator: fmb_carrier())), arguments: [fmb_carrier()], inhabits: fn(a, k) { KindUnresolved })
-  let kind_bound = type_application_conformance(binders: fmb_binders(marker: BinderTypeEdge, annotation: fmb_carrier()), arguments: [fmb_carrier()], inhabits: fn(a, k) { ArgumentOutsideKind })
+  let structure_bound = v2.std.type_binder.type_application_conformance(binders: fmb_binders(marker: v2.std.node.BinderStructureEdge, annotation: v2.std.algebra_structure_signature.free_monoid_structure_node(inhabitant: fmb_carrier(), generator: fmb_carrier())), arguments: [fmb_carrier()], inhabits: fn(a, k) { v2.std.type_binder.KindUnresolved })
+  let kind_bound = v2.std.type_binder.type_application_conformance(binders: fmb_binders(marker: v2.std.node.BinderTypeEdge, annotation: fmb_carrier()), arguments: [fmb_carrier()], inhabits: fn(a, k) { v2.std.type_binder.ArgumentOutsideKind })
   fmb_conforms(c: structure_bound) && !fmb_conforms(c: kind_bound)
 }
 
 test fn fmb_structure_shaped_kind_is_still_kind_checked() -> Bool {
-  let shaped_kind = type_application_conformance(binders: fmb_binders(marker: BinderTypeEdge, annotation: free_monoid_structure_node(inhabitant: fmb_carrier(), generator: fmb_carrier())), arguments: [fmb_carrier()], inhabits: fn(a, k) { ArgumentOutsideKind })
+  let shaped_kind = v2.std.type_binder.type_application_conformance(binders: fmb_binders(marker: v2.std.node.BinderTypeEdge, annotation: v2.std.algebra_structure_signature.free_monoid_structure_node(inhabitant: fmb_carrier(), generator: fmb_carrier())), arguments: [fmb_carrier()], inhabits: fn(a, k) { v2.std.type_binder.ArgumentOutsideKind })
   !fmb_conforms(c: shaped_kind)
 }
 
-fn fmb_declared(dotted: String) -> Node {
-  declaration_reference_node(qn: qualified_name_from_dotted_string(dotted: dotted), occurrence_id: OccurrenceSynthetic)
+fn fmb_declared(dotted: String) -> v2.std.node.Node {
+  v2.std.qualified_name.declaration_reference_node(qn: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: dotted), occurrence_id: std.occurrence_identity.OccurrenceSynthetic)
 }
 
-fn fmb_roster_structure() -> Node {
-  free_monoid_structure_node(inhabitant: collection_roster_carrier_type(), generator: collection_roster_element_type())
+fn fmb_roster_structure() -> v2.std.node.Node {
+  v2.std.algebra_structure_signature.free_monoid_structure_node(inhabitant: v2.compiler.fold_lowering.collection_roster_carrier_type(), generator: v2.compiler.fold_lowering.collection_roster_element_type())
 }
 
-fn fmb_generator_is(instance: Node, expected: Node) -> Bool {
-  match infer_instance_structure_inhabitance_in(rows: dag_algebra_inhabitance_decls(), instance: instance, structure: fmb_roster_structure(), declarations: empty_symbol_index(), bindings: empty_symbol_index()) {
-    StructureInhabited { generator: generator } =>
+fn fmb_generator_is(instance: v2.std.node.Node, expected: v2.std.node.Node) -> Bool {
+  match v2.compiler.infer.infer_instance_structure_inhabitance_in(rows: v2.extdeps.languages.dag.dag_algebra_inhabitance_decls(), instance: instance, structure: fmb_roster_structure(), declarations: v2.std.symbol_index.empty_symbol_index(), bindings: v2.std.symbol_index.empty_symbol_index()) {
+    v2.compiler.infer.StructureInhabited { generator: generator } =>
       match generator {
-        Present { value: g } => node_equal_ignoring_provenance(a: g, b: expected)
-        Absent => false
+        std.optional.Present { value: g } => v2.std.node.node_equal_ignoring_provenance(a: g, b: expected)
+        std.optional.Absent => false
       }
-    StructureNotInhabited => false
-    StructureRowMalformed { cause: _ } => false
+    v2.compiler.infer.StructureNotInhabited => false
+    v2.compiler.infer.StructureRowMalformed { cause: _ } => false
   }
 }
 
@@ -215,92 +195,92 @@ test fn fmb_kernel_text_has_generator_char() -> Bool {
 }
 
 test fn fmb_int_has_no_free_monoid_generator() -> Bool {
-  match infer_instance_structure_inhabitance_in(rows: dag_algebra_inhabitance_decls(), instance: fmb_kernel_type(spelling: "Int"), structure: fmb_roster_structure(), declarations: empty_symbol_index(), bindings: empty_symbol_index()) {
-    StructureNotInhabited => true
-    StructureInhabited { generator: _ } => false
-    StructureRowMalformed { cause: _ } => false
+  match v2.compiler.infer.infer_instance_structure_inhabitance_in(rows: v2.extdeps.languages.dag.dag_algebra_inhabitance_decls(), instance: fmb_kernel_type(spelling: "Int"), structure: fmb_roster_structure(), declarations: v2.std.symbol_index.empty_symbol_index(), bindings: v2.std.symbol_index.empty_symbol_index()) {
+    v2.compiler.infer.StructureNotInhabited => true
+    v2.compiler.infer.StructureInhabited { generator: _ } => false
+    v2.compiler.infer.StructureRowMalformed { cause: _ } => false
   }
 }
 
 test fn fmb_fixed_element_disagreeing_with_the_generator_refuses() -> Bool {
   let edges = fmb_list_of(element: fmb_declared(dotted: "v2.std.node.Edge"))
   fmb_bound_reason_with(instances: [
-    TypeVariableInstance { binder: ^collection_roster_carrier, instance: edges },
-    TypeVariableInstance { binder: ^collection_roster_element, instance: fmb_kernel_type(spelling: "Int") }
+    v2.std.inhabitance.TypeVariableInstance { binder: ^collection_roster_carrier, instance: edges },
+    v2.std.inhabitance.TypeVariableInstance { binder: ^collection_roster_element, instance: fmb_kernel_type(spelling: "Int") }
   ]) == ^infer_reason_bound_generator_disagrees
     && fmb_bound_reason_with(instances: [
-      TypeVariableInstance { binder: ^collection_roster_carrier, instance: edges },
-      TypeVariableInstance { binder: ^collection_roster_element, instance: fmb_declared(dotted: "v2.std.node.Edge") }
+      v2.std.inhabitance.TypeVariableInstance { binder: ^collection_roster_carrier, instance: edges },
+      v2.std.inhabitance.TypeVariableInstance { binder: ^collection_roster_element, instance: fmb_declared(dotted: "v2.std.node.Edge") }
     ]) == ^accepted
 }
 
-fn fmb_structure_from_algebra_children(inhabitant: Node, algebra_children: List<Edge>) -> Node {
-  algebra_inhabitance_node(
-    algebra: node_synthetic(kind: TypeNode { connective: Conj }, children: algebra_children),
+fn fmb_structure_from_algebra_children(inhabitant: v2.std.node.Node, algebra_children: std.types.List<v2.std.node.Edge>) -> v2.std.node.Node {
+  v2.std.algebra_structure_signature.algebra_inhabitance_node(
+    algebra: v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Conj }, children: algebra_children),
     inhabitant: inhabitant
   )
 }
 
-fn fmb_ambiguous_generator_structure(inhabitant: Node, generator: Node) -> Node {
+fn fmb_ambiguous_generator_structure(inhabitant: v2.std.node.Node, generator: v2.std.node.Node) -> v2.std.node.Node {
   fmb_structure_from_algebra_children(
     inhabitant: inhabitant,
     algebra_children: [
-      binder_edge(name: ^free_monoid_structure_field_monoid, type_node: monoid_type_node(inhabitant: inhabitant)),
-      binder_edge(name: ^free_monoid_field_concat, type_node: algebra_binary_fn_node(domain: inhabitant, codomain: inhabitant)),
-      binder_edge(name: ^free_monoid_structure_field_generator, type_node: generator),
-      binder_edge(name: ^free_monoid_structure_field_generator, type_node: generator)
+      v2.std.node_query.binder_edge(name: ^free_monoid_structure_field_monoid, type_node: v2.std.algebra_structure_signature.monoid_type_node(inhabitant: inhabitant)),
+      v2.std.node_query.binder_edge(name: ^free_monoid_field_concat, type_node: v2.std.algebra_structure_signature.algebra_binary_fn_node(domain: inhabitant, codomain: inhabitant)),
+      v2.std.node_query.binder_edge(name: ^free_monoid_structure_field_generator, type_node: generator),
+      v2.std.node_query.binder_edge(name: ^free_monoid_structure_field_generator, type_node: generator)
     ]
   )
 }
 
-fn fmb_unreadable_generator_structure(inhabitant: Node) -> Node {
+fn fmb_unreadable_generator_structure(inhabitant: v2.std.node.Node) -> v2.std.node.Node {
   fmb_structure_from_algebra_children(
     inhabitant: inhabitant,
     algebra_children: [
-      binder_edge(name: ^free_monoid_structure_field_monoid, type_node: monoid_type_node(inhabitant: inhabitant)),
-      binder_edge(name: ^free_monoid_field_concat, type_node: algebra_binary_fn_node(domain: inhabitant, codomain: inhabitant)),
-      Edge { label: Authored { name: ^free_monoid_structure_field_generator }, target: node_synthetic(kind: TypeNode { connective: Atom { identity: ^fmb_unreadable_generator } }, children: []), declaration: NotADeclaration }
+      v2.std.node_query.binder_edge(name: ^free_monoid_structure_field_monoid, type_node: v2.std.algebra_structure_signature.monoid_type_node(inhabitant: inhabitant)),
+      v2.std.node_query.binder_edge(name: ^free_monoid_field_concat, type_node: v2.std.algebra_structure_signature.algebra_binary_fn_node(domain: inhabitant, codomain: inhabitant)),
+      v2.std.node.Edge { label: v2.std.node.Authored { name: ^free_monoid_structure_field_generator }, target: v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^fmb_unreadable_generator } }, children: []), declaration: v2.std.node.NotADeclaration }
     ]
   )
 }
 
-fn fmb_ambiguous_generator_row() -> AlgebraInhabitanceDecl {
+fn fmb_ambiguous_generator_row() -> v2.std.model_core.AlgebraInhabitanceDecl {
   let inhabitant = fmb_kernel_type(spelling: "String")
-  AlgebraInhabitanceDecl {
+  v2.std.model_core.AlgebraInhabitanceDecl {
     algebra: fmb_ambiguous_generator_structure(inhabitant: inhabitant, generator: fmb_declared(dotted: "std.types.Char")),
     inhabitant: inhabitant,
     witness: fmb_carrier()
   }
 }
 
-fn fmb_bound_reason_at(structure: Node, instance: Node) -> Symbol {
-  match infer_binder_set_structure_bounds(
+fn fmb_bound_reason_at(structure: v2.std.node.Node, instance: v2.std.node.Node) -> v2.std.node.Symbol {
+  match v2.compiler.infer.infer_binder_set_structure_bounds(
     node: fmb_carrier(),
-    binders: fmb_binders(marker: BinderStructureEdge, annotation: structure),
-    declarations: empty_symbol_index(),
-    bindings: empty_symbol_index(),
-    instances: [TypeVariableInstance { binder: ^fmb_carrier, instance: instance }]
+    binders: fmb_binders(marker: v2.std.node.BinderStructureEdge, annotation: structure),
+    declarations: v2.std.symbol_index.empty_symbol_index(),
+    bindings: v2.std.symbol_index.empty_symbol_index(),
+    instances: [(v2.std.inhabitance.TypeVariableInstance { binder: ^fmb_carrier, instance: instance })]
   ) {
-    Absent => ^accepted
-    Present { value: d } => d.reason
+    std.optional.Absent => ^accepted
+    std.optional.Present { value: d } => d.reason
   }
 }
 
 test fn fmb_ambiguous_generator_binder_refuses_with_its_own_cause() -> Bool {
-  match infer_instance_structure_inhabitance_in(rows: [fmb_ambiguous_generator_row()], instance: fmb_kernel_type(spelling: "String"), structure: free_monoid_structure_node(inhabitant: fmb_carrier(), generator: fmb_carrier()), declarations: empty_symbol_index(), bindings: empty_symbol_index()) {
-    StructureRowMalformed { cause: c } => c == ^algebra_free_monoid_generator_ambiguous
-    StructureInhabited { generator: _ } => false
-    StructureNotInhabited => false
+  match v2.compiler.infer.infer_instance_structure_inhabitance_in(rows: [fmb_ambiguous_generator_row()], instance: fmb_kernel_type(spelling: "String"), structure: v2.std.algebra_structure_signature.free_monoid_structure_node(inhabitant: fmb_carrier(), generator: fmb_carrier()), declarations: v2.std.symbol_index.empty_symbol_index(), bindings: v2.std.symbol_index.empty_symbol_index()) {
+    v2.compiler.infer.StructureRowMalformed { cause: c } => c == ^algebra_free_monoid_generator_ambiguous
+    v2.compiler.infer.StructureInhabited { generator: _ } => false
+    v2.compiler.infer.StructureNotInhabited => false
   }
 }
 
 test fn fmb_unreadable_generator_binder_refuses_with_its_own_cause() -> Bool {
   fmb_bound_reason_at(
-    structure: fmb_unreadable_generator_structure(inhabitant: collection_roster_carrier_type()),
+    structure: fmb_unreadable_generator_structure(inhabitant: v2.compiler.fold_lowering.collection_roster_carrier_type()),
     instance: fmb_kernel_type(spelling: "String")
   ) == ^algebra_structure_field_not_a_binder
     && fmb_bound_reason_at(
-      structure: fmb_ambiguous_generator_structure(inhabitant: collection_roster_carrier_type(), generator: collection_roster_element_type()),
+      structure: fmb_ambiguous_generator_structure(inhabitant: v2.compiler.fold_lowering.collection_roster_carrier_type(), generator: v2.compiler.fold_lowering.collection_roster_element_type()),
       instance: fmb_kernel_type(spelling: "String")
     ) == ^algebra_free_monoid_generator_ambiguous
 }

@@ -1,33 +1,26 @@
 module test.claim.fleet.fleet_microvm_workflow_witness
 
-import std.types { Bool, String, List }
-import std.optional { Absent, Present }
-import v2.std.diagnostic { outcome_accepted_value }
-import gunbc.fleet.fleet_converge_workflow { fleet_converge_microvm_host_converge_step, fleet_converge_microvm_boot_probe_step }
-import gunbc.actions_run_binding { fleet_converge_expected_host_env_name }
-import extdeps.github.actions { Step, RunStep }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn microvm_step_env_names(step: Step) -> List<String> {
+fn microvm_step_env_names(step: extdeps.github.actions.Step) -> std.types.List<String> {
   match step {
-    RunStep { name: _, id: _, run: _, shell: _, env: e, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
-      match e { Present { value: kvs } => map(kvs, p => p.key)  Absent => [] }
+    extdeps.github.actions.RunStep { name: _, id: _, run: _, shell: _, env: e, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
+      match e { std.optional.Present { value: kvs } => map(kvs, p => p.key)  std.optional.Absent => [] }
     _ => []
   }
 }
 
-fn microvm_step_env_names_of(step: Outcome<Step>) -> List<String> {
-  match outcome_accepted_value(step) {
-    Present { value: s } => microvm_step_env_names(step: s)
-    Absent => []
+fn microvm_step_env_names_of(step: Outcome<extdeps.github.actions.Step>) -> std.types.List<String> {
+  match v2.std.diagnostic.outcome_accepted_value(step) {
+    std.optional.Present { value: s } => microvm_step_env_names(step: s)
+    std.optional.Absent => []
   }
 }
 
 test fn both_microvm_steps_pass_the_selected_host_to_the_binding() -> Bool {
-  let converge_env = microvm_step_env_names_of(step: fleet_converge_microvm_host_converge_step())
-  let probe_env = microvm_step_env_names_of(step: fleet_converge_microvm_boot_probe_step())
-  any(converge_env, n => n == fleet_converge_expected_host_env_name)
-    && any(probe_env, n => n == fleet_converge_expected_host_env_name)
+  let converge_env = microvm_step_env_names_of(step: gunbc.fleet.fleet_converge_workflow.fleet_converge_microvm_host_converge_step())
+  let probe_env = microvm_step_env_names_of(step: gunbc.fleet.fleet_converge_workflow.fleet_converge_microvm_boot_probe_step())
+  any(converge_env, n => n == gunbc.actions_run_binding.fleet_converge_expected_host_env_name)
+    && any(probe_env, n => n == gunbc.actions_run_binding.fleet_converge_expected_host_env_name)
 }

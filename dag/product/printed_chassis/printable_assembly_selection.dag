@@ -1,262 +1,229 @@
 module product.printed_chassis.printable_assembly_selection
 
-import std.types { String, List }
-import std.measure { micrometer }
-import product.printed_chassis.printable_assembly {
-  PrintedAssemblyRoot, ResidentialCassette, CassetteRackReview, DuctCardRoot, CardGroupRoot, GroupRootKind, GroupFitPlate, GroupDuct, group_root_kinds,
-  DuctRootKind, duct_root_kinds, PlugDuct, SleeveDuct, PlugFitRing, SleeveFitRing, BlowerDuct, BlowerFlatOnEndDuct, BlowerSideMountDuct, CardFaceSide,
-  PrintableAssembly, PrintableAssemblySelection, PrintableAssemblyReady, PrintableAssemblyRefused, printed_assembly_root_wire,
-}
-import product.printed_chassis.assembly_geometry { Clearance, Printed, Purchased, Metal, AssemblyPart, MechanicalInterface }
-import product.printed_chassis.residential_review { residential_assembly, ResidentialAssemblyReady, ResidentialAssemblyRefused }
-import product.printed_chassis.cassette { rear_socket_bolt_clearances }
-import product.printed_chassis.board_seat { BoardSeat, altra_seat, BoardSeatReady, BoardSeatRefused }
-import product.printed_chassis.cassette_review { cassette_printable, rack_review_selection_for }
-import product.printed_chassis.gpu_duct {
-  GpuDuctAdmitted, GpuDuctInsertReadingsDisagree, GpuDuctFinsAtTheWindowFace, GpuDuctFanMountRefused,
-  GpuDuctWindowDeeperThanFan, GpuDuctPlugPassageClosed, DuctCardMount, DuctExtent, PlugAndFlange, SleeveOverCardEnd,
-  FullDuct, CardFitRing, admit_gpu_duct, duct_presentation_members, duct_readme,
-  BlowerDuctAdmitted, BlowerDuctCardInterfaceRefused, BlowerThickerThanCard, BlowerPassageClosedByKeepout, BlowerInsertNotReachable, BlowerCardCountUnsupported, admit_blower_duct, blower_presentation_members, blower_readme,
-  plane_on_end_duct_parts, plane_on_end_duct_joints, plane_on_end_presentation_members, plane_on_end_readme,
-}
-import std.optional { Present, Absent }
-import product.printed_chassis.duct_review_schema { duct_review_schema }
-import product.printed_chassis.duct_card_catalog { DuctCard, DuctCardDims, duct_cards, duct_card, duct_card_dims, DuctCardWallDims, duct_card_wall_dims, duct_card_unread_reason }
-import product.printed_chassis.card_installation { partition_refusal_text }
-import product.printed_chassis.group_duct {
-  GroupDuctPlan, group_duct_plans, group_duct_plan, admit_group_fit_plate, group_fit_plate_readme, admit_group_duct, group_duct_readme,
-  GroupDuctAdmitted, GroupBlowerUnfit, GroupFitPlateAdmission,
-  GroupFitPlateAdmitted, GroupPartitionRefused, GroupPlanUnresolved, GroupMembersNotSideBySide, GroupMembersMixCardModels, GroupMemberFaceUnfit,
-  GroupMemberConnectorNotClear,
-}
-import product.printed_chassis.side_mount_duct {side_mount_parts, side_mount_joints, side_mount_presentation_members, side_mount_readme}
-import product.printed_chassis.blower_outlet_mount { outlet_mount_unfit }
-import product.printed_chassis.card_cooling_route {admit_home, RouteSubject, PlaneOnEnd, AgainstCardSide, RouteAdmission, RouteAdmittedOnOperatorBound, RouteRefusedByChassis, RouteHomeUnmeasured, RouteProposalOnly, RouteAdmitted, demand_display}
-import product.printed_chassis.assembly_geometry {Printed, Purchased, Metal}
 
-fn duct_card_root(card: DuctCard, kind: DuctRootKind) -> PrintedAssemblyRoot {
-  DuctCardRoot { card: card.row.id, kind: kind }
+fn duct_card_root(card: product.printed_chassis.duct_card_catalog.DuctCard, kind: product.printed_chassis.printable_assembly.DuctRootKind) -> product.printed_chassis.printable_assembly.PrintedAssemblyRoot {
+  product.printed_chassis.printable_assembly.DuctCardRoot { card: card.row.id, kind: kind }
 }
 
-fn group_duct_root(plan: GroupDuctPlan, kind: GroupRootKind) -> PrintedAssemblyRoot {
-  CardGroupRoot { plan: plan.id, kind: kind }
+fn group_duct_root(plan: product.printed_chassis.group_duct.GroupDuctPlan, kind: product.printed_chassis.printable_assembly.GroupRootKind) -> product.printed_chassis.printable_assembly.PrintedAssemblyRoot {
+  product.printed_chassis.printable_assembly.CardGroupRoot { plan: plan.id, kind: kind }
 }
 
-data printed_assembly_roots: List<PrintedAssemblyRoot> = concat(concat(
-  [ResidentialCassette, CassetteRackReview],
-  fold(duct_cards, init: [], f: (acc, c) => concat(acc, map(duct_root_kinds, k => duct_card_root(card: c, kind: k))))),
-  fold(group_duct_plans, init: [], f: (acc, p) => concat(acc, map(group_root_kinds, k => group_duct_root(plan: p, kind: k)))))
+data printed_assembly_roots: std.types.List<product.printed_chassis.printable_assembly.PrintedAssemblyRoot> = concat(concat(
+  [product.printed_chassis.printable_assembly.ResidentialCassette, product.printed_chassis.printable_assembly.CassetteRackReview],
+  fold(product.printed_chassis.duct_card_catalog.duct_cards, init: [], f: (acc, c) => concat(acc, map(product.printed_chassis.printable_assembly.duct_root_kinds, k => duct_card_root(card: c, kind: k))))),
+  fold(product.printed_chassis.group_duct.group_duct_plans, init: [], f: (acc, p) => concat(acc, map(product.printed_chassis.printable_assembly.group_root_kinds, k => group_duct_root(plan: p, kind: k)))))
 
-fn printed_assembly_root_from_wire(s: String) -> PrintedAssemblyRoot? {
+fn printed_assembly_root_from_wire(s: String) -> product.printed_chassis.printable_assembly.PrintedAssemblyRoot? {
   fold(printed_assembly_roots, init: none, f: (acc, r) =>
     match acc {
-      Present { value: found } => Present { value: found }
-      Absent => if printed_assembly_root_wire(root: r) == s { Present { value: r } } else { none }
+      std.optional.Present { value: found } => std.optional.Present { value: found }
+      std.optional.Absent => if product.printed_chassis.printable_assembly.printed_assembly_root_wire(root: r) == s { std.optional.Present { value: r } } else { none }
     })
 }
 
-fn cassette_root_selection(root: PrintedAssemblyRoot, seat: BoardSeat) -> PrintableAssemblySelection {
+fn cassette_root_selection(root: product.printed_chassis.printable_assembly.PrintedAssemblyRoot, seat: product.printed_chassis.board_seat.BoardSeat) -> product.printed_chassis.printable_assembly.PrintableAssemblySelection {
   match seat {
-    BoardSeatRefused { cause: c } => PrintableAssemblyRefused { reason: concat("The board seat refused, so the cassette panels would carry no posts and no socket window: ", c as String) }
-    BoardSeatReady { posts: _, window: _ } => match root {
-      ResidentialCassette => match residential_assembly() {
-        ResidentialAssemblyReady { parts: parts, joints: joints, connections: cs, pitch: _, cooling: _ } =>
-          PrintableAssemblyReady { assembly: cassette_printable(root: root, parts: parts, joints: joints, connections: cs, keepouts: map(rear_socket_bolt_clearances(), p => p.id)) }
-        ResidentialAssemblyRefused { reason: r } => PrintableAssemblyRefused { reason: r }
+    product.printed_chassis.board_seat.BoardSeatRefused { cause: c } => product.printed_chassis.printable_assembly.PrintableAssemblyRefused { reason: concat("The board seat refused, so the cassette panels would carry no posts and no socket window: ", c as String) }
+    product.printed_chassis.board_seat.BoardSeatReady { posts: _, window: _ } => match root {
+      product.printed_chassis.printable_assembly.ResidentialCassette => match product.printed_chassis.residential_review.residential_assembly() {
+        product.printed_chassis.residential_review.ResidentialAssemblyReady { parts: parts, joints: joints, connections: cs, pitch: _, cooling: _ } =>
+          product.printed_chassis.printable_assembly.PrintableAssemblyReady { assembly: product.printed_chassis.cassette_review.cassette_printable(root: root, parts: parts, joints: joints, connections: cs, keepouts: map(product.printed_chassis.cassette.rear_socket_bolt_clearances(), p => p.id)) }
+        product.printed_chassis.residential_review.ResidentialAssemblyRefused { reason: r } => product.printed_chassis.printable_assembly.PrintableAssemblyRefused { reason: r }
       }
-      CassetteRackReview => rack_review_selection_for(seat: seat)
-      DuctCardRoot { card: _, kind: _ } => PrintableAssemblyRefused { reason: "not a cassette root" }
-      CardGroupRoot { plan: _, kind: _ } => PrintableAssemblyRefused { reason: "not a cassette root" }
+      product.printed_chassis.printable_assembly.CassetteRackReview => product.printed_chassis.cassette_review.rack_review_selection_for(seat: seat)
+      product.printed_chassis.printable_assembly.DuctCardRoot { card: _, kind: _ } => product.printed_chassis.printable_assembly.PrintableAssemblyRefused { reason: "not a cassette root" }
+      product.printed_chassis.printable_assembly.CardGroupRoot { plan: _, kind: _ } => product.printed_chassis.printable_assembly.PrintableAssemblyRefused { reason: "not a cassette root" }
     }
   }
 }
-fn select_printable_assembly(root: PrintedAssemblyRoot) -> PrintableAssemblySelection {
+fn select_printable_assembly(root: product.printed_chassis.printable_assembly.PrintedAssemblyRoot) -> product.printed_chassis.printable_assembly.PrintableAssemblySelection {
   match root {
-    ResidentialCassette => cassette_root_selection(root: root, seat: altra_seat())
-    CassetteRackReview => cassette_root_selection(root: root, seat: altra_seat())
-    DuctCardRoot { card: card, kind: kind } => match duct_card(id: card) {
-      Present { value: c } => duct_root_selection(root: root, kind: kind, card: c)
-      Absent => PrintableAssemblyRefused { reason: join(["no duct card is catalogued under id \"", card as String, "\"; product.printed_chassis.duct_card_catalog duct_cards is the roster"], "") }
+    product.printed_chassis.printable_assembly.ResidentialCassette => cassette_root_selection(root: root, seat: product.printed_chassis.board_seat.altra_seat())
+    product.printed_chassis.printable_assembly.CassetteRackReview => cassette_root_selection(root: root, seat: product.printed_chassis.board_seat.altra_seat())
+    product.printed_chassis.printable_assembly.DuctCardRoot { card: card, kind: kind } => match product.printed_chassis.duct_card_catalog.duct_card(id: card) {
+      std.optional.Present { value: c } => duct_root_selection(root: root, kind: kind, card: c)
+      std.optional.Absent => product.printed_chassis.printable_assembly.PrintableAssemblyRefused { reason: join(["no duct card is catalogued under id \"", card as String, "\"; product.printed_chassis.duct_card_catalog duct_cards is the roster"], "") }
     }
-    CardGroupRoot { plan: plan, kind: kind } => match group_duct_plan(id: plan) {
-      Present { value: p } => match kind {
-        GroupFitPlate => group_fit_plate_selection(root: root, plan: p)
-        GroupDuct => group_admission_selection(root: root, admission: admit_group_duct(p: p), readme: group_duct_readme(p: p))
+    product.printed_chassis.printable_assembly.CardGroupRoot { plan: plan, kind: kind } => match product.printed_chassis.group_duct.group_duct_plan(id: plan) {
+      std.optional.Present { value: p } => match kind {
+        product.printed_chassis.printable_assembly.GroupFitPlate => group_fit_plate_selection(root: root, plan: p)
+        product.printed_chassis.printable_assembly.GroupDuct => group_admission_selection(root: root, admission: product.printed_chassis.group_duct.admit_group_duct(p: p), readme: product.printed_chassis.group_duct.group_duct_readme(p: p))
       }
-      Absent => PrintableAssemblyRefused { reason: join(["no group duct plan is declared under id \"", plan as String, "\"; product.printed_chassis.group_duct group_duct_plans is the roster"], "") }
+      std.optional.Absent => product.printed_chassis.printable_assembly.PrintableAssemblyRefused { reason: join(["no group duct plan is declared under id \"", plan as String, "\"; product.printed_chassis.group_duct group_duct_plans is the roster"], "") }
     }
   }
 }
 
-fn duct_root_selection(root: PrintedAssemblyRoot, kind: DuctRootKind, card: DuctCard) -> PrintableAssemblySelection {
+fn duct_root_selection(root: product.printed_chassis.printable_assembly.PrintedAssemblyRoot, kind: product.printed_chassis.printable_assembly.DuctRootKind, card: product.printed_chassis.duct_card_catalog.DuctCard) -> product.printed_chassis.printable_assembly.PrintableAssemblySelection {
   match kind {
-    PlugDuct => duct_selection(root: root, card: card, mount: PlugAndFlange, extent: FullDuct)
-    SleeveDuct => duct_selection(root: root, card: card, mount: SleeveOverCardEnd, extent: FullDuct)
-    PlugFitRing => duct_selection(root: root, card: card, mount: PlugAndFlange, extent: CardFitRing)
-    SleeveFitRing => duct_selection(root: root, card: card, mount: SleeveOverCardEnd, extent: CardFitRing)
-    BlowerDuct => blower_selection(root: root, card: card)
-    BlowerFlatOnEndDuct => plane_on_end_selection(root: root, card: card)
-    BlowerSideMountDuct { side: side } => side_mount_selection(root: root, card: card, side: side)
+    product.printed_chassis.printable_assembly.PlugDuct => duct_selection(root: root, card: card, mount: product.printed_chassis.gpu_duct.PlugAndFlange, extent: product.printed_chassis.gpu_duct.FullDuct)
+    product.printed_chassis.printable_assembly.SleeveDuct => duct_selection(root: root, card: card, mount: product.printed_chassis.gpu_duct.SleeveOverCardEnd, extent: product.printed_chassis.gpu_duct.FullDuct)
+    product.printed_chassis.printable_assembly.PlugFitRing => duct_selection(root: root, card: card, mount: product.printed_chassis.gpu_duct.PlugAndFlange, extent: product.printed_chassis.gpu_duct.CardFitRing)
+    product.printed_chassis.printable_assembly.SleeveFitRing => duct_selection(root: root, card: card, mount: product.printed_chassis.gpu_duct.SleeveOverCardEnd, extent: product.printed_chassis.gpu_duct.CardFitRing)
+    product.printed_chassis.printable_assembly.BlowerDuct => blower_selection(root: root, card: card)
+    product.printed_chassis.printable_assembly.BlowerFlatOnEndDuct => plane_on_end_selection(root: root, card: card)
+    product.printed_chassis.printable_assembly.BlowerSideMountDuct { side: side } => side_mount_selection(root: root, card: card, side: side)
   }
 }
 
-fn plane_on_end_selection(root: PrintedAssemblyRoot, card: DuctCard) -> PrintableAssemblySelection {
-  match duct_card_dims(card: card) {
-    Present { value: dims } => plane_on_end_selection_of(root: root, dims: dims)
-    Absent => PrintableAssemblyRefused { reason: duct_card_unread_reason(card: card) }
+fn plane_on_end_selection(root: product.printed_chassis.printable_assembly.PrintedAssemblyRoot, card: product.printed_chassis.duct_card_catalog.DuctCard) -> product.printed_chassis.printable_assembly.PrintableAssemblySelection {
+  match product.printed_chassis.duct_card_catalog.duct_card_dims(card: card) {
+    std.optional.Present { value: dims } => plane_on_end_selection_of(root: root, dims: dims)
+    std.optional.Absent => product.printed_chassis.printable_assembly.PrintableAssemblyRefused { reason: product.printed_chassis.duct_card_catalog.duct_card_unread_reason(card: card) }
   }
 }
 
-fn plane_on_end_selection_of(root: PrintedAssemblyRoot, dims: DuctCardDims) -> PrintableAssemblySelection {
-  match admit_home(s: RouteSubject { face: dims.face, wall: dims.wall, fan: dims.fan }, home: PlaneOnEnd) {
-    RouteAdmittedOnOperatorBound {home: _, needs: _, on_bound: _, governed_by: _, margin: _} => {
-      let parts = plane_on_end_duct_parts(f: dims.face, card: dims.card, d: dims.wall, b: dims.fan)
-      PrintableAssemblyReady {
-        assembly: PrintableAssembly {
+fn plane_on_end_selection_of(root: product.printed_chassis.printable_assembly.PrintedAssemblyRoot, dims: product.printed_chassis.duct_card_catalog.DuctCardDims) -> product.printed_chassis.printable_assembly.PrintableAssemblySelection {
+  match product.printed_chassis.card_cooling_route.admit_home(s: (product.printed_chassis.card_cooling_route.RouteSubject { face: dims.face, wall: dims.wall, fan: dims.fan }), home: product.printed_chassis.card_cooling_route.PlaneOnEnd) {
+    product.printed_chassis.card_cooling_route.RouteAdmittedOnOperatorBound {home: _, needs: _, on_bound: _, governed_by: _, margin: _} => {
+      let parts = product.printed_chassis.gpu_duct.plane_on_end_duct_parts(f: dims.face, card: dims.card, d: dims.wall, b: dims.fan)
+      product.printed_chassis.printable_assembly.PrintableAssemblyReady {
+        assembly: product.printed_chassis.printable_assembly.PrintableAssembly {
           root: root,
           parts: parts,
-          interfaces: plane_on_end_duct_joints(f: dims.face),
+          interfaces: product.printed_chassis.gpu_duct.plane_on_end_duct_joints(f: dims.face),
           required_keepouts: ["POWER-KEEPOUT"],
-          assembly_members: map(filter(parts, p => match p.kind { Clearance => false Printed => true Purchased => true Metal => true }), p => p.id),
-          package: printed_assembly_root_wire(root: root),
-          schema: duct_review_schema as String,
-          readme: plane_on_end_readme(),
-          presentation: plane_on_end_presentation_members(),
+          assembly_members: map(filter(parts, p => match p.kind { product.printed_chassis.assembly_geometry.Clearance => false product.printed_chassis.assembly_geometry.Printed => true product.printed_chassis.assembly_geometry.Purchased => true product.printed_chassis.assembly_geometry.Metal => true }), p => p.id),
+          package: product.printed_chassis.printable_assembly.printed_assembly_root_wire(root: root),
+          schema: product.printed_chassis.duct_review_schema.duct_review_schema as String,
+          readme: product.printed_chassis.gpu_duct.plane_on_end_readme(),
+          presentation: product.printed_chassis.gpu_duct.plane_on_end_presentation_members(),
         }
       }
     }
-    RouteAdmitted {home: _, needs: _} => PrintableAssemblyRefused { reason: "flat-on-end home was admitted on a CALIPER reading; this root asks for the operator-bound verdict, and the two must not be conflated" }
-    RouteProposalOnly {home: _, needs: _, on_estimate: g, margin: _} => PrintableAssemblyRefused { reason: join(["flat-on-end home is only PROPOSED on an estimate of ", demand_display(n: RouteDemand { name: "rear", needed: micrometer(count: 0), of_gap: g.name as String }), "); re-read the gap with an instrument"], "") }
-    RouteRefusedByChassis {home: _, unmet: n, gap: _} => PrintableAssemblyRefused { reason: join(["flat-on-end home refused by the chassis: needs ", demand_display(n: n)], "") }
-    RouteHomeUnmeasured {home: _, unmet: n, gap: _} => PrintableAssemblyRefused { reason: join(["flat-on-end home refused: the gap it needs is unmeasured -- ", demand_display(n: n)], "") }
+    product.printed_chassis.card_cooling_route.RouteAdmitted {home: _, needs: _} => product.printed_chassis.printable_assembly.PrintableAssemblyRefused { reason: "flat-on-end home was admitted on a CALIPER reading; this root asks for the operator-bound verdict, and the two must not be conflated" }
+    product.printed_chassis.card_cooling_route.RouteProposalOnly {home: _, needs: _, on_estimate: g, margin: _} => product.printed_chassis.printable_assembly.PrintableAssemblyRefused { reason: join(["flat-on-end home is only PROPOSED on an estimate of ", product.printed_chassis.card_cooling_route.demand_display(n: product.printed_chassis.card_cooling_route.RouteDemand { name: "rear", needed: std.measure.micrometer(count: 0), of_gap: g.name as String }), "); re-read the gap with an instrument"], "") }
+    product.printed_chassis.card_cooling_route.RouteRefusedByChassis {home: _, unmet: n, gap: _} => product.printed_chassis.printable_assembly.PrintableAssemblyRefused { reason: join(["flat-on-end home refused by the chassis: needs ", product.printed_chassis.card_cooling_route.demand_display(n: n)], "") }
+    product.printed_chassis.card_cooling_route.RouteHomeUnmeasured {home: _, unmet: n, gap: _} => product.printed_chassis.printable_assembly.PrintableAssemblyRefused { reason: join(["flat-on-end home refused: the gap it needs is unmeasured -- ", product.printed_chassis.card_cooling_route.demand_display(n: n)], "") }
   }
 }
 
-fn side_mount_selection(root: PrintedAssemblyRoot, card: DuctCard, side: CardFaceSide) -> PrintableAssemblySelection {
-  match duct_card_dims(card: card) {
-    Present { value: dims } => side_mount_selection_of(root: root, dims: dims, side: side)
-    Absent => PrintableAssemblyRefused { reason: duct_card_unread_reason(card: card) }
+fn side_mount_selection(root: product.printed_chassis.printable_assembly.PrintedAssemblyRoot, card: product.printed_chassis.duct_card_catalog.DuctCard, side: product.printed_chassis.printable_assembly.CardFaceSide) -> product.printed_chassis.printable_assembly.PrintableAssemblySelection {
+  match product.printed_chassis.duct_card_catalog.duct_card_dims(card: card) {
+    std.optional.Present { value: dims } => side_mount_selection_of(root: root, dims: dims, side: side)
+    std.optional.Absent => product.printed_chassis.printable_assembly.PrintableAssemblyRefused { reason: product.printed_chassis.duct_card_catalog.duct_card_unread_reason(card: card) }
   }
 }
 
-fn side_mount_ready(root: PrintedAssemblyRoot, dims: DuctCardDims, side: CardFaceSide) -> PrintableAssemblySelection {
-  match outlet_mount_unfit() { Present { value: r } => return PrintableAssemblyRefused { reason: r } Absent => {} }
-  let parts = side_mount_parts(f: dims.face, card: dims.card, d: dims.wall, b: dims.fan, side: side)
-  PrintableAssemblyReady {
-    assembly: PrintableAssembly {
+fn side_mount_ready(root: product.printed_chassis.printable_assembly.PrintedAssemblyRoot, dims: product.printed_chassis.duct_card_catalog.DuctCardDims, side: product.printed_chassis.printable_assembly.CardFaceSide) -> product.printed_chassis.printable_assembly.PrintableAssemblySelection {
+  match product.printed_chassis.blower_outlet_mount.outlet_mount_unfit() { std.optional.Present { value: r } => return product.printed_chassis.printable_assembly.PrintableAssemblyRefused { reason: r } std.optional.Absent => {} }
+  let parts = product.printed_chassis.side_mount_duct.side_mount_parts(f: dims.face, card: dims.card, d: dims.wall, b: dims.fan, side: side)
+  product.printed_chassis.printable_assembly.PrintableAssemblyReady {
+    assembly: product.printed_chassis.printable_assembly.PrintableAssembly {
       root: root,
       parts: parts,
-      interfaces: side_mount_joints(f: dims.face),
+      interfaces: product.printed_chassis.side_mount_duct.side_mount_joints(f: dims.face),
       required_keepouts: ["POWER-KEEPOUT"],
-      assembly_members: map(filter(parts, p => match p.kind { Clearance => false Printed => true Purchased => true Metal => true }), p => p.id),
-      package: printed_assembly_root_wire(root: root),
-      schema: duct_review_schema as String,
-      readme: side_mount_readme(d: dims.wall, b: dims.fan, side: side),
-      presentation: side_mount_presentation_members(f: dims.face, d: dims.wall, b: dims.fan, side: side),
+      assembly_members: map(filter(parts, p => match p.kind { product.printed_chassis.assembly_geometry.Clearance => false product.printed_chassis.assembly_geometry.Printed => true product.printed_chassis.assembly_geometry.Purchased => true product.printed_chassis.assembly_geometry.Metal => true }), p => p.id),
+      package: product.printed_chassis.printable_assembly.printed_assembly_root_wire(root: root),
+      schema: product.printed_chassis.duct_review_schema.duct_review_schema as String,
+      readme: product.printed_chassis.side_mount_duct.side_mount_readme(d: dims.wall, b: dims.fan, side: side),
+      presentation: product.printed_chassis.side_mount_duct.side_mount_presentation_members(f: dims.face, d: dims.wall, b: dims.fan, side: side),
     }
   }
 }
 
-fn side_mount_selection_of(root: PrintedAssemblyRoot, dims: DuctCardDims, side: CardFaceSide) -> PrintableAssemblySelection {
-  match admit_home(s: RouteSubject { face: dims.face, wall: dims.wall, fan: dims.fan }, home: AgainstCardSide { side: side }) {
-    RouteAdmittedOnOperatorBound {home: _, needs: _, on_bound: _, governed_by: _, margin: _} => side_mount_ready(root: root, dims: dims, side: side)
-    RouteAdmitted {home: _, needs: _} => side_mount_ready(root: root, dims: dims, side: side)
-    RouteProposalOnly {home: _, needs: _, on_estimate: _, margin: _} => PrintableAssemblyRefused { reason: "side-mounted home is only PROPOSED on an estimate; it needs a declared bound or a reading" }
-    RouteRefusedByChassis {home: _, unmet: n, gap: _} => PrintableAssemblyRefused { reason: join(["side-mounted home refused by the chassis: needs ", demand_display(n: n)], "") }
-    RouteHomeUnmeasured {home: _, unmet: n, gap: _} => PrintableAssemblyRefused { reason: join(["side-mounted home refused: the gap it needs is unmeasured -- ", demand_display(n: n)], "") }
+fn side_mount_selection_of(root: product.printed_chassis.printable_assembly.PrintedAssemblyRoot, dims: product.printed_chassis.duct_card_catalog.DuctCardDims, side: product.printed_chassis.printable_assembly.CardFaceSide) -> product.printed_chassis.printable_assembly.PrintableAssemblySelection {
+  match product.printed_chassis.card_cooling_route.admit_home(s: (product.printed_chassis.card_cooling_route.RouteSubject { face: dims.face, wall: dims.wall, fan: dims.fan }), home: (product.printed_chassis.card_cooling_route.AgainstCardSide { side: side })) {
+    product.printed_chassis.card_cooling_route.RouteAdmittedOnOperatorBound {home: _, needs: _, on_bound: _, governed_by: _, margin: _} => side_mount_ready(root: root, dims: dims, side: side)
+    product.printed_chassis.card_cooling_route.RouteAdmitted {home: _, needs: _} => side_mount_ready(root: root, dims: dims, side: side)
+    product.printed_chassis.card_cooling_route.RouteProposalOnly {home: _, needs: _, on_estimate: _, margin: _} => product.printed_chassis.printable_assembly.PrintableAssemblyRefused { reason: "side-mounted home is only PROPOSED on an estimate; it needs a declared bound or a reading" }
+    product.printed_chassis.card_cooling_route.RouteRefusedByChassis {home: _, unmet: n, gap: _} => product.printed_chassis.printable_assembly.PrintableAssemblyRefused { reason: join(["side-mounted home refused by the chassis: needs ", product.printed_chassis.card_cooling_route.demand_display(n: n)], "") }
+    product.printed_chassis.card_cooling_route.RouteHomeUnmeasured {home: _, unmet: n, gap: _} => product.printed_chassis.printable_assembly.PrintableAssemblyRefused { reason: join(["side-mounted home refused: the gap it needs is unmeasured -- ", product.printed_chassis.card_cooling_route.demand_display(n: n)], "") }
   }
 }
 
-fn blower_selection(root: PrintedAssemblyRoot, card: DuctCard) -> PrintableAssemblySelection {
-  match duct_card_dims(card: card) {
-    Present { value: dims } => blower_selection_of(root: root, dims: dims)
-    Absent => PrintableAssemblyRefused { reason: duct_card_unread_reason(card: card) }
+fn blower_selection(root: product.printed_chassis.printable_assembly.PrintedAssemblyRoot, card: product.printed_chassis.duct_card_catalog.DuctCard) -> product.printed_chassis.printable_assembly.PrintableAssemblySelection {
+  match product.printed_chassis.duct_card_catalog.duct_card_dims(card: card) {
+    std.optional.Present { value: dims } => blower_selection_of(root: root, dims: dims)
+    std.optional.Absent => product.printed_chassis.printable_assembly.PrintableAssemblyRefused { reason: product.printed_chassis.duct_card_catalog.duct_card_unread_reason(card: card) }
   }
 }
 
-fn blower_selection_of(root: PrintedAssemblyRoot, dims: DuctCardDims) -> PrintableAssemblySelection {
-  match admit_blower_duct(f: dims.face, card: dims.card, d: dims.wall, b: dims.fan) {
-    BlowerDuctAdmitted { parts: parts, interfaces: joints } => PrintableAssemblyReady {
-      assembly: PrintableAssembly {
+fn blower_selection_of(root: product.printed_chassis.printable_assembly.PrintedAssemblyRoot, dims: product.printed_chassis.duct_card_catalog.DuctCardDims) -> product.printed_chassis.printable_assembly.PrintableAssemblySelection {
+  match product.printed_chassis.gpu_duct.admit_blower_duct(f: dims.face, card: dims.card, d: dims.wall, b: dims.fan) {
+    product.printed_chassis.gpu_duct.BlowerDuctAdmitted { parts: parts, interfaces: joints } => product.printed_chassis.printable_assembly.PrintableAssemblyReady {
+      assembly: product.printed_chassis.printable_assembly.PrintableAssembly {
         root: root,
         parts: parts,
         interfaces: joints,
         required_keepouts: ["POWER-KEEPOUT"],
-        assembly_members: map(filter(parts, p => match p.kind { Clearance => false Printed => true Purchased => true Metal => true }), p => p.id),
-        package: printed_assembly_root_wire(root: root),
-        schema: duct_review_schema as String,
-        readme: blower_readme(),
-        presentation: blower_presentation_members(),
+        assembly_members: map(filter(parts, p => match p.kind { product.printed_chassis.assembly_geometry.Clearance => false product.printed_chassis.assembly_geometry.Printed => true product.printed_chassis.assembly_geometry.Purchased => true product.printed_chassis.assembly_geometry.Metal => true }), p => p.id),
+        package: product.printed_chassis.printable_assembly.printed_assembly_root_wire(root: root),
+        schema: product.printed_chassis.duct_review_schema.duct_review_schema as String,
+        readme: product.printed_chassis.gpu_duct.blower_readme(),
+        presentation: product.printed_chassis.gpu_duct.blower_presentation_members(),
       }
     }
-    BlowerDuctCardInterfaceRefused { refusal: _ } => PrintableAssemblyRefused { reason: "A16 blower duct card interface refused" }
-    BlowerThickerThanCard { socket_thickness: _, face_thickness: _ } => PrintableAssemblyRefused { reason: "A16 blower socket is thicker than the card" }
-    BlowerPassageClosedByKeepout { passage_length: _, keepout_low: _ } => PrintableAssemblyRefused { reason: "A16 blower passage closed by the 8-pin keep-out" }
-    BlowerInsertNotReachable { insert_x: _, insert_y: _, passage_low: _, passage_high: _, tool_radius: _ } => PrintableAssemblyRefused { reason: "A16 blower duct leaves a card insert unreachable through the open socket" }
-    BlowerCardCountUnsupported { card_count: _, intake_gap: _ } => PrintableAssemblyRefused { reason: "A16 blower duct admits one card; stacked intakes are unsolved" }
+    product.printed_chassis.gpu_duct.BlowerDuctCardInterfaceRefused { refusal: _ } => product.printed_chassis.printable_assembly.PrintableAssemblyRefused { reason: "A16 blower duct card interface refused" }
+    product.printed_chassis.gpu_duct.BlowerThickerThanCard { socket_thickness: _, face_thickness: _ } => product.printed_chassis.printable_assembly.PrintableAssemblyRefused { reason: "A16 blower socket is thicker than the card" }
+    product.printed_chassis.gpu_duct.BlowerPassageClosedByKeepout { passage_length: _, keepout_low: _ } => product.printed_chassis.printable_assembly.PrintableAssemblyRefused { reason: "A16 blower passage closed by the 8-pin keep-out" }
+    product.printed_chassis.gpu_duct.BlowerInsertNotReachable { insert_x: _, insert_y: _, passage_low: _, passage_high: _, tool_radius: _ } => product.printed_chassis.printable_assembly.PrintableAssemblyRefused { reason: "A16 blower duct leaves a card insert unreachable through the open socket" }
+    product.printed_chassis.gpu_duct.BlowerCardCountUnsupported { card_count: _, intake_gap: _ } => product.printed_chassis.printable_assembly.PrintableAssemblyRefused { reason: "A16 blower duct admits one card; stacked intakes are unsolved" }
   }
 }
 
-fn duct_selection(root: PrintedAssemblyRoot, card: DuctCard, mount: DuctCardMount, extent: DuctExtent) -> PrintableAssemblySelection {
-  match duct_card_wall_dims(card: card) {
-    Present { value: dims } => duct_selection_of(root: root, dims: dims, mount: mount, extent: extent)
-    Absent => PrintableAssemblyRefused { reason: duct_card_unread_reason(card: card) }
+fn duct_selection(root: product.printed_chassis.printable_assembly.PrintedAssemblyRoot, card: product.printed_chassis.duct_card_catalog.DuctCard, mount: product.printed_chassis.gpu_duct.DuctCardMount, extent: product.printed_chassis.gpu_duct.DuctExtent) -> product.printed_chassis.printable_assembly.PrintableAssemblySelection {
+  match product.printed_chassis.duct_card_catalog.duct_card_wall_dims(card: card) {
+    std.optional.Present { value: dims } => duct_selection_of(root: root, dims: dims, mount: mount, extent: extent)
+    std.optional.Absent => product.printed_chassis.printable_assembly.PrintableAssemblyRefused { reason: product.printed_chassis.duct_card_catalog.duct_card_unread_reason(card: card) }
   }
 }
 
-fn duct_selection_of(root: PrintedAssemblyRoot, dims: DuctCardWallDims, mount: DuctCardMount, extent: DuctExtent) -> PrintableAssemblySelection {
-  match admit_gpu_duct(f: dims.face, card: dims.card, d: dims.wall, mount: mount, extent: extent) {
-    GpuDuctAdmitted { parts: parts, interfaces: joints } => PrintableAssemblyReady {
-      assembly: PrintableAssembly {
+fn duct_selection_of(root: product.printed_chassis.printable_assembly.PrintedAssemblyRoot, dims: product.printed_chassis.duct_card_catalog.DuctCardWallDims, mount: product.printed_chassis.gpu_duct.DuctCardMount, extent: product.printed_chassis.gpu_duct.DuctExtent) -> product.printed_chassis.printable_assembly.PrintableAssemblySelection {
+  match product.printed_chassis.gpu_duct.admit_gpu_duct(f: dims.face, card: dims.card, d: dims.wall, mount: mount, extent: extent) {
+    product.printed_chassis.gpu_duct.GpuDuctAdmitted { parts: parts, interfaces: joints } => product.printed_chassis.printable_assembly.PrintableAssemblyReady {
+      assembly: product.printed_chassis.printable_assembly.PrintableAssembly {
         root: root,
         parts: parts,
         interfaces: joints,
         required_keepouts: ["POWER-KEEPOUT"],
-        assembly_members: map(filter(parts, p => match p.kind { Clearance => false Printed => true Purchased => true Metal => true }), p => p.id),
-        package: printed_assembly_root_wire(root: root),
-        schema: duct_review_schema as String,
-        readme: duct_readme(mount: mount, extent: extent),
-        presentation: duct_presentation_members(),
+        assembly_members: map(filter(parts, p => match p.kind { product.printed_chassis.assembly_geometry.Clearance => false product.printed_chassis.assembly_geometry.Printed => true product.printed_chassis.assembly_geometry.Purchased => true product.printed_chassis.assembly_geometry.Metal => true }), p => p.id),
+        package: product.printed_chassis.printable_assembly.printed_assembly_root_wire(root: root),
+        schema: product.printed_chassis.duct_review_schema.duct_review_schema as String,
+        readme: product.printed_chassis.gpu_duct.duct_readme(mount: mount, extent: extent),
+        presentation: product.printed_chassis.gpu_duct.duct_presentation_members(),
       }
     }
-    GpuDuctInsertReadingsDisagree { implied_face_length: _, face_length: _ } => PrintableAssemblyRefused { reason: "A16 end-cap insert readings do not close on the face length" }
-    GpuDuctFinsAtTheWindowFace { fin_setback: _, fin_margin: _ } => PrintableAssemblyRefused { reason: "A16 fins too close to the window face for a plug lip" }
-    GpuDuctFanMountRefused { mount: _ } => PrintableAssemblyRefused { reason: "A16 duct fan mount refused" }
-    GpuDuctWindowDeeperThanFan { window_depth: _, fan_edge: _ } => PrintableAssemblyRefused { reason: "A16 fin window deeper than the fan frame" }
-    GpuDuctPlugPassageClosed { plug_depth: _, wall: _ } => PrintableAssemblyRefused { reason: "A16 duct plug passage closed" }
+    product.printed_chassis.gpu_duct.GpuDuctInsertReadingsDisagree { implied_face_length: _, face_length: _ } => product.printed_chassis.printable_assembly.PrintableAssemblyRefused { reason: "A16 end-cap insert readings do not close on the face length" }
+    product.printed_chassis.gpu_duct.GpuDuctFinsAtTheWindowFace { fin_setback: _, fin_margin: _ } => product.printed_chassis.printable_assembly.PrintableAssemblyRefused { reason: "A16 fins too close to the window face for a plug lip" }
+    product.printed_chassis.gpu_duct.GpuDuctFanMountRefused { mount: _ } => product.printed_chassis.printable_assembly.PrintableAssemblyRefused { reason: "A16 duct fan mount refused" }
+    product.printed_chassis.gpu_duct.GpuDuctWindowDeeperThanFan { window_depth: _, fan_edge: _ } => product.printed_chassis.printable_assembly.PrintableAssemblyRefused { reason: "A16 fin window deeper than the fan frame" }
+    product.printed_chassis.gpu_duct.GpuDuctPlugPassageClosed { plug_depth: _, wall: _ } => product.printed_chassis.printable_assembly.PrintableAssemblyRefused { reason: "A16 duct plug passage closed" }
   }
 }
 
-fn group_fit_plate_selection(root: PrintedAssemblyRoot, plan: GroupDuctPlan) -> PrintableAssemblySelection {
-  group_admission_selection(root: root, admission: admit_group_fit_plate(p: plan), readme: group_fit_plate_readme(p: plan))
+fn group_fit_plate_selection(root: product.printed_chassis.printable_assembly.PrintedAssemblyRoot, plan: product.printed_chassis.group_duct.GroupDuctPlan) -> product.printed_chassis.printable_assembly.PrintableAssemblySelection {
+  group_admission_selection(root: root, admission: product.printed_chassis.group_duct.admit_group_fit_plate(p: plan), readme: product.printed_chassis.group_duct.group_fit_plate_readme(p: plan))
 }
 
-fn group_ready(root: PrintedAssemblyRoot, parts: List<AssemblyPart>, joints: List<MechanicalInterface>, readme: String) -> PrintableAssemblySelection {
-  PrintableAssemblyReady {
-      assembly: PrintableAssembly {
+fn group_ready(root: product.printed_chassis.printable_assembly.PrintedAssemblyRoot, parts: std.types.List<product.printed_chassis.assembly_geometry.AssemblyPart>, joints: std.types.List<product.printed_chassis.assembly_geometry.MechanicalInterface>, readme: String) -> product.printed_chassis.printable_assembly.PrintableAssemblySelection {
+  product.printed_chassis.printable_assembly.PrintableAssemblyReady {
+      assembly: product.printed_chassis.printable_assembly.PrintableAssembly {
         root: root,
         parts: parts,
         interfaces: joints,
-        required_keepouts: map(filter(parts, p => match p.kind { Clearance => true Printed => false Purchased => false Metal => false }), p => p.id),
-        assembly_members: map(filter(parts, p => match p.kind { Clearance => false Printed => true Purchased => true Metal => true }), p => p.id),
-        package: printed_assembly_root_wire(root: root),
-        schema: duct_review_schema as String,
+        required_keepouts: map(filter(parts, p => match p.kind { product.printed_chassis.assembly_geometry.Clearance => true product.printed_chassis.assembly_geometry.Printed => false product.printed_chassis.assembly_geometry.Purchased => false product.printed_chassis.assembly_geometry.Metal => false }), p => p.id),
+        assembly_members: map(filter(parts, p => match p.kind { product.printed_chassis.assembly_geometry.Clearance => false product.printed_chassis.assembly_geometry.Printed => true product.printed_chassis.assembly_geometry.Purchased => true product.printed_chassis.assembly_geometry.Metal => true }), p => p.id),
+        package: product.printed_chassis.printable_assembly.printed_assembly_root_wire(root: root),
+        schema: product.printed_chassis.duct_review_schema.duct_review_schema as String,
         readme: readme,
         presentation: [],
       }
     }
 }
 
-fn group_admission_selection(root: PrintedAssemblyRoot, admission: GroupFitPlateAdmission, readme: String) -> PrintableAssemblySelection {
+fn group_admission_selection(root: product.printed_chassis.printable_assembly.PrintedAssemblyRoot, admission: product.printed_chassis.group_duct.GroupFitPlateAdmission, readme: String) -> product.printed_chassis.printable_assembly.PrintableAssemblySelection {
   match admission {
-    GroupDuctAdmitted { parts: parts, interfaces: joints } => group_ready(root: root, parts: parts, joints: joints, readme: readme)
-    GroupBlowerUnfit { reason: r } => PrintableAssemblyRefused { reason: r }
-    GroupFitPlateAdmitted { parts: parts, interfaces: joints } => group_ready(root: root, parts: parts, joints: joints, readme: readme)
-    GroupPartitionRefused { causes: cs } => PrintableAssemblyRefused { reason: join(["the plan's partition is refused: ", join(map(cs, c => partition_refusal_text(r: c)), "; ")], "") }
-    GroupPlanUnresolved { reason: r } => PrintableAssemblyRefused { reason: r }
-    GroupMembersNotSideBySide { reason: r } => PrintableAssemblyRefused { reason: join(["group members are not side by side: ", r], "") }
-    GroupMembersMixCardModels { first: a, other: b } => PrintableAssemblyRefused { reason: join(["one plate cannot align ", a as String, " and ", b as String, " faces: mixed card models are unsupported by this realization"], "") }
-    GroupMemberFaceUnfit { instance: i, reason: r } => PrintableAssemblyRefused { reason: join([i as String, ": ", r], "") }
-    GroupMemberConnectorNotClear { instance: i, reason: r } => PrintableAssemblyRefused { reason: join([i as String, ": ", r], "") }
+    product.printed_chassis.group_duct.GroupDuctAdmitted { parts: parts, interfaces: joints } => group_ready(root: root, parts: parts, joints: joints, readme: readme)
+    product.printed_chassis.group_duct.GroupBlowerUnfit { reason: r } => product.printed_chassis.printable_assembly.PrintableAssemblyRefused { reason: r }
+    product.printed_chassis.group_duct.GroupFitPlateAdmitted { parts: parts, interfaces: joints } => group_ready(root: root, parts: parts, joints: joints, readme: readme)
+    product.printed_chassis.group_duct.GroupPartitionRefused { causes: cs } => product.printed_chassis.printable_assembly.PrintableAssemblyRefused { reason: join(["the plan's partition is refused: ", join(map(cs, c => product.printed_chassis.card_installation.partition_refusal_text(r: c)), "; ")], "") }
+    product.printed_chassis.group_duct.GroupPlanUnresolved { reason: r } => product.printed_chassis.printable_assembly.PrintableAssemblyRefused { reason: r }
+    product.printed_chassis.group_duct.GroupMembersNotSideBySide { reason: r } => product.printed_chassis.printable_assembly.PrintableAssemblyRefused { reason: join(["group members are not side by side: ", r], "") }
+    product.printed_chassis.group_duct.GroupMembersMixCardModels { first: a, other: b } => product.printed_chassis.printable_assembly.PrintableAssemblyRefused { reason: join(["one plate cannot align ", a as String, " and ", b as String, " faces: mixed card models are unsupported by this realization"], "") }
+    product.printed_chassis.group_duct.GroupMemberFaceUnfit { instance: i, reason: r } => product.printed_chassis.printable_assembly.PrintableAssemblyRefused { reason: join([i as String, ": ", r], "") }
+    product.printed_chassis.group_duct.GroupMemberConnectorNotClear { instance: i, reason: r } => product.printed_chassis.printable_assembly.PrintableAssemblyRefused { reason: join([i as String, ": ", r], "") }
   }
 }

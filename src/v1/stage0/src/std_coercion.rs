@@ -14,15 +14,9 @@ use self::TextRepresentation::*;
 use self::TypeDeclarationProvenance::*;
 use self::TypeRealizationDecision::*;
 use self::TypeReferenceIdentity::*;
-pub use crate::std_algebra::{
-    concat_roster_signature, count_roster_signature, list_flat_map, list_head, map_roster_signature,
-};
-pub use crate::std_decl_ref::{decl_ref, declaration_ref_eq, DeclarationRef};
-pub use crate::std_host_text::{chars, text_of_chars};
+pub use crate::std_decl_ref::DeclarationRef;
 use crate::std_literal_elaboration::LiteralSourceKind::*;
 pub use crate::std_literal_elaboration::{LiteralHomomorphism, LiteralSourceKind};
-pub use crate::std_optional::Optional;
-pub use crate::std_types::{List, NonEmptyStr};
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -157,7 +151,7 @@ pub struct CastRule {
 pub struct RefinementCastRule {
     pub from_type: String,
     pub to_type: String,
-    pub to_declaration: Rc<DeclarationRef>,
+    pub to_declaration: Rc<crate::std_decl_ref::DeclarationRef>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -218,19 +212,19 @@ pub fn dag_cast_requires_proof(source_type: String, target_type: String) -> bool
 #[serde(tag = "_variant")]
 pub enum ArithmeticCarrierSelection {
     ArithmeticCarrierSelected {
-        carrier: Rc<DeclarationRef>,
+        carrier: Rc<crate::std_decl_ref::DeclarationRef>,
     },
     ArithmeticNoCarrier,
     ArithmeticCarrierAmbiguous {
-        candidates: Rc<Vec<Rc<DeclarationRef>>>,
+        candidates: Rc<Vec<Rc<crate::std_decl_ref::DeclarationRef>>>,
     },
     ArithmeticCarrierUndecided,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct InjectionFields {
-    pub source: Rc<DeclarationRef>,
-    pub target: Rc<DeclarationRef>,
+    pub source: Rc<crate::std_decl_ref::DeclarationRef>,
+    pub target: Rc<crate::std_decl_ref::DeclarationRef>,
     pub safety: Rc<InjectionSafety>,
 }
 
@@ -438,14 +432,14 @@ pub struct InjectionSafety {
 #[serde(tag = "_variant")]
 pub enum ConversionPhase {
     UnfoldPhase {
-        row: Rc<LiteralHomomorphism>,
+        row: Rc<crate::std_literal_elaboration::LiteralHomomorphism>,
     },
     InverseUnfoldPhase {
-        row: Rc<LiteralHomomorphism>,
+        row: Rc<crate::std_literal_elaboration::LiteralHomomorphism>,
     },
     InjectionPhase {
-        source: Rc<DeclarationRef>,
-        target: Rc<DeclarationRef>,
+        source: Rc<crate::std_decl_ref::DeclarationRef>,
+        target: Rc<crate::std_decl_ref::DeclarationRef>,
         safety: Rc<InjectionSafety>,
     },
 }
@@ -454,17 +448,17 @@ pub enum ConversionPhase {
 #[serde(tag = "_variant")]
 pub enum ConversionEndpoint {
     KernelMintedCarrier {
-        minted_name: NonEmptyStr,
+        minted_name: crate::std_types::NonEmptyStr,
     },
     DeclaredCarrier {
-        declaration: Rc<DeclarationRef>,
-        element: Option<Rc<DeclarationRef>>,
+        declaration: Rc<crate::std_decl_ref::DeclarationRef>,
+        element: Option<Rc<crate::std_decl_ref::DeclarationRef>>,
     },
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ConversionPlan {
-    pub route: Rc<DeclarationRef>,
+    pub route: Rc<crate::std_decl_ref::DeclarationRef>,
     pub phase: Rc<ConversionPhase>,
 }
 
@@ -555,10 +549,10 @@ pub enum ConversionPlanJudgment {
         plan: Rc<ConversionPlan>,
     },
     ConversionPlanAbsent {
-        route: Rc<DeclarationRef>,
+        route: Rc<crate::std_decl_ref::DeclarationRef>,
     },
     ConversionPlanAmbiguous {
-        route: Rc<DeclarationRef>,
+        route: Rc<crate::std_decl_ref::DeclarationRef>,
         row_count: i64,
     },
     ConversionPlanEndpointMismatch {
@@ -765,7 +759,7 @@ pub enum CrossingPlanSelection {
     },
     CrossingPlanNone,
     CrossingPlanSeveral {
-        routes: Rc<Vec<Rc<DeclarationRef>>>,
+        routes: Rc<Vec<Rc<crate::std_decl_ref::DeclarationRef>>>,
     },
 }
 

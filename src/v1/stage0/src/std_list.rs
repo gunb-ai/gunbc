@@ -3,8 +3,6 @@
 
 use self::FirstDuplicateScan::*;
 use self::SoleMatch::*;
-pub use crate::std_algebra::{concat_roster_signature, list_reverse, map_lookup};
-pub use crate::std_types::{Bool, List, Map};
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -145,30 +143,11 @@ pub fn first_duplicate_by_key<T: Clone>(
     }
 }
 
-#[derive(Clone, serde::Serialize, serde::Deserialize)]
-#[serde(bound(
-    serialize = "T: Clone + serde::Serialize",
-    deserialize = "T: Clone + serde::Deserialize<'de>"
-))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct KeyedScan<T: Clone> {
     pub seen: Rc<HashMap<String, i64>>,
     pub kept_reversed: Rc<Vec<T>>,
     pub _phantom: std::marker::PhantomData<T>,
-}
-
-impl<T: Clone + std::fmt::Debug> std::fmt::Debug for KeyedScan<T> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("KeyedScan")
-            .field("seen", &self.seen)
-            .field("kept_reversed", &self.kept_reversed)
-            .finish()
-    }
-}
-
-impl<T: Clone + PartialEq> PartialEq for KeyedScan<T> {
-    fn eq(&self, other: &Self) -> bool {
-        self.seen == other.seen && self.kept_reversed == other.kept_reversed
-    }
 }
 
 pub fn distinct_by_key<T: Clone>(xs: Rc<Vec<T>>, key: impl Fn(T) -> String + Clone) -> Rc<Vec<T>> {
@@ -195,34 +174,12 @@ pub fn distinct_by_key<T: Clone>(xs: Rc<Vec<T>>, key: impl Fn(T) -> String + Clo
     }
 }
 
-#[derive(Clone, serde::Serialize, serde::Deserialize)]
-#[serde(bound(
-    serialize = "T: Clone + serde::Serialize",
-    deserialize = "T: Clone + serde::Deserialize<'de>"
-))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct DuplicatedScan<T: Clone> {
     pub firsts: Rc<HashMap<String, T>>,
     pub reported: Rc<HashMap<String, bool>>,
     pub kept_reversed: Rc<Vec<T>>,
     pub _phantom: std::marker::PhantomData<T>,
-}
-
-impl<T: Clone + std::fmt::Debug> std::fmt::Debug for DuplicatedScan<T> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("DuplicatedScan")
-            .field("firsts", &self.firsts)
-            .field("reported", &self.reported)
-            .field("kept_reversed", &self.kept_reversed)
-            .finish()
-    }
-}
-
-impl<T: Clone + PartialEq> PartialEq for DuplicatedScan<T> {
-    fn eq(&self, other: &Self) -> bool {
-        self.firsts == other.firsts
-            && self.reported == other.reported
-            && self.kept_reversed == other.kept_reversed
-    }
 }
 
 pub fn duplicated_by_key<T: Clone>(

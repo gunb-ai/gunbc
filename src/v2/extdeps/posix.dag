@@ -1,23 +1,16 @@
 module v2.extdeps.posix
 
-import v2.extdeps.file_system { AbsolutePath, Filesystem, PosixByteString }
-import std.algebra { FreeMonoid }
-import v2.std.diagnostic { Accepted, Locus, Outcome, Rejected }
-import v2.std.integer { Int }
-import v2.std.machine { Byte }
-import v2.std.node { Symbol }
-import v2.std.refinement { Refined, Validation, refine }
 
 type ProcessId {
-  refined: Refined<Int>
+  refined: v2.std.refinement.Refined<Int>
 }
 
 type ExitCode {
-  refined: Refined<Int>
+  refined: v2.std.refinement.Refined<Int>
 }
 
 type SignalNum {
-  refined: Refined<Int>
+  refined: v2.std.refinement.Refined<Int>
 }
 fn process_id_admits(value: Int) -> Bool {
   value > 0
@@ -32,59 +25,59 @@ fn signal_num_admits(value: Int) -> Bool {
   value > 0
 }
 
-data process_id_validation: Validation<Int> = Validation {
+data process_id_validation: v2.std.refinement.Validation<Int> = v2.std.refinement.Validation {
   reason: ^process_id_out_of_range,
   admits: process_id_admits
 }
 
-data exit_code_validation: Validation<Int> = Validation {
+data exit_code_validation: v2.std.refinement.Validation<Int> = v2.std.refinement.Validation {
   reason: ^exit_code_out_of_range,
   admits: exit_code_admits
 }
 
-data signal_num_validation: Validation<Int> = Validation {
+data signal_num_validation: v2.std.refinement.Validation<Int> = v2.std.refinement.Validation {
   reason: ^signal_num_out_of_range,
   admits: signal_num_admits
 }
 
-fn make_process_id(value: Int, at: Locus) -> Outcome<ProcessId> {
-  match refine(base: value, by: process_id_validation, at: at) {
-    Accepted { value: refined, diagnostics } =>
-      Accepted { value: ProcessId { refined: refined }, diagnostics: diagnostics }
-    Rejected { diagnostics } => Rejected { diagnostics: diagnostics }
+fn make_process_id(value: Int, at: v2.std.diagnostic.Locus) -> v2.std.diagnostic.Outcome<ProcessId> {
+  match v2.std.refinement.refine(base: value, by: process_id_validation, at: at) {
+    v2.std.diagnostic.Accepted { value: refined, diagnostics } =>
+      v2.std.diagnostic.Accepted { value: ProcessId { refined: refined }, diagnostics: diagnostics }
+    v2.std.diagnostic.Rejected { diagnostics } => v2.std.diagnostic.Rejected { diagnostics: diagnostics }
   }
 }
 
-fn make_exit_code(value: Int, at: Locus) -> Outcome<ExitCode> {
-  match refine(base: value, by: exit_code_validation, at: at) {
-    Accepted { value: refined, diagnostics } =>
-      Accepted { value: ExitCode { refined: refined }, diagnostics: diagnostics }
-    Rejected { diagnostics } => Rejected { diagnostics: diagnostics }
+fn make_exit_code(value: Int, at: v2.std.diagnostic.Locus) -> v2.std.diagnostic.Outcome<ExitCode> {
+  match v2.std.refinement.refine(base: value, by: exit_code_validation, at: at) {
+    v2.std.diagnostic.Accepted { value: refined, diagnostics } =>
+      v2.std.diagnostic.Accepted { value: ExitCode { refined: refined }, diagnostics: diagnostics }
+    v2.std.diagnostic.Rejected { diagnostics } => v2.std.diagnostic.Rejected { diagnostics: diagnostics }
   }
 }
 
-fn make_signal_num(value: Int, at: Locus) -> Outcome<SignalNum> {
-  match refine(base: value, by: signal_num_validation, at: at) {
-    Accepted { value: refined, diagnostics } =>
-      Accepted { value: SignalNum { refined: refined }, diagnostics: diagnostics }
-    Rejected { diagnostics } => Rejected { diagnostics: diagnostics }
+fn make_signal_num(value: Int, at: v2.std.diagnostic.Locus) -> v2.std.diagnostic.Outcome<SignalNum> {
+  match v2.std.refinement.refine(base: value, by: signal_num_validation, at: at) {
+    v2.std.diagnostic.Accepted { value: refined, diagnostics } =>
+      v2.std.diagnostic.Accepted { value: SignalNum { refined: refined }, diagnostics: diagnostics }
+    v2.std.diagnostic.Rejected { diagnostics } => v2.std.diagnostic.Rejected { diagnostics: diagnostics }
   }
 }
 
 type PosixArgument {
-  bytes: PosixByteString
+  bytes: v2.extdeps.file_system.PosixByteString
 }
 
 type PosixEnvironmentName {
-  bytes: PosixByteString
+  bytes: v2.extdeps.file_system.PosixByteString
 }
 
 type PosixEnvironmentValue {
-  bytes: PosixByteString
+  bytes: v2.extdeps.file_system.PosixByteString
 }
 
 type Command {
-  program: AbsolutePath
+  program: v2.extdeps.file_system.AbsolutePath
   argv0: PosixArgument
   args: List<PosixArgument>
   env: Map<PosixEnvironmentName, PosixEnvironmentValue>
@@ -128,10 +121,10 @@ type ProcessTable
 
 type ProcessResources {
   table: ProcessTable
-  filesystem: Filesystem
+  filesystem: v2.extdeps.file_system.Filesystem
 }
 
-type CapturedByteStream = FreeMonoid<Byte>
+type CapturedByteStream = std.algebra.FreeMonoid<std.bit.Byte>
 
 type CapturedOutputPipes {
   stdout: CapturedByteStream
@@ -148,7 +141,7 @@ type SpawnedProcess {
   process: RunningProcess
 }
 
-type SpawnProcessResult = Outcome<SpawnedProcess>
+type SpawnProcessResult = v2.std.diagnostic.Outcome<SpawnedProcess>
 
 type WaitProcessRequest {
   resources: ProcessResources
@@ -160,7 +153,7 @@ type WaitedProcess {
   process: WaitedTerminatedProcess
 }
 
-type WaitProcessResult = Outcome<WaitedProcess>
+type WaitProcessResult = v2.std.diagnostic.Outcome<WaitedProcess>
 
 type CapturedProcessOutput {
   output: CapturedOutputPipes
@@ -172,7 +165,7 @@ type CaptureProcessRequest {
   source: CaptureSource
 }
 
-type CaptureProcessResult = Outcome<CapturedProcessOutput>
+type CaptureProcessResult = v2.std.diagnostic.Outcome<CapturedProcessOutput>
 
 type ProcessOperations {
   spawn: fn(SpawnProcessRequest) -> SpawnProcessResult

@@ -1,96 +1,66 @@
 module gunbc.auth.session_store
 
-import gunbc.auth.auth_store_key { AuthStoreKey, auth_store_key_of }
-import std.types { String, NonEmptyStr, Bool, Int, List, FilePath, Timestamp, Email }
-import extdeps.languages.json.emit {
-  serialize_json, json_object, json_kv, json_string, JsonValue, JsonKeyValue,
-}
-import extdeps.languages.json.parse {
-  parse_json_document, json_field_string, json_document_gap_text,
-  JsonDocumentUnreadable, FieldAbsent, FieldRead, FieldMalformed,
-}
-import extdeps.uri { Uri, Http, Https, uri_wire }
-import gunbc.auth.session {
-  AuthenticatedSession, SessionAuthMethod, AuthMethodGoogleOidc,
-  SessionClient, SessionClientTrackerWeb, SessionClientApprovalsWeb, session_client_label,
-  CsrfToken, session_not_expired, SessionProfile,
-  SessionCookieStanding, SessionCookieValid, SessionCookieExpired, SessionCookieUnknown,
-  SessionCookieUnread, SessionCookieMalformed,
-  }
-import gunbc.principal_projection {
-  PrincipalRef, principal_ref_label, principal_ref_parse_label, principal_ref_eq,
-}
-import gunbc.auth.session_store_root {
-  SessionStore, session_store_file_suffix,
-  SessionRecordRead, SessionRecordAbsent, SessionRecordUnreadable,
-  SessionRecordListed, SessionRecordNotListed, SessionRecordPresenceUnreadable,
-  SessionRecordWritten, SessionRecordWriteRefused, SessionRecordDelete, SessionRecordDeleted, SessionRecordDeleteRefused,
-  SessionStoreEntriesListed, SessionStoreEntriesRefused, SessionListedEntryRead, SessionListedEntryUnreadable,
-  session_store_list, session_store_read_record, session_store_record_presence, session_store_write_record,
-  session_store_delete_record, session_store_read_listed,
-}
-import std.algebra { concat_roster_signature, collection_join_shape, list_push }
 
 data session_file_schema: String = "gunbc-auth-session/v1"
 
-fn authenticated_session_json(session: AuthenticatedSession) -> String {
-  serialize_json(v: json_object(members: concat(concat([
-    json_kv(key: "schema", value: json_string(s: session_file_schema)),
-    json_kv(key: "session_id", value: json_string(s: session.session_id as String)),
-    json_kv(key: "principal", value: json_string(s: principal_ref_label(p: session.principal))),
-    json_kv(key: "authenticated_at", value: json_string(s: session.authenticated_at)),
-    json_kv(key: "expires_at", value: json_string(s: session.expires_at)),
-    json_kv(key: "auth_method", value: json_string(s: session_auth_method_label(method: session.auth_method))),
-    json_kv(key: "client", value: json_string(s: session_client_label(client: session.client) as String)),
-    json_kv(key: "csrf", value: json_string(s: session.csrf.token as String)),
+fn authenticated_session_json(session: gunbc.auth.session.AuthenticatedSession) -> String {
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: concat(concat([
+    extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: session_file_schema)),
+    extdeps.languages.json.emit.json_kv(key: "session_id", value: extdeps.languages.json.emit.json_string(s: session.session_id as String)),
+    extdeps.languages.json.emit.json_kv(key: "principal", value: extdeps.languages.json.emit.json_string(s: gunbc.principal_projection.principal_ref_label(p: session.principal))),
+    extdeps.languages.json.emit.json_kv(key: "authenticated_at", value: extdeps.languages.json.emit.json_string(s: session.authenticated_at)),
+    extdeps.languages.json.emit.json_kv(key: "expires_at", value: extdeps.languages.json.emit.json_string(s: session.expires_at)),
+    extdeps.languages.json.emit.json_kv(key: "auth_method", value: extdeps.languages.json.emit.json_string(s: session_auth_method_label(method: session.auth_method))),
+    extdeps.languages.json.emit.json_kv(key: "client", value: extdeps.languages.json.emit.json_string(s: gunbc.auth.session.session_client_label(client: session.client) as String)),
+    extdeps.languages.json.emit.json_kv(key: "csrf", value: extdeps.languages.json.emit.json_string(s: session.csrf.token as String)),
   ], session_profile_picture_members(picture: session.profile.picture)), concat(session_profile_name_members(name: session.profile.name), session_profile_email_members(email: session.profile.email)))))
 }
 
-fn session_profile_picture_members(picture: Uri?) -> List<JsonKeyValue> {
+fn session_profile_picture_members(picture: extdeps.uri.Uri?) -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
   match picture {
-    Present { value: u } => [ json_kv(key: "picture", value: json_string(s: uri_wire(uri: u) as String)) ]
+    Present { value: u } => [ extdeps.languages.json.emit.json_kv(key: "picture", value: extdeps.languages.json.emit.json_string(s: extdeps.uri.uri_wire(uri: u) as String)) ]
     Absent => []
   }
 }
 
-fn session_profile_name_members(name: String?) -> List<JsonKeyValue> {
+fn session_profile_name_members(name: String?) -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
   match name {
-    Present { value: n } => [ json_kv(key: "name", value: json_string(s: n)) ]
+    Present { value: n } => [ extdeps.languages.json.emit.json_kv(key: "name", value: extdeps.languages.json.emit.json_string(s: n)) ]
     Absent => []
   }
 }
 
-fn session_profile_email_members(email: Email?) -> List<JsonKeyValue> {
+fn session_profile_email_members(email: std.types.Email?) -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
   match email {
-    Present { value: e } => [ json_kv(key: "email", value: json_string(s: e as String)) ]
+    Present { value: e } => [ extdeps.languages.json.emit.json_kv(key: "email", value: extdeps.languages.json.emit.json_string(s: e as String)) ]
     Absent => []
   }
 }
 
-fn session_auth_method_label(method: SessionAuthMethod) -> String {
+fn session_auth_method_label(method: gunbc.auth.session.SessionAuthMethod) -> String {
   match method {
-    AuthMethodGoogleOidc => "google-oidc"
+    gunbc.auth.session.AuthMethodGoogleOidc => "google-oidc"
   }
 }
 
 type SessionFileDecode
-  = SessionFileDecoded { session: AuthenticatedSession }
+  = SessionFileDecoded { session: gunbc.auth.session.AuthenticatedSession }
   | SessionFileMalformed { detail: String }
 
 fn authenticated_session_of_json(text: String) -> SessionFileDecode {
-  match parse_json_document(s: text) {
-    JsonDocumentUnreadable { gap: g } =>
-      SessionFileMalformed { detail: concat("the session file is not one JSON document: ", json_document_gap_text(gap: g)) }
+  match extdeps.languages.json.parse.parse_json_document(s: text) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: g } =>
+      SessionFileMalformed { detail: concat("the session file is not one JSON document: ", extdeps.languages.json.parse.json_document_gap_text(gap: g)) }
     JsonDocumentParsed { value: doc } =>
       session_file_decode_members(doc: doc)
   }
 }
 
-fn session_required_string(doc: JsonValue, key: String) -> SessionFileField {
-  match json_field_string(obj: doc, key: key) {
-    FieldAbsent => SessionFileFieldMalformed { detail: join(["member ", key, " is absent"], "") }
-    FieldMalformed { cause: c } => SessionFileFieldMalformed { detail: join(["member ", key, " refused: ", c], "") }
-    FieldRead { value: v } => SessionFileFieldRead { value: v }
+fn session_required_string(doc: extdeps.languages.json.emit.JsonValue, key: String) -> SessionFileField {
+  match extdeps.languages.json.parse.json_field_string(obj: doc, key: key) {
+    extdeps.languages.json.parse.FieldAbsent => SessionFileFieldMalformed { detail: join(["member ", key, " is absent"], "") }
+    extdeps.languages.json.parse.FieldMalformed { cause: c } => SessionFileFieldMalformed { detail: join(["member ", key, " refused: ", c], "") }
+    extdeps.languages.json.parse.FieldRead { value: v } => SessionFileFieldRead { value: v }
   }
 }
 
@@ -98,7 +68,7 @@ type SessionFileField
   = SessionFileFieldRead { value: String }
   | SessionFileFieldMalformed { detail: String }
 
-fn session_file_decode_members(doc: JsonValue) -> SessionFileDecode {
+fn session_file_decode_members(doc: extdeps.languages.json.emit.JsonValue) -> SessionFileDecode {
   let schema_read = session_required_string(doc: doc, key: "schema")
   match schema_read {
     SessionFileFieldMalformed { detail: d } => SessionFileMalformed { detail: d }
@@ -113,7 +83,7 @@ fn session_file_decode_members(doc: JsonValue) -> SessionFileDecode {
   }
 }
 
-fn session_file_decode_body(doc: JsonValue) -> SessionFileDecode {
+fn session_file_decode_body(doc: extdeps.languages.json.emit.JsonValue) -> SessionFileDecode {
   let session_id = session_required_string(doc: doc, key: "session_id")
   let principal = session_required_string(doc: doc, key: "principal")
   let authenticated_at = session_required_string(doc: doc, key: "authenticated_at")
@@ -165,21 +135,21 @@ fn session_file_decode_body(doc: JsonValue) -> SessionFileDecode {
 }
 
 type SessionFilePicture
-  = SessionFilePictureRead { picture: Uri? }
+  = SessionFilePictureRead { picture: extdeps.uri.Uri? }
   | SessionFilePictureMalformed { detail: String }
 
-fn session_file_picture_of(doc: JsonValue) -> SessionFilePicture {
-  match json_field_string(obj: doc, key: "picture") {
-    FieldAbsent => SessionFilePictureRead { picture: none }
-    FieldMalformed { cause: c } => SessionFilePictureMalformed { detail: join(["member picture refused: ", c], "") }
-    FieldRead { value: raw } =>
+fn session_file_picture_of(doc: extdeps.languages.json.emit.JsonValue) -> SessionFilePicture {
+  match extdeps.languages.json.parse.json_field_string(obj: doc, key: "picture") {
+    extdeps.languages.json.parse.FieldAbsent => SessionFilePictureRead { picture: none }
+    extdeps.languages.json.parse.FieldMalformed { cause: c } => SessionFilePictureMalformed { detail: join(["member picture refused: ", c], "") }
+    extdeps.languages.json.parse.FieldRead { value: raw } =>
       if starts_with(s: raw, prefix: "https://") {
         SessionFilePictureRead {
-          picture: Present { value: Uri { scheme: Https, locator: substring(s: raw, start: 8, end: string_length(s: raw)) as NonEmptyStr } },
+          picture: Present { value: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: substring(s: raw, start: 8, end: string_length(s: raw)) as std.types.NonEmptyStr } },
         }
       } else if starts_with(s: raw, prefix: "http://") {
         SessionFilePictureRead {
-          picture: Present { value: Uri { scheme: Http, locator: substring(s: raw, start: 7, end: string_length(s: raw)) as NonEmptyStr } },
+          picture: Present { value: extdeps.uri.Uri { scheme: extdeps.uri.Http, locator: substring(s: raw, start: 7, end: string_length(s: raw)) as std.types.NonEmptyStr } },
         }
       } else {
         SessionFilePictureMalformed { detail: "member picture is present but is not an http/https Uri spelling" }
@@ -191,11 +161,11 @@ type SessionFileName
   = SessionFileNameRead { name: String? }
   | SessionFileNameMalformed { detail: String }
 
-fn session_file_name_of(doc: JsonValue) -> SessionFileName {
-  match json_field_string(obj: doc, key: "name") {
-    FieldAbsent => SessionFileNameRead { name: none }
-    FieldMalformed { cause: c } => SessionFileNameMalformed { detail: join(["member name refused: ", c], "") }
-    FieldRead { value: raw } =>
+fn session_file_name_of(doc: extdeps.languages.json.emit.JsonValue) -> SessionFileName {
+  match extdeps.languages.json.parse.json_field_string(obj: doc, key: "name") {
+    extdeps.languages.json.parse.FieldAbsent => SessionFileNameRead { name: none }
+    extdeps.languages.json.parse.FieldMalformed { cause: c } => SessionFileNameMalformed { detail: join(["member name refused: ", c], "") }
+    extdeps.languages.json.parse.FieldRead { value: raw } =>
       if raw == "" {
         SessionFileNameMalformed { detail: "member name is present but empty" }
       } else {
@@ -205,24 +175,24 @@ fn session_file_name_of(doc: JsonValue) -> SessionFileName {
 }
 
 type SessionFileEmail
-  = SessionFileEmailRead { email: Email? }
+  = SessionFileEmailRead { email: std.types.Email? }
   | SessionFileEmailMalformed { detail: String }
 
-fn session_file_email_of(doc: JsonValue) -> SessionFileEmail {
-  match json_field_string(obj: doc, key: "email") {
-    FieldAbsent => SessionFileEmailRead { email: none }
-    FieldMalformed { cause: c } => SessionFileEmailMalformed { detail: join(["member email refused: ", c], "") }
-    FieldRead { value: raw } =>
+fn session_file_email_of(doc: extdeps.languages.json.emit.JsonValue) -> SessionFileEmail {
+  match extdeps.languages.json.parse.json_field_string(obj: doc, key: "email") {
+    extdeps.languages.json.parse.FieldAbsent => SessionFileEmailRead { email: none }
+    extdeps.languages.json.parse.FieldMalformed { cause: c } => SessionFileEmailMalformed { detail: join(["member email refused: ", c], "") }
+    extdeps.languages.json.parse.FieldRead { value: raw } =>
       if raw == "" {
         SessionFileEmailMalformed { detail: "member email is present but empty" }
       } else {
-        SessionFileEmailRead { email: Present { value: raw as Email } }
+        SessionFileEmailRead { email: Present { value: raw as std.types.Email } }
       }
   }
 }
 
 fn session_file_decode_finish(
-  doc: JsonValue,
+  doc: extdeps.languages.json.emit.JsonValue,
   session_id: String,
   principal_label: String,
   authenticated_at: String,
@@ -239,7 +209,7 @@ fn session_file_decode_finish(
       match session_file_email_of(doc: doc) {
         SessionFileEmailMalformed { detail: d } => SessionFileMalformed { detail: d }
         SessionFileEmailRead { email: em } =>
-      match principal_ref_parse_label(s: principal_label) {
+      match gunbc.principal_projection.principal_ref_parse_label(s: principal_label) {
         Absent =>
           SessionFileMalformed {
             detail: join(["member principal \"", principal_label, "\" is not the principal label spelling"], ""),
@@ -261,15 +231,15 @@ fn session_file_decode_finish(
                 }
               Present { value: client } =>
                 SessionFileDecoded {
-                  session: AuthenticatedSession {
-                    session_id: session_id as NonEmptyStr,
+                  session: gunbc.auth.session.AuthenticatedSession {
+                    session_id: session_id as std.types.NonEmptyStr,
                     principal: p,
                     authenticated_at: authenticated_at,
                     expires_at: expires_at,
-                    auth_method: AuthMethodGoogleOidc,
+                    auth_method: gunbc.auth.session.AuthMethodGoogleOidc,
                     client: client,
-                    csrf: CsrfToken { token: csrf_value as NonEmptyStr },
-                    profile: SessionProfile { picture: pic, name: nm, email: em },
+                    csrf: gunbc.auth.session.CsrfToken { token: csrf_value as std.types.NonEmptyStr },
+                    profile: gunbc.auth.session.SessionProfile { picture: pic, name: nm, email: em },
                   }
                 }
             }
@@ -280,93 +250,93 @@ fn session_file_decode_finish(
   }
 }
 
-fn session_client_of_label(label: String) -> SessionClient? {
-  if label == (session_client_label(client: SessionClientTrackerWeb) as String) {
-    Present { value: SessionClientTrackerWeb }
-  } else if label == (session_client_label(client: SessionClientApprovalsWeb) as String) {
-    Present { value: SessionClientApprovalsWeb }
+fn session_client_of_label(label: String) -> gunbc.auth.session.SessionClient? {
+  if label == (gunbc.auth.session.session_client_label(client: gunbc.auth.session.SessionClientTrackerWeb) as String) {
+    Present { value: gunbc.auth.session.SessionClientTrackerWeb }
+  } else if label == (gunbc.auth.session.session_client_label(client: gunbc.auth.session.SessionClientApprovalsWeb) as String) {
+    Present { value: gunbc.auth.session.SessionClientApprovalsWeb }
   } else {
     none
   }
 }
 
 type SessionStoreSave
-  = SessionStoreSaved { session_id: NonEmptyStr }
+  = SessionStoreSaved { session_id: std.types.NonEmptyStr }
   | SessionStoreSaveRefused { step: String, reason: String }
 
-fn session_store_save(store: SessionStore, session: AuthenticatedSession) -> SessionStoreSave {
-  match auth_store_key_of(raw: session.session_id as String) {
+fn session_store_save(store: gunbc.auth.session_store_root.SessionStore, session: gunbc.auth.session.AuthenticatedSession) -> SessionStoreSave {
+  match gunbc.auth.auth_store_key.auth_store_key_of(raw: session.session_id as String) {
     Absent => SessionStoreSaveRefused { step: "key", reason: "the session id is not a store key ([A-Za-z0-9_-], at most 128)" }
     Present { value: key } => session_store_save_keyed(store: store, key: key, session: session)
   }
 }
 
-fn session_store_save_keyed(store: SessionStore, key: AuthStoreKey, session: AuthenticatedSession) -> SessionStoreSave {
-  match session_store_write_record(store: store, key: key, content: authenticated_session_json(session: session)) {
-    SessionRecordWritten => SessionStoreSaved { session_id: session.session_id }
-    SessionRecordWriteRefused { error: e } => SessionStoreSaveRefused { step: "write", reason: e }
+fn session_store_save_keyed(store: gunbc.auth.session_store_root.SessionStore, key: gunbc.auth.auth_store_key.AuthStoreKey, session: gunbc.auth.session.AuthenticatedSession) -> SessionStoreSave {
+  match gunbc.auth.session_store_root.session_store_write_record(store: store, key: key, content: authenticated_session_json(session: session)) {
+    gunbc.auth.session_store_root.SessionRecordWritten => SessionStoreSaved { session_id: session.session_id }
+    gunbc.auth.session_store_root.SessionRecordWriteRefused { error: e } => SessionStoreSaveRefused { step: "write", reason: e }
   }
 }
 
 type SessionStoreLookup
-  = SessionStoreFound { session: AuthenticatedSession }
-  | SessionStoreUnknown { session_id: NonEmptyStr }
-  | SessionStoreUnread { session_id: NonEmptyStr, detail: String }
-  | SessionStoreEntryMalformed { session_id: NonEmptyStr, detail: String }
+  = SessionStoreFound { session: gunbc.auth.session.AuthenticatedSession }
+  | SessionStoreUnknown { session_id: std.types.NonEmptyStr }
+  | SessionStoreUnread { session_id: std.types.NonEmptyStr, detail: String }
+  | SessionStoreEntryMalformed { session_id: std.types.NonEmptyStr, detail: String }
 
-fn session_store_lookup(store: SessionStore, session_id: NonEmptyStr) -> SessionStoreLookup {
-  match auth_store_key_of(raw: session_id as String) {
+fn session_store_lookup(store: gunbc.auth.session_store_root.SessionStore, session_id: std.types.NonEmptyStr) -> SessionStoreLookup {
+  match gunbc.auth.auth_store_key.auth_store_key_of(raw: session_id as String) {
     Absent => SessionStoreUnknown { session_id: session_id }
     Present { value: key } => session_store_lookup_keyed(store: store, key: key)
   }
 }
 
-fn session_store_lookup_keyed(store: SessionStore, key: AuthStoreKey) -> SessionStoreLookup {
+fn session_store_lookup_keyed(store: gunbc.auth.session_store_root.SessionStore, key: gunbc.auth.auth_store_key.AuthStoreKey) -> SessionStoreLookup {
   let session_id = key.value
-  match session_store_read_record(store: store, key: key) {
-    SessionRecordAbsent { name: n } =>
-      SessionStoreUnknown { session_id: n as NonEmptyStr }
-    SessionRecordRead { content: c } =>
+  match gunbc.auth.session_store_root.session_store_read_record(store: store, key: key) {
+    gunbc.auth.session_store_root.SessionRecordAbsent { name: n } =>
+      SessionStoreUnknown { session_id: n as std.types.NonEmptyStr }
+    gunbc.auth.session_store_root.SessionRecordRead { content: c } =>
       match authenticated_session_of_json(text: c) {
         SessionFileDecoded { session: s } => SessionStoreFound { session: s }
         SessionFileMalformed { detail: d } => SessionStoreEntryMalformed { session_id: session_id, detail: d }
       }
-    SessionRecordUnreadable { detail: c } =>
+    gunbc.auth.session_store_root.SessionRecordUnreadable { detail: c } =>
       SessionStoreUnread { session_id: session_id, detail: c }
   }
 }
 
 type SessionStoreDelete
-  = SessionStoreDeleted { session_id: NonEmptyStr }
-  | SessionStoreNothingToDelete { session_id: NonEmptyStr }
-  | SessionStoreDeleteRefused { session_id: NonEmptyStr, detail: String }
+  = SessionStoreDeleted { session_id: std.types.NonEmptyStr }
+  | SessionStoreNothingToDelete { session_id: std.types.NonEmptyStr }
+  | SessionStoreDeleteRefused { session_id: std.types.NonEmptyStr, detail: String }
 
-fn session_store_delete(store: SessionStore, session_id: NonEmptyStr) -> SessionStoreDelete {
-  match auth_store_key_of(raw: session_id as String) {
+fn session_store_delete(store: gunbc.auth.session_store_root.SessionStore, session_id: std.types.NonEmptyStr) -> SessionStoreDelete {
+  match gunbc.auth.auth_store_key.auth_store_key_of(raw: session_id as String) {
     Absent => SessionStoreDeleteRefused { session_id: session_id, detail: "the session id is not a store key; nothing outside the store is touched" }
     Present { value: key } => session_store_delete_keyed(store: store, key: key)
   }
 }
 
-fn session_store_delete_refusal(deleted: SessionRecordDelete) -> String? {
+fn session_store_delete_refusal(deleted: gunbc.auth.session_store_root.SessionRecordDelete) -> String? {
   match deleted {
-    SessionRecordDeleted => none
-    SessionRecordDeleteRefused { detail: d } => Present { value: d }
+    gunbc.auth.session_store_root.SessionRecordDeleted => none
+    gunbc.auth.session_store_root.SessionRecordDeleteRefused { detail: d } => Present { value: d }
   }
 }
 
-fn session_store_delete_keyed(store: SessionStore, key: AuthStoreKey) -> SessionStoreDelete {
+fn session_store_delete_keyed(store: gunbc.auth.session_store_root.SessionStore, key: gunbc.auth.auth_store_key.AuthStoreKey) -> SessionStoreDelete {
   let session_id = key.value
-  match session_store_record_presence(store: store, key: key) {
-    SessionRecordNotListed { name: n } =>
-      SessionStoreNothingToDelete { session_id: n as NonEmptyStr }
-    SessionRecordListed => {
-      match session_store_delete_refusal(deleted: session_store_delete_record(store: store, key: key)) {
+  match gunbc.auth.session_store_root.session_store_record_presence(store: store, key: key) {
+    gunbc.auth.session_store_root.SessionRecordNotListed { name: n } =>
+      SessionStoreNothingToDelete { session_id: n as std.types.NonEmptyStr }
+    gunbc.auth.session_store_root.SessionRecordListed => {
+      match session_store_delete_refusal(deleted: gunbc.auth.session_store_root.session_store_delete_record(store: store, key: key)) {
         Absent => SessionStoreDeleted { session_id: session_id }
         Present { value: e } => SessionStoreDeleteRefused { session_id: session_id, detail: e }
       }
     }
-    SessionRecordPresenceUnreadable { detail: c } =>
+    gunbc.auth.session_store_root.SessionRecordPresenceUnreadable { detail: c } =>
       SessionStoreDeleteRefused { session_id: session_id, detail: c }
   }
 }
@@ -376,23 +346,23 @@ type SessionStorePurge
   | SessionStorePurgeRefused { step: String, reason: String }
 
 fn session_store_purge_principal(
-  store: SessionStore,
-  principal: PrincipalRef,
-  except_session_id: NonEmptyStr,
+  store: gunbc.auth.session_store_root.SessionStore,
+  principal: gunbc.principal_projection.PrincipalRef,
+  except_session_id: std.types.NonEmptyStr,
 ) -> SessionStorePurge {
-  match session_store_list(store: store) {
-    SessionStoreEntriesListed { entries: es } =>
+  match gunbc.auth.session_store_root.session_store_list(store: store) {
+    gunbc.auth.session_store_root.SessionStoreEntriesListed { entries: es } =>
       session_store_purge_listed(store: store, principal: principal, except_session_id: except_session_id, entries: es)
-    SessionStoreEntriesRefused { step: st, reason: r } =>
+    gunbc.auth.session_store_root.SessionStoreEntriesRefused { step: st, reason: r } =>
       SessionStorePurgeRefused { step: st, reason: r }
   }
 }
 
 fn session_store_purge_listed(
-  store: SessionStore,
-  principal: PrincipalRef,
-  except_session_id: NonEmptyStr,
-  entries: List<String>,
+  store: gunbc.auth.session_store_root.SessionStore,
+  principal: gunbc.principal_projection.PrincipalRef,
+  except_session_id: std.types.NonEmptyStr,
+  entries: std.types.List<String>,
 ) -> SessionStorePurge {
   match session_store_purge_targets(store: store, principal: principal, except_session_id: except_session_id, entries: entries, refused: none, targets: []) {
     SessionStorePurgePlanRefused { step: s, reason: r } => SessionStorePurgeRefused { step: s, reason: r }
@@ -401,16 +371,16 @@ fn session_store_purge_listed(
 }
 
 type SessionStorePurgePlan
-  = SessionStorePurgePlan { targets: List<NonEmptyStr> }
+  = SessionStorePurgePlan { targets: std.types.List<std.types.NonEmptyStr> }
   | SessionStorePurgePlanRefused { step: String, reason: String }
 
 fn session_store_purge_targets(
-  store: SessionStore,
-  principal: PrincipalRef,
-  except_session_id: NonEmptyStr,
-  entries: List<String>,
+  store: gunbc.auth.session_store_root.SessionStore,
+  principal: gunbc.principal_projection.PrincipalRef,
+  except_session_id: std.types.NonEmptyStr,
+  entries: std.types.List<String>,
   refused: SessionStorePurgePlanRefused?,
-  targets: List<NonEmptyStr>,
+  targets: std.types.List<std.types.NonEmptyStr>,
 ) -> SessionStorePurgePlan {
   match refused {
     Present { value: r } => r
@@ -419,7 +389,7 @@ fn session_store_purge_targets(
         Absent => SessionStorePurgePlan { targets: targets }
         Present { value: entry } =>
           let rest = entries.skip(n: 1)
-          if entry == "" || !ends_with(s: entry, suffix: session_store_file_suffix) {
+          if entry == "" || !ends_with(s: entry, suffix: gunbc.auth.session_store_root.session_store_file_suffix) {
             session_store_purge_targets(
               store: store,
               principal: principal,
@@ -429,7 +399,7 @@ fn session_store_purge_targets(
               targets: targets,
             )
           } else {
-            let entry_id = substring(s: entry, start: 0, end: string_length(s: entry) - string_length(s: session_store_file_suffix))
+            let entry_id = substring(s: entry, start: 0, end: string_length(s: entry) - string_length(s: gunbc.auth.session_store_root.session_store_file_suffix))
             if entry_id == "" || entry_id == (except_session_id as String) {
               session_store_purge_targets(
                 store: store,
@@ -440,13 +410,13 @@ fn session_store_purge_targets(
                 targets: targets,
               )
             } else {
-              match session_store_read_listed(store: store, entry: entry) {
-                SessionListedEntryUnreadable { error: e } =>
+              match gunbc.auth.session_store_root.session_store_read_listed(store: store, entry: entry) {
+                gunbc.auth.session_store_root.SessionListedEntryUnreadable { error: e } =>
                   SessionStorePurgePlanRefused {
                     step: join(["read ", entry], ""),
                     reason: e,
                   }
-                SessionListedEntryRead { content: c } =>
+                gunbc.auth.session_store_root.SessionListedEntryRead { content: c } =>
                   match authenticated_session_of_json(text: c) {
                     SessionFileMalformed { detail: d } =>
                       SessionStorePurgePlanRefused {
@@ -454,14 +424,14 @@ fn session_store_purge_targets(
                         reason: d,
                       }
                     SessionFileDecoded { session: s } =>
-                      if principal_ref_eq(a: s.principal, b: principal) {
+                      if gunbc.principal_projection.principal_ref_eq(a: s.principal, b: principal) {
                         session_store_purge_targets(
                           store: store,
                           principal: principal,
                           except_session_id: except_session_id,
                           entries: rest,
                           refused: refused,
-                          targets: list_push(targets, s.session_id),
+                          targets: std.algebra.list_push(targets, s.session_id),
                         )
                       } else {
                         session_store_purge_targets(
@@ -481,14 +451,14 @@ fn session_store_purge_targets(
   }
 }
 
-fn session_store_purge_execute(store: SessionStore, targets: List<NonEmptyStr>, deleted: Int) -> SessionStorePurge {
+fn session_store_purge_execute(store: gunbc.auth.session_store_root.SessionStore, targets: std.types.List<std.types.NonEmptyStr>, deleted: Int) -> SessionStorePurge {
   match targets.first() {
     Absent => SessionStorePurged { deleted: deleted }
     Present { value: target } =>
-      match auth_store_key_of(raw: target as String) {
+      match gunbc.auth.auth_store_key.auth_store_key_of(raw: target as String) {
         Absent => SessionStorePurgeRefused { step: join(["delete ", target as String], ""), reason: "a listed session entry is not a store key; refusing rather than deleting outside the store" }
         Present { value: key } => {
-          match session_store_delete_refusal(deleted: session_store_delete_record(store: store, key: key)) {
+          match session_store_delete_refusal(deleted: gunbc.auth.session_store_root.session_store_delete_record(store: store, key: key)) {
             Absent => session_store_purge_execute(store: store, targets: targets.skip(n: 1), deleted: deleted + 1)
             Present { value: e } => SessionStorePurgeRefused { step: join(["delete ", target as String], ""), reason: e }
           }
@@ -498,10 +468,10 @@ fn session_store_purge_execute(store: SessionStore, targets: List<NonEmptyStr>, 
 }
 
 fn session_cookie_standing_of_lookup(
-  store: SessionStore,
-  session_id: NonEmptyStr,
-  observed_at: Timestamp,
-) -> SessionCookieStanding {
+  store: gunbc.auth.session_store_root.SessionStore,
+  session_id: std.types.NonEmptyStr,
+  observed_at: std.types.Timestamp,
+) -> gunbc.auth.session.SessionCookieStanding {
   session_cookie_standing_of_store_result(
     lookup: session_store_lookup(store: store, session_id: session_id),
     observed_at: observed_at,
@@ -510,17 +480,17 @@ fn session_cookie_standing_of_lookup(
 
 fn session_cookie_standing_of_store_result(
   lookup: SessionStoreLookup,
-  observed_at: Timestamp,
-) -> SessionCookieStanding {
+  observed_at: std.types.Timestamp,
+) -> gunbc.auth.session.SessionCookieStanding {
   match lookup {
     SessionStoreFound { session: s } =>
-      if session_not_expired(session: s, observed_at: observed_at) {
-        SessionCookieValid { session: s }
+      if gunbc.auth.session.session_not_expired(session: s, observed_at: observed_at) {
+        gunbc.auth.session.SessionCookieValid { session: s }
       } else {
-        SessionCookieExpired { session: s, observed_at: observed_at }
+        gunbc.auth.session.SessionCookieExpired { session: s, observed_at: observed_at }
       }
-    SessionStoreUnknown { session_id: id } => SessionCookieUnknown { session_id: id }
-    SessionStoreUnread { session_id: _, detail: d } => SessionCookieUnread { detail: d }
-    SessionStoreEntryMalformed { session_id: _, detail: d } => SessionCookieMalformed { detail: d }
+    SessionStoreUnknown { session_id: id } => gunbc.auth.session.SessionCookieUnknown { session_id: id }
+    SessionStoreUnread { session_id: _, detail: d } => gunbc.auth.session.SessionCookieUnread { detail: d }
+    SessionStoreEntryMalformed { session_id: _, detail: d } => gunbc.auth.session.SessionCookieMalformed { detail: d }
   }
 }

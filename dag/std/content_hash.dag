@@ -1,9 +1,5 @@
 module std.content_hash
-import std.optional { Absent, Present }
 
-import std.types { NonEmptyStr, String, Bool, Int, List }
-import std.algebra { Ordering, TotalOrder, concat_roster_signature, collection_join_shape, string_compare_canonical, list_at_optional }
-import std.host_text { chars, string_split_on }
 
 data content_hash_cross_family_eq_v1_seed_bridge_note: String = "Seed-retained hand-Rust backstop (reviews 45323/45331/45353/45359; same wall-after-grounding class as numeric-tower CrossRepresentationEquality in src/v1/stage0/src/v1_interpreter.rs cross_representation_numeric_straddle). cross_family_content_hash_straddle refuses bare `==`/`!=` when both operands are ContentHash values (Value::Variant type_name ContentHash) with mismatched family tags (Fnv1a64 vs Sha256Hash vs Sha1Hash vs Sha512Hash), because the substrate still derives PartialEq on coproducts and a cross-variant compare would fabricate `false` (gunbc.design_argument::fail_closed). Scoped by coproduct type_name, not variant-name homonyms alone (review 45353). DELETE SCAFFOLD — not a second digest concept; R0 safety backstop only until Phase B of feature:content-hash-family-grounded lands. CENSUS SHRINK — eval_binop Eq/Ne path in v1_interpreter.rs only; Value::eq stays infallible for map keys (same split as numeric tower). WITNESS — UNWITNESSED as of 2026-08-11 (gunbc#8146, review 51178). The witness WAS src/v1/tests/src/cross_representation_equality_test.rs cross_family_content_hash_bare_eq_refuses and cross_family_content_hash_homonym_variant_names_do_not_trigger_guard (discriminating RED if guard removed or over-broad); that module was deleted by the v1 Rust test-suite cutover. Two facts keep this from reading as a regression this PR caused: the suite was gated by cargo test --no-run, so those assertions had not executed since that gate landed — the receipt was already nominal — and the guard itself is untouched and still live in v1_interpreter.rs eval_binop. What is gone is the proof, not the backstop. DISSOLVE-ON: re-establish both assertions as a floor witness through compile_dag_diagnostic_census (naming the expected refusal, since a bare false cannot separate the guard firing from an unrelated earlier failure), OR land Phase B, which makes union-level == a typecheck refusal and retires the R0 backstop and this row together. EXPLICIT DEFERRAL — dissolves when Phase B makes ContentHash union-level `==`/`!=` a typecheck refusal (substrate coproduct eq-suppression) or when union carriers re-ground to family-specific types zero reachable sites; LANE model↔realization fork (DESIGN open thread, same row as CrossRepresentationEquality); ROADMAP docs/plans/compiler-guarantee-recovery-gap-analysis.md Cross-representation `==` full class (R0 backstop today, R3 primitive-grounding ceiling) plus gunbc.design_argument::single_authority dissolve-on feature:content-hash-family-grounded Phase B."
 
@@ -18,12 +14,12 @@ type Sha1DigestHex = String where lower_hex_40
 type Sha512DigestHex = String where lower_hex_128
 type Fnv1a64StructuralDigestHex = String where lower_hex_16
 
-fn fnv1a64_digest_hex_compare(a: Fnv1a64StructuralDigestHex, b: Fnv1a64StructuralDigestHex) -> Ordering {
-  string_compare_canonical(a: a, b: b)
+fn fnv1a64_digest_hex_compare(a: Fnv1a64StructuralDigestHex, b: Fnv1a64StructuralDigestHex) -> std.algebra.Ordering {
+  std.algebra.string_compare_canonical(a: a, b: b)
 }
 
-fn fnv1a64_digest_hex_total_order() -> TotalOrder<Fnv1a64StructuralDigestHex> {
-  TotalOrder { compare: fnv1a64_digest_hex_compare }
+fn fnv1a64_digest_hex_total_order() -> std.algebra.TotalOrder<Fnv1a64StructuralDigestHex> {
+  std.algebra.TotalOrder { compare: fnv1a64_digest_hex_compare }
 }
 
 type Fnv1a64Structural {
@@ -63,7 +59,7 @@ fn structural_content_hash(digest: Fnv1a64StructuralDigestHex) -> Fnv1a64Structu
 
 type HexCodePointRange { first: Int, last: Int }
 
-data lower_hex_code_point_ranges: List<HexCodePointRange> = [
+data lower_hex_code_point_ranges: std.types.List<HexCodePointRange> = [
   HexCodePointRange { first: 48, last: 57 },
   HexCodePointRange { first: 97, last: 102 },
 ]
@@ -73,7 +69,7 @@ fn content_hash_is_lower_hex_code_point(cp: Int) -> Bool {
 }
 
 fn content_hash_validate_lower_hex_syntax(text: String) -> Bool {
-  text |> chars |> all(c => content_hash_is_lower_hex_code_point(cp: c))
+  std.host_text.chars(text: text) |> all(c => content_hash_is_lower_hex_code_point(cp: c))
 }
 
 fn content_hash_validate_lower_hex_length(text: String, expected_hex_digits: Int) -> Bool {
@@ -101,7 +97,7 @@ fn lower_hex_128(value: String) -> Bool {
 
 fn sha256_hex_digest(hex: String) -> Sha256Digest? {
   if content_hash_validate_lower_hex_length(text: hex, expected_hex_digits: 64) {
-    Present { value: Sha256Digest { hex: hex as Sha256DigestHex } }
+    std.optional.Present { value: Sha256Digest { hex: hex as Sha256DigestHex } }
   } else {
     none
   }
@@ -113,7 +109,7 @@ fn sha256_hex_of_text(text: String) -> String {
 
 fn sha1_hex_digest(hex: String) -> Sha1Digest? {
   if content_hash_validate_lower_hex_length(text: hex, expected_hex_digits: 40) {
-    Present { value: Sha1Digest { hex: hex as Sha1DigestHex } }
+    std.optional.Present { value: Sha1Digest { hex: hex as Sha1DigestHex } }
   } else {
     none
   }
@@ -121,7 +117,7 @@ fn sha1_hex_digest(hex: String) -> Sha1Digest? {
 
 fn sha512_hex_digest(hex: String) -> Sha512Digest? {
   if content_hash_validate_lower_hex_length(text: hex, expected_hex_digits: 128) {
-    Present { value: Sha512Digest { hex: hex as Sha512DigestHex } }
+    std.optional.Present { value: Sha512Digest { hex: hex as Sha512DigestHex } }
   } else {
     none
   }
@@ -129,7 +125,7 @@ fn sha512_hex_digest(hex: String) -> Sha512Digest? {
 
 fn fnv1a64_structural_hex_digest(hex: String) -> Fnv1a64Structural? {
   if content_hash_validate_lower_hex_length(text: hex, expected_hex_digits: 16) {
-    Present { value: structural_content_hash(digest: hex as Fnv1a64StructuralDigestHex) }
+    std.optional.Present { value: structural_content_hash(digest: hex as Fnv1a64StructuralDigestHex) }
   } else {
     none
   }
@@ -151,42 +147,42 @@ fn as_content_hash_sha512(digest: Sha512Digest) -> ContentHash {
   Sha512Hash(digest)
 }
 
-fn content_hash_of_value(value: NonEmptyStr) -> ContentHash {
+fn content_hash_of_value(value: std.types.NonEmptyStr) -> ContentHash {
   as_content_hash_structural(structural: content_hash_atom(value: value))
 }
 
 fn content_hash_from_structural_digest(digest: String) -> ContentHash? {
   match fnv1a64_structural_hex_digest(hex: digest) {
-    Present { value: structural } =>
-      Present { value: as_content_hash_structural(structural: structural) }
-    Absent => none
+    std.optional.Present { value: structural } =>
+      std.optional.Present { value: as_content_hash_structural(structural: structural) }
+    std.optional.Absent => none
   }
 }
 
-fn atom_identity_hash(value: NonEmptyStr) -> Fnv1a64StructuralDigestHex {
+fn atom_identity_hash(value: std.types.NonEmptyStr) -> Fnv1a64StructuralDigestHex {
   atom_identity_hash(value: value)
 }
 
-fn content_hash_atom(value: NonEmptyStr) -> Fnv1a64Structural {
+fn content_hash_atom(value: std.types.NonEmptyStr) -> Fnv1a64Structural {
   structural_content_hash(digest: atom_identity_hash(value))
 }
 
-fn content_hash_combine_preimage(left: Fnv1a64Structural, right: Fnv1a64Structural) -> NonEmptyStr {
-  concat(concat(left.digest as String, "\u{0}"), right.digest as String) as NonEmptyStr
+fn content_hash_combine_preimage(left: Fnv1a64Structural, right: Fnv1a64Structural) -> std.types.NonEmptyStr {
+  concat(concat(left.digest as String, "\u{0}"), right.digest as String) as std.types.NonEmptyStr
 }
 
 fn content_hash_combine_structural(left: Fnv1a64Structural, right: Fnv1a64Structural) -> Fnv1a64Structural {
   content_hash_atom(value: content_hash_combine_preimage(left: left, right: right))
 }
 
-fn content_hash_tagged_structural(tag: NonEmptyStr, payload: Fnv1a64Structural) -> Fnv1a64Structural {
+fn content_hash_tagged_structural(tag: std.types.NonEmptyStr, payload: Fnv1a64Structural) -> Fnv1a64Structural {
   content_hash_combine_structural(
     left: content_hash_atom(value: tag),
     right: payload
   )
 }
 
-fn content_hash_tagged(tag: NonEmptyStr, payload: Fnv1a64Structural) -> ContentHash {
+fn content_hash_tagged(tag: std.types.NonEmptyStr, payload: Fnv1a64Structural) -> ContentHash {
   as_content_hash_structural(
     structural: content_hash_tagged_structural(tag: tag, payload: payload)
   )
@@ -274,38 +270,38 @@ fn compare_content_hash(left: ContentHash, right: ContentHash) -> ContentHashCom
   }
 }
 
-fn serialize_content_hash(hash: ContentHash) -> NonEmptyStr {
+fn serialize_content_hash(hash: ContentHash) -> std.types.NonEmptyStr {
   match hash {
-    Fnv1a64(s) => s.digest as NonEmptyStr
+    Fnv1a64(s) => s.digest as std.types.NonEmptyStr
     Sha256Hash(d) => sha256_digest_wire_form(digest: d)
-    Sha1Hash(d) => d.hex as NonEmptyStr
+    Sha1Hash(d) => d.hex as std.types.NonEmptyStr
     Sha512Hash(d) => sha512_digest_wire_form(digest: d)
   }
 }
 
 fn parse_content_hash_candidate(wire: String) -> ContentHash? {
   if starts_with(s: wire, prefix: "sha256:") {
-    match list_at_optional(xs: string_split_on(s: wire, delimiter: "sha256:"), index: 1) {
-      Absent => none
-      Present { value: hex } =>
+    match std.algebra.list_at_optional(xs: std.host_text.string_split_on(s: wire, delimiter: "sha256:"), index: 1) {
+      std.optional.Absent => none
+      std.optional.Present { value: hex } =>
         match sha256_hex_digest(hex: hex) {
-          Absent => none
-          Present { value: d } => Present { value: as_content_hash_cryptographic(digest: d) }
+          std.optional.Absent => none
+          std.optional.Present { value: d } => std.optional.Present { value: as_content_hash_cryptographic(digest: d) }
         }
     }
   } else if starts_with(s: wire, prefix: "sha512:") {
-    match list_at_optional(xs: string_split_on(s: wire, delimiter: "sha512:"), index: 1) {
-      Absent => none
-      Present { value: hex } =>
+    match std.algebra.list_at_optional(xs: std.host_text.string_split_on(s: wire, delimiter: "sha512:"), index: 1) {
+      std.optional.Absent => none
+      std.optional.Present { value: hex } =>
         match sha512_hex_digest(hex: hex) {
-          Absent => none
-          Present { value: d } => Present { value: as_content_hash_sha512(digest: d) }
+          std.optional.Absent => none
+          std.optional.Present { value: d } => std.optional.Present { value: as_content_hash_sha512(digest: d) }
         }
     }
   } else if content_hash_validate_lower_hex_length(text: wire, expected_hex_digits: 40) {
     match sha1_hex_digest(hex: wire) {
-      Absent => none
-      Present { value: d } => Present { value: as_content_hash_sha1(digest: d) }
+      std.optional.Absent => none
+      std.optional.Present { value: d } => std.optional.Present { value: as_content_hash_sha1(digest: d) }
     }
   } else {
     content_hash_from_structural_digest(digest: wire)
@@ -314,24 +310,24 @@ fn parse_content_hash_candidate(wire: String) -> ContentHash? {
 
 fn parse_content_hash(wire: String) -> ContentHash? {
   match parse_content_hash_candidate(wire: wire) {
-    Absent => none
-    Present { value: parsed } =>
+    std.optional.Absent => none
+    std.optional.Present { value: parsed } =>
       if (serialize_content_hash(hash: parsed) as String) == wire {
-        Present { value: parsed }
+        std.optional.Present { value: parsed }
       } else {
         none
       }
   }
 }
 
-fn sha256_digest_wire_form(digest: Sha256Digest) -> NonEmptyStr {
-  join(["sha256:", digest.hex as String], "") as NonEmptyStr
+fn sha256_digest_wire_form(digest: Sha256Digest) -> std.types.NonEmptyStr {
+  join(["sha256:", digest.hex as String], "") as std.types.NonEmptyStr
 }
 
-fn sha512_digest_wire_form(digest: Sha512Digest) -> NonEmptyStr {
-  join(["sha512:", digest.hex as String], "") as NonEmptyStr
+fn sha512_digest_wire_form(digest: Sha512Digest) -> std.types.NonEmptyStr {
+  join(["sha512:", digest.hex as String], "") as std.types.NonEmptyStr
 }
 
-fn identity_frame(label: NonEmptyStr, value: String) -> NonEmptyStr {
+fn identity_frame(label: std.types.NonEmptyStr, value: String) -> std.types.NonEmptyStr {
   concat(label, ":", to_string(value.length()), ":", value)
 }

@@ -1,82 +1,18 @@
 module gunbc.runner.runner_service_slot_controller
 
-import gunbc.host.host_boot_id { HostBootId, host_boot_id_of_kernel_text }
-import gunbc.runner.runner_user_session_receipt { RunnerUserSessionReceiptInput }
-import gunbc.runner.runner_user_session_receipt_observed { runner_user_session_receipt_observed }
-import std.types { String, NonEmptyStr, Int, List, Bool }
-import std.decl_ref { decl_ref }
-import std.optional { Absent, Present }
-import std.algebra { trim }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import std.resources { Network }
-import extdeps.shell
-import extdeps.exec.command { ArgvCommand, argv_words }
-import extdeps.tools.gnu_coreutils { cat_file_command }
-import std.content_hash { content_hash_validate_lower_hex_length }
-import extdeps.posix.getent { getent_passwd_command }
-import gunbc.runner.runner_unit_file { RunnerJobUserUidReading, JobUserUidObserved, JobUserUidUnobserved, runner_job_user_uid_reading }
-import extdeps.tools.findutils { find_path_probe_command }
-import extdeps.linux.kernel_random { kernel_boot_id_path }
-import extdeps.auth.jws { JwsSigningKeyRef }
-import gunbc.runner.runner_host_listener_account { host_unit_slot_runner_user, RunnerUserSelected, RunnerUserUndeclared }
-import gunbc.fleet.host_credential_custody_roster {
-  host_credential_custody_row, HostCredentialCustodyRow, ServiceSlotAppKey
-}
-import gunbc.fleet.host_credential_custody_converge {
-  custody_row_readable_by, custody_row_placement, CustodyPlaced, CustodyPlacementRefused, custody_file_legs, custody_dir_legs, CustodyPathLegs, CustodyPathMetadata, CustodyPathAsDeclared, CustodyPathUnobservable, custody_path_metadata_wire, custody_path_metadata_of_reads, FindAnswer, FindUnobservable, classify_find_answer, custody_owner_clause, custody_perm_clause, custody_mount_table_path
-}
-import extdeps.github.actions_jit_runner { EncodedJitConfig }
-import product.host_identity { HostIdentity }
-import gunbc.hostname_read { HostnameShortCaptured, HostnameShortCaptureRefused, hostname_short_read }
-import gunbc.hostname_allocation { observed_host_identity, ObservedHostIdentityResolved, ObservedHostIdentityRefused, observed_host_identity_refusal_text }
-import gunbc.host.host_effect { LocalShell }
-import gunbc.host.host_effect_realize { run_argv_over_host_effect_transport, run_argv_stdin_over_host_effect_transport, RunArgvTransportObserved, RunArgvTransportRefused }
-import gunbc.host.host_control_route { HostControlStanding, bmc_controlled_host }
-import gunbc.host.managed_host { managed_host_binding_for, ManagedHostFound, ManagedHostFoundUnderDeclaredDrop, ManagedHostNotManaged }
-import gunbc.auth.github_apps { GitHubAppControlPlaneState }
-import gunbc.github_effect_perform {
-  JitMintPerformance, JitMintReceived, service_slot_app_key,
-}
-import gunbc.runner.runner_host_unit_slot {
-  HostUnitSlot, HostUnitSlotPurpose, ServiceSlot, host_unit_listener_wait, ListenerPartOf, HostUnitListenerReady, HostUnitListenerUnbuilt, HostUnitSlotBound, HostUnitSlotRefused, HostUnitSlotRefusal,
-  host_unit_slot_for, host_unit_slot_pass_root, host_unit_slot_listener_argv, service_slot_name_parse, service_slot_selected_workflow,
-  CurrentServicePopulation, CurrentServicePopulationStanding, CurrentServicePopulationDerived, CurrentServicePopulationRefused,
-  current_service_population, current_population_has_unit,
-}
-import gunbc.runner.jit_registration_subject { host_unit_registration_subject }
-import gunbc.runner.runner_jit_deregistration {
-  JitSlotExit, SlotListenerExitedClean, SlotListenerExitedNonzero, SlotNeverLaunched, SlotListenerOutcomeUnobserved, SlotUnitStopping, JitRegistration, JitDeregistration, JitRunnerDeregistered,
-  JitDeregistrationRefused, JitDeregistrationSubject,
-}
-import gunbc.runner.runner_jit_perform {
-  JitCredentialBoundToAttempt, JitCredentialNotDispatched, JitCredentialMintNotCreated,
-}
-import gunbc.runner.runner_jit_mint_binding {
-  JitMintBinding, JitBoundMint, jit_mint_binding, mint_for_binding, observe_jit_mint_control_plane,
-  deregister_binding_registration, JitBindingDeregistration, JitBindingDeregistrationRan, JitBindingDeregistrationTokenRefused,
-  deregister_binding_stopping_unit, JitBindingStopDeregistration, JitBindingStopRan, JitBindingStopSubjectUnproven,
-}
-import gunbc.runner.runner_microvm_slot_unit { microvm_locus_execstart }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import gunbc.cli_run_workspace_root_scaffold { release_locus_tree_receipt_name }
-import gunbc.live_deploy.release_locus { observe_release_tree_receipt }
-import gunbc.runner.runner_service_slot_release_admission {
-  ServiceSlotReleaseStanding, ServiceSlotReleaseAccepted, ServiceSlotReleaseRefused, service_slot_release_admission, service_slot_accepted_revision_env_name,
-}
 
 data service_slot_unit_env_name: String = "GUNBC_SERVICE_SLOT_UNIT"
 
-data service_slot_runner_group_name: NonEmptyStr = "service-slot"
+data service_slot_runner_group_name: std.types.NonEmptyStr = "service-slot"
 
-fn service_slot_mint_binding(admission: ServiceSlotMintAdmission, key: ServiceSlotKeyHeld) -> JitMintBinding
+fn service_slot_mint_binding(admission: ServiceSlotMintAdmission, key: ServiceSlotKeyHeld) -> gunbc.runner.runner_jit_mint_binding.JitMintBinding
   admit_callers: [
-    decl_ref(module_path: "gunbc.runner.runner_service_slot_controller", decl_name: "service_slot_pass_over"),
-    decl_ref(module_path: "gunbc.runner.runner_service_slot_controller", decl_name: "service_slot_stop_over"),
+    std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_service_slot_controller", decl_name: "service_slot_pass_over"),
+    std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_service_slot_controller", decl_name: "service_slot_stop_over"),
   ]
 {
-  jit_mint_binding(
-    subject: host_unit_registration_subject(standing: HostUnitSlotBound { slot: admission.slot }),
+  gunbc.runner.runner_jit_mint_binding.jit_mint_binding(
+    subject: gunbc.runner.jit_registration_subject.host_unit_registration_subject(standing: gunbc.runner.runner_host_unit_slot.HostUnitSlotBound { slot: admission.slot }),
     runner_group_name: service_slot_runner_group_name,
     selected_workflow: admission.slot.workflow,
     signer: key.signer,
@@ -84,18 +20,18 @@ fn service_slot_mint_binding(admission: ServiceSlotMintAdmission, key: ServiceSl
 }
 
 type ServiceSlotRebuild
-  = ServiceSlotRebuilt { slot: HostUnitSlot }
+  = ServiceSlotRebuilt { slot: gunbc.runner.runner_host_unit_slot.HostUnitSlot }
   | ServiceSlotUnitUnparsed { unit: String }
-  | ServiceSlotNotBound { refusal: HostUnitSlotRefusal }
+  | ServiceSlotNotBound { refusal: gunbc.runner.runner_host_unit_slot.HostUnitSlotRefusal }
   | ServiceSlotUnitNotRebuilt { listed: String, rebuilt: String }
 
-fn service_slot_rebuild(host: HostControlStanding, identity: HostIdentity, boot: HostBootId, unit: String, receipt: RunnerUserSessionReceiptInput) -> ServiceSlotRebuild {
-  match service_slot_name_parse(host: identity, name: unit) {
-    Absent => ServiceSlotUnitUnparsed { unit: unit }
-    Present { value: parsed } =>
-      match host_unit_slot_for(host: host, purpose: ServiceSlot { boot: boot, index: parsed.index }, workflow: service_slot_selected_workflow(), receipt: receipt) {
-        HostUnitSlotRefused { refusal: r } => ServiceSlotNotBound { refusal: r }
-        HostUnitSlotBound { slot: s } =>
+fn service_slot_rebuild(host: gunbc.host.host_control_route.HostControlStanding, identity: product.host_identity.HostIdentity, boot: gunbc.host.host_boot_id.HostBootId, unit: String, receipt: gunbc.runner.runner_user_session_receipt.RunnerUserSessionReceiptInput) -> ServiceSlotRebuild {
+  match gunbc.runner.runner_host_unit_slot.service_slot_name_parse(host: identity, name: unit) {
+    std.optional.Absent => ServiceSlotUnitUnparsed { unit: unit }
+    std.optional.Present { value: parsed } =>
+      match gunbc.runner.runner_host_unit_slot.host_unit_slot_for(host: host, purpose: (gunbc.runner.runner_host_unit_slot.ServiceSlot { boot: boot, index: parsed.index }), workflow: gunbc.runner.runner_host_unit_slot.service_slot_selected_workflow(), receipt: receipt) {
+        gunbc.runner.runner_host_unit_slot.HostUnitSlotRefused { refusal: r } => ServiceSlotNotBound { refusal: r }
+        gunbc.runner.runner_host_unit_slot.HostUnitSlotBound { slot: s } =>
           if (s.unit as String) == unit {
             ServiceSlotRebuilt { slot: s }
           } else {
@@ -106,32 +42,32 @@ fn service_slot_rebuild(host: HostControlStanding, identity: HostIdentity, boot:
 }
 
 type ListenerRun
-  = ListenerNotLaunched { cause: NonEmptyStr }
+  = ListenerNotLaunched { cause: std.types.NonEmptyStr }
   | ListenerExited { exit_code: Int }
-  | ListenerEndedUnclean { result: NonEmptyStr }
-  | ListenerOutcomeUnobserved { cause: NonEmptyStr }
+  | ListenerEndedUnclean { result: std.types.NonEmptyStr }
+  | ListenerOutcomeUnobserved { cause: std.types.NonEmptyStr }
 
-fn service_slot_exit_of(run: ListenerRun) -> JitSlotExit {
+fn service_slot_exit_of(run: ListenerRun) -> gunbc.runner.runner_jit_deregistration.JitSlotExit {
   match run {
-    ListenerNotLaunched { cause: c } => SlotNeverLaunched { cause: c }
-    ListenerEndedUnclean { result: r } => SlotListenerExitedNonzero { cause: join(["the listener's unit ended with result ", r as String], "") as NonEmptyStr }
-    ListenerOutcomeUnobserved { cause: c } => SlotListenerOutcomeUnobserved { cause: c }
+    ListenerNotLaunched { cause: c } => gunbc.runner.runner_jit_deregistration.SlotNeverLaunched { cause: c }
+    ListenerEndedUnclean { result: r } => gunbc.runner.runner_jit_deregistration.SlotListenerExitedNonzero { cause: join(["the listener's unit ended with result ", r as String], "") as std.types.NonEmptyStr }
+    ListenerOutcomeUnobserved { cause: c } => gunbc.runner.runner_jit_deregistration.SlotListenerOutcomeUnobserved { cause: c }
     ListenerExited { exit_code: code } =>
       if code == 0 {
-        SlotListenerExitedClean
+        gunbc.runner.runner_jit_deregistration.SlotListenerExitedClean
       } else {
-        SlotListenerExitedNonzero { cause: join(["listener exited with status ", to_string(code)], "") as NonEmptyStr }
+        gunbc.runner.runner_jit_deregistration.SlotListenerExitedNonzero { cause: join(["listener exited with status ", to_string(code)], "") as std.types.NonEmptyStr }
       }
   }
 }
 
-fn service_slot_credential_of(mint: JitMintPerformance) -> EncodedJitConfig? {
+fn service_slot_credential_of(mint: gunbc.github_effect_perform.JitMintPerformance) -> extdeps.github.actions_jit_runner.EncodedJitConfig? {
   match mint {
-    JitMintReceived { delivery: d } =>
+    gunbc.github_effect_perform.JitMintReceived { delivery: d } =>
       match d {
-        JitCredentialBoundToAttempt { bound: b } => Present { value: b.credential }
-        JitCredentialNotDispatched { refusal: _ } => none
-        JitCredentialMintNotCreated { outcome: _ } => none
+        gunbc.runner.runner_jit_perform.JitCredentialBoundToAttempt { bound: b } => std.optional.Present { value: b.credential }
+        gunbc.runner.runner_jit_perform.JitCredentialNotDispatched { refusal: _ } => none
+        gunbc.runner.runner_jit_perform.JitCredentialMintNotCreated { outcome: _ } => none
       }
     _ => none
   }
@@ -141,30 +77,30 @@ type ServiceSlotLocalRead
   = ServiceSlotLocalRan { exit_code: Int, stdout: String, stderr: String }
   | ServiceSlotLocalRefused { reason: String }
 
-fn service_slot_local_read(command: ArgvCommand) -> ServiceSlotLocalRead {
-  match run_argv_over_host_effect_transport(command: command, transport: LocalShell) {
-    RunArgvTransportRefused { reason: r } => ServiceSlotLocalRefused { reason: r }
-    RunArgvTransportObserved { observed: o } => ServiceSlotLocalRan { exit_code: o.exit_code, stdout: o.stdout, stderr: o.stderr }
+fn service_slot_local_read(command: extdeps.exec.command.ArgvCommand) -> ServiceSlotLocalRead {
+  match gunbc.host.host_effect_realize.run_argv_over_host_effect_transport(command: command, transport: gunbc.host.host_effect.LocalShell) {
+    gunbc.host.host_effect_realize.RunArgvTransportRefused { reason: r } => ServiceSlotLocalRefused { reason: r }
+    gunbc.host.host_effect_realize.RunArgvTransportObserved { observed: o } => ServiceSlotLocalRan { exit_code: o.exit_code, stdout: o.stdout, stderr: o.stderr }
   }
 }
 
 type ServiceSlotBootRead
-  = ServiceSlotBootObserved { boot: HostBootId }
-  | ServiceSlotBootUnread { cause: NonEmptyStr }
+  = ServiceSlotBootObserved { boot: gunbc.host.host_boot_id.HostBootId }
+  | ServiceSlotBootUnread { cause: std.types.NonEmptyStr }
 
 fn service_slot_boot_of_text(text: String) -> ServiceSlotBootRead {
-  match host_boot_id_of_kernel_text(text: text) {
-    Absent => ServiceSlotBootUnread { cause: "the kernel boot id is not a uuid" as NonEmptyStr }
-    Present { value: b } => ServiceSlotBootObserved { boot: b }
+  match gunbc.host.host_boot_id.host_boot_id_of_kernel_text(text: text) {
+    std.optional.Absent => ServiceSlotBootUnread { cause: "the kernel boot id is not a uuid" as std.types.NonEmptyStr }
+    std.optional.Present { value: b } => ServiceSlotBootObserved { boot: b }
   }
 }
 
 fn service_slot_boot_read() -> ServiceSlotBootRead {
-  match service_slot_local_read(command: cat_file_command(path: kernel_boot_id_path)) {
-    ServiceSlotLocalRefused { reason: r } => ServiceSlotBootUnread { cause: join(["kernel boot id unread: ", r], "") as NonEmptyStr }
+  match service_slot_local_read(command: extdeps.tools.gnu_coreutils.cat_file_command(path: extdeps.linux.kernel_random.kernel_boot_id_path)) {
+    ServiceSlotLocalRefused { reason: r } => ServiceSlotBootUnread { cause: join(["kernel boot id unread: ", r], "") as std.types.NonEmptyStr }
     ServiceSlotLocalRan { exit_code: c, stdout: o, stderr: e } =>
       if c != 0 {
-        ServiceSlotBootUnread { cause: join(["kernel boot id read exit=", to_string(c), " ", trim(s: e)], "") as NonEmptyStr }
+        ServiceSlotBootUnread { cause: join(["kernel boot id read exit=", to_string(c), " ", std.algebra.trim(s: e)], "") as std.types.NonEmptyStr }
       } else {
         service_slot_boot_of_text(text: o)
       }
@@ -172,28 +108,28 @@ fn service_slot_boot_read() -> ServiceSlotBootRead {
 }
 
 type ServiceSlotMintAdmission sole_constructor {
-  slot: HostUnitSlot
-  boot: HostBootId
-  population: CurrentServicePopulation
+  slot: gunbc.runner.runner_host_unit_slot.HostUnitSlot
+  boot: gunbc.host.host_boot_id.HostBootId
+  population: gunbc.runner.runner_host_unit_slot.CurrentServicePopulation
 }
 
 type ServiceSlotAdmission
   = ServiceSlotAdmitted { admission: ServiceSlotMintAdmission }
   | ServiceSlotAdmissionRefused { cause: String }
 
-fn service_slot_admit(current_boot: HostBootId, population: CurrentServicePopulationStanding, rebuilt: ServiceSlotRebuild, unit: String) -> ServiceSlotAdmission
+fn service_slot_admit(current_boot: gunbc.host.host_boot_id.HostBootId, population: gunbc.runner.runner_host_unit_slot.CurrentServicePopulationStanding, rebuilt: ServiceSlotRebuild, unit: String) -> ServiceSlotAdmission
   admit_callers: [
-    decl_ref(module_path: "gunbc.runner.runner_service_slot_controller", decl_name: "service_slot_admit_current"),
-    decl_ref(module_path: "test.claim.runner.runner_service_slot_admission_witness", decl_name: "admission_over"),
+    std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_service_slot_controller", decl_name: "service_slot_admit_current"),
+    std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_service_slot_admission_witness", decl_name: "admission_over"),
   ]
 {
   match population {
-    CurrentServicePopulationRefused { refusal: _ } =>
+    gunbc.runner.runner_host_unit_slot.CurrentServicePopulationRefused { refusal: _ } =>
       ServiceSlotAdmissionRefused { cause: "the current boot's service population is not derived" }
-    CurrentServicePopulationDerived { population: pop } =>
+    gunbc.runner.runner_host_unit_slot.CurrentServicePopulationDerived { population: pop } =>
       if (pop.boot.boot_id as String) != (current_boot.boot_id as String) {
         ServiceSlotAdmissionRefused { cause: "the population is of another boot than the one the kernel reports" }
-      } else if !current_population_has_unit(population: pop, unit: unit) {
+      } else if !gunbc.runner.runner_host_unit_slot.current_population_has_unit(population: pop, unit: unit) {
         ServiceSlotAdmissionRefused { cause: join([unit, " is not a member of the current boot's service population"], "") }
       } else {
         match rebuilt {
@@ -211,130 +147,130 @@ fn service_slot_admit(current_boot: HostBootId, population: CurrentServicePopula
   }
 }
 
-fn service_slot_admit_current(host: HostControlStanding, identity: HostIdentity, current_boot: HostBootId, unit: String, receipt: RunnerUserSessionReceiptInput) -> ServiceSlotAdmission
-  admit_callers: [decl_ref(module_path: "gunbc.runner.runner_service_slot_controller", decl_name: "service_slot_unit_standing")]
+fn service_slot_admit_current(host: gunbc.host.host_control_route.HostControlStanding, identity: product.host_identity.HostIdentity, current_boot: gunbc.host.host_boot_id.HostBootId, unit: String, receipt: gunbc.runner.runner_user_session_receipt.RunnerUserSessionReceiptInput) -> ServiceSlotAdmission
+  admit_callers: [std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_service_slot_controller", decl_name: "service_slot_unit_standing")]
 {
   service_slot_admit(
     current_boot: current_boot,
-    population: current_service_population(host: host, boot: current_boot, receipt: receipt),
+    population: gunbc.runner.runner_host_unit_slot.current_service_population(host: host, boot: current_boot, receipt: receipt),
     rebuilt: service_slot_rebuild(host: host, identity: identity, boot: current_boot, unit: unit, receipt: receipt),
     unit: unit,
   )
 }
 
 type ServiceSlotKeyHeld sole_constructor {
-  signer: JwsSigningKeyRef
+  signer: extdeps.auth.jws.JwsSigningKeyRef
 }
 
 type ServiceSlotKeyStanding
   = ServiceSlotKeyHeldStanding { held: ServiceSlotKeyHeld }
-  | ServiceSlotKeyNotHeld { causes: List<String> }
+  | ServiceSlotKeyNotHeld { causes: std.types.List<String> }
 
-fn service_slot_path_cause(label: String, m: CustodyPathMetadata, legs: CustodyPathLegs) -> List<String> {
+fn service_slot_path_cause(label: String, m: gunbc.fleet.host_credential_custody_converge.CustodyPathMetadata, legs: gunbc.fleet.host_credential_custody_converge.CustodyPathLegs) -> std.types.List<String> {
   match m {
-    CustodyPathAsDeclared => []
-    _ => [join([label, " ", custody_path_metadata_wire(m: m, legs: legs)], "")]
+    gunbc.fleet.host_credential_custody_converge.CustodyPathAsDeclared => []
+    _ => [join([label, " ", gunbc.fleet.host_credential_custody_converge.custody_path_metadata_wire(m: m, legs: legs)], "")]
   }
 }
 
-fn service_slot_key_standing_of(row: HostCredentialCustodyRow, file: CustodyPathMetadata, dir: CustodyPathMetadata) -> ServiceSlotKeyStanding
+fn service_slot_key_standing_of(row: gunbc.fleet.host_credential_custody_roster.HostCredentialCustodyRow, file: gunbc.fleet.host_credential_custody_converge.CustodyPathMetadata, dir: gunbc.fleet.host_credential_custody_converge.CustodyPathMetadata) -> ServiceSlotKeyStanding
   admit_callers: [
-    decl_ref(module_path: "gunbc.runner.runner_service_slot_controller", decl_name: "service_slot_key_custody"),
-    decl_ref(module_path: "test.claim.runner.runner_service_slot_admission_witness", decl_name: "key_over"),
-    decl_ref(module_path: "test.claim.runner.runner_service_slot_pass_witness", decl_name: "fixture_pass"),
+    std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_service_slot_controller", decl_name: "service_slot_key_custody"),
+    std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_service_slot_admission_witness", decl_name: "key_over"),
+    std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_service_slot_pass_witness", decl_name: "fixture_pass"),
   ]
 {
   let causes = concat(
-    service_slot_path_cause(label: "file", m: file, legs: custody_file_legs(row: row)),
-    service_slot_path_cause(label: "dir", m: dir, legs: custody_dir_legs(row: row)),
+    service_slot_path_cause(label: "file", m: file, legs: gunbc.fleet.host_credential_custody_converge.custody_file_legs(row: row)),
+    service_slot_path_cause(label: "dir", m: dir, legs: gunbc.fleet.host_credential_custody_converge.custody_dir_legs(row: row)),
   )
   if length(causes) == 0 {
-    ServiceSlotKeyHeldStanding { held: ServiceSlotKeyHeld { signer: service_slot_app_key } }
+    ServiceSlotKeyHeldStanding { held: ServiceSlotKeyHeld { signer: gunbc.github_effect_perform.service_slot_app_key } }
   } else {
     ServiceSlotKeyNotHeld { causes: causes }
   }
 }
 
-fn service_slot_local_find(path: String, kind: String, clause: List<String>) -> FindAnswer {
-  match service_slot_local_read(command: find_path_probe_command(path: path, kind: kind, clause: clause)) {
-    ServiceSlotLocalRefused { reason: r } => FindUnobservable { reason: r }
-    ServiceSlotLocalRan { exit_code: c, stdout: o, stderr: e } => classify_find_answer(path: path, exit_code: c, stdout: o, stderr: e)
+fn service_slot_local_find(path: String, kind: String, clause: std.types.List<String>) -> gunbc.fleet.host_credential_custody_converge.FindAnswer {
+  match service_slot_local_read(command: extdeps.tools.findutils.find_path_probe_command(path: path, kind: kind, clause: clause)) {
+    ServiceSlotLocalRefused { reason: r } => gunbc.fleet.host_credential_custody_converge.FindUnobservable { reason: r }
+    ServiceSlotLocalRan { exit_code: c, stdout: o, stderr: e } => gunbc.fleet.host_credential_custody_converge.classify_find_answer(path: path, exit_code: c, stdout: o, stderr: e)
   }
 }
 
-fn service_slot_path_metadata(path: String, legs: CustodyPathLegs) -> CustodyPathMetadata {
-  match service_slot_local_read(command: cat_file_command(path: custody_mount_table_path)) {
-    ServiceSlotLocalRefused { reason: r } => CustodyPathUnobservable { reason: r }
+fn service_slot_path_metadata(path: String, legs: gunbc.fleet.host_credential_custody_converge.CustodyPathLegs) -> gunbc.fleet.host_credential_custody_converge.CustodyPathMetadata {
+  match service_slot_local_read(command: extdeps.tools.gnu_coreutils.cat_file_command(path: gunbc.fleet.host_credential_custody_converge.custody_mount_table_path)) {
+    ServiceSlotLocalRefused { reason: r } => gunbc.fleet.host_credential_custody_converge.CustodyPathUnobservable { reason: r }
     ServiceSlotLocalRan { exit_code: c, stdout: o, stderr: e } =>
       if c != 0 {
-        CustodyPathUnobservable { reason: join(["mount table read exit=", to_string(c), " ", trim(s: e)], "") }
+        gunbc.fleet.host_credential_custody_converge.CustodyPathUnobservable { reason: join(["mount table read exit=", to_string(c), " ", std.algebra.trim(s: e)], "") }
       } else {
-        custody_path_metadata_of_reads(
+        gunbc.fleet.host_credential_custody_converge.custody_path_metadata_of_reads(
           legs: legs,
           path: path,
           mount_table: o,
-          owned: service_slot_local_find(path: path, kind: legs.kind, clause: custody_owner_clause(o: legs.ownership)),
-          open: service_slot_local_find(path: path, kind: legs.kind, clause: custody_perm_clause(perm: legs.forbidden_perm)),
-          exact: service_slot_local_find(path: path, kind: legs.kind, clause: custody_perm_clause(perm: legs.exact_perm)),
+          owned: service_slot_local_find(path: path, kind: legs.kind, clause: gunbc.fleet.host_credential_custody_converge.custody_owner_clause(o: legs.ownership)),
+          open: service_slot_local_find(path: path, kind: legs.kind, clause: gunbc.fleet.host_credential_custody_converge.custody_perm_clause(perm: legs.forbidden_perm)),
+          exact: service_slot_local_find(path: path, kind: legs.kind, clause: gunbc.fleet.host_credential_custody_converge.custody_perm_clause(perm: legs.exact_perm)),
         )
       }
   }
 }
 
 fn service_slot_key_custody() -> ServiceSlotKeyStanding
-  admit_callers: [decl_ref(module_path: "gunbc.runner.runner_service_slot_controller", decl_name: "service_slot_unit_standing")]
+  admit_callers: [std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_service_slot_controller", decl_name: "service_slot_unit_standing")]
 {
-  match custody_row_placement(row: host_credential_custody_row(c: ServiceSlotAppKey)) {
-    CustodyPlacementRefused { cause: _ } => ServiceSlotKeyNotHeld { causes: ["the key row's placement is refused"] }
-    CustodyPlaced { row: r, key_dir: d, upper_ancestors: _ } =>
+  match gunbc.fleet.host_credential_custody_converge.custody_row_placement(row: gunbc.fleet.host_credential_custody_roster.host_credential_custody_row(c: gunbc.fleet.host_credential_custody_roster.ServiceSlotAppKey)) {
+    gunbc.fleet.host_credential_custody_converge.CustodyPlacementRefused { cause: _ } => ServiceSlotKeyNotHeld { causes: ["the key row's placement is refused"] }
+    gunbc.fleet.host_credential_custody_converge.CustodyPlaced { row: r, key_dir: d, upper_ancestors: _ } =>
       service_slot_key_standing_of(
         row: r,
-        file: service_slot_path_metadata(path: r.path as String, legs: custody_file_legs(row: r)),
-        dir: service_slot_path_metadata(path: d as String, legs: custody_dir_legs(row: r)),
+        file: service_slot_path_metadata(path: r.path as String, legs: gunbc.fleet.host_credential_custody_converge.custody_file_legs(row: r)),
+        dir: service_slot_path_metadata(path: d as String, legs: gunbc.fleet.host_credential_custody_converge.custody_dir_legs(row: r)),
       )
   }
 }
 
 type ServiceSlotListenerIsolated sole_constructor {
-  user: NonEmptyStr
+  user: std.types.NonEmptyStr
 }
 
 type ServiceSlotIsolation
   = ServiceSlotIsolated { isolated: ServiceSlotListenerIsolated }
-  | ServiceSlotListenerCouldReadKey { user: NonEmptyStr }
-  | ServiceSlotListenerUserUnspecified { host: HostIdentity }
-  | ServiceSlotIdentityUngrounded { name: NonEmptyStr, cause: NonEmptyStr }
+  | ServiceSlotListenerCouldReadKey { user: std.types.NonEmptyStr }
+  | ServiceSlotListenerUserUnspecified { host: product.host_identity.HostIdentity }
+  | ServiceSlotIdentityUngrounded { name: std.types.NonEmptyStr, cause: std.types.NonEmptyStr }
 
-fn service_slot_uid_of(name: NonEmptyStr) -> RunnerJobUserUidReading {
-  match service_slot_local_read(command: getent_passwd_command(key: name)) {
-    ServiceSlotLocalRefused { reason: r } => JobUserUidUnobserved { cause: concat("getent passwd leg refused: ", r) as NonEmptyStr }
-    ServiceSlotLocalRan { exit_code: c, stdout: o, stderr: e } => runner_job_user_uid_reading(job_user: name, exit_code: c, stdout: o, stderr: e)
+fn service_slot_uid_of(name: std.types.NonEmptyStr) -> gunbc.runner.runner_unit_file.RunnerJobUserUidReading {
+  match service_slot_local_read(command: extdeps.posix.getent.getent_passwd_command(key: name)) {
+    ServiceSlotLocalRefused { reason: r } => gunbc.runner.runner_unit_file.JobUserUidUnobserved { cause: concat("getent passwd leg refused: ", r) as std.types.NonEmptyStr }
+    ServiceSlotLocalRan { exit_code: c, stdout: o, stderr: e } => gunbc.runner.runner_unit_file.runner_job_user_uid_reading(job_user: name, exit_code: c, stdout: o, stderr: e)
   }
 }
 
 fn service_slot_isolate_listener_as(
-  row: HostCredentialCustodyRow,
-  user: NonEmptyStr,
-  listener: RunnerJobUserUidReading,
-  file_owner: RunnerJobUserUidReading,
-  dir_owner: RunnerJobUserUidReading,
+  row: gunbc.fleet.host_credential_custody_roster.HostCredentialCustodyRow,
+  user: std.types.NonEmptyStr,
+  listener: gunbc.runner.runner_unit_file.RunnerJobUserUidReading,
+  file_owner: gunbc.runner.runner_unit_file.RunnerJobUserUidReading,
+  dir_owner: gunbc.runner.runner_unit_file.RunnerJobUserUidReading,
 ) -> ServiceSlotIsolation
   admit_callers: [
-    decl_ref(module_path: "gunbc.runner.runner_service_slot_controller", decl_name: "service_slot_isolate_listener"),
-    decl_ref(module_path: "test.claim.runner.runner_service_slot_admission_witness", decl_name: "isolate_as_readings"),
-    decl_ref(module_path: "test.claim.runner.runner_service_slot_pass_witness", decl_name: "fixture_pass"),
+    std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_service_slot_controller", decl_name: "service_slot_isolate_listener"),
+    std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_service_slot_admission_witness", decl_name: "isolate_as_readings"),
+    std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_service_slot_pass_witness", decl_name: "fixture_pass"),
   ]
 {
   match listener {
-    JobUserUidUnobserved { cause: c } => ServiceSlotIdentityUngrounded { name: user, cause: c }
-    JobUserUidObserved { uid: lu, passwd_line: _ } =>
+    gunbc.runner.runner_unit_file.JobUserUidUnobserved { cause: c } => ServiceSlotIdentityUngrounded { name: user, cause: c }
+    gunbc.runner.runner_unit_file.JobUserUidObserved { uid: lu, passwd_line: _ } =>
       match file_owner {
-        JobUserUidUnobserved { cause: c } => ServiceSlotIdentityUngrounded { name: row.file_ownership.user, cause: c }
-        JobUserUidObserved { uid: fu, passwd_line: _ } =>
+        gunbc.runner.runner_unit_file.JobUserUidUnobserved { cause: c } => ServiceSlotIdentityUngrounded { name: row.file_ownership.user, cause: c }
+        gunbc.runner.runner_unit_file.JobUserUidObserved { uid: fu, passwd_line: _ } =>
           match dir_owner {
-            JobUserUidUnobserved { cause: c } => ServiceSlotIdentityUngrounded { name: row.dir_ownership.user, cause: c }
-            JobUserUidObserved { uid: du, passwd_line: _ } =>
-              if custody_row_readable_by(row: row, principal_uid: lu, file_owner_uid: fu, dir_owner_uid: du) {
+            gunbc.runner.runner_unit_file.JobUserUidUnobserved { cause: c } => ServiceSlotIdentityUngrounded { name: row.dir_ownership.user, cause: c }
+            gunbc.runner.runner_unit_file.JobUserUidObserved { uid: du, passwd_line: _ } =>
+              if gunbc.fleet.host_credential_custody_converge.custody_row_readable_by(row: row, principal_uid: lu, file_owner_uid: fu, dir_owner_uid: du) {
                 ServiceSlotListenerCouldReadKey { user: user }
               } else {
                 ServiceSlotIsolated { isolated: ServiceSlotListenerIsolated { user: user } }
@@ -344,12 +280,12 @@ fn service_slot_isolate_listener_as(
   }
 }
 
-fn service_slot_isolate_listener(identity: HostIdentity, row: HostCredentialCustodyRow) -> ServiceSlotIsolation
-  admit_callers: [decl_ref(module_path: "gunbc.runner.runner_service_slot_controller", decl_name: "service_slot_controller_main")]
+fn service_slot_isolate_listener(identity: product.host_identity.HostIdentity, row: gunbc.fleet.host_credential_custody_roster.HostCredentialCustodyRow) -> ServiceSlotIsolation
+  admit_callers: [std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_service_slot_controller", decl_name: "service_slot_controller_main")]
 {
-  match host_unit_slot_runner_user(host: identity) {
-    RunnerUserUndeclared { host: h } => ServiceSlotListenerUserUnspecified { host: h }
-    RunnerUserSelected { user: user } =>
+  match gunbc.runner.runner_host_listener_account.host_unit_slot_runner_user(host: identity) {
+    gunbc.runner.runner_host_listener_account.RunnerUserUndeclared { host: h } => ServiceSlotListenerUserUnspecified { host: h }
+    gunbc.runner.runner_host_listener_account.RunnerUserSelected { user: user } =>
       service_slot_isolate_listener_as(
         row: row,
         user: user,
@@ -362,171 +298,171 @@ fn service_slot_isolate_listener(identity: HostIdentity, row: HostCredentialCust
 
 
 type ServiceSlotListenerCommand
-  = ServiceSlotListenerReady { command: ArgvCommand }
-  | ServiceSlotListenerUnbuilt { cause: NonEmptyStr }
+  = ServiceSlotListenerReady { command: extdeps.exec.command.ArgvCommand }
+  | ServiceSlotListenerUnbuilt { cause: std.types.NonEmptyStr }
 
-fn service_slot_listener_unit(slot: HostUnitSlot) -> NonEmptyStr {
-  join(["listener-", slot.unit as String], "") as NonEmptyStr
+fn service_slot_listener_unit(slot: gunbc.runner.runner_host_unit_slot.HostUnitSlot) -> std.types.NonEmptyStr {
+  join(["listener-", slot.unit as String], "") as std.types.NonEmptyStr
 }
 
 type ServiceSlotPassId sole_constructor {
-  invocation: NonEmptyStr
+  invocation: std.types.NonEmptyStr
 }
 
 type ServiceSlotPassIdReading
   = ServiceSlotPassIdRead { pass: ServiceSlotPassId }
-  | ServiceSlotPassIdRefused { cause: NonEmptyStr }
+  | ServiceSlotPassIdRefused { cause: std.types.NonEmptyStr }
 
 data service_slot_invocation_env_name: String = "INVOCATION_ID"
 
 fn service_slot_pass_id_of(raw: String?) -> ServiceSlotPassIdReading
   admit_callers: [
-    decl_ref(module_path: "gunbc.runner.runner_service_slot_controller", decl_name: "service_slot_controller_main"),
-    decl_ref(module_path: "test.claim.runner.runner_service_slot_admission_witness", decl_name: "pass_of"),
+    std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_service_slot_controller", decl_name: "service_slot_controller_main"),
+    std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_service_slot_admission_witness", decl_name: "pass_of"),
   ]
 {
   match raw {
-    Absent => ServiceSlotPassIdRefused { cause: "the unit's invocation id is not set, so the pass has no identity" as NonEmptyStr }
-    Present { value: v } =>
-      if content_hash_validate_lower_hex_length(text: v, expected_hex_digits: 32) {
-        ServiceSlotPassIdRead { pass: ServiceSlotPassId { invocation: v as NonEmptyStr } }
+    std.optional.Absent => ServiceSlotPassIdRefused { cause: "the unit's invocation id is not set, so the pass has no identity" as std.types.NonEmptyStr }
+    std.optional.Present { value: v } =>
+      if std.content_hash.content_hash_validate_lower_hex_length(text: v, expected_hex_digits: 32) {
+        ServiceSlotPassIdRead { pass: ServiceSlotPassId { invocation: v as std.types.NonEmptyStr } }
       } else {
-        ServiceSlotPassIdRefused { cause: "the unit's invocation id is not 32 lowercase hex digits" as NonEmptyStr }
+        ServiceSlotPassIdRefused { cause: "the unit's invocation id is not 32 lowercase hex digits" as std.types.NonEmptyStr }
       }
   }
 }
 
-fn service_slot_listener_command(slot: HostUnitSlot, isolated: ServiceSlotListenerIsolated, pass: ServiceSlotPassId) -> ServiceSlotListenerCommand {
-  match host_unit_listener_wait(listener_unit: service_slot_listener_unit(slot: slot), user: isolated.user, root: host_unit_slot_pass_root(unit: slot.unit, pass: pass.invocation), lifetime: ListenerPartOf { unit: slot.unit }) {
-    HostUnitListenerUnbuilt { cause: c } => ServiceSlotListenerUnbuilt { cause: c }
-    HostUnitListenerReady { wait: w } => ServiceSlotListenerReady { command: w.command }
+fn service_slot_listener_command(slot: gunbc.runner.runner_host_unit_slot.HostUnitSlot, isolated: ServiceSlotListenerIsolated, pass: ServiceSlotPassId) -> ServiceSlotListenerCommand {
+  match gunbc.runner.runner_host_unit_slot.host_unit_listener_wait(listener_unit: service_slot_listener_unit(slot: slot), user: isolated.user, root: gunbc.runner.runner_host_unit_slot.host_unit_slot_pass_root(unit: slot.unit, pass: pass.invocation), lifetime: (gunbc.runner.runner_host_unit_slot.ListenerPartOf { unit: slot.unit })) {
+    gunbc.runner.runner_host_unit_slot.HostUnitListenerUnbuilt { cause: c } => ServiceSlotListenerUnbuilt { cause: c }
+    gunbc.runner.runner_host_unit_slot.HostUnitListenerReady { wait: w } => ServiceSlotListenerReady { command: w.command }
   }
 }
 
-fn run_listener_with(slot: HostUnitSlot, isolated: ServiceSlotListenerIsolated, pass: ServiceSlotPassId, credential: EncodedJitConfig) -> ListenerRun
-  admit_callers: [decl_ref(module_path: "gunbc.runner.runner_service_slot_controller", decl_name: "service_slot_pass")]
+fn run_listener_with(slot: gunbc.runner.runner_host_unit_slot.HostUnitSlot, isolated: ServiceSlotListenerIsolated, pass: ServiceSlotPassId, credential: extdeps.github.actions_jit_runner.EncodedJitConfig) -> ListenerRun
+  admit_callers: [std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_service_slot_controller", decl_name: "service_slot_pass")]
 {
   match service_slot_listener_command(slot: slot, isolated: isolated, pass: pass) {
     ServiceSlotListenerUnbuilt { cause: c } => ListenerNotLaunched { cause: c }
     ServiceSlotListenerReady { command: c } =>
-      match run_argv_stdin_over_host_effect_transport(command: c, stdin_payload: credential.encoded as String, transport: LocalShell) {
-        RunArgvTransportRefused { reason: r } => ListenerNotLaunched { cause: join(["listener launch refused: ", r], "") as NonEmptyStr }
-        RunArgvTransportObserved { observed: o } => ListenerExited { exit_code: o.exit_code }
+      match gunbc.host.host_effect_realize.run_argv_stdin_over_host_effect_transport(command: c, stdin_payload: credential.encoded as String, transport: gunbc.host.host_effect.LocalShell) {
+        gunbc.host.host_effect_realize.RunArgvTransportRefused { reason: r } => ListenerNotLaunched { cause: join(["listener launch refused: ", r], "") as std.types.NonEmptyStr }
+        gunbc.host.host_effect_realize.RunArgvTransportObserved { observed: o } => ListenerExited { exit_code: o.exit_code }
       }
   }
 }
 
 type ServiceSlotPass
-  = ServiceSlotPassDeregistered { unit: String, exit: JitSlotExit }
+  = ServiceSlotPassDeregistered { unit: String, exit: gunbc.runner.runner_jit_deregistration.JitSlotExit }
   | ServiceSlotPassNothingRegistered { unit: String, cause: String }
-  | ServiceSlotPassRegistrationRemains { unit: String, exit: JitSlotExit, detail: String, acknowledged: JitDeregistrationSubject? }
+  | ServiceSlotPassRegistrationRemains { unit: String, exit: gunbc.runner.runner_jit_deregistration.JitSlotExit, detail: String, acknowledged: gunbc.runner.runner_jit_deregistration.JitDeregistrationSubject? }
 
 fn service_slot_pass_over(
   admission: ServiceSlotMintAdmission,
   key: ServiceSlotKeyHeld,
   isolated: ServiceSlotListenerIsolated,
   pass: ServiceSlotPassId,
-  observe: fn(JwsSigningKeyRef, NonEmptyStr) -> GitHubAppControlPlaneState,
-  mint: fn(JitMintBinding, GitHubAppControlPlaneState) -> JitBoundMint,
-  launch: fn(HostUnitSlot, ServiceSlotListenerIsolated, ServiceSlotPassId, EncodedJitConfig) -> ListenerRun,
-  deregister: fn(JitMintBinding, GitHubAppControlPlaneState, JitRegistration, JitSlotExit) -> JitBindingDeregistration,
+  observe: fn(extdeps.auth.jws.JwsSigningKeyRef, std.types.NonEmptyStr) -> gunbc.auth.github_apps.GitHubAppControlPlaneState,
+  mint: fn(gunbc.runner.runner_jit_mint_binding.JitMintBinding, gunbc.auth.github_apps.GitHubAppControlPlaneState) -> gunbc.runner.runner_jit_mint_binding.JitBoundMint,
+  launch: fn(gunbc.runner.runner_host_unit_slot.HostUnitSlot, ServiceSlotListenerIsolated, ServiceSlotPassId, extdeps.github.actions_jit_runner.EncodedJitConfig) -> ListenerRun,
+  deregister: fn(gunbc.runner.runner_jit_mint_binding.JitMintBinding, gunbc.auth.github_apps.GitHubAppControlPlaneState, gunbc.runner.runner_jit_deregistration.JitRegistration, gunbc.runner.runner_jit_deregistration.JitSlotExit) -> gunbc.runner.runner_jit_mint_binding.JitBindingDeregistration,
 ) -> ServiceSlotPass
   admit_callers: [
-    decl_ref(module_path: "gunbc.runner.runner_service_slot_controller", decl_name: "service_slot_pass"),
-    decl_ref(module_path: "test.claim.runner.runner_service_slot_pass_witness", decl_name: "pass_with"),
+    std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_service_slot_controller", decl_name: "service_slot_pass"),
+    std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_service_slot_pass_witness", decl_name: "pass_with"),
   ]
 {
   let slot = admission.slot
   let binding = service_slot_mint_binding(admission: admission, key: key)
-  let state = observe(key.signer, "the service slot controller observes the gunbai-ci App control plane before minting its JIT registration" as NonEmptyStr)
+  let state = observe(key.signer, "the service slot controller observes the gunbai-ci App control plane before minting its JIT registration" as std.types.NonEmptyStr)
   let minted = mint(binding, state)
   let exit = match service_slot_credential_of(mint: minted.performance) {
-    Absent => SlotNeverLaunched { cause: "the mint delivered no credential" as NonEmptyStr }
-    Present { value: credential } => service_slot_exit_of(run: launch(slot, isolated, pass, credential))
+    std.optional.Absent => gunbc.runner.runner_jit_deregistration.SlotNeverLaunched { cause: "the mint delivered no credential" as std.types.NonEmptyStr }
+    std.optional.Present { value: credential } => service_slot_exit_of(run: launch(slot, isolated, pass, credential))
   }
   match minted.registration {
-    Absent => ServiceSlotPassNothingRegistered { unit: slot.unit as String, cause: "no dispatch was sent, so no registration can exist" }
-    Present { value: registration } =>
+    std.optional.Absent => ServiceSlotPassNothingRegistered { unit: slot.unit as String, cause: "no dispatch was sent, so no registration can exist" }
+    std.optional.Present { value: registration } =>
       match deregister(binding, state, registration, exit) {
-        JitBindingDeregistrationTokenRefused { performance: _ } =>
+        gunbc.runner.runner_jit_mint_binding.JitBindingDeregistrationTokenRefused { performance: _ } =>
           ServiceSlotPassRegistrationRemains { unit: slot.unit as String, exit: exit, detail: "the installation token for the deregistration was not minted", acknowledged: none }
-        JitBindingDeregistrationRan { deregistration: d } =>
+        gunbc.runner.runner_jit_mint_binding.JitBindingDeregistrationRan { deregistration: d } =>
           match d {
-            JitRunnerDeregistered { receipt: r } => ServiceSlotPassDeregistered { unit: slot.unit as String, exit: r.exit }
-            JitDeregistrationRefused { subject: s, exit: e, refusal: _ } =>
-              ServiceSlotPassRegistrationRemains { unit: slot.unit as String, exit: e, detail: "the deregistration readback did not show the runner absent", acknowledged: Present { value: s } }
+            gunbc.runner.runner_jit_deregistration.JitRunnerDeregistered { receipt: r } => ServiceSlotPassDeregistered { unit: slot.unit as String, exit: r.exit }
+            gunbc.runner.runner_jit_deregistration.JitDeregistrationRefused { subject: s, exit: e, refusal: _ } =>
+              ServiceSlotPassRegistrationRemains { unit: slot.unit as String, exit: e, detail: "the deregistration readback did not show the runner absent", acknowledged: std.optional.Present { value: s } }
           }
       }
   }
 }
 
 fn service_slot_pass(admission: ServiceSlotMintAdmission, key: ServiceSlotKeyHeld, isolated: ServiceSlotListenerIsolated, pass: ServiceSlotPassId) -> ServiceSlotPass
-  uses net: Network
-  admit_callers: [decl_ref(module_path: "gunbc.runner.runner_service_slot_controller", decl_name: "service_slot_controller_main")]
+  uses net: std.resources.Network
+  admit_callers: [std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_service_slot_controller", decl_name: "service_slot_controller_main")]
 {
   service_slot_pass_over(
     admission: admission,
     key: key,
     isolated: isolated,
     pass: pass,
-    observe: observe_jit_mint_control_plane,
-    mint: mint_for_binding,
+    observe: gunbc.runner.runner_jit_mint_binding.observe_jit_mint_control_plane,
+    mint: gunbc.runner.runner_jit_mint_binding.mint_for_binding,
     launch: run_listener_with,
-    deregister: deregister_binding_registration,
+    deregister: gunbc.runner.runner_jit_mint_binding.deregister_binding_registration,
   )
 }
 
 fn service_slot_env(name: String) -> String? {
-  match shell.Env.Get(name: name as NonEmptyStr).value {
-    Absent => none
-    Present { value: v } => if trim(s: v) == "" { none } else { Present { value: trim(s: v) } }
+  match extdeps.shell.shell.Env.Get(name: name as std.types.NonEmptyStr).value {
+    std.optional.Absent => none
+    std.optional.Present { value: v } => if std.algebra.trim(s: v) == "" { none } else { std.optional.Present { value: std.algebra.trim(s: v) } }
   }
 }
 
-fn service_slot_host_control(identity: HostIdentity) -> HostControlStanding? {
-  match managed_host_binding_for(host: identity as NonEmptyStr) {
-    ManagedHostFound { host: _, control: c } => Present { value: bmc_controlled_host(host: identity, standing: c) }
-    ManagedHostFoundUnderDeclaredDrop { host: _, control: c, drop: _, standing_subject: _, current_subject: _ } => Present { value: bmc_controlled_host(host: identity, standing: c) }
-    ManagedHostNotManaged { host: _ } => none
+fn service_slot_host_control(identity: product.host_identity.HostIdentity) -> gunbc.host.host_control_route.HostControlStanding? {
+  match gunbc.host.managed_host.managed_host_binding_for(host: identity as std.types.NonEmptyStr) {
+    gunbc.host.managed_host.ManagedHostFound { host: _, control: c } => std.optional.Present { value: gunbc.host.host_control_route.bmc_controlled_host(host: identity, standing: c) }
+    gunbc.host.managed_host.ManagedHostFoundUnderDeclaredDrop { host: _, control: c, drop: _, standing_subject: _, current_subject: _ } => std.optional.Present { value: gunbc.host.host_control_route.bmc_controlled_host(host: identity, standing: c) }
+    gunbc.host.managed_host.ManagedHostNotManaged { host: _ } => none
   }
 }
 
-fn service_slot_pass_exit(pass: ServiceSlotPass) -> ProcessExit {
+fn service_slot_pass_exit(pass: ServiceSlotPass) -> std.process.ProcessExit {
   match pass {
-    ServiceSlotPassDeregistered { unit: _, exit: _ } => ExitSuccess
-    ServiceSlotPassNothingRegistered { unit: u, cause: c } => exit_failure(reason: join(["service slot ", u, ": ", c], ""))
-    ServiceSlotPassRegistrationRemains { unit: u, exit: _, detail: d, acknowledged: _ } => exit_failure(reason: join(["service slot ", u, ": ", d], ""))
+    ServiceSlotPassDeregistered { unit: _, exit: _ } => std.process.ExitSuccess
+    ServiceSlotPassNothingRegistered { unit: u, cause: c } => std.process.exit_failure(reason: join(["service slot ", u, ": ", c], ""))
+    ServiceSlotPassRegistrationRemains { unit: u, exit: _, detail: d, acknowledged: _ } => std.process.exit_failure(reason: join(["service slot ", u, ": ", d], ""))
   }
 }
 
 type ServiceSlotUnitStanding
-  = ServiceSlotUnitReady { unit: String, identity: HostIdentity, admission: ServiceSlotMintAdmission, key: ServiceSlotKeyHeld }
+  = ServiceSlotUnitReady { unit: String, identity: product.host_identity.HostIdentity, admission: ServiceSlotMintAdmission, key: ServiceSlotKeyHeld }
   | ServiceSlotUnitRefused { reason: String }
 
 fn service_slot_unit_standing() -> ServiceSlotUnitStanding
   admit_callers: [
-    decl_ref(module_path: "gunbc.runner.runner_service_slot_controller", decl_name: "service_slot_controller_main"),
-    decl_ref(module_path: "gunbc.runner.runner_service_slot_controller", decl_name: "service_slot_stop_main"),
+    std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_service_slot_controller", decl_name: "service_slot_controller_main"),
+    std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_service_slot_controller", decl_name: "service_slot_stop_main"),
   ]
 {
   match service_slot_env(name: service_slot_unit_env_name) {
-    Absent => ServiceSlotUnitRefused { reason: join(["service slot controller: ", service_slot_unit_env_name, " is not set"], "") }
-    Present { value: unit } =>
-      match hostname_short_read(transport: LocalShell) {
-        HostnameShortCaptureRefused { reason: r } => ServiceSlotUnitRefused { reason: join(["service slot ", unit, ": hostname unread: ", r], "") }
-        HostnameShortCaptured { value: v } =>
-          match observed_host_identity(observed: v) {
-            ObservedHostIdentityRefused { refusal: r } =>
+    std.optional.Absent => ServiceSlotUnitRefused { reason: join(["service slot controller: ", service_slot_unit_env_name, " is not set"], "") }
+    std.optional.Present { value: unit } =>
+      match gunbc.hostname_read.hostname_short_read(transport: gunbc.host.host_effect.LocalShell) {
+        gunbc.hostname_read.HostnameShortCaptureRefused { reason: r } => ServiceSlotUnitRefused { reason: join(["service slot ", unit, ": hostname unread: ", r], "") }
+        gunbc.hostname_read.HostnameShortCaptured { value: v } =>
+          match gunbc.hostname_allocation.observed_host_identity(observed: v) {
+            gunbc.hostname_allocation.ObservedHostIdentityRefused { refusal: r } =>
               ServiceSlotUnitRefused { reason: join(["service slot ", unit, ": the kernel hostname does not resolve to a host: ",
-                                                     observed_host_identity_refusal_text(refusal: r)], "") }
-            ObservedHostIdentityResolved { host: identity } =>
+                                                     gunbc.hostname_allocation.observed_host_identity_refusal_text(refusal: r)], "") }
+            gunbc.hostname_allocation.ObservedHostIdentityResolved { host: identity } =>
               match service_slot_host_control(identity: identity) {
-                Absent => ServiceSlotUnitRefused { reason: join(["service slot ", unit, ": host ", identity as String, " is not a managed host"], "") }
-                Present { value: control } =>
+                std.optional.Absent => ServiceSlotUnitRefused { reason: join(["service slot ", unit, ": host ", identity as String, " is not a managed host"], "") }
+                std.optional.Present { value: control } =>
                   match service_slot_boot_read() {
                     ServiceSlotBootUnread { cause: c } => ServiceSlotUnitRefused { reason: join(["service slot ", unit, ": ", c as String], "") }
                     ServiceSlotBootObserved { boot: boot } =>
-                      match service_slot_admit_current(host: control, identity: identity, current_boot: boot, unit: unit, receipt: runner_user_session_receipt_observed(host: identity)) {
+                      match service_slot_admit_current(host: control, identity: identity, current_boot: boot, unit: unit, receipt: gunbc.runner.runner_user_session_receipt_observed.runner_user_session_receipt_observed(host: identity)) {
                         ServiceSlotAdmissionRefused { cause: c } => ServiceSlotUnitRefused { reason: join(["service slot ", unit, ": ", c], "") }
                         ServiceSlotAdmitted { admission: admission } =>
                           match service_slot_key_custody() {
@@ -541,30 +477,30 @@ fn service_slot_unit_standing() -> ServiceSlotUnitStanding
   }
 }
 
-fn service_slot_release_read() -> ServiceSlotReleaseStanding {
-  let read = Filesystem.Read(path: release_locus_tree_receipt_name)
-  service_slot_release_admission(
-    receipt: observe_release_tree_receipt(success: read.success, body: read.content, error: concat("the tree receipt in the unit's working directory: ", read.error) as NonEmptyStr),
-    accepted: service_slot_env(name: service_slot_accepted_revision_env_name),
+fn service_slot_release_read() -> gunbc.runner.runner_service_slot_release_admission.ServiceSlotReleaseStanding {
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.cli_run_workspace_root_scaffold.release_locus_tree_receipt_name)
+  gunbc.runner.runner_service_slot_release_admission.service_slot_release_admission(
+    receipt: gunbc.live_deploy.release_locus.observe_release_tree_receipt(success: read.success, body: read.content, error: concat("the tree receipt in the unit's working directory: ", read.error) as std.types.NonEmptyStr),
+    accepted: service_slot_env(name: gunbc.runner.runner_service_slot_release_admission.service_slot_accepted_revision_env_name),
   )
 }
 
-fn service_slot_controller_main() -> ProcessExit
-  uses net: Network
+fn service_slot_controller_main() -> std.process.ProcessExit
+  uses net: std.resources.Network
 {
   match service_slot_unit_standing() {
-    ServiceSlotUnitRefused { reason: r } => exit_failure(reason: r)
+    ServiceSlotUnitRefused { reason: r } => std.process.exit_failure(reason: r)
     ServiceSlotUnitReady { unit: unit, identity: identity, admission: admission, key: key } =>
       match service_slot_release_read() {
-        ServiceSlotReleaseRefused { cause: c } => exit_failure(reason: join(["service slot ", unit, ": ", c], ""))
-        ServiceSlotReleaseAccepted { revision: _ } =>
-      match service_slot_isolate_listener(identity: identity, row: host_credential_custody_row(c: ServiceSlotAppKey)) {
-        ServiceSlotListenerCouldReadKey { user: u } => exit_failure(reason: join(["service slot ", unit, ": the listener user ", u as String, " could read the App key"], ""))
-        ServiceSlotListenerUserUnspecified { host: h } => exit_failure(reason: join(["service slot ", unit, ": no runner user is declared for ", h as String], ""))
-        ServiceSlotIdentityUngrounded { name: n, cause: c } => exit_failure(reason: join(["service slot ", unit, ": the identity ", n as String, " could not be grounded from the readback: ", c as String], ""))
+        gunbc.runner.runner_service_slot_release_admission.ServiceSlotReleaseRefused { cause: c } => std.process.exit_failure(reason: join(["service slot ", unit, ": ", c], ""))
+        gunbc.runner.runner_service_slot_release_admission.ServiceSlotReleaseAccepted { revision: _ } =>
+      match service_slot_isolate_listener(identity: identity, row: gunbc.fleet.host_credential_custody_roster.host_credential_custody_row(c: gunbc.fleet.host_credential_custody_roster.ServiceSlotAppKey)) {
+        ServiceSlotListenerCouldReadKey { user: u } => std.process.exit_failure(reason: join(["service slot ", unit, ": the listener user ", u as String, " could read the App key"], ""))
+        ServiceSlotListenerUserUnspecified { host: h } => std.process.exit_failure(reason: join(["service slot ", unit, ": no runner user is declared for ", h as String], ""))
+        ServiceSlotIdentityUngrounded { name: n, cause: c } => std.process.exit_failure(reason: join(["service slot ", unit, ": the identity ", n as String, " could not be grounded from the readback: ", c as String], ""))
         ServiceSlotIsolated { isolated: isolated } =>
           match service_slot_pass_id_of(raw: service_slot_env(name: service_slot_invocation_env_name)) {
-            ServiceSlotPassIdRefused { cause: c } => exit_failure(reason: join(["service slot ", unit, ": ", c as String], ""))
+            ServiceSlotPassIdRefused { cause: c } => std.process.exit_failure(reason: join(["service slot ", unit, ": ", c as String], ""))
             ServiceSlotPassIdRead { pass: pass } => service_slot_pass_exit(pass: service_slot_pass(admission: admission, key: key, isolated: isolated, pass: pass))
           }
       }
@@ -572,62 +508,62 @@ fn service_slot_controller_main() -> ProcessExit
   }
 }
 
-fn service_slot_stop_main() -> ProcessExit
-  uses net: Network
+fn service_slot_stop_main() -> std.process.ProcessExit
+  uses net: std.resources.Network
 {
   match service_slot_unit_standing() {
-    ServiceSlotUnitRefused { reason: r } => exit_failure(reason: concat("service slot stop: ", r))
+    ServiceSlotUnitRefused { reason: r } => std.process.exit_failure(reason: concat("service slot stop: ", r))
     ServiceSlotUnitReady { unit: unit, identity: _, admission: admission, key: key } => service_slot_stop_with(admission: admission, key: key, unit: unit)
   }
 }
 
 type ServiceSlotStop
   = ServiceSlotStopDeregistered { unit: String }
-  | ServiceSlotStopRegistrationRemains { unit: String, exit: JitSlotExit, detail: String, acknowledged: JitDeregistrationSubject? }
-  | ServiceSlotStopSubjectUnproven { unit: String, cause: NonEmptyStr }
+  | ServiceSlotStopRegistrationRemains { unit: String, exit: gunbc.runner.runner_jit_deregistration.JitSlotExit, detail: String, acknowledged: gunbc.runner.runner_jit_deregistration.JitDeregistrationSubject? }
+  | ServiceSlotStopSubjectUnproven { unit: String, cause: std.types.NonEmptyStr }
 
 fn service_slot_stop_over(
   admission: ServiceSlotMintAdmission,
   key: ServiceSlotKeyHeld,
   unit: String,
-  observe: fn(JwsSigningKeyRef, NonEmptyStr) -> GitHubAppControlPlaneState,
-  deregister: fn(JitMintBinding, GitHubAppControlPlaneState, JitSlotExit) -> JitBindingStopDeregistration,
+  observe: fn(extdeps.auth.jws.JwsSigningKeyRef, std.types.NonEmptyStr) -> gunbc.auth.github_apps.GitHubAppControlPlaneState,
+  deregister: fn(gunbc.runner.runner_jit_mint_binding.JitMintBinding, gunbc.auth.github_apps.GitHubAppControlPlaneState, gunbc.runner.runner_jit_deregistration.JitSlotExit) -> gunbc.runner.runner_jit_mint_binding.JitBindingStopDeregistration,
 ) -> ServiceSlotStop
   admit_callers: [
-    decl_ref(module_path: "gunbc.runner.runner_service_slot_controller", decl_name: "service_slot_stop_with"),
-    decl_ref(module_path: "test.claim.runner.runner_service_slot_stop_witness", decl_name: "stop_with_stand_ins"),
+    std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_service_slot_controller", decl_name: "service_slot_stop_with"),
+    std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_service_slot_stop_witness", decl_name: "stop_with_stand_ins"),
   ]
 {
   let binding = service_slot_mint_binding(admission: admission, key: key)
-  let state = observe(key.signer, "the service slot's stop observes the gunbai-ci App control plane before deregistering its own registration" as NonEmptyStr)
-  match deregister(binding, state, SlotUnitStopping { unit: unit as NonEmptyStr }) {
-    JitBindingStopSubjectUnproven { cause: c } => ServiceSlotStopSubjectUnproven { unit: unit, cause: c }
-    JitBindingStopRan { deregistration: d } =>
+  let state = observe(key.signer, "the service slot's stop observes the gunbai-ci App control plane before deregistering its own registration" as std.types.NonEmptyStr)
+  match deregister(binding, state, (gunbc.runner.runner_jit_deregistration.SlotUnitStopping { unit: unit as std.types.NonEmptyStr })) {
+    gunbc.runner.runner_jit_mint_binding.JitBindingStopSubjectUnproven { cause: c } => ServiceSlotStopSubjectUnproven { unit: unit, cause: c }
+    gunbc.runner.runner_jit_mint_binding.JitBindingStopRan { deregistration: d } =>
       match d {
-        JitBindingDeregistrationTokenRefused { performance: _ } =>
-          ServiceSlotStopRegistrationRemains { unit: unit, exit: SlotUnitStopping { unit: unit as NonEmptyStr }, detail: "the installation token for the deregistration was not minted", acknowledged: none }
-        JitBindingDeregistrationRan { deregistration: x } =>
+        gunbc.runner.runner_jit_mint_binding.JitBindingDeregistrationTokenRefused { performance: _ } =>
+          ServiceSlotStopRegistrationRemains { unit: unit, exit: gunbc.runner.runner_jit_deregistration.SlotUnitStopping { unit: unit as std.types.NonEmptyStr }, detail: "the installation token for the deregistration was not minted", acknowledged: none }
+        gunbc.runner.runner_jit_mint_binding.JitBindingDeregistrationRan { deregistration: x } =>
           match x {
-            JitRunnerDeregistered { receipt: _ } => ServiceSlotStopDeregistered { unit: unit }
-            JitDeregistrationRefused { subject: sub, exit: e, refusal: _ } =>
-              ServiceSlotStopRegistrationRemains { unit: unit, exit: e, detail: "the deregistration readback did not show the runner absent", acknowledged: Present { value: sub } }
+            gunbc.runner.runner_jit_deregistration.JitRunnerDeregistered { receipt: _ } => ServiceSlotStopDeregistered { unit: unit }
+            gunbc.runner.runner_jit_deregistration.JitDeregistrationRefused { subject: sub, exit: e, refusal: _ } =>
+              ServiceSlotStopRegistrationRemains { unit: unit, exit: e, detail: "the deregistration readback did not show the runner absent", acknowledged: std.optional.Present { value: sub } }
           }
       }
   }
 }
 
-fn service_slot_stop_with(admission: ServiceSlotMintAdmission, key: ServiceSlotKeyHeld, unit: String) -> ProcessExit
-  uses net: Network
-  admit_callers: [decl_ref(module_path: "gunbc.runner.runner_service_slot_controller", decl_name: "service_slot_stop_main")]
+fn service_slot_stop_with(admission: ServiceSlotMintAdmission, key: ServiceSlotKeyHeld, unit: String) -> std.process.ProcessExit
+  uses net: std.resources.Network
+  admit_callers: [std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_service_slot_controller", decl_name: "service_slot_stop_main")]
 {
-  service_slot_stop_exit(stop: service_slot_stop_over(admission: admission, key: key, unit: unit, observe: observe_jit_mint_control_plane, deregister: deregister_binding_stopping_unit))
+  service_slot_stop_exit(stop: service_slot_stop_over(admission: admission, key: key, unit: unit, observe: gunbc.runner.runner_jit_mint_binding.observe_jit_mint_control_plane, deregister: gunbc.runner.runner_jit_mint_binding.deregister_binding_stopping_unit))
 }
 
-fn service_slot_stop_exit(stop: ServiceSlotStop) -> ProcessExit {
+fn service_slot_stop_exit(stop: ServiceSlotStop) -> std.process.ProcessExit {
   match stop {
-    ServiceSlotStopDeregistered { unit: _ } => ExitSuccess
-    ServiceSlotStopRegistrationRemains { unit: u, exit: _, detail: d, acknowledged: _ } => exit_failure(reason: join(["service slot stop ", u, ": ", d], ""))
-    ServiceSlotStopSubjectUnproven { unit: u, cause: c } => exit_failure(reason: join(["service slot stop ", u, ": ", c as String], ""))
+    ServiceSlotStopDeregistered { unit: _ } => std.process.ExitSuccess
+    ServiceSlotStopRegistrationRemains { unit: u, exit: _, detail: d, acknowledged: _ } => std.process.exit_failure(reason: join(["service slot stop ", u, ": ", d], ""))
+    ServiceSlotStopSubjectUnproven { unit: u, cause: c } => std.process.exit_failure(reason: join(["service slot stop ", u, ": ", c as String], ""))
   }
 }
 
@@ -637,14 +573,14 @@ data service_slot_controller_entry_function: String = "service_slot_controller_m
 
 data service_slot_stop_entry_function: String = "service_slot_stop_main"
 
-fn service_slot_controller_execstart(release_dir: String) -> NonEmptyStr {
-  microvm_locus_execstart(release_dir: release_dir, entry: service_slot_controller_entry_file, function: service_slot_controller_entry_function)
+fn service_slot_controller_execstart(release_dir: String) -> std.types.NonEmptyStr {
+  gunbc.runner.runner_microvm_slot_unit.microvm_locus_execstart(release_dir: release_dir, entry: service_slot_controller_entry_file, function: service_slot_controller_entry_function)
 }
 
-fn service_slot_controller_execstop(release_dir: String) -> NonEmptyStr {
-  microvm_locus_execstart(release_dir: release_dir, entry: service_slot_controller_entry_file, function: service_slot_stop_entry_function)
+fn service_slot_controller_execstop(release_dir: String) -> std.types.NonEmptyStr {
+  gunbc.runner.runner_microvm_slot_unit.microvm_locus_execstart(release_dir: release_dir, entry: service_slot_controller_entry_file, function: service_slot_stop_entry_function)
 }
 
-data service_slot_pass_binding_execution_frontier: DissolutionCondition = unbound_dissolution(
+data service_slot_pass_binding_execution_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
   description: "NAMED CONSUMER: service_slot_controller_main, through service_slot_pass. POPULATION: the four production bindings service_slot_pass hands to service_slot_pass_over (observe_jit_mint_control_plane, mint_for_binding, run_listener_with, deregister_binding_registration) and the sealed JitRunnerDeregistered success arm. NOT ESTABLISHED, deferred: (F1) that service_slot_pass executes those real bindings, with a wrong-binding and a missing-binding control that fail, so deleting a binding at its call site fails a control; (F2) that the real producer's Deregistered receipt reaches its consumer, the hermetic witness stopping at ServiceSlotPassRegistrationRemains. TRIGGER, two routes: (1) the capability authenticated REST exchange replay in extdeps.transports.rest (an operation carrying a Secret Bearer, blocked on RestExchangeFixture input_digest), with which a claim runs the real bindings over supplied responses; (2) the first live service pass of leg F (gunbc.plans.mtcollins1_ci_service_legs F5), run only after leg G's qualification receipt admits the slot shape, which executes the real bindings on the host and must record the sealed Deregistered receipt. Leg G does not fire this: it qualifies an attempt slot through gunbc.runner.runner_qualification_dispatch, whose subject refuses a service slot (SubjectSlotNotAttemptScoped) so that the attempt label alone selects the job's runner, and an unqualified host takes no required CI (lane owner merry-fox-82, option A, 2026-10-27)."
 )

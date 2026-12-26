@@ -1,55 +1,45 @@
 module test.claim.roadmap.roadmap_gate
 
-import std.types { Bool, Int, List, String }
-import std.algebra { string_contains }
-import extdeps.languages.markdown { serialize_markdown_source }
-import gunbc.roadmap.roadmap_authority {
-  RoadmapAuthorityProjection, RoadmapAuthorityProjected, roadmap_node, roadmap_drifted,
-}
-import gunbc.roadmap.roadmap_status { DerivableLine }
-import gunbc.roadmap.roadmap_model { RoadmapNode, section_group }
-import gunbc.roadmap.roadmap_document { RoadmapDocument, RoadmapSection, project_roadmap_to_markdown }
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn unsigned_node(identity: String) -> RoadmapNode {
-  roadmap_node(
+fn unsigned_node(identity: String) -> gunbc.roadmap.roadmap_model.RoadmapNode {
+  gunbc.roadmap.roadmap_authority.roadmap_node(
     identity: identity, id: "acceptance-witness", owner: "", carriers: [],
-    line: DerivableLine { prs: [5491], title: "**acceptance witness**", description: "" },
+    line: gunbc.roadmap.roadmap_status.DerivableLine { prs: [5491], title: "**acceptance witness**", description: "" },
   )
 }
 
-fn mini_doc(node: RoadmapNode) -> RoadmapDocument {
-  RoadmapDocument {
+fn mini_doc(node: gunbc.roadmap.roadmap_model.RoadmapNode) -> gunbc.roadmap.roadmap_document.RoadmapDocument {
+  gunbc.roadmap.roadmap_document.RoadmapDocument {
     preamble: [],
     lead_lanes: [],
-    sections: [RoadmapSection {
+    sections: [gunbc.roadmap.roadmap_document.RoadmapSection {
       title: "Acceptance gate",
-      elements: [section_group(label: "", nodes: [node], edges: [])],
+      elements: [gunbc.roadmap.roadmap_model.section_group(label: "", nodes: [node], edges: [])],
     }],
   }
 }
 
-fn emit_node(node: RoadmapNode, merged: List<Int>) -> String {
-  serialize_markdown_source(doc: project_roadmap_to_markdown(doc: mini_doc(node: node), merged: merged))
+fn emit_node(node: gunbc.roadmap.roadmap_model.RoadmapNode, merged: std.types.List<Int>) -> String {
+  extdeps.languages.markdown.serialize_markdown_source(doc: gunbc.roadmap.roadmap_document.project_roadmap_to_markdown(doc: mini_doc(node: node), merged: merged))
 }
 
-fn projection_of(node: RoadmapNode) -> RoadmapAuthorityProjection {
-  RoadmapAuthorityProjected { doc: mini_doc(node: node), accepted: [], withheld: [], receipt_mismatched: [] }
+fn projection_of(node: gunbc.roadmap.roadmap_model.RoadmapNode) -> gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjection {
+  gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjected { doc: mini_doc(node: node), accepted: [], withheld: [], receipt_mismatched: [] }
 }
 
 test fn witness_clean_not_drift() -> Bool {
   let node = unsigned_node(identity: "rnfx_82B698TW1CS8DZ9WGJBX")
   let committed = emit_node(node: node, merged: [])
-  string_contains(s: committed, pattern: "[ ] **acceptance witness**")
-    && !roadmap_drifted(committed: committed, projection: Present { value: projection_of(node: node) })
+  std.algebra.string_contains(s: committed, pattern: "[ ] **acceptance witness**")
+    && !gunbc.roadmap.roadmap_authority.roadmap_drifted(committed: committed, projection: Present { value: projection_of(node: node) })
 }
 
 test fn witness_hand_edit_drifts() -> Bool {
   let node = unsigned_node(identity: "rnfx_82B698TW1CS8DZ9WGJBX")
-  roadmap_drifted(
+  gunbc.roadmap.roadmap_authority.roadmap_drifted(
     committed: concat(emit_node(node: node, merged: []), "\n- [x] **a hand-added line**"),
     projection: Present { value: projection_of(node: node) },
   )
@@ -58,13 +48,13 @@ test fn witness_hand_edit_drifts() -> Bool {
 test fn witness_unsigned_with_evidence_awaiting() -> Bool {
   let node = unsigned_node(identity: "rnfx_82B698TW1CS8DZ9WGJBX")
   let out = emit_node(node: node, merged: [5491])
-  string_contains(s: out, pattern: "[ ] **acceptance witness**")
-    && string_contains(s: out, pattern: "⏳ awaiting an acceptance receipt")
-    && !string_contains(s: out, pattern: "[x] **acceptance witness**")
+  std.algebra.string_contains(s: out, pattern: "[ ] **acceptance witness**")
+    && std.algebra.string_contains(s: out, pattern: "⏳ awaiting an acceptance receipt")
+    && !std.algebra.string_contains(s: out, pattern: "[x] **acceptance witness**")
 }
 
 test fn witness_merge_perturb_does_not_flip_box() -> Bool {
   let node = unsigned_node(identity: "rnfx_19FCXZK9ZJR91QKHYAFR")
-  string_contains(s: emit_node(node: node, merged: []), pattern: "[ ] **acceptance witness**")
-    && string_contains(s: emit_node(node: node, merged: [5491]), pattern: "[ ] **acceptance witness**")
+  std.algebra.string_contains(s: emit_node(node: node, merged: []), pattern: "[ ] **acceptance witness**")
+    && std.algebra.string_contains(s: emit_node(node: node, merged: [5491]), pattern: "[ ] **acceptance witness**")
 }

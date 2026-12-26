@@ -1,121 +1,22 @@
 module v2.extdeps.runtimes.v2_evaluator
 
-import v2.std.grammar { node_atom_identity_optional }
 
-import std.types { List, Map }
-import std.occurrence_identity { OccurrenceSynthetic }
-import std.optional { Optional, Absent, Present, optional_present }
-import std.algebra { empty_map, list_at_optional, map_insert, count_roster_signature }
-import v2.std.compilers.target_model {
-  canonical_operation_op_add,
-  canonical_operation_wire_matches_operation,
-  canonical_operation_op_coerce
-}
-import v2.extdeps.languages.dag {
-  dag_int_literal_magnitude_int_from_node,
-  dag_node_is_eval_literal_atom,
-  dag_node_is_int_literal_atom,
-  dag_string_literal_value_symbol_optional,
-  dag_symbol_literal_value_symbol_optional
-}
-import std.bytes { bytes_octets, utf8_encode_bytes }
-import std.host_text { HostText }
-import v2.std.integer {
-  Int,
-  int_add,
-  integer_byte_bit_at,
-  integer_int_to_signed_i32_le_bytes,
-  integer_int_type_node,
-  integer_signed_i32_le_bytes_to_int,
-  integer_u8_to_byte
-}
-import v2.std.diagnostic {
-  Accepted,
-  Outcome,
-  Rejected,
-  bind_outcome,
-  outcome_accepted,
-  outcome_rejected,
-  node_locus,
-  Diagnostic,
-  ExternalContractUnknown,
-  Unavailable,
-  None
-}
-import v2.std.logic { bool_node }
-import v2.std.machine { Byte }
-import v2.std.model_core {
-  EffectSignature,
-  ModelCore,
-  PrimitiveOperationRef,
-  ResourceAccess,
-  bool_model_core
-}
-import v2.std.node { node_equal_ignoring_provenance, positional_child_target_nodes,
-  BranchElseSlot,
-  BranchSlot,
-  BranchThenSlot,
-  branch_positional_shape_admitted,
-  branch_slot_target,
-  ComputationNode,
-  Atom,
-  Node,
-  Symbol,
-  TypeNode,
-  host_text_type_node,
-  symbol_lexeme,
-  symbol_type_node,
-  node_for_structural_equality,
-}
-import v2.std.runtime {
-  AllocationSemantics,
-  BindInterpreter,
-  BoundaryAllowance,
-  BranchInterpreter,
-  CallSemantics,
-  ControlSemantics,
-  Continue,
-  ControlTransfer,
-  EnvironmentBindingKey,
-  EvaluationCall,
-  EvaluationEnvironment,
-  EvaluationFrame,
-  ExecutionSemantics,
-  InterpretationAlgebra,
-  InterpretationStructureWitness,
-  LoopInterpreter,
-  MatchInterpreter,
-  Raise,
-  ResourceEffectBoundary,
-  Return,
-  RuntimePrimitive,
-  RuntimePrimitiveValue,
-  RuntimeUnit,
-  RuntimeUnitValue,
-  RuntimeValue,
-  Suspend,
-  TransformInterpreter,
-  ValueInterpreter,
-  ValueRepresentationModel,
-  runtime_reject_match_arm,
-  runtime_value_resolved_type
-}
 type V4EvaluatorRuntime {
-  runtime_identity: Symbol
-  core: ModelCore
-  values: ValueRepresentationModel
-  execution: ExecutionSemantics
-  boundary: ResourceEffectBoundary
+  runtime_identity: v2.std.node.Symbol
+  core: v2.std.model_core.ModelCore
+  values: v2.std.runtime.ValueRepresentationModel
+  execution: v2.std.runtime.ExecutionSemantics
+  boundary: v2.std.runtime.ResourceEffectBoundary
 }
 
-fn boundary_allowance_equal(a: BoundaryAllowance, b: BoundaryAllowance) -> Bool {
-  node_equal_ignoring_provenance(a: a.operation.operation, b: b.operation.operation)
-    && node_equal_ignoring_provenance(a: a.operation.effect_signature.signature, b: b.operation.effect_signature.signature)
-    && node_equal_ignoring_provenance(a: a.resource.resource, b: b.resource.resource)
+fn boundary_allowance_equal(a: v2.std.runtime.BoundaryAllowance, b: v2.std.runtime.BoundaryAllowance) -> Bool {
+  v2.std.node.node_equal_ignoring_provenance(a: a.operation.operation, b: b.operation.operation)
+    && v2.std.node.node_equal_ignoring_provenance(a: a.operation.effect_signature.signature, b: b.operation.effect_signature.signature)
+    && v2.std.node.node_equal_ignoring_provenance(a: a.resource.resource, b: b.resource.resource)
     && (a.allowed == b.allowed)
 }
 
-fn resource_effect_boundary_equal(a: ResourceEffectBoundary, b: ResourceEffectBoundary) -> Bool {
+fn resource_effect_boundary_equal(a: v2.std.runtime.ResourceEffectBoundary, b: v2.std.runtime.ResourceEffectBoundary) -> Bool {
   boundary_allowance_equal(a: a.ffi, b: b.ffi)
     && boundary_allowance_equal(a: a.exceptions, b: b.exceptions)
     && boundary_allowance_equal(a: a.async, b: b.async)
@@ -128,206 +29,206 @@ fn v4_evaluator_runtime_models_equal(a: V4EvaluatorRuntime, b: V4EvaluatorRuntim
     && resource_effect_boundary_equal(a: a.boundary, b: b.boundary)
 }
 
-fn v2_eval_unit_type_node() -> Node {
-  Node {
-    kind: TypeNode { connective: Atom { identity: ^v2_eval_unit_type_symbol } },
+fn v2_eval_unit_type_node() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^v2_eval_unit_type_symbol } },
     children: [],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 }
 
-data v2_eval_bool_literal_pin: Node = Node {
-  kind: TypeNode { connective: Atom { identity: ^v2_eval_bool_literal_symbol } },
+data v2_eval_bool_literal_pin: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^v2_eval_bool_literal_symbol } },
   children: [],
-  occurrence_id: OccurrenceSynthetic
+  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 
-data v2_eval_unit_literal_pin: Node = v2_eval_unit_type_node()
+data v2_eval_unit_literal_pin: v2.std.node.Node = v2_eval_unit_type_node()
 
-fn v2_eval_bool_true_primitive() -> RuntimeValue {
+fn v2_eval_bool_true_primitive() -> v2.std.runtime.RuntimeValue {
   v2_eval_bool_runtime_value(is_true: true)
 }
 
-fn v2_eval_unit_runtime_value() -> RuntimeValue {
-  RuntimeUnit {
-    value: RuntimeUnitValue {
+fn v2_eval_unit_runtime_value() -> v2.std.runtime.RuntimeValue {
+  v2.std.runtime.RuntimeUnit {
+    value: v2.std.runtime.RuntimeUnitValue {
       unit_type: v2_eval_unit_literal_pin
     }
   }
 }
 
-fn v2_eval_boundary_operation_node() -> Node {
-  Node {
-    kind: TypeNode { connective: Atom { identity: ^v2_eval_boundary_operation_symbol } },
+fn v2_eval_boundary_operation_node() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^v2_eval_boundary_operation_symbol } },
     children: [],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 }
 
-fn v2_eval_effect_signature_node() -> Node {
-  Node {
-    kind: TypeNode { connective: Atom { identity: ^v2_eval_boundary_effect_symbol } },
+fn v2_eval_effect_signature_node() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^v2_eval_boundary_effect_symbol } },
     children: [],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 }
 
-fn v2_eval_runtime_diagnostic(node: Node) -> Diagnostic {
-  Diagnostic {
+fn v2_eval_runtime_diagnostic(node: v2.std.node.Node) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^v2_eval_semantics_deferred,
-    at: node_locus(node: node),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.node_locus(node: node),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 
-fn v2_eval_empty_bindings() -> Map<EnvironmentBindingKey, RuntimeValue> {
-  empty_map()
+fn v2_eval_empty_bindings() -> std.types.Map<v2.std.runtime.EnvironmentBindingKey, v2.std.runtime.RuntimeValue> {
+  std.algebra.empty_map()
 }
 
-fn v2_eval_empty_environment() -> EvaluationEnvironment {
-  EvaluationEnvironment {
+fn v2_eval_empty_environment() -> v2.std.runtime.EvaluationEnvironment {
+  v2.std.runtime.EvaluationEnvironment {
     bindings: v2_eval_empty_bindings()
   }
 }
 
-fn v2_eval_empty_frame() -> EvaluationFrame {
-  EvaluationFrame {
+fn v2_eval_empty_frame() -> v2.std.runtime.EvaluationFrame {
+  v2.std.runtime.EvaluationFrame {
     current: v2_eval_unit_type_node(),
     environment: v2_eval_empty_environment()
   }
 }
 
-fn v2_eval_int_runtime_value(value: Int) -> RuntimeValue {
-  RuntimePrimitive {
-    value: RuntimePrimitiveValue {
-      primitive_type: integer_int_type_node(),
-      bytes: integer_int_to_signed_i32_le_bytes(value: value)
+fn v2_eval_int_runtime_value(value: Int) -> v2.std.runtime.RuntimeValue {
+  v2.std.runtime.RuntimePrimitive {
+    value: v2.std.runtime.RuntimePrimitiveValue {
+      primitive_type: v2.std.integer.integer_int_type_node(),
+      bytes: v2.std.integer.integer_int_to_signed_i32_le_bytes(value: value)
     }
   }
 }
 
-fn v2_eval_bool_runtime_value(is_true: Bool) -> RuntimeValue {
-  RuntimePrimitive {
-    value: RuntimePrimitiveValue {
-      primitive_type: bool_node(),
+fn v2_eval_bool_runtime_value(is_true: Bool) -> v2.std.runtime.RuntimeValue {
+  v2.std.runtime.RuntimePrimitive {
+    value: v2.std.runtime.RuntimePrimitiveValue {
+      primitive_type: v2.std.logic.bool_node(),
       bytes: if is_true {
-        [Byte { bits: [true, false, false, false, false, false, false, false] }]
+        [std.bit.Byte { bits: [true, false, false, false, false, false, false, false] }]
       } else {
-        [Byte { bits: [false, false, false, false, false, false, false, false] }]
+        [std.bit.Byte { bits: [false, false, false, false, false, false, false, false] }]
       }
     }
   }
 }
 
-fn v2_eval_host_text_runtime_value(text: HostText) -> RuntimeValue {
-  RuntimePrimitive {
-    value: RuntimePrimitiveValue {
-      primitive_type: host_text_type_node(),
-      bytes: bytes_octets(b: utf8_encode_bytes(s: text))
-        |> map(octet => integer_u8_to_byte(value: octet))
+fn v2_eval_host_text_runtime_value(text: std.host_text.HostText) -> v2.std.runtime.RuntimeValue {
+  v2.std.runtime.RuntimePrimitive {
+    value: v2.std.runtime.RuntimePrimitiveValue {
+      primitive_type: v2.std.node.host_text_type_node(),
+      bytes: std.bytes.bytes_octets(b: std.bytes.utf8_encode_bytes(s: text))
+        |> map(octet => v2.std.integer.integer_u8_to_byte(value: octet))
     }
   }
 }
 
-fn v2_eval_symbol_runtime_value(sym: Symbol) -> RuntimeValue {
-  RuntimePrimitive {
-    value: RuntimePrimitiveValue {
-      primitive_type: symbol_type_node(),
-      bytes: bytes_octets(b: utf8_encode_bytes(s: symbol_lexeme(sym: sym)))
-        |> map(octet => integer_u8_to_byte(value: octet))
+fn v2_eval_symbol_runtime_value(sym: v2.std.node.Symbol) -> v2.std.runtime.RuntimeValue {
+  v2.std.runtime.RuntimePrimitive {
+    value: v2.std.runtime.RuntimePrimitiveValue {
+      primitive_type: v2.std.node.symbol_type_node(),
+      bytes: std.bytes.bytes_octets(b: std.bytes.utf8_encode_bytes(s: v2.std.node.symbol_lexeme(sym: sym)))
+        |> map(octet => v2.std.integer.integer_u8_to_byte(value: octet))
     }
   }
 }
 
-fn v2_eval_is_literal_shaped_node(node: Node) -> Bool {
-  if node_equal_ignoring_provenance(a: node, b: v2_eval_bool_literal_pin) {
+fn v2_eval_is_literal_shaped_node(node: v2.std.node.Node) -> Bool {
+  if v2.std.node.node_equal_ignoring_provenance(a: node, b: v2_eval_bool_literal_pin) {
     true
-  } else if node_equal_ignoring_provenance(a: node, b: v2_eval_unit_literal_pin) {
+  } else if v2.std.node.node_equal_ignoring_provenance(a: node, b: v2_eval_unit_literal_pin) {
     true
-  } else if dag_node_is_eval_literal_atom(node: node) {
+  } else if v2.extdeps.languages.dag.dag_node_is_eval_literal_atom(node: node) {
     true
   } else {
     false
   }
 }
 
-fn v2_eval_represent_literal(node: Node, _env: EvaluationEnvironment) -> Outcome<RuntimeValue> {
+fn v2_eval_represent_literal(node: v2.std.node.Node, _env: v2.std.runtime.EvaluationEnvironment) -> v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue> {
   if !v2_eval_is_literal_shaped_node(node: node) {
-    outcome_rejected(d: v2_eval_runtime_diagnostic(node: node))
-  } else if node_equal_ignoring_provenance(a: node, b: v2_eval_bool_literal_pin) {
-    outcome_accepted(value: v2_eval_bool_runtime_value(is_true: true))
-  } else if node_equal_ignoring_provenance(a: node, b: v2_eval_unit_literal_pin) {
-    outcome_accepted(value: v2_eval_unit_runtime_value())
-  } else if dag_node_is_int_literal_atom(node: node) {
-    bind_outcome(
-      o: dag_int_literal_magnitude_int_from_node(node: node),
+    v2.std.diagnostic.outcome_rejected(d: v2_eval_runtime_diagnostic(node: node))
+  } else if v2.std.node.node_equal_ignoring_provenance(a: node, b: v2_eval_bool_literal_pin) {
+    v2.std.diagnostic.outcome_accepted(value: v2_eval_bool_runtime_value(is_true: true))
+  } else if v2.std.node.node_equal_ignoring_provenance(a: node, b: v2_eval_unit_literal_pin) {
+    v2.std.diagnostic.outcome_accepted(value: v2_eval_unit_runtime_value())
+  } else if v2.extdeps.languages.dag.dag_node_is_int_literal_atom(node: node) {
+    v2.std.diagnostic.bind_outcome(
+      o: v2.extdeps.languages.dag.dag_int_literal_magnitude_int_from_node(node: node),
       f: fn(value) {
-        outcome_accepted(value: v2_eval_int_runtime_value(value: value))
+        v2.std.diagnostic.outcome_accepted(value: v2_eval_int_runtime_value(value: value))
       }
     )
   } else {
-    match dag_string_literal_value_symbol_optional(node: node) {
-      Present { value: payload } =>
-        outcome_accepted(value: v2_eval_host_text_runtime_value(text: symbol_lexeme(sym: payload)))
-      Absent => match dag_symbol_literal_value_symbol_optional(node: node) {
-      Present { value: sym } => outcome_accepted(value: v2_eval_symbol_runtime_value(sym: sym))
-      Absent => match node.kind {
-      TypeNode { connective: Atom { identity: id } } =>
+    match v2.extdeps.languages.dag.dag_string_literal_value_symbol_optional(node: node) {
+      std.optional.Present { value: payload } =>
+        v2.std.diagnostic.outcome_accepted(value: v2_eval_host_text_runtime_value(text: v2.std.node.symbol_lexeme(sym: payload)))
+      std.optional.Absent => match v2.extdeps.languages.dag.dag_symbol_literal_value_symbol_optional(node: node) {
+      std.optional.Present { value: sym } => v2.std.diagnostic.outcome_accepted(value: v2_eval_symbol_runtime_value(sym: sym))
+      std.optional.Absent => match node.kind {
+      v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } } =>
         if id == ^dag_token_kw_true {
-          outcome_accepted(value: v2_eval_bool_runtime_value(is_true: true))
+          v2.std.diagnostic.outcome_accepted(value: v2_eval_bool_runtime_value(is_true: true))
         } else if id == ^dag_token_kw_false {
-          outcome_accepted(value: v2_eval_bool_runtime_value(is_true: false))
+          v2.std.diagnostic.outcome_accepted(value: v2_eval_bool_runtime_value(is_true: false))
         } else {
-          outcome_rejected(d: v2_eval_runtime_diagnostic(node: node))
+          v2.std.diagnostic.outcome_rejected(d: v2_eval_runtime_diagnostic(node: node))
         }
-      TypeNode { connective: _ } => outcome_rejected(d: v2_eval_runtime_diagnostic(node: node))
-      ComputationNode { behavior: _ } => outcome_rejected(d: v2_eval_runtime_diagnostic(node: node))
+      v2.std.node.TypeNode { connective: _ } => v2.std.diagnostic.outcome_rejected(d: v2_eval_runtime_diagnostic(node: node))
+      v2.std.node.ComputationNode { behavior: _ } => v2.std.diagnostic.outcome_rejected(d: v2_eval_runtime_diagnostic(node: node))
       }
       }
     }
   }
 }
 
-fn v2_eval_represent_result(value: RuntimeValue) -> Outcome<RuntimeValue> {
-  Accepted { value: value, diagnostics: None }
+fn v2_eval_represent_result(value: v2.std.runtime.RuntimeValue) -> v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue> {
+  v2.std.diagnostic.Accepted { value: value, diagnostics: v2.std.diagnostic.None }
 }
 
-fn v2_eval_allocate_literal(node: Node, env: EvaluationEnvironment) -> Outcome<RuntimeValue> {
-  if node_equal_ignoring_provenance(a: node, b: v2_eval_bool_literal_pin) {
-    Accepted { value: v2_eval_bool_true_primitive(), diagnostics: None }
-  } else if node_equal_ignoring_provenance(a: node, b: v2_eval_unit_literal_pin) {
-    Accepted { value: v2_eval_unit_runtime_value(), diagnostics: None }
+fn v2_eval_allocate_literal(node: v2.std.node.Node, env: v2.std.runtime.EvaluationEnvironment) -> v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue> {
+  if v2.std.node.node_equal_ignoring_provenance(a: node, b: v2_eval_bool_literal_pin) {
+    v2.std.diagnostic.Accepted { value: v2_eval_bool_true_primitive(), diagnostics: v2.std.diagnostic.None }
+  } else if v2.std.node.node_equal_ignoring_provenance(a: node, b: v2_eval_unit_literal_pin) {
+    v2.std.diagnostic.Accepted { value: v2_eval_unit_runtime_value(), diagnostics: v2.std.diagnostic.None }
   } else {
     v2_eval_represent_literal(node: node, env: env)
   }
 }
 
-fn v2_eval_runtime_value_as_int(value: RuntimeValue) -> Outcome<Int> {
+fn v2_eval_runtime_value_as_int(value: v2.std.runtime.RuntimeValue) -> v2.std.diagnostic.Outcome<Int> {
   match value {
-    RuntimePrimitive { value: p } =>
-      if node_equal_ignoring_provenance(a: p.primitive_type, b: integer_int_type_node()) {
-        integer_signed_i32_le_bytes_to_int(bytes: p.bytes)
+    v2.std.runtime.RuntimePrimitive { value: p } =>
+      if v2.std.node.node_equal_ignoring_provenance(a: p.primitive_type, b: v2.std.integer.integer_int_type_node()) {
+        v2.std.integer.integer_signed_i32_le_bytes_to_int(bytes: p.bytes)
       } else {
-        outcome_rejected(d: v2_eval_runtime_diagnostic(node: p.primitive_type))
+        v2.std.diagnostic.outcome_rejected(d: v2_eval_runtime_diagnostic(node: p.primitive_type))
       }
     RuntimeAggregate { value: _ } =>
-      outcome_rejected(d: v2_eval_runtime_diagnostic(node: integer_int_type_node()))
+      v2.std.diagnostic.outcome_rejected(d: v2_eval_runtime_diagnostic(node: v2.std.integer.integer_int_type_node()))
     RuntimeReference { value: _ } =>
-      outcome_rejected(d: v2_eval_runtime_diagnostic(node: integer_int_type_node()))
+      v2.std.diagnostic.outcome_rejected(d: v2_eval_runtime_diagnostic(node: v2.std.integer.integer_int_type_node()))
     RuntimeClosure { value: _ } =>
-      outcome_rejected(d: v2_eval_runtime_diagnostic(node: integer_int_type_node()))
-    RuntimeUnit { value: _ } =>
-      outcome_rejected(d: v2_eval_runtime_diagnostic(node: integer_int_type_node()))
+      v2.std.diagnostic.outcome_rejected(d: v2_eval_runtime_diagnostic(node: v2.std.integer.integer_int_type_node()))
+    v2.std.runtime.RuntimeUnit { value: _ } =>
+      v2.std.diagnostic.outcome_rejected(d: v2_eval_runtime_diagnostic(node: v2.std.integer.integer_int_type_node()))
   }
 }
 
-fn v2_eval_runtime_bool_is_true(value: RuntimeValue) -> Bool {
+fn v2_eval_runtime_bool_is_true(value: v2.std.runtime.RuntimeValue) -> Bool {
   match value {
-    RuntimePrimitive { value: p } =>
-      if node_equal_ignoring_provenance(a: p.primitive_type, b: bool_node()) {
-        match list_at_optional(xs: p.bytes, index: 0) {
-          Present { value: b } => integer_byte_bit_at(b: b, shift: 0) == 1
-          Absent => false
+    v2.std.runtime.RuntimePrimitive { value: p } =>
+      if v2.std.node.node_equal_ignoring_provenance(a: p.primitive_type, b: v2.std.logic.bool_node()) {
+        match std.algebra.list_at_optional(xs: p.bytes, index: 0) {
+          std.optional.Present { value: b } => v2.std.integer.integer_byte_bit_at(b: b, shift: 0) == 1
+          std.optional.Absent => false
         }
       } else {
         false
@@ -335,197 +236,197 @@ fn v2_eval_runtime_bool_is_true(value: RuntimeValue) -> Bool {
     RuntimeAggregate { value: _ } => false
     RuntimeReference { value: _ } => false
     RuntimeClosure { value: _ } => false
-    RuntimeUnit { value: _ } => false
+    v2.std.runtime.RuntimeUnit { value: _ } => false
   }
 }
 
-fn v2_eval_runtime_bool_is_false(value: RuntimeValue) -> Bool {
+fn v2_eval_runtime_bool_is_false(value: v2.std.runtime.RuntimeValue) -> Bool {
   match value {
-    RuntimePrimitive { value: p } =>
-      node_equal_ignoring_provenance(a: p.primitive_type, b: bool_node()) && !v2_eval_runtime_bool_is_true(value: value)
+    v2.std.runtime.RuntimePrimitive { value: p } =>
+      v2.std.node.node_equal_ignoring_provenance(a: p.primitive_type, b: v2.std.logic.bool_node()) && !v2_eval_runtime_bool_is_true(value: value)
     RuntimeAggregate { value: _ } => false
     RuntimeReference { value: _ } => false
     RuntimeClosure { value: _ } => false
-    RuntimeUnit { value: _ } => false
+    v2.std.runtime.RuntimeUnit { value: _ } => false
   }
 }
 
-fn v2_eval_transform_is_int_add(node: Node) -> Bool {
-  match list_at_optional(xs: positional_child_target_nodes(node: node), index: 0) {
-    Present { value: op_node } =>
-      match node_atom_identity_optional(node: op_node) {
-        Present { value: id } =>
+fn v2_eval_transform_is_int_add(node: v2.std.node.Node) -> Bool {
+  match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: node), index: 0) {
+    std.optional.Present { value: op_node } =>
+      match v2.std.grammar.node_atom_identity_optional(node: op_node) {
+        std.optional.Present { value: id } =>
           id == ^dag_token_plus
-            || canonical_operation_wire_matches_operation(
+            || v2.std.compilers.target_model.canonical_operation_wire_matches_operation(
               wire: op_node,
-              operation: canonical_operation_op_add()
+              operation: v2.std.compilers.target_model.canonical_operation_op_add()
             )
-        Absent => false
+        std.optional.Absent => false
       }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
-fn v2_eval_transform_is_coerce(node: Node) -> Bool {
-  match list_at_optional(xs: positional_child_target_nodes(node: node), index: 0) {
-    Present { value: op_node } =>
-      canonical_operation_wire_matches_operation(wire: op_node, operation: canonical_operation_op_coerce())
-    Absent => false
+fn v2_eval_transform_is_coerce(node: v2.std.node.Node) -> Bool {
+  match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: node), index: 0) {
+    std.optional.Present { value: op_node } =>
+      v2.std.compilers.target_model.canonical_operation_wire_matches_operation(wire: op_node, operation: v2.std.compilers.target_model.canonical_operation_op_coerce())
+    std.optional.Absent => false
   }
 }
 
-fn v2_eval_coerce(node: Node, args: List<RuntimeValue>) -> Outcome<RuntimeValue> {
+fn v2_eval_coerce(node: v2.std.node.Node, args: std.types.List<v2.std.runtime.RuntimeValue>) -> v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue> {
   if count(args) == 1 {
-    match list_at_optional(xs: args, index: 0) {
-      Present { value: v } => outcome_accepted(value: v)
-      Absent => outcome_rejected(d: v2_eval_runtime_diagnostic(node: node))
+    match std.algebra.list_at_optional(xs: args, index: 0) {
+      std.optional.Present { value: v } => v2.std.diagnostic.outcome_accepted(value: v)
+      std.optional.Absent => v2.std.diagnostic.outcome_rejected(d: v2_eval_runtime_diagnostic(node: node))
     }
   } else {
-    outcome_rejected(d: v2_eval_runtime_diagnostic(node: node))
+    v2.std.diagnostic.outcome_rejected(d: v2_eval_runtime_diagnostic(node: node))
   }
 }
 
 fn v2_eval_call_primitive(
-  node: Node,
-  args: List<RuntimeValue>,
-  _env: EvaluationEnvironment
-) -> Outcome<RuntimeValue> {
+  node: v2.std.node.Node,
+  args: std.types.List<v2.std.runtime.RuntimeValue>,
+  _env: v2.std.runtime.EvaluationEnvironment
+) -> v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue> {
   if v2_eval_transform_is_coerce(node: node) {
     v2_eval_coerce(node: node, args: args)
   } else if v2_eval_transform_is_int_add(node: node) {
     if count(args) == 2 {
-      match list_at_optional(xs: args, index: 0) {
-        Present { value: left } =>
-          match list_at_optional(xs: args, index: 1) {
-            Present { value: right } =>
-              bind_outcome(
+      match std.algebra.list_at_optional(xs: args, index: 0) {
+        std.optional.Present { value: left } =>
+          match std.algebra.list_at_optional(xs: args, index: 1) {
+            std.optional.Present { value: right } =>
+              v2.std.diagnostic.bind_outcome(
                 o: v2_eval_runtime_value_as_int(value: left),
                 f: fn(l) {
-                  bind_outcome(
+                  v2.std.diagnostic.bind_outcome(
                     o: v2_eval_runtime_value_as_int(value: right),
                     f: fn(r) {
-                      outcome_accepted(
-                        value: v2_eval_int_runtime_value(value: int_add(a: l, b: r))
+                      v2.std.diagnostic.outcome_accepted(
+                        value: v2_eval_int_runtime_value(value: v2.std.integer.int_add(a: l, b: r))
                       )
                     }
                   )
                 }
               )
-            Absent =>
-              outcome_rejected(d: v2_eval_runtime_diagnostic(node: node))
+            std.optional.Absent =>
+              v2.std.diagnostic.outcome_rejected(d: v2_eval_runtime_diagnostic(node: node))
           }
-        Absent =>
-          outcome_rejected(d: v2_eval_runtime_diagnostic(node: node))
+        std.optional.Absent =>
+          v2.std.diagnostic.outcome_rejected(d: v2_eval_runtime_diagnostic(node: node))
       }
     } else {
-      outcome_rejected(d: v2_eval_runtime_diagnostic(node: node))
+      v2.std.diagnostic.outcome_rejected(d: v2_eval_runtime_diagnostic(node: node))
     }
   } else {
-    outcome_rejected(d: v2_eval_runtime_diagnostic(node: node))
+    v2.std.diagnostic.outcome_rejected(d: v2_eval_runtime_diagnostic(node: node))
   }
 }
 
 fn v2_eval_choose_branch(
-  node: Node,
-  condition: RuntimeValue,
-  _env: EvaluationEnvironment
-) -> Outcome<Optional<Node>> {
-  if branch_positional_shape_admitted(n: node) {
+  node: v2.std.node.Node,
+  condition: v2.std.runtime.RuntimeValue,
+  _env: v2.std.runtime.EvaluationEnvironment
+) -> v2.std.diagnostic.Outcome<std.optional.Optional<v2.std.node.Node>> {
+  if v2.std.node.branch_positional_shape_admitted(n: node) {
     if v2_eval_runtime_bool_is_true(value: condition) {
-      v2_eval_branch_arm(node: node, slot: BranchThenSlot)
+      v2_eval_branch_arm(node: node, slot: v2.std.node.BranchThenSlot)
     } else if v2_eval_runtime_bool_is_false(value: condition) {
-      v2_eval_branch_arm(node: node, slot: BranchElseSlot)
+      v2_eval_branch_arm(node: node, slot: v2.std.node.BranchElseSlot)
     } else {
-      outcome_rejected(d: v2_eval_runtime_diagnostic(node: node))
+      v2.std.diagnostic.outcome_rejected(d: v2_eval_runtime_diagnostic(node: node))
     }
   } else {
-    outcome_rejected(d: v2_eval_runtime_diagnostic(node: node))
+    v2.std.diagnostic.outcome_rejected(d: v2_eval_runtime_diagnostic(node: node))
   }
 }
 
-fn v2_eval_branch_arm(node: Node, slot: BranchSlot) -> Outcome<Optional<Node>> {
-  match branch_slot_target(n: node, slot: slot) {
-    Present { value: arm } => outcome_accepted(value: optional_present(value: arm))
-    Absent => outcome_rejected(d: v2_eval_runtime_diagnostic(node: node))
+fn v2_eval_branch_arm(node: v2.std.node.Node, slot: v2.std.node.BranchSlot) -> v2.std.diagnostic.Outcome<std.optional.Optional<v2.std.node.Node>> {
+  match v2.std.node.branch_slot_target(n: node, slot: slot) {
+    std.optional.Present { value: arm } => v2.std.diagnostic.outcome_accepted(value: std.optional.optional_present(value: arm))
+    std.optional.Absent => v2.std.diagnostic.outcome_rejected(d: v2_eval_runtime_diagnostic(node: node))
   }
 }
 
-fn v2_eval_step_loop(node: Node, _env: EvaluationEnvironment) -> Outcome<ControlTransfer> {
-  outcome_rejected(d: v2_eval_runtime_diagnostic(node: node))
+fn v2_eval_step_loop(node: v2.std.node.Node, _env: v2.std.runtime.EvaluationEnvironment) -> v2.std.diagnostic.Outcome<v2.std.runtime.ControlTransfer> {
+  v2.std.diagnostic.outcome_rejected(d: v2_eval_runtime_diagnostic(node: node))
 }
 
 fn v2_eval_bind_value(
-  key: EnvironmentBindingKey,
-  value: RuntimeValue,
-  env: EvaluationEnvironment
-) -> Outcome<EvaluationEnvironment> {
-  Accepted {
-    value: EvaluationEnvironment {
-      bindings: map_insert(
+  key: v2.std.runtime.EnvironmentBindingKey,
+  value: v2.std.runtime.RuntimeValue,
+  env: v2.std.runtime.EvaluationEnvironment
+) -> v2.std.diagnostic.Outcome<v2.std.runtime.EvaluationEnvironment> {
+  v2.std.diagnostic.Accepted {
+    value: v2.std.runtime.EvaluationEnvironment {
+      bindings: std.algebra.map_insert(
         m: env.bindings,
         key: key,
         value: value
       )
     },
-    diagnostics: None
+    diagnostics: v2.std.diagnostic.None
   }
 }
 
-fn v2_eval_allocate(value: RuntimeValue) -> Outcome<RuntimeValue> {
-  Accepted { value: value, diagnostics: None }
+fn v2_eval_allocate(value: v2.std.runtime.RuntimeValue) -> v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue> {
+  v2.std.diagnostic.Accepted { value: value, diagnostics: v2.std.diagnostic.None }
 }
 
-fn v2_eval_call(call: EvaluationCall, _frame: EvaluationFrame) -> Outcome<ControlTransfer> {
-  outcome_rejected(d: v2_eval_runtime_diagnostic(node: call.callee))
+fn v2_eval_call(call: v2.std.runtime.EvaluationCall, _frame: v2.std.runtime.EvaluationFrame) -> v2.std.diagnostic.Outcome<v2.std.runtime.ControlTransfer> {
+  v2.std.diagnostic.outcome_rejected(d: v2_eval_runtime_diagnostic(node: call.callee))
 }
 
-fn v2_eval_return_value(value: RuntimeValue, _frame: EvaluationFrame) -> Outcome<ControlTransfer> {
-  Accepted { value: Return { value: value }, diagnostics: None }
+fn v2_eval_return_value(value: v2.std.runtime.RuntimeValue, _frame: v2.std.runtime.EvaluationFrame) -> v2.std.diagnostic.Outcome<v2.std.runtime.ControlTransfer> {
+  v2.std.diagnostic.Accepted { value: v2.std.runtime.Return { value: value }, diagnostics: v2.std.diagnostic.None }
 }
 
-fn v2_eval_transfer(control: ControlTransfer, frame: EvaluationFrame) -> Outcome<EvaluationFrame> {
+fn v2_eval_transfer(control: v2.std.runtime.ControlTransfer, frame: v2.std.runtime.EvaluationFrame) -> v2.std.diagnostic.Outcome<v2.std.runtime.EvaluationFrame> {
   match control {
-    Continue { value: v } =>
-      outcome_rejected(d: v2_eval_runtime_diagnostic(node: runtime_value_resolved_type(value: v)))
-    Return { value: v } =>
-      outcome_rejected(d: v2_eval_runtime_diagnostic(node: runtime_value_resolved_type(value: v)))
-    Raise { diagnostic: d } =>
-      outcome_rejected(d: d)
-    Suspend { continuation: c } =>
-      outcome_rejected(d: v2_eval_runtime_diagnostic(node: c.current))
+    v2.std.runtime.Continue { value: v } =>
+      v2.std.diagnostic.outcome_rejected(d: v2_eval_runtime_diagnostic(node: v2.std.runtime.runtime_value_resolved_type(value: v)))
+    v2.std.runtime.Return { value: v } =>
+      v2.std.diagnostic.outcome_rejected(d: v2_eval_runtime_diagnostic(node: v2.std.runtime.runtime_value_resolved_type(value: v)))
+    v2.std.runtime.Raise { diagnostic: d } =>
+      v2.std.diagnostic.outcome_rejected(d: d)
+    v2.std.runtime.Suspend { continuation: c } =>
+      v2.std.diagnostic.outcome_rejected(d: v2_eval_runtime_diagnostic(node: c.current))
   }
 }
 
-fn v2_eval_terminal_value(control: ControlTransfer, frame: EvaluationFrame) -> Outcome<RuntimeValue> {
+fn v2_eval_terminal_value(control: v2.std.runtime.ControlTransfer, frame: v2.std.runtime.EvaluationFrame) -> v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue> {
   match control {
-    Continue { value: v } =>
-      Accepted { value: v, diagnostics: None }
-    Return { value: v } =>
-      Accepted { value: v, diagnostics: None }
-    Raise { diagnostic: d } =>
-      outcome_rejected(d: d)
-    Suspend { continuation: c } =>
-      outcome_rejected(d: v2_eval_runtime_diagnostic(node: c.current))
+    v2.std.runtime.Continue { value: v } =>
+      v2.std.diagnostic.Accepted { value: v, diagnostics: v2.std.diagnostic.None }
+    v2.std.runtime.Return { value: v } =>
+      v2.std.diagnostic.Accepted { value: v, diagnostics: v2.std.diagnostic.None }
+    v2.std.runtime.Raise { diagnostic: d } =>
+      v2.std.diagnostic.outcome_rejected(d: d)
+    v2.std.runtime.Suspend { continuation: c } =>
+      v2.std.diagnostic.outcome_rejected(d: v2_eval_runtime_diagnostic(node: c.current))
   }
 }
 
-fn v2_eval_boundary_allowance(allowed: Bool) -> BoundaryAllowance {
-  BoundaryAllowance {
-    operation: PrimitiveOperationRef {
+fn v2_eval_boundary_allowance(allowed: Bool) -> v2.std.runtime.BoundaryAllowance {
+  v2.std.runtime.BoundaryAllowance {
+    operation: v2.std.model_core.PrimitiveOperationRef {
       operation: v2_eval_boundary_operation_node(),
-      effect_signature: EffectSignature {
+      effect_signature: v2.std.model_core.EffectSignature {
         signature: v2_eval_effect_signature_node()
       }
     },
-    resource: ResourceAccess {
+    resource: v2.std.model_core.ResourceAccess {
       resource: v2_eval_boundary_operation_node()
     },
     allowed: allowed
   }
 }
 
-fn v2_eval_resource_boundary() -> ResourceEffectBoundary {
-  ResourceEffectBoundary {
+fn v2_eval_resource_boundary() -> v2.std.runtime.ResourceEffectBoundary {
+  v2.std.runtime.ResourceEffectBoundary {
     ffi: v2_eval_boundary_allowance(allowed: false),
     exceptions: v2_eval_boundary_allowance(allowed: false),
     async: v2_eval_boundary_allowance(allowed: false),
@@ -534,48 +435,48 @@ fn v2_eval_resource_boundary() -> ResourceEffectBoundary {
   }
 }
 
-fn v2_evaluator_model_core() -> ModelCore {
-  bool_model_core()
+fn v2_evaluator_model_core() -> v2.std.model_core.ModelCore {
+  v2.std.model_core.bool_model_core()
 }
 
-fn v2_evaluator_value_representation() -> ValueRepresentationModel {
-  ValueRepresentationModel {
+fn v2_evaluator_value_representation() -> v2.std.runtime.ValueRepresentationModel {
+  v2.std.runtime.ValueRepresentationModel {
     represent_literal: v2_eval_represent_literal,
     represent_result: v2_eval_represent_result
   }
 }
 
-fn v2_evaluator_interpretation() -> InterpretationAlgebra {
-  InterpretationAlgebra {
-    value: ValueInterpreter {
+fn v2_evaluator_interpretation() -> v2.std.runtime.InterpretationAlgebra {
+  v2.std.runtime.InterpretationAlgebra {
+    value: v2.std.runtime.ValueInterpreter {
       allocate_literal: v2_eval_allocate_literal,
       identity: ^v2_eval_allocate_literal
     },
-    transform: TransformInterpreter {
+    transform: v2.std.runtime.TransformInterpreter {
       call_primitive: v2_eval_call_primitive,
       identity: ^v2_eval_call_primitive
     },
-    branch: BranchInterpreter {
+    branch: v2.std.runtime.BranchInterpreter {
       choose_branch: v2_eval_choose_branch,
       identity: ^v2_eval_choose_branch
     },
-    loop: LoopInterpreter {
+    loop: v2.std.runtime.LoopInterpreter {
       step_loop: v2_eval_step_loop,
       identity: ^v2_eval_step_loop
     },
-    bind: BindInterpreter {
+    bind: v2.std.runtime.BindInterpreter {
       bind_value: v2_eval_bind_value,
       identity: ^v2_eval_bind_value
     },
-    match: MatchInterpreter {
-      choose_arm: runtime_reject_match_arm,
+    match: v2.std.runtime.MatchInterpreter {
+      choose_arm: v2.std.runtime.runtime_reject_match_arm,
       identity: ^runtime_reject_match_arm
     }
   }
 }
 
-fn v2_evaluator_interpretation_structure_witness() -> InterpretationStructureWitness {
-  InterpretationStructureWitness {
+fn v2_evaluator_interpretation_structure_witness() -> v2.std.runtime.InterpretationStructureWitness {
+  v2.std.runtime.InterpretationStructureWitness {
     allocate_literal: ^v2_eval_allocate_literal,
     call_primitive: ^v2_eval_call_primitive,
     choose_branch: ^v2_eval_choose_branch,
@@ -585,23 +486,23 @@ fn v2_evaluator_interpretation_structure_witness() -> InterpretationStructureWit
   }
 }
 
-fn v2_evaluator_execution() -> ExecutionSemantics {
-  ExecutionSemantics {
-    allocation: AllocationSemantics {
+fn v2_evaluator_execution() -> v2.std.runtime.ExecutionSemantics {
+  v2.std.runtime.ExecutionSemantics {
+    allocation: v2.std.runtime.AllocationSemantics {
       allocate: v2_eval_allocate
     },
-    calls: CallSemantics {
+    calls: v2.std.runtime.CallSemantics {
       call: v2_eval_call,
       return_value: v2_eval_return_value
     },
-    control: ControlSemantics {
+    control: v2.std.runtime.ControlSemantics {
       transfer: v2_eval_transfer,
       terminal_value: v2_eval_terminal_value
     }
   }
 }
 
-fn v2_evaluator_boundary() -> ResourceEffectBoundary {
+fn v2_evaluator_boundary() -> v2.std.runtime.ResourceEffectBoundary {
   v2_eval_resource_boundary()
 }
 

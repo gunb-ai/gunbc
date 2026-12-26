@@ -1,43 +1,28 @@
 module test.claim.runner.runner_microvm_lifecycle_realize_witness
 
-import std.types { String, NonEmptyStr, Bool, List, Int }
-import extdeps.posix.test_utility {
-  PathExistenceReading, PathPresent, PathAbsentOrUnstattable, PathExistenceUnreadable,
-  ContainedExistence, ContainedAbsent, ContainedPresent, ContainedUnreadable, contained_existence,
-}
-import gunbc.runner.runner_microvm_lifecycle {
-  CgroupSubtreeReadback, CgroupSubtreeEmpty, CgroupSubtreePopulated, CgroupSubtreeReadFailed,
-  ResourceReadback, ResourceAbsent, ResourcePresent, ResourceUnreadable,
-  TeardownStop, StoppedGracefully, StoppedByForce, StopFoundAlreadyQuiescent,
-  ForceStopBoundExceeded, ForceNotAsked, ForceStopOutcomeUnobservable,
-}
-import gunbc.runner.runner_microvm_lifecycle_realize {
-  StopQuiescence, CgroupQuiet, CgroupStillHolding, CgroupNotQuiet, CgroupHoldsTasks, CgroupHoldReadFailed,
-  force_stop_outcome_after_ask, absence_of_containment, parent_directory_of,
-}
 
-fn force_label(asked: Bool, q: StopQuiescence) -> String {
-  match force_stop_outcome_after_ask(asked: asked, ask_detail: "writing cgroup.kill failed: EACCES", q: q) {
-    StoppedByForce => "by-force"
-    ForceNotAsked { reason: _ } => "not-asked"
-    ForceStopBoundExceeded { survivors: _ } => "bound-exceeded"
-    ForceStopOutcomeUnobservable { reason: _ } => "unobservable"
-    StoppedGracefully => "gracefully"
-    StopFoundAlreadyQuiescent => "already-quiescent"
+fn force_label(asked: Bool, q: gunbc.runner.runner_microvm_lifecycle_realize.StopQuiescence) -> String {
+  match gunbc.runner.runner_microvm_lifecycle_realize.force_stop_outcome_after_ask(asked: asked, ask_detail: "writing cgroup.kill failed: EACCES", q: q) {
+    gunbc.runner.runner_microvm_lifecycle.StoppedByForce => "by-force"
+    gunbc.runner.runner_microvm_lifecycle.ForceNotAsked { reason: _ } => "not-asked"
+    gunbc.runner.runner_microvm_lifecycle.ForceStopBoundExceeded { survivors: _ } => "bound-exceeded"
+    gunbc.runner.runner_microvm_lifecycle.ForceStopOutcomeUnobservable { reason: _ } => "unobservable"
+    gunbc.runner.runner_microvm_lifecycle.StoppedGracefully => "gracefully"
+    gunbc.runner.runner_microvm_lifecycle.StopFoundAlreadyQuiescent => "already-quiescent"
   }
 }
 
-fn populated() -> StopQuiescence {
-  CgroupStillHolding { holding: CgroupHoldsTasks { pids: [4242], cgroups: ["srv2-04.slice" as NonEmptyStr] } }
+fn populated() -> gunbc.runner.runner_microvm_lifecycle_realize.StopQuiescence {
+  gunbc.runner.runner_microvm_lifecycle_realize.CgroupStillHolding { holding: gunbc.runner.runner_microvm_lifecycle_realize.CgroupHoldsTasks { pids: [4242], cgroups: ["srv2-04.slice" as std.types.NonEmptyStr] } }
 }
 
-fn unreadable_subtree() -> StopQuiescence {
-  CgroupStillHolding { holding: CgroupHoldReadFailed { reason: "cgroup.events: EIO" as NonEmptyStr } }
+fn unreadable_subtree() -> gunbc.runner.runner_microvm_lifecycle_realize.StopQuiescence {
+  gunbc.runner.runner_microvm_lifecycle_realize.CgroupStillHolding { holding: gunbc.runner.runner_microvm_lifecycle_realize.CgroupHoldReadFailed { reason: "cgroup.events: EIO" as std.types.NonEmptyStr } }
 }
 
 test fn a_kill_that_was_never_asked_never_reads_as_stopped_by_force() -> Bool {
-  force_label(asked: true, q: CgroupQuiet) == "by-force"
-    && force_label(asked: false, q: CgroupQuiet) == "not-asked"
+  force_label(asked: true, q: gunbc.runner.runner_microvm_lifecycle_realize.CgroupQuiet) == "by-force"
+    && force_label(asked: false, q: gunbc.runner.runner_microvm_lifecycle_realize.CgroupQuiet) == "not-asked"
 }
 
 test fn an_exceeded_bound_requires_the_kill_to_have_been_asked() -> Bool {
@@ -50,36 +35,36 @@ test fn an_unreadable_subtree_is_unobservable_however_the_kill_went() -> Bool {
     && force_label(asked: false, q: unreadable_subtree()) == "unobservable"
 }
 
-fn absence_label(parent: PathExistenceReading, child: PathExistenceReading) -> String {
-  match absence_of_containment(
+fn absence_label(parent: extdeps.posix.test_utility.PathExistenceReading, child: extdeps.posix.test_utility.PathExistenceReading) -> String {
+  match gunbc.runner.runner_microvm_lifecycle_realize.absence_of_containment(
     path: "/srv/gunbc/cells/srv1-07/attempts/w-42",
     parent: "/srv/gunbc/cells/srv1-07/attempts",
-    contained: contained_existence(
+    contained: extdeps.posix.test_utility.contained_existence(
       path: "/srv/gunbc/cells/srv1-07/attempts/w-42",
       parent: "/srv/gunbc/cells/srv1-07/attempts",
       parent_reading: parent,
       child_reading: child,
     ),
   ) {
-    ResourceAbsent => "absent"
-    ResourcePresent { detail: _ } => "present"
-    ResourceUnreadable { reason: _ } => "unreadable"
+    gunbc.runner.runner_microvm_lifecycle.ResourceAbsent => "absent"
+    gunbc.runner.runner_microvm_lifecycle.ResourcePresent { detail: _ } => "present"
+    gunbc.runner.runner_microvm_lifecycle.ResourceUnreadable { reason: _ } => "unreadable"
   }
 }
 
 test fn a_false_test_e_means_absent_only_under_a_parent_that_was_read() -> Bool {
-  absence_label(parent: PathPresent, child: PathAbsentOrUnstattable) == "absent"
-    && absence_label(parent: PathAbsentOrUnstattable, child: PathAbsentOrUnstattable) == "unreadable"
-    && absence_label(parent: PathExistenceUnreadable { reason: "test -e exited 126" as NonEmptyStr }, child: PathAbsentOrUnstattable) == "unreadable"
+  absence_label(parent: extdeps.posix.test_utility.PathPresent, child: extdeps.posix.test_utility.PathAbsentOrUnstattable) == "absent"
+    && absence_label(parent: extdeps.posix.test_utility.PathAbsentOrUnstattable, child: extdeps.posix.test_utility.PathAbsentOrUnstattable) == "unreadable"
+    && absence_label(parent: extdeps.posix.test_utility.PathExistenceUnreadable { reason: "test -e exited 126" as std.types.NonEmptyStr }, child: extdeps.posix.test_utility.PathAbsentOrUnstattable) == "unreadable"
 }
 
 test fn containment_only_governs_the_false_reading() -> Bool {
-  absence_label(parent: PathPresent, child: PathPresent) == "present"
-    && absence_label(parent: PathAbsentOrUnstattable, child: PathPresent) == "present"
-    && absence_label(parent: PathPresent, child: PathExistenceUnreadable { reason: "EIO" as NonEmptyStr }) == "unreadable"
+  absence_label(parent: extdeps.posix.test_utility.PathPresent, child: extdeps.posix.test_utility.PathPresent) == "present"
+    && absence_label(parent: extdeps.posix.test_utility.PathAbsentOrUnstattable, child: extdeps.posix.test_utility.PathPresent) == "present"
+    && absence_label(parent: extdeps.posix.test_utility.PathPresent, child: extdeps.posix.test_utility.PathExistenceUnreadable { reason: "EIO" as std.types.NonEmptyStr }) == "unreadable"
 }
 
 test fn the_parent_of_an_attempt_path_is_its_directory() -> Bool {
-  parent_directory_of(path: "/srv/gunbc/cells/srv1-07/attempts/w-42") == "/srv/gunbc/cells/srv1-07/attempts"
-    && parent_directory_of(path: "/srv") == "/"
+  gunbc.runner.runner_microvm_lifecycle_realize.parent_directory_of(path: "/srv/gunbc/cells/srv1-07/attempts/w-42") == "/srv/gunbc/cells/srv1-07/attempts"
+    && gunbc.runner.runner_microvm_lifecycle_realize.parent_directory_of(path: "/srv") == "/"
 }

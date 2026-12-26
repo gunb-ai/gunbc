@@ -1,21 +1,13 @@
 module gunbc.fleet.printer_operator_run
 
-import std.types { String }
-import std.process { ProcessExit, exit_failure }
-import gunbc.fleet.printer_workflow_run {observe_credential}
-import gunbc.fleet.printer_credential_source {SecretManagerCredentialSource}
-import gunbc.fleet.printer_selection {select_printer,PrinterSelected,PrinterSelectionRefused}
-import gunbc.auth.access_token_source {
-  read_supplied_access_token, SuppliedTokenReady, SuppliedTokenUnavailable, OperatorSuppliedToken,
-}
 
-fn observe(printer: String) -> ProcessExit {
-  match select_printer(name: printer) {
-    PrinterSelectionRefused => exit_failure(reason: "Unknown printer")
-    PrinterSelected { printer: p } => match read_supplied_access_token() {
-      SuppliedTokenUnavailable { cause: c } => exit_failure(reason: c as String)
-      SuppliedTokenReady { token: t } =>
-        observe_credential(printer: p, credential_source: SecretManagerCredentialSource { token_source: OperatorSuppliedToken { token: t } })
+fn observe(printer: String) -> std.process.ProcessExit {
+  match gunbc.fleet.printer_selection.select_printer(name: printer) {
+    gunbc.fleet.printer_selection.PrinterSelectionRefused => std.process.exit_failure(reason: "Unknown printer")
+    gunbc.fleet.printer_selection.PrinterSelected { printer: p } => match gunbc.auth.access_token_source.read_supplied_access_token() {
+      gunbc.auth.access_token_source.SuppliedTokenUnavailable { cause: c } => std.process.exit_failure(reason: c as String)
+      gunbc.auth.access_token_source.SuppliedTokenReady { token: t } =>
+        gunbc.fleet.printer_workflow_run.observe_credential(printer: p, credential_source: gunbc.fleet.printer_credential_source.SecretManagerCredentialSource { token_source: gunbc.auth.access_token_source.OperatorSuppliedToken { token: t } })
     }
   }
 }

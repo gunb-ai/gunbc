@@ -102,15 +102,15 @@ test fn fmi_lambda_binder_projection_base_is_a_lexical_reference() -> Bool {
   fmi_record_fold_base_is_lexical_reference(o: fmi_record_fold_assembled())
 }
 
-fn fmi_base_is_lexical_reference(tree: ResolvedTree) -> Bool {
-  fold(node_subtree_nodes(root: tree.root), init: false, f: fn(acc, n) {
-    acc || match field_projection_optional(n: n) {
-      Present { value: projection } =>
-        match lexical_reference_label_optional(node: projection.base) {
-          Present { value: label } => label == ^e
-          Absent => false
+fn fmi_base_is_lexical_reference(tree: v2.compiler.resolve.ResolvedTree) -> Bool {
+  fold(v2.std.node.node_subtree_nodes(root: tree.root), init: false, f: fn(acc, n) {
+    acc || match v2.std.node_query.field_projection_optional(n: n) {
+      std.optional.Present { value: projection } =>
+        match v2.std.qualified_name.lexical_reference_label_optional(node: projection.base) {
+          std.optional.Present { value: label } => label == ^e
+          std.optional.Absent => false
         }
-      Absent => false
+      std.optional.Absent => false
     }
   })
 }
@@ -123,27 +123,27 @@ test fn fmi_fold_member_incompatible_formal_refuses() -> Bool {
   fmi_record_fold_authored_member_formal_reason(o: fmi_record_fold_assembled()) == ^application_argument_does_not_inhabit
 }
 
-fn fmi_member_formal_type(root: Node, name: Symbol) -> Optional<Node> {
-  fold(node_subtree_nodes(root: root), init: optional_absent(), f: fn(acc, n) {
+fn fmi_member_formal_type(root: v2.std.node.Node, name: v2.std.node.Symbol) -> std.optional.Optional<v2.std.node.Node> {
+  fold(v2.std.node.node_subtree_nodes(root: root), init: std.optional.optional_absent(), f: fn(acc, n) {
     match acc {
-      Present { value: _ } => acc
-      Absent =>
-        fold(n.children, init: optional_absent(), f: fn(inner, e) {
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent =>
+        fold(n.children, init: std.optional.optional_absent(), f: fn(inner, e) {
           match inner {
-            Present { value: _ } => inner
-            Absent =>
+            std.optional.Present { value: _ } => inner
+            std.optional.Absent =>
               match e.label {
-                Authored { name: label } =>
+                v2.std.node.Authored { name: label } =>
                   if label == name {
-                    match declared_field_from_edge(e: e) {
-                      Present { value: field } => optional_present(value: field.type_node)
-                      Absent => optional_absent()
+                    match v2.std.node_query.declared_field_from_edge(e: e) {
+                      std.optional.Present { value: field } => std.optional.optional_present(value: field.type_node)
+                      std.optional.Absent => std.optional.optional_absent()
                     }
                   } else {
-                    optional_absent()
+                    std.optional.optional_absent()
                   }
-                StructuralLabel { label: _ } => optional_absent()
-                Positional => optional_absent()
+                v2.std.node.StructuralLabel { label: _ } => std.optional.optional_absent()
+                v2.std.node.Positional => std.optional.optional_absent()
               }
           }
         })
@@ -151,21 +151,21 @@ fn fmi_member_formal_type(root: Node, name: Symbol) -> Optional<Node> {
   })
 }
 
-fn fmi_replace_atom(n: Node, from: Symbol, to: Node) -> Node {
-  Node {
+fn fmi_replace_atom(n: v2.std.node.Node, from: v2.std.node.Symbol, to: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.Node {
     kind: n.kind,
     children: fold(n.children, init: [], f: fn(acc, e) {
-      list_snoc_item(xs: acc, item: Edge { label: e.label, target: fmi_replace_binder_type(e: e, from: from, to: to), declaration: e.declaration })
+      std.algebra.list_snoc_item(xs: acc, item: v2.std.node.Edge { label: e.label, target: fmi_replace_binder_type(e: e, from: from, to: to), declaration: e.declaration })
     }),
     occurrence_id: n.occurrence_id
   }
 }
 
-fn fmi_replace_binder_type(e: Edge, from: Symbol, to: Node) -> Node {
-  if edge_is_core(e: e, marker: BinderTypeEdge) {
+fn fmi_replace_binder_type(e: v2.std.node.Edge, from: v2.std.node.Symbol, to: v2.std.node.Node) -> v2.std.node.Node {
+  if v2.std.node.edge_is_core(e: e, marker: v2.std.node.BinderTypeEdge) {
     match e.target.kind {
-      TypeNode { connective: Atom { identity: id } } =>
-        if id == from { node_with_occurrence_id(kind: to.kind, children: to.children, occurrence_id: e.target.occurrence_id) } else { e.target }
+      v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } } =>
+        if id == from { v2.std.node.node_with_occurrence_id(kind: to.kind, children: to.children, occurrence_id: e.target.occurrence_id) } else { e.target }
       _ => fmi_replace_atom(n: e.target, from: from, to: to)
     }
   } else {
@@ -173,16 +173,16 @@ fn fmi_replace_binder_type(e: Edge, from: Symbol, to: Node) -> Node {
   }
 }
 
-fn fmi_infer_with_member_formal_authored(tree: ResolvedTree) -> Outcome<Bool> {
+fn fmi_infer_with_member_formal_authored(tree: v2.compiler.resolve.ResolvedTree) -> v2.std.diagnostic.Outcome<Bool> {
       match fmi_member_formal_type(root: tree.root, name: ^e) {
-        Absent => Rejected { diagnostics: diagnostics_singleton(d: fmi_fixture_shape_diagnostic(at: tree.root)) }
-        Present { value: fresh } =>
+        std.optional.Absent => v2.std.diagnostic.Rejected { diagnostics: v2.std.diagnostic.diagnostics_singleton(d: fmi_fixture_shape_diagnostic(at: tree.root)) }
+        std.optional.Present { value: fresh } =>
           match fmi_member_formal_type(root: tree.root, name: ^target) {
-            Absent => Rejected { diagnostics: diagnostics_singleton(d: fmi_fixture_shape_diagnostic(at: tree.root)) }
-            Present { value: int_type } =>
+            std.optional.Absent => v2.std.diagnostic.Rejected { diagnostics: v2.std.diagnostic.diagnostics_singleton(d: fmi_fixture_shape_diagnostic(at: tree.root)) }
+            std.optional.Present { value: int_type } =>
               match fresh.kind {
-                TypeNode { connective: Atom { identity: variable } } =>
-                  match infer(tree: ResolvedTree {
+                v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: variable } } =>
+                  match v2.compiler.infer.infer(tree: (v2.compiler.resolve.ResolvedTree {
                     root: fmi_replace_atom(n: tree.root, from: variable, to: int_type),
                     symbol_index: tree.symbol_index,
                     resolved_declarations: tree.resolved_declarations,

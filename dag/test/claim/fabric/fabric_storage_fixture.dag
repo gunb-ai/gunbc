@@ -1,58 +1,43 @@
 module test.claim.fabric.fabric_storage_fixture
 
-import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Prod, Stage, Test, Dev }
-import extdeps.shell
-import std.types { Bool, NonEmptyStr, String, FilePath }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import extdeps.http.server { ServeWireResponse }
-import gunbc.host.host_layout { srv1_host_layout }
-import gunbc.deployment_risk { deployment_id }
-import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, isolated_dashboard_instance, DashboardActuating, DashboardLocalProvision }
-import gunbc.fabric.fabric_storage_file_store { FabricStorageOperations, FabricStoreAreas, fabric_store_area_paths, fabric_store_open, fabric_store_declared_root, fabric_storage_slots, fabric_storage_state_slots }
-import gunbc.fabric.fabric_storage_placement {
-  FabricStorage, FabricStateStorage, fabric_storage_store_root, fabric_state_storage_root, fabric_storage_store_directories,
-  fabric_storage_placed_store, FabricStoragePlacedRootReady, FabricStoragePlacedRootRefused,
-  fabric_state_storage_store, FabricStateStorageReady, FabricStateStorageUnready,
-}
-import gunbc.fabric.fabric_storage_serve { fabric_storage_serve_handle_over, FabricDoorRosters }
 
 type FabricFixture {
-  instance: HostDashboardInstance
-  store: FabricStorage
-  state_store: FabricStateStorage
-  files: FabricStoreAreas
-  state_files: FabricStoreAreas
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance
+  store: gunbc.fabric.fabric_storage_placement.FabricStorage
+  state_store: gunbc.fabric.fabric_storage_placement.FabricStateStorage
+  files: gunbc.fabric.fabric_storage_file_store.FabricStoreAreas
+  state_files: gunbc.fabric.fabric_storage_file_store.FabricStoreAreas
 }
 
-fn fabric_fixture_instance(root: String) -> HostDashboardInstance {
-  isolated_dashboard_instance(
-    deployment: deployment_id(name: "fabric-wet" as NonEmptyStr),
-    instance_id: "fabric-wet" as NonEmptyStr,
-    stage: Dev,
-    layout: srv1_host_layout(),
-    root: root as FilePath,
-    serve_function: "fabric_storage_serve_handle" as NonEmptyStr,
+fn fabric_fixture_instance(root: String) -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
+  gunbc.roadmap.roadmap_dashboard_instance.isolated_dashboard_instance(
+    deployment: gunbc.deployment_risk.deployment_id(name: "fabric-wet" as std.types.NonEmptyStr),
+    instance_id: "fabric-wet" as std.types.NonEmptyStr,
+    stage: gunbc.roadmap.roadmap_deployment_stage.Dev,
+    layout: gunbc.host.host_layout.srv1_host_layout(),
+    root: root as std.types.FilePath,
+    serve_function: "fabric_storage_serve_handle" as std.types.NonEmptyStr,
     listen_port: 18099,
-    source_anchor_ref: "refs/heads/main" as NonEmptyStr,
-    actuation: DashboardActuating,
-    actuator_host: srv1_host_layout().host_identity,
+    source_anchor_ref: "refs/heads/main" as std.types.NonEmptyStr,
+    actuation: gunbc.roadmap.roadmap_dashboard_instance.DashboardActuating,
+    actuator_host: gunbc.host.host_layout.srv1_host_layout().host_identity,
   )
 }
 
 type FabricWetScenario
-  = FabricWetScenarioReady { instance: HostDashboardInstance, root: NonEmptyStr }
+  = FabricWetScenarioReady { instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, root: std.types.NonEmptyStr }
   | FabricWetScenarioUnready { detail: String }
 
-fn fabric_wet_scenario(template: NonEmptyStr) -> FabricWetScenario {
-  let made = shell.Mktemp.DirWithTemplate(template: template as String)
+fn fabric_wet_scenario(template: std.types.NonEmptyStr) -> FabricWetScenario {
+  let made = extdeps.shell.shell.Mktemp.DirWithTemplate(template: template as String)
   if !made.success {
     FabricWetScenarioUnready { detail: "the scenario directory could not be made" }
   } else {
-    FabricWetScenarioReady { instance: fabric_fixture_instance(root: made.path as String), root: made.path as NonEmptyStr }
+    FabricWetScenarioReady { instance: fabric_fixture_instance(root: made.path as String), root: made.path as std.types.NonEmptyStr }
   }
 }
 
-fn fabric_wet_run(members: List<NonEmptyStr>, instance: HostDashboardInstance, body: fn(FabricStorageOperations) -> Bool) -> Bool {
+fn fabric_wet_run(members: List<std.types.NonEmptyStr>, instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, body: fn(gunbc.fabric.fabric_storage_file_store.FabricStorageOperations) -> Bool) -> Bool {
   match fabric_wet_store(members: members, instance: instance) {
     FabricWetStoreUnready { area: _, detail: _ } => false
     FabricWetStoreReady { store: ops } => body(ops)
@@ -60,48 +45,48 @@ fn fabric_wet_run(members: List<NonEmptyStr>, instance: HostDashboardInstance, b
 }
 
 type FabricWetStore
-  = FabricWetStoreReady { store: FabricStorageOperations }
+  = FabricWetStoreReady { store: gunbc.fabric.fabric_storage_file_store.FabricStorageOperations }
   | FabricWetStoreUnready { area: String, detail: String }
 
-fn fabric_wet_provision(instance: HostDashboardInstance) -> Bool {
-  all(fabric_storage_store_directories(instance: instance), d => shell.Mkdir.Parents(path: d.path).success)
+fn fabric_wet_provision(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> Bool {
+  all(gunbc.fabric.fabric_storage_placement.fabric_storage_store_directories(instance: instance), d => extdeps.shell.shell.Mkdir.Parents(path: d.path).success)
 }
 
-fn fabric_wet_store(members: List<NonEmptyStr>, instance: HostDashboardInstance) -> FabricWetStore {
+fn fabric_wet_store(members: List<std.types.NonEmptyStr>, instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> FabricWetStore {
   if !fabric_wet_provision(instance: instance) {
     FabricWetStoreUnready { area: "provision", detail: "the scenario could not stand up the declared member" }
   } else {
-    match fabric_store_open(members: members, instance: instance, entry_mode: none) {
+    match gunbc.fabric.fabric_storage_file_store.fabric_store_open(members: members, instance: instance, entry_mode: none) {
       FabricStoreUnready { area: a, detail: d } => FabricWetStoreUnready { area: a, detail: d }
       FabricStoreReady { store: ops } => FabricWetStoreReady { store: ops }
     }
   }
 }
 
-fn fabric_wet_store_unprovisioned(members: List<NonEmptyStr>, instance: HostDashboardInstance) -> FabricWetStore {
-  match fabric_store_open(members: members, instance: instance, entry_mode: none) {
+fn fabric_wet_store_unprovisioned(members: List<std.types.NonEmptyStr>, instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> FabricWetStore {
+  match gunbc.fabric.fabric_storage_file_store.fabric_store_open(members: members, instance: instance, entry_mode: none) {
     FabricStoreUnready { area: a, detail: d } => FabricWetStoreUnready { area: a, detail: d }
     FabricStoreReady { store: ops } => FabricWetStoreReady { store: ops }
   }
 }
 
-fn fabric_fixture_run(claim: String, body: fn(FabricFixture) -> Bool) -> ProcessExit {
-  let instance = fabric_fixture_instance(root: shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_fabric_fixture.XXXXXX").path)
-  let files = fabric_store_area_paths(members: fabric_storage_slots, instance: instance)
-  let state_files = fabric_store_area_paths(members: fabric_storage_state_slots, instance: instance)
+fn fabric_fixture_run(claim: String, body: fn(FabricFixture) -> Bool) -> std.process.ProcessExit {
+  let instance = fabric_fixture_instance(root: extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_fabric_fixture.XXXXXX").path)
+  let files = gunbc.fabric.fabric_storage_file_store.fabric_store_area_paths(members: gunbc.fabric.fabric_storage_file_store.fabric_storage_slots, instance: instance)
+  let state_files = gunbc.fabric.fabric_storage_file_store.fabric_store_area_paths(members: gunbc.fabric.fabric_storage_file_store.fabric_storage_state_slots, instance: instance)
   if !fabric_wet_provision(instance: instance) {
-    exit_failure(reason: concat(claim, ": the scenario could not stand up the declared members"))
-  } else { match fabric_storage_placed_store(instance: instance) {
-    FabricStoragePlacedRootRefused { detail } => exit_failure(reason: concat(concat(claim, ": the public fabric store mint refused, so nothing was observed: "), detail as String))
-    FabricStoragePlacedRootReady { store } => match fabric_state_storage_store(instance: instance) {
-      FabricStateStorageUnready { detail } => exit_failure(reason: concat(concat(claim, ": the state fabric store mint refused, so nothing was observed: "), detail as String))
-      FabricStateStorageReady { store: state_store } =>
-        if body(FabricFixture { instance: instance, store: store, state_store: state_store, files: files, state_files: state_files }) { ExitSuccess }
-        else { exit_failure(reason: concat(claim, ": the claim did not hold over the minted stores")) }
+    std.process.exit_failure(reason: concat(claim, ": the scenario could not stand up the declared members"))
+  } else { match gunbc.fabric.fabric_storage_placement.fabric_storage_placed_store(instance: instance) {
+    gunbc.fabric.fabric_storage_placement.FabricStoragePlacedRootRefused { detail } => std.process.exit_failure(reason: concat(concat(claim, ": the public fabric store mint refused, so nothing was observed: "), detail as String))
+    gunbc.fabric.fabric_storage_placement.FabricStoragePlacedRootReady { store } => match gunbc.fabric.fabric_storage_placement.fabric_state_storage_store(instance: instance) {
+      gunbc.fabric.fabric_storage_placement.FabricStateStorageUnready { detail } => std.process.exit_failure(reason: concat(concat(claim, ": the state fabric store mint refused, so nothing was observed: "), detail as String))
+      gunbc.fabric.fabric_storage_placement.FabricStateStorageReady { store: state_store } =>
+        if body(FabricFixture { instance: instance, store: store, state_store: state_store, files: files, state_files: state_files }) { std.process.ExitSuccess }
+        else { std.process.exit_failure(reason: concat(claim, ": the claim did not hold over the minted stores")) }
     }
   } }
 }
 
-fn fabric_fixture_served(f: FabricFixture, rosters: FabricDoorRosters, path: String, body: String, login: String, peer: String) -> ServeWireResponse {
-  fabric_storage_serve_handle_over(store: f.store, rosters: rosters, method: "POST", path: path, body: body, tailscale_identity: login, peer_user: peer)
+fn fabric_fixture_served(f: FabricFixture, rosters: gunbc.fabric.fabric_storage_serve.FabricDoorRosters, path: String, body: String, login: String, peer: String) -> extdeps.http.server.ServeWireResponse {
+  gunbc.fabric.fabric_storage_serve.fabric_storage_serve_handle_over(store: f.store, rosters: rosters, method: "POST", path: path, body: body, tailscale_identity: login, peer_user: peer)
 }

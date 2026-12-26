@@ -1,37 +1,23 @@
 
 module test.claim.service_endpoint_supply_emit_control
 
-import std.types { String }
-import test.claim.service_endpoint_supply_fixtures {
-  emitted_literal_endpoint_source,
-  emitted_parameter_endpoint_source,
-  emitted_module_data_endpoint_source,
-  imported_endpoint_source,
-  unimported_name_endpoint_source
-}
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  inline_fixture_module,
-  row_with_emitted_text,
-  single_module_fixture
-}
 data base_written_as_a_word: List<String> = [", base);", ", base,"]
 
-test data the_literal_endpoint_emits_the_struct_field_as_the_base_holds: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(emitted_literal_endpoint_source)), "src/sepa_literal.rs", ["let url = format!(\"{}/items\", self.base_url);"], base_written_as_a_word)
+test data the_literal_endpoint_emits_the_struct_field_as_the_base_holds: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(test.claim.service_endpoint_supply_fixtures.emitted_literal_endpoint_source)), "src/sepa_literal.rs", ["let url = format!(\"{}/items\", self.base_url);"], base_written_as_a_word)
 
-test data the_parameter_endpoint_emits_the_bound_input_as_the_base_holds: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(emitted_parameter_endpoint_source)), "src/sepa_parameter.rs", ["let url = format!(\"{}/v1/token\", request_url);"], base_written_as_a_word |> concat(["self.base_url"]))
+test data the_parameter_endpoint_emits_the_bound_input_as_the_base_holds: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(test.claim.service_endpoint_supply_fixtures.emitted_parameter_endpoint_source)), "src/sepa_parameter.rs", ["let url = format!(\"{}/v1/token\", request_url);"], base_written_as_a_word |> concat(["self.base_url"]))
 
-test data the_module_supplied_endpoint_emits_the_struct_field_as_the_base_holds: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(emitted_module_data_endpoint_source)), "src/sepa_module_data.rs", [
+test data the_module_supplied_endpoint_emits_the_struct_field_as_the_base_holds: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(test.claim.service_endpoint_supply_fixtures.emitted_module_data_endpoint_source)), "src/sepa_module_data.rs", [
       "let url = format!(\"{}/items\", self.base_url);",
       "base_url: \"https://api.example.com\".to_string(),"
     ], base_written_as_a_word |> concat(["http://localhost"]))
 
-test data the_imported_datum_endpoint_emits_the_struct_field_as_the_base_holds: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(imported_endpoint_source)), "src/sepa_imported_endpoint.rs", ["base_url: \"https://api.github.com\".to_string(),"], ["http://localhost"])
+test data the_imported_datum_endpoint_emits_the_struct_field_as_the_base_holds: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(test.claim.service_endpoint_supply_fixtures.imported_endpoint_source)), "src/sepa_imported_endpoint.rs", ["base_url: \"https://api.github.com\".to_string(),"], ["http://localhost"])
 
-test data the_unimported_endpoint_name_refuses_the_item_instead_of_fabricating_a_host_holds: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(unimported_name_endpoint_source)), "src/sepa_unimported_endpoint.rs", ["base_url: compile_error!(\"EMIT REFUSED: service config"], ["http://localhost", "never.imported.example", "\"compile_error!("])
+test data the_unimported_endpoint_name_refuses_the_item_instead_of_fabricating_a_host_holds: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(test.claim.service_endpoint_supply_fixtures.unimported_name_endpoint_source)), "src/sepa_unimported_endpoint.rs", ["base_url: compile_error!(\"EMIT REFUSED: service config"], ["http://localhost", "never.imported.example", "\"compile_error!("])

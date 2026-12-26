@@ -1,99 +1,93 @@
 module extdeps.docker.create_spec
 
-import std.types { String, Bool, List, NonEmptyStr, FilePath, Int }
-import std.measure { ByteSize, byte_size_count }
-import std.optional { Present, Absent }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.docker { DockerMount, BindMount, VolumeMount, TmpfsMount }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.docker.com/reference/cli/docker/container/create/"
   },
 }
 
 type DockerRestartPolicy = RestartNo | RestartUnlessStopped | RestartAlways | RestartOnFailure
 
-fn docker_restart_policy_wire(p: DockerRestartPolicy) -> NonEmptyStr {
+fn docker_restart_policy_wire(p: DockerRestartPolicy) -> std.types.NonEmptyStr {
   match p {
-    RestartNo => "no" as NonEmptyStr
-    RestartUnlessStopped => "unless-stopped" as NonEmptyStr
-    RestartAlways => "always" as NonEmptyStr
-    RestartOnFailure => "on-failure" as NonEmptyStr
+    RestartNo => "no" as std.types.NonEmptyStr
+    RestartUnlessStopped => "unless-stopped" as std.types.NonEmptyStr
+    RestartAlways => "always" as std.types.NonEmptyStr
+    RestartOnFailure => "on-failure" as std.types.NonEmptyStr
   }
 }
 
 type DockerNamespaceMode = NamespaceHost | NamespacePrivate
 
-fn docker_namespace_mode_wire(m: DockerNamespaceMode) -> NonEmptyStr {
+fn docker_namespace_mode_wire(m: DockerNamespaceMode) -> std.types.NonEmptyStr {
   match m {
-    NamespaceHost => "host" as NonEmptyStr
-    NamespacePrivate => "private" as NonEmptyStr
+    NamespaceHost => "host" as std.types.NonEmptyStr
+    NamespacePrivate => "private" as std.types.NonEmptyStr
   }
 }
 
 type DockerDeviceMapping {
-  host_path: FilePath
-  container_path: FilePath
-  cgroup_permissions: NonEmptyStr
+  host_path: std.types.FilePath
+  container_path: std.types.FilePath
+  cgroup_permissions: std.types.NonEmptyStr
 }
 
 type DockerEnvAssignment {
-  name: NonEmptyStr
+  name: std.types.NonEmptyStr
   value: String
 }
 
 type DockerCreateSpec {
-  name: NonEmptyStr
-  image: NonEmptyStr
+  name: std.types.NonEmptyStr
+  image: std.types.NonEmptyStr
   network: DockerNamespaceMode
   ipc: DockerNamespaceMode
-  shm_size: ByteSize
+  shm_size: std.measure.ByteSize
   memlock_unlimited: Bool
   gpus_all: Bool
-  devices: List<DockerDeviceMapping>
-  cap_add: List<NonEmptyStr>
+  devices: std.types.List<DockerDeviceMapping>
+  cap_add: std.types.List<std.types.NonEmptyStr>
   restart: DockerRestartPolicy
-  mounts: List<DockerMount>
-  env: List<DockerEnvAssignment>
-  env_files: List<FilePath>
-  entrypoint: NonEmptyStr?
-  command: List<String>
+  mounts: std.types.List<extdeps.docker.DockerMount>
+  env: std.types.List<DockerEnvAssignment>
+  env_files: std.types.List<std.types.FilePath>
+  entrypoint: std.types.NonEmptyStr?
+  command: std.types.List<String>
 }
 
-fn docker_mount_flag(m: DockerMount) -> List<String> {
+fn docker_mount_flag(m: extdeps.docker.DockerMount) -> std.types.List<String> {
   match m {
-    BindMount { host_path: h, container_path: c, readonly: ro } =>
+    extdeps.docker.BindMount { host_path: h, container_path: c, readonly: ro } =>
       ["--mount", join(["type=bind,src=", h as String, ",dst=", c as String, if ro { ",ro" } else { "" }], "")]
-    VolumeMount { volume: v, container_path: c, readonly: ro } =>
+    extdeps.docker.VolumeMount { volume: v, container_path: c, readonly: ro } =>
       ["--mount", join(["type=volume,src=", v as String, ",dst=", c as String, if ro { ",ro" } else { "" }], "")]
-    TmpfsMount { container_path: c, size_bytes: n } =>
+    extdeps.docker.TmpfsMount { container_path: c, size_bytes: n } =>
       ["--mount", join(["type=tmpfs,dst=", c as String, ",tmpfs-size=", to_string(n)], "")]
   }
 }
 
-fn docker_memlock_unlimited_words() -> List<String> { ["--ulimit", "memlock=-1:-1"] }
+fn docker_memlock_unlimited_words() -> std.types.List<String> { ["--ulimit", "memlock=-1:-1"] }
 
-fn docker_device_words(d: DockerDeviceMapping) -> List<String> {
+fn docker_device_words(d: DockerDeviceMapping) -> std.types.List<String> {
   ["--device", join([d.host_path as String, ":", d.container_path as String, ":", d.cgroup_permissions as String], "")]
 }
 
-fn docker_cdi_device_words(device: NonEmptyStr) -> List<String> { ["--device", device as String] }
+fn docker_cdi_device_words(device: std.types.NonEmptyStr) -> std.types.List<String> { ["--device", device as String] }
 
-fn docker_cap_add_words(c: NonEmptyStr) -> List<String> { ["--cap-add", c as String] }
+fn docker_cap_add_words(c: std.types.NonEmptyStr) -> std.types.List<String> { ["--cap-add", c as String] }
 
-fn docker_container_identity_flags(spec: DockerCreateSpec) -> List<String> {
+fn docker_container_identity_flags(spec: DockerCreateSpec) -> std.types.List<String> {
   [
     "--name", spec.name as String,
     "--network", docker_namespace_mode_wire(m: spec.network) as String,
     "--ipc", docker_namespace_mode_wire(m: spec.ipc) as String,
-    "--shm-size", to_string(byte_size_count(b: spec.shm_size)),
+    "--shm-size", to_string(std.measure.byte_size_count(b: spec.shm_size)),
   ]
 }
 
-fn docker_container_resource_flags(spec: DockerCreateSpec) -> List<String> {
+fn docker_container_resource_flags(spec: DockerCreateSpec) -> std.types.List<String> {
   concat(
     concat(
       concat(
@@ -110,7 +104,7 @@ fn docker_container_resource_flags(spec: DockerCreateSpec) -> List<String> {
           flat_map(spec.env, e => ["--env", join([e.name as String, "=", e.value], "")]),
           concat(
             flat_map(spec.env_files, f => ["--env-file", f as String]),
-            match spec.entrypoint { Present { value: e } => ["--entrypoint", e as String]  Absent => [] },
+            match spec.entrypoint { std.optional.Present { value: e } => ["--entrypoint", e as String]  std.optional.Absent => [] },
           ),
         ),
       ),
@@ -118,11 +112,11 @@ fn docker_container_resource_flags(spec: DockerCreateSpec) -> List<String> {
   )
 }
 
-fn docker_container_image_and_command(spec: DockerCreateSpec) -> List<String> {
+fn docker_container_image_and_command(spec: DockerCreateSpec) -> std.types.List<String> {
   concat([spec.image as String], spec.command)
 }
 
-fn docker_create_arguments_without_verb(spec: DockerCreateSpec) -> List<String> {
+fn docker_create_arguments_without_verb(spec: DockerCreateSpec) -> std.types.List<String> {
   concat(
     concat(
       concat(
@@ -135,6 +129,6 @@ fn docker_create_arguments_without_verb(spec: DockerCreateSpec) -> List<String> 
   )
 }
 
-fn docker_create_arguments(spec: DockerCreateSpec) -> List<String> {
+fn docker_create_arguments(spec: DockerCreateSpec) -> std.types.List<String> {
   concat(["create"], docker_create_arguments_without_verb(spec: spec))
 }

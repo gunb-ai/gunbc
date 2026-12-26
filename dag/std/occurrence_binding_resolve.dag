@@ -1,108 +1,72 @@
 module std.occurrence_binding_resolve
 
-import std.optional { Present, Absent }
-import std.algebra { FreeMonoid, Empty, concat_roster_signature, map_lookup }
-import std.types { String, List, Int }
-import std.occurrence_binding {
-  ContainmentPath,
-  BindingOccurrence,
-  BindingCandidate,
-  OccurrenceBindingResult,
-  occurrence_binding_from_candidates,
-}
-import std.occurrence_identity {
-  OccurrenceId,
-  OccurrenceContainmentPath,
-  OccurrenceTransport,
-  OccurrenceTransportRefusal,
-  OccurrenceTransportValidated,
-  OccurrenceTransportRefused,
-  MissingAuthoredOccurrenceIdentity,
-  UnknownOccurrenceIdentity,
-  ValidatedOccurrenceTransport,
-  DeclarationOccurrence,
-  ReferenceOccurrence,
-  OccurrenceCategory,
-  LexicalValueOccurrence,
-  TypeOccurrence,
-  CallableOccurrence,
-  ConstructorOccurrence,
-  NamespaceSegmentOccurrence,
-  FieldOccurrence,
-  MethodOccurrence,
-  DeclarationRole,
-  ReferenceRole,
-  DuplicateSuppliedCandidateIdentity,
-  WrongOccurrenceRole,
-  occurrence_transport_validate,
-}
 
 
 type OccurrenceCategoryBindingVerdict
   = OccurrenceCategoryBindingAdmissible
   | OccurrenceCategoryBindingInadmissible {
-      reference: OccurrenceCategory,
-      declaration: OccurrenceCategory,
+      reference: std.occurrence_identity.OccurrenceCategory,
+      declaration: std.occurrence_identity.OccurrenceCategory,
     }
 
 fn occurrence_category_binding_verdict(
-  reference: OccurrenceCategory,
-  declaration: OccurrenceCategory
+  reference: std.occurrence_identity.OccurrenceCategory,
+  declaration: std.occurrence_identity.OccurrenceCategory
 ) -> OccurrenceCategoryBindingVerdict {
   match reference {
-    TypeOccurrence =>
+    std.occurrence_identity.TypeOccurrence =>
       match declaration {
-        TypeOccurrence => OccurrenceCategoryBindingAdmissible
+        std.occurrence_identity.TypeOccurrence => OccurrenceCategoryBindingAdmissible
         _ => OccurrenceCategoryBindingInadmissible {
           reference: reference,
           declaration: declaration,
         }
       }
-    LexicalValueOccurrence =>
+    std.occurrence_identity.LexicalValueOccurrence =>
       match declaration {
-        LexicalValueOccurrence => OccurrenceCategoryBindingAdmissible
-        CallableOccurrence => OccurrenceCategoryBindingAdmissible
-        ConstructorOccurrence => OccurrenceCategoryBindingAdmissible
+        std.occurrence_identity.LexicalValueOccurrence => OccurrenceCategoryBindingAdmissible
+        std.occurrence_identity.CallableOccurrence => OccurrenceCategoryBindingAdmissible
+        std.occurrence_identity.ConstructorOccurrence => OccurrenceCategoryBindingAdmissible
         _ => OccurrenceCategoryBindingInadmissible {
           reference: reference,
           declaration: declaration,
         }
       }
-    CallableOccurrence =>
+    std.occurrence_identity.CallableOccurrence =>
       match declaration {
-        CallableOccurrence => OccurrenceCategoryBindingAdmissible
+        std.occurrence_identity.CallableOccurrence => OccurrenceCategoryBindingAdmissible
         _ => OccurrenceCategoryBindingInadmissible {
           reference: reference,
           declaration: declaration,
         }
       }
-    ConstructorOccurrence =>
+    std.occurrence_identity.ConstructorOccurrence =>
       match declaration {
-        ConstructorOccurrence => OccurrenceCategoryBindingAdmissible
+        std.occurrence_identity.ConstructorOccurrence => OccurrenceCategoryBindingAdmissible
         _ => OccurrenceCategoryBindingInadmissible {
           reference: reference,
           declaration: declaration,
         }
       }
-    FieldOccurrence =>
+    std.occurrence_identity.FieldOccurrence =>
       match declaration {
-        FieldOccurrence => OccurrenceCategoryBindingAdmissible
+        std.occurrence_identity.FieldOccurrence => OccurrenceCategoryBindingAdmissible
         _ => OccurrenceCategoryBindingInadmissible {
           reference: reference,
           declaration: declaration,
         }
       }
-    MethodOccurrence =>
+    std.occurrence_identity.MethodOccurrence =>
       match declaration {
-        MethodOccurrence => OccurrenceCategoryBindingAdmissible
+        std.occurrence_identity.MethodOccurrence => OccurrenceCategoryBindingAdmissible
         _ => OccurrenceCategoryBindingInadmissible {
           reference: reference,
           declaration: declaration,
         }
       }
-    NamespaceSegmentOccurrence =>
+    std.occurrence_identity.NamespaceSegmentOccurrence =>
       match declaration {
-        NamespaceSegmentOccurrence => OccurrenceCategoryBindingAdmissible
+        std.occurrence_identity.NamespaceSegmentOccurrence => OccurrenceCategoryBindingAdmissible
         _ => OccurrenceCategoryBindingInadmissible {
           reference: reference,
           declaration: declaration,
@@ -112,18 +76,18 @@ fn occurrence_category_binding_verdict(
 }
 
 fn occurrence_containment_to_binding_path(
-  path: OccurrenceContainmentPath
-) -> ContainmentPath<OccurrenceId> {
-  ContainmentPath {
+  path: std.occurrence_identity.OccurrenceContainmentPath
+) -> std.occurrence_binding.ContainmentPath<std.occurrence_identity.OccurrenceId> {
+  std.occurrence_binding.ContainmentPath {
     ancestors: path.ancestors,
     terminal: path.terminal,
   }
 }
 
 fn binding_occurrence_from_reference(
-  reference: ReferenceOccurrence
-) -> BindingOccurrence<OccurrenceId> {
-  BindingOccurrence {
+  reference: std.occurrence_identity.ReferenceOccurrence
+) -> std.occurrence_binding.BindingOccurrence<std.occurrence_identity.OccurrenceId> {
+  std.occurrence_binding.BindingOccurrence {
     containment: occurrence_containment_to_binding_path(
       path: reference.containment,
     ),
@@ -131,9 +95,9 @@ fn binding_occurrence_from_reference(
 }
 
 fn binding_candidate_from_declaration(
-  declaration: DeclarationOccurrence
-) -> BindingCandidate<OccurrenceId> {
-  BindingCandidate {
+  declaration: std.occurrence_identity.DeclarationOccurrence
+) -> std.occurrence_binding.BindingCandidate<std.occurrence_identity.OccurrenceId> {
+  std.occurrence_binding.BindingCandidate {
     containment: occurrence_containment_to_binding_path(
       path: declaration.containment,
     ),
@@ -141,92 +105,92 @@ fn binding_candidate_from_declaration(
 }
 
 type OccurrenceCandidatePopulationBuild {
-  candidates: FreeMonoid<BindingCandidate<OccurrenceId>>
-  seen_candidate_ids: std.types.Map<Int, OccurrenceId>
-  refusal: OccurrenceTransportRefusal?
+  candidates: std.algebra.FreeMonoid<std.occurrence_binding.BindingCandidate<std.occurrence_identity.OccurrenceId>>
+  seen_candidate_ids: std.types.Map<Int, std.occurrence_identity.OccurrenceId>
+  refusal: std.occurrence_identity.OccurrenceTransportRefusal?
 }
 
 fn binding_candidates_from_supplied_declarations(
-  validated: ValidatedOccurrenceTransport,
-  reference: ReferenceOccurrence,
-  supplied_candidates: List<OccurrenceId>
+  validated: std.occurrence_identity.ValidatedOccurrenceTransport,
+  reference: std.occurrence_identity.ReferenceOccurrence,
+  supplied_candidates: std.types.List<std.occurrence_identity.OccurrenceId>
 ) -> OccurrenceCandidatePopulationBuild {
   fold(
     supplied_candidates,
     init: OccurrenceCandidatePopulationBuild {
-      candidates: Empty,
+      candidates: std.algebra.Empty,
       seen_candidate_ids: empty_map(),
       refusal: none,
     },
     f: (build, candidate_occurrence) =>
       match build.refusal {
-        Present { value: _ } => build
-        Absent =>
-          match map_lookup(
+        std.optional.Present { value: _ } => build
+        std.optional.Absent =>
+          match std.algebra.map_lookup(
             m: validated.entries_by_id,
             key: candidate_occurrence.value,
           ) {
-            Absent =>
+            std.optional.Absent =>
               OccurrenceCandidatePopulationBuild {
                 candidates: build.candidates,
                 seen_candidate_ids: build.seen_candidate_ids,
-                refusal: Present {
-                  value: UnknownOccurrenceIdentity {
+                refusal: std.optional.Present {
+                  value: std.occurrence_identity.UnknownOccurrenceIdentity {
                     occurrence: candidate_occurrence,
                   },
                 },
               }
-            Present { value: entry } =>
-              match map_lookup(
+            std.optional.Present { value: entry } =>
+              match std.algebra.map_lookup(
                 m: build.seen_candidate_ids,
                 key: candidate_occurrence.value,
               ) {
-                Present { value: _ } =>
+                std.optional.Present { value: _ } =>
                   OccurrenceCandidatePopulationBuild {
                     candidates: build.candidates,
                     seen_candidate_ids: build.seen_candidate_ids,
-                    refusal: Present {
-                      value: DuplicateSuppliedCandidateIdentity {
+                    refusal: std.optional.Present {
+                      value: std.occurrence_identity.DuplicateSuppliedCandidateIdentity {
                         occurrence: candidate_occurrence,
                         diagnostic_span: entry.projection.diagnostic_span,
                       },
                     },
                   }
-                Absent =>
-                  match map_lookup(
+                std.optional.Absent =>
+                  match std.algebra.map_lookup(
                     m: validated.declarations_by_id,
                     key: candidate_occurrence.value,
                   ) {
-                    Absent =>
-                      match map_lookup(
+                    std.optional.Absent =>
+                      match std.algebra.map_lookup(
                         m: validated.references_by_id,
                         key: candidate_occurrence.value,
                       ) {
-                        Present { value: observed_reference } =>
+                        std.optional.Present { value: observed_reference } =>
                           OccurrenceCandidatePopulationBuild {
                             candidates: build.candidates,
                             seen_candidate_ids: build.seen_candidate_ids,
-                            refusal: Present {
-                              value: WrongOccurrenceRole {
+                            refusal: std.optional.Present {
+                              value: std.occurrence_identity.WrongOccurrenceRole {
                                 occurrence: candidate_occurrence,
-                                expected: DeclarationRole,
-                                observed: ReferenceRole,
+                                expected: std.occurrence_identity.DeclarationRole,
+                                observed: std.occurrence_identity.ReferenceRole,
                                 diagnostic_span: observed_reference.diagnostic_span,
                               },
                             },
                           }
-                        Absent =>
+                        std.optional.Absent =>
                           OccurrenceCandidatePopulationBuild {
                             candidates: build.candidates,
                             seen_candidate_ids: build.seen_candidate_ids,
-                            refusal: Present {
-                              value: MissingAuthoredOccurrenceIdentity {
+                            refusal: std.optional.Present {
+                              value: std.occurrence_identity.MissingAuthoredOccurrenceIdentity {
                                 diagnostic_span: entry.projection.diagnostic_span,
                               },
                             },
                           }
                       }
-                    Present { value: declaration } =>
+                    std.optional.Present { value: declaration } =>
                       let seen_candidate_ids = map_insert(
                         build.seen_candidate_ids,
                         candidate_occurrence.value,
@@ -266,72 +230,72 @@ fn binding_candidates_from_supplied_declarations(
 
 type OccurrenceReferenceBindingOutcome
   = OccurrenceReferenceBindingDecided {
-      result: OccurrenceBindingResult<OccurrenceId>,
+      result: std.occurrence_binding.OccurrenceBindingResult<std.occurrence_identity.OccurrenceId>,
     }
   | OccurrenceReferenceBindingTransportRefused {
-      refusal: OccurrenceTransportRefusal,
+      refusal: std.occurrence_identity.OccurrenceTransportRefusal,
     }
 
 fn reference_occurrence_by_id(
-  validated: ValidatedOccurrenceTransport,
-  occurrence: OccurrenceId
-) -> ReferenceOccurrence? {
-  map_lookup(m: validated.references_by_id, key: occurrence.value)
+  validated: std.occurrence_identity.ValidatedOccurrenceTransport,
+  occurrence: std.occurrence_identity.OccurrenceId
+) -> std.occurrence_identity.ReferenceOccurrence? {
+  std.algebra.map_lookup(m: validated.references_by_id, key: occurrence.value)
 }
 
 fn resolve_reference_occurrence_binding_validated(
-  validated: ValidatedOccurrenceTransport,
-  occurrence: OccurrenceId,
-  supplied_candidates: List<OccurrenceId>
+  validated: std.occurrence_identity.ValidatedOccurrenceTransport,
+  occurrence: std.occurrence_identity.OccurrenceId,
+  supplied_candidates: std.types.List<std.occurrence_identity.OccurrenceId>
 ) -> OccurrenceReferenceBindingOutcome {
-  match map_lookup(m: validated.entries_by_id, key: occurrence.value) {
-    Absent =>
+  match std.algebra.map_lookup(m: validated.entries_by_id, key: occurrence.value) {
+    std.optional.Absent =>
       match reference_occurrence_by_id(validated: validated, occurrence: occurrence) {
-        Present { value: reference } =>
+        std.optional.Present { value: reference } =>
           OccurrenceReferenceBindingTransportRefused {
-            refusal: MissingAuthoredOccurrenceIdentity {
+            refusal: std.occurrence_identity.MissingAuthoredOccurrenceIdentity {
               diagnostic_span: reference.diagnostic_span,
             },
           }
-        Absent =>
+        std.optional.Absent =>
           OccurrenceReferenceBindingTransportRefused {
-            refusal: UnknownOccurrenceIdentity { occurrence: occurrence },
+            refusal: std.occurrence_identity.UnknownOccurrenceIdentity { occurrence: occurrence },
           }
       }
-    Present { value: entry } =>
+    std.optional.Present { value: entry } =>
       match reference_occurrence_by_id(validated: validated, occurrence: occurrence) {
-        Absent =>
-          match map_lookup(m: validated.declarations_by_id, key: occurrence.value) {
-            Present { value: observed_declaration } =>
+        std.optional.Absent =>
+          match std.algebra.map_lookup(m: validated.declarations_by_id, key: occurrence.value) {
+            std.optional.Present { value: observed_declaration } =>
               OccurrenceReferenceBindingTransportRefused {
-                refusal: WrongOccurrenceRole {
+                refusal: std.occurrence_identity.WrongOccurrenceRole {
                   occurrence: occurrence,
-                  expected: ReferenceRole,
-                  observed: DeclarationRole,
+                  expected: std.occurrence_identity.ReferenceRole,
+                  observed: std.occurrence_identity.DeclarationRole,
                   diagnostic_span: observed_declaration.diagnostic_span,
                 },
               }
-            Absent =>
+            std.optional.Absent =>
               OccurrenceReferenceBindingTransportRefused {
-                refusal: MissingAuthoredOccurrenceIdentity {
+                refusal: std.occurrence_identity.MissingAuthoredOccurrenceIdentity {
                   diagnostic_span: entry.projection.diagnostic_span,
                 },
               }
           }
-        Present { value: reference } =>
+        std.optional.Present { value: reference } =>
           let build = binding_candidates_from_supplied_declarations(
             validated: validated,
             reference: reference,
             supplied_candidates: supplied_candidates,
           )
           match build.refusal {
-            Present { value: refusal } =>
+            std.optional.Present { value: refusal } =>
               OccurrenceReferenceBindingTransportRefused {
                 refusal: refusal,
               }
-            Absent =>
+            std.optional.Absent =>
               OccurrenceReferenceBindingDecided {
-                result: occurrence_binding_from_candidates(
+                result: std.occurrence_binding.occurrence_binding_from_candidates(
                   occurrence: binding_occurrence_from_reference(
                     reference: reference,
                   ),
@@ -344,14 +308,14 @@ fn resolve_reference_occurrence_binding_validated(
 }
 
 fn resolve_reference_occurrence_binding(
-  transport: OccurrenceTransport,
-  occurrence: OccurrenceId,
-  supplied_candidates: List<OccurrenceId>
+  transport: std.occurrence_identity.OccurrenceTransport,
+  occurrence: std.occurrence_identity.OccurrenceId,
+  supplied_candidates: std.types.List<std.occurrence_identity.OccurrenceId>
 ) -> OccurrenceReferenceBindingOutcome {
-  match occurrence_transport_validate(transport: transport) {
-    OccurrenceTransportRefused { refusal: refusal } =>
+  match std.occurrence_identity.occurrence_transport_validate(transport: transport) {
+    std.occurrence_identity.OccurrenceTransportRefused { refusal: refusal } =>
       OccurrenceReferenceBindingTransportRefused { refusal: refusal }
-    OccurrenceTransportValidated { transport: validated } =>
+    std.occurrence_identity.OccurrenceTransportValidated { transport: validated } =>
       resolve_reference_occurrence_binding_validated(
         validated: validated,
         occurrence: occurrence,

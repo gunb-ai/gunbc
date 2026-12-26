@@ -1,274 +1,21 @@
 module v2.compiler.translate
 
-import std.types { List }
-import std.occurrence_identity {
-  OccurrenceSynthetic
-}
-import v2.extdeps.languages.dag {
-  namespace_graft_node_is_module_body,
-  emit_import_decl_emitted_node,
-  parse_import_block_idents,
-  parse_qualified_name_segments_from_capture,
-  parse_subtree_find_production_captured,
-  ParseSubtreeAbsent,
-  ParseSubtreeFound
-}
-import extdeps.communication.medium {
-  Medium
-}
-import v2.compiler.target_carriers {
-  target_source_medium
-}
-import v2.std.compilers.target_model {
-  lex_literal_index,
-  TargetModel,
-  TargetValueExpression,
-  target_value_expr_arrow_has_value_expression_body
-}
-import v2.compiler.infer {
-  DerivedGrounding,
-  GroundingNotDerived,
-  InferredTree,
-  algebra_ref_is_grounded,
-  canonical_grounding_at_facts,
-  inferred_facts_grounding_derived,
-  inferred_facts_at
-}
-import v2.compiler.wrap_decision {
-  wrap_decision_gate
-}
-import v2.std.coercion {
-  CoercionCandidateSet,
-  CoercionResult,
-  coercion_candidate_set_from_declared_inhabitants,
-  coercion_identity_from_target_model,
-  coercion_fold_with_declared_priority
-}
-import v2.std.diagnostic {
-  Accepted,
-  Diagnostic,
-  ExternalContractUnknown,
-  Diagnostics,
-  NonEmptyDiagnostics,
-  node_locus,
-  Outcome,
-  None,
-  Rejected,
-  Unavailable,
-  bind_outcome,
-  diagnostics_merge,
-  outcome_accepted,
-  outcome_rejected,
-  rejected_with_pending,
-  diagnostics_fatal_reason,
-  sequence_outcome,
-  StageDiagnosticPolicy,
-  ShortCircuit,
-}
-import v2.std.witness {
-  Holds,
-  Violates
-}
-import v2.std.optional_layers { type_node_occupancy_child }
-import v2.std.node { positional_child_target_nodes,
-  BinderTypeEdge,
-  edge_is_core,
-  is_positional,
-  StructuralLabel,
-  Arrow,
-  Atom,
-  ComputationNode,
-  Conj,
-  Disj,
-  Edge,
-  Instantiation,
-  Authored,
-  Node,
-  NodeFold,
-  Positional,
-  Symbol,
-  TypeNode,
-  arrow_named_edge_is_metadata,
-  content_hash,
-  fold_node,
-  node_rebuild,
-  node_subtree_count,
-  node_subtree_nodes,
-  fold_list_node,
-  NotADeclaration,
-  Value,
-  Transform,
-  Branch,
-  Loop,
-  Bind,
-  Match,
-}
-import v2.std.type_binder {
-  type_param_names
-}
-import v2.std.node_query { binder_node_parts, find_binder_type, member_edge_type_node, find_arrow_body_child, find_named_child }
-import v2.std.fold_assembly {
-  node_list_from_node
-}
-import v2.std.compilers.target_model {
-  ConcreteSyntaxToken,
-  ConcreteSyntaxLayoutItem,
-  TargetValueExpression,
-  TargetTypeExprFieldSlot,
-  TargetTypeExpressionProjection,
-  TargetTypeExprVariantSlot,
-  TargetTypeExprAtom,
-  TargetTypeExprInstantiation,
-  TargetTypeExprOptionalInstantiation,
-  TargetTypeExprRecord,
-  TargetTypeExprSum,
-  TargetTypeExprArrow,
-  TargetCollectionRealization,
-  TargetTextCarrier,
-  TargetRepresentationChoice,
-  target_derive_supplemental_generic_bound_contract_catalog_from_node,
-  target_representation_parameter_slots_from_node,
-  target_collection_select_choice,
-  target_collection_realization_lookup_in_catalog,
-  target_carrier_free_monoid_node,
-  target_collection_set_carrier_node,
-  target_collection_set_element_type_node,
-  target_collection_free_monoid_element_type_node,
-  target_collection_type_node_is_set_carrier,
-  target_collection_type_node_is_free_monoid_carrier,
-  target_type_expr_arrow_emitted,
-  target_type_expr_atom_emitted,
-  target_type_expr_declaration_reference_emitted,
-  target_type_expr_optional_instantiation_emitted,
-  target_type_expr_emitted_wire_decode,
-  target_type_expr_instantiation_emitted,
-  target_type_expr_record_emitted,
-  target_type_expr_sum_emitted,
-  target_collection_choice_field_representation_parameters,
-  target_collection_choice_field_supplemental_generic_bound_contracts,
-  type_expr_projection_row_closedness_from_target,
-  type_expression_projection_from_target,
-  TargetText,
-  target_text_seq,
-  target_text_empty,
-  render_target_text,
-  target_collection_repr_from_node,
-  target_capability_eligibility_from_node,
-  target_capability_requirement_from_node,
-  target_collection_fallback_from_node
-}
-import v2.std.compilers.target_model {
-  TargetAtomRealization,
-  source_atom_value_for_realization_row,
-  target_atom_realization_lookup_in_catalog_node,
-  target_atom_realization_lookup_miss_diagnostic,
-  target_atom_value_expression,
-  target_model_named_edge,
-  target_value_expression_node,
-  TargetOwnershipUseSite,
-  OwnershipAtBindingProjection,
-  OwnershipAtFunctionReturn,
-  OwnershipAtFunctionParameter,
-  OwnershipAtStructField,
-  WrapByValue,
-  WrapByReference,
-  WrapDecisionGate,
-  WrapGateInapplicable,
-  WrapGateDecided,
-  target_reference_layer_apply_value_expression
-}
 
-import v2.std.arrow_signature {
-  ArrowParameterOrderAbsent,
-  ArrowParameterOrderDeclared,
-  ArrowParameterOrderMalformed,
-  arrow_declared_parameter_order
-}
-import v2.std.qualified_name {
-  declaration_reference_path_optional,
-  parameter_reference_path_optional,
-  lexical_reference_label_optional
-}
-import std.optional {
-  Absent,
-  Optional,
-  Present,
-  optional_absent,
-  optional_present
-}
-import std.algebra { Cons, Empty, PartialFunction, list_append, list_snoc_item, fold_list, is_empty, length, list_at_optional, count_roster_signature, list_map, zip_map }
-import v2.compiler.inferred_tree { InferredFacts, no_inferred_facts, GroundingNoValue }
-import v2.std.grammar { node_atom_identity_optional, parse_production_emitted_identity_optional }
-import v2.std.text {
-  String
-}
-import v2.compiler.target_serialize {
-  ArrowBodyNotATypeExpression,
-  BindingSpellingNotFound,
-  BundleChildDuplicate,
-  BundleChildFound,
-  BundleChildInvalidEdge,
-  BundleChildMissing,
-  ConcreteTokenClassMissing,
-  ConcreteTokenKindInvalid,
-  ConjInvalidEdge,
-  ConjNamedChildMissing,
-  GrammarInverseNotRealized,
-  GrammarRelationRowNotFound,
-  LexRuleLiteralNotFound,
-  ModuleNotATypeExpression,
-  Node,
-  SerializeRecursionLimitExhausted,
-  SgRcBundlePartial,
-  TargetAtomRealizationLookupMiss,
-  TargetBundleDuplicateEdge,
-  TargetBundleMalformed,
-  TargetFunctionSignatureRealizationLookupMiss,
-  TargetNodeTree,
-  TargetTypeExprEmittedShapeMalformed,
-  TranslateDiagnosticReason,
-  TypeExprArrowSplit,
-  TypeExprKindAuthorityInvalid,
-  TypeExpressionShapeMissing,
-  conj_named_child,
-  grammar_relation_row_for_bodied_arrow_serialize,
-  grammar_relation_row_for_emitted,
-  list_head_and_tail,
-  node_atom_identity,
-  serialize_concrete_syntax_tokens_to_source_string,
-  serialize_concrete_syntax_layout_to_source_string,
-  serialize_type_expr_emitted_positional_head_tail,
-  target_bundle_child,
-  target_bundle_child_lookup_step,
-  target_bundle_optional_child,
-  target_translation_rules_budget,
-  token_item_to_source_bounded,
-  translate_apply_use_site_ownership_to_projected_type,
-  translate_apply_use_site_ownership_to_type_shell,
-  translate_boundary_source_carrier_node,
-  translate_conj_invalid_edge_diagnostic,
-  translate_grammar_inverse_not_realized_diagnostic,
-  translate_grammar_relation_row_not_found_diagnostic,
-  translate_reference_layer_tokens_from_target,
-  translate_type_expression_shape_missing_diagnostic,
-  type_expr_atom_binding
-}
-import std.dissolution { DissolutionCondition, unbound_dissolution }
 
-fn token_list_node_budget(tokens: List<Node>) -> Int {
-  fold_list(
+fn token_list_node_budget(tokens: std.types.List<v2.std.node.Node>) -> Int {
+  std.algebra.fold_list(
     xs: tokens,
     empty: 0,
-    cons: fn(acc, item) { acc + node_subtree_count(n: item) }
+    cons: fn(acc, item) { acc + v2.std.node.node_subtree_count(n: item) }
   )
 }
-fn token_sequence_serialize_measure(tokens: List<Node>, target: TargetModel) -> Outcome<Int> {
-  bind_outcome(
-    o: target_translation_rules_budget(target: target),
+fn token_sequence_serialize_measure(tokens: std.types.List<v2.std.node.Node>, target: v2.std.compilers.target_model.TargetModel) -> v2.std.diagnostic.Outcome<Int> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.compiler.target_serialize.target_translation_rules_budget(target: target),
     f: fn(rules_budget) {
-      Accepted {
-        value: length(xs: tokens) + token_list_node_budget(tokens: tokens) + rules_budget + 1,
-        diagnostics: None
+      v2.std.diagnostic.Accepted {
+        value: std.algebra.length(xs: tokens) + token_list_node_budget(tokens: tokens) + rules_budget + 1,
+        diagnostics: v2.std.diagnostic.None
       }
     }
   )
@@ -276,84 +23,84 @@ fn token_sequence_serialize_measure(tokens: List<Node>, target: TargetModel) -> 
 
 type GroundingGatePassed {}
 
-fn translate_grounding_not_derived_diagnostic(node: Node) -> Diagnostic {
-  Diagnostic {
+fn translate_grounding_not_derived_diagnostic(node: v2.std.node.Node) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^translate_rejected_grounding_not_derived,
-    at: node_locus(node: node),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.node_locus(node: node),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 
-fn translate_grounding_no_value_diagnostic(node: Node) -> Diagnostic {
-  Diagnostic {
+fn translate_grounding_no_value_diagnostic(node: v2.std.node.Node) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^translate_rejected_grounding_not_derived,
-    at: node_locus(node: node),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.node_locus(node: node),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 
-fn translate_grounding_derived_gate(node_facts: PartialFunction<Node, InferredFacts>, node: Node) -> Outcome<GroundingGatePassed> {
-  match inferred_facts_at(facts: node_facts, node: node) {
-    Holds { value: facts } =>
+fn translate_grounding_derived_gate(node_facts: std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts>, node: v2.std.node.Node) -> v2.std.diagnostic.Outcome<GroundingGatePassed> {
+  match v2.compiler.infer.inferred_facts_at(facts: node_facts, node: node) {
+    v2.std.witness.Holds { value: facts } =>
       match facts.grounding {
-        GroundingNotDerived { node: n, site: _ } =>
-          outcome_rejected(d: translate_grounding_not_derived_diagnostic(node: n))
-        GroundingNoValue { node: n } =>
-          outcome_rejected(d: translate_grounding_no_value_diagnostic(node: n))
-        DerivedGrounding { grounding: _ } =>
-          outcome_accepted(GroundingGatePassed {})
+        v2.compiler.inferred_tree.GroundingNotDerived { node: n, site: _ } =>
+          v2.std.diagnostic.outcome_rejected(d: translate_grounding_not_derived_diagnostic(node: n))
+        v2.compiler.inferred_tree.GroundingNoValue { node: n } =>
+          v2.std.diagnostic.outcome_rejected(d: translate_grounding_no_value_diagnostic(node: n))
+        v2.compiler.inferred_tree.DerivedGrounding { grounding: _ } =>
+          v2.std.diagnostic.outcome_accepted(GroundingGatePassed {})
       }
-    Violates { diagnostic: _ } =>
-      outcome_accepted(GroundingGatePassed {})
+    v2.std.witness.Violates { diagnostic: _ } =>
+      v2.std.diagnostic.outcome_accepted(GroundingGatePassed {})
   }
 }
 
 fn translate_derived_parent_underived_child_gate(
-  node_facts: PartialFunction<Node, InferredFacts>,
-  parent: Node,
-  child: Node
-) -> Outcome<GroundingGatePassed> {
-  match inferred_facts_at(facts: node_facts, node: parent) {
-    Holds { value: parent_facts } =>
-      if inferred_facts_grounding_derived(facts: parent_facts) {
+  node_facts: std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts>,
+  parent: v2.std.node.Node,
+  child: v2.std.node.Node
+) -> v2.std.diagnostic.Outcome<GroundingGatePassed> {
+  match v2.compiler.infer.inferred_facts_at(facts: node_facts, node: parent) {
+    v2.std.witness.Holds { value: parent_facts } =>
+      if v2.compiler.infer.inferred_facts_grounding_derived(facts: parent_facts) {
         translate_grounding_derived_gate(node_facts: node_facts, node: child)
       } else {
-        outcome_accepted(GroundingGatePassed {})
+        v2.std.diagnostic.outcome_accepted(GroundingGatePassed {})
       }
-    Violates { diagnostic: _ } =>
+    v2.std.witness.Violates { diagnostic: _ } =>
       translate_grounding_derived_gate(node_facts: node_facts, node: child)
   }
 }
 
-fn translate_edge_is_arrow_contract(parent: Node, edge: Edge) -> Bool {
+fn translate_edge_is_arrow_contract(parent: v2.std.node.Node, edge: v2.std.node.Edge) -> Bool {
   match parent.kind {
-    TypeNode { connective: Arrow } => arrow_named_edge_is_metadata(e: edge)
-    TypeNode { connective: Atom { identity: _ } } => false
-    TypeNode { connective: Conj } => false
-    TypeNode { connective: Disj } => false
-    TypeNode { connective: Instantiation } => false
-    ComputationNode { behavior: Value } => false
-    ComputationNode { behavior: Transform } => false
-    ComputationNode { behavior: Branch } => false
-    ComputationNode { behavior: Loop } => false
-    ComputationNode { behavior: Bind } => false
-    ComputationNode { behavior: Match } => false
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } => v2.std.node.arrow_named_edge_is_metadata(e: edge)
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } => false
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } => false
+    v2.std.node.TypeNode { connective: v2.std.node.Disj } => false
+    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => false
+    v2.std.node.ComputationNode { behavior: v2.std.node.Value } => false
+    v2.std.node.ComputationNode { behavior: v2.std.node.Transform } => false
+    v2.std.node.ComputationNode { behavior: v2.std.node.Branch } => false
+    v2.std.node.ComputationNode { behavior: v2.std.node.Loop } => false
+    v2.std.node.ComputationNode { behavior: v2.std.node.Bind } => false
+    v2.std.node.ComputationNode { behavior: v2.std.node.Match } => false
   }
 }
 
 fn translate_grounding_derived_gate_subtree(
-  node_facts: PartialFunction<Node, InferredFacts>,
-  root: Node
-) -> Outcome<GroundingGatePassed> {
-  bind_outcome(
+  node_facts: std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts>,
+  root: v2.std.node.Node
+) -> v2.std.diagnostic.Outcome<GroundingGatePassed> {
+  v2.std.diagnostic.bind_outcome(
     o: translate_grounding_derived_gate(node_facts: node_facts, node: root),
     f: fn(_) {
-      fold(root.children, init: outcome_accepted(GroundingGatePassed {}), f: fn(acc, e) {
-        bind_outcome(
+      fold(root.children, init: v2.std.diagnostic.outcome_accepted(GroundingGatePassed {}), f: fn(acc, e) {
+        v2.std.diagnostic.bind_outcome(
           o: acc,
           f: fn(_) {
             if translate_edge_is_arrow_contract(parent: root, edge: e) {
-              outcome_accepted(GroundingGatePassed {})
+              v2.std.diagnostic.outcome_accepted(GroundingGatePassed {})
             } else {
               translate_grounding_derived_gate_subtree(node_facts: node_facts, root: e.target)
             }
@@ -365,10 +112,10 @@ fn translate_grounding_derived_gate_subtree(
 }
 
 fn translate_bodied_arrow_shortcut_after_subtree_gate(
-  node_facts: PartialFunction<Node, InferredFacts>,
-  arrow: Node
-) -> Outcome<Node> {
-  bind_outcome(
+  node_facts: std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts>,
+  arrow: v2.std.node.Node
+) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  v2.std.diagnostic.bind_outcome(
     o: translate_grounding_derived_gate_subtree(node_facts: node_facts, root: arrow),
     f: fn(_) {
       translate_bodied_arrow_preserve_producer_ir(arrow: arrow)
@@ -377,10 +124,10 @@ fn translate_bodied_arrow_shortcut_after_subtree_gate(
 }
 
 fn translate_projection_absent_bodied_arrow_fold_init(
-  node_facts: PartialFunction<Node, InferredFacts>,
-  node: Node
-) -> Outcome<Node> {
-  bind_outcome(
+  node_facts: std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts>,
+  node: v2.std.node.Node
+) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  v2.std.diagnostic.bind_outcome(
     o: translate_grounding_derived_gate_subtree(node_facts: node_facts, root: node),
     f: fn(_) {
       translate_type_fold_init(node: node)
@@ -389,10 +136,10 @@ fn translate_projection_absent_bodied_arrow_fold_init(
 }
 
 fn translate_import_shortcut_after_subtree_gate(
-  node_facts: PartialFunction<Node, InferredFacts>,
-  import_node: Node
-) -> Outcome<Node> {
-  bind_outcome(
+  node_facts: std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts>,
+  import_node: v2.std.node.Node
+) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  v2.std.diagnostic.bind_outcome(
     o: translate_grounding_derived_gate_subtree(node_facts: node_facts, root: import_node),
     f: fn(_) {
       translate_import_production_to_carrier(import_node: import_node)
@@ -401,153 +148,153 @@ fn translate_import_shortcut_after_subtree_gate(
 }
 
 fn translate_grounding_derived_gate_at_producer(
-  node_facts: PartialFunction<Node, InferredFacts>,
-  node: Node
-) -> Outcome<GroundingGatePassed> {
+  node_facts: std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts>,
+  node: v2.std.node.Node
+) -> v2.std.diagnostic.Outcome<GroundingGatePassed> {
   translate_grounding_derived_gate(node_facts: node_facts, node: node)
 }
 
-fn translate_sg_rc_bundle_partial_diagnostic(source_carrier: Node) -> Diagnostic {
-  Diagnostic {
+fn translate_sg_rc_bundle_partial_diagnostic(source_carrier: v2.std.node.Node) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^translate_sg_rc_bundle_partial,
-    at: node_locus(node: source_carrier),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.node_locus(node: source_carrier),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
-fn conj_optional_named_child(parent: Node, edge_name: Symbol) -> Outcome<Node?> {
+fn conj_optional_named_child(parent: v2.std.node.Node, edge_name: v2.std.node.Symbol) -> v2.std.diagnostic.Outcome<v2.std.node.Node?> {
   match parent.kind {
-    TypeNode { connective: Conj } =>
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
       match fold(
         parent.children,
-        init: BundleChildMissing,
+        init: v2.compiler.target_serialize.BundleChildMissing,
         f: fn(acc, e) {
-          target_bundle_child_lookup_step(acc: acc, e: e, edge_name: edge_name)
+          v2.compiler.target_serialize.target_bundle_child_lookup_step(acc: acc, e: e, edge_name: edge_name)
         }
       ) {
-        BundleChildFound { value: child } =>
-          Accepted { value: Present { value: child }, diagnostics: None }
-        BundleChildMissing =>
-          Accepted { value: Absent, diagnostics: None }
-        BundleChildDuplicate =>
-          outcome_rejected(
-            Diagnostic {
+        v2.compiler.target_serialize.BundleChildFound { value: child } =>
+          v2.std.diagnostic.Accepted { value: std.optional.Present { value: child }, diagnostics: v2.std.diagnostic.None }
+        v2.compiler.target_serialize.BundleChildMissing =>
+          v2.std.diagnostic.Accepted { value: std.optional.Absent, diagnostics: v2.std.diagnostic.None }
+        v2.compiler.target_serialize.BundleChildDuplicate =>
+          v2.std.diagnostic.outcome_rejected(
+            v2.std.diagnostic.Diagnostic {
               reason: ^translate_target_bundle_duplicate_edge,
-              at: node_locus(node: parent),
-              correction: Unavailable { reason: ExternalContractUnknown }
+              at: v2.std.diagnostic.node_locus(node: parent),
+              correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
             }
           )
-        BundleChildInvalidEdge =>
-          outcome_rejected(translate_conj_invalid_edge_diagnostic(parent: parent))
+        v2.compiler.target_serialize.BundleChildInvalidEdge =>
+          v2.std.diagnostic.outcome_rejected(v2.compiler.target_serialize.translate_conj_invalid_edge_diagnostic(parent: parent))
       }
-    TypeNode { connective: Atom { identity: _ } } =>
-      outcome_rejected(translate_grammar_inverse_not_realized_diagnostic(emitted: parent))
-    TypeNode { connective: Disj } =>
-      outcome_rejected(translate_grammar_inverse_not_realized_diagnostic(emitted: parent))
-    TypeNode { connective: Arrow } =>
-      outcome_rejected(translate_grammar_inverse_not_realized_diagnostic(emitted: parent))
-    TypeNode { connective: Instantiation } =>
-      outcome_rejected(translate_grammar_inverse_not_realized_diagnostic(emitted: parent))
-    ComputationNode { behavior: _ } =>
-      outcome_rejected(translate_grammar_inverse_not_realized_diagnostic(emitted: parent))
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } =>
+      v2.std.diagnostic.outcome_rejected(v2.compiler.target_serialize.translate_grammar_inverse_not_realized_diagnostic(emitted: parent))
+    v2.std.node.TypeNode { connective: v2.std.node.Disj } =>
+      v2.std.diagnostic.outcome_rejected(v2.compiler.target_serialize.translate_grammar_inverse_not_realized_diagnostic(emitted: parent))
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } =>
+      v2.std.diagnostic.outcome_rejected(v2.compiler.target_serialize.translate_grammar_inverse_not_realized_diagnostic(emitted: parent))
+    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } =>
+      v2.std.diagnostic.outcome_rejected(v2.compiler.target_serialize.translate_grammar_inverse_not_realized_diagnostic(emitted: parent))
+    v2.std.node.ComputationNode { behavior: _ } =>
+      v2.std.diagnostic.outcome_rejected(v2.compiler.target_serialize.translate_grammar_inverse_not_realized_diagnostic(emitted: parent))
   }
 }
-fn grammar_relation_row_emitted(row: Node) -> Outcome<Node> {
-  conj_named_child(parent: row, edge_name: ^grammar_relation_field_emitted)
+fn grammar_relation_row_emitted(row: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  v2.compiler.target_serialize.conj_named_child(parent: row, edge_name: ^grammar_relation_field_emitted)
 }
 fn grammar_inverse_bodied_arrow_validated(
-  target: TargetModel,
-  emitted: Node
-) -> Outcome<Node> {
-  bind_outcome(
-    o: target_bundle_child(target: target, edge_name: ^target_model_edge_translation_rules),
+  target: v2.std.compilers.target_model.TargetModel,
+  emitted: v2.std.node.Node
+) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.compiler.target_serialize.target_bundle_child(target: target, edge_name: ^target_model_edge_translation_rules),
     f: fn(rules) {
-      bind_outcome(
-        o: grammar_relation_row_for_bodied_arrow_serialize(rules: rules, emitted: emitted),
+      v2.std.diagnostic.bind_outcome(
+        o: v2.compiler.target_serialize.grammar_relation_row_for_bodied_arrow_serialize(rules: rules, emitted: emitted),
         f: fn(_) {
-          outcome_accepted(emitted)
+          v2.std.diagnostic.outcome_accepted(emitted)
         }
       )
     }
   )
 }
 
-fn translate_bodied_arrow_preserve_producer_ir(arrow: Node) -> Outcome<Node> {
-  outcome_accepted(arrow)
+fn translate_bodied_arrow_preserve_producer_ir(arrow: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  v2.std.diagnostic.outcome_accepted(arrow)
 }
 fn serialize_concrete_syntax_tokens_to_source(
-  target: TargetModel,
-  tokens: List<ConcreteSyntaxToken>
-) -> Outcome<Medium<String>> {
-  bind_outcome(
-    o: serialize_concrete_syntax_tokens_to_source_string(target: target, tokens: tokens),
+  target: v2.std.compilers.target_model.TargetModel,
+  tokens: std.types.List<v2.std.compilers.target_model.ConcreteSyntaxToken>
+) -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.compiler.target_serialize.serialize_concrete_syntax_tokens_to_source_string(target: target, tokens: tokens),
     f: fn(carrier) {
-      target_source_medium(text: render_target_text(t: carrier), target: target)
+      v2.compiler.target_carriers.target_source_medium(text: v2.std.compilers.target_model.render_target_text(t: carrier), target: target)
     }
   )
 }
 fn serialize_concrete_syntax_layout_to_source(
-  target: TargetModel,
-  items: List<ConcreteSyntaxLayoutItem>
-) -> Outcome<Medium<String>> {
-  bind_outcome(
-    o: serialize_concrete_syntax_layout_to_source_string(target: target, items: items),
+  target: v2.std.compilers.target_model.TargetModel,
+  items: std.types.List<v2.std.compilers.target_model.ConcreteSyntaxLayoutItem>
+) -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.compiler.target_serialize.serialize_concrete_syntax_layout_to_source_string(target: target, items: items),
     f: fn(carrier) {
-      target_source_medium(text: render_target_text(t: carrier), target: target)
+      v2.compiler.target_carriers.target_source_medium(text: v2.std.compilers.target_model.render_target_text(t: carrier), target: target)
     }
   )
 }
-fn translate_lex_rule_literal_not_found_diagnostic(token_class: Symbol) -> Diagnostic {
-  Diagnostic {
+fn translate_lex_rule_literal_not_found_diagnostic(token_class: v2.std.node.Symbol) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^translate_lex_rule_literal_not_found,
-    at: node_locus(node: Node {
-      kind: TypeNode { connective: Atom { identity: token_class } },
+    at: v2.std.diagnostic.node_locus(node: v2.std.node.Node {
+      kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: token_class } },
       children: [],
-      occurrence_id: OccurrenceSynthetic
+      occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
-fn translate_binding_spelling_not_found_diagnostic(binding: Symbol) -> Diagnostic {
-  Diagnostic {
+fn translate_binding_spelling_not_found_diagnostic(binding: v2.std.node.Symbol) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^translate_binding_spelling_not_found,
-    at: node_locus(node: Node {
-      kind: TypeNode { connective: Atom { identity: binding } },
+    at: v2.std.diagnostic.node_locus(node: v2.std.node.Node {
+      kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: binding } },
       children: [],
-      occurrence_id: OccurrenceSynthetic
+      occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 fn token_sequence_to_source_bounded(
   remaining: Int,
-  tokens: List<Node>,
-  target: TargetModel
-) -> Outcome<TargetText> {
-  let lex = lex_literal_index(rules: target.lex)
-  fold_list(
+  tokens: std.types.List<v2.std.node.Node>,
+  target: v2.std.compilers.target_model.TargetModel
+) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetText> {
+  let lex = v2.std.compilers.target_model.lex_literal_index(rules: target.lex)
+  std.algebra.fold_list(
     xs: tokens,
-    empty: Accepted { value: target_text_empty, diagnostics: None },
+    empty: v2.std.diagnostic.Accepted { value: v2.std.compilers.target_model.target_text_empty, diagnostics: v2.std.diagnostic.None },
     cons: fn(acc, token_node) {
       match acc {
-        Rejected { diagnostics: r } => Rejected { diagnostics: r }
-        Accepted { value: partial, diagnostics: ad } =>
-          match token_item_to_source_bounded(remaining - 1, token_node, target, lex) {
-            Accepted { value: source, diagnostics: td } =>
-              Accepted {
-                value: target_text_seq(acc: partial, next: source),
-                diagnostics: diagnostics_merge(outer: ad, inner: td)
+        v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+        v2.std.diagnostic.Accepted { value: partial, diagnostics: ad } =>
+          match v2.compiler.target_serialize.token_item_to_source_bounded(remaining - 1, token_node, target, lex) {
+            v2.std.diagnostic.Accepted { value: source, diagnostics: td } =>
+              v2.std.diagnostic.Accepted {
+                value: v2.std.compilers.target_model.target_text_seq(acc: partial, next: source),
+                diagnostics: v2.std.diagnostic.diagnostics_merge(outer: ad, inner: td)
               }
-            Rejected { diagnostics: r } =>
-              Rejected {
-                diagnostics: rejected_with_pending(pending: ad, rejected: r)
+            v2.std.diagnostic.Rejected { diagnostics: r } =>
+              v2.std.diagnostic.Rejected {
+                diagnostics: v2.std.diagnostic.rejected_with_pending(pending: ad, rejected: r)
               }
           }
       }
     }
   )
 }
-fn token_sequence_to_source(tokens: List<Node>, target: TargetModel) -> Outcome<TargetText> {
-  bind_outcome(
+fn token_sequence_to_source(tokens: std.types.List<v2.std.node.Node>, target: v2.std.compilers.target_model.TargetModel) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetText> {
+  v2.std.diagnostic.bind_outcome(
     o: token_sequence_serialize_measure(tokens: tokens, target: target),
     f: fn(measure) {
       token_sequence_to_source_bounded(measure, tokens, target)
@@ -555,24 +302,24 @@ fn token_sequence_to_source(tokens: List<Node>, target: TargetModel) -> Outcome<
   )
 }
 
-fn target_selection_priority_from_model(target: TargetModel) -> Outcome<Node> {
-  bind_outcome(
-    o: target_bundle_child(target: target, edge_name: ^target_model_edge_selection_policy),
+fn target_selection_priority_from_model(target: v2.std.compilers.target_model.TargetModel) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.compiler.target_serialize.target_bundle_child(target: target, edge_name: ^target_model_edge_selection_policy),
     f: fn(priority_node) {
-      Accepted {
+      v2.std.diagnostic.Accepted {
         value: priority_node,
-        diagnostics: None
+        diagnostics: v2.std.diagnostic.None
       }
     }
   )
 }
 fn coercion_candidates_from_target_model(
-  target: TargetModel
-) -> Outcome<CoercionCandidateSet> {
-  bind_outcome(
-    o: target_bundle_child(target: target, edge_name: ^target_model_edge_declared_inhabitants),
+  target: v2.std.compilers.target_model.TargetModel
+) -> v2.std.diagnostic.Outcome<v2.std.coercion.CoercionCandidateSet> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.compiler.target_serialize.target_bundle_child(target: target, edge_name: ^target_model_edge_declared_inhabitants),
     f: fn(inhabitants_root) {
-      coercion_candidate_set_from_declared_inhabitants(
+      v2.std.coercion.coercion_candidate_set_from_declared_inhabitants(
         inhabitants_root: inhabitants_root,
         closedness_property: ^target_model_edge_declared_inhabitants
       )
@@ -580,24 +327,24 @@ fn coercion_candidates_from_target_model(
   )
 }
 fn coerce_grounded_node(
-  source: Node,
-  node_facts: PartialFunction<Node, InferredFacts>,
-  target: TargetModel
-) -> Outcome<CoercionResult> {
-  match coercion_identity_from_target_model(source: source, target: target) {
-    Accepted { value: identity, diagnostics: d } =>
-      Accepted { value: identity, diagnostics: d }
-    Rejected { diagnostics: _ } =>
-      bind_outcome(
+  source: v2.std.node.Node,
+  node_facts: std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts>,
+  target: v2.std.compilers.target_model.TargetModel
+) -> v2.std.diagnostic.Outcome<v2.std.coercion.CoercionResult> {
+  match v2.std.coercion.coercion_identity_from_target_model(source: source, target: target) {
+    v2.std.diagnostic.Accepted { value: identity, diagnostics: d } =>
+      v2.std.diagnostic.Accepted { value: identity, diagnostics: d }
+    v2.std.diagnostic.Rejected { diagnostics: _ } =>
+      v2.std.diagnostic.bind_outcome(
         o: target_selection_priority_from_model(target: target),
         f: fn(priority) {
-          bind_outcome(
+          v2.std.diagnostic.bind_outcome(
             o: coercion_candidates_from_target_model(target: target),
             f: fn(candidates) {
-              bind_outcome(
-                o: canonical_grounding_at_facts(facts: node_facts, node: source),
+              v2.std.diagnostic.bind_outcome(
+                o: v2.compiler.infer.canonical_grounding_at_facts(facts: node_facts, node: source),
                 f: fn(grounding) {
-                  coercion_fold_with_declared_priority(
+                  v2.std.coercion.coercion_fold_with_declared_priority(
                     source: grounding,
                     candidates: candidates,
                     priority: priority
@@ -610,78 +357,78 @@ fn coerce_grounded_node(
       )
   }
 }
-fn translate_parameter_reference_in_type_expression_diagnostic(node: Node) -> Diagnostic {
-  Diagnostic {
+fn translate_parameter_reference_in_type_expression_diagnostic(node: v2.std.node.Node) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^translate_parameter_reference_in_type_expression,
-    at: node_locus(node: node),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.node_locus(node: node),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 
-fn translate_lexical_reference_in_type_expression_diagnostic(node: Node) -> Diagnostic {
-  Diagnostic {
+fn translate_lexical_reference_in_type_expression_diagnostic(node: v2.std.node.Node) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^translate_lexical_reference_in_type_expression,
-    at: node_locus(node: node),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.node_locus(node: node),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 
-fn translate_arrow_body_not_a_type_expression_diagnostic(node: Node) -> Diagnostic {
-  Diagnostic {
+fn translate_arrow_body_not_a_type_expression_diagnostic(node: v2.std.node.Node) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^translate_arrow_body_not_a_type_expression,
-    at: node_locus(node: node),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.node_locus(node: node),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
-fn translate_arrow_carries_body(node: Node) -> Bool {
-  match find_arrow_body_child(root: node) {
-    Accepted { value: _, diagnostics: _ } => true
-    Rejected { diagnostics: r } =>
-      !((diagnostics_fatal_reason(d: r) == ^arrow_body_child_missing) || (diagnostics_fatal_reason(d: r) == ^arrow_body_child_not_arrow))
+fn translate_arrow_carries_body(node: v2.std.node.Node) -> Bool {
+  match v2.std.node_query.find_arrow_body_child(root: node) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: r } =>
+      !((v2.std.diagnostic.diagnostics_fatal_reason(d: r) == ^arrow_body_child_missing) || (v2.std.diagnostic.diagnostics_fatal_reason(d: r) == ^arrow_body_child_not_arrow))
   }
 }
-fn target_collection_choice_from_node(node: Node) -> Outcome<TargetRepresentationChoice> {
-  bind_outcome(
-    o: find_named_child(root: node, name: ^target_collection_choice_field_form),
+fn target_collection_choice_from_node(node: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetRepresentationChoice> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.std.node_query.find_named_child(root: node, name: ^target_collection_choice_field_form),
     f: fn(form_node) {
-      bind_outcome(
-        o: target_collection_repr_from_node(node: form_node),
+      v2.std.diagnostic.bind_outcome(
+        o: v2.std.compilers.target_model.target_collection_repr_from_node(node: form_node),
         f: fn(form) {
-          bind_outcome(
-            o: find_named_child(
+          v2.std.diagnostic.bind_outcome(
+            o: v2.std.node_query.find_named_child(
               root: node,
               name: ^target_collection_choice_field_representation_parameters
             ),
             f: fn(representation_parameters_node) {
-              bind_outcome(
-                o: target_representation_parameter_slots_from_node(
+              v2.std.diagnostic.bind_outcome(
+                o: v2.std.compilers.target_model.target_representation_parameter_slots_from_node(
                   node: representation_parameters_node
                 ),
                 f: fn(representation_parameters) {
-                  bind_outcome(
-                    o: find_named_child(root: node, name: ^target_collection_choice_field_constraints),
+                  v2.std.diagnostic.bind_outcome(
+                    o: v2.std.node_query.find_named_child(root: node, name: ^target_collection_choice_field_constraints),
                     f: fn(constraints_node) {
-                      bind_outcome(
-                        o: node_list_from_node(
+                      v2.std.diagnostic.bind_outcome(
+                        o: v2.std.fold_assembly.node_list_from_node(
                           node: constraints_node,
-                          decode_item: target_capability_requirement_from_node
+                          decode_item: v2.std.compilers.target_model.target_capability_requirement_from_node
                         ),
                         f: fn(constraints) {
-                          bind_outcome(
-                            o: find_named_child(
+                          v2.std.diagnostic.bind_outcome(
+                            o: v2.std.node_query.find_named_child(
                               root: node,
                               name: ^target_collection_choice_field_supplemental_generic_bound_contracts
                             ),
                             f: fn(contracts_node) {
-                              bind_outcome(
-                                o: target_derive_supplemental_generic_bound_contract_catalog_from_node(
+                              v2.std.diagnostic.bind_outcome(
+                                o: v2.std.compilers.target_model.target_derive_supplemental_generic_bound_contract_catalog_from_node(
                                   representation_parameters: representation_parameters,
                                   node: contracts_node,
                                   at: node
                                 ),
                                 f: fn(supplemental_catalog) {
-                                  outcome_accepted(
-                                    TargetRepresentationChoice {
+                                  v2.std.diagnostic.outcome_accepted(
+                                    v2.std.compilers.target_model.TargetRepresentationChoice {
                                       form: form,
                                       representation_parameters: supplemental_catalog.representation_parameters,
                                       constraints: constraints,
@@ -706,16 +453,16 @@ fn target_collection_choice_from_node(node: Node) -> Outcome<TargetRepresentatio
   )
 }
 
-fn target_text_carrier_from_node(node: Node) -> Outcome<TargetTextCarrier> {
-  bind_outcome(
-    o: conj_named_child(parent: node, edge_name: ^target_text_carrier_field_element),
+fn target_text_carrier_from_node(node: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetTextCarrier> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.compiler.target_serialize.conj_named_child(parent: node, edge_name: ^target_text_carrier_field_element),
     f: fn(element_carrier) {
-      bind_outcome(
-        o: conj_named_child(parent: node, edge_name: ^target_text_carrier_field_emitted),
+      v2.std.diagnostic.bind_outcome(
+        o: v2.compiler.target_serialize.conj_named_child(parent: node, edge_name: ^target_text_carrier_field_emitted),
         f: fn(emitted) {
-          Accepted {
-            value: TargetTextCarrier { element_carrier: element_carrier, emitted_type_node: emitted },
-            diagnostics: None
+          v2.std.diagnostic.Accepted {
+            value: v2.std.compilers.target_model.TargetTextCarrier { element_carrier: element_carrier, emitted_type_node: emitted },
+            diagnostics: v2.std.diagnostic.None
           }
         }
       )
@@ -723,65 +470,65 @@ fn target_text_carrier_from_node(node: Node) -> Outcome<TargetTextCarrier> {
   )
 }
 
-fn target_text_carrier_optional_from_bundle(bundle: Node) -> Outcome<Optional<TargetTextCarrier>> {
-  bind_outcome(
+fn target_text_carrier_optional_from_bundle(bundle: v2.std.node.Node) -> v2.std.diagnostic.Outcome<std.optional.Optional<v2.std.compilers.target_model.TargetTextCarrier>> {
+  v2.std.diagnostic.bind_outcome(
     o: conj_optional_named_child(parent: bundle, edge_name: ^target_collection_row_field_text_carrier),
     f: fn(opt) {
       match opt {
-        Present { value: node } =>
-          bind_outcome(
+        std.optional.Present { value: node } =>
+          v2.std.diagnostic.bind_outcome(
             o: target_text_carrier_from_node(node: node),
-            f: fn(tc) { Accepted { value: optional_present(value: tc), diagnostics: None } }
+            f: fn(tc) { v2.std.diagnostic.Accepted { value: std.optional.optional_present(value: tc), diagnostics: v2.std.diagnostic.None } }
           )
-        Absent => Accepted { value: optional_absent(), diagnostics: None }
+        std.optional.Absent => v2.std.diagnostic.Accepted { value: std.optional.optional_absent(), diagnostics: v2.std.diagnostic.None }
       }
     }
   )
 }
 
 fn target_collection_realization_from_bundle(
-  bundle: Node
-) -> Outcome<TargetCollectionRealization> {
-  bind_outcome(
-    o: conj_named_child(parent: bundle, edge_name: ^target_collection_row_field_source_carrier),
+  bundle: v2.std.node.Node
+) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetCollectionRealization> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.compiler.target_serialize.conj_named_child(parent: bundle, edge_name: ^target_collection_row_field_source_carrier),
     f: fn(source_carrier) {
-      bind_outcome(
-        o: conj_named_child(parent: bundle, edge_name: ^target_collection_row_field_primary),
+      v2.std.diagnostic.bind_outcome(
+        o: v2.compiler.target_serialize.conj_named_child(parent: bundle, edge_name: ^target_collection_row_field_primary),
         f: fn(primary_node) {
-          bind_outcome(
+          v2.std.diagnostic.bind_outcome(
             o: target_collection_choice_from_node(node: primary_node),
             f: fn(primary) {
-              bind_outcome(
-                o: conj_named_child(parent: bundle, edge_name: ^target_collection_row_field_alternatives),
+              v2.std.diagnostic.bind_outcome(
+                o: v2.compiler.target_serialize.conj_named_child(parent: bundle, edge_name: ^target_collection_row_field_alternatives),
                 f: fn(alternatives_node) {
-                  bind_outcome(
-                    o: node_list_from_node(
+                  v2.std.diagnostic.bind_outcome(
+                    o: v2.std.fold_assembly.node_list_from_node(
                       node: alternatives_node,
                       decode_item: target_collection_choice_from_node
                     ),
                     f: fn(alternatives) {
-                      bind_outcome(
-                        o: conj_named_child(parent: bundle, edge_name: ^target_collection_row_field_fallback),
+                      v2.std.diagnostic.bind_outcome(
+                        o: v2.compiler.target_serialize.conj_named_child(parent: bundle, edge_name: ^target_collection_row_field_fallback),
                         f: fn(fallback_node) {
-                          bind_outcome(
-                            o: target_collection_fallback_from_node(node: fallback_node),
+                          v2.std.diagnostic.bind_outcome(
+                            o: v2.std.compilers.target_model.target_collection_fallback_from_node(node: fallback_node),
                             f: fn(fallback_diagnostic) {
-                              bind_outcome(
+                              v2.std.diagnostic.bind_outcome(
                                 o: target_text_carrier_optional_from_bundle(bundle: bundle),
                                 f: fn(text_carrier) {
-                                  bind_outcome(
-                                    o: conj_named_child(
+                                  v2.std.diagnostic.bind_outcome(
+                                    o: v2.compiler.target_serialize.conj_named_child(
                                       parent: bundle,
                                       edge_name: ^target_collection_row_field_capability_eligibility
                                     ),
                                     f: fn(eligibility_node) {
-                                      bind_outcome(
-                                        o: target_capability_eligibility_from_node(
+                                      v2.std.diagnostic.bind_outcome(
+                                        o: v2.std.compilers.target_model.target_capability_eligibility_from_node(
                                           node: eligibility_node
                                         ),
                                         f: fn(capability_eligibility) {
-                                          Accepted {
-                                            value: TargetCollectionRealization {
+                                          v2.std.diagnostic.Accepted {
+                                            value: v2.std.compilers.target_model.TargetCollectionRealization {
                                               source_carrier: source_carrier,
                                               primary: primary,
                                               alternatives: alternatives,
@@ -789,7 +536,7 @@ fn target_collection_realization_from_bundle(
                                               text_carrier: text_carrier,
                                               capability_eligibility: capability_eligibility
                                             },
-                                            diagnostics: None
+                                            diagnostics: v2.std.diagnostic.None
                                           }
                                         }
                                       )
@@ -813,38 +560,38 @@ fn target_collection_realization_from_bundle(
   )
 }
 
-fn collection_realization_from_target(target: TargetModel) -> Outcome<TargetCollectionRealization> {
+fn collection_realization_from_target(target: v2.std.compilers.target_model.TargetModel) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetCollectionRealization> {
   collection_realization_from_target_carrier(
     target: target,
-    expected_source_carrier: target_collection_set_carrier_node()
+    expected_source_carrier: v2.std.compilers.target_model.target_collection_set_carrier_node()
   )
 }
 
 fn free_monoid_collection_realization_from_target(
-  target: TargetModel
-) -> Outcome<TargetCollectionRealization> {
+  target: v2.std.compilers.target_model.TargetModel
+) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetCollectionRealization> {
   collection_realization_from_target_carrier(
     target: target,
-    expected_source_carrier: target_carrier_free_monoid_node()
+    expected_source_carrier: v2.std.compilers.target_model.target_carrier_free_monoid_node()
   )
 }
 
 fn collection_realization_from_target_carrier(
-  target: TargetModel,
-  expected_source_carrier: Node
-) -> Outcome<TargetCollectionRealization> {
-  bind_outcome(
-    o: target_bundle_child(target: target, edge_name: ^target_model_edge_collection_realization),
+  target: v2.std.compilers.target_model.TargetModel,
+  expected_source_carrier: v2.std.node.Node
+) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetCollectionRealization> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.compiler.target_serialize.target_bundle_child(target: target, edge_name: ^target_model_edge_collection_realization),
     f: fn(catalog_node) {
-      bind_outcome(
-        o: node_list_from_node(
+      v2.std.diagnostic.bind_outcome(
+        o: v2.std.fold_assembly.node_list_from_node(
           node: catalog_node,
           decode_item: fn(row_node) {
             target_collection_realization_from_bundle(bundle: row_node)
           }
         ),
         f: fn(rows) {
-          target_collection_realization_lookup_in_catalog(
+          v2.std.compilers.target_model.target_collection_realization_lookup_in_catalog(
             catalog: rows,
             source_carrier: expected_source_carrier
           )
@@ -855,17 +602,17 @@ fn collection_realization_from_target_carrier(
 }
 
 fn project_set_collection_type_node(
-  node: Node,
-  target: TargetModel,
-  projection: TargetTypeExpressionProjection
-) -> Outcome<Node> {
-  match target_collection_set_element_type_node(set_node: node) {
-    Present { value: elem } =>
-      bind_outcome(
+  node: v2.std.node.Node,
+  target: v2.std.compilers.target_model.TargetModel,
+  projection: v2.std.compilers.target_model.TargetTypeExpressionProjection
+) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  match v2.std.compilers.target_model.target_collection_set_element_type_node(set_node: node) {
+    std.optional.Present { value: elem } =>
+      v2.std.diagnostic.bind_outcome(
         o: collection_realization_from_target(target: target),
         f: fn(row) {
-          bind_outcome(
-            o: target_collection_select_choice(
+          v2.std.diagnostic.bind_outcome(
+            o: v2.std.compilers.target_model.target_collection_select_choice(
               eligibility_table: row.capability_eligibility,
               primary: row.primary,
               alternatives: row.alternatives,
@@ -873,69 +620,69 @@ fn project_set_collection_type_node(
             ),
             f: fn(selected) {
           match selected {
-            Present { value: choice } =>
-              bind_outcome(
+            std.optional.Present { value: choice } =>
+              v2.std.diagnostic.bind_outcome(
                 o: translate_type_expression_project(node: elem, target: target, projection: projection),
                 f: fn(elem_projected) {
-                  Accepted {
-                    value: target_type_expr_instantiation_emitted(
+                  v2.std.diagnostic.Accepted {
+                    value: v2.std.compilers.target_model.target_type_expr_instantiation_emitted(
                       form: projection.instantiation_form,
-                      head: target_type_expr_atom_emitted(
+                      head: v2.std.compilers.target_model.target_type_expr_atom_emitted(
                         form: projection.atom_form,
                         identity: choice.form.apply.surface
                       ),
-                      args: Cons { head: elem_projected, tail: Empty }
+                      args: std.algebra.Cons { head: elem_projected, tail: std.algebra.Empty }
                     ),
-                    diagnostics: None
+                    diagnostics: v2.std.diagnostic.None
                   }
                 }
               )
-            Absent => outcome_rejected(row.fallback_diagnostic)
+            std.optional.Absent => v2.std.diagnostic.outcome_rejected(row.fallback_diagnostic)
           }
             }
           )
         }
       )
-    Absent =>
-      outcome_rejected(translate_type_expression_shape_missing_diagnostic(node: node))
+    std.optional.Absent =>
+      v2.std.diagnostic.outcome_rejected(v2.compiler.target_serialize.translate_type_expression_shape_missing_diagnostic(node: node))
   }
 }
 
 fn project_free_monoid_collection_type_node(
-  node: Node,
-  target: TargetModel,
-  projection: TargetTypeExpressionProjection
-) -> Outcome<Node> {
-  match target_collection_free_monoid_element_type_node(free_monoid_node: node) {
-    Present { value: elem } =>
-      bind_outcome(
+  node: v2.std.node.Node,
+  target: v2.std.compilers.target_model.TargetModel,
+  projection: v2.std.compilers.target_model.TargetTypeExpressionProjection
+) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  match v2.std.compilers.target_model.target_collection_free_monoid_element_type_node(free_monoid_node: node) {
+    std.optional.Present { value: elem } =>
+      v2.std.diagnostic.bind_outcome(
         o: free_monoid_collection_realization_from_target(target: target),
         f: fn(row) {
           match row.text_carrier {
-            Present { value: text_carrier } =>
-              if content_hash(n: elem) == content_hash(n: text_carrier.element_carrier) {
-                Accepted { value: text_carrier.emitted_type_node, diagnostics: None }
+            std.optional.Present { value: text_carrier } =>
+              if v2.std.node.content_hash(n: elem) == v2.std.node.content_hash(n: text_carrier.element_carrier) {
+                v2.std.diagnostic.Accepted { value: text_carrier.emitted_type_node, diagnostics: v2.std.diagnostic.None }
               } else {
                 project_free_monoid_via_vec_choice(row: row, elem: elem, target: target, projection: projection)
               }
-            Absent =>
+            std.optional.Absent =>
               project_free_monoid_via_vec_choice(row: row, elem: elem, target: target, projection: projection)
           }
         }
       )
-    Absent =>
-      outcome_rejected(translate_type_expression_shape_missing_diagnostic(node: node))
+    std.optional.Absent =>
+      v2.std.diagnostic.outcome_rejected(v2.compiler.target_serialize.translate_type_expression_shape_missing_diagnostic(node: node))
   }
 }
 
 fn project_free_monoid_via_vec_choice(
-  row: TargetCollectionRealization,
-  elem: Node,
-  target: TargetModel,
-  projection: TargetTypeExpressionProjection
-) -> Outcome<Node> {
-  bind_outcome(
-    o: target_collection_select_choice(
+  row: v2.std.compilers.target_model.TargetCollectionRealization,
+  elem: v2.std.node.Node,
+  target: v2.std.compilers.target_model.TargetModel,
+  projection: v2.std.compilers.target_model.TargetTypeExpressionProjection
+) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.std.compilers.target_model.target_collection_select_choice(
       eligibility_table: row.capability_eligibility,
       primary: row.primary,
       alternatives: row.alternatives,
@@ -943,80 +690,80 @@ fn project_free_monoid_via_vec_choice(
     ),
     f: fn(selected) {
   match selected {
-    Present { value: choice } =>
-      bind_outcome(
+    std.optional.Present { value: choice } =>
+      v2.std.diagnostic.bind_outcome(
         o: translate_type_expression_project(node: elem, target: target, projection: projection),
         f: fn(elem_projected) {
-          bind_outcome(
-            o: translate_apply_use_site_ownership_to_projected_type(
+          v2.std.diagnostic.bind_outcome(
+            o: v2.compiler.target_serialize.translate_apply_use_site_ownership_to_projected_type(
               projected: elem_projected,
               source_carrier: elem,
               target: target,
-              use_site: OwnershipAtBindingProjection
+              use_site: v2.std.compilers.target_model.OwnershipAtBindingProjection
             ),
             f: fn(elem_storage) {
-              Accepted {
-                value: target_type_expr_instantiation_emitted(
+              v2.std.diagnostic.Accepted {
+                value: v2.std.compilers.target_model.target_type_expr_instantiation_emitted(
                   form: projection.instantiation_form,
-                  head: target_type_expr_atom_emitted(
+                  head: v2.std.compilers.target_model.target_type_expr_atom_emitted(
                     form: projection.atom_form,
                     identity: choice.form.apply.surface
                   ),
-                  args: Cons { head: elem_storage, tail: Empty }
+                  args: std.algebra.Cons { head: elem_storage, tail: std.algebra.Empty }
                 ),
-                diagnostics: None
+                diagnostics: v2.std.diagnostic.None
               }
             }
           )
         }
       )
-    Absent => outcome_rejected(row.fallback_diagnostic)
+    std.optional.Absent => v2.std.diagnostic.outcome_rejected(row.fallback_diagnostic)
   }
     }
   )
 }
 type TypeExprTranslateAcc
-  = TypeExprTranslateSlots { slots: List<TargetTypeExprFieldSlot> }
-  | TypeExprTranslateVariants { variants: List<TargetTypeExprVariantSlot> }
-  | TypeExprTranslatePositional { items: List<Node> }
-  | TypeExprTranslateDone { node: Node }
-  | TypeExprTranslateBinder { type_expr: Optional<Node> }
+  = TypeExprTranslateSlots { slots: std.types.List<v2.std.compilers.target_model.TargetTypeExprFieldSlot> }
+  | TypeExprTranslateVariants { variants: std.types.List<v2.std.compilers.target_model.TargetTypeExprVariantSlot> }
+  | TypeExprTranslatePositional { items: std.types.List<v2.std.node.Node> }
+  | TypeExprTranslateDone { node: v2.std.node.Node }
+  | TypeExprTranslateBinder { type_expr: std.optional.Optional<v2.std.node.Node> }
 
-fn translate_generic_type_decl_not_rendered_diagnostic(member: Node) -> Diagnostic {
-  Diagnostic {
+fn translate_generic_type_decl_not_rendered_diagnostic(member: v2.std.node.Node) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^translate_reason_generic_type_decl_not_rendered,
-    at: node_locus(node: member),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.node_locus(node: member),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 
-fn translate_type_param_carrier_optional(node: Node) -> Optional<Node> {
-  fold(node_subtree_nodes(root: node), init: Absent, f: fn(acc, m) {
+fn translate_type_param_carrier_optional(node: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
+  fold(v2.std.node.node_subtree_nodes(root: node), init: std.optional.Absent, f: fn(acc, m) {
     match acc {
-      Present { value: _ } => acc
-      Absent => if count(type_param_names(n: m)) > 0 { optional_present(value: m) } else { Absent }
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent => if count(v2.std.type_binder.type_param_names(n: m)) > 0 { std.optional.optional_present(value: m) } else { std.optional.Absent }
     }
   })
 }
 
 fn translate_algebra_finalize_at_node(
   acc: TypeExprTranslateAcc,
-  anchor: Node,
-  target: TargetModel,
-  projection: TargetTypeExpressionProjection
-) -> Outcome<Node> {
-  match type_node_occupancy_child(n: anchor) {
-    Absent => translate_algebra_finalize(acc: acc, anchor: anchor, projection: projection)
-    Present { value: _ } =>
+  anchor: v2.std.node.Node,
+  target: v2.std.compilers.target_model.TargetModel,
+  projection: v2.std.compilers.target_model.TargetTypeExpressionProjection
+) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  match v2.std.optional_layers.type_node_occupancy_child(n: anchor) {
+    std.optional.Absent => translate_algebra_finalize(acc: acc, anchor: anchor, projection: projection)
+    std.optional.Present { value: _ } =>
       match acc {
         TypeExprTranslatePositional { items: projected } =>
-          bind_outcome(
-            o: list_head_and_tail(xs: projected, node: anchor),
+          v2.std.diagnostic.bind_outcome(
+            o: v2.compiler.target_serialize.list_head_and_tail(xs: projected, node: anchor),
             f: fn(split) {
-              bind_outcome(
+              v2.std.diagnostic.bind_outcome(
                 o: translate_type_expression_project(
-                  node: Node {
-                    kind: TypeNode { connective: Atom { identity: projection.optional_head } },
+                  node: v2.std.node.Node {
+                    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: projection.optional_head } },
                     children: [],
                     occurrence_id: anchor.occurrence_id
                   },
@@ -1024,8 +771,8 @@ fn translate_algebra_finalize_at_node(
                   projection: projection
                 ),
                 f: fn(head_projected) {
-                  outcome_accepted(
-                    target_type_expr_optional_instantiation_emitted(
+                  v2.std.diagnostic.outcome_accepted(
+                    v2.std.compilers.target_model.target_type_expr_optional_instantiation_emitted(
                       form: projection.optional_instantiation_form,
                       head: head_projected,
                       args: split.tail
@@ -1042,68 +789,68 @@ fn translate_algebra_finalize_at_node(
 
 fn translate_algebra_finalize(
   acc: TypeExprTranslateAcc,
-  anchor: Node,
-  projection: TargetTypeExpressionProjection
-) -> Outcome<Node> {
+  anchor: v2.std.node.Node,
+  projection: v2.std.compilers.target_model.TargetTypeExpressionProjection
+) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
   match anchor.kind {
-    TypeNode { connective: connective } =>
+    v2.std.node.TypeNode { connective: connective } =>
       match connective {
-        Atom { identity: _ } =>
+        v2.std.node.Atom { identity: _ } =>
           match acc {
-            TypeExprTranslateDone { node: n } => outcome_accepted(n)
+            TypeExprTranslateDone { node: n } => v2.std.diagnostic.outcome_accepted(n)
             TypeExprTranslateSlots { slots: _ } =>
-              outcome_rejected(translate_type_expression_shape_missing_diagnostic(node: anchor))
+              v2.std.diagnostic.outcome_rejected(v2.compiler.target_serialize.translate_type_expression_shape_missing_diagnostic(node: anchor))
             TypeExprTranslateVariants { variants: _ } =>
-              outcome_rejected(translate_type_expression_shape_missing_diagnostic(node: anchor))
+              v2.std.diagnostic.outcome_rejected(v2.compiler.target_serialize.translate_type_expression_shape_missing_diagnostic(node: anchor))
             TypeExprTranslatePositional { items: _ } =>
-              outcome_rejected(translate_type_expression_shape_missing_diagnostic(node: anchor))
+              v2.std.diagnostic.outcome_rejected(v2.compiler.target_serialize.translate_type_expression_shape_missing_diagnostic(node: anchor))
             TypeExprTranslateBinder { type_expr: _ } =>
-              outcome_rejected(translate_type_expression_shape_missing_diagnostic(node: anchor))
+              v2.std.diagnostic.outcome_rejected(v2.compiler.target_serialize.translate_type_expression_shape_missing_diagnostic(node: anchor))
           }
-        Conj =>
+        v2.std.node.Conj =>
           match acc {
-            TypeExprTranslateDone { node: n } => outcome_accepted(n)
+            TypeExprTranslateDone { node: n } => v2.std.diagnostic.outcome_accepted(n)
             TypeExprTranslateBinder { type_expr: translated } =>
               match translated {
-                Present { value: n } => outcome_accepted(n)
-                Absent => outcome_rejected(translate_type_expression_shape_missing_diagnostic(node: anchor))
+                std.optional.Present { value: n } => v2.std.diagnostic.outcome_accepted(n)
+                std.optional.Absent => v2.std.diagnostic.outcome_rejected(v2.compiler.target_serialize.translate_type_expression_shape_missing_diagnostic(node: anchor))
               }
             TypeExprTranslateSlots { slots: fields } =>
-              if is_empty(xs: fields) && !is_empty(xs: anchor.children) {
-                outcome_rejected(translate_type_expression_shape_missing_diagnostic(node: anchor))
+              if std.algebra.is_empty(xs: fields) && !std.algebra.is_empty(xs: anchor.children) {
+                v2.std.diagnostic.outcome_rejected(v2.compiler.target_serialize.translate_type_expression_shape_missing_diagnostic(node: anchor))
               } else {
-                outcome_accepted(
-                  target_type_expr_record_emitted(form: projection.conj_form, fields: fields)
+                v2.std.diagnostic.outcome_accepted(
+                  v2.std.compilers.target_model.target_type_expr_record_emitted(form: projection.conj_form, fields: fields)
                 )
               }
             TypeExprTranslateVariants { variants: _ } =>
-              outcome_rejected(translate_type_expression_shape_missing_diagnostic(node: anchor))
+              v2.std.diagnostic.outcome_rejected(v2.compiler.target_serialize.translate_type_expression_shape_missing_diagnostic(node: anchor))
             TypeExprTranslatePositional { items: _ } =>
-              outcome_rejected(translate_type_expression_shape_missing_diagnostic(node: anchor))
+              v2.std.diagnostic.outcome_rejected(v2.compiler.target_serialize.translate_type_expression_shape_missing_diagnostic(node: anchor))
           }
-        Disj =>
+        v2.std.node.Disj =>
           match acc {
-            TypeExprTranslateDone { node: n } => outcome_accepted(n)
+            TypeExprTranslateDone { node: n } => v2.std.diagnostic.outcome_accepted(n)
             TypeExprTranslateVariants { variants: variants } =>
-              outcome_accepted(
-                target_type_expr_sum_emitted(form: projection.disj_form, variants: variants)
+              v2.std.diagnostic.outcome_accepted(
+                v2.std.compilers.target_model.target_type_expr_sum_emitted(form: projection.disj_form, variants: variants)
               )
             TypeExprTranslateSlots { slots: _ } =>
-              outcome_rejected(translate_type_expression_shape_missing_diagnostic(node: anchor))
+              v2.std.diagnostic.outcome_rejected(v2.compiler.target_serialize.translate_type_expression_shape_missing_diagnostic(node: anchor))
             TypeExprTranslatePositional { items: _ } =>
-              outcome_rejected(translate_type_expression_shape_missing_diagnostic(node: anchor))
+              v2.std.diagnostic.outcome_rejected(v2.compiler.target_serialize.translate_type_expression_shape_missing_diagnostic(node: anchor))
             TypeExprTranslateBinder { type_expr: _ } =>
-              outcome_rejected(translate_type_expression_shape_missing_diagnostic(node: anchor))
+              v2.std.diagnostic.outcome_rejected(v2.compiler.target_serialize.translate_type_expression_shape_missing_diagnostic(node: anchor))
           }
-        Instantiation =>
+        v2.std.node.Instantiation =>
           match acc {
-            TypeExprTranslateDone { node: n } => outcome_accepted(n)
+            TypeExprTranslateDone { node: n } => v2.std.diagnostic.outcome_accepted(n)
             TypeExprTranslatePositional { items: projected } =>
-              bind_outcome(
-                o: list_head_and_tail(xs: projected, node: anchor),
+              v2.std.diagnostic.bind_outcome(
+                o: v2.compiler.target_serialize.list_head_and_tail(xs: projected, node: anchor),
                 f: fn(split) {
-                  outcome_accepted(
-                    target_type_expr_instantiation_emitted(
+                  v2.std.diagnostic.outcome_accepted(
+                    v2.std.compilers.target_model.target_type_expr_instantiation_emitted(
                       form: projection.instantiation_form,
                       head: split.head,
                       args: split.tail
@@ -1112,37 +859,37 @@ fn translate_algebra_finalize(
                 }
               )
             TypeExprTranslateSlots { slots: _ } =>
-              outcome_rejected(translate_type_expression_shape_missing_diagnostic(node: anchor))
+              v2.std.diagnostic.outcome_rejected(v2.compiler.target_serialize.translate_type_expression_shape_missing_diagnostic(node: anchor))
             TypeExprTranslateVariants { variants: _ } =>
-              outcome_rejected(translate_type_expression_shape_missing_diagnostic(node: anchor))
+              v2.std.diagnostic.outcome_rejected(v2.compiler.target_serialize.translate_type_expression_shape_missing_diagnostic(node: anchor))
             TypeExprTranslateBinder { type_expr: _ } =>
-              outcome_rejected(translate_type_expression_shape_missing_diagnostic(node: anchor))
+              v2.std.diagnostic.outcome_rejected(v2.compiler.target_serialize.translate_type_expression_shape_missing_diagnostic(node: anchor))
           }
-        Arrow =>
+        v2.std.node.Arrow =>
           match acc {
-            TypeExprTranslateDone { node: n } => outcome_accepted(n)
+            TypeExprTranslateDone { node: n } => v2.std.diagnostic.outcome_accepted(n)
             TypeExprTranslateSlots { slots: _ } =>
-              outcome_rejected(translate_type_expression_shape_missing_diagnostic(node: anchor))
+              v2.std.diagnostic.outcome_rejected(v2.compiler.target_serialize.translate_type_expression_shape_missing_diagnostic(node: anchor))
             TypeExprTranslateVariants { variants: _ } =>
-              outcome_rejected(translate_type_expression_shape_missing_diagnostic(node: anchor))
+              v2.std.diagnostic.outcome_rejected(v2.compiler.target_serialize.translate_type_expression_shape_missing_diagnostic(node: anchor))
             TypeExprTranslatePositional { items: _ } =>
-              outcome_rejected(translate_type_expression_shape_missing_diagnostic(node: anchor))
+              v2.std.diagnostic.outcome_rejected(v2.compiler.target_serialize.translate_type_expression_shape_missing_diagnostic(node: anchor))
             TypeExprTranslateBinder { type_expr: _ } =>
-              outcome_rejected(translate_type_expression_shape_missing_diagnostic(node: anchor))
+              v2.std.diagnostic.outcome_rejected(v2.compiler.target_serialize.translate_type_expression_shape_missing_diagnostic(node: anchor))
           }
       }
-    ComputationNode { behavior: _ } =>
-      outcome_rejected(translate_type_expression_shape_missing_diagnostic(node: anchor))
+    v2.std.node.ComputationNode { behavior: _ } =>
+      v2.std.diagnostic.outcome_rejected(v2.compiler.target_serialize.translate_type_expression_shape_missing_diagnostic(node: anchor))
   }
 }
 
 fn translate_type_expression_arrow_project(
-  node: Node,
-  target: TargetModel,
-  projection: TargetTypeExpressionProjection
-) -> Outcome<Node> {
+  node: v2.std.node.Node,
+  target: v2.std.compilers.target_model.TargetModel,
+  projection: v2.std.compilers.target_model.TargetTypeExpressionProjection
+) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
   if translate_arrow_carries_body(node: node) {
-    outcome_rejected(translate_arrow_body_not_a_type_expression_diagnostic(node: node))
+    v2.std.diagnostic.outcome_rejected(translate_arrow_body_not_a_type_expression_diagnostic(node: node))
   } else {
     translate_type_expression_arrow_project_signature(
       node: node,
@@ -1153,14 +900,14 @@ fn translate_type_expression_arrow_project(
 }
 
 fn translate_type_expression_arrow_project_signature(
-  node: Node,
-  target: TargetModel,
-  projection: TargetTypeExpressionProjection
-) -> Outcome<Node> {
-  bind_outcome(
+  node: v2.std.node.Node,
+  target: v2.std.compilers.target_model.TargetModel,
+  projection: v2.std.compilers.target_model.TargetTypeExpressionProjection
+) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  v2.std.diagnostic.bind_outcome(
     o: translate_arrow_signature_split(arrow: node),
     f: fn(original_split) {
-      bind_outcome(
+      v2.std.diagnostic.bind_outcome(
         o: translate_project_arrow_split_types(
           original_split: original_split,
           target: target,
@@ -1168,8 +915,8 @@ fn translate_type_expression_arrow_project_signature(
           anchor: node
         ),
         f: fn(split) {
-          outcome_accepted(
-            target_type_expr_arrow_emitted(
+          v2.std.diagnostic.outcome_accepted(
+            v2.std.compilers.target_model.target_type_expr_arrow_emitted(
               form: projection.arrow_form,
               inputs: split.inputs,
               output: split.output
@@ -1181,145 +928,145 @@ fn translate_type_expression_arrow_project_signature(
   )
 }
 
-fn translate_arrow_signature_split(arrow: Node) -> Outcome<TypeExprArrowSplit> {
-  match arrow_declared_parameter_order(arrow: arrow) {
-    ArrowParameterOrderAbsent => outcome_rejected(translate_type_expression_shape_missing_diagnostic(node: arrow))
-    ArrowParameterOrderMalformed => outcome_rejected(translate_type_expression_shape_missing_diagnostic(node: arrow))
-    ArrowParameterOrderDeclared { labels: labels } =>
-      match list_at_optional(xs: positional_child_target_nodes(node: arrow), index: 0) {
-        Absent => outcome_rejected(translate_type_expression_shape_missing_diagnostic(node: arrow))
-        Present { value: domain } =>
-          match list_at_optional(xs: positional_child_target_nodes(node: arrow), index: 1) {
-            Absent => outcome_rejected(translate_type_expression_shape_missing_diagnostic(node: arrow))
-            Present { value: codomain } =>
+fn translate_arrow_signature_split(arrow: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.compiler.target_serialize.TypeExprArrowSplit> {
+  match v2.std.arrow_signature.arrow_declared_parameter_order(arrow: arrow) {
+    v2.std.arrow_signature.ArrowParameterOrderAbsent => v2.std.diagnostic.outcome_rejected(v2.compiler.target_serialize.translate_type_expression_shape_missing_diagnostic(node: arrow))
+    v2.std.arrow_signature.ArrowParameterOrderMalformed => v2.std.diagnostic.outcome_rejected(v2.compiler.target_serialize.translate_type_expression_shape_missing_diagnostic(node: arrow))
+    v2.std.arrow_signature.ArrowParameterOrderDeclared { labels: labels } =>
+      match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: arrow), index: 0) {
+        std.optional.Absent => v2.std.diagnostic.outcome_rejected(v2.compiler.target_serialize.translate_type_expression_shape_missing_diagnostic(node: arrow))
+        std.optional.Present { value: domain } =>
+          match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: arrow), index: 1) {
+            std.optional.Absent => v2.std.diagnostic.outcome_rejected(v2.compiler.target_serialize.translate_type_expression_shape_missing_diagnostic(node: arrow))
+            std.optional.Present { value: codomain } =>
               translate_arrow_signature_split_from(labels: labels, domain: domain, codomain: codomain)
           }
       }
   }
 }
 
-fn translate_arrow_signature_split_from(labels: List<Symbol>, domain: Node, codomain: Node) -> Outcome<TypeExprArrowSplit> {
-  bind_outcome(
-    o: fold(labels, init: outcome_accepted(Empty), f: fn(acc, label) {
-      bind_outcome(o: acc, f: fn(so_far) {
-        bind_outcome(o: find_binder_type(root: domain, name: label), f: fn(t) {
-          outcome_accepted(list_snoc_item(xs: so_far, item: t))
+fn translate_arrow_signature_split_from(labels: std.types.List<v2.std.node.Symbol>, domain: v2.std.node.Node, codomain: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.compiler.target_serialize.TypeExprArrowSplit> {
+  v2.std.diagnostic.bind_outcome(
+    o: fold(labels, init: v2.std.diagnostic.outcome_accepted(std.algebra.Empty), f: fn(acc, label) {
+      v2.std.diagnostic.bind_outcome(o: acc, f: fn(so_far) {
+        v2.std.diagnostic.bind_outcome(o: v2.std.node_query.find_binder_type(root: domain, name: label), f: fn(t) {
+          v2.std.diagnostic.outcome_accepted(std.algebra.list_snoc_item(xs: so_far, item: t))
         })
       })
     }),
-    f: fn(domain_types) { outcome_accepted(TypeExprArrowSplit { inputs: domain_types, output: codomain }) }
+    f: fn(domain_types) { v2.std.diagnostic.outcome_accepted(v2.compiler.target_serialize.TypeExprArrowSplit { inputs: domain_types, output: codomain }) }
   )
 }
 
 fn translate_binder_node_step(
-  target: TargetModel,
+  target: v2.std.compilers.target_model.TargetModel,
   done: TypeExprTranslateAcc,
-  d: Diagnostics,
-  e: Edge,
-  child: Outcome<TypeExprTranslateAcc>,
-  projection: TargetTypeExpressionProjection
-) -> Outcome<TypeExprTranslateAcc> {
-  if is_positional(e: e) {
-    outcome_rejected(translate_type_expression_shape_missing_diagnostic(node: e.target))
+  d: v2.std.diagnostic.Diagnostics,
+  e: v2.std.node.Edge,
+  child: v2.std.diagnostic.Outcome<TypeExprTranslateAcc>,
+  projection: v2.std.compilers.target_model.TargetTypeExpressionProjection
+) -> v2.std.diagnostic.Outcome<TypeExprTranslateAcc> {
+  if v2.std.node.is_positional(e: e) {
+    v2.std.diagnostic.outcome_rejected(v2.compiler.target_serialize.translate_type_expression_shape_missing_diagnostic(node: e.target))
   } else {
-      if edge_is_core(e: e, marker: BinderTypeEdge) {
+      if v2.std.node.edge_is_core(e: e, marker: v2.std.node.BinderTypeEdge) {
         match child {
-          Rejected { diagnostics: cr } => Rejected { diagnostics: rejected_with_pending(pending: d, rejected: cr) }
-          Accepted { value: child_acc, diagnostics: cd } =>
-            bind_outcome(
+          v2.std.diagnostic.Rejected { diagnostics: cr } => v2.std.diagnostic.Rejected { diagnostics: v2.std.diagnostic.rejected_with_pending(pending: d, rejected: cr) }
+          v2.std.diagnostic.Accepted { value: child_acc, diagnostics: cd } =>
+            v2.std.diagnostic.bind_outcome(
               o: translate_algebra_finalize_at_node(acc: child_acc, anchor: e.target, target: target, projection: projection),
               f: fn(translated) {
-                Accepted { value: TypeExprTranslateBinder { type_expr: Present { value: translated } }, diagnostics: diagnostics_merge(outer: d, inner: cd) }
+                v2.std.diagnostic.Accepted { value: TypeExprTranslateBinder { type_expr: std.optional.Present { value: translated } }, diagnostics: v2.std.diagnostic.diagnostics_merge(outer: d, inner: cd) }
               }
             )
         }
       } else {
-        Accepted { value: done, diagnostics: d }
+        v2.std.diagnostic.Accepted { value: done, diagnostics: d }
       }
   }
 }
 
-fn translate_binder_member_type(e: Edge) -> Outcome<Node> {
-  match member_edge_type_node(e: e) {
-    Present { value: t } => outcome_accepted(t)
-    Absent => outcome_rejected(translate_type_expression_shape_missing_diagnostic(node: e.target))
+fn translate_binder_member_type(e: v2.std.node.Edge) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  match v2.std.node_query.member_edge_type_node(e: e) {
+    std.optional.Present { value: t } => v2.std.diagnostic.outcome_accepted(t)
+    std.optional.Absent => v2.std.diagnostic.outcome_rejected(v2.compiler.target_serialize.translate_type_expression_shape_missing_diagnostic(node: e.target))
   }
 }
 
 fn translate_algebra(
-  target: TargetModel,
-  projection: TargetTypeExpressionProjection
-) -> NodeFold<Outcome<TypeExprTranslateAcc>> {
-  NodeFold {
+  target: v2.std.compilers.target_model.TargetModel,
+  projection: v2.std.compilers.target_model.TargetTypeExpressionProjection
+) -> v2.std.node.NodeFold<v2.std.diagnostic.Outcome<TypeExprTranslateAcc>> {
+  v2.std.node.NodeFold {
     init: fn(n) {
-      match declaration_reference_path_optional(node: n) {
-        Present { value: path } =>
-          bind_outcome(
-            o: target_type_expr_declaration_reference_emitted(
+      match v2.std.qualified_name.declaration_reference_path_optional(node: n) {
+        std.optional.Present { value: path } =>
+          v2.std.diagnostic.bind_outcome(
+            o: v2.std.compilers.target_model.target_type_expr_declaration_reference_emitted(
               projection: projection,
               path: path,
               reference: n
             ),
             f: fn(emitted) {
-              Accepted { value: TypeExprTranslateDone { node: emitted }, diagnostics: None }
+              v2.std.diagnostic.Accepted { value: TypeExprTranslateDone { node: emitted }, diagnostics: v2.std.diagnostic.None }
             }
           )
-        Absent =>
-      match parameter_reference_path_optional(node: n) {
-        Present { value: _ } =>
-          outcome_rejected(translate_parameter_reference_in_type_expression_diagnostic(node: n))
-        Absent =>
-      match lexical_reference_label_optional(node: n) {
-        Present { value: _ } =>
-          outcome_rejected(translate_lexical_reference_in_type_expression_diagnostic(node: n))
-        Absent =>
+        std.optional.Absent =>
+      match v2.std.qualified_name.parameter_reference_path_optional(node: n) {
+        std.optional.Present { value: _ } =>
+          v2.std.diagnostic.outcome_rejected(translate_parameter_reference_in_type_expression_diagnostic(node: n))
+        std.optional.Absent =>
+      match v2.std.qualified_name.lexical_reference_label_optional(node: n) {
+        std.optional.Present { value: _ } =>
+          v2.std.diagnostic.outcome_rejected(translate_lexical_reference_in_type_expression_diagnostic(node: n))
+        std.optional.Absent =>
       match n.kind {
-        TypeNode { connective: connective } =>
+        v2.std.node.TypeNode { connective: connective } =>
           match connective {
-            Atom { identity: id } =>
-              Accepted {
+            v2.std.node.Atom { identity: id } =>
+              v2.std.diagnostic.Accepted {
                 value: TypeExprTranslateDone {
-                  node: target_type_expr_atom_emitted(
+                  node: v2.std.compilers.target_model.target_type_expr_atom_emitted(
                     form: projection.atom_form,
                     identity: id
                   )
                 },
-                diagnostics: None
+                diagnostics: v2.std.diagnostic.None
               }
-            Conj =>
-              match binder_node_parts(n: n) {
-                Present { value: _ } =>
-                  Accepted { value: TypeExprTranslateBinder { type_expr: Absent }, diagnostics: None }
-                Absent =>
-                  Accepted { value: TypeExprTranslateSlots { slots: Empty }, diagnostics: None }
+            v2.std.node.Conj =>
+              match v2.std.node_query.binder_node_parts(n: n) {
+                std.optional.Present { value: _ } =>
+                  v2.std.diagnostic.Accepted { value: TypeExprTranslateBinder { type_expr: std.optional.Absent }, diagnostics: v2.std.diagnostic.None }
+                std.optional.Absent =>
+                  v2.std.diagnostic.Accepted { value: TypeExprTranslateSlots { slots: std.algebra.Empty }, diagnostics: v2.std.diagnostic.None }
               }
-            Disj =>
-              Accepted {
-                value: TypeExprTranslateVariants { variants: Empty },
-                diagnostics: None
+            v2.std.node.Disj =>
+              v2.std.diagnostic.Accepted {
+                value: TypeExprTranslateVariants { variants: std.algebra.Empty },
+                diagnostics: v2.std.diagnostic.None
               }
-            Instantiation =>
-              Accepted {
-                value: TypeExprTranslatePositional { items: Empty },
-                diagnostics: None
+            v2.std.node.Instantiation =>
+              v2.std.diagnostic.Accepted {
+                value: TypeExprTranslatePositional { items: std.algebra.Empty },
+                diagnostics: v2.std.diagnostic.None
               }
-            Arrow =>
-              bind_outcome(
+            v2.std.node.Arrow =>
+              v2.std.diagnostic.bind_outcome(
                 o: translate_type_expression_arrow_project(
                   node: n,
                   target: target,
                   projection: projection
                 ),
                 f: fn(emitted) {
-                  Accepted {
+                  v2.std.diagnostic.Accepted {
                     value: TypeExprTranslateDone { node: emitted },
-                    diagnostics: None
+                    diagnostics: v2.std.diagnostic.None
                   }
                 }
               )
           }
-        ComputationNode { behavior: _ } =>
-          outcome_rejected(translate_type_expression_shape_missing_diagnostic(node: n))
+        v2.std.node.ComputationNode { behavior: _ } =>
+          v2.std.diagnostic.outcome_rejected(v2.compiler.target_serialize.translate_type_expression_shape_missing_diagnostic(node: n))
       }
       }
       }
@@ -1327,28 +1074,28 @@ fn translate_algebra(
     },
     step: fn(acc, e, child) {
       match acc {
-        Rejected { diagnostics: r } => Rejected { diagnostics: r }
-        Accepted { value: done, diagnostics: d } =>
+        v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+        v2.std.diagnostic.Accepted { value: done, diagnostics: d } =>
           match done {
-            TypeExprTranslateDone { node: _ } => Accepted { value: done, diagnostics: d }
+            TypeExprTranslateDone { node: _ } => v2.std.diagnostic.Accepted { value: done, diagnostics: d }
             TypeExprTranslateBinder { type_expr: _ } =>
               translate_binder_node_step(target: target, done: done, d: d, e: e, child: child, projection: projection)
             TypeExprTranslateSlots { slots: slots } =>
               match e.label {
-                StructuralLabel { label: _ } =>
-                  outcome_rejected(
-                    translate_type_expression_shape_missing_diagnostic(node: e.target)
+                v2.std.node.StructuralLabel { label: _ } =>
+                  v2.std.diagnostic.outcome_rejected(
+                    v2.compiler.target_serialize.translate_type_expression_shape_missing_diagnostic(node: e.target)
                   )
-                Authored { name: label } =>
+                v2.std.node.Authored { name: label } =>
                   match child {
-                    Rejected { diagnostics: cr } =>
-                      Rejected { diagnostics: rejected_with_pending(pending: d, rejected: cr) }
-                    Accepted { value: child_acc, diagnostics: cd } =>
-                      bind_outcome(
+                    v2.std.diagnostic.Rejected { diagnostics: cr } =>
+                      v2.std.diagnostic.Rejected { diagnostics: v2.std.diagnostic.rejected_with_pending(pending: d, rejected: cr) }
+                    v2.std.diagnostic.Accepted { value: child_acc, diagnostics: cd } =>
+                      v2.std.diagnostic.bind_outcome(
                         o: translate_algebra_finalize_at_node(acc: child_acc, anchor: e.target, target: target, projection: projection),
                         f: fn(projected) {
-                          bind_outcome(
-                            o: bind_outcome(
+                          v2.std.diagnostic.bind_outcome(
+                            o: v2.std.diagnostic.bind_outcome(
                               o: translate_binder_member_type(e: e),
                               f: fn(member_type) {
                                 translate_apply_use_site_ownership_to_projected_boundary(
@@ -1356,80 +1103,80 @@ fn translate_algebra(
                                   source_for_binding: member_type,
                                   target: target,
                                   projection: projection,
-                                  use_site: OwnershipAtStructField
+                                  use_site: v2.std.compilers.target_model.OwnershipAtStructField
                                 )
                               }
                             ),
                             f: fn(wrapped) {
-                              Accepted {
+                              v2.std.diagnostic.Accepted {
                                 value: TypeExprTranslateSlots {
-                                  slots: list_snoc_item(
+                                  slots: std.algebra.list_snoc_item(
                                     xs: slots,
-                                    item: TargetTypeExprFieldSlot {
+                                    item: v2.std.compilers.target_model.TargetTypeExprFieldSlot {
                                       label: label,
                                       type_expr: wrapped
                                     }
                                   )
                                 },
-                                diagnostics: diagnostics_merge(outer: d, inner: cd)
+                                diagnostics: v2.std.diagnostic.diagnostics_merge(outer: d, inner: cd)
                               }
                             }
                           )
                         }
                       )
                   }
-                Positional =>
-                  outcome_rejected(
-                    translate_type_expression_shape_missing_diagnostic(node: e.target)
+                v2.std.node.Positional =>
+                  v2.std.diagnostic.outcome_rejected(
+                    v2.compiler.target_serialize.translate_type_expression_shape_missing_diagnostic(node: e.target)
                   )
               }
             TypeExprTranslateVariants { variants: variants } =>
               match e.label {
-                StructuralLabel { label: _ } =>
-                  outcome_rejected(
-                    translate_type_expression_shape_missing_diagnostic(node: e.target)
+                v2.std.node.StructuralLabel { label: _ } =>
+                  v2.std.diagnostic.outcome_rejected(
+                    v2.compiler.target_serialize.translate_type_expression_shape_missing_diagnostic(node: e.target)
                   )
-                Authored { name: label } =>
+                v2.std.node.Authored { name: label } =>
                   match child {
-                    Rejected { diagnostics: cr } =>
-                      Rejected { diagnostics: rejected_with_pending(pending: d, rejected: cr) }
-                    Accepted { value: child_acc, diagnostics: cd } =>
-                      bind_outcome(
+                    v2.std.diagnostic.Rejected { diagnostics: cr } =>
+                      v2.std.diagnostic.Rejected { diagnostics: v2.std.diagnostic.rejected_with_pending(pending: d, rejected: cr) }
+                    v2.std.diagnostic.Accepted { value: child_acc, diagnostics: cd } =>
+                      v2.std.diagnostic.bind_outcome(
                         o: translate_algebra_finalize_at_node(acc: child_acc, anchor: e.target, target: target, projection: projection),
                         f: fn(projected) {
-                          Accepted {
+                          v2.std.diagnostic.Accepted {
                             value: TypeExprTranslateVariants {
-                              variants: list_snoc_item(
+                              variants: std.algebra.list_snoc_item(
                                 xs: variants,
-                                item: TargetTypeExprVariantSlot {
+                                item: v2.std.compilers.target_model.TargetTypeExprVariantSlot {
                                   label: label,
                                   type_expr: projected
                                 }
                               )
                             },
-                            diagnostics: diagnostics_merge(outer: d, inner: cd)
+                            diagnostics: v2.std.diagnostic.diagnostics_merge(outer: d, inner: cd)
                           }
                         }
                       )
                   }
-                Positional =>
-                  outcome_rejected(
-                    translate_type_expression_shape_missing_diagnostic(node: e.target)
+                v2.std.node.Positional =>
+                  v2.std.diagnostic.outcome_rejected(
+                    v2.compiler.target_serialize.translate_type_expression_shape_missing_diagnostic(node: e.target)
                   )
               }
             TypeExprTranslatePositional { items: items } =>
               match child {
-                Rejected { diagnostics: cr } =>
-                  Rejected { diagnostics: rejected_with_pending(pending: d, rejected: cr) }
-                Accepted { value: child_acc, diagnostics: cd } =>
-                  bind_outcome(
+                v2.std.diagnostic.Rejected { diagnostics: cr } =>
+                  v2.std.diagnostic.Rejected { diagnostics: v2.std.diagnostic.rejected_with_pending(pending: d, rejected: cr) }
+                v2.std.diagnostic.Accepted { value: child_acc, diagnostics: cd } =>
+                  v2.std.diagnostic.bind_outcome(
                     o: translate_algebra_finalize_at_node(acc: child_acc, anchor: e.target, target: target, projection: projection),
                     f: fn(projected) {
-                      Accepted {
+                      v2.std.diagnostic.Accepted {
                         value: TypeExprTranslatePositional {
-                          items: list_snoc_item(xs: items, item: projected)
+                          items: std.algebra.list_snoc_item(xs: items, item: projected)
                         },
-                        diagnostics: diagnostics_merge(outer: d, inner: cd)
+                        diagnostics: v2.std.diagnostic.diagnostics_merge(outer: d, inner: cd)
                       }
                     }
                   )
@@ -1441,36 +1188,36 @@ fn translate_algebra(
 }
 
 fn translate_type_expression_project(
-  node: Node,
-  target: TargetModel,
-  projection: TargetTypeExpressionProjection
-) -> Outcome<Node> {
+  node: v2.std.node.Node,
+  target: v2.std.compilers.target_model.TargetModel,
+  projection: v2.std.compilers.target_model.TargetTypeExpressionProjection
+) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
   match translate_type_param_carrier_optional(node: node) {
-    Present { value: member } => outcome_rejected(translate_generic_type_decl_not_rendered_diagnostic(member: member))
-    Absent => translate_type_expression_project_admitted(node: node, target: target, projection: projection)
+    std.optional.Present { value: member } => v2.std.diagnostic.outcome_rejected(translate_generic_type_decl_not_rendered_diagnostic(member: member))
+    std.optional.Absent => translate_type_expression_project_admitted(node: node, target: target, projection: projection)
   }
 }
 
 fn translate_type_expression_project_admitted(
-  node: Node,
-  target: TargetModel,
-  projection: TargetTypeExpressionProjection
-) -> Outcome<Node> {
+  node: v2.std.node.Node,
+  target: v2.std.compilers.target_model.TargetModel,
+  projection: v2.std.compilers.target_model.TargetTypeExpressionProjection
+) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
   match node.kind {
-    ComputationNode { behavior: _ } =>
-      outcome_rejected(translate_type_expression_shape_missing_diagnostic(node: node))
-    TypeNode { connective: connective } =>
-      bind_outcome(
-        o: type_expr_projection_row_closedness_from_target(
+    v2.std.node.ComputationNode { behavior: _ } =>
+      v2.std.diagnostic.outcome_rejected(v2.compiler.target_serialize.translate_type_expression_shape_missing_diagnostic(node: node))
+    v2.std.node.TypeNode { connective: connective } =>
+      v2.std.diagnostic.bind_outcome(
+        o: v2.std.compilers.target_model.type_expr_projection_row_closedness_from_target(
           target: target,
           projection: projection,
           connective: connective
         ),
         f: fn(_) {
           match connective {
-            Atom { identity: _ } =>
-              bind_outcome(
-                o: fold_node(
+            v2.std.node.Atom { identity: _ } =>
+              v2.std.diagnostic.bind_outcome(
+                o: v2.std.node.fold_node(
                   n: node,
                   algebra: translate_algebra(target: target, projection: projection)
                 ),
@@ -1478,19 +1225,19 @@ fn translate_type_expression_project_admitted(
                   translate_algebra_finalize(acc: acc, anchor: node, projection: projection)
                 }
               )
-            Instantiation =>
-              if target_collection_type_node_is_set_carrier(node: node) {
+            v2.std.node.Instantiation =>
+              if v2.std.compilers.target_model.target_collection_type_node_is_set_carrier(node: node) {
                 project_set_collection_type_node(node: node, target: target, projection: projection)
               } else {
-                if target_collection_type_node_is_free_monoid_carrier(node: node) {
+                if v2.std.compilers.target_model.target_collection_type_node_is_free_monoid_carrier(node: node) {
                   project_free_monoid_collection_type_node(
                     node: node,
                     target: target,
                     projection: projection
                   )
                 } else {
-                  bind_outcome(
-                    o: fold_node(
+                  v2.std.diagnostic.bind_outcome(
+                    o: v2.std.node.fold_node(
                       n: node,
                       algebra: translate_algebra(target: target, projection: projection)
                     ),
@@ -1505,9 +1252,9 @@ fn translate_type_expression_project_admitted(
                   )
                 }
               }
-            Conj =>
-              bind_outcome(
-                o: fold_node(
+            v2.std.node.Conj =>
+              v2.std.diagnostic.bind_outcome(
+                o: v2.std.node.fold_node(
                   n: node,
                   algebra: translate_algebra(target: target, projection: projection)
                 ),
@@ -1515,9 +1262,9 @@ fn translate_type_expression_project_admitted(
                   translate_algebra_finalize(acc: acc, anchor: node, projection: projection)
                 }
               )
-            Disj =>
-              bind_outcome(
-                o: fold_node(
+            v2.std.node.Disj =>
+              v2.std.diagnostic.bind_outcome(
+                o: v2.std.node.fold_node(
                   n: node,
                   algebra: translate_algebra(target: target, projection: projection)
                 ),
@@ -1525,9 +1272,9 @@ fn translate_type_expression_project_admitted(
                   translate_algebra_finalize(acc: acc, anchor: node, projection: projection)
                 }
               )
-            Arrow =>
-              bind_outcome(
-                o: fold_node(
+            v2.std.node.Arrow =>
+              v2.std.diagnostic.bind_outcome(
+                o: v2.std.node.fold_node(
                   n: node,
                   algebra: translate_algebra(target: target, projection: projection)
                 ),
@@ -1540,34 +1287,34 @@ fn translate_type_expression_project_admitted(
       )
   }
 }
-fn type_expr_carrier_identity(node: Node) -> Outcome<Symbol> {
-  match node_atom_identity_optional(node: node) {
-    Present { value: _ } => node_atom_identity(node: node)
-    Absent => type_expr_atom_binding(node: node)
+fn type_expr_carrier_identity(node: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.node.Symbol> {
+  match v2.std.grammar.node_atom_identity_optional(node: node) {
+    std.optional.Present { value: _ } => v2.compiler.target_serialize.node_atom_identity(node: node)
+    std.optional.Absent => v2.compiler.target_serialize.type_expr_atom_binding(node: node)
   }
 }
 fn translate_outcome_is_catalog_lookup_miss(
-  diagnostics: NonEmptyDiagnostics
+  diagnostics: v2.std.diagnostic.NonEmptyDiagnostics
 ) -> Bool {
-  diagnostics_fatal_reason(d: diagnostics) == ^target_atom_realization_lookup_miss
+  v2.std.diagnostic.diagnostics_fatal_reason(d: diagnostics) == ^target_atom_realization_lookup_miss
 }
 
 fn translate_apply_wrap_gate_to_value_expression(
-  expr: TargetValueExpression,
-  gate: WrapDecisionGate,
-  target: TargetModel
-) -> Outcome<TargetValueExpression> {
+  expr: v2.std.compilers.target_model.TargetValueExpression,
+  gate: v2.std.compilers.target_model.WrapDecisionGate,
+  target: v2.std.compilers.target_model.TargetModel
+) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetValueExpression> {
   match gate {
-    WrapGateInapplicable => outcome_accepted(expr)
-    WrapGateDecided { decision } =>
+    v2.std.compilers.target_model.WrapGateInapplicable => v2.std.diagnostic.outcome_accepted(expr)
+    v2.std.compilers.target_model.WrapGateDecided { decision } =>
       match decision {
-        WrapByValue => outcome_accepted(expr)
-        WrapByReference { layer } =>
-          bind_outcome(
-            o: translate_reference_layer_tokens_from_target(target: target),
+        v2.std.compilers.target_model.WrapByValue => v2.std.diagnostic.outcome_accepted(expr)
+        v2.std.compilers.target_model.WrapByReference { layer } =>
+          v2.std.diagnostic.bind_outcome(
+            o: v2.compiler.target_serialize.translate_reference_layer_tokens_from_target(target: target),
             f: fn(tokens) {
-              outcome_accepted(
-                target_reference_layer_apply_value_expression(
+              v2.std.diagnostic.outcome_accepted(
+                v2.std.compilers.target_model.target_reference_layer_apply_value_expression(
                   inner: expr,
                   layer: layer,
                   tokens: tokens
@@ -1580,29 +1327,29 @@ fn translate_apply_wrap_gate_to_value_expression(
 }
 
 fn translate_apply_use_site_ownership_to_projected_boundary(
-  projected: Node,
-  source_for_binding: Node,
-  target: TargetModel,
-  projection: TargetTypeExpressionProjection,
-  use_site: TargetOwnershipUseSite
-) -> Outcome<Node> {
-  bind_outcome(
-    o: target_type_expr_emitted_wire_decode(node: projected, projection: projection),
+  projected: v2.std.node.Node,
+  source_for_binding: v2.std.node.Node,
+  target: v2.std.compilers.target_model.TargetModel,
+  projection: v2.std.compilers.target_model.TargetTypeExpressionProjection,
+  use_site: v2.std.compilers.target_model.TargetOwnershipUseSite
+) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.std.compilers.target_model.target_type_expr_emitted_wire_decode(node: projected, projection: projection),
     f: fn(wire) {
       match wire.kind {
-        TargetTypeExprAtom =>
-          bind_outcome(
+        v2.std.compilers.target_model.TargetTypeExprAtom =>
+          v2.std.diagnostic.bind_outcome(
             o: type_expr_carrier_identity(node: source_for_binding),
             f: fn(binding) {
-              translate_apply_use_site_ownership_to_projected_type(
+              v2.compiler.target_serialize.translate_apply_use_site_ownership_to_projected_type(
                 projected: projected,
-                source_carrier: translate_boundary_source_carrier_node(binding: binding),
+                source_carrier: v2.compiler.target_serialize.translate_boundary_source_carrier_node(binding: binding),
                 target: target,
                 use_site: use_site
               )
             }
           )
-        TargetTypeExprInstantiation =>
+        v2.std.compilers.target_model.TargetTypeExprInstantiation =>
           translate_apply_use_site_ownership_to_instantiation_boundary(
             projected: projected,
             source_for_binding: source_for_binding,
@@ -1610,31 +1357,31 @@ fn translate_apply_use_site_ownership_to_projected_boundary(
             projection: projection,
             use_site: use_site
           )
-        TargetTypeExprOptionalInstantiation => outcome_accepted(projected)
-        TargetTypeExprRecord => outcome_accepted(projected)
-        TargetTypeExprSum => outcome_accepted(projected)
-        TargetTypeExprArrow => outcome_accepted(projected)
+        v2.std.compilers.target_model.TargetTypeExprOptionalInstantiation => v2.std.diagnostic.outcome_accepted(projected)
+        v2.std.compilers.target_model.TargetTypeExprRecord => v2.std.diagnostic.outcome_accepted(projected)
+        v2.std.compilers.target_model.TargetTypeExprSum => v2.std.diagnostic.outcome_accepted(projected)
+        v2.std.compilers.target_model.TargetTypeExprArrow => v2.std.diagnostic.outcome_accepted(projected)
       }
     }
   )
 }
 
 fn translate_apply_use_site_ownership_to_instantiation_boundary(
-  projected: Node,
-  source_for_binding: Node,
-  target: TargetModel,
-  projection: TargetTypeExpressionProjection,
-  use_site: TargetOwnershipUseSite
-) -> Outcome<Node> {
-  bind_outcome(
-    o: serialize_type_expr_emitted_positional_head_tail(node: projected),
+  projected: v2.std.node.Node,
+  source_for_binding: v2.std.node.Node,
+  target: v2.std.compilers.target_model.TargetModel,
+  projection: v2.std.compilers.target_model.TargetTypeExpressionProjection,
+  use_site: v2.std.compilers.target_model.TargetOwnershipUseSite
+) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.compiler.target_serialize.serialize_type_expr_emitted_positional_head_tail(node: projected),
     f: fn(projected_split) {
-      bind_outcome(
-        o: serialize_type_expr_emitted_positional_head_tail(node: source_for_binding),
+      v2.std.diagnostic.bind_outcome(
+        o: v2.compiler.target_serialize.serialize_type_expr_emitted_positional_head_tail(node: source_for_binding),
         f: fn(source_split) {
-          bind_outcome(
-            o: sequence_outcome(
-              xs: zip_map(
+          v2.std.diagnostic.bind_outcome(
+            o: v2.std.diagnostic.sequence_outcome(
+              xs: std.algebra.zip_map(
                 a: projected_split.tail,
                 b: source_split.tail,
                 f: fn(parg, sarg) {
@@ -1647,15 +1394,15 @@ fn translate_apply_use_site_ownership_to_instantiation_boundary(
                   )
                 }
               ),
-              policy: StageDiagnosticPolicy { accumulation: ShortCircuit }
+              policy: v2.std.diagnostic.StageDiagnosticPolicy { accumulation: v2.std.diagnostic.ShortCircuit }
             ),
             f: fn(wrapped_args) {
-              outcome_accepted(
-                node_rebuild(
+              v2.std.diagnostic.outcome_accepted(
+                v2.std.node.node_rebuild(
                   n: projected,
-                  children: list_append(
-                    left: [Edge { label: Positional, target: projected_split.head, declaration: NotADeclaration }],
-                    right: list_map(xs: wrapped_args, f: fn(a) { Edge { label: Positional, target: a, declaration: NotADeclaration } })
+                  children: std.algebra.list_append(
+                    left: [v2.std.node.Edge { label: v2.std.node.Positional, target: projected_split.head, declaration: v2.std.node.NotADeclaration }],
+                    right: std.algebra.list_map(xs: wrapped_args, f: fn(a) { v2.std.node.Edge { label: v2.std.node.Positional, target: a, declaration: v2.std.node.NotADeclaration } })
                   )
                 )
               )
@@ -1668,30 +1415,30 @@ fn translate_apply_use_site_ownership_to_instantiation_boundary(
 }
 
 fn translate_project_arrow_input_types(
-  original_inputs: List<Node>,
-  target: TargetModel,
-  projection: TargetTypeExpressionProjection
-) -> Outcome<List<Node>> {
-  fold_list(
+  original_inputs: std.types.List<v2.std.node.Node>,
+  target: v2.std.compilers.target_model.TargetModel,
+  projection: v2.std.compilers.target_model.TargetTypeExpressionProjection
+) -> v2.std.diagnostic.Outcome<std.types.List<v2.std.node.Node>> {
+  std.algebra.fold_list(
     xs: original_inputs,
-    empty: Accepted { value: Empty, diagnostics: None },
+    empty: v2.std.diagnostic.Accepted { value: std.algebra.Empty, diagnostics: v2.std.diagnostic.None },
     cons: fn(acc, original_input) {
-      bind_outcome(
+      v2.std.diagnostic.bind_outcome(
         o: acc,
         f: fn(items) {
-          bind_outcome(
+          v2.std.diagnostic.bind_outcome(
             o: translate_type_expression_project(node: original_input, target: target, projection: projection),
             f: fn(projected) {
-              bind_outcome(
+              v2.std.diagnostic.bind_outcome(
                 o: translate_apply_use_site_ownership_to_projected_boundary(
                   projected: projected,
                   source_for_binding: original_input,
                   target: target,
                   projection: projection,
-                  use_site: OwnershipAtFunctionParameter
+                  use_site: v2.std.compilers.target_model.OwnershipAtFunctionParameter
                 ),
                 f: fn(wrapped) {
-                  outcome_accepted(list_snoc_item(xs: items, item: wrapped))
+                  v2.std.diagnostic.outcome_accepted(std.algebra.list_snoc_item(xs: items, item: wrapped))
                 }
               )
             }
@@ -1703,36 +1450,36 @@ fn translate_project_arrow_input_types(
 }
 
 fn translate_project_arrow_split_types(
-  original_split: TypeExprArrowSplit,
-  target: TargetModel,
-  projection: TargetTypeExpressionProjection,
-  anchor: Node
-) -> Outcome<TypeExprArrowSplit> {
-  bind_outcome(
+  original_split: v2.compiler.target_serialize.TypeExprArrowSplit,
+  target: v2.std.compilers.target_model.TargetModel,
+  projection: v2.std.compilers.target_model.TargetTypeExpressionProjection,
+  anchor: v2.std.node.Node
+) -> v2.std.diagnostic.Outcome<v2.compiler.target_serialize.TypeExprArrowSplit> {
+  v2.std.diagnostic.bind_outcome(
     o: translate_project_arrow_input_types(
       original_inputs: original_split.inputs,
       target: target,
       projection: projection
     ),
     f: fn(wrapped_inputs) {
-      bind_outcome(
+      v2.std.diagnostic.bind_outcome(
         o: translate_type_expression_project(
           node: original_split.output,
           target: target,
           projection: projection
         ),
         f: fn(projected_output) {
-          bind_outcome(
+          v2.std.diagnostic.bind_outcome(
             o: translate_apply_use_site_ownership_to_projected_boundary(
               projected: projected_output,
               source_for_binding: original_split.output,
               target: target,
               projection: projection,
-              use_site: OwnershipAtFunctionReturn
+              use_site: v2.std.compilers.target_model.OwnershipAtFunctionReturn
             ),
             f: fn(wrapped_output) {
-              outcome_accepted(
-                TypeExprArrowSplit {
+              v2.std.diagnostic.outcome_accepted(
+                v2.compiler.target_serialize.TypeExprArrowSplit {
                   inputs: wrapped_inputs,
                   output: wrapped_output
                 }
@@ -1745,30 +1492,30 @@ fn translate_project_arrow_split_types(
   )
 }
 
-fn translate_coerced_shell_base(coerced: Node, target: TargetModel) -> Outcome<Node> {
+fn translate_coerced_shell_base(coerced: v2.std.node.Node, target: v2.std.compilers.target_model.TargetModel) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
   match translate_target_atom_realization_for_carrier(
     target: target,
     source_carrier: coerced
   ) {
-    Accepted { value: row, diagnostics: d } =>
-      Accepted {
+    v2.std.diagnostic.Accepted { value: row, diagnostics: d } =>
+      v2.std.diagnostic.Accepted {
         value: row.type_form.node,
         diagnostics: d
       }
-    Rejected { diagnostics: r } =>
+    v2.std.diagnostic.Rejected { diagnostics: r } =>
       if translate_outcome_is_catalog_lookup_miss(diagnostics: r) {
-        outcome_accepted(node_rebuild(n: coerced, children: []))
+        v2.std.diagnostic.outcome_accepted(v2.std.node.node_rebuild(n: coerced, children: []))
       } else {
-        Rejected { diagnostics: r }
+        v2.std.diagnostic.Rejected { diagnostics: r }
       }
   }
 }
 
 fn translate_coerced_shell_at_use_site(
-  coerced: Node,
-  target: TargetModel,
-  use_site: TargetOwnershipUseSite
-) -> Outcome<Node> {
+  coerced: v2.std.node.Node,
+  target: v2.std.compilers.target_model.TargetModel,
+  use_site: v2.std.compilers.target_model.TargetOwnershipUseSite
+) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
   translate_coerced_shell_at_use_site_from_source(
     coerced: coerced,
     ownership_source_carrier: coerced,
@@ -1778,39 +1525,39 @@ fn translate_coerced_shell_at_use_site(
 }
 
 fn translate_coerced_shell_at_use_site_from_source(
-  coerced: Node,
-  ownership_source_carrier: Node,
-  target: TargetModel,
-  use_site: TargetOwnershipUseSite
-) -> Outcome<Node> {
+  coerced: v2.std.node.Node,
+  ownership_source_carrier: v2.std.node.Node,
+  target: v2.std.compilers.target_model.TargetModel,
+  use_site: v2.std.compilers.target_model.TargetOwnershipUseSite
+) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
   match translate_coerced_type_shell_from_source(
     source_carrier: ownership_source_carrier,
     coerced: coerced,
     target: target
   ) {
-    Accepted { value: shell, diagnostics: d } =>
-      bind_outcome(
-        o: translate_apply_use_site_ownership_to_type_shell(
+    v2.std.diagnostic.Accepted { value: shell, diagnostics: d } =>
+      v2.std.diagnostic.bind_outcome(
+        o: v2.compiler.target_serialize.translate_apply_use_site_ownership_to_type_shell(
           shell: shell,
           source_carrier: ownership_source_carrier,
           target: target,
           use_site: use_site
         ),
-        f: fn(wrapped) { Accepted { value: wrapped, diagnostics: d } }
+        f: fn(wrapped) { v2.std.diagnostic.Accepted { value: wrapped, diagnostics: d } }
       )
-    Rejected { diagnostics: r } => Rejected { diagnostics: r }
+    v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
   }
 }
 
 fn translate_coerced_type_shell_from_source(
-  source_carrier: Node,
-  coerced: Node,
-  target: TargetModel
-) -> Outcome<Node> {
+  source_carrier: v2.std.node.Node,
+  coerced: v2.std.node.Node,
+  target: v2.std.compilers.target_model.TargetModel
+) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
   match source_carrier.kind {
-    TypeNode { connective: Instantiation } =>
-      bind_outcome(
-        o: type_expression_projection_from_target(target: target),
+    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } =>
+      v2.std.diagnostic.bind_outcome(
+        o: v2.std.compilers.target_model.type_expression_projection_from_target(target: target),
         f: fn(projection) {
           translate_type_expression_project(
             node: source_carrier,
@@ -1819,60 +1566,60 @@ fn translate_coerced_type_shell_from_source(
           )
         }
       )
-    TypeNode { connective: Atom { identity: _ } } => translate_coerced_shell_base(coerced: coerced, target: target)
-    TypeNode { connective: Conj } => translate_coerced_shell_base(coerced: coerced, target: target)
-    TypeNode { connective: Disj } => translate_coerced_shell_base(coerced: coerced, target: target)
-    TypeNode { connective: Arrow } => translate_coerced_shell_base(coerced: coerced, target: target)
-    ComputationNode { behavior: _ } => translate_coerced_shell_base(coerced: coerced, target: target)
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } => translate_coerced_shell_base(coerced: coerced, target: target)
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } => translate_coerced_shell_base(coerced: coerced, target: target)
+    v2.std.node.TypeNode { connective: v2.std.node.Disj } => translate_coerced_shell_base(coerced: coerced, target: target)
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } => translate_coerced_shell_base(coerced: coerced, target: target)
+    v2.std.node.ComputationNode { behavior: _ } => translate_coerced_shell_base(coerced: coerced, target: target)
   }
 }
 
-fn translate_coerced_shell(coerced: Node, target: TargetModel) -> Outcome<Node> {
+fn translate_coerced_shell(coerced: v2.std.node.Node, target: v2.std.compilers.target_model.TargetModel) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
   translate_coerced_shell_at_use_site(
     coerced: coerced,
     target: target,
-    use_site: OwnershipAtBindingProjection
+    use_site: v2.std.compilers.target_model.OwnershipAtBindingProjection
   )
 }
 
-fn translate_use_site_ownership_source_carrier(source: Node, coerced: Node) -> Node {
+fn translate_use_site_ownership_source_carrier(source: v2.std.node.Node, coerced: v2.std.node.Node) -> v2.std.node.Node {
   match source.kind {
-    TypeNode { connective: _ } => source
-    ComputationNode { behavior: _ } => coerced
+    v2.std.node.TypeNode { connective: _ } => source
+    v2.std.node.ComputationNode { behavior: _ } => coerced
   }
 }
 fn target_atom_realizations_catalog_from_model(
-  target: TargetModel,
-  source_carrier: Node
-) -> Outcome<Node> {
-  match target_bundle_optional_child(
+  target: v2.std.compilers.target_model.TargetModel,
+  source_carrier: v2.std.node.Node
+) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  match v2.compiler.target_serialize.target_bundle_optional_child(
     target: target,
     edge_name: ^target_model_edge_atom_realizations
   ) {
-    Accepted { value: optional_catalog, diagnostics: d } =>
+    v2.std.diagnostic.Accepted { value: optional_catalog, diagnostics: d } =>
       match optional_catalog {
-        Absent =>
-          outcome_rejected(
-            target_atom_realization_lookup_miss_diagnostic(source_carrier: source_carrier)
+        std.optional.Absent =>
+          v2.std.diagnostic.outcome_rejected(
+            v2.std.compilers.target_model.target_atom_realization_lookup_miss_diagnostic(source_carrier: source_carrier)
           )
-        Present { value: catalog } =>
-          Accepted { value: catalog, diagnostics: d }
+        std.optional.Present { value: catalog } =>
+          v2.std.diagnostic.Accepted { value: catalog, diagnostics: d }
       }
-    Rejected { diagnostics: r } =>
-      Rejected { diagnostics: r }
+    v2.std.diagnostic.Rejected { diagnostics: r } =>
+      v2.std.diagnostic.Rejected { diagnostics: r }
   }
 }
 fn translate_target_atom_realization_for_carrier(
-  target: TargetModel,
-  source_carrier: Node
-) -> Outcome<TargetAtomRealization> {
-  bind_outcome(
+  target: v2.std.compilers.target_model.TargetModel,
+  source_carrier: v2.std.node.Node
+) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetAtomRealization> {
+  v2.std.diagnostic.bind_outcome(
     o: target_atom_realizations_catalog_from_model(
       target: target,
       source_carrier: source_carrier
     ),
     f: fn(catalog) {
-      target_atom_realization_lookup_in_catalog_node(
+      v2.std.compilers.target_model.target_atom_realization_lookup_in_catalog_node(
         catalog: catalog,
         source_carrier: source_carrier,
         host_target_model: target
@@ -1880,69 +1627,69 @@ fn translate_target_atom_realization_for_carrier(
     }
   )
 }
-fn translate_shell_attach_value_expression(shell: Node, value: Node) -> Node {
+fn translate_shell_attach_value_expression(shell: v2.std.node.Node, value: v2.std.node.Node) -> v2.std.node.Node {
   match shell.kind {
-    TypeNode { connective: Conj } =>
-      node_rebuild(
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
+      v2.std.node.node_rebuild(
         n: shell,
-        children: list_snoc_item(
+        children: std.algebra.list_snoc_item(
           xs: shell.children,
-          item: target_model_named_edge(
+          item: v2.std.compilers.target_model.target_model_named_edge(
             name: ^target_model_edge_value_expression,
             target: value
           )
         )
       )
-    TypeNode { connective: Atom { identity: _ } } => shell
-    TypeNode { connective: Disj } => shell
-    TypeNode { connective: Arrow } => shell
-    TypeNode { connective: Instantiation } => shell
-    ComputationNode { behavior: _ } => shell
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } => shell
+    v2.std.node.TypeNode { connective: v2.std.node.Disj } => shell
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } => shell
+    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => shell
+    v2.std.node.ComputationNode { behavior: _ } => shell
   }
 }
 fn translate_apply_use_site_ownership_to_value_expression(
-  expr: TargetValueExpression,
-  source_carrier: Node,
-  target: TargetModel,
-  use_site: TargetOwnershipUseSite
-) -> Outcome<TargetValueExpression> {
-  match wrap_decision_gate(
+  expr: v2.std.compilers.target_model.TargetValueExpression,
+  source_carrier: v2.std.node.Node,
+  target: v2.std.compilers.target_model.TargetModel,
+  use_site: v2.std.compilers.target_model.TargetOwnershipUseSite
+) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetValueExpression> {
+  match v2.compiler.wrap_decision.wrap_decision_gate(
     target: target,
     source_carrier: source_carrier,
     use_site: use_site
   ) {
-    Accepted { value: gate, diagnostics: _ } =>
+    v2.std.diagnostic.Accepted { value: gate, diagnostics: _ } =>
       translate_apply_wrap_gate_to_value_expression(
         expr: expr,
         gate: gate,
         target: target
       )
-    Rejected { diagnostics: r } => Rejected { diagnostics: r }
+    v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
   }
 }
 
 fn translate_atom_realization_value_from_source_at_use_site(
-  source: Node,
-  coerced: Node,
-  target: TargetModel,
-  use_site: TargetOwnershipUseSite
-) -> Outcome<Optional<Node>> {
+  source: v2.std.node.Node,
+  coerced: v2.std.node.Node,
+  target: v2.std.compilers.target_model.TargetModel,
+  use_site: v2.std.compilers.target_model.TargetOwnershipUseSite
+) -> v2.std.diagnostic.Outcome<std.optional.Optional<v2.std.node.Node>> {
   match translate_target_atom_realization_for_carrier(
     target: target,
     source_carrier: coerced
   ) {
-    Accepted { value: row, diagnostics: d } =>
-      match source_atom_value_for_realization_row(source: source, row: row) {
-        Absent =>
-          Accepted {
-            value: optional_absent(),
+    v2.std.diagnostic.Accepted { value: row, diagnostics: d } =>
+      match v2.std.compilers.target_model.source_atom_value_for_realization_row(source: source, row: row) {
+        std.optional.Absent =>
+          v2.std.diagnostic.Accepted {
+            value: std.optional.optional_absent(),
             diagnostics: d
           }
-        Present { value: atom_value } =>
-          bind_outcome(
-            o: target_atom_value_expression(row: row, value: atom_value),
+        std.optional.Present { value: atom_value } =>
+          v2.std.diagnostic.bind_outcome(
+            o: v2.std.compilers.target_model.target_atom_value_expression(row: row, value: atom_value),
             f: fn(expr) {
-              bind_outcome(
+              v2.std.diagnostic.bind_outcome(
                 o: translate_apply_use_site_ownership_to_value_expression(
                   expr: expr,
                   source_carrier: coerced,
@@ -1950,30 +1697,30 @@ fn translate_atom_realization_value_from_source_at_use_site(
                   use_site: use_site
                 ),
                 f: fn(wrapped) {
-                  outcome_accepted(
-                    optional_present(target_value_expression_node(expr: wrapped))
+                  v2.std.diagnostic.outcome_accepted(
+                    std.optional.optional_present(v2.std.compilers.target_model.target_value_expression_node(expr: wrapped))
                   )
                 }
               )
             }
           )
       }
-    Rejected { diagnostics: r } =>
+    v2.std.diagnostic.Rejected { diagnostics: r } =>
       if translate_outcome_is_catalog_lookup_miss(diagnostics: r) {
-        outcome_accepted(optional_absent())
+        v2.std.diagnostic.outcome_accepted(std.optional.optional_absent())
       } else {
-        Rejected { diagnostics: r }
+        v2.std.diagnostic.Rejected { diagnostics: r }
       }
   }
 }
 
 fn translate_coerced_with_atom_realization_at_use_site(
-  source: Node,
-  coerced: Node,
-  target: TargetModel,
-  use_site: TargetOwnershipUseSite,
-  pending: Diagnostics
-) -> Outcome<Node> {
+  source: v2.std.node.Node,
+  coerced: v2.std.node.Node,
+  target: v2.std.compilers.target_model.TargetModel,
+  use_site: v2.std.compilers.target_model.TargetOwnershipUseSite,
+  pending: v2.std.diagnostic.Diagnostics
+) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
   let ownership_source_carrier = translate_use_site_ownership_source_carrier(
     source: source,
     coerced: coerced
@@ -1984,231 +1731,231 @@ fn translate_coerced_with_atom_realization_at_use_site(
     target: target,
     use_site: use_site
   ) {
-    Accepted { value: shell, diagnostics: sd } =>
+    v2.std.diagnostic.Accepted { value: shell, diagnostics: sd } =>
       match translate_atom_realization_value_from_source_at_use_site(
         source: source,
         coerced: coerced,
         target: target,
         use_site: use_site
       ) {
-        Accepted { value: value_projection, diagnostics: vd } =>
-          Accepted {
+        v2.std.diagnostic.Accepted { value: value_projection, diagnostics: vd } =>
+          v2.std.diagnostic.Accepted {
             value: match value_projection {
-              Absent => shell
-              Present { value: value_node } =>
+              std.optional.Absent => shell
+              std.optional.Present { value: value_node } =>
                 translate_shell_attach_value_expression(
                   shell: shell,
                   value: value_node
                 )
             },
-            diagnostics: diagnostics_merge(
-              outer: diagnostics_merge(outer: pending, inner: sd),
+            diagnostics: v2.std.diagnostic.diagnostics_merge(
+              outer: v2.std.diagnostic.diagnostics_merge(outer: pending, inner: sd),
               inner: vd
             )
           }
-        Rejected { diagnostics: r } =>
-          Rejected {
-            diagnostics: rejected_with_pending(
-              pending: diagnostics_merge(outer: pending, inner: sd),
+        v2.std.diagnostic.Rejected { diagnostics: r } =>
+          v2.std.diagnostic.Rejected {
+            diagnostics: v2.std.diagnostic.rejected_with_pending(
+              pending: v2.std.diagnostic.diagnostics_merge(outer: pending, inner: sd),
               rejected: r
             )
           }
       }
-    Rejected { diagnostics: r } =>
-      Rejected {
-        diagnostics: rejected_with_pending(pending: pending, rejected: r)
+    v2.std.diagnostic.Rejected { diagnostics: r } =>
+      v2.std.diagnostic.Rejected {
+        diagnostics: v2.std.diagnostic.rejected_with_pending(pending: pending, rejected: r)
       }
   }
 }
 
 fn translate_coerced_with_atom_realization(
-  source: Node,
-  coerced: Node,
-  target: TargetModel,
-  pending: Diagnostics
-) -> Outcome<Node> {
+  source: v2.std.node.Node,
+  coerced: v2.std.node.Node,
+  target: v2.std.compilers.target_model.TargetModel,
+  pending: v2.std.diagnostic.Diagnostics
+) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
   translate_coerced_with_atom_realization_at_use_site(
     source: source,
     coerced: coerced,
     target: target,
-    use_site: OwnershipAtBindingProjection,
+    use_site: v2.std.compilers.target_model.OwnershipAtBindingProjection,
     pending: pending
   )
 }
 
-fn translate_type_fold_init(node: Node) -> Outcome<Node> {
-  Accepted {
-    value: node_rebuild(n: node, children: []),
-    diagnostics: None
+fn translate_type_fold_init(node: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  v2.std.diagnostic.Accepted {
+    value: v2.std.node.node_rebuild(n: node, children: []),
+    diagnostics: v2.std.diagnostic.None
   }
 }
 
 type TranslateFoldAcc = {
-  source: Node,
-  rebuilt: Node
+  source: v2.std.node.Node,
+  rebuilt: v2.std.node.Node
 }
 
-fn translate_type_fold_init_acc(node: Node) -> Outcome<TranslateFoldAcc> {
+fn translate_type_fold_init_acc(node: v2.std.node.Node) -> v2.std.diagnostic.Outcome<TranslateFoldAcc> {
   match translate_type_fold_init(node: node) {
-    Accepted { value: rebuilt, diagnostics: d } =>
-      Accepted {
+    v2.std.diagnostic.Accepted { value: rebuilt, diagnostics: d } =>
+      v2.std.diagnostic.Accepted {
         value: TranslateFoldAcc { source: node, rebuilt: rebuilt },
         diagnostics: d
       }
-    Rejected { diagnostics: r } =>
-      Rejected { diagnostics: r }
+    v2.std.diagnostic.Rejected { diagnostics: r } =>
+      v2.std.diagnostic.Rejected { diagnostics: r }
   }
 }
 
 fn translate_projection_absent_fold_init_acc(
-  node: Node,
-  node_facts: PartialFunction<Node, InferredFacts>,
-  target: TargetModel
-) -> Outcome<TranslateFoldAcc> {
+  node: v2.std.node.Node,
+  node_facts: std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts>,
+  target: v2.std.compilers.target_model.TargetModel
+) -> v2.std.diagnostic.Outcome<TranslateFoldAcc> {
   match translate_projection_absent_fold_init(node: node, node_facts: node_facts, target: target) {
-    Accepted { value: rebuilt, diagnostics: d } =>
-      Accepted {
+    v2.std.diagnostic.Accepted { value: rebuilt, diagnostics: d } =>
+      v2.std.diagnostic.Accepted {
         value: TranslateFoldAcc { source: node, rebuilt: rebuilt },
         diagnostics: d
       }
-    Rejected { diagnostics: r } =>
-      Rejected { diagnostics: r }
+    v2.std.diagnostic.Rejected { diagnostics: r } =>
+      v2.std.diagnostic.Rejected { diagnostics: r }
   }
 }
 
-fn translate_fold_acc_rebuilt(o: Outcome<TranslateFoldAcc>) -> Outcome<Node> {
+fn translate_fold_acc_rebuilt(o: v2.std.diagnostic.Outcome<TranslateFoldAcc>) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
   match o {
-    Accepted { value: acc, diagnostics: d } =>
-      Accepted { value: acc.rebuilt, diagnostics: d }
-    Rejected { diagnostics: r } =>
-      Rejected { diagnostics: r }
+    v2.std.diagnostic.Accepted { value: acc, diagnostics: d } =>
+      v2.std.diagnostic.Accepted { value: acc.rebuilt, diagnostics: d }
+    v2.std.diagnostic.Rejected { diagnostics: r } =>
+      v2.std.diagnostic.Rejected { diagnostics: r }
   }
 }
-fn translate_computation_fold_init(node: Node) -> Outcome<Node> {
+fn translate_computation_fold_init(node: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
 
   translate_type_fold_init(node: node)
 }
 fn translate_projection_absent_coerce_from_grounding_or_evidence(
-  node: Node,
-  node_facts: PartialFunction<Node, InferredFacts>,
-  target: TargetModel
-) -> Outcome<Node> {
+  node: v2.std.node.Node,
+  node_facts: std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts>,
+  target: v2.std.compilers.target_model.TargetModel
+) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
   match coerce_grounded_node(source: node, node_facts: node_facts, target: target) {
-    Accepted { value: coerced, diagnostics: d } =>
+    v2.std.diagnostic.Accepted { value: coerced, diagnostics: d } =>
       translate_coerced_with_atom_realization(
         source: node,
         coerced: coerced.target,
         target: target,
         pending: d
       )
-    Rejected { diagnostics: r } =>
-      match canonical_grounding_at_facts(facts: node_facts, node: node) {
-        Accepted { value: grounding } =>
-          if algebra_ref_is_grounded(algebra: grounding.witness.structural.evidence) {
+    v2.std.diagnostic.Rejected { diagnostics: r } =>
+      match v2.compiler.infer.canonical_grounding_at_facts(facts: node_facts, node: node) {
+        v2.std.diagnostic.Accepted { value: grounding } =>
+          if v2.compiler.infer.algebra_ref_is_grounded(algebra: grounding.witness.structural.evidence) {
             translate_coerced_with_atom_realization(
               source: node,
               coerced: grounding.witness.structural.evidence,
               target: target,
-              pending: None
+              pending: v2.std.diagnostic.None
             )
           } else {
 
             translate_type_fold_init(node: node)
           }
-        Rejected { diagnostics: r } =>
-          Rejected { diagnostics: r }
+        v2.std.diagnostic.Rejected { diagnostics: r } =>
+          v2.std.diagnostic.Rejected { diagnostics: r }
       }
   }
 }
 fn translate_projection_absent_fold_init(
-  node: Node,
-  node_facts: PartialFunction<Node, InferredFacts>,
-  target: TargetModel
-) -> Outcome<Node> {
+  node: v2.std.node.Node,
+  node_facts: std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts>,
+  target: v2.std.compilers.target_model.TargetModel
+) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
   match node.kind {
-    TypeNode { connective: Arrow } =>
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } =>
 
-      if target_value_expr_arrow_has_value_expression_body(arrow: node) {
+      if v2.std.compilers.target_model.target_value_expr_arrow_has_value_expression_body(arrow: node) {
         translate_projection_absent_bodied_arrow_fold_init(node_facts: node_facts, node: node)
       } else {
         match coerce_grounded_node(source: node, node_facts: node_facts, target: target) {
-          Accepted { value: coerced, diagnostics: d } =>
+          v2.std.diagnostic.Accepted { value: coerced, diagnostics: d } =>
             translate_coerced_with_atom_realization(
               source: node,
               coerced: coerced.target,
               target: target,
               pending: d
             )
-          Rejected { diagnostics: r } => Rejected { diagnostics: r }
+          v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
         }
       }
-    TypeNode { connective: Atom { identity: _ } } =>
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } =>
       translate_projection_absent_coerce_from_grounding_or_evidence(
         node: node,
         node_facts: node_facts,
         target: target
       )
-    TypeNode { connective: _ } =>
+    v2.std.node.TypeNode { connective: _ } =>
       match coerce_grounded_node(source: node, node_facts: node_facts, target: target) {
-        Accepted { value: coerced, diagnostics: d } =>
+        v2.std.diagnostic.Accepted { value: coerced, diagnostics: d } =>
           translate_coerced_with_atom_realization(
             source: node,
             coerced: coerced.target,
             target: target,
             pending: d
           )
-        Rejected { diagnostics: r } => Rejected { diagnostics: r }
+        v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
       }
-    ComputationNode { behavior: _ } => translate_computation_fold_init(node: node)
+    v2.std.node.ComputationNode { behavior: _ } => translate_computation_fold_init(node: node)
   }
 }
 
-fn translate_grammar_relation_row_match(target: TargetModel, emitted: Node) -> Outcome<Node> {
-  bind_outcome(
-    o: target_bundle_child(target: target, edge_name: ^target_model_edge_translation_rules),
-    f: fn(rules) { grammar_relation_row_for_emitted(rules: rules, emitted: emitted) }
+fn translate_grammar_relation_row_match(target: v2.std.compilers.target_model.TargetModel, emitted: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.compiler.target_serialize.target_bundle_child(target: target, edge_name: ^target_model_edge_translation_rules),
+    f: fn(rules) { v2.compiler.target_serialize.grammar_relation_row_for_emitted(rules: rules, emitted: emitted) }
   )
 }
-fn translate_module_not_a_type_expression_diagnostic(node: Node) -> Diagnostic {
-  Diagnostic {
+fn translate_module_not_a_type_expression_diagnostic(node: v2.std.node.Node) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^translate_module_not_a_type_expression,
-    at: node_locus(node: node),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.node_locus(node: node),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
-fn translate_first_module_body_optional(node: Node) -> Optional<Node> {
-  if namespace_graft_node_is_module_body(node: node) {
-    optional_present(value: node)
+fn translate_first_module_body_optional(node: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
+  if v2.extdeps.languages.dag.namespace_graft_node_is_module_body(node: node) {
+    std.optional.optional_present(value: node)
   } else {
-    fold(node.children, init: optional_absent(), f: fn(acc, e) {
+    fold(node.children, init: std.optional.optional_absent(), f: fn(acc, e) {
       match acc {
-        Present { value: _ } => acc
-        Absent => translate_first_module_body_optional(node: e.target)
+        std.optional.Present { value: _ } => acc
+        std.optional.Absent => translate_first_module_body_optional(node: e.target)
       }
     })
   }
 }
 fn translate_type_expression_tree(
-  node: Node,
-  node_facts: PartialFunction<Node, InferredFacts>,
-  target: TargetModel,
-  projection: TargetTypeExpressionProjection
-) -> Outcome<Node> {
-  bind_outcome(
+  node: v2.std.node.Node,
+  node_facts: std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts>,
+  target: v2.std.compilers.target_model.TargetModel,
+  projection: v2.std.compilers.target_model.TargetTypeExpressionProjection
+) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  v2.std.diagnostic.bind_outcome(
     o: translate_grounding_derived_gate_at_producer(node_facts: node_facts, node: node),
     f: fn(_) {
-      if target_value_expr_arrow_has_value_expression_body(arrow: node) {
+      if v2.std.compilers.target_model.target_value_expr_arrow_has_value_expression_body(arrow: node) {
         translate_bodied_arrow_shortcut_after_subtree_gate(node_facts: node_facts, arrow: node)
       } else {
       match translate_first_module_body_optional(node: node) {
-        Present { value: body } =>
-          outcome_rejected(translate_module_not_a_type_expression_diagnostic(node: body))
-        Absent =>
-        bind_outcome(
+        std.optional.Present { value: body } =>
+          v2.std.diagnostic.outcome_rejected(translate_module_not_a_type_expression_diagnostic(node: body))
+        std.optional.Absent =>
+        v2.std.diagnostic.bind_outcome(
           o: translate_fold_acc_rebuilt(
-            o: fold_node(
+            o: v2.std.node.fold_node(
               n: node,
-              algebra: NodeFold {
+              algebra: v2.std.node.NodeFold {
                 init: fn(n0) { translate_type_fold_init_acc(node: n0) },
                 step: fn(acc, e, child) {
                   translate_fold_step(acc: acc, edge: e, child: child, node_facts: node_facts)
@@ -2219,8 +1966,8 @@ fn translate_type_expression_tree(
           f: fn(n) {
 
             match translate_grammar_relation_row_match(target: target, emitted: n) {
-              Accepted { value: _, diagnostics: _ } => outcome_accepted(n)
-              Rejected { diagnostics: _ } =>
+              v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => v2.std.diagnostic.outcome_accepted(n)
+              v2.std.diagnostic.Rejected { diagnostics: _ } =>
                 translate_type_expression_project(node: n, target: target, projection: projection)
             }
           }
@@ -2231,32 +1978,32 @@ fn translate_type_expression_tree(
   )
 }
 fn translate_node_with_projection(
-  node: Node,
-  node_facts: PartialFunction<Node, InferredFacts>,
-  target: TargetModel
-) -> Outcome<Node> {
-  bind_outcome(
-    o: type_expression_projection_from_target(target: target),
+  node: v2.std.node.Node,
+  node_facts: std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts>,
+  target: v2.std.compilers.target_model.TargetModel
+) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.std.compilers.target_model.type_expression_projection_from_target(target: target),
     f: fn(projection) {
       match node.kind {
-        TypeNode { connective: _ } =>
+        v2.std.node.TypeNode { connective: _ } =>
           translate_type_expression_tree(
             node: node,
             node_facts: node_facts,
             target: target,
             projection: projection
           )
-        ComputationNode { behavior: _ } =>
-          bind_outcome(
+        v2.std.node.ComputationNode { behavior: _ } =>
+          v2.std.diagnostic.bind_outcome(
             o: translate_node_computation(node: node, node_facts: node_facts, target: target),
             f: fn(translated) {
-              bind_outcome(
+              v2.std.diagnostic.bind_outcome(
                 o: translate_type_expression_subtree(
                   node: translated,
                   target: target,
                   projection: projection
                 ),
-                f: fn(projected) { Accepted { value: projected, diagnostics: None } }
+                f: fn(projected) { v2.std.diagnostic.Accepted { value: projected, diagnostics: v2.std.diagnostic.None } }
               )
             }
           )
@@ -2265,42 +2012,42 @@ fn translate_node_with_projection(
   )
 }
 fn translate_type_expression_subtree(
-  node: Node,
-  target: TargetModel,
-  projection: TargetTypeExpressionProjection
-) -> Outcome<Node> {
+  node: v2.std.node.Node,
+  target: v2.std.compilers.target_model.TargetModel,
+  projection: v2.std.compilers.target_model.TargetTypeExpressionProjection
+) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
   match node.kind {
-    TypeNode { connective: _ } =>
+    v2.std.node.TypeNode { connective: _ } =>
       translate_type_expression_project(node: node, target: target, projection: projection)
-    ComputationNode { behavior: b } =>
-      bind_outcome(
+    v2.std.node.ComputationNode { behavior: b } =>
+      v2.std.diagnostic.bind_outcome(
         o: translate_type_expression_children_in_node(node: node, target: target, projection: projection),
         f: fn(children) {
-          Accepted {
-            value: node_rebuild(n: node, children: children),
-            diagnostics: None
+          v2.std.diagnostic.Accepted {
+            value: v2.std.node.node_rebuild(n: node, children: children),
+            diagnostics: v2.std.diagnostic.None
           }
         }
       )
   }
 }
 fn translate_type_expression_children_in_node(
-  node: Node,
-  target: TargetModel,
-  projection: TargetTypeExpressionProjection
-) -> Outcome<List<Edge>> {
+  node: v2.std.node.Node,
+  target: v2.std.compilers.target_model.TargetModel,
+  projection: v2.std.compilers.target_model.TargetTypeExpressionProjection
+) -> v2.std.diagnostic.Outcome<std.types.List<v2.std.node.Edge>> {
   fold(
     node.children,
-    init: Accepted { value: Empty, diagnostics: None },
+    init: v2.std.diagnostic.Accepted { value: std.algebra.Empty, diagnostics: v2.std.diagnostic.None },
     f: fn(acc, e) {
-      bind_outcome(
+      v2.std.diagnostic.bind_outcome(
         o: acc,
         f: fn(edges) {
-          bind_outcome(
+          v2.std.diagnostic.bind_outcome(
             o: translate_type_expression_subtree(node: e.target, target: target, projection: projection),
             f: fn(projected) {
-              outcome_accepted(
-                list_snoc_item(xs: edges, item: Edge { label: e.label, target: projected, declaration: e.declaration })
+              v2.std.diagnostic.outcome_accepted(
+                std.algebra.list_snoc_item(xs: edges, item: v2.std.node.Edge { label: e.label, target: projected, declaration: e.declaration })
               )
             }
           )
@@ -2310,17 +2057,17 @@ fn translate_type_expression_children_in_node(
   )
 }
 fn translate_node_computation(
-  node: Node,
-  node_facts: PartialFunction<Node, InferredFacts>,
-  target: TargetModel
-) -> Outcome<Node> {
-  bind_outcome(
+  node: v2.std.node.Node,
+  node_facts: std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts>,
+  target: v2.std.compilers.target_model.TargetModel
+) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  v2.std.diagnostic.bind_outcome(
     o: translate_grounding_derived_gate_at_producer(node_facts: node_facts, node: node),
     f: fn(_) {
       translate_fold_acc_rebuilt(
-        o: fold_node(
+        o: v2.std.node.fold_node(
           n: node,
-          algebra: NodeFold {
+          algebra: v2.std.node.NodeFold {
             init: fn(n0) { translate_type_fold_init_acc(node: n0) },
             step: fn(acc, e, child) {
               translate_fold_step(acc: acc, edge: e, child: child, node_facts: node_facts)
@@ -2332,14 +2079,14 @@ fn translate_node_computation(
   )
 }
 fn translate_node_projection_absent_fold(
-  node: Node,
-  node_facts: PartialFunction<Node, InferredFacts>,
-  target: TargetModel
-) -> Outcome<Node> {
+  node: v2.std.node.Node,
+  node_facts: std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts>,
+  target: v2.std.compilers.target_model.TargetModel
+) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
   translate_fold_acc_rebuilt(
-    o: fold_node(
+    o: v2.std.node.fold_node(
       n: node,
-      algebra: NodeFold {
+      algebra: v2.std.node.NodeFold {
         init: fn(n0) {
           translate_projection_absent_fold_init_acc(
             node: n0,
@@ -2354,34 +2101,34 @@ fn translate_node_projection_absent_fold(
     )
   )
 }
-fn is_dag_import_production_node(node: Node) -> Bool {
-  match parse_production_emitted_identity_optional(node: node) {
-    Present { value: id } => id == ^dag_surface_import_decl
-    Absent => false
+fn is_dag_import_production_node(node: v2.std.node.Node) -> Bool {
+  match v2.std.grammar.parse_production_emitted_identity_optional(node: node) {
+    std.optional.Present { value: id } => id == ^dag_surface_import_decl
+    std.optional.Absent => false
   }
 }
 
-fn translate_import_production_qn_node(import_node: Node) -> Outcome<Node> {
-  match parse_subtree_find_production_captured(
+fn translate_import_production_qn_node(import_node: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  match v2.extdeps.languages.dag.parse_subtree_find_production_captured(
     root: import_node,
     emitted: ^dag_surface_qualified_name
   ) {
-    ParseSubtreeAbsent =>
-      outcome_rejected(
-        translate_grammar_relation_row_not_found_diagnostic(emitted: import_node)
+    v2.extdeps.languages.dag.ParseSubtreeAbsent =>
+      v2.std.diagnostic.outcome_rejected(
+        v2.compiler.target_serialize.translate_grammar_relation_row_not_found_diagnostic(emitted: import_node)
       )
-    ParseSubtreeFound { captured: qn_capture } =>
-      bind_outcome(
-        o: parse_qualified_name_segments_from_capture(qn_capture: qn_capture, root: import_node),
+    v2.extdeps.languages.dag.ParseSubtreeFound { captured: qn_capture } =>
+      v2.std.diagnostic.bind_outcome(
+        o: v2.extdeps.languages.dag.parse_qualified_name_segments_from_capture(qn_capture: qn_capture, root: import_node),
         f: fn(segments) {
-          outcome_accepted(
-            value: fold_list_node(
+          v2.std.diagnostic.outcome_accepted(
+            value: v2.std.node.fold_list_node(
               xs: segments,
               item_node: fn(sym) {
-                Node {
-                  kind: TypeNode { connective: Atom { identity: sym } },
+                v2.std.node.Node {
+                  kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: sym } },
                   children: [],
-                  occurrence_id: OccurrenceSynthetic
+                  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
                 }
               }
             )
@@ -2391,51 +2138,52 @@ fn translate_import_production_qn_node(import_node: Node) -> Outcome<Node> {
   }
 }
 
-fn translate_import_production_block_node(import_node: Node) -> Outcome<Node> {
-  bind_outcome(
-    o: parse_import_block_idents(import_decl_node: import_node, root: import_node),
+fn translate_import_production_block_node(import_node: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.extdeps.languages.dag.parse_import_block_idents(import_decl_node: import_node, root: import_node),
     f: fn(idents) {
-      outcome_accepted(
-        value: Node {
-          kind: TypeNode { connective: Conj },
-          children: fold_list(
+      v2.std.diagnostic.outcome_accepted(
+        value: v2.std.node.Node {
+          kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+          children: std.algebra.fold_list(
             xs: idents,
-            empty: Empty,
+            empty: std.algebra.Empty,
             cons: fn(acc, sym) {
-              list_append(
+              std.algebra.list_append(
                 left: acc,
                 right: [
-                  Edge {
-                    label: Positional,
-                    target: Node {
-                      kind: TypeNode { connective: Atom { identity: sym } },
+                  v2.std.node.Edge {
+                    label: v2.std.node.Positional,
+                    target: v2.std.node.Node {
+                      kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: sym } },
                       children: [],
-                      occurrence_id: OccurrenceSynthetic
+                      occurrence_id: std.occurrence_identity.OccurrenceSynthetic
                     },
-                    declaration: NotADeclaration
+                    declaration: v2.std.node.NotADeclaration
                   }
                 ]
               )
             }
           ),
-          occurrence_id: OccurrenceSynthetic
+          occurrence_id: std.occurrence_identity.OccurrenceSynthetic
         }
       )
     }
   )
 }
 
-fn translate_import_production_to_carrier(import_node: Node) -> Outcome<Node> {
-  bind_outcome(
+fn translate_import_production_to_carrier(import_node: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  v2.std.diagnostic.bind_outcome(
     o: translate_import_production_qn_node(import_node: import_node),
     f: fn(qn_node) {
-      bind_outcome(
+      v2.std.diagnostic.bind_outcome(
         o: translate_import_production_block_node(import_node: import_node),
         f: fn(block_node) {
-          outcome_accepted(
-            value: emit_import_decl_emitted_node(
+          let block: v2.std.node.Node? = std.optional.Present { value: block_node }
+          v2.std.diagnostic.outcome_accepted(
+            value: v2.extdeps.languages.dag.emit_import_decl_emitted_node(
               qualified_name: qn_node,
-              import_block: Present { value: block_node }
+              import_block: block
             )
           )
         }
@@ -2445,23 +2193,23 @@ fn translate_import_production_to_carrier(import_node: Node) -> Outcome<Node> {
 }
 
 fn translate_node_projection_absent(
-  node: Node,
-  node_facts: PartialFunction<Node, InferredFacts>,
-  target: TargetModel
-) -> Outcome<Node> {
-  bind_outcome(
+  node: v2.std.node.Node,
+  node_facts: std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts>,
+  target: v2.std.compilers.target_model.TargetModel
+) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  v2.std.diagnostic.bind_outcome(
     o: translate_grounding_derived_gate_at_producer(node_facts: node_facts, node: node),
     f: fn(_) {
-      if target_value_expr_arrow_has_value_expression_body(arrow: node) {
+      if v2.std.compilers.target_model.target_value_expr_arrow_has_value_expression_body(arrow: node) {
         translate_bodied_arrow_shortcut_after_subtree_gate(node_facts: node_facts, arrow: node)
       } else if is_dag_import_production_node(node: node) {
         translate_import_shortcut_after_subtree_gate(node_facts: node_facts, import_node: node)
       } else {
-        bind_outcome(
+        v2.std.diagnostic.bind_outcome(
           o: translate_fold_acc_rebuilt(
-            o: fold_node(
+            o: v2.std.node.fold_node(
               n: node,
-              algebra: NodeFold {
+              algebra: v2.std.node.NodeFold {
                 init: fn(n0) { translate_type_fold_init_acc(node: n0) },
                 step: fn(acc, e, child) {
                   translate_fold_step(acc: acc, edge: e, child: child, node_facts: node_facts)
@@ -2472,8 +2220,8 @@ fn translate_node_projection_absent(
           f: fn(raw) {
 
             match translate_grammar_relation_row_match(target: target, emitted: raw) {
-              Accepted { value: _, diagnostics: _ } => outcome_accepted(raw)
-              Rejected { diagnostics: _ } =>
+              v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => v2.std.diagnostic.outcome_accepted(raw)
+              v2.std.diagnostic.Rejected { diagnostics: _ } =>
                 translate_node_projection_absent_fold(node: node, node_facts: node_facts, target: target)
             }
           }
@@ -2483,17 +2231,17 @@ fn translate_node_projection_absent(
   )
 }
 fn translate_node(
-  node: Node,
-  node_facts: PartialFunction<Node, InferredFacts>,
-  target: TargetModel
-) -> Outcome<Node> {
+  node: v2.std.node.Node,
+  node_facts: std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts>,
+  target: v2.std.compilers.target_model.TargetModel
+) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
   match target_bundle_child_optional_type_expr_projection(target: target) {
-    Accepted { value: ProjectionPresent, diagnostics: _ } =>
+    v2.std.diagnostic.Accepted { value: ProjectionPresent, diagnostics: _ } =>
       translate_node_with_projection(node: node, node_facts: node_facts, target: target)
-    Accepted { value: ProjectionAbsent, diagnostics: _ } =>
+    v2.std.diagnostic.Accepted { value: ProjectionAbsent, diagnostics: _ } =>
       translate_node_projection_absent(node: node, node_facts: node_facts, target: target)
-    Rejected { diagnostics: r } =>
-      Rejected { diagnostics: r }
+    v2.std.diagnostic.Rejected { diagnostics: r } =>
+      v2.std.diagnostic.Rejected { diagnostics: r }
   }
 }
 
@@ -2501,65 +2249,65 @@ type TypeExprProjectionPresence
   = ProjectionPresent
   | ProjectionAbsent
 fn target_bundle_child_optional_type_expr_projection(
-  target: TargetModel
-) -> Outcome<TypeExprProjectionPresence> {
-  match target_bundle_optional_child(
+  target: v2.std.compilers.target_model.TargetModel
+) -> v2.std.diagnostic.Outcome<TypeExprProjectionPresence> {
+  match v2.compiler.target_serialize.target_bundle_optional_child(
     target: target,
     edge_name: ^target_model_edge_type_expression_projection
   ) {
-    Accepted { value: Present { value: _ }, diagnostics: d } =>
-      Accepted { value: ProjectionPresent, diagnostics: d }
-    Accepted { value: Absent, diagnostics: d } =>
-      Accepted { value: ProjectionAbsent, diagnostics: d }
-    Rejected { diagnostics: r } =>
-      Rejected { diagnostics: r }
+    v2.std.diagnostic.Accepted { value: std.optional.Present { value: _ }, diagnostics: d } =>
+      v2.std.diagnostic.Accepted { value: ProjectionPresent, diagnostics: d }
+    v2.std.diagnostic.Accepted { value: std.optional.Absent, diagnostics: d } =>
+      v2.std.diagnostic.Accepted { value: ProjectionAbsent, diagnostics: d }
+    v2.std.diagnostic.Rejected { diagnostics: r } =>
+      v2.std.diagnostic.Rejected { diagnostics: r }
   }
 }
 fn translate_fold_step(
-  acc: Outcome<TranslateFoldAcc>,
-  edge: Edge,
-  child: Outcome<TranslateFoldAcc>,
-  node_facts: PartialFunction<Node, InferredFacts>
-) -> Outcome<TranslateFoldAcc> {
+  acc: v2.std.diagnostic.Outcome<TranslateFoldAcc>,
+  edge: v2.std.node.Edge,
+  child: v2.std.diagnostic.Outcome<TranslateFoldAcc>,
+  node_facts: std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts>
+) -> v2.std.diagnostic.Outcome<TranslateFoldAcc> {
   match acc {
-    Rejected { diagnostics: r } => Rejected { diagnostics: r }
-    Accepted { value: parent_acc, diagnostics: ad } =>
+    v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+    v2.std.diagnostic.Accepted { value: parent_acc, diagnostics: ad } =>
       match child {
-        Accepted { value: child_acc, diagnostics: cd } =>
-          bind_outcome(
+        v2.std.diagnostic.Accepted { value: child_acc, diagnostics: cd } =>
+          v2.std.diagnostic.bind_outcome(
             o: translate_derived_parent_underived_child_gate(
               node_facts: node_facts,
               parent: parent_acc.source,
               child: child_acc.source
             ),
             f: fn(_) {
-              Accepted {
+              v2.std.diagnostic.Accepted {
                 value: TranslateFoldAcc {
                   source: parent_acc.source,
-                  rebuilt: node_rebuild(
+                  rebuilt: v2.std.node.node_rebuild(
                     n: parent_acc.rebuilt,
-                    children: list_snoc_item(
+                    children: std.algebra.list_snoc_item(
                       xs: parent_acc.rebuilt.children,
-                      item: Edge { label: edge.label, target: child_acc.rebuilt, declaration: edge.declaration }
+                      item: v2.std.node.Edge { label: edge.label, target: child_acc.rebuilt, declaration: edge.declaration }
                     )
                   )
                 },
-                diagnostics: diagnostics_merge(outer: ad, inner: cd)
+                diagnostics: v2.std.diagnostic.diagnostics_merge(outer: ad, inner: cd)
               }
             }
           )
-        Rejected { diagnostics: r } =>
-          Rejected {
-            diagnostics: rejected_with_pending(pending: ad, rejected: r)
+        v2.std.diagnostic.Rejected { diagnostics: r } =>
+          v2.std.diagnostic.Rejected {
+            diagnostics: v2.std.diagnostic.rejected_with_pending(pending: ad, rejected: r)
           }
       }
   }
 }
 fn translate(
-  tree: InferredTree,
-  target: TargetModel
-) -> Outcome<TargetNodeTree> {
-  bind_outcome(
+  tree: v2.compiler.inferred_tree.InferredTree,
+  target: v2.std.compilers.target_model.TargetModel
+) -> v2.std.diagnostic.Outcome<v2.compiler.target_serialize.TargetNodeTree> {
+  v2.std.diagnostic.bind_outcome(
     o: translate_grounding_derived_gate_subtree(node_facts: tree.facts, root: tree.root),
     f: fn(_) {
       translate_node(node: tree.root, node_facts: tree.facts, target: target)
@@ -2567,9 +2315,9 @@ fn translate(
   )
 }
 
-fn translate_emitted_tree(node: Node, target: TargetModel) -> Outcome<TargetNodeTree> {
-  let node_facts = no_inferred_facts()
-  bind_outcome(
+fn translate_emitted_tree(node: v2.std.node.Node, target: v2.std.compilers.target_model.TargetModel) -> v2.std.diagnostic.Outcome<v2.compiler.target_serialize.TargetNodeTree> {
+  let node_facts = v2.compiler.inferred_tree.no_inferred_facts()
+  v2.std.diagnostic.bind_outcome(
     o: translate_grounding_derived_gate_subtree(node_facts: node_facts, root: node),
     f: fn(_) {
       translate_node(node: node, node_facts: node_facts, target: target)
@@ -2577,73 +2325,73 @@ fn translate_emitted_tree(node: Node, target: TargetModel) -> Outcome<TargetNode
   )
 }
 
-fn translate_emitted_node(tree: InferredTree, target: TargetModel) -> Outcome<Node> {
-  bind_outcome(
+fn translate_emitted_node(tree: v2.compiler.inferred_tree.InferredTree, target: v2.std.compilers.target_model.TargetModel) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  v2.std.diagnostic.bind_outcome(
     o: translate(tree: tree, target: target),
     f: fn(emitted) {
-      outcome_accepted(emitted)
+      v2.std.diagnostic.outcome_accepted(emitted)
     }
   )
 }
 
-fn translate_diagnostic_reason_variants() -> List<TranslateDiagnosticReason> {
+fn translate_diagnostic_reason_variants() -> std.types.List<v2.compiler.target_serialize.TranslateDiagnosticReason> {
   [
-    TargetBundleMalformed,
-    TargetBundleDuplicateEdge,
-    SgRcBundlePartial,
-    GrammarInverseNotRealized,
-    GrammarRelationRowNotFound,
-    ConjInvalidEdge,
-    ConjNamedChildMissing,
-    ConcreteTokenClassMissing,
-    ConcreteTokenKindInvalid,
-    SerializeRecursionLimitExhausted,
-    LexRuleLiteralNotFound,
-    BindingSpellingNotFound,
-    TypeExpressionShapeMissing,
-    TypeExprKindAuthorityInvalid,
-    TargetAtomRealizationLookupMiss,
-    TargetFunctionSignatureRealizationLookupMiss,
-    TargetTypeExprEmittedShapeMalformed,
-    ArrowBodyNotATypeExpression,
-    ModuleNotATypeExpression
+    v2.compiler.target_serialize.TargetBundleMalformed,
+    v2.compiler.target_serialize.TargetBundleDuplicateEdge,
+    v2.compiler.target_serialize.SgRcBundlePartial,
+    v2.compiler.target_serialize.GrammarInverseNotRealized,
+    v2.compiler.target_serialize.GrammarRelationRowNotFound,
+    v2.compiler.target_serialize.ConjInvalidEdge,
+    v2.compiler.target_serialize.ConjNamedChildMissing,
+    v2.compiler.target_serialize.ConcreteTokenClassMissing,
+    v2.compiler.target_serialize.ConcreteTokenKindInvalid,
+    v2.compiler.target_serialize.SerializeRecursionLimitExhausted,
+    v2.compiler.target_serialize.LexRuleLiteralNotFound,
+    v2.compiler.target_serialize.BindingSpellingNotFound,
+    v2.compiler.target_serialize.TypeExpressionShapeMissing,
+    v2.compiler.target_serialize.TypeExprKindAuthorityInvalid,
+    v2.compiler.target_serialize.TargetAtomRealizationLookupMiss,
+    v2.compiler.target_serialize.TargetFunctionSignatureRealizationLookupMiss,
+    v2.compiler.target_serialize.TargetTypeExprEmittedShapeMalformed,
+    v2.compiler.target_serialize.ArrowBodyNotATypeExpression,
+    v2.compiler.target_serialize.ModuleNotATypeExpression
   ]
 }
 
-fn translate_diagnostic_reason_symbol(reason: TranslateDiagnosticReason) -> Symbol {
+fn translate_diagnostic_reason_symbol(reason: v2.compiler.target_serialize.TranslateDiagnosticReason) -> v2.std.node.Symbol {
   match reason {
-    TargetBundleMalformed => ^translate_target_bundle_malformed
-    TargetBundleDuplicateEdge => ^translate_target_bundle_duplicate_edge
-    SgRcBundlePartial => ^translate_sg_rc_bundle_partial
-    GrammarInverseNotRealized => ^translate_grammar_inverse_not_realized
-    GrammarRelationRowNotFound => ^translate_grammar_relation_row_not_found
-    ConjInvalidEdge => ^translate_conj_invalid_edge
-    ConjNamedChildMissing => ^translate_conj_named_child_missing
-    ConcreteTokenClassMissing => ^translate_concrete_token_class_missing
-    ConcreteTokenKindInvalid => ^translate_concrete_token_kind_invalid
-    SerializeRecursionLimitExhausted => ^translate_serialize_recursion_limit_exhausted
-    LexRuleLiteralNotFound => ^translate_lex_rule_literal_not_found
-    BindingSpellingNotFound => ^translate_binding_spelling_not_found
-    TypeExpressionShapeMissing => ^translate_type_expression_shape_missing
-    TypeExprKindAuthorityInvalid => ^translate_type_expr_kind_authority_invalid
-    TargetAtomRealizationLookupMiss => ^target_atom_realization_lookup_miss
-    TargetFunctionSignatureRealizationLookupMiss => ^target_function_signature_realization_lookup_miss
-    TargetTypeExprEmittedShapeMalformed => ^target_type_expr_emitted_shape_malformed
-    ArrowBodyNotATypeExpression => ^translate_arrow_body_not_a_type_expression
-    ModuleNotATypeExpression => ^translate_module_not_a_type_expression
+    v2.compiler.target_serialize.TargetBundleMalformed => ^translate_target_bundle_malformed
+    v2.compiler.target_serialize.TargetBundleDuplicateEdge => ^translate_target_bundle_duplicate_edge
+    v2.compiler.target_serialize.SgRcBundlePartial => ^translate_sg_rc_bundle_partial
+    v2.compiler.target_serialize.GrammarInverseNotRealized => ^translate_grammar_inverse_not_realized
+    v2.compiler.target_serialize.GrammarRelationRowNotFound => ^translate_grammar_relation_row_not_found
+    v2.compiler.target_serialize.ConjInvalidEdge => ^translate_conj_invalid_edge
+    v2.compiler.target_serialize.ConjNamedChildMissing => ^translate_conj_named_child_missing
+    v2.compiler.target_serialize.ConcreteTokenClassMissing => ^translate_concrete_token_class_missing
+    v2.compiler.target_serialize.ConcreteTokenKindInvalid => ^translate_concrete_token_kind_invalid
+    v2.compiler.target_serialize.SerializeRecursionLimitExhausted => ^translate_serialize_recursion_limit_exhausted
+    v2.compiler.target_serialize.LexRuleLiteralNotFound => ^translate_lex_rule_literal_not_found
+    v2.compiler.target_serialize.BindingSpellingNotFound => ^translate_binding_spelling_not_found
+    v2.compiler.target_serialize.TypeExpressionShapeMissing => ^translate_type_expression_shape_missing
+    v2.compiler.target_serialize.TypeExprKindAuthorityInvalid => ^translate_type_expr_kind_authority_invalid
+    v2.compiler.target_serialize.TargetAtomRealizationLookupMiss => ^target_atom_realization_lookup_miss
+    v2.compiler.target_serialize.TargetFunctionSignatureRealizationLookupMiss => ^target_function_signature_realization_lookup_miss
+    v2.compiler.target_serialize.TargetTypeExprEmittedShapeMalformed => ^target_type_expr_emitted_shape_malformed
+    v2.compiler.target_serialize.ArrowBodyNotATypeExpression => ^translate_arrow_body_not_a_type_expression
+    v2.compiler.target_serialize.ModuleNotATypeExpression => ^translate_module_not_a_type_expression
   }
 }
 
 fn translate_diagnostic_reason_find_by_symbol(
-  sym: Symbol,
-  variants: List<TranslateDiagnosticReason>
-) -> Optional<TranslateDiagnosticReason> {
-  fold(variants, init: optional_absent(), f: fn(acc, variant) {
+  sym: v2.std.node.Symbol,
+  variants: std.types.List<v2.compiler.target_serialize.TranslateDiagnosticReason>
+) -> std.optional.Optional<v2.compiler.target_serialize.TranslateDiagnosticReason> {
+  fold(variants, init: std.optional.optional_absent(), f: fn(acc, variant) {
     match acc {
-      Present { value: _ } => acc
-      Absent =>
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent =>
         if sym == translate_diagnostic_reason_symbol(reason: variant) {
-          optional_present(value: variant)
+          std.optional.optional_present(value: variant)
         } else {
           acc
         }
@@ -2651,16 +2399,16 @@ fn translate_diagnostic_reason_find_by_symbol(
   })
 }
 
-fn translate_diagnostic_reason_from_symbol(sym: Symbol) -> Optional<TranslateDiagnosticReason> {
+fn translate_diagnostic_reason_from_symbol(sym: v2.std.node.Symbol) -> std.optional.Optional<v2.compiler.target_serialize.TranslateDiagnosticReason> {
   translate_diagnostic_reason_find_by_symbol(
     sym: sym,
     variants: translate_diagnostic_reason_variants()
   )
 }
 
-fn translate_diagnostic_reason_roster() -> List<Symbol> {
-  fold(translate_diagnostic_reason_variants(), init: Empty, f: fn(acc, variant) {
-    list_snoc_item(
+fn translate_diagnostic_reason_roster() -> std.types.List<v2.std.node.Symbol> {
+  fold(translate_diagnostic_reason_variants(), init: std.algebra.Empty, f: fn(acc, variant) {
+    std.algebra.list_snoc_item(
       xs: acc,
       item: translate_diagnostic_reason_symbol(reason: variant)
     )
@@ -2668,7 +2416,7 @@ fn translate_diagnostic_reason_roster() -> List<Symbol> {
 }
 
 fn translate_diagnostic_reason_head(
-  diagnostics: NonEmptyDiagnostics
-) -> Optional<TranslateDiagnosticReason> {
-  translate_diagnostic_reason_from_symbol(sym: diagnostics_fatal_reason(d: diagnostics))
+  diagnostics: v2.std.diagnostic.NonEmptyDiagnostics
+) -> std.optional.Optional<v2.compiler.target_serialize.TranslateDiagnosticReason> {
+  translate_diagnostic_reason_from_symbol(sym: v2.std.diagnostic.diagnostics_fatal_reason(d: diagnostics))
 }

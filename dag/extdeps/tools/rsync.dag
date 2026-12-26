@@ -1,31 +1,27 @@
 module extdeps.tools.rsync
 
-import std.types { String, NonEmptyStr, Bool, List }
-import std.nat { Nat }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "download.samba.org/pub/rsync/rsync.1"
   }
 }
 
-data rsyncd_conf_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data rsyncd_conf_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "download.samba.org/pub/rsync/rsyncd.conf.5"
   }
 }
 
-data rsync_daemon_default_port: Nat = 873
+data rsync_daemon_default_port: std.nat.Nat = 873
 
 type RsyncReadOnlyModule {
-  name: NonEmptyStr
-  path: NonEmptyStr
-  uid: NonEmptyStr
-  gid: NonEmptyStr
+  name: std.types.NonEmptyStr
+  path: std.types.NonEmptyStr
+  uid: std.types.NonEmptyStr
+  gid: std.types.NonEmptyStr
 }
 
 fn rsyncd_conf_text(module: RsyncReadOnlyModule) -> String {
@@ -40,7 +36,7 @@ fn rsyncd_conf_text(module: RsyncReadOnlyModule) -> String {
   ], "")
 }
 
-fn rsync_daemon_foreground_argv(address: NonEmptyStr, port: Nat, config_path: NonEmptyStr) -> List<String> {
+fn rsync_daemon_foreground_argv(address: std.types.NonEmptyStr, port: std.nat.Nat, config_path: std.types.NonEmptyStr) -> std.types.List<String> {
   [
     "rsync", "--daemon", "--no-detach",
     join(["--address=", address as String], ""),
@@ -49,11 +45,11 @@ fn rsync_daemon_foreground_argv(address: NonEmptyStr, port: Nat, config_path: No
   ]
 }
 
-fn rsync_daemon_url(host: NonEmptyStr, port: Nat, module: NonEmptyStr, path_in_module: NonEmptyStr) -> NonEmptyStr {
-  join(["rsync://", host as String, ":", to_string(port), "/", module as String, "/", path_in_module as String], "") as NonEmptyStr
+fn rsync_daemon_url(host: std.types.NonEmptyStr, port: std.nat.Nat, module: std.types.NonEmptyStr, path_in_module: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  join(["rsync://", host as String, ":", to_string(port), "/", module as String, "/", path_in_module as String], "") as std.types.NonEmptyStr
 }
 
-fn rsync_pull_file_argv(source_url: NonEmptyStr, destination: NonEmptyStr, io_timeout_seconds: Nat) -> List<String> {
+fn rsync_pull_file_argv(source_url: std.types.NonEmptyStr, destination: std.types.NonEmptyStr, io_timeout_seconds: std.nat.Nat) -> std.types.List<String> {
   [
     "rsync", "--partial",
     join(["--timeout=", to_string(io_timeout_seconds)], ""),
@@ -62,7 +58,7 @@ fn rsync_pull_file_argv(source_url: NonEmptyStr, destination: NonEmptyStr, io_ti
   ]
 }
 
-data rsync_unreachable_exit_statuses: List<String> = ["5", "10", "12", "30", "35"]
+data rsync_unreachable_exit_statuses: std.types.List<String> = ["5", "10", "12", "30", "35"]
 
 fn rsync_exit_status_is_unreachable(status: String) -> Bool {
   any(rsync_unreachable_exit_statuses, s => s == status)

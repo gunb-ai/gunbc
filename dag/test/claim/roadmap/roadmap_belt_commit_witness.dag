@@ -1,117 +1,113 @@
 module test.claim.roadmap.roadmap_belt_commit_witness
 
-import std.types { Bool, String, Int }
-import gunbc.roadmap.roadmap_belt_commit { BeltCommitDecision, CandidateCommitNeeded, CheckpointCommitNeeded, CommitNotNeeded, belt_commit_decision }
-import gunbc.roadmap.roadmap_submission { SubmissionAbsent, SubmissionDeclared, SubmissionUndecodable, WorkerSubmission, SubmissionReady, submission_digest }
-import gunbc.roadmap.roadmap_provider_events { ProviderExecutionState, ProviderNotStarted, ProviderStarting, ProviderRunning, ProviderCompleted, ProviderFailed, ProviderBudgetSpent, ProviderEventsRefused }
 
-fn ready_submission() -> WorkerSubmission {
-  WorkerSubmission { readiness: SubmissionReady, explanation: "done", limitations: "none" }
+fn ready_submission() -> gunbc.roadmap.roadmap_submission.WorkerSubmission {
+  gunbc.roadmap.roadmap_submission.WorkerSubmission { readiness: gunbc.roadmap.roadmap_submission.SubmissionReady, explanation: "done", limitations: "none" }
 }
 
 test fn a_terminal_worktree_without_a_submission_is_a_checkpoint_not_a_candidate() -> Bool {
-  match belt_commit_decision(
-    provider: ProviderCompleted { activity: "done" },
+  match gunbc.roadmap.roadmap_belt_commit.belt_commit_decision(
+    provider: (gunbc.roadmap.roadmap_provider_events.ProviderCompleted { activity: "done" }),
     run_gone_session_ended: false,
     node_id: "rn_n1",
     attempt_key: "abc",
     entries_nul: " M a.dag\0",
-    submission: SubmissionAbsent,
+    submission: gunbc.roadmap.roadmap_submission.SubmissionAbsent,
     captures: [],
   ) {
-    CheckpointCommitNeeded { message, note: _ } => message == "dispatch checkpoint: rn_n1 aabc"
-    CandidateCommitNeeded { message: _, submission: _, digest: _ } => false
-    CommitNotNeeded { reason: _ } => false
+    gunbc.roadmap.roadmap_belt_commit.CheckpointCommitNeeded { message, note: _ } => message == "dispatch checkpoint: rn_n1 aabc"
+    gunbc.roadmap.roadmap_belt_commit.CandidateCommitNeeded { message: _, submission: _, digest: _ } => false
+    gunbc.roadmap.roadmap_belt_commit.CommitNotNeeded { reason: _ } => false
   }
 }
 
 test fn a_budget_spent_worktree_without_a_submission_is_preserved_as_a_checkpoint() -> Bool {
-  match belt_commit_decision(
-    provider: ProviderBudgetSpent { activity: "stopped", detail: "" },
+  match gunbc.roadmap.roadmap_belt_commit.belt_commit_decision(
+    provider: (gunbc.roadmap.roadmap_provider_events.ProviderBudgetSpent { activity: "stopped", detail: "" }),
     run_gone_session_ended: false,
     node_id: "rn_n1",
     attempt_key: "abc",
     entries_nul: " M a.dag\0",
-    submission: SubmissionAbsent,
+    submission: gunbc.roadmap.roadmap_submission.SubmissionAbsent,
     captures: [],
   ) {
-    CheckpointCommitNeeded { message: _, note } =>
+    gunbc.roadmap.roadmap_belt_commit.CheckpointCommitNeeded { message: _, note } =>
       match note {
         _ => note != ""
       }
-    CandidateCommitNeeded { message: _, submission: _, digest: _ } => false
-    CommitNotNeeded { reason: _ } => false
+    gunbc.roadmap.roadmap_belt_commit.CandidateCommitNeeded { message: _, submission: _, digest: _ } => false
+    gunbc.roadmap.roadmap_belt_commit.CommitNotNeeded { reason: _ } => false
   }
 }
 
 test fn a_fresh_ready_submission_makes_the_commit_a_candidate() -> Bool {
-  match belt_commit_decision(
-    provider: ProviderCompleted { activity: "done" },
+  match gunbc.roadmap.roadmap_belt_commit.belt_commit_decision(
+    provider: (gunbc.roadmap.roadmap_provider_events.ProviderCompleted { activity: "done" }),
     run_gone_session_ended: false,
     node_id: "rn_n1",
     attempt_key: "abc",
     entries_nul: " M a.dag\0",
-    submission: SubmissionDeclared { submission: ready_submission(), digest: submission_digest(submission: ready_submission()) },
+    submission: (gunbc.roadmap.roadmap_submission.SubmissionDeclared { submission: ready_submission(), digest: gunbc.roadmap.roadmap_submission.submission_digest(submission: ready_submission()) }),
     captures: [],
   ) {
-    CandidateCommitNeeded { message, submission: _, digest: _ } => message == "dispatch candidate: rn_n1 aabc"
-    CheckpointCommitNeeded { message: _, note: _ } => false
-    CommitNotNeeded { reason: _ } => false
+    gunbc.roadmap.roadmap_belt_commit.CandidateCommitNeeded { message, submission: _, digest: _ } => message == "dispatch candidate: rn_n1 aabc"
+    gunbc.roadmap.roadmap_belt_commit.CheckpointCommitNeeded { message: _, note: _ } => false
+    gunbc.roadmap.roadmap_belt_commit.CommitNotNeeded { reason: _ } => false
   }
 }
 
 test fn an_undecodable_submission_is_not_a_declaration() -> Bool {
-  match belt_commit_decision(
-    provider: ProviderCompleted { activity: "done" },
+  match gunbc.roadmap.roadmap_belt_commit.belt_commit_decision(
+    provider: (gunbc.roadmap.roadmap_provider_events.ProviderCompleted { activity: "done" }),
     run_gone_session_ended: false,
     node_id: "rn_n1",
     attempt_key: "abc",
     entries_nul: " M a.dag\0",
-    submission: SubmissionUndecodable { reason: "not json" },
+    submission: (gunbc.roadmap.roadmap_submission.SubmissionUndecodable { reason: "not json" }),
     captures: [],
   ) {
-    CheckpointCommitNeeded { message: _, note } => note != ""
-    CandidateCommitNeeded { message: _, submission: _, digest: _ } => false
-    CommitNotNeeded { reason: _ } => false
+    gunbc.roadmap.roadmap_belt_commit.CheckpointCommitNeeded { message: _, note } => note != ""
+    gunbc.roadmap.roadmap_belt_commit.CandidateCommitNeeded { message: _, submission: _, digest: _ } => false
+    gunbc.roadmap.roadmap_belt_commit.CommitNotNeeded { reason: _ } => false
   }
 }
 
 test fn commit_is_not_needed_for_a_completed_clean_worktree() -> Bool {
-  match belt_commit_decision(
-    provider: ProviderCompleted { activity: "done" },
+  match gunbc.roadmap.roadmap_belt_commit.belt_commit_decision(
+    provider: (gunbc.roadmap.roadmap_provider_events.ProviderCompleted { activity: "done" }),
     run_gone_session_ended: false,
     node_id: "rn_n1",
     attempt_key: "abc",
     entries_nul: "",
-    submission: SubmissionAbsent,
+    submission: gunbc.roadmap.roadmap_submission.SubmissionAbsent,
     captures: [],
   ) {
-    CommitNotNeeded { reason: _ } => true
-    CheckpointCommitNeeded { message: _, note: _ } => false
-    CandidateCommitNeeded { message: _, submission: _, digest: _ } => false
+    gunbc.roadmap.roadmap_belt_commit.CommitNotNeeded { reason: _ } => true
+    gunbc.roadmap.roadmap_belt_commit.CheckpointCommitNeeded { message: _, note: _ } => false
+    gunbc.roadmap.roadmap_belt_commit.CandidateCommitNeeded { message: _, submission: _, digest: _ } => false
   }
 }
 
 test fn commit_is_not_needed_while_the_provider_runs() -> Bool {
-  match belt_commit_decision(
-    provider: ProviderRunning { activity: "x" },
+  match gunbc.roadmap.roadmap_belt_commit.belt_commit_decision(
+    provider: (gunbc.roadmap.roadmap_provider_events.ProviderRunning { activity: "x" }),
     run_gone_session_ended: false,
     node_id: "rn_n1",
     attempt_key: "abc",
     entries_nul: " M a.dag\0",
-    submission: SubmissionDeclared { submission: ready_submission(), digest: submission_digest(submission: ready_submission()) },
+    submission: (gunbc.roadmap.roadmap_submission.SubmissionDeclared { submission: ready_submission(), digest: gunbc.roadmap.roadmap_submission.submission_digest(submission: ready_submission()) }),
     captures: [],
   ) {
-    CommitNotNeeded { reason: _ } => true
-    CheckpointCommitNeeded { message: _, note: _ } => false
-    CandidateCommitNeeded { message: _, submission: _, digest: _ } => false
+    gunbc.roadmap.roadmap_belt_commit.CommitNotNeeded { reason: _ } => true
+    gunbc.roadmap.roadmap_belt_commit.CheckpointCommitNeeded { message: _, note: _ } => false
+    gunbc.roadmap.roadmap_belt_commit.CandidateCommitNeeded { message: _, submission: _, digest: _ } => false
   }
 }
 
 test fn a_failed_provider_with_a_dirty_worktree_and_no_submission_still_checkpoints() -> Bool {
-  match belt_commit_decision(provider: ProviderFailed { activity: "agent turn failed", detail: "step budget exhausted" }, run_gone_session_ended: false, node_id: "rn_n1", attempt_key: "abc", entries_nul: " M a.dag\0", submission: SubmissionAbsent, captures: []) {
-    CheckpointCommitNeeded { message, note: _ } => message as String == "dispatch checkpoint: rn_n1 aabc"
-    CandidateCommitNeeded { message: _, submission: _, digest: _ } => false
-    CommitNotNeeded { reason: _ } => false
+  match gunbc.roadmap.roadmap_belt_commit.belt_commit_decision(provider: (gunbc.roadmap.roadmap_provider_events.ProviderFailed { activity: "agent turn failed", detail: "step budget exhausted" }), run_gone_session_ended: false, node_id: "rn_n1", attempt_key: "abc", entries_nul: " M a.dag\0", submission: gunbc.roadmap.roadmap_submission.SubmissionAbsent, captures: []) {
+    gunbc.roadmap.roadmap_belt_commit.CheckpointCommitNeeded { message, note: _ } => message as String == "dispatch checkpoint: rn_n1 aabc"
+    gunbc.roadmap.roadmap_belt_commit.CandidateCommitNeeded { message: _, submission: _, digest: _ } => false
+    gunbc.roadmap.roadmap_belt_commit.CommitNotNeeded { reason: _ } => false
   }
 }

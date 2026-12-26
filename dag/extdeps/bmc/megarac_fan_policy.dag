@@ -1,59 +1,44 @@
 module extdeps.bmc.megarac_fan_policy
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.optional { Present, Absent }
-import std.algebra { contains }
-import std.measure { Percent, RevolutionsPerMinute, percent_count }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.bmc.endpoint { BmcProtocol, Ipmi }
-import extdeps.external_authority {
-  CitedFigureStanding,
-  ExternalAuthority,
-  ExternalModelScope,
-  ExternalSubjectRef,
-  TranscribedUncited,
-  cited_figure_read_obligation,
-}
-import extdeps.uri { Https, Uri }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.ami.com/megarac/"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.bmc.megarac_fan_policy",
       decl_name: "megarac_fan_policy_standing",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data megarac_fan_policy_standing: CitedFigureStanding = TranscribedUncited { read_obligation: "AMI MegaRAC fan/thermal control documentation for the build under test: whether a failsafe state exists, what enters and leaves it, and the duty held in it. The REST fan-mode surface is a separate cited-but-not-executed bind (MegaRacFanModeSurfaceReadsCited) and does not discharge this obligation." }
+data megarac_fan_policy_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited { read_obligation: "AMI MegaRAC fan/thermal control documentation for the build under test: whether a failsafe state exists, what enters and leaves it, and the duty held in it. The REST fan-mode surface is a separate cited-but-not-executed bind (MegaRacFanModeSurfaceReadsCited) and does not discharge this obligation." }
 
-fn megarac_fan_policy_read_obligation() -> NonEmptyStr? {
-  cited_figure_read_obligation(standing: megarac_fan_policy_standing)
+fn megarac_fan_policy_read_obligation() -> std.types.NonEmptyStr? {
+  extdeps.external_authority.cited_figure_read_obligation(standing: megarac_fan_policy_standing)
 }
 
 type MegaRacFanControlTransport
   = MegaRacSpxRest {}
 
 type MegaRacFanModeSurface
-  = MegaRacFanModeSurfaceUnbound { read_obligation: NonEmptyStr }
+  = MegaRacFanModeSurfaceUnbound { read_obligation: std.types.NonEmptyStr }
   | MegaRacFanModeSurfaceReadsCited {
     transport: MegaRacFanControlTransport,
-    write_obligation: NonEmptyStr,
-    contract_note: NonEmptyStr,
+    write_obligation: std.types.NonEmptyStr,
+    contract_note: std.types.NonEmptyStr,
   }
   | MegaRacFanModeSurfaceWritesBound {
     transport: MegaRacFanControlTransport,
-    contract_note: NonEmptyStr,
+    contract_note: std.types.NonEmptyStr,
   }
 
 data megarac_fan_mode_surface: MegaRacFanModeSurface = MegaRacFanModeSurfaceReadsCited {
@@ -80,26 +65,26 @@ fn megarac_manager_disabled_of_wire(manager_disabled: Int) -> MegaRacManagerDisa
   }
 }
 
-fn megarac_set_manager_status_body(standing: MegaRacFanManagerStanding) -> NonEmptyStr {
+fn megarac_set_manager_status_body(standing: MegaRacFanManagerStanding) -> std.types.NonEmptyStr {
   match standing {
-    CoolingManagerAutomatic => "{\"manager_disabled\":0}" as NonEmptyStr
-    CoolingManagerDisabledManual => "{\"manager_disabled\":1}" as NonEmptyStr
+    CoolingManagerAutomatic => "{\"manager_disabled\":0}" as std.types.NonEmptyStr
+    CoolingManagerDisabledManual => "{\"manager_disabled\":1}" as std.types.NonEmptyStr
   }
 }
 
 type MegaRacSdrFanPresence
-  = MegaRacSdrFanRotatingInBand { min_rpm: RevolutionsPerMinute, max_rpm: RevolutionsPerMinute }
+  = MegaRacSdrFanRotatingInBand { min_rpm: std.measure.RevolutionsPerMinute, max_rpm: std.measure.RevolutionsPerMinute }
   | MegaRacSdrFanPresenceAbsent
 
 type MegaRacFanSlotStanding
-  = MegaRacFanSlotDriven { pwm: Percent, min_rpm: RevolutionsPerMinute, max_rpm: RevolutionsPerMinute }
+  = MegaRacFanSlotDriven { pwm: std.measure.Percent, min_rpm: std.measure.RevolutionsPerMinute, max_rpm: std.measure.RevolutionsPerMinute }
   | MegaRacFanSlotPhysicallyAbsent
-  | MegaRacFanSlotJoinUnexplained { pwm: Percent, sdr: MegaRacSdrFanPresence }
+  | MegaRacFanSlotJoinUnexplained { pwm: std.measure.Percent, sdr: MegaRacSdrFanPresence }
 
-fn megarac_fan_slot_standing(pwm: Percent, sdr: MegaRacSdrFanPresence) -> MegaRacFanSlotStanding {
+fn megarac_fan_slot_standing(pwm: std.measure.Percent, sdr: MegaRacSdrFanPresence) -> MegaRacFanSlotStanding {
   match sdr {
     MegaRacSdrFanPresenceAbsent =>
-      if (percent_count(p: pwm) == 0) {
+      if (std.measure.percent_count(p: pwm) == 0) {
         MegaRacFanSlotPhysicallyAbsent
       } else {
         MegaRacFanSlotJoinUnexplained { pwm: pwm, sdr: sdr }
@@ -109,53 +94,53 @@ fn megarac_fan_slot_standing(pwm: Percent, sdr: MegaRacSdrFanPresence) -> MegaRa
   }
 }
 
-data megarac_fan_pwm_all_admitted_wires: List<Int> = [20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100]
+data megarac_fan_pwm_all_admitted_wires: std.types.List<Int> = [20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100]
 
 type MegaRacFanPwmAll
-  = MegaRacFanPwmAllAdmitted { wire: NonEmptyStr }
-  | MegaRacFanPwmAllRefused { duty: Percent }
+  = MegaRacFanPwmAllAdmitted { wire: std.types.NonEmptyStr }
+  | MegaRacFanPwmAllRefused { duty: std.measure.Percent }
 
-fn megarac_fan_pwm_all_of(duty: Percent) -> MegaRacFanPwmAll {
-  let n = percent_count(p: duty) as Int
-  if (contains(xs: megarac_fan_pwm_all_admitted_wires, item: n, eq: fn(a, b) { a == b })) {
-    MegaRacFanPwmAllAdmitted { wire: to_string(n) as NonEmptyStr }
+fn megarac_fan_pwm_all_of(duty: std.measure.Percent) -> MegaRacFanPwmAll {
+  let n = std.measure.percent_count(p: duty) as Int
+  if (std.algebra.contains(xs: megarac_fan_pwm_all_admitted_wires, item: n, eq: fn(a, b) { a == b })) {
+    MegaRacFanPwmAllAdmitted { wire: to_string(n) as std.types.NonEmptyStr }
   } else {
     MegaRacFanPwmAllRefused { duty: duty }
   }
 }
 
-fn megarac_fan_pwm_all_body(pwm: MegaRacFanPwmAll) -> NonEmptyStr? {
+fn megarac_fan_pwm_all_body(pwm: MegaRacFanPwmAll) -> std.types.NonEmptyStr? {
   match pwm {
     MegaRacFanPwmAllAdmitted { wire: w } =>
-      Present { value: concat(concat("{\"fan_pwm_all\":\"", w as String), "\"}") as NonEmptyStr }
-    MegaRacFanPwmAllRefused { duty: _ } => Absent
+      std.optional.Present { value: concat(concat("{\"fan_pwm_all\":\"", w as String), "\"}") as std.types.NonEmptyStr }
+    MegaRacFanPwmAllRefused { duty: _ } => std.optional.Absent
   }
 }
 
-fn megarac_fan_mode_surface_read_obligation(surface: MegaRacFanModeSurface) -> NonEmptyStr? {
+fn megarac_fan_mode_surface_read_obligation(surface: MegaRacFanModeSurface) -> std.types.NonEmptyStr? {
   match surface {
-    MegaRacFanModeSurfaceUnbound { read_obligation: o } => Present { value: o }
-    MegaRacFanModeSurfaceReadsCited { transport: _, write_obligation: _, contract_note: _ } => Absent
-    MegaRacFanModeSurfaceWritesBound { transport: _, contract_note: _ } => Absent
+    MegaRacFanModeSurfaceUnbound { read_obligation: o } => std.optional.Present { value: o }
+    MegaRacFanModeSurfaceReadsCited { transport: _, write_obligation: _, contract_note: _ } => std.optional.Absent
+    MegaRacFanModeSurfaceWritesBound { transport: _, contract_note: _ } => std.optional.Absent
   }
 }
 
-fn megarac_fan_mode_surface_write_obligation(surface: MegaRacFanModeSurface) -> NonEmptyStr? {
+fn megarac_fan_mode_surface_write_obligation(surface: MegaRacFanModeSurface) -> std.types.NonEmptyStr? {
   match surface {
-    MegaRacFanModeSurfaceUnbound { read_obligation: o } => Present { value: o }
-    MegaRacFanModeSurfaceReadsCited { transport: _, write_obligation: o, contract_note: _ } => Present { value: o }
-    MegaRacFanModeSurfaceWritesBound { transport: _, contract_note: _ } => Absent
+    MegaRacFanModeSurfaceUnbound { read_obligation: o } => std.optional.Present { value: o }
+    MegaRacFanModeSurfaceReadsCited { transport: _, write_obligation: o, contract_note: _ } => std.optional.Present { value: o }
+    MegaRacFanModeSurfaceWritesBound { transport: _, contract_note: _ } => std.optional.Absent
   }
 }
 
-fn megarac_fan_sdr_protocol_floor() -> BmcProtocol {
-  Ipmi
+fn megarac_fan_sdr_protocol_floor() -> extdeps.bmc.endpoint.BmcProtocol {
+  extdeps.bmc.endpoint.Ipmi
 }
 
 fn megarac_fan_mode_transport(surface: MegaRacFanModeSurface) -> MegaRacFanControlTransport? {
   match surface {
-    MegaRacFanModeSurfaceUnbound { read_obligation: _ } => Absent
-    MegaRacFanModeSurfaceReadsCited { transport: t, write_obligation: _, contract_note: _ } => Present { value: t }
-    MegaRacFanModeSurfaceWritesBound { transport: t, contract_note: _ } => Present { value: t }
+    MegaRacFanModeSurfaceUnbound { read_obligation: _ } => std.optional.Absent
+    MegaRacFanModeSurfaceReadsCited { transport: t, write_obligation: _, contract_note: _ } => std.optional.Present { value: t }
+    MegaRacFanModeSurfaceWritesBound { transport: t, contract_note: _ } => std.optional.Present { value: t }
   }
 }

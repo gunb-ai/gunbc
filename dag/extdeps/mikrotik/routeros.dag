@@ -1,32 +1,26 @@
 module extdeps.mikrotik.routeros
 
-import std.types { String, List, NonEmptyStr, Secret }
-import std.resources { Network }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.transports.rest { RestResult }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "help.mikrotik.com/docs/spaces/ROS/pages/47579162/REST+API"
   },
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.mikrotik.routeros",
       decl_name: "routeros.Rest",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data routeros_factory_admin_username: NonEmptyStr = "admin"
+data routeros_factory_admin_username: std.types.NonEmptyStr = "admin"
 
 type RouterOsWireBool
   = WireBoolTrue
@@ -52,7 +46,7 @@ type RouterOsDeviceModeWire {
   container: String
 }
 
-data routeros_long_term_channel: NonEmptyStr = "long-term"
+data routeros_long_term_channel: std.types.NonEmptyStr = "long-term"
 
 type RouterOsPackageUpdateWire {
   channel: String
@@ -80,7 +74,7 @@ type RouterOsEthernetWire {
   running: String
 }
 
-data routeros_docker_hub_registry_url: NonEmptyStr = "https://registry-1.docker.io"
+data routeros_docker_hub_registry_url: std.types.NonEmptyStr = "https://registry-1.docker.io"
 
 type RouterOsCreatedWire {
   id: String? from ".id"
@@ -204,7 +198,7 @@ service routeros.Rest {
   }
 
   operation GetIdentity {
-    requires Network
+    requires std.resources.Network
     input { base: String, username: String, password: Secret }
     output { name: String from "name" }
     readonly
@@ -223,7 +217,7 @@ service routeros.Rest {
   }
 
   operation GetResource {
-    requires Network
+    requires std.resources.Network
     input { base: String, username: String, password: Secret }
     output {
       board_name: String from "board-name",
@@ -247,9 +241,9 @@ service routeros.Rest {
   }
 
   operation ListPackages {
-    requires Network
+    requires std.resources.Network
     input { base: String, username: String, password: Secret }
-    output { packages: List<RouterOsPackageWire> }
+    output { packages: std.types.List<RouterOsPackageWire> }
     readonly
     transport rest {
       method: GET,
@@ -257,7 +251,7 @@ service routeros.Rest {
       auth_basic: { username: username, password: password }
     }
     response {
-      200 => List<RouterOsPackageWire>
+      200 => std.types.List<RouterOsPackageWire>
       401 => String
       403 => String
       404 => String
@@ -266,7 +260,7 @@ service routeros.Rest {
   }
 
   operation GetDeviceMode {
-    requires Network
+    requires std.resources.Network
     input { base: String, username: String, password: Secret }
     output { mode: String from "mode", container: String from "container" }
     readonly
@@ -285,7 +279,7 @@ service routeros.Rest {
   }
 
   operation GetPackageUpdate {
-    requires Network
+    requires std.resources.Network
     input { base: String, username: String, password: Secret }
     output {
       channel: String from "channel",
@@ -309,9 +303,9 @@ service routeros.Rest {
   }
 
   operation SetPackageUpdateChannel {
-    requires Network
+    requires std.resources.Network
     input { base: String, username: String, password: Secret, channel: String }
-    output { echoed: List<String> }
+    output { echoed: std.types.List<String> }
     idempotent
     transport rest {
       method: POST,
@@ -320,7 +314,7 @@ service routeros.Rest {
       auth_basic: { username: username, password: password }
     }
     response {
-      200 => List<String>
+      200 => std.types.List<String>
       400 => String
       401 => String
       403 => String
@@ -330,9 +324,9 @@ service routeros.Rest {
   }
 
   operation CheckForUpdates {
-    requires Network
+    requires std.resources.Network
     input { base: String, username: String, password: Secret }
-    output { progress: List<RouterOsUpdateProgressWire> }
+    output { progress: std.types.List<RouterOsUpdateProgressWire> }
     idempotent
     transport rest {
       method: POST,
@@ -341,7 +335,7 @@ service routeros.Rest {
       auth_basic: { username: username, password: password }
     }
     response {
-      200 => List<RouterOsUpdateProgressWire>
+      200 => std.types.List<RouterOsUpdateProgressWire>
       400 => String
       401 => String
       403 => String
@@ -351,9 +345,9 @@ service routeros.Rest {
   }
 
   operation InstallPackageUpdate {
-    requires Network
+    requires std.resources.Network
     input { base: String, username: String, password: Secret }
-    output { progress: List<RouterOsUpdateProgressWire> }
+    output { progress: std.types.List<RouterOsUpdateProgressWire> }
     transport rest {
       method: POST,
       path: "/rest/system/package/update/install",
@@ -361,7 +355,7 @@ service routeros.Rest {
       auth_basic: { username: username, password: password }
     }
     response {
-      200 => List<RouterOsUpdateProgressWire>
+      200 => std.types.List<RouterOsUpdateProgressWire>
       400 => String
       401 => String
       403 => String
@@ -371,7 +365,7 @@ service routeros.Rest {
   }
 
   operation GetRouterboard {
-    requires Network
+    requires std.resources.Network
     input { base: String, username: String, password: Secret }
     output {
       current_firmware: String from "current-firmware",
@@ -393,9 +387,9 @@ service routeros.Rest {
   }
 
   operation UpgradeRouterboardFirmware {
-    requires Network
+    requires std.resources.Network
     input { base: String, username: String, password: Secret }
-    output { echoed: List<String> }
+    output { echoed: std.types.List<String> }
     idempotent
     transport rest {
       method: POST,
@@ -404,7 +398,7 @@ service routeros.Rest {
       auth_basic: { username: username, password: password }
     }
     response {
-      200 => List<String>
+      200 => std.types.List<String>
       400 => String
       401 => String
       403 => String
@@ -414,9 +408,9 @@ service routeros.Rest {
   }
 
   operation Reboot {
-    requires Network
+    requires std.resources.Network
     input { base: String, username: String, password: Secret }
-    output { echoed: List<String> }
+    output { echoed: std.types.List<String> }
     transport rest {
       method: POST,
       path: "/rest/system/reboot",
@@ -424,7 +418,7 @@ service routeros.Rest {
       auth_basic: { username: username, password: password }
     }
     response {
-      200 => List<String>
+      200 => std.types.List<String>
       400 => String
       401 => String
       403 => String
@@ -434,9 +428,9 @@ service routeros.Rest {
   }
 
   operation UpdateDeviceModeContainer {
-    requires Network
+    requires std.resources.Network
     input { base: String, username: String, password: Secret, container: String }
-    output { echoed: List<String> }
+    output { echoed: std.types.List<String> }
     transport rest {
       method: POST,
       path: "/rest/system/device-mode/update",
@@ -444,7 +438,7 @@ service routeros.Rest {
       auth_basic: { username: username, password: password }
     }
     response {
-      200 => List<String>
+      200 => std.types.List<String>
       400 => String
       401 => String
       403 => String
@@ -454,9 +448,9 @@ service routeros.Rest {
   }
 
   operation SetIdentity {
-    requires Network
+    requires std.resources.Network
     input { base: String, username: String, password: Secret, name: String }
-    output { echoed: List<String> }
+    output { echoed: std.types.List<String> }
     idempotent
     transport rest {
       method: POST,
@@ -465,7 +459,7 @@ service routeros.Rest {
       auth_basic: { username: username, password: password }
     }
     response {
-      200 => List<String>
+      200 => std.types.List<String>
       400 => String
       401 => String
       403 => String
@@ -475,9 +469,9 @@ service routeros.Rest {
   }
 
   operation ListEthernet {
-    requires Network
+    requires std.resources.Network
     input { base: String, username: String, password: Secret }
-    output { interfaces: List<RouterOsEthernetWire> }
+    output { interfaces: std.types.List<RouterOsEthernetWire> }
     readonly
     transport rest {
       method: GET,
@@ -485,7 +479,7 @@ service routeros.Rest {
       auth_basic: { username: username, password: password }
     }
     response {
-      200 => List<RouterOsEthernetWire>
+      200 => std.types.List<RouterOsEthernetWire>
       401 => String
       403 => String
       404 => String
@@ -494,9 +488,9 @@ service routeros.Rest {
   }
 
   operation ListBridges {
-    requires Network
+    requires std.resources.Network
     input { base: String, username: String, password: Secret }
-    output { items: List<RouterOsBridgeWire> }
+    output { items: std.types.List<RouterOsBridgeWire> }
     readonly
     transport rest {
       method: GET,
@@ -504,7 +498,7 @@ service routeros.Rest {
       auth_basic: { username: username, password: password }
     }
     response {
-      200 => List<RouterOsBridgeWire>
+      200 => std.types.List<RouterOsBridgeWire>
       401 => String
       403 => String
       404 => String
@@ -513,7 +507,7 @@ service routeros.Rest {
   }
 
   operation AddBridge {
-    requires Network
+    requires std.resources.Network
     input { base: String, username: String, password: Secret, name: String }
     output { id: String? from ".id" }
     transport rest {
@@ -533,9 +527,9 @@ service routeros.Rest {
   }
 
   operation ListAddresses {
-    requires Network
+    requires std.resources.Network
     input { base: String, username: String, password: Secret }
-    output { items: List<RouterOsAddressWire> }
+    output { items: std.types.List<RouterOsAddressWire> }
     readonly
     transport rest {
       method: GET,
@@ -543,7 +537,7 @@ service routeros.Rest {
       auth_basic: { username: username, password: password }
     }
     response {
-      200 => List<RouterOsAddressWire>
+      200 => std.types.List<RouterOsAddressWire>
       401 => String
       403 => String
       404 => String
@@ -552,7 +546,7 @@ service routeros.Rest {
   }
 
   operation AddAddress {
-    requires Network
+    requires std.resources.Network
     input { base: String, username: String, password: Secret, address: String, interface: String }
     output { id: String? from ".id" }
     transport rest {
@@ -572,9 +566,9 @@ service routeros.Rest {
   }
 
   operation ListInterfaceListMembers {
-    requires Network
+    requires std.resources.Network
     input { base: String, username: String, password: Secret }
-    output { items: List<RouterOsInterfaceListMemberWire> }
+    output { items: std.types.List<RouterOsInterfaceListMemberWire> }
     readonly
     transport rest {
       method: GET,
@@ -582,7 +576,7 @@ service routeros.Rest {
       auth_basic: { username: username, password: password }
     }
     response {
-      200 => List<RouterOsInterfaceListMemberWire>
+      200 => std.types.List<RouterOsInterfaceListMemberWire>
       401 => String
       403 => String
       404 => String
@@ -591,7 +585,7 @@ service routeros.Rest {
   }
 
   operation AddInterfaceListMember {
-    requires Network
+    requires std.resources.Network
     input { base: String, username: String, password: Secret, list: String, interface: String }
     output { id: String? from ".id" }
     transport rest {
@@ -611,9 +605,9 @@ service routeros.Rest {
   }
 
   operation ListVeth {
-    requires Network
+    requires std.resources.Network
     input { base: String, username: String, password: Secret }
-    output { items: List<RouterOsVethWire> }
+    output { items: std.types.List<RouterOsVethWire> }
     readonly
     transport rest {
       method: GET,
@@ -621,7 +615,7 @@ service routeros.Rest {
       auth_basic: { username: username, password: password }
     }
     response {
-      200 => List<RouterOsVethWire>
+      200 => std.types.List<RouterOsVethWire>
       401 => String
       403 => String
       404 => String
@@ -630,7 +624,7 @@ service routeros.Rest {
   }
 
   operation AddVeth {
-    requires Network
+    requires std.resources.Network
     input { base: String, username: String, password: Secret, name: String, address: String, gateway: String }
     output { id: String? from ".id" }
     transport rest {
@@ -650,9 +644,9 @@ service routeros.Rest {
   }
 
   operation ListBridgePorts {
-    requires Network
+    requires std.resources.Network
     input { base: String, username: String, password: Secret }
-    output { items: List<RouterOsBridgePortWire> }
+    output { items: std.types.List<RouterOsBridgePortWire> }
     readonly
     transport rest {
       method: GET,
@@ -660,7 +654,7 @@ service routeros.Rest {
       auth_basic: { username: username, password: password }
     }
     response {
-      200 => List<RouterOsBridgePortWire>
+      200 => std.types.List<RouterOsBridgePortWire>
       401 => String
       403 => String
       404 => String
@@ -669,7 +663,7 @@ service routeros.Rest {
   }
 
   operation AddBridgePort {
-    requires Network
+    requires std.resources.Network
     input { base: String, username: String, password: Secret, bridge: String, interface: String }
     output { id: String? from ".id" }
     transport rest {
@@ -689,9 +683,9 @@ service routeros.Rest {
   }
 
   operation ListContainerEnvs {
-    requires Network
+    requires std.resources.Network
     input { base: String, username: String, password: Secret }
-    output { items: List<RouterOsContainerEnvWire> }
+    output { items: std.types.List<RouterOsContainerEnvWire> }
     readonly
     transport rest {
       method: GET,
@@ -699,7 +693,7 @@ service routeros.Rest {
       auth_basic: { username: username, password: password }
     }
     response {
-      200 => List<RouterOsContainerEnvWire>
+      200 => std.types.List<RouterOsContainerEnvWire>
       401 => String
       403 => String
       404 => String
@@ -708,7 +702,7 @@ service routeros.Rest {
   }
 
   operation AddContainerEnv {
-    requires Network
+    requires std.resources.Network
     input { base: String, username: String, password: Secret, list: String, key: String, value: Secret }
     output { id: String? from ".id" }
     transport rest {
@@ -728,9 +722,9 @@ service routeros.Rest {
   }
 
   operation ListContainerMounts {
-    requires Network
+    requires std.resources.Network
     input { base: String, username: String, password: Secret }
-    output { items: List<RouterOsContainerMountWire> }
+    output { items: std.types.List<RouterOsContainerMountWire> }
     readonly
     transport rest {
       method: GET,
@@ -738,7 +732,7 @@ service routeros.Rest {
       auth_basic: { username: username, password: password }
     }
     response {
-      200 => List<RouterOsContainerMountWire>
+      200 => std.types.List<RouterOsContainerMountWire>
       401 => String
       403 => String
       404 => String
@@ -747,7 +741,7 @@ service routeros.Rest {
   }
 
   operation AddContainerMount {
-    requires Network
+    requires std.resources.Network
     input { base: String, username: String, password: Secret, list: String, src: String, dst: String }
     output { id: String? from ".id" }
     transport rest {
@@ -767,9 +761,9 @@ service routeros.Rest {
   }
 
   operation ListContainers {
-    requires Network
+    requires std.resources.Network
     input { base: String, username: String, password: Secret }
-    output { items: List<RouterOsContainerWire> }
+    output { items: std.types.List<RouterOsContainerWire> }
     readonly
     transport rest {
       method: GET,
@@ -777,7 +771,7 @@ service routeros.Rest {
       auth_basic: { username: username, password: password }
     }
     response {
-      200 => List<RouterOsContainerWire>
+      200 => std.types.List<RouterOsContainerWire>
       401 => String
       403 => String
       404 => String
@@ -786,7 +780,7 @@ service routeros.Rest {
   }
 
   operation AddContainer {
-    requires Network
+    requires std.resources.Network
     input { base: String, username: String, password: Secret, name: String, remote_image: String, interface: String, envlists: String, mountlists: String, root_dir: String, hostname: String }
     output { id: String? from ".id" }
     transport rest {
@@ -806,7 +800,7 @@ service routeros.Rest {
   }
 
   operation GetContainerConfig {
-    requires Network
+    requires std.resources.Network
     input { base: String, username: String, password: Secret }
     output { registry_url: String? from "registry-url", tmpdir: String? from "tmpdir" }
     readonly
@@ -825,9 +819,9 @@ service routeros.Rest {
   }
 
   operation SetContainerConfig {
-    requires Network
+    requires std.resources.Network
     input { base: String, username: String, password: Secret, registry_url: String, tmpdir: String }
-    output { echoed: List<String> }
+    output { echoed: std.types.List<String> }
     idempotent
     transport rest {
       method: POST,
@@ -836,7 +830,7 @@ service routeros.Rest {
       auth_basic: { username: username, password: password }
     }
     response {
-      200 => List<String>
+      200 => std.types.List<String>
       400 => String
       401 => String
       403 => String
@@ -846,9 +840,9 @@ service routeros.Rest {
   }
 
   operation StartContainer {
-    requires Network
+    requires std.resources.Network
     input { base: String, username: String, password: Secret, id: String }
-    output { echoed: List<String> }
+    output { echoed: std.types.List<String> }
     transport rest {
       method: POST,
       path: "/rest/container/start",
@@ -856,7 +850,7 @@ service routeros.Rest {
       auth_basic: { username: username, password: password }
     }
     response {
-      200 => List<String>
+      200 => std.types.List<String>
       400 => String
       401 => String
       403 => String
@@ -866,9 +860,9 @@ service routeros.Rest {
   }
 
   operation ListFirewallAddressList {
-    requires Network
+    requires std.resources.Network
     input { base: String, username: String, password: Secret }
-    output { items: List<RouterOsAddressListEntryWire> }
+    output { items: std.types.List<RouterOsAddressListEntryWire> }
     readonly
     transport rest {
       method: GET,
@@ -876,7 +870,7 @@ service routeros.Rest {
       auth_basic: { username: username, password: password }
     }
     response {
-      200 => List<RouterOsAddressListEntryWire>
+      200 => std.types.List<RouterOsAddressListEntryWire>
       401 => String
       403 => String
       404 => String
@@ -885,7 +879,7 @@ service routeros.Rest {
   }
 
   operation AddFirewallAddressListEntry {
-    requires Network
+    requires std.resources.Network
     input { base: String, username: String, password: Secret, list: String, address: String }
     output { id: String? from ".id" }
     transport rest {
@@ -905,9 +899,9 @@ service routeros.Rest {
   }
 
   operation ListFirewallFilter {
-    requires Network
+    requires std.resources.Network
     input { base: String, username: String, password: Secret }
-    output { items: List<RouterOsFilterRuleWire> }
+    output { items: std.types.List<RouterOsFilterRuleWire> }
     readonly
     transport rest {
       method: GET,
@@ -915,7 +909,7 @@ service routeros.Rest {
       auth_basic: { username: username, password: password }
     }
     response {
-      200 => List<RouterOsFilterRuleWire>
+      200 => std.types.List<RouterOsFilterRuleWire>
       401 => String
       403 => String
       404 => String
@@ -924,7 +918,7 @@ service routeros.Rest {
   }
 
   operation AddFirewallFilterRule {
-    requires Network
+    requires std.resources.Network
     input { base: String, username: String, password: Secret, chain: String, action: String, out_interface_list: String, dst_address_list: String }
     output { id: String? from ".id" }
     transport rest {
@@ -944,7 +938,7 @@ service routeros.Rest {
   }
 
   operation GetDns {
-    requires Network
+    requires std.resources.Network
     input { base: String, username: String, password: Secret }
     output { servers: String? from "servers" }
     readonly
@@ -963,9 +957,9 @@ service routeros.Rest {
   }
 
   operation SetDnsServers {
-    requires Network
+    requires std.resources.Network
     input { base: String, username: String, password: Secret, servers: String }
-    output { echoed: List<String> }
+    output { echoed: std.types.List<String> }
     idempotent
     transport rest {
       method: POST,
@@ -974,7 +968,7 @@ service routeros.Rest {
       auth_basic: { username: username, password: password }
     }
     response {
-      200 => List<String>
+      200 => std.types.List<String>
       400 => String
       401 => String
       403 => String
@@ -984,9 +978,9 @@ service routeros.Rest {
   }
 
   operation ListDhcpClients {
-    requires Network
+    requires std.resources.Network
     input { base: String, username: String, password: Secret }
-    output { items: List<RouterOsDhcpClientWire> }
+    output { items: std.types.List<RouterOsDhcpClientWire> }
     readonly
     transport rest {
       method: GET,
@@ -994,7 +988,7 @@ service routeros.Rest {
       auth_basic: { username: username, password: password }
     }
     response {
-      200 => List<RouterOsDhcpClientWire>
+      200 => std.types.List<RouterOsDhcpClientWire>
       401 => String
       403 => String
       404 => String
@@ -1003,9 +997,9 @@ service routeros.Rest {
   }
 
   operation SetDhcpClientUsePeerDns {
-    requires Network
+    requires std.resources.Network
     input { base: String, username: String, password: Secret, id: String, use_peer_dns: String }
-    output { echoed: List<String> }
+    output { echoed: std.types.List<String> }
     idempotent
     transport rest {
       method: POST,
@@ -1014,7 +1008,7 @@ service routeros.Rest {
       auth_basic: { username: username, password: password }
     }
     response {
-      200 => List<String>
+      200 => std.types.List<String>
       400 => String
       401 => String
       403 => String
@@ -1024,7 +1018,7 @@ service routeros.Rest {
   }
 
   operation GetUpnp {
-    requires Network
+    requires std.resources.Network
     input { base: String, username: String, password: Secret }
     output { enabled: String? from "enabled" }
     readonly
@@ -1043,9 +1037,9 @@ service routeros.Rest {
   }
 
   operation SetUpnpEnabled {
-    requires Network
+    requires std.resources.Network
     input { base: String, username: String, password: Secret, enabled: String }
-    output { echoed: List<String> }
+    output { echoed: std.types.List<String> }
     idempotent
     transport rest {
       method: POST,
@@ -1054,7 +1048,7 @@ service routeros.Rest {
       auth_basic: { username: username, password: password }
     }
     response {
-      200 => List<String>
+      200 => std.types.List<String>
       400 => String
       401 => String
       403 => String
@@ -1064,9 +1058,9 @@ service routeros.Rest {
   }
 
   operation ListPools {
-    requires Network
+    requires std.resources.Network
     input { base: String, username: String, password: Secret }
-    output { items: List<RouterOsPoolWire> }
+    output { items: std.types.List<RouterOsPoolWire> }
     readonly
     transport rest {
       method: GET,
@@ -1074,7 +1068,7 @@ service routeros.Rest {
       auth_basic: { username: username, password: password }
     }
     response {
-      200 => List<RouterOsPoolWire>
+      200 => std.types.List<RouterOsPoolWire>
       401 => String
       403 => String
       404 => String
@@ -1083,7 +1077,7 @@ service routeros.Rest {
   }
 
   operation AddPool {
-    requires Network
+    requires std.resources.Network
     input { base: String, username: String, password: Secret, name: String, ranges: String }
     output { id: String? from ".id" }
     transport rest {
@@ -1103,9 +1097,9 @@ service routeros.Rest {
   }
 
   operation RemovePool {
-    requires Network
+    requires std.resources.Network
     input { base: String, username: String, password: Secret, id: String }
-    output { echoed: List<String> }
+    output { echoed: std.types.List<String> }
     transport rest {
       method: POST,
       path: "/rest/ip/pool/remove",
@@ -1113,7 +1107,7 @@ service routeros.Rest {
       auth_basic: { username: username, password: password }
     }
     response {
-      200 => List<String>
+      200 => std.types.List<String>
       400 => String
       401 => String
       403 => String
@@ -1123,9 +1117,9 @@ service routeros.Rest {
   }
 
   operation ListDhcpNetworks {
-    requires Network
+    requires std.resources.Network
     input { base: String, username: String, password: Secret }
-    output { items: List<RouterOsDhcpNetworkWire> }
+    output { items: std.types.List<RouterOsDhcpNetworkWire> }
     readonly
     transport rest {
       method: GET,
@@ -1133,7 +1127,7 @@ service routeros.Rest {
       auth_basic: { username: username, password: password }
     }
     response {
-      200 => List<RouterOsDhcpNetworkWire>
+      200 => std.types.List<RouterOsDhcpNetworkWire>
       401 => String
       403 => String
       404 => String
@@ -1142,7 +1136,7 @@ service routeros.Rest {
   }
 
   operation AddDhcpNetwork {
-    requires Network
+    requires std.resources.Network
     input { base: String, username: String, password: Secret, address: String, gateway: String, dns_server: String }
     output { id: String? from ".id" }
     transport rest {
@@ -1162,9 +1156,9 @@ service routeros.Rest {
   }
 
   operation RemoveDhcpNetwork {
-    requires Network
+    requires std.resources.Network
     input { base: String, username: String, password: Secret, id: String }
-    output { echoed: List<String> }
+    output { echoed: std.types.List<String> }
     transport rest {
       method: POST,
       path: "/rest/ip/dhcp-server/network/remove",
@@ -1172,7 +1166,7 @@ service routeros.Rest {
       auth_basic: { username: username, password: password }
     }
     response {
-      200 => List<String>
+      200 => std.types.List<String>
       400 => String
       401 => String
       403 => String
@@ -1182,9 +1176,9 @@ service routeros.Rest {
   }
 
   operation ListDhcpServers {
-    requires Network
+    requires std.resources.Network
     input { base: String, username: String, password: Secret }
-    output { items: List<RouterOsDhcpServerWire> }
+    output { items: std.types.List<RouterOsDhcpServerWire> }
     readonly
     transport rest {
       method: GET,
@@ -1192,7 +1186,7 @@ service routeros.Rest {
       auth_basic: { username: username, password: password }
     }
     response {
-      200 => List<RouterOsDhcpServerWire>
+      200 => std.types.List<RouterOsDhcpServerWire>
       401 => String
       403 => String
       404 => String
@@ -1201,9 +1195,9 @@ service routeros.Rest {
   }
 
   operation SetDhcpServerPool {
-    requires Network
+    requires std.resources.Network
     input { base: String, username: String, password: Secret, id: String, address_pool: String }
-    output { echoed: List<String> }
+    output { echoed: std.types.List<String> }
     idempotent
     transport rest {
       method: POST,
@@ -1212,7 +1206,7 @@ service routeros.Rest {
       auth_basic: { username: username, password: password }
     }
     response {
-      200 => List<String>
+      200 => std.types.List<String>
       400 => String
       401 => String
       403 => String
@@ -1222,9 +1216,9 @@ service routeros.Rest {
   }
 
   operation ListDhcpLeases {
-    requires Network
+    requires std.resources.Network
     input { base: String, username: String, password: Secret }
-    output { items: List<RouterOsDhcpLeaseWire> }
+    output { items: std.types.List<RouterOsDhcpLeaseWire> }
     readonly
     transport rest {
       method: GET,
@@ -1232,7 +1226,7 @@ service routeros.Rest {
       auth_basic: { username: username, password: password }
     }
     response {
-      200 => List<RouterOsDhcpLeaseWire>
+      200 => std.types.List<RouterOsDhcpLeaseWire>
       401 => String
       403 => String
       404 => String
@@ -1241,9 +1235,9 @@ service routeros.Rest {
   }
 
   operation RemoveAddress {
-    requires Network
+    requires std.resources.Network
     input { base: String, username: String, password: Secret, id: String }
-    output { echoed: List<String> }
+    output { echoed: std.types.List<String> }
     transport rest {
       method: POST,
       path: "/rest/ip/address/remove",
@@ -1251,7 +1245,7 @@ service routeros.Rest {
       auth_basic: { username: username, password: password }
     }
     response {
-      200 => List<String>
+      200 => std.types.List<String>
       400 => String
       401 => String
       403 => String
@@ -1261,9 +1255,9 @@ service routeros.Rest {
   }
 
   operation SetContainerEnvValue {
-    requires Network
+    requires std.resources.Network
     input { base: String, username: String, password: Secret, id: String, value: Secret }
-    output { echoed: List<String> }
+    output { echoed: std.types.List<String> }
     idempotent
     transport rest {
       method: POST,
@@ -1272,7 +1266,7 @@ service routeros.Rest {
       auth_basic: { username: username, password: password }
     }
     response {
-      200 => List<String>
+      200 => std.types.List<String>
       400 => String
       401 => String
       403 => String
@@ -1282,9 +1276,9 @@ service routeros.Rest {
   }
 
   operation StopContainer {
-    requires Network
+    requires std.resources.Network
     input { base: String, username: String, password: Secret, id: String }
-    output { echoed: List<String> }
+    output { echoed: std.types.List<String> }
     transport rest {
       method: POST,
       path: "/rest/container/stop",
@@ -1292,7 +1286,7 @@ service routeros.Rest {
       auth_basic: { username: username, password: password }
     }
     response {
-      200 => List<String>
+      200 => std.types.List<String>
       400 => String
       401 => String
       403 => String

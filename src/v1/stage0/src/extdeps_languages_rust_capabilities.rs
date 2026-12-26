@@ -2,22 +2,13 @@
 // Source module: extdeps.languages.rust.capabilities
 
 use self::RustCapability::*;
-pub use crate::extdeps_external_authority::{
-    ExternalAuthority, ExternalModelScope, ExternalSubjectRef,
-};
-use crate::extdeps_uri::UriScheme::Https;
-pub use crate::extdeps_uri::{Uri, UriScheme};
-pub use crate::std_algebra::{concat_roster_signature, FreeMonoid};
-use crate::std_decl_ref::DeclField::WholeDeclaration;
-pub use crate::std_decl_ref::{DeclField, DeclarationRef};
-use crate::std_trait_derive_shape::ReprGroundingDeriveElemShape::{
-    ReprDeriveElemKernelBool, ReprDeriveElemKernelInt, ReprDeriveElemKernelString,
-    ReprDeriveElemKernelUnit, ReprDeriveElemNullaryEnumCopy, ReprDeriveElemPayloadCoproduct,
-    ReprDeriveElemSymbolWrappedOrdCarrier, ReprDeriveElemUnknown,
-};
-pub use crate::std_trait_derive_shape::{
-    ReprGroundingDeriveElemShape, TargetCapabilityShapeRow, TargetCapabilityShapeTable,
-};
+pub use crate::extdeps_external_authority::{ExternalAuthority, ExternalModelScope};
+pub use crate::extdeps_uri::UriScheme;
+use crate::extdeps_uri::UriScheme::*;
+pub use crate::std_decl_ref::DeclField;
+use crate::std_decl_ref::DeclField::*;
+pub use crate::std_trait_derive_shape::ReprGroundingDeriveElemShape;
+use crate::std_trait_derive_shape::ReprGroundingDeriveElemShape::*;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -28,8 +19,8 @@ use std::rc::Rc;
 pub fn extdeps_external_authority_anchor() -> Rc<ExternalAuthority> {
     thread_local! {
             static CACHED: Rc<ExternalAuthority> = {
-                Rc::new(ExternalAuthority {
-        uri: Rc::new(Uri {
+                Rc::new(crate::extdeps_external_authority::ExternalAuthority {
+        uri: Rc::new(crate::extdeps_uri::Uri {
         scheme: UriScheme::Https,
         locator: "doc.rust-lang.org/reference/attributes/derive.html".to_string(),
     }),
@@ -42,9 +33,9 @@ pub fn extdeps_external_authority_anchor() -> Rc<ExternalAuthority> {
 pub fn extdeps_model_scope() -> Rc<ExternalModelScope> {
     thread_local! {
             static CACHED: Rc<ExternalModelScope> = {
-                Rc::new(ExternalModelScope {
-        subject: Rc::new(ExternalSubjectRef {
-        declaration: Rc::new(DeclarationRef {
+                Rc::new(crate::extdeps_external_authority::ExternalModelScope {
+        subject: Rc::new(crate::extdeps_external_authority::ExternalSubjectRef {
+        declaration: Rc::new(crate::std_decl_ref::DeclarationRef {
         module_path: "extdeps.languages.rust.capabilities".to_string(),
         decl_name: "RustCapability".to_string(),
         field: Rc::new(DeclField::WholeDeclaration),
@@ -58,10 +49,11 @@ pub fn extdeps_model_scope() -> Rc<ExternalModelScope> {
     CACHED.with(|c: &Rc<ExternalModelScope>| c.clone())
 }
 
-pub fn rust_capability_shape_table() -> Rc<TargetCapabilityShapeTable<RustCapability>> {
-    Rc::new(TargetCapabilityShapeTable {
+pub fn rust_capability_shape_table(
+) -> Rc<crate::std_trait_derive_shape::TargetCapabilityShapeTable<RustCapability>> {
+    Rc::new(crate::std_trait_derive_shape::TargetCapabilityShapeTable {
         rows: Rc::new(vec![
-            Rc::new(TargetCapabilityShapeRow {
+            Rc::new(crate::std_trait_derive_shape::TargetCapabilityShapeRow {
                 shape: ReprGroundingDeriveElemShape::ReprDeriveElemKernelString,
                 capabilities: Rc::new(vec![
                     RustCapability::RustDebug,
@@ -76,7 +68,7 @@ pub fn rust_capability_shape_table() -> Rc<TargetCapabilityShapeTable<RustCapabi
                 ]),
                 _phantom: std::marker::PhantomData,
             }),
-            Rc::new(TargetCapabilityShapeRow {
+            Rc::new(crate::std_trait_derive_shape::TargetCapabilityShapeRow {
                 shape: ReprGroundingDeriveElemShape::ReprDeriveElemKernelInt,
                 capabilities: Rc::new(vec![
                     RustCapability::RustDebug,
@@ -98,7 +90,7 @@ pub fn rust_capability_shape_table() -> Rc<TargetCapabilityShapeTable<RustCapabi
                 ]),
                 _phantom: std::marker::PhantomData,
             }),
-            Rc::new(TargetCapabilityShapeRow {
+            Rc::new(crate::std_trait_derive_shape::TargetCapabilityShapeRow {
                 shape: ReprGroundingDeriveElemShape::ReprDeriveElemKernelBool,
                 capabilities: Rc::new(vec![
                     RustCapability::RustDebug,
@@ -114,7 +106,7 @@ pub fn rust_capability_shape_table() -> Rc<TargetCapabilityShapeTable<RustCapabi
                 ]),
                 _phantom: std::marker::PhantomData,
             }),
-            Rc::new(TargetCapabilityShapeRow {
+            Rc::new(crate::std_trait_derive_shape::TargetCapabilityShapeRow {
                 shape: ReprGroundingDeriveElemShape::ReprDeriveElemKernelUnit,
                 capabilities: Rc::new(vec![
                     RustCapability::RustDebug,
@@ -130,7 +122,7 @@ pub fn rust_capability_shape_table() -> Rc<TargetCapabilityShapeTable<RustCapabi
                 ]),
                 _phantom: std::marker::PhantomData,
             }),
-            Rc::new(TargetCapabilityShapeRow {
+            Rc::new(crate::std_trait_derive_shape::TargetCapabilityShapeRow {
                 shape: ReprGroundingDeriveElemShape::ReprDeriveElemNullaryEnumCopy,
                 capabilities: Rc::new(vec![
                     RustCapability::RustDebug,
@@ -146,7 +138,7 @@ pub fn rust_capability_shape_table() -> Rc<TargetCapabilityShapeTable<RustCapabi
                 ]),
                 _phantom: std::marker::PhantomData,
             }),
-            Rc::new(TargetCapabilityShapeRow {
+            Rc::new(crate::std_trait_derive_shape::TargetCapabilityShapeRow {
                 shape: ReprGroundingDeriveElemShape::ReprDeriveElemSymbolWrappedOrdCarrier,
                 capabilities: Rc::new(vec![
                     RustCapability::RustDebug,
@@ -161,7 +153,7 @@ pub fn rust_capability_shape_table() -> Rc<TargetCapabilityShapeTable<RustCapabi
                 ]),
                 _phantom: std::marker::PhantomData,
             }),
-            Rc::new(TargetCapabilityShapeRow {
+            Rc::new(crate::std_trait_derive_shape::TargetCapabilityShapeRow {
                 shape: ReprGroundingDeriveElemShape::ReprDeriveElemPayloadCoproduct,
                 capabilities: Rc::new(vec![
                     RustCapability::RustDebug,
@@ -174,7 +166,7 @@ pub fn rust_capability_shape_table() -> Rc<TargetCapabilityShapeTable<RustCapabi
                 ]),
                 _phantom: std::marker::PhantomData,
             }),
-            Rc::new(TargetCapabilityShapeRow {
+            Rc::new(crate::std_trait_derive_shape::TargetCapabilityShapeRow {
                 shape: ReprGroundingDeriveElemShape::ReprDeriveElemUnknown,
                 capabilities: Rc::new(vec![]),
                 _phantom: std::marker::PhantomData,
