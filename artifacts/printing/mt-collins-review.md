@@ -1,5 +1,11 @@
 # Mt Collins cassette fit review
 
+![Assembled tray](mt-collins-assembled.png)
+
+![Separated panels](mt-collins-exploded.png)
+
+These renderings use the review entry’s panel solids. Alternate colours distinguish panels. Gold marks the supports and coral marks the lock posts. The exploded view separates neighbouring panels by 19 mm.
+
 ![Top view of the tray](mt-collins-review.svg)
 
 The profile supplies a measured outline, ten round keyhole centres and two locking screw positions. The review uses interval midpoints. MH21 through MH26 belong to the OCP guide and have no tray posts.
