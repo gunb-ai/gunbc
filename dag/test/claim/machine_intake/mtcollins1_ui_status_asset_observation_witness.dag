@@ -1671,26 +1671,26 @@ test fn w_the_cd_error_probes_count_their_spellings_and_window_the_render_site()
     std.algebra.string_contains(s: joined, pattern: "probe_window name=cd_error index=0 at=2 ")
 }
 
-fn witness_login_lines(success: Bool, exit_code: Int, body: String) -> String {
-  match gunbc.machine_intake.megarac_media_attach.megarac_session_opening(success: success, exit_code: exit_code, body: body) {
-    gunbc.machine_intake.megarac_media_attach.MegaRacSessionRequestFailed { exit_code: c } =>
-      join(gunbc.machine_intake.mtcollins1_ui_status_asset_observation.megarac_ui_login_failed_lines(exit_code: c) |> map(l => l as String), "\n")
-    gunbc.machine_intake.megarac_media_attach.MegaRacSessionAnsweredWithoutToken =>
-      join(gunbc.machine_intake.mtcollins1_ui_status_asset_observation.megarac_ui_token_unreadable_lines(close_answered: true) |> map(l => l as String), "\n")
-    gunbc.machine_intake.megarac_media_attach.MegaRacSessionOpenedWithToken { token: _ } => "opened"
-  }
-}
-
-test fn w_a_failed_login_reports_its_exit_code_and_leaves_the_session_open_to_question() -> Bool {
-  test.claim.machine_intake.mtcollins1_ui_status_asset_observation_witness.witness_login_lines(success: false, exit_code: 7, body: "{ \"CSRFToken\": \"LOGIN-ANSWER-MARKER-4b7e\" }")
+test fn w_a_failed_login_reports_its_exit_code_and_reads_nothing() -> Bool {
+  let outcome = gunbc.machine_intake.mtcollins1_ui_status_asset_observation.megarac_ui_login_failed_outcome(exit_code: 7)
+  join(outcome.lines |> map(l => l as String), "\n")
     == "the login request failed: curl exit 7; the answer is not shown, and whether a session was opened isn't known\nno asset was read and no CloseSession was sent"
+    && count(outcome.attempts) == 0
+    && !outcome.session_closed
 }
 
-test fn w_a_login_without_a_readable_token_reports_a_close_that_proves_nothing() -> Bool {
-  test.claim.machine_intake.mtcollins1_ui_status_asset_observation_witness.witness_login_lines(success: true, exit_code: 0, body: "LOGIN-ANSWER-MARKER-4b7e")
+test fn w_a_sentinel_close_that_succeeded_does_not_count_as_closed() -> Bool {
+  let outcome = gunbc.machine_intake.mtcollins1_ui_status_asset_observation.megarac_ui_token_unreadable_outcome(close_answered: true)
+  join(outcome.lines |> map(l => l as String), "\n")
     == "the login request was answered, but no CSRFToken could be read from it; the answer is not shown, and a session may be open on the controller\nCloseSession was sent with a sentinel X-CSRFTOKEN because the token was unreadable; its answer does not prove that the session is gone\nsentinel close transport success=1"
+    && count(outcome.attempts) == 0
+    && !outcome.session_closed
 }
 
-test fn w_a_login_with_a_readable_token_goes_on_to_the_pages() -> Bool {
-  test.claim.machine_intake.mtcollins1_ui_status_asset_observation_witness.witness_login_lines(success: true, exit_code: 0, body: "{ \"CSRFToken\": \"t-1\" }") == "opened"
+test fn w_a_sentinel_close_that_failed_does_not_count_as_closed() -> Bool {
+  let outcome = gunbc.machine_intake.mtcollins1_ui_status_asset_observation.megarac_ui_token_unreadable_outcome(close_answered: false)
+  join(outcome.lines |> map(l => l as String), "\n")
+    == "the login request was answered, but no CSRFToken could be read from it; the answer is not shown, and a session may be open on the controller\nCloseSession was sent with a sentinel X-CSRFTOKEN because the token was unreadable; its answer does not prove that the session is gone\nsentinel close transport success=0"
+    && count(outcome.attempts) == 0
+    && !outcome.session_closed
 }

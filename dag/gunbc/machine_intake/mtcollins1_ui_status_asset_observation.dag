@@ -1504,19 +1504,27 @@ fn ui_excerpt_window_count(attempts: std.types.List<MegaRacUiAssetAttempt>, at: 
   }
 }
 
-fn megarac_ui_login_failed_lines(exit_code: Int) -> std.types.List<std.types.NonEmptyStr> {
-  [
-    gunbc.machine_intake.megarac_media_attach.megarac_session_failed_text(exit_code: exit_code),
-    "no asset was read and no CloseSession was sent" as std.types.NonEmptyStr,
-  ]
+fn megarac_ui_login_failed_outcome(exit_code: Int) -> gunbc.machine_intake.mtcollins1_ui_status_asset_observation.MegaRacUiRunOutcome {
+  gunbc.machine_intake.mtcollins1_ui_status_asset_observation.MegaRacUiRunOutcome {
+    lines: [
+      gunbc.machine_intake.megarac_media_attach.megarac_session_failed_text(exit_code: exit_code),
+      "no asset was read and no CloseSession was sent" as std.types.NonEmptyStr,
+    ],
+    attempts: [],
+    session_closed: false,
+  }
 }
 
-fn megarac_ui_token_unreadable_lines(close_answered: Bool) -> std.types.List<std.types.NonEmptyStr> {
-  [
-    gunbc.machine_intake.megarac_media_attach.megarac_session_token_unreadable_text,
-    gunbc.machine_intake.megarac_media_attach.megarac_sentinel_close_text,
-    join(["sentinel close transport success=", to_string(value: if close_answered { 1 } else { 0 })], "") as std.types.NonEmptyStr,
-  ]
+fn megarac_ui_token_unreadable_outcome(close_answered: Bool) -> gunbc.machine_intake.mtcollins1_ui_status_asset_observation.MegaRacUiRunOutcome {
+  gunbc.machine_intake.mtcollins1_ui_status_asset_observation.MegaRacUiRunOutcome {
+    lines: [
+      gunbc.machine_intake.megarac_media_attach.megarac_session_token_unreadable_text,
+      gunbc.machine_intake.megarac_media_attach.megarac_sentinel_close_text,
+      join(["sentinel close transport success=", to_string(value: if close_answered { 1 } else { 0 })], "") as std.types.NonEmptyStr,
+    ],
+    attempts: [],
+    session_closed: false,
+  }
 }
 
 fn megarac_ui_asset_observation_run(
@@ -1536,11 +1544,7 @@ fn megarac_ui_asset_observation_run(
   )
   match gunbc.machine_intake.megarac_media_attach.megarac_session_opening(success: opened.success, exit_code: opened.exit_code, body: opened.body) {
       gunbc.machine_intake.megarac_media_attach.MegaRacSessionRequestFailed { exit_code: exit_code } =>
-        gunbc.machine_intake.mtcollins1_ui_status_asset_observation.MegaRacUiRunOutcome {
-          lines: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.megarac_ui_login_failed_lines(exit_code: exit_code),
-          attempts: [],
-          session_closed: false,
-        }
+        gunbc.machine_intake.mtcollins1_ui_status_asset_observation.megarac_ui_login_failed_outcome(exit_code: exit_code)
       gunbc.machine_intake.megarac_media_attach.MegaRacSessionAnsweredWithoutToken => {
         match gunbc.auth.private_secret_file.with_private_secret_file(
           file_name: extdeps.bmc.megarac.megarac_csrf_header_file_name,
@@ -1555,16 +1559,15 @@ fn megarac_ui_asset_observation_run(
           },
         ) {
           gunbc.auth.private_secret_file.PrivateSecretFileCompleted { value: closed_ok } =>
-            gunbc.machine_intake.mtcollins1_ui_status_asset_observation.MegaRacUiRunOutcome {
-              lines: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.megarac_ui_token_unreadable_lines(close_answered: closed_ok),
-              attempts: [],
-              session_closed: false,
-            }
+            gunbc.machine_intake.mtcollins1_ui_status_asset_observation.megarac_ui_token_unreadable_outcome(close_answered: closed_ok)
           gunbc.auth.private_secret_file.PrivateSecretFileCompletedResidueRemains { value: closed_ok } =>
-            gunbc.machine_intake.mtcollins1_ui_status_asset_observation.MegaRacUiRunOutcome {
-              lines: std.algebra.list_push(gunbc.machine_intake.mtcollins1_ui_status_asset_observation.megarac_ui_token_unreadable_lines(close_answered: closed_ok), "RECEIPT: the CSRF header file could not be removed after the sentinel close; residue remains on disk" as std.types.NonEmptyStr),
-              attempts: [],
-              session_closed: false,
+            {
+              let outcome = gunbc.machine_intake.mtcollins1_ui_status_asset_observation.megarac_ui_token_unreadable_outcome(close_answered: closed_ok)
+              gunbc.machine_intake.mtcollins1_ui_status_asset_observation.MegaRacUiRunOutcome {
+                lines: std.algebra.list_push(outcome.lines, "RECEIPT: the CSRF header file could not be removed after the sentinel close; residue remains on disk" as std.types.NonEmptyStr),
+                attempts: outcome.attempts,
+                session_closed: outcome.session_closed,
+              }
             }
           gunbc.auth.private_secret_file.PrivateSecretFileNotEntered { cause: c } =>
             MegaRacUiRunOutcome {
