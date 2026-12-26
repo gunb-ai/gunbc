@@ -18099,6 +18099,19 @@ macro_rules! v1_algebra_method_arms {
                 },
             },
 
+            arm "method_call.member" { "member" } => match (&$receiver, $args.first()) {
+                (Value::Set(s), Some(Value::Str(k))) => Ok(set_membership_answer(s, k.as_ref())),
+                (Value::Set(_), Some(element)) => Err(InterpError::TypeError {
+                    msg: format!("member on a Set takes a String element, not {}", element.type_label()),
+                }),
+                (Value::Set(_), None) => Err(InterpError::TypeError {
+                    msg: "member on a Set takes an element argument".to_string(),
+                }),
+                _ => Err(InterpError::TypeError {
+                    msg: format!("member not supported on {}", $receiver.type_label()),
+                }),
+            },
+
             arm "method_call.join" { "join" } => {
                 let items = expect_list(&$receiver, "join")?;
                 let sep = $args.first().map(|v| format!("{}", v)).unwrap_or_default();
@@ -27149,7 +27162,7 @@ macro_rules! v1_builtin_arms {
             },
 
             arm "free_call.set_contains" { "set_contains" } => match $positional.as_slice() {
-                [Value::Set(s), Value::Str(k)] => Ok(Some(Value::Bool(s.contains(k.as_ref())))),
+                [Value::Set(s), Value::Str(k)] => Ok(Some(set_membership_answer(s, k.as_ref()))),
                 _ => Ok(None),
             },
 
@@ -28186,6 +28199,10 @@ fn free_monoid_ctx_syms(ctx: &InterpContext) -> Option<(Symbol, Symbol, Symbol, 
         })
     };
     Some((get("Empty"), get("Cons"), get("head"), get("tail")))
+}
+
+fn set_membership_answer(members: &OrdSet<String>, element: &str) -> Value {
+    Value::Bool(members.contains(element))
 }
 
 pub(crate) fn free_monoid_to_vec(val: &Value) -> Option<Vec<Value>> {

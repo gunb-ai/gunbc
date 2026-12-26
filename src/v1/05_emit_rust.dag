@@ -11964,6 +11964,17 @@ fn rust_call_target_declared_length(target: v1.std.core.CallTargetIdentity) -> v
   }
 }
 
+fn member_template_answers_element_membership(template: std.algebra.AlgebraFieldTemplate?) -> Bool {
+  match template {
+    Present { value: shape } =>
+      match shape.return_type {
+        std.algebra.NamedTemplate { name: answer } => answer == "Bool"
+        _ => false
+      }
+    Absent => false
+  }
+}
+
 fn rust_emit_length_on_host_string(call_target: v1.std.core.CallTargetIdentity, func: String, args: List<v1.std.core.Node>, call_semantics: v1.std.core.CallSemantics?, registry: Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer.InferScope, depth: Int, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> String? {
   if rust_call_target_is_v2_algebra_length(target: call_target) == false { none } else {
     let length_args = v1.compiler.emit.order_typed_call_args_from_semantics(args: args, func: func, call_semantics: call_semantics, scope: scope)
@@ -13013,7 +13024,7 @@ fn emit_typed_method_call(method_call_node: v1.std.core.Node, receiver: v1.std.c
       let args_str = arg_strs |> join(separator: ", ")
       concat(var_name, ".", v1.compiler.emit.emit_ident(name: method, target: v1.compiler.artifact.Rust), "(", args_str, ").await?")
     }
-    v1.std.core.AlgebraMethodSemantics { method_def: method_def, fold_accumulator_type: fold_accumulator_type, size_effect: _, cost_shape: _, algebra_template: _ } => {
+    v1.std.core.AlgebraMethodSemantics { method_def: method_def, fold_accumulator_type: fold_accumulator_type, size_effect: _, cost_shape: _, algebra_template: algebra_template } => {
 
       let method_name_raw = v1.std.core.authored_name_at(source_indices: scope.type_env.source_indices, node: method_def)
       let method_name = if method_name_raw == "length" {
@@ -13039,6 +13050,8 @@ fn emit_typed_method_call(method_call_node: v1.std.core.Node, receiver: v1.std.c
         emit_rust_with_method_call(receiver: receiver, args: args, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
       } else if method_name == "string_contains" {
         emit_rust_generic_method_call(method_name: "string_contains", receiver: receiver, args: args, result_type: result_type, runtime_bridge: true, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
+      } else if method_name == "member" && member_template_answers_element_membership(template: algebra_template) {
+        emit_rust_generic_method_call(method_name: "set_contains", receiver: receiver, args: args, result_type: result_type, runtime_bridge: true, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
       } else if method_name == "concat" {
         let recv_str = emit_typed_expr(texpr: receiver, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
         let arg_strs = args |> map(a => emit_typed_expr(texpr: v1.std.core.arg_value(n: a), registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024))
