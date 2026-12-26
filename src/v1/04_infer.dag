@@ -9613,6 +9613,12 @@ fn infer_expr_body(texpr: v1.std.core.Node, scope: InferScope, expected: v1.std.
                   span: span,
                   module_name: scope.module_name
                 )]
+              v1.compiler.infer_patterns.ConstructorsUndecided { type_name: _ } =>
+                [inference_error(
+                  message: "match expression has no arms",
+                  span: span,
+                  module_name: scope.module_name
+                )]
             }
           PatternDynamic { span: _ } =>
             [inference_error(
@@ -17876,14 +17882,17 @@ fn signed_arm_reading(p: v1.std.core.MatchPattern, view: GroundedView, carrier_t
           } else {
             let negative = leaf == ng
             let payload_name = if negative { ngp } else { nnp }
-            match v1.compiler.infer_patterns.constructor_fields(type_node: carrier_type, ctor: leaf, env: ctx.env, module_name: ctx.module_name) |> filter(f => f.name == payload_name) |> first {
-              Absent => GroundedArmUnreadable
-              Present { value: field } =>
-                let reading = match fbs |> filter(fb => v1.std.core.field_binding_name_at(n: fb, source_indices: si) == payload_name) |> first {
-                  Present { value: fb } => natural_pattern_reading(p: v1.std.core.field_binding_pattern(n: fb), natural: natural, ctx: ctx)
-                  Absent => PeanoAtLeast { k: 0, binder: none }
-                }
-                signed_payload_plan(negative: negative, r: reading, payload_type: field.type_node)
+            match v1.compiler.infer_patterns.constructor_fields(type_node: carrier_type, ctor: leaf, env: ctx.env, module_name: ctx.module_name, field_binding_count: fbs |> count) {
+              v1.compiler.infer_patterns.ConstructorFieldLookupFailed { diagnostics: _ } => GroundedArmUnreadable
+              v1.compiler.infer_patterns.ConstructorFields { fields: carrier_fields } => match carrier_fields |> filter(f => f.name == payload_name) |> first {
+                Absent => GroundedArmUnreadable
+                Present { value: field } =>
+                  let reading = match fbs |> filter(fb => v1.std.core.field_binding_name_at(n: fb, source_indices: si) == payload_name) |> first {
+                    Present { value: fb } => natural_pattern_reading(p: v1.std.core.field_binding_pattern(n: fb), natural: natural, ctx: ctx)
+                    Absent => PeanoAtLeast { k: 0, binder: none }
+                  }
+                  signed_payload_plan(negative: negative, r: reading, payload_type: field.type_node)
+              }
             }
           }
       }
@@ -17950,7 +17959,15 @@ fn ground_nested_pattern(p: v1.std.core.MatchPattern, subject_type: v1.std.core.
         match head {
           Present { value: g } => g
           Absent =>
-            let fields = v1.compiler.infer_patterns.constructor_fields(type_node: subject_type, ctor: n, env: ctx.env, module_name: ctx.module_name)
+            let field_read = v1.compiler.infer_patterns.constructor_fields(type_node: subject_type, ctor: n, env: ctx.env, module_name: ctx.module_name, field_binding_count: fbs |> count)
+            let fields = match field_read {
+              v1.compiler.infer_patterns.ConstructorFields { fields: read_fields } => read_fields
+              v1.compiler.infer_patterns.ConstructorFieldLookupFailed { diagnostics: _ } => []
+            }
+            let read_diagnostics = match field_read {
+              v1.compiler.infer_patterns.ConstructorFields { fields: _ } => []
+              v1.compiler.infer_patterns.ConstructorFieldLookupFailed { diagnostics: failed } => failed
+            }
             let grounded = fbs |> map(fb =>
               let fname = v1.std.core.field_binding_name_at(n: fb, source_indices: si)
               match fields |> filter(f => f.name == fname) |> first {
@@ -17967,10 +17984,10 @@ fn ground_nested_pattern(p: v1.std.core.MatchPattern, subject_type: v1.std.core.
               GroundedPattern {
                 pattern: v1.std.core.VariantPattern { name: n, parent_enum: pe, field_bindings: grounded |> map(g => g.node), parent_identity: pid },
                 changed: true,
-                diagnostics: grounded |> flat_map(g => g.diagnostics)
+                diagnostics: concat(read_diagnostics, grounded |> flat_map(g => g.diagnostics))
               }
             } else {
-              GroundedPattern { pattern: p, changed: false, diagnostics: grounded |> flat_map(g => g.diagnostics) }
+              GroundedPattern { pattern: p, changed: false, diagnostics: concat(read_diagnostics, grounded |> flat_map(g => g.diagnostics)) }
             }
         }
       }

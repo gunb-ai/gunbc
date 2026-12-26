@@ -2137,7 +2137,10 @@ fn substitute_type_slots_mode(n: v1.std.core.Node, slot_bindings: Map<String, v1
         v1.std.core.Node {
           ident: Absent,
           occurrence_identity: child.occurrence_identity, name: child.name, span: child.span, ident_span: child.ident_span, children: substituted_args,
-          connective: child.connective, params: child.params,
+          connective: child.connective,
+          params: if child.connective == v1.std.core.Arrow {
+            child.params |> map(param => substitute_type_slots_mode(n: param, slot_bindings: slot_bindings, decl_name: decl_name, source_indices: source_indices, bind_type_variables: bind_type_variables, resolved_slots: resolved_slots))
+          } else { child.params },
           inferred: child.inferred, return_cardinality: child.return_cardinality,
           uses: child.uses, body: child.body, transport: child.transport,
           properties: child.properties, type_annotation: child.type_annotation,
@@ -2156,7 +2159,10 @@ fn substitute_type_slots_mode(n: v1.std.core.Node, slot_bindings: Map<String, v1
     v1.std.core.Node {
       ident: Absent,
       occurrence_identity: n.occurrence_identity, name: n.name, span: n.span, ident_span: n.ident_span, children: new_children,
-      connective: n.connective, params: n.params,
+      connective: n.connective,
+      params: if n.connective == v1.std.core.Arrow {
+        n.params |> map(param => substitute_type_slots_mode(n: param, slot_bindings: slot_bindings, decl_name: decl_name, source_indices: source_indices, bind_type_variables: bind_type_variables, resolved_slots: resolved_slots))
+      } else { n.params },
       inferred: new_inferred, return_cardinality: n.return_cardinality,
       uses: n.uses, body: n.body, transport: n.transport,
       properties: n.properties, type_annotation: n.type_annotation,
