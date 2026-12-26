@@ -103,3 +103,39 @@ test fn a_text_without_module_header_is_unresolved() -> Bool {
     && std.algebra.fold_list(xs: step.facts, empty: 0, cons: fn(acc, fact) { acc + 1 }) == 0
     && std.algebra.fold_list(xs: step.observations, empty: 0, cons: fn(acc, obs) { acc + 1 }) == 0
 }
+
+test fn the_body_broken_outside_the_roots_is_unresolved_not_unreadable() -> Bool {
+  let step = v2.lens.module_graph.closure_step_for_module_text(
+    path: srd_broken_path,
+    module_name: srd_broken_module,
+    text: srd_broken_text,
+    is_importer: false,
+    pool_roots: []
+  )
+  std.algebra.count_equal(xs: step.unresolved, item: srd_broken_module, eq: v2.std.text.string_eq) == 1
+    && std.algebra.count_equal(xs: step.unreadable, item: srd_broken_module, eq: v2.std.text.string_eq) == 0
+}
+
+test fn the_valid_body_outside_the_roots_is_unreadable() -> Bool {
+  let step = v2.lens.module_graph.closure_step_for_module_text(
+    path: srd_valid_path,
+    module_name: srd_valid_module,
+    text: srd_valid_text,
+    is_importer: false,
+    pool_roots: []
+  )
+  std.algebra.count_equal(xs: step.unreadable, item: srd_valid_module, eq: v2.std.text.string_eq) == 1
+    && std.algebra.count_equal(xs: step.unresolved, item: srd_valid_module, eq: v2.std.text.string_eq) == 0
+    && std.algebra.fold_list(xs: step.facts, empty: 0, cons: fn(acc, fact) { acc + 1 }) == 1
+    && std.algebra.is_empty(xs: step.observations)
+}
+
+test fn the_absent_derived_file_is_unresolved() -> Bool {
+  let step = v2.lens.module_graph.closure_step_for_module_observed(
+    module_name: "test.fixture.reference_derived_single_read.srd_absent_no_such",
+    importer_names: [],
+    pool_roots: srd_pool_roots
+  )
+  std.algebra.count_equal(xs: step.unresolved, item: "test.fixture.reference_derived_single_read.srd_absent_no_such", eq: v2.std.text.string_eq) == 1
+    && std.algebra.is_empty(xs: step.observations)
+}

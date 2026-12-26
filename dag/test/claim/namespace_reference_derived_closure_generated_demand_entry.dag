@@ -203,6 +203,15 @@ test fn demand_owner_set_is_pool_independent() -> Bool {
 }
 
 fn demand_sets_agree(a: List<String>, b: List<String>) -> Bool {
-  demand_contains(xs: a, item: demand_spelled_owner_module) &&
-    demand_contains(xs: b, item: demand_spelled_owner_module)
+  demand_contains(xs: a, item: demand_spelled_owner_module)
+    && demand_every_item_in(xs: a, ys: b)
+    && demand_every_item_in(xs: b, ys: a)
+}
+
+fn demand_every_item_in(xs: List<String>, ys: List<String>) -> Bool {
+  std.algebra.fold_list(
+    xs: xs,
+    empty: true,
+    cons: fn(acc, x) { acc && demand_contains(xs: ys, item: x) }
+  )
 }

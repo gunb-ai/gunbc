@@ -1509,17 +1509,29 @@ fn closure_step_for_module_observed(
       closure_step_unresolved(module_name: module_name)
     v2.compiler.source_authority.ModuleFileDerived { file: f } => {
       let path = v2.cli.repository_layout.repository_path_of_module_file(file: f)
-      match v2.compiler.source_authority_read.observe_source_file(path: path, source_root: f.tree) {
-        v2.std.diagnostic.Rejected { diagnostics: _ } =>
+      match extdeps.filesystem.filesystem_io.listed_entry_presence(
+        directory: v2.compiler.module_file_read.parent_directory_of(path: path),
+        name: v2.compiler.module_file_read.final_path_segment_of(path: path)
+      ) {
+        extdeps.filesystem.filesystem_io.FilesystemEntryListed { directory: _, name: _ } =>
+          match v2.compiler.source_authority_read.observe_source_file(path: path, source_root: f.tree) {
+            v2.std.diagnostic.Rejected { diagnostics: _ } =>
+              closure_step_unresolved(module_name: module_name)
+            v2.std.diagnostic.Accepted { value: read_once, diagnostics: _ } =>
+              closure_step_for_module_text(
+                path: path,
+                module_name: module_name,
+                text: read_once.witness.source.carried,
+                is_importer: std.algebra.contains(xs: importer_names, item: module_name, eq: v2.std.text.string_eq),
+                pool_roots: pool_roots
+              )
+          }
+        extdeps.filesystem.filesystem_io.FilesystemEntryAbsent(established) =>
           closure_step_unresolved(module_name: module_name)
-        v2.std.diagnostic.Accepted { value: read_once, diagnostics: _ } =>
-          closure_step_for_module_text(
-            path: path,
-            module_name: module_name,
-            text: read_once.witness.source.carried,
-            is_importer: std.algebra.contains(xs: importer_names, item: module_name, eq: v2.std.text.string_eq),
-            pool_roots: pool_roots
-          )
+        extdeps.filesystem.filesystem_io.FilesystemEntryPresenceIndeterminate { cause: _ } =>
+          closure_step_unresolved(module_name: module_name)
+        extdeps.filesystem.filesystem_io.FilesystemEntrySubjectRefused { directory: _, name: _, cause: _ } =>
+          closure_step_unresolved(module_name: module_name)
       }
     }
   }
@@ -1951,51 +1963,57 @@ fn closure_step_for_module_text(
     v2.std.diagnostic.Rejected { diagnostics: _ } =>
       closure_step_unresolved(module_name: module_name)
     v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
-      match v2.compiler.module_header.module_header_admits_cited(
-        read: v2.compiler.module_header.module_header_read(
-          reader: v2.compiler.module_header.module_header_reader(lex: v2.compiler.program_assembly.dag_prepared_lex(), grammar: prepared),
-          file: path,
-          content: text
-        ),
-        cited: module_name
-      ) {
-        v2.compiler.module_header.HeaderLineAbsent =>
+      match v2.compiler.source_authority.module_file(layout: v2.cli.repository_layout.repository_storage_layout(), name: module_name) {
+        v2.compiler.source_authority.ModuleNameUnderivable { name: _, cause: _ } =>
           closure_step_unresolved(module_name: module_name)
-        v2.compiler.module_header.HeaderLineMalformed { cause: _ } =>
-          closure_step_unresolved(module_name: module_name)
-        v2.compiler.module_header.HeaderDisagreesWithCitedModule { cited: _, declared: _ } =>
-          closure_step_unresolved(module_name: module_name)
-        v2.compiler.module_header.HeaderAdmitsCitedModule { declared: declared } =>
-          match source_root_of_declared_path(path: path, pool_roots: pool_roots) {
-            v2.std.diagnostic.Rejected { diagnostics: _ } =>
-              closure_step_unreadable(module_name: module_name, facts: std.algebra.list_snoc_item(xs: no_declaration_facts, item: ModuleDeclarationFact { module: declared, path: path }))
-            v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } => {
-              let facts = std.algebra.list_snoc_item(xs: no_declaration_facts, item: ModuleDeclarationFact { module: declared, path: path })
-              let observation = v2.compiler.source_authority_read.ObservedSourceRead {
-                source_ref: v2.compiler.source_authority.SourceRef {
-                  path: path,
-                  source_root: tree,
-                  content_hash: v2.compiler.source_authority_read.dag_source_content_hash_for_text(text: text)
-                },
-                witness: v2.compiler.source_authority_read.dag_source_witness_from_observed_text(
-                  path: path,
-                  source_root: tree,
-                  text: text
-                )
-              }
-              match observations_located_trees(observations: [observation]) {
-                v2.std.diagnostic.Accepted { value: located_trees, diagnostics: _ } =>
-                  ClosureStep {
-                    reached: if is_importer { located_import_demands_from_located(located: located_trees) } else { no_module_names },
-                    unresolved: no_module_names,
-                    unreadable: no_module_names,
-                    facts: facts,
-                    observations: std.algebra.list_snoc_item(xs: no_observed_reads, item: observation)
-                  }
+        v2.compiler.source_authority.ModuleFileDerived { file: f } =>
+          match v2.compiler.module_file_read.module_source_read_text(
+            module_name: module_name,
+            file: f,
+            text: text,
+            prepared: prepared,
+            lex: v2.compiler.program_assembly.dag_prepared_lex()
+          ) {
+            v2.compiler.module_file_read.ModuleFileRead { path: _, declared_module: declared, imports: _ } =>
+              match source_root_of_declared_path(path: path, pool_roots: pool_roots) {
                 v2.std.diagnostic.Rejected { diagnostics: _ } =>
-                  closure_step_unresolved(module_name: module_name)
+                  closure_step_unreadable(module_name: module_name, facts: std.algebra.list_snoc_item(xs: no_declaration_facts, item: ModuleDeclarationFact { module: declared, path: path }))
+                v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } => {
+                  let facts = std.algebra.list_snoc_item(xs: no_declaration_facts, item: ModuleDeclarationFact { module: declared, path: path })
+                  let observation = v2.compiler.source_authority_read.ObservedSourceRead {
+                    source_ref: v2.compiler.source_authority.SourceRef {
+                      path: path,
+                      source_root: tree,
+                      content_hash: v2.compiler.source_authority_read.dag_source_content_hash_for_text(text: text)
+                    },
+                    witness: v2.compiler.source_authority_read.dag_source_witness_from_observed_text(
+                      path: path,
+                      source_root: tree,
+                      text: text
+                    )
+                  }
+                  match observations_located_trees(observations: [observation]) {
+                    v2.std.diagnostic.Accepted { value: located_trees, diagnostics: _ } =>
+                      ClosureStep {
+                        reached: if is_importer { located_import_demands_from_located(located: located_trees) } else { no_module_names },
+                        unresolved: no_module_names,
+                        unreadable: no_module_names,
+                        facts: facts,
+                        observations: std.algebra.list_snoc_item(xs: no_observed_reads, item: observation)
+                      }
+                    v2.std.diagnostic.Rejected { diagnostics: _ } =>
+                      closure_step_unresolved(module_name: module_name)
+                  }
+                }
               }
-            }
+            v2.compiler.module_file_read.ModuleFileDisagrees { path: _, requested: _, declared: _ } =>
+              closure_step_unresolved(module_name: module_name)
+            v2.compiler.module_file_read.ModuleFileAbsent { path: _, established: _, cause: _ } =>
+              closure_step_unresolved(module_name: module_name)
+            v2.compiler.module_file_read.ModuleFileNoDeclaration { path: _, cause: _ } =>
+              closure_step_unresolved(module_name: module_name)
+            v2.compiler.module_file_read.ModuleFileUnread { path: _, cause: _ } =>
+              closure_step_unresolved(module_name: module_name)
           }
       }
   }
