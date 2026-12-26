@@ -532,6 +532,7 @@ type LayoutRead<'a> =
     &'a dyn Fn(&str) -> Result<Option<Rc<v1_compiler_compile::SourceFile>>, String>;
 
 /// The parsed imports of the source snapshots that supplied this index.
+#[derive(Default, Clone)]
 struct AcquiredLayoutClosure {
     syntax: ParsedSources,
     sources: ModuleSourceIndex,
@@ -589,8 +590,6 @@ fn request_builtin_result(names: &mut Members, result: &crate::v1_std_core::Node
 
 #[derive(Default)]
 struct Selection {
-    // Only providers supplied by the provider fixed point request an entire file.
-    whole: bool,
     names: BTreeSet<String>,
     pending: BTreeSet<String>,
     bindings: BTreeMap<String, Vec<usize>>,
@@ -633,251 +632,273 @@ impl Selection {
     }
 }
 
-// A queued module gains either a new header or a new requested name. A repeated
-// root, import cycle or second spelling of a variant never re-walks an item.
-// Retain original source order and original occurrence identities for checking.
-fn close_over_declarations(
-    seeds: Vec<(String, Rc<SourceFile>)>,
-    read: LayoutRead,
-    frontend: &mut BatchFrontend,
-    roots: &Members,
-) -> Result<AcquiredLayoutClosure, ResolveFailure> {
-    // One answer per candidate in this round, including misses. Replay into
-    // the program's read set still happens on the first session read.
-    let candidates = RefCell::new(BTreeMap::new());
-    let lookup = |name: &str| {
-        candidates
+// The provider fixed point can ask for a declaration in an already
+// admitted module. Keep the same worklist state between rounds. The inputs
+// compiled in the previous round are immutable projections of these parses.
+#[derive(Default)]
+struct DeclarationWork {
+    candidates: RefCell<BTreeMap<String, LayoutReadAnswer>>,
+    selections: BTreeMap<String, Selection>,
+    edges: HashSet<(String, String)>,
+    acquired: AcquiredLayoutClosure,
+}
+
+impl DeclarationWork {
+    fn lookup(&self, name: &str, read: LayoutRead) -> LayoutReadAnswer {
+        self.candidates
             .borrow_mut()
             .entry(name.to_owned())
             .or_insert_with(|| read(name))
             .clone()
-    };
-    let mut sources: ModuleSourceIndex = seeds.iter().cloned().collect();
-    let mut selections = BTreeMap::<String, Selection>::new();
-    let mut queue = VecDeque::new();
-    for (i, (module, _)) in seeds.into_iter().enumerate() {
-        selections.entry(module.clone()).or_default().whole = i != 0;
-        queue.push_back(module);
     }
-    for (module, names) in roots {
-        if !sources.contains_key(module) {
-            if let Some(source) = lookup(module)? {
-                sources.insert(module.clone(), source);
+
+    fn extend(
+        &mut self,
+        entry: &str,
+        source: &Rc<SourceFile>,
+        roots: &Members,
+        read: LayoutRead,
+        frontend: &mut BatchFrontend,
+    ) -> Result<AcquiredLayoutClosure, ResolveFailure> {
+        let mut queue = VecDeque::new();
+        if self.acquired.sources.is_empty() {
+            self.acquired
+                .sources
+                .insert(entry.to_owned(), source.clone());
+            self.selections.entry(entry.to_owned()).or_default();
+            queue.push_back(entry.to_owned());
+        }
+        for (module, names) in roots {
+            if !self.acquired.sources.contains_key(module) {
+                let Some(snapshot) = self.lookup(module, read)? else {
+                    return Err(format!("no source for selected module '{module}'").into());
+                };
+                self.acquired.sources.insert(module.clone(), snapshot);
+            }
+            if self
+                .selections
+                .entry(module.clone())
+                .or_default()
+                .request(names.clone())
+                && !queue.contains(module)
+            {
                 queue.push_back(module.clone());
-            } else {
-                return Err(format!("no source for selected module '{module}'").into());
             }
         }
-        selections
-            .entry(module.clone())
-            .or_default()
-            .request(names.clone());
-    }
-    let mut known: HashSet<String> = sources.keys().cloned().collect();
-    let mut queued = known.clone();
-    let mut syntax = ParsedSources::new();
-    let mut imports = Vec::new();
-    let mut reference_demands = Vec::new();
-    let mut admitted = Vec::new();
-    let mut edges = HashSet::new();
-    while let Some(module) = queue.pop_front() {
-        queued.remove(&module);
-        let source = sources[&module].clone();
-        let first = !syntax.contains_key(&source.path);
-        let parsed = frontend.parse(&source);
-        let tree = parsed.tree().map_err(ResolveFailure::Diagnostics)?;
-        let scope = selections.get_mut(&module).unwrap();
-        if first {
-            scope.headers(&parsed, &module)?;
-            admitted.push((module.clone(), source.path.clone()));
-            syntax.insert(source.path.clone(), parsed.clone());
-        }
-        let mut batch = BTreeSet::new();
-        if scope.whole && first {
-            batch.extend(0..tree.children.len());
-        }
-        let mut free = BTreeSet::new();
-        for name in std::mem::take(&mut scope.pending) {
-            if let Some(indices) = scope.bindings.get(&name) {
-                batch.extend(indices);
-            } else {
-                free.insert(name);
-            }
-        }
-        batch.retain(|i| scope.expanded.insert(*i));
-        let mut targets = Members::new();
-        let mut visible = BTreeSet::new();
-        let si = Rc::new(im::hashmap! { parsed.lines.file.clone() => parsed.lines.clone() });
-        for (dot, _) in module.match_indices('.') {
-            visible.insert(module[..dot].to_string());
-        }
-        for import in tree.params.iter() {
+        let mut known: HashSet<_> = self.acquired.sources.keys().cloned().collect();
+        let mut queued: HashSet<_> = queue.iter().cloned().collect();
+        let mut changed = BTreeSet::new();
+        while let Some(module) = queue.pop_front() {
+            queued.remove(&module);
+            let source = self.acquired.sources[&module].clone();
+            let first = !self.acquired.syntax.contains_key(&source.path);
+            let parsed = frontend.parse(&source);
+            let tree = parsed.tree().map_err(ResolveFailure::Diagnostics)?;
+            let scope = self.selections.get_mut(&module).unwrap();
             if first {
-                imports.push((source.path.clone(), import.name.clone()));
-                let requested = targets.entry(import.name.clone()).or_default();
-                if !crate::v1_std_core::import_is_all(import.clone()) {
-                    requested.extend(
-                        crate::v1_std_core::import_specific_names_at(import.clone(), si.clone())
+                scope.headers(&parsed, &module)?;
+                self.acquired
+                    .admitted
+                    .push((module.clone(), source.path.clone()));
+                self.acquired
+                    .syntax
+                    .insert(source.path.clone(), parsed.clone());
+            }
+            let mut batch = BTreeSet::<usize>::new();
+            let mut free = BTreeSet::new();
+            for name in std::mem::take(&mut scope.pending) {
+                if let Some(indices) = scope.bindings.get(&name) {
+                    batch.extend(indices);
+                } else {
+                    free.insert(name);
+                }
+            }
+            batch.retain(|i| scope.expanded.insert(*i));
+            if first || !batch.is_empty() {
+                changed.insert(module.clone());
+            }
+            let mut targets = Members::new();
+            let mut visible = BTreeSet::new();
+            let si = Rc::new(im::hashmap! { parsed.lines.file.clone() => parsed.lines.clone() });
+            for (dot, _) in module.match_indices('.') {
+                visible.insert(module[..dot].to_string());
+            }
+            for import in tree.params.iter() {
+                if first {
+                    self.acquired
+                        .imports
+                        .push((source.path.clone(), import.name.clone()));
+                    let requested = targets.entry(import.name.clone()).or_default();
+                    if !crate::v1_std_core::import_is_all(import.clone()) {
+                        requested.extend(
+                            crate::v1_std_core::import_specific_names_at(
+                                import.clone(),
+                                si.clone(),
+                            )
                             .iter()
                             .cloned(),
-                    );
+                        );
+                    }
+                }
+                if crate::v1_std_core::import_is_all(import.clone()) {
+                    visible.insert(import.name.clone());
                 }
             }
-            if crate::v1_std_core::import_is_all(import.clone()) {
-                visible.insert(import.name.clone());
-            }
-        }
-        if !batch.is_empty() {
-            let items = batch
-                .iter()
-                .map(|&i| {
+            if !batch.is_empty() {
+                let items = batch
+                    .iter()
+                    .map(|&i| {
+                        let item = &tree.children[i];
+                        #[cfg(feature = "interp_test_witness")]
+                        observe_load("expand", &format!("{module}.{}", item.name));
+                        item.clone()
+                    })
+                    .collect();
+                let part = parsed
+                    .with_items(items)
+                    .map_err(ResolveFailure::Diagnostics)?;
+                let refs = part
+                    .references(&module, &known)
+                    .map_err(ResolveFailure::Diagnostics)?;
+                // A call can require a declared carrier before inference can
+                // check its result. Consult the checker's own registry.
+                let builtins = crate::v1_compiler_infer_method::builtin_function_registry();
+                for callee in &refs.positions.callees {
+                    if let Some(signature) = builtins.get(callee) {
+                        request_builtin_result(&mut targets, &signature.returns);
+                    }
+                }
+                let mut carriers = refs.cast_targets.clone();
+                for &i in &batch {
                     let item = &tree.children[i];
-                    #[cfg(feature = "interp_test_witness")]
-                    observe_load("expand", &format!("{module}.{}", item.name));
-                    item.clone()
-                })
-                .collect();
-            let part = parsed
-                .with_items(items)
-                .map_err(ResolveFailure::Diagnostics)?;
-            let refs = part
-                .references(&module, &known)
-                .map_err(ResolveFailure::Diagnostics)?;
-            // A call can require a declared carrier before inference can
-            // check its result. Consult the checker's own registry.
-            let builtins = crate::v1_compiler_infer_method::builtin_function_registry();
-            for callee in &refs.positions.callees {
-                if let Some(signature) = builtins.get(callee) {
-                    request_builtin_result(&mut targets, &signature.returns);
-                }
-            }
-            let mut carriers = refs.cast_targets.clone();
-            for &i in &batch {
-                let item = &tree.children[i];
-                if item.module_item_kind
-                    == crate::v1_std_core::ParsedModuleItemKind::ModuleItemTypeDeclaration
-                {
-                    for edge in
-                        v1_compiler_infer::realization_row_edges(item.clone(), si.clone()).iter()
+                    if item.module_item_kind
+                        == crate::v1_std_core::ParsedModuleItemKind::ModuleItemTypeDeclaration
                     {
-                        if matches!(
-                            edge.reader.as_str(),
-                            "alias_rhs_expansion" | "where_refinement_chain"
-                        ) {
-                            carriers.insert(edge.name.clone());
+                        for edge in
+                            v1_compiler_infer::realization_row_edges(item.clone(), si.clone())
+                                .iter()
+                        {
+                            if matches!(
+                                edge.reader.as_str(),
+                                "alias_rhs_expansion" | "where_refinement_chain"
+                            ) {
+                                carriers.insert(edge.name.clone());
+                            }
                         }
                     }
                 }
-            }
-            for row in crate::std_kernel_spelling::kernel_spelling_rows().iter() {
-                if !carriers.contains(&row.spelling) {
-                    continue;
-                }
-                use crate::std_kernel_spelling::{kernel_declaration_home, KernelDeclarationHome};
-                if let KernelDeclarationHome::KernelDeclarationHomeDeclared {
-                    declaration, ..
-                } = kernel_declaration_home(row.clone()).as_ref()
-                {
-                    targets
-                        .entry(declaration.module_path.clone())
-                        .or_default()
-                        .insert(declaration.decl_name.clone());
-                }
-            }
-            for &i in &batch {
-                let item = &tree.children[i];
-                if v1_compiler_infer::service_is_rest_declared(item.clone(), si.clone()) {
-                    let carrier = v1_compiler_infer::rest_result_carrier_declaration();
-                    targets
-                        .entry(carrier.module_path.clone())
-                        .or_default()
-                        .insert(carrier.decl_name.clone());
-                }
-            }
-            let declared = scope.bindings.keys().cloned().collect();
-            super::for_each_reference_target(
-                &refs,
-                &declared,
-                |name| known.contains(name) || !matches!(lookup(name), Ok(None)),
-                |owner, tail| {
-                    let names = targets.entry(owner).or_default();
-                    for end in 1..=tail.len() {
-                        names.insert(tail[..end].join("."));
+                for row in crate::std_kernel_spelling::kernel_spelling_rows().iter() {
+                    if !carriers.contains(&row.spelling) {
+                        continue;
                     }
-                },
-            );
-            for name in refs
-                .bare
-                .iter()
-                .chain(refs.authored_types.iter())
-                .chain(refs.positions.undotted.iter())
-                .chain(refs.positions.dotted_heads.iter())
-            {
-                let head = name.split('.').next().unwrap();
-                if scope.bindings.contains_key(head) {
-                    targets
-                        .entry(module.clone())
-                        .or_default()
-                        .insert(head.into());
-                } else if !name.contains('.') {
-                    free.insert(name.clone());
+                    use crate::std_kernel_spelling::{
+                        kernel_declaration_home, KernelDeclarationHome,
+                    };
+                    if let KernelDeclarationHome::KernelDeclarationHomeDeclared {
+                        declaration,
+                        ..
+                    } = kernel_declaration_home(row.clone()).as_ref()
+                    {
+                        targets
+                            .entry(declaration.module_path.clone())
+                            .or_default()
+                            .insert(declaration.decl_name.clone());
+                    }
+                }
+                for &i in &batch {
+                    let item = &tree.children[i];
+                    if v1_compiler_infer::service_is_rest_declared(item.clone(), si.clone()) {
+                        let carrier = v1_compiler_infer::rest_result_carrier_declaration();
+                        targets
+                            .entry(carrier.module_path.clone())
+                            .or_default()
+                            .insert(carrier.decl_name.clone());
+                    }
+                }
+                let declared = scope.bindings.keys().cloned().collect();
+                for name in refs
+                    .bare
+                    .iter()
+                    .chain(refs.authored_types.iter())
+                    .chain(refs.positions.undotted.iter())
+                    .chain(refs.positions.dotted_heads.iter())
+                {
+                    let head = name.split('.').next().unwrap();
+                    if scope.bindings.contains_key(head) {
+                        targets
+                            .entry(module.clone())
+                            .or_default()
+                            .insert(head.into());
+                    } else if !name.contains('.') {
+                        free.insert(name.clone());
+                    }
+                }
+                super::for_each_reference_target(
+                    &refs,
+                    &declared,
+                    |name| known.contains(name) || !matches!(self.lookup(name, read), Ok(None)),
+                    |owner, tail| {
+                        let names = targets.entry(owner).or_default();
+                        for end in 1..=tail.len() {
+                            names.insert(tail[..end].join("."));
+                        }
+                    },
+                );
+            }
+            // Keep candidate discovery distinct from resolution. A wildcard can
+            // itself import another wildcard. Forward even through a header with
+            // no selected body, until the (module, name) pair has already been seen.
+            for owner in visible {
+                targets
+                    .entry(owner)
+                    .or_default()
+                    .extend(free.iter().cloned());
+            }
+            for (owner, members) in targets {
+                let fresh = !known.contains(&owner);
+                if fresh {
+                    let Some(snapshot) = self.lookup(&owner, read)? else {
+                        continue;
+                    };
+                    known.insert(owner.clone());
+                    self.acquired.sources.insert(owner.clone(), snapshot);
+                }
+                if owner != module
+                    && !tree.params.iter().any(|i| i.name == owner)
+                    && self.edges.insert((source.path.clone(), owner.clone()))
+                {
+                    self.acquired
+                        .reference_demands
+                        .push((source.path.clone(), owner.clone()));
+                }
+                let requested = self
+                    .selections
+                    .entry(owner.clone())
+                    .or_default()
+                    .request(members);
+                if (fresh || requested) && queued.insert(owner.clone()) {
+                    queue.push_back(owner);
                 }
             }
         }
-        // Keep candidate discovery distinct from resolution. A wildcard can
-        // itself import another wildcard. Forward even through a header with
-        // no selected body, until the (module, name) pair has already been seen.
-        for owner in visible {
-            targets
-                .entry(owner)
-                .or_default()
-                .extend(free.iter().cloned());
+        for module in changed {
+            let source = &self.acquired.sources[&module];
+            let parsed = frontend.parse(source);
+            let tree = parsed.tree().map_err(ResolveFailure::Diagnostics)?;
+            let items = self.selections[&module]
+                .expanded
+                .iter()
+                .map(|&i| tree.children[i].clone())
+                .collect();
+            self.acquired.syntax.insert(
+                source.path.clone(),
+                parsed
+                    .with_items(items)
+                    .map_err(ResolveFailure::Diagnostics)?,
+            );
         }
-        for (owner, members) in targets {
-            let fresh = !known.contains(&owner);
-            if fresh {
-                let Some(snapshot) = lookup(&owner)? else {
-                    continue;
-                };
-                known.insert(owner.clone());
-                sources.insert(owner.clone(), snapshot);
-            }
-            if owner != module
-                && !tree.params.iter().any(|i| i.name == owner)
-                && edges.insert((source.path.clone(), owner.clone()))
-            {
-                reference_demands.push((source.path.clone(), owner.clone()));
-            }
-            let changed = selections
-                .entry(owner.clone())
-                .or_default()
-                .request(members);
-            if (fresh || changed) && queued.insert(owner.clone()) {
-                queue.push_back(owner);
-            }
-        }
+        Ok(self.acquired.clone())
     }
-    for (module, path) in &admitted {
-        let scope = &selections[module];
-        let parsed = &syntax[path];
-        let tree = parsed.tree().map_err(ResolveFailure::Diagnostics)?;
-        let items = scope
-            .expanded
-            .iter()
-            .map(|&i| tree.children[i].clone())
-            .collect();
-        let projected = parsed
-            .with_items(items)
-            .map_err(ResolveFailure::Diagnostics)?;
-        syntax.insert(path.clone(), projected);
-    }
-    Ok(AcquiredLayoutClosure {
-        syntax,
-        sources,
-        imports,
-        reference_demands,
-        admitted,
-    })
 }
 
 fn close_over_layout(
@@ -1055,22 +1076,11 @@ impl DemandAcquisition {
         Ok(source)
     }
 
-    #[cfg(test)]
     fn build_demand_acquired_index(
         &self,
         module: &str,
         source: &Rc<SourceFile>,
         providers: &[String],
-    ) -> Result<Rc<MultiEntryIndex>, ResolveFailure> {
-        self.index_for_request(module, source, providers, None)
-    }
-
-    fn index_for_request(
-        &self,
-        module: &str,
-        source: &Rc<SourceFile>,
-        providers: &[String],
-        roots: Option<&Members>,
     ) -> Result<Rc<MultiEntryIndex>, ResolveFailure> {
         let mut seeds = vec![(module.to_string(), source.clone())];
         for provider in providers {
@@ -1081,26 +1091,27 @@ impl DemandAcquisition {
                 seeds.push((provider.clone(), snapshot));
             }
         }
-        self.index_for_seeds(seeds, &|name| self.read(name), roots)
+        self.index_for_seeds(seeds, &|name| self.read(name))
     }
 
     fn index_for_seeds(
         &self,
         seeds: Vec<(String, Rc<SourceFile>)>,
         read: LayoutRead,
-        roots: Option<&Members>,
     ) -> Result<Rc<MultiEntryIndex>, ResolveFailure> {
         super::pre_entry_phase::mark_demand_acquired_path();
         let closure = super::pre_entry_phase::timed(
             "demand_layout_acquire",
             super::pre_entry_phase::PhaseScale::Closure,
-            || match roots {
-                Some(roots) => {
-                    close_over_declarations(seeds, read, &mut self.frontend.borrow_mut(), roots)
-                }
-                None => close_over_layout(seeds, read, &mut self.frontend.borrow_mut()),
-            },
+            || close_over_layout(seeds, read, &mut self.frontend.borrow_mut()),
         )?;
+        self.index_from_closure(closure)
+    }
+
+    fn index_from_closure(
+        &self,
+        closure: AcquiredLayoutClosure,
+    ) -> Result<Rc<MultiEntryIndex>, ResolveFailure> {
         super::pre_entry_phase::record_demand_acquired_modules(closure.sources.len());
         *self.layout_reference_edges.borrow_mut() = closure.reference_demands.clone();
         *self.layout_admitted.borrow_mut() = closure
@@ -1209,7 +1220,7 @@ impl DemandAcquisition {
             })
             .collect();
         let index = self
-            .index_for_seeds(modules, read, None)
+            .index_for_seeds(modules, read)
             .map_err(ResolveFailure::into_message)?;
         super::extend_sources_to_both_closure_fixpoint(seeds, &index)
     }
@@ -1282,10 +1293,28 @@ impl DemandAcquisition {
         // gunbc.plans.interpreter_back_doors::running-program-closure-is-compiler-generated).
         let entry_path = source.path.clone();
         let roots = selected_roots(&options.declaration_scope);
-        let acquire = |providers: &[String]| {
-            self.index_for_request(module, source, providers, roots.as_ref())
+        let mut work = DeclarationWork::default();
+        let extend = |work: &mut DeclarationWork, roots: &Members| {
+            super::pre_entry_phase::mark_demand_acquired_path();
+            let closure = super::pre_entry_phase::timed(
+                "demand_layout_acquire",
+                super::pre_entry_phase::PhaseScale::Closure,
+                || {
+                    work.extend(
+                        module,
+                        source,
+                        roots,
+                        &|name| self.read(name),
+                        &mut self.frontend.borrow_mut(),
+                    )
+                },
+            )?;
+            self.index_from_closure(closure)
         };
-        let index = RefCell::new(acquire(&[])?);
+        let index = RefCell::new(match &roots {
+            Some(roots) => extend(&mut work, roots)?,
+            None => self.build_demand_acquired_index(module, source, &[])?,
+        });
         let mut resolve = resolve;
         let resolve_round = |files: &[Rc<SourceFile>]| -> Rc<ResolvedPipelineResult> {
             let options = match self.admitted_program_closure(&entry_path) {
@@ -1316,6 +1345,41 @@ impl DemandAcquisition {
         };
         let sources = entry_files(&index.borrow())?;
         observe_authored(&sources);
+        // Provider demands are already declaration references. Extend only
+        // for fresh identities. The existing judge diagnoses a missing or
+        // refused provider once no requested declaration can be added.
+        let extend_scoped = |demands: &super::provider_acquire::ProviderDemands| {
+            if roots.is_none() {
+                return Ok(None);
+            }
+            let mut extra = Members::new();
+            for demand in demands.iter() {
+                let owner = &demand.declaration.module_path;
+                let member = &demand.declaration.decl_name;
+                if let Some(selection) = work.selections.get(owner) {
+                    if selection.names.contains(member)
+                        || selection.bindings.get(member).is_some_and(|items| {
+                            items.iter().all(|i| selection.expanded.contains(i))
+                        })
+                    {
+                        continue;
+                    }
+                } else if !matches!(work.lookup(owner, &|name| self.read(name)), Ok(Some(_))) {
+                    continue;
+                }
+                extra
+                    .entry(owner.clone())
+                    .or_default()
+                    .insert(member.clone());
+            }
+            if extra.is_empty() {
+                return Ok(None);
+            }
+            let fresh = extend(&mut work, &extra)?;
+            let sources = entry_files(&fresh)?;
+            *index.borrow_mut() = fresh;
+            Ok(Some(sources))
+        };
         let providers = RefCell::new(Vec::new());
         let pool = |name: &str| {
             if index.borrow().source_files.contains_key(name) {
@@ -1338,12 +1402,8 @@ impl DemandAcquisition {
             if before == providers.len() {
                 return Err("generated provider acquisition made no progress: every requested provider is already in the index".to_string().into());
             }
-            let fresh = acquire(&providers)?;
+            let fresh = self.build_demand_acquired_index(module, source, &providers)?;
             let mut sources = entry_files(&fresh)?;
-            if roots.is_some() {
-                *index.borrow_mut() = fresh;
-                return Ok(sources);
-            }
             for name in providers.iter() {
                 let closure = provider_closure_of(&fresh, name)
                     .map_err(|e| format!("acquired provider {name}: {e:?}"))?;
@@ -1365,6 +1425,7 @@ impl DemandAcquisition {
         super::provider_acquire::compile_to_provider_fixed_point_with(
             sources,
             resolve_round,
+            extend_scoped,
             &pool,
             &|name| provider_closure_of(&index.borrow(), name),
             &rebuild,

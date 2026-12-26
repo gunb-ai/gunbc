@@ -44,3 +44,16 @@ test fn a_bare_cast_has_the_same_carrier_without_a_process_result() -> Bool {
 test fn a_builtin_result_is_available_without_a_process_result() -> Bool {
   returns_text(owner: "implicit_count", entry: "probe_byte_count", expected: "3")
 }
+
+fn probe_provider_argument(value: v2.std.text.String) -> Bool {
+  !v2.std.text.string_is_empty(s: value)
+}
+
+test fn a_generated_conversion_adds_a_second_declaration_from_a_loaded_module() -> std.process.ProcessExit {
+  let text = std.coercion.realization_refusal_label(cause: std.coercion.DeclarationIdentityUnavailable)
+  if probe_provider_argument(value: text) {
+    std.process.ExitSuccess
+  } else {
+    std.process.exit_failure(reason: "The generated text conversion must preserve a nonempty label")
+  }
+}
