@@ -1,0 +1,17 @@
+module v2.test.claim.native_record_field_grounding_return_only
+
+
+fn payload_arm_at_return() -> v2.std.node.NodeKind {
+  v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^native_record_field_grounding_returned } }
+}
+
+fn payload_identity_is_the_declared_return(arm: v2.std.node.NodeKind) -> Bool {
+  match arm {
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: written } } => written == ^native_record_field_grounding_returned
+    _ => false
+  }
+}
+
+test fn payload_arm_at_declared_return_reaches_a_verdict() -> Bool {
+  payload_identity_is_the_declared_return(arm: payload_arm_at_return())
+}

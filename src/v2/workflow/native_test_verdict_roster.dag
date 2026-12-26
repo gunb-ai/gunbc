@@ -1,0 +1,111 @@
+module v2.workflow.native_test_verdict_roster
+
+
+data native_test_verdict_roster_owner: std.types.String = "SelfHostOwner"
+
+type NativeTestVerdictRosterRow {
+  module: std.types.String
+  declaration: std.types.String
+  owner: std.types.String
+}
+
+data native_test_verdict_roster_rows: std.types.List<NativeTestVerdictRosterRow> = [
+  NativeTestVerdictRosterRow {
+    module: "v2.test.claim.native_record_field_grounding_return_only",
+    declaration: "payload_arm_at_declared_return_reaches_a_verdict",
+    owner: "SelfHostOwner"
+  },
+  NativeTestVerdictRosterRow {
+    module: "v2.test.claim.native_record_field_grounding_arg_only",
+    declaration: "payload_arm_as_a_call_argument_reaches_a_verdict",
+    owner: "SelfHostOwner"
+  },
+  NativeTestVerdictRosterRow {
+    module: "v2.test.claim.native_record_field_grounding_return_only_broken_expectation",
+    declaration: "payload_arm_at_declared_return_reaches_a_verdict",
+    owner: "SelfHostOwner"
+  },
+  NativeTestVerdictRosterRow {
+    module: "v2.test.native_lane_smoke",
+    declaration: "native_route_positive_population_smoke",
+    owner: "SelfHostOwner"
+  }
+]
+
+fn native_test_verdict_row_holds_standing(row: NativeTestVerdictRosterRow) -> Bool {
+  row.owner == native_test_verdict_roster_owner()
+}
+
+fn native_test_verdict_roster() -> std.types.List<std.types.String> {
+  std.algebra.fold_list(
+    xs: native_test_verdict_roster_rows(),
+    empty: [],
+    cons: fn(acc, row) {
+      if native_test_verdict_row_holds_standing(row: row) {
+        if native_test_verdict_roster_admits(roster: acc, module: row.module) {
+          acc
+        } else {
+          std.algebra.list_snoc_item(xs: acc, item: row.module)
+        }
+      } else {
+        acc
+      }
+    }
+  )
+}
+
+fn native_test_verdict_roster_admits(roster: std.types.List<std.types.String>, module: std.types.String) -> Bool {
+  any(xs: roster, predicate: fn(row) { row == module })
+}
+
+fn native_test_verdict_roster_declarations(
+  roster: std.types.List<NativeTestVerdictRosterRow>,
+  module: std.types.String
+) -> std.types.List<std.types.String> {
+  std.algebra.fold_list(
+    xs: roster,
+    empty: [],
+    cons: fn(acc, row) {
+      if row.module == module {
+        if native_test_verdict_row_holds_standing(row: row) {
+          std.algebra.list_snoc_item(xs: acc, item: row.declaration)
+        } else {
+          acc
+        }
+      } else {
+        acc
+      }
+    }
+  )
+}
+
+data native_test_verdict_door_binary: std.types.String = "target/v2-native-cli/v2-native-cli-gen-one"
+
+data native_test_verdict_door_source_roots: std.types.String = "--source-root dag --source-root src/v2"
+
+data native_test_verdict_target_spelling: std.types.String = "rust"
+
+
+data native_test_verdict_crate_root: std.types.String = "target/native-test-verdict-realization"
+
+fn native_test_verdict_door_command(module: std.types.String) -> String {
+  join([native_test_verdict_door_binary, " emit --entry ", module, " ", native_test_verdict_door_source_roots, " --target ", native_test_verdict_target_spelling], "")
+}
+
+fn native_test_verdict_crate_name(module: std.types.String) -> String {
+  std.algebra.fold_list(
+    xs: split(s: module, delimiter: "."),
+    empty: "",
+    cons: fn(acc, segment) {
+      if acc == "" {
+        segment
+      } else {
+        concat(acc, concat("_", segment))
+      }
+    }
+  )
+}
+
+fn native_test_verdict_crate_directory(module: std.types.String) -> String {
+  concat(concat(native_test_verdict_crate_root, "/"), native_test_verdict_crate_name(module: module))
+}
