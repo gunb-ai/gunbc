@@ -273,7 +273,7 @@ pub(crate) fn run_claim_evaluation(
     function: &str,
 ) -> Result<v1_interpreter::InterpResult<v1_interpreter::Value>, (String, PanicPayloadKind)> {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        v1_interpreter::evaluate_entry(ctx, function, &[])
+        v1_interpreter::evaluate_selected_entry(ctx, function, &[])
     }))
     .map_err(classify_claim_panic)
 }

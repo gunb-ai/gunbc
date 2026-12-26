@@ -8884,6 +8884,64 @@ impl InterpContext {
     }
 }
 
+#[cfg(feature = "interp_test_witness")]
+mod entry_sequence {
+    use super::{census_answer_identity, InterpContext, Node, Rc};
+    use std::cell::Cell;
+
+    thread_local! {
+        static ACTIVE: Cell<bool> = const { Cell::new(false) };
+    }
+
+    // Only the evaluation of the requested entry, including nested calls. Restore
+    // the previous scope on early returns and when the claim runner catches a panic.
+    pub(super) struct Scope(bool);
+
+    impl Scope {
+        pub(super) fn enter() -> Self {
+            let enabled = std::env::var("GUNBC_EVAL_SEQUENCE").as_deref() == Ok("1");
+            Self(ACTIVE.replace(enabled))
+        }
+    }
+
+    impl Drop for Scope {
+        fn drop(&mut self) {
+            ACTIVE.set(self.0);
+        }
+    }
+
+    pub(super) fn declaration(ctx: &InterpContext, node: &Rc<Node>, event: &str) {
+        if ACTIVE.get() {
+            eprintln!(
+                "[eval-sequence] {event} {}",
+                census_answer_identity(ctx, node)
+            );
+        }
+    }
+
+    pub(super) fn expression(node: &Node) {
+        if ACTIVE.get() {
+            let site = &node.span;
+            eprintln!(
+                "[eval-sequence] visit {}@{}..{}",
+                site.file, site.start, site.end
+            );
+        }
+    }
+}
+
+/// Command evaluation starts here, after argument binding or test discovery.
+/// The discovery authority itself runs through evaluate_entry on a separate graph.
+pub(crate) fn evaluate_selected_entry(
+    ctx: &InterpContext,
+    entry_fn: &str,
+    args: &[(Option<String>, Value)],
+) -> InterpResult<Value> {
+    #[cfg(feature = "interp_test_witness")]
+    let _sequence = entry_sequence::Scope::enter();
+    evaluate_entry(ctx, entry_fn, args)
+}
+
 pub fn evaluate_entry(
     ctx: &InterpContext,
     entry_fn: &str,
@@ -9669,6 +9727,8 @@ fn call_function_inner(
     args: &[(Option<String>, Value)],
     env: &Rc<Env>,
 ) -> InterpResult<Value> {
+    #[cfg(feature = "interp_test_witness")]
+    entry_sequence::declaration(ctx, fn_node, "call");
     if let Some(result) = try_v2_std_collection_map_primitive_grounding(ctx, fn_node, args) {
         return result;
     }
@@ -9687,9 +9747,13 @@ fn call_function_inner(
 
     let call_env = Env::extend(&lexical_base_env(env), bindings);
 
+    #[cfg(feature = "interp_test_witness")]
+    entry_sequence::declaration(ctx, fn_node, "enter");
     demand_share_note_body_entry(ctx, fn_node);
     // The fn body's final expression is a tail position (TAIL FRAME REUSE).
     let body_result = eval_tail_expr(body, &call_env, ctx);
+    #[cfg(feature = "interp_test_witness")]
+    entry_sequence::declaration(ctx, fn_node, "leave");
     match body_result {
         Err(InterpError::EarlyReturn { value }) => Ok(value.0),
         other => other,
@@ -10111,6 +10175,8 @@ fn eval_expr(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResul
     // THE DETERMINISTIC WORK MEASURE, counted before anything below can return early: a step is
     // an ENTRY to this function, so the count is the same whether the budget poll fires, whether
     // a clock is armed at all, and whether profiling is on.
+    #[cfg(feature = "interp_test_witness")]
+    entry_sequence::expression(node);
     record_eval_step();
     // TAIL FRAME REUSE: consume the position arm for THIS node; the dispatch below (notably
     // `eval_call_unshared` and `apply_closure`) reads the consumed value from CALL_TAIL_HERE.
