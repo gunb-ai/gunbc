@@ -60,7 +60,7 @@ test fn a_twin_left_after_removal_blocks_both_readback_and_recovery() -> Bool {
     extdeps.cloud.gcp.iam.GcpPolicyDeltaRequired { policy, added: _, removed: _, preserved: _ } => {
       let remaining = extdeps.cloud.gcp.iam.gcp_policy_cells(p: policy)
       let failure = gunbc.auth.gcp_iam_bootstrap_authority.authority_removal_failure(cell: owned, cells: remaining)
-      !extdeps.cloud.gcp.iam.gcp_cell_in(c: owned, xs: remaining)
+      !extdeps.cloud.gcp.iam.gcp_entry_in(c: owned, xs: remaining)
         && failure.contains("same rule")
         && match after_closed_publication(cells: remaining) {
           gunbc.auth.gcp_iam_bootstrap_authority.AuthorityReadbackBlocked { reason } => reason == failure
@@ -75,4 +75,17 @@ test fn readback_names_the_selected_entry_if_it_is_still_present() -> Bool {
   let owned = test.claim.gcp_iam_removal_witness.selected_removal()
   let reason = gunbc.auth.gcp_iam_bootstrap_authority.authority_removal_failure(cell: owned, cells: [owned])
   reason.contains("the entry selected for removal is still present on this resource")
+}
+
+test fn a_grant_without_a_journal_cannot_adopt_the_same_rule_under_another_title() -> Bool {
+  let reason = gunbc.auth.gcp_iam_bootstrap_authority.unowned_authority_failure(
+    cell: test.claim.gcp_iam_removal_witness.selected_removal(), cells: [test.claim.gcp_iam_removal_witness.foreign_twin()], withdrawing: false)
+  reason.contains("no ownership journal") && reason.contains("refusing adoption")
+}
+
+test fn withdrawal_without_a_journal_distinguishes_an_unconditional_entry_from_an_empty_policy() -> Bool {
+  let cell = test.claim.gcp_iam_removal_witness.selected_removal()
+  gunbc.auth.gcp_iam_bootstrap_authority.unowned_authority_failure(
+    cell: cell, cells: [test.claim.gcp_iam_removal_witness.unconditional_entry()], withdrawing: true).contains("unconditional")
+    && gunbc.auth.gcp_iam_bootstrap_authority.unowned_authority_failure(cell: cell, cells: [], withdrawing: true) == ""
 }

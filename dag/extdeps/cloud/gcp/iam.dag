@@ -117,7 +117,7 @@ type GcpPolicyReconciliation
       preserved: std.types.List<GcpIamBindingCell>
     }
 
-fn gcp_binding_condition_eq(a: IamCondition?, b: IamCondition?) -> Bool {
+fn gcp_condition_eq(a: IamCondition?, b: IamCondition?) -> Bool {
   match a {
     std.optional.Absent => std.optional.optional_is_absent(opt: b)
     std.optional.Present { value: ca } => match b {
@@ -125,18 +125,36 @@ fn gcp_binding_condition_eq(a: IamCondition?, b: IamCondition?) -> Bool {
       std.optional.Present { value: cb } =>
         ca.expression == cb.expression
           && std.optional.optional_eq(a: ca.title, b: cb.title, eq: (x, y) => x == y)
-          && std.optional.optional_eq(a: ca.description, b: cb.description, eq: (x, y) => x == y)
+    }
+  }
+}
+
+fn gcp_binding_condition_eq(a: IamCondition?, b: IamCondition?) -> Bool {
+  gcp_condition_eq(a: a, b: b) && match a {
+    std.optional.Absent => true
+    std.optional.Present { value: ca } => match b {
+      std.optional.Absent => false
+      std.optional.Present { value: cb } =>
+        std.optional.optional_eq(a: ca.description, b: cb.description, eq: (x, y) => x == y)
           && std.optional.optional_eq(a: ca.location, b: cb.location, eq: (x, y) => x == y)
     }
   }
 }
 
 fn gcp_cell_eq(a: GcpIamBindingCell, b: GcpIamBindingCell) -> Bool {
-  a.role == b.role && a.member == b.member && gcp_binding_condition_eq(a: a.condition, b: b.condition)
+  a.role == b.role && a.member == b.member && gcp_condition_eq(a: a.condition, b: b.condition)
 }
 
 fn gcp_cell_in(c: GcpIamBindingCell, xs: std.types.List<GcpIamBindingCell>) -> Bool {
   fold(xs, init: false, f: (acc, x) => acc || gcp_cell_eq(a: c, b: x))
+}
+
+fn gcp_entry_eq(a: GcpIamBindingCell, b: GcpIamBindingCell) -> Bool {
+  a.role == b.role && a.member == b.member && gcp_binding_condition_eq(a: a.condition, b: b.condition)
+}
+
+fn gcp_entry_in(c: GcpIamBindingCell, xs: std.types.List<GcpIamBindingCell>) -> Bool {
+  fold(xs, init: false, f: (acc, x) => acc || gcp_entry_eq(a: c, b: x))
 }
 
 data no_gcp_cells: std.types.List<GcpIamBindingCell> = []
@@ -168,7 +186,7 @@ fn gcp_removal_readback(c: GcpIamBindingCell, xs: std.types.List<GcpIamBindingCe
 }
 
 fn gcp_cell_count_matches(c: GcpIamBindingCell, expected: std.types.List<GcpIamBindingCell>, actual: std.types.List<GcpIamBindingCell>) -> Bool {
-  filter(expected, x => gcp_cell_eq(a: c, b: x)).length() == filter(actual, x => gcp_cell_eq(a: c, b: x)).length()
+  filter(expected, x => gcp_entry_eq(a: c, b: x)).length() == filter(actual, x => gcp_entry_eq(a: c, b: x)).length()
 }
 
 fn gcp_binding_cells(b: GcpBinding) -> std.types.List<GcpIamBindingCell> {
@@ -234,12 +252,21 @@ fn reconcile_gcp_policy(
 fn gcp_bindings_without_cells(bindings: std.types.List<GcpBinding>, removed: std.types.List<GcpIamBindingCell>) -> std.types.List<GcpBinding> {
   if removed.length() == 0 { bindings } else {
     fold(bindings, init: no_gcp_bindings, f: fn(kept, b) {
-      let members = filter(b.members, m => !gcp_cell_in(c: GcpIamBindingCell { role: b.role, member: m, condition: b.condition }, xs: removed))
+      let members = filter(b.members, m => !gcp_entry_in(c: GcpIamBindingCell { role: b.role, member: m, condition: b.condition }, xs: removed))
       if members.length() == b.members.length() { kept |> list_push(b) }
       else if members.length() == 0 { kept }
       else { kept |> list_push(GcpBinding { role: b.role, members: members, condition: b.condition }) }
     })
   }
+}
+
+fn gcp_cells_to_add(
+  observed: std.types.List<GcpIamBindingCell>,
+  desired: std.types.List<GcpIamBindingCell>,
+  removed: std.types.List<GcpIamBindingCell>
+) -> std.types.List<GcpIamBindingCell> {
+  let kept = if removed.length() == 0 { observed } else { filter(observed, c => !gcp_entry_in(c: c, xs: removed)) }
+  filter(desired, c => !gcp_cell_in(c: c, xs: kept))
 }
 
 fn reconcile_faithful_policy(
@@ -248,10 +275,10 @@ fn reconcile_faithful_policy(
   owned_universe: GcpIamOwnedCellUniverse
 ) -> GcpPolicyReconciliation {
   let observed_cells = gcp_policy_cells(p: observed)
-  let added = desired_owned |> filter(c => !gcp_cell_in(c: c, xs: observed_cells))
   let removed = observed_cells |> filter(c =>
-    gcp_cell_in(c: c, xs: owned_universe.cells) && !gcp_cell_in(c: c, xs: desired_owned))
-  let preserved = observed_cells |> filter(c => !gcp_cell_in(c: c, xs: owned_universe.cells))
+    gcp_entry_in(c: c, xs: owned_universe.cells) && !gcp_entry_in(c: c, xs: desired_owned))
+  let added = gcp_cells_to_add(observed: observed_cells, desired: desired_owned, removed: removed)
+  let preserved = observed_cells |> filter(c => !gcp_entry_in(c: c, xs: owned_universe.cells))
   if count(added) == 0 && count(removed) == 0 {
     GcpPolicyAlreadyConverged { policy: observed }
   } else {

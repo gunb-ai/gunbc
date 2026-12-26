@@ -100,3 +100,26 @@ test fn missing_and_empty_titles_are_distinct_entries_with_the_same_rule() -> Bo
       _ => false
     }
 }
+
+test fn a_wanted_rule_already_present_with_another_description_is_not_added_again() -> Bool {
+  let current = test.claim.gcp_iam_condition_witness.titled_binding(members: ["same"], description: "observed", location: none)
+  let before = extdeps.cloud.gcp.iam.GcpPolicy { etag: "e1", version: 3, bindings: [current] }
+  let wanted = extdeps.cloud.gcp.iam.GcpIamBindingCell {
+    role: current.role, member: "same",
+    condition: std.optional.Present { value: extdeps.cloud.gcp.iam.IamCondition {
+      title: std.optional.Present { value: "gunbc-branch-run-7-1" },
+      expression: "request.time < timestamp('2026-10-09T03:00:00Z')",
+      description: none, location: none
+    } }
+  }
+  let seen = extdeps.cloud.gcp.iam.gcp_policy_cells(p: before)
+  let delta = gunbc.spark.bootstrap_provision.spark_iam_delta(observed: seen, desired_owned: [wanted], owned_universe: [wanted])
+  extdeps.cloud.gcp.iam.gcp_cell_in(c: wanted, xs: seen)
+    && delta.add.length() == 0 && delta.remove.length() == 0
+    && match extdeps.cloud.gcp.iam.reconcile_gcp_policy(observed: before, desired_owned: [wanted],
+      owned_universe: extdeps.cloud.gcp.iam.GcpIamOwnedCellUniverse { cells: [wanted] }) {
+      extdeps.cloud.gcp.iam.GcpPolicyAlreadyConverged { policy } =>
+        policy.bindings.length() == 1 && all(policy.bindings, b => extdeps.cloud.gcp.iam.gcp_binding_condition_eq(a: b.condition, b: current.condition))
+      _ => false
+    }
+}
