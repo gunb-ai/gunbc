@@ -3,7 +3,8 @@ Unit: Supermicro H8DG6-F, board serial ZM14BS600110 (facts-pci.txt), BMC MAC 0c:
 Two Opteron 6376, three Tesla T10 16 GB fitted throughout. BIOS 3.5c, 03/18/2016. Times are UTC.
 
 Copies of files another session was still writing. tests.log is cut after the 22:14:45 line; a later start was under way.
-No file here holds a password. The serial logs' first line names the login ADMIN and the BMC's LAN address.
+The LAN addresses in the captures were replaced with names in angle brackets, and the console command was removed from
+the first line of each serial log. The checksums are of the files as they stand here. No file holds a password.
 
 STARTS
   sixteen modules: 20:45:45 silent 466 s, with a hard reset at 20:51:17   watch.log, sol-boot1.log
