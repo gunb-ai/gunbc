@@ -29,3 +29,11 @@ gunbc run --source-root dag --source-root src/v2 --entry dag/product/printed_cha
 ```
 
 The entry requests the Collins profile from the same seat and panel generator used by Altra. The output describes local panel geometry, placement, joint order and survey evidence. Keep inventory and print scheduling separate from this review. The Altra rack and residential assemblies own their rear geometry and remain specific to that configuration.
+
+## PSU support study
+
+![PSU interface](mt-collins-psu.svg)
+
+The [installed cage](https://drive.google.com/file/d/1x_lRWUYbFIT6ypihjP4TSd-5L1f_sASj/view) is at the bottom right of the chassis photo. Rotate the view half a turn to match the [bare board](https://drive.google.com/file/d/1cUreVBYGl63Vh9C0e21SeJgydg_SUv8f/view). The sockets run along edge I. The open bay spans J to H and I to G. The panel under it is mainly P1 and extends into P4, with a narrow strip on P2 and P5.
+
+The board underside is 10.35 mm above the panel surface in the emitted model. The 8 mm panel starts at −4 mm and ends at +4 mm, and the seat is at +14.35 mm. The original 3 mm stud seat is measured from its own base. Neither dimension establishes the height of the cage floor relative to the PCB. Measure the signed offset from the PCB underside to the cage bottom at both ends with the cage supported in its original position. Add that offset to 10.35 mm, positive upward. A negative result requires relief. Check the cage footprint, insertion path and retention separately. No support strips are present in the emitted tray.
