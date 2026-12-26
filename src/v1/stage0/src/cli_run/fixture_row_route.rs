@@ -2831,7 +2831,10 @@ mod tests {
                 "a runner refusal must not carry a verdict about the subject"
             );
             // And it reads as the route's own kind, which the fold reports as UNOBSERVED.
-            assert_eq!(claim_outcome_kind(&outcome), "FixtureCheckRefused");
+            assert_eq!(
+                claim_outcome_kind(&outcome),
+                crate::instrument_registry_generated::CLAIM_ROUTE_OUTCOME_KIND_FIXTURE_CHECK_REFUSED
+            );
         }
     }
 
