@@ -70,14 +70,21 @@ fn refusal_text(result: WitnessOutcome) -> String {
   join(refusal_lines(result: result), separator: "\n")
 }
 
+fn digit_runs(text: String, lead: String, terminator: String) -> Bool {
+  any(digits, d1 =>
+    contains(text, concat(concat(lead, d1), terminator))
+      || any(digits, d2 =>
+        contains(text, concat(concat(lead, concat(d1, d2)), terminator))
+          || any(digits, d3 =>
+            contains(text, concat(concat(lead, concat(concat(d1, d2), d3)), terminator)))))
+}
+
 fn names_a_position(text: String, file: String) -> Bool {
-  let lead = concat(file, ":")
-  any(digits, d => contains(text, concat(concat(lead, d), ":")))
+  digit_runs(text: text, lead: concat(file, ":"), terminator: ":")
 }
 
 fn shows_an_offset_run(text: String, file: String) -> Bool {
-  let lead = concat(file, ":")
-  any(digits, d => contains(text, concat(concat(lead, d), "-")))
+  digit_runs(text: text, lead: concat(file, ":"), terminator: "-")
 }
 
 fn shows_a_named_offset_shape(text: String) -> Bool {
@@ -415,14 +422,13 @@ test fn a_file_with_no_lexemes_is_refused_as_unlocated_rather_than_at_a_fabricat
       let text = refusal_text(result: result)
       let usable = discard_scratch(root: root)
       let refused_our_file = result.exit_code != 0 && contains(text, "no_lexemes.dag")
+      let prints_the_unlocated_form =
+        contains(text, "no_lexemes.dag has no `module` declaration, so a layout closure cannot start")
       let is_our_refusal = contains(text, "has no `module` declaration")
       verdict(
         usable && (
-          refused_our_file && is_our_refusal
+          refused_our_file && is_our_refusal && prints_the_unlocated_form
             && !names_a_position(text: text, file: "no_lexemes.dag")
-            && !contains(text, "no_lexemes.dag:3:1")
-            && !contains(text, "byte 0")
-            && !contains(text, ":0:1:")
         ),
         i,
         "the no-lexemes file being refused by the compile lane as unlocated rather than at a fabricated position"
@@ -491,6 +497,13 @@ test fn the_compile_lane_refuses_the_no_lexemes_file_while_reporting_the_valid_m
       let bad_text = join(bad_lines, separator: "\n")
       let usable = discard_scratch(root: root)
       let bad_refused_our_file = bad_run.exit_code != 0 && contains(bad_text, "no_lexemes.dag")
+      let all_writes_ok =
+        made_dag.success && made_v1.success && made_v2.success && made_body.success
+          && good_dag.success && good_v1.success && good_v2.success && good_body.success
+          && bad_write.success
+      let bad_cause_is_missing_module = contains(bad_text, "has no `module` declaration")
+      let bad_prints_the_unlocated_form =
+        contains(bad_text, "no_lexemes.dag has no `module` declaration, so a layout closure cannot start")
       let names_only_the_bad_file = contains(bad_text, "no_lexemes.dag")
         && !any_line_with(bad_lines, "dag_module.dag")
         && !any_line_with(bad_lines, "v1_module.dag")
@@ -498,8 +511,12 @@ test fn the_compile_lane_refuses_the_no_lexemes_file_while_reporting_the_valid_m
         && !any_line_with(bad_lines, "body_module.dag")
       verdict(
         usable && (
-          clean_ok
+          all_writes_ok
+            && clean_ok
             && bad_refused_our_file
+            && bad_cause_is_missing_module
+            && bad_prints_the_unlocated_form
+            && !names_a_position(text: bad_text, file: "no_lexemes.dag")
             && names_only_the_bad_file
         ),
         i,

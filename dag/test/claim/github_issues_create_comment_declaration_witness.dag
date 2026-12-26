@@ -4,6 +4,10 @@ data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.Re
 
 data issues_dag_relative_path: String = "dag/extdeps/github/issues.dag"
 
+data expected_method_line: String = "method: extdeps.ietf.http_semantics.POST,"
+
+data expected_path_line: String = "path: \"/repos/\\{owner\\}/\\{repo\\}/issues/\\{issue_number\\}/comments\","
+
 fn issues_dag_text() -> String {
   let toplevel = extdeps.git.inspect.git.Inspect.Toplevel()
   let read = extdeps.filesystem.filesystem_io.Filesystem.Read(
@@ -44,17 +48,12 @@ test fn create_comment_is_declared_once_posting_to_the_issue_comments_path() -> 
   let method_lines = filter(block, l => contains(l, "method:"))
   let path_lines = filter(block, l => contains(l, "path:"))
   let exactly_one_method_post =
-    std.algebra.count_where(xs: method_lines, predicate: fn(l) { contains(l, "extdeps.ietf.http_semantics.POST,") }) == 1
+    std.algebra.count_where(xs: method_lines, predicate: fn(l) { std.algebra.trim(s: l) == test.claim.github_issues_create_comment_declaration_witness.expected_method_line }) == 1
       && std.algebra.count_where(xs: method_lines, predicate: fn(l) { true }) == 1
   let exactly_one_path_comments_collection =
     std.algebra.count_where(
       xs: path_lines,
-      predicate: fn(p) {
-        contains(p, "/repos/")
-          && contains(p, "/issues/")
-          && contains(p, "issue_number")
-          && contains(p, "/comments")
-      }
+      predicate: fn(p) { std.algebra.trim(s: p) == test.claim.github_issues_create_comment_declaration_witness.expected_path_line }
     ) == 1
       && std.algebra.count_where(xs: path_lines, predicate: fn(p) { true }) == 1
   declared_once && exactly_one_method_post && exactly_one_path_comments_collection
