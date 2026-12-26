@@ -36,13 +36,13 @@ fn demo_accelerator_placement() -> std.realization.Placement {
   std.realization.LocalAccelerator
 }
 
-fn demo_plan_total() -> CostAccount<std.measure.Nano> {
+fn demo_plan_total() -> std.realization_schedule.CostAccount<std.measure.Nano> {
   std.realization_schedule.cost_account_predicted_zero()
 }
 
-fn demo_kernel_step(placement: std.realization.Placement) -> RealizedStep<std.measure.Nano> {
-  RealizedStep {
-    shape: ReadEffect
+fn demo_kernel_step(placement: std.realization.Placement) -> std.realization.RealizedStep<std.measure.Nano> {
+  std.realization.RealizedStep {
+    shape: std.effects.ReadEffect
     placement: placement
     materialization: std.realization.Recompute
     cost: demo_plan_total()
@@ -53,8 +53,8 @@ fn relu_mul_add_schedule() -> std.realization_schedule.Schedule {
   [[std.realization_schedule.RunnableKernelWorkload { fused_op_count: relu_mul_add_fused_op_count }]]
 }
 
-fn build_realization_plan(schedule: std.realization_schedule.Schedule) -> RealizationPlan<std.measure.Nano> {
-  RealizationPlan {
+fn build_realization_plan(schedule: std.realization_schedule.Schedule) -> std.realization_schedule.RealizationPlan<std.measure.Nano> {
+  std.realization_schedule.RealizationPlan {
     target: std.content_hash.content_hash_of_value(value: demo_target_label)
     schedule: schedule
     total: demo_plan_total()
@@ -69,7 +69,7 @@ fn accelerator_refusal_from_lowering(reason: extdeps.communication.numerical_fid
 }
 
 fn recognized_outcome(
-  contract: NumericalContract,
+  contract: std.numerical_contract.NumericalContract,
   fidelity: extdeps.communication.medium.DecodeFidelity
 ) -> AcceleratorRecognitionOutcome {
   Recognized {
@@ -82,7 +82,7 @@ fn recognized_outcome(
 }
 
 fn recognize_with_contract(
-  contract: NumericalContract,
+  contract: std.numerical_contract.NumericalContract,
   insist_on_fma_fused_kernel: Bool
 ) -> AcceleratorRecognitionOutcome {
   match extdeps.communication.numerical_fidelity.lowering_fidelity_verdict_for_contract(contract: contract) {
@@ -130,7 +130,7 @@ fn recognize_float_fma_fused_kernel_when_contraction_refused() -> AcceleratorRec
   )
 }
 
-fn demo_plan_fused_op_count(plan: RealizationPlan<std.measure.Nano>) -> Int {
+fn demo_plan_fused_op_count(plan: std.realization_schedule.RealizationPlan<std.measure.Nano>) -> Int {
   match plan.schedule.first() {
     Absent => 0
     Present { value: batch } =>
@@ -145,7 +145,7 @@ fn demo_plan_fused_op_count(plan: RealizationPlan<std.measure.Nano>) -> Int {
   }
 }
 
-fn demo_plan_has_three_fused_ops(plan: RealizationPlan<std.measure.Nano>) -> Bool {
+fn demo_plan_has_three_fused_ops(plan: std.realization_schedule.RealizationPlan<std.measure.Nano>) -> Bool {
   demo_plan_fused_op_count(plan: plan) == 3
 }
 
@@ -226,7 +226,7 @@ fn witness_float_fma_fused_kernel_refused_when_contraction_refused() -> Bool {
   }
 }
 
-fn relu_mul_add_demo_plan() -> RealizationPlan<std.measure.Nano> {
+fn relu_mul_add_demo_plan() -> std.realization_schedule.RealizationPlan<std.measure.Nano> {
   build_realization_plan(schedule: relu_mul_add_schedule())
 }
 
