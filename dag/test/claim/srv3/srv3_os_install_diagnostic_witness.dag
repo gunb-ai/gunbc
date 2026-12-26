@@ -352,3 +352,41 @@ test fn a_remote_bmc_probe_alone_needs_the_serve_observation() -> Bool {
     _ => false
   }
 }
+
+fn silent_console_actuation_with_duration(duration: std.measure.Millisecond?) -> gunbc.srv3.srv3_os_install_diagnostic.InstallDiagnosticVerdict {
+  gunbc.srv3.srv3_os_install_diagnostic.diagnose_os_install_actuation(
+    intent: srv3_diagnostic_intent_fixture,
+    observations: test.claim.srv3.srv3_os_install_diagnostic_witness.base_observations(
+      serve_process: gunbc.srv3.srv3_os_install_diagnostic.ServeProcessesPresent,
+      serve_port: gunbc.srv3.srv3_os_install_diagnostic.ServePortListening { port: extdeps.bmc.webui.nbd_proxy_serve.srv3_nbd_proxy_local_port, owner_matches_expected: true },
+      iso: gunbc.srv3.srv3_os_install_diagnostic.IsoPresent { observed_sha256: "abababababababababababababababababababababababababababababababab" },
+      redfish_boot_enabled: extdeps.bmc.types.BootOverrideDisabled,
+      elapsed_ms: std.measure.millisecond(count: 1000000),
+      sol: gunbc.srv3.srv3_os_install_diagnostic.SolConsoleContentObservation {
+        bytes_captured: std.measure.byte_size(0),
+        duration_ms: duration,
+        contains_grub: false,
+        contains_subiquity: false,
+        contains_autoinstall: false,
+        contains_firmware_menu: false,
+        contains_error: false,
+        capture_available: true,
+      },
+      router_table: gunbc.network_identity_subsumption.srv3_pre_install_lease_table,
+    ),
+  )
+}
+
+test fn actuation_silent_unread_console_duration_is_inconclusive() -> Bool {
+  match test.claim.srv3.srv3_os_install_diagnostic_witness.silent_console_actuation_with_duration(std.optional.Absent) {
+    gunbc.srv3.srv3_os_install_diagnostic.InconclusiveVerdict => true
+    _ => false
+  }
+}
+
+test fn actuation_silent_zero_console_duration_reads_as_override_consumed() -> Bool {
+  match test.claim.srv3.srv3_os_install_diagnostic_witness.silent_console_actuation_with_duration(std.optional.Present { value: std.measure.millisecond(count: 0) }) {
+    gunbc.srv3.srv3_os_install_diagnostic.BootOverrideConsumedNoInstall => true
+    _ => false
+  }
+}

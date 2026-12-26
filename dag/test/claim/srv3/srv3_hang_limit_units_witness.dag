@@ -289,3 +289,16 @@ test fn missing_time_with_subiquity_evidence_is_inconclusive() -> Bool {
     _ => false
   }
 }
+
+test fn boot_once_ms_text_of_five_with_disabled_none_is_override_consumed_not_ready_to_boot() -> Bool {
+  match gunbc.srv3.srv3_os_install_diagnostic.diagnose_srv3_install(
+    intent: test.claim.srv3.srv3_os_install_diagnostic_witness.srv3_diagnostic_intent_fixture,
+    observation: gunbc.srv3.srv3_os_install_diagnostic.parse_srv3_install_debug_observation(
+      stdout: "Srv3InstallObserveReceipt: surface=serve port_owner=expected token=present iso=match\nsurface=bmc_websocket http_code=101\nboot_enabled=Disabled\nsurface=elapsed boot_once_ms=5\n",
+      intent: test.claim.srv3.srv3_os_install_diagnostic_witness.srv3_diagnostic_intent_fixture,
+    ),
+  ) {
+    gunbc.srv3.srv3_os_install_diagnostic.BootOverrideConsumedNoInstallEvidence => true
+    _ => false
+  }
+}
