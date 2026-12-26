@@ -493,10 +493,13 @@ test fn witness_the_read_back_standings_answer_from_the_snapshot_read() -> Bool 
 
 test fn witness_the_forecast_answers_from_one_render() -> Bool {
   let forecast = source_text(path: forecast_module_source)
-  let read_back = source_text(path: event_cli_module_source)
   occurrences(haystack: forecast, needle: carrier_read_call_in_forecast) == 1
     && occurrences(haystack: forecast, needle: carrier_render_call_in_forecast) == 1
     && occurrences(haystack: forecast, needle: plan_projection_of_read_call) == 0
-    && occurrences(haystack: read_back, needle: standings_over_snapshot_call) == 1
+}
+
+test fn witness_the_read_back_standings_take_the_snapshot_read() -> Bool {
+  let read_back = source_text(path: event_cli_module_source)
+  occurrences(haystack: read_back, needle: standings_over_snapshot_call) == 1
     && occurrences(haystack: read_back, needle: standings_per_node_call) == 0
 }
