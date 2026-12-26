@@ -17,19 +17,16 @@ type ActionsVariableRead
   = ActionsVariablePresent { value: String }
   | ActionsVariableAbsent { variable: String, detail: String }
 
-fn actions_variable_observation(name: String, value: String?) -> ActionsVariableRead {
-  match value {
-    std.optional.Absent => ActionsVariableAbsent { variable: name, detail: "not set" }
-    std.optional.Present { value: raw } =>
-      match gunbc.environment_value.environment_value_trimmed_of(value: std.optional.Present { value: raw }) {
-        std.optional.Absent => ActionsVariableAbsent { variable: name, detail: "set but empty" }
-        std.optional.Present { value: trimmed } => ActionsVariablePresent { value: trimmed }
+fn actions_variable_read(name: String) -> ActionsVariableRead {
+  match extdeps.shell.shell.Env.Get(name: name as std.types.NonEmptyStr).value {
+    Absent => ActionsVariableAbsent { variable: name, detail: "not set" }
+    std.optional.Present { value: v } =>
+      if std.algebra.trim(s: v) == "" {
+        ActionsVariableAbsent { variable: name, detail: "set but empty" }
+      } else {
+        ActionsVariablePresent { value: std.algebra.trim(s: v) }
       }
   }
-}
-
-fn actions_variable_read(name: String) -> ActionsVariableRead {
-  actions_variable_observation(name: name, value: extdeps.shell.shell.Env.Get(name: name as std.types.NonEmptyStr).value)
 }
 
 fn actions_variable_trimmed(name: std.types.NonEmptyStr) -> String {
