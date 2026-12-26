@@ -369,31 +369,51 @@ fn installed_output_policy_decision_refusal(channel: String, word: String) -> St
 
 type InstalledPolicyDecode = Accepted { policy: ChannelPolicy } | Refused { text: String }
 
+type InstalledPolicyBuild = Built { policy: ChannelPolicy } | MissingChannel { channel: OutputChannel }
+
 fn decode_installed_policy(value: String) -> InstalledPolicyDecode {
   match installed_output_policy_refusal(value: value) {
     Present { value: text } => Refused { text: text }
-    Absent => Accepted { policy: installed_policy_channels(entries: installed_policy_entries(value: value)) }
-  }
-}
-
-fn installed_policy_channels(entries: List<String>) -> ChannelPolicy {
-  ChannelPolicy {
-    diagnostic: installed_entry_decision(entries: entries, channel: Diagnostic)
-    advisory_diagnostic: installed_entry_decision(entries: entries, channel: AdvisoryDiagnostic)
-    claim_result: installed_entry_decision(entries: entries, channel: ClaimResult)
-    progress: installed_entry_decision(entries: entries, channel: Progress)
-    shell_trace: installed_entry_decision(entries: entries, channel: ShellTrace)
-    instrumentation: installed_entry_decision(entries: entries, channel: Instrumentation)
-  }
-}
-
-fn installed_entry_decision(entries: List<String>, channel: OutputChannel) -> OutputDecision {
-  match std.algebra.list_find_first(xs: entries, predicate: e => installed_policy_pair_channel(entry: e) == output_channel_word(channel: channel)) {
-    Present { value: e } => match output_decision_from_word(word: installed_policy_pair_decision(entry: e)) {
-      Present { value: d } => d
-      Absent => output_decision_fallback()
+    Absent => match installed_policy_channels(entries: installed_policy_entries(value: value)) {
+      Built { policy: policy } => Accepted { policy: policy }
+      MissingChannel { channel: channel } => Refused { text: installed_output_policy_missing_channel_refusal(word: output_channel_word(channel: channel)) }
     }
-    Absent => output_decision_fallback()
+  }
+}
+
+fn installed_policy_channels(entries: List<String>) -> InstalledPolicyBuild {
+  match installed_entry_decision(entries: entries, channel: Diagnostic) {
+    Absent => MissingChannel { channel: Diagnostic }
+    Present { value: diagnostic } => match installed_entry_decision(entries: entries, channel: AdvisoryDiagnostic) {
+      Absent => MissingChannel { channel: AdvisoryDiagnostic }
+      Present { value: advisory_diagnostic } => match installed_entry_decision(entries: entries, channel: ClaimResult) {
+        Absent => MissingChannel { channel: ClaimResult }
+        Present { value: claim_result } => match installed_entry_decision(entries: entries, channel: Progress) {
+          Absent => MissingChannel { channel: Progress }
+          Present { value: progress } => match installed_entry_decision(entries: entries, channel: ShellTrace) {
+            Absent => MissingChannel { channel: ShellTrace }
+            Present { value: shell_trace } => match installed_entry_decision(entries: entries, channel: Instrumentation) {
+              Absent => MissingChannel { channel: Instrumentation }
+              Present { value: instrumentation } => Built { policy: ChannelPolicy {
+                diagnostic: diagnostic
+                advisory_diagnostic: advisory_diagnostic
+                claim_result: claim_result
+                progress: progress
+                shell_trace: shell_trace
+                instrumentation: instrumentation
+              } }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+fn installed_entry_decision(entries: List<String>, channel: OutputChannel) -> OutputDecision? {
+  match std.algebra.list_find_first(xs: entries, predicate: e => installed_policy_pair_channel(entry: e) == output_channel_word(channel: channel)) {
+    Present { value: e } => output_decision_from_word(word: installed_policy_pair_decision(entry: e))
+    Absent => none
   }
 }
 
