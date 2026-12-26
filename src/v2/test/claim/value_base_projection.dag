@@ -30,9 +30,9 @@ fn vbp_call_projection_assembled() -> v2.std.diagnostic.Outcome<v2.compiler.reso
   v2.test.claim.type_param_binder_frame.tpb_assemble(src: vbp_call_projection)
 }
 
-fn vbp_call_projection_accepted_through_the_frontier(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> Bool {
+fn vbp_call_projection_derived(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> Bool {
   match vbp_infer_assembled(o: o) {
-    v2.std.diagnostic.Accepted { value: _, diagnostics: d } => v2.std.diagnostic.diagnostics_has_reason(d: d, reason: ^infer_grounding_not_derived)
+    v2.std.diagnostic.Accepted { value: _, diagnostics: d } => !v2.std.diagnostic.diagnostics_has_reason(d: d, reason: ^infer_grounding_not_derived)
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
@@ -75,10 +75,10 @@ fn vbp_field_spelled_like_a_param_keeps_field() -> Bool {
   vbp_has_value_projection_of(o: v2.test.claim.type_param_binder_frame.tpb_assemble(src: vbp_field_spelled_like_a_param), field: ^reason)
 }
 
-fn vbp_undeclared_field_is_carried() -> Bool {
+fn vbp_undeclared_field_refuses_at_the_field() -> Bool {
   match vbp_infer_assembled(o: v2.test.claim.type_param_binder_frame.tpb_assemble(src: vbp_undeclared_field)) {
-    v2.std.diagnostic.Accepted { value: _, diagnostics: d } => v2.std.diagnostic.diagnostics_has_reason(d: d, reason: ^infer_grounding_not_derived)
-    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_has_reason(d: d, reason: ^infer_reason_field_not_declared_on_receiver)
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
   }
 }
 
@@ -105,10 +105,26 @@ test fn vbp_value_base_is_resolved_exactly() -> Bool {
   vbp_base_resolved_exactly(o: vbp_call_projection_assembled())
 }
 
-test fn vbp_call_result_projection_is_accepted_through_the_frontier() -> Bool {
-  vbp_call_projection_accepted_through_the_frontier(o: vbp_call_projection_assembled())
+test fn vbp_declared_field_off_a_call_result_is_derived() -> Bool {
+  vbp_call_projection_derived(o: vbp_call_projection_assembled())
 }
 
-test fn vbp_undeclared_field_off_a_call_result_is_carried_on_the_direct_infer_outcome() -> Bool {
-  vbp_undeclared_field_is_carried()
+test fn vbp_undeclared_field_off_a_call_result_refuses_at_the_field() -> Bool {
+  vbp_undeclared_field_refuses_at_the_field()
+}
+
+type vbp_projection_carrier {
+  reason: v2.std.types.Int
+}
+
+fn vbp_make_carrier(x: v2.std.types.Int) -> vbp_projection_carrier {
+  vbp_projection_carrier { reason: x }
+}
+
+fn vbp_consume_reason(n: v2.std.types.Int) -> Bool {
+  n == 1
+}
+
+test fn vbp_reason_off_a_call_result_grounds_as_an_argument() -> Bool {
+  vbp_consume_reason(n: vbp_make_carrier(x: 1).reason)
 }

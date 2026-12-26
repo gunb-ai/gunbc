@@ -6670,7 +6670,6 @@ fn infer_gather_application_row_on_instances(
         partials: partials,
         entries: entries,
         resolved: resolved,
-        arguments_decided: infer_diagnostics_none(d: id),
         instances: instances
       ) {
         std.optional.Present { value: derived } =>
@@ -6835,7 +6834,6 @@ fn infer_transform_derived_optional(
   partials: std.types.List<v2.std.node.Node>,
   entries: std.types.Map<v2.std.node.Node, std.types.List<v2.compiler.inferred_tree.InferredFacts>>,
   resolved: v2.compiler.resolve.ResolvedTree,
-  arguments_decided: Bool,
   instances: std.types.List<v2.std.inhabitance.TypeVariableInstance>,
 ) -> std.optional.Optional<v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.InferredFacts>> {
   if infer_transform_is_binary_infix_algebra_shape(node: node) {
@@ -6844,10 +6842,8 @@ fn infer_transform_derived_optional(
     std.optional.optional_present(value: infer_transform_unary_prefix(node: node, partials: partials, entries: entries, resolved: resolved))
   } else if infer_transform_is_cast(node: node) {
     infer_transform_cast_optional(node: node, entries: entries, resolved: resolved)
-  } else if arguments_decided {
-    infer_transform_application_optional(node: node, entries: entries, instances: instances, declarations: resolved.resolved_declarations, bindings: resolved.symbol_index)
   } else {
-    std.optional.optional_absent()
+    infer_transform_application_optional(node: node, entries: entries, instances: instances, declarations: resolved.resolved_declarations, bindings: resolved.symbol_index)
   }
 }
 
