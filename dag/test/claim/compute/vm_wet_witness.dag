@@ -54,7 +54,7 @@ fn vm_wet_case_until(image: gunbc.compute.vm.VmGuestImage, attempt: String, comm
         instance: instance, layout: vm_wet_layout(root: root, instance: instance), identity_hex: concat("vmwet-", attempt),
         spec: vm_wet_spec(image: image, attempt: attempt, command: command), vms_root: concat(root, "/vms"),
         user_runtime_dir: runtime_dir, stop_observations: [] as std.types.List<gunbc.compute.work_provider_local.ComputeUnitStopObservation>,
-        lease_expires_at: now + work_deadline_from_now + gunbc.compute.unit_bounds.compute_unit_lease_margin(),
+        lease_expires_at: now + work_deadline_from_now + gunbc.compute.unit_timeouts.compute_unit_lease_margin(),
       )
     }
   }
@@ -143,9 +143,9 @@ test fn a_vm_seat_whose_lease_is_spent_at_launch_is_an_expired_lease_before_laun
 type VmWetSource = VmWetSourceAt { checkout: String, commit: String } | VmWetSourceUnread
 
 fn vm_wet_git_line(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, checkout: String, args: std.types.List<String>) -> String? {
-  match gunbc.compute.work_provider_local.compute_exec(program: gunbc.compute.work_provider_local.compute_program(instance: instance, cap: gunbc.roadmap.roadmap_execution_contract.GitWorkspaceCapability), workdir: checkout, args: args) {
-    gunbc.compute.work_provider_local.ComputeExecOk { stdout, stderr: _ } => std.optional.Present { value: std.algebra.trim(s: stdout) }
-    gunbc.compute.work_provider_local.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => none
+  match gunbc.compute.compute_exec.compute_exec(program: gunbc.compute.work_provider_local.compute_program(instance: instance, cap: gunbc.roadmap.roadmap_execution_contract.GitWorkspaceCapability), workdir: checkout, args: args) {
+    gunbc.compute.compute_exec.ComputeExecOk { stdout, stderr: _ } => std.optional.Present { value: std.algebra.trim(s: stdout) }
+    gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => none
   }
 }
 
@@ -190,7 +190,7 @@ fn vm_wet_attempt(image: gunbc.compute.vm.VmGuestImage, checkout_from: String, s
                 dependency: gunbc.compute.work_provider_local.VerifiedBuildBinaries { gunbc: reading },
                 granted: std.measure.kibibyte_from_byte_size_floor(b: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: grant_gib))), grant_was_ceiling: true,
                 reference: reference, launched: gunbc.compute.work_provider_local.AttemptGateRefused { detail: "witness: no attempt record" },
-                expires_at: now + 900 + gunbc.compute.unit_bounds.compute_unit_lease_margin(), user_runtime_dir: runtime_dir,
+                expires_at: now + 900 + gunbc.compute.unit_timeouts.compute_unit_lease_margin(), user_runtime_dir: runtime_dir,
               ).outcome
               let log = extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.compute.compute_work_records.compute_work_log_path(records: layout.records))
               VmWetAttemptRan { outcome: outcome, log: if log.success { log.content } else { "" } }

@@ -165,9 +165,9 @@ fn workspace_image_tree_ownership(root: String) -> Bool {
 
 fn workspace_image_write_tree(root: String) -> Bool {
   let tree = workspace_tree_path(root: root)
-  let script = std.resources.Filesystem.Write(path: concat(tree, "/usr/local/sbin/gunbc-workspace-bootstrap"), content: workspace_guest_bootstrap_script())
-  let sshd = std.resources.Filesystem.Write(path: concat(tree, "/etc/ssh/sshd_config.gunbc-workspace"), content: workspace_guest_sshd_config())
-  let unit = std.resources.Filesystem.Write(path: concat(tree, "/etc/systemd/system/gunbc-workspace.service"), content: extdeps.systemd.unit_file.serialize_systemd_unit_file(file: workspace_guest_unit()))
+  let script = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(tree, "/usr/local/sbin/gunbc-workspace-bootstrap"), content: workspace_guest_bootstrap_script())
+  let sshd = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(tree, "/etc/ssh/sshd_config.gunbc-workspace"), content: workspace_guest_sshd_config())
+  let unit = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(tree, "/etc/systemd/system/gunbc-workspace.service"), content: extdeps.systemd.unit_file.serialize_systemd_unit_file(file: workspace_guest_unit()))
   if script.success && sshd.success && unit.success && workspace_image_tree_ownership(root: root) {
     workspace_image_run_commands(commands: [
       extdeps.tools.gnu_coreutils.rm_force_command(path: workspace_image_path(root: root)),

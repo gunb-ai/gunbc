@@ -3,7 +3,7 @@
 //! `user_work_scope_standing_effect`. Seed cannot eval those folds at wrap time; the join is
 //! `the_seed_trampoline_mirrors_the_declared_wrap_prefix` and
 //! `the_seed_trampoline_mirrors_the_declared_wrap_standing`.
-//! Retention: `v2.compiler.self_host.seed_retention_frontier` `retained_support_dir_member`
+//! Retention: `v2.compiler.self_host.seed_retention_frontier` `seed_retention_frontier_roster`
 //! (`src/cli_run/user_work_scope.rs`); trigger: Test/Run wrap is emitted, this file deletes.
 
 use crate::extdeps_linux_cgroup_v2_memory::CgroupFileRead;

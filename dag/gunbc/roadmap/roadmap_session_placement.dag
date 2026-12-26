@@ -1195,7 +1195,7 @@ fn session_absent_unit_lifecycle(evidence: SessionHolderEvidenceReading, holder_
   }
 }
 
-fn session_holder_evidence_read_liveness(e: SessionHolderEvidence, holder_unit: std.types.NonEmptyStr) -> DurableHoldHolderLiveness {
+fn session_holder_evidence_read_liveness(e: SessionHolderEvidence, holder_unit: std.types.NonEmptyStr) -> std.durable_exclusive_hold.DurableHoldHolderLiveness {
   gunbc.systemd_unit_invocation_liveness.unit_reboot_holder_liveness(standing: e.standing, holder_unit: holder_unit, holder_manager: gunbc.systemd_unit_invocation_liveness.SystemManager, boot: e.boot, acquired_at: e.acquired_at, skew_bound_seconds: session_holder_boot_skew_bound_seconds)
 }
 
@@ -1308,7 +1308,7 @@ fn session_worker_unit_lifecycle_for_instance(instance: gunbc.roadmap.roadmap_da
   }
 }
 
-fn session_worker_unit_reboot_liveness_for_instance(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, unit: std.types.NonEmptyStr) -> DurableHoldHolderLiveness {
+fn session_worker_unit_reboot_liveness_for_instance(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, unit: std.types.NonEmptyStr) -> std.durable_exclusive_hold.DurableHoldHolderLiveness {
   match gunbc.roadmap.roadmap_dispatch_actuator.attempt_unit_observation(unit: unit) {
     gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitAbsent =>
       match session_placement_stores(instance: instance) {
@@ -1339,7 +1339,7 @@ fn session_worker_unit_reboot_liveness_for_instance(instance: gunbc.roadmap.road
   }
 }
 
-fn session_durable_hold_reboot_liveness(stores: SessionPlacementStores, unit: std.types.NonEmptyStr, recorded: SessionLaunchManagerReading, grant: SessionGrantReading) -> DurableHoldHolderLiveness {
+fn session_durable_hold_reboot_liveness(stores: SessionPlacementStores, unit: std.types.NonEmptyStr, recorded: SessionLaunchManagerReading, grant: SessionGrantReading) -> std.durable_exclusive_hold.DurableHoldHolderLiveness {
   let route = gunbc.roadmap.roadmap_dispatch_actuator.attempt_unit_route(unit: unit)
   match session_durable_admission_verdict(admitted: session_launch_manager_admissible(reading: recorded, route: route, reference: unit)) {
     Present { value: verdict } => verdict
@@ -1347,7 +1347,7 @@ fn session_durable_hold_reboot_liveness(stores: SessionPlacementStores, unit: st
   }
 }
 
-fn session_durable_admission_verdict(admitted: SessionManagerAdmission) -> DurableHoldHolderLiveness? {
+fn session_durable_admission_verdict(admitted: SessionManagerAdmission) -> std.durable_exclusive_hold.DurableHoldHolderLiveness? {
   match admitted {
     ManagerAdmissionRefused { detail } => Present { value: std.durable_exclusive_hold.HolderLivenessUnobservable { cause: detail as std.types.NonEmptyStr } }
     ManagerAdmissionGranted { manager: _ } => Absent
@@ -1355,7 +1355,7 @@ fn session_durable_admission_verdict(admitted: SessionManagerAdmission) -> Durab
   }
 }
 
-fn session_durable_granted_at_liveness(stores: SessionPlacementStores, unit: std.types.NonEmptyStr, grant: SessionGrantReading) -> DurableHoldHolderLiveness {
+fn session_durable_granted_at_liveness(stores: SessionPlacementStores, unit: std.types.NonEmptyStr, grant: SessionGrantReading) -> std.durable_exclusive_hold.DurableHoldHolderLiveness {
   match session_durable_hold_instant(grant: grant) {
     SessionDurableInstantRefused { cause } => std.durable_exclusive_hold.HolderLivenessUnobservable { cause: cause }
     SessionDurableInstantRead { at: at } =>
@@ -1363,7 +1363,7 @@ fn session_durable_granted_at_liveness(stores: SessionPlacementStores, unit: std
   }
 }
 
-fn session_durable_from_bound(bound: SessionHolderEvidenceReading, holder_unit: std.types.NonEmptyStr) -> DurableHoldHolderLiveness {
+fn session_durable_from_bound(bound: SessionHolderEvidenceReading, holder_unit: std.types.NonEmptyStr) -> std.durable_exclusive_hold.DurableHoldHolderLiveness {
   match bound {
     SessionHolderEvidenceRead { evidence: e } => session_holder_evidence_read_liveness(e: e, holder_unit: holder_unit)
     SessionHolderEvidenceRefused { detail } => std.durable_exclusive_hold.HolderLivenessUnobservable { cause: join(["the boot-after-hold reading could not be bound to this holder: ", detail], "") as std.types.NonEmptyStr }

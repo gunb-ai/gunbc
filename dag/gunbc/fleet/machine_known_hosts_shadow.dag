@@ -2,29 +2,29 @@ module gunbc.fleet.machine_known_hosts_shadow
 
 
 type KnownHostsShadowPlan
-  = KnownHostsShadowReady { additions: std.types.List<gunbc.fleet.fleet_host_key_enrollment.KnownHostKeyRow>, fragment: String }
+  = KnownHostsShadowReady { additions: std.types.List<gunbc.fleet.fleet_host_keys.KnownHostKeyRow>, fragment: String }
   | KnownHostsShadowRefused { reason: String }
 
-fn readdress_pin(machine: gunbc.hostname_allocation.HostnameAllocation, route: gunbc.fleet.fleet_host_key_enrollment.EnrolledNameRoute, pin: gunbc.fleet.fleet_host_key_enrollment.KnownHostKeyRow) -> gunbc.fleet.fleet_host_key_enrollment.KnownHostKeyRow {
-  gunbc.fleet.fleet_host_key_enrollment.named_host_key_row(
+fn readdress_pin(machine: gunbc.hostname_allocation.HostnameAllocation, route: gunbc.fleet.fleet_host_keys.EnrolledNameRoute, pin: gunbc.fleet.fleet_host_keys.KnownHostKeyRow) -> gunbc.fleet.fleet_host_keys.KnownHostKeyRow {
+  gunbc.fleet.fleet_host_keys.named_host_key_row(
     machine: machine, route: route, key_type: pin.key_type, public_key_base64: pin.public_key_base64,
     sha256_fingerprint: pin.sha256_fingerprint, provenance: pin.provenance,
   )
 }
 
 fn pending_pins(
-  old: gunbc.hostname_allocation.HostnameAllocation, next: gunbc.hostname_allocation.HostnameAllocation, rows: std.types.List<gunbc.fleet.fleet_host_key_enrollment.KnownHostKeyRow>,
-) -> std.types.List<gunbc.fleet.fleet_host_key_enrollment.KnownHostKeyRow> {
+  old: gunbc.hostname_allocation.HostnameAllocation, next: gunbc.hostname_allocation.HostnameAllocation, rows: std.types.List<gunbc.fleet.fleet_host_keys.KnownHostKeyRow>,
+) -> std.types.List<gunbc.fleet.fleet_host_keys.KnownHostKeyRow> {
   flat_map(filter(rows, row => product.host_identity.host_identity_eq(a: row.host, b: old.fleet_slot)), row =>
-    flat_map([gunbc.fleet.fleet_host_key_enrollment.EnrolledLanName, gunbc.fleet.fleet_host_key_enrollment.EnrolledTailnetName], route =>
-      if gunbc.fleet.fleet_host_key_enrollment.known_host_row_field(k: row) == gunbc.fleet.fleet_host_key_enrollment.known_host_row_field(k: readdress_pin(machine: old, route: route, pin: row)) {
+    flat_map([gunbc.fleet.fleet_host_keys.EnrolledLanName, gunbc.fleet.fleet_host_keys.EnrolledTailnetName], route =>
+      if gunbc.fleet.fleet_host_keys.known_host_row_field(k: row) == gunbc.fleet.fleet_host_keys.known_host_row_field(k: readdress_pin(machine: old, route: route, pin: row)) {
         [readdress_pin(machine: next, route: route, pin: row)]
       } else {
         []
       }))
 }
 
-fn plan_known_hosts_shadow_in(machine: product.host_identity.HostIdentity, rows: std.types.List<gunbc.fleet.fleet_host_key_enrollment.KnownHostKeyRow>) -> KnownHostsShadowPlan {
+fn plan_known_hosts_shadow_in(machine: product.host_identity.HostIdentity, rows: std.types.List<gunbc.fleet.fleet_host_keys.KnownHostKeyRow>) -> KnownHostsShadowPlan {
   match gunbc.fleet.machine_lifecycle.admit_machine_transition(t: (gunbc.fleet.machine_lifecycle.Rename { machine: machine })) {
     gunbc.fleet.machine_lifecycle.TransitionAdmitted { transition: _, effect: gunbc.fleet.machine_lifecycle.NameAdvanced { before: old, after: next }, route: _ } =>
       let desired = pending_pins(old: old.allocation, next: next.allocation, rows: rows)
@@ -36,7 +36,7 @@ fn plan_known_hosts_shadow_in(machine: product.host_identity.HostIdentity, rows:
         match gunbc.fleet.fleet_known_hosts_anchor.known_hosts_endpoint_conflict(rows: combined) {
           std.optional.Present { value: why } => KnownHostsShadowRefused { reason: why }
           std.optional.Absent =>
-            if gunbc.fleet.fleet_host_key_enrollment.fleet_host_key_public_halves_are_unique(rows: combined) {
+            if gunbc.fleet.fleet_host_keys.fleet_host_key_public_halves_are_unique(rows: combined) {
               KnownHostsShadowReady { additions: additions, fragment: gunbc.fleet.fleet_known_hosts_anchor.canonical_known_hosts_fragment(rows: combined) }
             } else {
               KnownHostsShadowRefused { reason: "a key conflicts with another machine or provisioning attempt" }

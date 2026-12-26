@@ -1,0 +1,113 @@
+module gunbc.machine_intake.recorded_start_gap
+
+
+type StartStep<S> {
+  step: S
+  needs: std.types.List<S>
+}
+
+type StepSignal = SignalSeen | SignalWatchedAndAbsent | SignalNotRead
+
+type StepReading<S> {
+  step: S
+  signal: StepSignal
+}
+
+type RecordedStart<S> {
+  steps: std.types.List<StartStep<S>>
+  readings: std.types.List<StepReading<S>>
+  same: fn(S, S) -> Bool
+}
+
+type StartGap<S>
+  = StartReachedEveryStep
+  | StartStoppedBetween { last_proven: std.types.List<S>, unread_between: std.types.List<S>, first_missed: std.types.List<S> }
+  | StartHasNoMissedStep { last_proven: std.types.List<S>, unread: std.types.List<S> }
+  | StartReadingsContradict { absent_but_needed: std.types.List<S> }
+  | StartRecordMalformed { steps: std.types.List<S> }
+
+fn holds<S>(xs: std.types.List<S>, x: S, same: fn(S, S) -> Bool) -> Bool {
+  any(xs, y => same(y, x))
+}
+
+fn steps_out_of_order<S>(start: RecordedStart<S>) -> std.types.List<S> {
+  fold(start.steps, init: StepOrder { earlier: [], wrong: [] }, f: (acc, s) => StepOrder {
+    earlier: concat(acc.earlier, [s.step]),
+    wrong: if holds(xs: acc.earlier, x: s.step, same: start.same) || !all(s.needs, n => holds(xs: acc.earlier, x: n, same: start.same)) {
+      concat(acc.wrong, [s.step])
+    } else {
+      acc.wrong
+    },
+  }).wrong
+}
+
+type StepOrder<S> {
+  earlier: std.types.List<S>
+  wrong: std.types.List<S>
+}
+
+fn readings_without_one_step<S>(start: RecordedStart<S>) -> std.types.List<S> {
+  let read = map(start.readings, r => r.step)
+  let declared = map(start.steps, s => s.step)
+  filter(read, r => !holds(xs: declared, x: r, same: start.same) || (count(filter(read, x => start.same(x, r))) != 1))
+}
+
+fn steps_with_signal<S>(start: RecordedStart<S>, signal: StepSignal) -> std.types.List<S> {
+  map(filter(start.readings, r => r.signal == signal), r => r.step)
+}
+
+fn with_everything_needed<S>(start: RecordedStart<S>, from: std.types.List<S>) -> std.types.List<S> {
+  fold(std.algebra.list_reverse(xs: start.steps), init: from, f: (acc, s) =>
+    if holds(xs: acc, x: s.step, same: start.same) {
+      concat(acc, filter(s.needs, n => !holds(xs: acc, x: n, same: start.same)))
+    } else {
+      acc
+    })
+}
+
+fn without<S>(start: RecordedStart<S>, xs: std.types.List<S>, removed: std.types.List<S>) -> std.types.List<S> {
+  filter(xs, x => !holds(xs: removed, x: x, same: start.same))
+}
+
+fn in_step_order<S>(start: RecordedStart<S>, xs: std.types.List<S>) -> std.types.List<S> {
+  filter(map(start.steps, s => s.step), x => holds(xs: xs, x: x, same: start.same))
+}
+
+fn needed_by_another<S>(start: RecordedStart<S>, xs: std.types.List<S>) -> std.types.List<S> {
+  flat_map(start.steps, s => if holds(xs: xs, x: s.step, same: start.same) { s.needs } else { [] })
+}
+
+fn steps_after<S>(start: RecordedStart<S>, missed: std.types.List<S>) -> std.types.List<S> {
+  fold(start.steps, init: [], f: (acc, s) =>
+    if any(s.needs, n => holds(xs: missed, x: n, same: start.same) || holds(xs: acc, x: n, same: start.same)) {
+      concat(acc, [s.step])
+    } else {
+      acc
+    })
+}
+
+fn recorded_start_gap<S>(start: RecordedStart<S>) -> StartGap<S> {
+  let malformed = concat(steps_out_of_order(start: start), readings_without_one_step(start: start))
+  let declared = map(start.steps, s => s.step)
+  let absent = steps_with_signal(start: start, signal: SignalWatchedAndAbsent)
+  let proven = in_step_order(start: start, xs: with_everything_needed(start: start, from: steps_with_signal(start: start, signal: SignalSeen)))
+  let contradicted = filter(proven, p => holds(xs: absent, x: p, same: start.same))
+  let last_proven = without(start: start, xs: proven, removed: needed_by_another(start: start, xs: proven))
+  let first_missed = in_step_order(start: start, xs: without(start: start, xs: absent, removed: steps_after(start: start, missed: absent)))
+  let before_missed = in_step_order(start: start, xs: with_everything_needed(start: start, from: first_missed))
+  if (count(declared) == 0) || (count(malformed) > 0) {
+    StartRecordMalformed { steps: malformed }
+  } else if count(contradicted) > 0 {
+    StartReadingsContradict { absent_but_needed: contradicted }
+  } else if count(first_missed) > 0 {
+    StartStoppedBetween {
+      last_proven: last_proven,
+      unread_between: without(start: start, xs: without(start: start, xs: before_missed, removed: proven), removed: first_missed),
+      first_missed: first_missed,
+    }
+  } else if count(proven) == count(declared) {
+    StartReachedEveryStep
+  } else {
+    StartHasNoMissedStep { last_proven: last_proven, unread: without(start: start, xs: declared, removed: proven) }
+  }
+}

@@ -46,7 +46,7 @@ fn conj_payload_type_name_go(xs: std.algebra.FreeMonoid<v2.std.node.Edge>, acc: 
 }
 
 fn conj_authored_payload_type_name(n: v2.std.node.Node) -> v2.std.node.Symbol {
-  concat(concat(conj_payload_type_name_go(xs: n.children, acc: "{"), " "), "}")
+  v2.std.node.symbol_intern_lexeme(lexeme: concat(concat(conj_payload_type_name_go(xs: n.children, acc: "{"), " "), "}"))
 }
 
 fn arm_payload_from_target(target: v2.std.node.Node) -> v2.std.node.ArmPayload {
@@ -187,6 +187,10 @@ fn binder_node_children(type_node: v2.std.node.Node, default: std.optional.Optio
     ]
     std.optional.Absent => [v2.std.node.core_edge(marker: v2.std.node.BinderTypeEdge, target: type_node)]
   }
+}
+
+fn node_arrow_declared_type_node_optional(arrow: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
+  std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: arrow), index: 1)
 }
 
 fn binder_node_parts(n: v2.std.node.Node) -> std.optional.Optional<BinderParts> {

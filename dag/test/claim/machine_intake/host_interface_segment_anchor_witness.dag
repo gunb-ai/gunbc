@@ -2,7 +2,7 @@ module test.claim.machine_intake.host_interface_segment_anchor_witness
 
 
 test fn mtcollins1_host_and_controller_anchor_to_the_operator_lan() -> Bool {
-  let anchors = gunbc.site_segment_anchor.host_interface_segment_anchor(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1, segments: [gunbc.fleet.fleet_intent_network.operator_lan_segment])
+  let anchors = gunbc.site_segment_anchor.host_interface_segment_anchor(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df, segments: [gunbc.fleet.fleet_intent_network.operator_lan_segment])
   match anchors.operating_system {
     gunbc.site_segment_anchor.InterfaceAnchored { host: _, function: _, lan: _, segment: s } => s == gunbc.fleet.fleet_intent_network.operator_lan_segment
     gunbc.site_segment_anchor.InterfaceUnanchored { refusal: _ } => false
@@ -13,7 +13,7 @@ test fn mtcollins1_host_and_controller_anchor_to_the_operator_lan() -> Bool {
 }
 
 test fn mtjade1_unread_host_os_is_a_typed_refusal_not_the_controllers_segment() -> Bool {
-  let anchors = gunbc.site_segment_anchor.host_interface_segment_anchor(host: gunbc.fleet.fleet_host_identity.operator_host_mtjade1, segments: [gunbc.fleet.fleet_intent_network.operator_lan_segment])
+  let anchors = gunbc.site_segment_anchor.host_interface_segment_anchor(host: gunbc.fleet.fleet_host_identity.operator_host_61f0b4, segments: [gunbc.fleet.fleet_intent_network.operator_lan_segment])
   match anchors.operating_system {
     gunbc.site_segment_anchor.InterfaceUnanchored { refusal: gunbc.site_segment_anchor.InterfaceNotRead { gap: gunbc.machine_intake.host_interface_inventory.FunctionUnread { host: _, function: f, consulted: _, statement: _ } } } => f == gunbc.machine_intake.ethernet.HostData
     gunbc.site_segment_anchor.InterfaceUnanchored { refusal: _ } => false
@@ -26,7 +26,7 @@ test fn mtjade1_unread_host_os_is_a_typed_refusal_not_the_controllers_segment() 
 }
 
 test fn srv1_without_a_dedicated_controller_row_is_refused() -> Bool {
-  match gunbc.site_segment_anchor.host_interface_segment_anchor(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, segments: [gunbc.fleet.fleet_intent_network.operator_lan_segment]).controller {
+  match gunbc.site_segment_anchor.host_interface_segment_anchor(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, segments: [gunbc.fleet.fleet_intent_network.operator_lan_segment]).controller {
     gunbc.site_segment_anchor.InterfaceUnanchored { refusal: gunbc.site_segment_anchor.InterfaceNotRead { gap: _ } } => true
     gunbc.site_segment_anchor.InterfaceUnanchored { refusal: _ } => false
     gunbc.site_segment_anchor.InterfaceAnchored { host: _, function: _, lan: _, segment: _ } => false
@@ -34,7 +34,7 @@ test fn srv1_without_a_dedicated_controller_row_is_refused() -> Bool {
 }
 
 test fn an_address_outside_every_supplied_segment_is_refused() -> Bool {
-  match gunbc.site_segment_anchor.host_interface_segment_anchor(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1, segments: [gunbc.fleet.fleet_intent_network.operator_docker_bridge_default_segment]).operating_system {
+  match gunbc.site_segment_anchor.host_interface_segment_anchor(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df, segments: [gunbc.fleet.fleet_intent_network.operator_docker_bridge_default_segment]).operating_system {
     gunbc.site_segment_anchor.InterfaceUnanchored { refusal: gunbc.site_segment_anchor.NoSegmentContainsAddress { host: _, function: _ } } => true
     gunbc.site_segment_anchor.InterfaceUnanchored { refusal: _ } => false
     gunbc.site_segment_anchor.InterfaceAnchored { host: _, function: _, lan: _, segment: _ } => false
@@ -44,7 +44,7 @@ test fn an_address_outside_every_supplied_segment_is_refused() -> Bool {
 data malformed_segment: product.network_topology.NetworkSegment = product.network_topology.NetworkSegment { cidr: "not-a-network/24", gateway: none, locality: product.network_topology.Lan }
 
 test fn a_matching_segment_beside_an_unjudged_one_is_refused_with_its_cause() -> Bool {
-  match gunbc.site_segment_anchor.host_interface_segment_anchor(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1, segments: [gunbc.fleet.fleet_intent_network.operator_lan_segment, malformed_segment]).operating_system {
+  match gunbc.site_segment_anchor.host_interface_segment_anchor(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df, segments: [gunbc.fleet.fleet_intent_network.operator_lan_segment, malformed_segment]).operating_system {
     gunbc.site_segment_anchor.InterfaceUnanchored { refusal: gunbc.site_segment_anchor.SegmentsUnjudged { host: _, function: _, unjudged: us } } => us == [gunbc.site_segment_anchor.UnjudgedSegment { segment: malformed_segment, cause: gunbc.site_segment_anchor.CidrNetworkNotIpv4 }]
     gunbc.site_segment_anchor.InterfaceUnanchored { refusal: _ } => false
     gunbc.site_segment_anchor.InterfaceAnchored { host: _, function: _, lan: _, segment: _ } => false

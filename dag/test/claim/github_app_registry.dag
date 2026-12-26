@@ -911,7 +911,7 @@ data runner_grant: List<GitHubAppPermission> = concat(full_workflow_grant, [org_
 data gunbai_org_ref: GitHubOrganizationRef = GitHubOrganizationRef { login: "gunb-ai" }
 
 data jit_test_slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity = gunbc.build_cache.build_cache_instance.RunnerSlotIdentity {
-  host: gunbc.fleet.fleet_host_identity.operator_host_srv2,
+  host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
   slot_index: 2,
 }
 
@@ -1028,7 +1028,7 @@ test fn witness_jit_mint_refuses_when_attempt_binding_is_deferred() -> Bool {
     organization: gunbai_org_ref,
     runner_group: restricted_group_1(),
     attempt_binding: (gunbc.runner.runner_jit_admission.AxisDeferred {
-      trigger: "fixture: deferred standing must refuse a mint that would not carry the attempt identity" as NonEmptyStr,
+      trigger: "fixture: deferred standing must refuse a mint that would not carry the attempt identity" as std.types.NonEmptyStr,
     }),
   ) {
     gunbc.runner.runner_jit_mint.JitMintRefusedAttemptUnbound { cause: _ } => true
@@ -1098,7 +1098,7 @@ test fn witness_jit_dispatch_refuses_when_the_attempt_binding_is_deferred() -> B
     organization: gunbai_org_ref,
     runner_group: restricted_group_1(),
     attempt_binding: (gunbc.runner.runner_jit_admission.AxisDeferred {
-      trigger: "fixture: deferred standing must refuse a dispatch that would not carry the attempt identity" as NonEmptyStr,
+      trigger: "fixture: deferred standing must refuse a dispatch that would not carry the attempt identity" as std.types.NonEmptyStr,
     }),
   ) {
     gunbc.runner.runner_jit_perform.JitMintDispatchRefused { refusal: gunbc.runner.runner_jit_perform.DispatchRefusedAttemptUnbound { cause: _ } } => true
@@ -1160,9 +1160,9 @@ test fn witness_a_minted_credential_is_bound_to_the_dispatched_attempt() -> Bool
     }
 }
 
-data qualification_workflow: NonEmptyStr = "gunb-ai/gunbc/.github/workflows/runner-qualification.yml@refs/heads/main"
+data qualification_workflow: std.types.NonEmptyStr = "gunb-ai/gunbc/.github/workflows/runner-qualification.yml@refs/heads/main"
 
-fn group_restricted_to(workflow: NonEmptyStr) -> gunbc.runner.runner_group_restriction_observation.MicrovmRunnerGroupStanding {
+fn group_restricted_to(workflow: std.types.NonEmptyStr) -> gunbc.runner.runner_group_restriction_observation.MicrovmRunnerGroupStanding {
   gunbc.runner.runner_group_restriction_observation.observe_runner_group_restriction(
     name: "runner-qualification",
     selected_workflow: workflow,
@@ -1245,7 +1245,7 @@ test fn witness_jit_mint_refuses_a_group_restricted_to_another_workflow() -> Boo
 test fn witness_jit_mint_refuses_a_host_the_managed_host_seam_does_not_bind() -> Bool {
   let unbound = gunbc.host.bmc_control_binding.BmcControlAccessUnobserved { endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint { host: "fixture-bmc" } }
   match host_unit_planned(
-    standing: gunbc.runner.runner_host_unit_slot.host_unit_slot_for(host: gunbc.host.host_control_route.bmc_controlled_host(host: gunbc.fleet.fleet_host_identity.operator_host_srv2, standing: unbound), purpose: (gunbc.runner.runner_host_unit_slot.AttemptSlot { attempt: "q-1" }), workflow: qualification_workflow, receipt: gunbc.runner.runner_user_session_receipt.ReceiptAbsent),
+    standing: gunbc.runner.runner_host_unit_slot.host_unit_slot_for(host: gunbc.host.host_control_route.bmc_controlled_host(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, standing: unbound), purpose: (gunbc.runner.runner_host_unit_slot.AttemptSlot { attempt: "q-1" }), workflow: qualification_workflow, receipt: gunbc.runner.runner_user_session_receipt.ReceiptAbsent),
     perms: runner_grant,
     group: group_restricted_to(workflow: qualification_workflow),
   ) {
@@ -1279,7 +1279,7 @@ test fn witness_a_deregistration_subject_exists_only_for_an_authorized_dispatch(
   }
 }
 
-fn readback_for_another_subject_refuses(reg: gunbc.runner.runner_jit_deregistration.JitRegistration, org: NonEmptyStr, name: NonEmptyStr, app: DeclaredGitHubApp, i: GitHubAppInstallationId) -> Bool {
+fn readback_for_another_subject_refuses(reg: gunbc.runner.runner_jit_deregistration.JitRegistration, org: std.types.NonEmptyStr, name: std.types.NonEmptyStr, app: DeclaredGitHubApp, i: GitHubAppInstallationId) -> Bool {
   match gunbc.runner.runner_jit_deregistration.readback_subject_refusal(subject: (gunbc.runner.runner_jit_deregistration.AuthorizedDispatchRegistration { registration: reg }), organization: org, name: name, app: app, installation: i) {
     Present { value: gunbc.runner.runner_jit_deregistration.DeregistrationReadbackForAnotherSubject { organization: _, name: _, app: _, installation: _ } } => true
     _ => false

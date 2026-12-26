@@ -88,14 +88,14 @@ fn no_disk_rung() -> gunbc.serving.serving_capacity_anchor.ServingWarmSwap {
 }
 
 data srv1_pair_l1_l2_configuration: ReplicaConfiguration = ReplicaConfiguration {
-  host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+  host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
   id: "srv1-pair-l1-l2" as std.types.NonEmptyStr,
   label: "two single-card replicas, LMCache L1 + L2" as std.types.NonEmptyStr,
   description: concat(
     concat(concat("What srv1 runs today: ", gunbc.serving.serving_replica_profile.srv1_vllm_replica_0_profile.id), " and ") as std.types.NonEmptyStr,
     gunbc.serving.serving_replica_profile.srv1_vllm_replica_1_profile.id
   ) as std.types.NonEmptyStr,
-  replicas: gunbc.serving.serving_replica_profile.replicas_on_host(host: gunbc.fleet.fleet_host_identity.operator_host_srv1),
+  replicas: gunbc.serving.serving_replica_profile.replicas_on_host(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318),
   replica_count: 2,
   warm_ladder: gunbc.serving.serving_replica_profile.srv1_vllm_replica_0_profile.warm_ladder,
   expert_artifact: std.optional.Absent,
@@ -107,11 +107,11 @@ data srv1_pair_l1_l2_configuration: ReplicaConfiguration = ReplicaConfiguration 
 }
 
 data srv1_pair_l1_only_configuration: ReplicaConfiguration = ReplicaConfiguration {
-  host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+  host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
   id: "srv1-pair-l1-only" as std.types.NonEmptyStr,
   label: "two single-card replicas, LMCache L1 only" as std.types.NonEmptyStr,
   description: "The pair as launched, with LMCache's L2 disk tier not configured: the 12 GiB host-RAM tier alone, so a restart pays cold prefill and the host holds no warm disk" as std.types.NonEmptyStr,
-  replicas: gunbc.serving.serving_replica_profile.replicas_on_host(host: gunbc.fleet.fleet_host_identity.operator_host_srv1),
+  replicas: gunbc.serving.serving_replica_profile.replicas_on_host(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318),
   replica_count: 2,
   warm_ladder: warm_rungs_without_disk(ladder: gunbc.serving.serving_replica_profile.srv1_vllm_replica_0_profile.warm_ladder),
   expert_artifact: std.optional.Absent,
@@ -123,7 +123,7 @@ data srv1_pair_l1_only_configuration: ReplicaConfiguration = ReplicaConfiguratio
 }
 
 data srv1_tp2_l1_l2_configuration: ReplicaConfiguration = ReplicaConfiguration {
-  host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+  host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
   id: "srv1-tp2-l1-l2" as std.types.NonEmptyStr,
   label: "one replica across both cards (TP=2), LMCache L1 + L2" as std.types.NonEmptyStr,
   description: "One engine across both cards, which the 150k topology comparison measured at 618 tok/s against the pair's 679: fewer replicas to warm, half the warm bytes to hold, and 9% less throughput" as std.types.NonEmptyStr,
@@ -163,9 +163,9 @@ fn per_card_configuration(host: product.host_identity.HostIdentity, id: String, 
   }
 }
 
-data srv3_per_card_configuration: ReplicaConfiguration = per_card_configuration(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, id: "srv3-qwen4-per-card", figures: gunbc.serving.serving_replica_profile.srv3_qwen4_card_figures)
+data srv3_per_card_configuration: ReplicaConfiguration = per_card_configuration(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, id: "srv3-qwen4-per-card", figures: gunbc.serving.serving_replica_profile.srv3_qwen4_card_figures)
 
-data srv4_per_card_configuration: ReplicaConfiguration = per_card_configuration(host: gunbc.fleet.fleet_host_identity.operator_host_srv4, id: "srv4-qwen4-per-card", figures: gunbc.serving.serving_replica_profile.srv4_qwen4_card_figures)
+data srv4_per_card_configuration: ReplicaConfiguration = per_card_configuration(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, id: "srv4-qwen4-per-card", figures: gunbc.serving.serving_replica_profile.srv4_qwen4_card_figures)
 
 data h11_four_engines_configuration: ReplicaConfiguration = ReplicaConfiguration {
   host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c,

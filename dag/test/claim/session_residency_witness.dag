@@ -6,13 +6,13 @@ data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.Su
 data witness_note: String = "These rows pin WHICH hosts owe a sessions reservation. They are cheap and they exist because the previous derivation of this same fact was a correlation that survived only as long as an unrelated file stayed unchanged — see gunbc.session_residency why_this_is_not_derived_from_the_build_cache_roster_note. A wrong answer here does not fail loudly; it silently removes the largest non-runner claim from a host's conservation sum."
 
 test fn session_hosts_are_srv1_and_srv2() -> Bool {
-  gunbc.session_residency.host_carries_interactive_sessions(host: gunbc.fleet.fleet_host_identity.operator_host_srv1)
-    && gunbc.session_residency.host_carries_interactive_sessions(host: gunbc.fleet.fleet_host_identity.operator_host_srv2)
+  gunbc.session_residency.host_carries_interactive_sessions(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318)
+    && gunbc.session_residency.host_carries_interactive_sessions(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9)
 }
 
 test fn managed_hosts_carry_no_sessions() -> Bool {
-  !gunbc.session_residency.host_carries_interactive_sessions(host: gunbc.fleet.fleet_host_identity.operator_host_srv3)
-    && !gunbc.session_residency.host_carries_interactive_sessions(host: gunbc.fleet.fleet_host_identity.operator_host_srv4)
+  !gunbc.session_residency.host_carries_interactive_sessions(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
+    && !gunbc.session_residency.host_carries_interactive_sessions(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230)
 }
 
 test fn unclassified_host_is_charged_not_exempted() -> Bool {
@@ -21,7 +21,7 @@ test fn unclassified_host_is_charged_not_exempted() -> Bool {
 
 test fn residency_and_bool_projection_agree() -> Bool {
   all(
-    [gunbc.fleet.fleet_host_identity.operator_host_srv1, gunbc.fleet.fleet_host_identity.operator_host_srv2, gunbc.fleet.fleet_host_identity.operator_host_srv3, gunbc.fleet.fleet_host_identity.operator_host_srv4],
+    [gunbc.fleet.fleet_host_identity.operator_host_dc8318, gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, gunbc.fleet.fleet_host_identity.operator_host_74c35a, gunbc.fleet.fleet_host_identity.operator_host_ab7230],
     h =>
       match gunbc.session_residency.host_session_residency(host: h) {
         gunbc.session_residency.HostsInteractiveSessions => gunbc.session_residency.host_carries_interactive_sessions(host: h)
@@ -32,7 +32,7 @@ test fn residency_and_bool_projection_agree() -> Bool {
 
 test fn observed_present_arms_carry_a_positive_count() -> Bool {
   all(
-    [gunbc.fleet.fleet_host_identity.operator_host_srv1, gunbc.fleet.fleet_host_identity.operator_host_srv2, gunbc.fleet.fleet_host_identity.operator_host_srv3, gunbc.fleet.fleet_host_identity.operator_host_srv4],
+    [gunbc.fleet.fleet_host_identity.operator_host_dc8318, gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, gunbc.fleet.fleet_host_identity.operator_host_74c35a, gunbc.fleet.fleet_host_identity.operator_host_ab7230],
     h =>
       match gunbc.session_residency.host_session_evidence(host: h) {
         gunbc.session_residency.SessionsObservedPresent { observed_on: _, container_count: n } =>
@@ -45,11 +45,11 @@ test fn observed_present_arms_carry_a_positive_count() -> Bool {
 }
 
 test fn managed_host_absence_is_declared_not_observed() -> Bool {
-  gunbc.session_residency.host_absence_is_operator_declared(host: gunbc.fleet.fleet_host_identity.operator_host_srv3)
-    && gunbc.session_residency.host_absence_is_operator_declared(host: gunbc.fleet.fleet_host_identity.operator_host_srv4)
-    && gunbc.session_residency.host_absence_is_operator_declared(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1)
+  gunbc.session_residency.host_absence_is_operator_declared(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
+    && gunbc.session_residency.host_absence_is_operator_declared(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230)
+    && gunbc.session_residency.host_absence_is_operator_declared(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df)
     && gunbc.session_residency.host_absence_is_operator_declared(host: operator_host_3598aa)
-    && !gunbc.session_residency.host_absence_is_operator_declared(host: gunbc.fleet.fleet_host_identity.operator_host_srv1)
-    && !gunbc.session_residency.host_absence_is_operator_declared(host: gunbc.fleet.fleet_host_identity.operator_host_srv2)
+    && !gunbc.session_residency.host_absence_is_operator_declared(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318)
+    && !gunbc.session_residency.host_absence_is_operator_declared(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9)
     && gunbc.session_residency.operator_declared_absent_host_count() == 4
 }

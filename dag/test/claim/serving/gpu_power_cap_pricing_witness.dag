@@ -196,12 +196,12 @@ test fn the_sweep_carries_its_sample_count_and_its_throttle_share() -> Bool {
 test fn the_priced_cap_is_the_policy_carrier() -> Bool {
   std.measure.watt_count(w: gunbc.serving.gpu_power_cap_pricing.candidate_cap(c: gunbc.serving.gpu_power_cap_pricing.srv4_sweep_1500_candidate)) == 30
     && std.measure.watt_count(w: gunbc.serving.gpu_power_cap_pricing.candidate_cap(c: gunbc.serving.gpu_power_cap_pricing.srv4_40w_30ghz_morning_candidate)) == 40
-    && gunbc.serving.gpu_power_cap_pricing.candidate_is_on(c: gunbc.serving.gpu_power_cap_pricing.srv3_40w_candidate, host: gunbc.fleet.fleet_host_identity.operator_host_srv3)
+    && gunbc.serving.gpu_power_cap_pricing.candidate_is_on(c: gunbc.serving.gpu_power_cap_pricing.srv3_40w_candidate, host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
 }
 
 test fn the_strip_carries_the_hosts_it_carries() -> Bool {
-  (gunbc.fleet.fleet_power_circuit.circuits_carrying(host: gunbc.fleet.fleet_host_identity.operator_host_srv3) |> count) == 1
-    && (gunbc.fleet.fleet_power_circuit.circuits_carrying(host: gunbc.fleet.fleet_host_identity.operator_host_srv4) |> count) == 1
+  (gunbc.fleet.fleet_power_circuit.circuits_carrying(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) |> count) == 1
+    && (gunbc.fleet.fleet_power_circuit.circuits_carrying(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230) |> count) == 1
     && (gunbc.fleet.fleet_power_circuit.circuits_carrying(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7) |> count) == 1
 }
 
@@ -224,7 +224,7 @@ data w_cheaper_identity: std.decl_ref.DeclarationRef = w_identity(name: "w-30w-7
 data w_circuit_loose: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit = gunbc.fleet.fleet_power_circuit.SharedPowerCircuit {
   identity: w_identity(name: "w-circuit-loose"),
   label: "fixture circuit, per-member bound 120 W" as std.types.NonEmptyStr,
-  members: [gunbc.fleet.fleet_host_identity.operator_host_srv4],
+  members: [gunbc.fleet.fleet_host_identity.operator_host_ab7230],
   rating: gunbc.fleet.fleet_power_circuit.RatingCited { carry_limit: std.measure.watt(count: 1500), standing: extdeps.external_authority.CitedToAuthority { authority: w_fixture_authority } },
   member_draw_bound: gunbc.fleet.fleet_power_circuit.BoundStated { draw_limit: std.measure.watt(count: 120), standing: extdeps.external_authority.CitedToAuthority { authority: w_fixture_authority } },
   trips: [],
@@ -233,7 +233,7 @@ data w_circuit_loose: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit = gunbc
 data w_circuit_tight: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit = gunbc.fleet.fleet_power_circuit.SharedPowerCircuit {
   identity: w_identity(name: "w-circuit-tight"),
   label: "fixture circuit, per-member bound 80 W" as std.types.NonEmptyStr,
-  members: [gunbc.fleet.fleet_host_identity.operator_host_srv4],
+  members: [gunbc.fleet.fleet_host_identity.operator_host_ab7230],
   rating: gunbc.fleet.fleet_power_circuit.RatingCited { carry_limit: std.measure.watt(count: 1500), standing: extdeps.external_authority.CitedToAuthority { authority: w_fixture_authority } },
   member_draw_bound: gunbc.fleet.fleet_power_circuit.BoundStated { draw_limit: std.measure.watt(count: 80), standing: extdeps.external_authority.CitedToAuthority { authority: w_fixture_authority } },
   trips: [],
@@ -242,7 +242,7 @@ data w_circuit_tight: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit = gunbc
 data w_circuit_oversubscribed: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit = gunbc.fleet.fleet_power_circuit.SharedPowerCircuit {
   identity: w_identity(name: "w-circuit-oversubscribed"),
   label: "fixture circuit, rating 200 W cited, per-member bound 150 W, 2 members" as std.types.NonEmptyStr,
-  members: [gunbc.fleet.fleet_host_identity.operator_host_srv4, gunbc.fleet.fleet_host_identity.operator_host_srv3],
+  members: [gunbc.fleet.fleet_host_identity.operator_host_ab7230, gunbc.fleet.fleet_host_identity.operator_host_74c35a],
   rating: gunbc.fleet.fleet_power_circuit.RatingCited { carry_limit: std.measure.watt(count: 200), standing: extdeps.external_authority.CitedToAuthority { authority: w_fixture_authority } },
   member_draw_bound: gunbc.fleet.fleet_power_circuit.BoundStated { draw_limit: std.measure.watt(count: 150), standing: extdeps.external_authority.CitedToAuthority { authority: w_fixture_authority } },
   trips: [],
@@ -251,7 +251,7 @@ data w_circuit_oversubscribed: gunbc.fleet.fleet_power_circuit.SharedPowerCircui
 data w_circuit_within: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit = gunbc.fleet.fleet_power_circuit.SharedPowerCircuit {
   identity: w_identity(name: "w-circuit-within"),
   label: "fixture circuit, rating 200 W cited, per-member bound 80 W, 2 members" as std.types.NonEmptyStr,
-  members: [gunbc.fleet.fleet_host_identity.operator_host_srv4, gunbc.fleet.fleet_host_identity.operator_host_srv3],
+  members: [gunbc.fleet.fleet_host_identity.operator_host_ab7230, gunbc.fleet.fleet_host_identity.operator_host_74c35a],
   rating: gunbc.fleet.fleet_power_circuit.RatingCited { carry_limit: std.measure.watt(count: 200), standing: extdeps.external_authority.CitedToAuthority { authority: w_fixture_authority } },
   member_draw_bound: gunbc.fleet.fleet_power_circuit.BoundStated { draw_limit: std.measure.watt(count: 80), standing: extdeps.external_authority.CitedToAuthority { authority: w_fixture_authority } },
   trips: [],
@@ -260,7 +260,7 @@ data w_circuit_within: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit = gunb
 data w_expensive_candidate: gunbc.serving.gpu_power_cap_pricing.CapCandidate = gunbc.serving.gpu_power_cap_pricing.CapCandidate {
   identity: w_expensive_identity,
   label: "fixture, 40 W cap, unlocked clock, 39.0 tok/s, 85-95 W drawn" as std.types.NonEmptyStr,
-  host: gunbc.fleet.fleet_host_identity.operator_host_srv4,
+  host: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
   gpu_cap: w_cap_40,
   cpu_cap: gunbc.serving.gpu_power_cap_pricing.Uncapped,
   sm_clock: gunbc.serving.gpu_power_cap_pricing.Unlocked,
@@ -293,7 +293,7 @@ data w_expensive_candidate: gunbc.serving.gpu_power_cap_pricing.CapCandidate = g
 data w_cheaper_candidate: gunbc.serving.gpu_power_cap_pricing.CapCandidate = gunbc.serving.gpu_power_cap_pricing.CapCandidate {
   identity: w_cheaper_identity,
   label: "fixture, 30 W cap, 1500 MHz ceiling, 24.1 tok/s, 70-78 W drawn" as std.types.NonEmptyStr,
-  host: gunbc.fleet.fleet_host_identity.operator_host_srv4,
+  host: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
   gpu_cap: w_cap_30,
   cpu_cap: gunbc.serving.gpu_power_cap_pricing.CappedAt { maximum: std.measure.hertz(count: 2000000000) },
   sm_clock: CappedWithin { maximum: std.measure.hertz(count: 1500000000) },
@@ -384,7 +384,7 @@ data w_noshare_identity: std.decl_ref.DeclarationRef = w_identity(name: "w-nosha
 data w_noshare_twin_candidate: gunbc.serving.gpu_power_cap_pricing.CapCandidate = gunbc.serving.gpu_power_cap_pricing.CapCandidate {
   identity: w_noshare_identity,
   label: "fixture twin of srv4's 1500 MHz level, 27.0 W, 26.1 tok/s, share unread" as std.types.NonEmptyStr,
-  host: gunbc.fleet.fleet_host_identity.operator_host_srv4,
+  host: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
   gpu_cap: w_cap_30,
   cpu_cap: gunbc.serving.gpu_power_cap_pricing.Uncapped,
   sm_clock: CappedWithin { maximum: std.measure.hertz(count: 1500000000) },
@@ -416,7 +416,7 @@ data w_noshare_twin_candidate: gunbc.serving.gpu_power_cap_pricing.CapCandidate 
 data w_gpu_only_expensive: gunbc.serving.gpu_power_cap_pricing.CapCandidate = gunbc.serving.gpu_power_cap_pricing.CapCandidate {
   identity: w_expensive_identity,
   label: "fixture, 40 W cap, unlocked clock, 39.0 tok/s, 85-95 W drawn on the CARD (nvidia-smi)" as std.types.NonEmptyStr,
-  host: gunbc.fleet.fleet_host_identity.operator_host_srv4,
+  host: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
   gpu_cap: w_cap_40,
   cpu_cap: gunbc.serving.gpu_power_cap_pricing.Uncapped,
   sm_clock: gunbc.serving.gpu_power_cap_pricing.Unlocked,
@@ -449,7 +449,7 @@ data w_gpu_only_expensive: gunbc.serving.gpu_power_cap_pricing.CapCandidate = gu
 data w_gpu_only_cheaper: gunbc.serving.gpu_power_cap_pricing.CapCandidate = gunbc.serving.gpu_power_cap_pricing.CapCandidate {
   identity: w_cheaper_identity,
   label: "fixture, 30 W cap, 1500 MHz ceiling, 24.1 tok/s, 70-78 W drawn on the CARD (nvidia-smi)" as std.types.NonEmptyStr,
-  host: gunbc.fleet.fleet_host_identity.operator_host_srv4,
+  host: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
   gpu_cap: w_cap_30,
   cpu_cap: gunbc.serving.gpu_power_cap_pricing.CappedAt { maximum: std.measure.hertz(count: 2000000000) },
   sm_clock: CappedWithin { maximum: std.measure.hertz(count: 1500000000) },

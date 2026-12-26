@@ -1,0 +1,35 @@
+module test.claim.floor.prepared_subject_exclusion_roster_witness
+
+fn roster() -> List<String> {
+  gunbc.ci.ci_layer_roots.floor_prepared_subject_exclusion_patterns()
+}
+
+fn declared_row_count() -> Int {
+  gunbc.ci.ci_layer_roots.floor_prepared_subject_exclusion_row_count()
+}
+
+fn string_has_prefix(text: String, prefix: String) -> Bool {
+  text.length() >= prefix.length() && text.substring(start: 0, end: prefix.length()) == prefix
+}
+
+fn occurrences(pattern: String) -> Int {
+  fold(roster(), init: 0, f: fn(acc, p) { if p == pattern { acc + 1 } else { acc } })
+}
+
+test fn the_patterns_are_the_roster_the_dag_admits_and_never_an_empty_set() -> Bool {
+  std.algebra.length(xs: roster()) == declared_row_count()
+    && declared_row_count() > 0
+    && std.algebra.for_all(xs: roster(), predicate: fn(p) { std.algebra.string_contains(s: p, pattern: "/") })
+}
+
+test fn every_row_is_source_relative_so_the_route_resolves_it_against_the_corpus() -> Bool {
+  std.algebra.for_all(xs: roster(), predicate: fn(p) {
+    string_has_prefix(text: p, prefix: "test/")
+      && !string_has_prefix(text: p, prefix: "/")
+      && !std.algebra.string_contains(s: p, pattern: "//")
+  })
+}
+
+test fn no_row_is_listed_twice_so_the_count_cannot_halve_the_exclusions() -> Bool {
+  std.algebra.for_all(xs: roster(), predicate: fn(p) { occurrences(pattern: p) == 1 })
+}

@@ -2,7 +2,7 @@ module test.claim.fleet_naming_witness
 
 
 data p2_drawn_slots: std.types.List<product.host_identity.HostIdentity> = [
-  gunbc.fleet.fleet_host_identity.operator_host_mtjade1,
+  gunbc.fleet.fleet_host_identity.operator_host_61f0b4,
   gunbc.fleet.fleet_host_identity.operator_host_5b57b9,
   gunbc.fleet.fleet_host_identity.operator_host_6967b0,
   gunbc.fleet.fleet_host_identity.operator_host_f1a125,
@@ -297,7 +297,7 @@ test fn witness_endpoint_authority_gap_is_a_declared_frontier() -> Bool {
 }
 
 test fn witness_overlay_binding_records_a_desired_label_not_a_route() -> Bool {
-  match row_for(slot: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+  match row_for(slot: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
     std.optional.Absent => false
     std.optional.Present { value: row } => match gunbc.fleet.fleet_naming.fleet_member_label(allocation: row) {
       std.error_primitives.Err { value: _ } => false
@@ -316,7 +316,7 @@ test fn witness_overlay_binding_records_a_desired_label_not_a_route() -> Bool {
 }
 
 test fn witness_binding_for_another_member_refuses() -> Bool {
-  match row_for(slot: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+  match row_for(slot: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
     std.optional.Absent => false
     std.optional.Present { value: srv1 } => match row_for(slot: gunbc.fleet.fleet_host_identity.operator_host_3598aa) {
       std.optional.Absent => false
@@ -340,7 +340,7 @@ test fn witness_binding_for_another_member_refuses() -> Bool {
 }
 
 test fn witness_undeclared_role_refuses_a_binding() -> Bool {
-  match row_for(slot: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+  match row_for(slot: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
     std.optional.Absent => false
     std.optional.Present { value: srv1 } => match attachment_of(subject: srv1.fleet_slot) {
       std.optional.Absent => false
@@ -366,7 +366,7 @@ test fn witness_overlay_frontier_rows_are_well_formed() -> Bool {
 }
 
 test fn witness_unnamed_attachment_refuses() -> Bool {
-  match row_for(slot: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+  match row_for(slot: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
     std.optional.Absent => false
     std.optional.Present { value: srv1 } => match gunbc.fleet.fleet_overlay.fleet_overlay_attachment(
       subject: srv1.fleet_slot,
@@ -389,10 +389,10 @@ test fn witness_incarnation_extends_the_boundary_it_is_handed() -> Bool {
     std.error_primitives.Ok { value: i } => match i.boundary {
       std.optional.Present { value: _ } => false
       std.optional.Absent =>
-        i.slot == (gunbc.fleet.fleet_host_identity.operator_host_srv1 as product.host_identity.HostIdentity)
+        i.slot == (gunbc.fleet.fleet_host_identity.operator_host_dc8318 as product.host_identity.HostIdentity)
           && gunbc.fleet.owned_host_incarnation.incarnation_is_ongoing(incarnation: i)
           && (gunbc.fleet.owned_host_incarnation.incarnation_realization(incarnation: i) as String) == "fleet-record"
-          && (match row_for(slot: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+          && (match row_for(slot: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
             std.optional.Absent => false
             std.optional.Present { value: row } =>
               match gunbc.fleet.fleet_naming.fleet_member_label(allocation: row) {
@@ -408,13 +408,13 @@ test fn witness_incarnation_extends_the_boundary_it_is_handed() -> Bool {
 }
 
 test fn witness_intake_without_a_boundary_refuses() -> Bool {
-  match row_for(slot: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+  match row_for(slot: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
     std.optional.Absent => false
     std.optional.Present { value: row } => match gunbc.fleet.fleet_naming.fleet_member_label(allocation: row) {
       std.error_primitives.Err { value: _ } => false
       std.error_primitives.Ok { value: label } => match gunbc.fleet.owned_host_incarnation.own_host_incarnation(
         id: "p2-witness-intake-no-receipt" as gunbc.fleet.owned_host_incarnation.OwnedHostIncarnationId,
-        slot: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+        slot: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
         ownership: fleet_owned_asset(),
         origin: (gunbc.fleet.owned_host_incarnation.FleetIntakeAdmitted { receipt: absent_receipt() }),
         allocation: row,
@@ -423,7 +423,7 @@ test fn witness_intake_without_a_boundary_refuses() -> Bool {
       ) {
         std.error_primitives.Ok { value: _ } => false
         std.error_primitives.Err { value: r } => match r {
-          gunbc.fleet.owned_host_incarnation.IntakeNeedsEstablishedBoundary { slot: s } => s == (gunbc.fleet.fleet_host_identity.operator_host_srv1 as product.host_identity.HostIdentity)
+          gunbc.fleet.owned_host_incarnation.IntakeNeedsEstablishedBoundary { slot: s } => s == (gunbc.fleet.fleet_host_identity.operator_host_dc8318 as product.host_identity.HostIdentity)
           _ => false
         }
       }
@@ -432,7 +432,7 @@ test fn witness_intake_without_a_boundary_refuses() -> Bool {
 }
 
 test fn witness_incarnation_with_a_borrowed_label_refuses() -> Bool {
-  match row_for(slot: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+  match row_for(slot: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
     std.optional.Absent => false
     std.optional.Present { value: srv1 } => match row_for(slot: gunbc.fleet.fleet_host_identity.operator_host_3598aa) {
       std.optional.Absent => false
@@ -440,7 +440,7 @@ test fn witness_incarnation_with_a_borrowed_label_refuses() -> Bool {
         std.error_primitives.Err { value: _ } => false
         std.error_primitives.Ok { value: foreign_label } => match gunbc.fleet.owned_host_incarnation.own_host_incarnation(
           id: "p2-witness-borrowed-label" as gunbc.fleet.owned_host_incarnation.OwnedHostIncarnationId,
-          slot: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+          slot: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
           ownership: fleet_owned_asset(),
           origin: preexisting_member(),
           allocation: srv1,
@@ -449,7 +449,7 @@ test fn witness_incarnation_with_a_borrowed_label_refuses() -> Bool {
         ) {
           std.error_primitives.Ok { value: _ } => false
           std.error_primitives.Err { value: r } => match r {
-            gunbc.fleet.owned_host_incarnation.LabelNotThisSlot { slot: s, cause: _ } => s == (gunbc.fleet.fleet_host_identity.operator_host_srv1 as product.host_identity.HostIdentity)
+            gunbc.fleet.owned_host_incarnation.LabelNotThisSlot { slot: s, cause: _ } => s == (gunbc.fleet.fleet_host_identity.operator_host_dc8318 as product.host_identity.HostIdentity)
             _ => false
           }
         }
@@ -459,7 +459,7 @@ test fn witness_incarnation_with_a_borrowed_label_refuses() -> Bool {
 }
 
 test fn witness_binding_cannot_cite_another_machines_life() -> Bool {
-  match row_for(slot: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+  match row_for(slot: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
     std.optional.Absent => false
     std.optional.Present { value: srv1 } => match attachment_of(subject: srv1.fleet_slot) {
       std.optional.Absent => false
@@ -484,7 +484,7 @@ test fn witness_binding_cannot_cite_another_machines_life() -> Bool {
 }
 
 test fn witness_binding_cannot_cite_an_ended_life() -> Bool {
-  match row_for(slot: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+  match row_for(slot: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
     std.optional.Absent => false
     std.optional.Present { value: srv1 } => match attachment_of(subject: srv1.fleet_slot) {
       std.optional.Absent => false
@@ -527,10 +527,10 @@ fn srv1_selection() -> gunbc.fleet.fleet_overlay.AttachmentSelection {
 }
 
 fn binding_for_srv1() -> std.error_primitives.Result<gunbc.fleet.fleet_overlay.OverlayMemberBinding, gunbc.fleet.fleet_overlay.OverlayRefusal> {
-  match row_for(slot: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+  match row_for(slot: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
     std.optional.Absent => std.error_primitives.Err {
       value: gunbc.fleet.fleet_overlay.BindingNeedsALabel {
-        subject: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+        subject: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
         cause: "the roster holds no row for the fixture slot" as std.types.NonEmptyStr,
       },
     }
@@ -541,7 +541,7 @@ fn binding_for_srv1() -> std.error_primitives.Result<gunbc.fleet.fleet_overlay.O
           cause: "no attachment could be minted for the fixture slot" as std.types.NonEmptyStr,
         },
       }
-      std.optional.Present { value: attachment } => match incarnation_of(slot_text: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+      std.optional.Present { value: attachment } => match incarnation_of(slot_text: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
         std.error_primitives.Err { value: _ } => std.error_primitives.Err {
           value: gunbc.fleet.fleet_overlay.BindingNeedsALabel {
             subject: row.fleet_slot,
@@ -590,7 +590,7 @@ fn incarnation_of(slot_text: product.host_identity.HostIdentity) -> std.error_pr
 }
 
 fn incarnation_of_srv1() -> std.error_primitives.Result<gunbc.fleet.owned_host_incarnation.OwnedHostIncarnation, gunbc.fleet.owned_host_incarnation.IncarnationRefusal> {
-  incarnation_of(slot_text: gunbc.fleet.fleet_host_identity.operator_host_srv1)
+  incarnation_of(slot_text: gunbc.fleet.fleet_host_identity.operator_host_dc8318)
 }
 
 fn incarnation_id_of(slot_text: product.host_identity.HostIdentity) -> gunbc.fleet.owned_host_incarnation.OwnedHostIncarnationId {
@@ -598,7 +598,7 @@ fn incarnation_id_of(slot_text: product.host_identity.HostIdentity) -> gunbc.fle
 }
 
 fn incarnation_of_ended() -> std.error_primitives.Result<gunbc.fleet.owned_host_incarnation.OwnedHostIncarnation, gunbc.fleet.owned_host_incarnation.IncarnationRefusal> {
-  match row_for(slot: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+  match row_for(slot: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
     std.optional.Absent => std.error_primitives.Err { value: no_fixture_row() }
     std.optional.Present { value: row } => match gunbc.fleet.fleet_naming.fleet_member_label(allocation: row) {
       std.error_primitives.Err { value: _ } => std.error_primitives.Err { value: no_fixture_label(slot: row.fleet_slot) }
@@ -617,7 +617,7 @@ fn incarnation_of_ended() -> std.error_primitives.Result<gunbc.fleet.owned_host_
 
 fn no_fixture_row() -> gunbc.fleet.owned_host_incarnation.IncarnationRefusal {
   gunbc.fleet.owned_host_incarnation.IntakeNeedsEstablishedBoundary {
-    slot: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+    slot: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
     cause: "the roster holds no row for the fixture slot" as std.types.NonEmptyStr,
   }
 }
@@ -754,7 +754,7 @@ test fn witness_endpoint_socket_is_the_members_address_and_the_endpoints_port() 
 }
 
 test fn witness_the_managed_overlay_filter_selects_on_kind_alone() -> Bool {
-  match row_for(slot: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+  match row_for(slot: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
     std.optional.Absent => false
     std.optional.Present { value: srv1 } => match attachment_of(subject: srv1.fleet_slot) {
       std.optional.Absent => false
@@ -782,9 +782,9 @@ test fn witness_the_managed_overlay_filter_selects_on_kind_alone() -> Bool {
 }
 
 test fn witness_an_incarnation_equals_only_its_own_life() -> Bool {
-  match incarnation_of(slot_text: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+  match incarnation_of(slot_text: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
     std.error_primitives.Err { value: _ } => false
-    std.error_primitives.Ok { value: first } => match incarnation_of(slot_text: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+    std.error_primitives.Ok { value: first } => match incarnation_of(slot_text: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
       std.error_primitives.Err { value: _ } => false
       std.error_primitives.Ok { value: again } =>
         gunbc.fleet.owned_host_incarnation.owned_host_incarnation_eq(a: first, b: again)
@@ -809,7 +809,7 @@ test fn witness_an_incarnation_equals_only_its_own_life() -> Bool {
 }
 
 test fn witness_the_receipt_is_read_as_machine_intake_holds_it() -> Bool {
-  match incarnation_of(slot_text: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+  match incarnation_of(slot_text: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
     std.error_primitives.Err { value: _ } => false
     std.error_primitives.Ok { value: first } => match first.origin {
       gunbc.fleet.owned_host_incarnation.PreexistingFleetMember =>
@@ -1365,7 +1365,7 @@ test fn witness_a_share_has_a_socket_and_is_refused_a_url() -> Bool {
 }
 
 fn attachment_builds_from_a_named_realization(text: String) -> Bool {
-  match row_for(slot: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+  match row_for(slot: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
     std.optional.Absent => false
     std.optional.Present { value: srv1 } => match gunbc.fleet.fleet_overlay.fleet_overlay_attachment(
       subject: srv1.fleet_slot,
@@ -1380,7 +1380,7 @@ fn attachment_builds_from_a_named_realization(text: String) -> Bool {
 }
 
 fn providers_silence_is_refused() -> Bool {
-  match row_for(slot: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+  match row_for(slot: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
     std.optional.Absent => false
     std.optional.Present { value: srv1 } => match gunbc.fleet.fleet_overlay.fleet_overlay_attachment(
       subject: srv1.fleet_slot,

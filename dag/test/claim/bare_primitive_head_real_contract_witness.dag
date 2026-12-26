@@ -1,0 +1,26 @@
+module test.claim.bare_primitive_head_real_contract_witness
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
+
+fn bpr_peer(path: String) -> v2.compiler.source_authority.DagSourceReadWitness {
+  v2.test.claim.body_let_annotation.bla_source(
+    src: extdeps.filesystem.filesystem_io.Filesystem.Read(path: path, expect: gunbc.output_policy.ExpectSuccess).content,
+    artifact: v2.test.claim.body_let_annotation.bla_q_artifact,
+    cu: ^body_let_annotation_q_cu
+  )
+}
+
+fn bpr_real_primitives_peers() -> std.types.List<v2.compiler.source_authority.DagSourceReadWitness> {
+  [ bpr_peer(path: "dag/std/primitives.dag") ]
+}
+
+fn bpr_resolve_reason(subject_src: String, peers: std.types.List<v2.compiler.source_authority.DagSourceReadWitness>) -> v2.std.node.Symbol {
+  match v2.test.claim.body_let_annotation.bla_assemble_with_peers(p_src: subject_src, peers: peers) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d)
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => ^accepted
+  }
+}
+
+test fn bpr_real_contract_row_admits_bare_concat_at_resolve() -> Bool {
+  bpr_resolve_reason(subject_src: "module p\n\nfn join(a: String, b: String) -> String {\n  concat(a, b)\n}\n", peers: bpr_real_primitives_peers()) == ^accepted
+}

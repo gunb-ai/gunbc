@@ -17,7 +17,7 @@ type WithdrawnRecord {
 data runner_host_withdraw_record_file_prefix: String = "runner-host-withdraw-record-"
 
 fn runner_host_withdraw_record_path(host: String) -> std.types.NonEmptyStr {
-  let escaped = fold_host_chars(s: host)
+  let escaped = fold_host_chars(s: gunbc.fleet.installed_machine_key.installed_machine_key(host: host))
   join([gunbc.fleet.fleet_converge_state_path.fleet_converge_state_root as String, "/", runner_host_withdraw_record_file_prefix, escaped, ".json"], "") as std.types.NonEmptyStr
 }
 
@@ -134,7 +134,7 @@ fn clear_withdrawn_record(host: String) -> Bool {
 }
 
 fn runner_host_withdraw_identity(host: String) -> String {
-  join(["host=", fold_host_chars(s: host)], "")
+  join(["host=", fold_host_chars(s: gunbc.fleet.installed_machine_key.installed_machine_key(host: host))], "")
 }
 
 fn host_is_withdrawn(record: WithdrawnRecordReading, every_slot_masked_and_inactive: Bool) -> Bool {

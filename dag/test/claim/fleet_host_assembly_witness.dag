@@ -35,7 +35,7 @@ fn containment_is_srv1_chassis_edge(c: product.placement_supply.PhysicalContainm
   }
 }
 
-data srv_containments_with_srv1_chassis_mishosted: List<product.placement_supply.PhysicalContainment> = gunbc.fleet.fleet_host_assembly.srv_assembly_containments.filter(c => !containment_is_srv1_chassis_edge(c: c)).append(product.placement_supply.ChassisContainsHost { chassis: gunbc.fleet.fleet_asset_identity.chassis_01, host: gunbc.fleet.fleet_host_identity.operator_host_srv2 })
+data srv_containments_with_srv1_chassis_mishosted: List<product.placement_supply.PhysicalContainment> = gunbc.fleet.fleet_host_assembly.srv_assembly_containments.filter(c => !containment_is_srv1_chassis_edge(c: c)).append(product.placement_supply.ChassisContainsHost { chassis: gunbc.fleet.fleet_asset_identity.chassis_01, host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 })
 
 test fn w_a_chassis_edge_to_the_wrong_host_does_not_discharge() -> Bool {
   gunbc.fleet.fleet_host_assembly.assembly_containments_join(rows: gunbc.fleet.fleet_host_assembly.srv_assembly_components, containments: gunbc.fleet.fleet_host_assembly.srv_assembly_containments)
@@ -64,7 +64,7 @@ test fn w_cooler_host_must_match_installed_containment() -> Bool {
   let moved = map(gunbc.fleet.fleet_host_assembly.srv_assembly_components, row =>
     if product.placement_supply.physical_asset_identity_eq(a: row.component, b: gunbc.fleet.fleet_asset_identity.cooler_01) {
       AssembledComponent {
-        host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+        host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
         component: row.component,
         catalog: row.catalog,
         acquisition: row.acquisition,
@@ -92,7 +92,7 @@ test fn w_srv1_supply_replacement_has_one_current_answer() -> Bool {
     && !gunbc.fleet.fleet_host_assembly.removals_are_reflected(
       removed: gunbc.fleet.fleet_host_assembly.srv_removed_assembly_components,
       rows: gunbc.fleet.fleet_host_assembly.srv_assembly_components,
-      containments: concat(gunbc.fleet.fleet_host_assembly.srv_assembly_containments, [product.placement_supply.HostContainsComponent { host: gunbc.fleet.fleet_host_identity.operator_host_srv1, component: gunbc.fleet.fleet_host_assembly.psu_srv1 }]),
+      containments: concat(gunbc.fleet.fleet_host_assembly.srv_assembly_containments, [product.placement_supply.HostContainsComponent { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, component: gunbc.fleet.fleet_host_assembly.psu_srv1 }]),
     )
     && gunbc.fleet.fleet_host_assembly.srv_removed_assembly_components.any(r => product.placement_supply.physical_asset_identity_eq(a: r.component, b: gunbc.fleet.fleet_host_assembly.psu_srv1) && product.placement_supply.physical_asset_identity_eq(a: r.replaced_by, b: gunbc.fleet.fleet_host_assembly.psu_srv1_b))
 }

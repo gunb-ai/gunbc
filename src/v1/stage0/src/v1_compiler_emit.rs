@@ -49,7 +49,7 @@ pub use crate::v1_compiler_infer_sigs::ResolvedFuncSig;
 use crate::v1_compiler_languages::CharSanitization::*;
 use crate::v1_compiler_languages::NamingCase::*;
 pub use crate::v1_compiler_languages::{
-    CharSanitization, EscapePair, LanguageSpec, NamingCase, ServiceFieldTemplates,
+    CharSanitization, LanguageSpec, NamingCase, ServiceFieldTemplates,
 };
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
@@ -331,7 +331,7 @@ pub fn emit_simple_string_interp(
     crate::v1_std_core::StringPart::Text { value: v, .. } => {
                 let base = crate::v1_compiler_emit_core_support::escape_string_literal_body(v.clone());
 let escaped = if has_interpolations.clone() {
-                    apply_escape_pairs(base.clone(), interp.escape_pairs.clone())
+                    crate::extdeps_languages_string_literal::apply_string_escape_pairs(base.clone(), interp.escape_pairs.clone())
                 } else {
                     base.clone()
                 };
@@ -398,7 +398,7 @@ Rc::new(InterpPart {
     crate::v1_std_core::StringPart::Text { value: v, .. } => {
                 let base = crate::v1_compiler_emit_core_support::escape_string_literal_body(v.clone());
 if has_interpolations.clone() {
-                    apply_escape_pairs(base.clone(), interp.escape_pairs.clone())
+                    crate::extdeps_languages_string_literal::apply_string_escape_pairs(base.clone(), interp.escape_pairs.clone())
                 } else {
                     base.clone()
                 }
@@ -1070,20 +1070,9 @@ pub fn emit_data_value_json(
     crate::v1_compiler_infer_emit_info::DataVariantWireSpelling::DataVariantSpellingRefused { reason: r, .. } => Rc::new(EmitterOutcome::Refused {
     reason: r.clone(),
 }),
-    crate::v1_compiler_infer_emit_info::DataVariantWireSpelling::DataVariantUntagged => if ((value.children.clone().len() as i64) == 0) {
-                Rc::new(EmitterOutcome::Emitted {
-    json: "null".to_string(),
-})
-            } else {
-                match (*emit_data_fields_json(value.clone(), source_indices.clone(), variant_wire.clone())).clone() {
-    crate::v1_compiler_emit::JsonFragmentsAccum::FragmentsRefused { reason: r, .. } => Rc::new(EmitterOutcome::Refused {
-    reason: r.clone(),
+    crate::v1_compiler_infer_emit_info::DataVariantWireSpelling::DataVariantUntagged => Rc::new(EmitterOutcome::Refused {
+    reason: v1_rt::concat(v1_rt::concat("a data row holds ".to_string(), key.clone()), " in its untagged wire form, which does not say which arm it is; build the value in a function".to_string()),
 }),
-    crate::v1_compiler_emit::JsonFragmentsAccum::FragmentsAccumulated { pieces: ps, .. } => Rc::new(EmitterOutcome::Emitted {
-    json: v1_rt::concat(v1_rt::concat("{".to_string(), ps.clone().join(&", ".to_string())), "}".to_string()),
-}),
-}
-            },
     crate::v1_compiler_infer_emit_info::DataVariantWireSpelling::DataVariantBareString { tag: t, .. } => if ((value.children.clone().len() as i64) == 0) {
                 Rc::new(EmitterOutcome::Emitted {
     json: v1_rt::concat(v1_rt::concat("\"".to_string(), crate::v1_compiler_emit_core_support::escape_json_string(t.clone())), "\"".to_string()),
@@ -1274,67 +1263,10 @@ pub fn test_file_path(module_name: String, target: RenderTarget) -> String {
 }
 
 pub fn escape_rust_interp_text(s: String) -> String {
-    {
-        let escaped = Rc::new(
-            crate::v1_compiler_emit_core_support::escape_string_literal_body(s)
-                .split(&"{".to_string())
-                .map(|s| s.to_string())
-                .collect::<Vec<_>>(),
-        )
-        .join(&"{{".to_string());
-        Rc::new(
-            escaped
-                .clone()
-                .split(&"}".to_string())
-                .map(|s| s.to_string())
-                .collect::<Vec<_>>(),
-        )
-        .join(&"}}".to_string())
-    }
-}
-
-pub fn escape_go_interp_text(s: String) -> String {
-    Rc::new(
-        crate::v1_compiler_emit_core_support::escape_string_literal_body(s)
-            .split(&"%".to_string())
-            .map(|s| s.to_string())
-            .collect::<Vec<_>>(),
+    crate::extdeps_languages_string_literal::escape_cooked_interp_string_literal_body(
+        s,
+        crate::extdeps_languages_rust_string_literal::rust_string_interp_escape_pairs(),
     )
-    .join(&"%%".to_string())
-}
-
-pub fn escape_python_interp_text(s: String) -> String {
-    {
-        let escaped = Rc::new(
-            crate::v1_compiler_emit_core_support::escape_string_literal_body(s)
-                .split(&"{".to_string())
-                .map(|s| s.to_string())
-                .collect::<Vec<_>>(),
-        )
-        .join(&"{{".to_string());
-        Rc::new(
-            escaped
-                .clone()
-                .split(&"}".to_string())
-                .map(|s| s.to_string())
-                .collect::<Vec<_>>(),
-        )
-        .join(&"}}".to_string())
-    }
-}
-
-pub fn apply_escape_pairs(s: String, pairs: Rc<Vec<Rc<EscapePair>>>) -> String {
-    pairs
-        .iter()
-        .cloned()
-        .fold(s.clone(), |acc: String, pair: Rc<EscapePair>| {
-            Rc::new(
-                acc.split(&pair.from.clone())
-                    .map(|s| s.to_string())
-                    .collect::<Vec<_>>(),
-            )
-            .join(&pair.to.clone())
-        })
 }
 
 pub fn emit_string_literal(s: String, suffix: String) -> String {
@@ -6453,21 +6385,41 @@ pub fn target_realizes_rest_result(target: RenderTarget) -> bool {
 }
 
 pub fn rest_result_not_realized_fact(target: RenderTarget) -> String {
-    v1_rt::concat(v1_rt::concat("the ".to_string(), render_target_name(target)), " target has no realization of extdeps.transports.rest RestResult: a rest operation's answered and refused arms are lowered only by the rust renderer".to_string())
+    v1_rt::concat(v1_rt::concat("the ".to_string(), render_target_name(target)), v1_rt::concat(" target has no realization of ".to_string(), v1_rt::concat(crate::v1_compiler_infer::rest_result_carrier_qualified_name(), ": a rest operation's answered and refused arms are lowered only by the rust renderer".to_string())))
 }
 
 pub fn rest_result_module_in_closure(typed: Rc<ResolvedGraph>) -> bool {
     {
-        let mut __found = false;
-        for tm in typed.modules.clone().iter().cloned() {
-            if (crate::v1_compiler_infer_env::authored_name(tm.type_env.clone(), tm.module.clone())
-                == "extdeps.transports.rest".to_string())
-            {
-                __found = true;
-                break;
+        let home = crate::v1_compiler_infer::rest_result_carrier_declaration()
+            .module_path
+            .clone();
+        {
+            let mut __found = false;
+            for tm in typed.modules.clone().iter().cloned() {
+                if ((crate::v1_compiler_infer_env::authored_name(
+                    tm.type_env.clone(),
+                    tm.module.clone(),
+                ) == home.clone())
+                    && {
+                        let mut __found = false;
+                        for item in tm.items.clone().iter().cloned() {
+                            if crate::v1_compiler_infer::rest_result_carrier_declaration_is_valid(
+                                item.clone(),
+                                tm.type_env.clone(),
+                            ) {
+                                __found = true;
+                                break;
+                            }
+                        }
+                        __found
+                    })
+                {
+                    __found = true;
+                    break;
+                }
             }
+            __found
         }
-        __found
     }
 }
 
@@ -6479,7 +6431,7 @@ pub fn rest_emission_refusal_fact(
         Some(rest_result_not_realized_fact(target.clone()))
     } else {
         if !result_module_in_closure.clone() {
-            Some("extdeps.transports.rest is not in the emitted closure, so the operation's RestResult has no emitted declaration: import RestResult from extdeps.transports.rest in the module that declares this service".to_string())
+            Some(v1_rt::concat(crate::v1_compiler_infer::rest_result_carrier_qualified_name(), " is not in the emitted closure, so the operation's result carrier has no emitted declaration: the module that declares this service must reach the carrier's module".to_string()))
         } else {
             std::option::Option::None
         }
@@ -8117,7 +8069,7 @@ pub fn emit_typed_string_interp_unified(
     crate::v1_std_core::StringPart::Text { value: v, .. } => {
                 let base = crate::v1_compiler_emit_core_support::escape_string_literal_body(v.clone());
 let escaped = if has_interpolations.clone() {
-                    apply_escape_pairs(base.clone(), interp.escape_pairs.clone())
+                    crate::extdeps_languages_string_literal::apply_string_escape_pairs(base.clone(), interp.escape_pairs.clone())
                 } else {
                     base.clone()
                 };
@@ -8184,7 +8136,7 @@ Rc::new(InterpPart {
     crate::v1_std_core::StringPart::Text { value: v, .. } => {
                 let base = crate::v1_compiler_emit_core_support::escape_string_literal_body(v.clone());
 if has_interpolations.clone() {
-                    apply_escape_pairs(base.clone(), interp.escape_pairs.clone())
+                    crate::extdeps_languages_string_literal::apply_string_escape_pairs(base.clone(), interp.escape_pairs.clone())
                 } else {
                     base.clone()
                 }

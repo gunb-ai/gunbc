@@ -60,7 +60,7 @@ test fn w_malformed_makeflags_is_unreadable_even_with_cargo_jobs() -> Bool {
 
 test fn w_mixed_slot_realizations_are_unreadable() -> Bool {
   match gunbc.compile_permit_scope_observe.join_host_slot_realizations(
-    host: gunbc.fleet.fleet_host_identity.operator_host_srv3,
+    host: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
     reads: [
       (gunbc.compile_permit_scope_observe.SlotRealizationObserved {
         realization: (gunbc.compile_permit_scope.InvocationLocalCargo { jobs_per_slot: std.measure.hardware_thread_count(count: 7) }),
@@ -70,14 +70,14 @@ test fn w_mixed_slot_realizations_are_unreadable() -> Bool {
       }),
     ],
   ) {
-    gunbc.compile_permit_scope.HostCancellationUnreadable { host: h, cause: _ } => h == gunbc.fleet.fleet_host_identity.operator_host_srv3
+    gunbc.compile_permit_scope.HostCancellationUnreadable { host: h, cause: _ } => h == gunbc.fleet.fleet_host_identity.operator_host_74c35a
     gunbc.compile_permit_scope.HostCancellationObserved { host: _, realization: _ } => false
     _ => false
   }
 }
 
 test fn w_empty_slot_reads_are_unreadable() -> Bool {
-  match gunbc.compile_permit_scope_observe.join_host_slot_realizations(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, reads: []) {
+  match gunbc.compile_permit_scope_observe.join_host_slot_realizations(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, reads: []) {
     gunbc.compile_permit_scope.HostCancellationUnreadable { host: _, cause: _ } => true
     gunbc.compile_permit_scope.HostCancellationObserved { host: _, realization: _ } => false
     _ => false
@@ -144,13 +144,13 @@ fn standing_from_unit_text_via_host_join(
 
 test fn w_observation_carries_realization_not_a_safety_verdict() -> Bool {
   match standing_from_unit_text_via_host_join(
-    host: gunbc.fleet.fleet_host_identity.operator_host_srv3,
+    host: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
     environment: local_environment(),
     after: "network-online.target",
     wants: "network-online.target",
   ) {
     gunbc.compile_permit_scope.HostCancellationObserved { host: h, realization: r } =>
-      (h == gunbc.fleet.fleet_host_identity.operator_host_srv3)
+      (h == gunbc.fleet.fleet_host_identity.operator_host_74c35a)
         && match r {
           gunbc.compile_permit_scope.InvocationLocalCargo { jobs_per_slot: j } => std.measure.hardware_thread_count_value(t: j) == 6
         }
@@ -161,16 +161,16 @@ test fn w_observation_carries_realization_not_a_safety_verdict() -> Bool {
 
 test fn w_partial_fleet_observations_cannot_be_safe() -> Bool {
   match gunbc.compile_permit_scope.fleet_cancellation_standing(
-    eligible_hosts: [gunbc.fleet.fleet_host_identity.operator_host_srv1, gunbc.fleet.fleet_host_identity.operator_host_srv3],
+    eligible_hosts: [gunbc.fleet.fleet_host_identity.operator_host_dc8318, gunbc.fleet.fleet_host_identity.operator_host_74c35a],
     observations: [
       standing_from_unit_text_via_host_join(
-        host: gunbc.fleet.fleet_host_identity.operator_host_srv3,
+        host: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
         environment: fifo_environment(),
         after: fifo_after(),
         wants: fifo_wants(),
       ),
       (gunbc.compile_permit_scope.HostCancellationUnreadable {
-        host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+        host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
         cause: "ssh refused" as std.types.NonEmptyStr,
       }),
     ],
@@ -181,18 +181,18 @@ test fn w_partial_fleet_observations_cannot_be_safe() -> Bool {
 }
 
 test fn w_empty_observation_set_is_not_safe() -> Bool {
-  match gunbc.compile_permit_scope.fleet_cancellation_standing(eligible_hosts: [gunbc.fleet.fleet_host_identity.operator_host_srv3], observations: []) {
+  match gunbc.compile_permit_scope.fleet_cancellation_standing(eligible_hosts: [gunbc.fleet.fleet_host_identity.operator_host_74c35a], observations: []) {
     gunbc.compile_permit_scope.FleetCancellationNotSafe { unsafe_hosts: _, unobserved_hosts: _ } => true
     gunbc.compile_permit_scope.FleetCancellationSafe { hosts: _ } => false
   }
 }
 
 test fn w_fleet_ssh_transport_covers_srv3_and_srv4() -> Bool {
-  match gunbc.fleet.fleet_show_effective_read.fleet_host_ssh_transport(host: gunbc.fleet.fleet_host_identity.operator_host_srv3) {
+  match gunbc.fleet.fleet_show_effective_read.fleet_host_ssh_transport(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) {
     Present { value: gunbc.host.host_effect.SshShell { ssh_host: h3 } } =>
-      (h3 == gunbc.fleet.fleet_host_identity.operator_host_srv3)
-        && match gunbc.fleet.fleet_show_effective_read.fleet_host_ssh_transport(host: gunbc.fleet.fleet_host_identity.operator_host_srv4) {
-          Present { value: gunbc.host.host_effect.SshShell { ssh_host: h4 } } => h4 == gunbc.fleet.fleet_host_identity.operator_host_srv4
+      (h3 == gunbc.fleet.fleet_host_identity.operator_host_74c35a)
+        && match gunbc.fleet.fleet_show_effective_read.fleet_host_ssh_transport(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230) {
+          Present { value: gunbc.host.host_effect.SshShell { ssh_host: h4 } } => h4 == gunbc.fleet.fleet_host_identity.operator_host_ab7230
           _ => false
         }
     _ => false

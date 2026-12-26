@@ -10,20 +10,20 @@ fn observed_line_for(hex: String, path: String) -> String {
 fn sccache_params(digest: extdeps.crypto.hash.Digest) -> gunbc.host.verified_binary_install.VerifiedBinaryInstallParams {
   gunbc.host.sccache_verified_install.sccache_verified_install_params(
     rel: extdeps.cache.sccache.sccache_release_0_15_0,
-    arch: "aarch64" as NonEmptyStr,
+    arch: "aarch64" as std.types.NonEmptyStr,
     digest: digest,
   )
 }
 
 fn other_product_params() -> gunbc.host.verified_binary_install.VerifiedBinaryInstallParams {
   gunbc.host.verified_binary_install.VerifiedBinaryInstallParams {
-    url: "https://example.invalid/tools/thing-9.9.9.tar.gz" as NonEmptyStr,
+    url: "https://example.invalid/tools/thing-9.9.9.tar.gz" as std.types.NonEmptyStr,
     digest: extdeps.cache.sccache.sccache_release_0_15_0.digest_x86_64,
     archive_member: "thing-9.9.9/bin/thing",
-    download_path: "/tmp/thing.tar.gz" as NonEmptyStr,
+    download_path: "/tmp/thing.tar.gz" as std.types.NonEmptyStr,
     extract_root: "/tmp",
-    dest_path: "/opt/tools/bin/thing" as NonEmptyStr,
-    exec_mode: "0755" as NonEmptyStr,
+    dest_path: "/opt/tools/bin/thing" as std.types.NonEmptyStr,
+    exec_mode: "0755" as std.types.NonEmptyStr,
     elevated: false,
   }
 }
@@ -220,18 +220,18 @@ test fn the_sccache_adapter_supplies_the_release_row_values() -> Bool {
         == "/tmp/sccache-v0.15.0-aarch64-unknown-linux-musl/sccache"
     && gunbc.host.verified_binary_install.verified_binary_install_staged_root(p: p)
         == "/tmp/sccache-v0.15.0-aarch64-unknown-linux-musl"
-    && p.exec_mode == "+x" as NonEmptyStr
+    && p.exec_mode == "+x" as std.types.NonEmptyStr
 }
 
 fn params_with_member(member: String, root: String) -> gunbc.host.verified_binary_install.VerifiedBinaryInstallParams {
   gunbc.host.verified_binary_install.VerifiedBinaryInstallParams {
-    url: "https://example.invalid/tools/thing-9.9.9.tar.gz" as NonEmptyStr,
+    url: "https://example.invalid/tools/thing-9.9.9.tar.gz" as std.types.NonEmptyStr,
     digest: extdeps.cache.sccache.sccache_release_0_15_0.digest_x86_64,
     archive_member: member,
-    download_path: "/tmp/thing.tar.gz" as NonEmptyStr,
+    download_path: "/tmp/thing.tar.gz" as std.types.NonEmptyStr,
     extract_root: root,
-    dest_path: "/opt/tools/bin/thing" as NonEmptyStr,
-    exec_mode: "0755" as NonEmptyStr,
+    dest_path: "/opt/tools/bin/thing" as std.types.NonEmptyStr,
+    exec_mode: "0755" as std.types.NonEmptyStr,
     elevated: false,
   }
 }
@@ -352,7 +352,7 @@ test fn the_digest_world_still_decides_when_the_member_is_sound() -> Bool {
 test fn the_rendered_body_checks_before_it_moves_and_set_e_gates_everything() -> Bool {
   let script = gunbc.host.sccache_verified_install.sccache_verified_install_script(
     rel: extdeps.cache.sccache.sccache_release_0_15_0,
-    arch: "aarch64" as NonEmptyStr,
+    arch: "aarch64" as std.types.NonEmptyStr,
     digest: extdeps.cache.sccache.sccache_release_0_15_0.digest_aarch64,
   )
   let lines = split(s: script, delimiter: "\n")
@@ -377,7 +377,7 @@ test fn the_binary_presence_precondition_gates_the_install() -> Bool {
     && !string_contains(
       s: gunbc.host.host_effect_realize.build_cache_ensure_ops_rendered(
         instance: gunbc.build_cache.build_cache_instance.ci_cache_instance(host: "srv1"),
-        arch_token: "aarch64" as NonEmptyStr,
+        arch_token: "aarch64" as std.types.NonEmptyStr,
         digest: extdeps.cache.sccache.sccache_release_0_15_0.digest_aarch64,
         install_needed: false,
       ),
@@ -386,7 +386,7 @@ test fn the_binary_presence_precondition_gates_the_install() -> Bool {
     && string_contains(
       s: gunbc.host.host_effect_realize.build_cache_ensure_ops_rendered(
         instance: gunbc.build_cache.build_cache_instance.ci_cache_instance(host: "srv1"),
-        arch_token: "aarch64" as NonEmptyStr,
+        arch_token: "aarch64" as std.types.NonEmptyStr,
         digest: extdeps.cache.sccache.sccache_release_0_15_0.digest_aarch64,
         install_needed: true,
       ),
@@ -397,7 +397,7 @@ test fn the_binary_presence_precondition_gates_the_install() -> Bool {
 test fn the_build_cache_ensure_step_installs_through_the_generic_effect() -> Bool {
   let ops = gunbc.host.host_effect_realize.build_cache_ensure_ops_rendered(
     instance: gunbc.build_cache.build_cache_instance.ci_cache_instance(host: "srv1"),
-    arch_token: "aarch64" as NonEmptyStr,
+    arch_token: "aarch64" as std.types.NonEmptyStr,
     digest: extdeps.cache.sccache.sccache_release_0_15_0.digest_aarch64,
     install_needed: true,
   )

@@ -57,3 +57,35 @@ data grep_exit_not_selected: Int = 1
 fn grep_whole_line_quiet_arguments(pattern: std.types.NonEmptyStr, path: std.types.NonEmptyStr) -> std.types.List<String> {
   ["-q", "-x", "-E", pattern as String, path as String]
 }
+
+fn grep_first_whole_line_byte_offset_arguments(pattern: std.types.NonEmptyStr, path: std.types.NonEmptyStr) -> std.types.List<String> {
+  ["--byte-offset", "--text", "--line-regexp", "--max-count=1", "--extended-regexp", "-e", pattern as String, "--", path as String]
+}
+
+type GrepByteOffsetLine
+  = GrepLineAtByte { offset: Int, line: String }
+  | GrepByteOffsetLineUnread { reason: String }
+
+fn grep_byte_offset_line_of(stdout: String) -> GrepByteOffsetLine {
+  let text = if ends_with(s: stdout, suffix: "\n") { substring(s: stdout, start: 0, end: string_length(s: stdout) - 1) } else { stdout }
+  if std.algebra.string_contains(s: text, pattern: "\n") {
+    GrepByteOffsetLineUnread { reason: "grep --max-count=1 printed more than one line" }
+  } else {
+    match split(s: text, delimiter: ":") |> first {
+      std.optional.Absent => GrepByteOffsetLineUnread { reason: "grep printed no byte offset" }
+      std.optional.Present { value: field } =>
+        match parse_int(s: field) {
+          std.optional.Absent => GrepByteOffsetLineUnread { reason: concat("grep's byte offset is not an integer: ", field) }
+          std.optional.Present { value: offset } =>
+            if offset < 0 || to_string(value: offset) != field { GrepByteOffsetLineUnread { reason: concat("grep's byte offset is not a canonical non-negative integer: ", field) } }
+            else { GrepLineAtByte { offset: offset, line: substring(s: text, start: string_length(s: field) + 1, end: string_length(s: text)) } }
+        }
+    }
+  }
+}
+
+data grep_extended_special_characters: std.types.List<String> = ["\\", ".", "[", "]", "(", ")", "{", "}", "*", "+", "?", "^", "$", "|"]
+
+fn grep_extended_literal(text: String) -> String {
+  fold(grep_extended_special_characters, init: text, f: (acc, c) => join(split(s: acc, delimiter: c), concat("\\", c)))
+}

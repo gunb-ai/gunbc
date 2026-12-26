@@ -75,25 +75,25 @@ test fn the_ledger_root_is_the_provisioned_compute_directory_plus_its_own_member
 
 test fn an_admitted_host_resolves_its_ledger_to_the_host_carrier_not_its_dashboard_instance() -> Bool {
   let default_kib = std.measure.kibibyte_count(k: std.measure.kibibyte_from_byte_size_floor(b: gunbc.roadmap.roadmap_dashboard_instance.compute_build_memory_ceiling_default))
-  match gunbc.compute.host_capacity.host_capacity_home_for_host(host: "srv1" as std.types.NonEmptyStr) {
+  match gunbc.compute.host_capacity.host_capacity_home_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318 as std.types.NonEmptyStr) {
     gunbc.compute.host_capacity.HostCapacityHomeUnknown { host: _ } => false
     gunbc.compute.host_capacity.HostCapacityHomeFound { home: h } =>
       ((h.instance_root as String) == "/opt/gunbc")
-        && ((h.host_identity as String) == "srv1")
+        && ((h.host_identity as String) == (gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String))
         && std.measure.kibibyte_count(k: std.measure.kibibyte_from_byte_size_floor(b: h.compute_build_memory_ceiling)) == default_kib
   }
 }
 
 test fn a_host_off_the_roster_is_not_carved_and_keeps_its_full_ci_width() -> Bool {
   let default_kib = std.measure.kibibyte_count(k: std.measure.kibibyte_from_byte_size_floor(b: gunbc.roadmap.roadmap_dashboard_instance.compute_build_memory_ceiling_default))
-  std.measure.kibibyte_count(k: std.measure.kibibyte_from_byte_size_floor(b: gunbc.runner.runner_slot_desired.host_build_pool_reservation(host: gunbc.fleet.fleet_host_identity.operator_host_srv2))) == 0
-    && std.measure.kibibyte_count(k: std.measure.kibibyte_from_byte_size_floor(b: gunbc.compute.host_capacity.host_capacity_build_seat(host: gunbc.fleet.fleet_host_identity.operator_host_srv2))) == default_kib
+  std.measure.kibibyte_count(k: std.measure.kibibyte_from_byte_size_floor(b: gunbc.runner.runner_slot_desired.host_build_pool_reservation(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9))) == 0
+    && std.measure.kibibyte_count(k: std.measure.kibibyte_from_byte_size_floor(b: gunbc.compute.host_capacity.host_capacity_build_seat(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9))) == default_kib
 }
 
 test fn the_admitted_hosts_carve_one_slot_into_the_build_pool() -> Bool {
   let one_slot_kib = std.measure.kibibyte_count(k: std.measure.kibibyte_from_byte_size_floor(b: gunbc.runner.runner_slot_desired.gunbc_runner_slot_memory_max))
   let carved_seat_kib = std.measure.kibibyte_count(k: std.measure.kibibyte_from_byte_size_floor(b: gunbc.compute.host_capacity.capacity_seat_for_reservation(reservation: gunbc.runner.runner_slot_desired.gunbc_runner_slot_memory_max)))
-  ["srv3", "srv4"] |> all(name =>
+  [(gunbc.fleet.fleet_host_identity.operator_host_74c35a as String), (gunbc.fleet.fleet_host_identity.operator_host_ab7230 as String)] |> all(name =>
     std.measure.kibibyte_count(k: std.measure.kibibyte_from_byte_size_floor(b: gunbc.runner.runner_slot_desired.host_build_pool_reservation(host: (name as String) as product.host_identity.HostIdentity))) == one_slot_kib
       && std.measure.kibibyte_count(k: std.measure.kibibyte_from_byte_size_floor(b: gunbc.compute.host_capacity.host_capacity_build_seat(host: (name as String) as product.host_identity.HostIdentity))) == carved_seat_kib
   )
@@ -102,7 +102,7 @@ test fn the_admitted_hosts_carve_one_slot_into_the_build_pool() -> Bool {
 test fn a_rostered_host_with_no_instance_carves_one_slot_and_the_seat_is_derived() -> Bool {
   let one_slot_kib = std.measure.kibibyte_count(k: std.measure.kibibyte_from_byte_size_floor(b: gunbc.runner.runner_slot_desired.gunbc_runner_slot_memory_max))
   let carved_seat = gunbc.compute.host_capacity.capacity_seat_for_reservation(reservation: gunbc.runner.runner_slot_desired.gunbc_runner_slot_memory_max)
-  let home = gunbc.roadmap.roadmap_dashboard_instance.host_capacity_ledger_home(host: "srv2" as std.types.NonEmptyStr, build_seat: carved_seat)
+  let home = gunbc.roadmap.roadmap_dashboard_instance.host_capacity_ledger_home(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 as std.types.NonEmptyStr, build_seat: carved_seat)
   let pool_kib = std.measure.kibibyte_count(k: gunbc.compute.host_capacity.host_capacity_pool_appropriation_carrier(home: home, pool: gunbc.compute.host_capacity.ComputeBuildPool))
   gunbc.runner.runner_slot_desired.build_pool_carve_is_due(rostered: true, carries_own_ledger: false)
     && !gunbc.runner.runner_slot_desired.build_pool_carve_is_due(rostered: true, carries_own_ledger: true)

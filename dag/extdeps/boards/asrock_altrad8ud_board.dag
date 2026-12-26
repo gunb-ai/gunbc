@@ -1,0 +1,57 @@
+module extdeps.boards.asrock_altrad8ud_board
+
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "download.asrock.com/Manual/ALTRAD8UD-1L2T.pdf"
+  }
+}
+
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
+      module_path: "extdeps.boards.asrock_altrad8ud_board",
+      decl_name: "asrock_altrad8ud_board_authority",
+      field: std.decl_ref.WholeDeclaration
+    }
+  },
+  first_citation: extdeps_external_authority_anchor,
+  further_citations: []
+}
+
+data asrock_altrad8ud_board_authority: extdeps.board_authority.BoardAuthorityRef = extdeps.board_authority.BoardAuthorityRef {
+  subject: std.decl_ref.DeclarationRef {
+    module_path: "extdeps.boards.asrock_rack",
+    decl_name: "asrock_altrad8ud_1l2t_catalog",
+    field: std.decl_ref.WholeDeclaration
+  }
+}
+
+type Altrad8udPowerSequenceState
+  = WaitingForBmcReadyAndPowerEvent
+  | BmcReadyWaitingForPowerEvent
+  | PowerEventOccurredWaitingForBmcReady
+  | InitializingSmproAndPmpro
+  | PowerSequenceFinished
+  | ShuttingDownPower
+
+type Altrad8udSequenceLeds { led6: Bool, led5: Bool, led4: Bool, led3: Bool }
+
+type Altrad8udSequenceCode { leds: Altrad8udSequenceLeds, state: Altrad8udPowerSequenceState }
+
+data altrad8ud_sequence_led_codes: std.types.List<Altrad8udSequenceCode> = [
+  Altrad8udSequenceCode { leds: Altrad8udSequenceLeds { led6: false, led5: false, led4: false, led3: false }, state: WaitingForBmcReadyAndPowerEvent },
+  Altrad8udSequenceCode { leds: Altrad8udSequenceLeds { led6: false, led5: false, led4: true, led3: false }, state: BmcReadyWaitingForPowerEvent },
+  Altrad8udSequenceCode { leds: Altrad8udSequenceLeds { led6: false, led5: false, led4: true, led3: true }, state: PowerEventOccurredWaitingForBmcReady },
+  Altrad8udSequenceCode { leds: Altrad8udSequenceLeds { led6: true, led5: false, led4: true, led3: false }, state: InitializingSmproAndPmpro },
+  Altrad8udSequenceCode { leds: Altrad8udSequenceLeds { led6: true, led5: true, led4: false, led3: false }, state: PowerSequenceFinished },
+  Altrad8udSequenceCode { leds: Altrad8udSequenceLeds { led6: true, led5: true, led4: true, led3: false }, state: ShuttingDownPower },
+]
+
+fn altrad8ud_sequence_state(leds: Altrad8udSequenceLeds) -> Altrad8udPowerSequenceState? {
+  match std.list.sole_where(xs: altrad8ud_sequence_led_codes, keep: c => c.leds == leds) {
+    std.list.SoleMatchOne { value: c } => std.optional.Present { value: c.state }
+    std.list.SoleMatchNone => std.optional.Absent
+    std.list.SoleMatchRepeated { occurrences: _ } => std.optional.Absent
+  }
+}

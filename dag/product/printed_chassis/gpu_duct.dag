@@ -300,7 +300,7 @@ fn card_reference_parts(f: EndFaceMeasurement, card: CardEnvelope, d: GpuDuctDes
 
 type BlowerDuctDesign {
   blower: extdeps.fans.types.RadialBlowerEnvelope
-  outlet_edge: std.optional.Optional<RadialBlowerHousingEdge>
+  outlet_edge: std.optional.Optional<extdeps.fans.types.RadialBlowerHousingEdge>
   socket_clearance: std.measure.Micrometer
   socket_depth: std.measure.Micrometer
   screw_tool_clearance_radius: std.measure.Micrometer
@@ -336,13 +336,15 @@ data a16_blower_duct_design: BlowerDuctDesign = blower_duct_design(slot_pitch: e
 fn larger_um(a: Int, b: Int) -> Int { if a > b { a } else { b } }
 fn smaller_um(a: Int, b: Int) -> Int { if a < b { a } else { b } }
 
-fn blower_cavity_edge(b: BlowerDuctDesign) -> Int {
+fn blower_cavity_edge_measurement(b: BlowerDuctDesign) -> std.measure.Micrometer {
   match b.outlet_edge {
-    std.optional.Present { value: BlowerLengthEdge } => um(m: b.blower.housing_length)
-    std.optional.Present { value: BlowerDepthEdge } => um(m: b.blower.housing_depth)
-    std.optional.Absent => larger_um(a: um(m: b.blower.housing_length), b: um(m: b.blower.housing_depth))
+    std.optional.Present { value: BlowerLengthEdge } => b.blower.housing_length
+    std.optional.Present { value: BlowerDepthEdge } => b.blower.housing_depth
+    std.optional.Absent => if um(m: b.blower.housing_length) > um(m: b.blower.housing_depth) { b.blower.housing_length } else { b.blower.housing_depth }
   }
 }
+
+fn blower_cavity_edge(b: BlowerDuctDesign) -> Int { um(m: blower_cavity_edge_measurement(b: b)) }
 
 fn blower_shortest_entering_edge(b: BlowerDuctDesign) -> Int {
   match b.outlet_edge {
@@ -352,13 +354,15 @@ fn blower_shortest_entering_edge(b: BlowerDuctDesign) -> Int {
   }
 }
 
-fn blower_reach_behind(b: BlowerDuctDesign) -> Int {
+fn blower_reach_behind_measurement(b: BlowerDuctDesign) -> std.measure.Micrometer {
   match b.outlet_edge {
-    std.optional.Present { value: BlowerLengthEdge } => um(m: b.blower.housing_depth)
-    std.optional.Present { value: BlowerDepthEdge } => um(m: b.blower.housing_length)
-    std.optional.Absent => larger_um(a: um(m: b.blower.housing_length), b: um(m: b.blower.housing_depth))
+    std.optional.Present { value: BlowerLengthEdge } => b.blower.housing_depth
+    std.optional.Present { value: BlowerDepthEdge } => b.blower.housing_length
+    std.optional.Absent => if um(m: b.blower.housing_length) > um(m: b.blower.housing_depth) { b.blower.housing_length } else { b.blower.housing_depth }
   }
 }
+
+fn blower_reach_behind(b: BlowerDuctDesign) -> Int { um(m: blower_reach_behind_measurement(b: b)) }
 
 fn blower_face_clearance_loosest(b: BlowerDuctDesign) -> Int {
   (blower_cavity_edge(b: b) + 2 * um(m: b.socket_clearance) - blower_shortest_entering_edge(b: b)) / 2

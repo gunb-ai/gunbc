@@ -7,6 +7,12 @@ data gunbc_client_archive_member: std.types.NonEmptyStr = "gunbc"
 
 data gunbc_client_install_path: std.types.NonEmptyStr = concat(concat(gunbc_client_install_directory as String, "/"), gunbc_client_archive_member as String) as std.types.NonEmptyStr
 
+data gunbc_client_store_member: std.types.NonEmptyStr = gunbc.resolved_program_store_root.resolved_program_store_leaf
+
+data gunbc_client_archive_members: std.types.List<String> = [gunbc_client_archive_member as String, gunbc_client_store_member as String]
+
+data gunbc_client_store_install_path: std.types.FilePath = gunbc.resolved_program_store_root.resolved_program_store_root(serve_binary: gunbc_client_install_path as std.types.FilePath)
+
 data gunbc_client_object_prefix: std.types.NonEmptyStr = "client/sha256/"
 
 data gunbc_client_fleet_target: extdeps.toolchain.types.TargetTriple = extdeps.toolchain.types.TargetTriple { arch: extdeps.toolchain.types.Aarch64, vendor: extdeps.toolchain.types.UnknownVendor, os: extdeps.toolchain.types.Linux, env: std.optional.Present { value: extdeps.toolchain.types.Gnu } }

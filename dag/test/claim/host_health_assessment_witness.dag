@@ -59,7 +59,7 @@ fn present(c: Int) -> product.host_health.TemperatureSample {
 
 fn srv2_goal(baseline: product.host_health.HostHealthBaselineBasis) -> product.host_health.HostHealthGoal {
   product.host_health.host_health_goal(
-    host: gunbc.fleet.fleet_host_identity.operator_host_srv2,
+    host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
     fans: product.fan_tach_health.fan_tach_goal(expectation: gunbc.fleet.fleet_fan_tach_expectation.srv2_fan_tach_expectation, minimum_rotating: rotating_floor),
     temperatures: product.host_health.TemperatureRosterDeclared { sensors: [cited(sensor: "TEMP_SOC", critical: 105)] },
     baseline: baseline,
@@ -72,7 +72,7 @@ fn no_baseline() -> product.host_health.HostHealthBaselineBasis {
 
 fn srv2_observed(memory: product.host_health.CumulativeCounterWindow, temperatures: std.types.List<product.host_health.TemperatureWindow>) -> product.host_health.HostHealthObserved {
   product.host_health.host_health_observed(
-    host: gunbc.fleet.fleet_host_identity.operator_host_srv2,
+    host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
     memory: product.host_health.SignalObserved { observed: memory },
     processor_platform: product.host_health.SignalObserved { observed: no_records },
     fans: product.host_health.SignalObserved { observed: gunbc.fleet.fleet_fan_tach_observation.srv2_windows },
@@ -81,7 +81,7 @@ fn srv2_observed(memory: product.host_health.CumulativeCounterWindow, temperatur
   )
 }
 
-data srv2_soc_ok: std.types.List<product.host_health.TemperatureWindow> = [temps(host: gunbc.fleet.fleet_host_identity.operator_host_srv2, sensor: "TEMP_SOC", samples: [present(c: 55), present(c: 56)])]
+data srv2_soc_ok: std.types.List<product.host_health.TemperatureWindow> = [temps(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, sensor: "TEMP_SOC", samples: [present(c: 55), present(c: 56)])]
 
 fn unknowns_of(goal: product.host_health.HostHealthGoal, observed: product.host_health.HostHealthObserved) -> std.types.List<product.host_health.HostHealthUnknown> {
   match product.host_health.assess_host_health(goal: goal, observed: observed) {
@@ -93,7 +93,7 @@ fn unknowns_of(goal: product.host_health.HostHealthGoal, observed: product.host_
 }
 
 test fn zero_to_zero_in_one_epoch_establishes_a_zero_delta() -> Bool {
-  match product.host_health.counter_window_standing(left: snap(host: gunbc.fleet.fleet_host_identity.operator_host_srv2, boot: "b1", ce: 0, ue: 0), right: snap(host: gunbc.fleet.fleet_host_identity.operator_host_srv2, boot: "b1", ce: 0, ue: 0)) {
+  match product.host_health.counter_window_standing(left: snap(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, boot: "b1", ce: 0, ue: 0), right: snap(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, boot: "b1", ce: 0, ue: 0)) {
     product.host_health.CounterDeltaEstablished { corrected_delta, uncorrected_delta, opening_residue } =>
       corrected_delta == 0 && uncorrected_delta == 0 && opening_residue.corrected == 0
     product.host_health.CounterWindowUnestablished { cause: _ } => false
@@ -101,7 +101,7 @@ test fn zero_to_zero_in_one_epoch_establishes_a_zero_delta() -> Bool {
 }
 
 test fn four_to_five_is_one_new_error_with_four_kept_as_residue() -> Bool {
-  match product.host_health.counter_window_standing(left: snap(host: gunbc.fleet.fleet_host_identity.operator_host_srv2, boot: "b1", ce: 4, ue: 0), right: snap(host: gunbc.fleet.fleet_host_identity.operator_host_srv2, boot: "b1", ce: 5, ue: 0)) {
+  match product.host_health.counter_window_standing(left: snap(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, boot: "b1", ce: 4, ue: 0), right: snap(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, boot: "b1", ce: 5, ue: 0)) {
     product.host_health.CounterDeltaEstablished { corrected_delta, uncorrected_delta, opening_residue } =>
       corrected_delta == 1 && uncorrected_delta == 0 && opening_residue.corrected == 4
     product.host_health.CounterWindowUnestablished { cause: _ } => false
@@ -109,17 +109,17 @@ test fn four_to_five_is_one_new_error_with_four_kept_as_residue() -> Bool {
 }
 
 test fn a_regression_a_reboot_or_a_new_endpoint_set_cannot_construct_a_delta() -> Bool {
-  let regressed = match product.host_health.counter_window_standing(left: snap(host: gunbc.fleet.fleet_host_identity.operator_host_srv2, boot: "b1", ce: 5, ue: 0), right: snap(host: gunbc.fleet.fleet_host_identity.operator_host_srv2, boot: "b1", ce: 0, ue: 0)) {
+  let regressed = match product.host_health.counter_window_standing(left: snap(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, boot: "b1", ce: 5, ue: 0), right: snap(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, boot: "b1", ce: 0, ue: 0)) {
     product.host_health.CounterWindowUnestablished { cause: product.host_health.CounterRegressed } => true
     _ => false
   }
-  let rebooted = match product.host_health.counter_window_standing(left: snap(host: gunbc.fleet.fleet_host_identity.operator_host_srv2, boot: "b1", ce: 0, ue: 0), right: snap(host: gunbc.fleet.fleet_host_identity.operator_host_srv2, boot: "b2", ce: 0, ue: 0)) {
+  let rebooted = match product.host_health.counter_window_standing(left: snap(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, boot: "b1", ce: 0, ue: 0), right: snap(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, boot: "b2", ce: 0, ue: 0)) {
     product.host_health.CounterWindowUnestablished { cause: product.host_health.CounterGenerationChanged } => true
     _ => false
   }
   let widened = match product.host_health.counter_window_standing(
-    left: snap(host: gunbc.fleet.fleet_host_identity.operator_host_srv2, boot: "b1", ce: 0, ue: 0),
-    right: (product.host_health.CounterSnapshot { epoch: epoch(host: gunbc.fleet.fleet_host_identity.operator_host_srv2, boot: "b1", endpoints: ["mc0", "mc1"]), counters: (product.host_health.MemoryErrorCounters { corrected: 0, uncorrected: 0 }) }),
+    left: snap(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, boot: "b1", ce: 0, ue: 0),
+    right: (product.host_health.CounterSnapshot { epoch: epoch(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, boot: "b1", endpoints: ["mc0", "mc1"]), counters: (product.host_health.MemoryErrorCounters { corrected: 0, uncorrected: 0 }) }),
   ) {
     product.host_health.CounterWindowUnestablished { cause: product.host_health.CounterEndpointSetChanged } => true
     _ => false
@@ -128,7 +128,7 @@ test fn a_regression_a_reboot_or_a_new_endpoint_set_cannot_construct_a_delta() -
 }
 
 test fn a_clean_host_with_every_signal_established_is_satisfied() -> Bool {
-  match product.host_health.assess_host_health(goal: srv2_goal(baseline: no_baseline()), observed: srv2_observed(memory: window(host: gunbc.fleet.fleet_host_identity.operator_host_srv2, open_ce: 0, close_ce: 0), temperatures: srv2_soc_ok)) {
+  match product.host_health.assess_host_health(goal: srv2_goal(baseline: no_baseline()), observed: srv2_observed(memory: window(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, open_ce: 0, close_ce: 0), temperatures: srv2_soc_ok)) {
     std.goal_assessment.GoalSatisfied { evidence } => evidence.temperature_sensors_judged == 1 && evidence.fan_headers_judged == 10
     std.goal_assessment.GoalDiverged { deviations: _ } => false
     std.goal_assessment.GoalIndeterminate { known_deviations: _, unknowns: _ } => false
@@ -137,17 +137,17 @@ test fn a_clean_host_with_every_signal_established_is_satisfied() -> Bool {
 }
 
 test fn a_positive_total_without_a_baseline_is_undispositioned_residue() -> Bool {
-  let us = unknowns_of(goal: srv2_goal(baseline: no_baseline()), observed: srv2_observed(memory: window(host: gunbc.fleet.fleet_host_identity.operator_host_srv2, open_ce: 255, close_ce: 255), temperatures: srv2_soc_ok))
+  let us = unknowns_of(goal: srv2_goal(baseline: no_baseline()), observed: srv2_observed(memory: window(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, open_ce: 255, close_ce: 255), temperatures: srv2_soc_ok))
   count(us) == 1 && any(us, u => match u { product.host_health.HistoricalErrorResidueUndispositioned { residue } => residue.corrected == 255 _ => false })
 }
 
 test fn an_admitted_baseline_turns_residue_into_history_and_new_errors_into_divergence() -> Bool {
-  let baseline = product.host_health.PriorAdmittedBaseline { snapshot: snap(host: gunbc.fleet.fleet_host_identity.operator_host_srv2, boot: "b1", ce: 255, ue: 0) }
-  let quiet = match product.host_health.assess_host_health(goal: srv2_goal(baseline: baseline), observed: srv2_observed(memory: window(host: gunbc.fleet.fleet_host_identity.operator_host_srv2, open_ce: 255, close_ce: 255), temperatures: srv2_soc_ok)) {
+  let baseline = product.host_health.PriorAdmittedBaseline { snapshot: snap(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, boot: "b1", ce: 255, ue: 0) }
+  let quiet = match product.host_health.assess_host_health(goal: srv2_goal(baseline: baseline), observed: srv2_observed(memory: window(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, open_ce: 255, close_ce: 255), temperatures: srv2_soc_ok)) {
     std.goal_assessment.GoalSatisfied { evidence } => evidence.against_baseline
     _ => false
   }
-  let one_more = match product.host_health.assess_host_health(goal: srv2_goal(baseline: baseline), observed: srv2_observed(memory: window(host: gunbc.fleet.fleet_host_identity.operator_host_srv2, open_ce: 256, close_ce: 256), temperatures: srv2_soc_ok)) {
+  let one_more = match product.host_health.assess_host_health(goal: srv2_goal(baseline: baseline), observed: srv2_observed(memory: window(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, open_ce: 256, close_ce: 256), temperatures: srv2_soc_ok)) {
     std.goal_assessment.GoalDiverged { deviations } => any(std.algebra.non_empty_to_list(deviations), d => match d { product.host_health.CorrectedMemoryErrorIncrement { delta, since_baseline } => delta == 1 && since_baseline _ => false })
     _ => false
   }
@@ -155,17 +155,17 @@ test fn an_admitted_baseline_turns_residue_into_history_and_new_errors_into_dive
 }
 
 test fn a_baseline_for_another_host_refuses() -> Bool {
-  let foreign = product.host_health.PriorAdmittedBaseline { snapshot: snap(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, boot: "b1", ce: 0, ue: 0) }
-  match product.host_health.assess_host_health(goal: srv2_goal(baseline: foreign), observed: srv2_observed(memory: window(host: gunbc.fleet.fleet_host_identity.operator_host_srv2, open_ce: 0, close_ce: 0), temperatures: srv2_soc_ok)) {
-    std.goal_assessment.GoalAssessmentRefused { cause: product.host_health.BaselineForAnotherHost { goal_host, baseline_host } } => baseline_host == gunbc.fleet.fleet_host_identity.operator_host_srv1
+  let foreign = product.host_health.PriorAdmittedBaseline { snapshot: snap(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, boot: "b1", ce: 0, ue: 0) }
+  match product.host_health.assess_host_health(goal: srv2_goal(baseline: foreign), observed: srv2_observed(memory: window(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, open_ce: 0, close_ce: 0), temperatures: srv2_soc_ok)) {
+    std.goal_assessment.GoalAssessmentRefused { cause: product.host_health.BaselineForAnotherHost { goal_host, baseline_host } } => baseline_host == gunbc.fleet.fleet_host_identity.operator_host_dc8318
     _ => false
   }
 }
 
 test fn a_cleared_or_replaced_event_log_is_not_an_empty_delta() -> Bool {
   let observed = product.host_health.host_health_observed(
-    host: gunbc.fleet.fleet_host_identity.operator_host_srv2,
-    memory: product.host_health.SignalObserved { observed: window(host: gunbc.fleet.fleet_host_identity.operator_host_srv2, open_ce: 0, close_ce: 0) },
+    host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
+    memory: product.host_health.SignalObserved { observed: window(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, open_ce: 0, close_ce: 0) },
     processor_platform: product.host_health.SignalObserved { observed: no_records },
     fans: product.host_health.SignalObserved { observed: gunbc.fleet.fleet_fan_tach_observation.srv2_windows },
     temperatures: product.host_health.SignalObserved { observed: srv2_soc_ok },
@@ -179,14 +179,14 @@ test fn a_cleared_or_replaced_event_log_is_not_an_empty_delta() -> Bool {
 
 test fn the_host_layer_carries_the_fan_authoritys_two_srv1_degradations() -> Bool {
   let goal = product.host_health.host_health_goal(
-    host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
     fans: product.fan_tach_health.fan_tach_goal(expectation: gunbc.fleet.fleet_fan_tach_expectation.srv1_fan_tach_expectation, minimum_rotating: rotating_floor),
     temperatures: product.host_health.TemperatureRosterDeclared { sensors: [] },
     baseline: product.host_health.NoPriorBaseline,
   )
   let observed = product.host_health.host_health_observed(
-    host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
-    memory: product.host_health.SignalObserved { observed: window(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, open_ce: 0, close_ce: 0) },
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
+    memory: product.host_health.SignalObserved { observed: window(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, open_ce: 0, close_ce: 0) },
     processor_platform: product.host_health.SignalObserved { observed: no_records },
     fans: product.host_health.SignalObserved { observed: gunbc.fleet.fleet_fan_tach_observation.srv1_windows },
     temperatures: product.host_health.SignalObserved { observed: no_temperature_windows },
@@ -199,10 +199,10 @@ test fn the_host_layer_carries_the_fan_authoritys_two_srv1_degradations() -> Boo
 }
 
 test fn a_missing_expected_sensor_is_unknown_and_a_duplicate_refuses() -> Bool {
-  let missing = unknowns_of(goal: srv2_goal(baseline: no_baseline()), observed: srv2_observed(memory: window(host: gunbc.fleet.fleet_host_identity.operator_host_srv2, open_ce: 0, close_ce: 0), temperatures: []))
+  let missing = unknowns_of(goal: srv2_goal(baseline: no_baseline()), observed: srv2_observed(memory: window(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, open_ce: 0, close_ce: 0), temperatures: []))
   let dup = match product.host_health.assess_host_health(goal: srv2_goal(baseline: no_baseline()), observed: srv2_observed(
-    memory: window(host: gunbc.fleet.fleet_host_identity.operator_host_srv2, open_ce: 0, close_ce: 0),
-    temperatures: [temps(host: gunbc.fleet.fleet_host_identity.operator_host_srv2, sensor: "TEMP_SOC", samples: [present(c: 55)]), temps(host: gunbc.fleet.fleet_host_identity.operator_host_srv2, sensor: "TEMP_SOC", samples: [present(c: 56)])],
+    memory: window(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, open_ce: 0, close_ce: 0),
+    temperatures: [temps(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, sensor: "TEMP_SOC", samples: [present(c: 55)]), temps(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, sensor: "TEMP_SOC", samples: [present(c: 56)])],
   )) {
     std.goal_assessment.GoalAssessmentRefused { cause: product.host_health.DuplicateObservedTemperatureSensor { sensor } } => sensor == "TEMP_SOC"
     _ => false
@@ -213,7 +213,7 @@ test fn a_missing_expected_sensor_is_unknown_and_a_duplicate_refuses() -> Bool {
 fn judge_soc(samples: std.types.List<product.host_health.TemperatureSample>) -> product.host_health.HostHealthAssessment {
   product.host_health.assess_host_health(
     goal: srv2_goal(baseline: no_baseline()),
-    observed: srv2_observed(memory: window(host: gunbc.fleet.fleet_host_identity.operator_host_srv2, open_ce: 0, close_ce: 0), temperatures: [temps(host: gunbc.fleet.fleet_host_identity.operator_host_srv2, sensor: "TEMP_SOC", samples: samples)]),
+    observed: srv2_observed(memory: window(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, open_ce: 0, close_ce: 0), temperatures: [temps(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, sensor: "TEMP_SOC", samples: samples)]),
   )
 }
 
@@ -227,21 +227,21 @@ test fn zero_celsius_unavailable_disabled_and_absent_remain_distinct() -> Bool {
     std.goal_assessment.GoalIndeterminate { known_deviations: _, unknowns } => any(std.algebra.non_empty_to_list(unknowns), u => match u { product.host_health.TemperatureReadingNeverPresent { sensor: _, disabled } => disabled _ => false })
     _ => false
   }
-  let absent = any(unknowns_of(goal: srv2_goal(baseline: no_baseline()), observed: srv2_observed(memory: window(host: gunbc.fleet.fleet_host_identity.operator_host_srv2, open_ce: 0, close_ce: 0), temperatures: [])),
+  let absent = any(unknowns_of(goal: srv2_goal(baseline: no_baseline()), observed: srv2_observed(memory: window(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, open_ce: 0, close_ce: 0), temperatures: [])),
     u => match u { product.host_health.ExpectedTemperatureSensorMissing { sensor: _ } => true _ => false })
   zero_is_a_reading && unavailable && disabled && absent
 }
 
 test fn an_unestablished_limit_is_never_green_and_a_cited_one_diverges_above_it() -> Bool {
   let unestablished = product.host_health.host_health_goal(
-    host: gunbc.fleet.fleet_host_identity.operator_host_srv2,
+    host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
     fans: product.fan_tach_health.fan_tach_goal(expectation: gunbc.fleet.fleet_fan_tach_expectation.srv2_fan_tach_expectation, minimum_rotating: rotating_floor),
     temperatures: product.host_health.TemperatureRosterDeclared { sensors: [product.host_health.TemperatureExpectation { sensor: "TEMP_SOC", limit: extdeps.cited_field.NeedsReading { read_obligation: "witness: limit unread" } }] },
     baseline: product.host_health.NoPriorBaseline,
   )
-  let cool = srv2_observed(memory: window(host: gunbc.fleet.fleet_host_identity.operator_host_srv2, open_ce: 0, close_ce: 0), temperatures: srv2_soc_ok)
+  let cool = srv2_observed(memory: window(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, open_ce: 0, close_ce: 0), temperatures: srv2_soc_ok)
   let never_green = any(unknowns_of(goal: unestablished, observed: cool), u => match u { product.host_health.ThermalLimitUnestablished { sensor } => sensor == "TEMP_SOC" _ => false })
-  let hot = srv2_observed(memory: window(host: gunbc.fleet.fleet_host_identity.operator_host_srv2, open_ce: 0, close_ce: 0), temperatures: [temps(host: gunbc.fleet.fleet_host_identity.operator_host_srv2, sensor: "TEMP_SOC", samples: [present(c: 55), present(c: 106)])])
+  let hot = srv2_observed(memory: window(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, open_ce: 0, close_ce: 0), temperatures: [temps(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, sensor: "TEMP_SOC", samples: [present(c: 55), present(c: 106)])])
   let exceeded = match product.host_health.assess_host_health(goal: srv2_goal(baseline: no_baseline()), observed: hot) {
     std.goal_assessment.GoalDiverged { deviations } => any(std.algebra.non_empty_to_list(deviations), d => match d { product.host_health.TemperatureLimitExceeded { sensor: _, maximum: _, critical: _ } => true _ => false })
     _ => false
@@ -266,13 +266,13 @@ fn carries_limit_exceeded(goal: product.host_health.HostHealthGoal, observed: pr
 
 test fn an_uncited_limit_is_neither_a_wall_nor_a_green() -> Bool {
   let goal = product.host_health.host_health_goal(
-    host: gunbc.fleet.fleet_host_identity.operator_host_srv2,
+    host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
     fans: product.fan_tach_health.fan_tach_goal(expectation: gunbc.fleet.fleet_fan_tach_expectation.srv2_fan_tach_expectation, minimum_rotating: rotating_floor),
     temperatures: product.host_health.TemperatureRosterDeclared { sensors: [uncited(sensor: "TEMP_SOC", critical: 100)] },
     baseline: product.host_health.NoPriorBaseline,
   )
-  let cool = srv2_observed(memory: window(host: gunbc.fleet.fleet_host_identity.operator_host_srv2, open_ce: 0, close_ce: 0), temperatures: srv2_soc_ok)
-  let hot = srv2_observed(memory: window(host: gunbc.fleet.fleet_host_identity.operator_host_srv2, open_ce: 0, close_ce: 0), temperatures: [temps(host: gunbc.fleet.fleet_host_identity.operator_host_srv2, sensor: "TEMP_SOC", samples: [present(c: 106)])])
+  let cool = srv2_observed(memory: window(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, open_ce: 0, close_ce: 0), temperatures: srv2_soc_ok)
+  let hot = srv2_observed(memory: window(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, open_ce: 0, close_ce: 0), temperatures: [temps(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, sensor: "TEMP_SOC", samples: [present(c: 106)])])
   let cool_unknown = is_limit_unestablished_indeterminate(goal: goal, observed: cool)
   let hot_unknown = is_limit_unestablished_indeterminate(goal: goal, observed: hot)
   let cool_clear = carries_limit_exceeded(goal: goal, observed: cool) == false
@@ -282,7 +282,7 @@ test fn an_uncited_limit_is_neither_a_wall_nor_a_green() -> Bool {
 
 test fn one_unreachable_host_prevents_fleet_green_without_hiding_the_others() -> Bool {
   let srv1_goal = product.host_health.host_health_goal(
-    host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
     fans: product.fan_tach_health.fan_tach_goal(expectation: gunbc.fleet.fleet_fan_tach_expectation.srv1_fan_tach_expectation, minimum_rotating: rotating_floor),
     temperatures: product.host_health.TemperatureRosterDeclared { sensors: [] },
     baseline: product.host_health.NoPriorBaseline,
@@ -290,19 +290,19 @@ test fn one_unreachable_host_prevents_fleet_green_without_hiding_the_others() ->
   let receipt = product.host_health.assess_fleet_health(
     goals: [srv1_goal, srv2_goal(baseline: no_baseline())],
     observations: [product.host_health.KeyedHostObservation {
-      host: gunbc.fleet.fleet_host_identity.operator_host_srv2,
-      attempt: std.goal_assessment.ObservationEstablished { observed: srv2_observed(memory: window(host: gunbc.fleet.fleet_host_identity.operator_host_srv2, open_ce: 0, close_ce: 0), temperatures: srv2_soc_ok) },
+      host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
+      attempt: std.goal_assessment.ObservationEstablished { observed: srv2_observed(memory: window(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, open_ce: 0, close_ce: 0), temperatures: srv2_soc_ok) },
     }],
   )
   let both_inspected = count(receipt.hosts) == 2
   let verdict = match receipt.assessment {
     std.goal_assessment.GoalIndeterminate { known_deviations, unknowns } =>
       count(known_deviations) == 0
-        && any(std.algebra.non_empty_to_list(unknowns), u => match u { product.host_health.HostObservationRefusedAt { host, cause: _ } => host == gunbc.fleet.fleet_host_identity.operator_host_srv1 _ => false })
+        && any(std.algebra.non_empty_to_list(unknowns), u => match u { product.host_health.HostObservationRefusedAt { host, cause: _ } => host == gunbc.fleet.fleet_host_identity.operator_host_dc8318 _ => false })
     _ => false
   }
   let srv2_still_green = any(receipt.hosts, i => match i {
-    std.goal_assessment.GoalInspected { subject, goal: _, request: _, observed: _, assessment } => subject == gunbc.fleet.fleet_host_identity.operator_host_srv2 && match assessment { std.goal_assessment.GoalSatisfied { evidence: _ } => true _ => false }
+    std.goal_assessment.GoalInspected { subject, goal: _, request: _, observed: _, assessment } => subject == gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 && match assessment { std.goal_assessment.GoalSatisfied { evidence: _ } => true _ => false }
     std.goal_assessment.GoalObservationRefused { subject: _, goal: _, request: _, cause: _ } => false
   })
   both_inspected && verdict && srv2_still_green
@@ -317,7 +317,7 @@ test fn an_empty_roster_refuses_rather_than_reading_as_a_green_fleet() -> Bool {
 
 test fn a_signal_the_bmc_does_not_expose_is_indeterminate_not_satisfied() -> Bool {
   let observed = product.host_health.host_health_observed(
-    host: gunbc.fleet.fleet_host_identity.operator_host_srv2,
+    host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
     memory: product.host_health.SignalNotExposedOutOfBand { observed_surface: "Redfish Memory resources carry no MemoryMetrics" },
     processor_platform: product.host_health.SignalObserved { observed: no_records },
     fans: product.host_health.SignalObserved { observed: gunbc.fleet.fleet_fan_tach_observation.srv2_windows },
@@ -330,8 +330,8 @@ test fn a_signal_the_bmc_does_not_expose_is_indeterminate_not_satisfied() -> Boo
 
 test fn event_history_is_residue_appended_ecc_diverges_and_the_rest_is_unknown() -> Bool {
   let observed = product.host_health.host_health_observed(
-    host: gunbc.fleet.fleet_host_identity.operator_host_srv2,
-    memory: product.host_health.SignalObserved { observed: window(host: gunbc.fleet.fleet_host_identity.operator_host_srv2, open_ce: 0, close_ce: 0) },
+    host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
+    memory: product.host_health.SignalObserved { observed: window(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, open_ce: 0, close_ce: 0) },
     processor_platform: product.host_health.SignalObserved { observed: no_records },
     fans: product.host_health.SignalObserved { observed: gunbc.fleet.fleet_fan_tach_observation.srv2_windows },
     temperatures: product.host_health.SignalObserved { observed: srv2_soc_ok },
@@ -351,8 +351,8 @@ test fn event_history_is_residue_appended_ecc_diverges_and_the_rest_is_unknown()
 
 test fn asserts_aggregate_per_subject_and_deasserts_and_details_add_nothing() -> Bool {
   let observed = product.host_health.host_health_observed(
-    host: gunbc.fleet.fleet_host_identity.operator_host_srv2,
-    memory: product.host_health.SignalObserved { observed: window(host: gunbc.fleet.fleet_host_identity.operator_host_srv2, open_ce: 0, close_ce: 0) },
+    host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
+    memory: product.host_health.SignalObserved { observed: window(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, open_ce: 0, close_ce: 0) },
     processor_platform: product.host_health.SignalObserved { observed: no_records },
     fans: product.host_health.SignalObserved { observed: gunbc.fleet.fleet_fan_tach_observation.srv2_windows },
     temperatures: product.host_health.SignalObserved { observed: srv2_soc_ok },

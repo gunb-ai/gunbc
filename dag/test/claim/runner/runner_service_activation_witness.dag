@@ -226,10 +226,10 @@ test fn grants_carry_one_unmask_enable_and_start_per_desired_slot() -> Bool {
 }
 
 test fn the_reserved_fabric_cell_takes_no_activation_grant() -> Bool {
-  let d = match gunbc.runner.runner_host_deploy.admitted_deploy_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) { std.optional.Present { value: v } => v  std.optional.Absent => wt_missing_deploy() }
+  let d = match gunbc.runner.runner_host_deploy.admitted_deploy_for(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) { std.optional.Present { value: v } => v  std.optional.Absent => wt_missing_deploy() }
   let units = gunbc.runner.runner_service_activation.runner_host_activation_units(deploy: d)
   let grantee = gunbc.runner.runner_host_deploy.runner_host_spec_of(deploy: d).job_user
-  let on_srv1 = filter(gunbc.runner.runner_slot_allocation.fabric_execution_slot_identities(), s => (s.host as String) == (gunbc.fleet.fleet_host_identity.operator_host_srv1 as String))
+  let on_srv1 = filter(gunbc.runner.runner_slot_allocation.fabric_execution_slot_identities(), s => (s.host as String) == (gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String))
   std.algebra.length(xs: on_srv1) == 2
     && std.algebra.length(xs: units) > 0
     && std.list.list_member(
@@ -237,7 +237,7 @@ test fn the_reserved_fabric_cell_takes_no_activation_grant() -> Bool {
          x: gunbc.runner.runner_unit.runner_unit_name_of_registration(registration_name: test.fixture.runner_slot_names.fixture_srv1_registration(index: 1)),
          eq: (a, b) => a == b,
        )
-    && all(on_srv1, s => activation_unit_takes_no_grant(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, units: units, grantee: grantee, slot: s))
+    && all(on_srv1, s => activation_unit_takes_no_grant(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, units: units, grantee: grantee, slot: s))
 }
 
 fn activation_unit_takes_no_grant(host: product.host_identity.HostIdentity, units: std.types.List<std.types.NonEmptyStr>, grantee: std.types.NonEmptyStr, slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> Bool {
@@ -391,14 +391,14 @@ fn wt_missing_deploy() -> gunbc.runner.runner_host_deploy.RunnerHostDeploy {
 }
 
 fn wt_srv3_deploy() -> gunbc.runner.runner_host_deploy.RunnerHostDeploy {
-  match gunbc.runner.runner_host_deploy.admitted_deploy_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv3) {
+  match gunbc.runner.runner_host_deploy.admitted_deploy_for(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) {
     std.optional.Present { value: d } => d
     std.optional.Absent => wt_missing_deploy()
   }
 }
 
 fn wt_srv4_deploy() -> gunbc.runner.runner_host_deploy.RunnerHostDeploy {
-  match gunbc.runner.runner_host_deploy.admitted_deploy_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv4) {
+  match gunbc.runner.runner_host_deploy.admitted_deploy_for(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230) {
     std.optional.Present { value: d } => d
     std.optional.Absent => wt_missing_deploy()
   }
@@ -453,7 +453,7 @@ fn activation_sudoers_text(host: product.host_identity.HostIdentity) -> String {
 
 test fn every_elevated_activation_step_the_plan_issues_has_exactly_one_rendered_grant() -> Bool {
   all(
-    [gunbc.fleet.fleet_host_identity.operator_host_srv3, gunbc.fleet.fleet_host_identity.operator_host_srv4, gunbc.fleet.fleet_host_identity.operator_host_srv1],
+    [gunbc.fleet.fleet_host_identity.operator_host_74c35a, gunbc.fleet.fleet_host_identity.operator_host_ab7230, gunbc.fleet.fleet_host_identity.operator_host_dc8318],
     host => activation_host_join_holds(host: host),
   )
 }
@@ -522,7 +522,7 @@ fn activation_operation_count(ops: std.types.List<gunbc.executor_privileged_oper
 
 test fn no_activation_grant_exists_that_no_reading_of_the_plan_issues() -> Bool {
   all(
-    [gunbc.fleet.fleet_host_identity.operator_host_srv3, gunbc.fleet.fleet_host_identity.operator_host_srv4, gunbc.fleet.fleet_host_identity.operator_host_srv1],
+    [gunbc.fleet.fleet_host_identity.operator_host_74c35a, gunbc.fleet.fleet_host_identity.operator_host_ab7230, gunbc.fleet.fleet_host_identity.operator_host_dc8318],
     host => activation_host_consumption_holds(host: host),
   )
 }
@@ -547,7 +547,7 @@ test fn an_ungranted_activation_step_is_reported_and_the_sudoers_route_refuses()
   let d = wt_srv3_deploy()
   let spec = gunbc.runner.runner_host_deploy.runner_host_spec_of(deploy: d)
   let members = gunbc.runner.runner_slot_provision.desired_runner_slot_members(deploy: d)
-  let body = activation_sudoers_text(host: gunbc.fleet.fleet_host_identity.operator_host_srv3)
+  let body = activation_sudoers_text(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
   let unit = gunbc.runner.runner_unit.runner_unit_name_of_registration(registration_name: sole_member_instance_name(members: members))
   let unmask_argv = [gunbc.fleet.fleet_posix_accounts.ci_runner_sudo_binary_path(b: gunbc.fleet.fleet_posix_accounts.SudoSystemctl) as String, extdeps.systemd.systemctl.systemctl_unmask_verb as String, unit as String]
   let unmask_line = activation_grant_line(grantee: spec.job_user, argv: unmask_argv)

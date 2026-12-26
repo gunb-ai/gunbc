@@ -366,7 +366,7 @@ fn census_qualified_return_type(type_env: v1.compiler.infer_env.TypeEnv, owner_m
     source_indices: type_env.source_indices
   )
   let r = v1.compiler.infer_resolve.resolve_node(n: raw_return, env: env, module_name: owner_module_path)
-  if (r.diagnostics |> count) == 0 {
+  if !(r.diagnostics |> any(d => v1.std.core.is_error_diagnostic(d: d.diagnostic))) {
     let preserved = v1.compiler.infer_resolve.preserve_nominal_brand_on_resolve(
       identity: raw_return,
       structural: r.resolved,

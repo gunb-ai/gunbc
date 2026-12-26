@@ -6,7 +6,7 @@ data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.Su
 data revision_text: String = "0123456789abcdef0123456789abcdef01234567"
 
 fn unit_text() -> String {
-  match gunbc.live_deploy.board_function_converge_unit.board_function_converge_unit_file(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, revision: (gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: revision_text })) {
+  match gunbc.live_deploy.board_function_converge_unit.board_function_converge_unit_file(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, revision: (gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: revision_text })) {
     gunbc.live_deploy.board_function_converge_unit.BoardFunctionConvergeUnitReady { file } => extdeps.systemd.unit_file.serialize_systemd_unit_file(file: file)
     gunbc.live_deploy.board_function_converge_unit.BoardFunctionConvergeUnitRefused { cause: _ } => ""
   }
@@ -17,7 +17,7 @@ fn before(t: String, marker: String) -> String {
 }
 
 fn argv() -> std.types.List<String> {
-  match gunbc.live_deploy.board_function_converge_unit.board_function_converge_argv(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, revision: (gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: revision_text })) {
+  match gunbc.live_deploy.board_function_converge_unit.board_function_converge_argv(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, revision: (gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: revision_text })) {
     gunbc.live_deploy.board_function_converge_unit.BoardFunctionConvergeArgvReady { argv } => argv
     gunbc.live_deploy.board_function_converge_unit.BoardFunctionConvergeArgvRefused { cause: _ } => []
   }
@@ -64,8 +64,8 @@ test fn the_workloads_require_the_converge_and_the_management_surface_does_not()
 }
 
 test fn the_hand_unit_is_retired_on_srv1_only() -> Bool {
-  let srv1 = gunbc.live_deploy.board_function_converge_unit.retired_hand_installed_removals_on(host: gunbc.fleet.fleet_host_identity.operator_host_srv1)
+  let srv1 = gunbc.live_deploy.board_function_converge_unit.retired_hand_installed_removals_on(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318)
   length(srv1) == 1
     && all(srv1, r => (r.unit as String) == "srv1-bmcvga-off.service" && any(r.paths, p => (p as String) == "/usr/local/sbin/srv1-bmcvga-off.sh"))
-    && length(gunbc.live_deploy.board_function_converge_unit.retired_hand_installed_removals_on(host: gunbc.fleet.fleet_host_identity.operator_host_srv2)) == 0
+    && length(gunbc.live_deploy.board_function_converge_unit.retired_hand_installed_removals_on(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9)) == 0
 }

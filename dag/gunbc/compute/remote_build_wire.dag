@@ -1,6 +1,5 @@
 module gunbc.compute.remote_build_wire
 
-
 type RemoteBuildServeEnding
   = ServeServed
   | ServeWorkEndedUnsuccessfully
@@ -62,14 +61,6 @@ fn remote_build_split_answer(stdout: String) -> RemoteBuildAnswerText {
 type RemoteBuildAnswerText {
   header: String
   body: String
-}
-
-fn remote_build_serve_answer(ending: RemoteBuildServeEnding, text: String) -> gunbc.cli_wire.CliWireResponse {
-  let code = remote_build_serve_exit_code(e: ending)
-  gunbc.cli_wire.CliWirePrintable {
-    bytes: join([remote_build_serve_header(e: ending), "\n", text, "\n"], ""),
-    exit: if code == 0 { std.process.ExitSuccess } else { std.process.ExitFailure { code: code, reason: "" } },
-  }
 }
 
 data remote_build_protocol_word: std.types.NonEmptyStr = "remote-build-v2"
@@ -500,5 +491,19 @@ fn remote_build_claim_standing_of(claim: extdeps.languages.json.emit.JsonValue) 
           _ => RemoteBuildClaimStandingMalformed
         }
       }
+  }
+}
+
+data restricted_request_attempt_scope: String = "restricted-compile-request-attempt"
+
+data restricted_request_attempt_source_word_index: Int = 2
+
+fn restricted_request_attempt_key(request_words: std.types.List<String>) -> std.types.NonEmptyStr? {
+  if count(request_words) <= restricted_request_attempt_source_word_index || any(request_words, w => w == "") {
+    none
+  } else {
+    let identity_words = concat(std.algebra.take_prefix(xs: request_words, n: restricted_request_attempt_source_word_index), std.algebra.skip(xs: request_words, n: restricted_request_attempt_source_word_index + 1))
+    let preimage = join(concat([std.judgment_contract.length_prefixed_encode(s: restricted_request_attempt_scope)], map(identity_words, w => std.judgment_contract.length_prefixed_encode(s: w))), "")
+    std.optional.Present { value: std.content_hash.sha256_hex_of_text(text: preimage) as std.types.NonEmptyStr }
   }
 }

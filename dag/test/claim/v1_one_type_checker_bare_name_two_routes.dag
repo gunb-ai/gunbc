@@ -1,0 +1,81 @@
+module test.claim.v1_one_type_checker_bare_name_two_routes
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
+
+fn sc267_kind_source(kind_spelling: String) -> String {
+  concat(
+    "module sc267.bare_routes\n\n",
+    "type sc267_phantom\n",
+    "type sc267_box<K: ", kind_spelling, "> = sc267_phantom\n\n",
+    "fn sc267_kind_use(b: sc267_box<std.effects.PathParam>) -> Int {\n  1\n}\n"
+  )
+}
+
+fn sc267_annotation_source(annotation_spelling: String) -> String {
+  concat(
+    "module sc267.bare_routes\n\n",
+    "fn sc267_annotation_cell(k: ", annotation_spelling, ", w: std.effects.KeySource) -> Int {\n  1\n}\n"
+  )
+}
+
+fn sc267_kind_fixture(kind_spelling: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(sc267_kind_source(kind_spelling))
+  )
+}
+
+fn sc267_annotation_fixture(annotation_spelling: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(sc267_annotation_source(annotation_spelling))
+  )
+}
+
+fn sc267_emits_row(fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest, probe_class: std.types.NonEmptyStr) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+      fixture: fixture,
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+      k: 0,
+      measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+      fixture: fixture,
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_classes([probe_class], gunbc.instruments.multi_module_compile_fixture.severity_either()),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+      k: 0,
+      measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  ])
+}
+
+fn sc267_refused_row(fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest, probe_class: std.types.NonEmptyStr, subject: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+      fixture: fixture,
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+      k: 1,
+      measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+      fixture: fixture,
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: probe_class, subject_name: subject, severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+      k: 1,
+      measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  ])
+}
+
+test fn kind_position_full_path_key_source_has_no_diagnostic() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  sc267_emits_row(sc267_kind_fixture("std.effects.KeySource"), "TypeArgumentKindMismatch")
+}
+
+test fn kind_position_bare_key_source_refuses_kind_mismatch() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  sc267_refused_row(sc267_kind_fixture("KeySource"), "TypeArgumentKindMismatch", "sc267_box")
+}
+
+test fn annotation_position_full_path_key_source_has_no_diagnostic() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  sc267_emits_row(sc267_annotation_fixture("std.effects.KeySource"), "UnresolvedType")
+}
+
+test fn annotation_position_bare_key_source_refuses_unresolved_type() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  sc267_refused_row(sc267_annotation_fixture("KeySource"), "UnresolvedType", "KeySource")
+}

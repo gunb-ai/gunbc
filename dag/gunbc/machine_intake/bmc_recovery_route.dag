@@ -421,7 +421,7 @@ type InBandChannelObservation {
   evidence: gunbc.machine_intake.receipt.EvidenceRef
   observed_at: extdeps.clock.CapturedInstant
   device_node_created_at: extdeps.clock.CapturedInstant
-  bmc_self_reported_address: Optional<extdeps.network.ipv4.Ipv4Address>
+  bmc_self_reported_address: std.optional.Optional<extdeps.network.ipv4.Ipv4Address>
 }
 
 type InBandChannelAdmission
@@ -622,11 +622,11 @@ type LedgerRefusalCause
   | NoPatternAdmissible { causes: std.types.List<std.types.NonEmptyStr>, scope: std.decision.DecisionScope }
   | PatternIsNotOperatorApproved { selected: gunbc.auth.authorization_pattern_selection.AuthorizationPattern }
   | RealizedFieldDisagreesWithSelection {
-      divergence: SiteConformance,
+      divergence: gunbc.auth.privileged_effect_registry.SiteConformance,
       selected: gunbc.auth.authorization_pattern_selection.AuthorizationPattern,
       realized: gunbc.auth.privileged_effect_registry.RealizedAuthorization,
     }
-  | RowNotDecidable { standing: AuthorizationPatternSelection }
+  | RowNotDecidable { standing: gunbc.auth.authorization_pattern_selection.AuthorizationPatternSelection }
 
 fn recovery_ledger_admits_password_write(site_ref: std.decl_ref.DeclarationRef) -> LedgerAdmission {
   match recovery_census_row_at(site_ref: site_ref) {
@@ -755,7 +755,7 @@ fn realized_authorization_text(r: gunbc.auth.privileged_effect_registry.Realized
   }
 }
 
-fn conformance_text(c: SiteConformance) -> std.types.NonEmptyStr {
+fn conformance_text(c: gunbc.auth.privileged_effect_registry.SiteConformance) -> std.types.NonEmptyStr {
   match c {
     gunbc.auth.privileged_effect_registry.Conforms => "conforms" as std.types.NonEmptyStr
     gunbc.auth.privileged_effect_registry.Diverges => "diverges, with no reason attached" as std.types.NonEmptyStr
@@ -984,7 +984,7 @@ fn recovery_reset_warrant_refusal_text(warrant: RecoveryResetWarrant) -> std.typ
 }
 
 type RecoveryHoldAdmission
-  = HoldHeldForThisUnit { proof: UnitHoldProof }
+  = HoldHeldForThisUnit { proof: gunbc.host.managed_host_unit_hold.UnitHoldProof }
   | HoldNeverTaken
   | HoldRefusedByStore { reason: std.types.NonEmptyStr }
   | HoldHeldForAnotherUnit { held_for: std.types.NonEmptyStr, this_unit: std.types.NonEmptyStr }
@@ -1116,7 +1116,7 @@ type RecoveryBoundRecoveryObservation sole_constructor {
 fn recovery_bind_observation(
   route: RecoveryInBandRoute,
   readback: RecoveryFactoryCredentialReadback,
-) -> Optional<RecoveryBoundRecoveryObservation> {
+) -> std.optional.Optional<RecoveryBoundRecoveryObservation> {
   match recovery_bind_refusal(route: route) {
     std.optional.Present { value: _ } => std.optional.Absent
     std.optional.Absent =>
@@ -1164,7 +1164,7 @@ fn recovery_ipv4_parse_error_text(error: extdeps.network.ipv4.Ipv4ParseError) ->
   }
 }
 
-fn recovery_bind_refusal(route: RecoveryInBandRoute) -> Optional<RecoveryBindRefusal> {
+fn recovery_bind_refusal(route: RecoveryInBandRoute) -> std.optional.Optional<RecoveryBindRefusal> {
   if route.in_band.subject != route.subject {
     std.optional.Present {
       value: RecoveryBindSubjectsDisagree {
@@ -1213,7 +1213,7 @@ fn recovery_bind_refusal(route: RecoveryInBandRoute) -> Optional<RecoveryBindRef
   }
 }
 
-fn recovery_readback_evidence(readback: RecoveryFactoryCredentialReadback) -> Optional<gunbc.machine_intake.receipt.EvidenceRef> {
+fn recovery_readback_evidence(readback: RecoveryFactoryCredentialReadback) -> std.optional.Optional<gunbc.machine_intake.receipt.EvidenceRef> {
   match readback {
     FactoryCredentialActiveAwaitingChange { message_id: _, evidence: evidence, observed_at: _ } =>
       std.optional.Present { value: evidence }
@@ -1237,7 +1237,7 @@ type InBandRecoveryOutcome
   | RecoveryReadbackRefusedFactoryCredential { readback: RecoveryFactoryCredentialReadback }
   | RecoveryReadbackNotBoundToThisController {
       readback: RecoveryFactoryCredentialReadback
-      cause: Optional<RecoveryBindRefusal>
+      cause: std.optional.Optional<RecoveryBindRefusal>
     }
 
 type InBandRecoveryStanding sole_constructor {
@@ -2656,7 +2656,7 @@ fn recovery_test_controller_observation() -> extdeps.bmc.access_profile.BmcAcces
 
 fn recovery_test_channel_with(
   subject: gunbc.machine_intake.subject.MachineIntakeSubject,
-  reported: Optional<extdeps.network.ipv4.Ipv4Address>,
+  reported: std.optional.Optional<extdeps.network.ipv4.Ipv4Address>,
 ) -> InBandChannelObservation {
   InBandChannelObservation {
     subject: subject,

@@ -18,6 +18,8 @@ type LengthReading
   | RulerMillimetres { millimetres: std.nat.Nat }
   | RulerHalfMillimetres { half_millimetres: std.nat.Nat }
   | ObservedFlush
+  | CaliperTenthMillimetres { tenths: std.nat.Nat }
+  | ApproximateTenthMillimetres { tenths: std.nat.Nat, bound_tenths: std.nat.Nat }
   | MicrometerCentreToCentre { hundredths: std.nat.Nat, cross_offset_bound_micrometres: std.nat.Nat }
 
 type SurveySpan {
@@ -93,6 +95,8 @@ fn reading_nanometres(r: LengthReading) -> Int {
     RulerMillimetres { millimetres: n } => n * 1000000
     RulerHalfMillimetres { half_millimetres: n } => n * 500000
     ObservedFlush => 0
+    CaliperTenthMillimetres { tenths: n } => n * 100000
+    ApproximateTenthMillimetres { tenths: n, bound_tenths: _ } => n * 100000
     MicrometerCentreToCentre { hundredths: n, cross_offset_bound_micrometres: c } => ((n * 10000) as Int) - (((centre_reading_cosine_allowance_nm(distance_nm: n * 10000, cross_nm: c * 1000) + 1) / 2) as Int)
   }
 }
@@ -107,6 +111,8 @@ fn reading_half_width_nanometres(r: LengthReading) -> std.nat.Nat {
     RulerMillimetres { millimetres: _ } => 500000
     RulerHalfMillimetres { half_millimetres: _ } => 250000
     ObservedFlush => 500000
+    CaliperTenthMillimetres { tenths: _ } => 50000
+    ApproximateTenthMillimetres { tenths: _, bound_tenths: b } => b * 100000
     MicrometerCentreToCentre { hundredths: n, cross_offset_bound_micrometres: c } => (centre_reading_cosine_allowance_nm(distance_nm: n * 10000, cross_nm: c * 1000) + 10000 + 1) / 2
   }
 }
@@ -118,6 +124,8 @@ fn centre_reading_cross_bound_nm(r: LengthReading) -> Int? {
     RulerMillimetres { millimetres: _ } => none
     RulerHalfMillimetres { half_millimetres: _ } => none
     ObservedFlush => none
+    CaliperTenthMillimetres { tenths: _ } => none
+    ApproximateTenthMillimetres { tenths: _, bound_tenths: _ } => none
   }
 }
 
@@ -382,6 +390,8 @@ fn centre_reading_check(survey: CollinsBoardSurvey, s: SurveySpan) -> CentreRead
     RulerMillimetres { millimetres: _ } => CentreReadingHolds
     RulerHalfMillimetres { half_millimetres: _ } => CentreReadingHolds
     ObservedFlush => CentreReadingHolds
+    CaliperTenthMillimetres { tenths: _ } => CentreReadingHolds
+    ApproximateTenthMillimetres { tenths: _, bound_tenths: _ } => CentreReadingHolds
   }
 }
 
@@ -568,6 +578,8 @@ fn centre_readings(survey: CollinsBoardSurvey) -> std.types.List<product.printed
     RulerMillimetres { millimetres: _ } => []
     RulerHalfMillimetres { half_millimetres: _ } => []
     ObservedFlush => []
+    CaliperTenthMillimetres { tenths: _ } => []
+    ApproximateTenthMillimetres { tenths: _, bound_tenths: _ } => []
   })
 }
 
@@ -611,6 +623,197 @@ data collins_ocp_guide_spacing_2026_12_21: std.claim_evidence.RecordedFact<std.t
 data collins_ocp_guide_hole_diameter_2026_12_21: std.claim_evidence.RecordedFact<LengthReading> = std.claim_evidence.RecordedFact {
   id: "mt-collins-ocp-guide-hole-diameter-2026-12-21",
   value: RulerMillimetres { millimetres: 2 },
+}
+
+data collins_backplate_protrusion_2026_12_22: std.claim_evidence.RecordedFact<LengthReading> = std.claim_evidence.RecordedFact {
+  id: "mt-collins-backplate-protrusion-2026-12-22",
+  value: RulerHalfMillimetres { half_millimetres: 5 },
+}
+
+data collins_lock_screw_thread_diameter_2026_12_22: std.claim_evidence.RecordedFact<LengthReading> = std.claim_evidence.RecordedFact {
+  id: "mt-collins-lock-screw-thread-diameter-2026-12-22",
+  value: RulerMillimetres { millimetres: 3 },
+}
+
+type EdgeSense = TowardGreater | TowardLesser
+
+type LockScrewReading
+  = LockFromTwoEdges { silkscreen: std.types.NonEmptyStr, x_edge: CollinsBoardEdge, x_reading: LengthReading, x_sense: EdgeSense, y_edge: CollinsBoardEdge, y_reading: LengthReading, y_sense: EdgeSense, assignment: product.printed_chassis.board_mechanical_reference.SpanAssignmentStanding, contact: product.printed_chassis.board_mechanical_reference.LockReadingContact }
+  | LockFromEdgeAndCornerDiagonal { silkscreen: std.types.NonEmptyStr, y_edge: CollinsBoardEdge, y_reading: LengthReading, y_sense: EdgeSense, corner_x_edge: CollinsBoardEdge, diagonal: LengthReading, x_sense: EdgeSense, assignment: product.printed_chassis.board_mechanical_reference.SpanAssignmentStanding, contact: product.printed_chassis.board_mechanical_reference.LockReadingContact }
+
+data collins_lock_screws_2026_12_22: std.claim_evidence.RecordedFact<std.types.List<LockScrewReading>> = std.claim_evidence.RecordedFact {
+  id: "mt-collins-lock-screws-2026-12-22",
+  value: [
+    LockFromEdgeAndCornerDiagonal {
+      silkscreen: "N1",
+      y_edge: CollinsEdgeE, y_reading: RulerMillimetres { millimetres: 65 }, y_sense: TowardLesser,
+      corner_x_edge: CollinsEdgeD, diagonal: RulerMillimetres { millimetres: 75 }, x_sense: TowardLesser,
+      assignment: product.printed_chassis.board_mechanical_reference.SpanPairOrderInferredFromPhotograph,
+      contact: product.printed_chassis.board_mechanical_reference.ReadToCentreStatedByOperator,
+    },
+    LockFromTwoEdges {
+      silkscreen: "N2",
+      x_edge: CollinsEdgeB, x_reading: TapeInchSixteenths { sixteenths: 132 }, x_sense: TowardLesser,
+      y_edge: CollinsEdgeA, y_reading: RulerMillimetres { millimetres: 19 }, y_sense: TowardGreater,
+      assignment: product.printed_chassis.board_mechanical_reference.SpanStatedByOperator,
+      contact: product.printed_chassis.board_mechanical_reference.ReadToCentreAssumed,
+    },
+  ],
+}
+
+data collins_locator_cone_base_diameter: std.measure.Micrometer = std.measure.micrometer(count: 9000)
+
+data collins_locator_cone_slant_height: std.measure.Micrometer = std.measure.micrometer(count: 9000)
+
+fn reading_low_nm(r: LengthReading) -> Int { reading_nanometres(r: r) - (reading_half_width_nanometres(r: r) as Int) }
+
+fn reading_high_nm(r: LengthReading) -> Int { reading_nanometres(r: r) + (reading_half_width_nanometres(r: r) as Int) }
+
+fn isqrt_floor(n: Int) -> Int {
+  if n <= 0 { 0 } else {
+    fold([2147483648, 1073741824, 536870912, 268435456, 134217728, 67108864, 33554432, 16777216, 8388608, 4194304, 2097152, 1048576, 524288, 262144, 131072, 65536, 32768, 16384, 8192, 4096, 2048, 1024, 512, 256, 128, 64, 32, 16, 8, 4, 2, 1], init: 0, f: (r, b) => if (r + b) <= n / (r + b) { r + b } else { r })
+  }
+}
+
+fn isqrt_ceil(n: Int) -> Int {
+  let r = isqrt_floor(n: n)
+  if r * r < n { r + 1 } else { r }
+}
+
+data largest_squarable_nm: Int = 3037000499
+
+fn offset_from(edge: SurveyedInterval, low: Int, high: Int, sense: EdgeSense) -> SurveyedInterval {
+  match sense {
+    TowardGreater => SurveyedInterval { low_nm: edge.low_nm + low, high_nm: edge.high_nm + high }
+    TowardLesser => SurveyedInterval { low_nm: edge.low_nm - high, high_nm: edge.high_nm - low }
+  }
+}
+
+type DiagonalLeg = LegResolved { leg: SurveyedInterval } | LegTriangleInfeasible | LegBeyondSquarableRange
+
+fn diagonal_leg(perpendicular: LengthReading, diagonal: LengthReading) -> DiagonalLeg {
+  if reading_high_nm(r: diagonal) > largest_squarable_nm || reading_high_nm(r: perpendicular) > largest_squarable_nm || reading_low_nm(r: diagonal) < 0 || reading_low_nm(r: perpendicular) < 0 { return LegBeyondSquarableRange }
+  let widest = reading_high_nm(r: diagonal) * reading_high_nm(r: diagonal) - reading_low_nm(r: perpendicular) * reading_low_nm(r: perpendicular)
+  let narrowest = reading_low_nm(r: diagonal) * reading_low_nm(r: diagonal) - reading_high_nm(r: perpendicular) * reading_high_nm(r: perpendicular)
+  if widest < 0 { LegTriangleInfeasible } else {
+    LegResolved { leg: SurveyedInterval { low_nm: if narrowest <= 0 { 0 } else { isqrt_floor(n: narrowest) }, high_nm: if widest == 0 { 0 } else { isqrt_ceil(n: widest) } } }
+  }
+}
+
+fn lock_position(x: SurveyedInterval, y: SurveyedInterval, placement: product.printed_chassis.board_mechanical_reference.LockScrewPlacement, assignment: product.printed_chassis.board_mechanical_reference.SpanAssignmentStanding, contact: product.printed_chassis.board_mechanical_reference.LockReadingContact) -> product.printed_chassis.board_mechanical_reference.LockScrewPosition {
+  product.printed_chassis.board_mechanical_reference.LockScrewPositionFromSurveyedEdges { placement: placement, assignment: assignment, contact: contact, from_left_low_nm: x.low_nm, from_left_high_nm: x.high_nm, from_front_low_nm: y.low_nm, from_front_high_nm: y.high_nm }
+}
+
+fn lock_screw(silkscreen: std.types.NonEmptyStr, position: product.printed_chassis.board_mechanical_reference.LockScrewPosition) -> product.printed_chassis.board_mechanical_reference.MeasuredLockScrew {
+  let thread = collins_lock_screw_thread_diameter_2026_12_22.value
+  product.printed_chassis.board_mechanical_reference.MeasuredLockScrew { silkscreen: silkscreen, thread_diameter_low_nm: reading_low_nm(r: thread), thread_diameter_high_nm: reading_high_nm(r: thread), position: position }
+}
+
+fn placed_lock(edges: std.types.List<SurveyedEdge>, r: LockScrewReading) -> std.types.List<product.printed_chassis.board_mechanical_reference.MeasuredLockScrew> {
+  match r {
+    LockFromTwoEdges { silkscreen: n, x_edge: xe, x_reading: xr, x_sense: xs, y_edge: ye, y_reading: yr, y_sense: ys, assignment: a, contact: c } =>
+      match edge_interval(edges: edges, e: xe) {
+        std.optional.Absent => []
+        std.optional.Present { value: xi } => match edge_interval(edges: edges, e: ye) {
+          std.optional.Absent => []
+          std.optional.Present { value: yi } => [lock_screw(silkscreen: n, position: lock_position(
+            x: offset_from(edge: xi, low: reading_low_nm(r: xr), high: reading_high_nm(r: xr), sense: xs),
+            y: offset_from(edge: yi, low: reading_low_nm(r: yr), high: reading_high_nm(r: yr), sense: ys),
+            placement: product.printed_chassis.board_mechanical_reference.PlacedFromTwoEdgeOffsets, assignment: a, contact: c))]
+        }
+      }
+    LockFromEdgeAndCornerDiagonal { silkscreen: n, y_edge: ye, y_reading: yr, y_sense: ys, corner_x_edge: xe, diagonal: d, x_sense: xs, assignment: a, contact: c } =>
+      match edge_interval(edges: edges, e: xe) {
+        std.optional.Absent => []
+        std.optional.Present { value: xi } => match edge_interval(edges: edges, e: ye) {
+          std.optional.Absent => []
+          std.optional.Present { value: yi } => match diagonal_leg(perpendicular: yr, diagonal: d) {
+            LegTriangleInfeasible => [lock_screw(silkscreen: n, position: product.printed_chassis.board_mechanical_reference.LockScrewTriangleInfeasible { diagonal_high_nm: reading_high_nm(r: d), perpendicular_low_nm: reading_low_nm(r: yr) })]
+            LegBeyondSquarableRange => [lock_screw(silkscreen: n, position: product.printed_chassis.board_mechanical_reference.LockScrewReadingBeyondArithmetic { largest_nm: largest_squarable_nm })]
+            LegResolved { leg: leg } => [lock_screw(silkscreen: n, position: lock_position(
+              x: offset_from(edge: xi, low: leg.low_nm, high: leg.high_nm, sense: xs),
+              y: offset_from(edge: yi, low: reading_low_nm(r: yr), high: reading_high_nm(r: yr), sense: ys),
+              placement: product.printed_chassis.board_mechanical_reference.PlacedFromEdgeOffsetAndCornerDiagonal, assignment: a, contact: c))]
+          }
+        }
+      }
+  }
+}
+
+type CollinsKeyholeStudReading {
+  stud_base_diameter: LengthReading
+  stud_seat_height: LengthReading
+  stud_neck_diameter: LengthReading
+  stud_gap_under_rim: LengthReading
+  stud_rim_diameter: LengthReading
+  stud_tip_diameter: LengthReading
+  stud_overall_height: LengthReading
+  stud_frame: product.electrical.photograph.Photograph
+  keyhole_entry_diameter: LengthReading
+  keyhole_slot_width: LengthReading
+  keyhole_overall_length: LengthReading
+  board_thickness: LengthReading
+}
+
+data collins_keyhole_stud_2026_12_22: std.claim_evidence.RecordedFact<CollinsKeyholeStudReading> = std.claim_evidence.RecordedFact {
+  id: "mt-collins-keyhole-stud-2026-12-22",
+  value: CollinsKeyholeStudReading {
+    stud_base_diameter: CaliperTenthMillimetres { tenths: 90 },
+    stud_seat_height: CaliperTenthMillimetres { tenths: 30 },
+    stud_neck_diameter: CaliperTenthMillimetres { tenths: 30 },
+    stud_gap_under_rim: ApproximateTenthMillimetres { tenths: 22, bound_tenths: 1 },
+    stud_rim_diameter: CaliperTenthMillimetres { tenths: 70 },
+    stud_tip_diameter: CaliperTenthMillimetres { tenths: 40 },
+    stud_overall_height: CaliperTenthMillimetres { tenths: 85 },
+    stud_frame: product.printed_chassis.mt_collins_photographs.collins_photo_img_0397,
+    keyhole_entry_diameter: CaliperTenthMillimetres { tenths: 80 },
+    keyhole_slot_width: CaliperTenthMillimetres { tenths: 35 },
+    keyhole_overall_length: CaliperTenthMillimetres { tenths: 140 },
+    board_thickness: CaliperTenthMillimetres { tenths: 20 },
+  },
+}
+
+fn nm_interval(r: LengthReading) -> product.printed_chassis.keyhole_stud_fit.NmInterval {
+  product.printed_chassis.keyhole_stud_fit.NmInterval { low_nm: reading_low_nm(r: r), high_nm: reading_high_nm(r: r) }
+}
+
+fn collins_stud_fit(r: CollinsKeyholeStudReading, underside: LengthReading) -> product.printed_chassis.keyhole_stud_fit.KeyholeStudFit {
+  product.printed_chassis.keyhole_stud_fit.keyhole_stud_fit(
+    stud: product.printed_chassis.keyhole_stud_fit.KeyholeStud {
+      base_diameter: nm_interval(r: r.stud_base_diameter),
+      seat_height: nm_interval(r: r.stud_seat_height),
+      neck_diameter: nm_interval(r: r.stud_neck_diameter),
+      gap_under_rim: nm_interval(r: r.stud_gap_under_rim),
+      rim_diameter: nm_interval(r: r.stud_rim_diameter),
+      tip_diameter: nm_interval(r: r.stud_tip_diameter),
+      overall_height: nm_interval(r: r.stud_overall_height),
+    },
+    hole: product.printed_chassis.keyhole_stud_fit.BoardKeyhole {
+      entry_diameter: nm_interval(r: r.keyhole_entry_diameter),
+      slot_width: nm_interval(r: r.keyhole_slot_width),
+      overall_length: nm_interval(r: r.keyhole_overall_length),
+    },
+    board_thickness: nm_interval(r: r.board_thickness),
+    underside_protrusion: nm_interval(r: underside),
+  )
+}
+
+fn collins_fastening(edges: std.types.List<SurveyedEdge>) -> product.printed_chassis.board_mechanical_reference.MeasuredMountFastening {
+  let underside = collins_backplate_protrusion_2026_12_22.value
+  product.printed_chassis.board_mechanical_reference.KeyholeLocatorsWithLockScrews {
+    locator: product.printed_chassis.board_mechanical_reference.ConeLocatorProposedByOperator,
+    capture: product.printed_chassis.board_mechanical_reference.capture_standing(fit: collins_stud_fit(r: collins_keyhole_stud_2026_12_22.value, underside: underside)),
+    original_stud: collins_stud_fit(r: collins_keyhole_stud_2026_12_22.value, underside: underside),
+    original_stud_frame: collins_keyhole_stud_2026_12_22.value.stud_frame,
+    original_stud_precision: product.printed_chassis.board_mechanical_reference.CaliperResolutionAssumedGapApproximate,
+    cone_base_diameter: collins_locator_cone_base_diameter,
+    cone_slant_height: collins_locator_cone_slant_height,
+    underside_protrusion_low_nm: reading_low_nm(r: underside),
+    underside_protrusion_high_nm: reading_high_nm(r: underside),
+    underside_coverage: product.printed_chassis.board_mechanical_reference.BackplatesTallestPerOperator,
+    locks: flat_map(collins_lock_screws_2026_12_22.value, r => placed_lock(edges: edges, r: r)),
+    evidence: [collins_backplate_protrusion_2026_12_22.id, collins_lock_screw_thread_diameter_2026_12_22.id, collins_lock_screws_2026_12_22.id, collins_keyhole_stud_2026_12_22.id],
+  }
 }
 
 fn um(m: std.measure.Micrometer) -> Int { std.measure.micrometer_count(m: m) as Int }

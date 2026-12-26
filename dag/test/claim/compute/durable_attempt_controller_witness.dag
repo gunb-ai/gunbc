@@ -445,7 +445,7 @@ test fn a_settled_attempt_refuses_a_second_terminal_on_the_fenced_route() -> Boo
       let a = acquire_hold(d: d, owner: "A")
       match lease(d: d) { std.optional.Absent => false std.optional.Present { value: held } => {
         let first = committed(prepared: gunbc.compute.durable_attempt_controller.controller_attempt_prepare(delegation: d, action: gunbc.compute.attempt_lifecycle.AttemptOwnerAdvance { lease: held, next: gunbc.compute.attempt_lifecycle.AttemptTerminal { verdict: gunbc.compute.attempt_lifecycle.AttemptRecovered, detail: "settled once" } }))
-        let rewrite = gunbc.compute.durable_attempt_controller.controller_attempt_prepare(delegation: d, action: gunbc.compute.attempt_lifecycle.AttemptOwnerAdvance { lease: held, next: gunbc.compute.attempt_lifecycle.AttemptTerminal { verdict: gunbc.compute.attempt_lifecycle.AttemptWorkEnded { ending: gunbc.compute.work_request.WorkEndedFailed }, detail: "a later rewrite" } })
+        let rewrite = gunbc.compute.durable_attempt_controller.controller_attempt_prepare(delegation: d, action: gunbc.compute.attempt_lifecycle.AttemptOwnerAdvance { lease: held, next: gunbc.compute.attempt_lifecycle.AttemptTerminal { verdict: gunbc.compute.attempt_lifecycle.AttemptWorkEnded { ending: gunbc.compute.work_ending.WorkEndedFailed }, detail: "a later rewrite" } })
         a && first && (match rewrite { gunbc.compute.attempt_lifecycle.AttemptFenceRefused { cause: gunbc.compute.attempt_lifecycle.AttemptFenceStateRefused } => true _ => false }) && settled_as_recovered(d: d)
       } }
     }

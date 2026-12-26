@@ -2,6 +2,7 @@
 // Source module: extdeps.languages.go.emit
 
 pub use crate::extdeps_external_authority::{ExternalAuthority, ExternalModelScope};
+pub use crate::extdeps_languages_string_literal::StringEscapePair;
 pub use crate::extdeps_uri::UriScheme;
 use crate::extdeps_uri::UriScheme::*;
 pub use crate::std_decl_ref::DeclField;
@@ -360,4 +361,14 @@ pub fn go_tuple_separator() -> String {
         };
     }
     CACHED.with(|c: &String| c.clone())
+}
+
+pub fn go_string_interp_escape_pairs() -> Rc<Vec<Rc<StringEscapePair>>> {
+    thread_local! {
+        static CACHED: Rc<Vec<Rc<StringEscapePair>>> = {
+            serde_json::from_str("[{\"from\": \"%\", \"to\": \"%%\"}]")
+                .expect("valid data definition")
+        };
+    }
+    CACHED.with(|c: &Rc<Vec<Rc<StringEscapePair>>>| c.clone())
 }

@@ -31,7 +31,7 @@ fn remote_build_client_home_identity_file_of(home: String?) -> std.types.NonEmpt
   }
 }
 
-fn remote_build_client_git(worktree: String, args: std.types.List<String>) -> gunbc.compute.work_provider_local.ComputeExec {
+fn remote_build_client_git(worktree: String, args: std.types.List<String>) -> gunbc.compute.compute_exec.ComputeExec {
   gunbc.compute.test_run.test_exec(git: remote_build_client_git_program, workdir: worktree, args: args)
 }
 
@@ -172,7 +172,7 @@ fn remote_build_earlier_instant(a: std.types.EpochSecs?, b: std.types.EpochSecs?
 }
 
 fn remote_build_leg_answer_margin() -> std.measure.Second {
-  std.measure.second(count: gunbc.compute.unit_bounds.compute_unit_lease_margin() + std.measure.second_count(s: gunbc.fleet.fleet_known_hosts_anchor.serving_probe_cold_answer_read))
+  std.measure.second(count: gunbc.compute.unit_timeouts.compute_unit_lease_margin() + std.measure.second_count(s: gunbc.fleet.fleet_known_hosts_anchor.serving_probe_cold_answer_read))
 }
 
 type RemoteBuildHostLegCeiling
@@ -283,7 +283,7 @@ fn remote_build_try_host(context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshE
 }
 
 fn remote_build_reattach_probe_words(request: gunbc.compute.remote_build.RemoteBuildRequest) -> std.types.List<String>? {
-  match gunbc.compute.restricted_request_attempt.restricted_request_attempt_key(request_words: gunbc.compute.remote_build.remote_build_request_words(r: gunbc.compute.remote_build.remote_build_request_work(r: request, commit: request.snapshot.parentless))) {
+  match gunbc.compute.remote_build_wire.restricted_request_attempt_key(request_words: gunbc.compute.remote_build.remote_build_request_words(r: gunbc.compute.remote_build.remote_build_request_work(r: request, commit: request.snapshot.parentless))) {
     std.optional.Absent => none
     std.optional.Present { value: key } => std.optional.Present { value: gunbc.compute.remote_build_wire.remote_build_keyed_probe_words(key: key) }
   }
@@ -400,8 +400,8 @@ fn remote_build_snapshot_commit_args(tree: String, parents: std.types.List<Strin
 
 fn remote_build_client_commit_tree(worktree: String, tree: extdeps.git.object_store.GitObjectId, parents: std.types.List<extdeps.git.object_store.GitObjectId>, message: String) -> extdeps.git.object_store.GitObjectId? {
   match remote_build_client_git(worktree: worktree, args: remote_build_snapshot_commit_args(tree: extdeps.git.object_store.git_object_id_wire_hex(oid: tree) as String, parents: parents |> map(p => extdeps.git.object_store.git_object_id_wire_hex(oid: p) as String), message: message)) {
-    gunbc.compute.work_provider_local.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => none
-    gunbc.compute.work_provider_local.ComputeExecOk { stdout, stderr: _ } => extdeps.git.object_store.git_object_id_from_untagged_hex(hex: std.algebra.trim(s: stdout))
+    gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => none
+    gunbc.compute.compute_exec.ComputeExecOk { stdout, stderr: _ } => extdeps.git.object_store.git_object_id_from_untagged_hex(hex: std.algebra.trim(s: stdout))
   }
 }
 
@@ -472,8 +472,8 @@ fn remote_build_bundle_file(worktree: String, file: String, tips: std.types.List
       tips: tips |> map(t => t.name),
       prerequisites: [],
     )) {
-      gunbc.compute.work_provider_local.ComputeExecFailed { exit_code, stdout: _, stderr } => std.optional.Present { value: join(["git bundle create exited ", to_string(value: exit_code), ": ", stderr], "") }
-      gunbc.compute.work_provider_local.ComputeExecOk { stdout: _, stderr: _ } => none
+      gunbc.compute.compute_exec.ComputeExecFailed { exit_code, stdout: _, stderr } => std.optional.Present { value: join(["git bundle create exited ", to_string(value: exit_code), ": ", stderr], "") }
+      gunbc.compute.compute_exec.ComputeExecOk { stdout: _, stderr: _ } => none
     }
   }
   let owned = creations |> flat_map(c => match c { BundleTipCreated { tip } => [tip]  BundleTipRefused { detail: _ } => [] })
@@ -1137,9 +1137,9 @@ fn remote_build_answer_names_a_moved_environment(a: gunbc.compute.remote_build.R
 }
 
 fn remote_build_outcome_names_a_moved_environment(outcome: extdeps.languages.json.emit.JsonValue) -> Bool {
-  remote_test_field_is(obj: outcome, key: "ending", text: gunbc.compute.work_request.work_ending_wire(e: gunbc.compute.work_request.WorkEndedRefusedByInfrastructure))
+  remote_test_field_is(obj: outcome, key: "ending", text: gunbc.compute.work_ending.work_ending_wire(e: gunbc.compute.work_ending.WorkEndedRefusedByInfrastructure))
     && match remote_test_field_string(obj: outcome, key: "refusal") {
-         std.optional.Present { value: word } => match gunbc.compute.work_request.work_refusal_word_read(word: word) { gunbc.compute.work_request.WorkRefusalBuildEnvironmentMovedRead => true  _ => false }
+         std.optional.Present { value: word } => match gunbc.compute.work_ending.work_refusal_word_read(word: word) { gunbc.compute.work_ending.WorkRefusalBuildEnvironmentMovedRead => true  _ => false }
          std.optional.Absent => false
        }
 }
@@ -1149,7 +1149,7 @@ fn remote_build_environment_retry_json(r: RemoteBuildEnvironmentRetry) -> extdep
     EnvironmentRetryNotTaken => extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "retries", value: extdeps.languages.json.emit.json_int(n: 0))])
     EnvironmentMovedSentAgain { first_host } => extdeps.languages.json.emit.json_object(members: [
       extdeps.languages.json.emit.json_kv(key: "retries", value: extdeps.languages.json.emit.json_int(n: 1)),
-      extdeps.languages.json.emit.json_kv(key: "cause", value: extdeps.languages.json.emit.json_string(s: gunbc.compute.work_request.work_refusal_build_environment_moved_word as String)),
+      extdeps.languages.json.emit.json_kv(key: "cause", value: extdeps.languages.json.emit.json_string(s: gunbc.compute.work_ending.work_refusal_build_environment_moved_word as String)),
       extdeps.languages.json.emit.json_kv(key: "first_host", value: extdeps.languages.json.emit.json_string(s: first_host as String)),
     ])
   }
@@ -1412,7 +1412,7 @@ fn remote_build_work_refusal_word(receipt: String) -> String? {
     std.optional.Present { value: line } => match extdeps.languages.json.parse.parse_json_document(s: line) {
       extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => none
       extdeps.languages.json.parse.JsonDocumentParsed { value: doc } =>
-        if remote_test_field_is(obj: doc, key: "ending", text: gunbc.compute.work_request.work_ending_wire(e: gunbc.compute.work_request.WorkEndedRefusedByInfrastructure)) { remote_test_field_string(obj: doc, key: "refusal") } else { none }
+        if remote_test_field_is(obj: doc, key: "ending", text: gunbc.compute.work_ending.work_ending_wire(e: gunbc.compute.work_ending.WorkEndedRefusedByInfrastructure)) { remote_test_field_string(obj: doc, key: "refusal") } else { none }
     }
   }
 }
@@ -1992,11 +1992,11 @@ fn remote_test_module_answer(asked: gunbc.compute.remote_build.RemoteClaimModule
         RemoteTestClaimsComplete { claims } => RemoteTestModuleClaimsRead { claims: claims }
         _ => RemoteTestModuleUnread { entry: entry, cause: remote_test_claims_fold_line(fold: fold) }
       }
-      std.optional.Present { value: word } => match gunbc.compute.work_request.work_refusal_word_read(word: word) {
+      std.optional.Present { value: word } => match gunbc.compute.work_ending.work_refusal_word_read(word: word) {
         WorkRefusalMemoryGrantExceededRead => RemoteTestModuleOverMemory { entry: entry, cause: remote_test_outcome_field(outcome: outcome, key: "cause") }
         WorkRefusalTimeGrantExceededRead => RemoteTestModuleOverTime { entry: entry, cause: remote_test_outcome_field(outcome: outcome, key: "cause") }
         WorkRefusalClaimModuleNotRunRead => RemoteTestModuleNotRun { entry: entry }
-        gunbc.compute.work_request.WorkRefusalBuildEnvironmentMovedRead => RemoteTestModuleRefusal { entry: entry, word: word, cause: remote_test_outcome_field(outcome: outcome, key: "cause") }
+        gunbc.compute.work_ending.WorkRefusalBuildEnvironmentMovedRead => RemoteTestModuleRefusal { entry: entry, word: word, cause: remote_test_outcome_field(outcome: outcome, key: "cause") }
         WorkRefusalWordUnmapped { word: raw } => RemoteTestModuleRefusal { entry: entry, word: raw, cause: remote_test_outcome_field(outcome: outcome, key: "cause") }
       }
     }

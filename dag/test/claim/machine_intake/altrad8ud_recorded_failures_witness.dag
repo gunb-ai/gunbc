@@ -1,0 +1,100 @@
+module test.claim.machine_intake.altrad8ud_recorded_failures_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn contacts(group: gunbc.machine_intake.altrad8ud_start_gap.ProcessorContactGroup) -> gunbc.machine_intake.altrad8ud_start_gap.Altrad8udStartStep { gunbc.machine_intake.altrad8ud_start_gap.ContactsMade { group: group } }
+
+fn stopped(start: gunbc.machine_intake.altrad8ud_start_gap.RecordedAltrad8udStart, last: std.types.List<gunbc.machine_intake.altrad8ud_start_gap.Altrad8udStartStep>, between: std.types.List<gunbc.machine_intake.altrad8ud_start_gap.Altrad8udStartStep>, missed: std.types.List<gunbc.machine_intake.altrad8ud_start_gap.Altrad8udStartStep>) -> Bool {
+  match gunbc.machine_intake.altrad8ud_start_gap.altrad8ud_start_gap(start: start) {
+    gunbc.machine_intake.recorded_start_gap.StartStoppedBetween { last_proven: l, unread_between: u, first_missed: m } => (l == last) && (u == between) && (m == missed)
+    _ => false
+  }
+}
+
+test fn w_the_first_john_tok_start_leaves_only_the_flash_contacts_unread() -> Bool {
+  stopped(
+    start: gunbc.machine_intake.altrad8ud_start_gap.john_tok_first_start,
+    last: [gunbc.machine_intake.altrad8ud_start_gap.ControllerBooted, gunbc.machine_intake.altrad8ud_start_gap.HostFlashHoldsFirmware],
+    between: [contacts(group: gunbc.machine_intake.altrad8ud_start_gap.HostFlashContacts)],
+    missed: [gunbc.machine_intake.altrad8ud_start_gap.FirstBootLoaderStarted],
+  )
+}
+
+test fn w_the_newer_firmware_start_leaves_memory_and_console_contacts_unread() -> Bool {
+  stopped(
+    start: gunbc.machine_intake.altrad8ud_start_gap.john_tok_newer_firmware_start,
+    last: [gunbc.machine_intake.altrad8ud_start_gap.FirstBootLoaderStarted],
+    between: [contacts(group: gunbc.machine_intake.altrad8ud_start_gap.MemoryChannelContacts), contacts(group: gunbc.machine_intake.altrad8ud_start_gap.ConsoleContacts), gunbc.machine_intake.altrad8ud_start_gap.ModulesTrainable],
+    missed: [gunbc.machine_intake.altrad8ud_start_gap.ConsoleTextReceived, gunbc.machine_intake.altrad8ud_start_gap.MemoryTrained],
+  )
+}
+
+test fn w_the_sam_start_leaves_only_the_data_in_its_modules_unread() -> Bool {
+  stopped(
+    start: gunbc.machine_intake.altrad8ud_start_gap.sam_first_start,
+    last: [gunbc.machine_intake.altrad8ud_start_gap.ConsoleTextReceived, gunbc.machine_intake.altrad8ud_start_gap.MemoryTrained],
+    between: [gunbc.machine_intake.altrad8ud_start_gap.ModulesHoldData],
+    missed: [gunbc.machine_intake.altrad8ud_start_gap.MemoryAccepted],
+  )
+}
+
+test fn w_the_reseated_start_reaches_every_step() -> Bool {
+  match gunbc.machine_intake.altrad8ud_start_gap.altrad8ud_start_gap(start: gunbc.machine_intake.altrad8ud_start_gap.john_tok_reseated_start) {
+    gunbc.machine_intake.recorded_start_gap.StartReachedEveryStep => true
+    _ => false
+  }
+}
+
+test fn w_a_booted_controller_does_not_prove_the_processor_is_seated() -> Bool {
+  match gunbc.machine_intake.altrad8ud_start_gap.altrad8ud_start_gap(start: gunbc.machine_intake.altrad8ud_start_gap.RecordedAltrad8udStart { captures: [], controller_words: [], other_readings: [gunbc.machine_intake.altrad8ud_start_gap.seen(step: gunbc.machine_intake.altrad8ud_start_gap.ControllerBooted)] }) {
+    gunbc.machine_intake.recorded_start_gap.StartHasNoMissedStep { last_proven: l, unread: u } => (l == [gunbc.machine_intake.altrad8ud_start_gap.ControllerBooted])
+      && any(u, s => s == contacts(group: gunbc.machine_intake.altrad8ud_start_gap.HostFlashContacts))
+      && any(u, s => s == contacts(group: gunbc.machine_intake.altrad8ud_start_gap.MemoryChannelContacts))
+      && any(u, s => s == contacts(group: gunbc.machine_intake.altrad8ud_start_gap.ConsoleContacts))
+    _ => false
+  }
+}
+
+fn unfinished_after(controller_words: std.types.List<Int>, last: gunbc.machine_intake.altrad8ud_start_gap.Altrad8udStartStep) -> Bool {
+  match gunbc.machine_intake.altrad8ud_start_gap.altrad8ud_start_gap(start: gunbc.machine_intake.altrad8ud_start_gap.RecordedAltrad8udStart { captures: [], controller_words: controller_words, other_readings: [] }) {
+    gunbc.machine_intake.recorded_start_gap.StartHasNoMissedStep { last_proven: l, unread: _ } => l == [last]
+    _ => false
+  }
+}
+
+test fn w_a_completed_loader_report_proves_the_loader_started() -> Bool {
+  unfinished_after(controller_words: [512, 514], last: gunbc.machine_intake.altrad8ud_start_gap.FirstBootLoaderStarted)
+}
+
+test fn w_a_failed_loader_report_does_not_say_the_loader_never_started() -> Bool {
+  unfinished_after(controller_words: [512, 515], last: gunbc.machine_intake.altrad8ud_start_gap.ControllerBooted)
+}
+
+test fn w_a_later_stage_report_withdraws_the_loader_not_started() -> Bool {
+  unfinished_after(controller_words: [512, 772], last: gunbc.machine_intake.altrad8ud_start_gap.ControllerBooted)
+}
+
+test fn w_a_memory_failure_followed_by_completion_is_not_a_missed_step() -> Bool {
+  unfinished_after(controller_words: [513, 771, 770], last: gunbc.machine_intake.altrad8ud_start_gap.FirstBootLoaderStarted)
+}
+
+fn led_state(leds: extdeps.boards.asrock_altrad8ud_board.Altrad8udSequenceLeds, state: extdeps.boards.asrock_altrad8ud_board.Altrad8udPowerSequenceState) -> Bool {
+  match extdeps.boards.asrock_altrad8ud_board.altrad8ud_sequence_state(leds: leds) {
+    std.optional.Present { value: s } => s == state
+    std.optional.Absent => false
+  }
+}
+
+test fn w_the_sequence_leds_read_as_the_manual_states() -> Bool {
+  led_state(leds: extdeps.boards.asrock_altrad8ud_board.Altrad8udSequenceLeds { led6: true, led5: false, led4: true, led3: false }, state: extdeps.boards.asrock_altrad8ud_board.InitializingSmproAndPmpro)
+    && led_state(leds: extdeps.boards.asrock_altrad8ud_board.Altrad8udSequenceLeds { led6: true, led5: true, led4: false, led3: false }, state: extdeps.boards.asrock_altrad8ud_board.PowerSequenceFinished)
+    && led_state(leds: extdeps.boards.asrock_altrad8ud_board.Altrad8udSequenceLeds { led6: false, led5: false, led4: true, led3: true }, state: extdeps.boards.asrock_altrad8ud_board.PowerEventOccurredWaitingForBmcReady)
+}
+
+test fn w_an_led_pattern_the_manual_does_not_list_has_no_state() -> Bool {
+  match extdeps.boards.asrock_altrad8ud_board.altrad8ud_sequence_state(leds: extdeps.boards.asrock_altrad8ud_board.Altrad8udSequenceLeds { led6: false, led5: true, led4: false, led3: true }) {
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => true
+  }
+}

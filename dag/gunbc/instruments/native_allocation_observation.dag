@@ -54,7 +54,7 @@ fn run_subject(subject: WindowSubject, src: std.types.List<Int>) -> std.types.Li
   }
 }
 
-fn window_around(subject: WindowSubject, src: std.types.List<Int>) -> AllocationWindow uses counter: AllocationCounter {
+fn window_around(subject: WindowSubject, src: std.types.List<Int>) -> AllocationWindow uses counter: std.realization_measurement.AllocationCounter {
   if observed_allocation_available("") {
     let ops_before = observed_allocation_operations("")
     let bytes_before = observed_allocation_bytes("")
@@ -150,7 +150,7 @@ fn negative_stop_input() -> std.types.List<Int> {
   list_push(list_push(list_push([], 1), 0 - 1), 2)
 }
 
-fn allocation_cases() -> std.types.List<AllocationCase> uses counter: AllocationCounter {
+fn allocation_cases() -> std.types.List<AllocationCase> uses counter: std.realization_measurement.AllocationCounter {
   let n = 2000
   let src = gunbc.emit_state_threading_specimen.spec_build(n: n)
   let stop_src = negative_stop_input()
@@ -195,7 +195,7 @@ fn case_line(c: AllocationCase) -> String {
   concat("case ", c.identity, if c.held { " held" } else { " not_held" }, " observed=", c.observed, "\n")
 }
 
-fn native_claim_report() -> std.compiler_entry.NativeClaimReport uses counter: AllocationCounter {
+fn native_claim_report() -> std.compiler_entry.NativeClaimReport uses counter: std.realization_measurement.AllocationCounter {
   let cases = concat(allocation_cases(), dying_base_cases())
   let failed = cases |> filter(c => !c.held) |> map(c => c.identity)
   let terminal = if (failed |> count) == 0 { std.compiler_entry.NativeClaimHeld } else { std.compiler_entry.NativeClaimNotHeld { reason: concat("not held: ", failed |> join(separator: ",")) } }

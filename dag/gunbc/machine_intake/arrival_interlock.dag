@@ -1,8 +1,9 @@
 module gunbc.machine_intake.arrival_interlock
 
 
+
 fn arrival_slot_key(subject_wire: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
-  join(["arrival:", subject_wire as String], "") as std.types.NonEmptyStr
+  join(["arrival:", gunbc.fleet.installed_machine_key.installed_machine_key(host: subject_wire as String)], "") as std.types.NonEmptyStr
 }
 
 type ArrivalSlotStanding
@@ -77,7 +78,7 @@ type ArrivalArchiveSlotRelease
   | ArrivalArchiveSlotReleaseRefused { cause: std.types.NonEmptyStr }
 
 fn arrival_holder_run_id(subject: gunbc.machine_intake.arrival_subject.ArrivalSubjectAdmitted, holder: std.durable_exclusive_hold.DurableHoldOwnerRef) -> String? {
-  let prefix = join(["arrival/", subject.host as String, "/"], "")
+  let prefix = join(["arrival/", gunbc.fleet.installed_machine_key.installed_machine_key(host: subject.host as String), "/"], "")
   let raw = holder as String
   let rest = substring(s: raw, start: string_length(s: prefix), end: string_length(s: raw))
   if !starts_with(s: raw, prefix: prefix) || string_length(s: rest) == 0 {
@@ -144,7 +145,7 @@ fn arrival_archive_slot_recover_dead_holder(
       ArrivalArchiveSlotRecoveryRefused {
         cause: join([
           "ARRIVAL ARCHIVE SLOT RECOVERY REFUSED: holder ", holder as String,
-          " is not arrival/", subject.host as String, "/<run_id>, so nothing about it is observable",
+          " is not arrival/", gunbc.fleet.installed_machine_key.installed_machine_key(host: subject.host as String), "/<run_id>, so nothing about it is observable",
           " -- controller untouched",
         ], "") as std.types.NonEmptyStr
       }

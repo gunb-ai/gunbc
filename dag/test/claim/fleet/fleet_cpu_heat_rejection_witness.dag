@@ -12,17 +12,17 @@ fn floor_is(r: gunbc.fleet.fleet_cpu_heat_rejection.CpuPackagePowerAtPartialLoad
 
 test fn the_partial_load_readings_floor_loaded_power_on_the_package_rails() -> Bool {
   let readings = gunbc.fleet.fleet_cpu_heat_rejection.cpu_package_power_at_partial_load_readings
-  let srv1 = gunbc.fleet.fleet_cpu_heat_rejection.partial_load_readings_on(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, readings: readings)
+  let srv1 = gunbc.fleet.fleet_cpu_heat_rejection.partial_load_readings_on(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, readings: readings)
   let butch = gunbc.fleet.fleet_cpu_heat_rejection.partial_load_readings_on(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa, readings: readings)
   readings.length() == 15
     && srv1.length() == 3
-    && gunbc.fleet.fleet_cpu_heat_rejection.partial_load_readings_on(host: gunbc.fleet.fleet_host_identity.operator_host_srv2, readings: readings).length() == 3
-    && gunbc.fleet.fleet_cpu_heat_rejection.partial_load_readings_on(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, readings: readings).length() == 3
-    && gunbc.fleet.fleet_cpu_heat_rejection.partial_load_readings_on(host: gunbc.fleet.fleet_host_identity.operator_host_srv4, readings: readings).length() == 3
+    && gunbc.fleet.fleet_cpu_heat_rejection.partial_load_readings_on(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, readings: readings).length() == 3
+    && gunbc.fleet.fleet_cpu_heat_rejection.partial_load_readings_on(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, readings: readings).length() == 3
+    && gunbc.fleet.fleet_cpu_heat_rejection.partial_load_readings_on(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, readings: readings).length() == 3
     && butch.length() == 3
     && floor_is(r: srv1.first(), watts: 37)
     && floor_is(r: srv1.last(), watts: 42)
-    && floor_is(r: gunbc.fleet.fleet_cpu_heat_rejection.partial_load_readings_on(host: gunbc.fleet.fleet_host_identity.operator_host_srv2, readings: readings).last(), watts: 32)
+    && floor_is(r: gunbc.fleet.fleet_cpu_heat_rejection.partial_load_readings_on(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, readings: readings).last(), watts: 32)
     && floor_is(r: butch.first(), watts: 28)
     && floor_is(r: butch.last(), watts: 26)
 }
@@ -114,24 +114,24 @@ fn derived_speeds_are(r: gunbc.fleet.fleet_cpu_heat_rejection.HostCpuHeatRejecti
 }
 
 test fn a_candidate_set_is_answered_by_its_worse_member() -> Bool {
-  let subject = gunbc.fleet.fleet_cpu_heat_rejection.HostCpuCoolingSubject {
+  let subject = gunbc.fleet.fleet_cpu_cooling_subject.HostCpuCoolingSubject {
     host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7,
-    processor: gunbc.fleet.fleet_cpu_heat_rejection.ProcessorKnown { cpu: extdeps.cpu.amd.epyc_7702p_catalog },
-    cooler: gunbc.fleet.fleet_cpu_heat_rejection.epyc_two_u_cooler_candidates,
+    processor: gunbc.fleet.fleet_cpu_cooling_subject.ProcessorKnown { cpu: extdeps.cpu.amd.epyc_7702p_catalog },
+    cooler: gunbc.fleet.fleet_cpu_cooling_subject.epyc_two_u_cooler_candidates,
     bound_on: "supplied" as std.types.NonEmptyStr,
   }
   derived_speeds_are(r: gunbc.fleet.fleet_cpu_heat_rejection.host_heat_rejection(subject: subject, readings: [], target: gunbc.fleet.fleet_cpu_heat_rejection.fleet_cpu_heat_rejection_target), bound: 3739, expected: 3739)
 }
 
 test fn a_reading_at_the_ceiling_replaces_the_law() -> Bool {
-  let subject = gunbc.fleet.fleet_cpu_heat_rejection.HostCpuCoolingSubject {
-    host: gunbc.fleet.fleet_host_identity.operator_host_srv3,
-    processor: gunbc.fleet.fleet_cpu_heat_rejection.ProcessorKnown { cpu: extdeps.cpu.ampere.altra_max_m12830_catalog },
-    cooler: gunbc.fleet.fleet_cpu_heat_rejection.CoolerInstalled { source: gunbc.fleet.fleet_cpu_heat_rejection.w1_law_source },
+  let subject = gunbc.fleet.fleet_cpu_cooling_subject.HostCpuCoolingSubject {
+    host: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
+    processor: gunbc.fleet.fleet_cpu_cooling_subject.ProcessorKnown { cpu: extdeps.cpu.ampere.altra_max_m12830_catalog },
+    cooler: gunbc.fleet.fleet_cpu_cooling_subject.CoolerInstalled { source: gunbc.fleet.fleet_cpu_cooling_subject.w1_law_source },
     bound_on: "supplied" as std.types.NonEmptyStr,
   }
   let reading = gunbc.fleet.fleet_cpu_heat_rejection.CpuPackagePowerAtCeilingReading {
-    host: gunbc.fleet.fleet_host_identity.operator_host_srv3,
+    host: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
     ceiling: std.measure.hertz(count: 2000000000),
     package_power: std.measure.watt(count: 80),
     observed_on: "supplied for this claim" as std.types.NonEmptyStr,
@@ -144,7 +144,7 @@ test fn a_reading_at_the_ceiling_replaces_the_law() -> Bool {
 }
 
 test fn srv3_is_answered_through_its_ceiling_the_usage_anchor_and_the_w1_law() -> Bool {
-  match gunbc.fleet.fleet_cpu_heat_rejection.host_heat_rejection_on(host: gunbc.fleet.fleet_host_identity.operator_host_srv3) {
+  match gunbc.fleet.fleet_cpu_heat_rejection.host_heat_rejection_on(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) {
     std.optional.Present { value: gunbc.fleet.fleet_cpu_heat_rejection.HostHeatRejectionDerived { host: _, heat: gunbc.fleet.fleet_cpu_heat_rejection.HeatFromCatalogPower { power: product.node_power_envelope.CpuPowerScaledToClock { bound: pb, expected: px, ceiling: _, anchor_standing: _, law_standing: _ }, bound: _, expected: _ }, bound_requirement: b, expected_requirement: x, candidate_count: n } } =>
       std.measure.watt_count(w: pb) == 119 && std.measure.watt_count(w: px) == 47
         && speed_of(r: b) == 6191 && speed_of(r: x) == 2445 && n == 1
@@ -153,7 +153,7 @@ test fn srv3_is_answered_through_its_ceiling_the_usage_anchor_and_the_w1_law() -
 }
 
 test fn an_unrated_cooler_and_an_unread_processor_refuse() -> Bool {
-  (match gunbc.fleet.fleet_cpu_heat_rejection.host_heat_rejection_on(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+  (match gunbc.fleet.fleet_cpu_heat_rejection.host_heat_rejection_on(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
     std.optional.Present { value: gunbc.fleet.fleet_cpu_heat_rejection.HostHeatRejectionUnresolved { host: _, gap: gunbc.fleet.fleet_cpu_heat_rejection.CoolerNotRated { cooler_model: _, read_obligation: _ } } } => true
     _ => false
   })

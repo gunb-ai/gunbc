@@ -397,7 +397,7 @@ fn service_slot_pass_over(
 }
 
 fn service_slot_pass(admission: ServiceSlotMintAdmission, key: ServiceSlotKeyHeld, isolated: ServiceSlotListenerIsolated, pass: ServiceSlotPassId) -> ServiceSlotPass
-  uses net: Network
+  uses net: std.resources.Network
   admit_callers: [std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_service_slot_controller", decl_name: "service_slot_controller_main")]
 {
   service_slot_pass_over(
@@ -486,7 +486,7 @@ fn service_slot_release_read() -> gunbc.runner.runner_service_slot_release_admis
 }
 
 fn service_slot_controller_main() -> std.process.ProcessExit
-  uses net: Network
+  uses net: std.resources.Network
 {
   match service_slot_unit_standing() {
     ServiceSlotUnitRefused { reason: r } => std.process.exit_failure(reason: r)
@@ -509,7 +509,7 @@ fn service_slot_controller_main() -> std.process.ProcessExit
 }
 
 fn service_slot_stop_main() -> std.process.ProcessExit
-  uses net: Network
+  uses net: std.resources.Network
 {
   match service_slot_unit_standing() {
     ServiceSlotUnitRefused { reason: r } => std.process.exit_failure(reason: concat("service slot stop: ", r))
@@ -553,7 +553,7 @@ fn service_slot_stop_over(
 }
 
 fn service_slot_stop_with(admission: ServiceSlotMintAdmission, key: ServiceSlotKeyHeld, unit: String) -> std.process.ProcessExit
-  uses net: Network
+  uses net: std.resources.Network
   admit_callers: [std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_service_slot_controller", decl_name: "service_slot_stop_main")]
 {
   service_slot_stop_exit(stop: service_slot_stop_over(admission: admission, key: key, unit: unit, observe: gunbc.runner.runner_jit_mint_binding.observe_jit_mint_control_plane, deregister: gunbc.runner.runner_jit_mint_binding.deregister_binding_stopping_unit))

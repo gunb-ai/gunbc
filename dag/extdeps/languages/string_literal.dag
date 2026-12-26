@@ -1,0 +1,33 @@
+module extdeps.languages.string_literal
+
+type StringEscapePair {
+  from: String
+  to: String
+}
+
+fn apply_string_escape_pairs(s: String, pairs: List<StringEscapePair>) -> String {
+  pairs |> fold(init: s, f: (acc, pair) => acc |> split(delimiter: pair.from) |> join(separator: pair.to))
+}
+
+fn escape_cooked_string_literal_body(s: String) -> String {
+  replace(
+    replace(
+      replace(
+        replace(
+          replace(
+            replace(s, "\\", "\\\\"),
+            "\"", "\\\""
+          ),
+          "\n", "\\n"
+        ),
+        "\r", "\\r"
+      ),
+      "\t", "\\t"
+    ),
+    "\x00", "\\x00"
+  )
+}
+
+fn escape_cooked_interp_string_literal_body(s: String, pairs: List<StringEscapePair>) -> String {
+  apply_string_escape_pairs(s: escape_cooked_string_literal_body(s: s), pairs: pairs)
+}

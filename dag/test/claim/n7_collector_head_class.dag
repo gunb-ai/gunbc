@@ -171,3 +171,172 @@ test fn nhc_cross_module_helper_stays_unbound_holds() -> Bool {
     _ => false
   }
 }
+
+data nhc_field_type_path_source: String = "module probe.n7\ntype Row {\n  h: std.content_hash.Fnv1a64Structural\n}\n"
+
+data nhc_variant_payload_path_source: String = "module probe.n7\ntype Shape\n  = Circle { d: std.content_hash.Fnv1a64Structural }\n"
+
+data nhc_alias_target_path_source: String = "module probe.n7\ntype DigestAlias = std.content_hash.Fnv1a64Structural\n"
+
+data nhc_single_arm_variant_source: String = "module probe.n7\ntype Shape\n  = Circle\nfn k() -> std.types.Bool { Circle }\n"
+
+data nhc_generic_coproduct_source: String = "module probe.n7\ntype Result = Ok { value: std.types.Bool } | Err { value: std.types.Bool }\nfn k() -> std.types.Bool { Ok }\nfn j() -> std.types.Bool { Err }\n"
+
+fn nhc_parse_accepts(text: String) -> Bool {
+  match v2.compiler.tokenize.tokenize_prepared(text: text, file: ^nhc_probe_file, prepared: v2.compiler.program_assembly.dag_prepared_lex()) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: stream, diagnostics: _ } =>
+      match v2.compiler.program_assembly.dag_prepared_grammar() {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: grammar, diagnostics: _ } =>
+          match v2.compiler.parse.parse_module_prepared(tokens: stream, prepared: grammar) {
+            v2.std.diagnostic.Rejected { diagnostics: _ } => false
+            v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } =>
+              match v2.compiler.normalize.normalize_with(parse_tree: artifact.tree, source: v2.compiler.normalize.NormalizeWithIsolatedAllocator, spans: v2.compiler.parse.parse_artifact_span_index(artifact: artifact)) {
+                v2.std.diagnostic.Rejected { diagnostics: _ } => false
+                v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+              }
+          }
+      }
+  }
+}
+
+test fn nhc_field_type_path_fixture_parses() -> Bool {
+  nhc_parse_accepts(text: nhc_field_type_path_source)
+}
+
+test fn nhc_variant_payload_path_fixture_parses() -> Bool {
+  nhc_parse_accepts(text: nhc_variant_payload_path_source)
+}
+
+test fn nhc_alias_target_path_fixture_parses() -> Bool {
+  nhc_parse_accepts(text: nhc_alias_target_path_source)
+}
+
+test fn nhc_single_arm_variant_fixture_parses() -> Bool {
+  nhc_parse_accepts(text: nhc_single_arm_variant_source)
+}
+
+test fn nhc_generic_coproduct_fixture_parses() -> Bool {
+  nhc_parse_accepts(text: nhc_generic_coproduct_source)
+}
+
+test fn nhc_field_type_path_head_is_lexically_unbound() -> Bool {
+  match nhc_site_head_binding(text: nhc_field_type_path_source, name: "Fnv1a64Structural") {
+    std.optional.Present { value: v2.compiler.reference_site_collector.HeadLexicallyUnbound } => true
+    _ => false
+  }
+}
+
+test fn nhc_variant_payload_path_head_is_lexically_unbound() -> Bool {
+  match nhc_site_head_binding(text: nhc_variant_payload_path_source, name: "Fnv1a64Structural") {
+    std.optional.Present { value: v2.compiler.reference_site_collector.HeadLexicallyUnbound } => true
+    _ => false
+  }
+}
+
+test fn nhc_alias_target_path_head_is_lexically_unbound() -> Bool {
+  match nhc_site_head_binding(text: nhc_alias_target_path_source, name: "Fnv1a64Structural") {
+    std.optional.Present { value: v2.compiler.reference_site_collector.HeadLexicallyUnbound } => true
+    _ => false
+  }
+}
+
+test fn nhc_single_arm_variant_stays_root_constructor() -> Bool {
+  match nhc_site_head_binding(text: nhc_single_arm_variant_source, name: "Circle") {
+    std.optional.Present { value: v2.compiler.reference_site_collector.HeadBoundAtRootConstructor } => true
+    _ => false
+  }
+}
+
+test fn nhc_generic_coproduct_first_arm_is_root_constructor() -> Bool {
+  match nhc_site_head_binding(text: nhc_generic_coproduct_source, name: "Ok") {
+    std.optional.Present { value: v2.compiler.reference_site_collector.HeadBoundAtRootConstructor } => true
+    _ => false
+  }
+}
+
+test fn nhc_generic_coproduct_second_arm_is_root_constructor() -> Bool {
+  match nhc_site_head_binding(text: nhc_generic_coproduct_source, name: "Err") {
+    std.optional.Present { value: v2.compiler.reference_site_collector.HeadBoundAtRootConstructor } => true
+    _ => false
+  }
+}
+
+data nhc_nullary_arm_coproduct_source: String = "module probe.n7\ntype DivError = DivideByZero | Overflow\nfn k() -> std.types.Bool { DivideByZero }\nfn j() -> std.types.Bool { Overflow }\n"
+
+data nhc_generic_binder_coproduct_source: String = "module probe.n7\ntype Result<ok, err> = Ok { value: ok } | Err { value: err }\nfn k() -> std.types.Bool { Ok }\nfn j() -> std.types.Bool { Err }\n"
+
+data nhc_data_value_atom_source: String = "module probe.n7\nfn k() -> std.types.Bool { Orphan }\ndata cfg: std.types.Bool = Orphan\n"
+
+data nhc_function_root_source: String = "module probe.n7\nfn helper() -> std.types.Bool { true }\nfn k() -> std.types.Bool { helper() }\n"
+
+test fn nhc_nullary_arm_coproduct_fixture_parses() -> Bool {
+  nhc_parse_accepts(text: nhc_nullary_arm_coproduct_source)
+}
+
+test fn nhc_nullary_arm_first_arm_is_root_constructor() -> Bool {
+  match nhc_site_head_binding(text: nhc_nullary_arm_coproduct_source, name: "DivideByZero") {
+    std.optional.Present { value: v2.compiler.reference_site_collector.HeadBoundAtRootConstructor } => true
+    _ => false
+  }
+}
+
+test fn nhc_nullary_arm_second_arm_is_root_constructor() -> Bool {
+  match nhc_site_head_binding(text: nhc_nullary_arm_coproduct_source, name: "Overflow") {
+    std.optional.Present { value: v2.compiler.reference_site_collector.HeadBoundAtRootConstructor } => true
+    _ => false
+  }
+}
+
+data nhc_formal_annotation_path_source: String = "module probe.n7\ntype Holder {\n  inner: v2.std.node.Symbol\n}\nfn probe(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> std.types.Bool { true }\n"
+
+test fn nhc_formal_annotation_path_fixture_parses() -> Bool {
+  nhc_parse_accepts(text: nhc_formal_annotation_path_source)
+}
+
+test fn nhc_formal_annotation_path_head_is_lexically_unbound() -> Bool {
+  match nhc_site_head_binding(text: nhc_formal_annotation_path_source, name: "ResolvedTree") {
+    std.optional.Present { value: v2.compiler.reference_site_collector.HeadLexicallyUnbound } => true
+    _ => false
+  }
+}
+
+test fn nhc_formal_annotation_instantiation_head_is_lexically_unbound() -> Bool {
+  match nhc_site_head_binding(text: nhc_formal_annotation_path_source, name: "Outcome") {
+    std.optional.Present { value: v2.compiler.reference_site_collector.HeadLexicallyUnbound } => true
+    _ => false
+  }
+}
+
+test fn nhc_generic_binder_coproduct_fixture_parses() -> Bool {
+  nhc_parse_accepts(text: nhc_generic_binder_coproduct_source)
+}
+
+test fn nhc_generic_binder_first_arm_is_root_constructor() -> Bool {
+  match nhc_site_head_binding(text: nhc_generic_binder_coproduct_source, name: "Ok") {
+    std.optional.Present { value: v2.compiler.reference_site_collector.HeadBoundAtRootConstructor } => true
+    _ => false
+  }
+}
+
+test fn nhc_generic_binder_second_arm_is_root_constructor() -> Bool {
+  match nhc_site_head_binding(text: nhc_generic_binder_coproduct_source, name: "Err") {
+    std.optional.Present { value: v2.compiler.reference_site_collector.HeadBoundAtRootConstructor } => true
+    _ => false
+  }
+}
+
+test fn nhc_data_value_atom_is_not_a_root_constructor() -> Bool {
+  match nhc_site_head_binding(text: nhc_data_value_atom_source, name: "Orphan") {
+    std.optional.Present { value: v2.compiler.reference_site_collector.HeadLexicallyUnbound } => true
+    _ => false
+  }
+}
+
+test fn nhc_function_root_head_is_root_value_not_constructor() -> Bool {
+  match nhc_site_head_binding(text: nhc_function_root_source, name: "helper") {
+    std.optional.Present { value: v2.compiler.reference_site_collector.HeadBoundAtRootValue } => true
+    _ => false
+  }
+}

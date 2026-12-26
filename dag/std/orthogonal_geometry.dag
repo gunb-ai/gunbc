@@ -100,6 +100,8 @@ type AxisAlignedRectangle2 sole_constructor {
   frame: std.coordinate_frame.CoordinateFrameIdentity
   min: std.affine_space.Point2
   max: std.affine_space.Point2
+  width: std.nat.Nat
+  height: std.nat.Nat
 }
 
 fn axis_aligned_rectangle2(min: std.affine_space.Point2, max: std.affine_space.Point2) -> OrthogonalConstruction<AxisAlignedRectangle2> {
@@ -110,7 +112,25 @@ fn axis_aligned_rectangle2(min: std.affine_space.Point2, max: std.affine_space.P
   } else if std.affine_space.signed_frame_component_count(c: max.y) <= std.affine_space.signed_frame_component_count(c: min.y) {
     OrthogonalRefused { cause: ExtentNotPositive { axis: std.euclidean_geometry.Axis3Y } }
   } else {
-    OrthogonalReady { value: AxisAlignedRectangle2 { frame: min.frame, min: min, max: max } }
+    match std.checked_arithmetic.checked_int_subtract(a: std.affine_space.signed_frame_component_count(c: max.x), b: std.affine_space.signed_frame_component_count(c: min.x)) {
+      std.checked_arithmetic.CheckedIntOverflow { cause: cause } => OrthogonalRefused { cause: ShellArithmeticRefused { cause: cause } }
+      std.checked_arithmetic.CheckedIntReady { value: width } => match std.checked_arithmetic.checked_int_subtract(a: std.affine_space.signed_frame_component_count(c: max.y), b: std.affine_space.signed_frame_component_count(c: min.y)) {
+        std.checked_arithmetic.CheckedIntOverflow { cause: cause } => OrthogonalRefused { cause: ShellArithmeticRefused { cause: cause } }
+        std.checked_arithmetic.CheckedIntReady { value: height } => match std.checked_arithmetic.checked_int_magnitude(a: width) {
+          std.checked_arithmetic.CheckedNatOverflow { cause: cause } => OrthogonalRefused { cause: ShellArithmeticRefused { cause: cause } }
+          std.checked_arithmetic.CheckedNatReady { value: width_count } => match std.checked_arithmetic.checked_int_magnitude(a: height) {
+            std.checked_arithmetic.CheckedNatOverflow { cause: cause } => OrthogonalRefused { cause: ShellArithmeticRefused { cause: cause } }
+            std.checked_arithmetic.CheckedNatReady { value: height_count } => OrthogonalReady { value: AxisAlignedRectangle2 {
+              frame: min.frame,
+              min: min,
+              max: max,
+              width: width_count,
+              height: height_count,
+            } }
+          }
+        }
+      }
+    }
   }
 }
 
@@ -149,19 +169,11 @@ fn rectangle2_max(r: AxisAlignedRectangle2) -> std.affine_space.Point2 { r.max }
 fn rectangle2_frame(r: AxisAlignedRectangle2) -> std.coordinate_frame.CoordinateFrameIdentity { r.frame }
 
 fn rectangle2_width(registry: std.spatial_frame.SpatialFrameRegistry, r: AxisAlignedRectangle2) -> std.spatial_frame.FrameExtent {
-  std.spatial_frame.extent_in_frame(
-    registry: registry,
-    identity: r.frame,
-    count: std.affine_space.signed_frame_component_count(c: r.max.x) - std.affine_space.signed_frame_component_count(c: r.min.x)
-  )
+  std.spatial_frame.extent_in_frame(registry: registry, identity: r.frame, count: r.width)
 }
 
 fn rectangle2_height(registry: std.spatial_frame.SpatialFrameRegistry, r: AxisAlignedRectangle2) -> std.spatial_frame.FrameExtent {
-  std.spatial_frame.extent_in_frame(
-    registry: registry,
-    identity: r.frame,
-    count: std.affine_space.signed_frame_component_count(c: r.max.y) - std.affine_space.signed_frame_component_count(c: r.min.y)
-  )
+  std.spatial_frame.extent_in_frame(registry: registry, identity: r.frame, count: r.height)
 }
 
 type Plane3 sole_constructor {
@@ -499,17 +511,25 @@ type OrthogonalPrism3 sole_constructor {
   footprint: OrthogonalLoop2
   low: std.affine_space.SignedFrameComponent
   high: std.affine_space.SignedFrameComponent
+  height: std.nat.Nat
 }
 
 fn orthogonal_prism3(footprint: OrthogonalLoop2, low: Int, high: Int) -> OrthogonalConstruction<OrthogonalPrism3> {
   if high <= low {
     OrthogonalRefused { cause: ExtentNotPositive { axis: std.euclidean_geometry.Axis3Z } }
   } else {
-    OrthogonalReady { value: OrthogonalPrism3 {
-      footprint: footprint,
-      low: std.affine_space.signed_frame_component(count: low),
-      high: std.affine_space.signed_frame_component(count: high),
-    } }
+    match std.checked_arithmetic.checked_int_subtract(a: high, b: low) {
+      std.checked_arithmetic.CheckedIntOverflow { cause: cause } => OrthogonalRefused { cause: ShellArithmeticRefused { cause: cause } }
+      std.checked_arithmetic.CheckedIntReady { value: height } => match std.checked_arithmetic.checked_int_magnitude(a: height) {
+        std.checked_arithmetic.CheckedNatOverflow { cause: cause } => OrthogonalRefused { cause: ShellArithmeticRefused { cause: cause } }
+        std.checked_arithmetic.CheckedNatReady { value: height_count } => OrthogonalReady { value: OrthogonalPrism3 {
+          footprint: footprint,
+          low: std.affine_space.signed_frame_component(count: low),
+          high: std.affine_space.signed_frame_component(count: high),
+          height: height_count,
+        } }
+      }
+    }
   }
 }
 
@@ -520,9 +540,5 @@ fn prism3_low(p: OrthogonalPrism3) -> std.affine_space.SignedFrameComponent { p.
 fn prism3_high(p: OrthogonalPrism3) -> std.affine_space.SignedFrameComponent { p.high }
 
 fn prism3_height(registry: std.spatial_frame.SpatialFrameRegistry, p: OrthogonalPrism3) -> std.spatial_frame.FrameExtent {
-  std.spatial_frame.extent_in_frame(
-    registry: registry,
-    identity: p.footprint.frame,
-    count: std.affine_space.signed_frame_component_count(c: p.high) - std.affine_space.signed_frame_component_count(c: p.low)
-  )
+  std.spatial_frame.extent_in_frame(registry: registry, identity: p.footprint.frame, count: p.height)
 }
