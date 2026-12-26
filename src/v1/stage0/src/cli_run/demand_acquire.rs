@@ -439,9 +439,38 @@ pub(crate) fn demand_acquired_entry_resolved(
 /// The manifest records distinct facts and cannot reconstruct their order.
 #[cfg(feature = "interp_test_witness")]
 pub(super) fn observe_load(action: &str, subject: &str) {
-    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    if *ENABLED.get_or_init(|| std::env::var("GUNBC_LOAD_SEQUENCE").as_deref() == Ok("1")) {
+    if observing_load() {
         eprintln!("[load-sequence] {action} {subject}");
+    }
+}
+
+#[cfg(feature = "interp_test_witness")]
+fn observing_load() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| std::env::var("GUNBC_LOAD_SEQUENCE").as_deref() == Ok("1"))
+}
+
+/// These are ordered stage inputs and outputs. A typed item is an output of
+/// the checker, not a count of how often inference visited its expression.
+#[cfg(feature = "interp_test_witness")]
+pub(super) fn observe_items(
+    action: &str,
+    module: &crate::v1_std_core::Node,
+    items: &im::Vector<Rc<crate::v1_std_core::Node>>,
+) {
+    if observing_load() {
+        for item in items {
+            eprintln!("[load-sequence] {action} {}.{}", module.name, item.name);
+        }
+    }
+}
+
+#[cfg(feature = "interp_test_witness")]
+pub(super) fn observe_graph(action: &str, graph: &v1_compiler_compile::ResolvedGraph) {
+    if observing_load() {
+        for module in graph.modules.iter() {
+            observe_items(action, &module.module, &module.items);
+        }
     }
 }
 
@@ -613,6 +642,16 @@ fn close_over_declarations(
     frontend: &mut BatchFrontend,
     roots: &Members,
 ) -> Result<AcquiredLayoutClosure, ResolveFailure> {
+    // One answer per candidate in this round, including misses. Replay into
+    // the program's read set still happens on the first session read.
+    let candidates = RefCell::new(BTreeMap::new());
+    let lookup = |name: &str| {
+        candidates
+            .borrow_mut()
+            .entry(name.to_owned())
+            .or_insert_with(|| read(name))
+            .clone()
+    };
     let mut sources: ModuleSourceIndex = seeds.iter().cloned().collect();
     let mut selections = BTreeMap::<String, Selection>::new();
     let mut queue = VecDeque::new();
@@ -622,7 +661,7 @@ fn close_over_declarations(
     }
     for (module, names) in roots {
         if !sources.contains_key(module) {
-            if let Some(source) = read(module)? {
+            if let Some(source) = lookup(module)? {
                 sources.insert(module.clone(), source);
                 queue.push_back(module.clone());
             } else {
@@ -759,7 +798,7 @@ fn close_over_declarations(
             super::for_each_reference_target(
                 &refs,
                 &declared,
-                |name| known.contains(name) || !matches!(read(name), Ok(None)),
+                |name| known.contains(name) || !matches!(lookup(name), Ok(None)),
                 |owner, tail| {
                     let names = targets.entry(owner).or_default();
                     for end in 1..=tail.len() {
@@ -797,7 +836,7 @@ fn close_over_declarations(
         for (owner, members) in targets {
             let fresh = !known.contains(&owner);
             if fresh {
-                let Some(snapshot) = read(&owner)? else {
+                let Some(snapshot) = lookup(&owner)? else {
                     continue;
                 };
                 known.insert(owner.clone());

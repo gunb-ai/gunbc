@@ -252,6 +252,10 @@ impl BatchFrontend {
             lines: parsed.newline_indices[0].clone(),
             references: Default::default(),
         });
+        #[cfg(feature = "interp_test_witness")]
+        if let Some(tree) = row.result.module.as_ref() {
+            super::demand_acquire::observe_items("parsed", tree, &tree.children);
+        }
         self.files.insert(source.path.clone(), row.clone());
         row
     }
@@ -262,7 +266,6 @@ impl BatchFrontend {
         sources: &[Rc<SourceFile>],
         options: Rc<CompilePipelineOptions>,
     ) -> Rc<ResolvedPipelineResult> {
-        crate::v1_rt::trace_mark("compile.frontend.begin".to_string());
         for source in sources {
             self.parse(source);
         }
@@ -275,6 +278,7 @@ impl BatchFrontend {
         options: Rc<CompilePipelineOptions>,
         syntax: &ParsedSources,
     ) -> Rc<ResolvedPipelineResult> {
+        crate::v1_rt::trace_mark("compile.frontend.begin".to_string());
         let rows = sources.iter().map(|s| &syntax[&s.path]);
         let parsed = compile::FrontendAccum {
             parse_results: Rc::new(rows.clone().map(|r| r.result.clone()).collect()),
@@ -283,10 +287,23 @@ impl BatchFrontend {
             intern_table: self.symbols.clone(),
             occurrence_allocator: self.occurrences.clone(),
         };
-        compile::compile_frontend_with_options(
-            compile::front_end_from_parsed(Rc::new(parsed)),
-            options,
-        )
+        #[cfg(feature = "interp_test_witness")]
+        for input in parsed.module_inputs.iter() {
+            super::demand_acquire::observe_items("resolve", &input.module, &input.module.children);
+        }
+        let front = compile::front_end_from_parsed(Rc::new(parsed));
+        #[cfg(feature = "interp_test_witness")]
+        if let Some(graph) = front.graph.as_ref() {
+            for m in graph.modules.iter() {
+                super::demand_acquire::observe_items("resolved", &m.module, &m.module.children);
+            }
+        }
+        let result = compile::compile_frontend_with_options(front, options);
+        #[cfg(feature = "interp_test_witness")]
+        if let Some(graph) = result.graph.as_ref() {
+            super::demand_acquire::observe_graph("typed", graph);
+        }
+        result
     }
 }
 

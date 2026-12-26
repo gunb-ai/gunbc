@@ -61,42 +61,105 @@ test fn discovery_is_reused_for_a_different_label_and_both_programs_are_reused_o
   held && removed
 }
 
-fn fixture_reads(result: ProbeResult) -> std.types.List<String> {
-  filter(xs: result.steps, predicate: fn(step) {
-    starts_with(s: step, prefix: "[load-sequence] snapshot dag/test/") ||
-      starts_with(s: step, prefix: "[load-sequence] validate dag/test/")
-  })
+fn parsed_entry() -> std.types.List<String> {
+  [
+    "[load-sequence] parsed test.claim.demand_probe.probe_independent",
+    "[load-sequence] parsed test.claim.demand_probe.probe_dependent",
+  ]
 }
 
-fn check_independent(claim: Bool) -> std.process.ProcessExit {
+fn expected_load(dependent: Bool, claim: Bool) -> std.types.List<String> {
+  let root = if dependent { "test.claim.demand_probe.probe_dependent" } else { "test.claim.demand_probe.probe_independent" }
+  let member = if dependent { "unselected" } else { "selected" }
+  let shared = concat("test.claim.demand_shared.", member)
+  let selected = [concat("[load-sequence] root ", root)]
+  let entry_head = if claim { selected } else { std.algebra.list_append(left: selected, right: parsed_entry()) }
+  let entry = std.algebra.list_append(left: entry_head, right: [
+    concat("[load-sequence] expand ", root),
+    concat("[load-sequence] lookup ", shared),
+    concat("[load-sequence] snapshot dag/test/claim/demand_shared/", member, ".dag"),
+    "[load-sequence] lookup test.claim.demand_shared",
+    "[load-sequence] snapshot dag/test/claim/demand_shared.dag",
+    "[load-sequence] lookup test",
+    "[load-sequence] lookup test.claim",
+    "[load-sequence] snapshot dag/test/claim.dag",
+    "[load-sequence] parsed test.claim.demand_shared.selected",
+    "[load-sequence] parsed test.claim.demand_shared.unselected",
+    concat("[load-sequence] expand ", shared),
+  ])
+  let neighbour = if dependent { [
+    "[load-sequence] lookup test.claim.demand_neighbour.answer",
+    "[load-sequence] snapshot dag/test/claim/demand_neighbour/answer.dag",
+    "[load-sequence] lookup test.claim.demand_neighbour",
+    "[load-sequence] snapshot dag/test/claim/demand_neighbour.dag",
+    "[load-sequence] parsed test.claim.demand_neighbour.answer",
+    "[load-sequence] expand test.claim.demand_neighbour.answer",
+  ] } else { [] }
+  let order = if dependent { ["test.claim.demand_neighbour.answer", root, shared] } else { [root, shared] }
+  fold(["resolve", "resolved", "typed", "retain"], init: std.algebra.list_append(left: entry, right: neighbour), f: (steps, stage) =>
+    std.algebra.list_append(left: steps, right: map(order, name => concat("[load-sequence] ", stage, " ", name))))
+}
+
+fn expected_reuse(dependent: Bool) -> std.types.List<String> {
+  if dependent {
+    [
+      "[load-sequence] validate dag/test/claim/demand_probe.dag",
+      "[load-sequence] validate dag/test/claim/demand_neighbour.dag",
+      "[load-sequence] validate dag/test/claim/demand_shared.dag",
+      "[load-sequence] validate dag/test/claim.dag",
+      "[load-sequence] validate dag/test/claim/demand_neighbour/answer.dag",
+      "[load-sequence] validate dag/test/claim/demand_shared/unselected.dag",
+      "[load-sequence] reuse test.claim.demand_neighbour.answer",
+      "[load-sequence] reuse test.claim.demand_probe.probe_dependent",
+      "[load-sequence] reuse test.claim.demand_shared.unselected",
+    ]
+  } else {
+    [
+      "[load-sequence] validate dag/test/claim/demand_probe.dag",
+      "[load-sequence] validate dag/test/claim/demand_shared.dag",
+      "[load-sequence] validate dag/test/claim.dag",
+      "[load-sequence] validate dag/test/claim/demand_shared/selected.dag",
+      "[load-sequence] reuse test.claim.demand_probe.probe_independent",
+      "[load-sequence] reuse test.claim.demand_shared.selected",
+    ]
+  }
+}
+
+type LoadPart { selected: Bool, steps: std.types.List<String> }
+
+fn command_steps(result: ProbeResult, claim: Bool) -> std.types.List<String> {
+  if !claim { result.steps } else {
+    let part = fold(result.steps, init: LoadPart { selected: false, steps: [] }, f: (state, step) => {
+      let selected = state.selected || starts_with(s: step, prefix: "[load-sequence] root test.claim.") ||
+        starts_with(s: step, prefix: "[load-sequence] validate dag/test/")
+      let keep = selected || std.algebra.string_contains(s: step, pattern: "test.claim.") ||
+        std.algebra.string_contains(s: step, pattern: "dag/test/")
+      LoadPart { selected: selected, steps: if keep { std.algebra.list_push(xs: state.steps, item: step) } else { state.steps } }
+    })
+    part.steps
+  }
+}
+
+fn check_selected(claim: Bool, dependent: Bool) -> std.process.ProcessExit {
   let dir = test.claim.serving.demand_serve_program_image_wet_witness.w_bin_dir(label: "lookup")
   let bin = test.claim.serving.demand_serve_program_image_wet_witness.w_bin(dir: dir, store: true)
   let verdict = if bin == "" {
     std.process.exit_failure(reason: "Cannot stage the child program")
   } else {
-    let first = probe(bin: bin, claim: claim, name: "probe_independent")
-    let again = probe(bin: bin, claim: claim, name: "probe_independent")
+    let name = if dependent { "probe_dependent" } else { "probe_independent" }
+    let first = probe(bin: bin, claim: claim, name: name)
+    let again = probe(bin: bin, claim: claim, name: name)
     let entry = "[load-sequence] snapshot dag/test/claim/demand_probe.dag"
-    let expected_first = [
-      entry,
-      "[load-sequence] snapshot dag/test/claim/demand_shared/selected.dag",
-      "[load-sequence] snapshot dag/test/claim/demand_shared.dag",
-      "[load-sequence] snapshot dag/test/claim.dag",
-    ]
-    let expected_again = std.algebra.list_append(left: if claim { [entry] } else { [] }, right: [
-      "[load-sequence] validate dag/test/claim/demand_probe.dag",
-      "[load-sequence] validate dag/test/claim/demand_shared.dag",
-      "[load-sequence] validate dag/test/claim.dag",
-      "[load-sequence] validate dag/test/claim/demand_shared/selected.dag",
-    ])
+    let selection = if claim { std.algebra.list_append(left: ["[load-sequence] lookup test.claim.demand_probe", entry], right: parsed_entry()) } else { [] }
+    let cold = std.algebra.list_append(left: if claim { selection } else { [entry] }, right: expected_load(dependent: dependent, claim: claim))
+    let warm = std.algebra.list_append(left: selection, right: expected_reuse(dependent: dependent))
     if !first.answered || !again.answered {
       std.process.exit_failure(reason: "The selected function must return true on both loads")
     } else {
-      test.claim.entry_sequence_wet_witness.compare_visits(
-        expected: std.algebra.list_append(left: expected_first, right: expected_again),
-        observed: std.algebra.list_append(left: fixture_reads(result: first), right: fixture_reads(result: again)),
-        step: 1
-      )
+      match test.claim.entry_sequence_wet_witness.compare_visits(expected: cold, observed: command_steps(result: first, claim: claim), step: 1) {
+        std.process.ExitSuccess => test.claim.entry_sequence_wet_witness.compare_visits(expected: warm, observed: command_steps(result: again, claim: claim), step: 1)
+        std.process.ExitFailure { code: c, reason: r } => std.process.ExitFailure { code: c, reason: r }
+      }
     }
   }
   let removed = test.claim.serving.demand_serve_program_image_wet_witness.w_cleanup(dirs: [dir])
@@ -104,9 +167,17 @@ fn check_independent(claim: Bool) -> std.process.ProcessExit {
 }
 
 test fn run_observes_only_the_selected_fixture_paths() -> std.process.ProcessExit {
-  check_independent(claim: false)
+  check_selected(claim: false, dependent: false)
 }
 
 test fn test_observes_only_the_selected_fixture_paths() -> std.process.ProcessExit {
-  check_independent(claim: true)
+  check_selected(claim: true, dependent: false)
+}
+
+test fn run_reaches_the_neighbour_when_its_caller_is_selected() -> std.process.ProcessExit {
+  check_selected(claim: false, dependent: true)
+}
+
+test fn test_reaches_the_neighbour_when_its_caller_is_selected() -> std.process.ProcessExit {
+  check_selected(claim: true, dependent: true)
 }

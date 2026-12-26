@@ -12665,6 +12665,8 @@ pub(crate) fn load_program(
                 eprintln!(
                     "[resolved-program] loaded stored program: resolve 0 modules, typing 0 functions"
                 );
+                #[cfg(feature = "interp_test_witness")]
+                demand_acquire::observe_graph("reuse", &record.graph);
                 return Ok(LoadedProgram {
                     graph: record.graph,
                     source_indices: record.source_indices,
@@ -12716,6 +12718,8 @@ pub(crate) fn load_program(
         graph: prepared_graph_without_typecheck_caches(&resolved.graph),
         source_indices: resolved.source_indices,
     };
+    #[cfg(feature = "interp_test_witness")]
+    demand_acquire::observe_graph("retain", &record.graph);
     let resolve = resolve_started.elapsed();
     // THE STORE COMMIT (miss path only): the program is keyed by the read set this resolve recorded,
     // published create-new, then its manifest, then the family budget is held. A commit that cannot
