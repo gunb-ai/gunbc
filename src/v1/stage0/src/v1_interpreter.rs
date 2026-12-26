@@ -7608,8 +7608,8 @@ pub(crate) fn wire_type_declaration(ctx: &InterpContext, written: &str) -> WireT
 /// no parameter, local or data value can change it. A reference inference bound to an arm carries
 /// the arm's owner; a dotted name states it; a bare unit arm inference left unbound (`method: GET`
 /// in a module that names no `extdeps.ietf.http_semantics`) is resolved by the property's declared
-/// type. A bare name that is also one of the operation's `inputs`, or that the declaring module
-/// or an import of it gives a meaning of its own, refuses. Anything else refuses.
+/// type. A bare name that is also one of the operation's `inputs`, or that a loaded module declares
+/// as something else, refuses. Anything else refuses.
 pub(crate) fn declared_property_arm(
     node: &Rc<Node>,
     inputs: &im::Vector<Rc<Node>>,
@@ -7641,11 +7641,7 @@ pub(crate) fn declared_property_arm(
         return refuse(", which it does not declare");
     };
     if path.is_none()
-        && (module_declares_name(ctx, node, arm)
-            || ctx
-                .indexes
-                .site_resolved_fn(node.span.file.as_str(), arm)
-                .is_some()
+        && (loaded_module_declares(ctx, arm)
             || inputs
                 .iter()
                 .any(|input| param_node_name_at(input.clone(), ctx.si()) == arm))
@@ -7687,14 +7683,15 @@ pub(crate) fn declared_property_arm(
     }
 }
 
-/// Whether the module that wrote `node` declares `name` itself, as a value or as a type.
-fn module_declares_name(ctx: &InterpContext, node: &Rc<Node>, name: &str) -> bool {
-    let file = node.span.file.as_str();
+/// Whether any loaded module declares `name` as a value or a type. How the writing module would
+/// reach it, by its own declaration or by any form of import, is not asked: a short arm is only
+/// short while nothing else has its name.
+fn loaded_module_declares(ctx: &InterpContext, name: &str) -> bool {
     ctx.indexes.modules.iter().any(|module| {
-        module.items.iter().any(|item| {
-            item.span.file.as_str() == file
-                && authored_name_at(ctx.si(), item.clone()).rsplit('.').next() == Some(name)
-        })
+        module
+            .items
+            .iter()
+            .any(|item| authored_name_at(ctx.si(), item.clone()) == name)
     })
 }
 
