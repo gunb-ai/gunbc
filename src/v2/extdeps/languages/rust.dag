@@ -863,17 +863,40 @@ fn rust_value_expression_projection() -> v2.std.compilers.target_model.TargetVal
   }
 }
 
-fn rust_operator_realization_row(operation: v2.std.compilers.target_model.CanonicalOperation, token: v2.std.node.Symbol) -> v2.std.node.Node {
-  v2.std.compilers.target_model.target_operator_realization_node(
+fn rust_operator_realization_row(
+  operation: v2.std.compilers.target_model.CanonicalOperation,
+  token: v2.std.node.Symbol,
+  binding_power: Int,
+  associativity: v2.std.compilers.target_model.TargetOperatorAssociativity
+) -> v2.std.node.Node {
+  v2.std.compilers.target_model.target_operator_realization_node_with_grouping(
     operation: operation,
-    shape: v2.std.compilers.target_model.InfixToken { token: token }
+    shape: v2.std.compilers.target_model.InfixToken { token: token },
+    grouping: v2.std.compilers.target_model.TargetOperatorGrouping {
+      binding_power: binding_power,
+      associativity: std.optional.optional_present(value: associativity)
+    }
+  )
+}
+
+fn rust_comparison_operator_realization_row(
+  operation: v2.std.compilers.target_model.CanonicalOperation,
+  token: v2.std.node.Symbol
+) -> v2.std.node.Node {
+  rust_operator_realization_row(
+    operation: operation,
+    token: token,
+    binding_power: 3,
+    associativity: v2.std.compilers.target_model.TargetOperatorAssociativityNonAssociative
   )
 }
 
 fn rust_add_operator_realization_row() -> v2.std.node.Node {
   rust_operator_realization_row(
     operation: v2.std.compilers.target_model.canonical_operation_op_add(),
-    token: ^rust_token_plus
+    token: ^rust_token_plus,
+    binding_power: 4,
+    associativity: v2.std.compilers.target_model.TargetOperatorAssociativityLeft
   )
 }
 
@@ -891,6 +914,17 @@ fn rust_binop_operator_lex_rules() -> std.types.List<v2.std.compilers.lexing.Lex
     rust_lex_rule(token_class: ^rust_token_star, text: " * "),
     rust_lex_rule(token_class: ^rust_token_slash, text: " / ")
   ]
+}
+
+fn rust_not_operator_realization_row() -> v2.std.node.Node {
+  v2.std.compilers.target_model.target_operator_realization_node_with_grouping(
+    operation: v2.std.compilers.target_model.canonical_operation_op_not(),
+    shape: v2.std.compilers.target_model.PrefixToken { token: ^rust_token_bang },
+    grouping: v2.std.compilers.target_model.TargetOperatorGrouping {
+      binding_power: 7,
+      associativity: std.optional.optional_absent()
+    }
+  )
 }
 
 fn rust_coerce_operator_realization_row() -> v2.std.node.Node {
@@ -939,18 +973,62 @@ fn rust_primitive_realization_rows() -> std.types.List<v2.std.compilers.target_m
 
 fn rust_operator_realizations_catalog_node() -> v2.std.node.Node {
   v2.std.compilers.target_model.target_operator_realizations_catalog_node(rows: [
-    rust_operator_realization_row(operation: v2.std.compilers.target_model.canonical_operation_op_or(), token: ^rust_token_oror),
-    rust_operator_realization_row(operation: v2.std.compilers.target_model.canonical_operation_op_and(), token: ^rust_token_andand),
-    rust_operator_realization_row(operation: v2.std.compilers.target_model.canonical_operation_op_eq(), token: ^rust_token_eqeq),
-    rust_operator_realization_row(operation: v2.std.compilers.target_model.canonical_operation_op_ne(), token: ^rust_token_neq),
-    rust_operator_realization_row(operation: v2.std.compilers.target_model.canonical_operation_op_lt(), token: ^rust_token_lt),
-    rust_operator_realization_row(operation: v2.std.compilers.target_model.canonical_operation_op_le(), token: ^rust_token_le),
-    rust_operator_realization_row(operation: v2.std.compilers.target_model.canonical_operation_op_gt(), token: ^rust_token_gt),
-    rust_operator_realization_row(operation: v2.std.compilers.target_model.canonical_operation_op_ge(), token: ^rust_token_ge),
+    rust_operator_realization_row(
+      operation: v2.std.compilers.target_model.canonical_operation_op_or(),
+      token: ^rust_token_oror,
+      binding_power: 1,
+      associativity: v2.std.compilers.target_model.TargetOperatorAssociativityLeft
+    ),
+    rust_operator_realization_row(
+      operation: v2.std.compilers.target_model.canonical_operation_op_and(),
+      token: ^rust_token_andand,
+      binding_power: 2,
+      associativity: v2.std.compilers.target_model.TargetOperatorAssociativityLeft
+    ),
+    rust_comparison_operator_realization_row(
+      operation: v2.std.compilers.target_model.canonical_operation_op_eq(),
+      token: ^rust_token_eqeq
+    ),
+    rust_comparison_operator_realization_row(
+      operation: v2.std.compilers.target_model.canonical_operation_op_ne(),
+      token: ^rust_token_neq
+    ),
+    rust_comparison_operator_realization_row(
+      operation: v2.std.compilers.target_model.canonical_operation_op_lt(),
+      token: ^rust_token_lt
+    ),
+    rust_comparison_operator_realization_row(
+      operation: v2.std.compilers.target_model.canonical_operation_op_le(),
+      token: ^rust_token_le
+    ),
+    rust_comparison_operator_realization_row(
+      operation: v2.std.compilers.target_model.canonical_operation_op_gt(),
+      token: ^rust_token_gt
+    ),
+    rust_comparison_operator_realization_row(
+      operation: v2.std.compilers.target_model.canonical_operation_op_ge(),
+      token: ^rust_token_ge
+    ),
     rust_add_operator_realization_row(),
-    rust_operator_realization_row(operation: v2.std.compilers.target_model.canonical_operation_op_sub(), token: ^rust_token_minus),
-    rust_operator_realization_row(operation: v2.std.compilers.target_model.canonical_operation_op_mul(), token: ^rust_token_star),
-    rust_operator_realization_row(operation: v2.std.compilers.target_model.canonical_operation_op_div(), token: ^rust_token_slash),
+    rust_operator_realization_row(
+      operation: v2.std.compilers.target_model.canonical_operation_op_sub(),
+      token: ^rust_token_minus,
+      binding_power: 4,
+      associativity: v2.std.compilers.target_model.TargetOperatorAssociativityLeft
+    ),
+    rust_operator_realization_row(
+      operation: v2.std.compilers.target_model.canonical_operation_op_mul(),
+      token: ^rust_token_star,
+      binding_power: 5,
+      associativity: v2.std.compilers.target_model.TargetOperatorAssociativityLeft
+    ),
+    rust_operator_realization_row(
+      operation: v2.std.compilers.target_model.canonical_operation_op_div(),
+      token: ^rust_token_slash,
+      binding_power: 5,
+      associativity: v2.std.compilers.target_model.TargetOperatorAssociativityLeft
+    ),
+    rust_not_operator_realization_row(),
     rust_coerce_operator_realization_row()
   ])
 }
@@ -1966,6 +2044,7 @@ fn rust_value_expression_family_lex_rules() -> std.types.List<v2.std.compilers.l
   [
     rust_lex_rule(token_class: ^rust_token_closure_pipe, text: "|"),
     rust_lex_rule(token_class: ^rust_token_amp, text: "&"),
+    rust_lex_rule(token_class: ^rust_token_bang, text: "!"),
     rust_lex_rule(token_class: ^rust_token_closure_nop, text: ""),
     rust_lex_rule(token_class: ^rust_token_kw_let, text: "let "),
     rust_lex_rule(token_class: ^rust_token_kw_if, text: "if "),
