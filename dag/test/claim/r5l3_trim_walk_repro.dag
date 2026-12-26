@@ -1,0 +1,16 @@
+module test.claim.r5l3_trim_walk_repro
+
+type PlainCase {
+  operation_key: String
+  service: String
+  operation: String
+  case_id: Int
+}
+
+data c: PlainCase = PlainCase { operation_key: "x", service: "y", operation: "z", case_id: 0 }
+
+test fn head_commit_with_plain_record_field() -> Bool {
+  let n = string_length(c.operation_key)
+  let head = extdeps.git.inspect.git.Inspect.HeadCommitIn(repository_path: ".")
+  n > 0 && head.success
+}
