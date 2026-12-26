@@ -1275,7 +1275,7 @@ test fn the_undo_refuses_to_restore_over_a_foreign_entry_moved_onto_the_install_
   )
   let checks = !disposition.success
     && std.algebra.string_contains(s: disposition.stderr, pattern: "does not hold the binary this run renamed in")
-    && sha256_first(path: serve) != new_sum
+    && extdeps.filesystem.filesystem_io.Filesystem.Read(path: serve).content == foreign_bytes
     && sh_ok(script: "test -e \"$1\"", arg: previous)
     && sh_ok(script: "test -e \"$1\"", arg: slot)
   let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root as std.types.FilePath)
@@ -1384,7 +1384,7 @@ test fn the_undo_refuses_to_clear_a_landed_receipt_it_does_not_own() -> Bool {
   let checks = !disposition.success
     && std.algebra.string_contains(s: disposition.stderr, pattern: "ownership of the locus receipt could not be established")
     && extdeps.filesystem.filesystem_io.Filesystem.Read(path: receipt).content == our_body
-    && sha256_first(path: serve) == new_sum
+    && sha256_first(path: serve) == old_sum
     && sh_ok(script: "test -e \"$1\"", arg: slot)
   let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root as std.types.FilePath)
   setup && new_sum != "" && old_sum != "" && wrote && slot_ok && planted && checks && removed.success
@@ -1438,7 +1438,7 @@ test fn the_undo_refuses_to_restore_from_a_slot_entry_that_is_not_the_one_it_mov
   let checks = !disposition.success
     && std.algebra.string_contains(s: disposition.stderr, pattern: "its identity is not the entry this run moved aside")
     && extdeps.filesystem.filesystem_io.Filesystem.Read(path: receipt).content == minted_body(revision: rev_b(), digest: new_sum)
-    && sha256_first(path: serve) == new_sum
+    && sha256_first(path: serve) == old_sum
   let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root as std.types.FilePath)
   setup && new_sum != "" && old_sum != "" && wrote_a && planted && checks && removed.success
   }
@@ -1491,7 +1491,7 @@ test fn the_undo_refuses_an_installed_binary_whose_content_was_changed_in_place(
   )
   let checks = !disposition.success
     && std.algebra.string_contains(s: disposition.stderr, pattern: "its content no longer reads as what this run moved in")
-    && sha256_first(path: serve) != new_sum
+    && extdeps.filesystem.filesystem_io.Filesystem.Read(path: serve).content == "foreign-bytes-written-into-the-installed-file"
     && sh_ok(script: "test -e \"$1\"", arg: previous)
     && sh_ok(script: "test -e \"$1\"", arg: slot)
     && sh_ok(script: "test ! -e \"$1\"", arg: gunbc.live_deploy.release_locus.release_locus_sibling_tree_receipt_path(serve_binary: serve))
@@ -1608,7 +1608,7 @@ test fn the_undo_reports_a_slot_entry_that_is_not_a_valid_receipt() -> Bool {
   let checks = !disposition.success
     && std.algebra.string_contains(s: disposition.stderr, pattern: "was read and is not a valid receipt")
     && extdeps.filesystem.filesystem_io.Filesystem.Read(path: slot).content == "a slot entry that is not a receipt at all"
-    && sha256_first(path: serve) == new_sum
+    && sha256_first(path: serve) == old_sum
     && sh_ok(script: "test ! -e \"$1\"", arg: gunbc.live_deploy.release_locus.release_locus_sibling_tree_receipt_path(serve_binary: serve))
   let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root as std.types.FilePath)
   setup && new_sum != "" && old_sum != "" && wrote_junk && checks && removed.success
