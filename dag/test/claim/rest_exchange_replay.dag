@@ -1026,7 +1026,7 @@ fn finding_text(f: test.fixture.rest_exchange_replay_probe_homonym.Finding?) -> 
 fn search_state(body: String) -> String {
   match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: issuer_frame(operation: "Search", body: body), subject: fn(_scope) {
     match test.fixture.rest_exchange_replay_probe.test.RestReplay.Search() {
-      extdeps.transports.rest.RestAnswered { answer } => join(["READ ", finding_text(f: answer.boxed.finding), " | ", join(answer.boxed.each |> map(f => finding_text(f: f)), ",")], "")
+      extdeps.transports.rest.RestAnswered { answer } => join(["READ ", finding_text(f: answer.boxed.finding), " | ", finding_text(f: answer.boxed.spelled), " | ", join(answer.boxed.each |> map(f => finding_text(f: f)), ",")], "")
       extdeps.transports.rest.RestRefused { refusal } => issuer_refusal(refusal: refusal)
     }
   }) {
@@ -1037,8 +1037,8 @@ fn search_state(body: String) -> String {
 }
 
 test fn an_arm_named_like_an_optional_one_is_a_given_value() -> Bool {
-  search_state(body: "{\"boxed\":{\"finding\":\"absent\",\"each\":[\"found\",\"absent\",\"present\",null]}}") == "READ arm absent | found,arm absent,arm present,none"
-    && search_state(body: "{\"boxed\":{\"finding\":\"present\",\"each\":[]}}") == "READ arm present | "
-    && search_state(body: "{\"boxed\":{\"finding\":\"found\",\"each\":[]}}") == "READ found | "
-    && search_state(body: "{\"boxed\":{\"each\":[]}}") == "READ none | "
+  search_state(body: "{\"boxed\":{\"finding\":\"absent\",\"spelled\":\"absent\",\"each\":[\"found\",\"absent\",\"present\",null]}}") == "READ arm absent | arm absent | found,arm absent,arm present,none"
+    && search_state(body: "{\"boxed\":{\"finding\":\"present\",\"spelled\":\"present\",\"each\":[]}}") == "READ arm present | arm present | "
+    && search_state(body: "{\"boxed\":{\"finding\":\"found\",\"spelled\":\"found\",\"each\":[]}}") == "READ found | found | "
+    && search_state(body: "{\"boxed\":{\"each\":[]}}") == "READ none | none | "
 }

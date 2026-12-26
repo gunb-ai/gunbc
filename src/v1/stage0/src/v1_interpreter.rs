@@ -25123,7 +25123,8 @@ fn decode_json_by_declared_type(
     // under the optional layer was never consulted.
     if container == Some("Optional") {
         if let Some(inner) = ty.children.first() {
-            return decode_json_by_declared_type(json, inner, path, ctx);
+            return decode_json_by_declared_type(json, inner, path, ctx)
+                .map(|value| present_arm(value, ctx, || true));
         }
     }
     if wire_is_exact_decimal(ty, ctx) {
