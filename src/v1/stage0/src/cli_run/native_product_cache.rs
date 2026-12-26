@@ -1904,7 +1904,7 @@ mod tests {
             demand_acquire::read_derived_roster_module_under(
                 &workspace,
                 "gunbc.layout_namespace_row.roster",
-                |_| true,
+                |dir| demand_acquire::under_source_roots(&roots, dir),
             )
             .unwrap()
             .expect("the CLI imports the derived layout roster")
@@ -1915,7 +1915,7 @@ mod tests {
         let held =
             |source, facts: &[_]| derived_entry_source_held(&workspace, &roots, source, facts);
         assert!(held(&roster, &facts));
-        for kind in ["file", "dir"] {
+        for kind in ["file", "dir", "contain"] {
             let mut partial = facts.clone();
             let index = partial.iter().position(|f| f.kind == kind).unwrap();
             partial.remove(index);

@@ -1,0 +1,37 @@
+module gunbc.integration_concern.a_source_roots_file_set_is_answered_by_the_census_and_by_two_walkers
+
+
+data a_source_roots_file_set_is_answered_by_the_census_and_by_two_walkers: gunbc.integration_concern.IntegrationConcern = gunbc.integration_concern.IntegrationConcern {
+  identity: "a_source_roots_file_set_is_answered_by_the_census_and_by_two_walkers",
+  kind: gunbc.integration_concern.SuspectedFork {
+    authorities: gunbc.integration_concern.a_source_roots_file_set_is_answered_by_the_census_and_by_two_walkers_authorities,
+  },
+  affected: std.algebra.FreeSemigroup {
+    head: std.decl_ref.decl_ref(module_path: "v1_compiler.cli_run.demand_acquire", decl_name: "custom_root_census_walk"),
+    tail: [
+      std.decl_ref.decl_ref(module_path: "v1_compiler.cli_run", decl_name: "try_build_module_index"),
+      std.decl_ref.decl_ref(module_path: "v1_compiler.cli_run", decl_name: "try_index_source_root_into_module_index"),
+      std.decl_ref.decl_ref(module_path: "v1_compiler.cli_run", decl_name: "collect_dag_files_result"),
+      std.decl_ref.decl_ref(module_path: "v1_compiler.cli_run.emission", decl_name: "prepare"),
+      std.decl_ref.decl_ref(module_path: "v1_compiler.target_invocation_host", decl_name: "run_typed_graph_exclusive_bytes"),
+    ],
+  },
+  question: "Which files does a source root hold? The demand census answers it by walking each selected root that is not a governed layout root (custom_root_census_walk skips a governed root to the layout population) and admitting a candidate against the root being walked, while try_build_module_index and try_index_source_root_into_module_index answer the same question by walking each root themselves through collect_dag_files_result and handing the result straight to ModuleSourceIndex, with no admission in between. Which population is the authority for `which files belong to this root`, and should the two walkers be cut over to the census admission so one question has one answer?",
+  sightings: std.algebra.FreeSemigroup {
+    head: gunbc.integration_concern.ConcernSighting {
+      revision: "972a019851e3b5561aacaf717c59e6b645057750",
+      evidence: std.algebra.FreeSemigroup {
+        head: gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "v1_compiler.cli_run.demand_acquire", decl_name: "custom_root_census_walk") },
+        tail: [
+          gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "v1_compiler.cli_run", decl_name: "try_build_module_index") },
+          gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "v1_compiler.cli_run", decl_name: "try_index_source_root_into_module_index") },
+          gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "v1_compiler.cli_run.emission", decl_name: "prepare") },
+          gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "v1_compiler.target_invocation_host", decl_name: "run_typed_graph_exclusive_bytes") },
+        ],
+      },
+      account: "The authority is the census: custom_root_census_walk walks each selected root that is not a governed layout root, and recorded_candidate_under_walked_root is that walk's one admission -- the located file's canonical directory against the walked root's identity, taken once per root before the files are listed -- answered through recorded_containment_against, the one comparison that writes the contain fact it decided on before it answers, so a skip leaves the fact its decision rests on. recorded_containment is the same comparison over all selected roots for the other routes, and it records the fact that carries the answer; the two are forms of one question, both asking the located directory. The second population is the pair of index builders in cli_run.rs -- try_build_module_index and try_index_source_root_into_module_index -- each of which calls collect_dag_files_result on every root and fills ModuleSourceIndex from whatever comes back, so neither asks the walked root whether the file may be there. Who uses that population outside tests: gunbc compile over a whole root, through v1_compiler.cli_run.emission::prepare with CompileSubject::PrimaryRoot, and the typed-graph exclusive-bytes instrument behind gunbc test, v1_compiler.target_invocation_host::run_typed_graph_exclusive_bytes; the builders are also reached from v1_compiler.cli_run.entry_resolve (try_process_shared_index, process_shared_index_or_refuse) and from namespace_baseline::evaluate_owned_item_in, and every caller found there is under cfg(test) or a test helper, so no run, test or claim route serves a module out of that index. What can go wrong: a .dag file reached through a directory link that leads out of the root it was walked from is indexed, counted and emitted by the two walkers, while a keyed read of the same module refuses it -- the same path is inside the root for one answer and outside it for the other, and only one of the two populations asks the question. What would close it: both populations take their file set from the one admission the census uses, and the typed-graph exclusive-bytes instrument's figures are read again at that point, since they are counted over the population that is being cut over. A second population sits beside these two and is not closed here: derived_row_roster::acquire_dir_files refuses a physical file occupying the reserved derived-roster module identity before any census can skip a directory, so a directory a walked root does not hold but that still holds a physical roster.dag refuses the run by name instead of being passed to the census. That is a loud and located refusal and no wrong answer, which is why it is named here and not repaired in this piece: whoever owns the file set owns the question of whether that refusal should come before or after the admission. Two more things sit beside these and are not closed here, both of them main's shape. Whether a root is governed is decided from the disk and not recorded: source_root_is_governed_layout canonicalizes the root itself and each governed layout directory before it answers, so a root reached through a link, or a directory put in its place, changes the answer, and custom_root_census_walk skips a governed root without a fact -- the same at 3b95f131963. And layout_modules_beneath carries a guard main has not: under_source_roots(source_roots, path) keeps out what lies in no source root, and its decision is the recorded containment; main walks what the directory holds whatever root holds it.",
+    },
+    tail: [],
+  },
+  disposition: gunbc.integration_concern.Open,
+}

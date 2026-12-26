@@ -461,3 +461,1071 @@ fn a_rewritten_referent_of_a_linked_source_is_not_served_from_the_store() {
         ),
     }
 }
+
+fn cust_name(role: &str) -> String {
+    format!(
+        "cust_probe_{role}_{}_{}.m",
+        std::process::id(),
+        FIXTURE.fetch_add(1, Ordering::Relaxed)
+    )
+}
+
+struct TempTree(PathBuf);
+
+impl TempTree {
+    fn create(tag: &str) -> Self {
+        let parent = workspace_root().join("target");
+        std::fs::create_dir_all(&parent).expect("temp tree parent");
+        let dir = loop {
+            let candidate = parent.join(format!(
+                "gunbc-load-{tag}-{}-{}",
+                std::process::id(),
+                FIXTURE.fetch_add(1, Ordering::Relaxed)
+            ));
+            match std::fs::create_dir(&candidate) {
+                Ok(()) => break candidate,
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => panic!("temp tree: {e}"),
+            }
+        };
+        Self(dir)
+    }
+
+    fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for TempTree {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn load_with(
+    session: &EntrySession<'_>,
+    entry: ProgramEntry<'_>,
+    functions: &[String],
+    store: Option<&Path>,
+) -> Result<LoadedProgram, super::LoadEntryRefusal> {
+    load_program(session, entry, functions, store, &workspace_root())
+}
+
+#[test]
+fn a_provider_admitted_only_by_its_located_directory_misses_the_store_when_that_directory_moves() {
+    let _held = COLLECTOR.lock().unwrap_or_else(|e| e.into_inner());
+    let roots = enter_workspace();
+    let package = Package::create("zz_load_contain");
+    let tree = TempTree::create("contain");
+    let corpus = tree.path().join("corpus");
+    let provider_dir = corpus.join("fixture");
+    std::fs::create_dir_all(&provider_dir).expect("the provider's directory under the corpus");
+    let provider = cust_name("hold");
+    let body = format!("module {provider}\n\nfn base() -> Int {{ 3 }}\n");
+    std::fs::write(provider_dir.join(format!("{provider}.dag")), &body).expect("provider bytes");
+    package.write(
+        "a.dag",
+        format!(
+            "module {m}.a\nimport {provider} {{ base }}\n\ntest fn a_holds() -> Bool {{\n  base() > 0\n}}\n",
+            m = package.module
+        ),
+    );
+    let mut all = roots.clone();
+    all.push(corpus.to_string_lossy().into_owned());
+
+    let first = EntrySession::per_entry(&all);
+    let cold = load_with(
+        &first,
+        ProgramEntry::Path(&package.rel("a.dag")),
+        &["a_holds".to_string()],
+        Some(package.store.as_path()),
+    )
+    .expect("the provider lies at a located path under the corpus, so the entry resolves");
+    assert!(!stored(&cold), "the first load resolves");
+
+    let second = EntrySession::per_entry(&all);
+    let warm = load_with(
+        &second,
+        ProgramEntry::Path(&package.rel("a.dag")),
+        &["a_holds".to_string()],
+        Some(package.store.as_path()),
+    )
+    .expect("the store serves the same tree");
+    assert!(stored(&warm), "the second load is served by the store");
+
+    let outside = tree.path().join("outside");
+    std::fs::create_dir_all(&outside).expect("the directory no root names");
+    std::fs::rename(
+        provider_dir.join(format!("{provider}.dag")),
+        outside.join(format!("{provider}.dag")),
+    )
+    .expect("the provider's bytes move out, unchanged");
+    std::fs::remove_dir(&provider_dir).expect("the directory leaves");
+    std::os::unix::fs::symlink(&outside, &provider_dir).expect("the directory becomes a link out");
+
+    let acquirer = DemandAcquisition::for_entry(&all, CustomRootDuplicate::Refuse)
+        .expect("the corpus is a run's worth of custom roots");
+    let cold_again = acquirer
+        .read(&provider)
+        .expect("asking a root that no longer holds the provider is not an error");
+    assert!(
+        cold_again.is_none(),
+        "the cold acquisition must refuse a provider whose located directory resolves outside every root"
+    );
+    let third = EntrySession::per_entry(&all);
+    let warm_again = load_with(
+        &third,
+        ProgramEntry::Path(&package.rel("a.dag")),
+        &["a_holds".to_string()],
+        Some(package.store.as_path()),
+    );
+    match warm_again {
+        Err(refusal) => {
+            let said = refusal.to_string();
+            assert!(
+                matches!(
+                    &refusal,
+                    super::LoadEntryRefusal::Resolve(
+                        super::entry_resolve::EntryResolveRefusal::ClosureDiagnostics { .. }
+                    )
+                ),
+                "the refusal must be the closure's own finding, not the store's, not an account \
+                 mismatch and not infrastructure (which is no observation, not a finding): {said}"
+            );
+            let entry_module = format!("{}.a", package.module);
+            assert!(
+                said.contains(
+                    format!(
+                        "unresolved import: module '{provider}' not found (imported by \
+                         '{entry_module}')"
+                    )
+                    .as_str()
+                ),
+                "the refusal must be THIS entry's unresolved import of THIS provider, naming the \
+                 provider's whole module and the importing module: {said}"
+            );
+        }
+        Ok(loaded) => panic!(
+            "the store served a provider the cold acquisition refuses: the containment dependency \
+             of the located directory is missing from the read set (stored: {})",
+            stored(&loaded)
+        ),
+    }
+}
+
+#[test]
+fn a_module_reached_through_a_file_link_publishes_and_replays_warm_and_re_resolves_when_the_link_or_its_bytes_move(
+) {
+    let _held = COLLECTOR.lock().unwrap_or_else(|e| e.into_inner());
+    let roots = enter_workspace();
+    let package = Package::create("zz_load_linkchain");
+    let tree = TempTree::create("linkchain");
+    let root_b = tree.path().join("B");
+    let outside = tree.path().join("outside");
+    std::fs::create_dir_all(&root_b).expect("the root that names the file");
+    std::fs::create_dir_all(&outside).expect("the directory no root names");
+    let provider = cust_name("linkchain");
+    let referent = outside.join(format!("{provider}.dag"));
+    let body = format!("module {provider}\n\nfn base() -> Int {{ 3 }}\n");
+    std::fs::write(&referent, &body).expect("the referent's bytes");
+    std::os::unix::fs::symlink(&referent, root_b.join("p.dag"))
+        .expect("the root holds the file only as a link to the referent");
+    package.write(
+        "a.dag",
+        format!(
+            "module {m}.a\nimport {provider} {{ base }}\n\ntest fn a_holds() -> Bool {{\n  base() > 0\n}}\n",
+            m = package.module
+        ),
+    );
+    let mut all = roots.clone();
+    all.push(root_b.to_string_lossy().into_owned());
+    let entry_rel = package.rel("a.dag");
+    let entry = || ProgramEntry::Path(&entry_rel);
+    let functions = ["a_holds".to_string()];
+
+    let first = EntrySession::per_entry(&all);
+    let cold = load_with(&first, entry(), &functions, Some(package.store.as_path()))
+        .expect("the entry resolves: the root names the file, wherever its bytes live");
+    assert!(!stored(&cold), "the first load resolves");
+
+    let second = EntrySession::per_entry(&all);
+    let warm = load_with(&second, entry(), &functions, Some(package.store.as_path()))
+        .expect("the store serves the same unchanged tree");
+    assert!(
+        stored(&warm),
+        "containment is one decision about the located spelling, so an unchanged tree publishes and \
+         replays warm; the referent's own directory is no second decision"
+    );
+
+    // The referent's bytes change. The address of a stored program is (scope, closure) and the
+    // closure carries the bytes the resolve read, so the old program is not served for new bytes:
+    // the store misses, resolves afresh, and the answer is the changed referent's.
+    std::fs::write(
+        &referent,
+        format!("module {provider}\n\nfn base() -> Int {{ 4 }}\n"),
+    )
+    .expect("the referent's bytes change");
+    let third = EntrySession::per_entry(&all);
+    let changed = load_with(&third, entry(), &functions, Some(package.store.as_path()))
+        .expect("the entry still resolves: the root names the file and the referent holds it");
+    assert!(
+        !stored(&changed),
+        "a program stored for the referent's old bytes is not served once its bytes move"
+    );
+    assert_ne!(
+        cold.subject, changed.subject,
+        "the re-resolve answers the changed referent, not the one the warm load carried"
+    );
+
+    // The file link itself is retargeted, to a second referent with other bytes. The link's fact
+    // accounts for the spelled path and the referent's content fact for the bytes, and the address
+    // moves with the bytes: this is the case the control's name promised and never had.
+    let second_referent = outside.join(format!("{provider}-moved.dag"));
+    std::fs::write(
+        &second_referent,
+        format!("module {provider}\n\nfn base() -> Int {{ 9 }}\n"),
+    )
+    .expect("the second referent's bytes");
+    std::fs::remove_file(root_b.join("p.dag")).expect("the old file link leaves");
+    std::os::unix::fs::symlink(&second_referent, root_b.join("p.dag"))
+        .expect("the file link now points at the second referent");
+    let fourth = EntrySession::per_entry(&all);
+    let retargeted = load_with(&fourth, entry(), &functions, Some(package.store.as_path()))
+        .expect("the entry resolves through the retargeted file link");
+    assert!(
+        !stored(&retargeted),
+        "a program stored for the first referent is not served when the file link is retargeted"
+    );
+    assert_ne!(
+        changed.subject, retargeted.subject,
+        "the retargeted link answers the second referent"
+    );
+
+    // Back to the first referent's original bytes. A commit writes at its own address;
+    // `bound_to_budget` sweeps oldest first only once the family passes `FAMILY_BUDGET_BYTES`, so
+    // nothing is evicted within the budget and the manifest the unchanged tree was served from is
+    // still there.
+    std::fs::remove_file(root_b.join("p.dag")).expect("the second link leaves");
+    std::os::unix::fs::symlink(&referent, root_b.join("p.dag"))
+        .expect("the file link points at the first referent again");
+    std::fs::write(&referent, &body).expect("the referent's bytes return");
+    let fifth = EntrySession::per_entry(&all);
+    let again = load_with(&fifth, entry(), &functions, Some(package.store.as_path()))
+        .expect("the same unchanged tree replays warm once more");
+    assert!(
+        stored(&again),
+        "the address is (scope, closure), so a tree that returns to bytes it was resolved at \
+         replays warm from the manifest committed then; a commit evicts nothing within the budget, \
+         so its neighbours stay"
+    );
+
+    // The root's own directory is renamed and the root becomes a link to it. The load is still
+    // ACCEPTED: `source_root_identity` canonicalises, so the walked root's identity is that same
+    // directory before and after and `recorded_candidate_under_walked_root` still admits the
+    // candidate -- refusing here would refuse a lawful read. But the LOOKUP misses, for two
+    // reasons at once, and either alone misses it. (1) The provider went through
+    // `under_source_roots`, which records ("contain", spelled) observed at
+    // `containment_observation` -- the canonicalised parent -- and `manifest_holds` observes every
+    // fact again, so `.../B` becoming `.../B-moved` is a changed fact. (2) `program_scope` hashes
+    // `canonical_under_workspace` of every selected root and the root's own spelling is `.../B`,
+    // whose identity is `.../B-moved` once the directory has been renamed: the scope moves, so the
+    // stored manifest is not even looked under, with or without the contain fact. Not stored -- an
+    // unneeded miss, the safe side, and nothing is served that the tree no longer justifies. But it
+    // is the SAME program: `LoadedProgram.subject` is `subject_digest_for_closure(
+    // &resolved.sources)`, a digest of the resolved sources and not of the read set, and the
+    // sources never moved. What moved belongs to the store's address and manifest, not to the
+    // program.
+    let moved = tree.path().join("B-moved");
+    std::fs::rename(&root_b, &moved).expect("the directory leaves");
+    std::os::unix::fs::symlink(&moved, &root_b).expect("the directory itself becomes a link");
+    let sixth = EntrySession::per_entry(&all);
+    let after_move = load_with(&sixth, entry(), &functions, Some(package.store.as_path()))
+        .expect("the root still names the file: its identity is the directory the link leads to");
+    assert!(
+        !stored(&after_move),
+        "the renamed root moves both the store's scope (program_scope hashes each selected root's \
+         canonical identity) and the provider's contain fact (observed at the canonical parent), so \
+         the lookup misses and the entry resolves afresh"
+    );
+    assert_eq!(
+        again.subject, after_move.subject,
+        "the moved root moves the store's address, not the program: the subject is \
+         `subject_digest_for_closure` of the sources, and no source moved"
+    );
+}
+
+#[test]
+fn a_directory_link_replaced_in_the_path_a_file_link_walks_moves_the_store_s_answer() {
+    let _held = COLLECTOR.lock().unwrap_or_else(|e| e.into_inner());
+    let roots = enter_workspace();
+    let package = Package::create("zz_load_hopdir");
+    let tree = TempTree::create("hopdir");
+    let root_b = tree.path().join("B");
+    let d = tree.path().join("D");
+    let hop = d.join("hop");
+    let elsewhere = tree.path().join("elsewhere");
+    std::fs::create_dir_all(&root_b).expect("the root that names the file");
+    std::fs::create_dir_all(&hop).expect("the ordinary directory the link text walks through");
+    std::fs::create_dir_all(&elsewhere).expect("the directory the name becomes");
+    let provider = cust_name("hopdir");
+    std::fs::write(
+        d.join(format!("{provider}.dag")),
+        format!("module {provider}\n\nfn base() -> Int {{ 3 }}\n"),
+    )
+    .expect("the file the text reaches while the name is an ordinary directory");
+    std::fs::write(
+        tree.path().join(format!("{provider}.dag")),
+        format!("module {provider}\n\nfn base() -> Int {{ 7 }}\n"),
+    )
+    .expect("the file the same text reaches once the name is a link");
+    std::os::unix::fs::symlink(format!("../D/hop/../{provider}.dag"), root_b.join("p.dag"))
+        .expect("the root names the file through a directory the text walks up out of");
+    package.write(
+        "a.dag",
+        format!(
+            "module {m}.a\nimport {provider} {{ base }}\n\ntest fn a_holds() -> Bool {{\n  base() > 0\n}}\n",
+            m = package.module
+        ),
+    );
+    let mut all = roots.clone();
+    all.push(root_b.to_string_lossy().into_owned());
+    let entry_rel = package.rel("a.dag");
+    let entry = || ProgramEntry::Path(&entry_rel);
+    let functions = ["a_holds".to_string()];
+
+    let first = EntrySession::per_entry(&all);
+    let cold = load_with(&first, entry(), &functions, Some(package.store.as_path()))
+        .expect("the entry resolves: the root names the file and the text reaches a file");
+    assert!(!stored(&cold), "the first load resolves");
+    let second = EntrySession::per_entry(&all);
+    let warm = load_with(&second, entry(), &functions, Some(package.store.as_path()))
+        .expect("the store serves the unchanged tree");
+    assert!(
+        stored(&warm),
+        "an unchanged tree publishes and replays warm through the link and the directory it walks"
+    );
+    assert_eq!(
+        cold.subject, warm.subject,
+        "cold and warm name one answer for one tree"
+    );
+
+    // The name the link text walks through stops being an ordinary directory and becomes a link.
+    // The spelled link's own text is untouched, so an observation of the text alone records
+    // nothing about this: the file the read reaches is the other one, with other bytes. The
+    // resolved place is part of what the link fact observes, so the stored manifest no longer
+    // holds and the store serves nothing it did not read this tree for.
+    std::fs::remove_dir(&hop).expect("the ordinary directory leaves");
+    std::os::unix::fs::symlink(&elsewhere, &hop).expect("the same name becomes a link");
+    let third = EntrySession::per_entry(&all);
+    let after = load_with(&third, entry(), &functions, Some(package.store.as_path()))
+        .expect("the same spelling still reaches a file: only the walk through the name changed");
+    assert!(
+        !stored(&after),
+        "the file a link reaches is a fact of the record, so a program stored for the bytes behind \
+         the ordinary directory is not served once that directory becomes a link"
+    );
+    assert_ne!(
+        warm.subject, after.subject,
+        "the answer is the file the link text reaches now, not the one the warm load carried"
+    );
+}
+
+#[test]
+fn an_entry_directory_moved_out_of_its_root_and_replaced_by_a_link_refuses_warm_as_it_refuses_cold()
+{
+    let _held = COLLECTOR.lock().unwrap_or_else(|e| e.into_inner());
+    let roots = enter_workspace();
+    let package = Package::create("zz_load_entrymove");
+    let tree = TempTree::create("entrymove");
+    let module = package.module.clone();
+    package.write(
+        "a.dag",
+        format!("module {module}\n\ntest fn a_holds() -> Bool {{\n  true\n}}\n"),
+    );
+    let entry_rel = package.rel("a.dag");
+    let entry = || ProgramEntry::Path(&entry_rel);
+    let functions = ["a_holds".to_string()];
+
+    let first = EntrySession::per_entry(&roots);
+    let cold = load_with(&first, entry(), &functions, Some(package.store.as_path()))
+        .expect("the entry resolves from inside its root");
+    assert!(!stored(&cold), "the first load resolves");
+    let second = EntrySession::per_entry(&roots);
+    let warm = load_with(&second, entry(), &functions, Some(package.store.as_path()))
+        .expect("the store serves the unchanged tree");
+    assert!(
+        stored(&warm),
+        "an unchanged tree publishes the entry and replays it warm"
+    );
+
+    // The entry's own directory leaves every root and a link stands in its place, so the spelling
+    // still opens the same bytes. The entry route decided, by the canonical directory, that no
+    // root held it and recorded nothing: a warm load never reaches that decision, and the entry's
+    // file fact is unchanged through the link, so the store serves what the cold route refuses.
+    // The route records its answer, so warm refuses as cold does.
+    let moved = tree.path().join("moved-entry");
+    std::fs::rename(&package.dir, &moved).expect("the entry's directory leaves its root");
+    std::os::unix::fs::symlink(&moved, &package.dir)
+        .expect("a link stands where the directory was");
+
+    let cold_store = tree.path().join("cold-store");
+    std::fs::create_dir_all(&cold_store).expect("a store with nothing in it");
+    let third = EntrySession::per_entry(&roots);
+    let refused_cold = load_with(&third, entry(), &functions, Some(cold_store.as_path()));
+    let cold_said = match refused_cold {
+        Err(refusal) => format!("{refusal:?}"),
+        Ok(loaded) => panic!(
+            "the cold route served an entry whose directory no root holds, where the warm route \
+             must refuse it too (stored: {})",
+            stored(&loaded)
+        ),
+    };
+    assert!(
+        cold_said.contains("which no source root holds"),
+        "the cold refusal names the entry's directory and the roots: {cold_said}"
+    );
+
+    let fourth = EntrySession::per_entry(&roots);
+    match load_with(&fourth, entry(), &functions, Some(package.store.as_path())) {
+        Err(refusal) => {
+            let said = format!("{refusal:?}");
+            assert!(
+                said.contains("which no source root holds"),
+                "the warm refusal is the cold refusal, not a different complaint: {said}"
+            );
+        }
+        Ok(loaded) => panic!(
+            "the store served an entry whose directory no root holds, because the entry route \
+             decided by the canonical directory and recorded nothing: the same spelling is still \
+             openable, so the entry's own facts all still hold (stored: {})",
+            stored(&loaded)
+        ),
+    }
+}
+
+#[test]
+fn a_relative_entry_from_a_nested_directory_is_checked_and_opened_as_the_same_file() {
+    let _held = COLLECTOR.lock().unwrap_or_else(|e| e.into_inner());
+    let roots = enter_workspace();
+    let package = Package::create("zz_load_nestedcwd");
+    let module = package.module.clone();
+    package.write(
+        "a.dag",
+        format!("module {module}\n\ntest fn a_holds() -> Bool {{\n  true\n}}\n"),
+    );
+    let entry_rel = package.rel("a.dag");
+    let functions = ["a_holds".to_string()];
+
+    let at_home = EntrySession::per_entry(&roots);
+    let home = load_with(
+        &at_home,
+        ProgramEntry::Path(&entry_rel),
+        &functions,
+        Some(package.store.as_path()),
+    )
+    .expect("the workspace-relative spelling resolves from the workspace");
+    assert!(!stored(&home), "the first load resolves and records");
+
+    // The same spelling, from a directory inside the workspace. The route that decides where the
+    // entry lies anchors it at the workspace; the open has to be that same anchored path, or the
+    // decision and the bytes come from two different files.
+    let prior = std::env::current_dir().expect("the working directory before the nested one");
+    std::env::set_current_dir(workspace_root().join("dag/test/claim"))
+        .expect("enter a nested directory");
+    let from_nested = load_with(
+        &EntrySession::per_entry(&roots),
+        ProgramEntry::Path(&entry_rel),
+        &functions,
+        Some(package.store.as_path()),
+    );
+    std::env::set_current_dir(&prior).expect("leave the nested directory");
+    let nested = from_nested.expect(
+        "the same workspace-relative spelling resolves from a nested directory: the entry is \
+         checked, opened and recorded under one anchored path",
+    );
+    assert_eq!(
+        home.subject, nested.subject,
+        "one file, one answer, whichever directory the command was handed it from"
+    );
+}
+
+struct OrderCorpus {
+    _tree: TempTree,
+    corpus: PathBuf,
+    alias: PathBuf,
+    module: String,
+}
+
+impl OrderCorpus {
+    fn create() -> Self {
+        let tree = TempTree::create("orders");
+        let dir = tree.path().to_path_buf();
+        let corpus = dir.join("corpus");
+        std::fs::create_dir_all(&corpus).expect("the corpus");
+        let module = cust_name("orders");
+        std::fs::write(
+            corpus.join(format!("{module}.dag")),
+            format!("module {module}\n\nfn base() -> Int {{ 3 }}\n"),
+        )
+        .expect("the corpus' module");
+        let alias = dir.join("alias");
+        std::os::unix::fs::symlink(&corpus, &alias).expect("the alias stands for the corpus");
+        Self {
+            _tree: tree,
+            corpus,
+            alias,
+            module,
+        }
+    }
+
+    fn roots(&self, order: &[&str]) -> Vec<String> {
+        let mut all = enter_workspace();
+        for name in order {
+            let path = match *name {
+                "corpus" => &self.corpus,
+                "alias" => &self.alias,
+                other => panic!("unknown root cell {other}"),
+            };
+            all.push(path.to_string_lossy().into_owned());
+        }
+        all
+    }
+}
+
+#[test]
+fn each_order_of_the_same_roots_is_its_own_store_scope_and_is_never_served_the_other_answer() {
+    let _held = COLLECTOR.lock().unwrap_or_else(|e| e.into_inner());
+    let corpus = OrderCorpus::create();
+    let package = Package::create("zz_load_orders");
+    package.write(
+        "a.dag",
+        format!(
+            "module {m}.a\nimport {provider} {{ base }}\n\ntest fn a_holds() -> Bool {{\n  base() > 0\n}}\n",
+            m = package.module,
+            provider = corpus.module
+        ),
+    );
+    let entry = package.rel("a.dag");
+    let functions = vec!["a_holds".to_string()];
+    let store = package.store.as_path();
+
+    let load = |order: &[&str]| {
+        let roots = corpus.roots(order);
+        let session = EntrySession::per_entry(&roots);
+        load_with(
+            &session,
+            ProgramEntry::Path(&entry),
+            &functions,
+            Some(store),
+        )
+        .unwrap_or_else(|refusal| panic!("{order:?} must load: {refusal}"))
+    };
+
+    let cold = load(&["corpus", "alias"]);
+    assert!(!stored(&cold), "the first walk of [corpus, alias] resolves");
+    assert!(
+        cold.source_indices
+            .keys()
+            .any(|k| k.ends_with(&format!("corpus/{}.dag", corpus.module))),
+        "the first-walked root's located spelling keys the answer, got {:?}",
+        cold.source_indices.keys().collect::<Vec<_>>()
+    );
+    let repeat = load(&["corpus", "alias"]);
+    assert!(
+        stored(&repeat),
+        "the same argv in the same order must reach the stored program"
+    );
+
+    let flipped = load(&["alias", "corpus"]);
+    assert!(
+        !stored(&flipped),
+        "[alias, corpus] must not be served the graph the [corpus, alias] walk built: the answer \
+         carries the first-walked root's spelling"
+    );
+    assert!(
+        flipped
+            .source_indices
+            .keys()
+            .any(|k| k.ends_with(&format!("alias/{}.dag", corpus.module))),
+        "the flipped order answers with the alias spelling it walked first, got {:?}",
+        flipped.source_indices.keys().collect::<Vec<_>>()
+    );
+    assert_eq!(
+        cold.subject, flipped.subject,
+        "both orders resolve the same program; only the walk's answer differs"
+    );
+    let flipped_repeat = load(&["alias", "corpus"]);
+    assert!(
+        stored(&flipped_repeat),
+        "the flipped order hits its own stored program on its own repeat"
+    );
+
+    let one = load(&["corpus"]);
+    assert!(
+        !stored(&one),
+        "one root named alone is another argv and another key"
+    );
+    let one_repeat = load(&["corpus"]);
+    assert!(stored(&one_repeat), "the single root hits its own key");
+    let one_by_alias = load(&["alias"]);
+    assert!(
+        !stored(&one_by_alias),
+        "the same directory spoken through the alias is a second key, never a shared hit"
+    );
+    assert!(
+        one_by_alias
+            .source_indices
+            .keys()
+            .any(|k| k.ends_with(&format!("alias/{}.dag", corpus.module))),
+        "the alias-named run answers through the alias spelling"
+    );
+    let one_by_alias_repeat = load(&["alias"]);
+    assert!(
+        stored(&one_by_alias_repeat),
+        "the alias-named run hits its own key on its own repeat"
+    );
+}
+
+// ── the four gaps the side chat found at this head: each control is run before the repair that
+// closes it, so each falls first. Cold and warm both go through the store. ──────────────────────
+
+/// Was the containment comparison recorded, whatever it answered? The path a candidate was spelled
+/// by ends in the same file name it was reached under, so the suffix names the candidate.
+fn contain_fact_recorded(reads: &super::demand_acquire::AcquiredReads, suffix: &str) -> bool {
+    reads
+        .facts
+        .iter()
+        .any(|(kind, path)| kind == "contain" && path.ends_with(suffix))
+}
+
+fn store_program_records(store: &Path) -> usize {
+    let programs = store.join("v2").join("programs");
+    match std::fs::read_dir(&programs) {
+        Ok(entries) => entries
+            .filter_map(|e| e.ok())
+            .filter(|e| e.path().extension().is_some_and(|x| x == "rp"))
+            .count(),
+        Err(_) => 0,
+    }
+}
+
+/// The census skipped a candidate whose canonical directory lies outside the walked root. The skip
+/// is a decision, so it must leave the fact that carried it: change where the link behind that
+/// candidate points and the warm load may no longer be served.
+#[test]
+fn the_census_records_the_comparison_that_skipped_a_candidate_outside_the_walked_root() {
+    let _held = COLLECTOR.lock().unwrap_or_else(|e| e.into_inner());
+    let roots = enter_workspace();
+    let package = Package::create("zz_load_censusskip");
+    let tree = TempTree::create("censusskip");
+    let r = tree.path().join("R");
+    let out = tree.path().join("out");
+    let z = r.join("z");
+    std::fs::create_dir_all(r.join("a"))
+        .expect("the root's own directory leaves room for the link");
+    std::fs::create_dir_all(out.join("sub")).expect("the directory outside the root");
+    std::fs::create_dir_all(&z).expect("the directory inside the root");
+    let claimed = cust_name("censusskip");
+    let body = format!("module {claimed}\n\nfn base() -> Int {{ 3 }}\n");
+    std::fs::write(out.join("sub").join("x.dag"), &body)
+        .expect("the outside candidate declares it");
+    std::fs::write(z.join("x.dag"), &body).expect("the inside candidate declares it");
+    let a = r.join("a");
+    let _ = std::fs::remove_dir(&a);
+    std::os::unix::fs::symlink(&out, &a).expect("R/a is a link out of the root");
+    package.write(
+        "a.dag",
+        format!(
+            "module {m}.a\nimport {claimed} {{ base }}\n\ntest fn a_holds() -> Bool {{\n  base() > 0\n}}\n",
+            m = package.module
+        ),
+    );
+    let mut all = roots.clone();
+    all.push(r.to_string_lossy().into_owned());
+    let entry_rel = package.rel("a.dag");
+    let functions = ["a_holds".to_string()];
+    let first = EntrySession::per_entry(&all);
+    let cold = load_with(
+        &first,
+        ProgramEntry::Path(&entry_rel),
+        &functions,
+        Some(package.store.as_path()),
+    )
+    .expect("the census admits the file inside the root and skips the one the link carries out");
+    assert!(!stored(&cold), "the first load resolves");
+    let second = EntrySession::per_entry(&all);
+    let warm = load_with(
+        &second,
+        ProgramEntry::Path(&entry_rel),
+        &functions,
+        Some(package.store.as_path()),
+    )
+    .expect("the unchanged tree replays warm");
+    assert!(stored(&warm), "an unchanged tree is served from the store");
+
+    std::fs::remove_dir_all(out.join("sub")).expect("the outside directory leaves the way");
+    std::os::unix::fs::symlink(&z, out.join("sub"))
+        .expect("out/sub is a link into the walked root");
+    let third = EntrySession::per_entry(&all);
+    let warm_after = load_with(
+        &third,
+        ProgramEntry::Path(&entry_rel),
+        &functions,
+        Some(package.store.as_path()),
+    )
+    .expect("the swapped tree still resolves");
+    assert!(
+        !stored(&warm_after),
+        "CENSUS_SKIP_UNRECORDED: the store served the tree whose skipped candidate now lies \
+         inside the walked root; the census made that comparison and recorded nothing"
+    );
+    // The proof beside the behaviour: the census compared the candidate's canonical directory with
+    // the walked root, and the comparison stands in the read set whatever it answered.
+    let swapped_store = tree.path().join("swapped-store");
+    std::fs::create_dir_all(&swapped_store).expect("a store with nothing in it");
+    let fourth = EntrySession::per_entry(&all);
+    // The frame is this call's own: the global collector is another consumer's and can be taken
+    // between begin and take.
+    let (swapped, after_swap) = with_read_facts(|| {
+        load_with(
+            &fourth,
+            ProgramEntry::Path(&entry_rel),
+            &functions,
+            Some(swapped_store.as_path()),
+        )
+    });
+    let _ = swapped.expect("the swapped tree resolves on a cold store too");
+    assert!(
+        contain_fact_recorded(&after_swap, "R/a/sub/x.dag"),
+        "CENSUS_SKIP_UNRECORDED: the candidate the census skipped at R/a/sub/x.dag carries no \
+         contain fact, so nothing in the read set says where its directory really lay"
+    );
+}
+
+/// The second form: the link behind the skipped candidate points at a DIFFERENT duplicate under a
+/// pruned directory. The cold route refuses the duplicate; the warm route must not succeed.
+#[test]
+fn a_candidate_reached_by_a_link_to_a_pruned_duplicate_refuses_warm_as_it_refuses_cold() {
+    let _held = COLLECTOR.lock().unwrap_or_else(|e| e.into_inner());
+    let roots = enter_workspace();
+    let package = Package::create("zz_load_prunedup");
+    let tree = TempTree::create("prunedup");
+    let r = tree.path().join("R");
+    let out = tree.path().join("out");
+    let z = r.join("z");
+    let pruned = r.join("target");
+    std::fs::create_dir_all(&r).expect("the custom root");
+    std::fs::write(r.join("Cargo.toml"), "[package]\nname = \"prunedup\"\n")
+        .expect("a cargo root, so the walker prunes target");
+    std::fs::create_dir_all(out.join("sub")).expect("the directory outside the root");
+    std::fs::create_dir_all(&z).expect("the directory inside the root");
+    std::fs::create_dir_all(&pruned).expect("the pruned directory inside the root");
+    let claimed = cust_name("prunedup");
+    std::fs::write(
+        z.join("x.dag"),
+        format!("module {claimed}\n\nfn base() -> Int {{ 3 }}\n"),
+    )
+    .expect("the admitted candidate declares it");
+    std::fs::write(
+        pruned.join("x.dag"),
+        format!("module {claimed}\n\nfn base() -> Int {{ 4 }}\n"),
+    )
+    .expect("the pruned duplicate declares the same name with other bytes");
+    let a = r.join("a");
+    std::os::unix::fs::symlink(&out, &a).expect("R/a is a link out of the root");
+    package.write(
+        "a.dag",
+        format!(
+            "module {m}.a\nimport {claimed} {{ base }}\n\ntest fn a_holds() -> Bool {{\n  base() > 0\n}}\n",
+            m = package.module
+        ),
+    );
+    let mut all = roots.clone();
+    all.push(r.to_string_lossy().into_owned());
+    let entry_rel = package.rel("a.dag");
+    let functions = ["a_holds".to_string()];
+    let first = EntrySession::per_entry(&all);
+    let cold = load_with(
+        &first,
+        ProgramEntry::Path(&entry_rel),
+        &functions,
+        Some(package.store.as_path()),
+    )
+    .expect("the pruned duplicate is not walked, so the load resolves");
+    assert!(!stored(&cold), "the first load resolves");
+    let second = EntrySession::per_entry(&all);
+    let warm = load_with(
+        &second,
+        ProgramEntry::Path(&entry_rel),
+        &functions,
+        Some(package.store.as_path()),
+    )
+    .expect("the unchanged tree replays warm");
+    assert!(stored(&warm), "an unchanged tree is served from the store");
+
+    std::fs::remove_dir_all(out.join("sub")).expect("the outside directory leaves the way");
+    std::os::unix::fs::symlink(&pruned, out.join("sub"))
+        .expect("out/sub is a link to the pruned duplicate");
+    let cold_store = tree.path().join("cold-store");
+    std::fs::create_dir_all(&cold_store).expect("a store with nothing in it");
+    let third = EntrySession::per_entry(&all);
+    let cold_after = load_with(
+        &third,
+        ProgramEntry::Path(&entry_rel),
+        &functions,
+        Some(cold_store.as_path()),
+    );
+    let cold_says = format!(
+        "{}",
+        cold_after
+            .as_ref()
+            .err()
+            .map(|r| r.to_string())
+            .unwrap_or_default()
+    );
+    assert!(
+        cold_after.is_err(),
+        "the cold route must refuse the duplicate the link now carries inside the root \
+         (it answered Ok); the swap left no trace: {cold_says}"
+    );
+    let fourth = EntrySession::per_entry(&all);
+    match load_with(
+        &fourth,
+        ProgramEntry::Path(&entry_rel),
+        &functions,
+        Some(package.store.as_path()),
+    ) {
+        Ok(loaded) => panic!(
+            "PRUNED_DUPLICATE_SERVED_WARM: the warm route served a tree the cold route refuses; \
+             stored={} and the cold refusal was {cold_says}",
+            stored(&loaded)
+        ),
+        Err(_) => {}
+    }
+    // The proof beside the behaviour. Both routes refuse the duplicate, so the only thing that can
+    // tell the two trees apart is the fact the census left when it skipped the candidate.
+    let swapped_store = tree.path().join("swapped-store");
+    std::fs::create_dir_all(&swapped_store).expect("a store with nothing in it");
+    let fifth = EntrySession::per_entry(&all);
+    let (_refused, after_swap) = with_read_facts(|| {
+        load_with(
+            &fifth,
+            ProgramEntry::Path(&entry_rel),
+            &functions,
+            Some(swapped_store.as_path()),
+        )
+    });
+    assert!(
+        contain_fact_recorded(&after_swap, "R/a/sub/x.dag"),
+        "PRUNED_DUPLICATE_UNRECORDED: the candidate the census skipped at R/a/sub/x.dag, which the \
+         link now carries to the pruned duplicate, left no contain fact behind; the refusal the \
+         cold route gave rests on a comparison the read set cannot see"
+    );
+}
+
+/// The store must not let the referent of a link be accounted for by another file's bytes just
+/// because `module_index_path_key` folds a backslash in its name into a directory separator.
+#[test]
+fn a_link_whose_referent_name_carries_a_backslash_accounts_for_no_other_file_s_bytes() {
+    let _held = COLLECTOR.lock().unwrap_or_else(|e| e.into_inner());
+    let _roots = enter_workspace();
+    let tree = TempTree::create("backslash");
+    let pkg = tree.path().join("pkg");
+    std::fs::create_dir_all(pkg.join("we")).expect("the directory the folded key leads to");
+    let bytes = "module probe.backslash\n\nfn carried() -> Int { 7 }\n";
+    let backslash = pkg.join("we\\ird.dag");
+    std::fs::write(&backslash, bytes).expect("the file whose name carries a backslash");
+    std::fs::write(pkg.join("we").join("ird.dag"), bytes).expect("the other file, same bytes");
+    let link = pkg.join("lin.dag");
+    std::os::unix::fs::symlink(&backslash, &link)
+        .expect("the link carries the backslash file's bytes");
+
+    let link_key = super::module_index_path_key(&link);
+    let other_key = super::module_index_path_key(&pkg.join("we").join("ird.dag"));
+    let folded_referent_key =
+        super::module_index_path_key(&std::fs::canonicalize(&backslash).expect("the referent"));
+    assert_eq!(
+        folded_referent_key, other_key,
+        "the fixture is the reviewer's case: the referent's key names the other file"
+    );
+    let codes: Rc<im::Vector<i64>> = Rc::new(bytes.chars().map(|c| c as i64).collect());
+    let mut recorded = super::demand_acquire::AcquiredReads {
+        facts: std::collections::BTreeSet::new(),
+        observed: std::collections::BTreeMap::new(),
+    };
+    for path in [link_key.clone(), other_key.clone()] {
+        recorded.facts.insert(("file".to_string(), path));
+    }
+    let mut indices = im::HashMap::new();
+    indices.insert(
+        link_key.clone(),
+        crate::v1_std_core::newline_index_from_chars(link_key.clone(), codes),
+    );
+    match super::resolved_program_store::observe_read_set(&workspace_root(), &recorded, &indices) {
+        Ok(facts) => panic!(
+            "LINK_BACKSLASH_PUBLISHED: {} facts published, although the link's referent is not the \
+             file its folded key names; another file's bytes accounted for this read",
+            facts.len()
+        ),
+        Err(cause) => println!("OBSERVED {cause}"),
+    }
+}
+
+/// An observation is one field of one manifest line: a directory name carrying a line break makes
+/// the manifest unreadable, so publication must refuse where the path's own guard already refuses.
+#[test]
+fn an_observation_carrying_a_line_break_refuses_publication() {
+    let _held = COLLECTOR.lock().unwrap_or_else(|e| e.into_inner());
+    let roots = enter_workspace();
+    let package = Package::create("zz_load_linebreak");
+    let tree = TempTree::create("linebreak");
+    let r = tree.path().join("R");
+    let odd = r.join("odd\nname");
+    std::fs::create_dir_all(&odd).expect("the directory whose name carries a line break");
+    let claimed = cust_name("linebreak");
+    std::fs::write(
+        odd.join("x.dag"),
+        format!("module {claimed}\n\nfn base() -> Int {{ 3 }}\n"),
+    )
+    .expect("the file behind the link declares it");
+    // The fact's own path must carry no line break, or the path's guard catches it first: the
+    // candidate is spelled through a link, and only where the link leads does the name appear.
+    std::os::unix::fs::symlink(&odd, r.join("sub"))
+        .expect("R/sub is a link to the directory named across a line break");
+    package.write(
+        "a.dag",
+        format!(
+            "module {m}.a\nimport {claimed} {{ base }}\n\ntest fn a_holds() -> Bool {{\n  base() > 0\n}}\n",
+            m = package.module
+        ),
+    );
+    let mut all = roots.clone();
+    all.push(r.to_string_lossy().into_owned());
+    let entry_rel = package.rel("a.dag");
+    let functions = ["a_holds".to_string()];
+    let first = EntrySession::per_entry(&roots);
+    let _ = load_with(
+        &first,
+        ProgramEntry::Path(&entry_rel),
+        &functions,
+        Some(package.store.as_path()),
+    );
+    let records = store_program_records(package.store.as_path());
+    assert_eq!(
+        records, 0,
+        "LINE_BREAK_PUBLISHED: {records} program(s) published although the containment observation \
+         of R/sub/x.dag names a directory across a line break, which no manifest line can hold"
+    );
+    let second = EntrySession::per_entry(&roots);
+    match load_with(
+        &second,
+        ProgramEntry::Path(&entry_rel),
+        &functions,
+        Some(package.store.as_path()),
+    ) {
+        Ok(loaded) => assert!(
+            !stored(&loaded),
+            "LINE_BREAK_SERVED: the load was served from a store that cannot hold the observation \
+             its entry needs (stored={})",
+            stored(&loaded)
+        ),
+        Err(cause) => {
+            let said = cause.to_string();
+            assert!(
+                !said.to_lowercase().contains("corrupt"),
+                "the load refused as corrupt, which is a manifest an unreadable observation got \
+                 into: {said}"
+            );
+        }
+    }
+    let third = EntrySession::per_entry(&all);
+    let (_answered, reads) = with_read_facts(|| {
+        load_with(
+            &third,
+            ProgramEntry::Path(&entry_rel),
+            &functions,
+            Some(package.store.as_path()),
+        )
+    });
+    assert!(
+        contain_fact_recorded(&reads, "R/sub/x.dag"),
+        "LINE_BREAK_UNRECORDED: the containment of R/sub/x.dag was compared and not recorded, so \
+         the refusal below has nothing beside it: {reads:?}"
+    );
+}
+
+/// A link whose target is gone is not an absent path: the cold route refuses where an absent path
+/// is skipped, and both routes must say so about the same path.
+#[test]
+fn a_dangling_link_under_a_walked_root_refuses_on_both_routes_and_names_its_path() {
+    let _held = COLLECTOR.lock().unwrap_or_else(|e| e.into_inner());
+    let roots = enter_workspace();
+    let package = Package::create("zz_load_dangling");
+    let tree = TempTree::create("dangling");
+    let r = tree.path().join("R");
+    std::fs::create_dir_all(&r).expect("the custom root");
+    let claimed = cust_name("dangling");
+    std::fs::write(
+        r.join("good.dag"),
+        format!("module {claimed}\n\nfn base() -> Int {{ 3 }}\n"),
+    )
+    .expect("the file the census admits");
+    let gone = tree.path().join("gone.dag");
+    std::os::unix::fs::symlink(&gone, r.join("dangling.dag"))
+        .expect("a link to a target that is not there");
+    package.write(
+        "a.dag",
+        format!(
+            "module {m}.a\nimport {claimed} {{ base }}\n\ntest fn a_holds() -> Bool {{\n  base() > 0\n}}\n",
+            m = package.module
+        ),
+    );
+    let mut all = roots.clone();
+    all.push(r.to_string_lossy().into_owned());
+    let entry_rel = package.rel("a.dag");
+    let functions = ["a_holds".to_string()];
+    let first = EntrySession::per_entry(&all);
+    let cold = load_with(
+        &first,
+        ProgramEntry::Path(&entry_rel),
+        &functions,
+        Some(package.store.as_path()),
+    );
+    let cold_says = format!(
+        "{}",
+        cold.as_ref()
+            .err()
+            .map(|r| r.to_string())
+            .unwrap_or_default()
+    );
+    assert!(
+        cold_says.contains("dangling.dag"),
+        "the cold route refused, but not about the dangling link: {cold_says}"
+    );
+    let second = EntrySession::per_entry(&all);
+    match load_with(
+        &second,
+        ProgramEntry::Path(&entry_rel),
+        &functions,
+        Some(package.store.as_path()),
+    ) {
+        Ok(loaded) => panic!(
+            "DANGLING_LINK_SERVED_WARM: the warm route served a tree the cold route refused, \
+             stored={}",
+            stored(&loaded)
+        ),
+        Err(cause) => {
+            let warm_says = cause.to_string();
+            assert!(
+                warm_says.contains("dangling.dag"),
+                "the warm route refused for another reason than the cold route: {warm_says} \
+                 against {cold_says}"
+            );
+        }
+    }
+    assert_eq!(
+        store_program_records(package.store.as_path()),
+        0,
+        "a tree the cold route refuses published a program anyway"
+    );
+}

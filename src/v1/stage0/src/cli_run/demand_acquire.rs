@@ -162,13 +162,22 @@ pub(crate) fn read_set_record_consumed(path: &str, content: &str) {
 }
 
 fn read_set_record_chain(kind: &str, path: &str, consumed: Option<&str>) {
+    read_set_record_chain_from(kind, path, consumed, None);
+}
+
+fn read_set_record_chain_from(
+    kind: &str,
+    path: &str,
+    consumed: Option<&str>,
+    decided: Option<&str>,
+) {
     let out = std::env::var("GUNBC_READ_SET_OUT")
         .ok()
         .filter(|o| !o.is_empty());
     if out.is_none() && !read_set_collecting() && !read_fact_frame_open() {
         return;
     }
-    read_set_record_to(out.clone(), kind, path, consumed);
+    read_set_record_to(out.clone(), kind, path, consumed, decided);
     let root = workspace_root();
     let original = root.join(path);
     if original
@@ -202,6 +211,7 @@ fn read_set_record_chain(kind: &str, path: &str, consumed: Option<&str>) {
                 "file",
                 &super::module_index_path_key(&current),
                 None,
+                None,
             );
             if !links.insert(current.clone())
                 && original.canonicalize().is_err_and(|e| {
@@ -220,12 +230,29 @@ fn read_set_record_chain(kind: &str, path: &str, consumed: Option<&str>) {
         }
     }
     if !links.is_empty() {
-        read_set_record_to(out, kind, &super::module_index_path_key(&current), consumed);
+        let referent = super::module_index_path_key(&current);
+        let (referent_kind, referent_consumed) = match kind {
+            "contain"
+                if std::fs::metadata(workspace_root().join(&referent))
+                    .is_ok_and(|m| m.is_dir()) =>
+            {
+                ("dir", None)
+            }
+            "contain" => ("file", None),
+            other => (other, consumed),
+        };
+        read_set_record_to(out, referent_kind, &referent, referent_consumed, None);
     }
 }
 
 /// The recorder with its destination passed in, so a test never touches the process-wide variable.
-fn read_set_record_to(out: Option<String>, kind: &str, path: &str, consumed: Option<&str>) {
+fn read_set_record_to(
+    out: Option<String>,
+    kind: &str,
+    path: &str,
+    consumed: Option<&str>,
+    decided: Option<&str>,
+) {
     let held = read_fact_frame_open() || read_set_collecting();
     let observation = match kind {
         "dir" if held => Some(super::resolved_program_store::observe_directory(
@@ -237,6 +264,10 @@ fn read_set_record_to(out: Option<String>, kind: &str, path: &str, consumed: Opt
             path,
             consumed,
         )),
+        "contain" if held => Some(match decided {
+            Some(observed) => observed.to_string(),
+            None => super::resolved_program_store::containment_observation(&workspace_root(), path),
+        }),
         _ => None,
     };
     read_set_record_acquired(out, kind, path, observation.as_deref());
@@ -256,6 +287,9 @@ fn read_set_record_acquired(out: Option<String>, kind: &str, path: &str, listing
     let Some(out) = out.filter(|o| !o.is_empty()) else {
         return;
     };
+    if !matches!(kind, "file" | "probe" | "dir") {
+        return;
+    }
     let line = format!("{kind} {path}");
     let fresh = READ_SET_SEEN.with(|seen| seen.borrow_mut().insert(format!("{out}\t{line}")));
     if !fresh {
@@ -426,6 +460,9 @@ pub(crate) fn demand_acquired_entry_resolved(
     String,
 > {
     let acquisition = DemandAcquisition::for_entry(source_roots, duplicates)?;
+    if let Some(refusal) = entry_spelling_refusal(source_roots, entry_file) {
+        return Err(refusal);
+    }
     let (module, source) = read_entry(entry_file).map_err(|e| e.message().to_string())?;
     acquisition
         .settle(&module, &source, options)
@@ -466,9 +503,64 @@ pub(super) fn read_source_snapshot(path: &Path, rel: &str) -> std::io::Result<Op
     std::fs::read_to_string(path).map(Some)
 }
 
+fn normalize_spelling(spelled: &Path) -> std::path::PathBuf {
+    let mut parts: Vec<std::path::Component> = Vec::new();
+    for part in spelled.components() {
+        match part {
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => {
+                if parts.last().is_some_and(|last| {
+                    !matches!(
+                        last,
+                        std::path::Component::RootDir
+                            | std::path::Component::Prefix(_)
+                            | std::path::Component::ParentDir
+                    )
+                }) {
+                    parts.pop();
+                    continue;
+                }
+                parts.push(part);
+            }
+            other => parts.push(other),
+        }
+    }
+    let mut out = std::path::PathBuf::new();
+    for part in parts {
+        out.push(part.as_os_str());
+    }
+    out
+}
+
+fn entry_spelling_refusal(source_roots: &[String], entry_file: &str) -> Option<String> {
+    if source_roots.is_empty() {
+        return None;
+    }
+    let ws = workspace_root();
+    let written = workspace_anchored(&ws, Path::new(entry_file));
+    let spelled = normalize_spelling(&written);
+    let anchored_roots: Vec<std::path::PathBuf> = source_roots
+        .iter()
+        .map(|root| normalize_spelling(&workspace_anchored(&ws, Path::new(root))))
+        .collect();
+    if !anchored_roots.iter().any(|root| spelled.starts_with(root)) {
+        return None;
+    }
+    if recorded_containment(source_roots, &written) {
+        return None;
+    }
+    let dir = located_directory_identity(&written);
+    Some(format!(
+        "the entry {entry_file} is spelled under a source root, but its directory is {}, which no \
+         source root holds; a keyed read of that module refuses it",
+        dir.display()
+    ))
+}
+
 fn read_entry(path: &str) -> Result<(String, Rc<SourceFile>), EntryResolveRefusal> {
-    let rel = super::workspace_relative_entry_path(path);
-    let content = read_source_snapshot(Path::new(path), &rel)
+    let anchored = workspace_anchored(&workspace_root(), Path::new(path));
+    let rel = super::workspace_relative_entry_path(&anchored.to_string_lossy());
+    let content = read_source_snapshot(&anchored, &rel)
         .map_err(|e| EntryResolveRefusal::ResolveInfrastructure {
             message: format!("failed to read entry {path}: {e}"),
         })?
@@ -992,6 +1084,9 @@ impl DemandAcquisition {
         path: &str,
         functions: &[impl AsRef<str>],
     ) -> Result<ResolvedEntry, EntryResolveRefusal> {
+        if let Some(refusal) = entry_spelling_refusal(&self.source_roots, path) {
+            return Err(EntryResolveRefusal::EntryMissing { message: refusal });
+        }
         let (module, source) = read_entry(path)?;
         self.resolve(&module, &source, functions)
     }
@@ -1036,7 +1131,11 @@ impl DemandAcquisition {
                 }
             }
         }
-        for (module, source) in &self.custom {
+        for (module, source) in self
+            .custom
+            .iter()
+            .filter(|(_, source)| under_source_roots(&self.source_roots, &source_absolute(source)))
+        {
             admit_claim_candidate(&mut candidates, module.clone(), source.clone())?;
         }
         let selected = candidates
@@ -1044,6 +1143,15 @@ impl DemandAcquisition {
             .filter(|(module, _)| module_selected(module))
             .collect();
         Ok(selected)
+    }
+}
+
+fn source_absolute(source: &v1_compiler_compile::SourceFile) -> std::path::PathBuf {
+    let path = Path::new(&source.path);
+    if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        workspace_root().join(path)
     }
 }
 
@@ -1111,6 +1219,9 @@ fn layout_modules_beneath(
         super::collect_dag_files_result(&dir, &mut files)?;
         for acquired in files {
             let path = acquired.path();
+            if !under_source_roots(source_roots, path) {
+                continue;
+            }
             let rel = super::module_index_path_key(path);
             let content = acquired
                 .read()
@@ -1251,6 +1362,43 @@ enum CustomRootPopulation {
     ClaimSources,
 }
 
+/// The census decides a candidate's place through the one comparison that records its decision.
+/// The skip of a candidate the walked root does not hold IS a fact about the tree -- the canonical
+/// directory the candidate was found in, which is not under the walked root -- so it is recorded
+/// before either outcome, as every other skip records its own: read_layout_file and
+/// read_derived_roster_module_under both answer through admit, and admit records under_source_roots.
+fn recorded_candidate_under_walked_root(walked_identity: &Path, rel: &str) -> bool {
+    let located = workspace_anchored(&workspace_root(), Path::new(rel));
+    recorded_containment_against(std::iter::once(walked_identity.to_path_buf()), &located)
+}
+
+fn same_custom_census_identity(existing: &str, candidate: &str) -> bool {
+    if existing == candidate {
+        return true;
+    }
+    if super::same_canonical_file(existing, candidate) {
+        return true;
+    }
+    let ws = workspace_root();
+    let a = workspace_anchored(&ws, Path::new(existing));
+    let b = workspace_anchored(&ws, Path::new(candidate));
+    if a.file_name() != b.file_name()
+        || a.file_name()
+            != Some(std::ffi::OsStr::new(
+                super::derived_row_roster::ROSTER_BASENAME,
+            ))
+    {
+        return false;
+    }
+    if a.exists() || b.exists() {
+        return false;
+    }
+    let dir = |p: &Path| {
+        std::fs::canonicalize(p.parent().unwrap_or(p)).unwrap_or_else(|_| p.to_path_buf())
+    };
+    dir(&a) == dir(&b)
+}
+
 fn custom_root_census_walk(
     source_roots: &[String],
     duplicates: CustomRootDuplicate,
@@ -1267,19 +1415,25 @@ fn custom_root_census_walk(
         // whole-tree builder's own (`admit_source_root`).
         let anchored = super::admit_source_root(root)?;
         read_set_record("dir", &workspace_relative_repo_path(&anchored));
+        let walked_identity = source_root_identity(&anchored);
         let root_path = Path::new(&anchored);
         let mut files = Vec::new();
         super::collect_dag_files_result(root_path, &mut files)?;
         for acquired in files {
             let path = acquired.path();
             let rel = super::module_index_path_key(path);
+            if !recorded_candidate_under_walked_root(&walked_identity, &rel) {
+                continue;
+            }
             let content = acquired
                 .read()
                 .map_err(|e| format!("failed to read {}: {e}", path.display()))?;
             if !acquired.is_derived() {
                 read_set_record_consumed(&rel, &content);
             }
-            let Some(name) = extract_module_path(&content) else {
+            let Some(name) = extract_module_path(&content).filter(|declared| {
+                super::source_layout_lookup::module_name_is_wellformed(declared)
+            }) else {
                 if population == CustomRootPopulation::ClaimSources
                     && path.starts_with(super::claim_root_of(&anchored))
                 {
@@ -1292,27 +1446,45 @@ fn custom_root_census_walk(
             };
             let src = Rc::new(v1_compiler_compile::SourceFile { path: rel, content });
             if let Some(existing) = by_module.get(&name) {
-                if existing.path != src.path {
-                    match duplicates {
-                        CustomRootDuplicate::Refuse
-                            if population == CustomRootPopulation::ClaimSources =>
-                        {
-                            return Err(claim_source_collision(&existing.path, &src.path))
-                        }
-                        CustomRootDuplicate::Refuse => {
-                            return Err(format!(
-                                "module {name} is declared in both {} and {}",
-                                existing.path, src.path
-                            ))
-                        }
-                        CustomRootDuplicate::FirstRootWins => continue,
+                if same_custom_census_identity(&existing.path, &src.path) {
+                    continue;
+                }
+                match duplicates {
+                    CustomRootDuplicate::Refuse
+                        if population == CustomRootPopulation::ClaimSources =>
+                    {
+                        return Err(claim_source_collision(&existing.path, &src.path))
                     }
+                    CustomRootDuplicate::Refuse => {
+                        return Err(format!(
+                            "module {name} is declared in both {} and {}",
+                            existing.path, src.path
+                        ))
+                    }
+                    CustomRootDuplicate::FirstRootWins => continue,
                 }
             }
             by_module.insert(name, src);
         }
     }
     Ok(by_module)
+}
+
+pub(crate) fn workspace_anchored(anchored_at: &Path, path: &Path) -> std::path::PathBuf {
+    if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        anchored_at.join(path)
+    }
+}
+
+pub(crate) fn canonical_under_workspace(anchored_at: &Path, path: &Path) -> std::path::PathBuf {
+    let anchored = workspace_anchored(anchored_at, path);
+    std::fs::canonicalize(&anchored).unwrap_or(anchored)
+}
+
+fn source_root_identity(root: &str) -> std::path::PathBuf {
+    canonical_under_workspace(&workspace_root(), Path::new(root))
 }
 
 /// ONE MODULE'S SOURCE UNDER THE POOL ROOTS, BY SOURCE-ROOT AUTHORITY: each root, in order, is asked
@@ -1450,7 +1622,7 @@ pub(super) fn read_derived_roster_module_under(
     let dir = workspace
         .join(LAYOUT_DEFAULT_TREE_DIRECTORY)
         .join(roster.row_dir_rel);
-    if !admit(&dir) {
+    if !admit(&dir.join(super::derived_row_roster::ROSTER_BASENAME)) {
         return Ok(None);
     }
     read_set_record(
@@ -1483,18 +1655,49 @@ pub(super) fn read_derived_roster_module_under(
     })))
 }
 
-pub(super) fn under_source_roots(source_roots: &[String], abs: &Path) -> bool {
+/// THE ONE COMPARISON, with the fact that carries its answer: does a selected root hold the
+/// directory this path lies in. Every route that asks the question records the answer, whichever
+/// way it comes out, so a decision nobody can read back is no decision and a moved directory
+/// reaches the store's key.
+fn recorded_containment(source_roots: &[String], located: &Path) -> bool {
+    recorded_containment_against(
+        source_roots.iter().map(|root| source_root_identity(root)),
+        located,
+    )
+}
+
+/// THE ONE COMPARISON THAT RECORDS ITS DECISION. Whatever it answers, the fact that carried it is
+/// recorded first: the identity of the directory the located file was found in, beside the path it
+/// was spelled by. A skip that recorded nothing would let the tree move under the store and still
+/// replay.
+fn recorded_containment_against(
+    root_identities: impl Iterator<Item = std::path::PathBuf>,
+    located: &Path,
+) -> bool {
     let ws = workspace_root();
-    source_roots.iter().any(|root| {
-        let anchored = super::anchor_source_root(root);
-        let root_path = Path::new(&anchored);
-        let root_abs = if root_path.is_absolute() {
-            root_path.to_path_buf()
-        } else {
-            ws.join(root_path)
-        };
-        abs.starts_with(&root_abs)
-    })
+    let located_dir = located_directory_identity(located);
+    let held = root_identities
+        .into_iter()
+        .any(|root| located_dir.starts_with(normalize_spelling(&root)));
+    let rel = located
+        .strip_prefix(&ws)
+        .unwrap_or(located)
+        .to_string_lossy()
+        .into_owned();
+    let observation = located_dir.to_string_lossy().into_owned();
+    read_set_record_chain_from("contain", &rel, None, Some(&observation));
+    held
+}
+
+pub(super) fn under_source_roots(source_roots: &[String], abs: &Path) -> bool {
+    recorded_containment(source_roots, &workspace_anchored(&workspace_root(), abs))
+}
+
+pub(crate) fn located_directory_identity(located: &Path) -> std::path::PathBuf {
+    match located.parent() {
+        Some(dir) => std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf()),
+        None => located.to_path_buf(),
+    }
 }
 
 fn module_graph_facts_from_acquired(
@@ -1558,13 +1761,19 @@ mod tests {
         let out = dir.join("read-set.txt");
         let _ = std::fs::remove_file(&out);
         let dest = Some(out.to_string_lossy().into_owned());
-        super::read_set_record_to(None, "file", "dag/never/recorded.dag", None);
-        super::read_set_record_to(Some(String::new()), "file", "dag/never/recorded.dag", None);
+        super::read_set_record_to(None, "file", "dag/never/recorded.dag", None, None);
+        super::read_set_record_to(
+            Some(String::new()),
+            "file",
+            "dag/never/recorded.dag",
+            None,
+            None,
+        );
         assert!(!out.exists(), "no destination must write nothing");
-        super::read_set_record_to(dest.clone(), "file", "dag/a.dag", None);
-        super::read_set_record_to(dest.clone(), "probe", "dag/b.dag", None);
-        super::read_set_record_to(dest.clone(), "file", "dag/a.dag", None);
-        super::read_set_record_to(dest, "dir", "dag/gunbc/rung_drop", None);
+        super::read_set_record_to(dest.clone(), "file", "dag/a.dag", None, None);
+        super::read_set_record_to(dest.clone(), "probe", "dag/b.dag", None, None);
+        super::read_set_record_to(dest.clone(), "file", "dag/a.dag", None, None);
+        super::read_set_record_to(dest, "dir", "dag/gunbc/rung_drop", None, None);
         let text = std::fs::read_to_string(&out).expect("receipt written");
         assert_eq!(
             text,
@@ -1586,6 +1795,744 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     static FIXTURE: AtomicUsize = AtomicUsize::new(0);
+
+    struct GovernedRootAlias {
+        dir: PathBuf,
+        link: PathBuf,
+    }
+
+    impl GovernedRootAlias {
+        fn create(role: &str) -> Self {
+            let ws = crate::cli_run::process_workspace_root();
+            let dir = exclusive_dir_under(&ws, &format!("alias-{role}"));
+            let link = dir.join("dag");
+            std::os::unix::fs::symlink(ws.join("dag"), &link)
+                .expect("a symlink standing for the governed dag corpus");
+            Self { dir, link }
+        }
+    }
+
+    impl Drop for GovernedRootAlias {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    struct NestedCwd {
+        dir: PathBuf,
+        previous: PathBuf,
+    }
+
+    fn enter_nested_cwd(tag: &str) -> NestedCwd {
+        let ws = crate::cli_run::process_workspace_root();
+        let dir = exclusive_dir_under(&ws, &format!("nested-{tag}"));
+        let previous =
+            std::env::current_dir().expect("the working directory before the nested leg");
+        std::env::set_current_dir(&dir).expect("enter the nested directory");
+        NestedCwd { dir, previous }
+    }
+
+    impl Drop for NestedCwd {
+        fn drop(&mut self) {
+            let _ = std::env::set_current_dir(&self.previous);
+            let _ = fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    fn spawn_nested_leg(body: &str, tag: &str) {
+        let exe = std::env::current_exe().expect("this test binary, to spawn the nested leg in");
+        let outcome = std::process::Command::new(exe)
+            .arg("--exact")
+            .arg(format!("cli_run::demand_acquire::tests::{body}"))
+            .arg("--test-threads=1")
+            .arg("--nocapture")
+            .env(NESTED_LEG_MARKER, tag)
+            .output()
+            .expect("the nested leg spawns");
+        let stdout = String::from_utf8_lossy(&outcome.stdout).into_owned();
+        let stderr = String::from_utf8_lossy(&outcome.stderr).into_owned();
+        assert!(
+            stdout.contains(&format!("NESTED_LEG_DONE {tag}")),
+            "the nested leg {body} ({tag}) never reported that its body ran, so nothing here is evidence \
+             of a leg that moved the working directory: {stdout}\n{stderr}"
+        );
+        assert!(
+            outcome.status.success(),
+            "the nested leg {body} ({tag}) failed: {stdout}\n{stderr}"
+        );
+    }
+
+    const NESTED_LEG_MARKER: &str = "GUNBC_DEMAND_ACQUIRE_NESTED_LEG";
+
+    fn run_nested_leg(roots: Vec<String>) {
+        let tag = match std::env::var(NESTED_LEG_MARKER) {
+            Ok(tag) => tag,
+            Err(_) => {
+                println!("NESTED_LEG_SKIPPED: a nested leg runs only when its control spawns it");
+                return;
+            }
+        };
+        let ws = crate::cli_run::process_workspace_root();
+        let _nested = enter_nested_cwd(&tag);
+        let spoken_from = std::env::current_dir().expect("the working directory of the nested leg");
+        assert!(
+            spoken_from.starts_with(&ws) && spoken_from != ws,
+            "this leg speaks from a directory beneath the workspace, found {}",
+            spoken_from.display()
+        );
+        assert!(
+            std::fs::canonicalize("dag").is_err(),
+            "the relative spelling must not resolve from where this leg speaks, or the authority it tests \
+             is an accident of the working directory"
+        );
+        one_provider_admitted_under_one_authority(&roots, &tag);
+        println!("NESTED_LEG_DONE {tag}");
+    }
+    fn one_provider_admitted_under_one_authority(roots: &[String], tag: &str) {
+        use crate::cli_run::provider_acquire::tests::supplied;
+        let ws = crate::cli_run::process_workspace_root();
+        let pid = std::process::id();
+        let entry_name = format!("test.fixture.pe_rootid_entry_{pid}_{tag}");
+        let provider_name = format!("test.fixture.pe_rootid_provider_{pid}_{tag}");
+        let entry_file = ws.join(format!("dag/test/fixture/pe_rootid_entry_{pid}_{tag}.dag"));
+        let provider_file = ws.join(format!(
+            "dag/test/fixture/pe_rootid_provider_{pid}_{tag}.dag"
+        ));
+        std::fs::write(
+            &entry_file,
+            format!(
+                "module {entry_name}\ntype Cell {{ value: Int }}\ndata late: Cell = Cell {{ value: 7 }}\nfn pick() -> Int {{ late.value }}\n"
+            ),
+        )
+        .expect("the root-identity entry fixture");
+        std::fs::write(
+            &provider_file,
+            format!("module {provider_name}\nfn first_route() -> Int {{ 11 }}\n"),
+        )
+        .expect("the root-identity provider fixture");
+        struct RootIdFixtures {
+            files: Vec<PathBuf>,
+        }
+        impl Drop for RootIdFixtures {
+            fn drop(&mut self) {
+                for file in &self.files {
+                    let _ = fs::remove_file(file);
+                }
+            }
+        }
+        let _fixtures = RootIdFixtures {
+            files: vec![entry_file, provider_file],
+        };
+        let expected_provider_path = format!("dag/test/fixture/pe_rootid_provider_{pid}_{tag}.dag");
+        let session = DemandAcquisition::for_entry(roots, CustomRootDuplicate::Refuse)
+            .unwrap_or_else(|cause| panic!("these roots must admit a run: {roots:?}: {cause}"));
+        let source = session
+            .read(&entry_name)
+            .unwrap_or_else(|cause| panic!("the entry must be acquired through {roots:?}: {cause}"))
+            .unwrap_or_else(|| {
+                panic!(
+                    "the entry was suppressed: a root consumed the identity of the corpus without\
+             admitting anything behind it: {roots:?}"
+                )
+            });
+        let options = v1_compiler_compile::default_compile_pipeline_options();
+        let rounds: std::cell::RefCell<Vec<Vec<Rc<v1_compiler_compile::SourceFile>>>> =
+            std::cell::RefCell::new(Vec::new());
+        let (run, _facts) = super::with_read_facts(|| {
+            session
+                .settle_with(
+                    &entry_name,
+                    &source,
+                    &options,
+                    |_| {},
+                    |files, options| {
+                        rounds.borrow_mut().push(files.to_vec());
+                        let names: Vec<_> = files
+                            .iter()
+                            .map(|f| super::extract_module_path(&f.content).unwrap())
+                            .collect();
+                        let resolved = session.frontend.borrow_mut().compile(files, options);
+                        let owed = if names.iter().any(|n| n == &provider_name) {
+                            Rc::new(im::Vector::new())
+                        } else {
+                            supplied(&provider_name, "first_route")
+                        };
+                        Rc::new(v1_compiler_compile::ResolvedPipelineResult {
+                            provider_demands: owed,
+                            ..(*resolved).clone()
+                        })
+                    },
+                )
+                .expect("provider expansion must not be refused by a root's spelling")
+        });
+        let observed = rounds.borrow();
+        assert_eq!(
+            observed
+                .iter()
+                .map(|round| round.len())
+                .collect::<Vec<_>>()
+                .as_slice(),
+            [1, 2].as_slice(),
+            "the run must owe the provider in its first round and compile against it in its second,\
+             through {roots:?}"
+        );
+        let provider = observed
+            .iter()
+            .flatten()
+            .find(|f| super::extract_module_path(&f.content).as_deref() == Some(&provider_name))
+            .cloned()
+            .expect("provider expansion must have acquired the provider's file");
+        assert_eq!(
+            provider.path, expected_provider_path,
+            "one governed corpus reached through these roots must be accounted under the workspace's\
+             own layout path, not under a spelling: {}",
+            provider.path
+        );
+        assert!(!run.0.is_empty(), "the settle must hand back its closure");
+    }
+    #[test]
+    fn a_governed_corpus_reached_through_a_symlink_first_is_one_authority() {
+        let ws = crate::cli_run::process_workspace_root();
+        let alias = GovernedRootAlias::create("first");
+        let roots = vec![
+            alias.link.to_string_lossy().into_owned(),
+            ws.join("dag").to_string_lossy().into_owned(),
+        ];
+        one_provider_admitted_under_one_authority(&roots, "alias_first");
+    }
+
+    #[test]
+    fn a_governed_corpus_reached_through_a_symlink_second_is_one_authority() {
+        let ws = crate::cli_run::process_workspace_root();
+        let alias = GovernedRootAlias::create("second");
+        let roots = vec![
+            ws.join("dag").to_string_lossy().into_owned(),
+            alias.link.to_string_lossy().into_owned(),
+        ];
+        one_provider_admitted_under_one_authority(&roots, "alias_second");
+    }
+
+    #[test]
+    fn a_governed_corpus_spelled_relative_and_absolute_from_a_nested_directory_is_one_authority() {
+        let tag = format!("nested_rel_{}", FIXTURE.fetch_add(1, Ordering::Relaxed));
+        spawn_nested_leg("nested_leg_body_spoken_relative_and_absolute", &tag);
+    }
+
+    #[test]
+    fn nested_leg_body_spoken_relative_and_absolute() {
+        let ws = crate::cli_run::process_workspace_root();
+        run_nested_leg(vec![
+            "dag".to_string(),
+            ws.join("dag").to_string_lossy().into_owned(),
+        ]);
+    }
+
+    #[test]
+    fn a_governed_corpus_spelled_relative_alone_from_a_nested_directory_is_one_authority() {
+        let tag = format!(
+            "nested_rel_alone_{}",
+            FIXTURE.fetch_add(1, Ordering::Relaxed)
+        );
+        spawn_nested_leg("nested_leg_body_spoken_relative_alone", &tag);
+    }
+
+    #[test]
+    fn nested_leg_body_spoken_relative_alone() {
+        run_nested_leg(vec!["dag".to_string()]);
+    }
+
+    #[test]
+    fn a_governed_corpus_reached_through_a_symlink_alone_is_one_authority() {
+        let ws = crate::cli_run::process_workspace_root();
+        let alias = GovernedRootAlias::create("alone");
+        assert!(
+            !alias.link.starts_with(ws.join("dag")),
+            "the alias must not stand inside the corpus it speaks for, or a real spelling of the \
+             corpus is present by accident and the control says nothing about canonicalization"
+        );
+        let roots = vec![alias.link.to_string_lossy().into_owned()];
+        one_provider_admitted_under_one_authority(&roots, "alias_alone");
+    }
+
+    struct CarriedModule {
+        files: Vec<PathBuf>,
+        module: String,
+        located: String,
+        referent: String,
+    }
+
+    impl CarriedModule {
+        fn create(role: &str) -> Self {
+            let ws = crate::cli_run::process_workspace_root();
+            let uniq = format!("gunbc_18368_{role}_{}", std::process::id());
+            let module = format!("test.fixture.{uniq}");
+            let located = format!("dag/test/fixture/{uniq}.dag");
+            let referent = format!("src/v2/test/fixture/{uniq}.dag");
+            let located_abs = ws.join(&located);
+            let referent_abs = ws.join(&referent);
+            fs::create_dir_all(referent_abs.parent().expect("the referent's directory"))
+                .expect("the referent's directory");
+            fs::write(
+                &referent_abs,
+                format!("module {module}\nfn carried() -> Int {{ 5 }}\n"),
+            )
+            .expect("the bytes the link carries");
+            let _ = fs::remove_file(&located_abs);
+            std::os::unix::fs::symlink(&referent_abs, &located_abs)
+                .expect("the layout path is a link into the other tree");
+            Self {
+                files: vec![located_abs, referent_abs],
+                module,
+                located,
+                referent,
+            }
+        }
+    }
+
+    impl Drop for CarriedModule {
+        fn drop(&mut self) {
+            for file in &self.files {
+                let _ = fs::remove_file(file);
+            }
+        }
+    }
+
+    #[test]
+    fn a_module_carried_out_of_a_governed_root_by_a_symlink_is_located_by_the_layout_alone() {
+        let carried = CarriedModule::create("loc");
+        let refused = super::read_governed_layout_module(&["src/v2".to_string()], &carried.module)
+            .expect("a root that does not hold the module is a refusal to hold it, not an error");
+        assert!(
+            refused.is_none(),
+            "the layout read admitted, by the root the link's BYTES landed in, a module whose layout path \
+             lies in the other tree: {:?} -- {} lies under dag, {} is only where the bytes are",
+            refused.map(|s| s.path.clone()),
+            carried.located,
+            carried.referent
+        );
+        let session =
+            DemandAcquisition::for_entry(&["src/v2".to_string()], CustomRootDuplicate::Refuse)
+                .expect("src/v2 alone is a run's worth of roots");
+        let run_answer = session
+            .read(&carried.module)
+            .unwrap_or_else(|cause| panic!("a root that holds nothing is not an error: {cause}"));
+        assert!(
+            run_answer.is_none(),
+            "the run's own acquisition answered for the module from the root its bytes resolve under: \
+             {:?} -- containment asked the referent, which is a second authority besides the layout",
+            run_answer.map(|s| s.path.clone())
+        );
+        let held = super::read_governed_layout_module(&["dag".to_string()], &carried.module)
+            .expect("the layout's own root reads cleanly")
+            .expect("the root the layout names must admit the module it locates, link or no link");
+        assert_eq!(
+            held.path, carried.located,
+            "the module is accounted under the path the layout gave it, not under where its bytes resolve"
+        );
+        let both = super::read_governed_layout_module(
+            &["src/v2".to_string(), "dag".to_string()],
+            &carried.module,
+        )
+        .expect("both roots read cleanly")
+        .expect("the located path is under one of the two roots, so the module is held");
+        assert_eq!(
+            both.path, carried.located,
+            "one name is one location: the pair of roots must not produce a second admission spelled at \
+             the referent"
+        );
+    }
+
+    struct CustomCorpus {
+        dir: PathBuf,
+        corpus: PathBuf,
+        alias: PathBuf,
+        module: String,
+    }
+
+    impl CustomCorpus {
+        fn create(role: &str, file_is_link: bool) -> Self {
+            let dir = fixture_dir();
+            let corpus = dir.join("corpus");
+            let outside = dir.join("outside");
+            fs::create_dir_all(&corpus).expect("the custom corpus");
+            fs::create_dir_all(&outside).expect("the directory no root names");
+            let module = format!("cust_probe_{role}_{}.m", std::process::id());
+            let body = format!("module {module}\nfn which() -> Int {{ 3 }}\n");
+            let referent = outside.join(format!("{module}.dag"));
+            fs::write(&referent, &body).expect("the module's bytes, outside every root");
+            let located = corpus.join(format!("{module}.dag"));
+            if file_is_link {
+                std::os::unix::fs::symlink(&referent, &located)
+                    .expect("the corpus' file is a link out of the corpus");
+            } else {
+                fs::write(&located, &body).expect("the corpus' own file");
+            }
+            let alias = dir.join("alias");
+            std::os::unix::fs::symlink(&corpus, &alias).expect("the alias stands for the corpus");
+            Self {
+                dir,
+                corpus,
+                alias,
+                module,
+            }
+        }
+
+        fn roots(&self, first: RootSpelling) -> Vec<String> {
+            let corpus = self.corpus.to_string_lossy().into_owned();
+            let alias = self.alias.to_string_lossy().into_owned();
+            match first {
+                RootSpelling::CorpusFirst => vec![corpus, alias],
+                RootSpelling::AliasFirst => vec![alias, corpus],
+                RootSpelling::CorpusAlone => vec![corpus],
+                RootSpelling::AliasAlone => vec![alias],
+            }
+        }
+
+        fn admitted_at(&self, roots: &[String]) -> Result<Option<String>, String> {
+            let session = DemandAcquisition::for_entry(roots, CustomRootDuplicate::Refuse)
+                .map_err(|cause| format!("these roots must admit a run: {roots:?}: {cause}"))?;
+            session
+                .read(&self.module)
+                .map(|held| held.map(|src| src.path.clone()))
+                .map_err(|cause| format!("reading {} through {roots:?}: {cause}", self.module))
+        }
+    }
+
+    impl Drop for CustomCorpus {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    #[derive(Debug, Clone, Copy)]
+    enum RootSpelling {
+        CorpusFirst,
+        AliasFirst,
+        CorpusAlone,
+        AliasAlone,
+    }
+
+    #[test]
+    fn one_custom_corpus_reached_through_a_root_spelled_as_a_link_admits_its_module_once() {
+        let corpus = CustomCorpus::create("linkroot", false);
+        let expected = format!("corpus/{}.dag", corpus.module);
+        let expected_alias = format!("alias/{}.dag", corpus.module);
+        for first in [
+            RootSpelling::CorpusAlone,
+            RootSpelling::AliasAlone,
+            RootSpelling::CorpusFirst,
+            RootSpelling::AliasFirst,
+        ] {
+            let roots = corpus.roots(first);
+            let held = corpus
+                .admitted_at(&roots)
+                .unwrap_or_else(|cause| panic!("{first:?} {roots:?}: {cause}"));
+            let path = held.unwrap_or_else(|| {
+                panic!(
+                    "{first:?} {roots:?}: the run's own acquisition suppressed the module it walks, so the \
+                     root consumed the identity of a directory without admitting anything behind it"
+                )
+            });
+            assert!(
+                path.ends_with(&expected) || path.ends_with(&expected_alias),
+                "{first:?}: the module was accounted at {path}, which is neither the corpus' located path \
+                 nor the alias' -- the bytes' directory answered for location"
+            );
+            assert!(
+                !path.contains("outside/"),
+                "{first:?}: the module was accounted under the directory no root names, so the referent \
+                 supplied the admission: {path}"
+            );
+        }
+    }
+
+    fn one_linked_custom_file_in_one_order(first: RootSpelling, expect_suffix: &str) {
+        let corpus = CustomCorpus::create("linkedfile", true);
+        let roots = corpus.roots(first);
+        let held = corpus
+            .admitted_at(&roots)
+            .unwrap_or_else(|cause| panic!("{first:?} {roots:?}: {cause}"));
+        let path = held.unwrap_or_else(|| {
+            panic!(
+                "{first:?} {roots:?}: the run refused to admit a module whose own file lies at a located \
+                 path under the root it was given -- a file's being a link is not a reason to refuse it, \
+                 and the located path is what containment asks"
+            )
+        });
+        assert!(
+            path.ends_with(expect_suffix),
+            "{first:?}: the module was accounted at {path}, not at the located path {expect_suffix} of the \
+             root the run walked first"
+        );
+        assert!(
+            !path.contains("outside/"),
+            "{first:?}: the module was accounted under the directory no root names, so the referent \
+             supplied the admission: {path}"
+        );
+        let session = DemandAcquisition::for_entry(&roots, CustomRootDuplicate::Refuse)
+            .unwrap_or_else(|cause| panic!("the same roots admit a run twice: {cause}"));
+        let again = session
+            .read(&corpus.module)
+            .unwrap_or_else(|cause| panic!("the module reads cleanly the second time too: {cause}"))
+            .unwrap_or_else(|| panic!("the module is held on the second ask as well as the first"));
+        assert_eq!(
+            again.content.lines().next().expect("a module line").trim(),
+            format!("module {}", corpus.module),
+            "the acquired bytes are the module's own, unchanged by the link it was read through"
+        );
+    }
+
+    #[test]
+    fn a_custom_file_that_is_a_symlink_outside_its_corpus_is_admitted_with_the_corpus_root_first() {
+        let module = format!("cust_probe_linkedfile_{}.m", std::process::id());
+        one_linked_custom_file_in_one_order(
+            RootSpelling::CorpusFirst,
+            &format!("corpus/{module}.dag"),
+        );
+    }
+
+    #[test]
+    fn a_custom_file_that_is_a_symlink_outside_its_corpus_is_admitted_with_the_alias_root_first() {
+        let module = format!("cust_probe_linkedfile_{}.m", std::process::id());
+        one_linked_custom_file_in_one_order(
+            RootSpelling::AliasFirst,
+            &format!("alias/{module}.dag"),
+        );
+    }
+
+    #[test]
+    fn the_stored_program_scope_keys_each_root_by_its_directory_and_the_name_it_was_given() {
+        use crate::cli_run::resolved_program_store::program_scope;
+        let ws = crate::cli_run::process_workspace_root();
+        let dir = ws.join("target").join(format!(
+            "gunbc-demand-acquire-scope-{}-{}",
+            std::process::id(),
+            FIXTURE.fetch_add(1, Ordering::Relaxed)
+        ));
+        let first = dir.join("first");
+        let second = dir.join("second");
+        let alias = dir.join("alias");
+        let store = dir.join("store");
+        fs::create_dir_all(&first).expect("the first corpus");
+        fs::create_dir_all(&second).expect("the second corpus");
+        fs::create_dir_all(&store).expect("the store directory");
+        struct ScopeFixtures {
+            dir: PathBuf,
+        }
+        impl Drop for ScopeFixtures {
+            fn drop(&mut self) {
+                let _ = fs::remove_dir_all(&self.dir);
+            }
+        }
+        let _fixtures = ScopeFixtures { dir: dir.clone() };
+        let scope_under = |roots: &[String]| {
+            program_scope(
+                "v1-compiler",
+                &store,
+                &ws,
+                roots,
+                "entry-admission",
+                "test.fixture.scope_entry.dag",
+                &[],
+            )
+            .unwrap_or_else(|cause| panic!("a store outside every root must be admitted: {cause}"))
+        };
+        std::os::unix::fs::symlink(&first, &alias).expect("the alias points at the first corpus");
+        let alias_root = alias.to_string_lossy().into_owned();
+        let first_as_alias = scope_under(&[alias_root.clone()]);
+        let first_by_name = scope_under(&[first.to_string_lossy().into_owned()]);
+        assert_ne!(
+            first_as_alias.scope, first_by_name.scope,
+            "the result depends on the spelling the walk followed, so one directory spoken two ways is \
+             two keys; each still keys its own answer, and a run that repeats its own argv repeats its \
+             key"
+        );
+        assert_eq!(
+            first_as_alias.scope,
+            scope_under(&[alias_root.clone()]).scope,
+            "the same argv must key the same scope, or a reuse could never be reached at all"
+        );
+        fs::remove_file(&alias).expect("remove the alias before retargeting it");
+        std::os::unix::fs::symlink(&second, &alias).expect("the alias points at the second corpus");
+        let second_by_alias = scope_under(&[alias_root.clone()]);
+        let second_by_name = scope_under(&[second.to_string_lossy().into_owned()]);
+        assert_ne!(
+            second_by_alias.scope, second_by_name.scope,
+            "an alias standing for the second corpus and the second corpus named directly are two names, \
+             so two keys, even though they key one directory"
+        );
+        assert_eq!(
+            second_by_alias.scope,
+            scope_under(&[alias_root.clone()]).scope,
+            "the retargeted alias repeated is the same argv and must key the same scope"
+        );
+        assert_ne!(
+            first_as_alias.scope, second_by_alias.scope,
+            "an alias retargeted from one corpus to another is a different admission, and reusing the \
+             first corpus's stored program hands back providers the second never admitted"
+        );
+        let planted = second.join("store");
+        fs::create_dir_all(&planted).expect("the planted store");
+        let refusal = program_scope(
+            "v1-compiler",
+            &planted,
+            &ws,
+            &[alias_root],
+            "entry-admission",
+            "test.fixture.scope_entry.dag",
+            &[],
+        )
+        .err()
+        .expect("a store inside the corpus a root's alias stands for is inside that root");
+        assert!(
+            refusal.contains("lies inside the source root"),
+            "the refusal is the store-inside-a-root one, got: {refusal}"
+        );
+    }
+
+    struct RosterCorpus {
+        dir: PathBuf,
+    }
+
+    impl RosterCorpus {
+        fn create(_stem: &str) -> Self {
+            let dir = fixture_dir();
+            let row_rel = crate::cli_run::derived_row_roster::GUNBC_RUNG_DROP.row_dir_rel;
+            let row_dir = dir.join(super::LAYOUT_DEFAULT_TREE_DIRECTORY).join(row_rel);
+            fs::create_dir_all(&row_dir).expect("a row directory under the custom root");
+            let ledger = repo_root().join("dag").join(row_rel);
+            let mut entries: Vec<PathBuf> = fs::read_dir(&ledger)
+                .expect("the ledger's row directory")
+                .filter_map(|e| e.ok())
+                .map(|e| e.path())
+                .filter(|p| p.extension().and_then(|e| e.to_str()) == Some("dag"))
+                .collect();
+            entries.sort();
+            let mut copied = 0;
+            for entry in entries {
+                if copied == 2 {
+                    break;
+                }
+                let dest = row_dir.join(entry.file_name().expect("a row file name"));
+                fs::copy(&entry, &dest)
+                    .expect("a row file copied into the custom root's row directory");
+                copied += 1;
+            }
+            assert_eq!(
+                copied, 2,
+                "two real rows of the ledger were copied into the fixture"
+            );
+            Self { dir }
+        }
+
+        fn root(&self) -> String {
+            self.dir.to_string_lossy().into_owned()
+        }
+    }
+
+    impl Drop for RosterCorpus {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    #[test]
+    fn a_derived_roster_row_directory_behind_a_link_is_not_located_through_its_parent() {
+        let row_rel = crate::cli_run::derived_row_roster::GUNBC_RUNG_DROP.row_dir_rel;
+        let name = crate::cli_run::derived_row_roster::GUNBC_RUNG_DROP.roster_module;
+        let ws = fixture_dir();
+        let escaped = fixture_dir();
+        let ledger = repo_root().join("dag").join(row_rel);
+        let mut entries: Vec<PathBuf> = fs::read_dir(&ledger)
+            .expect("the ledger's row directory")
+            .filter_map(|e| e.ok())
+            .map(|e| e.path())
+            .filter(|p| p.extension().and_then(|e| e.to_str()) == Some("dag"))
+            .collect();
+        entries.sort();
+        for entry in entries.iter().take(2) {
+            fs::copy(
+                entry,
+                escaped.join(entry.file_name().expect("a row file name")),
+            )
+            .expect("a row file copied into the escaped directory");
+        }
+        let row_dir = ws.join("dag").join(row_rel);
+        fs::create_dir_all(row_dir.parent().expect("the tree above the row directory"))
+            .expect("the tree above the row directory");
+        std::os::unix::fs::symlink(&escaped, &row_dir)
+            .expect("the row directory itself is a link out of the tree");
+        let inside = ws.join("dag").to_string_lossy().into_owned();
+        let refused = super::read_derived_roster_module_under(&ws, name, |candidate| {
+            super::under_source_roots(&[inside.clone()], candidate)
+        })
+        .expect("asking for a roster whose row directory is a link is not an error");
+        assert!(
+            refused.is_none(),
+            "the row directory the roster's bytes sit in resolves outside the only selected root, \
+             so the layout must refuse the roster"
+        );
+        let escaped_root = escaped.to_string_lossy().into_owned();
+        let admitted = super::read_derived_roster_module_under(&ws, name, |candidate| {
+            super::under_source_roots(&[inside.clone(), escaped_root.clone()], candidate)
+        })
+        .expect("a run whose roots name the escaped directory is admitted")
+        .expect("a root naming the directory the roster's bytes sit in acquires the roster");
+        assert!(
+            admitted.path.ends_with("roster.dag"),
+            "the roster is accounted at its reserved identity, got {}",
+            admitted.path
+        );
+        let _ = fs::remove_dir_all(&ws);
+        let _ = fs::remove_dir_all(&escaped);
+    }
+
+    #[test]
+    fn repeating_a_custom_root_does_not_duplicate_its_derived_roster() {
+        let corpus = RosterCorpus::create("rosterdup");
+        let cust = corpus.root();
+        let census = super::custom_root_module_census_under(
+            &[cust.clone(), cust],
+            CustomRootDuplicate::Refuse,
+        )
+        .expect(
+            "one custom root given twice is one census: the roster it contributes is one module, \
+                     and repeating the root is not a second declaration of it",
+        );
+        assert!(
+            census.contains_key(crate::cli_run::derived_row_roster::GUNBC_RUNG_DROP.roster_module),
+            "the census carries the derived roster the custom root's row directory contributes"
+        );
+    }
+
+    #[test]
+    fn a_custom_corpus_and_its_alias_admit_their_roster_in_either_root_order() {
+        let corpus = RosterCorpus::create("rosteralias");
+        let alias = FixtureLink {
+            link: fixture_sibling_link(&corpus.dir, "alias"),
+        };
+        let cust = corpus.root();
+        let alias_root = alias.link.to_string_lossy().into_owned();
+        for roots in [
+            vec![cust.clone(), alias_root.clone()],
+            vec![alias_root.clone(), cust.clone()],
+        ] {
+            let census =
+                super::custom_root_module_census_under(&roots, CustomRootDuplicate::Refuse)
+                    .unwrap_or_else(|cause| {
+                        panic!(
+                    "{roots:?}: one directory standing under two names contributes one roster, \
+                             not a duplicate: {cause}"
+                )
+                    });
+            assert!(
+                census.contains_key(
+                    crate::cli_run::derived_row_roster::GUNBC_RUNG_DROP.roster_module
+                ),
+                "{roots:?}: the roster contributed through either spelling is the same module"
+            );
+        }
+    }
 
     struct GovernedPackage {
         dir: PathBuf,
@@ -1723,14 +2670,71 @@ mod tests {
         fixture_dir_under(&repo_root())
     }
 
+    fn exclusive_dir_under(root: &Path, label: &str) -> PathBuf {
+        let parent = root.join("target");
+        fs::create_dir_all(&parent).expect("fixture parent");
+        for _ in 0..64 {
+            let dir = parent.join(format!(
+                "gunbc-demand-acquire-{}-{}-{}",
+                label,
+                std::process::id(),
+                FIXTURE.fetch_add(1, Ordering::Relaxed)
+            ));
+            match fs::create_dir(&dir) {
+                Ok(()) => return dir,
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => panic!("fixture directory: {e}"),
+            }
+        }
+        panic!("no exclusive fixture directory in 64 attempts");
+    }
+
     fn fixture_dir_under(root: &Path) -> PathBuf {
-        let dir = root.join("target").join(format!(
-            "gunbc-demand-acquire-{}-{}",
-            std::process::id(),
-            FIXTURE.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir_all(&dir).expect("fixture dir");
-        dir
+        let parent = root.join("target");
+        fs::create_dir_all(&parent).expect("fixture parent");
+        for _ in 0..64 {
+            let dir = parent.join(format!(
+                "gunbc-demand-acquire-{}-{}",
+                std::process::id(),
+                FIXTURE.fetch_add(1, Ordering::Relaxed)
+            ));
+            match fs::create_dir(&dir) {
+                Ok(()) => return dir,
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => panic!("fixture dir {}: {e}", dir.display()),
+            }
+        }
+        panic!("no unclaimed fixture directory under {}", parent.display());
+    }
+
+    fn fixture_sibling_link(target: &Path, tag: &str) -> PathBuf {
+        let parent = target.parent().expect("a fixture parent");
+        let base = target
+            .file_name()
+            .expect("a fixture name")
+            .to_string_lossy();
+        for _ in 0..64 {
+            let link = parent.join(format!(
+                "{base}-{tag}-{}",
+                FIXTURE.fetch_add(1, Ordering::Relaxed)
+            ));
+            match std::os::unix::fs::symlink(target, &link) {
+                Ok(()) => return link,
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => panic!("fixture alias {}: {e}", link.display()),
+            }
+        }
+        panic!("no unclaimed fixture alias beside {}", parent.display());
+    }
+
+    struct FixtureLink {
+        link: PathBuf,
+    }
+
+    impl Drop for FixtureLink {
+        fn drop(&mut self) {
+            let _ = fs::remove_file(&self.link);
+        }
     }
 
     #[test]
@@ -3022,6 +4026,905 @@ mod tests {
             census_rows(&mut run_graph.diagnostics.iter()),
             0,
             "the run settle must not take the census its resolve never reads"
+        );
+    }
+
+    #[test]
+    fn a_refused_containment_is_a_recorded_fact_and_its_reverse_transition_is_visible() {
+        let ws = fixture_dir();
+        let outside = fixture_dir();
+        fs::write(outside.join("x.dag"), "module tc.x\n").expect("a module outside the roots");
+        let governed_dir = ws.join("dag").join("pkg");
+        fs::create_dir_all(governed_dir.parent().expect("the tree above the corpus"))
+            .expect("the tree above the corpus");
+        std::os::unix::fs::symlink(&outside, &governed_dir)
+            .expect("the governed directory is a link out of dag");
+        let inside = ws.join("dag").to_string_lossy().into_owned();
+        let candidate = ws.join("dag").join("pkg").join("x.dag");
+
+        let (refused, reads) =
+            super::with_read_facts(|| super::under_source_roots(&[inside.clone()], &candidate));
+        assert!(
+            !refused,
+            "the directory the module sits in links out of dag, so the only selected root does not hold it"
+        );
+        let asked = ws
+            .join("dag")
+            .join("pkg")
+            .join("x.dag")
+            .strip_prefix(repo_root())
+            .expect("the candidate is inside the workspace")
+            .to_string_lossy()
+            .into_owned();
+        let referent = outside
+            .join("x.dag")
+            .strip_prefix(repo_root())
+            .expect("the referent is inside the workspace")
+            .to_string_lossy()
+            .into_owned();
+        let contained: Vec<&String> = reads
+            .facts
+            .iter()
+            .filter(|(kind, _)| kind == "contain")
+            .map(|(_, path)| path)
+            .collect();
+        assert!(
+            contained.contains(&&asked),
+            "the refusal records the containment decision at the spelling it was asked about; the \
+             frame holds {:?}",
+            reads.facts
+        );
+        assert!(
+            !contained.contains(&&referent),
+            "containment is one decision about the located spelling: the referent was never judged \
+             against a root, so it carries no containment line of its own; the frame holds {:?}",
+            reads.facts
+        );
+        assert!(
+            reads
+                .facts
+                .iter()
+                .any(|(kind, path)| path == &referent && kind != "contain"),
+            "the referent is still accounted for, by the link and content facts beside the spelling \
+             that was judged; the frame holds {:?}",
+            reads.facts
+        );
+        let rel = asked.as_str();
+        let before = reads
+            .observed("contain", rel)
+            .expect("a refusal carries the observation it was answered from")
+            .to_string();
+
+        let _ = fs::remove_file(&governed_dir);
+        let _ = fs::remove_dir_all(&governed_dir);
+        fs::create_dir_all(&governed_dir).expect("the directory is retargeted inside dag");
+        fs::write(governed_dir.join("x.dag"), "module tc.x\n").expect("a module inside dag");
+        let (admitted, fresh) =
+            super::with_read_facts(|| super::under_source_roots(&[inside.clone()], &candidate));
+        assert!(
+            admitted,
+            "the same path under the same root, with the directory now standing inside dag, is admitted"
+        );
+        let after = fresh
+            .observed("contain", rel)
+            .expect("the admitted answer carries its observation")
+            .to_string();
+        assert_ne!(
+            before, after,
+            "retargeting the directory changes the observation the refusal was recorded against, so a \
+             stored program that served the other answer is a miss rather than a replay; both were \
+             {before}"
+        );
+        let _ = fs::remove_dir_all(&ws);
+        let _ = fs::remove_dir_all(&outside);
+    }
+    #[test]
+    fn the_custom_census_retains_the_spelling_the_containment_route_admits_in_either_root_order() {
+        let base = fixture_dir();
+        let a = base.join("A");
+        let b = base.join("B");
+        let outside = base.join("outside");
+        fs::create_dir_all(&a).expect("root A");
+        fs::create_dir_all(&b).expect("root B");
+        fs::create_dir_all(&outside).expect("the corpus neither root holds");
+        fs::write(outside.join("p.dag"), "module tc.p\n").expect("the module the alias spells");
+        std::os::unix::fs::symlink("../outside/p.dag", b.join("p.dag"))
+            .expect("B/p.dag is a second spelling of the one file outside holds");
+        std::os::unix::fs::symlink("../outside", a.join("sub"))
+            .expect("A/sub links to the corpus, so A spells one file two ways");
+        let ra = base
+            .strip_prefix(repo_root())
+            .expect("the fixture is inside the workspace")
+            .join("A")
+            .to_string_lossy()
+            .into_owned();
+        let rb = base
+            .strip_prefix(repo_root())
+            .expect("the fixture is inside the workspace")
+            .join("B")
+            .to_string_lossy()
+            .into_owned();
+
+        for roots in [&[ra.clone(), rb.clone()], &[rb.clone(), ra.clone()]] {
+            let census =
+                super::custom_root_module_census_under(roots, super::CustomRootDuplicate::Refuse)
+                    .expect(
+                    "one module spelled twice, two spellings of one file, is one census in either \
+                     root order",
+                );
+            assert_eq!(
+                census.len(),
+                1,
+                "two spellings of one file are one census entry, whichever root is walked first; \
+                 walking {roots:?} gave {census:?}"
+            );
+            let (key, held) = census
+                .iter()
+                .next()
+                .unwrap_or_else(|| panic!("no census entry at all for {roots:?}"));
+            assert_eq!(
+                key.as_str(),
+                "tc.p",
+                "the census keys the module by its NAME, the bare name a reader asks with; not by a \
+                 slice of the header text"
+            );
+            assert!(
+                held.path.ends_with("B/p.dag"),
+                "the retained spelling must be the one the containment route admits, whichever root \
+                 is walked first; walking {roots:?} retained {}",
+                held.path
+            );
+        }
+        let _ = fs::remove_dir_all(&base);
+    }
+    #[test]
+    fn two_distinct_custom_files_declaring_one_module_are_refused_in_either_root_order() {
+        let base = fixture_dir();
+        let a = base.join("A");
+        let b = base.join("B");
+        fs::create_dir_all(&a).expect("root A");
+        fs::create_dir_all(&b).expect("root B");
+        fs::write(a.join("p.dag"), "module tc.p\n").expect("the module under A");
+        fs::write(b.join("p.dag"), "module tc.p\n").expect("a different file declaring it too");
+        let ra = base
+            .strip_prefix(repo_root())
+            .expect("the fixture is inside the workspace")
+            .join("A")
+            .to_string_lossy()
+            .into_owned();
+        let rb = base
+            .strip_prefix(repo_root())
+            .expect("the fixture is inside the workspace")
+            .join("B")
+            .to_string_lossy()
+            .into_owned();
+
+        for roots in [&[ra.clone(), rb.clone()], &[rb.clone(), ra.clone()]] {
+            let error = super::custom_root_module_census_under(
+                roots,
+                super::CustomRootDuplicate::Refuse,
+            )
+            .expect_err(
+                "two distinct files declaring one module is a duplicate, whichever root is walked \
+                     first",
+            );
+            assert!(
+                error.contains("declared in both"),
+                "the refusal says which module is declared by which two files, got {error}"
+            );
+        }
+        let _ = fs::remove_dir_all(&base);
+    }
+    #[test]
+    fn a_custom_root_file_whose_header_is_not_a_name_is_never_censused_under_a_key_no_reader_can_ask_for(
+    ) {
+        let base = fixture_dir();
+        let root = base.join("custom");
+        fs::create_dir_all(crate::cli_run::claim_root_of(&root.to_string_lossy()))
+            .expect("a claim root under the custom root");
+        fs::write(
+            crate::cli_run::claim_root_of(&root.to_string_lossy()).join("malformed.dag"),
+            "module tc.p;\n",
+        )
+        .expect("a file whose module header carries a terminator the language does not have");
+        let rel_root = base
+            .strip_prefix(repo_root())
+            .expect("the fixture is inside the workspace")
+            .join("custom")
+            .to_string_lossy()
+            .into_owned();
+        let roots = [rel_root.clone()];
+
+        let census = super::custom_root_module_census_under(
+            &roots,
+            super::CustomRootDuplicate::Refuse,
+        )
+        .expect(
+            "a custom root whose only file declares no proper header is an empty census, not a \
+                     census holding a key nobody can ask for",
+        );
+        assert!(
+            census.is_empty(),
+            "a header that is not a name declares no module, so the root contributes nothing; the \
+             census holds {census:?}"
+        );
+        assert!(
+            census
+                .keys()
+                .all(|k| crate::cli_run::source_layout_lookup::module_name_is_wellformed(k)),
+            "every key the census mints is a module name a reader could ask with; the census holds \
+             {census:?}"
+        );
+        assert!(
+            !census.contains_key("tc.p"),
+            "the malformed file is not admitted under the name it only almost spells: {census:?}"
+        );
+        assert!(
+            !census.contains_key("tc.p;"),
+            "nor under the header's raw text, which no reader can spell: {census:?}"
+        );
+
+        let error = super::custom_root_census_walk(
+            &roots,
+            super::CustomRootDuplicate::Refuse,
+            super::CustomRootPopulation::ClaimSources,
+        )
+        .expect_err("under a claim root the same file is refused, not silently skipped");
+        assert!(
+            error.contains("malformed.dag"),
+            "the refusal names the file it refuses, got {error}"
+        );
+        assert!(
+            error.contains("declares no module"),
+            "the answer is the missing-header cause, the same one a headerless file gets, because a \
+             header that is not a name declares no module; got {error}"
+        );
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn the_receipt_a_run_writes_holds_only_the_kinds_its_consumer_reads() {
+        let base = fixture_dir();
+        fs::create_dir_all(base.join("pkg")).expect("a corpus directory");
+        fs::write(base.join("pkg").join("x.dag"), "module tc.x\n").expect("a module file");
+        let out = base.join("receipt").to_string_lossy().into_owned();
+        let file_rel = base
+            .strip_prefix(repo_root())
+            .expect("the fixture is inside the workspace")
+            .join("pkg")
+            .join("x.dag")
+            .to_string_lossy()
+            .into_owned();
+        let dir_rel = base
+            .strip_prefix(repo_root())
+            .expect("the fixture is inside the workspace")
+            .join("pkg")
+            .to_string_lossy()
+            .into_owned();
+        for kind in ["file", "probe", "dir"] {
+            super::read_set_record_to(Some(out.clone()), kind, &file_rel, None, None);
+        }
+        super::read_set_record_to(Some(out.clone()), "dir", &dir_rel, None, None);
+        let ((), frame) = super::with_read_facts(|| {
+            super::read_set_record_to(Some(out.clone()), "contain", &file_rel, None, None)
+        });
+
+        let text = fs::read_to_string(&out).expect("the receipt the run wrote");
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(
+            lines.len(),
+            4,
+            "the receipt holds one line per recorded fact the consumer can read, got {text:?}"
+        );
+        for line in &lines {
+            let (kind, path) = line
+                .split_once(' ')
+                .unwrap_or_else(|| panic!("the receipt line `{line}` is not a kind and a path"));
+            assert!(
+                matches!(kind, "file" | "probe" | "dir"),
+                "the receipt line `{line}` names a kind std.read_set::read_set_member_of_line cannot \
+                 read, which forces every consumer to re-verify the whole tree"
+            );
+            assert!(
+                !path.is_empty() && !path.starts_with('/') && !path.contains(' '),
+                "the receipt line `{line}` does not carry a workspace-relative path the consumer can \
+                 resolve"
+            );
+        }
+        assert!(
+            frame
+                .facts
+                .contains(&("contain".to_string(), file_rel.clone())),
+            "the containment answer still travels to the resolved-program store, which keys a program \
+             by it; the frame holds {:?}",
+            frame.facts
+        );
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn a_module_carried_out_of_a_custom_root_by_a_directory_link_is_neither_keyed_nor_selected() {
+        let corpus = fixture_dir();
+        let escaped = fixture_dir();
+        let module = format!("test.pfdirlink_{}.entry", std::process::id());
+        fs::write(
+            escaped.join(format!("{module}.dag")),
+            format!("module {module}\n\nfn which() -> Int {{ 1 }}\n"),
+        )
+        .expect("a source outside the custom root");
+        fs::create_dir_all(corpus.join("test")).expect("the tree above the link");
+        std::os::unix::fs::symlink(&escaped, corpus.join("test").join("claim"))
+            .expect("the subdirectory is a link out of the root");
+        let custom = corpus.to_string_lossy().into_owned();
+
+        let keyed =
+            crate::cli_run::keyed_module_lookup::keyed_module_sources(&[custom.clone()], &module);
+        assert!(
+            keyed.is_empty(),
+            "the keyed reader answers a module only from a root that holds it; these bytes were \
+             reached through a directory link leading out, got {:?}",
+            keyed.iter().map(|s| s.path.clone()).collect::<Vec<_>>()
+        );
+        let census =
+            super::custom_root_module_census_under(&[custom.clone()], CustomRootDuplicate::Refuse)
+                .expect("the census over a root with a linked subdirectory");
+        assert!(
+            census.get(&module).is_none(),
+            "the census holds only what the admission admitted, and no root holds this module; it \
+             answers {}",
+            census
+                .get(&module)
+                .map(|source| source.path.clone())
+                .unwrap_or_default()
+        );
+        let acquisition =
+            DemandAcquisition::for_entry(&[custom.clone()], CustomRootDuplicate::Refuse)
+                .expect("an entry acquisition over the custom root");
+        let read = acquisition
+            .read(&module)
+            .expect("asking a root that does not hold the module is not an error");
+        assert!(
+            read.is_none(),
+            "a keyed read must refuse what the walk reached through a link out of the root"
+        );
+        let selected = acquisition
+            .select(&[], &|candidate: &str| candidate == module)
+            .expect("discovery over the same root");
+        assert!(
+            selected.iter().all(|(name, _)| name != &module),
+            "discovery must refuse what the keyed read refused, got {:?}",
+            selected
+                .iter()
+                .map(|(name, source)| (name.clone(), source.path.clone()))
+                .collect::<Vec<_>>()
+        );
+        let _ = fs::remove_dir_all(&corpus);
+        let _ = fs::remove_dir_all(&escaped);
+    }
+
+    #[test]
+    fn the_census_admits_a_candidate_against_the_root_being_walked_before_either_duplicate_policy_runs(
+    ) {
+        let pid = std::process::id();
+        let mut mismatches: Vec<String> = Vec::new();
+        let rows = census_walk_admission_rows();
+        for (index, (policy, order, expectation)) in rows.into_iter().enumerate() {
+            let module = format!("test.pfw_{pid}_{index}");
+            let a = fixture_dir();
+            let b = fixture_dir();
+            let outside = fixture_dir();
+            std::os::unix::fs::symlink(&outside, a.join("sub"))
+                .expect("A/sub links out to the real directory");
+            fs::write(
+                outside.join(format!("{module}.dag")),
+                format!("module {module}\n\nfn far() -> Int {{ 1 }}\n"),
+            )
+            .expect("the file behind the link");
+            fs::write(
+                b.join("p.dag"),
+                format!("module {module}\n\nfn near() -> Int {{ 2 }}\n"),
+            )
+            .expect("a distinct file in the second root for the same module");
+            let dir_of = |label: &str| -> &PathBuf {
+                match label {
+                    "A" => &a,
+                    "B" => &b,
+                    "outside" => &outside,
+                    other => panic!("unknown root label {other}"),
+                }
+            };
+            let roots: Vec<String> = order
+                .iter()
+                .map(|label| dir_of(label).to_string_lossy().into_owned())
+                .collect();
+            let tail = |label: &str, name: &str| -> String {
+                let file = if name == "MODULE" {
+                    format!("{module}.dag")
+                } else {
+                    name.to_string()
+                };
+                format!(
+                    "{}/{}",
+                    dir_of(label)
+                        .file_name()
+                        .expect("a fixture directory name")
+                        .to_string_lossy(),
+                    file
+                )
+            };
+            let actual = match super::custom_root_module_census_under(&roots, policy) {
+                Ok(census) => match census.get(&module) {
+                    Some(source) => format!("admitted {}", source.path),
+                    None => "absent".to_string(),
+                },
+                Err(refusal) => format!("refused {refusal}"),
+            };
+            let (held, expected) = match &expectation {
+                CensusAdmission::AdmittedUnder(label, name) => {
+                    let want = tail(label, name);
+                    (
+                        actual.starts_with("admitted ") && actual.ends_with(&want),
+                        format!("admitted the spelling ending {want}"),
+                    )
+                }
+                CensusAdmission::RefusalNaming(first, first_name, second, second_name) => {
+                    let one = tail(first, first_name);
+                    let two = tail(second, second_name);
+                    (
+                        actual.starts_with("refused ")
+                            && actual.contains(&one)
+                            && actual.contains(&two),
+                        format!("refused naming {one} and {two}"),
+                    )
+                }
+            };
+            if !held {
+                mismatches.push(format!(
+                    "row {index} ({policy:?} roots {order:?}): expected {expected}, got {actual}"
+                ));
+            }
+            let _ = fs::remove_dir_all(&a);
+            let _ = fs::remove_dir_all(&b);
+            let _ = fs::remove_dir_all(&outside);
+        }
+        assert!(
+            mismatches.is_empty(),
+            "the census must answer every root order as the admission dictates; {} of 12 rows \
+             differ:\n{}",
+            mismatches.len(),
+            mismatches.join("\n")
+        );
+    }
+
+    #[derive(Clone, Copy)]
+    enum CensusAdmission {
+        AdmittedUnder(&'static str, &'static str),
+        RefusalNaming(&'static str, &'static str, &'static str, &'static str),
+    }
+
+    fn census_walk_admission_rows() -> Vec<(
+        CustomRootDuplicate,
+        &'static [&'static str],
+        CensusAdmission,
+    )> {
+        use CensusAdmission::{AdmittedUnder, RefusalNaming};
+        use CustomRootDuplicate::{FirstRootWins, Refuse};
+        let refuse: [(&'static [&'static str], CensusAdmission); 6] = [
+            (&["A", "B"], AdmittedUnder("B", "p.dag")),
+            (&["B", "A"], AdmittedUnder("B", "p.dag")),
+            (
+                &["A", "B", "outside"],
+                RefusalNaming("B", "p.dag", "outside", "MODULE"),
+            ),
+            (
+                &["B", "A", "outside"],
+                RefusalNaming("B", "p.dag", "outside", "MODULE"),
+            ),
+            (
+                &["outside", "A", "B"],
+                RefusalNaming("B", "p.dag", "outside", "MODULE"),
+            ),
+            (
+                &["outside", "B", "A"],
+                RefusalNaming("B", "p.dag", "outside", "MODULE"),
+            ),
+        ];
+        let first_wins: [(&'static [&'static str], CensusAdmission); 6] = [
+            (&["A", "B"], AdmittedUnder("B", "p.dag")),
+            (&["B", "A"], AdmittedUnder("B", "p.dag")),
+            (&["A", "B", "outside"], AdmittedUnder("B", "p.dag")),
+            (&["B", "A", "outside"], AdmittedUnder("B", "p.dag")),
+            (&["outside", "A", "B"], AdmittedUnder("outside", "MODULE")),
+            (&["outside", "B", "A"], AdmittedUnder("outside", "MODULE")),
+        ];
+        let mut rows = Vec::new();
+        for (policy, table) in [(Refuse, &refuse[..]), (FirstRootWins, &first_wins[..])] {
+            for (order, expectation) in table {
+                rows.push((policy, *order, *expectation));
+            }
+        }
+        rows
+    }
+
+    #[test]
+    fn the_entry_route_refuses_only_the_file_whose_directory_escapes_the_root_that_names_it() {
+        let pid = std::process::id();
+        let root_a = fixture_dir();
+        let root_b = fixture_dir();
+        let no_root = fixture_dir();
+        let escaped = fixture_dir();
+        std::os::unix::fs::symlink(&root_b, root_a.join("through"))
+            .expect("A/through links into the second root");
+        std::os::unix::fs::symlink(&escaped, root_a.join("out"))
+            .expect("A/out links out of every root");
+        let write = |dir: &Path, stem: &str| -> String {
+            let module = format!("test.pfentry_{pid}_{stem}");
+            fs::write(
+                dir.join(format!("{stem}.dag")),
+                format!("module {module}\n\nfn hold() -> Int {{ 1 }}\n"),
+            )
+            .expect("an entry the caller can name");
+            dir.join(format!("{stem}.dag"))
+                .to_string_lossy()
+                .into_owned()
+        };
+        let plain = write(&root_a, "plain");
+        let unrooted = write(&no_root, "unrooted");
+        let through_b = write(&root_b, "through_b");
+        let escaping = write(&escaped, "escaping");
+        let spell =
+            |dir: &Path, name: &str| -> String { dir.join(name).to_string_lossy().into_owned() };
+        let through_b_spelled = spell(&root_a.join("through"), "through_b.dag");
+        let escaping_spelled = spell(&root_a.join("out"), "escaping.dag");
+        let dotted = spell(
+            &root_a
+                .join("..")
+                .join(no_root.file_name().expect("a fixture directory name")),
+            "unrooted.dag",
+        );
+        let far = fixture_dir();
+        let far_b = far.join("B");
+        fs::create_dir_all(&far_b).expect("a directory inside the far fixture");
+        std::os::unix::fs::symlink(&far_b, root_a.join("away"))
+            .expect("A/away links into a directory no root holds");
+        let far_x = write(&far, "x");
+        let link_dot = spell(&root_a.join("away").join(".."), "x.dag");
+        let roots = vec![
+            root_a.to_string_lossy().into_owned(),
+            root_b.to_string_lossy().into_owned(),
+        ];
+        let fixtures: [(&Path, &str); 5] = [
+            (&root_a, "A"),
+            (&root_b, "B"),
+            (&no_root, "no_root_dir"),
+            (&escaped, "escaped_dir"),
+            (&far, "far"),
+        ];
+        let spelled_under = |spelled: &str| -> Option<&'static str> {
+            fixtures
+                .iter()
+                .find(|(dir, _)| Path::new(spelled).starts_with(dir))
+                .map(|(_, label)| *label)
+        };
+        let real_directory_under = |spelled: &str| -> Option<&'static str> {
+            let parent = Path::new(spelled)
+                .parent()
+                .expect("every entry is spelled inside a directory");
+            let real = fs::canonicalize(parent).unwrap_or_else(|_| parent.to_path_buf());
+            fixtures
+                .iter()
+                .find(|(dir, _)| real.starts_with(dir))
+                .map(|(_, label)| *label)
+        };
+        for (what, spelled, spelling_claim, directory_claim) in [
+            ("plain", plain.as_str(), Some("A"), Some("A")),
+            (
+                "unrooted",
+                unrooted.as_str(),
+                Some("no_root_dir"),
+                Some("no_root_dir"),
+            ),
+            (
+                "through_b spelled through A",
+                through_b_spelled.as_str(),
+                Some("A"),
+                Some("B"),
+            ),
+            (
+                "escaping spelled through A",
+                escaping_spelled.as_str(),
+                Some("A"),
+                Some("escaped_dir"),
+            ),
+            ("dotted", dotted.as_str(), Some("A"), Some("no_root_dir")),
+            (
+                "through_b named by its own directory",
+                through_b.as_str(),
+                Some("B"),
+                Some("B"),
+            ),
+            (
+                "escaping named by its own directory",
+                escaping.as_str(),
+                Some("escaped_dir"),
+                Some("escaped_dir"),
+            ),
+            (
+                "x spelled through A/away and a .. back out of it",
+                link_dot.as_str(),
+                Some("A"),
+                Some("far"),
+            ),
+        ] {
+            assert_eq!(
+                (spelled_under(spelled), real_directory_under(spelled)),
+                (spelling_claim, directory_claim),
+                "the fixture for {what} is not the file its label claims: {spelled}"
+            );
+        }
+        let settle_entry = |path: &str| -> Result<(), String> {
+            let options = v1_compiler_compile::run_settle_compile_options(Rc::new(
+                crate::v1_compiler_infer::DeclarationScope::EveryDeclaration,
+            ));
+            demand_acquired_entry_resolved(&roots, path, CustomRootDuplicate::Refuse, options)
+                .map(|_| ())
+                .map_err(|refusal| refusal)
+        };
+        let settle_path = |path: &str| -> Result<(), String> {
+            let acquisition = DemandAcquisition::for_entry(&roots, CustomRootDuplicate::Refuse)?;
+            acquisition
+                .resolve_path(path, &[] as &[String])
+                .map(|_| ())
+                .map_err(|refusal| refusal.message().to_string())
+        };
+        let escaped_name = escaped
+            .file_name()
+            .expect("a fixture directory name")
+            .to_string_lossy()
+            .into_owned();
+        assert_eq!(
+            fs::canonicalize(&link_dot).ok().as_deref(),
+            Some(Path::new(far_x.as_str())),
+            "the file opened through A/away/../x.dag is the one under the far fixture, outside every root"
+        );
+        let mut mismatches: Vec<String> = Vec::new();
+        let far_name = far
+            .file_name()
+            .expect("a far fixture directory name")
+            .to_string_lossy()
+            .into_owned();
+        let cases: [(&str, &str, bool, &str, &str); 6] = [
+            (
+                "an entry plainly under a root",
+                plain.as_str(),
+                true,
+                "",
+                "",
+            ),
+            (
+                "an entry inside the workspace under no root",
+                unrooted.as_str(),
+                true,
+                "",
+                "",
+            ),
+            (
+                "an entry spelled under one root whose real directory is another root",
+                through_b_spelled.as_str(),
+                true,
+                "",
+                "",
+            ),
+            (
+                "an entry spelled under a root whose real directory is under no root",
+                escaping_spelled.as_str(),
+                false,
+                "escaping.dag",
+                escaped_name.as_str(),
+            ),
+            (
+                "an entry whose spelling leaves the root it hangs under with a .. , landing in a \
+                 directory under no root",
+                dotted.as_str(),
+                true,
+                "",
+                "",
+            ),
+            (
+                "an entry spelled under a root, through a directory link, that a .. walks back out of \
+                 into a directory no root holds",
+                link_dot.as_str(),
+                false,
+                "x.dag",
+                far_name.as_str(),
+            ),
+        ];
+        for (route, settle) in [
+            (
+                "demand_acquired_entry_resolved",
+                &settle_entry as &dyn Fn(&str) -> Result<(), String>,
+            ),
+            (
+                "DemandAcquisition::resolve_path",
+                &settle_path as &dyn Fn(&str) -> Result<(), String>,
+            ),
+        ] {
+            for (what, path, accepted_by_the_rule, must_name_file, must_name_dir) in cases {
+                match (settle(path), accepted_by_the_rule) {
+                (Ok(()), true) => {}
+                (Err(refusal), true) => mismatches.push(format!(
+                    "[{route}] {what}: the caller named this file, so the entry route must accept it; \
+                     it refused with {refusal}"
+                )),
+                (Ok(()), false) => mismatches.push(format!(
+                    "[{route}] {what}: accepted, though a keyed read of the same module refuses it (its \
+                     directory lies under no root)"
+                )),
+                (Err(refusal), false) => {
+                    if !refusal.contains(must_name_file) {
+                        mismatches.push(format!(
+                            "[{route}] {what}: the refusal must name the file it refused \
+                             ({must_name_file}), got {refusal}"
+                        ));
+                    }
+                    if !refusal.contains(must_name_dir) {
+                        mismatches.push(format!(
+                            "[{route}] {what}: the refusal must say where the file's directory really \
+                             is ({must_name_dir}), got {refusal}"
+                        ));
+                    }
+                }
+                }
+            }
+        }
+        assert!(
+            mismatches.is_empty(),
+            "the entry route accepts the caller's own file and refuses only the escapes; {} of 12 \
+             cases differ (six through each route):\n{}",
+            mismatches.len(),
+            mismatches.join("\n")
+        );
+        for dir in [&root_a, &root_b, &no_root, &escaped, &far] {
+            let _ = fs::remove_dir_all(dir);
+        }
+    }
+
+    #[test]
+    fn the_census_admits_a_module_from_the_root_that_holds_it_before_the_duplicate_policy_runs() {
+        let first = fixture_dir();
+        let second = fixture_dir();
+        let escaped = fixture_dir();
+        let module = format!("test.pfcand_{}.entry", std::process::id());
+        fs::write(
+            escaped.join(format!("{module}.dag")),
+            format!("module {module}\n\nfn far() -> Int {{ 1 }}\n"),
+        )
+        .expect("the first root reaches the source only through a link");
+        fs::create_dir_all(first.join("test")).expect("the tree above the link");
+        std::os::unix::fs::symlink(&escaped, first.join("test").join("claim"))
+            .expect("the link out of the first root");
+        fs::write(
+            second.join("p.dag"),
+            format!("module {module}\n\nfn near() -> Int {{ 2 }}\n"),
+        )
+        .expect("the second root holds a distinct source for the same module");
+        let roots = [
+            first.to_string_lossy().into_owned(),
+            second.to_string_lossy().into_owned(),
+        ];
+        let census =
+            super::custom_root_module_census_under(&roots, CustomRootDuplicate::FirstRootWins)
+                .expect("the census over both custom roots");
+        let keyed =
+            super::read_layout_module(&roots, &census, &module, CustomRootDuplicate::FirstRootWins)
+                .expect("the keyed lookup over both roots is not an error");
+        let source = keyed.expect(
+            "a module the first root only reaches through a link out of it must be admitted from the \
+             root that holds it",
+        );
+        assert!(
+            source.path.ends_with("p.dag"),
+            "the module is accounted at the second root's own file, got {}",
+            source.path
+        );
+    }
+
+    #[test]
+    fn a_retargeted_directory_cannot_be_admitted_under_one_identity_and_recorded_under_another() {
+        let ws = fixture_dir();
+        let pkg = ws.join("dag").join("pkg");
+        fs::create_dir_all(&pkg).expect("the directory the source sits in");
+        fs::write(pkg.join("x.dag"), "module tc.retarget.entry\n")
+            .expect("a source inside the root");
+        let moved = ws.join("moved").join("pkg");
+        fs::create_dir_all(&moved).expect("the directory it moves to");
+        fs::write(moved.join("x.dag"), "module tc.retarget.entry\n")
+            .expect("the source outside the root");
+        let root = ws.join("dag").to_string_lossy().into_owned();
+        let candidate = pkg.join("x.dag");
+        let (admitted, cold) =
+            super::with_read_facts(|| super::under_source_roots(&[root.clone()], &candidate));
+        assert!(
+            admitted,
+            "the directory lies inside the root, so the admission holds it"
+        );
+        let rel = cold
+            .facts
+            .iter()
+            .find(|(kind, path)| kind == "contain" && path.ends_with("pkg/x.dag"))
+            .map(|(_, path)| path.clone())
+            .expect("the containment decision is recorded beside the read");
+        let decided = cold
+            .observed("contain", &rel)
+            .expect("the admission records the observation it decided from")
+            .to_string();
+        let observed = super::super::resolved_program_store::observe_read_set(
+            &repo_root(),
+            &cold,
+            &Default::default(),
+        )
+        .expect("the cold resolve observes what it read");
+
+        fs::remove_dir_all(&pkg).expect("the directory is removed");
+        std::os::unix::fs::symlink(&moved, &pkg)
+            .expect("the directory is retargeted out of the root");
+
+        let replayed = super::super::resolved_program_store::acquired_reads(observed);
+        assert_eq!(
+            replayed.observed("contain", &rel),
+            Some(decided.as_str()),
+            "the warm answer replays the containment observation the decision made, so it cannot be \
+             published against the identity the decision never compared"
+        );
+        assert!(
+            !super::with_read_facts(|| super::under_source_roots(&[root], &candidate)).0,
+            "a fresh acquisition over the retargeted directory refuses it"
+        );
+        let refused = super::super::resolved_program_store::observe_read_set(
+            &repo_root(),
+            &replayed,
+            &Default::default(),
+        );
+        match refused {
+            Err(cause) => assert!(
+                cause.contains(&rel),
+                "the moved directory is refused by name, got {cause}"
+            ),
+            Ok(_) => panic!(
+                "a program keyed by the identity the decision compared is never validated \
+             against the tree the directory moved to"
+            ),
+        }
+    }
+
+    #[test]
+    fn the_recorded_containment_observation_is_the_one_the_admission_compared() {
+        let corpus = fixture_dir();
+        let module = format!("test.pfidentity_{}.entry", std::process::id());
+        fs::write(
+            corpus.join(format!("{module}.dag")),
+            format!("module {module}\n\nfn which() -> Int {{ 1 }}\n"),
+        )
+        .expect("a source inside the root");
+        let custom = corpus.to_string_lossy().into_owned();
+        let candidate = corpus.join(format!("{module}.dag"));
+        let compared = super::located_directory_identity(&candidate)
+            .to_string_lossy()
+            .into_owned();
+        let (admitted, reads) =
+            super::with_read_facts(|| super::under_source_roots(&[custom], &candidate));
+        assert!(admitted, "the source sits inside the only root");
+        let rel = reads
+            .facts
+            .iter()
+            .find(|(kind, path)| kind == "contain" && path.ends_with(&format!("{module}.dag")))
+            .map(|(_, path)| path.clone())
+            .expect("the containment decision is recorded beside the read");
+        assert_eq!(
+            reads.observed("contain", &rel),
+            Some(compared.as_str()),
+            "the observation the recorder writes is the identity the admission compared, not a \
+             second resolve of the same path"
         );
     }
 }

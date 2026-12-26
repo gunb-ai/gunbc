@@ -326,8 +326,12 @@ pub(super) fn program_scope(
     entry_file: &str,
     functions: &[String],
 ) -> Result<ProgramScope, String> {
+    let store_identity =
+        super::demand_acquire::canonical_under_workspace(workspace_root, store_root);
     for root in source_roots {
-        if store_root.starts_with(workspace_root.join(root)) {
+        let identity =
+            super::demand_acquire::canonical_under_workspace(workspace_root, Path::new(root));
+        if store_identity.starts_with(&identity) {
             return Err(format!(
                 "the store root {} lies inside the source root {root}. The store must sit outside \
                  every --source-root: a store inside the closure it keys can never be hit, because \
@@ -340,6 +344,15 @@ pub(super) fn program_scope(
     field(&mut h, KEY_TAG);
     field(&mut h, b"scope");
     field(&mut h, workspace_root.to_string_lossy().as_bytes());
+    h.update((source_roots.len() as u64).to_le_bytes());
+    for root in source_roots {
+        field(
+            &mut h,
+            super::demand_acquire::canonical_under_workspace(workspace_root, Path::new(root))
+                .to_string_lossy()
+                .as_bytes(),
+        );
+    }
     Ok(finish_scope(
         h,
         compiler,
@@ -446,7 +459,15 @@ fn observe(workspace_root: &Path, kind: &str, path: &str) -> Result<String, Stri
             Ok(m) if m.file_type().is_symlink() => {
                 let target = std::fs::read_link(&at)
                     .map_err(|e| format!("reading the link {}: {e}", at.display()))?;
-                Ok(format!("link:{}", hex(target.to_string_lossy().as_bytes())))
+                let place = match std::fs::canonicalize(&at) {
+                    Ok(place) => place.to_string_lossy().into_owned(),
+                    Err(_) => "unresolved".to_string(),
+                };
+                Ok(format!(
+                    "link:{}:{}",
+                    hex(target.to_string_lossy().as_bytes()),
+                    hex(place.as_bytes())
+                ))
             }
             Ok(m) if m.is_file() => {
                 let bytes =
@@ -457,6 +478,7 @@ fn observe(workspace_root: &Path, kind: &str, path: &str) -> Result<String, Stri
             Err(e) if is_absent(&e) => Ok("absent".to_string()),
             Err(e) => Err(format!("inspecting {}: {e}", at.display())),
         },
+        "contain" => Ok(containment_observation(workspace_root, path)),
         "probe" => Ok(path_kind(&at)?),
         "dir" => match std::fs::metadata(&at) {
             Ok(m) if m.is_dir() => {
@@ -480,6 +502,13 @@ fn observe(workspace_root: &Path, kind: &str, path: &str) -> Result<String, Stri
         },
         other => Err(format!("unknown read-set kind `{other}` for {path}")),
     }
+}
+
+pub(super) fn containment_observation(workspace_root: &Path, path: &str) -> String {
+    let at = workspace_root.join(path);
+    super::demand_acquire::located_directory_identity(&at)
+        .to_string_lossy()
+        .into_owned()
 }
 
 /// What a directory fact observes now, for an acquisition to keep beside the fact it records.
@@ -518,7 +547,16 @@ fn path_kind(at: &Path) -> Result<String, String> {
         Ok(m) if m.is_file() => Ok("file".to_string()),
         Ok(m) if m.is_dir() => Ok("dir".to_string()),
         Ok(_) => Ok("other".to_string()),
-        Err(e) if is_absent(&e) => Ok("absent".to_string()),
+        Err(e) if is_absent(&e) => {
+            // A link whose target is gone is not an absent path. An absent path is skipped by the
+            // walk; a dangling link under a walked root is taken and refused when it is read. The
+            // probe says which of the two it found, so the two never share an observation.
+            if std::fs::symlink_metadata(at).is_ok_and(|m| m.file_type().is_symlink()) {
+                Ok("dangling".to_string())
+            } else {
+                Ok("absent".to_string())
+            }
+        }
         Err(e) => Err(format!("inspecting {}: {e}", at.display())),
     }
 }
@@ -530,9 +568,41 @@ pub(super) fn manifest_text(scope: &ProgramScope, facts: &[ObservedFact]) -> Str
         scope.compiler, scope.scope
     );
     for f in facts {
-        out.push_str(&format!("{} {} {}\n", f.kind, f.observation, f.path));
+        out.push_str(&format!(
+            "{} {} {}\n",
+            f.kind,
+            encode_field(&f.observation),
+            encode_field(&f.path)
+        ));
     }
     out
+}
+
+fn encode_field(value: &str) -> String {
+    value.replace('%', "%25").replace(' ', "%20")
+}
+
+fn decode_field(value: &str) -> Option<String> {
+    if !value.contains('%') {
+        return Some(value.to_string());
+    }
+    let mut out = String::with_capacity(value.len());
+    let mut rest = value;
+    while let Some(at) = rest.find('%') {
+        out.push_str(&rest[..at]);
+        let tail = &rest[at..];
+        if let Some(tail) = tail.strip_prefix("%25") {
+            out.push('%');
+            rest = tail;
+        } else if let Some(tail) = tail.strip_prefix("%20") {
+            out.push(' ');
+            rest = tail;
+        } else {
+            return None;
+        }
+    }
+    out.push_str(rest);
+    Some(out)
 }
 
 /// The closure axis: the digest of the facts, in order.
@@ -568,13 +638,18 @@ pub(super) fn parse_manifest(
         let mut parts = line.splitn(3, ' ');
         match (parts.next(), parts.next(), parts.next()) {
             (Some(kind), Some(observation), Some(path))
-                if matches!(kind, "file" | "probe" | "dir") && !path.is_empty() =>
+                if matches!(kind, "file" | "probe" | "dir" | "contain") =>
             {
-                facts.push(ObservedFact {
-                    kind: kind.to_string(),
-                    observation: observation.to_string(),
-                    path: path.to_string(),
-                })
+                match (decode_field(observation), decode_field(path)) {
+                    (Some(observation), Some(path)) if !path.is_empty() => {
+                        facts.push(ObservedFact {
+                            kind: kind.to_string(),
+                            observation,
+                            path,
+                        })
+                    }
+                    _ => return Err(format!("the manifest line `{line}` is not a fact")),
+                }
             }
             _ => return Err(format!("the manifest line `{line}` is not a fact")),
         }
@@ -583,6 +658,36 @@ pub(super) fn parse_manifest(
         return Err("the manifest's facts are not in order".to_string());
     }
     Ok(facts)
+}
+
+/// The read of a path that is not the file its key names -- a link, or a spelling the index folds --
+/// is accounted for by the file it was read through, and only when the key leads BACK to that same
+/// canonical file. `module_index_path_key` is a name, not a place: it folds a backslash in a file's
+/// own name into a directory separator, so the key of one file can be the key of another. Publishing
+/// such a read against that other file's bytes would key a program by bytes this resolve never read,
+/// which is what the store must never serve.
+fn accounted_link_read(
+    workspace_root: &Path,
+    recorded: &super::demand_acquire::AcquiredReads,
+    path: &str,
+) -> Option<String> {
+    let referent = std::fs::canonicalize(workspace_root.join(path)).ok()?;
+    let at = super::module_index_path_key(&referent);
+    if !recorded
+        .facts
+        .iter()
+        .any(|(fact_kind, fact_path)| fact_kind == "file" && fact_path == &at)
+    {
+        return None;
+    }
+    if std::fs::canonicalize(workspace_root.join(&at))
+        .ok()
+        .as_deref()
+        != Some(referent.as_path())
+    {
+        return None;
+    }
+    observe(workspace_root, "file", &at).ok()
 }
 
 /// Observe the recorded facts at commit. `Err` names why this resolve's read set cannot key a program:
@@ -601,6 +706,15 @@ pub(super) fn observe_read_set(
             return Err(format!("the read-set path {path:?} cannot be recorded"));
         }
         let observation = observe(workspace_root, kind, path)?;
+        if observation.contains(['\n', '\r']) {
+            // An observation is one field of one manifest line. A path whose name carries a line
+            // break -- a directory named so, in a containment observation -- cannot round-trip the
+            // manifest its facts are written to, so publication refuses here, where the path's own
+            // guard already refuses.
+            return Err(format!(
+                "the read-set observation for {path:?} cannot be recorded: it carries a line break"
+            ));
+        }
         if kind == "file" {
             if let Some(index) = source_indices.get(path) {
                 let read: String = index
@@ -608,16 +722,22 @@ pub(super) fn observe_read_set(
                     .iter()
                     .filter_map(|c| char::from_u32(*c as u32))
                     .collect();
-                if observation != format!("sha256:{}", hex(read.as_bytes())) {
-                    return Err(format!(
-                        "{path} changed while it was being resolved; this resolve's program is not \
-                         keyed by what is on disk now"
-                    ));
+                let read_observation = format!("sha256:{}", hex(read.as_bytes()));
+                if observation != read_observation {
+                    let accounted: Option<String> =
+                        accounted_link_read(workspace_root, recorded, path);
+                    if accounted.as_deref() != Some(read_observation.as_str()) {
+                        return Err(format!(
+                            "{path} changed while it was being resolved; this resolve's program is \
+                             not keyed by what is on disk now"
+                        ));
+                    }
                 }
             }
         }
         let held = recorded.observed(kind, path);
         if (kind == "dir" && held != Some(observation.as_str()))
+            || (kind == "contain" && held != Some(observation.as_str()))
             || (kind == "file" && held.is_some_and(|held| held != observation))
         {
             return Err(format!(
@@ -644,7 +764,7 @@ pub(super) fn observe_read_set(
 pub(super) fn acquired_reads(facts: Vec<ObservedFact>) -> super::demand_acquire::AcquiredReads {
     let mut held = super::demand_acquire::AcquiredReads::default();
     for fact in facts {
-        if fact.kind == "dir" || fact.kind == "file" {
+        if matches!(fact.kind.as_str(), "dir" | "file" | "contain") {
             held.observed
                 .insert((fact.kind.clone(), fact.path.clone()), fact.observation);
         }
@@ -1790,6 +1910,86 @@ mod key_algebra_tests {
             !manifest_path(&root, &sc, "old").exists(),
             "the orphan manifest is removed"
         );
+    }
+
+    #[test]
+    fn a_containment_observation_holding_a_space_round_trips_through_the_manifest() {
+        let ws = Scratch::new("containment-holding-a-space");
+        let spaced = "with space";
+        let rel = format!("{spaced}/pkg/x.dag");
+        std::fs::create_dir_all(ws.0.join(spaced).join("pkg"))
+            .expect("a corpus directory to enumerate");
+        std::fs::write(ws.0.join(spaced).join("pkg").join("x.dag"), "module tc.x\n")
+            .expect("a module file");
+        let scope = scope(&ws.0, "gunbc", &["run_entry"]);
+        let recorded = vec![ObservedFact {
+            kind: "contain".to_string(),
+            observation: containment_observation(&ws.0, &rel),
+            path: rel.clone(),
+        }];
+        assert!(
+            recorded[0].observation.contains(' '),
+            "the fixture is only worth having if the observation is a directory path holding a space, \
+                 got {:?}",
+            recorded[0].observation
+        );
+        let parsed = parse_manifest(&manifest_text(&scope, &recorded), &scope)
+            .expect("a manifest the store writes is one the store can read back");
+        assert_eq!(
+            parsed, recorded,
+            "the fact that comes back is the fact that went in"
+        );
+        assert!(
+            manifest_holds(&ws.0, &parsed).expect("the observation can be made"),
+            "the warm load re-observes the same directory the cold acquisition recorded"
+        );
+    }
+
+    #[test]
+    fn warm_replay_preserves_containment_observations() {
+        let ws = Scratch::new("containment-survives-the-replay");
+        ws.write("dag/probe/serve.dag", "module probe.serve\n");
+        let containment = containment_observation(&ws.0, "dag/probe");
+        let recorded = super::super::demand_acquire::AcquiredReads {
+            facts: read_set(&[
+                ("file", "dag/probe/serve.dag"),
+                ("dir", "dag/probe"),
+                ("contain", "dag/probe"),
+            ]),
+            observed: [
+                (
+                    ("file".to_string(), "dag/probe/serve.dag".to_string()),
+                    file_observation(&ws.0, "dag/probe/serve.dag", None),
+                ),
+                (
+                    ("dir".to_string(), "dag/probe".to_string()),
+                    observe_directory(&ws.0, "dag/probe"),
+                ),
+                (
+                    ("contain".to_string(), "dag/probe".to_string()),
+                    containment.clone(),
+                ),
+            ]
+            .into_iter()
+            .collect(),
+        };
+        let observed = observe_read_set(&ws.0, &recorded, &HashMap::new())
+            .expect("the cold resolve observes every fact it read");
+        let replayed = acquired_reads(observed);
+        assert!(
+            replayed
+                .facts
+                .contains(&("contain".to_string(), "dag/probe".to_string())),
+            "the replay carries the containment fact the cold answer recorded; it holds {:?}",
+            replayed.facts
+        );
+        assert_eq!(
+            replayed.observed("contain", "dag/probe"),
+            Some(containment.as_str()),
+            "the replay carries the containment observation the cold answer decided from"
+        );
+        observe_read_set(&ws.0, &replayed, &HashMap::new())
+            .expect("the replayed read set still validates, containment included");
     }
 }
 
