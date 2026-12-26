@@ -79,6 +79,13 @@ test fn the_release_units_themselves_never_defer_their_own_move() -> Bool {
   ], user: []) == gunbc.live_deploy.instance_release_move.MoveSafe { pinned: [] }
 }
 
+test fn a_worker_at_this_instances_locus_nested_under_another_rows_root_stays_this_moves_business() -> Bool {
+  let production = gunbc.live_deploy.desired.srv1_production_desired_deployment()
+  gunbc.live_deploy.instance_release_move.instance_move_under(path: pinned_directory(), root: production.instance.instance_root as String)
+    && !gunbc.live_deploy.instance_release_move.instance_move_attributed_elsewhere(row: lab(), directory: pinned_directory())
+    && gunbc.live_deploy.instance_release_move.instance_move_attributed_elsewhere(row: lab(), directory: concat(production.instance.repo_root as String, "/.worktrees/a2"))
+}
+
 test fn a_worker_of_another_instance_is_not_this_moves_business() -> Bool {
   classify(system: [row_line(unit: "gunbc-attempt-foreign.service", active: "active")], user: []) == gunbc.live_deploy.instance_release_move.MoveSafe { pinned: [] }
 }
@@ -95,7 +102,7 @@ test fn each_unsafe_worker_class_defers_and_is_named() -> Bool {
   let user_attempt = classify(system: [], user: [row_line(unit: "gunbc-attempt-pinned.service", active: "active")])
   defers_only(safety: unpinned, unit: "gunbc-attempt-unpinned.service")
     && deferred_causes(safety: unpinned) == [gunbc.live_deploy.instance_release_move.NamedUnsafe { unit: "gunbc-attempt-unpinned.service", cause: gunbc.live_deploy.instance_release_move.UnpinnedWorker { directory: concat(lab().instance.repo_root as String, "/.worktrees/a1") } }]
-    && defers_only(safety: wrong, unit: "gunbc-attempt-wrong-program.service")
+    && deferred_causes(safety: wrong) == [gunbc.live_deploy.instance_release_move.NamedUnsafe { unit: "gunbc-attempt-wrong-program.service", cause: gunbc.live_deploy.instance_release_move.UnpinnedWorker { directory: pinned_directory() } }]
     && deferred_causes(safety: elsewhere) == [gunbc.live_deploy.instance_release_move.NamedUnsafe { unit: "gunbc-attempt-elsewhere.service", cause: gunbc.live_deploy.instance_release_move.UnknownWorker { directory: "/tmp/elsewhere" } }]
     && deferred_causes(safety: stopping) == [gunbc.live_deploy.instance_release_move.NamedUnsafe { unit: "gunbc-attempt-stopping.service", cause: gunbc.live_deploy.instance_release_move.Transition { state: "deactivating" } }]
     && deferred_causes(safety: unreadable) == [gunbc.live_deploy.instance_release_move.NamedUnsafe { unit: "gunbc-attempt-vanished.service", cause: gunbc.live_deploy.instance_release_move.Unobservable { cause: "no such unit" } }]

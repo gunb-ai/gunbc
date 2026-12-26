@@ -576,12 +576,22 @@ fn instance_move_pinned_here(row: gunbc.live_deploy.desired.DesiredDeployment, r
   }
 }
 
+fn instance_move_roots(row: gunbc.live_deploy.desired.DesiredDeployment) -> std.types.List<String> {
+  [
+    gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_launcher_locus(instance: row.instance).base,
+    row.instance.instance_root as String,
+    row.instance.repo_root as String,
+  ]
+}
+
+fn instance_move_containment(row: gunbc.live_deploy.desired.DesiredDeployment, directory: String) -> Int {
+  fold(instance_move_roots(row: row), init: 0, f: (acc, root) => if instance_move_under(path: directory, root: root) && string_length(s: root) > acc { string_length(s: root) } else { acc })
+}
+
 fn instance_move_attributed_elsewhere(row: gunbc.live_deploy.desired.DesiredDeployment, directory: String) -> Bool {
+  let own = instance_move_containment(row: row, directory: directory)
   let others = filter(gunbc.live_deploy.desired.desired_deployment_roster(), r => r.instance.instance_id != row.instance.instance_id)
-  any(others, r =>
-    instance_move_under(path: directory, root: gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_launcher_locus(instance: r.instance).base)
-      || instance_move_under(path: directory, root: r.instance.instance_root as String)
-      || instance_move_under(path: directory, root: r.instance.repo_root as String))
+  any(others, r => instance_move_containment(row: r, directory: directory) > own)
 }
 
 fn instance_move_attempt_verdict(row: gunbc.live_deploy.desired.DesiredDeployment, unit: String, state: String, reading: AttemptUnitReading) -> WorkerVerdict {
@@ -594,7 +604,7 @@ fn instance_move_attempt_verdict(row: gunbc.live_deploy.desired.DesiredDeploymen
         WorkerUnsafe { unsafe: NamedUnsafe { unit: unit, cause: Transition { state: state } } }
       } else if instance_move_pinned_here(row: row, reading: reading) {
         WorkerPinned { unit: unit }
-      } else if instance_move_under(path: directory, root: row.instance.instance_root as String) || instance_move_under(path: directory, root: row.instance.repo_root as String) {
+      } else if instance_move_containment(row: row, directory: directory) > 0 {
         WorkerUnsafe { unsafe: NamedUnsafe { unit: unit, cause: UnpinnedWorker { directory: directory } } }
       } else {
         WorkerUnsafe { unsafe: NamedUnsafe { unit: unit, cause: UnknownWorker { directory: directory } } }
