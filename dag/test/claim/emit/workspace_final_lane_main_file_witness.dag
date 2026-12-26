@@ -1,0 +1,14 @@
+module test.claim.emit.workspace_final_lane_main_file_witness
+
+test fn the_workspace_lane_produces_only_the_main_file() -> Bool {
+  let files = v1.compiler.emit_rust.emit_workspace_final_lane(main_file: v1.std.core.TextFile { path: "src/main.rs", content: "fn main() {}" })
+  count(files) == 1
+    && match files |> first {
+      std.optional.Present { value: f } =>
+        f.path == "src/main.rs"
+          && f.content == "fn main() {}"
+          && !(f.path == v1.compiler.emitted_workspace.emitted_workspace_crate_root_path())
+          && !(f.path == v1.compiler.emit_rust.emitted_population_manifest_path())
+      std.optional.Absent => false
+    }
+}
