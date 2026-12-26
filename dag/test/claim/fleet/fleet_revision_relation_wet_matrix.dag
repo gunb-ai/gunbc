@@ -20,6 +20,8 @@ data git_commit_date: String = "2020-01-01T00:00:00+0000"
 
 data not_a_repository_needle: String = "not a git repository"
 
+data merge_base_refusal_prefix: String = "git merge-base could not answer for this pair: "
+
 fn rev(hex: String) -> extdeps.git.object_store.GitObjectId? { extdeps.git.object_store.git_sha1_object_id(hex: hex) }
 
 fn relation_in(repository_path: String, current_hex: String, accepted_hex: String) -> gunbc.live_deploy.revision.DeployRevisionRelation? {
@@ -227,7 +229,7 @@ fn build_repository(base: String) -> std.process.ProcessExit {
               and_then(first: commit_via(base: base, repo: repo, content: "c\n", message: "C"), next: fn() {
                 and_then(first: git_step(base: base, repo: repo, argv: ["checkout", "-q", "--orphan", "orphan"], named: "checkout orphan"), next: fn() {
                   and_then(first: commit_via(base: base, repo: repo, content: "d\n", message: "D"), next: fn() {
-                    and_then(first: git_step(base: base, repo: repo, argv: ["checkout", "-q", "main"], named: "checkout main"), next: fn() {
+                    and_then(first: git_step(base: base, repo: repo, argv: ["checkout", "-q", "--detach", "sibling"], named: "checkout sibling detached"), next: fn() {
                       and_then(first: id_matches(base: base, repo: repo, rev_name: "base-a", expected: revision_a_hex, label: "A"), next: fn() {
                         and_then(first: id_matches(base: base, repo: repo, rev_name: "main", expected: revision_b_hex, label: "B"), next: fn() {
                           and_then(first: id_matches(base: base, repo: repo, rev_name: "sibling", expected: revision_c_hex, label: "C"), next: fn() {
@@ -307,14 +309,35 @@ fn paths_inside_temp(base: String, repo: String) -> std.process.ProcessExit {
   }
 }
 
+fn refused_because(r: gunbc.live_deploy.revision.DeployRevisionRelation?, diagnostic: String) -> Bool {
+  is_unverifiable(r: r)
+    && starts_with(s: relation_cause(r: r), prefix: merge_base_refusal_prefix)
+    && std.algebra.string_contains(s: relation_cause(r: r), pattern: diagnostic)
+}
+
+fn remote_dot_is_this_repository(repo: String) -> std.process.ProcessExit {
+  let look = extdeps.gunbc.gunbc.WitnessBin.Run(
+    workdir: "/" as std.types.FilePath,
+    bin_path: "git" as std.types.FilePath,
+    args: ["-C", repo, "ls-remote", "--get-url", "."]
+  )
+  if look.exit_code == 0 && std.algebra.trim(s: look.stdout) == "." {
+    std.process.ExitSuccess
+  } else {
+    std.process.exit_failure(reason: "the inherited git configuration sends the remote . to another place, refusing before the relation is asked")
+  }
+}
+
 fn with_built_repository(judge: fn(String, String) -> std.process.ProcessExit) -> std.process.ProcessExit {
   and_then(first: preflight_git_env(), next: fn() {
     with_temp_dir(scenario: fn(base) {
       and_then(first: not_in_repository(base: base), next: fn() {
         and_then(first: build_repository(base: base), next: fn() {
           and_then(first: paths_inside_temp(base: base, repo: join([base, "/repo"], "")), next: fn() {
-            and_then(first: create_non_repository(base: base), next: fn() {
-              judge(join([base, "/repo"], ""), join([base, "/not-a-repository"], ""))
+            and_then(first: remote_dot_is_this_repository(repo: join([base, "/repo"], "")), next: fn() {
+              and_then(first: create_non_repository(base: base), next: fn() {
+                judge(join([base, "/repo"], ""), join([base, "/not-a-repository"], ""))
+              })
             })
           })
         })
@@ -362,14 +385,14 @@ test fn an_orphan_root_has_no_common_ancestor() -> std.process.ProcessExit {
 test fn an_absent_object_is_unverifiable_not_unrelated() -> std.process.ProcessExit {
   with_built_repository(judge: fn(repo, non_repository) {
     let observed = relation_in(repository_path: repo, current_hex: revision_b_hex, accepted_hex: revision_absent_hex)
-    holds(ok: is_unverifiable(r: observed) && std.algebra.string_contains(s: relation_cause(r: observed), pattern: revision_absent_hex), failing: "an absent object did not stay unverifiable with a cause carrying git's own answer for the missing object")
+    holds(ok: refused_because(r: observed, diagnostic: concat("Not a valid commit name ", revision_absent_hex)), failing: "an absent object did not stay unverifiable with a cause carrying git's own answer for the missing object")
   })
 }
 
 test fn a_non_repository_path_is_unverifiable_rather_than_answering() -> std.process.ProcessExit {
   with_built_repository(judge: fn(repo, non_repository) {
     let observed = relation_in(repository_path: non_repository, current_hex: revision_b_hex, accepted_hex: revision_c_hex)
-    holds(ok: is_unverifiable(r: observed) && std.algebra.string_contains(s: relation_cause(r: observed), pattern: not_a_repository_needle), failing: "a path that is not a repository did not stay unverifiable with a cause carrying git's own refusal")
+    holds(ok: refused_because(r: observed, diagnostic: not_a_repository_needle), failing: "a path that is not a repository did not stay unverifiable with a cause carrying git's own refusal")
   })
 }
 
@@ -377,7 +400,7 @@ test fn no_merge_base_and_could_not_look_stay_distinguishable() -> std.process.P
   with_built_repository(judge: fn(repo, non_repository) {
     let unrelated = relation_in(repository_path: repo, current_hex: revision_b_hex, accepted_hex: revision_d_hex)
     let unverifiable = relation_in(repository_path: repo, current_hex: revision_b_hex, accepted_hex: revision_absent_hex)
-    holds(ok: is_unrelated(r: unrelated) && is_unverifiable(r: unverifiable) && std.algebra.string_contains(s: relation_cause(r: unverifiable), pattern: revision_absent_hex), failing: "no-merge-base and could-not-look collapsed or lost git's own answer")
+    holds(ok: is_unrelated(r: unrelated) && refused_because(r: unverifiable, diagnostic: concat("Not a valid commit name ", revision_absent_hex)), failing: "no-merge-base and could-not-look collapsed or lost git's own answer")
   })
 }
 
