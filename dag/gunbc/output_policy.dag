@@ -367,34 +367,33 @@ fn installed_output_policy_decision_refusal(channel: String, word: String) -> St
   join(["output policy drift: channel `", channel, "` carries decision word `", word, "`, which gunbc.output_policy does not spell. Refusing rather than substituting Full (which is the pre-funnel behaviour and would read as landed)."], "")
 }
 
-fn installed_policy_channel_decision(value: String, channel: OutputChannel) -> OutputDecision {
-  let word = output_channel_word(channel: channel)
-  match std.algebra.list_find_first(xs: installed_policy_entries(value: value), predicate: e => installed_policy_pair_channel(entry: e) == word) {
-    Present { value: e } => match output_decision_from_word(word: installed_policy_pair_decision(entry: e)) {
-      Present { value: d } => d
-      Absent => output_decision_fallback()
-    }
-    Absent => output_decision_fallback()
-  }
-}
-
-fn installed_policy_channel_policy(value: String) -> ChannelPolicy {
-  ChannelPolicy {
-    diagnostic: installed_policy_channel_decision(value: value, channel: Diagnostic)
-    advisory_diagnostic: installed_policy_channel_decision(value: value, channel: AdvisoryDiagnostic)
-    claim_result: installed_policy_channel_decision(value: value, channel: ClaimResult)
-    progress: installed_policy_channel_decision(value: value, channel: Progress)
-    shell_trace: installed_policy_channel_decision(value: value, channel: ShellTrace)
-    instrumentation: installed_policy_channel_decision(value: value, channel: Instrumentation)
-  }
-}
-
 type InstalledPolicyDecode = Accepted { policy: ChannelPolicy } | Refused { text: String }
 
 fn decode_installed_policy(value: String) -> InstalledPolicyDecode {
   match installed_output_policy_refusal(value: value) {
     Present { value: text } => Refused { text: text }
-    Absent => Accepted { policy: installed_policy_channel_policy(value: value) }
+    Absent => Accepted { policy: installed_policy_channels(entries: installed_policy_entries(value: value)) }
+  }
+}
+
+fn installed_policy_channels(entries: List<String>) -> ChannelPolicy {
+  ChannelPolicy {
+    diagnostic: installed_entry_decision(entries: entries, channel: Diagnostic)
+    advisory_diagnostic: installed_entry_decision(entries: entries, channel: AdvisoryDiagnostic)
+    claim_result: installed_entry_decision(entries: entries, channel: ClaimResult)
+    progress: installed_entry_decision(entries: entries, channel: Progress)
+    shell_trace: installed_entry_decision(entries: entries, channel: ShellTrace)
+    instrumentation: installed_entry_decision(entries: entries, channel: Instrumentation)
+  }
+}
+
+fn installed_entry_decision(entries: List<String>, channel: OutputChannel) -> OutputDecision {
+  match std.algebra.list_find_first(xs: entries, predicate: e => installed_policy_pair_channel(entry: e) == output_channel_word(channel: channel)) {
+    Present { value: e } => match output_decision_from_word(word: installed_policy_pair_decision(entry: e)) {
+      Present { value: d } => d
+      Absent => output_decision_fallback()
+    }
+    Absent => output_decision_fallback()
   }
 }
 

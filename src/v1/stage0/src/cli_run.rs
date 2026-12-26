@@ -10487,12 +10487,16 @@ pub fn install_output_policy_from_environment() -> Result<(), String> {
     let Some(value) = value.to_str() else {
         return Err(format!("{variable} is not valid UTF-8"));
     };
-    if let Some(refusal) =
-        crate::gunbc_output_policy::installed_output_policy_refusal(value.to_string())
-    {
-        return Err(format!("{variable} refused: {refusal}"));
-    }
-    v1_interpreter::set_output_policy(value.to_string());
+    let decoded = crate::gunbc_output_policy::decode_installed_policy(value.to_string());
+    let policy = match decoded.as_ref() {
+        crate::gunbc_output_policy::InstalledPolicyDecode::Accepted { policy } => {
+            policy.as_ref().clone()
+        }
+        crate::gunbc_output_policy::InstalledPolicyDecode::Refused { text } => {
+            return Err(format!("{variable} refused: {text}"))
+        }
+    };
+    v1_interpreter::set_output_policy(policy);
     Ok(())
 }
 
@@ -21224,8 +21228,8 @@ mod output_policy_decode_tests {
     #[test]
     fn the_launcher_policy_is_the_authoritys_own_value_and_decodes_to_its_reader_channels() {
         use crate::gunbc_output_policy::{
-            installed_output_decision, installed_output_policy_value, output_channels,
-            OutputChannel, OutputDecision,
+            channel_policy_decision, decode_installed_policy, installed_output_policy_value,
+            InstalledPolicyDecode, OutputChannel, OutputDecision,
         };
         use std::rc::Rc;
         let value = installed_output_policy_value(Rc::new(im::vector![
@@ -21233,42 +21237,43 @@ mod output_policy_decode_tests {
             OutputChannel::ClaimResult
         ]));
         assert_eq!(value, REMOTE_ANSWER_POLICY);
-        let at = |c: OutputChannel| installed_output_decision(value.clone(), c);
+        let decoded = decode_installed_policy(value.clone());
+        let policy = match decoded.as_ref() {
+            InstalledPolicyDecode::Accepted { policy } => policy,
+            InstalledPolicyDecode::Refused { text } => {
+                panic!("the launcher's own policy refused: {text}")
+            }
+        };
+        let at = |c: OutputChannel| channel_policy_decision(policy.clone(), c);
         assert!(matches!(
             at(OutputChannel::Diagnostic),
-            Some(OutputDecision::Full)
+            OutputDecision::Full
         ));
         assert!(matches!(
             at(OutputChannel::ClaimResult),
-            Some(OutputDecision::Full)
+            OutputDecision::Full
         ));
         assert!(matches!(
             at(OutputChannel::AdvisoryDiagnostic),
-            Some(OutputDecision::Suppressed)
+            OutputDecision::Suppressed
         ));
         assert!(matches!(
             at(OutputChannel::Progress),
-            Some(OutputDecision::Suppressed)
+            OutputDecision::Suppressed
         ));
         assert!(matches!(
             at(OutputChannel::ShellTrace),
-            Some(OutputDecision::Suppressed)
+            OutputDecision::Suppressed
         ));
         assert!(matches!(
             at(OutputChannel::Instrumentation),
-            Some(OutputDecision::Suppressed)
+            OutputDecision::Suppressed
         ));
-        for channel in output_channels().iter() {
-            assert!(
-                installed_output_decision(value.clone(), channel.clone()).is_some(),
-                "the launcher's policy names every declared channel"
-            );
-        }
     }
 
     #[test]
     fn an_installed_policy_that_omits_repeats_or_invents_a_channel_refuses() {
-        use crate::gunbc_output_policy::installed_output_policy_refusal;
+        use crate::gunbc_output_policy::{decode_installed_policy, InstalledPolicyDecode};
         let omitted = REMOTE_ANSWER_POLICY.replace(",instrumentation:Suppressed", "");
         let repeated = format!("{REMOTE_ANSWER_POLICY},progress:Full");
         let invented = format!("{REMOTE_ANSWER_POLICY},stdout:Full");
@@ -21281,11 +21286,11 @@ mod output_policy_decode_tests {
             ("undecided", undecided.as_str(), "Quiet"),
             ("unpaired", unpaired.as_str(), "progress"),
         ] {
-            match installed_output_policy_refusal(value.to_string()) {
-                None => panic!("{case}: `{value}` must refuse"),
-                Some(e) => assert!(
-                    e.contains(names),
-                    "{case}: the refusal names `{names}`: {e}"
+            match decode_installed_policy(value.to_string()).as_ref() {
+                InstalledPolicyDecode::Accepted { .. } => panic!("{case}: `{value}` must refuse"),
+                InstalledPolicyDecode::Refused { text } => assert!(
+                    text.contains(names),
+                    "{case}: the refusal names `{names}`: {text}"
                 ),
             }
         }

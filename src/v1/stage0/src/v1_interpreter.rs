@@ -20142,15 +20142,19 @@ pub fn paint(text: &str, sgr_params: &str) -> String {
 }
 
 use crate::gunbc_output_policy::{
-    installed_output_decision, observed_outcome_from_exit, output_channel_word,
-    output_decision_fallback, resolve_verbosity, ExpectedOutcome, OutputChannel, OutputDecision,
+    channel_policy_decision, observed_outcome_from_exit, output_decision_fallback,
+    resolve_verbosity, ChannelPolicy, ExpectedOutcome, OutputChannel, OutputDecision,
     StreamDisposition, VerbosityEnv,
 };
 
-static INSTALLED_OUTPUT_POLICY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+/// The launcher decodes `GUNBC_OUTPUT_POLICY` once, through `gunbc.output_policy`
+/// `decode_installed_policy`, and hands the six decisions over. Nothing here splits, searches or
+/// re-decodes the installed value: the policy this interpreter answers with is the value the
+/// authority accepted, and `channel_policy_decision` is total over the declared channels.
+static INSTALLED_OUTPUT_POLICY: std::sync::OnceLock<ChannelPolicy> = std::sync::OnceLock::new();
 
-pub fn set_output_policy(value: String) {
-    let _ = INSTALLED_OUTPUT_POLICY.set(value);
+pub fn set_output_policy(policy: ChannelPolicy) {
+    let _ = INSTALLED_OUTPUT_POLICY.set(policy);
 }
 
 pub fn output_policy_installed() -> bool {
@@ -20158,15 +20162,9 @@ pub fn output_policy_installed() -> bool {
 }
 
 pub fn output_decision(channel: OutputChannel) -> OutputDecision {
-    let Some(value) = INSTALLED_OUTPUT_POLICY.get() else {
-        return output_decision_fallback();
-    };
-    match installed_output_decision(value.clone(), channel.clone()) {
-        Some(decision) => decision,
-        None => panic!(
-            "the installed output policy names no decision for the declared channel `{}`",
-            output_channel_word(channel)
-        ),
+    match INSTALLED_OUTPUT_POLICY.get() {
+        Some(policy) => channel_policy_decision(std::rc::Rc::new(policy.clone()), channel),
+        None => output_decision_fallback(),
     }
 }
 

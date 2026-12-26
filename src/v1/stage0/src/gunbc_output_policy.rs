@@ -2,6 +2,7 @@
 // Source module: gunbc.output_policy
 
 use self::ExpectedOutcome::*;
+use self::InstalledPolicyDecode::*;
 use self::ObservedOutcome::*;
 use self::OutputChannel::*;
 use self::OutputDecision::*;
@@ -610,14 +611,65 @@ pub fn installed_output_policy_decision_refusal(channel: String, word: String) -
     Rc::new(vec!["output policy drift: channel `".to_string(), channel.clone(), "` carries decision word `".to_string(), word.clone(), "`, which gunbc.output_policy does not spell. Refusing rather than substituting Full (which is the pre-funnel behaviour and would read as landed).".to_string()]).join(&"".to_string())
 }
 
-pub fn installed_output_decision(value: String, channel: OutputChannel) -> Option<OutputDecision> {
-    {
-        let word = output_channel_word(channel);
-        match crate::std_algebra::list_find_first(installed_policy_entries(value), |e| {
-            (installed_policy_pair_channel(e) == word.clone())
-        }) {
-            Some(e) => output_decision_from_word(installed_policy_pair_decision(e.clone())),
-            std::option::Option::None => std::option::Option::None,
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "_variant")]
+pub enum InstalledPolicyDecode {
+    Accepted { policy: Rc<ChannelPolicy> },
+    Refused { text: String },
+}
+
+pub fn decode_installed_policy(value: String) -> Rc<InstalledPolicyDecode> {
+    match installed_output_policy_refusal(value.clone()) {
+        Some(text) => Rc::new(InstalledPolicyDecode::Refused { text: text.clone() }),
+        std::option::Option::None => Rc::new(InstalledPolicyDecode::Accepted {
+            policy: installed_policy_channels(installed_policy_entries(value.clone())),
+        }),
+    }
+}
+
+pub fn installed_policy_channels(entries: Rc<Vec<String>>) -> Rc<ChannelPolicy> {
+    Rc::new(ChannelPolicy {
+        diagnostic: installed_entry_decision(entries.clone(), OutputChannel::Diagnostic),
+        advisory_diagnostic: installed_entry_decision(
+            entries.clone(),
+            OutputChannel::AdvisoryDiagnostic,
+        ),
+        claim_result: installed_entry_decision(entries.clone(), OutputChannel::ClaimResult),
+        progress: installed_entry_decision(entries.clone(), OutputChannel::Progress),
+        shell_trace: installed_entry_decision(entries.clone(), OutputChannel::ShellTrace),
+        instrumentation: installed_entry_decision(entries.clone(), OutputChannel::Instrumentation),
+    })
+}
+
+pub fn installed_entry_decision(
+    entries: Rc<Vec<String>>,
+    channel: OutputChannel,
+) -> OutputDecision {
+    match crate::std_algebra::list_find_first(entries, |e| {
+        (installed_policy_pair_channel(e) == output_channel_word(channel.clone()))
+    }) {
+        Some(e) => match output_decision_from_word(installed_policy_pair_decision(e.clone())) {
+            Some(d) => d.clone(),
+            std::option::Option::None => output_decision_fallback(),
+        },
+        std::option::Option::None => output_decision_fallback(),
+    }
+}
+
+pub fn channel_policy_decision(
+    policy: Rc<ChannelPolicy>,
+    channel: OutputChannel,
+) -> OutputDecision {
+    match channel.clone() {
+        crate::gunbc_output_policy::OutputChannel::Diagnostic => policy.diagnostic.clone(),
+        crate::gunbc_output_policy::OutputChannel::AdvisoryDiagnostic => {
+            policy.advisory_diagnostic.clone()
+        }
+        crate::gunbc_output_policy::OutputChannel::ClaimResult => policy.claim_result.clone(),
+        crate::gunbc_output_policy::OutputChannel::Progress => policy.progress.clone(),
+        crate::gunbc_output_policy::OutputChannel::ShellTrace => policy.shell_trace.clone(),
+        crate::gunbc_output_policy::OutputChannel::Instrumentation => {
+            policy.instrumentation.clone()
         }
     }
 }
