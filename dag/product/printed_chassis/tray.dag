@@ -154,6 +154,7 @@ fn vent_slot(x_local:Int,width:Int,s:product.printed_chassis.puzzle_join.TabSpan
  let ends=[product.printed_chassis.assembly_geometry.round(diameter:width,length:12000,axis:std.euclidean_geometry.Axis3Y,x:x_local,y:plate_center_y(),z:s.lo-cz),product.printed_chassis.assembly_geometry.round(diameter:width,length:12000,axis:std.euclidean_geometry.Axis3Y,x:x_local,y:plate_center_y(),z:s.hi-cz)]
  if s.hi>s.lo {concat([product.printed_chassis.assembly_geometry.block(w:width,h:12000,d:s.hi-s.lo,x:x_local,y:plate_center_y(),z:(s.lo+s.hi)/2-cz)],ends)} else {if s.hi==s.lo {[product.printed_chassis.assembly_geometry.round(diameter:width,length:12000,axis:std.euclidean_geometry.Axis3Y,x:x_local,y:plate_center_y(),z:s.lo-cz)]} else {[]}}
 }
+data vent_end_land:Int = 32500
 fn vent_features(g:product.printed_chassis.board_seat.SeatGeometry,pc:TrayPiece,cx:Int,cz:Int) -> std.types.List<product.printed_chassis.assembly_geometry.Primitive> {
  let w=pc.x_hi-pc.x_lo
  let d=pc.z_hi-pc.z_lo
@@ -161,7 +162,7 @@ fn vent_features(g:product.printed_chassis.board_seat.SeatGeometry,pc:TrayPiece,
  flat_map([0,1,2,3],fn(i){
   let x=0-w/2+28000+slot_w/2+i*slot_w
   let width=slot_w-5000
-  let half=(d-65000-width)/2
+  let half=(d-2*vent_end_land-width)/2
   flat_map(vent_spans(g:g,x:cx+x,r:width/2,lo:cz-half,hi:cz+half),sp=>vent_slot(x_local:x,width:width,s:sp,cz:cz))
  })
 }
@@ -177,6 +178,18 @@ fn dock_features(pc:TrayPiece,l:product.printed_chassis.cassette_layout.Cassette
 fn window_features(g:product.printed_chassis.board_seat.SeatGeometry,pc:TrayPiece,cx:Int,cz:Int) -> std.types.List<product.printed_chassis.assembly_geometry.Primitive> {
  map(filter(g.windows,w=>w.x0<pc.x_hi && w.x1>pc.x_lo && w.z0<pc.z_hi && w.z1>pc.z_lo),w=>product.printed_chassis.assembly_geometry.prism(outline:product.printed_chassis.assembly_geometry.rounded_rectangle(u_lo:w.x0-cx,u_hi:w.x1-cx,v_lo:w.z0-cz,v_hi:w.z1-cz,r_bottom_left:0,r_bottom_right:5000,r_top_right:5000,r_top_left:0),axis:std.euclidean_geometry.Axis3Y,length:50000,x:0,y:0,z:0))
 }
+type PanelBearing {x:Int,z:Int,w:Int,d:Int,h:Int}
+fn bearing_geometry(g:product.printed_chassis.board_seat.SeatGeometry) -> std.types.List<PanelBearing> {
+ map(g.bearings,b=>PanelBearing {
+  x:um(m:b.from_left)-um(m:g.layout.board_width)/2,z:um(m:b.from_rear)-um(m:g.layout.board_depth)/2,
+  w:um(m:b.width),d:um(m:b.depth),h:seat_plane_y()-plate_top_y()-um(m:b.below_pcb.value)
+ })
+}
+fn bearing_fits(pc:TrayPiece,b:PanelBearing) -> Bool {
+ b.h>0 && b.w>0 && b.d>0 && b.x-b.w/2>=pc.x_lo && b.x+b.w/2<=pc.x_hi
+ && b.z-b.d/2>=pc.z_lo && b.z+b.d/2<=pc.z_hi
+ && (b.z+b.d/2<=pc.z_lo+vent_end_land || b.z-b.d/2>=pc.z_hi-vent_end_land)
+}
 fn piece_part(g:product.printed_chassis.board_seat.SeatGeometry,pc:TrayPiece,p:product.printed_chassis.cassette_layout.TrayPartition,l:product.printed_chassis.cassette_layout.CassetteLayout,cs:std.types.List<product.printed_chassis.puzzle_join.Connection>) -> product.printed_chassis.assembly_geometry.AssemblyPart {
  let posts=piece_posts(pc:pc,posts:g.screws)
  let pads=piece_posts(pc:pc,posts:g.pads)
@@ -185,11 +198,12 @@ fn piece_part(g:product.printed_chassis.board_seat.SeatGeometry,pc:TrayPiece,p:p
  let donated=filter(cs,c=>c.donor==pc.id)
  let received=filter(cs,c=>c.receiver==pc.id)
  let plate=product.printed_chassis.assembly_geometry.block(w:pc.x_hi-pc.x_lo,h:um(m: panel_t),d:pc.z_hi-pc.z_lo,x:0,y:plate_center_y(),z:0)
+ let strips=map(filter(bearing_geometry(g:g),b=>bearing_fits(pc:pc,b:b)),b=>product.printed_chassis.assembly_geometry.block(w:b.w,h:b.h,d:b.d,x:b.x-cx,y:plate_top_y()+b.h/2,z:b.z-cz))
  let tabs=flat_map(donated,c=>product.printed_chassis.puzzle_join.tab_adds(c:c,y_lo:plate_bottom_y(),y_hi:plate_top_y(),cx:cx,cz:cz))
  let sockets=flat_map(received,c=>product.printed_chassis.puzzle_join.socket_cuts(c:c,y_lo:plate_bottom_y(),y_hi:plate_top_y(),cx:cx,cz:cz))
  let joins=join(map(concat(donated,received),c=>join([c.id," (",product.printed_chassis.puzzle_join.join_size_name(size:c.size),", ",product.printed_chassis.puzzle_join.join_lock_name(lock:c.lock),")"],"")),", ")
  product.printed_chassis.assembly_geometry.part(id:pc.id,name:concat("Tray piece ",pc.id),kind:product.printed_chassis.assembly_geometry.Printed,scope:product.printed_chassis.assembly_geometry.Cassette,
-  adds:concat([plate],concat(rail_features(pc:pc,p:p),concat(handle_features(pc:pc,p:p,l:l,cx:cx,cz:cz),concat(concat(post_features(diameter:um(m:product.printed_chassis.board_seat.seat_post_diameter),posts:posts,cx:cx,cz:cz),post_features(diameter:um(m:product.printed_chassis.board_seat.pad_diameter),posts:pads,cx:cx,cz:cz)),tabs)))),
+  adds:concat(concat([plate],strips),concat(rail_features(pc:pc,p:p),concat(handle_features(pc:pc,p:p,l:l,cx:cx,cz:cz),concat(concat(post_features(diameter:um(m:product.printed_chassis.board_seat.seat_post_diameter),posts:posts,cx:cx,cz:cz),post_features(diameter:um(m:product.printed_chassis.board_seat.pad_diameter),posts:pads,cx:cx,cz:cz)),tabs)))),
   cuts:concat(sockets,concat(post_pilots(posts:posts,cx:cx,cz:cz),concat(vent_features(g:g,pc:pc,cx:cx,cz:cz),concat(dock_features(pc:pc,l:l,cx:cx,cz:cz),window_features(g:g,pc:pc,cx:cx,cz:cz))))),
   x:cx,y:0,z:cz,ex:sign(v:cx)*65000,ey:12000,ez:sign(v:cz)*55000,plane:product.printed_chassis.assembly_geometry.LayOnXZ,
   notes:concat(concat(g.instruction," Puzzle joins: "),if joins=="" {"none, the whole tray is one body."} else {concat(joins,". Tab size and clearance are proposals.")}))
@@ -263,6 +277,9 @@ fn tray_realization_for(process:product.printed_chassis.cassette_layout.TrayPrin
     if !product.printed_chassis.puzzle_join.connections_exclude(cs:cs) {return TrayRefused {reason:"A tray connection's tabs engage another connection's sockets or openings"}}
     if count(cs)>0 && count(placement_order(cs:cs))!=count(p.cells) {return TrayRefused {reason:"Tray joints have no complete assembly order."}}
     let pieces=map(p.cells,c=>tray_piece(p:p,c:c,l:layout))
+    if !all(bearing_geometry(g:g),b=>count(filter(pieces,pc=>bearing_fits(pc:pc,b:b)))==1) {
+     return TrayRefused {reason:"A bearing strip needs positive clearance and one uninterrupted panel end."}
+    }
     let radius=product.printed_chassis.board_seat.support_radius(g:g)
     if !all(product.printed_chassis.board_seat.supports(g:g),q=>count(filter(pieces,pc=>q.x-radius>=pc.x_lo && q.x+radius<=pc.x_hi && q.z-radius>=pc.z_lo && q.z+radius<=pc.z_hi))==1) {
      return TrayRefused {reason:"A board support crosses a panel edge. Revise the partition before printing."}

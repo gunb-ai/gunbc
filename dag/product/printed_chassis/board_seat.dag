@@ -3,6 +3,7 @@ module product.printed_chassis.board_seat
 type SeatPost {x:Int,z:Int}
 type SeatWindow {x0:Int,x1:Int,z0:Int,z1:Int}
 type SeatGeometry {
+ bearings:std.types.List<product.printed_chassis.cassette_profile.BearingStrip>
  layout:product.printed_chassis.cassette_layout.CassetteLayout
  screws:std.types.List<SeatPost>
  pads:std.types.List<SeatPost>
@@ -21,8 +22,8 @@ data seat_post_diameter:std.measure.Micrometer = std.measure.micrometer(count: 8
 data seat_post_pilot_depth:std.measure.Micrometer = std.measure.micrometer(count: 10000)
 data backplate_window_margin:std.measure.Micrometer = std.measure.micrometer(count: 10000)
 
-fn admitted_posts(l:product.printed_chassis.cassette_layout.CassetteLayout,windows:std.types.List<SeatWindow>,rows:std.types.List<SeatPost>) -> BoardSeat {
- if count(rows)==0 {BoardSeatRefused {cause:"The board's roster admits no post, so the tray has nothing to seat it on."}} else {BoardSeatReady {geometry:SeatGeometry {layout:l,screws:rows,pads:[],windows:windows,thickness_um:1600,instruction:"Fit one M3 x 8 screw per gauge-confirmed post. Check socket clearance over the backplate window."}}}
+fn admitted_posts(bearings:std.types.List<product.printed_chassis.cassette_profile.BearingStrip>,l:product.printed_chassis.cassette_layout.CassetteLayout,windows:std.types.List<SeatWindow>,rows:std.types.List<SeatPost>) -> BoardSeat {
+ if count(rows)==0 {BoardSeatRefused {cause:"The board's roster admits no post, so the tray has nothing to seat it on."}} else {BoardSeatReady {geometry:SeatGeometry {bearings:bearings,layout:l,screws:rows,pads:[],windows:windows,thickness_um:1600,instruction:"Fit one M3 x 8 screw per gauge-confirmed post. Check socket clearance over the backplate window."}}}
 }
 fn socket_window(l:product.printed_chassis.cassette_layout.CassetteLayout,s:product.printed_chassis.cassette_profile.SocketRelief) -> SeatWindow {
  let m=um(m:backplate_window_margin)
@@ -39,10 +40,10 @@ fn seat_for(profile:product.printed_chassis.cassette_profile.CassetteProfile) ->
   let grid=extdeps.standards.motherboard_mounting_grid.standard_mounting_grid_locations(grid:r.grid)
   let admitted=filter(r.locations,c=>match extdeps.boards.types.standoff_placement(standing:c.standing) {extdeps.boards.types.StandoffAdmitted=>true extdeps.boards.types.StandoffProhibited {cause:_}=>false})
   if count(profile.relief)==0 {return BoardSeatRefused {cause:"No backplate relief specified for the standard roster."}}
-  admitted_posts(l:l,windows:map(profile.relief,s=>socket_window(l:l,s:s)),rows:flat_map(admitted,c=>map(filter(grid,m=>m.id==c.location),m=>SeatPost {x:tray_x(l:l,along:m.along_rear_edge),z:tray_z(l:l,depth:m.depth_from_rear_edge)})))
+  admitted_posts(bearings:profile.bearings,l:l,windows:map(profile.relief,s=>socket_window(l:l,s:s)),rows:flat_map(admitted,c=>map(filter(grid,m=>m.id==c.location),m=>SeatPost {x:tray_x(l:l,along:m.along_rear_edge),z:tray_z(l:l,depth:m.depth_from_rear_edge)})))
  }
  product.printed_chassis.board_mechanical_reference.ImageLocationReference {reading:_}=>BoardSeatRefused {cause:"An image-estimated hole map admits no post."}
- product.printed_chassis.board_mechanical_reference.MeasuredLocationReference {reading:r}=>measured_seat(l:l,r:r)
+ product.printed_chassis.board_mechanical_reference.MeasuredLocationReference {reading:r}=>measured_seat(bearings:profile.bearings,l:l,r:r)
  product.printed_chassis.board_mechanical_reference.MountingReferencePending {read_obligation:o}=>BoardSeatRefused {cause:o}
  }
 }
@@ -63,7 +64,7 @@ fn lock_post(l:product.printed_chassis.cassette_layout.CassetteLayout,k:product.
   product.printed_chassis.board_mechanical_reference.LockScrewReadingBeyondArithmetic {largest_nm:_}=>[]
  }
 }
-fn measured_seat(l:product.printed_chassis.cassette_layout.CassetteLayout,r:product.printed_chassis.board_mechanical_reference.MeasuredMountReading) -> BoardSeat {
+fn measured_seat(bearings:std.types.List<product.printed_chassis.cassette_profile.BearingStrip>,l:product.printed_chassis.cassette_layout.CassetteLayout,r:product.printed_chassis.board_mechanical_reference.MeasuredMountReading) -> BoardSeat {
  if l.board_width!=r.envelope_width || l.board_depth!=r.envelope_depth {return BoardSeatRefused {cause:"Mount survey and board outline disagree."}}
  match r.fastening {
   product.printed_chassis.board_mechanical_reference.KeyholeLocatorsWithLockScrews {locator:_,capture:_,original_stud:_,original_stud_frame:_,original_stud_precision:_,cone_base_diameter:_,cone_slant_height:_,underside_protrusion_low_nm:_,underside_protrusion_high_nm:h,underside_coverage:_,locks:locks,evidence:_,board_thickness:t,entry_diameter:d}=>{
@@ -71,7 +72,7 @@ fn measured_seat(l:product.printed_chassis.cassette_layout.CassetteLayout,r:prod
    let screws=flat_map(locks,k=>lock_post(l:l,k:k))
    let pads=map(r.points,q=>surveyed_post(l:l,xl:q.from_left_low_nm,xh:q.from_left_high_nm,yl:q.from_front_low_nm,yh:q.from_front_high_nm))
    if count(screws)!=count(locks) || count(screws)<2 || count(pads)==0 {return BoardSeatRefused {cause:"Unresolved M3 locks or missing keyhole supports."}}
-   BoardSeatReady {geometry:SeatGeometry {layout:l,screws:screws,pads:pads,windows:[],thickness_um:(t.low_nm+t.high_nm)/2000,instruction:"Stationary fit trial. Rest the round keyhole entries on flat pads. Verify lock centres before fitting M3 x 8 screws at the lock positions only. No sliding capture or transport rating."}}
+   BoardSeatReady {geometry:SeatGeometry {bearings:bearings,layout:l,screws:screws,pads:pads,windows:[],thickness_um:(t.low_nm+t.high_nm)/2000,instruction:"Stationary fit trial. Rest the round keyhole entries on flat pads. Verify lock centres before fitting M3 x 8 screws at the lock positions only. No sliding capture or transport rating."}}
   }
  }
 }
