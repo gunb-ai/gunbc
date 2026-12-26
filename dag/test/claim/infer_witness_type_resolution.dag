@@ -25,6 +25,7 @@ data qual_map_get_source: String = "module probe.typed_qual_map_get\nfn at(m: st
 data qual_list_index_source: String = "module probe.typed_qual_list_index\nfn at(xs: std.types.List<Int>) -> Optional<Int> \{\n  xs[0]\n}\n"
 
 data pair_bare_and_qual_source: String = "module probe.typed_pair_bare_qual\nfn g(xs: List) -> Int \{\n  0\n}\nfn at(m: std.types.Map<String, Int>) -> Optional<Int> \{\n  m.get(\"k\")\n}\n"
+data pair_qual_only_source: String = "module probe.typed_pair_qual\nfn at(m: Map<String, Int>) -> Optional<Int> \{\n  m[\"k\"]\n}\n"
 data bare_user_generic_source: String = "module probe.typed_bare_user_generic\ntype TaBoxed<T> { item: T }\nfn f(b: TaBoxed) -> Int \{\n  0\n}\n"
 
 data user_generic_ok_source: String = "module probe.typed_user_generic_ok\ntype TaBoxed<T> { item: T }\nfn f(b: TaBoxed<Int>) -> Int \{\n  0\n}\n"
@@ -247,7 +248,7 @@ test fn a_qualified_std_types_Map_means_the_bare_keyed_collection() -> gunbc.ins
   ])
 }
 
-test fn the_bare_List_refuses_once_and_the_qualified_pair_signature_is_emitted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+test fn the_under_parameterized_bare_and_the_qualified_container_are_different_findings() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
     gunbc.instruments.multi_module_compile_fixture.row_count(
       fixture: test.claim.infer_witness_type_resolution.single_fixture(test.claim.infer_witness_type_resolution.pair_bare_and_qual_source),
@@ -270,10 +271,16 @@ test fn the_bare_List_refuses_once_and_the_qualified_pair_signature_is_emitted()
       cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
       k: 0,
       measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
-    ),
+    )
+  ])
+}
+
+test fn the_qualified_pair_signature_is_emitted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: test.claim.infer_witness_type_resolution.positive_control_manifest(module_path: "probe/typed_pair_qual.dag", content: test.claim.infer_witness_type_resolution.pair_qual_only_source)),
     gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
-      fixture: test.claim.infer_witness_type_resolution.single_fixture(test.claim.infer_witness_type_resolution.pair_bare_and_qual_source),
-      emitted_file: "src/probe_typed_pair_bare_qual.rs",
+      fixture: test.claim.infer_witness_type_resolution.single_fixture(test.claim.infer_witness_type_resolution.pair_qual_only_source),
+      emitted_file: "src/probe_typed_pair_qual.rs",
       includes: ["pub fn at(m: Rc<HashMap<String, i64>>) -> Option<i64>"],
       excludes: ["compile_error!", "unreachable!"]
     )
