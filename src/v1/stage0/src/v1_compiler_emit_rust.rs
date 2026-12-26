@@ -32,10 +32,13 @@ use self::TypeLeafVariantOwnership::*;
 use self::TypeNodeUnitVariantOwnership::*;
 use self::ValueRefRouting::*;
 use self::WitnessCtorPathVerdict::*;
+use crate::extdeps_languages_rust_emit::NativeEmitterBodyKind::*;
+use crate::extdeps_languages_rust_emit::NativeEmitterDefinitionDecision::*;
 use crate::extdeps_languages_rust_emit::RustHostSeamBridgeDecision::*;
 use crate::extdeps_languages_rust_emit::RustHostSeamCallShape::*;
 pub use crate::extdeps_languages_rust_emit::{
-    HigherOrderMethodSpec, RustHostSeamBridge, RustHostSeamBridgeDecision, RustHostSeamCallShape,
+    HigherOrderMethodSpec, NativeEmitterBodyKind, NativeEmitterDefinitionDecision,
+    RustHostSeamBridge, RustHostSeamBridgeDecision, RustHostSeamCallShape,
 };
 pub use crate::extdeps_rust_cargo::CargoFeature;
 use crate::gunbc_cli_dispatch_surface::CliBootstrapSourceOrigin::*;
@@ -99,7 +102,7 @@ pub use crate::v1_compiler_emit::{
     ShellEmissionRefusal, ShellResultChannel, ShellResultField, TcoFrame,
 };
 pub use crate::v1_compiler_emit_core_support::{EmitResult, EmittedCarrierBinding, TestProjection};
-pub use crate::v1_compiler_infer::InferScope;
+pub use crate::v1_compiler_infer::{CallArgumentClaimant, InferScope};
 use crate::v1_compiler_infer_emit_info::DataVariantWireSpelling::*;
 use crate::v1_compiler_infer_emit_info::TypeSummaryQuestion::*;
 pub use crate::v1_compiler_infer_emit_info::{
@@ -1043,39 +1046,6 @@ pub fn map_literal_key_is_string(
 
 pub fn emit_rust_dag_string_to_host_via_seam(dag_expr: String) -> String {
     dag_expr
-}
-
-pub fn rust_host_string_contains_bridge_applies(module_path: String, name: String) -> bool {
-    crate::extdeps_languages_rust_emit::rust_host_string_op_override_applies(
-        crate::std_decl_ref::decl_ref(module_path, name),
-    )
-}
-
-pub fn rust_host_string_op_fn_emit(name: String, module_path: String) -> Option<String> {
-    if (name.clone() == "trim".to_string()) {
-        Some(v1_rt::concat(
-            v1_rt::concat(
-                "pub fn trim(s: String) -> String {\n".to_string(),
-                "    v1_rt::trim(s)\n".to_string(),
-            ),
-            "}\n".to_string(),
-        ))
-    } else {
-        if rust_host_string_contains_bridge_applies(module_path, name.clone()) {
-            Some(v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat("pub fn ".to_string(), name.clone()),
-                        "(s: String, pattern: String) -> bool {\n".to_string(),
-                    ),
-                    "    v1_rt::string_contains(&s, pattern)\n".to_string(),
-                ),
-                "}\n".to_string(),
-            ))
-        } else {
-            std::option::Option::None
-        }
-    }
 }
 
 pub fn rust_opaque_kernel_alias_type_eligible(name: String) -> bool {
@@ -23869,18 +23839,251 @@ pub fn v1_fn_bound_fixpoint(
     }
 }
 
-pub fn rust_body_is_bare_self_call(
-    name: String,
+pub fn rust_declared_bottom_seam_call_names() -> Rc<Vec<String>> {
+    thread_local! {
+        static CACHED: Rc<Vec<String>> = {
+            Rc::new(vec!["pure_dag_seam_unreachable".to_string(), "pure_dag_seam_unreachable_int".to_string(), "pure_dag_seam_unreachable_float".to_string(), "pure_dag_seam_unreachable_string".to_string()])
+        };
+    }
+    CACHED.with(|c: &Rc<Vec<String>>| c.clone())
+}
+
+pub fn rust_declared_bottom_seam_owner_module() -> String {
+    thread_local! {
+        static CACHED: String = {
+            "std.error_primitives".to_string()
+        };
+    }
+    CACHED.with(|c: &String| c.clone())
+}
+
+pub fn rust_call_resolves_to_declaration(
+    node: Rc<Node>,
+    module_path: String,
+    decl_name: String,
+) -> bool {
+    match (*node.expr_data.clone()).clone() {
+        crate::v1_std_core::ExprData::ExprCall {
+            call_semantics: cs, ..
+        } => match (*rust_host_seam_call_target_shape(crate::v1_std_core::call_semantics_target(
+            cs.clone(),
+        )))
+        .clone()
+        {
+            crate::extdeps_languages_rust_emit::RustHostSeamCallShape::CarriesDeclaration {
+                declaration: carried,
+                ..
+            } => {
+                ((carried.module_path.clone() == module_path.clone())
+                    && (carried.decl_name.clone() == decl_name.clone()))
+            }
+            crate::extdeps_languages_rust_emit::RustHostSeamCallShape::CarriesNoDeclaration => {
+                false
+            }
+        },
+        _ => false,
+    }
+}
+
+pub fn rust_is_declared_bottom_seam_call(node: Rc<Node>) -> bool {
+    (((node.children.clone().len() as i64) == 0)
+        && ((Rc::new({
+            let mut __result = Vec::new();
+            for seam_name in rust_declared_bottom_seam_call_names().iter().cloned() {
+                if rust_call_resolves_to_declaration(
+                    node.clone(),
+                    rust_declared_bottom_seam_owner_module(),
+                    seam_name.clone(),
+                ) {
+                    __result.push(seam_name);
+                }
+            }
+            __result
+        })
+        .len() as i64)
+            == 1))
+}
+
+pub fn rust_body_is_expr_match(body: Rc<Node>) -> bool {
+    match (*body.expr_data.clone()).clone() {
+        crate::v1_std_core::ExprData::ExprMatch => true,
+        _ => false,
+    }
+}
+
+pub fn rust_match_scrutinee_is_bottom_call(body: Rc<Node>) -> bool {
+    match body.children.clone().first().cloned() {
+        Some(scrutinee) => rust_is_declared_bottom_seam_call(scrutinee.clone()),
+        std::option::Option::None => false,
+    }
+}
+
+pub fn rust_body_is_declared_unreachable_marker(body: Rc<Node>) -> bool {
+    ((rust_body_is_expr_match(body.clone())
+        && ((crate::v1_std_core::match_arm_nodes(body.clone()).len() as i64) == 0))
+        && rust_match_scrutinee_is_bottom_call(body.clone()))
+}
+
+pub fn rust_argument_value_is_the_formal_binding(
+    arg: Rc<Node>,
+    formal: Rc<Node>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> bool {
+    {
+        let formal_name = crate::v1_std_core::authored_name_at(source_indices.clone(), formal);
+        let value = crate::v1_std_core::arg_value(arg);
+        match (*value.expr_data.clone()).clone() {
+            crate::v1_std_core::ExprData::ExprVar {
+                binding_kind: Some(kind),
+                ..
+            } => match (*kind.clone()).clone() {
+                crate::v1_std_core::VarBindingKind::LocalValueBinding => {
+                    (crate::v1_std_core::authored_name_at(source_indices.clone(), value.clone())
+                        == formal_name.clone())
+                }
+                _ => false,
+            },
+            _ => false,
+        }
+    }
+}
+
+pub fn rust_formal_is_claimed_once(
+    claimants_by_formal: Rc<HashMap<i64, Rc<Vec<Rc<CallArgumentClaimant>>>>>,
+    formal_index: i64,
+) -> bool {
+    match v1_rt::map_get(&claimants_by_formal, formal_index.clone()) {
+        Some(claimants) => ((claimants.clone().len() as i64) == 1),
+        std::option::Option::None => false,
+    }
+}
+
+pub fn rust_arguments_are_declared_parameter_references(
+    args: Rc<Vec<Rc<Node>>>,
+    params: Rc<Vec<Rc<Node>>>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> bool {
+    {
+        let correspondence = crate::v1_compiler_infer::build_call_argument_formal_correspondence(
+            args.clone(),
+            params.clone(),
+            source_indices.clone(),
+        );
+        ((((args.clone().len() as i64) == (params.clone().len() as i64)) && {
+            let mut __all = true;
+            for pair in args.iter().cloned() {
+                if !(match crate::v1_std_core::arg_name_at(pair.clone(), source_indices.clone()) {
+                    Some(label) => {
+                        v1_rt::map_contains_key(&correspondence.by_label.clone(), label.clone())
+                    }
+                    std::option::Option::None => true,
+                }) {
+                    __all = false;
+                    break;
+                }
+            }
+            __all
+        }) && {
+            let mut __all = true;
+            for pair in Rc::new(
+                args.clone()
+                    .iter()
+                    .cloned()
+                    .enumerate()
+                    .map(|(i, v)| (i as i64, v))
+                    .collect::<Vec<_>>(),
+            )
+            .iter()
+            .cloned()
+            {
+                if !(match (*crate::v1_compiler_infer::call_argument_selection_at(correspondence.clone(), pair.0.clone())).clone() {
+    crate::v1_compiler_infer::CallArgumentFormalSelection::CallArgumentFormalSelected { formal_index: index, formal: selected_formal, .. } => (rust_formal_is_claimed_once(correspondence.claimants_by_formal.clone(), index.clone()) && rust_argument_value_is_the_formal_binding(pair.1.clone(), selected_formal.clone(), source_indices.clone())),
+    crate::v1_compiler_infer::CallArgumentFormalSelection::CallArgumentFormalUnavailable => false,
+}) { __all = false; break; }
+            }
+            __all
+        })
+    }
+}
+
+pub fn rust_body_is_self_call_forwarding_declared_arguments(
+    declaration: Rc<DeclarationRef>,
+    params: Rc<Vec<Rc<Node>>>,
     body: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> bool {
     match (*body.expr_data.clone()).clone() {
         crate::v1_std_core::ExprData::ExprCall { .. } => {
-            (crate::v1_std_core::qualified_last_segment(crate::v1_std_core::expr_call_func_at(
+            (rust_call_resolves_to_declaration(
                 body.clone(),
+                declaration.module_path.clone(),
+                declaration.decl_name.clone(),
+            ) && rust_arguments_are_declared_parameter_references(
+                body.children.clone(),
+                function_value_params(params),
                 source_indices,
-            )) == name.clone())
+            ))
         }
+        _ => false,
+    }
+}
+
+pub fn rust_body_kind(
+    declaration: Rc<DeclarationRef>,
+    params: Rc<Vec<Rc<Node>>>,
+    body: Rc<Node>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> NativeEmitterBodyKind {
+    if rust_body_is_self_call_forwarding_declared_arguments(
+        declaration,
+        params,
+        body.clone(),
+        source_indices,
+    ) {
+        NativeEmitterBodyKind::BareSelfCall
+    } else {
+        if rust_body_is_declared_unreachable_marker(body.clone()) {
+            NativeEmitterBodyKind::DeclaredUnreachableMarker
+        } else {
+            NativeEmitterBodyKind::CarriesProgram
+        }
+    }
+}
+
+pub fn rust_body_calls_this_declaration(
+    module_path: String,
+    name: String,
+    body: Rc<Node>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> bool {
+    (rust_call_resolves_to_declaration(body.clone(), module_path, name.clone())
+        || rust_body_is_an_unresolved_call_of_this_name(name.clone(), body.clone(), source_indices))
+}
+
+pub fn rust_body_is_an_unresolved_call_of_this_name(
+    name: String,
+    body: Rc<Node>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> bool {
+    match (*body.expr_data.clone()).clone() {
+        crate::v1_std_core::ExprData::ExprCall {
+            call_semantics: cs, ..
+        } => match (*rust_host_seam_call_target_shape(crate::v1_std_core::call_semantics_target(
+            cs.clone(),
+        )))
+        .clone()
+        {
+            crate::extdeps_languages_rust_emit::RustHostSeamCallShape::CarriesDeclaration {
+                declaration: _,
+                ..
+            } => false,
+            crate::extdeps_languages_rust_emit::RustHostSeamCallShape::CarriesNoDeclaration => {
+                (crate::v1_std_core::qualified_last_segment(crate::v1_std_core::expr_call_func_at(
+                    body.clone(),
+                    source_indices,
+                )) == name.clone())
+            }
+        },
         _ => false,
     }
 }
@@ -23891,8 +24094,8 @@ pub fn rust_host_seam_is_realized(
     body: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> bool {
-    (rust_body_is_bare_self_call(name.clone(), body, source_indices)
-        && rust_seam_bridge_exists_for_declaration(module_path, name.clone()))
+    (rust_body_calls_this_declaration(module_path.clone(), name.clone(), body, source_indices)
+        && rust_seam_bridge_exists_for_declaration(module_path.clone(), name.clone()))
 }
 
 pub fn rust_seam_bridge_exists_for_declaration(module_path: String, name: String) -> bool {
@@ -24022,6 +24225,23 @@ pub fn v1_fn_signature_bound_forwarding_rows(
     })
 }
 
+pub fn emitter_literal_definition_decision(
+    name: String,
+    params: Rc<Vec<Rc<Node>>>,
+    body: Rc<Node>,
+    scope: Rc<InferScope>,
+) -> Rc<NativeEmitterDefinitionDecision> {
+    crate::extdeps_languages_rust_emit::native_emitter_definition_decision(
+        crate::std_decl_ref::decl_ref(scope.module_name.clone(), name.clone()),
+        rust_body_kind(
+            crate::std_decl_ref::decl_ref(scope.module_name.clone(), name.clone()),
+            params,
+            body,
+            scope.type_env.source_indices.clone(),
+        ),
+    )
+}
+
 pub fn emit_fn_def(
     name: String,
     params: Rc<Vec<Rc<Node>>>,
@@ -24034,12 +24254,26 @@ pub fn emit_fn_def(
 ) -> String {
     {
         let si = scope.type_env.source_indices.clone();
-        let host_text_op = rust_host_string_op_fn_emit(name.clone(), scope.module_name.clone());
-        if (host_text_op.clone() != std::option::Option::None) {
-            return match host_text_op.clone() {
-                Some(op_fn) => op_fn.clone(),
-                std::option::Option::None => "".to_string(),
-            };
+        let literal_route = crate::extdeps_languages_rust_emit::native_emitter_route_output(
+            crate::std_decl_ref::decl_ref(scope.module_name.clone(), name.clone()),
+            emitter_literal_definition_decision(
+                name.clone(),
+                params.clone(),
+                body.clone(),
+                scope.clone(),
+            ),
+        );
+        let literal_body_refusal =
+            crate::extdeps_languages_rust_emit::native_emitter_route_refusal(literal_route.clone());
+        if (literal_body_refusal.clone() != "".to_string()) {
+            return v1_rt::concat(literal_body_refusal.clone(), ";\n".to_string());
+        }
+        let literal_definition =
+            crate::extdeps_languages_rust_emit::native_emitter_route_literal_text(
+                literal_route.clone(),
+            );
+        if (literal_definition.clone() != "".to_string()) {
+            return literal_definition.clone();
         }
         let type_params = function_type_params(params.clone());
         let value_params = function_value_params(params.clone());
@@ -24339,7 +24573,12 @@ pub fn emit_fn_def(
                 crate::std_decl_ref::decl_ref(scope.module_name.clone(), name.clone()),
             );
         if ((seam_definition_refusal_reason.clone() != "".to_string())
-            && rust_body_is_bare_self_call(name.clone(), body.clone(), si.clone()))
+            && rust_body_calls_this_declaration(
+                scope.module_name.clone(),
+                name.clone(),
+                body.clone(),
+                si.clone(),
+            ))
         {
             {
                 let kw = rust_items().func_keyword.clone();
@@ -25042,6 +25281,27 @@ pub fn emit_func_def(
     {
         if ((function_type_params(params.clone()).len() as i64) > 0) {
             return v1_rt::concat(v1_rt::concat("compile_error!(\"emit_func_def saw type params in `".to_string(), name.clone()), "` — func/pattern/interface don't route through the generic-fn split today; the parser invariant at parse_block_body_from_prefix has changed. Plumb type_params through this path or dissolve via ParamKind/params-slot partition.\");\n".to_string());
+        }
+        let literal_route = crate::extdeps_languages_rust_emit::native_emitter_route_output(
+            crate::std_decl_ref::decl_ref(scope.module_name.clone(), name.clone()),
+            emitter_literal_definition_decision(
+                name.clone(),
+                params.clone(),
+                body.clone(),
+                scope.clone(),
+            ),
+        );
+        let literal_body_refusal =
+            crate::extdeps_languages_rust_emit::native_emitter_route_refusal(literal_route.clone());
+        if (literal_body_refusal.clone() != "".to_string()) {
+            return v1_rt::concat(literal_body_refusal.clone(), ";\n".to_string());
+        }
+        let literal_definition =
+            crate::extdeps_languages_rust_emit::native_emitter_route_literal_text(
+                literal_route.clone(),
+            );
+        if (literal_definition.clone() != "".to_string()) {
+            return literal_definition.clone();
         }
         let depth = 0;
         let service_names = match crate::v1_compiler_emit::lookup_item_by_identity(

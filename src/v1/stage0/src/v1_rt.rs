@@ -366,13 +366,10 @@ pub fn char_at(s: &str, pos: i64) -> String {
 ///
 pub fn char_at_optional(s: &str, pos: i64) -> Option<String> {
     let bytes = s.as_bytes();
-    let pos = match usize::try_from(pos) {
-        Ok(index) => index,
-        Err(_) => return None,
-    };
-    if pos >= bytes.len() {
+    if pos < 0 || (pos as usize) >= bytes.len() {
         return None;
     }
+    let pos = pos as usize;
     if bytes[..=pos].is_ascii() {
         return Some(String::from(bytes[pos] as char));
     }
