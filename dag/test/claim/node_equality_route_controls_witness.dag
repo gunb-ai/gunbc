@@ -1,0 +1,139 @@
+module test.claim.node_equality_route_controls_witness
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+data ctl_leaf_a: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^ctl_equality_route_symbol } },
+  children: [],
+  occurrence_id: std.occurrence_identity.OccurrenceMinted { id: std.occurrence_identity.OccurrenceId { value: 7001 } }
+}
+
+data ctl_leaf_a_twin: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^ctl_equality_route_symbol } },
+  children: [],
+  occurrence_id: std.occurrence_identity.OccurrenceMinted { id: std.occurrence_identity.OccurrenceId { value: 7002 } }
+}
+
+data ctl_leaf_b: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^ctl_other_symbol } },
+  children: [],
+  occurrence_id: std.occurrence_identity.OccurrenceMinted { id: std.occurrence_identity.OccurrenceId { value: 7003 } }
+}
+
+data ctl_anchor: v2.std.verification.ClaimAnchorKey = v2.std.verification.manual_claim_anchor(anchor: v2.std.verification.ManualAnchorAbsent)
+
+data ctl_classification: v2.std.verification.TestClassification = v2.std.verification.TestClassification { tier: v2.std.verification.Tier1, layer: v2.std.verification.Unit }
+
+data ctl_rejection: v2.std.diagnostic.NonEmptyDiagnostics = v2.std.diagnostic.diagnostics_singleton(
+  d: v2.std.diagnostic.Diagnostic {
+    reason: ^ctl_rejection_reason,
+    at: v2.std.diagnostic.Textual { file: ^ctl_virtual_file, extent: v2.std.diagnostic.WholeFile },
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.UserInputBoundary }
+  }
+)
+
+data ctl_green_on_a: v2.std.verification.TestClaim = v2.std.verification.CompilesClaim {
+  label: "control green: accepts the leaf at occurrence 7001",
+  anchor: ctl_anchor,
+  input: ctl_leaf_a,
+  expected_value: ctl_leaf_a,
+  classification: ctl_classification
+}
+
+data ctl_green_on_b: v2.std.verification.TestClaim = v2.std.verification.CompilesClaim {
+  label: "control green: accepts the leaf at occurrence 7003",
+  anchor: ctl_anchor,
+  input: ctl_leaf_b,
+  expected_value: ctl_leaf_b,
+  classification: ctl_classification
+}
+
+data ctl_red_on_a_twin: v2.std.verification.TestClaim = v2.std.verification.DiagnosticClaim {
+  label: "control red: rejects the twin leaf at occurrence 7002, same content as 7001",
+  anchor: ctl_anchor,
+  input: ctl_leaf_a_twin,
+  expected_rejection: ctl_rejection,
+  classification: ctl_classification
+}
+
+data ctl_red_on_b: v2.std.verification.TestClaim = v2.std.verification.DiagnosticClaim {
+  label: "control red: rejects the other leaf at occurrence 7003, different content",
+  anchor: ctl_anchor,
+  input: ctl_leaf_b,
+  expected_rejection: ctl_rejection,
+  classification: ctl_classification
+}
+
+test fn discrimination_coincident_inputs_same_content_different_occurrence_coincide() -> Bool {
+  v2.lens.discrimination.red_coincides_with_a_green(unit: [ctl_green_on_a, ctl_red_on_a_twin])
+}
+
+test fn discrimination_different_content_inputs_do_not_coincide() -> Bool {
+  !v2.lens.discrimination.red_coincides_with_a_green(unit: [ctl_green_on_a, ctl_red_on_b])
+}
+
+data ctl_composition_of_a: v2.std.dependency.ClassifiedDependencyView<v2.lens.unused_parameters.UseRelation> = v2.std.dependency.ClassifiedDependencyView {
+  dependency: v2.std.dependency.DependencyView {
+    source: ctl_leaf_b,
+    dependent: ctl_leaf_a,
+    kind: v2.std.dependency.BindsTo,
+    usage_site: ctl_leaf_b
+  },
+  classification: v2.lens.unused_parameters.IsStructuralComposition
+}
+
+data ctl_composition_of_a_twin: v2.std.dependency.ClassifiedDependencyView<v2.lens.unused_parameters.UseRelation> = v2.std.dependency.ClassifiedDependencyView {
+  dependency: v2.std.dependency.DependencyView {
+    source: ctl_leaf_b,
+    dependent: ctl_leaf_a_twin,
+    kind: v2.std.dependency.BindsTo,
+    usage_site: ctl_leaf_b
+  },
+  classification: v2.lens.unused_parameters.IsStructuralComposition
+}
+
+data ctl_use_of_a: v2.std.dependency.ClassifiedDependencyView<v2.lens.unused_parameters.UseRelation> = v2.std.dependency.ClassifiedDependencyView {
+  dependency: v2.std.dependency.DependencyView {
+    source: ctl_leaf_a,
+    dependent: ctl_leaf_b,
+    kind: v2.std.dependency.BindsTo,
+    usage_site: ctl_leaf_b
+  },
+  classification: v2.lens.unused_parameters.IsUseOfDeclaration
+}
+
+data ctl_fact_two_unused: v2.lens.unused_parameters.UseClassificationFact = v2.lens.unused_parameters.UseClassificationFact {
+  uses: [ctl_composition_of_a, ctl_composition_of_a_twin]
+}
+
+data ctl_fact_one_used: v2.lens.unused_parameters.UseClassificationFact = v2.lens.unused_parameters.UseClassificationFact {
+  uses: [ctl_composition_of_a, ctl_composition_of_a_twin, ctl_use_of_a]
+}
+
+test fn rollup_keeps_both_candidates_same_content_different_occurrence() -> Bool {
+  std.algebra.length(xs: v2.lens.unused_parameters.rollup_unused(use_fact: ctl_fact_two_unused).unused) == 2
+}
+
+test fn rollup_drops_the_used_candidate_and_keeps_its_twin() -> Bool {
+  std.algebra.length(xs: v2.lens.unused_parameters.rollup_unused(use_fact: ctl_fact_one_used).unused) == 1
+}
+
+data ctl_fact_a: v2.lens.unused_parameters.UnusedParametersFact = v2.lens.unused_parameters.UnusedParametersFact {
+  unused: [v2.lens.unused_parameters.UnusedParameterFact { declaration: ctl_leaf_a }]
+}
+
+data ctl_fact_a_twin: v2.lens.unused_parameters.UnusedParametersFact = v2.lens.unused_parameters.UnusedParametersFact {
+  unused: [v2.lens.unused_parameters.UnusedParameterFact { declaration: ctl_leaf_a_twin }]
+}
+
+data ctl_fact_a_again: v2.lens.unused_parameters.UnusedParametersFact = v2.lens.unused_parameters.UnusedParametersFact {
+  unused: [v2.lens.unused_parameters.UnusedParameterFact { declaration: ctl_leaf_a }]
+}
+
+test fn unused_parameters_fact_eq_refuses_same_content_different_occurrence() -> Bool {
+  !v2.lens.unused_parameters.unused_parameters_fact_eq(a: ctl_fact_a, b: ctl_fact_a_twin)
+}
+
+test fn unused_parameters_fact_eq_admits_the_same_occurrence() -> Bool {
+  v2.lens.unused_parameters.unused_parameters_fact_eq(a: ctl_fact_a, b: ctl_fact_a_again)
+}
