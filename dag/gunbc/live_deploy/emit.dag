@@ -231,7 +231,8 @@ fn live_deploy_serve_unit_file_over_listener(
       extdeps.systemd.unit_file.WorkingDirectory { path: svc.repo_root },
     ], concat(pair_launch_environment_directives(start_path: start_path, binary: gunbc.live_deploy.serve_binary.fixed_serve_binary_path(binary: svc.serve_binary)), concat(user_manager_environment_directives(uid: svc.service_uid), concat(oidc_env, [
       extdeps.systemd.unit_file.ExecStart { command: live_deploy_serve_unit_execstart(
-        svc: svc, function: function, listener: listener, revision: revision, start_path: start_path,
+        svc: svc, entry: svc.serve_entry, binding_function: gunbc.live_deploy.spec.roadmap_ingress_function,
+        function: function, listener: listener, revision: revision, start_path: start_path,
         cpu_limit: cpu_limit, wall_limit: wall_limit,
       ) },
       extdeps.systemd.unit_file.Restart { policy: "on-failure" as std.types.NonEmptyStr },
@@ -242,6 +243,7 @@ fn live_deploy_serve_unit_file_over_listener(
 
 fn live_deploy_serve_unit_execstart(
   svc: gunbc.live_deploy.spec.DeploymentServiceConfig<gunbc.live_deploy.serve_binary.AdmittedFixedServeBinary>,
+  entry: std.types.NonEmptyStr, binding_function: std.types.NonEmptyStr,
   function: std.types.NonEmptyStr, listener: gunbc.http_ingress.HttpIngressListener,
   cpu_limit: std.evaluation_budget.EvaluationLimit, wall_limit: std.evaluation_budget.EvaluationLimit,
   revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding, start_path: ServeUnitStartPath,
@@ -249,7 +251,7 @@ fn live_deploy_serve_unit_execstart(
   match start_path {
     StartPathIngress => live_deploy_ingress_execstart(
       binary: gunbc.live_deploy.serve_binary.fixed_serve_binary_path(binary: svc.serve_binary),
-      entry: svc.serve_entry, binding_function: gunbc.live_deploy.spec.roadmap_ingress_function, handler: function,
+      entry: entry, binding_function: binding_function, handler: function,
       listener: listener, revision: revision,
       cpu_limit: cpu_limit, wall_limit: wall_limit,
     )
@@ -258,8 +260,8 @@ fn live_deploy_serve_unit_execstart(
         binary: gunbc.live_deploy.serve_binary.fixed_serve_binary_path(binary: svc.serve_binary),
         admit_words: gunbc.live_deploy.spec.release_pair_launch_admit_invocation_words(binary: gunbc.live_deploy.serve_binary.fixed_serve_binary_path(binary: svc.serve_binary)),
         private_template: gunbc.live_deploy.release_pair_activation.release_pair_launch_private_plan_template(base_root: base_root as String) as std.types.NonEmptyStr,
-        entry: svc.serve_entry,
-        binding_function: gunbc.live_deploy.spec.roadmap_ingress_function,
+        entry: entry,
+        binding_function: binding_function,
         handler: function,
         listener: listener,
         cpu_limit_ms: ingress_limit_ms(limit: cpu_limit),
@@ -292,6 +294,7 @@ fn live_deploy_fabric_storage_unit_file(
   spec: gunbc.live_deploy.spec.DeploymentSpec, revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding, door_socket: std.types.NonEmptyStr,
 ) -> extdeps.systemd.unit_file.SystemdUnitFile {
   let svc = spec.service
+  let start_path = pair_delivery_serve_start_path(mode: svc.pair_delivery)
   extdeps.systemd.unit_file.ServiceUnitFile {
     unit: [
       extdeps.systemd.unit_file.Description { text: "gunbc fabric DB endpoint (gunbc run, ingress binding)" as std.types.NonEmptyStr },
@@ -304,17 +307,17 @@ fn live_deploy_fabric_storage_unit_file(
       extdeps.systemd.unit_file.ServiceGroup { name: svc.service_user },
       extdeps.systemd.unit_file.ServiceSlice { name: gunbc.live_deploy.spec.deployment_slice_unit_name(names: spec.names) },
       extdeps.systemd.unit_file.WorkingDirectory { path: svc.repo_root },
-    ], concat(user_manager_environment_directives(uid: svc.service_uid), [
-      extdeps.systemd.unit_file.ExecStart { command: live_deploy_ingress_execstart(
-        binary: gunbc.live_deploy.serve_binary.fixed_serve_binary_path(binary: svc.serve_binary),
+    ], concat(pair_launch_environment_directives(start_path: start_path, binary: gunbc.live_deploy.serve_binary.fixed_serve_binary_path(binary: svc.serve_binary)), concat(user_manager_environment_directives(uid: svc.service_uid), [
+      extdeps.systemd.unit_file.ExecStart { command: live_deploy_serve_unit_execstart(
+        svc: svc,
         entry: gunbc.live_deploy.spec.fabric_storage_ingress_entry_file, binding_function: gunbc.live_deploy.spec.fabric_storage_ingress_function,
-        handler: gunbc.live_deploy.spec.fabric_storage_handler_function,
+        function: gunbc.live_deploy.spec.fabric_storage_handler_function,
         listener: gunbc.http_ingress.HttpIngressUnixSocket { path: door_socket, mode: gunbc.http_ingress.http_ingress_unix_socket_mode },
-        revision: revision,
+        revision: revision, start_path: start_path,
         cpu_limit: svc.serve_cpu_limit, wall_limit: svc.serve_wall_limit,
       ) },
       extdeps.systemd.unit_file.Restart { policy: "on-failure" as std.types.NonEmptyStr },
-    ])),
+    ]))),
     install: extdeps.systemd.unit_file.Installable { directives: [extdeps.systemd.unit_file.WantedBy { target: "multi-user.target" as std.types.NonEmptyStr }] },
   }
 }
@@ -333,7 +336,7 @@ fn live_deploy_tailnet_door_serve_unit_file(
     function: concat(spec.service.serve_function as String, gunbc.live_deploy.spec.deployment_tailnet_door_function_suffix) as std.types.NonEmptyStr,
     listener: gunbc.http_ingress.HttpIngressUnixSocket { path: socket, mode: gunbc.http_ingress.http_ingress_unix_socket_mode },
     cpu_limit: spec.service.serve_cpu_limit, wall_limit: spec.service.serve_wall_limit,
-    start_path: StartPathIngress,
+    start_path: pair_delivery_serve_start_path(mode: spec.service.pair_delivery),
   )
 }
 

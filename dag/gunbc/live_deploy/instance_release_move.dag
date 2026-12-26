@@ -1,0 +1,1182 @@
+module gunbc.live_deploy.instance_release_move
+
+
+data instance_move_deferred_exit: Int = 75
+
+data instance_move_child_deferred_exit: Int = 76
+
+data instance_move_drop_in_name: std.types.NonEmptyStr = "gunbc-release-pair.conf"
+data instance_move_checkpoint_name: String = ".gunbc-rollback"
+data instance_move_paused_triggers_name: String = ".gunbc-move-paused-triggers"
+data instance_move_worker_report_name: String = ".gunbc-move-workers"
+
+data instance_move_mid_work_restart_frontier: String = "TRIGGER: S1 of gunbc.plans.factory_dogfood (factory_attempt_execution_on_fabric_lease) runs an attempt worker on a fabric lease whose capture obligation a test harness can drive across a dashboard restart. Until it lands, instance_move_worker_safety is witnessed at its decision (a pinned worker admits the switch, an unpinned one defers it), and the first live lab move with a pinned worker active is the acceptance receipt that the worker's capture completes after the restart."
+
+type ReleaseBoundUnit {
+  unit: std.types.NonEmptyStr
+  file: extdeps.systemd.unit_file.SystemdUnitFile
+  serves_port: Bool
+}
+
+type InstanceMove {
+  row: gunbc.live_deploy.desired.DesiredDeployment
+  current: gunbc.live_deploy.release_pair_delivery.PairInvocationSelection
+  target: gunbc.live_deploy.release_pair_delivery.PairInvocationSelection
+  bootstrap: Bool
+  disposition: gunbc.convergence_failure_disposition.ConvergenceFailureDisposition
+}
+
+type CurrentSelectionReading
+  = CurrentPairSelected { head: std.types.CommitSha, digest: std.types.NonEmptyStr }
+  | CurrentFixedOnly { head: std.types.CommitSha, digest: std.types.NonEmptyStr }
+  | CurrentSelectionRefused { cause: String }
+
+type InstanceMoveAdmission
+  = MoveAdmitted { move: InstanceMove }
+  | MoveRefused { reason: String }
+
+type InstanceMoveApproval
+  = MoveApprovalNotOwed { risk: gunbc.deployment_risk.DeploymentRiskClass }
+  | MoveApprovalOwed { reason: String }
+
+fn instance_move_pair_root(row: gunbc.live_deploy.desired.DesiredDeployment) -> String? {
+  match row.pair_delivery {
+    gunbc.live_deploy.spec.OperatorAdmittedPair { base_root } =>
+      if (base_root as String) == (row.instance.instance_root as String) { std.optional.Present { value: base_root as String } } else { std.optional.Absent }
+    _ => std.optional.Absent
+  }
+}
+
+fn instance_move_row_for_base_root(base_root: String) -> gunbc.live_deploy.desired.DesiredDeployment? {
+  first(filter(gunbc.live_deploy.desired.desired_deployment_roster(), row => instance_move_pair_root(row: row) == (std.optional.Present { value: base_root })))
+}
+
+fn instance_move_release_units(row: gunbc.live_deploy.desired.DesiredDeployment, revision: std.types.CommitSha) -> std.types.List<ReleaseBoundUnit> {
+  let spec = gunbc.live_deploy.desired.selected_deployment_spec(row: row)
+  let binding = gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: revision }
+  let names = row.names
+  let serve = [ReleaseBoundUnit { unit: names.unit_name, file: gunbc.live_deploy.emit.live_deploy_serve_unit_file_over(spec: spec, revision: binding, oidc_env: []), serves_port: true }]
+  let agent = match gunbc.live_deploy.emit.live_deploy_agent_door_unit_file_for_closure(spec: spec, revision: binding) {
+    std.optional.Present { value: f } => [ReleaseBoundUnit { unit: gunbc.live_deploy.spec.deployment_agent_door_unit_name(names: names), file: f, serves_port: false }]
+    std.optional.Absent => []
+  }
+  let tailnet = match gunbc.live_deploy.emit.live_deploy_tailnet_door_unit_file_for_closure(spec: spec, revision: binding) {
+    std.optional.Present { value: f } => [ReleaseBoundUnit { unit: gunbc.live_deploy.spec.deployment_tailnet_door_unit_name(names: names), file: f, serves_port: false }]
+    std.optional.Absent => []
+  }
+  let fabric = match gunbc.live_deploy.spec.deployment_fabric_storage_door_socket(spec: spec) {
+    std.optional.Present { value: socket } => [ReleaseBoundUnit {
+      unit: gunbc.live_deploy.spec.deployment_fabric_storage_unit_name(names: names),
+      file: gunbc.live_deploy.emit.live_deploy_fabric_storage_unit_file(spec: spec, revision: binding, door_socket: socket),
+      serves_port: false,
+    }]
+    std.optional.Absent => []
+  }
+  concat(serve, concat(agent, concat(tailnet, fabric)))
+}
+
+fn instance_move_release_unit_names(row: gunbc.live_deploy.desired.DesiredDeployment, revision: std.types.CommitSha) -> std.types.List<String> {
+  map(instance_move_release_units(row: row, revision: revision), u => u.unit as String)
+}
+
+fn instance_move_drop_in(row: gunbc.live_deploy.desired.DesiredDeployment, unit: ReleaseBoundUnit) -> String {
+  let spec = gunbc.live_deploy.desired.selected_deployment_spec(row: row)
+  match unit.file {
+    extdeps.systemd.unit_file.ServiceUnitFile { unit: _, service, install: _ } => {
+      let commands = flat_map(service, d => match d { extdeps.systemd.unit_file.ExecStart { command } => [command]  _ => [] })
+      let working = filter(service, d => match d { extdeps.systemd.unit_file.WorkingDirectory { path } => path == spec.service.repo_root  _ => false })
+      let environment = gunbc.live_deploy.emit.pair_launch_environment_directives(
+        start_path: gunbc.live_deploy.emit.pair_delivery_serve_start_path(mode: row.pair_delivery), binary: row.instance.serve_binary as String,
+      )
+      match first(l: commands) {
+        std.optional.Present { value: cmd } =>
+          if count(commands) != 1 || count(working) != 1 || count(environment) == 0 || cmd == gunbc.live_deploy.emit.live_deploy_launcher_execstart_refusal_poison {
+            ""
+          } else {
+            extdeps.systemd.unit_file.systemd_execstart_replacement_drop_in(environment: concat(working, environment), command: cmd)
+          }
+        std.optional.Absent => ""
+      }
+    }
+    _ => ""
+  }
+}
+
+fn instance_move_drop_in_path(unit: std.types.NonEmptyStr) -> String {
+  gunbc.live_deploy.board_function_converge_unit.system_unit_drop_in_path(unit: unit, file_name: instance_move_drop_in_name) as String
+}
+
+fn instance_move_launcher_legs(row: gunbc.live_deploy.desired.DesiredDeployment, revision: std.types.CommitSha) -> std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg>? {
+  let units = instance_move_release_units(row: row, revision: revision)
+  let rendered = map(units, u => instance_move_drop_in(row: row, unit: u))
+  if any(rendered, text => text == "") {
+    std.optional.Absent
+  } else {
+    std.optional.Present { value: flat_map(units, u => [
+      gunbc.live_deploy.apply_legs.apply_root_leg(
+        step: join([u.unit as String, "-launcher-dir"], ""),
+        argv: extdeps.tools.gnu_coreutils.coreutils_install_directory_argv(mode: gunbc.live_deploy.emit.install_d_shared_mode, path: gunbc.live_deploy.emit.path_parent_dir(path: instance_move_drop_in_path(unit: u.unit))),
+      ),
+      gunbc.live_deploy.apply_legs.apply_staged_leg(step: join([u.unit as String, "-launcher"], ""), dest: instance_move_drop_in_path(unit: u.unit), payload: instance_move_drop_in(row: row, unit: u)),
+    ]) }
+  }
+}
+
+fn instance_move_has_attempt_drain(row: gunbc.live_deploy.desired.DesiredDeployment) -> Bool {
+  any(gunbc.live_deploy.desired.selected_deployment_spec(row: row).steps, s => match s {
+    gunbc.live_deploy.spec.ArtifactStep { step } => match step.kind {
+      gunbc.live_deploy.spec.UpsertOwned { kind: gunbc.live_deploy.spec.AttemptUnitDrainPathUnit } => true
+      _ => false
+    }
+    _ => false
+  })
+}
+
+fn instance_move_helper_leg(row: gunbc.live_deploy.desired.DesiredDeployment, revision: std.types.CommitSha, action: gunbc.live_deploy.apply_legs.HelperSnapshotAction) -> std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg> {
+  if !instance_move_has_attempt_drain(row: row) { [] } else {
+    let locus = gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_launcher_locus(instance: row.instance)
+    [gunbc.live_deploy.apply_legs.ApplyLegRootHelperSnapshot {
+      locus: locus,
+      spine: [gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_launcher_helpers_root, locus.base],
+      revision: gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: revision },
+      action: action,
+    }]
+  }
+}
+
+fn instance_move_drain_legs(row: gunbc.live_deploy.desired.DesiredDeployment, revision: std.types.CommitSha) -> std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg>? {
+  if !instance_move_has_attempt_drain(row: row) { std.optional.Present { value: [] } } else {
+    let spec = gunbc.live_deploy.desired.selected_deployment_spec(row: row)
+    match gunbc.live_deploy.emit.live_deploy_attempt_unit_drain_service_unit_file(spec: spec, instance: row.instance, revision: gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: revision }) {
+      gunbc.live_deploy.emit.AttemptUnitDrainServiceRefused { cause: _ } => std.optional.Absent
+      gunbc.live_deploy.emit.AttemptUnitDrainServiceReady { file } => std.optional.Present { value: concat(instance_move_helper_leg(row: row, revision: revision, action: gunbc.live_deploy.apply_legs.HelperSnapshotVerify), [
+        gunbc.live_deploy.apply_legs.apply_staged_leg(
+          step: "attempt-unit-drain-service-unit",
+          dest: gunbc.live_deploy.spec.deployment_attempt_unit_drain_service_unit_path(names: spec.names) as String,
+          payload: gunbc.live_deploy.apply_legs.apply_unit_text(file_text: extdeps.systemd.unit_file.serialize_systemd_unit_file(file: file)),
+        ),
+      ]) }
+    }
+  }
+}
+
+fn instance_move_daemon_reload_leg() -> gunbc.live_deploy.apply_legs.DeployApplyLeg {
+  gunbc.live_deploy.apply_legs.apply_root_leg(step: "move-daemon-reload", argv: extdeps.systemd.systemctl.systemctl_daemon_reload_argv())
+}
+
+fn instance_move_restart_legs(row: gunbc.live_deploy.desired.DesiredDeployment, revision: std.types.CommitSha) -> std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg> {
+  map(instance_move_release_units(row: row, revision: revision), u => gunbc.live_deploy.apply_legs.apply_systemctl_leg(step: join([u.unit as String, "-restart"], ""), action: gunbc.live_deploy.apply_legs.Restart, unit: u.unit))
+}
+
+fn instance_move_trigger_units(row: gunbc.live_deploy.desired.DesiredDeployment) -> std.types.List<std.types.NonEmptyStr> {
+  let names = row.names
+  [
+    gunbc.live_deploy.spec.deployment_belt_exit_path_unit_name(names: names),
+    gunbc.live_deploy.spec.deployment_belt_answer_path_unit_name(names: names),
+    gunbc.live_deploy.spec.deployment_belt_credential_recovery_timer_unit_name(names: names),
+    gunbc.live_deploy.spec.deployment_belt_standings_refresh_timer_unit_name(names: names),
+    gunbc.live_deploy.spec.deployment_publication_path_unit_name(names: names),
+    gunbc.live_deploy.spec.deployment_publication_timer_unit_name(names: names),
+    gunbc.live_deploy.spec.deployment_attempt_unit_drain_path_unit_name(names: names),
+    gunbc.live_deploy.spec.deployment_pair_delivery_timer_unit_name(names: names),
+  ]
+}
+
+fn instance_move_trigger_legs(units: std.types.List<String>, start: Bool) -> std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg> {
+  map(units, u => gunbc.live_deploy.apply_legs.apply_root_leg(
+    step: join([u, if start { "-resume" } else { "-pause" }], ""),
+    argv: if start { extdeps.systemd.systemctl.systemctl_start_argv(unit: u as std.types.NonEmptyStr) } else { extdeps.systemd.systemctl.systemctl_stop_argv(unit: u as std.types.NonEmptyStr) },
+  ))
+}
+
+fn instance_move_privileged_legs(row: gunbc.live_deploy.desired.DesiredDeployment, revision: std.types.CommitSha) -> std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg> {
+  let launchers = match instance_move_launcher_legs(row: row, revision: revision) { std.optional.Present { value: legs } => legs  std.optional.Absent => [] }
+  let drain = match instance_move_drain_legs(row: row, revision: revision) { std.optional.Present { value: legs } => legs  std.optional.Absent => [] }
+  let triggers = map(instance_move_trigger_units(row: row), u => u as String)
+  concat(instance_move_helper_leg(row: row, revision: revision, action: gunbc.live_deploy.apply_legs.HelperSnapshotInstall), concat(launchers, concat(drain, concat(
+    [instance_move_daemon_reload_leg()],
+    concat(instance_move_trigger_legs(units: triggers, start: false), concat(instance_move_restart_legs(row: row, revision: revision), instance_move_trigger_legs(units: triggers, start: true))),
+  ))))
+}
+
+fn instance_move_privileged_effect(row: gunbc.live_deploy.desired.DesiredDeployment, legs: std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg>) -> gunbc.auth.authorization_pattern_selection.PrivilegedEffect {
+  gunbc.live_deploy.apply_legs.deploy_apply_privileged_effect(
+    instance_id: row.instance.instance_id,
+    legs: legs,
+    risk: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_risk_class(instance: row.instance),
+  )
+}
+
+fn instance_move_approval(row: gunbc.live_deploy.desired.DesiredDeployment, legs: std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg>) -> InstanceMoveApproval {
+  let effect = instance_move_privileged_effect(row: row, legs: legs)
+  if gunbc.auth.authorization_pattern_selection.witness_required(e: effect) {
+    MoveApprovalOwed { reason: join([
+      "instance_release_move refuses instance ", row.instance.instance_id as String, ": its effect (",
+      gunbc.auth.authorization_pattern_selection.minted_reach_text(m: effect.minted_reach),
+      ") derives a witness, and the host-side approval filing route is a declared frontier -- ",
+      gunbc.live_deploy.provisioned_host_fact.live_deploy_host_provisioning_route_frontier,
+    ], "") }
+  } else {
+    MoveApprovalNotOwed { risk: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_risk_class(instance: row.instance) }
+  }
+}
+
+fn instance_move_admit(
+  row: gunbc.live_deploy.desired.DesiredDeployment,
+  revision: String,
+  digest: String,
+  current: CurrentSelectionReading,
+  disposition: gunbc.convergence_failure_disposition.ConvergenceFailureDisposition,
+) -> InstanceMoveAdmission {
+  match instance_move_pair_root(row: row) {
+    std.optional.Absent => MoveRefused { reason: "the deployment is not an operator-admitted pair at its declared instance root" }
+    std.optional.Present { value: root } =>
+      if !std.content_hash.lower_hex_40(value: revision) {
+        MoveRefused { reason: "a move requires a full commit ID" }
+      } else if !std.content_hash.lower_hex_64(value: digest) {
+        MoveRefused { reason: "a move requires the candidate's sha256 digest" }
+      } else {
+        match instance_move_approval(row: row, legs: instance_move_privileged_legs(row: row, revision: revision as std.types.CommitSha)) {
+          MoveApprovalOwed { reason } => MoveRefused { reason: reason }
+          MoveApprovalNotOwed { risk: _ } =>
+            match current {
+              CurrentSelectionRefused { cause } => MoveRefused { reason: concat("the current selection could not be read: ", cause) }
+              CurrentPairSelected { head, digest: held } => instance_move_admitted(row: row, root: root, head: head, held: held, revision: revision, digest: digest, bootstrap: false, disposition: disposition)
+              CurrentFixedOnly { head, digest: held } => instance_move_admitted(row: row, root: root, head: head, held: held, revision: revision, digest: digest, bootstrap: true, disposition: disposition)
+            }
+        }
+      }
+  }
+}
+
+fn instance_move_admitted(
+  row: gunbc.live_deploy.desired.DesiredDeployment, root: String, head: std.types.CommitSha, held: std.types.NonEmptyStr,
+  revision: String, digest: String, bootstrap: Bool, disposition: gunbc.convergence_failure_disposition.ConvergenceFailureDisposition,
+) -> InstanceMoveAdmission {
+  if (head as String) == revision && (held as String) != digest {
+    MoveRefused { reason: "the selected release already carries this revision with another executable digest" }
+  } else {
+    MoveAdmitted { move: InstanceMove {
+      row: row,
+      current: gunbc.live_deploy.release_pair_delivery.pair_invocation_selection(base_root: root, head: head, digest: held),
+      target: gunbc.live_deploy.release_pair_delivery.pair_invocation_selection(base_root: root, head: revision as std.types.CommitSha, digest: digest as std.types.NonEmptyStr),
+      bootstrap: bootstrap,
+      disposition: disposition,
+    } }
+  }
+}
+
+fn instance_move_current_of_receipt(body: String, locus_head: String?) -> CurrentSelectionReading {
+  match gunbc.live_deploy.release_locus.release_locus_parse_receipt(body: body) {
+    gunbc.live_deploy.release_locus.ReceiptParseRefused { cause } => CurrentSelectionRefused { cause: concat("the receipt does not parse: ", cause as String) }
+    gunbc.live_deploy.release_locus.ReceiptParseAdmitted { revision, installed_digest, metadata_digest: _ } =>
+      if !std.content_hash.lower_hex_40(value: revision as String) || !std.content_hash.lower_hex_64(value: installed_digest as String) {
+        CurrentSelectionRefused { cause: "the receipt names no full revision and executable digest" }
+      } else {
+        match locus_head {
+          std.optional.Absent => CurrentFixedOnly { head: revision as String as std.types.CommitSha, digest: installed_digest }
+          std.optional.Present { value: head } =>
+            if head != (revision as String) {
+              CurrentSelectionRefused { cause: "the selected locus and its receipt name different revisions" }
+            } else {
+              CurrentPairSelected { head: revision as String as std.types.CommitSha, digest: installed_digest }
+            }
+        }
+      }
+  }
+}
+
+fn instance_move_observe_current(row: gunbc.live_deploy.desired.DesiredDeployment) -> CurrentSelectionReading {
+  let root = row.instance.instance_root as String
+  match gunbc.live_deploy.release_pair_activation_exec.exec_resolve_selector(base_root: root) {
+    gunbc.live_deploy.release_pair_activation.SelectorUnreadable { cause } => CurrentSelectionRefused { cause: cause as String }
+    gunbc.live_deploy.release_pair_activation.SelectorNamesTarget { target } =>
+      match gunbc.live_deploy.release_pair_activation.release_pair_locus_admission(base_root: root, path: target) {
+        gunbc.live_deploy.release_pair_activation.LocusRefused { cause } => CurrentSelectionRefused { cause: cause as String }
+        gunbc.live_deploy.release_pair_activation.LocusAdmitted { head, locus } => {
+          let path = join([locus as String, "/", gunbc.live_deploy.release_pair_activation_exec.pair_receipt_member_name], "")
+          let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+          if !gunbc.live_deploy.release_pair_activation_exec.exec_regular_receipt(path: path) || !read.success {
+            CurrentSelectionRefused { cause: concat("the selected release has no readable regular receipt at ", path) }
+          } else {
+            instance_move_current_of_receipt(body: read.content, locus_head: std.optional.Present { value: head as String })
+          }
+        }
+      }
+    gunbc.live_deploy.release_pair_activation.SelectorEstablishedAbsent { path: _ } => {
+      let receipt = gunbc.live_deploy.release_locus.release_locus_sibling_tree_receipt_path(serve_binary: row.instance.serve_binary as String)
+      let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: receipt)
+      if !gunbc.live_deploy.release_pair_activation_exec.exec_regular_receipt(path: receipt) || !read.success {
+        CurrentSelectionRefused { cause: concat("no selector exists and the fixed release has no readable regular receipt at ", receipt) }
+      } else {
+        instance_move_current_of_receipt(body: read.content, locus_head: std.optional.Absent)
+      }
+    }
+  }
+}
+
+fn instance_move_command_matches(command: extdeps.exec.command.ArgvCommand, expected: String) -> Bool {
+  match gunbc.command_runner.run_shell_command_capture(command: command, transport: extdeps.exec.command.LocalExec) {
+    extdeps.shell.exec.ProcessOutputPresent { text } => text == expected || text == concat(expected, "\n")
+    extdeps.shell.exec.ProcessOutputAbsent => expected == ""
+    extdeps.shell.exec.ProcessRefused { exit_code: _, stderr: _ } => false
+  }
+}
+
+fn instance_move_clean(path: String, strict: Bool) -> Bool {
+  if strict {
+    instance_move_command_matches(command: extdeps.git.git_status_porcelain_command(repository_dir: path), expected: "")
+  } else {
+    let status = extdeps.git.inspect.git.Inspect.WorkingTreeStatus(repository_path: path)
+    status.success && status.entries_nul == ""
+  }
+}
+
+fn instance_move_checkout_at(path: String, head: std.types.CommitSha, strict: Bool) -> Bool {
+  instance_move_command_matches(command: extdeps.tools.gnu_coreutils.realpath_canonical_command(path: path), expected: path)
+    && instance_move_command_matches(command: extdeps.git.git_rev_parse_head_command(repository_dir: path), expected: head as String)
+    && instance_move_clean(path: path, strict: strict)
+}
+
+fn instance_move_checkout(path: String, head: std.types.CommitSha) -> Bool {
+  instance_move_checkout_at(path: path, head: head, strict: true)
+}
+
+fn instance_move_file_digest(path: String) -> String? {
+  match gunbc.command_runner.run_shell_command_capture(command: extdeps.crypto.hash.sha256sum_file_command(path: path), transport: extdeps.exec.command.LocalExec) {
+    extdeps.shell.exec.ProcessOutputPresent { text } => gunbc.live_deploy.release_pair_activation_exec.exec_sha256_hex_of(text: text)
+    _ => std.optional.Absent
+  }
+}
+
+fn instance_move_admitted_ref(row: gunbc.live_deploy.desired.DesiredDeployment) -> std.types.GitRef {
+  gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_converged_ref(instance: row.instance) as std.types.GitRef
+}
+
+fn instance_move_admitted_ref_head(row: gunbc.live_deploy.desired.DesiredDeployment) -> String? {
+  let read = extdeps.git.git.Core.RevParseInRepo(repo: row.instance.repo_root, target: instance_move_admitted_ref(row: row))
+  if read.exit_code == 0 { std.optional.Present { value: std.algebra.trim(read.revision) } } else { std.optional.Absent }
+}
+
+fn instance_move_fixed_matches(row: gunbc.live_deploy.desired.DesiredDeployment, target: gunbc.live_deploy.release_pair_delivery.PairInvocationSelection) -> Bool {
+  let path = row.instance.serve_binary as String
+  instance_move_admitted_ref_head(row: row) == (std.optional.Present { value: target.head as String })
+    && instance_move_checkout_at(path: row.instance.repo_root as String, head: target.head, strict: false)
+    && instance_move_command_matches(command: extdeps.tools.gnu_coreutils.realpath_canonical_command(path: path), expected: path)
+    && instance_move_file_digest(path: path) == (std.optional.Present { value: target.digest as String })
+}
+
+fn instance_move_ready(target: gunbc.live_deploy.release_pair_delivery.PairInvocationSelection) -> Bool {
+  instance_move_checkout(path: target.source_root, head: target.head)
+    && instance_move_command_matches(command: extdeps.tools.gnu_coreutils.realpath_canonical_command(path: target.executable), expected: target.executable)
+    && match gunbc.live_deploy.release_pair_activation_exec.exec_observe_member(selection: target, expected_digest: target.digest) {
+      gunbc.live_deploy.release_pair_activation.MemberVerified { path: _, digest: _ } => true
+      _ => false
+    }
+}
+
+fn instance_move_receipt_matches(body: String, target: gunbc.live_deploy.release_pair_delivery.PairInvocationSelection) -> Bool {
+  match gunbc.live_deploy.release_locus.release_locus_parse_receipt(body: body) {
+    gunbc.live_deploy.release_locus.ReceiptParseAdmitted { revision, installed_digest, metadata_digest: _ } =>
+      (revision as String) == (target.head as String) && installed_digest == target.digest
+    gunbc.live_deploy.release_locus.ReceiptParseRefused { cause: _ } => false
+  }
+}
+
+fn instance_move_selected(row: gunbc.live_deploy.desired.DesiredDeployment, target: gunbc.live_deploy.release_pair_delivery.PairInvocationSelection) -> Bool {
+  let root = row.instance.instance_root as String
+  let sibling = gunbc.live_deploy.release_locus.release_locus_sibling_tree_receipt_path(serve_binary: row.instance.serve_binary as String)
+  let member = join([target.locus, "/", gunbc.live_deploy.release_pair_activation_exec.pair_receipt_member_name], "")
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: sibling)
+  gunbc.live_deploy.release_pair_activation_exec.exec_resolve_selector(base_root: root) == gunbc.live_deploy.release_pair_activation.SelectorNamesTarget { target: target.locus as std.types.NonEmptyStr }
+    && gunbc.live_deploy.release_pair_activation_exec.exec_receipt_link_matches(path: sibling, base_root: root)
+    && gunbc.live_deploy.release_pair_activation_exec.exec_regular_receipt(path: member)
+    && instance_move_command_matches(command: extdeps.tools.gnu_coreutils.realpath_canonical_command(path: sibling), expected: member)
+    && read.success && instance_move_receipt_matches(body: read.content, target: target)
+}
+
+fn instance_move_no_staging(root: String) -> Bool {
+  match gunbc.live_deploy.release_pair_activation_exec.exec_observe_staging(base_root: root) {
+    gunbc.live_deploy.release_pair_activation.StagingEstablishedAbsent { path: _ } => true
+    _ => false
+  }
+}
+
+fn instance_move_checkpoint_body(move: InstanceMove) -> String {
+  join([move.current.head as String, move.current.digest as String, move.target.head as String, move.target.digest as String, ""], "\n")
+}
+
+fn instance_move_checkpoint(move: InstanceMove, create: Bool) -> Bool {
+  let path = join([move.target.locus, "/", instance_move_checkpoint_name], "")
+  let body = instance_move_checkpoint_body(move: move)
+  let placed = if create {
+    let written = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: path, content: body)
+    match extdeps.filesystem.filesystem_io.filesystem_create_new(path: path, success: written.success, error: written.error, error_kind: written.error_kind) {
+      extdeps.filesystem.filesystem_io.FilesystemCreated { path: _ } => true
+      extdeps.filesystem.filesystem_io.FilesystemCreateTargetOccupied { path: _ } => true
+      _ => false
+    }
+  } else { true }
+  if !placed || !gunbc.live_deploy.release_pair_activation_exec.exec_regular_receipt(path: path) { false } else {
+    let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+    read.success && read.content == body
+  }
+}
+
+fn instance_move_selector_decision(
+  move: InstanceMove, reading: gunbc.live_deploy.release_pair_activation.PairSelectorObservation, rollback: Bool,
+) -> gunbc.live_deploy.release_pair_activation.PairPublicationDecision {
+  let expected = if rollback { move.target } else { move.current }
+  let target = if rollback { move.current } else { move.target }
+  if reading != (gunbc.live_deploy.release_pair_activation.SelectorNamesTarget { target: expected.locus as std.types.NonEmptyStr }) {
+    gunbc.live_deploy.release_pair_activation.PublicationUnauthorized { cause: "the selector is not at the expected predecessor" as std.types.NonEmptyStr }
+  } else {
+    gunbc.live_deploy.release_pair_activation.PublicationAuthorized {
+      base_root: move.row.instance.instance_root as String as std.types.NonEmptyStr,
+      incoming_locus: target.locus as std.types.NonEmptyStr,
+      judged_against: gunbc.live_deploy.release_pair_activation.JudgedAgainstCurrent { locus: expected.locus as std.types.NonEmptyStr },
+    }
+  }
+}
+
+fn instance_move_rollback_admitted(move: InstanceMove) -> std.optional.Optional<String> {
+  if !gunbc.convergence_failure_disposition.convergence_failure_restore_admitted(disposition: move.disposition) {
+    std.optional.Present { value: join([
+      "the failure disposition for ", move.row.instance.deployment.name as String, " is ",
+      gunbc.convergence_failure_disposition.convergence_failure_disposition_text(disposition: move.disposition),
+      ": a failed move is left refused for investigation and never restored by this route",
+    ], "") }
+  } else if move.bootstrap {
+    std.optional.Present { value: "a fixed install has no recorded pair predecessor to restore" }
+  } else {
+    std.optional.Absent
+  }
+}
+
+fn instance_move_restore_selector(move: InstanceMove) -> std.process.ProcessExit {
+  let root = move.row.instance.instance_root as String
+  match instance_move_rollback_admitted(move: move) {
+    std.optional.Present { value: why } => std.process.exit_failure(reason: why)
+    std.optional.Absent =>
+      if instance_move_selected(row: move.row, target: move.current) && instance_move_no_staging(root: root) {
+        std.process.ExitSuccess
+      } else if !instance_move_selected(row: move.row, target: move.target) || !instance_move_ready(target: move.current) {
+        std.process.exit_failure(reason: "the selected release or the recorded predecessor disagrees with the restore")
+      } else if !instance_move_checkpoint(move: move, create: false) {
+        std.process.exit_failure(reason: "the selected release lacks an exact record of this predecessor")
+      } else {
+        match gunbc.live_deploy.release_pair_activation_exec.exec_publish_selector_at(
+          boundary: (gunbc.live_deploy.release_pair_activation_exec.HostLive {}), base_root: root, serve_binary: move.row.instance.serve_binary as String,
+          head: move.current.head, expected_digest: move.current.digest,
+          decision: instance_move_selector_decision(move: move, reading: gunbc.live_deploy.release_pair_activation_exec.exec_resolve_selector(base_root: root), rollback: true),
+        ) {
+          gunbc.live_deploy.release_pair_activation_exec.PlacementContinuationRefused { cause } => std.process.exit_failure(reason: cause as String)
+          gunbc.live_deploy.release_pair_activation_exec.PlacementDone {} =>
+            if instance_move_selected(row: move.row, target: move.current) && instance_move_no_staging(root: root) { std.process.ExitSuccess }
+            else { std.process.exit_failure(reason: "the restored selection did not survive readback") }
+        }
+      }
+  }
+}
+
+fn instance_move_seed_selector(root: String, target: gunbc.live_deploy.release_pair_delivery.PairInvocationSelection) -> Bool {
+  match gunbc.live_deploy.release_pair_activation_exec.exec_resolve_selector(base_root: root) {
+    gunbc.live_deploy.release_pair_activation.SelectorUnreadable { cause: _ } => false
+    gunbc.live_deploy.release_pair_activation.SelectorNamesTarget { target: existing } => (existing as String) == target.locus && instance_move_no_staging(root: root)
+    gunbc.live_deploy.release_pair_activation.SelectorEstablishedAbsent { path: _ } => {
+      let decision = gunbc.live_deploy.release_pair_activation.PublicationAuthorized {
+        base_root: root as std.types.NonEmptyStr, incoming_locus: target.locus as std.types.NonEmptyStr, judged_against: gunbc.live_deploy.release_pair_activation.JudgedAgainstAbsent {},
+      }
+      match gunbc.live_deploy.release_pair_activation_exec.exec_stage_selector_at(boundary: (gunbc.live_deploy.release_pair_activation_exec.HostLive {}), base_root: root, head: target.head, decision: decision) {
+        gunbc.live_deploy.release_pair_activation_exec.PlacementContinuationRefused { cause: _ } => false
+        gunbc.live_deploy.release_pair_activation_exec.PlacementDone {} => match gunbc.live_deploy.release_pair_activation.release_pair_selector_switch(
+          base_root: root, decision: decision, reading: gunbc.live_deploy.release_pair_activation_exec.exec_resolve_selector(base_root: root), staging: gunbc.live_deploy.release_pair_activation_exec.exec_observe_staging(base_root: root),
+        ) {
+          gunbc.live_deploy.release_pair_activation.SwitchRefused { cause: _ } => false
+          gunbc.live_deploy.release_pair_activation.SwitchPublishesStaged { from, to } => gunbc.live_deploy.release_pair_activation_exec.boundary_rename(boundary: gunbc.live_deploy.release_pair_activation_exec.HostLive {}, from: from, to: to)
+        }
+      }
+    }
+  }
+}
+
+fn instance_move_bootstrap_selector(move: InstanceMove) -> std.process.ProcessExit {
+  let target = move.current
+  let root = move.row.instance.instance_root as String
+  let binary = move.row.instance.serve_binary as String
+  let receipt = gunbc.live_deploy.release_locus.release_locus_sibling_tree_receipt_path(serve_binary: binary)
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: receipt)
+  if instance_move_selected(row: move.row, target: target) && instance_move_no_staging(root: root) {
+    std.process.ExitSuccess
+  } else if !move.bootstrap {
+    std.process.exit_failure(reason: "a pair is already selected; bootstrap seeds only a fixed install")
+  } else if !instance_move_fixed_matches(row: move.row, target: target) {
+    std.process.exit_failure(reason: "the fixed executable, clean checkout and admitted ref do not match the fixed receipt")
+  } else if instance_move_place_release(row: move.row, selection: target, from: move.row.instance.repo_root as String, member: binary) != none {
+    std.process.exit_failure(reason: concat("the fixed release could not be placed as a pair member in ", target.locus))
+  } else if !instance_move_ready(target: target) {
+    std.process.exit_failure(reason: concat("the fixed release is not placed as a verified pair member in ", target.locus))
+  } else if !gunbc.live_deploy.release_pair_activation_exec.exec_regular_receipt(path: receipt) || !read.success || !instance_move_receipt_matches(body: read.content, target: target) {
+    std.process.exit_failure(reason: "only the verified regular fixed receipt can seed the first pair")
+  } else if !gunbc.live_deploy.release_pair_activation_exec.exec_pair_receipt_member(locus: target.locus, body: read.content) || !instance_move_seed_selector(root: root, target: target) {
+    std.process.exit_failure(reason: "the first pair conflicts with an existing selection or receipt")
+  } else {
+    match gunbc.live_deploy.release_pair_activation_exec.exec_prepare_pair_receipt_at(
+      boundary: (gunbc.live_deploy.release_pair_activation_exec.HostLive {}), base_root: root, reading: gunbc.live_deploy.release_pair_activation_exec.exec_resolve_selector(base_root: root),
+      serve_binary: binary, head: target.head, expected_digest: target.digest,
+    ) {
+      gunbc.live_deploy.release_pair_activation_exec.PlacementContinuationRefused { cause } => std.process.exit_failure(reason: cause as String)
+      gunbc.live_deploy.release_pair_activation_exec.PlacementDone {} =>
+        if instance_move_selected(row: move.row, target: target) { std.process.ExitSuccess }
+        else { std.process.exit_failure(reason: "cannot confirm the first selector and receipt") }
+    }
+  }
+}
+
+type WorkerManager
+  = SystemUnits
+  | UserUnits
+
+type BusyUnitListing
+  = BusyUnitsListed { manager: WorkerManager, text: String }
+  | BusyUnitsUnobservable { manager: WorkerManager, cause: String }
+
+type AttemptUnitReading
+  = AttemptUnitRead { directory: String, program: String }
+  | AttemptUnitUnreadable { cause: String }
+
+type MoveUnsafeCause
+  = UnknownWorker { directory: String }
+  | UnpinnedWorker { directory: String }
+  | Transition { state: String }
+  | Reviewer
+  | ConflictingWriter
+  | Unobservable { cause: String }
+
+type NamedUnsafe {
+  unit: String
+  cause: MoveUnsafeCause
+}
+
+type InstanceMoveWorkerSafety
+  = MoveSafe { pinned: std.types.List<String> }
+  | MoveDeferred { unsafe: std.types.List<NamedUnsafe> }
+
+type WorkerVerdict
+  = WorkerIgnored
+  | WorkerPinned { unit: String }
+  | WorkerUnsafe { unsafe: NamedUnsafe }
+
+data instance_move_attempt_prefix: String = "gunbc-attempt-"
+data instance_move_review_prefix: String = "gunbc-review-"
+data instance_move_obligation_prefix: String = "gunbc-obligation-"
+
+fn instance_move_instance_prefix(row: gunbc.live_deploy.desired.DesiredDeployment) -> String {
+  join(["gunbc-", row.instance.instance_id as String, "-"], "")
+}
+
+fn instance_move_busy_patterns(row: gunbc.live_deploy.desired.DesiredDeployment) -> std.types.List<String> {
+  map([instance_move_attempt_prefix, instance_move_review_prefix, instance_move_obligation_prefix, instance_move_instance_prefix(row: row)], p => concat(p, "*.service"))
+}
+
+fn instance_move_excluded_units(row: gunbc.live_deploy.desired.DesiredDeployment) -> std.types.List<String> {
+  let names = row.names
+  map([
+    names.unit_name,
+    gunbc.live_deploy.spec.deployment_agent_door_unit_name(names: names),
+    gunbc.live_deploy.spec.deployment_tailnet_door_unit_name(names: names),
+    gunbc.live_deploy.spec.deployment_fabric_storage_unit_name(names: names),
+    gunbc.live_deploy.spec.deployment_pair_delivery_unit_name(names: names),
+  ], u => u as String)
+}
+
+fn instance_move_busy_rows(text: String) -> std.types.List<std.types.List<String>> {
+  filter(map(split(s: text, delimiter: "\n"), line => filter(split(s: std.algebra.trim(line), delimiter: " "), w => w != "")), words => count(words) >= 3)
+}
+
+fn instance_move_under(path: String, root: String) -> Bool {
+  path == root || starts_with(s: path, prefix: concat(root, "/"))
+}
+
+fn instance_move_pinned_here(row: gunbc.live_deploy.desired.DesiredDeployment, reading: AttemptUnitReading) -> Bool {
+  match reading {
+    AttemptUnitRead { directory, program } => {
+      let head = std.filesystem.path_basename(path: directory)
+      let locus = gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_launcher_locus(instance: row.instance)
+      std.content_hash.lower_hex_40(value: head)
+        && directory == gunbc.live_deploy.release_locus.helper_locus_dir(locus: locus, revision: gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: head as std.types.CommitSha })
+        && program == gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_worker_helper_binary(directory: directory)
+    }
+    AttemptUnitUnreadable { cause: _ } => false
+  }
+}
+
+fn instance_move_attributed_elsewhere(row: gunbc.live_deploy.desired.DesiredDeployment, directory: String) -> Bool {
+  let others = filter(gunbc.live_deploy.desired.desired_deployment_roster(), r => r.instance.instance_id != row.instance.instance_id)
+  any(others, r =>
+    instance_move_under(path: directory, root: gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_launcher_locus(instance: r.instance).base)
+      || instance_move_under(path: directory, root: r.instance.instance_root as String)
+      || instance_move_under(path: directory, root: r.instance.repo_root as String))
+}
+
+fn instance_move_attempt_verdict(row: gunbc.live_deploy.desired.DesiredDeployment, unit: String, state: String, reading: AttemptUnitReading) -> WorkerVerdict {
+  match reading {
+    AttemptUnitUnreadable { cause } => WorkerUnsafe { unsafe: NamedUnsafe { unit: unit, cause: Unobservable { cause: cause } } }
+    AttemptUnitRead { directory, program: _ } =>
+      if instance_move_attributed_elsewhere(row: row, directory: directory) {
+        WorkerIgnored
+      } else if state != "active" {
+        WorkerUnsafe { unsafe: NamedUnsafe { unit: unit, cause: Transition { state: state } } }
+      } else if instance_move_pinned_here(row: row, reading: reading) {
+        WorkerPinned { unit: unit }
+      } else if instance_move_under(path: directory, root: row.instance.instance_root as String) || instance_move_under(path: directory, root: row.instance.repo_root as String) {
+        WorkerUnsafe { unsafe: NamedUnsafe { unit: unit, cause: UnpinnedWorker { directory: directory } } }
+      } else {
+        WorkerUnsafe { unsafe: NamedUnsafe { unit: unit, cause: UnknownWorker { directory: directory } } }
+      }
+  }
+}
+
+fn instance_move_unit_verdict(
+  row: gunbc.live_deploy.desired.DesiredDeployment, excluded: std.types.List<String>, manager: WorkerManager, words: std.types.List<String>,
+  attempt: fn(String) -> AttemptUnitReading,
+) -> WorkerVerdict {
+  let unit = match first(l: words) { std.optional.Present { value } => value  std.optional.Absent => "" }
+  let state = match first(l: words.skip(n: 2)) { std.optional.Present { value } => value  std.optional.Absent => "" }
+  if any(excluded, e => e == unit) {
+    WorkerIgnored
+  } else if starts_with(s: unit, prefix: instance_move_attempt_prefix) && manager == SystemUnits {
+    instance_move_attempt_verdict(row: row, unit: unit, state: state, reading: attempt(unit))
+  } else if state != "active" {
+    WorkerUnsafe { unsafe: NamedUnsafe { unit: unit, cause: Transition { state: state } } }
+  } else if starts_with(s: unit, prefix: instance_move_review_prefix) {
+    WorkerUnsafe { unsafe: NamedUnsafe { unit: unit, cause: Reviewer } }
+  } else if starts_with(s: unit, prefix: instance_move_obligation_prefix) || starts_with(s: unit, prefix: instance_move_instance_prefix(row: row)) {
+    WorkerUnsafe { unsafe: NamedUnsafe { unit: unit, cause: ConflictingWriter } }
+  } else {
+    WorkerUnsafe { unsafe: NamedUnsafe { unit: unit, cause: UnknownWorker { directory: "" } } }
+  }
+}
+
+fn instance_move_worker_safety(
+  row: gunbc.live_deploy.desired.DesiredDeployment,
+  listings: std.types.List<BusyUnitListing>, attempt: fn(String) -> AttemptUnitReading,
+) -> InstanceMoveWorkerSafety {
+  let excluded = instance_move_excluded_units(row: row)
+  let verdicts = flat_map(listings, l => match l {
+    BusyUnitsUnobservable { manager: m, cause } => [WorkerUnsafe { unsafe: NamedUnsafe { unit: match m { SystemUnits => "(system manager)"  UserUnits => "(user manager)" }, cause: Unobservable { cause: cause } } }]
+    BusyUnitsListed { manager: m, text } => map(instance_move_busy_rows(text: text), words => instance_move_unit_verdict(row: row, excluded: excluded, manager: m, words: words, attempt: attempt))
+  })
+  let unsafe = flat_map(verdicts, v => match v { WorkerUnsafe { unsafe: u } => [u]  _ => [] })
+  if count(unsafe) == 0 {
+    MoveSafe { pinned: flat_map(verdicts, v => match v { WorkerPinned { unit } => [unit]  _ => [] }) }
+  } else {
+    MoveDeferred { unsafe: unsafe }
+  }
+}
+
+fn instance_move_unsafe_text(u: NamedUnsafe) -> String {
+  let why = match u.cause {
+    UnknownWorker { directory } => concat("an unattributable worker at ", directory)
+    UnpinnedWorker { directory } => concat("a worker not pinned to a helper snapshot, at ", directory)
+    Transition { state } => concat("a unit in transition (", concat(state, ")"))
+    Reviewer => "an active reviewer"
+    ConflictingWriter => "an active writer of this instance"
+    Unobservable { cause } => concat("an unobservable unit: ", cause)
+  }
+  join([u.unit, " (", why, ")"], "")
+}
+
+fn instance_move_worker_safety_text(safety: InstanceMoveWorkerSafety) -> String {
+  match safety {
+    MoveSafe { pinned } => if count(pinned) == 0 { "no active worker" } else { join(["pinned workers continue across the switch: ", join(pinned, ", "), ". Their completion after the restart is not yet witnessed -- ", instance_move_mid_work_restart_frontier], "") }
+    MoveDeferred { unsafe } => concat("the move defers while these units are unsafe to restart under: ", join(map(unsafe, u => instance_move_unsafe_text(u: u)), "; "))
+  }
+}
+
+fn instance_move_exec_start_path(text: String) -> String {
+  match first(filter(split(s: text, delimiter: " "), w => starts_with(s: w, prefix: "path="))) {
+    std.optional.Present { value: word } => substring(s: word, start: 5, end: string_length(s: word))
+    std.optional.Absent => ""
+  }
+}
+
+fn instance_move_attempt_reading(outcome: extdeps.shell.exec.ProcessOutcome) -> AttemptUnitReading {
+  match outcome {
+    extdeps.shell.exec.ProcessOutputPresent { text } =>
+      match extdeps.systemd.systemctl.systemctl_show_property_value(text: text, key: "WorkingDirectory") {
+        std.optional.Present { value: directory } =>
+          match extdeps.systemd.systemctl.systemctl_show_property_value(text: text, key: "ExecStart") {
+            std.optional.Present { value: exec } =>
+              if directory == "" || instance_move_exec_start_path(text: exec) == "" { AttemptUnitUnreadable { cause: "the worker reports no working directory or program" } }
+              else { AttemptUnitRead { directory: directory, program: instance_move_exec_start_path(text: exec) } }
+            std.optional.Absent => AttemptUnitUnreadable { cause: "the worker reports no ExecStart" }
+          }
+        std.optional.Absent => AttemptUnitUnreadable { cause: "the worker reports no WorkingDirectory" }
+      }
+    extdeps.shell.exec.ProcessOutputAbsent => AttemptUnitUnreadable { cause: "systemctl show observed nothing" }
+    extdeps.shell.exec.ProcessRefused { exit_code: _, stderr } => AttemptUnitUnreadable { cause: std.algebra.trim(stderr) }
+  }
+}
+
+fn instance_move_listing(manager: WorkerManager, outcome: extdeps.shell.exec.ProcessOutcome) -> BusyUnitListing {
+  match outcome {
+    extdeps.shell.exec.ProcessOutputPresent { text } => BusyUnitsListed { manager: manager, text: text }
+    extdeps.shell.exec.ProcessOutputAbsent => BusyUnitsListed { manager: manager, text: "" }
+    extdeps.shell.exec.ProcessRefused { exit_code: _, stderr } => BusyUnitsUnobservable { manager: manager, cause: std.algebra.trim(stderr) }
+  }
+}
+
+fn instance_move_observe_worker_safety(
+  row: gunbc.live_deploy.desired.DesiredDeployment, run: fn(extdeps.exec.command.ArgvCommand) -> extdeps.shell.exec.ProcessOutcome,
+) -> InstanceMoveWorkerSafety {
+  let patterns = instance_move_busy_patterns(row: row)
+  let spec = gunbc.live_deploy.desired.selected_deployment_spec(row: row)
+  instance_move_worker_safety(
+    row: row,
+    listings: [
+      instance_move_listing(manager: SystemUnits, outcome: run(extdeps.systemd.systemctl.systemctl_list_busy_service_units_command(patterns: patterns))),
+      instance_move_listing(manager: UserUnits, outcome: run(extdeps.systemd.systemctl.systemctl_list_busy_user_service_units_command(uid: spec.service.service_uid, patterns: patterns))),
+    ],
+    attempt: fn(unit) { instance_move_attempt_reading(outcome: run(extdeps.systemd.systemctl.systemctl_show_properties_command(unit: unit as std.types.NonEmptyStr, properties: [extdeps.systemd.WorkingDirectoryProperty, extdeps.systemd.ExecStartProperty]))) },
+  )
+}
+
+fn instance_move_then(prior: std.optional.Optional<String>, next: fn() -> std.optional.Optional<String>) -> std.optional.Optional<String> {
+  match prior {
+    std.optional.Present { value: _ } => prior
+    std.optional.Absent => next()
+  }
+}
+
+fn instance_move_local_run(command: extdeps.exec.command.ArgvCommand) -> extdeps.shell.exec.ProcessOutcome {
+  gunbc.command_runner.run_shell_command_capture(command: command, transport: extdeps.exec.command.LocalExec)
+}
+
+fn instance_move_apply_ports(source_root: String) -> gunbc.host.host_effect_realize.DeployApplyPorts {
+  let transport = gunbc.host.host_effect.LocalShell
+  gunbc.host.host_effect_realize.DeployApplyPorts {
+    command: fn(c) { gunbc.host.host_effect_realize.run_argv_over_host_effect_transport(command: c, transport: transport) },
+    provisioned: fn(f) { gunbc.live_deploy.provisioned_host_fact.ProvisionedFactUnobservable { detail: "a release move reads back no provisioned host fact" } },
+    stdin: fn(c, p) { gunbc.host.host_effect_realize.run_argv_stdin_over_host_effect_transport(command: c, stdin_payload: p, transport: transport) },
+    ensure_directory: fn(t) { gunbc.owned_directory.OwnedDirectoryEnsureRefused { target: t, reason: "a release move ensures no owned directory" } },
+    state_directories: fn(r) { std.optional.Present { value: "a release move carries no broker state directories" } },
+    root_helper_snapshot: fn(locus, spine, r, action) { gunbc.host.host_effect_realize.live_deploy_apply_root_helper_snapshot_on_host(locus: locus, spine: spine, revision: r, action: action, source_root: source_root, transport: transport) },
+    broker_tree: fn(r) { std.optional.Present { value: "a release move carries no approval broker tree" } },
+    dependency: fn(d) { std.optional.Present { value: "a release move carries no dependency step" } },
+    retract: gunbc.host.host_effect_realize.deploy_retract_ports_on_host(transport: transport),
+    object_source: fn() { extdeps.git.partial_clone.observe_object_source_serve(source: source_root) },
+  }
+}
+
+fn instance_move_run_legs(legs: std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg>, source_root: String) -> std.optional.Optional<String> {
+  match gunbc.host.host_effect_realize.deploy_apply_run_legs(legs: legs, ports: instance_move_apply_ports(source_root: source_root)) {
+    gunbc.host.host_effect_realize.ApplyRunOk { legs_run: _, reports: _ } => std.optional.Absent
+    gunbc.host.host_effect_realize.ApplyRunFailed { step, reason, legs_run } =>
+      std.optional.Present { value: join(["step ", step, " refused after ", std.integer.int_to_decimal_string(value: legs_run), " legs: ", reason], "") }
+  }
+}
+
+fn instance_move_candidate_binary(candidate: String) -> String {
+  join([extdeps.rust.cargo.cargo_default_release_dir(build_root: candidate), "/", gunbc.ci.ci_release_bins.gunbc_release_bin_name], "")
+}
+
+fn instance_move_run_ok(command: extdeps.exec.command.ArgvCommand) -> Bool {
+  gunbc.live_deploy.release_pair_activation_exec.exec_ran(instance_move_local_run(command: command))
+}
+
+fn instance_move_verify_candidate(move: InstanceMove, candidate: String) -> std.optional.Optional<String> {
+  let binary = instance_move_candidate_binary(candidate: candidate)
+  if !starts_with(s: candidate, prefix: "/") {
+    std.optional.Present { value: "the candidate must be an absolute checkout path" }
+  } else if !instance_move_checkout(path: candidate, head: move.target.head) {
+    std.optional.Present { value: "the candidate checkout is not a clean checkout of the requested revision" }
+  } else if instance_move_file_digest(path: binary) != (std.optional.Present { value: move.target.digest as String }) {
+    std.optional.Present { value: concat("the candidate executable does not carry the requested digest: ", binary) }
+  } else {
+    match instance_move_local_run(command: gunbc.gunbc_cli_command.gunbc_installed_workspace_command(
+      binary: binary as std.types.NonEmptyStr, source: candidate,
+      arguments: gunbc.live_deploy.serve_binary_build.serve_binary_compiler_argv(repo_root: candidate, rustc: move.row.instance.toolchain.rustc as String),
+    )) {
+      extdeps.shell.exec.ProcessOutputPresent { text } =>
+        if gunbc.live_deploy.serve_binary_build.serve_binary_compiler_verified(success: true, stdout: text) { std.optional.Absent }
+        else { std.optional.Present { value: "verify-compiler reported no compiler stamp" } }
+      _ => std.optional.Present { value: "the candidate was built by other compiler inputs than this checkout and toolchain (verify-compiler refused); rebuild it with locked dependencies" }
+    }
+  }
+}
+
+fn instance_move_place_source(selection: gunbc.live_deploy.release_pair_delivery.PairInvocationSelection, from: String) -> std.optional.Optional<String> {
+  let dir = selection.source_root
+  let rev = selection.head as String
+  if instance_move_checkout(path: dir, head: selection.head) {
+    std.optional.Absent
+  } else {
+    match gunbc.live_deploy.member_observe.host_entry_lookup_reading(path: dir) {
+      extdeps.filesystem.filesystem_io.FilesystemEntryAbsentByLookup { path: _, cause: _ } =>
+        if instance_move_run_ok(command: extdeps.tools.gnu_coreutils.mkdir_parents_command(path: dir))
+          && instance_move_run_ok(command: extdeps.git.git_init_quiet_command(repository_dir: dir))
+          && instance_move_run_ok(command: extdeps.git.git_fetch_revision_command(repository_dir: dir, remote: from, revision: rev))
+          && instance_move_run_ok(command: extdeps.git.git_checkout_revision_command(repository_dir: dir, revision: rev))
+          && instance_move_checkout(path: dir, head: selection.head) {
+          std.optional.Absent
+        } else {
+          std.optional.Present { value: concat("the release source could not be placed as a clean checkout at ", dir) }
+        }
+      _ => std.optional.Present { value: concat("the release source exists but is not a clean checkout of the revision: ", dir) }
+    }
+  }
+}
+
+fn instance_move_place_release(
+  row: gunbc.live_deploy.desired.DesiredDeployment, selection: gunbc.live_deploy.release_pair_delivery.PairInvocationSelection, from: String, member: String,
+) -> std.optional.Optional<String> {
+  match instance_move_place_source(selection: selection, from: from) {
+    std.optional.Present { value } => std.optional.Present { value: value }
+    std.optional.Absent => match gunbc.live_deploy.release_pair_activation_exec.exec_place_member(
+      base_root: row.instance.instance_root as String, selection: selection, pack_member: member, needed: true,
+    ) {
+      gunbc.live_deploy.release_pair_activation_exec.PlacementContinuationRefused { cause } => std.optional.Present { value: cause as String }
+      gunbc.live_deploy.release_pair_activation_exec.PlacementDone {} => std.optional.Absent
+    }
+  }
+}
+
+fn instance_move_program_entries(move: InstanceMove, placement: gunbc.live_deploy.dashboard_release_programs.DashboardProgramPlacement) -> std.types.List<gunbc.live_deploy.dashboard_release_programs.DashboardProgramEntry> {
+  gunbc.live_deploy.dashboard_release_programs.dashboard_release_program_entries(spec: gunbc.live_deploy.desired.selected_deployment_spec(row: move.row), placement: placement)
+}
+
+fn instance_move_prepare(move: InstanceMove, candidate: String) -> std.process.ProcessExit {
+  let target = move.target
+  let placed = match instance_move_verify_candidate(move: move, candidate: candidate) {
+    std.optional.Present { value } => std.optional.Present { value: value }
+    std.optional.Absent => match instance_move_place_release(row: move.row, selection: target, from: candidate, member: instance_move_candidate_binary(candidate: candidate)) {
+      std.optional.Present { value } => std.optional.Present { value: value }
+      std.optional.Absent =>
+        if !instance_move_run_ok(command: extdeps.git.git_fetch_revision_command(repository_dir: move.row.instance.repo_root as String, remote: candidate, revision: target.head as String)) {
+          std.optional.Present { value: "the instance checkout could not fetch the candidate revision" }
+        } else {
+          instance_move_run_legs(legs: instance_move_helper_leg(row: move.row, revision: target.head, action: gunbc.live_deploy.apply_legs.HelperSnapshotInstall), source_root: candidate)
+        }
+    }
+  }
+  match placed {
+    std.optional.Present { value: why } => std.process.exit_failure(reason: why)
+    std.optional.Absent =>
+      if !instance_move_ready(target: target) {
+        std.process.exit_failure(reason: concat("the placed release does not verify at ", target.locus))
+      } else {
+        match gunbc.live_deploy.release_pair_activation_exec.exec_prepare_dashboard_pair(selection: target, entries: instance_move_program_entries(move: move, placement: gunbc.live_deploy.dashboard_release_programs.SelectedPairBinary)) {
+          gunbc.live_deploy.release_pair_activation_exec.PlacementContinuationRefused { cause } => std.process.exit_failure(reason: cause as String)
+          gunbc.live_deploy.release_pair_activation_exec.PlacementDone {} => std.process.ExitSuccess
+        }
+      }
+  }
+}
+
+fn instance_move_fixed_converge(move: InstanceMove) -> std.optional.Optional<String> {
+  let row = move.row
+  let target = move.target
+  let repo = row.instance.repo_root as String
+  let fixed = row.instance.serve_binary as String
+  let staged = concat(fixed, ".next")
+  let ref_head = instance_move_admitted_ref_head(row: row)
+  if !instance_move_clean(path: repo, strict: false) {
+    std.optional.Present { value: concat("the instance checkout is not clean: ", repo) }
+  } else if ref_head != (std.optional.Present { value: target.head as String }) && ref_head != (std.optional.Present { value: move.current.head as String }) {
+    std.optional.Present { value: "the admitted ref names neither the selected nor the requested revision; it moved outside this operation" }
+  } else if !instance_move_command_matches(command: extdeps.git.git_rev_parse_head_command(repository_dir: repo), expected: target.head as String)
+    && !instance_move_run_ok(command: extdeps.git.git_checkout_revision_command(repository_dir: repo, revision: target.head as String)) {
+    std.optional.Present { value: "the instance checkout could not move to the requested revision" }
+  } else if ref_head != (std.optional.Present { value: target.head as String })
+    && extdeps.git.git.Core.UpdateRefCompareAndSwapInRepo(repo: row.instance.repo_root, ref: instance_move_admitted_ref(row: row) as String, new_value: target.head as String, expected_old: move.current.head as String).exit_code != 0 {
+    std.optional.Present { value: "the admitted ref compare-and-swap was refused" }
+  } else if instance_move_file_digest(path: fixed) == (std.optional.Present { value: target.digest as String }) {
+    if instance_move_fixed_matches(row: row, target: target) { std.optional.Absent } else { std.optional.Present { value: "the fixed release disagrees with the requested selection after convergence" } }
+  } else {
+    let _ = extdeps.filesystem.filesystem_io.Filesystem.Delete(path: staged)
+    let link = extdeps.filesystem.filesystem_io.Filesystem.LinkCreateNew(source: target.executable, path: staged)
+    if !link.success || !instance_move_run_ok(command: extdeps.tools.gnu_coreutils.mv_exact_destination_command(source: staged, destination: fixed)) {
+      std.optional.Present { value: concat("the fixed executable could not be replaced at ", fixed) }
+    } else if instance_move_fixed_matches(row: row, target: target) {
+      std.optional.Absent
+    } else {
+      std.optional.Present { value: "the fixed release disagrees with the requested selection after convergence" }
+    }
+  }
+}
+
+fn instance_move_prepare_fixed(move: InstanceMove) -> std.optional.Optional<String> {
+  let entries = instance_move_program_entries(move: move, placement: gunbc.live_deploy.dashboard_release_programs.FixedDashboardBinary)
+  gunbc.live_deploy.release_pair_activation_exec.exec_prepare_programs_ready(
+    command: gunbc.live_deploy.dashboard_release_programs.dashboard_release_commands(binary: move.row.instance.serve_binary as String as std.types.NonEmptyStr, source: move.row.instance.repo_root as String, entries: entries).prepare,
+    entries: entries,
+  )
+}
+
+fn instance_move_paused_path(row: gunbc.live_deploy.desired.DesiredDeployment) -> String {
+  join([row.instance.instance_root as String, "/", instance_move_paused_triggers_name], "")
+}
+
+fn instance_move_unit_active(unit: std.types.NonEmptyStr) -> Bool {
+  match instance_move_local_run(command: extdeps.systemd.systemctl.systemctl_show_properties_command(unit: unit, properties: [extdeps.systemd.ActiveState])) {
+    extdeps.shell.exec.ProcessOutputPresent { text } => extdeps.systemd.systemctl.systemctl_show_property_value(text: text, key: "ActiveState") == (std.optional.Present { value: "active" })
+    _ => false
+  }
+}
+
+fn instance_move_pause_triggers(move: InstanceMove, source_root: String) -> std.optional.Optional<String> {
+  let path = instance_move_paused_path(row: move.row)
+  let prior = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+  let recorded = if prior.success { filter(split(s: prior.content, delimiter: "\n"), u => u != "") } else { [] as std.types.List<String> }
+  let active = filter(map(instance_move_trigger_units(row: move.row), u => u as String), u => instance_move_unit_active(unit: u as std.types.NonEmptyStr))
+  let paused = concat(recorded, filter(active, u => !any(recorded, r => r == u)))
+  let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: join(map(paused, u => concat(u, "\n")), ""))
+  if !written.success {
+    std.optional.Present { value: concat("the paused trigger record could not be written: ", path) }
+  } else {
+    instance_move_run_legs(legs: instance_move_trigger_legs(units: active, start: false), source_root: source_root)
+  }
+}
+
+fn instance_move_resume_triggers(move: InstanceMove, source_root: String) -> std.optional.Optional<String> {
+  let path = instance_move_paused_path(row: move.row)
+  let prior = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+  if !prior.success { std.optional.Absent } else {
+    match instance_move_run_legs(legs: instance_move_trigger_legs(units: filter(split(s: prior.content, delimiter: "\n"), u => u != ""), start: true), source_root: source_root) {
+      std.optional.Present { value } => std.optional.Present { value: value }
+      std.optional.Absent => if extdeps.filesystem.filesystem_io.Filesystem.Delete(path: path).success { std.optional.Absent } else { std.optional.Present { value: concat("the paused trigger record could not be removed: ", path) } }
+    }
+  }
+}
+
+fn instance_move_restart_script(move: InstanceMove) -> String {
+  join(map(instance_move_release_unit_names(row: move.row, revision: move.target.head), u => gunbc.live_deploy.operations.systemctl_restart_command(unit: u as std.types.NonEmptyStr, privileged: true)), " && ")
+}
+
+fn instance_move_unit_verified(move: InstanceMove, unit: ReleaseBoundUnit) -> std.optional.Optional<String> {
+  match gunbc.live_deploy.release_pair_activation_exec.exec_observe_instance_activation_reporting(
+    unit: unit.unit, expected: gunbc.live_deploy.release_pair_activation.pair_activation_target(selection: move.target),
+    port: if unit.serves_port { std.optional.Present { value: move.row.instance.listen_port as Int } } else { std.optional.Absent },
+  ) {
+    gunbc.live_deploy.release_pair_activation_exec.ActivationVerdictRun { verdict: gunbc.live_deploy.release_pair_activation.ActivatedWithRevision { revision: _ } } => std.optional.Absent
+    gunbc.live_deploy.release_pair_activation_exec.ActivationVerdictRun { verdict: gunbc.live_deploy.release_pair_activation.ActivationPendingReadiness { reason } } =>
+      if unit.serves_port { std.optional.Present { value: join([unit.unit as String, " is not yet serving the selected release: ", reason as String], "") } } else { std.optional.Absent }
+    gunbc.live_deploy.release_pair_activation_exec.ActivationVerdictRun { verdict: gunbc.live_deploy.release_pair_activation.ActivationUndetermined { reason } } =>
+      std.optional.Present { value: join([unit.unit as String, ": ", reason as String], "") }
+    gunbc.live_deploy.release_pair_activation_exec.ActivationVerdictRun { verdict: gunbc.live_deploy.release_pair_activation.Refused { cause } } =>
+      std.optional.Present { value: join([unit.unit as String, ": ", cause as String], "") }
+    gunbc.live_deploy.release_pair_activation_exec.ActivationUnobservable { cause } => std.optional.Present { value: join([unit.unit as String, ": ", cause as String], "") }
+    gunbc.live_deploy.release_pair_activation_exec.ActivationCrossInvocation { cause } => std.optional.Present { value: join([unit.unit as String, ": ", cause as String], "") }
+  }
+}
+
+fn instance_move_verify(move: InstanceMove) -> std.process.ProcessExit {
+  let root = move.row.instance.instance_root as String
+  if !instance_move_selected(row: move.row, target: move.target) || !instance_move_no_staging(root: root) {
+    std.process.exit_failure(reason: "the selector and receipt do not name the requested release")
+  } else if !instance_move_fixed_matches(row: move.row, target: move.target) {
+    std.process.exit_failure(reason: "the fixed executable, clean checkout and admitted ref do not match the selected release")
+  } else {
+    let failures = flat_map(instance_move_release_units(row: move.row, revision: move.target.head), u => match instance_move_unit_verified(move: move, unit: u) {
+      std.optional.Present { value } => [value]
+      std.optional.Absent => []
+    })
+    if count(failures) == 0 { std.process.ExitSuccess }
+    else { std.process.exit_failure(reason: join(failures, "; ")) }
+  }
+}
+
+fn instance_move_switch(move: InstanceMove, candidate: String) -> std.process.ProcessExit {
+  let row = move.row
+  let target = move.target
+  let root = row.instance.instance_root as String
+  let safety = instance_move_observe_worker_safety(row: row, run: fn(c) { instance_move_local_run(command: c) })
+  match safety {
+    MoveDeferred { unsafe: _ } => std.process.ExitFailure { code: instance_move_child_deferred_exit, reason: instance_move_worker_safety_text(safety: safety) }
+    MoveSafe { pinned: _ } =>
+      match gunbc.live_deploy.release_pair_activation_exec.exec_continuation_pass(
+        base_root: root, serve_binary: row.instance.serve_binary as String, head: target.head, expected_digest: target.digest,
+        restart_script: instance_move_restart_script(move: move), repository_path: row.instance.repo_root as String,
+      ) {
+        gunbc.live_deploy.release_pair_activation_exec.PassRefused { cause } => std.process.exit_failure(reason: cause as String)
+        _ => instance_move_switch_admitted(move: move, candidate: candidate, safety: safety)
+      }
+  }
+}
+
+fn instance_move_switch_admitted(move: InstanceMove, candidate: String, safety: InstanceMoveWorkerSafety) -> std.process.ProcessExit {
+  let row = move.row
+  let target = move.target
+  let launchers = instance_move_launcher_legs(row: row, revision: target.head)
+  let drain = instance_move_drain_legs(row: row, revision: target.head)
+  match launchers {
+    std.optional.Absent => std.process.exit_failure(reason: "a release-bound unit rendered no launcher; refusing before any effect")
+    std.optional.Present { value: launcher_legs } => match drain {
+      std.optional.Absent => std.process.exit_failure(reason: "the attempt drain refused its launch argument; refusing before any effect")
+      std.optional.Present { value: drain_legs } => {
+        let recorded = if move.bootstrap || move.current.head == target.head || instance_move_checkpoint(move: move, create: true) { std.optional.Absent } else { std.optional.Present { value: "the incoming release lacks an exact record of its predecessor" } }
+        let reported = instance_move_then(prior: recorded, next: fn() { if extdeps.filesystem.filesystem_io.Filesystem.Write(path: join([target.locus, "/", instance_move_worker_report_name], ""), content: concat(instance_move_worker_safety_text(safety: safety), "\n")).success { std.optional.Absent } else { std.optional.Present { value: "the worker report could not be written beside the release" } } })
+        let paused = instance_move_then(prior: reported, next: fn() { instance_move_pause_triggers(move: move, source_root: candidate) })
+        let converged = instance_move_then(prior: paused, next: fn() { instance_move_fixed_converge(move: move) })
+        let prepared = instance_move_then(prior: converged, next: fn() { instance_move_prepare_fixed(move: move) })
+        let installed = instance_move_then(prior: prepared, next: fn() { instance_move_run_legs(legs: concat(launcher_legs, concat(drain_legs, [instance_move_daemon_reload_leg()])), source_root: candidate) })
+        match installed {
+          std.optional.Present { value: why } => std.process.exit_failure(reason: join([why, ". Disposition ", gunbc.convergence_failure_disposition.convergence_failure_disposition_text(disposition: move.disposition), ": the instance is left as found at this step; paused triggers are recorded in ", instance_move_paused_path(row: row)], ""))
+          std.optional.Absent =>
+            match gunbc.live_deploy.release_pair_activation_exec.exec_run_activation_continuation(
+              base_root: row.instance.instance_root as String, serve_binary: row.instance.serve_binary as String, head: target.head, expected_digest: target.digest,
+              pack_member: instance_move_candidate_binary(candidate: candidate), restart_script: instance_move_restart_script(move: move), serve_unit: row.names.unit_name,
+              repository_path: row.instance.repo_root as String, port: row.instance.listen_port as Int,
+              entries: instance_move_program_entries(move: move, placement: gunbc.live_deploy.dashboard_release_programs.SelectedPairBinary),
+            ) {
+              gunbc.live_deploy.release_pair_activation_exec.ContinuationRefused { cause } =>
+                std.process.exit_failure(reason: join([cause as String, ". Disposition ", gunbc.convergence_failure_disposition.convergence_failure_disposition_text(disposition: move.disposition), ": left refused; paused triggers are recorded in ", instance_move_paused_path(row: row)], ""))
+              _ => std.process.ExitSuccess
+            }
+        }
+      }
+    }
+  }
+}
+
+fn instance_move_confirm(move: InstanceMove, candidate: String) -> std.process.ProcessExit {
+  match instance_move_verify(move: move) {
+    std.process.ExitFailure { code, reason } => std.process.ExitFailure { code: code, reason: reason }
+    std.process.ExitSuccess =>
+      match instance_move_resume_triggers(move: move, source_root: candidate) {
+        std.optional.Present { value: why } => std.process.exit_failure(reason: why)
+        std.optional.Absent =>
+          match instance_move_run_legs(legs: instance_move_helper_leg(row: move.row, revision: move.target.head, action: gunbc.live_deploy.apply_legs.HelperSnapshotRetireSuperseded), source_root: candidate) {
+            std.optional.Present { value: why } => std.process.exit_failure(reason: why)
+            std.optional.Absent => std.process.ExitSuccess
+          }
+      }
+  }
+}
+
+fn instance_move_forward_of(move: InstanceMove) -> InstanceMove {
+  InstanceMove { row: move.row, current: move.target, target: move.current, bootstrap: move.bootstrap, disposition: move.disposition }
+}
+
+fn instance_move_rollback(move: InstanceMove) -> std.process.ProcessExit {
+  match instance_move_restore_selector(move: instance_move_forward_of(move: move)) {
+    std.process.ExitFailure { code, reason } => std.process.ExitFailure { code: code, reason: reason }
+    std.process.ExitSuccess =>
+      match instance_move_fixed_converge(move: move) {
+        std.optional.Present { value: why } => std.process.exit_failure(reason: why)
+        std.optional.Absent =>
+          if gunbc.live_deploy.release_pair_activation_exec.boundary_restart(boundary: gunbc.live_deploy.release_pair_activation_exec.HostLive {}, restart_script: instance_move_restart_script(move: move)) {
+            instance_move_verify(move: move)
+          } else {
+            std.process.exit_failure(reason: "the restored release's units could not be restarted")
+          }
+      }
+  }
+}
+
+fn instance_move_write_plan(move: InstanceMove, output: String) -> std.process.ProcessExit {
+  let units = instance_move_release_units(row: move.row, revision: move.target.head)
+  if !starts_with(s: output, prefix: "/") {
+    std.process.exit_failure(reason: "plan requires an absolute output directory")
+  } else {
+    fold(units, init: std.process.ExitSuccess, f: (prior, u) => match prior {
+      std.process.ExitFailure { code: _, reason: _ } => prior
+      std.process.ExitSuccess => {
+        let body = instance_move_drop_in(row: move.row, unit: u)
+        let written = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: join([output, "/", u.unit as String, ".conf"], ""), content: body)
+        if body == "" { std.process.exit_failure(reason: concat("no launcher renders for ", u.unit as String)) }
+        else if written.success { std.process.ExitSuccess }
+        else { std.process.exit_failure(reason: concat("writing the launch plan failed: ", written.error)) }
+      }
+    })
+  }
+}
+
+fn instance_move_fenced(move: InstanceMove, action: String, candidate: String) -> std.process.ProcessExit {
+  match action {
+    "bootstrap" => match instance_move_bootstrap_selector(move: move) {
+      std.process.ExitFailure { code, reason } => std.process.ExitFailure { code: code, reason: reason }
+      std.process.ExitSuccess => match instance_move_launcher_legs(row: move.row, revision: move.current.head) {
+        std.optional.Absent => std.process.exit_failure(reason: "a release-bound unit rendered no launcher")
+        std.optional.Present { value: legs } => match instance_move_run_legs(legs: concat(legs, [instance_move_daemon_reload_leg()]), source_root: candidate) {
+          std.optional.Present { value: why } => std.process.exit_failure(reason: why)
+          std.optional.Absent => std.process.ExitSuccess
+        }
+      }
+    }
+    "prepare" => instance_move_prepare(move: move, candidate: candidate)
+    "switch" => instance_move_switch(move: move, candidate: candidate)
+    "confirm" => instance_move_confirm(move: move, candidate: candidate)
+    "rollback" => instance_move_rollback(move: move)
+    "move" => match instance_move_prepare(move: move, candidate: candidate) {
+      std.process.ExitFailure { code, reason } => std.process.ExitFailure { code: code, reason: reason }
+      std.process.ExitSuccess => match instance_move_switch(move: move, candidate: candidate) {
+        std.process.ExitFailure { code, reason } => std.process.ExitFailure { code: code, reason: reason }
+        std.process.ExitSuccess => instance_move_confirm(move: move, candidate: candidate)
+      }
+    }
+    _ => std.process.exit_failure(reason: "unknown move action (plan, verify, bootstrap, prepare, switch, confirm, move, rollback)")
+  }
+}
+
+fn instance_move_gate(row: gunbc.live_deploy.desired.DesiredDeployment) -> gunbc.live_deploy.deployment_execution_lease.DeploymentExecutionEntryVerdict {
+  gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_entry_gate(
+    marker: extdeps.shell.shell.Env.Get(name: gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_child_role_env as String).value,
+    mode: row.pair_delivery,
+    host_identity: row.instance.host_identity,
+    deployment_name: row.instance.deployment.name,
+    instance_id: row.instance.instance_id,
+    wait: gunbc.live_deploy.belt_cadence.belt_tick_run_bound,
+    expected_entry_file: gunbc.live_deploy.spec.instance_release_move_entry_file,
+    expected_entry_function: gunbc.live_deploy.spec.instance_release_move_function,
+    allowed_base_root_owners: gunbc.live_deploy.spec.deployment_allowed_base_root_owners(spec: gunbc.live_deploy.desired.selected_deployment_spec(row: row)),
+    self_digest: extdeps.shell.shell.Env.Get(name: gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_self_digest_env as String).value,
+  )
+}
+
+fn instance_move_under_lease(move: InstanceMove, action: String, candidate: String) -> std.process.ProcessExit {
+  match instance_move_gate(row: move.row) {
+    gunbc.live_deploy.deployment_execution_lease.ChildAdmitted { inode_identity: _ } => instance_move_fenced(move: move, action: action, candidate: candidate)
+    gunbc.live_deploy.deployment_execution_lease.OuterRan {} => std.process.ExitSuccess
+    gunbc.live_deploy.deployment_execution_lease.OuterHeldByOther {} =>
+      std.process.ExitFailure { code: instance_move_deferred_exit, reason: "another writer of this deployment holds the execution lease; run the same move again" }
+    gunbc.live_deploy.deployment_execution_lease.OuterFailed { exit_code, stderr } =>
+      std.process.ExitFailure { code: if exit_code == instance_move_child_deferred_exit { instance_move_deferred_exit } else { exit_code }, reason: stderr }
+    gunbc.live_deploy.deployment_execution_lease.EntryRefused { cause } => std.process.exit_failure(reason: cause as String)
+    gunbc.live_deploy.deployment_execution_lease.ProceedUnlocked {} => std.process.exit_failure(reason: "the deployment carries no pair root, so no execution lease fences this move")
+  }
+}
+
+fn instance_release_move_cli(instance_id: String, action: String, revision: String = "", digest: String = "", candidate: String = "", output: String = "") -> std.process.ProcessExit {
+  match gunbc.live_deploy.desired.desired_deployment_for_instance_id(instance_id: instance_id) {
+    gunbc.live_deploy.desired.DesiredDeploymentFound { row } => {
+      let current = instance_move_observe_current(row: row)
+      let requested_revision = match current {
+        CurrentFixedOnly { head, digest: _ } => if action == "bootstrap" { head as String } else { revision }
+        _ => revision
+      }
+      let requested_digest = match current {
+        CurrentFixedOnly { head: _, digest: held } => if action == "bootstrap" { held as String } else { digest }
+        _ => digest
+      }
+      match instance_move_admit(
+        row: row, revision: requested_revision, digest: requested_digest, current: current,
+        disposition: gunbc.convergence_failure_disposition.convergence_failure_disposition_for(deployment: row.instance.deployment),
+      ) {
+        MoveRefused { reason } => std.process.exit_failure(reason: reason)
+        MoveAdmitted { move } =>
+          if action == "plan" {
+            instance_move_write_plan(move: move, output: output)
+          } else if action == "verify" {
+            instance_move_verify(move: move)
+          } else if action != "bootstrap" && action != "confirm" && action != "rollback" && !starts_with(s: candidate, prefix: "/") {
+            std.process.exit_failure(reason: "this action requires --arg candidate=<absolute checkout of the revision with its built executable>")
+          } else {
+            instance_move_under_lease(move: move, action: action, candidate: candidate)
+          }
+      }
+    }
+    _ => std.process.exit_failure(reason: concat("no desired deployment row names instance ", instance_id))
+  }
+}
