@@ -4789,118 +4789,132 @@ pub fn kernel_value_declared_type_mismatch_bounded(
             } else {
                 peel_where_refinement_base(actual.clone(), type_env.clone())
             };
-            if ((formal.connective.clone() == Connective::Arrow)
-                || (actual.connective.clone() == Connective::Arrow))
-            {
-                break false;
+            if (depth.clone() >= 16) {
+                break true;
             } else {
-                let formal_base = peel_where_refinement_base(formal.clone(), type_env.clone());
-                let actual_name = crate::v1_std_core::authored_name_at(
-                    source_indices.clone(),
-                    actual_base.clone(),
-                );
-                if (((crate::std_types::is_kernel_type(actual_name.clone()) == false)
-                    && (is_minted_caret_symbol(actual_base.clone()) == false))
-                    || (actual_name.clone() == "Unit".to_string()))
+                if ((formal.connective.clone() == Connective::Arrow)
+                    || (actual.connective.clone() == Connective::Arrow))
                 {
                     break false;
                 } else {
-                    let formal_name = if (formal_name_override.clone() == "".to_string()) {
-                        crate::v1_std_core::authored_name_at(
-                            source_indices.clone(),
-                            formal_base.clone(),
-                        )
-                    } else {
-                        formal_name_override.clone()
-                    };
-                    let symbol_at_text = ((is_minted_caret_symbol(actual.clone())
-                        || is_minted_caret_symbol(actual_base.clone()))
-                        && (crate::v1_std_core::qualified_last_segment(formal_name.clone())
-                            == "String".to_string()));
-                    if ((((formal_name.clone() == "".to_string()) || symbol_at_text.clone())
-                        || (crate::v1_std_core::qualified_last_segment(formal_name.clone())
-                            == crate::v1_std_core::qualified_last_segment(actual_name.clone())))
-                        || crate::std_coercion::dag_can_cast(
-                            actual_name.clone(),
-                            formal_name.clone(),
-                        ))
+                    let formal_base = peel_where_refinement_base(formal.clone(), type_env.clone());
+                    let actual_name = crate::v1_std_core::authored_name_at(
+                        source_indices.clone(),
+                        actual_base.clone(),
+                    );
+                    if (((crate::std_types::is_kernel_type(actual_name.clone()) == false)
+                        && (is_minted_caret_symbol(actual_base.clone()) == false))
+                        || (actual_name.clone() == "Unit".to_string()))
                     {
                         break false;
                     } else {
-                        if (crate::v1_compiler_infer_types::structural_carrier_template_name(
-                            formal_base.clone(),
-                            source_indices.clone(),
-                        ) == crate::v1_compiler_infer_types::structural_carrier_template_name(
-                            actual_base.clone(),
-                            source_indices.clone(),
-                        )) {
+                        let formal_name = if (formal_name_override.clone() == "".to_string()) {
+                            crate::v1_std_core::authored_name_at(
+                                source_indices.clone(),
+                                formal_base.clone(),
+                            )
+                        } else {
+                            formal_name_override.clone()
+                        };
+                        let name_exemption_is_the_kernel_s =
+                            kernel_value_name_exemption_is_the_kernel_s(
+                                formal_base.clone(),
+                                formal_name.clone(),
+                                type_env.clone(),
+                                source_indices.clone(),
+                            );
+                        let same_declaration_both_sides =
+                            kernel_value_declared_refs_are_the_same_declaration(
+                                formal_base.clone(),
+                                actual_base.clone(),
+                                formal_name.clone(),
+                                actual_name.clone(),
+                                type_env.clone(),
+                                source_indices.clone(),
+                            );
+                        let symbol_at_text = (((is_minted_caret_symbol(actual.clone())
+                            || is_minted_caret_symbol(actual_base.clone()))
+                            && (crate::v1_std_core::qualified_last_segment(formal_name.clone())
+                                == "String".to_string()))
+                            && name_exemption_is_the_kernel_s.clone());
+                        if ((((formal_name.clone() == "".to_string()) || symbol_at_text.clone())
+                            || (name_exemption_is_the_kernel_s.clone()
+                                && (crate::v1_std_core::qualified_last_segment(
+                                    formal_name.clone(),
+                                ) == crate::v1_std_core::qualified_last_segment(
+                                    actual_name.clone(),
+                                ))))
+                            || crate::std_coercion::dag_can_cast(
+                                actual_name.clone(),
+                                formal_name.clone(),
+                            ))
+                        {
                             break false;
                         } else {
+                            if (same_declaration_both_sides.clone() || ((crate::v1_compiler_infer_types::structural_carrier_template_name(formal_base.clone(), source_indices.clone()) == crate::v1_compiler_infer_types::structural_carrier_template_name(actual_base.clone(), source_indices.clone())) && name_exemption_is_the_kernel_s.clone())) {
+                            break false;
+} else {
                             if crate::std_types::is_kernel_type(formal_name.clone()) {
                                 break true;
-                            } else {
-                                match formal_declared_structure(
-                                    formal_base.clone(),
-                                    formal_name.clone(),
-                                    type_env.clone(),
-                                ) {
-                                    Some(decl) => {
-                                        let decl_is_refinement_over_actual =
-                                            (((decl.connective.clone() == Connective::Conj)
-                                                && ((decl.children.clone().len() as i64) == 1))
-                                                && ((decl.type_annotation.clone()
-                                                    != std::option::Option::None)
-                                                    || match decl.children.clone().first().cloned()
-                                                    {
-                                                        Some(refinement_child) => {
-                                                            (crate::v1_std_core::authored_name_at(
-                                                                source_indices.clone(),
-                                                                refinement_child.clone(),
-                                                            ) == actual_name.clone())
-                                                        }
-                                                        std::option::Option::None => false,
-                                                    }));
-                                        if (((decl.connective.clone() == Connective::Conj)
-                                            || (decl.connective.clone() == Connective::Disj))
-                                            && ((decl.children.clone().len() as i64) > 0))
-                                        {
-                                            break (decl_is_refinement_over_actual.clone()
-                                                == false);
-                                        } else {
-                                            if (((depth.clone() >= 16)
-                                                || (decl.name.clone() == "".to_string()))
-                                                || (crate::v1_std_core::qualified_last_segment(
-                                                    decl.name.clone(),
-                                                )
-                                                    == crate::v1_std_core::qualified_last_segment(
-                                                        formal_name.clone(),
-                                                    )))
+} else {
+                                match formal_declared_structure(formal_base.clone(), formal_name.clone(), type_env.clone()) {
+    Some(decl) => { let decl_is_refinement_over_actual = (((decl.connective.clone() == Connective::Conj) && ((decl.children.clone().len() as i64) == 1)) && match decl.children.clone().first().cloned() {
+    Some(refinement_child) => (crate::v1_std_core::authored_name_at(source_indices.clone(), refinement_child.clone()) == actual_name.clone()),
+    std::option::Option::None => false,
+});
+if is_where_refinement_type(decl.clone()) {
+                                    match decl.children.clone().first().cloned() {
+    Some(refinement_base) => { let refinement_base_name = crate::v1_std_core::authored_name_at(source_indices.clone(), refinement_base.clone());
+let refinement_base_resolved = match crate::v1_compiler_infer_env::lookup_type_for(type_env.clone(), refinement_base.clone()) {
+    Some(resolved) => resolved.clone(),
+    std::option::Option::None => refinement_base.clone(),
+};
+{
+                                        let __tco_0 = refinement_base_resolved;
+let __tco_1 = actual;
+let __tco_2 = type_env;
+let __tco_3 = source_indices;
+let __tco_4 = refinement_base_name;
+let __tco_5 = v1_rt::int_add(depth, 1);
+__tco_loop_formal = __tco_0;
+__tco_loop_actual = __tco_1;
+__tco_loop_type_env = __tco_2;
+__tco_loop_source_indices = __tco_3;
+__tco_loop_formal_name_override = __tco_4;
+__tco_loop_depth = __tco_5;
+continue;
+} },
+    std::option::Option::None => { break true; },
+}
+} else {
+                                    if (((decl.connective.clone() == Connective::Conj) || (decl.connective.clone() == Connective::Disj)) && ((decl.children.clone().len() as i64) > 0)) {
+                                        break (decl_is_refinement_over_actual.clone() == false);
+} else {
+                                        if ((decl.name.clone() == "".to_string()) || (crate::v1_std_core::qualified_last_segment(decl.name.clone()) == crate::v1_std_core::qualified_last_segment(formal_name.clone()))) {
+                                            break declaration_without_body_refuses_kernel_value(decl.clone(), formal_name.clone(), type_env.clone(), source_indices.clone());
+} else {
                                             {
-                                                break false;
-                                            } else {
-                                                {
-                                                    let __tco_0 = decl.clone();
-                                                    let __tco_1 = actual;
-                                                    let __tco_2 = type_env;
-                                                    let __tco_3 = source_indices;
-                                                    let __tco_4 = decl.name.clone();
-                                                    let __tco_5 = v1_rt::int_add(depth, 1);
-                                                    __tco_loop_formal = __tco_0;
-                                                    __tco_loop_actual = __tco_1;
-                                                    __tco_loop_type_env = __tco_2;
-                                                    __tco_loop_source_indices = __tco_3;
-                                                    __tco_loop_formal_name_override = __tco_4;
-                                                    __tco_loop_depth = __tco_5;
-                                                    continue;
-                                                }
-                                            }
-                                        }
-                                    }
-                                    std::option::Option::None => {
-                                        break false;
-                                    }
-                                }
-                            }
+                                                let __tco_0 = decl.clone();
+let __tco_1 = actual;
+let __tco_2 = type_env;
+let __tco_3 = source_indices;
+let __tco_4 = decl.name.clone();
+let __tco_5 = v1_rt::int_add(depth, 1);
+__tco_loop_formal = __tco_0;
+__tco_loop_actual = __tco_1;
+__tco_loop_type_env = __tco_2;
+__tco_loop_source_indices = __tco_3;
+__tco_loop_formal_name_override = __tco_4;
+__tco_loop_depth = __tco_5;
+continue;
+}
+}
+}
+} },
+    std::option::Option::None => { break false; },
+}
+}
+}
                         }
                     }
                 }
@@ -4914,11 +4928,132 @@ pub fn formal_declared_structure(
     formal_name: String,
     type_env: Rc<TypeEnv>,
 ) -> Option<Rc<Node>> {
-    match resolved_structure_of(formal_base, 0) {
+    match resolved_structure_of(formal_base.clone(), 0) {
         Some(structure) => Some(structure.clone()),
         std::option::Option::None => {
-            crate::v1_compiler_infer_env::lookup_type_by_name(type_env, formal_name)
+            match crate::v1_compiler_infer_env::lookup_type_by_name(type_env.clone(), formal_name) {
+                Some(declaration) => Some(declaration.clone()),
+                std::option::Option::None => {
+                    declaration_carried_by_formal_node(formal_base.clone(), type_env.clone())
+                }
+            }
         }
+    }
+}
+
+pub fn kernel_value_declared_refs_are_the_same_declaration(
+    formal_base: Rc<Node>,
+    actual_base: Rc<Node>,
+    formal_name: String,
+    actual_name: String,
+    type_env: Rc<TypeEnv>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> bool {
+    {
+        let formal_is_the_kernel_s = crate::v1_std_core::resolved_reference_is_kernel_name(
+            formal_base.clone(),
+            formal_name.clone(),
+        );
+        let actual_is_the_kernel_s = crate::v1_std_core::resolved_reference_is_kernel_name(
+            actual_base.clone(),
+            actual_name.clone(),
+        );
+        if (formal_is_the_kernel_s.clone() != actual_is_the_kernel_s.clone()) {
+            false
+        } else {
+            if formal_is_the_kernel_s.clone() {
+                (crate::v1_std_core::qualified_last_segment(formal_name.clone())
+                    == crate::v1_std_core::qualified_last_segment(actual_name.clone()))
+            } else {
+                match crate::v1_compiler_infer_env::type_reference_declaration_ref(
+                    formal_base.clone(),
+                    source_indices.clone(),
+                    type_env.clone(),
+                ) {
+                    std::option::Option::None => false,
+                    Some(f) => match crate::v1_compiler_infer_env::type_reference_declaration_ref(
+                        actual_base.clone(),
+                        source_indices.clone(),
+                        type_env.clone(),
+                    ) {
+                        std::option::Option::None => false,
+                        Some(a) => crate::std_decl_ref::declaration_ref_eq(f.clone(), a.clone()),
+                    },
+                }
+            }
+        }
+    }
+}
+
+pub fn kernel_value_name_exemption_is_the_kernel_s(
+    formal_base: Rc<Node>,
+    formal_name: String,
+    type_env: Rc<TypeEnv>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> bool {
+    {
+        let declaration_names_the_kernel_s =
+            match crate::v1_compiler_infer_env::type_reference_declaration_ref(
+                formal_base.clone(),
+                source_indices,
+                type_env.clone(),
+            ) {
+                std::option::Option::None => true,
+                Some(_) => crate::v1_std_core::resolved_reference_is_kernel_name(
+                    formal_base.clone(),
+                    formal_name.clone(),
+                ),
+            };
+        (declaration_names_the_kernel_s.clone()
+            && (crate::v1_compiler_infer_resolve::is_declared_nominal_opaque(
+                type_env.clone(),
+                formal_name.clone(),
+            ) == false))
+    }
+}
+
+pub fn declaration_without_body_refuses_kernel_value(
+    decl: Rc<Node>,
+    formal_name: String,
+    type_env: Rc<TypeEnv>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> bool {
+    (((((((((decl.children.clone().len() as i64) == 0)
+        && (decl.type_annotation.clone() == std::option::Option::None))
+        && (decl.body.clone() == std::option::Option::None))
+        && (crate::v1_std_core::qualified_last_segment(decl.name.clone())
+            == crate::v1_std_core::qualified_last_segment(formal_name.clone())))
+        && (crate::v1_compiler_infer_env::declaration_is_nominal_opaque(decl.clone()) == false))
+        && match decl.declaration.clone() {
+            std::option::Option::None => true,
+            Some(carried) => {
+                (crate::std_decl_ref::declaration_ref_is_type_parameter(carried.clone()) == false)
+            }
+        })
+        && (crate::v1_std_core::resolved_reference_is_kernel_name(
+            decl.clone(),
+            formal_name.clone(),
+        ) == false))
+        && match crate::v1_compiler_infer_env::kernel_settled_name(
+            decl.clone(),
+            source_indices,
+            type_env,
+            16,
+        ) {
+            std::option::Option::None => true,
+            Some(_) => false,
+        })
+}
+
+pub fn declaration_carried_by_formal_node(
+    formal_base: Rc<Node>,
+    type_env: Rc<TypeEnv>,
+) -> Option<Rc<Node>> {
+    match formal_base.declaration.clone() {
+        Some(carried) => {
+            crate::v1_compiler_infer_env::declaration_node_of_ref(carried.clone(), type_env)
+        }
+        std::option::Option::None => std::option::Option::None,
     }
 }
 
