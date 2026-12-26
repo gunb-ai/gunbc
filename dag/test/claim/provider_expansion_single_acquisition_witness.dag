@@ -1,7 +1,7 @@
 module test.claim.provider_expansion_single_acquisition_witness
 
 
-data provider_source: std.types.String = "fixture.dag"
+data provider_source: String = "fixture.dag"
 
 data coercion_module: std.types.NonEmptyStr = "std.coercion"
 data algebra_module: std.types.NonEmptyStr = "std.algebra"
@@ -9,7 +9,7 @@ data algebra_module: std.types.NonEmptyStr = "std.algebra"
 data unfold_name: std.types.NonEmptyStr = "unicode_scalar_unfold"
 data fold_name: std.types.NonEmptyStr = "unicode_scalar_fold"
 
-fn site(start: std.types.Int) -> std.generated_provider.GeneratedProviderSite {
+fn site(start: Int) -> std.generated_provider.GeneratedProviderSite {
   std.generated_provider.GeneratedProviderSite {
     cause: std.generated_provider.GeneratedConversionRoute,
     at: std.types.SourceSpan { file: provider_source, start: start, end: start + 1 },
@@ -17,11 +17,11 @@ fn site(start: std.types.Int) -> std.generated_provider.GeneratedProviderSite {
   }
 }
 
-fn in_coercion(decl: std.types.String) -> std.decl_ref.DeclarationRef { std.decl_ref.decl_ref(module_path: "std.coercion", decl_name: decl) }
+fn in_coercion(decl: String) -> std.decl_ref.DeclarationRef { std.decl_ref.decl_ref(module_path: "std.coercion", decl_name: decl) }
 
-fn in_algebra(decl: std.types.String) -> std.decl_ref.DeclarationRef { std.decl_ref.decl_ref(module_path: "std.algebra", decl_name: decl) }
+fn in_algebra(decl: String) -> std.decl_ref.DeclarationRef { std.decl_ref.decl_ref(module_path: "std.algebra", decl_name: decl) }
 
-fn available(declaration: std.decl_ref.DeclarationRef, at: std.types.Int) -> std.generated_provider.ObservedProviderDemand {
+fn available(declaration: std.decl_ref.DeclarationRef, at: Int) -> std.generated_provider.ObservedProviderDemand {
   std.generated_provider.ObservedProviderDemand {
     demand: std.generated_provider.generated_provider_demand(declaration: declaration, site: site(start: at)),
     observation: std.generated_provider.ProviderModuleAvailable
@@ -40,7 +40,7 @@ fn acquired(step: std.generated_provider.ProviderAcquisitionStep) -> std.types.L
   }
 }
 
-fn times_acquired(step: std.generated_provider.ProviderAcquisitionStep, module: std.types.NonEmptyStr) -> std.types.Int {
+fn times_acquired(step: std.generated_provider.ProviderAcquisitionStep, module: std.types.NonEmptyStr) -> Int {
   count(filter(acquired(step: step), m => m == module))
 }
 
@@ -60,11 +60,11 @@ fn refuses_with(step: std.generated_provider.ProviderAcquisitionStep, cause: std
   }
 }
 
-fn site_count(demand: std.generated_provider.GeneratedProviderDemand) -> std.types.Int {
+fn site_count(demand: std.generated_provider.GeneratedProviderDemand) -> Int {
   1 + (demand.sites.tail |> count)
 }
 
-fn total_sites(groups: std.types.List<std.generated_provider.GeneratedProviderDemand>) -> std.types.Int {
+fn total_sites(groups: std.types.List<std.generated_provider.GeneratedProviderDemand>) -> Int {
   fold(groups, init: 0, f: fn(acc, group) { acc + site_count(demand: group) })
 }
 
