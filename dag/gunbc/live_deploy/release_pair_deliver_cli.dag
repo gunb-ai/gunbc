@@ -571,11 +571,10 @@ fn release_pair_source_add_verdict(outcome: extdeps.shell.exec.ProcessRunOutcome
 fn release_pair_deliver_once_cli() -> std.process.ProcessExit {
   match extdeps.shell.shell.Env.Get(name: gunbc.live_deploy.spec.release_pair_deliver_base_root_env).value {
     std.optional.Absent => std.process.exit_failure(reason: "pair-deliver: GUNBC_PAIR_DELIVER_BASE_ROOT not set — the release locus root is the unit's own identity (fail-closed)")
-    std.optional.Present { value: base_root } =>
-      if std.algebra.trim(s: base_root) == "" {
-        std.process.exit_failure(reason: "pair-deliver: GUNBC_PAIR_DELIVER_BASE_ROOT is empty (fail-closed)")
-      } else {
-        release_pair_deliver_read_serve_unit(base_root: base_root)
+    std.optional.Present { value: raw } =>
+      match gunbc.environment_value.environment_value_trimmed_of(value: std.optional.Present { value: raw }) {
+        std.optional.Absent => std.process.exit_failure(reason: "pair-deliver: GUNBC_PAIR_DELIVER_BASE_ROOT is empty (fail-closed)")
+        std.optional.Present { value: base_root } => release_pair_deliver_read_serve_unit(base_root: base_root)
       }
   }
 }
@@ -583,11 +582,10 @@ fn release_pair_deliver_once_cli() -> std.process.ProcessExit {
 fn release_pair_deliver_read_serve_unit(base_root: String) -> std.process.ProcessExit {
   match extdeps.shell.shell.Env.Get(name: gunbc.live_deploy.spec.release_pair_deliver_serve_unit_env).value {
     std.optional.Absent => std.process.exit_failure(reason: "pair-deliver: GUNBC_PAIR_DELIVER_SERVE_UNIT not set (fail-closed)")
-    std.optional.Present { value: serve_unit_name } =>
-      if std.algebra.trim(s: serve_unit_name) == "" {
-        std.process.exit_failure(reason: "pair-deliver: GUNBC_PAIR_DELIVER_SERVE_UNIT is empty (fail-closed)")
-      } else {
-        release_pair_deliver_read_repo_root(base_root: base_root, serve_unit: serve_unit_name)
+    std.optional.Present { value: raw } =>
+      match gunbc.environment_value.environment_value_trimmed_of(value: std.optional.Present { value: raw }) {
+        std.optional.Absent => std.process.exit_failure(reason: "pair-deliver: GUNBC_PAIR_DELIVER_SERVE_UNIT is empty (fail-closed)")
+        std.optional.Present { value: serve_unit_name } => release_pair_deliver_read_repo_root(base_root: base_root, serve_unit: serve_unit_name)
       }
   }
 }
@@ -595,11 +593,10 @@ fn release_pair_deliver_read_serve_unit(base_root: String) -> std.process.Proces
 fn release_pair_deliver_read_repo_root(base_root: String, serve_unit: String) -> std.process.ProcessExit {
   match extdeps.shell.shell.Env.Get(name: gunbc.live_deploy.spec.release_pair_deliver_repo_root_env).value {
     std.optional.Absent => std.process.exit_failure(reason: "pair-deliver: GUNBC_PAIR_DELIVER_REPO_ROOT not set (fail-closed)")
-    std.optional.Present { value: repo_root } =>
-      if std.algebra.trim(s: repo_root) == "" {
-        std.process.exit_failure(reason: "pair-deliver: GUNBC_PAIR_DELIVER_REPO_ROOT is empty (fail-closed)")
-      } else {
-        release_pair_deliver_observe_and_deliver(base_root: base_root, serve_unit: serve_unit, repo_root: repo_root)
+    std.optional.Present { value: raw } =>
+      match gunbc.environment_value.environment_value_trimmed_of(value: std.optional.Present { value: raw }) {
+        std.optional.Absent => std.process.exit_failure(reason: "pair-deliver: GUNBC_PAIR_DELIVER_REPO_ROOT is empty (fail-closed)")
+        std.optional.Present { value: repo_root } => release_pair_deliver_observe_and_deliver(base_root: base_root, serve_unit: serve_unit, repo_root: repo_root)
       }
   }
 }
@@ -700,35 +697,38 @@ fn release_pair_deliver_outer_wrap(
   match extdeps.shell.shell.Env.Get(name: gunbc.live_deploy.spec.release_pair_deliver_serve_binary_env).value {
     std.optional.Absent =>
       std.process.exit_failure(reason: "pair-deliver: GUNBC_PAIR_DELIVER_SERVE_BINARY not set — the continuation command is the unit's own identity (fail-closed)")
-    std.optional.Present { value: binary } =>
-      if std.algebra.trim(s: binary) == "" {
-        std.process.exit_failure(reason: "pair-deliver: GUNBC_PAIR_DELIVER_SERVE_BINARY is empty (fail-closed)")
-      } else if !starts_with(s: binary, prefix: "/") {
-        std.process.exit_failure(reason: "pair-deliver: GUNBC_PAIR_DELIVER_SERVE_BINARY is not an absolute path (fail-closed)")
-      } else {
-        let continuation =
-          concat(
-            ["env", concat(gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_child_role_env as String, "=", gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_child_role_value as String)],
-            gunbc.live_deploy.spec.release_pair_deliver_invocation_words(binary: binary),
-          )
-        match gunbc.live_deploy.deployment_execution_lease.deployment_execution_under_lease_argv(lock_path: lock_path, wait: gunbc.live_deploy.belt_cadence.belt_tick_run_bound, continuation: continuation) {
-          std.optional.Absent => std.process.exit_failure(reason: "pair-deliver: the fenced wrap did not begin with the shared flock row — the continuation is never run unlocked or mis-wrapped (fail-closed)")
-          std.optional.Present { value: wrap } => match gunbc.command_runner.run_shell_command_capture(command: wrap, transport: extdeps.exec.command.LocalExec) {
-          ProcessRefused { exit_code: code, stderr: err } =>
-            match gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_outcome(exit_code: code, stderr: err) {
-              gunbc.live_deploy.deployment_execution_lease.LeaseHeldByOther =>
-                std.process.exit_failure(reason: "pair-deliver: another writer of this deployment held the execution lease past the bounded wait — deliver nothing this tick (fail-closed; the timer re-arms)")
-              gunbc.live_deploy.deployment_execution_lease.LeaseCommandFailed { exit_code: c, stderr: e } =>
-                std.process.exit_failure(reason: join([
-                  "pair-deliver: the fenced continuation did not complete (exit ",
-                  join([std.integer.int_to_decimal_string(value: c), "): ", e], ""),
-                  " — whether it started is not established (flock can fail before launching)",
-                ], ""))
-              gunbc.live_deploy.deployment_execution_lease.LeaseAcquiredRan { exit_code: _ } => std.process.ExitSuccess
+    std.optional.Present { value: raw } =>
+      match gunbc.environment_value.environment_value_trimmed_of(value: std.optional.Present { value: raw }) {
+        std.optional.Absent =>
+          std.process.exit_failure(reason: "pair-deliver: GUNBC_PAIR_DELIVER_SERVE_BINARY is empty (fail-closed)")
+        std.optional.Present { value: binary } =>
+          if !starts_with(s: binary, prefix: "/") {
+            std.process.exit_failure(reason: "pair-deliver: GUNBC_PAIR_DELIVER_SERVE_BINARY is not an absolute path (fail-closed)")
+          } else {
+            let continuation =
+              concat(
+                ["env", concat(gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_child_role_env as String, "=", gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_child_role_value as String)],
+                gunbc.live_deploy.spec.release_pair_deliver_invocation_words(binary: binary),
+              )
+            match gunbc.live_deploy.deployment_execution_lease.deployment_execution_under_lease_argv(lock_path: lock_path, wait: gunbc.live_deploy.belt_cadence.belt_tick_run_bound, continuation: continuation) {
+              std.optional.Absent => std.process.exit_failure(reason: "pair-deliver: the fenced wrap did not begin with the shared flock row — the continuation is never run unlocked or mis-wrapped (fail-closed)")
+              std.optional.Present { value: wrap } => match gunbc.command_runner.run_shell_command_capture(command: wrap, transport: extdeps.exec.command.LocalExec) {
+              ProcessRefused { exit_code: code, stderr: err } =>
+                match gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_outcome(exit_code: code, stderr: err) {
+                  gunbc.live_deploy.deployment_execution_lease.LeaseHeldByOther =>
+                    std.process.exit_failure(reason: "pair-deliver: another writer of this deployment held the execution lease past the bounded wait — deliver nothing this tick (fail-closed; the timer re-arms)")
+                  gunbc.live_deploy.deployment_execution_lease.LeaseCommandFailed { exit_code: c, stderr: e } =>
+                    std.process.exit_failure(reason: join([
+                      "pair-deliver: the fenced continuation did not complete (exit ",
+                      join([std.integer.int_to_decimal_string(value: c), "): ", e], ""),
+                      " — whether it started is not established (flock can fail before launching)",
+                    ], ""))
+                  gunbc.live_deploy.deployment_execution_lease.LeaseAcquiredRan { exit_code: _ } => std.process.ExitSuccess
+                }
+                _ => std.process.ExitSuccess
+              }
             }
-            _ => std.process.ExitSuccess
           }
-        }
       }
   }
 }
@@ -949,22 +949,25 @@ data release_pair_restart_shell_dissolution_trigger: std.dissolution.Dissolution
 fn release_pair_launch_admit_cli() -> std.process.ProcessExit {
   match extdeps.shell.shell.Env.Get(name: gunbc.live_deploy.spec.release_pair_launch_base_root_env).value {
     std.optional.Absent => std.process.exit_failure(reason: "pair-launch-admit: GUNBC_PAIR_LAUNCH_BASE_ROOT not set — the release locus root is the unit's own identity (fail-closed)")
-    std.optional.Present { value: base_root } =>
-      if std.algebra.trim(s: base_root) == "" {
-        std.process.exit_failure(reason: "pair-launch-admit: GUNBC_PAIR_LAUNCH_BASE_ROOT is empty (fail-closed)")
-      } else {
-        match extdeps.shell.shell.Env.Get(name: gunbc.live_deploy.spec.release_pair_deliver_serve_binary_env).value {
-          std.optional.Absent =>
-            std.process.exit_failure(reason: "pair-launch-admit: GUNBC_PAIR_DELIVER_SERVE_BINARY not set — the receipt that admits a launch sits beside the serve binary it describes (fail-closed)")
-          std.optional.Present { value: binary } =>
-            if std.algebra.trim(s: binary) == "" {
-              std.process.exit_failure(reason: "pair-launch-admit: GUNBC_PAIR_DELIVER_SERVE_BINARY is empty (fail-closed)")
-            } else if !starts_with(s: binary, prefix: "/") {
-              std.process.exit_failure(reason: "pair-launch-admit: GUNBC_PAIR_DELIVER_SERVE_BINARY is not an absolute path (fail-closed)")
-            } else {
-              release_pair_launch_admit_run(base_root: base_root, serve_binary: binary)
-            }
-        }
+    std.optional.Present { value: raw_base_root } =>
+      match gunbc.environment_value.environment_value_trimmed_of(value: std.optional.Present { value: raw_base_root }) {
+        std.optional.Absent => std.process.exit_failure(reason: "pair-launch-admit: GUNBC_PAIR_LAUNCH_BASE_ROOT is empty (fail-closed)")
+        std.optional.Present { value: base_root } =>
+          match extdeps.shell.shell.Env.Get(name: gunbc.live_deploy.spec.release_pair_deliver_serve_binary_env).value {
+            std.optional.Absent =>
+              std.process.exit_failure(reason: "pair-launch-admit: GUNBC_PAIR_DELIVER_SERVE_BINARY not set — the receipt that admits a launch sits beside the serve binary it describes (fail-closed)")
+            std.optional.Present { value: raw_binary } =>
+              match gunbc.environment_value.environment_value_trimmed_of(value: std.optional.Present { value: raw_binary }) {
+                std.optional.Absent =>
+                  std.process.exit_failure(reason: "pair-launch-admit: GUNBC_PAIR_DELIVER_SERVE_BINARY is empty (fail-closed)")
+                std.optional.Present { value: binary } =>
+                  if !starts_with(s: binary, prefix: "/") {
+                    std.process.exit_failure(reason: "pair-launch-admit: GUNBC_PAIR_DELIVER_SERVE_BINARY is not an absolute path (fail-closed)")
+                  } else {
+                    release_pair_launch_admit_run(base_root: base_root, serve_binary: binary)
+                  }
+              }
+          }
       }
   }
 }
