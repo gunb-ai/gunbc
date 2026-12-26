@@ -52,7 +52,7 @@ fn use_classification_fact(tree: v2.compiler.inferred_tree.InferredTree, depende
   }
 }
 
-fn use_classification_witness(tree: v2.compiler.inferred_tree.InferredTree, dependencies: List<v2.std.dependency.DependencyView>) -> Witness<UseClassificationFact> {
+fn use_classification_witness(tree: v2.compiler.inferred_tree.InferredTree, dependencies: List<v2.std.dependency.DependencyView>) -> v2.std.witness.Witness<UseClassificationFact> {
   v2.std.witness.Holds {
     value: use_classification_fact(tree: tree, dependencies: dependencies)
   }
@@ -72,7 +72,7 @@ fn declaration_has_use_or_unresolved(uses: List<v2.std.dependency.ClassifiedDepe
     if acc {
       acc
     } else {
-      (classified.dependency.source == declaration) && use_relation_blocks_unused(relation: classified.classification)
+      v2.std.node.node_same_occurrence(a: classified.dependency.source, b: declaration) && use_relation_blocks_unused(relation: classified.classification)
     }
   })
 }
@@ -85,7 +85,7 @@ fn unused_parameter_for_declaration(declaration: Node) -> UnusedParameterFact {
 
 fn already_in_unused(unused: List<UnusedParameterFact>, declaration: Node) -> Bool {
   fold(unused, init: false, f: fn(acc, entry) {
-    acc || (entry.declaration == declaration)
+    acc || (v2.std.node.node_same_occurrence(a: entry.declaration, b: declaration))
   })
 }
 
@@ -114,7 +114,7 @@ fn unused_parameters_fact(tree: v2.compiler.inferred_tree.InferredTree, dependen
   rollup_unused(use_fact: use_classification_fact(tree: tree, dependencies: dependencies))
 }
 
-fn unused_parameters_witness(tree: v2.compiler.inferred_tree.InferredTree, dependencies: List<v2.std.dependency.DependencyView>) -> Witness<UnusedParametersFact> {
+fn unused_parameters_witness(tree: v2.compiler.inferred_tree.InferredTree, dependencies: List<v2.std.dependency.DependencyView>) -> v2.std.witness.Witness<UnusedParametersFact> {
   v2.std.witness.Holds {
     value: unused_parameters_fact(tree: tree, dependencies: dependencies)
   }
@@ -132,7 +132,7 @@ fn use_classification_fact_eq(a: UseClassificationFact, b: UseClassificationFact
 }
 
 fn unused_parameter_fact_eq(a: UnusedParameterFact, b: UnusedParameterFact) -> Bool {
-  a.declaration == b.declaration
+  v2.std.node.node_same_occurrence(a: a.declaration, b: b.declaration)
 }
 
 fn unused_parameters_fact_eq(a: UnusedParametersFact, b: UnusedParametersFact) -> Bool {
