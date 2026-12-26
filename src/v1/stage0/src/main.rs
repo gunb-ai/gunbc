@@ -831,6 +831,7 @@ fn compile_route_unpinned(
 mod test_route_tests {
     use super::{
         runs_here_by_environment, test_route_env_spells_local, test_route_root_is_governed,
+        test_route_root_normalized,
     };
     use std::rc::Rc;
     use v1_compiler::gunbc_test_route::{
