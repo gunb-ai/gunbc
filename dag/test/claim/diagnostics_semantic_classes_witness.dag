@@ -80,26 +80,26 @@ fn class_row(fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtu
   )
 }
 
-test data an_ambiguous_bare_name_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+fn class_row_subject_is(fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest, diagnostic_class: String, subject_name: String, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: ambloc_fixture(entry_body: ambloc_two_entry),
+    fixture: fixture,
     selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(
-      class_filter: gunbc.instruments.multi_module_compile_fixture.class_is(diagnostic_class: "AmbiguousReference"),
-      subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_contains(subject_substring: "Leaf"),
+      class_filter: gunbc.instruments.multi_module_compile_fixture.class_is(diagnostic_class: diagnostic_class),
+      subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_is(subject_name: subject_name),
       severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()
     ),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
-    k: 1,
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: k,
     measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
   )
+}
 
-test data the_ambiguous_refusal_is_the_only_blocking_diagnostic: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_count(
+test data an_ambiguous_bare_name_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(
     fixture: ambloc_fixture(entry_body: ambloc_two_entry),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
-    k: 1,
-    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
+    rows: [
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "AmbiguousReference", subject_name: "Leaf", count: 1)
+    ]
   )
 
 test data an_ambiguous_name_with_one_declarer_is_clean: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
@@ -122,10 +122,10 @@ test data an_ambiguous_name_beside_a_same_name_local_binder_is_still_refused: gu
     fixture: ambloc_fixture(entry_body: ambloc_binder_entry),
     selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(
       class_filter: gunbc.instruments.multi_module_compile_fixture.class_is(diagnostic_class: "AmbiguousReference"),
-      subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_contains(subject_substring: "Leaf"),
+      subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_is(subject_name: "Leaf"),
       severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()
     ),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     k: 1,
     measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
   )
@@ -183,7 +183,7 @@ test data a_parameterized_container_is_clean: gunbc.instruments.multi_module_com
   )
 
 test data an_unbound_constructor_literal_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  class_row(fixture: single_fixture(source: unbound_ctor_source), diagnostic_class: "UnresolvedType", subject_substring: "GhostArm", k: 1)
+  class_row_subject_is(fixture: single_fixture(source: unbound_ctor_source), diagnostic_class: "UnresolvedType", subject_name: "GhostArm", k: 1)
 
 test data a_sole_owner_constructor_is_clean: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_count(
@@ -217,10 +217,10 @@ test data a_present_wrapper_at_a_required_field_is_refused: gunbc.instruments.mu
     fixture: single_fixture(source: optional_wrapper_red_source),
     selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(
       class_filter: gunbc.instruments.multi_module_compile_fixture.class_is(diagnostic_class: "DeclaredTypeNotInhabited"),
-      subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_contains(subject_substring: "diagnostics"),
+      subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_is(subject_name: "the record literal field 'diagnostics'"),
       severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()
     ),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     k: 1,
     measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
   )
