@@ -777,3 +777,42 @@ test fn the_dry_run_entry_maps_a_written_report_from_a_refused_run_to_a_failure(
          pattern: "gunbc-host-held-state-dry-run-srv1-live-1797000001.report")
     && string_contains(s: rw_exit_reason(exit: verdict), pattern: "UNOBSERVED")
 }
+
+test fn the_slot_class_is_refused_by_name_and_never_removed() -> Bool {
+  let made_root = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-slot-x1.XXXXXX")
+  if !made_root.success || (made_root.path as String) == "" {
+    false
+  } else {
+  let root = join([made_root.path as String, "/pair-previous-receipt-slot"], "")
+  let name = failed_entry_name()
+  let entry_path = join([root, "/", name], "")
+  let setup = extdeps.shell.shell.Mkdir.Parents(path: root as std.types.FilePath).success
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: entry_path, content: "a-slot-entry-of-another-owner\n").success
+  if !setup {
+    false
+  } else {
+  let now = run_instant()
+  let age = match gunbc.host.host_held_state_collector.host_held_state_entry_time(entry_path: entry_path, name: name, label: "pair-previous-receipt-slot") {
+    gunbc.host.host_held_state_collector.HostHeldStateEntryReadable { mtime_epoch } =>
+      gunbc.host.host_held_state_collector.host_held_state_age_seconds(mtime_epoch: mtime_epoch, now: now)
+    gunbc.host.host_held_state_collector.HostHeldStateEntryUnreadable { reason: _ } => -1
+  }
+  let effect = gunbc.host.host_held_state_collector.host_held_state_effect(
+    class: gunbc.persistent_instance_roots.PairPreviousReceiptSlot,
+    root_dir: root,
+    entry: name,
+    age_seconds: age,
+    now: now,
+  )
+  let refused = match effect {
+    gunbc.host.host_held_state_collector.HostStateEffectRefused { cause } =>
+      std.algebra.string_contains(s: cause, pattern: "the install that holds the receipt")
+      && std.algebra.string_contains(s: cause, pattern: "neither owns its retention")
+    gunbc.host.host_held_state_collector.HostStateEffectRan => false
+    gunbc.host.host_held_state_collector.HostStateEffectNotAttempted { because: _ } => false
+  }
+  let still_there = extdeps.filesystem.filesystem_io.Filesystem.Read(path: entry_path).content == "a-slot-entry-of-another-owner\n"
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: made_root.path as std.types.FilePath)
+  refused && still_there && removed.success
+  }
+}
