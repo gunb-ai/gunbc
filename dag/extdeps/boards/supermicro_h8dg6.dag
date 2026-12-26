@@ -106,7 +106,7 @@ fn supermicro_h8dg6_beep_meaning(pattern: H8dg6BeepPattern) -> H8dg6BeepMeaning?
   first(map(filter(supermicro_h8dg6_beep_codes, r => r.pattern == pattern), r => r.meaning))
 }
 
-type H8dg6FanSpeedSetter = FanSpeedSetByBios
+type H8dg6FanSpeedMode = FullSpeed | Performance | Balanced | EnergySaving
 
 type H8dg6ProcessorFanHeader {
   designator: std.types.NonEmptyStr
@@ -117,8 +117,9 @@ type H8dg6FanHeaders {
   designators: std.types.List<std.types.NonEmptyStr>
   processor_headers: std.types.List<H8dg6ProcessorFanHeader>
   drawing_page: Int
-  speed_set_by: H8dg6FanSpeedSetter
   pins: std.types.List<extdeps.fans.types.FanConnectorPin>
+  bios_speed_modes: std.types.List<H8dg6FanSpeedMode>
+  bios_speed_modes_page: Int
   pins_for_speed_control: std.nat.Nat
   page: Int
 }
@@ -130,8 +131,10 @@ data supermicro_h8dg6_fan_headers: H8dg6FanHeaders = H8dg6FanHeaders {
     H8dg6ProcessorFanHeader { designator: "FAN8", processor: 2 },
   ],
   drawing_page: 10,
-  speed_set_by: FanSpeedSetByBios,
   pins: [extdeps.fans.types.FanGnd, extdeps.fans.types.Fan12V, extdeps.fans.types.FanTach, extdeps.fans.types.FanPwm],
+  designators: ["Fan1", "Fan2", "Fan3", "Fan4", "Fan5", "Fan6", "Fan7", "Fan8"],
+  bios_speed_modes: [FullSpeed, Performance, Balanced, EnergySaving],
+  bios_speed_modes_page: 63,
   pins_for_speed_control: 4,
   page: 31,
 }
