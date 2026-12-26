@@ -389,12 +389,12 @@ fn tailscale_ping_verdict(exit_code: Int, stdout: String) -> TailscalePingVerdic
     match tailscale_ping_answer_name(stdout: stdout) {
       std.optional.Present { value: pair } => PingAnswered { node_name: pair, line: tailscale_first_line(text: stdout) }
       std.optional.Absent =>
-        PingUnreadable { cause: "the pong line carries no node name" }
+        extdeps.tailscale.join.PingUnreadable { cause: "the pong line carries no node name" }
     }
   } else if exit_code == 0 {
-    PingUnreadable { cause: "ping exited 0 without a pong line" }
+    extdeps.tailscale.join.PingUnreadable { cause: "ping exited 0 without a pong line" }
   } else {
-    PingNoAnswer { exit_code: exit_code }
+    extdeps.tailscale.join.PingNoAnswer { exit_code: exit_code }
   }
 }
 

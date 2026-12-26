@@ -302,7 +302,7 @@ fn tailscale_join_name_resolved_verdict(
   } else if !std.types.string_non_empty(value: reply) {
     NameUnreadable { cause: "getent answered with an empty reply" }
   } else if !std.algebra.string_contains(s: reply, pattern: name as String) {
-    NameUnreadable { cause: "getent answered without the queried name" }
+    gunbc.tailscale_join_converge.NameUnreadable { cause: "getent answered without the queried name" }
   } else {
     NameResolved { reply: reply }
   }
@@ -318,10 +318,10 @@ fn tailscale_join_observe_name_resolution(
     context: context,
     argv: extdeps.exec.command.argv_words(command: extdeps.posix.getent.getent_hosts_command(name: name)),
   ) {
-  gunbc.typed_argv_exec.TypedArgvExecOverran { deadline: d } => NameUnreadable { cause: gunbc.typed_argv_exec.typed_argv_exec_overran_reason(leg_hint: "tailscale join", deadline: d) }
+    gunbc.typed_argv_exec.TypedArgvExecOverran { deadline: d } => gunbc.tailscale_join_converge.NameUnreadable { cause: gunbc.typed_argv_exec.typed_argv_exec_overran_reason(leg_hint: "tailscale join", deadline: d) }
     gunbc.typed_argv_exec.TypedArgvExecRefused { reason: reason } => NameUnreadable { cause: reason }
     gunbc.typed_argv_exec.TypedArgvExecConverged { result: r } =>
-      tailscale_join_name_resolved_verdict(
+      gunbc.tailscale_join_converge.tailscale_join_name_resolved_verdict(
         name: name,
         exit_code: r.exit_code,
         stdout: r.stdout,
@@ -393,8 +393,8 @@ fn tailscale_join_readback(
         cause: concat("the router's resolver does not answer for ", name as String, " (getent exit 2)"),
       }
     NameResolved { reply: _ } =>
-      match tailscale_join_observe_answer(router: router, context: context, expected_name: expected) {
-        JoinPeerAnswered { node_name: _, line: _ } => JoinReadbackOk
+      match gunbc.tailscale_join_converge.tailscale_join_observe_answer(router: router, context: context, expected_name: expected) {
+        gunbc.tailscale_join_converge.JoinPeerAnswered { node_name: _, line: _ } => gunbc.tailscale_join_converge.JoinReadbackOk
         gunbc.tailscale_join_converge.JoinPeerSilent { exit_code: exit_code } =>
           gunbc.tailscale_join_converge.JoinReadbackFailed {
             cause: gunbc.tailscale_join_converge.tailscale_join_pong_absent_cause(expected: expected, exit_code: exit_code),
