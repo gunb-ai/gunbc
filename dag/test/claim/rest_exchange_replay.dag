@@ -789,6 +789,52 @@ fn boxed_state(body: String) -> String {
   }
 }
 
+fn issuer_page(body: String) -> String {
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: issuer_frame(operation: "IssuerPage", body: body), subject: fn(_scope) {
+    match test.fixture.rest_exchange_replay_probe.test.RestReplay.IssuerPage() {
+      extdeps.transports.rest.RestAnswered { answer } => concat("READ ", join(answer.boxed |> map(i => i.issuer_uri), ","))
+      extdeps.transports.rest.RestRefused { refusal } => issuer_refusal(refusal: refusal)
+    }
+  }) {
+    v2.std.witness_evaluation.WitnessReturned { value } => value
+    v2.std.witness_evaluation.WitnessRefused { diagnostic: _ } => "FRAME REFUSED"
+    v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _ } => "INTERRUPTED"
+  }
+}
+
+fn binder_note(body: String) -> String {
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: issuer_frame(operation: "BinderNote", body: body), subject: fn(_scope) {
+    match test.fixture.rest_exchange_replay_probe.test.RestReplay.BinderNote() {
+      extdeps.transports.rest.RestAnswered { answer: _ } => "READ"
+      extdeps.transports.rest.RestRefused { refusal } => issuer_refusal(refusal: refusal)
+    }
+  }) {
+    v2.std.witness_evaluation.WitnessReturned { value } => value
+    v2.std.witness_evaluation.WitnessRefused { diagnostic: _ } => "FRAME REFUSED"
+    v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _ } => "INTERRUPTED"
+  }
+}
+
+fn state_or_none(s: test.fixture.rest_exchange_replay_probe.WireIssuerState?) -> String {
+  match s {
+    Absent => "none"
+    Present { value: x } => match x { test.fixture.rest_exchange_replay_probe.IssuerActive => "active" test.fixture.rest_exchange_replay_probe.IssuerDeleted => "deleted" }
+  }
+}
+
+fn maybe_states(body: String) -> String {
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: issuer_frame(operation: "MaybeStates", body: body), subject: fn(_scope) {
+    match test.fixture.rest_exchange_replay_probe.test.RestReplay.MaybeStates() {
+      extdeps.transports.rest.RestAnswered { answer } => join(["READ ", state_or_none(s: answer.boxed.long), " ", state_or_none(s: answer.boxed.short)], "")
+      extdeps.transports.rest.RestRefused { refusal } => issuer_refusal(refusal: refusal)
+    }
+  }) {
+    v2.std.witness_evaluation.WitnessReturned { value } => value
+    v2.std.witness_evaluation.WitnessRefused { diagnostic: _ } => "FRAME REFUSED"
+    v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _ } => "INTERRUPTED"
+  }
+}
+
 fn generic_notes_by_id(body: String) -> String {
   match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: issuer_frame(operation: "GenericNotesById", body: body), subject: fn(_scope) {
     match test.fixture.rest_exchange_replay_probe.test.RestReplay.GenericNotesById() {
@@ -938,6 +984,23 @@ test fn a_generic_record_with_an_optional_argument_may_hold_null() -> Bool {
 test fn members_missing_in_a_map_are_named_in_one_order() -> Bool {
   let read = issuers_by_id(body: "{\"by_id\":{\"a\":{\"audience\":\"a\",\"state\":\"active\"},\"b\":{\"issuerUri\":\"u\",\"state\":\"active\"},\"c\":{\"issuerUri\":\"u\",\"audience\":\"a\"}}}")
   string_contains(s: read, pattern: "by_id[*].audience, by_id[*].issuer_uri, by_id[*].state")
+}
+
+test fn a_generic_name_of_a_list_reads_a_root_array() -> Bool {
+  issuer_page(body: "[{\"issuerUri\":\"u\",\"audience\":\"a\",\"state\":\"active\"},{\"issuerUri\":\"v\",\"audience\":\"a\",\"state\":\"active\"}]") == "READ u,v"
+    && string_contains(s: issuer_page(body: "[{\"issuerUri\":\"u\",\"state\":\"active\"}]"), pattern: "boxed[0].audience")
+}
+
+test fn a_generic_name_of_an_optional_decodes_the_type_it_names() -> Bool {
+  maybe_states(body: "{\"boxed\":{\"long\":\"active\",\"short\":\"deleted\"}}") == "READ active deleted"
+    && maybe_states(body: "{\"boxed\":{\"long\":null}}") == "READ none none"
+    && string_contains(s: maybe_states(body: "{\"boxed\":{\"long\":\"nope\"}}"), pattern: "at boxed.long (WireIssuerState)")
+    && string_contains(s: maybe_states(body: "{\"boxed\":{\"short\":\"nope\"}}"), pattern: "at boxed.short (WireIssuerState)")
+}
+
+test fn a_parameter_named_optional_is_not_the_optional_type() -> Bool {
+  binder_note(body: "{\"boxed\":{\"must\":\"m\"}}") == "READ"
+    && string_contains(s: binder_note(body: "{\"boxed\":{}}"), pattern: "boxed.must")
 }
 
 test fn a_member_whose_type_applies_a_generic_name_of_an_optional_may_be_missing_or_null() -> Bool {

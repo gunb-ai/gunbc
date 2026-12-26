@@ -57,6 +57,19 @@ type WireMaybeNested<T> = test.fixture.rest_exchange_replay_probe.WireMaybe<T>
 
 type WireSame<T> = T
 
+type WirePage<T> = std.types.List<T>
+
+type WireBinderNamedOptional<Optional> = Optional
+
+type WireBinderNote {
+  must: test.fixture.rest_exchange_replay_probe.WireBinderNamedOptional<String>
+}
+
+type WireMaybeStates {
+  long: test.fixture.rest_exchange_replay_probe.WireMaybe<test.fixture.rest_exchange_replay_probe.WireIssuerState>
+  short: test.fixture.rest_exchange_replay_probe.WireMaybeShort<test.fixture.rest_exchange_replay_probe.WireIssuerState>
+}
+
 type WireGenericNotes {
   long: test.fixture.rest_exchange_replay_probe.WireMaybe<String>
   short: test.fixture.rest_exchange_replay_probe.WireMaybeShort<String>
@@ -311,6 +324,27 @@ service test.RestReplay {
 
   operation Prices {
     output { boxed: test.fixture.rest_exchange_replay_probe.WirePrices }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => test.fixture.rest_exchange_replay_probe.WireNotes }
+  }
+
+  operation IssuerPage {
+    output { boxed: test.fixture.rest_exchange_replay_probe.WirePage<test.fixture.rest_exchange_replay_probe.WireIssuer> }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => test.fixture.rest_exchange_replay_probe.WireIssuer }
+  }
+
+  operation BinderNote {
+    output { boxed: test.fixture.rest_exchange_replay_probe.WireBinderNote }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => test.fixture.rest_exchange_replay_probe.WireNotes }
+  }
+
+  operation MaybeStates {
+    output { boxed: test.fixture.rest_exchange_replay_probe.WireMaybeStates }
     readonly
     transport rest { method: GET, path: "/answer" }
     response { 200 => test.fixture.rest_exchange_replay_probe.WireNotes }
