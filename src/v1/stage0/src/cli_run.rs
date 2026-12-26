@@ -18418,13 +18418,18 @@ mod nfr_tests {
                  subject: std.roster_frontier.PathSubject { path: \"h\" },\n\
                  reason: gunbc.non_fold_residue.nfr_reason_h,\n\
                  dissolution: std.dissolution.unbound_dissolution(description: \"d\")\n\
+               },\n\
+               FrontierRow {\n\
+                 subject: std.roster_frontier.PathSubject { path: \"i\" },\n\
+                 reason: gunbc.non_fold_residue.nfr_reason_i,\n\
+                 dissolution: unbound_dissolution(description: \"d\")\n\
                }\n\
              ]\n";
         let triples = super::non_fold_residue_triples_from_module_source_with("a.dag", synthetic)
             .expect("synthetic authority must parse");
         assert_eq!(
             triples.iter().map(|t| t.path.as_str()).collect::<Vec<_>>(),
-            vec!["a.dag::f", "a.dag::g", "a.dag::h"],
+            vec!["a.dag::f", "a.dag::g", "a.dag::h", "a.dag::i"],
             "the frontier reader must FOLLOW the authority, not a hardcoded copy"
         );
         assert_eq!(
@@ -18436,6 +18441,7 @@ mod nfr_tests {
                 "a.dag::f\tshared_reason\tshared_dissolve".to_string(),
                 "a.dag::g\tgunbc.non_fold_residue.nfr_reason_g\tgunbc.non_fold_residue.nfr_dissolve_g".to_string(),
                 "a.dag::h\tgunbc.non_fold_residue.nfr_reason_h\tstd.dissolution.unbound_dissolution".to_string(),
+                "a.dag::i\tgunbc.non_fold_residue.nfr_reason_i\tunbound_dissolution".to_string(),
             ],
             "the reader must emit the (path, reason ident, dissolution ident) triples the identity              join prints, with the COMPLETE dotted spelling of references and dotted calls"
         );
@@ -18448,9 +18454,10 @@ mod nfr_tests {
                }\n\
              ]\n";
         let refused = super::non_fold_residue_triples_from_module_source_with("a.dag", piped);
+        let cause = refused.expect_err("a pipe call is not a dotted reference");
         assert!(
-            refused.is_err(),
-            "a pipe call is not a dotted reference: the reader must refuse it, got {refused:?}"
+            cause.contains("is not an ident"),
+            "the pipe row must refuse AS an ident failure, got: {cause}"
         );
     }
 

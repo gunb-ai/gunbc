@@ -69,6 +69,38 @@ fn nfr_join_site_key(module_rel_path: &str, authored_path: &str) -> String {
     }
 }
 
+fn nfr_call_written_with_dots(
+    source_indices: &std::rc::Rc<HashMap<String, std::rc::Rc<crate::v1_std_core::NewlineIndex>>>,
+    value: &std::rc::Rc<crate::v1_std_core::Node>,
+    chain: &str,
+) -> bool {
+    // Written with dots only when the source from the first name to the last IS the chain.
+    let head = match super::ref_field_chain_head(value) {
+        Some(head) => head,
+        None => return false,
+    };
+    let head_span = match head.ident_span.clone() {
+        Some(span) => span,
+        None => return false,
+    };
+    let tail_span = match value.ident_span.clone() {
+        Some(span) => span,
+        None => return false,
+    };
+    let index = match source_indices.get(&head_span.file) {
+        Some(index) => index.clone(),
+        None => return false,
+    };
+    let joined = std::rc::Rc::new(crate::v1_std_core::SourceSpan {
+        file: head_span.file.clone(),
+        start: head_span.start,
+        end: tail_span.end,
+    });
+    let text = crate::v1_std_core::source_text_at(index, joined);
+    let dense: String = text.chars().filter(|c| !c.is_whitespace()).collect();
+    dense == chain
+}
+
 fn nfr_expr_ident(
     value: std::rc::Rc<crate::v1_std_core::Node>,
     source_indices: std::rc::Rc<HashMap<String, std::rc::Rc<crate::v1_std_core::NewlineIndex>>>,
@@ -81,25 +113,20 @@ fn nfr_expr_ident(
             Ok(crate::v1_std_core::authored_name_at(source_indices, value))
         }
         // A qualified reference (`a.b.c`) and a dotted call (`a.b.c(args)`) both unfold their
-        // whole spelling through `ref_field_chain` on the node itself, as the reference walk does.
-        // A method-call node also covers pipe sugar (`why |> finish()`), whose chain would be
-        // invented: it is admitted only when authored with dots, checked against the authored
-        // text at the node's place; anything else refuses as an ident failure.
+        // whole spelling through `ref_field_chain` on the node itself, as the reference walk in
+        // cli_run.rs does. A method-call node also covers pipe sugar, so a call is admitted only
+        // when it was written with dots.
         ExprData::ExprFieldAccess { .. } | ExprData::ExprMethodCall { .. } => {
             match super::ref_field_chain(&value) {
                 Some(segs) => {
                     let chain = segs.join(".");
-                    if matches!(&*value.expr_data, ExprData::ExprMethodCall { .. }) {
-                        let authored = crate::v1_std_core::authored_name_at(
-                            source_indices.clone(),
-                            value.clone(),
-                        );
-                        if authored != chain && !authored.starts_with(&format!("{chain}(")) {
-                            return Err(format!(
-                                "nfr frontier reader: `{field}` in a row \
-                                 of {module_rel_path} is not an ident"
-                            ));
-                        }
+                    if matches!(&*value.expr_data, ExprData::ExprMethodCall { .. })
+                        && !nfr_call_written_with_dots(&source_indices, &value, &chain)
+                    {
+                        return Err(format!(
+                            "nfr frontier reader: `{field}` in a row of \
+                             {module_rel_path} is not an ident"
+                        ));
                     }
                     Ok(chain)
                 }
