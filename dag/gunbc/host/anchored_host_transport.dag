@@ -293,7 +293,7 @@ fn anchored_host_key_readback_go_step(host: product.host_identity.HostIdentity) 
     identity: concat("anchored_host_key_readback_go_", host as String) as std.human_intervention.HumanInterventionIdentity,
     frequency: std.human_intervention.FleetOnce,
     subject: "the one readback scan that discharges the anchor's read obligation on a live boot of this host" as std.types.NonEmptyStr,
-    instruction: "on the booted host: run this module's anchored_host_key_scan_wet with GUNBC_HOST_KEY_READBACK_GO present (the operator go for mtcollins1 comes from merry-fox-82, relayed by snappy-koi-83), and record the presented key through the real dispatch (gunbc.runner.runner_lost_boot_sweep_plan lost_boot_sweep_effect_pairing_frontier)" as std.types.NonEmptyStr,
+    instruction: "on the booted host: run this module's anchored_host_key_scan_wet with a value in GUNBC_HOST_KEY_READBACK_GO (it needs the operator's go), and record the presented key through the real dispatch (gunbc.runner.runner_lost_boot_sweep_plan lost_boot_sweep_effect_pairing_frontier)" as std.types.NonEmptyStr,
     completion_evidence: std.human_intervention.NoDischargeSiteModeled,
   }
 }
@@ -363,14 +363,14 @@ fn anchored_host_key_scan_argv_text(row: gunbc.host.per_boot_console_pin.Anchore
 fn anchored_host_key_scan_wet(host: product.host_identity.HostIdentity) -> String {
   match anchored_host_row_for(host: host) {
     std.optional.Absent => join(["scan refused: ", anchored_host_binding_refusal_reason(b: AnchoredBindingAnchorAbsent { cause: join(["no anchored row exists for ", host as String], "") }), "\n"], "")
-    std.optional.Present { value: row } => match extdeps.shell.shell.Env.Get(name: "GUNBC_HOST_KEY_READBACK_GO").value {
-      std.optional.Absent => join([
-        "GATED: the ", row.host as String, " host-key readback does not run without GUNBC_HOST_KEY_READBACK_GO in the environment ",
-        "(the operator go for the live boot and scan comes from merry-fox-82, relayed by snappy-koi-83); nothing contacted, nothing minted.\n",
+    std.optional.Present { value: row } => match gunbc.actions_run_binding.actions_variable_read(name: "GUNBC_HOST_KEY_READBACK_GO") {
+      gunbc.actions_run_binding.ActionsVariableAbsent { variable: v, detail: d } => join([
+        "GATED: the ", row.host as String, " host-key readback does not run without a value in ", v, " (", d, ") ",
+        "(it needs the operator's go for the live boot and scan); nothing contacted, nothing minted.\n",
         "prepared argv: ", anchored_host_key_scan_argv_text(row: row), "\n",
         "selectors cited -- ", anchored_host_pattern_citation(host: host), " | ", anchored_host_token_source_citation(selection: gunbc.auth.access_token_source.select_access_token_source()), "\n",
       ], "")
-      std.optional.Present { value: _ } =>
+      gunbc.actions_run_binding.ActionsVariablePresent { value: _ } =>
         match gunbc.command_runner.run_shell_command_capture(command: anchored_host_key_scan_command(row: row), transport: extdeps.exec.command.LocalExec) {
           extdeps.shell.exec.ProcessOutputPresent { text: key_text } => join([
             "scan host=", row.host as String, " outcome=observed\n",
@@ -397,11 +397,11 @@ fn anchored_host_transport_live_per_boot(host: product.host_identity.HostIdentit
         if (pin.boot_id as String) != (expected_boot_id as String) {
           AnchoredBindingPinFromAnotherBoot { pinned_boot: pin.boot_id as String, expected_boot: expected_boot_id as String }
         } else {
-          match extdeps.shell.shell.Env.Get(name: "GUNBC_HOST_KEY_READBACK_GO").value {
-            std.optional.Absent => AnchoredBindingRefused {
-              cause: join(["GATED: no live transport to ", host as String, " without GUNBC_HOST_KEY_READBACK_GO (the operator go relayed by merry-fox-82); nothing contacted"], ""),
+          match gunbc.actions_run_binding.actions_variable_read(name: "GUNBC_HOST_KEY_READBACK_GO") {
+            gunbc.actions_run_binding.ActionsVariableAbsent { variable: v, detail: d } => AnchoredBindingRefused {
+              cause: join(["GATED: no live transport to ", host as String, " without a value in ", v, " (", d, "; it needs the operator's go); nothing contacted"], ""),
             }
-            std.optional.Present { value: _ } => match gunbc.fleet.fleet_ssh_locus.prepare_ssh_agent_context(attempt_raw: attempt_raw, key: gunbc.fleet.fleet_ssh_access.fleet_automation_ssh_key, fingerprint: gunbc.fleet.fleet_ssh_access.fleet_automation_ssh_key_fingerprint as std.types.NonEmptyStr, rows: [pin.anchor]) {
+            gunbc.actions_run_binding.ActionsVariablePresent { value: _ } => match gunbc.fleet.fleet_ssh_locus.prepare_ssh_agent_context(attempt_raw: attempt_raw, key: gunbc.fleet.fleet_ssh_access.fleet_automation_ssh_key, fingerprint: gunbc.fleet.fleet_ssh_access.fleet_automation_ssh_key_fingerprint as std.types.NonEmptyStr, rows: [pin.anchor]) {
               gunbc.fleet.fleet_ssh_locus.FleetSshContextRefused { cause: c } => AnchoredBindingRefused { cause: c }
               gunbc.fleet.fleet_ssh_locus.FleetSshContextReady { context: context, receipt: _ } => match gunbc.fleet.fleet_reach_endpoint.fleet_locus_ssh_target(host: host) {
                 gunbc.fleet.fleet_known_hosts_anchor.SshTargetRefused { endpoint: e, refusal: _ } => AnchoredBindingRefused { cause: join(["the fleet endpoint ", e, " for ", host as String, " is not an SSH target"], "") }

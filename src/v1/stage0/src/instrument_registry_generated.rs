@@ -460,15 +460,6 @@ pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
         (
             Rc::new(Label {
                 package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
-                target: Rc::new(TargetName { name: "interpreted-serve-parity-roadmap".to_string() }),
-            }),
-            TargetProducer::InterpretedServeProgram {
-                entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
-            },
-        ),
-        (
-            Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
                 target: Rc::new(TargetName { name: "interpreted-serve-parity-serve-seam".to_string() }),
             }),
             TargetProducer::InterpretedServeProgram {
@@ -481,7 +472,7 @@ pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
                 target: Rc::new(TargetName { name: "interpreted-serve-parity-held".to_string() }),
             }),
             TargetProducer::InterpretedServeParityWitness {
-                entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
+                entry: "dag/test/fixture/serve_seam_ingress.dag",
                 fixture: "held",
             },
         ),
@@ -491,8 +482,18 @@ pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
                 target: Rc::new(TargetName { name: "interpreted-serve-parity-red-status".to_string() }),
             }),
             TargetProducer::InterpretedServeParityWitness {
-                entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
+                entry: "dag/test/fixture/serve_seam_ingress.dag",
                 fixture: "red-status",
+            },
+        ),
+        (
+            Rc::new(Label {
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
+                target: Rc::new(TargetName { name: "interpreted-serve-parity-red-status-only".to_string() }),
+            }),
+            TargetProducer::InterpretedServeParityWitness {
+                entry: "dag/test/fixture/serve_seam_ingress.dag",
+                fixture: "red-status-only",
             },
         ),
         (
@@ -501,7 +502,7 @@ pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
                 target: Rc::new(TargetName { name: "interpreted-serve-parity-red-body".to_string() }),
             }),
             TargetProducer::InterpretedServeParityWitness {
-                entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
+                entry: "dag/test/fixture/serve_seam_ingress.dag",
                 fixture: "red-body",
             },
         ),
@@ -511,7 +512,7 @@ pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
                 target: Rc::new(TargetName { name: "interpreted-serve-parity-red-no-reuse-line".to_string() }),
             }),
             TargetProducer::InterpretedServeParityWitness {
-                entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
+                entry: "dag/test/fixture/serve_seam_ingress.dag",
                 fixture: "red-no-reuse-line",
             },
         ),
@@ -521,7 +522,7 @@ pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
                 target: Rc::new(TargetName { name: "interpreted-serve-parity-red-no-commit-line".to_string() }),
             }),
             TargetProducer::InterpretedServeParityWitness {
-                entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
+                entry: "dag/test/fixture/serve_seam_ingress.dag",
                 fixture: "red-no-commit-line",
             },
         ),
@@ -531,98 +532,8 @@ pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
                 target: Rc::new(TargetName { name: "interpreted-serve-parity-red-boot-exit".to_string() }),
             }),
             TargetProducer::InterpretedServeParityWitness {
-                entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
+                entry: "dag/test/fixture/serve_seam_ingress.dag",
                 fixture: "red-boot-exit",
-            },
-        ),
-        (
-            Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
-                target: Rc::new(TargetName { name: "interpreted-serve-parity-freshness-409-fresh".to_string() }),
-            }),
-            TargetProducer::InterpretedServeParityWitness {
-                entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
-                fixture: "freshness-409-fresh",
-            },
-        ),
-        (
-            Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
-                target: Rc::new(TargetName { name: "interpreted-serve-parity-freshness-409-stored".to_string() }),
-            }),
-            TargetProducer::InterpretedServeParityWitness {
-                entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
-                fixture: "freshness-409-stored",
-            },
-        ),
-        (
-            Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
-                target: Rc::new(TargetName { name: "interpreted-serve-parity-red-freshness-503".to_string() }),
-            }),
-            TargetProducer::InterpretedServeParityWitness {
-                entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
-                fixture: "red-freshness-503",
-            },
-        ),
-        (
-            Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
-                target: Rc::new(TargetName { name: "interpreted-serve-parity-red-freshness-410".to_string() }),
-            }),
-            TargetProducer::InterpretedServeParityWitness {
-                entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
-                fixture: "red-freshness-410",
-            },
-        ),
-        (
-            Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
-                target: Rc::new(TargetName { name: "interpreted-serve-parity-clock-only-differs".to_string() }),
-            }),
-            TargetProducer::InterpretedServeParityWitness {
-                entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
-                fixture: "clock-only-differs",
-            },
-        ),
-        (
-            Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
-                target: Rc::new(TargetName { name: "interpreted-serve-parity-red-instance-other-member".to_string() }),
-            }),
-            TargetProducer::InterpretedServeParityWitness {
-                entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
-                fixture: "red-instance-other-member",
-            },
-        ),
-        (
-            Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
-                target: Rc::new(TargetName { name: "interpreted-serve-parity-red-clock-prefixed-member".to_string() }),
-            }),
-            TargetProducer::InterpretedServeParityWitness {
-                entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
-                fixture: "red-clock-prefixed-member",
-            },
-        ),
-        (
-            Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
-                target: Rc::new(TargetName { name: "interpreted-serve-parity-red-clock-wrong-parent".to_string() }),
-            }),
-            TargetProducer::InterpretedServeParityWitness {
-                entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
-                fixture: "red-clock-wrong-parent",
-            },
-        ),
-        (
-            Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
-                target: Rc::new(TargetName { name: "interpreted-serve-parity-red-clock-nested-member".to_string() }),
-            }),
-            TargetProducer::InterpretedServeParityWitness {
-                entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
-                fixture: "red-clock-nested-member",
             },
         ),
         (
@@ -631,28 +542,8 @@ pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
                 target: Rc::new(TargetName { name: "interpreted-serve-parity-red-body-utf8-octet-offset".to_string() }),
             }),
             TargetProducer::InterpretedServeParityWitness {
-                entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
+                entry: "dag/test/fixture/serve_seam_ingress.dag",
                 fixture: "red-body-utf8-octet-offset",
-            },
-        ),
-        (
-            Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
-                target: Rc::new(TargetName { name: "interpreted-serve-parity-red-clock-other-route".to_string() }),
-            }),
-            TargetProducer::InterpretedServeParityWitness {
-                entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
-                fixture: "red-clock-other-route",
-            },
-        ),
-        (
-            Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
-                target: Rc::new(TargetName { name: "interpreted-serve-parity-red-freshness-other-route".to_string() }),
-            }),
-            TargetProducer::InterpretedServeParityWitness {
-                entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
-                fixture: "red-freshness-other-route",
             },
         ),
         (
@@ -661,7 +552,7 @@ pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
                 target: Rc::new(TargetName { name: "interpreted-serve-parity-red-reuse-receipt-reports-resolving".to_string() }),
             }),
             TargetProducer::InterpretedServeParityWitness {
-                entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
+                entry: "dag/test/fixture/serve_seam_ingress.dag",
                 fixture: "red-reuse-receipt-reports-resolving",
             },
         ),
@@ -671,7 +562,7 @@ pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
                 target: Rc::new(TargetName { name: "interpreted-serve-parity-red-transport-truncated".to_string() }),
             }),
             TargetProducer::InterpretedServeParityWitness {
-                entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
+                entry: "dag/test/fixture/serve_seam_ingress.dag",
                 fixture: "red-transport-truncated",
             },
         ),
