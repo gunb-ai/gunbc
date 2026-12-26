@@ -632,6 +632,38 @@ impl Selection {
     }
 }
 
+// A wire row and the type it describes may be discovered in either order.
+// The key is the target declaration, or its module for a default. Only the
+// typed wire reader can decide whether a candidate actually declares a policy.
+type WireKey = (String, Option<String>);
+
+#[derive(Default)]
+struct WireReads {
+    wanted: BTreeSet<WireKey>,
+    waiting: BTreeMap<WireKey, Vec<(String, String)>>,
+}
+
+impl WireReads {
+    fn candidate(&mut self, key: WireKey, owner: &str, row: &str, targets: &mut Members) {
+        if self.wanted.contains(&key) {
+            targets.entry(owner.into()).or_default().insert(row.into());
+        } else {
+            self.waiting
+                .entry(key)
+                .or_default()
+                .push((owner.into(), row.into()));
+        }
+    }
+
+    fn require(&mut self, key: WireKey, targets: &mut Members) {
+        if self.wanted.insert(key.clone()) {
+            for (owner, row) in self.waiting.remove(&key).unwrap_or_default() {
+                targets.entry(owner).or_default().insert(row);
+            }
+        }
+    }
+}
+
 // The provider fixed point can ask for a declaration in an already
 // admitted module. Keep the same worklist state between rounds. The inputs
 // compiled in the previous round are immutable projections of these parses.
@@ -641,6 +673,7 @@ struct DeclarationWork {
     selections: BTreeMap<String, Selection>,
     edges: HashSet<(String, String)>,
     acquired: AcquiredLayoutClosure,
+    wire: WireReads,
 }
 
 impl DeclarationWork {
@@ -657,10 +690,11 @@ impl DeclarationWork {
         entry: &str,
         source: &Rc<SourceFile>,
         roots: &Members,
-        read: LayoutRead,
+        acquisition: &DemandAcquisition,
         frontend: &mut BatchFrontend,
     ) -> Result<AcquiredLayoutClosure, ResolveFailure> {
         let mut queue = VecDeque::new();
+        let read: LayoutRead = &|name| acquisition.read(name);
         if self.acquired.sources.is_empty() {
             self.acquired
                 .sources
@@ -744,6 +778,39 @@ impl DeclarationWork {
                     visible.insert(import.name.clone());
                 }
             }
+            if first {
+                for row in tree.children.iter().filter(|row| {
+                    row.module_item_kind
+                        == crate::v1_std_core::ParsedModuleItemKind::ModuleItemDataValue
+                }) {
+                    if let Some(target) =
+                        crate::v1_compiler_infer_types::wire_row_target(row.clone(), si.clone())
+                    {
+                        self.wire.candidate(
+                            (target.module_path.clone(), Some(target.decl_name.clone())),
+                            &module,
+                            &row.name,
+                            &mut targets,
+                        );
+                    }
+                    if row.name == "wire_contract" {
+                        self.wire.candidate(
+                            (module.clone(), None),
+                            &module,
+                            &row.name,
+                            &mut targets,
+                        );
+                        if let Some(parent) = module.strip_suffix("_contracts") {
+                            self.wire.candidate(
+                                (parent.to_owned(), None),
+                                &module,
+                                &row.name,
+                                &mut targets,
+                            );
+                        }
+                    }
+                }
+            }
             if !batch.is_empty() {
                 let items = batch
                     .iter()
@@ -807,6 +874,34 @@ impl DeclarationWork {
                 }
                 for &i in &batch {
                     let item = &tree.children[i];
+                    if item.connective == crate::v1_std_core::Connective::Disj {
+                        self.wire
+                            .require((module.clone(), Some(item.name.clone())), &mut targets);
+                        self.wire.require((module.clone(), None), &mut targets);
+                        targets.entry(format!("{module}_contracts")).or_default();
+                    }
+                    // The binding is keyed by its declaring file and its service.
+                    // No dynamic expression is evaluated during acquisition.
+                    for literal in v1_compiler_infer::operation_reference_literals(
+                        item.clone(),
+                        si.clone(),
+                        Rc::new(im::Vector::new()),
+                    )
+                    .iter()
+                    {
+                        let field = |name: &str| {
+                            v1_compiler_infer::realization_record_string_field(
+                                literal.clone(),
+                                name.to_owned(),
+                                si.clone(),
+                            )
+                        };
+                        if let (Some(path), Some(service)) = (field("path"), field("service")) {
+                            if let Some(owner) = acquisition.operation_owner(&path) {
+                                targets.entry(owner).or_default().insert(service);
+                            }
+                        }
+                    }
                     if v1_compiler_infer::service_is_rest_declared(item.clone(), si.clone()) {
                         let carrier = v1_compiler_infer::rest_result_carrier_declaration();
                         targets
@@ -1025,6 +1120,13 @@ impl DemandAcquisition {
             CustomRootDuplicate::Refuse,
             CustomRootPopulation::ClaimSources,
         )
+    }
+
+    fn operation_owner(&self, file: &str) -> Option<String> {
+        self.custom
+            .iter()
+            .find_map(|(owner, source)| (source.path == file).then(|| owner.clone()))
+            .or_else(|| super::source_layout_lookup::module_at_path(file))
     }
 
     pub(crate) fn read(&self, name: &str) -> LayoutReadAnswer {
@@ -1299,15 +1401,7 @@ impl DemandAcquisition {
             let closure = super::pre_entry_phase::timed(
                 "demand_layout_acquire",
                 super::pre_entry_phase::PhaseScale::Closure,
-                || {
-                    work.extend(
-                        module,
-                        source,
-                        roots,
-                        &|name| self.read(name),
-                        &mut self.frontend.borrow_mut(),
-                    )
-                },
+                || work.extend(module, source, roots, self, &mut self.frontend.borrow_mut()),
             )?;
             self.index_from_closure(closure)
         };
