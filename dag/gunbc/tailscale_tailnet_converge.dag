@@ -19,7 +19,7 @@ type TailnetPolicyDocument
 
 fn tailnet_policy_document(text: String) -> TailnetPolicyDocument {
   match extdeps.languages.json.parse.parse_json_document(s: text) {
-    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: g } => TailnetPolicyUnreadable { cause: concat("not a JSON document: ", extdeps.languages.json.parse.json_document_gap_text(gap: g)) as std.types.NonEmptyStr }
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => gunbc.tailscale_tailnet_converge.TailnetPolicyUnreadable { cause: "not a JSON document" as std.types.NonEmptyStr }
     extdeps.languages.json.parse.JsonDocumentParsed { value: v } =>
       match tailnet_policy_canonical(v: v) {
         extdeps.languages.json.emit.JsonObject { members: ms } => TailnetPolicyReadable { members: ms }
@@ -229,7 +229,7 @@ fn tailnet_policy_write_admission(approved: TailnetPolicyWriteApproval, emitted:
       if (e as String) != (approved.emitted_digest as String) {
         TailnetPolicyWriteRefused { cause: join(["the emitted policy is ", e as String, ", not the approved ", approved.emitted_digest as String], "") as std.types.NonEmptyStr }
       } else if (l as String) != (approved.live_digest as String) {
-        TailnetPolicyWriteRefused { cause: join(["the tailnet policy changed since the plan was approved: it is ", l as String, ", the approval replaces ", approved.live_digest as String], "") as std.types.NonEmptyStr }
+        gunbc.tailscale_tailnet_converge.TailnetPolicyWriteRefused { cause: join(["the tailnet policy changed since the plan was approved; the approval replaces ", approved.live_digest as String], "") as std.types.NonEmptyStr }
       } else {
         match etag {
           std.optional.Present { value: t } =>
@@ -249,18 +249,18 @@ type TailnetPolicyWriteAnswer
   | TailnetPolicyWriteSubjectChanged
   | TailnetPolicyWriteRejected { cause: std.types.NonEmptyStr }
 
-fn tailnet_policy_write_verdict(answer: extdeps.tailscale.acl_api.TailscalePolicyFileAnswer, body: String) -> std.delivery.Delivery<TailnetPolicyWriteAnswer, std.types.NonEmptyStr> {
+fn tailnet_policy_write_verdict(answer: extdeps.tailscale.acl_api.TailscalePolicyFileAnswer) -> std.delivery.Delivery<TailnetPolicyWriteAnswer, std.types.NonEmptyStr> {
   match answer {
     extdeps.tailscale.acl_api.TailscalePolicyFileOk => std.delivery.settled_by_answer(answer: TailnetPolicyWriteAccepted)
     extdeps.tailscale.acl_api.TailscalePolicyFilePreconditionFailed => std.delivery.settled_by_answer(answer: TailnetPolicyWriteSubjectChanged)
-    extdeps.tailscale.acl_api.TailscalePolicyFileInvalid => std.delivery.settled_by_answer(answer: TailnetPolicyWriteRejected { cause: concat("the tailnet refused the policy as invalid (400): ", body) as std.types.NonEmptyStr })
+    extdeps.tailscale.acl_api.TailscalePolicyFileInvalid => std.delivery.settled_by_answer(answer: gunbc.tailscale_tailnet_converge.TailnetPolicyWriteRejected { cause: "the tailnet refused the policy as invalid (400); its answer is not shown" as std.types.NonEmptyStr })
     extdeps.tailscale.acl_api.TailscalePolicyFileOtherStatus { status: st } =>
       if extdeps.transports.rest.mutation_status_is_commit_ambiguous(status: st) {
-        std.delivery.uncertain(cause: join(["the tailnet answered ", to_string(st as Int), " (a server-error status), which does not establish that the write did not land: ", body], "") as std.types.NonEmptyStr)
+        std.delivery.uncertain(cause: join(["the tailnet answered ", to_string(st as Int), " (a server-error status), which does not establish that the write did not land; its answer is not shown"], "") as std.types.NonEmptyStr)
       } else {
-        std.delivery.settled_by_answer(answer: TailnetPolicyWriteRejected { cause: join(["the tailnet answered ", to_string(st as Int), ": ", body], "") as std.types.NonEmptyStr })
+        std.delivery.settled_by_answer(answer: gunbc.tailscale_tailnet_converge.TailnetPolicyWriteRejected { cause: join(["the tailnet answered ", to_string(st as Int), "; its answer is not shown"], "") as std.types.NonEmptyStr })
       }
-    extdeps.tailscale.acl_api.TailscalePolicyFileNoStatus => std.delivery.uncertain(cause: concat("the write got no HTTP status, so whether it landed is unknown: ", body) as std.types.NonEmptyStr)
+    extdeps.tailscale.acl_api.TailscalePolicyFileNoStatus => std.delivery.uncertain(cause: "the write got no HTTP status, so whether it landed is unknown; its answer is not shown" as std.types.NonEmptyStr)
   }
 }
 
@@ -395,11 +395,12 @@ fn tailnet_host_tags_plan_line(p: TailnetHostTagsPlan) -> String {
     TailnetHostNoDevice { host: h, name: n } =>
       join(["tailnet-tags host=", h as String, " refused: no device on the tailnet is named ", n as String], "")
     TailnetHostAmbiguousDevice { host: h, name: n, node_ids: ids } =>
-      join(["tailnet-tags host=", h as String, " refused: ", to_string(count(ids)), " devices are named ", n as String, " (node ids ", join(ids, ","), ")"], "")
+      join(["tailnet-tags host=", h as String, " refused: ", to_string(count(ids)), " devices are named ", n as String, "; their device ids are not shown"], "")
   }
 }
 
 type TailnetTagChange {
+  host: product.host_identity.HostIdentity
   name: std.types.NonEmptyStr
   node_id: std.types.NonEmptyStr
   current: std.types.List<String>
@@ -408,8 +409,8 @@ type TailnetTagChange {
 
 fn tailnet_tag_changes(plans: std.types.List<TailnetHostTagsPlan>) -> std.types.List<TailnetTagChange> {
   flat_map(plans, p => match p {
-    TailnetHostTagsChange { host: _, name: n, node_id: id, current: c, desired: d } =>
-      if id == "" { [] } else { [TailnetTagChange { name: n, node_id: id as std.types.NonEmptyStr, current: c, desired: d }] }
+    TailnetHostTagsChange { host: h, name: n, node_id: id, current: c, desired: d } =>
+      if id == "" { [] } else { [gunbc.tailscale_tailnet_converge.TailnetTagChange { host: h, name: n, node_id: id as std.types.NonEmptyStr, current: c, desired: d }] }
     TailnetHostTagsInSync { host: _, name: _, node_id: _, tags: _ } => []
     TailnetHostNoTailnetName { host: _ } => []
     TailnetHostNoDevice { host: _, name: _ } => []
@@ -483,4 +484,199 @@ fn tailnet_device_tags_readback(desired: std.types.List<String>, read_back: std.
   } else {
     TailnetTagsReadBackMismatch { desired: desired, read_back: read_back }
   }
+}
+
+type TailnetEffectLine {
+  line: String
+  succeeded: Bool
+}
+
+fn tailnet_effect_refused(line: String) -> gunbc.tailscale_tailnet_converge.TailnetEffectLine {
+  gunbc.tailscale_tailnet_converge.TailnetEffectLine { line: line, succeeded: false }
+}
+
+type TailnetDeviceTagsWriteStep
+  = TailnetDeviceTagsReadBeforeWriteRefused { cause: String }
+  | TailnetDeviceTagsMovedSincePlan
+  | TailnetDeviceTagsPostUnconfirmed { cause: String }
+  | TailnetDeviceTagsReadBackRefused { cause: String }
+  | TailnetDeviceTagsReadBackMatches
+  | TailnetDeviceTagsReadBackMismatch
+
+fn tailnet_device_tag_effect(change: gunbc.tailscale_tailnet_converge.TailnetTagChange, step: gunbc.tailscale_tailnet_converge.TailnetDeviceTagsWriteStep) -> gunbc.tailscale_tailnet_converge.TailnetEffectLine {
+  let subject = join(["tailnet-tags-apply host=", change.host as String], "")
+  match step {
+    gunbc.tailscale_tailnet_converge.TailnetDeviceTagsReadBeforeWriteRefused { cause: c } => gunbc.tailscale_tailnet_converge.TailnetEffectLine { line: join([subject, " refused not written: ", c], ""), succeeded: false }
+    gunbc.tailscale_tailnet_converge.TailnetDeviceTagsMovedSincePlan => gunbc.tailscale_tailnet_converge.TailnetEffectLine { line: join([subject, " refused not written: the device's tags moved since the plan"], ""), succeeded: false }
+    gunbc.tailscale_tailnet_converge.TailnetDeviceTagsPostUnconfirmed { cause: c } => gunbc.tailscale_tailnet_converge.TailnetEffectLine { line: join([subject, " the POST of the device tags was not confirmed: ", c], ""), succeeded: false }
+    gunbc.tailscale_tailnet_converge.TailnetDeviceTagsReadBackRefused { cause: c } => gunbc.tailscale_tailnet_converge.TailnetEffectLine { line: join([subject, " written-unverified the readback GET refused: ", c], ""), succeeded: false }
+    gunbc.tailscale_tailnet_converge.TailnetDeviceTagsReadBackMatches => gunbc.tailscale_tailnet_converge.TailnetEffectLine { line: join([subject, " written readback=matches"], ""), succeeded: true }
+    gunbc.tailscale_tailnet_converge.TailnetDeviceTagsReadBackMismatch => gunbc.tailscale_tailnet_converge.TailnetEffectLine { line: join([subject, " written readback=MISMATCH desired=", gunbc.tailscale_tailnet_converge.tailnet_tags_text(tags: change.desired), "; the tags read back are not shown"], ""), succeeded: false }
+  }
+}
+
+type TailnetReceipt {
+  plan: std.types.List<String>
+  outcome: std.types.List<String>
+  succeeded: Bool
+}
+
+fn tailnet_receipt_text(receipt: gunbc.tailscale_tailnet_converge.TailnetReceipt) -> String {
+  let lines = if receipt.succeeded { concat(receipt.plan, receipt.outcome) } else { receipt.outcome }
+  concat(join(lines, "\n"), "\n")
+}
+
+fn tailnet_receipt_unwritten_reason(path: String, receipt: gunbc.tailscale_tailnet_converge.TailnetReceipt) -> String {
+  join(["tailnet converge: the receipt could not be written at ", path, "; outcome: ", join(receipt.outcome, "\n")], "")
+}
+
+fn tailnet_policy_read_refusal_receipt(cause: String) -> gunbc.tailscale_tailnet_converge.TailnetReceipt {
+  gunbc.tailscale_tailnet_converge.TailnetReceipt { plan: [], outcome: [concat("tailnet-policy=refused ", cause)], succeeded: false }
+}
+
+fn tailnet_policy_apply_refusal_receipt(cause: String) -> gunbc.tailscale_tailnet_converge.TailnetReceipt {
+  gunbc.tailscale_tailnet_converge.TailnetReceipt { plan: [], outcome: [concat("tailnet-policy-apply=refused ", cause)], succeeded: false }
+}
+
+fn tailnet_device_tags_read_refusal_receipt(cause: String) -> gunbc.tailscale_tailnet_converge.TailnetReceipt {
+  gunbc.tailscale_tailnet_converge.TailnetReceipt { plan: [], outcome: [concat("tailnet-tags=refused ", cause)], succeeded: false }
+}
+
+fn tailnet_device_tags_apply_refusal_receipt(cause: String) -> gunbc.tailscale_tailnet_converge.TailnetReceipt {
+  gunbc.tailscale_tailnet_converge.TailnetReceipt { plan: [], outcome: [concat("tailnet-tags-apply=refused ", cause)], succeeded: false }
+}
+
+fn tailnet_policy_plan_ok(plan: gunbc.tailscale_tailnet_converge.TailnetPolicyPlan) -> Bool {
+  match plan {
+    gunbc.tailscale_tailnet_converge.TailnetPolicyInSync { digest: _ } => true
+    gunbc.tailscale_tailnet_converge.TailnetPolicyDiffers { emitted_digest: _, live_digest: _, changes: _ } => true
+    gunbc.tailscale_tailnet_converge.TailnetPolicyEmittedUnreadable { cause: _ } => false
+    gunbc.tailscale_tailnet_converge.TailnetPolicyLiveUnreadable { cause: _ } => false
+  }
+}
+
+fn tailnet_policy_plan_receipt(plan: gunbc.tailscale_tailnet_converge.TailnetPolicyPlan) -> gunbc.tailscale_tailnet_converge.TailnetReceipt {
+  let plan_lines = gunbc.tailscale_tailnet_converge.tailnet_policy_plan_lines(plan: plan)
+  let plan_ok = gunbc.tailscale_tailnet_converge.tailnet_policy_plan_ok(plan: plan)
+  gunbc.tailscale_tailnet_converge.TailnetReceipt { plan: plan_lines, outcome: if plan_ok { [] } else { plan_lines }, succeeded: plan_ok }
+}
+
+fn tailnet_device_tags_plan_receipt(plans: std.types.List<gunbc.tailscale_tailnet_converge.TailnetHostTagsPlan>) -> gunbc.tailscale_tailnet_converge.TailnetReceipt {
+  let plan_ok = count(filter(plans, p => gunbc.tailscale_tailnet_converge.tailnet_host_tags_plan_refused(p: p))) == 0
+  gunbc.tailscale_tailnet_converge.TailnetReceipt {
+    plan: gunbc.tailscale_tailnet_converge.tailnet_device_tags_plan_lines(plans: plans),
+    outcome: if plan_ok { [] } else { gunbc.tailscale_tailnet_converge.tailnet_device_tags_plan_failure_lines(plans: plans) },
+    succeeded: plan_ok,
+  }
+}
+
+type TailnetPolicyApplyShape
+  = TailnetPolicyApplyPlanUnreadable
+  | TailnetPolicyApplyNoop
+  | TailnetPolicyApplyNotApproved { cause: String }
+  | TailnetPolicyApplyApproved { escalation_id: std.types.NonEmptyStr, decided_by: std.types.NonEmptyStr, written_line: String, written_succeeded: Bool }
+
+fn tailnet_policy_apply_receipt(plan: gunbc.tailscale_tailnet_converge.TailnetPolicyPlan, shape: gunbc.tailscale_tailnet_converge.TailnetPolicyApplyShape) -> gunbc.tailscale_tailnet_converge.TailnetReceipt {
+  let plan_lines = gunbc.tailscale_tailnet_converge.tailnet_policy_plan_lines(plan: plan)
+  match shape {
+    gunbc.tailscale_tailnet_converge.TailnetPolicyApplyPlanUnreadable => gunbc.tailscale_tailnet_converge.TailnetReceipt { plan: [], outcome: plan_lines, succeeded: false }
+    gunbc.tailscale_tailnet_converge.TailnetPolicyApplyNoop => gunbc.tailscale_tailnet_converge.TailnetReceipt { plan: plan_lines, outcome: ["tailnet-policy-apply=noop (nothing filed, nothing written)"], succeeded: true }
+    gunbc.tailscale_tailnet_converge.TailnetPolicyApplyNotApproved { cause: c } =>
+      gunbc.tailscale_tailnet_converge.TailnetReceipt { plan: plan_lines, outcome: [concat("tailnet-policy-apply=refused not written: ", c)], succeeded: false }
+    gunbc.tailscale_tailnet_converge.TailnetPolicyApplyApproved { escalation_id: esc, decided_by: by, written_line: said, written_succeeded: ok } =>
+      gunbc.tailscale_tailnet_converge.TailnetReceipt {
+        plan: concat(plan_lines, [gunbc.tailscale_tailnet_converge.tailnet_approval_plan_line(prefix: "tailnet policy write approved: ", escalation_id: esc, decided_by: by)]),
+        outcome: [gunbc.tailscale_tailnet_converge.tailnet_policy_apply_outcome_line(written_line: said, escalation_id: esc)],
+        succeeded: ok,
+      }
+  }
+}
+
+type TailnetDeviceTagsApplyShape
+  = TailnetDeviceTagsApplyNoop
+  | TailnetDeviceTagsApplyNotApproved { cause: String }
+  | TailnetDeviceTagsApplyApproved { escalation_id: std.types.NonEmptyStr, decided_by: std.types.NonEmptyStr, effects: std.types.List<gunbc.tailscale_tailnet_converge.TailnetEffectLine> }
+
+fn tailnet_device_tags_apply_receipt(plans: std.types.List<gunbc.tailscale_tailnet_converge.TailnetHostTagsPlan>, shape: gunbc.tailscale_tailnet_converge.TailnetDeviceTagsApplyShape) -> gunbc.tailscale_tailnet_converge.TailnetReceipt {
+  let plan_lines = gunbc.tailscale_tailnet_converge.tailnet_device_tags_plan_lines(plans: plans)
+  let plan_clean = count(filter(plans, p => gunbc.tailscale_tailnet_converge.tailnet_host_tags_plan_refused(p: p))) == 0
+  let failure_lines = gunbc.tailscale_tailnet_converge.tailnet_device_tags_plan_failure_lines(plans: plans)
+  match shape {
+    gunbc.tailscale_tailnet_converge.TailnetDeviceTagsApplyNoop =>
+      gunbc.tailscale_tailnet_converge.TailnetReceipt {
+        plan: plan_lines,
+        outcome: concat(if plan_clean { [] } else { failure_lines }, ["tailnet-tags-apply=noop (nothing filed, nothing written)"]),
+        succeeded: plan_clean,
+      }
+    gunbc.tailscale_tailnet_converge.TailnetDeviceTagsApplyNotApproved { cause: c } =>
+      gunbc.tailscale_tailnet_converge.TailnetReceipt {
+        plan: plan_lines,
+        outcome: concat(failure_lines, [concat("tailnet-tags-apply=refused nothing written: ", c)]),
+        succeeded: false,
+      }
+    gunbc.tailscale_tailnet_converge.TailnetDeviceTagsApplyApproved { escalation_id: esc, decided_by: by, effects: effs } => {
+      let effect_lines = map(effs, e => e.line)
+      let failed_effects = count(filter(effs, e => !e.succeeded))
+      let apply_ok = plan_clean && failed_effects == 0
+      gunbc.tailscale_tailnet_converge.TailnetReceipt {
+        plan: concat(plan_lines, [gunbc.tailscale_tailnet_converge.tailnet_approval_plan_line(prefix: "tailnet-tags-apply ", escalation_id: esc, decided_by: by)]),
+        outcome: if apply_ok {
+          effect_lines
+        } else {
+          concat(concat(failure_lines, [gunbc.tailscale_tailnet_converge.tailnet_device_tags_apply_outcome_line(escalation_id: esc)]), effect_lines)
+        },
+        succeeded: apply_ok,
+      }
+    }
+  }
+}
+
+fn tailnet_approval_plan_line(prefix: String, escalation_id: std.types.NonEmptyStr, decided_by: std.types.NonEmptyStr) -> String {
+  join([prefix, "escalation_id=", escalation_id as String, " decided_by=", decided_by as String], "")
+}
+
+fn tailnet_policy_apply_outcome_line(written_line: String, escalation_id: std.types.NonEmptyStr) -> String {
+  join([written_line, " escalation_id=", escalation_id as String], "")
+}
+
+fn tailnet_device_tags_apply_outcome_line(escalation_id: std.types.NonEmptyStr) -> String {
+  join(["tailnet-tags-apply escalation_id=", escalation_id as String], "")
+}
+
+fn tailnet_gate_refusal_line(cause: gunbc.auth.approval_gate.ApprovalGateRefusal) -> String {
+  match cause {
+    gunbc.auth.approval_gate.ApprovalPending { escalation_id: _ } => gunbc.auth.approval_gate.approval_refusal_text(cause: cause)
+    gunbc.auth.approval_gate.ApprovalNotFiled { escalation_id: _ } => gunbc.auth.approval_gate.approval_refusal_text(cause: cause)
+    gunbc.auth.approval_gate.ApprovalExpired => gunbc.auth.approval_gate.approval_refusal_text(cause: cause)
+    gunbc.auth.approval_gate.ApprovalDenied { reason: _ } => "the operator denied the request; the reason is not shown"
+    gunbc.auth.approval_gate.ApprovalIntentMismatch { requested_revision: _, decided_revision: _ } => "the approval was not admitted; its cause is not shown"
+    gunbc.auth.approval_gate.ApprovalStoreUnreadable { detail: _ } => "the approval was not admitted; its cause is not shown"
+    gunbc.auth.approval_gate.ApprovalAuthorizeRefused { detail: _ } => "the approval was not admitted; its cause is not shown"
+  }
+}
+
+fn tailnet_authorization_refusal_line(cause: std.scoped_authorization.AuthorizationRefusalCause) -> String {
+  "the authorization does not permit this write; its cause is not shown"
+}
+
+fn tailnet_approval_filing_refusal_line(reason: String) -> String {
+  "the approval request was not filed; the approval route's message is not shown"
+}
+
+fn tailnet_device_tags_plan_count_line(plans: std.types.List<gunbc.tailscale_tailnet_converge.TailnetHostTagsPlan>) -> String {
+  join(["tailnet-tags hosts=", to_string(count(plans)), " changes=", to_string(count(gunbc.tailscale_tailnet_converge.tailnet_tag_changes(plans: plans))), " refused=", to_string(count(filter(plans, p => gunbc.tailscale_tailnet_converge.tailnet_host_tags_plan_refused(p: p))))], "")
+}
+
+fn tailnet_device_tags_plan_failure_lines(plans: std.types.List<gunbc.tailscale_tailnet_converge.TailnetHostTagsPlan>) -> std.types.List<String> {
+  concat(
+    map(filter(plans, p => gunbc.tailscale_tailnet_converge.tailnet_host_tags_plan_refused(p: p)), p => gunbc.tailscale_tailnet_converge.tailnet_host_tags_plan_line(p: p)),
+    [gunbc.tailscale_tailnet_converge.tailnet_device_tags_plan_count_line(plans: plans)],
+  )
+}
+
+fn tailnet_device_tags_plan_lines(plans: std.types.List<gunbc.tailscale_tailnet_converge.TailnetHostTagsPlan>) -> std.types.List<String> {
+  concat(
+    map(plans, p => gunbc.tailscale_tailnet_converge.tailnet_host_tags_plan_line(p: p)),
+    [gunbc.tailscale_tailnet_converge.tailnet_device_tags_plan_count_line(plans: plans)],
+  )
 }

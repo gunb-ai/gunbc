@@ -1,0 +1,33 @@
+module gunbc.tailscale_tailnet_answer
+
+
+type TailnetAdminApiToken
+  = TailnetAdminApiTokenReady { token: Secret }
+  | TailnetAdminApiTokenRefused { cause: String }
+
+type TailnetPolicyRead
+  = TailnetPolicyReadAnswered { policy: String, etag: String? }
+  | TailnetPolicyReadRefused { cause: String }
+
+fn tailnet_admin_api_token_of_answer(succeeded: Bool, body: String) -> TailnetAdminApiToken {
+  if !succeeded {
+    TailnetAdminApiTokenRefused { cause: "the Tailscale token endpoint did not issue a token; its answer is not shown" }
+  } else {
+    match extdeps.tailscale.oauth.tailscale_oauth_token_of(body: body) {
+      extdeps.tailscale.oauth.TailscaleOAuthTokenUnreadable { cause: _ } =>
+        TailnetAdminApiTokenRefused { cause: "the Tailscale token endpoint answered without a readable token; its answer is not shown" }
+      extdeps.tailscale.oauth.TailscaleOAuthTokenIssued { access_token: t, expires_in: _ } => TailnetAdminApiTokenReady { token: t }
+    }
+  }
+}
+
+fn tailnet_status_text(dump: extdeps.http.header_dump.HttpHeaderDump) -> String {
+  match extdeps.http.header_dump.http_header_dump_status(dump: dump) {
+    std.optional.Present { value: st } => to_string(st as Int)
+    std.optional.Absent => "no status"
+  }
+}
+
+fn tailnet_policy_read_refused(dump: extdeps.http.header_dump.HttpHeaderDump, exit_code: Int) -> TailnetPolicyRead {
+  TailnetPolicyReadRefused { cause: join(["GET the tailnet policy answered ", tailnet_status_text(dump: dump), " (curl exit ", to_string(exit_code), ")"], "") }
+}
