@@ -563,7 +563,9 @@ pub enum RemoteDispatchOutcome {
     /// process exits with `status`. A walk that found no host free is one of these -- the client's
     /// own typed not-sent answer, carrying its own receipt.
     Completed { status: i32 },
-    /// The remote client could not be asked: nothing was sent and nothing ran here.
+    /// The remote client could not be asked. Before dispatch nothing was sent; for a refusal after
+    /// the client was dispatched (`client-run-refused`, `client-not-process-exit`) whether the
+    /// claim ran is not known, and the pending send record beside the receipts is the evidence.
     Refused { cause: RemoteClientUnavailable },
 }
 
@@ -597,6 +599,19 @@ impl RemoteClientUnavailable {
         }
     }
 
+    pub fn after_dispatch(&self) -> bool {
+        match self {
+            Self::IdentityUnconfigured
+            | Self::IdentityFileAbsent { .. }
+            | Self::SeedIdentityUnbound
+            | Self::ClientSlotRefused { .. }
+            | Self::ReceiptPathRefused { .. }
+            | Self::ClientSourceUnresolved { .. }
+            | Self::ClientLoadRefused { .. } => false,
+            Self::ClientRunRefused { .. } | Self::ClientNotProcessExit { .. } => true,
+        }
+    }
+
     pub fn detail(&self) -> String {
         match self {
             Self::IdentityUnconfigured => {
@@ -609,11 +624,13 @@ impl RemoteClientUnavailable {
             Self::ClientSlotRefused { detail }
             | Self::ReceiptPathRefused { detail }
             | Self::ClientSourceUnresolved { detail }
-            | Self::ClientLoadRefused { detail }
-            | Self::ClientRunRefused { detail } => detail.clone(),
-            Self::ClientNotProcessExit { type_name } => {
-                format!("the remote client returned {type_name}, not ProcessExit")
-            }
+            | Self::ClientLoadRefused { detail } => detail.clone(),
+            Self::ClientRunRefused { detail } => format!(
+                "the remote client was dispatched and its answer was lost, so whether the claim ran on the host is not known; {detail}"
+            ),
+            Self::ClientNotProcessExit { type_name } => format!(
+                "the remote client was dispatched and returned {type_name}, not ProcessExit, so whether the claim ran on the host is not known"
+            ),
         }
     }
 }
@@ -622,10 +639,16 @@ impl RemoteClientUnavailable {
 /// so a reader of `.gunbc-remote-receipts/` reads one shape whichever side refused.
 pub fn remote_client_unavailable_receipt(cause: &RemoteClientUnavailable) -> String {
     let string = |text: &str| serde_json::Value::String(text.to_string()).to_string();
+    let work_outcome = if cause.after_dispatch() {
+        "not-known"
+    } else {
+        "not-sent"
+    };
     format!(
-        "{{\"served\":false,\"refused_at\":\"remote-client\",\"cause\":{},\"detail\":{}}}\n",
+        "{{\"served\":false,\"refused_at\":\"remote-client\",\"cause\":{},\"detail\":{},\"work_outcome\":{}}}\n",
         string(cause.word()),
-        string(&cause.detail())
+        string(&cause.detail()),
+        string(work_outcome),
     )
 }
 
@@ -859,6 +882,20 @@ mod bootstrap_operation_launcher_tests {
         assert_eq!(parsed["served"], serde_json::Value::Bool(false), "{line}");
         assert_eq!(parsed["refused_at"], "remote-client", "{line}");
         assert_eq!(parsed["cause"], "identity-file-absent", "{line}");
+        assert_eq!(parsed["work_outcome"], "not-sent", "{line}");
+        let dispatched =
+            remote_client_unavailable_receipt(&RemoteClientUnavailable::ClientRunRefused {
+                detail: "the client returned no answer".to_string(),
+            });
+        let dispatched: serde_json::Value =
+            serde_json::from_str(dispatched.trim_end()).expect("the dispatched refusal is JSON");
+        assert_eq!(dispatched["work_outcome"], "not-known", "{dispatched}");
+        assert!(
+            !serde_json::to_string(&dispatched)
+                .expect("the dispatched refusal renders")
+                .contains("was not sent"),
+            "{dispatched}"
+        );
         assert_eq!(
             parsed["detail"].as_str(),
             Some(

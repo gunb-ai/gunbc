@@ -1,0 +1,288 @@
+module test.claim.compute.remote_build_client_pending_receipt_wet_witness
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
+
+data w_tree_hex: String = "89abcdef0123456789abcdef0123456789abcdef"
+data w_parentless_hex: String = "fedcba9876543210fedcba9876543210fedcba98"
+fn w_claims_operation(entries: std.types.List<String>) -> gunbc.compute.remote_build.RemoteBuildOperation {
+  gunbc.compute.remote_build.RemoteRunClaims { modules: map(entries, e => gunbc.compute.remote_build.RemoteClaimModule { entry: e as std.types.FilePath, functions: [] }) }
+}
+fn w_request(entries: std.types.List<String>) -> gunbc.compute.remote_build.RemoteBuildRequest? {
+  match test.claim.compute.remote_build_client_pending_receipt_witness.w_source() {
+    std.optional.Absent => none
+    std.optional.Present { value: r } => std.optional.Present { value: gunbc.compute.remote_build.RemoteBuildRequest {
+      snapshot: gunbc.compute.remote_build.RemoteBuildRunSnapshot { worktree_commit: test.claim.compute.remote_build_client_pending_receipt_witness.w_commit(), tree: test.claim.compute.remote_build_client_pending_receipt_witness.w_oid(hex: w_tree_hex), parentless: test.claim.compute.remote_build_client_pending_receipt_witness.w_oid(hex: w_parentless_hex) },
+      source: r,
+      operation: w_claims_operation(entries: entries),
+      requirements: gunbc.compute.remote_build.remote_build_execution_requirements(architecture: none),
+    } }
+  }
+}
+fn w_tmp_root(step: String) -> std.types.FilePath {
+  extdeps.shell.shell.Mktemp.DirWithTemplate(template: concat("/tmp/gunbc_pending_receipt_", step, ".XXXXXX") as std.types.FilePath).path
+}
+fn w_receipt_path(step: String, request_id: String) -> String {
+  join([w_tmp_root(step: step) as String, "/receipt-", request_id], "")
+}
+fn w_lists_name(directory: String, name: String) -> Bool {
+  let listed = extdeps.filesystem.filesystem_io.Filesystem.List(path: directory)
+  listed.success && any(listed.entries.split(delimiter: "\n"), n => n == name)
+}
+
+fn w_dir_exists(directory: String) -> Bool {
+  extdeps.filesystem.filesystem_io.Filesystem.List(path: directory).success
+}
+fn w_write(path: String, content: String) -> Bool {
+  extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: content).success
+}
+fn w_read(path: String) -> String {
+  extdeps.filesystem.filesystem_io.Filesystem.Read(path: path).content
+}
+fn w_exists(path: String) -> Bool {
+  extdeps.filesystem.filesystem_io.Filesystem.Read(path: path).success
+}
+test fn a_pending_record_written_before_the_send_is_found_from_the_file_alone() -> Bool {
+  let receipt_path = w_receipt_path(step: "found", request_id: "r1")
+  let pending = test.claim.compute.remote_build_client_pending_receipt_witness.w_send(request_id: "sr1.4242")
+  match gunbc.compute.remote_build_client.remote_build_pending_send_write(
+    receipt_path: std.optional.Present { value: receipt_path },
+    pending: pending,
+  ) {
+    std.optional.Present { value: refusal } => false
+    std.optional.Absent =>
+      let found = gunbc.compute.remote_build_client.remote_build_pending_records(
+        receipt_path: receipt_path,
+        prefix: join([std.filesystem.path_basename(path: receipt_path), "."], ""),
+      )
+      count(found.sends) == 1
+        && match first(found.sends) {
+             std.optional.Absent => false
+             std.optional.Present { value: s } =>
+               s.request_id == "sr1.4242"
+                 && s.host == "host-a"
+                 && s.label == "claims dag/test/claim/compute/a_witness.dag"
+                 && s.snapshot_commit == test.claim.compute.remote_build_client_pending_receipt_witness.w_commit_hex
+                 && s.worktree_commit == test.claim.compute.remote_build_client_pending_receipt_witness.w_commit_hex
+                 && match s.attempt_key { std.optional.Present { value: k } => k == "attempt-key-a"  std.optional.Absent => false }
+                 && match s.sent_at { std.optional.Present { value: at } => at == "1763200000"  std.optional.Absent => false }
+                 && match s.answer_by { std.optional.Present { value: a } => a == "1763200600"  std.optional.Absent => false }
+           }
+  }
+}
+test fn three_sends_of_one_run_are_three_sends_and_each_record_names_only_its_own() -> Bool {
+  let receipt_path = w_receipt_path(step: "three_sends", request_id: "r1")
+  let ids = ["sr1.1", "sr1.2", "sr1.3"]
+  let refusals = map(ids, id => gunbc.compute.remote_build_client.remote_build_pending_send_write(receipt_path: std.optional.Present { value: receipt_path }, pending: test.claim.compute.remote_build_client_pending_receipt_witness.w_send(request_id: id)))
+  let held = gunbc.compute.remote_build_client.remote_build_pending_records(
+    receipt_path: receipt_path,
+    prefix: join([std.filesystem.path_basename(path: receipt_path), "."], ""),
+  )
+  !any(refusals, r => match r { std.optional.Present { value: _ } => true  std.optional.Absent => false })
+    && count(held.sends) == 3
+    && all(ids, id => count(filter(held.sends, s => s.request_id == id)) == 1)
+    && all(ids, id => w_record_names_one_send(receipt_path: receipt_path, request_id: id))
+}
+fn w_record_names_one_send(receipt_path: String, request_id: String) -> Bool {
+  let body = w_read(gunbc.compute.remote_build_client.remote_build_client_pending_path(receipt_path: receipt_path, request_id: request_id))
+  let one = gunbc.compute.remote_build_client.remote_build_pending_record_decode(text: body)
+  count(one.sends) == 1
+    && count(one.unreadable) == 0
+    && match first(one.sends) {
+         std.optional.Present { value: s } => s.request_id == request_id
+         std.optional.Absent => false
+       }
+}
+test fn a_repeated_request_id_cannot_overwrite_the_pending_record() -> Bool {
+  let receipt_path = w_receipt_path(step: "pidreuse", request_id: "r1")
+  let first_write = gunbc.compute.remote_build_client.remote_build_pending_send_write(receipt_path: std.optional.Present { value: receipt_path }, pending: test.claim.compute.remote_build_client_pending_receipt_witness.w_send(request_id: "sr1.7"))
+  let second_write = gunbc.compute.remote_build_client.remote_build_pending_send_write(receipt_path: std.optional.Present { value: receipt_path }, pending: gunbc.compute.remote_build_client.RemoteBuildPendingSend {
+    request_id: "sr1.7",
+    host: "host-b",
+    label: "claims overwritten",
+    snapshot_commit: test.claim.compute.remote_build_client_pending_receipt_witness.w_commit_hex,
+    worktree_commit: test.claim.compute.remote_build_client_pending_receipt_witness.w_commit_hex,
+    attempt_key: std.optional.Present { value: "attempt-key-b" },
+    sent_at: std.optional.Present { value: "1763200999" },
+    answer_by: std.optional.Absent,
+  })
+  match first_write {
+    std.optional.Present { value: _ } => false
+    std.optional.Absent =>
+      match second_write {
+        std.optional.Absent => false
+        std.optional.Present { value: why } =>
+          std.algebra.string_contains(s: why, pattern: "could not be created")
+            && std.algebra.string_contains(s: w_read(gunbc.compute.remote_build_client.remote_build_client_pending_path(receipt_path: receipt_path, request_id: "sr1.7")), pattern: "host-a")
+            && !std.algebra.string_contains(s: w_read(gunbc.compute.remote_build_client.remote_build_client_pending_path(receipt_path: receipt_path, request_id: "sr1.7")), pattern: "host-b")
+      }
+  }
+}
+test fn a_pending_record_that_cannot_be_written_refuses_the_send() -> Bool {
+  let no_path = gunbc.compute.remote_build_client.remote_build_pending_send_write(receipt_path: none, pending: test.claim.compute.remote_build_client_pending_receipt_witness.w_send(request_id: "sr1.1"))
+  let unwritable = gunbc.compute.remote_build_client.remote_build_pending_send_write(
+    receipt_path: std.optional.Present { value: join([w_tmp_root(step: "unwritable") as String, "/no/such/dir/receipt-1"], "") },
+    pending: test.claim.compute.remote_build_client_pending_receipt_witness.w_send(request_id: "sr1.1"),
+  )
+  match no_path {
+    std.optional.Absent => false
+    std.optional.Present { value: why } =>
+      std.algebra.string_contains(s: why, pattern: "nothing was sent")
+        && match unwritable {
+             std.optional.Absent => false
+             std.optional.Present { value: second } => std.algebra.string_contains(s: second, pattern: "nothing was sent")
+           }
+  }
+}
+test fn the_finished_receipt_is_published_once_and_the_pending_send_survives_it() -> Bool {
+  let receipt_path = w_receipt_path(step: "publish", request_id: "r1")
+  let written = gunbc.compute.remote_build_client.remote_build_pending_send_write(receipt_path: std.optional.Present { value: receipt_path }, pending: test.claim.compute.remote_build_client_pending_receipt_witness.w_send(request_id: "sr1.9"))
+  let record = gunbc.compute.remote_build_client.remote_build_pending_records(receipt_path: receipt_path, prefix: join([std.filesystem.path_basename(path: receipt_path), "."], ""))
+  match written {
+    std.optional.Present { value: _ } => false
+    std.optional.Absent =>
+      match gunbc.compute.remote_build_client.remote_build_receipt_publish(receipt_path: receipt_path, document: "{\"outcome\":\"served\"}", request_id: "sr1.9") {
+        gunbc.compute.remote_build_client.ReceiptPublishRefused { cause: _ } => false
+        gunbc.compute.remote_build_client.ReceiptPublished { path: _ } =>
+          w_read(receipt_path) == "{\"outcome\":\"served\"}"
+            && !w_exists(join([receipt_path, ".sr1.9", ".staged"], ""))
+            && w_exists(gunbc.compute.remote_build_client.remote_build_client_pending_path(receipt_path: receipt_path, request_id: "sr1.9"))
+            && count(record.sends) == 1
+      }
+  }
+}
+test fn a_receipt_that_cannot_be_staged_is_never_reported_published() -> Bool {
+  match gunbc.compute.remote_build_client.remote_build_receipt_publish(
+    receipt_path: join([w_tmp_root(step: "stagefail") as String, "/no/such/dir/receipt-1"], ""),
+    document: "{\"outcome\":\"served\"}",
+    request_id: "sr1.9",
+  ) {
+    gunbc.compute.remote_build_client.ReceiptPublished { path: _ } => false
+    gunbc.compute.remote_build_client.ReceiptPublishRefused { cause } => std.algebra.string_contains(s: cause, pattern: "could not be staged")
+  }
+}
+test fn a_run_with_no_pending_record_publishes_without_a_sends_member() -> Bool {
+  let document = extdeps.languages.json.emit.serialize_json(v: gunbc.compute.remote_build_client.remote_build_run_json(r: gunbc.compute.remote_build_client.RemoteBuildNotSent { step: "placement", detail: "no host was free" }))
+  !std.algebra.string_contains(s: document, pattern: "\"sends\"")
+    && std.algebra.string_contains(s: extdeps.languages.json.emit.serialize_json(v: gunbc.compute.remote_build_client.remote_build_run_json_with_pending(r: gunbc.compute.remote_build_client.RemoteBuildNotSent { step: "placement", detail: "no host was free" }, record: gunbc.compute.remote_build_client.RemoteBuildPendingRecord { sends: [test.claim.compute.remote_build_client_pending_receipt_witness.w_send(request_id: "sr1.5")], unreadable: ["an unreadable pending file"] })), pattern: "\"sends\"")
+    && std.algebra.string_contains(s: extdeps.languages.json.emit.serialize_json(v: gunbc.compute.remote_build_client.remote_build_run_json_with_pending(r: gunbc.compute.remote_build_client.RemoteBuildNotSent { step: "placement", detail: "no host was free" }, record: gunbc.compute.remote_build_client.RemoteBuildPendingRecord { sends: [test.claim.compute.remote_build_client_pending_receipt_witness.w_send(request_id: "sr1.5")], unreadable: ["an unreadable pending file"] })), pattern: "sr1.5")
+    && std.algebra.string_contains(s: extdeps.languages.json.emit.serialize_json(v: gunbc.compute.remote_build_client.remote_build_run_json_with_pending(r: gunbc.compute.remote_build_client.RemoteBuildNotSent { step: "placement", detail: "no host was free" }, record: gunbc.compute.remote_build_client.RemoteBuildPendingRecord { sends: [test.claim.compute.remote_build_client_pending_receipt_witness.w_send(request_id: "sr1.5")], unreadable: ["an unreadable pending file"] })), pattern: "pending_records_unreadable")
+}
+test fn the_published_receipt_names_the_send_the_client_made() -> Bool {
+  let receipt_path = w_receipt_path(step: "spelling", request_id: "r1")
+  let payload_dir = w_tmp_root(step: "spelling_payload")
+  match w_request(entries: ["dag/test/claim/compute/a_witness.dag"]) {
+    std.optional.Absent => false
+    std.optional.Present { value: request } => {
+      let pending = gunbc.compute.remote_build_client.remote_build_client_pending_send(
+        request: request,
+        host: gunbc.fleet.fleet_host_identity.operator_host_3598aa,
+        commit: test.claim.compute.remote_build_client_pending_receipt_witness.w_commit(),
+        payload_dir: payload_dir,
+        sent_at: std.optional.Absent,
+        answer_by: std.optional.Absent,
+      )
+      let written = gunbc.compute.remote_build_client.remote_build_pending_send_write(
+        receipt_path: std.optional.Present { value: receipt_path },
+        pending: pending,
+      )
+      let run = gunbc.compute.remote_build_client.remote_build_ran(snapshot: request.snapshot, source: request.source, results: [])
+      let record = gunbc.compute.remote_build_client.remote_build_run_pending_record(
+        receipt_path: receipt_path,
+        source_refs: gunbc.compute.remote_build_client.remote_build_run_source_refs(run: run),
+      )
+      match written {
+        std.optional.Present { value: _ } => false
+        std.optional.Absent =>
+          count(record.sends) == 1
+            && match first(record.sends) {
+                 std.optional.Present { value: s } =>
+                   s.request_id == pending.request_id
+                     && s.host != ""
+                     && match s.sent_at { std.optional.Present { value: _ } => false  std.optional.Absent => true }
+                 std.optional.Absent => false
+               }
+            && gunbc.compute.remote_build_client.remote_build_run_publish_id(record: record) == pending.request_id
+            && std.algebra.string_contains(
+                 s: extdeps.languages.json.emit.serialize_json(v: gunbc.compute.remote_build_client.remote_build_run_json_with_pending(r: run, record: record)),
+                 pattern: pending.request_id,
+               )
+      }
+    }
+  }
+}
+test fn the_send_builder_stores_no_unknown_as_an_empty_string() -> Bool {
+  let payload_dir = w_tmp_root(step: "builder_payload")
+  match w_request(entries: ["dag/test/claim/compute/a_witness.dag"]) {
+    std.optional.Absent => false
+    std.optional.Present { value: request } => {
+      let pending = gunbc.compute.remote_build_client.remote_build_client_pending_send(
+        request: request,
+        host: gunbc.fleet.fleet_host_identity.operator_host_3598aa,
+        commit: test.claim.compute.remote_build_client_pending_receipt_witness.w_commit(),
+        payload_dir: payload_dir,
+        sent_at: std.optional.Absent,
+        answer_by: std.optional.Absent,
+      )
+      let unknown_absent = match pending.sent_at { std.optional.Present { value: _ } => false  std.optional.Absent => true }
+        && match pending.answer_by { std.optional.Present { value: _ } => false  std.optional.Absent => true }
+        && match pending.attempt_key { std.optional.Present { value: k } => k != ""  std.optional.Absent => true }
+      let back = gunbc.compute.remote_build_client.remote_build_pending_record_decode(text: gunbc.compute.remote_build_client.remote_build_pending_record_text(r: gunbc.compute.remote_build_client.RemoteBuildPendingRecord { sends: [pending], unreadable: [] }))
+      unknown_absent
+        && count(back.sends) == 1
+        && count(back.unreadable) == 0
+        && match first(back.sends) {
+             std.optional.Present { value: s } =>
+               s.request_id == pending.request_id
+                 && match s.sent_at { std.optional.Present { value: _ } => false  std.optional.Absent => true }
+                 && match s.attempt_key {
+                      std.optional.Absent => true
+                      std.optional.Present { value: k } => match pending.attempt_key { std.optional.Present { value: p } => k == p  std.optional.Absent => false }
+                    }
+             std.optional.Absent => false
+           }
+    }
+  }
+}
+test fn a_refused_pending_record_releases_the_staged_payload() -> Bool {
+  let stage = extdeps.filesystem.filesystem_io.Filesystem.AcquireProcessStage(pool: gunbc.compute.remote_build_wire.remote_build_payload_stage_pool)
+  let payload_path = join([stage.directory, "/source.bundle"], "")
+  stage.success
+    && w_write(path: payload_path, content: "the staged bundle")
+    && w_dir_exists(directory: stage.directory)
+    && std.algebra.string_contains(s: gunbc.compute.remote_build_client.remote_build_client_pending_refusal(refusal: "the pending send record could not be created", dir: stage.directory as std.types.FilePath), pattern: "the staged payload was released")
+    && !w_dir_exists(directory: stage.directory)
+}
+test fn a_damaged_pending_record_beside_an_absent_receipt_writes_no_not_sent_receipt() -> Bool {
+  let damaged_dir = w_tmp_root(step: "operator_damaged")
+  let damaged_receipt = join([damaged_dir as String, "/receipt-9"], "")
+  let damaged_written = w_write(
+    path: gunbc.compute.remote_build_client.remote_build_client_pending_path(receipt_path: damaged_receipt, request_id: "sr1.damaged"),
+    content: "{ this is not a pending record",
+  )
+  let damaged = gunbc.compute.remote_build_client.remote_build_operator_cli_record_failure(receipt_path: damaged_receipt, code: 1, reason: "the client answered nothing")
+  let quiet_dir = w_tmp_root(step: "operator_quiet")
+  let quiet_receipt = join([quiet_dir as String, "/receipt-9"], "")
+  let quiet = gunbc.compute.remote_build_client.remote_build_operator_cli_record_failure(receipt_path: quiet_receipt, code: 1, reason: "the client answered nothing")
+  damaged_written
+    && match damaged {
+         std.process.ExitSuccess => false
+         std.process.ExitFailure { code: code, reason: why } =>
+           code == 1
+             && std.algebra.string_contains(s: why, pattern: "not known")
+             && !w_exists(path: damaged_receipt)
+       }
+    && match quiet {
+         std.process.ExitSuccess => false
+         std.process.ExitFailure { code: code, reason: _ } =>
+           code == 1
+             && w_exists(path: quiet_receipt)
+             && w_is_a_not_sent_receipt(path: quiet_receipt, reason: "the client answered nothing")
+       }
+}
+fn w_is_a_not_sent_receipt(path: String, reason: String) -> Bool {
+  let body = w_read(path: path)
+  std.algebra.string_contains(s: body, pattern: reason)
+    && std.algebra.string_contains(s: body, pattern: "\"refused_at\"")
+    && std.algebra.string_contains(s: body, pattern: "\"served\"")
+    && !std.algebra.string_contains(s: body, pattern: "\"sends\"")
+}

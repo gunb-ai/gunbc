@@ -1,0 +1,434 @@
+module test.claim.compute.remote_build_client_pending_receipt_witness
+
+data w_commit_hex: String = "0123456789abcdef0123456789abcdef01234567"
+data w_entry_a: String = "dag/test/claim/compute/a_witness.dag"
+data w_entry_b: String = "dag/test/claim/compute/b_witness.dag"
+fn w_oid(hex: String) -> extdeps.git.object_store.GitObjectId {
+  match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: hex) {
+    std.optional.Present { value: c } => c
+    std.optional.Absent => w_oid(hex: w_commit_hex)
+  }
+}
+fn w_commit() -> extdeps.git.object_store.GitObjectId {
+  w_oid(hex: w_commit_hex)
+}
+fn w_source() -> gunbc.compute.remote_build.RemoteBuildSourceRef? {
+  gunbc.compute.remote_build_client.remote_build_client_source_ref(commit: w_commit(), clock: extdeps.clock.ClockUnixMillisObserved { millis: 1763200000123 })
+}
+fn w_send(request_id: String) -> gunbc.compute.remote_build_client.RemoteBuildPendingSend {
+  gunbc.compute.remote_build_client.RemoteBuildPendingSend {
+    request_id: request_id,
+    host: "host-a",
+    label: "claims dag/test/claim/compute/a_witness.dag",
+    snapshot_commit: w_commit_hex,
+    worktree_commit: w_commit_hex,
+    attempt_key: std.optional.Present { value: "attempt-key-a" },
+    sent_at: std.optional.Present { value: "1763200000" },
+    answer_by: std.optional.Present { value: "1763200600" },
+  }
+}
+fn w_before_document(refusal: String) -> String {
+  join(["{\"refusal\":\"", refusal, "\",\"cause\":\"the provider refused before the attempt\",\"invocation_phase\":\"before-invocation\"}"], "")
+}
+fn w_ran_document(refusal: String) -> String {
+  join(["{\"refusal\":\"", refusal, "\",\"cause\":\"the attempt ran and failed\",\"invocation_phase\":\"attempt-ran\",\"attempt_ended_as\":\"failed\"}"], "")
+}
+fn w_unphased_document(refusal: String) -> String {
+  join(["{\"refusal\":\"", refusal, "\",\"cause\":\"the provider refused\"}"], "")
+}
+fn w_module_document(entry: String, outcome: String) -> String {
+  join(["{\"entry\":\"", entry, "\",\"outcome\":", outcome, "}"], "")
+}
+fn w_claim_body(documents: std.types.List<String>) -> String {
+  join(["{\"operation\":\"claims\",\"modules\":[", join(documents, ","), "]}"], "")
+}
+fn w_honest(answer: gunbc.compute.remote_build.RemoteBuildHostAnswer, body: String, asked: std.types.List<String>) -> gunbc.compute.remote_build.RemoteBuildHostAnswer {
+  gunbc.compute.remote_build_client.remote_build_client_honest_answer(
+    answer: answer,
+    body: std.optional.Present { value: body },
+    asked: asked,
+    pending_path: ".gunbc-remote-receipts/receipt-1.request-1.pending",
+  )
+}
+fn w_asked_both() -> std.types.List<String> {
+  [w_entry_a, w_entry_b]
+}
+test fn a_second_send_of_the_same_work_gets_its_own_request_id() -> Bool {
+  match w_source() {
+    std.optional.Absent => false
+    std.optional.Present { value: source } =>
+      let first = gunbc.compute.remote_build_client.remote_build_client_request_id(source: source, nonce: "payload-1")
+      let second = gunbc.compute.remote_build_client.remote_build_client_request_id(source: source, nonce: "payload-2")
+      first != second
+        && first == gunbc.compute.remote_build_client.remote_build_client_request_id(source: source, nonce: "payload-1")
+        && std.algebra.string_contains(s: first, pattern: source.id as String)
+        && std.algebra.string_contains(s: first, pattern: ".payload-1")
+        && !std.algebra.string_contains(s: first, pattern: "/")
+  }
+}
+test fn a_cannot_serve_whose_document_says_the_claim_never_ran_moves_on() -> Bool {
+  match w_honest(
+    answer: gunbc.compute.remote_build.HostCannotServe { detail: "the serve program is not here" },
+    body: w_claim_body(documents: [w_module_document(entry: w_entry_a, outcome: w_before_document(refusal: "subject-unresolved")), w_module_document(entry: w_entry_b, outcome: w_before_document(refusal: "toolchain-unobserved"))]),
+    asked: w_asked_both(),
+  ) {
+    gunbc.compute.remote_build.HostCannotServe { detail: _ } => true
+    gunbc.compute.remote_build.HostOutcomeUnknown { detail: why } => false
+    gunbc.compute.remote_build.HostWorkInFlight { receipt: _ } => false
+    gunbc.compute.remote_build.HostCapacityFull { detail: _, retry: _ } => false
+    gunbc.compute.remote_build.HostServed { receipt: _ } => false
+    gunbc.compute.remote_build.HostWorkFailed { receipt: _ } => false
+    gunbc.compute.remote_build.HostRefusedRequest { detail: _ } => false
+    gunbc.compute.remote_build.HostLegDeadlineReached { detail: _ } => false
+    gunbc.compute.remote_build.HostUnreachable { detail: _ } => false
+    gunbc.compute.remote_build.HostUnknown { exit_code: _, detail: _ } => false
+    gunbc.compute.remote_build.HostLegOverran { deadline: _ } => false
+    gunbc.compute.remote_build.HostExecutionClassRefused { admission: _, detail: _ } => false
+    gunbc.compute.remote_build.HostRouteDoesNotServe { detail: _ } => false
+    gunbc.compute.remote_build.HostNameUnresolved { name: _, detail: _ } => false
+  }
+}
+test fn a_cannot_serve_with_a_plain_text_body_ends_not_known() -> Bool {
+  match w_honest(answer: gunbc.compute.remote_build.HostCannotServe { detail: "restricted compile: cannot serve" }, body: "restricted compile: cannot serve", asked: w_asked_both()) {
+    gunbc.compute.remote_build.HostOutcomeUnknown { detail } =>
+      std.algebra.string_contains(s: detail, pattern: "whether the claim ran is not known")
+        && std.algebra.string_contains(s: detail, pattern: "nothing is re-sent and no other host is asked")
+        && std.algebra.string_contains(s: detail, pattern: "to ask again, start a new request; it gets its own id")
+        && std.algebra.string_contains(s: detail, pattern: ".pending")
+    gunbc.compute.remote_build.HostCannotServe { detail: _ } => false
+    gunbc.compute.remote_build.HostWorkInFlight { receipt: _ } => false
+    gunbc.compute.remote_build.HostCapacityFull { detail: _, retry: _ } => false
+    gunbc.compute.remote_build.HostServed { receipt: _ } => false
+    gunbc.compute.remote_build.HostWorkFailed { receipt: _ } => false
+    gunbc.compute.remote_build.HostRefusedRequest { detail: _ } => false
+    gunbc.compute.remote_build.HostLegDeadlineReached { detail: _ } => false
+    gunbc.compute.remote_build.HostUnreachable { detail: _ } => false
+    gunbc.compute.remote_build.HostUnknown { exit_code: _, detail: _ } => false
+    gunbc.compute.remote_build.HostLegOverran { deadline: _ } => false
+    gunbc.compute.remote_build.HostExecutionClassRefused { admission: _, detail: _ } => false
+    gunbc.compute.remote_build.HostRouteDoesNotServe { detail: _ } => false
+    gunbc.compute.remote_build.HostNameUnresolved { name: _, detail: _ } => false
+  }
+}
+test fn a_cannot_serve_whose_document_says_the_attempt_ran_ends_not_known() -> Bool {
+  match w_honest(
+    answer: gunbc.compute.remote_build.HostCannotServe { detail: "the serve program is not here" },
+    body: w_claim_body(documents: [w_module_document(entry: w_entry_a, outcome: w_before_document(refusal: "subject-unresolved")), w_module_document(entry: w_entry_b, outcome: w_ran_document(refusal: "unit-launch-refused"))]),
+    asked: w_asked_both(),
+  ) {
+    gunbc.compute.remote_build.HostOutcomeUnknown { detail } => std.algebra.string_contains(s: detail, pattern: "does not establish that the claim never ran for every module")
+    gunbc.compute.remote_build.HostCannotServe { detail: _ } => false
+    gunbc.compute.remote_build.HostWorkInFlight { receipt: _ } => false
+    gunbc.compute.remote_build.HostCapacityFull { detail: _, retry: _ } => false
+    gunbc.compute.remote_build.HostServed { receipt: _ } => false
+    gunbc.compute.remote_build.HostWorkFailed { receipt: _ } => false
+    gunbc.compute.remote_build.HostRefusedRequest { detail: _ } => false
+    gunbc.compute.remote_build.HostLegDeadlineReached { detail: _ } => false
+    gunbc.compute.remote_build.HostUnreachable { detail: _ } => false
+    gunbc.compute.remote_build.HostUnknown { exit_code: _, detail: _ } => false
+    gunbc.compute.remote_build.HostLegOverran { deadline: _ } => false
+    gunbc.compute.remote_build.HostExecutionClassRefused { admission: _, detail: _ } => false
+    gunbc.compute.remote_build.HostRouteDoesNotServe { detail: _ } => false
+    gunbc.compute.remote_build.HostNameUnresolved { name: _, detail: _ } => false
+  }
+}
+test fn a_module_the_host_names_no_outcome_for_ends_not_known() -> Bool {
+  match w_honest(
+    answer: gunbc.compute.remote_build.HostCannotServe { detail: "the serve program is not here" },
+    body: w_claim_body(documents: [w_module_document(entry: w_entry_a, outcome: w_before_document(refusal: "subject-unresolved"))]),
+    asked: w_asked_both(),
+  ) {
+    gunbc.compute.remote_build.HostOutcomeUnknown { detail } => std.algebra.string_contains(s: detail, pattern: w_entry_b)
+    gunbc.compute.remote_build.HostCannotServe { detail: _ } => false
+    gunbc.compute.remote_build.HostWorkInFlight { receipt: _ } => false
+    gunbc.compute.remote_build.HostCapacityFull { detail: _, retry: _ } => false
+    gunbc.compute.remote_build.HostServed { receipt: _ } => false
+    gunbc.compute.remote_build.HostWorkFailed { receipt: _ } => false
+    gunbc.compute.remote_build.HostRefusedRequest { detail: _ } => false
+    gunbc.compute.remote_build.HostLegDeadlineReached { detail: _ } => false
+    gunbc.compute.remote_build.HostUnreachable { detail: _ } => false
+    gunbc.compute.remote_build.HostUnknown { exit_code: _, detail: _ } => false
+    gunbc.compute.remote_build.HostLegOverran { deadline: _ } => false
+    gunbc.compute.remote_build.HostExecutionClassRefused { admission: _, detail: _ } => false
+    gunbc.compute.remote_build.HostRouteDoesNotServe { detail: _ } => false
+    gunbc.compute.remote_build.HostNameUnresolved { name: _, detail: _ } => false
+  }
+}
+test fn a_claims_document_with_an_empty_modules_list_ends_not_known() -> Bool {
+  match w_honest(answer: gunbc.compute.remote_build.HostCannotServe { detail: "the serve program is not here" }, body: w_claim_body(documents: []), asked: w_asked_both()) {
+    gunbc.compute.remote_build.HostOutcomeUnknown { detail } => std.algebra.string_contains(s: detail, pattern: w_entry_a)
+    gunbc.compute.remote_build.HostCannotServe { detail: _ } => false
+    gunbc.compute.remote_build.HostWorkInFlight { receipt: _ } => false
+    gunbc.compute.remote_build.HostCapacityFull { detail: _, retry: _ } => false
+    gunbc.compute.remote_build.HostServed { receipt: _ } => false
+    gunbc.compute.remote_build.HostWorkFailed { receipt: _ } => false
+    gunbc.compute.remote_build.HostRefusedRequest { detail: _ } => false
+    gunbc.compute.remote_build.HostLegDeadlineReached { detail: _ } => false
+    gunbc.compute.remote_build.HostUnreachable { detail: _ } => false
+    gunbc.compute.remote_build.HostUnknown { exit_code: _, detail: _ } => false
+    gunbc.compute.remote_build.HostLegOverran { deadline: _ } => false
+    gunbc.compute.remote_build.HostExecutionClassRefused { admission: _, detail: _ } => false
+    gunbc.compute.remote_build.HostRouteDoesNotServe { detail: _ } => false
+    gunbc.compute.remote_build.HostNameUnresolved { name: _, detail: _ } => false
+  }
+}
+test fn a_producer_in_flight_document_follows_the_running_attempt_not_another_host() -> Bool {
+  match w_honest(
+    answer: gunbc.compute.remote_build.HostCannotServe { detail: "the serve program is not here" },
+    body: w_claim_body(documents: [w_module_document(entry: w_entry_a, outcome: w_unphased_document(refusal: gunbc.compute.work_request.work_refusal_producer_in_flight_word as String)), w_module_document(entry: w_entry_b, outcome: w_before_document(refusal: "subject-unresolved"))]),
+    asked: w_asked_both(),
+  ) {
+    gunbc.compute.remote_build.HostWorkInFlight { receipt: _ } => true
+    gunbc.compute.remote_build.HostOutcomeUnknown { detail: _ } => false
+    gunbc.compute.remote_build.HostCannotServe { detail: _ } => false
+    gunbc.compute.remote_build.HostCapacityFull { detail: _, retry: _ } => false
+    gunbc.compute.remote_build.HostServed { receipt: _ } => false
+    gunbc.compute.remote_build.HostWorkFailed { receipt: _ } => false
+    gunbc.compute.remote_build.HostRefusedRequest { detail: _ } => false
+    gunbc.compute.remote_build.HostLegDeadlineReached { detail: _ } => false
+    gunbc.compute.remote_build.HostUnreachable { detail: _ } => false
+    gunbc.compute.remote_build.HostUnknown { exit_code: _, detail: _ } => false
+    gunbc.compute.remote_build.HostLegOverran { deadline: _ } => false
+    gunbc.compute.remote_build.HostExecutionClassRefused { admission: _, detail: _ } => false
+    gunbc.compute.remote_build.HostRouteDoesNotServe { detail: _ } => false
+    gunbc.compute.remote_build.HostNameUnresolved { name: _, detail: _ } => false
+  }
+}
+test fn a_front_door_capacity_answer_with_a_resolved_retry_hint_still_waits() -> Bool {
+  let body = join([gunbc.compute.remote_build_wire.remote_build_retry_after_word as String, "=30\nthe seat pool is full at the front door"], "")
+  match gunbc.compute.remote_build_client.remote_build_client_honest_answer(
+    answer: gunbc.compute.remote_build.HostCapacityFull {
+      detail: gunbc.compute.remote_build_wire.remote_build_capacity_body(retry_after: std.measure.second(count: 30), detail: "the seat pool is full at the front door"),
+      retry: gunbc.compute.remote_build_wire.remote_build_retry_hint_of_body(body: body),
+    },
+    body: std.optional.Present { value: body },
+    asked: w_asked_both(),
+    pending_path: ".gunbc-remote-receipts/receipt-1.request-1.pending",
+  ) {
+    gunbc.compute.remote_build.HostCapacityFull { detail: _, retry } =>
+      match retry { std.retry_law.RetryHintDelay { delay: _ } => true  std.retry_law.RetryHintNone => false  std.retry_law.RetryHintUnresolved { cause: _ } => false }
+    gunbc.compute.remote_build.HostOutcomeUnknown { detail: _ } => false
+    gunbc.compute.remote_build.HostWorkInFlight { receipt: _ } => false
+    gunbc.compute.remote_build.HostCannotServe { detail: _ } => false
+    gunbc.compute.remote_build.HostServed { receipt: _ } => false
+    gunbc.compute.remote_build.HostWorkFailed { receipt: _ } => false
+    gunbc.compute.remote_build.HostRefusedRequest { detail: _ } => false
+    gunbc.compute.remote_build.HostLegDeadlineReached { detail: _ } => false
+    gunbc.compute.remote_build.HostUnreachable { detail: _ } => false
+    gunbc.compute.remote_build.HostUnknown { exit_code: _, detail: _ } => false
+    gunbc.compute.remote_build.HostLegOverran { deadline: _ } => false
+    gunbc.compute.remote_build.HostExecutionClassRefused { admission: _, detail: _ } => false
+    gunbc.compute.remote_build.HostRouteDoesNotServe { detail: _ } => false
+    gunbc.compute.remote_build.HostNameUnresolved { name: _, detail: _ } => false
+  }
+}
+test fn a_capacity_answer_with_a_malformed_retry_hint_reads_the_document() -> Bool {
+  let malformed = join([gunbc.compute.remote_build_wire.remote_build_retry_after_word as String, "=abc\nthe seat pool is full at the front door"], "")
+  match gunbc.compute.remote_build_client.remote_build_client_honest_answer(
+    answer: gunbc.compute.remote_build.HostCapacityFull { detail: malformed, retry: gunbc.compute.remote_build_wire.remote_build_retry_hint_of_body(body: malformed) },
+    body: std.optional.Present { value: w_claim_body(documents: [w_module_document(entry: w_entry_a, outcome: w_before_document(refusal: "subject-unresolved")), w_module_document(entry: w_entry_b, outcome: w_before_document(refusal: "toolchain-unobserved"))]) },
+    asked: w_asked_both(),
+    pending_path: ".gunbc-remote-receipts/receipt-1.request-1.pending",
+  ) {
+    gunbc.compute.remote_build.HostCapacityFull { detail: _, retry } => match retry { std.retry_law.RetryHintUnresolved { cause: _ } => true  std.retry_law.RetryHintNone => false  std.retry_law.RetryHintDelay { delay: _ } => false }
+    gunbc.compute.remote_build.HostOutcomeUnknown { detail: _ } => false
+    gunbc.compute.remote_build.HostWorkInFlight { receipt: _ } => false
+    gunbc.compute.remote_build.HostCannotServe { detail: _ } => false
+    gunbc.compute.remote_build.HostServed { receipt: _ } => false
+    gunbc.compute.remote_build.HostWorkFailed { receipt: _ } => false
+    gunbc.compute.remote_build.HostRefusedRequest { detail: _ } => false
+    gunbc.compute.remote_build.HostLegDeadlineReached { detail: _ } => false
+    gunbc.compute.remote_build.HostUnreachable { detail: _ } => false
+    gunbc.compute.remote_build.HostUnknown { exit_code: _, detail: _ } => false
+    gunbc.compute.remote_build.HostLegOverran { deadline: _ } => false
+    gunbc.compute.remote_build.HostExecutionClassRefused { admission: _, detail: _ } => false
+    gunbc.compute.remote_build.HostRouteDoesNotServe { detail: _ } => false
+    gunbc.compute.remote_build.HostNameUnresolved { name: _, detail: _ } => false
+  }
+}
+test fn a_capacity_answer_with_never_a_hint_and_never_a_document_ends_not_known() -> Bool {
+  let disk_floor = "the host's disk floor is below the grant; the serve route cannot take this"
+  match gunbc.compute.remote_build_client.remote_build_client_honest_answer(
+    answer: gunbc.compute.remote_build.HostCapacityFull { detail: disk_floor, retry: std.retry_law.RetryHintNone },
+    body: std.optional.Present { value: disk_floor },
+    asked: w_asked_both(),
+    pending_path: ".gunbc-remote-receipts/receipt-2.request-2.pending",
+  ) {
+    gunbc.compute.remote_build.HostOutcomeUnknown { detail } =>
+      std.algebra.string_contains(s: detail, pattern: "whether the claim ran is not known")
+        && std.algebra.string_contains(s: detail, pattern: disk_floor)
+    gunbc.compute.remote_build.HostCapacityFull { detail: _, retry: _ } => false
+    gunbc.compute.remote_build.HostWorkInFlight { receipt: _ } => false
+    gunbc.compute.remote_build.HostCannotServe { detail: _ } => false
+    gunbc.compute.remote_build.HostServed { receipt: _ } => false
+    gunbc.compute.remote_build.HostWorkFailed { receipt: _ } => false
+    gunbc.compute.remote_build.HostRefusedRequest { detail: _ } => false
+    gunbc.compute.remote_build.HostLegDeadlineReached { detail: _ } => false
+    gunbc.compute.remote_build.HostUnreachable { detail: _ } => false
+    gunbc.compute.remote_build.HostUnknown { exit_code: _, detail: _ } => false
+    gunbc.compute.remote_build.HostLegOverran { deadline: _ } => false
+    gunbc.compute.remote_build.HostExecutionClassRefused { admission: _, detail: _ } => false
+    gunbc.compute.remote_build.HostRouteDoesNotServe { detail: _ } => false
+    gunbc.compute.remote_build.HostNameUnresolved { name: _, detail: _ } => false
+  }
+}
+test fn an_answer_the_host_reported_as_finished_is_never_relabelled() -> Bool {
+  match w_honest(answer: gunbc.compute.remote_build.HostServed { receipt: "{\"outcome\":\"served\"}" }, body: "not json at all", asked: w_asked_both()) {
+    gunbc.compute.remote_build.HostServed { receipt: _ } => true
+    gunbc.compute.remote_build.HostOutcomeUnknown { detail: _ } => false
+    gunbc.compute.remote_build.HostCannotServe { detail: _ } => false
+    gunbc.compute.remote_build.HostCapacityFull { detail: _, retry: _ } => false
+    gunbc.compute.remote_build.HostWorkInFlight { receipt: _ } => false
+    gunbc.compute.remote_build.HostWorkFailed { receipt: _ } => false
+    gunbc.compute.remote_build.HostRefusedRequest { detail: _ } => false
+    gunbc.compute.remote_build.HostLegDeadlineReached { detail: _ } => false
+    gunbc.compute.remote_build.HostUnreachable { detail: _ } => false
+    gunbc.compute.remote_build.HostUnknown { exit_code: _, detail: _ } => false
+    gunbc.compute.remote_build.HostLegOverran { deadline: _ } => false
+    gunbc.compute.remote_build.HostExecutionClassRefused { admission: _, detail: _ } => false
+    gunbc.compute.remote_build.HostRouteDoesNotServe { detail: _ } => false
+    gunbc.compute.remote_build.HostNameUnresolved { name: _, detail: _ } => false
+  }
+    && match w_honest(answer: gunbc.compute.remote_build.HostWorkFailed { receipt: "{\"outcome\":\"failed\"}" }, body: "not json at all", asked: w_asked_both()) {
+         gunbc.compute.remote_build.HostWorkFailed { receipt: _ } => true
+         gunbc.compute.remote_build.HostOutcomeUnknown { detail: _ } => false
+         gunbc.compute.remote_build.HostCannotServe { detail: _ } => false
+         gunbc.compute.remote_build.HostCapacityFull { detail: _, retry: _ } => false
+         gunbc.compute.remote_build.HostWorkInFlight { receipt: _ } => false
+         gunbc.compute.remote_build.HostServed { receipt: _ } => false
+         gunbc.compute.remote_build.HostRefusedRequest { detail: _ } => false
+         gunbc.compute.remote_build.HostLegDeadlineReached { detail: _ } => false
+         gunbc.compute.remote_build.HostUnreachable { detail: _ } => false
+         gunbc.compute.remote_build.HostUnknown { exit_code: _, detail: _ } => false
+         gunbc.compute.remote_build.HostLegOverran { deadline: _ } => false
+         gunbc.compute.remote_build.HostExecutionClassRefused { admission: _, detail: _ } => false
+         gunbc.compute.remote_build.HostRouteDoesNotServe { detail: _ } => false
+         gunbc.compute.remote_build.HostNameUnresolved { name: _, detail: _ } => false
+       }
+}
+test fn an_answer_outside_the_two_that_move_on_is_left_exactly_as_the_host_gave_it() -> Bool {
+  match w_honest(answer: gunbc.compute.remote_build.HostWorkInFlight { receipt: "{\"outcome\":\"in-flight\"}" }, body: "not json at all", asked: w_asked_both()) {
+    gunbc.compute.remote_build.HostWorkInFlight { receipt: _ } => true
+    gunbc.compute.remote_build.HostOutcomeUnknown { detail: _ } => false
+    gunbc.compute.remote_build.HostCannotServe { detail: _ } => false
+    gunbc.compute.remote_build.HostCapacityFull { detail: _, retry: _ } => false
+    gunbc.compute.remote_build.HostServed { receipt: _ } => false
+    gunbc.compute.remote_build.HostWorkFailed { receipt: _ } => false
+    gunbc.compute.remote_build.HostRefusedRequest { detail: _ } => false
+    gunbc.compute.remote_build.HostLegDeadlineReached { detail: _ } => false
+    gunbc.compute.remote_build.HostUnreachable { detail: _ } => false
+    gunbc.compute.remote_build.HostUnknown { exit_code: _, detail: _ } => false
+    gunbc.compute.remote_build.HostLegOverran { deadline: _ } => false
+    gunbc.compute.remote_build.HostExecutionClassRefused { admission: _, detail: _ } => false
+    gunbc.compute.remote_build.HostRouteDoesNotServe { detail: _ } => false
+    gunbc.compute.remote_build.HostNameUnresolved { name: _, detail: _ } => false
+  }
+    && match w_honest(answer: gunbc.compute.remote_build.HostUnreachable { detail: "connection closed" }, body: "not json at all", asked: w_asked_both()) {
+         gunbc.compute.remote_build.HostUnreachable { detail: d } => d == "connection closed"
+         gunbc.compute.remote_build.HostOutcomeUnknown { detail: _ } => false
+         gunbc.compute.remote_build.HostCannotServe { detail: _ } => false
+         gunbc.compute.remote_build.HostCapacityFull { detail: _, retry: _ } => false
+         gunbc.compute.remote_build.HostServed { receipt: _ } => false
+         gunbc.compute.remote_build.HostWorkFailed { receipt: _ } => false
+         gunbc.compute.remote_build.HostWorkInFlight { receipt: _ } => false
+         gunbc.compute.remote_build.HostRefusedRequest { detail: _ } => false
+         gunbc.compute.remote_build.HostLegDeadlineReached { detail: _ } => false
+         gunbc.compute.remote_build.HostUnknown { exit_code: _, detail: _ } => false
+         gunbc.compute.remote_build.HostLegOverran { deadline: _ } => false
+         gunbc.compute.remote_build.HostExecutionClassRefused { admission: _, detail: _ } => false
+         gunbc.compute.remote_build.HostRouteDoesNotServe { detail: _ } => false
+         gunbc.compute.remote_build.HostNameUnresolved { name: _, detail: _ } => false
+       }
+    && match w_honest(answer: gunbc.compute.remote_build.HostRefusedRequest { detail: "the request leg was never sent" }, body: "not json at all", asked: w_asked_both()) {
+         gunbc.compute.remote_build.HostRefusedRequest { detail: d } => d == "the request leg was never sent"
+         gunbc.compute.remote_build.HostOutcomeUnknown { detail: _ } => false
+         gunbc.compute.remote_build.HostCannotServe { detail: _ } => false
+         gunbc.compute.remote_build.HostCapacityFull { detail: _, retry: _ } => false
+         gunbc.compute.remote_build.HostServed { receipt: _ } => false
+         gunbc.compute.remote_build.HostWorkFailed { receipt: _ } => false
+         gunbc.compute.remote_build.HostWorkInFlight { receipt: _ } => false
+         gunbc.compute.remote_build.HostLegDeadlineReached { detail: _ } => false
+         gunbc.compute.remote_build.HostUnreachable { detail: _ } => false
+         gunbc.compute.remote_build.HostUnknown { exit_code: _, detail: _ } => false
+         gunbc.compute.remote_build.HostLegOverran { deadline: _ } => false
+         gunbc.compute.remote_build.HostExecutionClassRefused { admission: _, detail: _ } => false
+         gunbc.compute.remote_build.HostRouteDoesNotServe { detail: _ } => false
+         gunbc.compute.remote_build.HostNameUnresolved { name: _, detail: _ } => false
+       }
+}
+test fn a_refusal_after_finished_work_still_stops_and_never_says_nothing_ran() -> Bool {
+  match w_honest(answer: gunbc.compute.remote_build.HostRefusedRequest { detail: "the realization receipt does not join" }, body: w_claim_body(documents: [w_module_document(entry: w_entry_a, outcome: w_ran_document(refusal: "unit-launch-refused")), w_module_document(entry: w_entry_b, outcome: w_ran_document(refusal: "unit-launch-refused"))]), asked: w_asked_both()) {
+    gunbc.compute.remote_build.HostRefusedRequest { detail: _ } => true
+    gunbc.compute.remote_build.HostOutcomeUnknown { detail: _ } => false
+    gunbc.compute.remote_build.HostCannotServe { detail: _ } => false
+    gunbc.compute.remote_build.HostCapacityFull { detail: _, retry: _ } => false
+    gunbc.compute.remote_build.HostServed { receipt: _ } => false
+    gunbc.compute.remote_build.HostWorkFailed { receipt: _ } => false
+    gunbc.compute.remote_build.HostWorkInFlight { receipt: _ } => false
+    gunbc.compute.remote_build.HostLegDeadlineReached { detail: _ } => false
+    gunbc.compute.remote_build.HostUnreachable { detail: _ } => false
+    gunbc.compute.remote_build.HostUnknown { exit_code: _, detail: _ } => false
+    gunbc.compute.remote_build.HostLegOverran { deadline: _ } => false
+    gunbc.compute.remote_build.HostExecutionClassRefused { admission: _, detail: _ } => false
+    gunbc.compute.remote_build.HostRouteDoesNotServe { detail: _ } => false
+    gunbc.compute.remote_build.HostNameUnresolved { name: _, detail: _ } => false
+  }
+}
+test fn one_damaged_send_is_reported_and_the_healthy_sibling_survives() -> Bool {
+  let healthy = extdeps.languages.json.emit.serialize_json(v: gunbc.compute.remote_build_client.remote_build_pending_send_json(s: w_send(request_id: "sr1.healthy")))
+  let record = gunbc.compute.remote_build_client.remote_build_pending_record_decode(text: join(["{\"sends\":[", healthy, ",{\"host\":\"host-b\"}]}"], ""))
+  count(record.sends) == 1
+    && count(record.unreadable) == 1
+    && match first(record.sends) { std.optional.Present { value: s } => s.request_id == "sr1.healthy"  std.optional.Absent => false }
+}
+test fn a_send_with_no_attempt_key_writes_no_such_member() -> Bool {
+  let text = extdeps.languages.json.emit.serialize_json(v: gunbc.compute.remote_build_client.remote_build_pending_send_json(s: gunbc.compute.remote_build_client.RemoteBuildPendingSend {
+    request_id: "sr1.bare",
+    host: "host-a",
+    label: "claims dag/test/claim/compute/a_witness.dag",
+    snapshot_commit: w_commit_hex,
+    worktree_commit: w_commit_hex,
+    attempt_key: std.optional.Absent,
+    sent_at: std.optional.Absent,
+    answer_by: std.optional.Absent,
+  }))
+  !std.algebra.string_contains(s: text, pattern: "\"attempt_key\"")
+    && !std.algebra.string_contains(s: text, pattern: "\"sent_at\"")
+    && !std.algebra.string_contains(s: text, pattern: "\"answer_by\"")
+    && match gunbc.compute.remote_build_client.remote_build_pending_record_decode(text: join(["{\"sends\":[", text, "]}"], "")) {
+         r => count(r.sends) == 1
+           && count(r.unreadable) == 0
+           && match first(r.sends) {
+                std.optional.Present { value: s } => s.attempt_key == std.optional.Absent && s.sent_at == std.optional.Absent
+                std.optional.Absent => false
+              }
+       }
+}
+test fn the_publish_refusal_says_what_the_record_holds_and_only_that() -> Bool {
+  let held = gunbc.compute.remote_build_client.remote_build_publish_refusal_cause(
+    receipt_path: "/tmp/x/receipt-1",
+    cause: "the staged receipt could not be moved",
+    record: gunbc.compute.remote_build_client.RemoteBuildPendingRecord { sends: [w_send(request_id: "sr1.3")], unreadable: [] },
+    document: "{\"outcome\":\"served\"}",
+  )
+  let mixed = gunbc.compute.remote_build_client.remote_build_publish_refusal_cause(
+    receipt_path: "/tmp/x/receipt-3",
+    cause: "the staged receipt could not be moved",
+    record: gunbc.compute.remote_build_client.RemoteBuildPendingRecord { sends: [w_send(request_id: "sr1.4")], unreadable: ["a send lacks at least one of: request_id"] },
+    document: "{\"outcome\":\"served\"}",
+  )
+  let none_written = gunbc.compute.remote_build_client.remote_build_publish_refusal_cause(
+    receipt_path: "/tmp/x/receipt-2",
+    cause: "the staged receipt could not be moved",
+    record: gunbc.compute.remote_build_client.RemoteBuildPendingRecord { sends: [], unreadable: [] },
+    document: "{\"outcome\":\"served\"}",
+  )
+  std.algebra.string_contains(s: mixed, pattern: "names 1 send the client made")
+    && std.algebra.string_contains(s: mixed, pattern: "1 of its records could not be read")
+    && std.algebra.string_contains(s: mixed, pattern: "a send lacks at least one of: request_id")
+    && std.algebra.string_contains(s: held, pattern: "names 1 send the client made")
+    && std.algebra.string_contains(s: held, pattern: "never an outcome")
+    && !std.algebra.string_contains(s: held, pattern: "the outcome this client last knew")
+    && std.algebra.string_contains(s: none_written, pattern: "no pending send record was written, so this client made no send")
+    && std.algebra.string_contains(s: none_written, pattern: "to ask again, start a new request")
+}

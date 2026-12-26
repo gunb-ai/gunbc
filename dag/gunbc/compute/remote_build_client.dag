@@ -275,10 +275,10 @@ fn remote_build_probe_host_with(context: gunbc.fleet.fleet_known_hosts_anchor.Fl
   }
 }
 
-fn remote_build_try_host(context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, worktree: String, request: gunbc.compute.remote_build.RemoteBuildRequest, candidate: gunbc.compute.remote_build.RemoteBuildCandidate, deadline: RemoteBuildWaitDeadline?) -> RemoteBuildHostTry {
+fn remote_build_try_host(context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, worktree: String, request: gunbc.compute.remote_build.RemoteBuildRequest, candidate: gunbc.compute.remote_build.RemoteBuildCandidate, deadline: RemoteBuildWaitDeadline?, receipt_path: String?) -> RemoteBuildHostTry {
   match remote_build_probe_host(context: context, candidate: candidate) {
     gunbc.compute.remote_build_placement.SurveyedAnswered { attempt } => RemoteBuildHostTry { answer: attempt.answer, delivery: none }
-    gunbc.compute.remote_build_placement.SurveyedReady { ready: _ } => remote_build_send_to_host(context: context, worktree: worktree, request: request, candidate: candidate, deadline: deadline)
+    gunbc.compute.remote_build_placement.SurveyedReady { ready: _ } => remote_build_send_to_host(context: context, worktree: worktree, request: request, candidate: candidate, deadline: deadline, receipt_path: receipt_path)
   }
 }
 
@@ -294,7 +294,7 @@ type RemoteBuildReattachTry
   | ReattachReadyWithoutResendTime { bound: RemoteBuildWaitDeadline }
   | ReattachReadyUnclocked
 
-fn remote_build_reattach_try_host(context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, worktree: String, request: gunbc.compute.remote_build.RemoteBuildRequest, candidate: gunbc.compute.remote_build.RemoteBuildCandidate, bound: RemoteBuildWaitDeadline) -> RemoteBuildReattachTry {
+fn remote_build_reattach_try_host(context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, worktree: String, request: gunbc.compute.remote_build.RemoteBuildRequest, candidate: gunbc.compute.remote_build.RemoteBuildCandidate, bound: RemoteBuildWaitDeadline, receipt_path: String?) -> RemoteBuildReattachTry {
   match remote_build_reattach_probe_words(request: request) {
     std.optional.Absent => ReattachTried { tried: RemoteBuildHostTry { answer: gunbc.compute.remote_build.HostCannotServe { detail: "the request's words name no attempt identity, so whether its work is still open on the host cannot be read back and nothing is re-sent" }, delivery: none } }
     std.optional.Present { value: probe_words } => {
@@ -306,7 +306,7 @@ fn remote_build_reattach_try_host(context: gunbc.fleet.fleet_known_hosts_anchor.
             std.optional.Absent => ReattachReadyUnclocked
             std.optional.Present { value: now } =>
               if remote_build_resend_admitted(now: now, deadline: bound.at) {
-                ReattachTried { tried: remote_build_send_to_host(context: context, worktree: worktree, request: request, candidate: candidate, deadline: std.optional.optional_present(value: bound)) }
+                ReattachTried { tried: remote_build_send_to_host(context: context, worktree: worktree, request: request, candidate: candidate, deadline: std.optional.optional_present(value: bound), receipt_path: receipt_path) }
               } else {
                 ReattachReadyWithoutResendTime { bound: bound }
               }
@@ -328,7 +328,446 @@ fn remote_build_probe_admitted(now: std.types.EpochSecs, deadline: std.types.Epo
   now + (remote_build_reattach_probe_seconds() as Int) <= deadline
 }
 
-fn remote_build_send_to_host(context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, worktree: String, request: gunbc.compute.remote_build.RemoteBuildRequest, candidate: gunbc.compute.remote_build.RemoteBuildCandidate, deadline: RemoteBuildWaitDeadline?) -> RemoteBuildHostTry {
+data remote_build_client_pending_suffix: std.types.NonEmptyStr = ".pending"
+
+data remote_build_client_pending_staged_suffix: std.types.NonEmptyStr = ".staged"
+
+data remote_build_client_pending_sends_member_key: String = "sends"
+
+type RemoteBuildPendingSend {
+  request_id: String
+  host: String
+  label: String
+  snapshot_commit: String
+  worktree_commit: String
+  attempt_key: String?
+  sent_at: String?
+  answer_by: String?
+}
+
+data remote_build_pending_required_member_keys: std.types.List<String> = ["request_id", "host", "label", "snapshot_commit", "worktree_commit"]
+
+type RemoteBuildPendingRecord {
+  sends: std.types.List<RemoteBuildPendingSend>
+  unreadable: std.types.List<String>
+}
+
+fn remote_build_client_pending_path(receipt_path: String, request_id: String) -> String {
+  join([receipt_path, ".", request_id, remote_build_client_pending_suffix as String], "")
+}
+
+fn remote_build_client_send_spelling_of_ref_name(ref_name: String) -> String {
+  std.host_text.replace(s: ref_name, from: "/", to: "-")
+}
+
+fn remote_build_client_send_spelling(source: gunbc.compute.remote_build.RemoteBuildSourceRef) -> String {
+  remote_build_client_send_spelling_of_ref_name(ref_name: gunbc.compute.remote_build.remote_build_source_ref_name(r: source) as String)
+}
+
+fn remote_build_client_request_id(source: gunbc.compute.remote_build.RemoteBuildSourceRef, nonce: String) -> String {
+  join([remote_build_client_send_spelling(source: source), ".", nonce], "")
+}
+
+fn remote_build_client_pending_prefix(receipt_path: String, ref_name: String) -> String {
+  join([std.filesystem.path_basename(path: receipt_path), ".", remote_build_client_send_spelling_of_ref_name(ref_name: ref_name), "."], "")
+}
+
+fn remote_build_client_receipt_path_argument(text: String) -> String? {
+  if std.algebra.trim(s: text) == "" { std.optional.Absent } else { std.optional.Present { value: std.algebra.trim(s: text) } }
+}
+
+fn remote_build_client_send_label(op: gunbc.compute.remote_build.RemoteBuildOperation) -> String {
+  join(gunbc.compute.remote_build.remote_build_operation_words(op: op), " ")
+}
+
+fn remote_build_client_send_attempt_key(request: gunbc.compute.remote_build.RemoteBuildRequest, commit: extdeps.git.object_store.GitObjectId) -> String? {
+  match gunbc.compute.remote_build_wire.restricted_request_attempt_key(request_words: gunbc.compute.remote_build.remote_build_request_words(r: gunbc.compute.remote_build.remote_build_request_work(r: request, commit: commit))) {
+    std.optional.Absent => none
+    std.optional.Present { value: key } => std.optional.Present { value: key as String }
+  }
+}
+
+fn remote_build_client_pending_send(
+  request: gunbc.compute.remote_build.RemoteBuildRequest,
+  host: product.host_identity.HostIdentity,
+  commit: extdeps.git.object_store.GitObjectId,
+  payload_dir: std.types.FilePath,
+  sent_at: std.types.EpochSecs?,
+  answer_by: std.types.EpochSecs?,
+) -> RemoteBuildPendingSend {
+  RemoteBuildPendingSend {
+    request_id: remote_build_client_request_id(source: request.source, nonce: std.filesystem.path_basename(path: payload_dir as String)),
+    host: host as String,
+    label: remote_build_client_send_label(op: request.operation),
+    snapshot_commit: extdeps.git.object_store.git_object_id_wire_hex(oid: commit) as String,
+    worktree_commit: extdeps.git.object_store.git_object_id_wire_hex(oid: request.snapshot.worktree_commit) as String,
+    attempt_key: remote_build_client_send_attempt_key(request: request, commit: commit),
+    sent_at: match sent_at { std.optional.Absent => none  std.optional.Present { value: at } => std.optional.Present { value: to_string(value: at) } },
+    answer_by: match answer_by { std.optional.Absent => none  std.optional.Present { value: at } => std.optional.Present { value: to_string(value: at) } },
+  }
+}
+
+fn remote_build_pending_member(v: extdeps.languages.json.emit.JsonValue, key: String) -> String? {
+  match extdeps.languages.json.parse.json_object_unique_member(v: v, key: key) {
+    extdeps.languages.json.parse.JsonMemberFound { value } =>
+      match value {
+        extdeps.languages.json.emit.JsonString { value: s } => std.optional.Present { value: s }
+        extdeps.languages.json.emit.JsonNull => none
+        extdeps.languages.json.emit.JsonBool { value: _ } => none
+        extdeps.languages.json.emit.JsonNumber { lexeme: _ } => none
+        extdeps.languages.json.emit.JsonArray { elements: _ } => none
+        extdeps.languages.json.emit.JsonObject { members: _ } => none
+      }
+    extdeps.languages.json.parse.JsonMemberAbsent => none
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => none
+    extdeps.languages.json.parse.JsonMemberNotAnObject => none
+  }
+}
+
+fn remote_build_pending_send_json(s: RemoteBuildPendingSend) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: concat(
+    [
+      extdeps.languages.json.emit.json_kv(key: "request_id", value: extdeps.languages.json.emit.json_string(s: s.request_id)),
+      extdeps.languages.json.emit.json_kv(key: "host", value: extdeps.languages.json.emit.json_string(s: s.host)),
+      extdeps.languages.json.emit.json_kv(key: "label", value: extdeps.languages.json.emit.json_string(s: s.label)),
+      extdeps.languages.json.emit.json_kv(key: "snapshot_commit", value: extdeps.languages.json.emit.json_string(s: s.snapshot_commit)),
+      extdeps.languages.json.emit.json_kv(key: "worktree_commit", value: extdeps.languages.json.emit.json_string(s: s.worktree_commit)),
+    ],
+    match s.attempt_key {
+      std.optional.Absent => []
+      std.optional.Present { value: k } => [extdeps.languages.json.emit.json_kv(key: "attempt_key", value: extdeps.languages.json.emit.json_string(s: k))]
+    },
+    match s.sent_at {
+      std.optional.Absent => []
+      std.optional.Present { value: at } => [extdeps.languages.json.emit.json_kv(key: "sent_at", value: extdeps.languages.json.emit.json_string(s: at))]
+    },
+    match s.answer_by {
+      std.optional.Absent => []
+      std.optional.Present { value: a } => [extdeps.languages.json.emit.json_kv(key: "answer_by", value: extdeps.languages.json.emit.json_string(s: a))]
+    },
+  ))
+}
+
+fn remote_build_pending_record_json(r: RemoteBuildPendingRecord) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: concat(
+    [extdeps.languages.json.emit.json_kv(key: remote_build_client_pending_sends_member_key, value: extdeps.languages.json.emit.json_array(elements: map(r.sends, s => remote_build_pending_send_json(s: s))))],
+    if count(r.unreadable) == 0 {
+      [] as std.types.List<extdeps.languages.json.emit.JsonKeyValue>
+    } else {
+      [extdeps.languages.json.emit.json_kv(key: "unreadable", value: extdeps.languages.json.emit.json_array(elements: map(r.unreadable, g => extdeps.languages.json.emit.json_string(s: g))))]
+    },
+  ))
+}
+
+fn remote_build_pending_record_text(r: RemoteBuildPendingRecord) -> String {
+  extdeps.languages.json.emit.serialize_json(v: remote_build_pending_record_json(r: r))
+}
+
+fn remote_build_pending_member_text(v: extdeps.languages.json.emit.JsonValue, key: String) -> String {
+  match remote_build_pending_member(v: v, key: key) {
+    std.optional.Absent => ""
+    std.optional.Present { value: text } => text
+  }
+}
+
+fn remote_build_pending_send_names_itself(v: extdeps.languages.json.emit.JsonValue) -> Bool {
+  all(remote_build_pending_required_member_keys, k => match remote_build_pending_member(v: v, key: k) {
+    std.optional.Absent => false
+    std.optional.Present { value: text } => text != ""
+  })
+}
+
+fn remote_build_pending_send_decode(v: extdeps.languages.json.emit.JsonValue) -> RemoteBuildPendingSend? {
+  if !remote_build_pending_send_names_itself(v: v) {
+    none
+  } else {
+    std.optional.Present { value: RemoteBuildPendingSend {
+      request_id: remote_build_pending_member_text(v: v, key: "request_id"),
+      host: remote_build_pending_member_text(v: v, key: "host"),
+      label: remote_build_pending_member_text(v: v, key: "label"),
+      snapshot_commit: remote_build_pending_member_text(v: v, key: "snapshot_commit"),
+      worktree_commit: remote_build_pending_member_text(v: v, key: "worktree_commit"),
+      attempt_key: remote_build_pending_member(v: v, key: "attempt_key"),
+      sent_at: remote_build_pending_member(v: v, key: "sent_at"),
+      answer_by: remote_build_pending_member(v: v, key: "answer_by"),
+    } }
+  }
+}
+
+fn remote_build_pending_record_decode(text: String) -> RemoteBuildPendingRecord {
+  match extdeps.languages.json.parse.parse_json_document(s: text) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap } =>
+      RemoteBuildPendingRecord { sends: [], unreadable: [join(["its text is not readable as JSON: ", extdeps.languages.json.parse.json_document_gap_text(gap: gap)], "")] }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } =>
+      match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: remote_build_client_pending_sends_member_key) {
+        extdeps.languages.json.parse.JsonMemberFound { value } =>
+          match value {
+            extdeps.languages.json.emit.JsonArray { elements } =>
+              fold(
+                elements,
+                init: RemoteBuildPendingRecord { sends: [], unreadable: [] },
+                f: fn(acc, e) {
+                  match remote_build_pending_send_decode(v: e) {
+                    std.optional.Present { value: send } => RemoteBuildPendingRecord { sends: concat(acc.sends, [send]), unreadable: acc.unreadable }
+                    std.optional.Absent => RemoteBuildPendingRecord {
+                      sends: acc.sends,
+                      unreadable: concat(acc.unreadable, ["a send lacks at least one of: request_id, host, label, snapshot_commit, worktree_commit"]),
+                    }
+                  }
+                },
+              )
+            extdeps.languages.json.emit.JsonObject { members: _ } => RemoteBuildPendingRecord { sends: [], unreadable: ["its sends member is an object, not the list of sends"] }
+            extdeps.languages.json.emit.JsonString { value: _ } => RemoteBuildPendingRecord { sends: [], unreadable: ["its sends member is a string, not the list of sends"] }
+            extdeps.languages.json.emit.JsonNumber { lexeme: _ } => RemoteBuildPendingRecord { sends: [], unreadable: ["its sends member is a number, not the list of sends"] }
+            extdeps.languages.json.emit.JsonBool { value: _ } => RemoteBuildPendingRecord { sends: [], unreadable: ["its sends member is a boolean, not the list of sends"] }
+            extdeps.languages.json.emit.JsonNull => RemoteBuildPendingRecord { sends: [], unreadable: ["its sends member is null, not the list of sends"] }
+          }
+        extdeps.languages.json.parse.JsonMemberAbsent => RemoteBuildPendingRecord { sends: [], unreadable: ["it carries no sends member"] }
+        extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => RemoteBuildPendingRecord { sends: [], unreadable: ["its sends member appears more than once"] }
+        extdeps.languages.json.parse.JsonMemberNotAnObject => RemoteBuildPendingRecord { sends: [], unreadable: ["its text is not a JSON object"] }
+      }
+  }
+}
+
+type RemoteBuildPendingWrite
+  = PendingWritten { path: String }
+  | PendingRefused { cause: String }
+
+fn remote_build_client_sync_paths(paths: std.types.List<String>) -> String? {
+  match gunbc.command_runner.run_shell_command_observe_outcome(command: extdeps.tools.gnu_coreutils.sync_paths_command(paths: paths), transport: extdeps.exec.command.LocalExec) {
+    extdeps.shell.exec.ProcessRan { observation } =>
+      if observation.exit_code == 0 {
+        none
+      } else {
+        std.optional.Present { value: join(["exited ", to_string(value: observation.exit_code), ": ", std.algebra.trim(s: observation.stderr)], "") }
+      }
+    extdeps.shell.exec.ProcessNotSpawned { program, cause } => std.optional.Present { value: join([program as String, " was not spawned: ", cause as String], "") }
+  }
+}
+
+fn remote_build_pending_write(path: String, record: String) -> RemoteBuildPendingWrite {
+  let created = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: path, content: record)
+  if !created.success {
+    PendingRefused { cause: join(["the pending send record could not be created at ", path, ": ", created.error], "") }
+  } else {
+    match remote_build_client_sync_paths(paths: [path, std.filesystem.path_parent_directory(path: path)]) {
+      std.optional.Present { value: why } => PendingRefused { cause: join(["the pending send record at ", path, " was written but not synced (", why, "), so the send would leave no durable trace"], "") }
+      std.optional.Absent => PendingWritten { path: path }
+    }
+  }
+}
+
+fn remote_build_pending_records(receipt_path: String, prefix: String) -> RemoteBuildPendingRecord {
+  let dir = std.filesystem.path_parent_directory(path: receipt_path)
+  let listed = extdeps.filesystem.filesystem_io.Filesystem.List(path: dir)
+  if !listed.success {
+    RemoteBuildPendingRecord { sends: [], unreadable: [join(["the receipt directory ", dir, " could not be listed: ", listed.error], "")] }
+  } else {
+    let names = filter(split(s: listed.entries, delimiter: "\n"), n => starts_with(s: n, prefix: prefix) && ends_with(s: n, suffix: remote_build_client_pending_suffix as String))
+    fold(names, init: RemoteBuildPendingRecord { sends: [], unreadable: [] }, f: fn(acc, name) {
+      let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: join([dir, "/", name], ""))
+      if !read.success {
+        RemoteBuildPendingRecord { sends: acc.sends, unreadable: concat(acc.unreadable, [join([name, ": ", read.error], "")]) }
+      } else {
+        match remote_build_pending_record_decode(text: read.content) {
+          found => {
+            let gaps = if count(found.sends) == 0 && count(found.unreadable) == 0 {
+              concat(found.unreadable, ["its pending record records no send and reports no gap"])
+            } else {
+              found.unreadable
+            }
+            RemoteBuildPendingRecord { sends: concat(acc.sends, found.sends), unreadable: concat(acc.unreadable, gaps) }
+          }
+        }
+      }
+    })
+  }
+}
+
+type RemoteBuildReceiptPublish
+  = ReceiptPublished { path: String }
+  | ReceiptPublishRefused { cause: String }
+
+fn remote_build_receipt_publish(receipt_path: String, document: String, request_id: String) -> RemoteBuildReceiptPublish {
+  let dir = std.filesystem.path_parent_directory(path: receipt_path)
+  let stage = join([receipt_path, ".", request_id, remote_build_client_pending_staged_suffix as String], "")
+  let created = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: stage, content: document)
+  if !created.success {
+    ReceiptPublishRefused { cause: join(["the finished receipt could not be staged at ", stage, ": ", created.error], "") }
+  } else {
+    match remote_build_client_sync_paths(paths: [stage, dir]) {
+      std.optional.Present { value: why } => ReceiptPublishRefused { cause: join(["the staged receipt at ", stage, " was written but not synced (", why, ")"], "") }
+      std.optional.Absent =>
+        match gunbc.command_runner.run_shell_command_observe_outcome(command: extdeps.tools.gnu_coreutils.mv_exact_destination_command(source: stage, destination: receipt_path), transport: extdeps.exec.command.LocalExec) {
+          extdeps.shell.exec.ProcessRan { observation } =>
+            if observation.exit_code != 0 {
+              ReceiptPublishRefused { cause: join(["the staged receipt at ", stage, " could not be moved onto ", receipt_path, " (exited ", to_string(value: observation.exit_code), ": ", std.algebra.trim(s: observation.stderr), ")"], "") }
+            } else {
+              match remote_build_client_sync_paths(paths: [receipt_path, dir]) {
+                std.optional.Present { value: why } => ReceiptPublishRefused { cause: join(["the receipt at ", receipt_path, " was published but not synced (", why, ")"], "") }
+                std.optional.Absent => ReceiptPublished { path: receipt_path }
+              }
+            }
+          extdeps.shell.exec.ProcessNotSpawned { program, cause } => ReceiptPublishRefused { cause: join([program as String, " was not spawned to move the staged receipt (", cause as String, ")"], "") }
+        }
+    }
+  }
+}
+
+fn remote_build_client_pending_refusal(refusal: String, dir: std.types.FilePath) -> String {
+  match remote_build_release_payload(dir: dir) {
+    std.optional.Absent => join([refusal, "; the staged payload was released"], "")
+    std.optional.Present { value: why } => join([refusal, "; ", why], "")
+  }
+}
+
+fn remote_build_pending_send_write(receipt_path: String?, pending: RemoteBuildPendingSend) -> String? {
+  match receipt_path {
+    std.optional.Absent => std.optional.Present { value: "no launcher receipt path was given, so no pending send record could be written for this request and nothing was sent" }
+    std.optional.Present { value: path } => {
+      let pending_path = remote_build_client_pending_path(receipt_path: path, request_id: pending.request_id)
+      match remote_build_pending_write(path: pending_path, record: remote_build_pending_record_text(r: RemoteBuildPendingRecord { sends: [pending], unreadable: [] })) {
+        PendingWritten { path: _ } => none
+        PendingRefused { cause } => std.optional.Present { value: join([cause, "; nothing was sent"], "") }
+      }
+    }
+  }
+}
+
+fn remote_build_client_asked_modules(op: gunbc.compute.remote_build.RemoteBuildOperation) -> std.types.List<String> {
+  match op {
+    gunbc.compute.remote_build.RemoteRunClaims { modules } => map(modules, m => m.entry as String)
+    gunbc.compute.remote_build.RemoteCompileEntry { entry: _ } => []
+    gunbc.compute.remote_build.RemoteRunDeclared { row: _ } => []
+  }
+}
+
+type RemoteBuildModuleRefusalRead {
+  entry: String
+  observation: gunbc.compute.work_request.ProviderRefusalObservation
+}
+
+fn remote_build_client_claim_module_outcomes(body: String) -> std.types.List<RemoteBuildModuleRefusalRead>? {
+  match extdeps.languages.json.parse.parse_json_document(s: body) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => none
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } =>
+      match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: "modules") {
+        extdeps.languages.json.parse.JsonMemberFound { value } =>
+          match value {
+            extdeps.languages.json.emit.JsonArray { elements } =>
+              std.optional.Present { value: flat_map(elements, e =>
+                match remote_build_pending_member(v: e, key: "entry") {
+                  std.optional.Absent => []
+                  std.optional.Present { value: entry } =>
+                    match extdeps.languages.json.parse.json_object_unique_member(v: e, key: "outcome") {
+                      extdeps.languages.json.parse.JsonMemberFound { value: outcome } =>
+                        [RemoteBuildModuleRefusalRead { entry: entry, observation: gunbc.compute.work_request.provider_refusal_observation(document: extdeps.languages.json.emit.serialize_json(v: outcome)) }]
+                      extdeps.languages.json.parse.JsonMemberAbsent => [RemoteBuildModuleRefusalRead { entry: entry, observation: gunbc.compute.work_request.ProviderRefusalUnreadable { reason: "the claim module carries no outcome document" } }]
+                      extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => [RemoteBuildModuleRefusalRead { entry: entry, observation: gunbc.compute.work_request.ProviderRefusalUnreadable { reason: "the claim module duplicates its outcome member" } }]
+                      extdeps.languages.json.parse.JsonMemberNotAnObject => [RemoteBuildModuleRefusalRead { entry: entry, observation: gunbc.compute.work_request.ProviderRefusalUnreadable { reason: "the claim module's outcome is not an object" } }]
+                    }
+                }
+              ) }
+            extdeps.languages.json.emit.JsonObject { members: _ } => none
+            extdeps.languages.json.emit.JsonString { value: _ } => none
+            extdeps.languages.json.emit.JsonNumber { lexeme: _ } => none
+            extdeps.languages.json.emit.JsonBool { value: _ } => none
+            extdeps.languages.json.emit.JsonNull => none
+          }
+        extdeps.languages.json.parse.JsonMemberAbsent => none
+        extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => none
+        extdeps.languages.json.parse.JsonMemberNotAnObject => none
+      }
+  }
+}
+
+fn remote_build_client_module_never_ran(read: RemoteBuildModuleRefusalRead) -> Bool {
+  gunbc.compute.work_request.provider_refusal_establishes_never_invoked(observation: read.observation)
+}
+
+fn remote_build_client_module_in_flight(read: RemoteBuildModuleRefusalRead) -> Bool {
+  match read.observation {
+    gunbc.compute.work_request.ProviderRefusalReported { kind, detail: _, standing: _ } => kind == (gunbc.compute.work_request.work_refusal_producer_in_flight_word as String)
+    gunbc.compute.work_request.ProviderRefusalNotReported => false
+    gunbc.compute.work_request.ProviderRefusalUnreadable { reason: _ } => false
+  }
+}
+
+fn remote_build_client_not_known_answer(pending_path: String, cause: String, host_text: String) -> gunbc.compute.remote_build.RemoteBuildHostAnswer {
+  gunbc.compute.remote_build.HostOutcomeUnknown { detail: join([cause, "; the host said: ", host_text, "; whether the claim ran is not known, so nothing is re-sent and no other host is asked; to ask again, start a new request; it gets its own id, citing the pending send record at ", pending_path], "") }
+}
+
+fn remote_build_client_honest_answer(answer: gunbc.compute.remote_build.RemoteBuildHostAnswer, body: String?, asked: std.types.List<String>, pending_path: String) -> gunbc.compute.remote_build.RemoteBuildHostAnswer {
+  match answer {
+    gunbc.compute.remote_build.HostCapacityFull { detail, retry } =>
+      match retry {
+        std.retry_law.RetryHintDelay { delay: _ } => answer
+        std.retry_law.RetryHintNone => remote_build_client_answer_from_document(answer: answer, body: body, asked: asked, pending_path: pending_path, host_text: detail)
+        std.retry_law.RetryHintUnresolved { cause } => remote_build_client_answer_from_document(answer: answer, body: body, asked: asked, pending_path: pending_path, host_text: join([detail, " (the host's retry allowance was unreadable: ", cause as String, ")"], ""))
+      }
+    gunbc.compute.remote_build.HostCannotServe { detail } => remote_build_client_answer_from_document(answer: answer, body: body, asked: asked, pending_path: pending_path, host_text: detail)
+    gunbc.compute.remote_build.HostServed { receipt: _ } => answer
+    gunbc.compute.remote_build.HostWorkFailed { receipt: _ } => answer
+    gunbc.compute.remote_build.HostWorkInFlight { receipt: _ } => answer
+    gunbc.compute.remote_build.HostRefusedRequest { detail: _ } => answer
+    gunbc.compute.remote_build.HostOutcomeUnknown { detail: _ } => answer
+    gunbc.compute.remote_build.HostLegDeadlineReached { detail: _ } => answer
+    gunbc.compute.remote_build.HostUnreachable { detail: _ } => answer
+    gunbc.compute.remote_build.HostUnknown { exit_code: _, detail: _ } => answer
+    gunbc.compute.remote_build.HostLegOverran { deadline: _ } => answer
+    gunbc.compute.remote_build.HostExecutionClassRefused { admission: _, detail: _ } => answer
+    gunbc.compute.remote_build.HostRouteDoesNotServe { detail: _ } => answer
+    gunbc.compute.remote_build.HostNameUnresolved { name: _, detail: _ } => answer
+  }
+}
+
+fn remote_build_client_single_document_answer(answer: gunbc.compute.remote_build.RemoteBuildHostAnswer, observation: gunbc.compute.work_request.ProviderRefusalObservation, text: String, pending_path: String, host_text: String) -> gunbc.compute.remote_build.RemoteBuildHostAnswer {
+  match observation {
+    gunbc.compute.work_request.ProviderRefusalReported { kind, detail: _, standing: _ } =>
+      if kind == (gunbc.compute.work_request.work_refusal_producer_in_flight_word as String) {
+        gunbc.compute.remote_build.HostWorkInFlight { receipt: text }
+      } else {
+        if gunbc.compute.work_request.provider_refusal_establishes_never_invoked(observation: observation) {
+          answer
+        } else {
+          remote_build_client_not_known_answer(pending_path: pending_path, cause: join(["its refusal ", kind, " does not establish that the claim never ran"], ""), host_text: host_text)
+        }
+      }
+    gunbc.compute.work_request.ProviderRefusalNotReported => remote_build_client_not_known_answer(pending_path: pending_path, cause: "its outcome document reports no refusal", host_text: host_text)
+    gunbc.compute.work_request.ProviderRefusalUnreadable { reason } => remote_build_client_not_known_answer(pending_path: pending_path, cause: join(["its outcome document could not be read: ", reason], ""), host_text: host_text)
+  }
+}
+
+fn remote_build_client_answer_from_document(answer: gunbc.compute.remote_build.RemoteBuildHostAnswer, body: String?, asked: std.types.List<String>, pending_path: String, host_text: String) -> gunbc.compute.remote_build.RemoteBuildHostAnswer {
+  match body {
+    std.optional.Absent => remote_build_client_not_known_answer(pending_path: pending_path, cause: "the host refused without an outcome document", host_text: host_text)
+    std.optional.Present { value: text } =>
+      if count(asked) == 0 {
+        remote_build_client_single_document_answer(answer: answer, observation: gunbc.compute.work_request.provider_refusal_observation(document: text), text: text, pending_path: pending_path, host_text: host_text)
+      } else {
+        match remote_build_client_claim_module_outcomes(body: text) {
+          std.optional.Absent => remote_build_client_not_known_answer(pending_path: pending_path, cause: "the host's claims document is not a readable JSON object", host_text: host_text)
+          std.optional.Present { value: reads } =>
+            if any(reads, r => remote_build_client_module_in_flight(read: r)) {
+              gunbc.compute.remote_build.HostWorkInFlight { receipt: text }
+            } else {
+              let missing = filter(asked, name => !any(reads, r => r.entry == name))
+              if count(missing) > 0 {
+                remote_build_client_not_known_answer(pending_path: pending_path, cause: join(["its outcome document names no outcome for ", join(missing, ", "), " of the ", to_string(value: count(asked)), " modules asked for"], ""), host_text: host_text)
+              } else {
+                if all(reads, r => remote_build_client_module_never_ran(read: r)) {
+                  answer
+                } else {
+                  remote_build_client_not_known_answer(pending_path: pending_path, cause: "its outcome document does not establish that the claim never ran for every module asked for", host_text: host_text)
+                }
+              }
+            }
+        }
+      }
+  }
+}
+
+fn remote_build_send_to_host(context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, worktree: String, request: gunbc.compute.remote_build.RemoteBuildRequest, candidate: gunbc.compute.remote_build.RemoteBuildCandidate, deadline: RemoteBuildWaitDeadline?, receipt_path: String?) -> RemoteBuildHostTry {
   match remote_build_host_leg_ceiling(host: candidate.host) {
     HostLegCeilingRefused { reason } => RemoteBuildHostTry { answer: gunbc.compute.remote_build.HostRouteDoesNotServe { detail: remote_build_leg_ceiling_refusal(host: candidate.host, reason: reason) }, delivery: none }
     HostLegCeilingDerived { ceiling } =>
@@ -341,35 +780,56 @@ fn remote_build_send_to_host(context: gunbc.fleet.fleet_known_hosts_anchor.Fleet
             std.optional.Absent => none
             std.optional.Present { value: at } => std.optional.Present { value: remote_build_leg_answer_by(ceiling: ceiling, sent_at: at) }
           }
-          let answer = remote_build_send_request(kind: remote_build_request_leg_kind(deadline: deadline, now: sent_at, answer_by: answer_by), context: context, host: candidate.host, snapshot: commit, words: gunbc.compute.remote_build_wire.remote_build_raw_payload_words(byte_count: payload.size, request_words: request_words), payload: std.optional.optional_present(value: payload))
-          let cleanup = remote_build_release_payload(dir: payload.dir)
-          RemoteBuildHostTry {
-            answer: answer,
-            delivery: std.optional.Present { value: RemoteBuildDeliveryRecord {
-              host: candidate.host, commit: commit,
-              payload_bytes: payload.size,
-              staging_cleanup: cleanup,
-              answer_by: answer_by,
-            } },
+          let pending = remote_build_client_pending_send(request: request, host: candidate.host, commit: commit, payload_dir: payload.dir, sent_at: sent_at, answer_by: answer_by)
+          let pending_path = match receipt_path { std.optional.Absent => ""  std.optional.Present { value: path } => remote_build_client_pending_path(receipt_path: path, request_id: pending.request_id) }
+          match remote_build_pending_send_write(receipt_path: receipt_path, pending: pending) {
+            std.optional.Present { value: refusal } => {
+              let refusal_detail = remote_build_client_pending_refusal(refusal: refusal, dir: payload.dir)
+              RemoteBuildHostTry { answer: gunbc.compute.remote_build.HostRefusedRequest { detail: refusal_detail }, delivery: none }
+            }
+            std.optional.Absent => {
+              let sent = remote_build_send_request(kind: remote_build_request_leg_kind(deadline: deadline, now: sent_at, answer_by: answer_by), context: context, host: candidate.host, snapshot: commit, words: gunbc.compute.remote_build_wire.remote_build_raw_payload_words(byte_count: payload.size, request_words: request_words), payload: std.optional.optional_present(value: payload))
+              let cleanup = remote_build_release_payload(dir: payload.dir)
+              RemoteBuildHostTry {
+                answer: remote_build_client_honest_answer(answer: sent.answer, body: sent.body, asked: remote_build_client_asked_modules(op: request.operation), pending_path: pending_path),
+                delivery: std.optional.Present { value: RemoteBuildDeliveryRecord {
+                  host: candidate.host, commit: commit,
+                  payload_bytes: payload.size,
+                  staging_cleanup: cleanup,
+                  answer_by: answer_by,
+                } },
+              }
+            }
           }
         }
       }
   }
 }
 
-fn remote_build_send_request(kind: gunbc.fleet.fleet_known_hosts_anchor.FleetLegKind, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, host: product.host_identity.HostIdentity, snapshot: extdeps.git.object_store.GitObjectId, words: std.types.List<String>, payload: RemoteBuildPayload?) -> gunbc.compute.remote_build.RemoteBuildHostAnswer {
+type RemoteBuildSendObservation {
+  answer: gunbc.compute.remote_build.RemoteBuildHostAnswer
+  body: String?
+}
+
+fn remote_build_send_request(kind: gunbc.fleet.fleet_known_hosts_anchor.FleetLegKind, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, host: product.host_identity.HostIdentity, snapshot: extdeps.git.object_store.GitObjectId, words: std.types.List<String>, payload: RemoteBuildPayload?) -> RemoteBuildSendObservation {
   match remote_build_client_leg_carrying(kind: kind, context: context, host: host, words: words, payload: payload) {
-    RemoteBuildLegNotSent { detail } => gunbc.compute.remote_build.HostRefusedRequest { detail: detail }
+    RemoteBuildLegNotSent { detail } => RemoteBuildSendObservation { answer: gunbc.compute.remote_build.HostRefusedRequest { detail: detail }, body: none }
     RemoteBuildLegRan { target: _, outcome: sent } =>
       match sent {
         extdeps.ssh.session.SessionOverran { deadline: d } =>
-          gunbc.compute.remote_build.HostOutcomeUnknown { detail: remote_build_send_leg_overrun_detail(deadline: d, host: host, snapshot: snapshot) }
+          RemoteBuildSendObservation { answer: gunbc.compute.remote_build.HostOutcomeUnknown { detail: remote_build_send_leg_overrun_detail(deadline: d, host: host, snapshot: snapshot) }, body: none }
         extdeps.ssh.session.SessionWireInconsistent { fault: f } =>
-          gunbc.compute.remote_build.HostOutcomeUnknown { detail: concat(extdeps.ssh.session.ssh_session_exec_wire_refusal_text(fault: f),
+          RemoteBuildSendObservation { answer: gunbc.compute.remote_build.HostOutcomeUnknown { detail: concat(extdeps.ssh.session.ssh_session_exec_wire_refusal_text(fault: f),
             concat(", on host ", concat(host as String,
-              concat(" with snapshot ", extdeps.git.object_store.git_object_id_wire_hex(oid: snapshot) as String)))) }
+              concat(" with snapshot ", extdeps.git.object_store.git_object_id_wire_hex(oid: snapshot) as String)))) }, body: none }
         extdeps.ssh.session.SessionCompleted { exit_code: e, stdout: o, stderr: er } =>
-          gunbc.compute.remote_build.remote_build_answer_from_exit(exit_code: e, stdout: o, stderr: er)
+          RemoteBuildSendObservation {
+            answer: gunbc.compute.remote_build.remote_build_answer_from_exit(exit_code: e, stdout: o, stderr: er),
+            body: match gunbc.compute.remote_build_wire.remote_build_ending_of_answer(stdout: o) {
+              std.optional.Absent => none
+              std.optional.Present { value: _ } => std.optional.Present { value: gunbc.compute.remote_build_wire.remote_build_split_answer(stdout: o).body }
+            },
+          }
       }
   }
 }
@@ -526,26 +986,26 @@ type RemoteBuildDriveState {
   stop: RemoteBuildWalkStop?
 }
 
-fn remote_build_drive(context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, worktree: String, request: gunbc.compute.remote_build.RemoteBuildRequest, pin: gunbc.compute.remote_build.RemoteBuildHostPin?, caller_deadline: std.types.EpochSecs? = none) -> RemoteBuildDriven {
+fn remote_build_drive(context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, worktree: String, request: gunbc.compute.remote_build.RemoteBuildRequest, pin: gunbc.compute.remote_build.RemoteBuildHostPin?, caller_deadline: std.types.EpochSecs? = none, receipt_path: String? = none) -> RemoteBuildDriven {
   let started = remote_build_client_clock_secs()
   let candidates = gunbc.compute.remote_build.remote_build_pinned_candidates(pin: pin)
   match candidates |> first {
-    std.optional.Absent => remote_build_drive_from(context: context, worktree: worktree, request: request, pin: pin, caller_deadline: caller_deadline, started: started)
+    std.optional.Absent => remote_build_drive_from(context: context, worktree: worktree, request: request, pin: pin, caller_deadline: caller_deadline, started: started, receipt_path: receipt_path)
     std.optional.Present { value: next } =>
       match remote_build_walk_refusal(now: started, caller: caller_deadline, candidates: count(candidates)) {
-        std.optional.Absent => remote_build_drive_from(context: context, worktree: worktree, request: request, pin: pin, caller_deadline: caller_deadline, started: started)
+        std.optional.Absent => remote_build_drive_from(context: context, worktree: worktree, request: request, pin: pin, caller_deadline: caller_deadline, started: started, receipt_path: receipt_path)
         std.optional.Present { value: detail } => RemoteBuildDriven { step: gunbc.compute.remote_build.RemoteBuildTryHost { candidate: next }, passed: [], deliveries: [], reattach: ReattachNotSentWithinCallerBound { detail: detail }, standing: none, capacity: remote_build_no_capacity_wait() }
       }
   }
 }
 
-fn remote_build_drive_from(context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, worktree: String, request: gunbc.compute.remote_build.RemoteBuildRequest, pin: gunbc.compute.remote_build.RemoteBuildHostPin?, caller_deadline: std.types.EpochSecs?, started: std.types.EpochSecs?) -> RemoteBuildDriven {
+fn remote_build_drive_from(context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, worktree: String, request: gunbc.compute.remote_build.RemoteBuildRequest, pin: gunbc.compute.remote_build.RemoteBuildHostPin?, caller_deadline: std.types.EpochSecs?, started: std.types.EpochSecs?, receipt_path: String? = none) -> RemoteBuildDriven {
   let deadline = match started {
     std.optional.Absent => none
     std.optional.Present { value: at } => std.optional.Present { value: remote_build_wait_deadline(started: at, caller: caller_deadline, pin: pin) }
   }
   let roster = remote_build_candidates_starting_at(candidates: gunbc.compute.remote_build.remote_build_pinned_candidates(pin: pin), offset: match started { std.optional.Absent => 0  std.optional.Present { value: at } => at })
-  let waited = remote_build_walk_waiting(context: context, worktree: worktree, request: request, pin: pin, roster: roster, candidates: roster, deadline: deadline, carried: [], excluded: [], waits: 0, waited: std.measure.second(count: 0), remaining: remote_build_reattach_rounds(pin: pin))
+  let waited = remote_build_walk_waiting(context: context, worktree: worktree, request: request, pin: pin, roster: roster, candidates: roster, deadline: deadline, carried: [], excluded: [], waits: 0, waited: std.measure.second(count: 0), remaining: remote_build_reattach_rounds(pin: pin), receipt_path: receipt_path)
   let walked = waited.walked
   let capacity = waited.capacity
   match walked.step {
@@ -566,6 +1026,7 @@ fn remote_build_drive_from(context: gunbc.fleet.fleet_known_hosts_anchor.FleetSs
                   last: answer, open: gunbc.compute.remote_build.remote_build_delivery_of(a: answer),
                   resends: 0, capacity_full: 0, deliveries: [],
                   remaining: remote_build_reattach_rounds(pin: pin),
+                  receipt_path: receipt_path,
                 )
                 RemoteBuildDriven {
                   step: gunbc.compute.remote_build.RemoteBuildAnswered { host: host, answer: waited.answer },
@@ -632,7 +1093,7 @@ fn remote_build_walk_round(state: RemoteBuildDriveState, candidate: gunbc.comput
   }
 }
 
-fn remote_build_walk(context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, worktree: String, request: gunbc.compute.remote_build.RemoteBuildRequest, pin: gunbc.compute.remote_build.RemoteBuildHostPin?, candidates: std.types.List<gunbc.compute.remote_build.RemoteBuildCandidate>, deadline: RemoteBuildWaitDeadline?) -> RemoteBuildWalkOutcome {
+fn remote_build_walk(context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, worktree: String, request: gunbc.compute.remote_build.RemoteBuildRequest, pin: gunbc.compute.remote_build.RemoteBuildHostPin?, candidates: std.types.List<gunbc.compute.remote_build.RemoteBuildCandidate>, deadline: RemoteBuildWaitDeadline?, receipt_path: String? = none) -> RemoteBuildWalkOutcome {
   let surveyed = gunbc.compute.remote_build_placement.remote_build_survey(
     candidates: candidates,
     refuse: c => match gunbc.compute.remote_build.remote_build_host_placement(requirements: request.requirements, classes: gunbc.fabric.fabric_executor_class.executor_execution_class_roster, host: c.host) {
@@ -649,7 +1110,7 @@ fn remote_build_walk(context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecu
         candidate: candidate,
         deadline: deadline,
         now: remote_build_client_clock_secs(),
-        send: c => remote_build_send_to_host(context: context, worktree: worktree, request: request, candidate: c, deadline: deadline),
+        send: c => remote_build_send_to_host(context: context, worktree: worktree, request: request, candidate: c, deadline: deadline, receipt_path: receipt_path),
       )
       gunbc.compute.remote_build.RemoteBuildAnswered { host: _, answer: _ } => acc
       gunbc.compute.remote_build.RemoteBuildNoHostAvailable { attempts: _ } => acc
@@ -814,8 +1275,8 @@ fn remote_build_walked_passed_once_its_step_is_replaced(walked: RemoteBuildWalke
   }
 }
 
-fn remote_build_walk_waiting(context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, worktree: String, request: gunbc.compute.remote_build.RemoteBuildRequest, pin: gunbc.compute.remote_build.RemoteBuildHostPin?, roster: std.types.List<gunbc.compute.remote_build.RemoteBuildCandidate>, candidates: std.types.List<gunbc.compute.remote_build.RemoteBuildCandidate>, deadline: RemoteBuildWaitDeadline?, carried: std.types.List<RemoteBuildHostNotBefore>, excluded: std.types.List<RemoteBuildHostExclusion>, waits: std.nat.Nat, waited: std.measure.Second, remaining: std.nat.Nat) -> RemoteBuildWaitedWalk {
-  let outcome = remote_build_walk(context: context, worktree: worktree, request: request, pin: pin, candidates: candidates, deadline: deadline)
+fn remote_build_walk_waiting(context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, worktree: String, request: gunbc.compute.remote_build.RemoteBuildRequest, pin: gunbc.compute.remote_build.RemoteBuildHostPin?, roster: std.types.List<gunbc.compute.remote_build.RemoteBuildCandidate>, candidates: std.types.List<gunbc.compute.remote_build.RemoteBuildCandidate>, deadline: RemoteBuildWaitDeadline?, carried: std.types.List<RemoteBuildHostNotBefore>, excluded: std.types.List<RemoteBuildHostExclusion>, waits: std.nat.Nat, waited: std.measure.Second, remaining: std.nat.Nat, receipt_path: String? = none) -> RemoteBuildWaitedWalk {
+  let outcome = remote_build_walk(context: context, worktree: worktree, request: request, pin: pin, candidates: candidates, deadline: deadline, receipt_path: receipt_path)
   let walked = outcome.walked
   let at = match deadline { std.optional.Absent => none  std.optional.Present { value: d } => std.optional.Present { value: d.at } }
   let now = remote_build_client_clock_secs()
@@ -836,7 +1297,7 @@ fn remote_build_walk_waiting(context: gunbc.fleet.fleet_known_hosts_anchor.Fleet
             match remote_build_walk_refusal(now: (std.optional.optional_present(value: woke)), caller: at, candidates: count(next)) {
               std.optional.Present { value: detail } => remote_build_waited_walk(walked: walked, waits: waits + 1, waited: slept, ending: CapacityWaitBoundSpent { wait: std.measure.second(count: pause), detail: detail }, excluded: out, stop: outcome.stop)
               std.optional.Absent => {
-                let rest = remote_build_walk_waiting(context: context, worktree: worktree, request: request, pin: pin, roster: roster, candidates: next, deadline: deadline, carried: remote_build_hosts_waiting_after(waiting: waiting, at: woke), excluded: out, waits: waits + 1, waited: slept, remaining: remaining - 1)
+                let rest = remote_build_walk_waiting(context: context, worktree: worktree, request: request, pin: pin, roster: roster, candidates: next, deadline: deadline, carried: remote_build_hosts_waiting_after(waiting: waiting, at: woke), excluded: out, waits: waits + 1, waited: slept, remaining: remaining - 1, receipt_path: receipt_path)
                 RemoteBuildWaitedWalk { walked: remote_build_rewalked(first: walked, rest: rest.walked), capacity: rest.capacity, stop: match rest.stop { std.optional.Present { value: s } => std.optional.Present { value: s }  std.optional.Absent => outcome.stop } }
               }
             }
@@ -1018,7 +1479,7 @@ fn remote_build_client_clock_secs() -> std.types.EpochSecs? {
   }
 }
 
-fn remote_build_reattach_loop(context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, worktree: String, request: gunbc.compute.remote_build.RemoteBuildRequest, candidate: gunbc.compute.remote_build.RemoteBuildCandidate, bound: RemoteBuildWaitDeadline, deadline: RemoteBuildWaitDeadline, attach: RemoteBuildAttachKey, last: gunbc.compute.remote_build.RemoteBuildHostAnswer, open: gunbc.compute.remote_build.RemoteBuildDelivery, resends: std.nat.Nat, capacity_full: std.nat.Nat, deliveries: std.types.List<RemoteBuildDeliveryRecord>, remaining: std.nat.Nat) -> RemoteBuildReattachWaited {
+fn remote_build_reattach_loop(context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, worktree: String, request: gunbc.compute.remote_build.RemoteBuildRequest, candidate: gunbc.compute.remote_build.RemoteBuildCandidate, bound: RemoteBuildWaitDeadline, deadline: RemoteBuildWaitDeadline, attach: RemoteBuildAttachKey, last: gunbc.compute.remote_build.RemoteBuildHostAnswer, open: gunbc.compute.remote_build.RemoteBuildDelivery, resends: std.nat.Nat, capacity_full: std.nat.Nat, deliveries: std.types.List<RemoteBuildDeliveryRecord>, remaining: std.nat.Nat, receipt_path: String? = none) -> RemoteBuildReattachWaited {
   let spent = RemoteBuildReattachWaited { standing: open, answer: last, deliveries: deliveries, receipt: ReattachWindowSpent { resends: resends, capacity_full: capacity_full, bound_by: deadline.bound_by, attach: attach } }
   let unclocked = RemoteBuildReattachWaited { standing: open, answer: last, deliveries: deliveries, receipt: ReattachRefused { resends: resends, capacity_full: capacity_full, attach: attach, detail: "the client clock could not be read, so a re-send could not be placed inside the request's deadline" } }
   if remaining == 0 {
@@ -1038,7 +1499,7 @@ fn remote_build_reattach_loop(context: gunbc.fleet.fleet_known_hosts_anchor.Flee
               if !remote_build_probe_admitted(now: now, deadline: deadline.at) {
                 spent
               } else {
-                match remote_build_reattach_try_host(context: context, worktree: worktree, request: request, candidate: candidate, bound: bound) {
+                match remote_build_reattach_try_host(context: context, worktree: worktree, request: request, candidate: candidate, bound: bound, receipt_path: receipt_path) {
                   ReattachReadyUnclocked => unclocked
                   ReattachReadyWithoutResendTime { bound: b } => RemoteBuildReattachWaited { standing: open, answer: last, deliveries: deliveries, receipt: ReattachWindowSpent { resends: resends, capacity_full: capacity_full, bound_by: b.bound_by, attach: attach } }
                   ReattachTried { tried } => {
@@ -1047,8 +1508,8 @@ fn remote_build_reattach_loop(context: gunbc.fleet.fleet_known_hosts_anchor.Flee
                     let step = gunbc.compute.remote_build.remote_build_reattach_reading(open: open, a: tried.answer)
                     match step.reading {
                       gunbc.compute.remote_build.ReattachSettled => RemoteBuildReattachWaited { standing: step.open_next, answer: tried.answer, deliveries: sent, receipt: ReattachSettledBy { resends: resends + 1, capacity_full: capacity_full } }
-                      gunbc.compute.remote_build.ReattachStillRunning => remote_build_reattach_loop(context: context, worktree: worktree, request: request, candidate: candidate, bound: bound, deadline: next_deadline, attach: attach, last: tried.answer, open: step.open_next, resends: resends + 1, capacity_full: capacity_full, deliveries: sent, remaining: remaining - 1)
-                      gunbc.compute.remote_build.ReattachBehindCapacity => remote_build_reattach_loop(context: context, worktree: worktree, request: request, candidate: candidate, bound: bound, deadline: next_deadline, attach: attach, last: tried.answer, open: step.open_next, resends: resends + 1, capacity_full: capacity_full + 1, deliveries: sent, remaining: remaining - 1)
+                      gunbc.compute.remote_build.ReattachStillRunning => remote_build_reattach_loop(context: context, worktree: worktree, request: request, candidate: candidate, bound: bound, deadline: next_deadline, attach: attach, last: tried.answer, open: step.open_next, resends: resends + 1, capacity_full: capacity_full, deliveries: sent, remaining: remaining - 1, receipt_path: receipt_path)
+                      gunbc.compute.remote_build.ReattachBehindCapacity => remote_build_reattach_loop(context: context, worktree: worktree, request: request, candidate: candidate, bound: bound, deadline: next_deadline, attach: attach, last: tried.answer, open: step.open_next, resends: resends + 1, capacity_full: capacity_full + 1, deliveries: sent, remaining: remaining - 1, receipt_path: receipt_path)
                     }
                   }
                 }
@@ -1159,16 +1620,16 @@ type RemoteBuildRun
   = RemoteBuildRan { commit: String, snapshot: String, source_ref: String, results: std.types.List<RemoteBuildRequestResult> }
   | RemoteBuildNotSent { step: String, detail: String }
 
-fn remote_build_run(worktree: String, commit_text: String, operations: std.types.List<gunbc.compute.remote_build.RemoteBuildOperation>, requirements: product.fabric.work.ExecutionRequirements, identity_file: String?, host: String?, wait_bound: std.measure.Second? = none) -> RemoteBuildRun {
+fn remote_build_run(worktree: String, commit_text: String, operations: std.types.List<gunbc.compute.remote_build.RemoteBuildOperation>, requirements: product.fabric.work.ExecutionRequirements, identity_file: String?, host: String?, wait_bound: std.measure.Second? = none, receipt_path: String? = none) -> RemoteBuildRun {
   match remote_build_caller_deadline(wait_bound: wait_bound, started: remote_build_client_clock_secs()) {
     CallerDeadlineUnplaceable { detail } => RemoteBuildNotSent { step: "wait-bound", detail: detail }
     CallerDeadlinePlaced { deadline: caller_deadline } =>
       match gunbc.compute.remote_build.remote_build_host_pin(text: host) {
-        std.optional.Absent => remote_build_run_pinned(worktree: worktree, commit_text: commit_text, operations: operations, requirements: requirements, identity_file: identity_file, pin: none, caller_deadline: caller_deadline)
+        std.optional.Absent => remote_build_run_pinned(worktree: worktree, commit_text: commit_text, operations: operations, requirements: requirements, identity_file: identity_file, pin: none, caller_deadline: caller_deadline, receipt_path: receipt_path)
         std.optional.Present { value: gunbc.compute.remote_build.PinRostered { host: pinned } } =>
-          remote_build_run_pinned(worktree: worktree, commit_text: commit_text, operations: operations, requirements: requirements, identity_file: identity_file, pin: std.optional.optional_present(value: gunbc.compute.remote_build.PinRostered { host: pinned }), caller_deadline: caller_deadline)
+          remote_build_run_pinned(worktree: worktree, commit_text: commit_text, operations: operations, requirements: requirements, identity_file: identity_file, pin: std.optional.optional_present(value: gunbc.compute.remote_build.PinRostered { host: pinned }), caller_deadline: caller_deadline, receipt_path: receipt_path)
         std.optional.Present { value: gunbc.compute.remote_build.PinMeasuring { host: measuring } } =>
-          remote_build_run_pinned(worktree: worktree, commit_text: commit_text, operations: operations, requirements: requirements, identity_file: identity_file, pin: std.optional.optional_present(value: gunbc.compute.remote_build.PinMeasuring { host: measuring }), caller_deadline: caller_deadline)
+          remote_build_run_pinned(worktree: worktree, commit_text: commit_text, operations: operations, requirements: requirements, identity_file: identity_file, pin: std.optional.optional_present(value: gunbc.compute.remote_build.PinMeasuring { host: measuring }), caller_deadline: caller_deadline, receipt_path: receipt_path)
         std.optional.Present { value: gunbc.compute.remote_build.PinOffRoster { pin: refused, roster } } =>
           RemoteBuildNotSent { step: "host-pin", detail: gunbc.compute.remote_build.remote_build_pin_refusal(pin: refused, roster: roster) }
       }
@@ -1243,7 +1704,7 @@ fn remote_build_placement_gate(requirements: product.fabric.work.ExecutionRequir
   }
 }
 
-fn remote_build_run_pinned(worktree: String, commit_text: String, operations: std.types.List<gunbc.compute.remote_build.RemoteBuildOperation>, requirements: product.fabric.work.ExecutionRequirements, identity_file: String?, pin: gunbc.compute.remote_build.RemoteBuildHostPin?, caller_deadline: std.types.EpochSecs? = none) -> RemoteBuildRun {
+fn remote_build_run_pinned(worktree: String, commit_text: String, operations: std.types.List<gunbc.compute.remote_build.RemoteBuildOperation>, requirements: product.fabric.work.ExecutionRequirements, identity_file: String?, pin: gunbc.compute.remote_build.RemoteBuildHostPin?, caller_deadline: std.types.EpochSecs? = none, receipt_path: String? = none) -> RemoteBuildRun {
   match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: commit_text) {
     std.optional.Absent => RemoteBuildNotSent { step: "snapshot", detail: concat("the snapshot is not a commit id: ", commit_text) }
     std.optional.Present { value: commit } =>
@@ -1262,7 +1723,7 @@ fn remote_build_run_pinned(worktree: String, commit_text: String, operations: st
                     match remote_build_mint_run_snapshot(worktree: worktree, commit: commit) {
                       SnapshotMintRefused { detail } => RemoteBuildNotSent { step: "parentless snapshot", detail: detail }
                       SnapshotMinted { snapshot } =>
-                        remote_build_run_with(worktree: worktree, context: context, snapshot: snapshot, source: source, operations: operations, requirements: requirements, pin: pin, caller_deadline: caller_deadline)
+                        remote_build_run_with(worktree: worktree, context: context, snapshot: snapshot, source: source, operations: operations, requirements: requirements, pin: pin, caller_deadline: caller_deadline, receipt_path: receipt_path)
                     }
                 }
               }
@@ -1271,8 +1732,8 @@ fn remote_build_run_pinned(worktree: String, commit_text: String, operations: st
   }
 }
 
-fn remote_build_run_with(worktree: String, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, snapshot: gunbc.compute.remote_build.RemoteBuildRunSnapshot, source: gunbc.compute.remote_build.RemoteBuildSourceRef, operations: std.types.List<gunbc.compute.remote_build.RemoteBuildOperation>, requirements: product.fabric.work.ExecutionRequirements, pin: gunbc.compute.remote_build.RemoteBuildHostPin?, caller_deadline: std.types.EpochSecs? = none) -> RemoteBuildRun {
-  let results = remote_build_request_results(worktree: worktree, context: context, snapshot: snapshot, source: source, operations: operations, requirements: requirements, pin: pin, caller_deadline: caller_deadline)
+fn remote_build_run_with(worktree: String, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, snapshot: gunbc.compute.remote_build.RemoteBuildRunSnapshot, source: gunbc.compute.remote_build.RemoteBuildSourceRef, operations: std.types.List<gunbc.compute.remote_build.RemoteBuildOperation>, requirements: product.fabric.work.ExecutionRequirements, pin: gunbc.compute.remote_build.RemoteBuildHostPin?, caller_deadline: std.types.EpochSecs? = none, receipt_path: String? = none) -> RemoteBuildRun {
+  let results = remote_build_request_results(worktree: worktree, context: context, snapshot: snapshot, source: source, operations: operations, requirements: requirements, pin: pin, caller_deadline: caller_deadline, receipt_path: receipt_path)
   remote_build_ran(snapshot: snapshot, source: source, results: results)
 }
 
@@ -1280,13 +1741,13 @@ fn remote_build_request_result_of_driven(operation: gunbc.compute.remote_build.R
   RemoteBuildRequestResult { operation: operation, step: driven.step, passed: driven.passed, deliveries: driven.deliveries, reattach: driven.reattach, standing: driven.standing, capacity: driven.capacity, environment: environment }
 }
 
-fn remote_build_request_results(worktree: String, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, snapshot: gunbc.compute.remote_build.RemoteBuildRunSnapshot, source: gunbc.compute.remote_build.RemoteBuildSourceRef, operations: std.types.List<gunbc.compute.remote_build.RemoteBuildOperation>, requirements: product.fabric.work.ExecutionRequirements, pin: gunbc.compute.remote_build.RemoteBuildHostPin?, caller_deadline: std.types.EpochSecs? = none) -> std.types.List<RemoteBuildRequestResult> {
+fn remote_build_request_results(worktree: String, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, snapshot: gunbc.compute.remote_build.RemoteBuildRunSnapshot, source: gunbc.compute.remote_build.RemoteBuildSourceRef, operations: std.types.List<gunbc.compute.remote_build.RemoteBuildOperation>, requirements: product.fabric.work.ExecutionRequirements, pin: gunbc.compute.remote_build.RemoteBuildHostPin?, caller_deadline: std.types.EpochSecs? = none, receipt_path: String? = none) -> std.types.List<RemoteBuildRequestResult> {
   operations |> map(op => {
     let request = gunbc.compute.remote_build.RemoteBuildRequest { snapshot: snapshot, source: source, operation: op, requirements: requirements }
     remote_build_request_result_settled(
       operation: op,
-      first: remote_build_drive(context: context, worktree: worktree, request: request, pin: pin, caller_deadline: caller_deadline),
-      again: _ => remote_build_drive(context: context, worktree: worktree, request: request, pin: pin, caller_deadline: caller_deadline),
+      first: remote_build_drive(context: context, worktree: worktree, request: request, pin: pin, caller_deadline: caller_deadline, receipt_path: receipt_path),
+      again: _ => remote_build_drive(context: context, worktree: worktree, request: request, pin: pin, caller_deadline: caller_deadline, receipt_path: receipt_path),
     )
   })
 }
@@ -1587,33 +2048,121 @@ fn remote_build_reattach_json(r: RemoteBuildReattachReceipt) -> extdeps.language
   }
 }
 
+fn remote_build_publish_sends_clause(record: RemoteBuildPendingRecord) -> String {
+  if count(record.sends) > 0 && count(record.unreadable) > 0 {
+    join([
+      "the pending send record beside it names ", to_string(value: count(record.sends)),
+      " send the client made, and holds those sends, never an outcome; and ",
+      to_string(value: count(record.unreadable)), " of its records could not be read (", join(record.unreadable, "; "), ")",
+    ], "")
+  } else if count(record.sends) > 0 {
+    join(["the pending send record beside it names ", to_string(value: count(record.sends)), " send the client made, and holds those sends, never an outcome"], "")
+  } else if count(record.unreadable) > 0 {
+    join(["the pending send records beside it could not be read (", join(record.unreadable, "; "), "), so whether this client sent is not known"], "")
+  } else {
+    "no pending send record was written, so this client made no send"
+  }
+}
+
+fn remote_build_publish_refusal_cause(receipt_path: String, cause: String, record: RemoteBuildPendingRecord, document: String) -> String {
+  join([
+    "the receipt at ", receipt_path, " was not published: ", cause, "; ",
+    remote_build_publish_sends_clause(record: record),
+    "; to ask again, start a new request; it gets its own id; the document was: ", document,
+  ], "")
+}
+
+fn remote_build_run_pending_members(record: RemoteBuildPendingRecord) -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
+  concat(
+    if count(record.sends) == 0 {
+      [] as std.types.List<extdeps.languages.json.emit.JsonKeyValue>
+    } else {
+      [extdeps.languages.json.emit.json_kv(key: remote_build_client_pending_sends_member_key, value: extdeps.languages.json.emit.json_array(elements: map(record.sends, s => remote_build_pending_send_json(s: s))))]
+    },
+    if count(record.unreadable) == 0 {
+      [] as std.types.List<extdeps.languages.json.emit.JsonKeyValue>
+    } else {
+      [extdeps.languages.json.emit.json_kv(key: "pending_records_unreadable", value: extdeps.languages.json.emit.json_array(elements: map(record.unreadable, g => extdeps.languages.json.emit.json_string(s: g))))]
+    },
+  )
+}
+
 fn remote_build_run_json(r: RemoteBuildRun) -> extdeps.languages.json.emit.JsonValue {
+  remote_build_run_json_with_pending(r: r, record: RemoteBuildPendingRecord { sends: [], unreadable: [] })
+}
+
+fn remote_build_run_source_refs(run: RemoteBuildRun) -> std.types.List<String> {
+  match run {
+    RemoteBuildNotSent { step: _, detail: _ } => []
+    RemoteBuildRan { commit: _, snapshot: _, source_ref, results: _ } => [source_ref]
+  }
+}
+
+fn remote_build_pending_record_merge(acc: RemoteBuildPendingRecord, added: RemoteBuildPendingRecord) -> RemoteBuildPendingRecord {
+  RemoteBuildPendingRecord {
+    sends: concat(acc.sends, filter(added.sends, s => !any(acc.sends, a => a.request_id == s.request_id))),
+    unreadable: concat(acc.unreadable, added.unreadable),
+  }
+}
+
+fn remote_build_run_pending_record(receipt_path: String, source_refs: std.types.List<String>) -> RemoteBuildPendingRecord {
+  fold(
+    source_refs,
+    init: RemoteBuildPendingRecord { sends: [], unreadable: [] },
+    f: fn(acc, ref) {
+      remote_build_pending_record_merge(
+        acc: acc,
+        added: remote_build_pending_records(
+          receipt_path: receipt_path,
+          prefix: remote_build_client_pending_prefix(receipt_path: receipt_path, ref_name: ref),
+        ),
+      )
+    },
+  )
+}
+
+fn remote_build_run_publish_id(record: RemoteBuildPendingRecord) -> String {
+  match first(reverse(record.sends)) {
+    std.optional.Present { value: s } => s.request_id
+    std.optional.Absent => "unstarted"
+  }
+}
+
+fn remote_build_receipt_publish_of(receipt_path: String, record: RemoteBuildPendingRecord, document: String) -> RemoteBuildReceiptPublish {
+  remote_build_receipt_publish(receipt_path: receipt_path, document: document, request_id: remote_build_run_publish_id(record: record))
+}
+
+fn remote_build_run_json_with_pending(r: RemoteBuildRun, record: RemoteBuildPendingRecord) -> extdeps.languages.json.emit.JsonValue {
   match r {
     RemoteBuildNotSent { step, detail } =>
-      extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "served", value: extdeps.languages.json.emit.json_bool(b: false)), extdeps.languages.json.emit.json_kv(key: "refused_at", value: extdeps.languages.json.emit.json_string(s: step)), extdeps.languages.json.emit.json_kv(key: "detail", value: extdeps.languages.json.emit.json_string(s: detail))])
+      extdeps.languages.json.emit.json_object(members: concat([extdeps.languages.json.emit.json_kv(key: "served", value: extdeps.languages.json.emit.json_bool(b: false)), extdeps.languages.json.emit.json_kv(key: "refused_at", value: extdeps.languages.json.emit.json_string(s: step)), extdeps.languages.json.emit.json_kv(key: "detail", value: extdeps.languages.json.emit.json_string(s: detail))], remote_build_run_pending_members(record: record)))
     RemoteBuildRan { commit, snapshot, source_ref, results } =>
-      extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_object(members: concat([
         extdeps.languages.json.emit.json_kv(key: "served", value: extdeps.languages.json.emit.json_bool(b: remote_build_run_served(r: r))),
         extdeps.languages.json.emit.json_kv(key: "snapshot_commit", value: extdeps.languages.json.emit.json_string(s: commit)),
         extdeps.languages.json.emit.json_kv(key: "parentless_snapshot", value: extdeps.languages.json.emit.json_string(s: snapshot)),
         extdeps.languages.json.emit.json_kv(key: "source_delivery", value: extdeps.languages.json.emit.json_string(s: gunbc.compute.remote_build_wire.remote_build_delivery_bundle_word as String)),
         extdeps.languages.json.emit.json_kv(key: "source_ref", value: extdeps.languages.json.emit.json_string(s: source_ref)),
         extdeps.languages.json.emit.json_kv(key: "requests", value: extdeps.languages.json.emit.json_array(elements: map(results, remote_build_request_result_json))),
-      ])
+      ], remote_build_run_pending_members(record: record)))
   }
 }
 
 fn remote_build_exit(verb: String, receipt_path: String, run: RemoteBuildRun) -> std.process.ProcessExit {
-  let document = extdeps.languages.json.emit.serialize_json(v: remote_build_run_json(r: run))
-  let receipt = extdeps.filesystem.filesystem_io.Filesystem.Write(path: receipt_path, content: document)
-  if !receipt.success {
-    std.process.ExitFailure { code: 2, reason: join([verb, ": receipt could not be written to ", receipt_path, ": ", receipt.error, "; report was ", document], "") }
-  } else {
-    match run {
-      RemoteBuildNotSent { step: _, detail: _ } => std.process.ExitFailure { code: 2, reason: join([verb, ": ", document], "") }
-      RemoteBuildRan { commit: _, snapshot: _, source_ref: _, results: _ } =>
-        if remote_build_run_clean(run: run) { std.process.ExitSuccess } else { std.process.ExitFailure { code: 1, reason: join([verb, ": ", document], "") } }
-    }
+  let record = remote_build_run_pending_record(receipt_path: receipt_path, source_refs: remote_build_run_source_refs(run: run))
+  let document = extdeps.languages.json.emit.serialize_json(v: remote_build_run_json_with_pending(r: run, record: record))
+  match remote_build_receipt_publish_of(receipt_path: receipt_path, record: record, document: document) {
+    ReceiptPublished { path: _ } =>
+      match run {
+        RemoteBuildNotSent { step: _, detail: _ } => std.process.ExitFailure { code: 2, reason: join([verb, ": ", document], "") }
+        RemoteBuildRan { commit: _, snapshot: _, source_ref: _, results: _ } =>
+          if remote_build_run_clean(run: run) { std.process.ExitSuccess } else { std.process.ExitFailure { code: 1, reason: join([verb, ": ", document], "") } }
+      }
+    ReceiptPublishRefused { cause } =>
+      std.process.ExitFailure {
+        code: 2,
+        reason: join([verb, ": ", remote_build_publish_refusal_cause(receipt_path: receipt_path, cause: cause, record: record, document: document)], ""),
+      }
   }
 }
 
@@ -1646,7 +2195,7 @@ fn remote_compile_cli_bounded(worktree: String, entry: String, receipt_path: Str
         match gunbc.compute.test_run.snapshot_worktree(git: remote_build_client_git_program, worktree: worktree) {
           gunbc.compute.test_run.SnapshotRefused { step, detail } => std.process.ExitFailure { code: 2, reason: join(["gunbc compile: snapshot refused at ", step, ": ", detail], "") }
           gunbc.compute.test_run.SnapshotResolved { commit } =>
-            remote_build_exit(verb: "gunbc compile", receipt_path: receipt_path, run: remote_build_run(worktree: worktree, commit_text: commit, operations: [gunbc.compute.remote_build.RemoteCompileEntry { entry: entry as std.types.FilePath }], requirements: gunbc.compute.remote_build.remote_build_execution_requirements_isolated(architecture: none, isolation: profile), identity_file: identity_file, host: host, wait_bound: bound))
+            remote_build_exit(verb: "gunbc compile", receipt_path: receipt_path, run: remote_build_run(worktree: worktree, commit_text: commit, operations: [gunbc.compute.remote_build.RemoteCompileEntry { entry: entry as std.types.FilePath }], requirements: gunbc.compute.remote_build.remote_build_execution_requirements_isolated(architecture: none, isolation: profile), identity_file: identity_file, host: host, wait_bound: bound, receipt_path: remote_build_client_receipt_path_argument(text: receipt_path)))
         }
     }
   }
@@ -1681,7 +2230,7 @@ fn remote_declared_cli_bounded(worktree: String, row: gunbc.compute.declared_ope
       match gunbc.compute.test_run.snapshot_worktree(git: remote_build_client_git_program, worktree: worktree) {
         gunbc.compute.test_run.SnapshotRefused { step, detail } => remote_declared_exit(receipt_path: receipt_path, run: RemoteBuildNotSent { step: step, detail: detail })
         gunbc.compute.test_run.SnapshotResolved { commit } =>
-          remote_declared_exit(receipt_path: receipt_path, run: remote_build_run(worktree: worktree, commit_text: commit, operations: [gunbc.compute.remote_build.RemoteRunDeclared { row: row }], requirements: gunbc.compute.remote_build.remote_build_execution_requirements_isolated(architecture: none, isolation: profile), identity_file: identity_file, host: host, wait_bound: bound))
+          remote_declared_exit(receipt_path: receipt_path, run: remote_build_run(worktree: worktree, commit_text: commit, operations: [gunbc.compute.remote_build.RemoteRunDeclared { row: row }], requirements: gunbc.compute.remote_build.remote_build_execution_requirements_isolated(architecture: none, isolation: profile), identity_file: identity_file, host: host, wait_bound: bound, receipt_path: remote_build_client_receipt_path_argument(text: receipt_path)))
       }
   }
 }
@@ -1708,15 +2257,20 @@ fn remote_declared_exit_status(run: RemoteBuildRun) -> Int {
 }
 
 fn remote_declared_exit(receipt_path: String, run: RemoteBuildRun) -> std.process.ProcessExit {
-  let document = extdeps.languages.json.emit.serialize_json(v: remote_build_run_json(r: run))
-  let receipt = extdeps.filesystem.filesystem_io.Filesystem.Write(path: receipt_path, content: document)
-  let status = remote_declared_exit_status(run: run)
-  if !receipt.success {
-    std.process.ExitFailure { code: 2, reason: join(["gunbc test: receipt could not be written to ", receipt_path, ": ", receipt.error, "; report was ", document], "") }
-  } else if status == 0 {
-    std.process.ExitSuccess
-  } else {
-    std.process.ExitFailure { code: status, reason: join(["gunbc test: ", document], "") }
+  let record = remote_build_run_pending_record(receipt_path: receipt_path, source_refs: remote_build_run_source_refs(run: run))
+  let document = extdeps.languages.json.emit.serialize_json(v: remote_build_run_json_with_pending(r: run, record: record))
+  match remote_build_receipt_publish_of(receipt_path: receipt_path, record: record, document: document) {
+    ReceiptPublished { path: _ } =>
+      if remote_declared_exit_status(run: run) == 0 {
+        std.process.ExitSuccess
+      } else {
+        std.process.ExitFailure { code: remote_declared_exit_status(run: run), reason: join(["gunbc test: ", document], "") }
+      }
+    ReceiptPublishRefused { cause } =>
+      std.process.ExitFailure {
+        code: 2,
+        reason: join(["gunbc test: ", remote_build_publish_refusal_cause(receipt_path: receipt_path, cause: cause, record: record, document: document)], ""),
+      }
   }
 }
 
@@ -1736,13 +2290,50 @@ fn remote_build_operator_cli_entry(operation: String, target: String, receipt_pa
   let outcome = remote_build_operator_cli_dispatch(operation: operation, target: target, receipt_path: receipt_path, identity_file: identity_file, host: host, isolation: isolation, wait_bound: wait_bound)
   match outcome {
     std.process.ExitSuccess => outcome
-    std.process.ExitFailure { code: code, reason: why } =>
-      if extdeps.filesystem.filesystem_io.Filesystem.Read(path: receipt_path).success {
-        outcome
+    std.process.ExitFailure { code: code, reason: why } => remote_build_operator_cli_record_failure(receipt_path: receipt_path, code: code, reason: why)
+  }
+}
+
+fn remote_build_operator_cli_record_failure(receipt_path: String, code: Int, reason: String) -> std.process.ProcessExit {
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: receipt_path)
+  let held = remote_build_pending_records(receipt_path: receipt_path, prefix: join([std.filesystem.path_basename(path: receipt_path), "."], ""))
+  match extdeps.filesystem.filesystem_io.filesystem_exact_read(
+    path: receipt_path,
+    content: read.content,
+    success: read.success,
+    error: read.error,
+    error_kind: read.error_kind,
+  ) {
+    extdeps.filesystem.filesystem_io.FilesystemExactPathRead { path: _, content: _ } =>
+      std.process.ExitFailure { code: code, reason: reason }
+    extdeps.filesystem.filesystem_io.FilesystemExactPathAbsent { path: _ } =>
+      if count(held.sends) == 0 && count(held.unreadable) == 0 {
+        remote_build_operator_cli_write_not_sent(receipt_path: receipt_path, code: code, reason: reason)
       } else {
-        let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: receipt_path, content: remote_build_operator_cli_not_sent_document(reason: why))
-        if w.success { outcome } else { std.process.ExitFailure { code: code, reason: join([why, "; and the receipt could not be written to ", receipt_path, ": ", w.error], "") } }
+        std.process.ExitFailure {
+          code: code,
+          reason: join([reason, "; no receipt was published at ", receipt_path, "; ", remote_build_publish_sends_clause(record: held), "; whether the claim ran on the host is not known from here, and no receipt is written over that: to ask again, start a new request; it gets its own id"], ""),
+        }
       }
+    extdeps.filesystem.filesystem_io.FilesystemExactPathUnreadable { path: _, kind: _, error: cause } =>
+      std.process.ExitFailure {
+        code: code,
+        reason: join([reason, "; a receipt exists at ", receipt_path, " but could not be read (", cause, "), so it is not overwritten: whether work ran is not known from here"], ""),
+      }
+    extdeps.filesystem.filesystem_io.FilesystemExactPathKindUnrecognized { path: _, observed: observed, error: cause } =>
+      std.process.ExitFailure {
+        code: code,
+        reason: join([reason, "; the receipt at ", receipt_path, " reported an unrecognized read failure (", observed, ": ", cause, "), so it is not overwritten: whether work ran is not known from here"], ""),
+      }
+  }
+}
+
+fn remote_build_operator_cli_write_not_sent(receipt_path: String, code: Int, reason: String) -> std.process.ProcessExit {
+  let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: receipt_path, content: remote_build_operator_cli_not_sent_document(reason: reason))
+  if w.success {
+    std.process.ExitFailure { code: code, reason: reason }
+  } else {
+    std.process.ExitFailure { code: code, reason: join([reason, "; and the receipt could not be written to ", receipt_path, ": ", w.error], "") }
   }
 }
 
@@ -2266,7 +2857,11 @@ fn remote_test_module_reading_json(m: RemoteTestModuleReading) -> extdeps.langua
 }
 
 fn remote_test_receipt_json(run: RemoteTestRounds) -> extdeps.languages.json.emit.JsonValue {
-  extdeps.languages.json.emit.json_object(members: concat(concat([
+  remote_test_receipt_json_with_pending(run: run, record: RemoteBuildPendingRecord { sends: [], unreadable: [] })
+}
+
+fn remote_test_receipt_json_with_pending(run: RemoteTestRounds, record: RemoteBuildPendingRecord) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: concat(concat(concat([
     extdeps.languages.json.emit.json_kv(key: "rounds", value: extdeps.languages.json.emit.json_array(elements: map(run.rounds, r => extdeps.languages.json.emit.json_object(members: [
       extdeps.languages.json.emit.json_kv(key: "requests", value: extdeps.languages.json.emit.json_array(elements: map(r.packs, p => extdeps.languages.json.emit.json_array(elements: map(p, m => extdeps.languages.json.emit.json_string(s: m.entry as String)))))),
       extdeps.languages.json.emit.json_kv(key: "run", value: remote_build_run_json(r: r.run)),
@@ -2275,7 +2870,25 @@ fn remote_test_receipt_json(run: RemoteTestRounds) -> extdeps.languages.json.emi
     extdeps.languages.json.emit.json_kv(key: "modules", value: extdeps.languages.json.emit.json_array(elements: map(run.modules, m => remote_test_module_reading_json(m: m)))),
   ], remote_test_outcome_members(run: run)), [
     extdeps.languages.json.emit.json_kv(key: "exit", value: extdeps.languages.json.emit.json_string(s: to_string(value: remote_test_exit_status(run: run)))),
-  ]))
+  ]), remote_build_run_pending_members(record: record)))
+}
+
+fn remote_test_exit_published(receipt_path: String, run: RemoteTestRounds, document: String) -> std.process.ProcessExit {
+  let status = remote_test_exit_status(run: run)
+  if status == 0 { std.process.ExitSuccess } else { std.process.ExitFailure { code: status, reason: remote_test_exit_reason(run: run, receipt_path: receipt_path, document: document) } }
+}
+
+fn remote_test_rounds_pending_record(receipt_path: String, run: RemoteTestRounds) -> RemoteBuildPendingRecord {
+  fold(
+    map(run.rounds, r => r.run),
+    init: RemoteBuildPendingRecord { sends: [], unreadable: [] },
+    f: fn(acc, one) {
+      remote_build_pending_record_merge(
+        acc: acc,
+        added: remote_build_run_pending_record(receipt_path: receipt_path, source_refs: remote_build_run_source_refs(run: one)),
+      )
+    },
+  )
 }
 
 fn remote_test_outcome_members(run: RemoteTestRounds) -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
@@ -2349,13 +2962,15 @@ fn remote_test_exit_reason(run: RemoteTestRounds, receipt_path: String, document
 }
 
 fn remote_test_exit(receipt_path: String, run: RemoteTestRounds) -> std.process.ProcessExit {
-  let document = extdeps.languages.json.emit.serialize_json(v: remote_test_receipt_json(run: run))
-  let receipt = extdeps.filesystem.filesystem_io.Filesystem.Write(path: receipt_path, content: document)
-  if !receipt.success {
-    std.process.ExitFailure { code: 2, reason: join(["gunbc test: receipt could not be written to ", receipt_path, ": ", receipt.error, "; report was ", document], "") }
-  } else {
-    let status = remote_test_exit_status(run: run)
-    if status == 0 { std.process.ExitSuccess } else { std.process.ExitFailure { code: status, reason: remote_test_exit_reason(run: run, receipt_path: receipt_path, document: document) } }
+  let record = remote_test_rounds_pending_record(receipt_path: receipt_path, run: run)
+  let document = extdeps.languages.json.emit.serialize_json(v: remote_test_receipt_json_with_pending(run: run, record: record))
+  match remote_build_receipt_publish_of(receipt_path: receipt_path, record: record, document: document) {
+    ReceiptPublished { path: _ } => remote_test_exit_published(receipt_path: receipt_path, run: run, document: document)
+    ReceiptPublishRefused { cause } =>
+      std.process.ExitFailure {
+        code: 2,
+        reason: join(["gunbc test: ", remote_build_publish_refusal_cause(receipt_path: receipt_path, cause: cause, record: record, document: document)], ""),
+      }
   }
 }
 
@@ -2405,7 +3020,7 @@ fn remote_test_cli_bounded(worktree: String, pattern: String, receipt_path: Stri
                         RemoteTestNotSent { step, detail } => remote_test_not_sent(receipt_path: receipt_path, step: step, detail: detail)
                         RemoteTestSend { modules, packs: _ } => remote_test_exit(
                           receipt_path: receipt_path,
-                          run: remote_test_rounds(modules: modules, send: operations => remote_build_run(worktree: worktree, commit_text: commit, operations: operations, requirements: gunbc.compute.remote_build.remote_build_execution_requirements_isolated(architecture: none, isolation: profile), identity_file: identity_file, host: host, wait_bound: bound)),
+                          run: remote_test_rounds(modules: modules, send: operations => remote_build_run(worktree: worktree, commit_text: commit, operations: operations, requirements: gunbc.compute.remote_build.remote_build_execution_requirements_isolated(architecture: none, isolation: profile), identity_file: identity_file, host: host, wait_bound: bound, receipt_path: remote_build_client_receipt_path_argument(text: receipt_path))),
                         )
                       }
                   }

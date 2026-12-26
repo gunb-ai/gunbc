@@ -1,0 +1,164 @@
+module test.claim.compute.remote_build_client_cut_client_wet_witness
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
+
+data client_binary: String = "target/release/gunbc"
+
+data cut_claim_label: String = "//test/claim/compute/remote_build_client_pending_receipt_witness:a_send_with_no_attempt_key_writes_no_such_member"
+
+data cut_claim_module: String = "dag/test/claim/compute/remote_build_client_pending_receipt_witness.dag"
+
+data cut_claim_function: String = "a_send_with_no_attempt_key_writes_no_such_member"
+
+data receipt_dir: String = ".gunbc-remote-receipts"
+
+data cut_dir_template: String = "/tmp/gunbc-cut-client.XXXXXX"
+
+data pending_suffix: String = ".pending"
+
+data staged_suffix: String = ".staged"
+
+data record_wait_rounds: Int = 1800
+
+data wait_second: String = "1"
+
+data reap_grace: std.measure.Second = std.measure.second(count: 60)
+
+data term_signal_number: Int = 15
+
+fn w_expected_label() -> String {
+  gunbc.compute.remote_build_client.remote_build_client_send_label(op: gunbc.compute.remote_build.RemoteRunClaims {
+    modules: [gunbc.compute.remote_build.RemoteClaimModule { entry: cut_claim_module as std.types.FilePath, functions: [cut_claim_function as std.types.NonEmptyStr] }],
+  })
+}
+
+fn w_cut_dir() -> String {
+  extdeps.shell.shell.Mktemp.DirWithTemplate(template: cut_dir_template as std.types.FilePath).path as String
+}
+
+fn w_client_stdout(dir: String) -> String {
+  join([dir, "/client.stdout"], "")
+}
+
+fn w_client_stderr(dir: String) -> String {
+  join([dir, "/client.stderr"], "")
+}
+
+fn w_pending_names() -> std.types.List<String> {
+  let listed = extdeps.filesystem.filesystem_io.Filesystem.List(path: receipt_dir)
+  if !listed.success {
+    []
+  } else {
+    filter(listed.entries.split(delimiter: "\n"), n => ends_with(s: n, suffix: pending_suffix))
+  }
+}
+
+fn w_record_of(name: String) -> gunbc.compute.remote_build_client.RemoteBuildPendingRecord {
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: join([receipt_dir, "/", name], ""))
+  if !read.success {
+    gunbc.compute.remote_build_client.RemoteBuildPendingRecord { sends: [], unreadable: [join([name, ": it could not be read: ", read.error], "")] }
+  } else {
+    gunbc.compute.remote_build_client.remote_build_pending_record_decode(text: read.content)
+  }
+}
+
+fn w_sends_of(names: std.types.List<String>) -> std.types.List<gunbc.compute.remote_build_client.RemoteBuildPendingSend> {
+  flat_map(names, n => w_record_of(name: n).sends)
+}
+
+fn w_mine(names: std.types.List<String>) -> std.types.List<String> {
+  let label = w_expected_label()
+  filter(names, n => any(w_record_of(name: n).sends, s => s.label == label))
+}
+
+fn w_reap_now(pid: Int) -> extdeps.posix.process.ProcessReapOutcome {
+  extdeps.posix.process.posix.Process.Reap(pid: pid).reaped
+}
+
+fn w_still_running(pid: Int) -> Bool {
+  match w_reap_now(pid: pid) {
+    extdeps.posix.process.StillRunning => true
+    extdeps.posix.process.Exited { code: _ } => false
+    extdeps.posix.process.Signaled { signal: _ } => false
+    extdeps.posix.process.ReapRefused { cause: _ } => false
+  }
+}
+
+fn w_await_my_record(pid: Int, seen: std.types.List<String>, attempts_left: Int) -> std.types.List<String> {
+  let mine = w_mine(filter(w_pending_names(), n => !any(seen, s => s == n)))
+  if count(mine) > 0 {
+    mine
+  } else if attempts_left <= 0 {
+    []
+  } else if !w_still_running(pid: pid) {
+    []
+  } else if !extdeps.tools.sleep.sleep.Delay.Seconds(seconds: wait_second as std.types.NonEmptyStr).success {
+    []
+  } else {
+    w_await_my_record(pid: pid, seen: seen, attempts_left: attempts_left - 1)
+  }
+}
+
+fn w_send_is_a_whole_send(s: gunbc.compute.remote_build_client.RemoteBuildPendingSend) -> Bool {
+  s.request_id != ""
+    && !std.algebra.string_contains(s: s.request_id, pattern: "/")
+    && s.host != ""
+    && s.label != ""
+    && s.snapshot_commit != ""
+    && s.worktree_commit != ""
+    && match s.attempt_key { std.optional.Present { value: k } => k != ""  std.optional.Absent => true }
+    && match s.sent_at { std.optional.Present { value: at } => at != ""  std.optional.Absent => true }
+}
+
+fn w_finished_receipts_name_no_send(ids: std.types.List<String>) -> Bool {
+  let listed = extdeps.filesystem.filesystem_io.Filesystem.List(path: receipt_dir)
+  if !listed.success {
+    false
+  } else {
+    let documents = filter(listed.entries.split(delimiter: "\n"), n => !ends_with(s: n, suffix: pending_suffix) && !ends_with(s: n, suffix: staged_suffix))
+    let bodies = map(documents, n => extdeps.filesystem.filesystem_io.Filesystem.Read(path: join([receipt_dir, "/", n], "")).content)
+    all(ids, id => all(bodies, body => !std.algebra.string_contains(s: body, pattern: id)))
+  }
+}
+
+test fn a_client_cut_after_its_pending_record_leaves_that_record_behind() -> Bool {
+  let dir = w_cut_dir()
+  let before = w_pending_names()
+  let started = extdeps.posix.process.posix.Process.StartDetached(
+    program: client_binary as std.types.NonEmptyStr,
+    arguments: ["test", cut_claim_label],
+    stdout_file: w_client_stdout(dir: dir) as std.types.NonEmptyStr,
+    stderr_file: w_client_stderr(dir: dir) as std.types.NonEmptyStr,
+  ).spawn
+  match started {
+    extdeps.posix.process.SpawnRefused { program: _, cause: _ } => false
+    extdeps.posix.process.Spawned { pid: pid } => {
+      let open = w_still_running(pid: pid)
+      let fresh = w_await_my_record(pid: pid, seen: before, attempts_left: record_wait_rounds)
+      let cut = match extdeps.posix.process.signal_target_pid(pid: pid) {
+        std.optional.Absent => false
+        std.optional.Present { value: target } => extdeps.posix.signal.posix.Signal.TerminateProcess(target: target).success
+      }
+      let reaped = match gunbc.process_lifecycle.process_await_reap(pid: pid, remaining: reap_grace) {
+        extdeps.posix.process.Signaled { signal: signal } => signal == term_signal_number
+        extdeps.posix.process.Exited { code: _ } => false
+        extdeps.posix.process.StillRunning => false
+        extdeps.posix.process.ReapRefused { cause: _ } => false
+      }
+      let held = w_sends_of(names: fresh)
+      let ids = map(held, s => s.request_id)
+      dir != ""
+        && open
+        && count(fresh) > 0
+        && cut
+        && reaped
+        && count(held) > 0
+        && all(fresh, n => count(w_record_of(name: n).sends) == 1)
+        && count(held) == count(fresh)
+        && all(held, s => s.label == w_expected_label())
+        && all(held, s => w_send_is_a_whole_send(s: s))
+        && all(fresh, n => any(held, s => std.algebra.string_contains(s: n, pattern: s.request_id)))
+        && w_finished_receipts_name_no_send(ids: ids)
+    }
+  }
+}

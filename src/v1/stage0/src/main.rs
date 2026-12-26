@@ -816,7 +816,7 @@ fn run_remotely(verb: RemoteVerb, operands: &[String], host: &str) -> Verdict {
 }
 
 /// The refusal a remote request answers when the remote client cannot be asked: the cause's
-/// wire word and detail, where its receipt is, and that nothing ran here.
+/// wire word and detail, where its receipt is, and only what this side may claim about the send.
 fn remote_client_unavailable_message(
     verb: RemoteVerb,
     operand: &str,
@@ -827,8 +827,15 @@ fn remote_client_unavailable_message(
         Ok(path) => format!("receipt {}", path.display()),
         Err(why) => format!("no receipt was written: {why}"),
     };
+    let dispatch = if cause.after_dispatch() {
+        format!(
+            "{operand} was dispatched to the remote client and its answer was lost, so whether the claim ran is not known; nothing is re-sent here: to ask again, start a new request; it gets its own id, citing the pending send record"
+        )
+    } else {
+        format!("{operand} was not sent and nothing ran on this host")
+    };
     format!(
-        "gunbc {}: REFUSED: remote-client-unavailable ({}): {}; {operand} was not sent and nothing ran on this host; {receipt}. {}",
+        "gunbc {}: REFUSED: remote-client-unavailable ({}): {}; {dispatch}; {receipt}. {}",
         verb.operation,
         cause.word(),
         cause.detail(),
@@ -1072,6 +1079,30 @@ mod test_route_tests {
             unwritten.contains("no receipt was written: read-only"),
             "{unwritten}"
         );
+        let dispatched = super::remote_client_unavailable_message(
+            super::RemoteVerb::TEST,
+            "//test/claim/a_witness:all",
+            &v1_compiler::cli_run::RemoteClientUnavailable::ClientRunRefused {
+                detail: "the client returned no answer".to_string(),
+            },
+            Ok(std::path::PathBuf::from(
+                ".gunbc-remote-receipts/receipt-1-0",
+            )),
+        );
+        assert!(
+            dispatched.contains("whether the claim ran is not known"),
+            "{dispatched}"
+        );
+        assert!(
+            dispatched.contains("nothing is re-sent here"),
+            "{dispatched}"
+        );
+        assert!(
+            dispatched.contains("start a new request; it gets its own id"),
+            "{dispatched}"
+        );
+        assert!(!dispatched.contains("was not sent"), "{dispatched}");
+        assert!(!dispatched.contains("nothing ran"), "{dispatched}");
     }
 
     /// The compile verb's refusal names its own verb and what runs it here, never the test verb's.
