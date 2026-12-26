@@ -13,14 +13,19 @@ fn probe(bin: String, verb: String, claim: Bool, name: String) -> ProbeResult {
   } else {
     ["run", "--dry-run", "--entry", "dag/test/claim/demand_probe.dag", "--source-root", "dag", "--source-root", "src/v2", "--function", path]
   }
+  observe_request(bin: bin, args: args, labels: if claim { [label] } else { [] }, path: path)
+}
+
+fn observe_request(bin: String, args: std.types.List<String>, labels: std.types.List<String>, path: String) -> ProbeResult {
   let result = extdeps.gunbc.gunbc.WitnessBin.Run(
     workdir: extdeps.git.inspect.git.Inspect.Toplevel().path,
     bin_path: "env" as std.types.FilePath,
     args: std.algebra.list_append(left: ["GUNBC_LOAD_SEQUENCE=1", bin], right: args),
     stderr_capture: std.shell_stream_capture.Complete
   )
-  let answered = if claim {
-    result.exit_code == 0 && std.algebra.string_contains(s: result.stdout, pattern: concat(label, " HELD outcome=Pass"))
+  let answered = if count(labels) > 0 {
+    result.exit_code == 0 && all(labels, label =>
+      std.algebra.string_contains(s: result.stdout, pattern: concat(label, " HELD outcome=Pass")))
   } else {
     result.exit_code == 2 && std.algebra.string_contains(s: result.stderr, pattern: concat("function `", path, "` returned `true`, not `ProcessExit`"))
   }
@@ -91,6 +96,57 @@ fn expected_load(dependent: Bool, claim: Bool) -> std.types.List<String> {
     std.algebra.list_append(left: steps, right: map(order, name => concat("[load-sequence] ", stage, " ", name))))
 }
 
+fn expected_pair() -> std.types.List<String> {
+  let independent = "test.claim.demand_probe.probe_independent"
+  let dependent = "test.claim.demand_probe.probe_dependent"
+  let shared = "test.claim.demand_shared.selected"
+  let second = "test.claim.demand_shared.unselected"
+  let neighbour = "test.claim.demand_neighbour.answer"
+  let inputs = concat(expected_selection(), [
+    concat("[load-sequence] root ", independent),
+    concat("[load-sequence] root ", dependent),
+    concat("[load-sequence] expand ", independent),
+    concat("[load-sequence] expand ", dependent),
+    concat("[load-sequence] lookup ", shared),
+    "[load-sequence] snapshot dag/test/claim/demand_shared/selected.dag",
+    "[load-sequence] lookup test.claim.demand_shared",
+    "[load-sequence] snapshot dag/test/claim/demand_shared.dag",
+    concat("[load-sequence] lookup ", second),
+    "[load-sequence] snapshot dag/test/claim/demand_shared/unselected.dag",
+    "[load-sequence] lookup test",
+    "[load-sequence] lookup test.claim",
+    "[load-sequence] snapshot dag/test/claim.dag",
+    concat("[load-sequence] parsed ", shared),
+    concat("[load-sequence] parsed ", second),
+    concat("[load-sequence] expand ", shared),
+    concat("[load-sequence] expand ", second),
+    concat("[load-sequence] lookup ", neighbour),
+    "[load-sequence] snapshot dag/test/claim/demand_neighbour/answer.dag",
+    "[load-sequence] lookup test.claim.demand_neighbour",
+    "[load-sequence] snapshot dag/test/claim/demand_neighbour.dag",
+    concat("[load-sequence] parsed ", neighbour),
+    concat("[load-sequence] expand ", neighbour),
+  ])
+  let order = [neighbour, independent, dependent, shared, second]
+  fold(["resolve", "resolved", "typed", "retain"], init: inputs, f: (steps, stage) =>
+    std.algebra.list_append(left: steps, right: map(order, name => concat("[load-sequence] ", stage, " ", name))))
+}
+
+test fn a_label_list_and_the_same_all_target_ask_for_each_source_once() -> Bool {
+  let dir = test.claim.serving.demand_serve_program_image_wet_witness.w_bin_dir(label: "union")
+  let bin = test.claim.serving.demand_serve_program_image_wet_witness.w_bin(dir: dir, store: false)
+  let held = if bin == "" { false } else {
+    let a = "//test/claim/demand_probe:probe_independent"
+    let b = "//test/claim/demand_probe:probe_dependent"
+    let flags = ["--local", "--wet", "--source-root", "dag", "--source-root", "src/v2"]
+    let listed = observe_request(bin: bin, args: concat(["run"], flags, [b, a, b]), labels: [a, b], path: "")
+    let whole = observe_request(bin: bin, args: concat(["test"], flags, ["//test/claim/demand_probe:all"]), labels: [a, b], path: "")
+    listed.answered && whole.answered && listed.steps == expected_pair() && whole.steps == expected_pair()
+  }
+  let removed = test.claim.serving.demand_serve_program_image_wet_witness.w_cleanup(dirs: [dir])
+  held && removed
+}
+
 fn expected_reuse(dependent: Bool) -> std.types.List<String> {
   if dependent {
     [
@@ -156,4 +212,46 @@ test fn run_reaches_the_neighbour_when_its_caller_is_selected() -> std.process.P
 
 test fn test_reaches_the_neighbour_when_its_caller_is_selected() -> std.process.ProcessExit {
   check_selected(claim: true, dependent: true)
+}
+
+fn edited_target(bin: String, dir: String, verb: String, policy: String) -> test.claim.serving.demand_serve_program_image_wet_witness.WChild {
+  let text = concat(
+    "module test.claim.probe_edit\n\n",
+    "test fn probe_edit_answer() -> Bool { true }\n",
+    policy, "\n"
+  )
+  let entry = concat(dir, "/test/claim/probe_edit.dag")
+  if !extdeps.filesystem.filesystem_io.Filesystem.Write(path: entry, content: text).success {
+    test.claim.serving.demand_serve_program_image_wet_witness.WChild { code: -1, stdout: "", stderr: "Cannot write the eligibility fixture" }
+  } else {
+    test.claim.serving.demand_serve_program_image_wet_witness.w_run(bin: bin, args: [
+      verb, "--local", "--wet", "--source-root", dir, "--source-root", "dag", "--source-root", "src/v2",
+      "//test/claim/probe_edit:probe_edit_answer"
+    ])
+  }
+}
+
+test fn a_stored_target_still_answers_to_its_current_source_policy() -> Bool {
+  let dir = test.claim.serving.demand_serve_program_image_wet_witness.w_stage(label: "eligibility")
+  let store = test.claim.serving.demand_serve_program_image_wet_witness.w_bin_dir(label: "eligibility")
+  let bin = test.claim.serving.demand_serve_program_image_wet_witness.w_bin(dir: store, store: true)
+  let ready = bin != "" && dir != "" && extdeps.shell.shell.Mkdir.Parents(path: concat(dir, "/test/claim") as std.types.FilePath).success
+  let held = if !ready { false } else {
+    let row = "data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree."
+    let valid = concat(row, "SubstrateInputsOnly")
+    let plain = edited_target(bin: bin, dir: dir, verb: "run", policy: "")
+    let first = edited_target(bin: bin, dir: dir, verb: "test", policy: valid)
+    let warm = edited_target(bin: bin, dir: dir, verb: "run", policy: valid)
+    let bad = edited_target(bin: bin, dir: dir, verb: "test", policy: concat(row, "UnknownTree"))
+    let misplaced = edited_target(bin: bin, dir: dir, verb: "run", policy: "data misplaced: VariantEncoding = StringVariant")
+    let restored = edited_target(bin: bin, dir: dir, verb: "test", policy: "")
+    let answer = "//test/claim/probe_edit:probe_edit_answer HELD outcome=Pass"
+    all([plain, first, warm, restored], child => child.code == 0 && child.stdout.contains(answer)) &&
+      test.claim.serving.demand_serve_program_image_wet_witness.w_reused(stderr: warm.stderr) &&
+      !test.claim.serving.demand_serve_program_image_wet_witness.w_paid_resolve(stderr: warm.stderr) &&
+      all([bad, misplaced], child => child.code == 2 && child.stderr.contains("FloorDiscoveryRefused") && !child.stdout.contains(answer)) &&
+      bad.stderr.contains("malformed `live_tree_disposition`") && misplaced.stderr.contains("wire-contract decls")
+  }
+  let removed = test.claim.serving.demand_serve_program_image_wet_witness.w_cleanup(dirs: [dir, store])
+  held && removed
 }

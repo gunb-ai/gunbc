@@ -1727,14 +1727,18 @@ impl DemandAcquisition {
             String,
             Rc<v1_compiler_compile::SourceFile>,
         > = std::collections::BTreeMap::new();
+        // Labels select distinct functions later. Source requests have
+        // only two identities per module: its file and its descendants.
+        let mut files = HashSet::new();
+        let mut subtrees = HashSet::new();
         for scope in scopes {
             let name = scope.module_segments.join(".");
-            if !name.is_empty() {
+            if !name.is_empty() && files.insert(&scope.module_segments) {
                 if let Some(source) = self.read(&name)? {
                     admit_claim_candidate(&mut candidates, name.clone(), source)?;
                 }
             }
-            if scope.beneath {
+            if scope.beneath && subtrees.insert(&scope.module_segments) {
                 for (module, source) in layout_modules_beneath(&self.source_roots, &name)? {
                     admit_claim_candidate(&mut candidates, module, source)?;
                 }
