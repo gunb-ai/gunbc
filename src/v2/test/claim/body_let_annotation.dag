@@ -843,21 +843,19 @@ fn bla_bind(annotated: Bool) -> v2.std.node.Node {
   }
 }
 
-fn bla_no_facts(key: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
-  std.optional.Absent
-}
-
 fn bla_emit_rust(body: v2.std.node.Node) -> v2.std.diagnostic.Outcome<String> {
-  match v2.compiler.emit.emit(
-    tree: (v2.compiler.inferred_tree.InferredTree {
-      root: v2.extdeps.languages.dag.dag_arrow_with_body_node(domain: v2.extdeps.languages.dag.dag_arrow_domain_conj_node(), return_type_binding: ^dag_binding_type_int, body: body),
-      facts: PartialFunction { lookup: bla_no_facts }
-    }),
-    target: v2.extdeps.languages.rust_fixtures.rust_binop_target_model_staging()
-  ) {
-    v2.std.diagnostic.Accepted { value: m, diagnostics: d } => v2.std.diagnostic.Accepted { value: m.carried, diagnostics: d }
-    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
-  }
+  v2.std.diagnostic.bind_outcome(
+    o: v2.test.lens_common.checked_program_fixture.checked_program_from_root(root: v2.extdeps.languages.dag.dag_arrow_with_body_node(domain: v2.extdeps.languages.dag.dag_arrow_domain_conj_node(), return_type_binding: ^dag_binding_type_int, body: body)),
+    f: fn(admitted_program) {
+      match v2.compiler.emit.emit(
+        program: admitted_program,
+        target: v2.extdeps.languages.rust_fixtures.rust_binop_target_model_staging()
+      ) {
+        v2.std.diagnostic.Accepted { value: m, diagnostics: d } => v2.std.diagnostic.Accepted { value: m.carried, diagnostics: d }
+        v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+      }
+    }
+  )
 }
 
 fn bla_refused_for_annotation(o: v2.std.diagnostic.Outcome<String>) -> Bool {

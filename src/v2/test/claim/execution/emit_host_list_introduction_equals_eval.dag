@@ -55,11 +55,8 @@ fn emit_fold_eval_composed_facts(key: v2.std.node.Node) -> std.optional.Optional
   std.optional.optional_present(value: emit_fold_eval_generic_facts(node: key))
 }
 
-fn emit_fold_eval_tree_for(root: v2.std.node.Node) -> v2.compiler.inferred_tree.InferredTree {
-  v2.compiler.inferred_tree.InferredTree {
-    root: root,
-    facts: PartialFunction { lookup: emit_fold_eval_composed_facts }
-  }
+fn emit_fold_eval_program_for(root: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.compiler.checked_program.CheckedProgram> {
+  v2.test.lens_common.checked_program_fixture.checked_program_from_root(root: root)
 }
 
 fn emit_fold_eval_octet_value(n: Int) -> v2.std.runtime.RuntimeValue {
@@ -341,7 +338,7 @@ fn emit_fold_eval_subject(root: v2.std.node.Node) -> v2.compiler.eval.TestClaimE
   v2.compiler.eval.eval_test_claim_subject(
     claim: emit_fold_eval_claim(rhs_result_node: emit_fold_eval_subgraph_node),
     context: emit_fold_eval_context(),
-    tree: emit_fold_eval_tree_for(root: root),
+    admitted: v2.test.claim.execution.emit_host_list_introduction_equals_eval.emit_fold_eval_program_for(root: root),
     evaluator_pin: ^emit_fold_eval_evaluator_pin
   )
 }

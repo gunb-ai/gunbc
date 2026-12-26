@@ -225,9 +225,19 @@ data known_frontier_causes: std.types.List<CauseOwnership> = [
     flip_trigger: "a consumer demanded a canonical grounding (coercion, translate's coerce fold, eval's constraints) of a node the grounding frontier left underived (v2.compiler.inferred_tree NodeGrounding). Until 2026-09-21 this refusal was spelled with the advisory's own symbol, infer_grounding_not_derived; same frontier, split out so a chain can tell the refusing link from the frontier rows in front of it. Retires under node_grounding_frontier_retirement"
   },
   CauseOwnership {
-    cause: ^translate_rejected_grounding_not_derived,
+    cause: ^grounded_program_facts_absent,
     lane: SharedSelfHostCriticalPath,
-    flip_trigger: "translate's grounding gate refuses a node it must emit whose inferred facts carry no DerivedGrounding -- the node grounding frontier (v2.compiler.inferred_tree NodeGrounding) observed at emission. Until 2026-09-21 this refusal was spelled with the advisory's own symbol, infer_grounding_not_derived, so its population was counted under that row; it is the same frontier at the emit stage, split out so a chain can tell the refusing link from the frontier rows in front of it. Retires under node_grounding_frontier_retirement"
+    flip_trigger: "the checked-program door refuses a program whose analysis tree carries no inferred facts for a node the body reaches (v2.compiler.checked_program grounded_program_gap, read by checked_program_from_root) -- the node grounding frontier (v2.compiler.inferred_tree NodeGrounding) observed at the door that gates every evaluation and emission, where translate's own gate used to observe it before the cut retired it. Retires under node_grounding_frontier_retirement"
+  },
+  v2.workflow.compile_door_cause_ownership.CauseOwnership {
+    cause: ^grounded_program_grounding_not_derived,
+    lane: v2.workflow.compile_door_cause_ownership.SharedSelfHostCriticalPath,
+    flip_trigger: "the checked-program door refuses a program whose analysis tree leaves a reached node's grounding underived (v2.compiler.checked_program grounded_program_gap, read by checked_program_from_root) -- the same frontier at the door, the successor of translate's retired emit-stage gate row; retires under node_grounding_frontier_retirement"
+  },
+  v2.workflow.compile_door_cause_ownership.CauseOwnership {
+    cause: ^grounded_program_grounding_no_value,
+    lane: v2.workflow.compile_door_cause_ownership.SharedSelfHostCriticalPath,
+    flip_trigger: "the checked-program door refuses a program whose analysis tree grounds a reached node with no value (v2.compiler.checked_program grounded_program_gap, read by checked_program_from_root) -- the same frontier at the door; retires under node_grounding_frontier_retirement"
   },
   CauseOwnership {
     cause: ^eval_rejected_grounding_not_derived,
@@ -343,7 +353,9 @@ data node_grounding_frontier_retirement: FrontierRetirement = FrontierRetirement
   causes: [
     ^infer_grounding_not_derived,
     ^infer_grounding_demanded_not_derived,
-    ^translate_rejected_grounding_not_derived,
+    ^grounded_program_facts_absent,
+    ^grounded_program_grounding_not_derived,
+    ^grounded_program_grounding_no_value,
     ^eval_rejected_grounding_not_derived
   ]
 }

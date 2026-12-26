@@ -41,7 +41,7 @@ fn cref_calls_to(root: v2.std.node.Node, name: v2.std.node.Symbol) -> std.types.
     n: root,
     algebra: v2.std.node.NodeFold {
       init: fn(n0) {
-        match infer_application_callee_use(node: n0) {
+        match v2.compiler.infer.infer_application_callee_use(node: n0) {
           std.optional.Absent => []
           std.optional.Present { value: callee } =>
             if cref_callee_path_is(callee: callee, name: name) { [n0] } else { [] }
@@ -64,7 +64,7 @@ fn cref_the_call_to(root: v2.std.node.Node, name: v2.std.node.Symbol) -> std.opt
 }
 
 fn cref_callee_reference_optional(n: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
-  match infer_application_callee_use(node: n) {
+  match v2.compiler.infer.infer_application_callee_use(node: n) {
     std.optional.Absent => std.optional.optional_absent()
     std.optional.Present { value: callee } =>
       match v2.std.qualified_name.declaration_reference_path_optional(node: callee) {
@@ -115,13 +115,13 @@ fn cref_bool_pair_source() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.Reso
   cref_assemble(src: "module p\n\nfn truth(only_arg: Int) -> Bool {\n  true\n}\n\nfn consumer() -> Bool {\n  truth(only_arg: 3)\n}\n")
 }
 
-fn cref_inferred_of(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> std.optional.Optional<v2.compiler.inferred_tree.InferredTree> {
+fn cref_checked_of(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> std.optional.Optional<v2.compiler.checked_program.CheckedProgram> {
   match o {
     v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
     v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } =>
-      match v2.compiler.infer.infer(tree: resolved) {
+      match v2.compiler.refinement_discharge.infer_and_discharge(tree: resolved) {
         v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
-        v2.std.diagnostic.Accepted { value: inferred, diagnostics: _ } => std.optional.optional_present(value: inferred)
+        v2.std.diagnostic.Accepted { value: checked, diagnostics: _ } => std.optional.optional_present(value: checked)
       }
   }
 }
@@ -131,15 +131,15 @@ fn cref_eval_of(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) 
 }
 
 fn cref_eval_of_call_to(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>, name: v2.std.node.Symbol) -> std.optional.Optional<v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue>> {
-  match cref_inferred_of(o: o) {
+  match v2.test.claim.callexec.declaration_reference_eval.cref_checked_of(o: o) {
     std.optional.Absent => std.optional.optional_absent()
-    std.optional.Present { value: inferred } =>
-      match cref_the_call_to(root: inferred.root, name: name) {
+    std.optional.Present { value: checked } =>
+      match v2.test.claim.callexec.declaration_reference_eval.cref_the_call_to(root: v2.compiler.checked_program.checked_program_root(program: checked), name: name) {
         std.optional.Absent => std.optional.optional_absent()
         std.optional.Present { value: call } =>
           std.optional.optional_present(
             value: v2.compiler.eval.eval(
-              tree: inferred,
+              program: checked,
               interpretation: v2.extdeps.runtimes.v2_evaluator.v2_evaluator_interpretation(),
               inputs: v2.compiler.eval.inputs_root_only(root: call)
             )
@@ -158,16 +158,16 @@ type CrefReading {
 
 fn cref_reading(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>, name: v2.std.node.Symbol) -> CrefReading {
   let unfound = CrefReading { call_found: false, declaration_carried: false, executed: false, int_result: std.optional.optional_absent(), result_bytes: std.optional.optional_absent() }
-  match cref_inferred_of(o: o) {
+  match v2.test.claim.callexec.declaration_reference_eval.cref_checked_of(o: o) {
     std.optional.Absent => unfound
-    std.optional.Present { value: inferred } =>
-      match cref_the_call_to(root: inferred.root, name: name) {
+    std.optional.Present { value: checked } =>
+      match v2.test.claim.callexec.declaration_reference_eval.cref_the_call_to(root: v2.compiler.checked_program.checked_program_root(program: checked), name: name) {
         std.optional.Absent => unfound
         std.optional.Present { value: call } =>
           cref_reading_of_outcome(
-            declaration_carried: cref_call_carries_declaration(inferred: inferred, call: call),
+            declaration_carried: v2.test.claim.callexec.declaration_reference_eval.cref_call_carries_declaration(inferred: v2.compiler.checked_program.checked_program_carrier(program: checked), call: call),
             outcome: v2.compiler.eval.eval(
-              tree: inferred,
+              program: checked,
               interpretation: v2.extdeps.runtimes.v2_evaluator.v2_evaluator_interpretation(),
               inputs: v2.compiler.eval.inputs_root_only(root: call)
             )
@@ -362,15 +362,15 @@ fn cref_fatal_locus_node(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.Resolv
 }
 
 fn cref_callee_declaration(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> std.optional.Optional<v2.std.node.Node> {
-  match cref_inferred_of(o: o) {
+  match v2.test.claim.callexec.declaration_reference_eval.cref_checked_of(o: o) {
     std.optional.Absent => std.optional.optional_absent()
-    std.optional.Present { value: inferred } =>
-      match cref_the_call_to(root: inferred.root, name: ^callee) {
+    std.optional.Present { value: checked } =>
+      match v2.test.claim.callexec.declaration_reference_eval.cref_the_call_to(root: v2.compiler.checked_program.checked_program_root(program: checked), name: ^callee) {
         std.optional.Absent => std.optional.optional_absent()
         std.optional.Present { value: call } =>
           match cref_callee_reference_optional(n: call) {
             std.optional.Absent => std.optional.optional_absent()
-            std.optional.Present { value: ref } => v2.compiler.eval.eval_callee_declaration_optional(tree: inferred, callee: ref)
+            std.optional.Present { value: ref } => v2.compiler.eval.eval_callee_declaration_optional(tree: v2.compiler.checked_program.checked_program_carrier(program: checked), callee: ref)
           }
       }
   }
@@ -408,23 +408,17 @@ fn cref_reason_list(head: v2.std.node.Symbol, ds: v2.std.diagnostic.NonEmptyDiag
 }
 
 fn cref_unbound_callee_route() -> std.types.List<v2.std.node.Symbol> {
-  match v2.compiler.infer.infer(tree: v2.test.lens_common.infer_fixture.claim_resolved_tree_without_declarations(root: cref_unbound_call())) {
+  match v2.compiler.refinement_discharge.infer_and_discharge(tree: v2.test.lens_common.infer_fixture.claim_resolved_tree_without_declarations(root: v2.test.claim.callexec.declaration_reference_eval.cref_unbound_call())) {
     v2.std.diagnostic.Rejected { diagnostics: ds } => cref_reason_list(head: ^cref_route_infer_refused, ds: ds)
-    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } =>
-      match cref_supplied_inferred() {
-        std.optional.Absent => [^cref_route_infer_refused]
-        std.optional.Present { value: inferred } =>
-          match v2.compiler.eval.eval(tree: inferred, interpretation: v2.extdeps.runtimes.v2_evaluator.v2_evaluator_interpretation(), inputs: v2.compiler.eval.inputs_root_only(root: inferred.root)) {
-            v2.std.diagnostic.Rejected { diagnostics: ds } => cref_reason_list(head: ^cref_route_eval_refused, ds: ds)
-            v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => [^cref_route_executed]
-          }
+    v2.std.diagnostic.Accepted { value: checked, diagnostics: _ } =>
+      match v2.compiler.eval.eval(
+        program: checked,
+        interpretation: v2.extdeps.runtimes.v2_evaluator.v2_evaluator_interpretation(),
+        inputs: v2.compiler.eval.inputs_root_only(root: v2.compiler.checked_program.checked_program_root(program: checked))
+      ) {
+        v2.std.diagnostic.Rejected { diagnostics: ds } => v2.test.claim.callexec.declaration_reference_eval.cref_reason_list(head: ^cref_route_eval_refused, ds: ds)
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => [^cref_route_executed]
       }
   }
 }
 
-fn cref_supplied_inferred() -> std.optional.Optional<v2.compiler.inferred_tree.InferredTree> {
-  match v2.compiler.infer.infer(tree: v2.test.lens_common.infer_fixture.claim_resolved_tree_without_declarations(root: cref_unbound_call())) {
-    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
-    v2.std.diagnostic.Accepted { value: inferred, diagnostics: _ } => std.optional.optional_present(value: inferred)
-  }
-}

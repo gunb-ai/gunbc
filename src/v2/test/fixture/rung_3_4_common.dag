@@ -28,21 +28,8 @@ fn rung34_descent_witness() -> v2.std.witness.Witness<v2.std.cardinality.Lexicog
   }
 }
 
-fn rung34_inferred_tree(root: Node) -> InferredTree {
-  InferredTree {
-    root: root,
-    facts: PartialFunction {
-      lookup: fn(n) {
-        Present {
-          value: claim_inferred_facts_from_nodes(
-            resolved: n,
-            algebra: rung34_algebra_evidence_node(),
-            descent: rung34_descent_witness()
-          )
-        }
-      }
-    }
-  }
+fn rung34_admitted_program(root: Node) -> v2.std.diagnostic.Outcome<v2.compiler.checked_program.CheckedProgram> {
+  v2.test.lens_common.checked_program_fixture.checked_program_from_root(root: root)
 }
 
 fn rung34_roundtrip_input(fixture_subject: Node) -> Node {
@@ -63,7 +50,7 @@ fn rung34_test_claim_subject(claim: TestClaim, evaluator_input: Node) -> TestCla
   eval_test_claim_subject(
     claim: claim,
     context: eval_context(),
-    tree: rung34_inferred_tree(root: evaluator_input),
+    admitted: v2.test.fixture.rung_3_4_common.rung34_admitted_program(root: evaluator_input),
     evaluator_pin: ^eval_evaluator_pin
   )
 }

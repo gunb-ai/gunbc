@@ -30,17 +30,6 @@ fn tcc_cache_eval_node_b() -> v2.std.node.Node {
   v2.test.lens_common.infer_fixture.claim_atom_node(s: ^tcc_cache_eval_b_sym)
 }
 
-fn tcc_cache_tree_facts_for_reason(reason: v2.std.node.Symbol) -> v2.compiler.inferred_tree.InferredTree {
-  v2.test.lens_common.infer_fixture.claim_inferred_tree(
-    root: tcc_cache_root(),
-    facts: v2.test.lens_common.infer_fixture.claim_inferred_facts(
-      type_symbol: reason,
-      algebra_symbol: ^tcc_cache_facts_algebra_sym,
-      descent_symbol: ^tcc_cache_facts_descent_sym,
-    )
-  )
-}
-
 fn tcc_cache_eval_context() -> v2.compiler.eval.EvalContext {
   v2.compiler.eval.eval_context_v4_evaluator()
 }
@@ -56,30 +45,18 @@ fn tcc_cache_stub_claim() -> v2.std.verification.TestClaim {
 }
 
 fn tcc_cache_subject(
-  tree: v2.compiler.inferred_tree.InferredTree,
+  program: v2.compiler.checked_program.CheckedProgram,
   evaluator_input: v2.std.node.Node
 ) -> v2.compiler.eval.TestClaimEvalSubject<v2.std.node.Node> {
   v2.compiler.eval.TestClaimEvalSubject {
     claim: tcc_cache_stub_claim(),
     context: tcc_cache_eval_context(),
-    tree: tree,
+    admitted: v2.std.diagnostic.outcome_accepted(value: program),
     input: v2.compiler.eval.test_claim_typed_input_node(
       evaluator_input: evaluator_input,
       evaluator_pin: ^tcc_cache_evaluator_pin
     )
   }
-}
-
-test fn tcc_cache_facts_diagnostic_digest_differs() -> Bool {
-  let tree_a = tcc_cache_tree_facts_for_reason(reason: ^tcc_cache_facts_diag_a)
-  let tree_b = tcc_cache_tree_facts_for_reason(reason: ^tcc_cache_facts_diag_b)
-  let hash_a = v2.compiler.eval.test_claim_cache_interpretation_hash_node(
-    subject: tcc_cache_subject(tree: tree_a, evaluator_input: tcc_cache_eval_node_a())
-  )
-  let hash_b = v2.compiler.eval.test_claim_cache_interpretation_hash_node(
-    subject: tcc_cache_subject(tree: tree_b, evaluator_input: tcc_cache_eval_node_a())
-  )
-  hash_a != hash_b
 }
 
 fn tcc_cache_diagnostic_claim(expected_reason: v2.std.node.Symbol) -> v2.std.verification.TestClaim {
@@ -126,14 +103,16 @@ test fn tcc_cache_diagnostic_reason_claim_hash_differs() -> Bool {
 }
 
 test fn tcc_cache_evaluator_input_digest_differs() -> Bool {
-  let tree = tcc_cache_tree_facts_for_reason(reason: ^tcc_cache_facts_diag_a)
-  let hash_a = v2.compiler.eval.test_claim_cache_interpretation_hash_node(
-    subject: tcc_cache_subject(tree: tree, evaluator_input: tcc_cache_eval_node_a())
-  )
-  let hash_b = v2.compiler.eval.test_claim_cache_interpretation_hash_node(
-    subject: tcc_cache_subject(tree: tree, evaluator_input: tcc_cache_eval_node_b())
-  )
-  hash_a != hash_b
+  match v2.test.lens_common.checked_program_fixture.checked_program_from_root(root: v2.test.claim.manual.test_claim_cache_digest_sensitivity.tcc_cache_root()) {
+    v2.std.diagnostic.Accepted { value: program, diagnostics: _ } =>
+      v2.compiler.eval.test_claim_cache_interpretation_hash_node(
+        subject: v2.test.claim.manual.test_claim_cache_digest_sensitivity.tcc_cache_subject(program: program, evaluator_input: v2.test.claim.manual.test_claim_cache_digest_sensitivity.tcc_cache_eval_node_a())
+      ) !=
+      v2.compiler.eval.test_claim_cache_interpretation_hash_node(
+        subject: v2.test.claim.manual.test_claim_cache_digest_sensitivity.tcc_cache_subject(program: program, evaluator_input: v2.test.claim.manual.test_claim_cache_digest_sensitivity.tcc_cache_eval_node_b())
+      )
+    Rejected { diagnostics: _ } => false
+  }
 }
 
 test fn tcc_cache_ineligible_interpretation_digest_differs() -> Bool {

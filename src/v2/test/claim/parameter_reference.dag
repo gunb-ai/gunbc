@@ -168,13 +168,13 @@ fn pr_lambda_grounding_matches_recorded() -> Bool {
       match v2.compiler.refinement_discharge.infer_and_discharge(tree: resolved) {
         v2.std.diagnostic.Rejected { diagnostics: _ } => false
         v2.std.diagnostic.Accepted { value: inferred, diagnostics: _ } =>
-          fold(v2.std.node.node_subtree_nodes(root: inferred.root), init: false, f: fn(acc, n) {
+          fold(v2.std.node.node_subtree_nodes(root: v2.compiler.checked_program.checked_program_root(program: inferred)), init: false, f: fn(acc, n) {
             if acc {
               true
             } else if v2.std.qualified_name.lexical_reference_label_optional(node: n) == std.optional.optional_present(value: ^y) {
               match v2.compiler.resolve.resolved_tree_lexical_binding(tree: resolved, reference: n) {
                 std.optional.Present { value: b } =>
-                  match v2.compiler.infer.inferred_facts_witness_for_node(tree: inferred, node: n) {
+                  match v2.compiler.infer.inferred_facts_witness_for_node(tree: v2.compiler.checked_program.checked_program_carrier(program: inferred), node: n) {
                     v2.std.witness.Holds { value: facts } =>
                       match v2.compiler.infer.inferred_facts_resolved_type(facts: facts) {
                         v2.std.witness.Holds { value: ty } =>
@@ -264,8 +264,11 @@ test fn pr_unkeyed_lexical_reference_refuses_and_type_parameter_stays_atom_holds
 
 test fn pr_eval_lexical_reference_miss_refuses_holds() -> Bool {
   let reference = v2.std.qualified_name.lexical_reference_node(label: ^pr_x, occurrence_id: std.occurrence_identity.OccurrenceSynthetic)
+  match v2.test.lens_common.checked_program_fixture.checked_program_from_root(root: reference) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: admitted_program, diagnostics: _ } =>
   match v2.compiler.eval.eval_with_context(
-    tree: (v2.compiler.inferred_tree.InferredTree { root: reference, facts: (std.algebra.PartialFunction { lookup: pr_facts_lookup }) }),
+    program: admitted_program,
     context: v2.compiler.eval.eval_context_with_semantics(
       runtime_identity: ^parameter_reference_runtime_id,
       interpretation: v2.extdeps.runtimes.v2_evaluator.v2_evaluator_interpretation(),
@@ -276,20 +279,16 @@ test fn pr_eval_lexical_reference_miss_refuses_holds() -> Bool {
     v2.std.diagnostic.Rejected { diagnostics: d } => d.head.reason == ^eval_rejected_runtime_binding_lookup_miss
     v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
   }
-}
-
-fn pr_facts_lookup(key: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
-  std.optional.optional_present(value: v2.test.lens_common.infer_fixture.claim_inferred_facts_from_nodes(
-    resolved: key,
-    algebra: key,
-    descent: v2.std.cardinality.termination_proof_witness_for_node(n: key)
-  ))
+    }
 }
 
 test fn pr_eval_refuses_a_parameter_reference_holds() -> Bool {
   let reference = v2.std.qualified_name.parameter_reference_node(qn: pr_qn(dotted: "p.f.x"), occurrence_id: std.occurrence_identity.OccurrenceSynthetic)
+  match v2.test.lens_common.checked_program_fixture.checked_program_from_root(root: reference) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: admitted_program, diagnostics: _ } =>
   match v2.compiler.eval.eval_with_context(
-    tree: (v2.compiler.inferred_tree.InferredTree { root: reference, facts: (std.algebra.PartialFunction { lookup: pr_facts_lookup }) }),
+    program: admitted_program,
     context: v2.compiler.eval.eval_context_with_semantics(
       runtime_identity: ^parameter_reference_runtime_id,
       interpretation: v2.extdeps.runtimes.v2_evaluator.v2_evaluator_interpretation(),
@@ -300,6 +299,7 @@ test fn pr_eval_refuses_a_parameter_reference_holds() -> Bool {
     v2.std.diagnostic.Rejected { diagnostics: d } => d.head.reason == ^eval_rejected_parameter_reference_unbound
     v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
   }
+    }
 }
 
 fn pr_ownership_is_owned(ownership: v2.compiler.reference_closure.ReferenceOwnership) -> Bool {
@@ -335,13 +335,13 @@ type PrGrounding {
   g_declared: std.optional.Optional<v2.std.node.Node>
 }
 
-fn pr_grounded_in(inferred: v2.compiler.inferred_tree.InferredTree, path: v2.std.qualified_name.QualifiedName) -> std.optional.Optional<v2.std.node.Node> {
-  fold(v2.std.node.node_subtree_nodes(root: inferred.root), init: std.optional.Absent, f: fn(acc, n) {
+fn pr_grounded_in(inferred: v2.compiler.checked_program.CheckedProgram, path: v2.std.qualified_name.QualifiedName) -> std.optional.Optional<v2.std.node.Node> {
+  fold(v2.std.node.node_subtree_nodes(root: v2.compiler.checked_program.checked_program_root(program: inferred)), init: std.optional.Absent, f: fn(acc, n) {
     match acc {
       std.optional.Present { value: _ } => acc
       std.optional.Absent =>
         if v2.std.qualified_name.parameter_reference_path_optional(node: n) == std.optional.optional_present(value: path) {
-          match v2.compiler.infer.inferred_facts_witness_for_node(tree: inferred, node: n) {
+          match v2.compiler.infer.inferred_facts_witness_for_node(tree: v2.compiler.checked_program.checked_program_carrier(program: inferred), node: n) {
             v2.std.witness.Holds { value: facts } =>
               match v2.compiler.infer.inferred_facts_resolved_type(facts: facts) {
                 v2.std.witness.Holds { value: ty } => std.optional.optional_present(value: ty)

@@ -42,7 +42,7 @@ fn program_partition_node_list_is_duplicate_free(xs: std.types.List<v2.std.node.
 test fn program_partition_body_canonical_closure_enumeration_is_duplicate_free() -> Bool {
   match v2.test.claim.manual.add_body_emit_typescript.add_body_ts_producer_inferred_tree() {
     v2.std.diagnostic.Accepted { value: program, diagnostics: _ } =>
-      match v2.std.node_query.find_arrow_body_child(root: program.root) {
+      match v2.std.node_query.find_arrow_body_child(root: v2.compiler.checked_program.checked_program_root(program: program)) {
         v2.std.diagnostic.Accepted { value: body, diagnostics: _ } =>
           program_partition_node_list_is_duplicate_free(
             xs: v2.std.node.node_subtree_nodes(root: body)
@@ -56,7 +56,7 @@ test fn program_partition_body_canonical_closure_enumeration_is_duplicate_free()
 test fn program_partition_body_fail_closed_facts_closure_fold_accepts() -> Bool {
   match v2.test.claim.manual.add_body_emit_typescript.add_body_ts_producer_inferred_tree() {
     v2.std.diagnostic.Accepted { value: program, diagnostics: _ } =>
-      match v2.std.node_query.find_arrow_body_child(root: program.root) {
+      match v2.std.node_query.find_arrow_body_child(root: v2.compiler.checked_program.checked_program_root(program: program)) {
         v2.std.diagnostic.Accepted { value: body, diagnostics: _ } =>
           match v2.compiler.program_partition.resolve_program_partition(
             program: program,
@@ -79,9 +79,9 @@ test fn program_partition_body_fail_closed_facts_closure_fold_accepts() -> Bool 
 test fn program_partition_body_emit_accepts_and_differs_from_whole() -> Bool {
   match v2.test.claim.manual.add_body_emit_typescript.add_body_ts_producer_inferred_tree() {
     v2.std.diagnostic.Accepted { value: program, diagnostics: _ } =>
-      match v2.std.node_query.find_arrow_body_child(root: program.root) {
+      match v2.std.node_query.find_arrow_body_child(root: v2.compiler.checked_program.checked_program_root(program: program)) {
         v2.std.diagnostic.Accepted { value: body, diagnostics: _ } =>
-          match v2.test.claim.manual.add_body_emit_typescript.add_body_ts_emit_from_producer_tree(target: v2.extdeps.languages.typescript.ts_target_model()) {
+          match v2.test.claim.manual.add_body_emit_typescript.add_body_ts_emit_from_producer_program(target: v2.extdeps.languages.typescript.ts_target_model()) {
             v2.std.diagnostic.Accepted { value: whole_source, diagnostics: whole_d } =>
               match v2.compiler.program_partition.emit_for_target(
                 program: program,
@@ -107,7 +107,7 @@ test fn program_partition_body_emit_accepts_and_differs_from_whole() -> Bool {
 test fn program_partition_whole_program_emit_matches_direct() -> Bool {
   match v2.test.claim.manual.add_body_emit_typescript.add_body_ts_producer_inferred_tree() {
     v2.std.diagnostic.Accepted { value: program, diagnostics: _ } =>
-      match v2.test.claim.manual.add_body_emit_typescript.add_body_ts_emit_from_producer_tree(target: v2.extdeps.languages.typescript.ts_target_model()) {
+      match v2.test.claim.manual.add_body_emit_typescript.add_body_ts_emit_from_producer_program(target: v2.extdeps.languages.typescript.ts_target_model()) {
         v2.std.diagnostic.Accepted { value: direct_source, diagnostics: direct_d } =>
           match v2.compiler.program_partition.emit_for_target(
             program: program,

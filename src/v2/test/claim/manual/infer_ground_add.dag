@@ -164,24 +164,24 @@ fn infer_receipt_context() -> v2.compiler.eval.EvalContext {
   )
 }
 
-fn infer_receipt_empty_tree(root: v2.std.node.Node) -> v2.compiler.inferred_tree.InferredTree {
-  v2.compiler.inferred_tree.InferredTree {
-    root: root,
-    facts: std.algebra.empty_map()
-  }
-}
-
-fn infer_receipt_subject(case: InferReceiptCase) -> v2.compiler.eval.TestClaimEvalSubject<v2.std.node.Node> {
+fn infer_receipt_subject(case: v2.test.claim.manual.infer_ground_add.InferReceiptCase) -> v2.std.diagnostic.Outcome<v2.compiler.eval.TestClaimEvalSubject<v2.std.node.Node>> {
   let input = infer_receipt_case_input(case: case)
-  v2.compiler.eval.TestClaimEvalSubject {
-    claim: infer_receipt_claim(case: case),
-    context: infer_receipt_context(),
-    tree: infer_receipt_empty_tree(root: input),
-    input: v2.compiler.eval.test_claim_typed_input_node(
-      evaluator_input: input,
-      evaluator_pin: infer_receipt_case_pin(case: case)
-    )
-  }
+  v2.std.diagnostic.bind_outcome(
+    o: v2.test.lens_common.checked_program_fixture.checked_program_from_root(root: input),
+    f: fn(program) {
+      v2.std.diagnostic.outcome_accepted(
+        value: v2.compiler.eval.TestClaimEvalSubject {
+          claim: v2.test.claim.manual.infer_ground_add.infer_receipt_claim(case: case),
+          context: v2.test.claim.manual.infer_ground_add.infer_receipt_context(),
+          admitted: v2.std.diagnostic.outcome_accepted(value: program),
+          input: v2.compiler.eval.test_claim_typed_input_node(
+            evaluator_input: input,
+            evaluator_pin: v2.test.claim.manual.infer_ground_add.infer_receipt_case_pin(case: case)
+          )
+        }
+      )
+    }
+  )
 }
 
 fn infer_receipt_case_pin(case: InferReceiptCase) -> v2.std.node.Symbol {
@@ -191,61 +191,72 @@ fn infer_receipt_case_pin(case: InferReceiptCase) -> v2.std.node.Symbol {
   }
 }
 
-fn infer_outcome_node_projection(actual: v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.InferredTree>) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+fn infer_outcome_node_projection(actual: v2.std.diagnostic.Outcome<v2.compiler.checked_program.CheckedProgram>) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
   match actual {
-    v2.std.diagnostic.Accepted { value: tree, diagnostics: ad } =>
-      v2.std.diagnostic.Accepted { value: tree.root, diagnostics: ad }
+    v2.std.diagnostic.Accepted { value: program, diagnostics: ad } =>
+      v2.std.diagnostic.Accepted { value: v2.compiler.checked_program.checked_program_root(program: program), diagnostics: ad }
     v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
   }
 }
 
 fn infer_add_receipt_run(
-  subject: v2.compiler.eval.TestClaimEvalSubject<v2.std.node.Node>,
-) -> v2.compiler.eval.TestClaimRun<v2.std.node.Node, v2.compiler.inferred_tree.InferredTree> {
+  case: v2.test.claim.manual.infer_ground_add.InferReceiptCase,
+  subject: v2.std.diagnostic.Outcome<v2.compiler.eval.TestClaimEvalSubject<v2.std.node.Node>>,
+) -> v2.compiler.eval.TestClaimRun<v2.std.node.Node, v2.compiler.checked_program.CheckedProgram> {
   let actual = anchor_infer_add()
+  let claim = v2.test.claim.manual.infer_ground_add.infer_receipt_claim(case: case)
   v2.compiler.eval.TestClaimRun {
-    claim: subject.claim,
-    verdict: match v2.std.verification.test_claim_expected_outcome(c: subject.claim) {
-      v2.std.diagnostic.Accepted { value: expected, diagnostics: _ } =>
-        match actual {
-          v2.std.diagnostic.Accepted { value: tree, diagnostics: ad } =>
-            if v2.std.diagnostic.outcome_node_eq(
-              a: (v2.std.diagnostic.Accepted { value: tree.root, diagnostics: ad }),
-              b: expected
-            ) {
-              v2.std.verdict.Pass
-            } else {
-              v2.std.verdict.verdict_fail(actual: actual)
-            }
-          v2.std.diagnostic.Rejected { diagnostics: _ } =>
-            if v2.std.diagnostic.outcome_node_eq(
-              a: infer_outcome_node_projection(actual: actual),
-              b: expected
-            ) {
-              v2.std.verdict.Pass
-            } else {
-              v2.std.verdict.verdict_fail(actual: actual)
-            }
-        }
+    claim: claim,
+    verdict: match subject {
       v2.std.diagnostic.Rejected { diagnostics: _ } => v2.std.verdict.verdict_fail(actual: actual)
+      v2.std.diagnostic.Accepted { value: carrier_subject, diagnostics: _ } =>
+        match v2.std.verification.test_claim_expected_outcome(c: carrier_subject.claim) {
+          v2.std.diagnostic.Accepted { value: expected, diagnostics: _ } =>
+            match actual {
+              v2.std.diagnostic.Accepted { value: program, diagnostics: ad } =>
+                if v2.std.diagnostic.outcome_node_eq(
+                  a: (v2.std.diagnostic.Accepted { value: v2.compiler.checked_program.checked_program_root(program: program), diagnostics: ad }),
+                  b: expected
+                ) {
+                  v2.std.verdict.Pass
+                } else {
+                  v2.std.verdict.verdict_fail(actual: actual)
+                }
+              v2.std.diagnostic.Rejected { diagnostics: _ } =>
+                if v2.std.diagnostic.outcome_node_eq(
+                  a: v2.test.claim.manual.infer_ground_add.infer_outcome_node_projection(actual: actual),
+                  b: expected
+                ) {
+                  v2.std.verdict.Pass
+                } else {
+                  v2.std.verdict.verdict_fail(actual: actual)
+                }
+            }
+          v2.std.diagnostic.Rejected { diagnostics: _ } => v2.std.verdict.verdict_fail(actual: actual)
+        }
     }
   }
 }
 
 fn infer_descent_witness_receipt_run(
-  subject: v2.compiler.eval.TestClaimEvalSubject<v2.std.node.Node>,
+  case: v2.test.claim.manual.infer_ground_add.InferReceiptCase,
+  subject: v2.std.diagnostic.Outcome<v2.compiler.eval.TestClaimEvalSubject<v2.std.node.Node>>,
 ) -> v2.compiler.eval.TestClaimRun<v2.std.node.Node, v2.std.node.Node> {
-  let actual = infer_descent_witness_contract_node(n: subject.input.evaluator_input)
+  let actual = v2.test.claim.manual.infer_ground_add.infer_descent_witness_contract_node(n: v2.test.claim.manual.infer_ground_add.infer_receipt_case_input(case: case))
   v2.compiler.eval.TestClaimRun {
-    claim: subject.claim,
-    verdict: match v2.std.verification.test_claim_expected_outcome(c: subject.claim) {
-      v2.std.diagnostic.Accepted { value: expected, diagnostics: _ } =>
-        if v2.std.diagnostic.outcome_node_eq(a: actual, b: expected) {
-          v2.std.verdict.Pass
-        } else {
-          v2.std.verdict.verdict_fail(actual: actual)
-        }
+    claim: v2.test.claim.manual.infer_ground_add.infer_receipt_claim(case: case),
+    verdict: match subject {
       v2.std.diagnostic.Rejected { diagnostics: _ } => v2.std.verdict.verdict_fail(actual: actual)
+      v2.std.diagnostic.Accepted { value: carrier_subject, diagnostics: _ } =>
+        match v2.std.verification.test_claim_expected_outcome(c: carrier_subject.claim) {
+          v2.std.diagnostic.Accepted { value: expected, diagnostics: _ } =>
+            if v2.std.diagnostic.outcome_node_eq(a: actual, b: expected) {
+              v2.std.verdict.Pass
+            } else {
+              v2.std.verdict.verdict_fail(actual: actual)
+            }
+          v2.std.diagnostic.Rejected { diagnostics: _ } => v2.std.verdict.verdict_fail(actual: actual)
+        }
     }
   }
 }
@@ -274,7 +285,7 @@ fn fixture_add_resolved_node() -> v2.std.node.Node {
 }
 }
 
-fn anchor_infer_add() -> v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.InferredTree> {
+fn anchor_infer_add() -> v2.std.diagnostic.Outcome<v2.compiler.checked_program.CheckedProgram> {
   v2.compiler.refinement_discharge.infer_and_discharge(tree: fixture_add_resolved_tree())
 }
 
@@ -293,9 +304,9 @@ data case_infer_add_compiles: InferReceiptCase = InferCompilesReceiptCase {
   expected_value: fixture_add_resolved_tree().root
 }
 
-data subject_infer_add_compiles: v2.compiler.eval.TestClaimEvalSubject<v2.std.node.Node> = infer_receipt_subject(case: case_infer_add_compiles)
+data subject_infer_add_compiles: v2.std.diagnostic.Outcome<v2.compiler.eval.TestClaimEvalSubject<v2.std.node.Node>> = v2.test.claim.manual.infer_ground_add.infer_receipt_subject(case: v2.test.claim.manual.infer_ground_add.case_infer_add_compiles)
 
-data run_infer_add_compiles: v2.compiler.eval.TestClaimRun<v2.std.node.Node, v2.compiler.inferred_tree.InferredTree> = infer_add_receipt_run(subject: subject_infer_add_compiles)
+data run_infer_add_compiles: v2.compiler.eval.TestClaimRun<v2.std.node.Node, v2.compiler.checked_program.CheckedProgram> = v2.test.claim.manual.infer_ground_add.infer_add_receipt_run(case: v2.test.claim.manual.infer_ground_add.case_infer_add_compiles, subject: v2.test.claim.manual.infer_ground_add.subject_infer_add_compiles)
 
 data case_infer_descent_witness_holds_atom: InferReceiptCase = InferCompilesReceiptCase {
   label: "manual/infer: infer_descent_witness_contract_node Holds on bounded Atom TypeNode",
@@ -304,9 +315,9 @@ data case_infer_descent_witness_holds_atom: InferReceiptCase = InferCompilesRece
   expected_value: fixture_int_type_node(atom: ^fixture_add_int_atom)
 }
 
-data subject_infer_descent_witness_holds_atom: v2.compiler.eval.TestClaimEvalSubject<v2.std.node.Node> = infer_receipt_subject(case: case_infer_descent_witness_holds_atom)
+data subject_infer_descent_witness_holds_atom: v2.std.diagnostic.Outcome<v2.compiler.eval.TestClaimEvalSubject<v2.std.node.Node>> = v2.test.claim.manual.infer_ground_add.infer_receipt_subject(case: v2.test.claim.manual.infer_ground_add.case_infer_descent_witness_holds_atom)
 
-data run_infer_descent_witness_holds_atom: v2.compiler.eval.TestClaimRun<v2.std.node.Node, v2.std.node.Node> = infer_descent_witness_receipt_run(subject: subject_infer_descent_witness_holds_atom)
+data run_infer_descent_witness_holds_atom: v2.compiler.eval.TestClaimRun<v2.std.node.Node, v2.std.node.Node> = v2.test.claim.manual.infer_ground_add.infer_descent_witness_receipt_run(case: v2.test.claim.manual.infer_ground_add.case_infer_descent_witness_holds_atom, subject: v2.test.claim.manual.infer_ground_add.subject_infer_descent_witness_holds_atom)
 
 data claim_infer_add_compiles: v2.std.verification.TestClaim = infer_receipt_claim(case: case_infer_add_compiles)
 

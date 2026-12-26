@@ -201,19 +201,8 @@ fn arrow_body_form_eval_runtime_int_equals(value: v2.std.runtime.RuntimeValue, n
   }
 }
 
-fn arrow_body_form_eval_facts_lookup(key: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
-  std.optional.optional_present(value: v2.test.lens_common.infer_fixture.claim_inferred_facts_from_nodes(
-    resolved: key,
-    algebra: arrow_body_form_eval_int_type_node(),
-    descent: v2.std.cardinality.termination_proof_witness_for_node(n: key)
-  ))
-}
-
-fn arrow_body_form_eval_admitted_tree(root: v2.std.node.Node) -> v2.compiler.inferred_tree.InferredTree {
-  v2.compiler.inferred_tree.InferredTree {
-    root: root,
-    facts: PartialFunction { lookup: arrow_body_form_eval_facts_lookup }
-  }
+fn arrow_body_form_eval_admitted_program(root: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.compiler.checked_program.CheckedProgram> {
+  v2.test.lens_common.checked_program_fixture.checked_program_from_root(root: root)
 }
 
 fn arrow_body_form_eval_nullary_call_node(callee: v2.std.node.Node) -> v2.std.node.Node {
@@ -248,10 +237,15 @@ fn arrow_body_form_eval_binary_call_node(callee: v2.std.node.Node, left: v2.std.
 }
 
 fn arrow_body_form_eval_call_outcome_for_call(call: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue> {
-  v2.compiler.eval.eval(
-    tree: arrow_body_form_eval_admitted_tree(root: call),
-    interpretation: v2.extdeps.runtimes.v2_evaluator.v2_evaluator_interpretation(),
-    inputs: v2.compiler.eval.inputs_root_only(root: call)
+  v2.std.diagnostic.bind_outcome(
+    o: v2.test.claim.body_lowering.arrow_body_form_semantic_helpers.arrow_body_form_eval_admitted_program(root: call),
+    f: fn(admitted_program) {
+      v2.compiler.eval.eval(
+        program: admitted_program,
+        interpretation: v2.extdeps.runtimes.v2_evaluator.v2_evaluator_interpretation(),
+        inputs: v2.compiler.eval.inputs_root_only(root: call)
+      )
+    }
   )
 }
 

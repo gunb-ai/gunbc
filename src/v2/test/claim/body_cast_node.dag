@@ -256,16 +256,11 @@ fn bcn_cast_node(operator: v2.std.node.Node, operand: v2.std.node.Node, keep_tar
   )
 }
 
-fn bcn_no_facts(key: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
-  std.optional.Absent
-}
-
 fn bcn_emit_rust(body: v2.std.node.Node) -> v2.std.diagnostic.Outcome<String> {
-  match v2.compiler.emit.emit(
-    tree: (v2.compiler.inferred_tree.InferredTree {
-      root: v2.extdeps.languages.dag.dag_arrow_with_body_node(domain: v2.extdeps.languages.dag.dag_arrow_domain_conj_node(), return_type_binding: ^dag_binding_type_int, body: body),
-      facts: PartialFunction { lookup: bcn_no_facts }
-    }),
+  match v2.test.lens_common.checked_program_fixture.emit_program(
+    program: v2.test.lens_common.checked_program_fixture.checked_program_from_root(
+      root: v2.extdeps.languages.dag.dag_arrow_with_body_node(domain: v2.extdeps.languages.dag.dag_arrow_domain_conj_node(), return_type_binding: ^dag_binding_type_int, body: body)
+    ),
     target: v2.extdeps.languages.rust_fixtures.rust_binop_target_model_staging()
   ) {
     v2.std.diagnostic.Accepted { value: m, diagnostics: d } => v2.std.diagnostic.Accepted { value: m.carried, diagnostics: d }
@@ -296,14 +291,6 @@ test fn bcn_cast_without_its_target_refuses() -> Bool {
   }
 }
 
-fn bcn_facts_int(key: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
-  std.optional.optional_present(value: v2.test.lens_common.infer_fixture.claim_inferred_facts_from_nodes(
-    resolved: key,
-    algebra: v2.extdeps.languages.dag.dag_type_atom_node(identity: ^dag_binding_type_int),
-    descent: v2.std.cardinality.termination_proof_witness_for_node(n: key)
-  ))
-}
-
 fn bcn_int(lexeme: String) -> v2.std.node.Node {
   match v2.extdeps.languages.dag.dag_int_literal_node_from_lexeme(lexeme: lexeme, occurrence_id: std.occurrence_identity.OccurrenceSynthetic) {
     v2.std.diagnostic.Accepted { value: n, diagnostics: _ } => n
@@ -312,10 +299,15 @@ fn bcn_int(lexeme: String) -> v2.std.node.Node {
 }
 
 fn bcn_eval(root: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue> {
-  v2.compiler.eval.eval(
-    tree: v2.compiler.inferred_tree.InferredTree { root: root, facts: PartialFunction { lookup: bcn_facts_int } },
-    interpretation: v2.extdeps.runtimes.v2_evaluator.v2_evaluator_interpretation(),
-    inputs: v2.compiler.eval.inputs_root_only(root: root)
+  v2.std.diagnostic.bind_outcome(
+    o: v2.test.lens_common.checked_program_fixture.checked_program_from_root(root: root),
+    f: fn(program) {
+      v2.compiler.eval.eval(
+        program: program,
+        interpretation: v2.extdeps.runtimes.v2_evaluator.v2_evaluator_interpretation(),
+        inputs: v2.compiler.eval.inputs_root_only(root: root)
+      )
+    }
   )
 }
 

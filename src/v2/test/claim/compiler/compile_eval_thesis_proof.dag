@@ -4,65 +4,36 @@ module v2.test.claim.compiler.compile_eval_thesis_proof
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn compile_eval_thesis_termination_proof() -> v2.std.cardinality.LexicographicDescent {
-  v2.std.cardinality.LexicographicDescent {
-    non_increasing: [],
-    strictly_decreasing: v2.std.cardinality.RankingComponent { measured: ^compile_eval_thesis_descent_dimension }
-  }
+data cep_bool_source: String = "module cep_bool\n\nimport std.types { Bool }\n\ndata cep_flag: Bool = true\n"
+
+fn cep_bool_fixture() -> v2.test.lens_common.checked_program_fixture.ClaimSourceFixture {
+  v2.test.lens_common.checked_program_fixture.claim_source_fixture(
+    source_text: v2.test.claim.compiler.compile_eval_thesis_proof.cep_bool_source,
+    file_path: "src/v2/test/claim/compiler/compile_eval_thesis_proof.dag",
+    compilation_unit: ^cep_bool_cu,
+    subject_name: ^cep_flag
+  )
 }
 
-fn compile_eval_thesis_facts_lookup(key: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
-  if v2.std.node.node_same_occurrence(a: key, b: v2.extdeps.runtimes.v2_evaluator.v2_eval_bool_literal_pin) {
-    std.optional.optional_present(value: v2.test.lens_common.infer_fixture.claim_inferred_facts_from_nodes(
-        resolved: v2.extdeps.runtimes.v2_evaluator.v2_eval_bool_literal_pin,
-        algebra: v2.extdeps.runtimes.v2_evaluator.v2_eval_bool_literal_pin,
-        descent: v2.std.witness.Holds { value: compile_eval_thesis_termination_proof() }
-      ))
-  } else if v2.std.node.node_same_occurrence(a: key, b: v2.extdeps.runtimes.v2_evaluator.v2_eval_unit_literal_pin) {
-    std.optional.optional_present(value: v2.test.lens_common.infer_fixture.claim_inferred_facts_from_nodes(
-        resolved: v2.extdeps.runtimes.v2_evaluator.v2_eval_unit_literal_pin,
-        algebra: v2.extdeps.runtimes.v2_evaluator.v2_eval_unit_literal_pin,
-        descent: v2.std.witness.Holds { value: compile_eval_thesis_termination_proof() }
-      ))
-  } else {
-    std.optional.optional_absent()
-  }
-}
-
-fn compile_eval_thesis_inferred(root: v2.std.node.Node) -> v2.compiler.inferred_tree.InferredTree {
-  v2.compiler.inferred_tree.InferredTree {
-    root: root,
-    facts: PartialFunction {
-      lookup: compile_eval_thesis_facts_lookup
-    }
-  }
-}
-
-fn compile_eval_thesis_expected_bool_node() -> v2.std.node.Node {
+fn cep_expected_bool_node() -> v2.std.node.Node {
   match v2.std.runtime.runtime_value_node_projection(value: v2.extdeps.runtimes.v2_evaluator.v2_eval_bool_true_primitive()) {
     v2.std.runtime.RuntimeValueNodeProjected { node: n } => n
     v2.std.runtime.RuntimeValueNodeUnrepresentable => v2.extdeps.runtimes.v2_evaluator.v2_eval_bool_literal_pin
   }
 }
 
-fn compile_eval_thesis_medium_matches_expected(medium: extdeps.communication.medium.Medium<v2.std.node.Node>) -> Bool {
+fn cep_medium_matches_expected_bool(medium: extdeps.communication.medium.Medium<v2.std.node.Node>) -> Bool {
   match medium.fidelity {
-    extdeps.communication.medium.Lossless => v2.std.node.node_same_occurrence(a: medium.carried, b: compile_eval_thesis_expected_bool_node())
+    extdeps.communication.medium.Lossless => v2.std.node.node_same_occurrence(a: medium.carried, b: v2.test.claim.compiler.compile_eval_thesis_proof.cep_expected_bool_node())
     extdeps.communication.medium.Lossy => false
   }
 }
 
-test fn compile_eval_bool_reaches_node_value_holds() -> Bool {
-  match v2.compiler.compile.compile_inferred(
-    inferred: compile_eval_thesis_inferred(root: v2.extdeps.runtimes.v2_evaluator.v2_eval_bool_literal_pin),
-    mode: (v2.compiler.compile.Eval { runtime: v2.extdeps.runtimes.v2_evaluator.v2_eval_bool_literal_pin })
-  ) {
-    v2.std.diagnostic.Accepted { value: v2.compiler.compile.EvalResult { value: actual }, diagnostics: _ } =>
-      compile_eval_thesis_medium_matches_expected(medium: actual)
-    v2.std.diagnostic.Accepted { value: v2.compiler.compile.TranslateResult { source: _ }, diagnostics: _ } => false
-    v2.std.diagnostic.Rejected { diagnostics: _ } => false
-  }
-}
+
+
+
+
+
 
 test fn compile_eval_bool_via_compile_entry_refuses_underived_holds() -> Bool {
   match v2.compiler.compile.compile(
@@ -75,12 +46,25 @@ test fn compile_eval_bool_via_compile_entry_refuses_underived_holds() -> Bool {
 }
 
 test fn compile_eval_unit_unrepresentable_red_holds() -> Bool {
-  match v2.compiler.compile.compile_inferred(
-    inferred: compile_eval_thesis_inferred(root: v2.extdeps.runtimes.v2_evaluator.v2_eval_unit_literal_pin),
+  match v2.compiler.compile.compile(
+    source: v2.test.lens_common.infer_fixture.claim_resolved_tree_without_declarations(root: v2.extdeps.runtimes.v2_evaluator.v2_eval_unit_literal_pin),
     mode: (v2.compiler.compile.Eval { runtime: v2.extdeps.runtimes.v2_evaluator.v2_eval_unit_literal_pin })
   ) {
     v2.std.diagnostic.Rejected { diagnostics: d } =>
       d.head.reason == ^eval_rejected_runtime_value_node_unrepresentable
     v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+  }
+}
+
+test fn compile_eval_bool_reaches_node_value_holds() -> Bool {
+  match v2.test.lens_common.checked_program_fixture.claim_checked_program(fixture: v2.test.claim.compiler.compile_eval_thesis_proof.cep_bool_fixture()) {
+    v2.std.diagnostic.Accepted { value: program, diagnostics: _ } =>
+      match v2.compiler.compile.compile_inferred(program: program, mode: (v2.compiler.compile.Eval { runtime: v2.extdeps.runtimes.v2_evaluator.v2_eval_bool_literal_pin })) {
+        v2.std.diagnostic.Accepted { value: v2.compiler.compile.EvalResult { value: actual }, diagnostics: _ } =>
+          v2.test.claim.compiler.compile_eval_thesis_proof.cep_medium_matches_expected_bool(medium: actual)
+        v2.std.diagnostic.Accepted { value: v2.compiler.compile.TranslateResult { source: _ }, diagnostics: _ } => false
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+      }
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }

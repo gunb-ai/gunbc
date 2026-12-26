@@ -30,6 +30,10 @@ fn effect_claim_tree() -> v2.compiler.inferred_tree.InferredTree {
   v2.test.lens_common.infer_fixture.claim_inferred_tree(root: effect_root, facts: effect_claim_facts())
 }
 
+fn effect_claim_program() -> v2.std.diagnostic.Outcome<v2.compiler.checked_program.CheckedProgram> {
+  v2.test.lens_common.checked_program_fixture.checked_program_from_root(root: v2.test.lens_effect.effect_depends_on.effect_root)
+}
+
 type LensEffectClaim {
   input: v2.compiler.inferred_tree.InferredTree
   expected: v2.lens.effect.EffectFact
@@ -182,7 +186,7 @@ data claim_lens_effect_depends_on_runtime_verdict: v2.std.verification.TestClaim
 data subject_lens_effect_depends_on_runtime_verdict: v2.compiler.eval.TestClaimEvalSubject<v2.std.node.Node> = v2.compiler.eval.eval_test_claim_subject(
   claim: claim_lens_effect_depends_on_runtime_verdict,
   context: effect_context(),
-  tree: effect_claim_tree(),
+  admitted: v2.test.lens_effect.effect_depends_on.effect_claim_program(),
   evaluator_pin: ^effect_evaluator_pin
 )
 

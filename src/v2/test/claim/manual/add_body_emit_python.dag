@@ -30,8 +30,13 @@ fn python_add_emit_perturbed_target_model() -> v2.std.compilers.target_model.Tar
   }
 }
 
-fn python_add_emit_from_tree(target: v2.std.compilers.target_model.TargetModel) -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
-  v2.compiler.emit.emit(tree: v2.test.claim.manual.python_add_emit_translate.python_add_inferred_tree, target: target)
+fn python_add_emit_from_program(target: v2.std.compilers.target_model.TargetModel) -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.test.claim.manual.python_add_emit_translate.python_add_program(),
+    f: fn(program) {
+      v2.compiler.emit.emit(program: program, target: target)
+    }
+  )
 }
 
 test fn python_add_emit_holds() -> Bool {
@@ -40,7 +45,7 @@ test fn python_add_emit_holds() -> Bool {
     emitted: v2.extdeps.languages.python.python_emitted_add_fn_node()
   ) {
     v2.std.diagnostic.Accepted { value: authority, diagnostics: ad } =>
-      match python_add_emit_from_tree(target: v2.extdeps.languages.python.python_target_model()) {
+      match v2.test.claim.manual.add_body_emit_python.python_add_emit_from_program(target: v2.extdeps.languages.python.python_target_model()) {
         v2.std.diagnostic.Accepted { value: source, diagnostics: d } =>
           (source == authority) && (d == v2.std.diagnostic.None) && (ad == v2.std.diagnostic.None)
         v2.std.diagnostic.Rejected { diagnostics: _ } => false
@@ -50,9 +55,9 @@ test fn python_add_emit_holds() -> Bool {
 }
 
 test fn python_add_emit_perturbed_spellings_discriminates() -> Bool {
-  match python_add_emit_from_tree(target: v2.extdeps.languages.python.python_target_model()) {
+  match v2.test.claim.manual.add_body_emit_python.python_add_emit_from_program(target: v2.extdeps.languages.python.python_target_model()) {
     v2.std.diagnostic.Accepted { value: canonical, diagnostics: dc } =>
-      match python_add_emit_from_tree(
+      match v2.test.claim.manual.add_body_emit_python.python_add_emit_from_program(
         target: python_add_emit_perturbed_target_model()
       ) {
         v2.std.diagnostic.Accepted { value: perturbed, diagnostics: dp } =>

@@ -13,8 +13,8 @@ fn stage0_boundary_emitted_source_for(target: v2.std.compilers.target_model.Targ
     v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } =>
       match v2.compiler.refinement_discharge.infer_and_discharge(tree: resolved) {
         v2.std.diagnostic.Rejected { diagnostics: _ } => Stage0EmissionRefused
-        v2.std.diagnostic.Accepted { value: inferred, diagnostics: _ } =>
-          match v2.compiler.self_host.candidate_generation.generate_rust_module_emission_candidate(inferred: inferred, target: target, declarations: resolved.resolved_declarations) {
+        v2.std.diagnostic.Accepted { value: program, diagnostics: _ } =>
+          match v2.compiler.self_host.candidate_generation.generate_rust_module_emission_candidate(program: program, target: target, declarations: resolved.resolved_declarations) {
             v2.std.diagnostic.Rejected { diagnostics: _ } => Stage0EmissionRefused
             v2.std.diagnostic.Accepted { value: candidate, diagnostics: _ } =>
               Stage0EmissionProduced { source: candidate.source.carried }

@@ -396,47 +396,33 @@ fn lazy_arm_tree_root(call: v2.std.node.Node, expected: v2.std.node.Node) -> v2.
   }
 }
 
-fn lazy_arm_facts_lookup(key: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
-  std.optional.optional_present(value: v2.test.lens_common.infer_fixture.claim_inferred_facts_from_nodes(
-      resolved: key,
-      algebra: lazy_arm_i64(),
-      descent: v2.std.cardinality.termination_proof_witness_for_node(n: key)
-    ))
-}
-
-fn lazy_arm_admitted_tree(root: v2.std.node.Node) -> v2.compiler.inferred_tree.InferredTree {
-  v2.compiler.inferred_tree.InferredTree {
-    root: root,
-    facts: PartialFunction { lookup: lazy_arm_facts_lookup }
-  }
-}
-
-fn lazy_arm_run_branch(
-  body: v2.std.node.Node,
-  expected: v2.std.node.Node
-) -> v2.std.diagnostic.Outcome<v2.compiler.eval.TestClaimRun<v2.std.node.Node, v2.std.runtime.RuntimeValue>> {
+fn lazy_arm_run_branch(body: v2.std.node.Node, expected: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.compiler.eval.TestClaimRun<v2.std.node.Node, v2.std.runtime.RuntimeValue>> {
   let arrow = lazy_arm_arrow_with_body(body: body)
   let call = lazy_arm_pick_call(callee: arrow)
   let root = lazy_arm_tree_root(call: call, expected: expected)
-  let tree = lazy_arm_admitted_tree(root: root)
-  v2.std.diagnostic.outcome_accepted(
-    value: v2.compiler.eval.run_test_claim(
-      subject: v2.compiler.eval.TestClaimEvalSubject {
-        claim: v2.std.verification.CompilesClaim {
-          label: "manual/branch_lazy_arm: demand-driven Branch eval acceptance",
-          anchor: v2.std.verification.manual_claim_anchor(anchor: v2.std.verification.ManualAnchorAbsent),
-          input: call,
-          expected_value: expected,
-          classification: v2.std.verification.TestClassification { tier: v2.std.verification.Tier1, layer: v2.std.verification.Unit }
-        },
-        context: lazy_arm_context(),
-        tree: tree,
-        input: v2.compiler.eval.test_claim_typed_input_node(
-          evaluator_input: call,
-          evaluator_pin: ^lazy_arm_pick_call_pin
+  v2.std.diagnostic.bind_outcome(
+    o: v2.test.lens_common.checked_program_fixture.checked_program_from_root(root: root),
+    f: fn(program) {
+      v2.std.diagnostic.outcome_accepted(
+        value: v2.compiler.eval.run_test_claim(
+          subject: v2.compiler.eval.TestClaimEvalSubject {
+            claim: v2.std.verification.CompilesClaim {
+              label: "manual/branch_lazy_arm: demand-driven Branch eval acceptance",
+              anchor: v2.std.verification.manual_claim_anchor(anchor: v2.std.verification.ManualAnchorAbsent),
+              input: call,
+              expected_value: expected,
+              classification: v2.std.verification.TestClassification { tier: v2.std.verification.Tier1, layer: v2.std.verification.Unit }
+            },
+            context: v2.test.claim.manual.branch_lazy_arm_eval_acceptance.lazy_arm_context(),
+            admitted: v2.std.diagnostic.outcome_accepted(value: program),
+            input: v2.compiler.eval.test_claim_typed_input_node(
+              evaluator_input: call,
+              evaluator_pin: ^lazy_arm_pick_call_pin
+            )
+          }
         )
-      }
-    )
+      )
+    }
   )
 }
 

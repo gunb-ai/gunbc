@@ -122,52 +122,37 @@ fn effect_io_eval_context_unbound() -> v2.compiler.eval.EvalContext {
   )
 }
 
-fn effect_io_eval_facts_for(node: v2.std.node.Node) -> v2.compiler.inferred_tree.InferredFacts {
-  v2.test.lens_common.infer_fixture.claim_inferred_facts_from_nodes(
-    resolved: node,
-    algebra: v2.extdeps.runtimes.v2_effect_io_pure.effect_io_pure_unit_type_node(),
-    descent: v2.std.witness.Holds { value: effect_io_eval_termination_proof() }
-  )
-}
-
-fn effect_io_eval_fact_lookup(node: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
-  if v2.std.node.node_same_occurrence(a: node, b: effect_io_eval_roundtrip_node) {
-    std.optional.optional_present(value: effect_io_eval_facts_for(node: effect_io_eval_roundtrip_node))
-  } else if v2.std.node.node_same_occurrence(a: node, b: effect_io_eval_locator_literal) {
-    std.optional.optional_present(value: effect_io_eval_facts_for(node: effect_io_eval_locator_literal))
-  } else if v2.std.node.node_same_occurrence(a: node, b: effect_io_eval_payload_literal) {
-    std.optional.optional_present(value: effect_io_eval_facts_for(node: effect_io_eval_payload_literal))
-  } else {
-    std.optional.optional_absent()
-  }
-}
-
-fn effect_io_eval_tree() -> v2.compiler.inferred_tree.InferredTree {
-  v2.compiler.inferred_tree.InferredTree {
-    root: effect_io_eval_roundtrip_node,
-    facts: PartialFunction { lookup: effect_io_eval_fact_lookup }
-  }
+fn effect_io_eval_program() -> v2.std.diagnostic.Outcome<v2.compiler.checked_program.CheckedProgram> {
+  v2.test.lens_common.checked_program_fixture.checked_program_from_root(root: v2.test.claim.execution.effect_io_eval_by_execution.effect_io_eval_roundtrip_node)
 }
 
 test fn effect_io_eval_roundtrip_holds() -> Bool {
-  match v2.compiler.eval.eval_with_context(
-    tree: effect_io_eval_tree(),
-    context: effect_io_eval_context_bound(),
-    inputs: v2.compiler.eval.inputs_root_only(root: effect_io_eval_roundtrip_node)
-  ) {
-    v2.std.diagnostic.Accepted { value: v, diagnostics: v2.std.diagnostic.None } => (v2.std.runtime.runtime_value_equality(a: v, b: effect_io_eval_literal_value()) == v2.std.runtime.RuntimeValuesEqual)
-    _ => false
+  match v2.test.claim.execution.effect_io_eval_by_execution.effect_io_eval_program() {
+    v2.std.diagnostic.Accepted { value: program, diagnostics: _ } =>
+      match v2.compiler.eval.eval_with_context(
+        program: program,
+        context: v2.test.claim.execution.effect_io_eval_by_execution.effect_io_eval_context_bound(),
+        inputs: v2.compiler.eval.inputs_root_only(root: v2.test.claim.execution.effect_io_eval_by_execution.effect_io_eval_roundtrip_node)
+      ) {
+        v2.std.diagnostic.Accepted { value: v, diagnostics: v2.std.diagnostic.None } => (v2.std.runtime.runtime_value_equality(a: v, b: v2.test.claim.execution.effect_io_eval_by_execution.effect_io_eval_literal_value()) == v2.std.runtime.RuntimeValuesEqual)
+        _ => false
+      }
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn effect_io_eval_unbound_fail_closed_holds() -> Bool {
-  match v2.compiler.eval.eval_with_context(
-    tree: effect_io_eval_tree(),
-    context: effect_io_eval_context_unbound(),
-    inputs: v2.compiler.eval.inputs_root_only(root: effect_io_eval_roundtrip_node)
-  ) {
-    v2.std.diagnostic.Rejected { diagnostics: d } => d.head.reason == ^effect_io_eval_primitive_rejected
-    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+  match v2.test.claim.execution.effect_io_eval_by_execution.effect_io_eval_program() {
+    v2.std.diagnostic.Accepted { value: program, diagnostics: _ } =>
+      match v2.compiler.eval.eval_with_context(
+        program: program,
+        context: v2.test.claim.execution.effect_io_eval_by_execution.effect_io_eval_context_unbound(),
+        inputs: v2.compiler.eval.inputs_root_only(root: v2.test.claim.execution.effect_io_eval_by_execution.effect_io_eval_roundtrip_node)
+      ) {
+        v2.std.diagnostic.Rejected { diagnostics: d } => d.head.reason == ^effect_io_eval_primitive_rejected
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+      }
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
@@ -182,7 +167,7 @@ data claim_effect_io_eval_roundtrip: v2.std.verification.TestClaim = v2.std.veri
 data subject_effect_io_eval_roundtrip: v2.compiler.eval.TestClaimEvalSubject<v2.std.node.Node> = v2.compiler.eval.eval_test_claim_subject(
   claim: claim_effect_io_eval_roundtrip,
   context: effect_io_eval_context_bound(),
-  tree: effect_io_eval_tree(),
+  admitted: v2.test.claim.execution.effect_io_eval_by_execution.effect_io_eval_program(),
   evaluator_pin: ^effect_io_eval_pin
 )
 

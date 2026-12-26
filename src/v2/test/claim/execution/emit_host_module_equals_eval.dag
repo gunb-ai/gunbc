@@ -3,18 +3,30 @@ module v2.test.claim.execution.emit_host_module_equals_eval
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn emit_module_single_add_decls() -> std.types.List<v2.compiler.inferred_tree.InferredTree> {
-  [v2.test.claim.execution.emit_host_add_equals_eval.emit_eval_subject_tree()]
+fn emit_module_single_add_decls() -> v2.std.diagnostic.Outcome<std.types.List<v2.compiler.checked_program.CheckedProgram>> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.test.claim.execution.emit_host_add_equals_eval.emit_eval_subject_program(),
+    f: fn(program) {
+      v2.std.diagnostic.outcome_accepted(value: [program])
+    }
+  )
 }
 
 fn emit_module_run(
   cp: fn(v2.std.node.Node, std.types.List<v2.std.runtime.RuntimeValue>, v2.std.runtime.EvaluationEnvironment) -> v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue>,
   cp_identity: v2.std.node.Symbol
-) -> v2.compiler.eval.TestClaimRun<v2.std.node.Node, v2.std.runtime.RuntimeValue> {
-  v2.compiler.emit_host.run_test_claim_module_emit_vs_eval(
-    subject: v2.test.claim.execution.emit_host_add_equals_eval.emit_eval_subject(call_primitive: cp, call_primitive_identity: cp_identity),
-    module_decls: emit_module_single_add_decls(),
-    target: v2.extdeps.languages.rust_fixtures.rust_add_target_model_staging()
+) -> v2.std.diagnostic.Outcome<v2.compiler.eval.TestClaimRun<v2.std.node.Node, v2.std.runtime.RuntimeValue>> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.test.claim.execution.emit_host_module_equals_eval.emit_module_single_add_decls(),
+    f: fn(decls) {
+      v2.std.diagnostic.outcome_accepted(
+        value: v2.compiler.emit_host.run_test_claim_module_emit_vs_eval(
+          subject: v2.test.claim.execution.emit_host_add_equals_eval.emit_eval_subject(call_primitive: cp, call_primitive_identity: cp_identity),
+          module_decls: decls,
+          target: v2.extdeps.languages.rust_fixtures.rust_add_target_model_staging()
+        )
+      )
+    }
   )
 }
 
@@ -29,12 +41,22 @@ fn emit_module_expected_two_source() -> String {
   )
 }
 
-fn emit_module_two_add_decls() -> std.types.List<v2.compiler.inferred_tree.InferredTree> {
-  [v2.test.claim.execution.emit_host_add_equals_eval.emit_eval_subject_tree(), v2.test.claim.execution.emit_host_add_equals_eval.emit_eval_subject_tree()]
+fn emit_module_two_add_decls() -> v2.std.diagnostic.Outcome<std.types.List<v2.compiler.checked_program.CheckedProgram>> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.test.claim.execution.emit_host_add_equals_eval.emit_eval_subject_program(),
+    f: fn(program) {
+      v2.std.diagnostic.outcome_accepted(value: [program, program])
+    }
+  )
 }
 
 fn emit_module_two_text() -> v2.std.diagnostic.Outcome<String> {
-  match v2.compiler.emit_module.emit_module(decls: emit_module_two_add_decls(), target: v2.extdeps.languages.rust_fixtures.rust_add_target_model_staging()) {
+  match v2.std.diagnostic.bind_outcome(
+    o: v2.test.claim.execution.emit_host_module_equals_eval.emit_module_two_add_decls(),
+    f: fn(decls) {
+      v2.compiler.emit_module.emit_module(decls: decls, target: v2.extdeps.languages.rust_fixtures.rust_add_target_model_staging())
+    }
+  ) {
     v2.std.diagnostic.Accepted { value: medium, diagnostics: _ } =>
       v2.std.diagnostic.Accepted { value: medium.carried, diagnostics: v2.std.diagnostic.None }
     v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
@@ -49,15 +71,17 @@ fn emit_module_two_text_matches(golden: String) -> Bool {
 }
 
 test fn emit_host_module_add_equals_eval_holds() -> Bool {
-  v2.test.claim.execution.emit_host_add_equals_eval.emit_eval_verdict_is_pass(
-    run: emit_module_run(cp: v2.test.claim.execution.emit_host_add_equals_eval.emit_eval_call_primitive_five, cp_identity: ^emit_eval_call_primitive_five)
-  )
+  match v2.test.claim.execution.emit_host_module_equals_eval.emit_module_run(cp: v2.test.claim.execution.emit_host_add_equals_eval.emit_eval_call_primitive_five, cp_identity: ^emit_eval_call_primitive_five) {
+    v2.std.diagnostic.Accepted { value: run, diagnostics: _ } => v2.test.claim.execution.emit_host_add_equals_eval.emit_eval_verdict_is_pass(run: run)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+  }
 }
 
 test fn emit_host_module_wrong_oracle_refuses_holds() -> Bool {
-  v2.test.claim.execution.emit_host_add_equals_eval.emit_eval_verdict_is_semantic_mismatch(
-    run: emit_module_run(cp: v2.test.claim.execution.emit_host_add_equals_eval.emit_eval_call_primitive_six, cp_identity: ^emit_eval_call_primitive_six)
-  )
+  match v2.test.claim.execution.emit_host_module_equals_eval.emit_module_run(cp: v2.test.claim.execution.emit_host_add_equals_eval.emit_eval_call_primitive_six, cp_identity: ^emit_eval_call_primitive_six) {
+    v2.std.diagnostic.Accepted { value: run, diagnostics: _ } => v2.test.claim.execution.emit_host_add_equals_eval.emit_eval_verdict_is_semantic_mismatch(run: run)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+  }
 }
 
 test fn emit_module_join_concatenates_two_decls() -> Bool {

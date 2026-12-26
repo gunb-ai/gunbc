@@ -245,46 +245,36 @@ fn bind_eval_tree_root(call: v2.std.node.Node, expected: v2.std.node.Node) -> v2
   }
 }
 
-fn bind_eval_facts_lookup(key: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
-  std.optional.optional_present(value: v2.test.lens_common.infer_fixture.claim_inferred_facts_from_nodes(
-      resolved: key,
-      algebra: bind_eval_i64(),
-      descent: v2.std.cardinality.termination_proof_witness_for_node(n: key)
-    ))
-}
-
-fn bind_eval_admitted_tree(root: v2.std.node.Node) -> v2.compiler.inferred_tree.InferredTree {
-  v2.compiler.inferred_tree.InferredTree {
-    root: root,
-    facts: PartialFunction { lookup: bind_eval_facts_lookup }
-  }
-}
-
 fn bind_eval_run(body: v2.std.node.Node, expected: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.compiler.eval.TestClaimRun<v2.std.node.Node, v2.std.runtime.RuntimeValue>> {
   let arrow = bind_eval_arrow_with_body(body: body)
   let call = bind_eval_pick_call(callee: arrow)
   let root = bind_eval_tree_root(call: call, expected: expected)
-  let tree = bind_eval_admitted_tree(root: root)
-  v2.std.diagnostic.outcome_accepted(
-    value: v2.compiler.eval.run_test_claim(
-      subject: v2.compiler.eval.TestClaimEvalSubject {
-        claim: v2.std.verification.CompilesClaim {
-          label: "manual/bind_demand_driven_eval: demand-driven Bind eval acceptance",
-          anchor: v2.std.verification.manual_claim_anchor(anchor: v2.std.verification.ManualAnchorAbsent),
-          input: call,
-          expected_value: expected,
-          classification: v2.std.verification.TestClassification { tier: v2.std.verification.Tier1, layer: v2.std.verification.Unit }
-        },
-        context: bind_eval_context(),
-        tree: tree,
-        input: v2.compiler.eval.test_claim_typed_input_node(
-          evaluator_input: call,
-          evaluator_pin: ^bind_eval_pick_call_pin
+  v2.std.diagnostic.bind_outcome(
+    o: v2.test.lens_common.checked_program_fixture.checked_program_from_root(root: root),
+    f: fn(program) {
+      v2.std.diagnostic.outcome_accepted(
+        value: v2.compiler.eval.run_test_claim(
+          subject: v2.compiler.eval.TestClaimEvalSubject {
+            claim: v2.std.verification.CompilesClaim {
+              label: "manual/bind_demand_driven_eval: demand-driven Bind eval acceptance",
+              anchor: v2.std.verification.manual_claim_anchor(anchor: v2.std.verification.ManualAnchorAbsent),
+              input: call,
+              expected_value: expected,
+              classification: v2.std.verification.TestClassification { tier: v2.std.verification.Tier1, layer: v2.std.verification.Unit }
+            },
+            context: v2.test.claim.manual.bind_demand_driven_eval.bind_eval_context(),
+            admitted: v2.std.diagnostic.outcome_accepted(value: program),
+            input: v2.compiler.eval.test_claim_typed_input_node(
+              evaluator_input: call,
+              evaluator_pin: ^bind_eval_pick_call_pin
+            )
+          }
         )
-      }
-    )
+      )
+    }
   )
 }
+
 
 fn bind_eval_run_passes(run: v2.std.diagnostic.Outcome<v2.compiler.eval.TestClaimRun<v2.std.node.Node, v2.std.runtime.RuntimeValue>>) -> Bool {
   match run {
@@ -389,15 +379,18 @@ test fn bind_eval_minted_occurrence_equal_reference_reads_holds() -> Bool {
 
 test fn bind_eval_unbound_reference_refuses_holds() -> Bool {
   let ref_node = bind_eval_atom(s: ^bind_eval_unbound_ref_sym)
-  let tree = bind_eval_admitted_tree(root: ref_node)
-  match v2.compiler.eval.eval_with_context(
-    tree: tree,
-    context: bind_eval_context(),
-    inputs: v2.compiler.eval.inputs_root_only(root: ref_node)
-  ) {
-    v2.std.diagnostic.Rejected { diagnostics: d } =>
-      d.head.reason == ^eval_rejected_runtime_binding_lookup_miss
-    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+  match v2.test.lens_common.checked_program_fixture.checked_program_from_root(root: ref_node) {
+    v2.std.diagnostic.Accepted { value: program, diagnostics: _ } =>
+      match v2.compiler.eval.eval_with_context(
+        program: program,
+        context: v2.test.claim.manual.bind_demand_driven_eval.bind_eval_context(),
+        inputs: v2.compiler.eval.inputs_root_only(root: ref_node)
+      ) {
+        v2.std.diagnostic.Rejected { diagnostics: d } =>
+          d.head.reason == ^eval_rejected_runtime_binding_lookup_miss
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+      }
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
@@ -411,14 +404,17 @@ fn bind_eval_default_context() -> v2.compiler.eval.EvalContext {
 
 test fn bind_eval_unbound_reference_default_algebra_refuses_holds() -> Bool {
   let ref_node = bind_eval_atom(s: ^bind_eval_unbound_ref_sym)
-  let tree = bind_eval_admitted_tree(root: ref_node)
-  match v2.compiler.eval.eval_with_context(
-    tree: tree,
-    context: bind_eval_default_context(),
-    inputs: v2.compiler.eval.inputs_root_only(root: ref_node)
-  ) {
-    v2.std.diagnostic.Rejected { diagnostics: d } =>
-      d.head.reason == ^eval_rejected_runtime_binding_lookup_miss
-    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+  match v2.test.lens_common.checked_program_fixture.checked_program_from_root(root: ref_node) {
+    v2.std.diagnostic.Accepted { value: program, diagnostics: _ } =>
+      match v2.compiler.eval.eval_with_context(
+        program: program,
+        context: v2.test.claim.manual.bind_demand_driven_eval.bind_eval_default_context(),
+        inputs: v2.compiler.eval.inputs_root_only(root: ref_node)
+      ) {
+        v2.std.diagnostic.Rejected { diagnostics: d } =>
+          d.head.reason == ^eval_rejected_runtime_binding_lookup_miss
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+      }
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }

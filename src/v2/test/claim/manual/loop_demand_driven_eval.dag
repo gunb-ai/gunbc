@@ -1,7 +1,6 @@
 module v2.test.claim.manual.loop_demand_driven_eval
 
 
-
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 fn loop_eval_atom(s: v2.std.node.Symbol) -> v2.std.node.Node {
@@ -139,40 +138,6 @@ fn loop_eval_context() -> v2.compiler.eval.EvalContext {
   )
 }
 
-fn loop_eval_loop_termination_proof() -> v2.std.cardinality.LexicographicDescent {
-  v2.std.cardinality.LexicographicDescent {
-    non_increasing: [],
-    strictly_decreasing: v2.std.cardinality.RankingComponent { measured: ^loop_eval_measure_sym }
-  }
-}
-
-fn loop_eval_node_is_loop(node: v2.std.node.Node) -> Bool {
-  match node.kind {
-    v2.std.node.ComputationNode { behavior: v2.std.node.Loop } => true
-    _ => false
-  }
-}
-
-fn loop_eval_bounded_descent() -> v2.std.witness.Witness<v2.std.cardinality.LexicographicDescent> {
-  v2.std.witness.Holds { value: v2.std.cardinality.structural_node_size_termination_proof() }
-}
-
-fn loop_eval_facts_lookup(key: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
-  if loop_eval_node_is_loop(node: key) {
-    std.optional.optional_present(value: v2.test.lens_common.infer_fixture.claim_inferred_facts_from_nodes(
-        resolved: key,
-        algebra: loop_eval_i64(),
-        descent: v2.std.witness.Holds { value: loop_eval_loop_termination_proof() }
-      ))
-  } else {
-    std.optional.optional_present(value: v2.test.lens_common.infer_fixture.claim_inferred_facts_from_nodes(
-        resolved: key,
-        algebra: loop_eval_i64(),
-        descent: loop_eval_bounded_descent()
-      ))
-  }
-}
-
 fn loop_eval_loop_node(body: v2.std.node.Node) -> v2.std.node.Node {
   v2.std.node.Node {
     kind: v2.std.node.ComputationNode { behavior: v2.std.node.Loop },
@@ -218,36 +183,33 @@ fn loop_eval_tree_root(call: v2.std.node.Node, expected: v2.std.node.Node) -> v2
   }
 }
 
-fn loop_eval_admitted_tree(root: v2.std.node.Node) -> v2.compiler.inferred_tree.InferredTree {
-  v2.compiler.inferred_tree.InferredTree {
-    root: root,
-    facts: PartialFunction { lookup: loop_eval_facts_lookup }
-  }
-}
-
 fn loop_eval_run(body: v2.std.node.Node, expected: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.compiler.eval.TestClaimRun<v2.std.node.Node, v2.std.runtime.RuntimeValue>> {
   let arrow = loop_eval_arrow_with_body(body: body)
   let call = loop_eval_pick_call(callee: arrow)
   let root = loop_eval_tree_root(call: call, expected: expected)
-  let tree = loop_eval_admitted_tree(root: root)
-  v2.std.diagnostic.outcome_accepted(
-    value: v2.compiler.eval.run_test_claim(
-      subject: v2.compiler.eval.TestClaimEvalSubject {
-        claim: v2.std.verification.CompilesClaim {
-          label: "manual/loop_demand_driven_eval: demand-driven Loop eval acceptance",
-          anchor: v2.std.verification.manual_claim_anchor(anchor: v2.std.verification.ManualAnchorAbsent),
-          input: call,
-          expected_value: expected,
-          classification: v2.std.verification.TestClassification { tier: v2.std.verification.Tier1, layer: v2.std.verification.Unit }
-        },
-        context: loop_eval_context(),
-        tree: tree,
-        input: v2.compiler.eval.test_claim_typed_input_node(
-          evaluator_input: call,
-          evaluator_pin: ^loop_eval_pick_call_pin
+  v2.std.diagnostic.bind_outcome(
+    o: v2.test.lens_common.checked_program_fixture.checked_program_from_root(root: root),
+    f: fn(program) {
+      v2.std.diagnostic.outcome_accepted(
+        value: v2.compiler.eval.run_test_claim(
+          subject: v2.compiler.eval.TestClaimEvalSubject {
+            claim: v2.std.verification.CompilesClaim {
+              label: "manual/loop_demand_driven_eval: demand-driven Loop eval acceptance",
+              anchor: v2.std.verification.manual_claim_anchor(anchor: v2.std.verification.ManualAnchorAbsent),
+              input: call,
+              expected_value: expected,
+              classification: v2.std.verification.TestClassification { tier: v2.std.verification.Tier1, layer: v2.std.verification.Unit }
+            },
+            context: v2.test.claim.manual.loop_demand_driven_eval.loop_eval_context(),
+            admitted: v2.std.diagnostic.outcome_accepted(value: program),
+            input: v2.compiler.eval.test_claim_typed_input_node(
+              evaluator_input: call,
+              evaluator_pin: ^loop_eval_pick_call_pin
+            )
+          }
         )
-      }
-    )
+      )
+    }
   )
 }
 

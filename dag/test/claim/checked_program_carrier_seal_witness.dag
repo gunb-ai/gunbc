@@ -1,0 +1,132 @@
+module test.claim.checked_program_carrier_seal_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+data cps_forged_grounded_source: String = "module cpa_forged_grounded\nimport std.algebra { PartialFunction }\nimport std.optional { Absent, Optional }\nimport v2.compiler.checked_program { GroundedProgram }\nimport v2.compiler.inferred_tree { InferredFacts }\nimport v2.std.node { Atom, Node, TypeNode, node_synthetic }\nfn cpa_forge() -> GroundedProgram = GroundedProgram { root: node_synthetic(kind: TypeNode { connective: Atom { identity: ^cpa_forge_leaf } }, children: []), facts: PartialFunction { lookup: fn(n) { Absent } } }\n"
+data cps_forged_checked_source: String = "module cpa_forged_checked_only\nimport std.algebra { PartialFunction }\nimport v2.compiler.checked_program { CheckedProgram, DischargeComplete, GroundedProgram }\nimport v2.compiler.inferred_tree { InferredFacts }\nimport v2.std.node { Node }\nfn cpa_forge(grounded: GroundedProgram, discharged: DischargeComplete) -> CheckedProgram = CheckedProgram { grounded: grounded, discharged: discharged }\n"
+data cps_forged_discharge_source: String = "module cpa_forged_discharge\nimport v2.compiler.checked_program { DischargeComplete }\nimport v2.compiler.inferred_tree { RefinementObligation }\nimport std.types { List }\nfn cpa_forge(obligations: List<RefinementObligation>) -> DischargeComplete = DischargeComplete { discharged: obligations }\n"
+data cps_forged_grounded_mint_source: String = "module cpa_forged_grounded_mint\nimport std.algebra { PartialFunction }\nimport std.optional { Absent }\nimport v2.compiler.checked_program { GroundedProgram, admit_grounded_program }\nimport v2.compiler.inferred_tree { InferredFacts }\nimport v2.std.diagnostic { Outcome }\nimport v2.std.node { Node }\nfn cpa_forge(root: Node, facts: PartialFunction<Node, InferredFacts>) -> Outcome<GroundedProgram> = admit_grounded_program(root: root, facts: facts)\n"
+data cps_forged_checked_mint_source: String = "module cpa_forged_checked_mint\nimport std.algebra { PartialFunction }\nimport v2.compiler.checked_program { CheckedProgram, DischargeComplete, GroundedProgram, admit_checked_program }\nimport v2.compiler.inferred_tree { InferredFacts }\nimport v2.std.diagnostic { Outcome }\nimport v2.std.node { Node }\nfn cpa_forge(grounded: GroundedProgram, complete: DischargeComplete) -> Outcome<CheckedProgram> = admit_checked_program(grounded: grounded, discharged: complete)\n"
+data cps_forged_discharge_mint_source: String = "module cpa_forged_discharge_mint\nimport std.types { List }\nimport v2.compiler.checked_program { DischargeComplete, discharge_complete_mint }\nimport v2.compiler.inferred_tree { RefinementObligation }\nfn cpa_forge(obligations: List<RefinementObligation>) -> DischargeComplete = discharge_complete_mint(discharged: obligations)\n"
+data cps_forged_enrichment_source: String = "module cpa_forged_enrichment\nimport std.algebra { PartialFunction }\nimport v2.compiler.checked_program { CheckedProgram, checked_program_enriched }\nimport v2.compiler.inferred_tree { InferredFacts }\nimport v2.std.diagnostic { Outcome }\nimport v2.std.node { Node }\nfn cpa_forge(program: CheckedProgram, facts: PartialFunction<Node, InferredFacts>) -> Outcome<CheckedProgram> = checked_program_enriched(program: program, facts: facts)\n"
+data cps_forged_door_helper_source: String = "module cpa_forged_door_helper\nimport std.algebra { PartialFunction }\nimport v2.compiler.checked_program { GroundedProgram }\nimport v2.compiler.inferred_tree { InferredFacts }\nimport v2.std.diagnostic { Outcome }\nimport v2.std.node { Node }\nimport v2.test.claim.checked_program_admission { cpa_grounded_from }\nfn cpa_forge(root: Node, facts: PartialFunction<Node, InferredFacts>) -> Outcome<GroundedProgram> = cpa_grounded_from(root: root, facts: facts)\n"
+
+data cps_door_source: String = "module cps_door\nimport v2.compiler.checked_program { CheckedProgram }\nimport v2.compiler.refinement_discharge { infer_and_discharge }\nimport v2.compiler.resolve { ResolvedTree }\nimport v2.std.diagnostic { Outcome }\nfn cps_door(tree: ResolvedTree) -> Outcome<CheckedProgram> = infer_and_discharge(tree: tree)\n"
+data cps_grounded_consumed_source: String = "module cps_grounded_consumed\nimport v2.compiler.checked_program { GroundedProgram, grounded_program_root }\nimport v2.std.node { Node }\nfn cps_use(program: GroundedProgram) -> Node = grounded_program_root(program: program)\n"
+data cps_checked_consumed_source: String = "module cps_checked_consumed\nimport v2.compiler.checked_program { CheckedProgram, checked_program_root }\nimport v2.std.node { Node }\nfn cps_use(program: CheckedProgram) -> Node = checked_program_root(program: program)\n"
+data cps_discharge_consumed_source: String = "module cps_discharge_consumed\nimport std.types { List }\nimport v2.compiler.checked_program { DischargeComplete, discharge_complete_obligations }\nimport v2.compiler.inferred_tree { RefinementObligation }\nfn cps_use(complete: DischargeComplete) -> List<RefinementObligation> = discharge_complete_obligations(complete: complete)\n"
+
+
+fn cps_fixture(source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+    source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source))
+}
+
+test data a_forged_grounded_record_refuses_at_its_sealed_type: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: test.claim.checked_program_carrier_seal_witness.cps_fixture(source: test.claim.checked_program_carrier_seal_witness.cps_forged_grounded_source),
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "SoleConstructorViolation", subject_name: "GroundedProgram", count: 1)])
+
+test data a_forged_checked_record_refuses_at_its_sealed_type: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: test.claim.checked_program_carrier_seal_witness.cps_fixture(source: test.claim.checked_program_carrier_seal_witness.cps_forged_checked_source),
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "SoleConstructorViolation", subject_name: "CheckedProgram", count: 1)])
+
+test data a_forged_discharge_record_refuses_at_its_sealed_type: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: test.claim.checked_program_carrier_seal_witness.cps_fixture(source: test.claim.checked_program_carrier_seal_witness.cps_forged_discharge_source),
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "SoleConstructorViolation", subject_name: "DischargeComplete", count: 1)])
+
+test data an_outside_admit_grounded_program_call_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: test.claim.checked_program_carrier_seal_witness.cps_fixture(source: test.claim.checked_program_carrier_seal_witness.cps_forged_grounded_mint_source),
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "admit_grounded_program", count: 1)])
+
+test data an_outside_admit_checked_program_call_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: test.claim.checked_program_carrier_seal_witness.cps_fixture(source: test.claim.checked_program_carrier_seal_witness.cps_forged_checked_mint_source),
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "admit_checked_program", count: 1)])
+
+test data an_outside_discharge_complete_mint_call_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: test.claim.checked_program_carrier_seal_witness.cps_fixture(source: test.claim.checked_program_carrier_seal_witness.cps_forged_discharge_mint_source),
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "discharge_complete_mint", count: 1)])
+
+test data an_outside_checked_program_enriched_call_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: test.claim.checked_program_carrier_seal_witness.cps_fixture(source: test.claim.checked_program_carrier_seal_witness.cps_forged_enrichment_source),
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "checked_program_enriched", count: 1)])
+
+test data an_outside_call_of_the_admitted_grounded_helper_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: test.claim.checked_program_carrier_seal_witness.cps_fixture(source: test.claim.checked_program_carrier_seal_witness.cps_forged_door_helper_source),
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "cpa_grounded_from", count: 1)])
+
+test data the_production_door_is_open_to_an_ordinary_module: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: test.claim.checked_program_carrier_seal_witness.cps_fixture(source: test.claim.checked_program_carrier_seal_witness.cps_door_source),
+    rows: [])
+
+test data an_ordinary_module_consumes_a_grounded_program: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: test.claim.checked_program_carrier_seal_witness.cps_fixture(source: test.claim.checked_program_carrier_seal_witness.cps_grounded_consumed_source),
+    rows: [])
+
+test data an_ordinary_module_consumes_a_checked_program: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: test.claim.checked_program_carrier_seal_witness.cps_fixture(source: test.claim.checked_program_carrier_seal_witness.cps_checked_consumed_source),
+    rows: [])
+
+test data an_ordinary_module_consumes_a_discharge_complete: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: test.claim.checked_program_carrier_seal_witness.cps_fixture(source: test.claim.checked_program_carrier_seal_witness.cps_discharge_consumed_source),
+    rows: [])
+
+data cps_forged_mint_over_grounded_source: String = "module cpa_forged_mint_over_grounded\nimport std.algebra { PartialFunction }\nimport v2.compiler.checked_program { CheckedProgram, DischargeComplete, mint_checked_over_grounded }\nimport v2.compiler.inferred_tree { InferredFacts }\nimport v2.std.diagnostic { Outcome }\nimport v2.std.node { Node }\nfn cpa_forge(root: Node, facts: PartialFunction<Node, InferredFacts>, complete: DischargeComplete) -> Outcome<CheckedProgram> = mint_checked_over_grounded(root: root, facts: facts, discharged: complete)\n"
+
+data cps_forged_rescope_source: String = "module cpa_forged_rescope\nimport std.algebra { PartialFunction }\nimport v2.compiler.checked_program { CheckedProgram, checked_program_rescoped_to_partition }\nimport v2.compiler.inferred_tree { InferredFacts }\nimport v2.std.diagnostic { Outcome }\nimport v2.std.node { Node }\nfn cpa_forge(program: CheckedProgram, root: Node, facts: PartialFunction<Node, InferredFacts>) -> Outcome<CheckedProgram> = checked_program_rescoped_to_partition(program: program, root: root, facts: facts)\n"
+
+data cps_forged_reproject_source: String = "module cpa_forged_reproject\nimport v2.compiler.checked_program { CheckedProgram, checked_program_subtree_of_admitted }\nimport v2.std.node { Node }\nfn cpa_forge(program: CheckedProgram, root: Node) -> CheckedProgram = checked_program_subtree_of_admitted(program: program, root: root)\n"
+
+data cps_forged_evaluated_program_record_source: String = "module cpa_forged_evaluated_program\nimport std.algebra { PartialFunction }\nimport v2.compiler.evaluated_program { EvaluatedProgram }\nimport v2.compiler.inferred_tree { InferredFacts, InferredTree }\nimport v2.std.node { Node }\nfn cpa_forge_evaluated(root: Node, facts: PartialFunction<Node, InferredFacts>) -> EvaluatedProgram = EvaluatedProgram { tree: InferredTree { root: root, facts: facts } }\n"
+
+data cps_forged_evaluated_program_mint_source: String = "module cpa_forged_evaluated_program_mint\nimport std.algebra { PartialFunction }\nimport v2.compiler.evaluated_program { EvaluatedProgram, admit_evaluated_program }\nimport v2.compiler.inferred_tree { InferredFacts, InferredTree }\nimport v2.std.diagnostic { Outcome }\nimport v2.std.node { Node }\nfn cpa_forge_evaluated_mint(root: Node, facts: PartialFunction<Node, InferredFacts>) -> Outcome<EvaluatedProgram> = admit_evaluated_program(tree: InferredTree { root: root, facts: facts })\n"
+
+test data forged_mint_over_grounded_call_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: test.claim.checked_program_carrier_seal_witness.cps_fixture(source: test.claim.checked_program_carrier_seal_witness.cps_forged_mint_over_grounded_source),
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "mint_checked_over_grounded", count: 1)])
+
+test data forged_rescope_call_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: test.claim.checked_program_carrier_seal_witness.cps_fixture(source: test.claim.checked_program_carrier_seal_witness.cps_forged_rescope_source),
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "checked_program_rescoped_to_partition", count: 1)])
+
+test data forged_reproject_call_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: test.claim.checked_program_carrier_seal_witness.cps_fixture(source: test.claim.checked_program_carrier_seal_witness.cps_forged_reproject_source),
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "checked_program_subtree_of_admitted", count: 1)])
+
+test data forged_evaluated_program_record_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: test.claim.checked_program_carrier_seal_witness.cps_fixture(source: test.claim.checked_program_carrier_seal_witness.cps_forged_evaluated_program_record_source),
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "SoleConstructorViolation", subject_name: "EvaluatedProgram", count: 1)])
+
+test data forged_evaluated_program_mint_call_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: test.claim.checked_program_carrier_seal_witness.cps_fixture(source: test.claim.checked_program_carrier_seal_witness.cps_forged_evaluated_program_mint_source),
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "admit_evaluated_program", count: 1)])
+
+data cps_et_forged_target_bundle_record_source: String = "module et_forged_target_bundle_record\nimport v2.compiler.target_bundle_emission { TargetBundleEmissionRoot }\nimport v2.std.node { Atom, Node, TypeNode, node_synthetic }\nfn et_forge() -> TargetBundleEmissionRoot = TargetBundleEmissionRoot { node: node_synthetic(kind: TypeNode { connective: Atom { identity: ^et_forge_leaf } }, children: []) }\n"
+data cps_et_forged_target_bundle_admit_source: String = "module et_forged_target_bundle_admit\nimport v2.compiler.target_bundle_emission { TargetBundleEmissionRoot, admit_target_bundle_emission_root }\nimport v2.std.diagnostic { Outcome }\nimport v2.std.node { Node }\nfn et_forge(node: Node) -> Outcome<TargetBundleEmissionRoot> = admit_target_bundle_emission_root(node: node)\n"
+
+test data forged_target_bundle_emission_record_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: test.claim.checked_program_carrier_seal_witness.cps_fixture(source: test.claim.checked_program_carrier_seal_witness.cps_et_forged_target_bundle_record_source),
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "SoleConstructorViolation", subject_name: "TargetBundleEmissionRoot", count: 1)])
+
+test data forged_target_bundle_emission_admit_call_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: test.claim.checked_program_carrier_seal_witness.cps_fixture(source: test.claim.checked_program_carrier_seal_witness.cps_et_forged_target_bundle_admit_source),
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "admit_target_bundle_emission_root", count: 1)])

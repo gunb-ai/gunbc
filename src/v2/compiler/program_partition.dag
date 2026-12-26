@@ -4,7 +4,7 @@ module v2.compiler.program_partition
 
 
 type ProgramPartition {
-  ambient: v2.compiler.inferred_tree.InferredTree
+  ambient: v2.compiler.checked_program.CheckedProgram
   segment: v2.std.program_segment.ProgramSegment
   root: v2.std.node.Node
   boundary: v2.std.program_segment.PartitionBoundaryPolicy
@@ -252,7 +252,7 @@ fn partition_derive_target_for_emit(
   partition: ProgramPartition,
   target: v2.std.compilers.target_model.TargetModel
 ) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetModel> {
-  let decls = partition_user_semantic_types_from_root(root: partition.ambient.root)
+  let decls = v2.compiler.program_partition.partition_user_semantic_types_from_root(root: v2.compiler.checked_program.checked_program_root(program: partition.ambient))
   let ownership_rows = partition_user_type_ownership_realizations_from_decls(decls: decls)
   let atom_names = std.algebra.list_append(
     left: std.algebra.list_append(
@@ -339,12 +339,12 @@ fn partition_fail_closed_boundary_admits(
 }
 
 fn partition_closure_entry_for_node(
-  ambient: v2.compiler.inferred_tree.InferredTree,
+  facts: std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts>,
   segment_root: v2.std.node.Node,
   boundary: v2.std.program_segment.PartitionBoundaryPolicy,
   node: v2.std.node.Node
 ) -> v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.InferredFactsEntry> {
-  match ambient.facts.lookup(node) {
+  match facts.lookup(node) {
     std.optional.Present { value: facts } =>
       if partition_fail_closed_boundary_admits(
         segment_root: segment_root,
@@ -362,7 +362,7 @@ fn partition_closure_entry_for_node(
 }
 
 fn facts_closure_entries_fold(
-  ambient: v2.compiler.inferred_tree.InferredTree,
+  facts: std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts>,
   segment_root: v2.std.node.Node,
   boundary: v2.std.program_segment.PartitionBoundaryPolicy,
   nodes: std.types.List<v2.std.node.Node>
@@ -376,7 +376,7 @@ fn facts_closure_entries_fold(
         v2.std.diagnostic.Accepted { value: entries, diagnostics: _ } =>
           v2.std.diagnostic.bind_outcome(
             o: partition_closure_entry_for_node(
-              ambient: ambient,
+              facts: facts,
               segment_root: segment_root,
               boundary: boundary,
               node: node
@@ -395,11 +395,11 @@ fn facts_closure_entries_fold(
 fn facts_closure_fold(partition: ProgramPartition) -> v2.std.diagnostic.Outcome<std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts>> {
   match partition.boundary {
     v2.std.program_segment.AmbientContextAvailable =>
-      v2.std.diagnostic.outcome_accepted(value: partition.ambient.facts)
+      v2.std.diagnostic.outcome_accepted(value: v2.compiler.checked_program.checked_program_facts(program: partition.ambient))
     v2.std.program_segment.FailClosedOnFreeRefs =>
       v2.std.diagnostic.bind_outcome(
         o: facts_closure_entries_fold(
-          ambient: partition.ambient,
+          facts: v2.compiler.checked_program.checked_program_facts(program: partition.ambient),
           segment_root: partition.root,
           boundary: partition.boundary,
           nodes: v2.std.type_binder.node_inferred_subtree_nodes(root: partition.root)
@@ -412,16 +412,17 @@ fn facts_closure_fold(partition: ProgramPartition) -> v2.std.diagnostic.Outcome<
 }
 
 fn resolve_program_segment_root(
-  program: v2.compiler.inferred_tree.InferredTree,
+  program: v2.compiler.checked_program.CheckedProgram,
   segment: v2.std.program_segment.ProgramSegment
 ) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  let ambient_root = v2.compiler.checked_program.checked_program_root(program: program)
   match segment {
-    v2.std.program_segment.WholeProgram => v2.std.diagnostic.outcome_accepted(value: program.root)
+    v2.std.program_segment.WholeProgram => v2.std.diagnostic.outcome_accepted(value: ambient_root)
     v2.std.program_segment.SubtreeAtPath { path: path } =>
-      v2.lens.application.subterm_at(root: program.root, path: path)
+      v2.lens.application.subterm_at(root: ambient_root, path: path)
     v2.std.program_segment.SubtreeRoot { root: root } =>
       if partition_subtree_root_contained_in_ambient(
-        ambient_root: program.root,
+        ambient_root: ambient_root,
         segment_root: root
       ) {
         v2.std.diagnostic.outcome_accepted(value: root)
@@ -431,18 +432,17 @@ fn resolve_program_segment_root(
   }
 }
 
-fn partition_inferred_tree(partition: ProgramPartition) -> v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.InferredTree> {
+fn partition_checked_program(partition: v2.compiler.program_partition.ProgramPartition) -> v2.std.diagnostic.Outcome<v2.compiler.checked_program.CheckedProgram> {
   if !v2.std.node.well_formed(n: partition.root) {
     v2.std.diagnostic.outcome_rejected(d: partition_empty_segment_diagnostic(root: partition.root))
   } else {
     v2.std.diagnostic.bind_outcome(
       o: facts_closure_fold(partition: partition),
       f: fn(facts) {
-        v2.std.diagnostic.outcome_accepted(
-          value: v2.compiler.inferred_tree.InferredTree {
-            root: partition.root,
-            facts: facts
-          }
+        v2.compiler.checked_program.checked_program_rescoped_to_partition(
+          program: partition.ambient,
+          root: partition.root,
+          facts: facts
         )
       }
     )
@@ -450,7 +450,7 @@ fn partition_inferred_tree(partition: ProgramPartition) -> v2.std.diagnostic.Out
 }
 
 fn resolve_program_partition(
-  program: v2.compiler.inferred_tree.InferredTree,
+  program: v2.compiler.checked_program.CheckedProgram,
   segment: v2.std.program_segment.ProgramSegment,
   boundary: v2.std.program_segment.PartitionBoundaryPolicy
 ) -> v2.std.diagnostic.Outcome<ProgramPartition> {
@@ -488,10 +488,10 @@ fn partition_segment_is_ambient_arrow_body_behavior(
 ) -> Bool {
   match partition.segment {
     v2.std.program_segment.SubtreeRoot { root: segment_root } =>
-      !v2.std.node.node_same_occurrence(a: segment_root, b: partition.ambient.root)
-        && v2.std.compilers.target_model.target_value_expr_arrow_has_value_expression_body(arrow: partition.ambient.root)
+      !v2.std.node.node_same_occurrence(a: segment_root, b: v2.compiler.checked_program.checked_program_root(program: partition.ambient))
+        && v2.std.compilers.target_model.target_value_expr_arrow_has_value_expression_body(arrow: v2.compiler.checked_program.checked_program_root(program: partition.ambient))
         && v2.std.verification.node_in_subtree_by_identity(
-          root: partition.ambient.root,
+          root: v2.compiler.checked_program.checked_program_root(program: partition.ambient),
           needle: segment_root
         )
         && partition_segment_root_is_transform_computation(root: segment_root)
@@ -507,7 +507,7 @@ fn emit_partition_arrow_body_behavior_source(
 ) -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
   v2.std.diagnostic.bind_outcome(
     o: v2.std.compilers.target_model.target_project_arrow_body_to_value_expression(
-      arrow: partition.ambient.root,
+      arrow: v2.compiler.checked_program.checked_program_root(program: partition.ambient),
       target: target,
       source_bool_form: v2.extdeps.languages.dag.dag_value_expression_projection().bool_literal_form,
       handle_transform: fn(a, b, t) {
@@ -552,8 +552,8 @@ fn emit_partition_with_target(
 ) -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
   if partition_segment_is_ambient_arrow_body_behavior(partition: partition) {
     v2.std.diagnostic.bind_outcome(
-      o: partition_inferred_tree(partition: partition),
-      f: fn(_tree) {
+      o: v2.compiler.program_partition.partition_checked_program(partition: partition),
+      f: fn(_checked) {
         emit_partition_arrow_body_behavior_source(
           partition: partition,
           target: target,
@@ -563,11 +563,13 @@ fn emit_partition_with_target(
     )
   } else {
     v2.std.diagnostic.bind_outcome(
-      o: partition_inferred_tree(partition: partition),
-      f: fn(tree) {
-        if v2.compiler.emit_produced.produced_module_bodies_declare_members(root: tree.root) {
+      o: v2.compiler.program_partition.partition_checked_program(partition: partition),
+      f: fn(checked) {
+        if v2.compiler.emit_produced.produced_module_bodies_declare_members(
+          root: v2.compiler.checked_program.checked_program_root(program: checked)
+        ) {
           v2.compiler.emit_produced.emit_module_body_members(
-            tree: tree,
+            tree: v2.compiler.checked_program.checked_program_carrier(program: checked),
             target: target,
             realization_host: realization_host,
             kinds: kinds,
@@ -575,7 +577,7 @@ fn emit_partition_with_target(
             resolved_declarations: resolved_declarations
           )
         } else {
-          v2.compiler.emit.emit(tree: tree, target: target)
+          v2.compiler.emit.emit(program: checked, target: target)
         }
       }
     )
@@ -598,7 +600,7 @@ fn emit_partition(
 }
 
 fn emit_for_target(
-  program: v2.compiler.inferred_tree.InferredTree,
+  program: v2.compiler.checked_program.CheckedProgram,
   segment: v2.std.program_segment.ProgramSegment,
   target: v2.std.compilers.target_model.TargetModel,
   boundary: v2.std.program_segment.PartitionBoundaryPolicy
@@ -615,7 +617,7 @@ fn emit_for_target(
 }
 
 fn emit_for_target_with_declarations(
-  program: v2.compiler.inferred_tree.InferredTree,
+  program: v2.compiler.checked_program.CheckedProgram,
   segment: v2.std.program_segment.ProgramSegment,
   target: v2.std.compilers.target_model.TargetModel,
   boundary: v2.std.program_segment.PartitionBoundaryPolicy,
