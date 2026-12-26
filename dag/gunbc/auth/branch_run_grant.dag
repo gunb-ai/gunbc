@@ -34,7 +34,13 @@ fn branch_run_expires_at(run: gunbc.auth.branch_dispatch_federation.BranchRunFac
 }
 
 fn is_branch_run_cell(c: extdeps.cloud.gcp.iam.GcpIamBindingCell) -> Bool {
-  match c.condition { std.optional.Present { value: k } => k.title.starts_with(gunbc.auth.branch_dispatch_federation.branch_run_grant_condition_title_prefix)  std.optional.Absent => false }
+  match c.condition {
+    std.optional.Absent => false
+    std.optional.Present { value: k } => match k.title {
+      std.optional.Absent => false
+      std.optional.Present { value: t } => t.starts_with(gunbc.auth.branch_dispatch_federation.branch_run_grant_condition_title_prefix)
+    }
+  }
 }
 
 fn branch_run_cell_expiry(c: extdeps.cloud.gcp.iam.GcpIamBindingCell) -> extdeps.time.rfc3339.Rfc3339Timestamp? {
