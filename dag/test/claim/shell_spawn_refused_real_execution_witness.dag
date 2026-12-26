@@ -33,23 +33,23 @@ fn exited(outcome: extdeps.transports.shell.ShellOutcome) -> Bool {
 }
 
 test fn absent_binary_is_a_typed_spawn_refusal() -> Bool {
-  let r = test.ShellSpawnProbe.Observed(program: absent_program)
+  let r = test.claim.shell_spawn_refused_real_execution_witness.test.ShellSpawnProbe.Observed(program: absent_program)
   spawn_refused_names(outcome: r.outcome, program: absent_program)
 }
 
 test fn a_refusal_after_a_success_keeps_the_earlier_result() -> Bool {
-  let first = test.ShellSpawnProbe.Observed(program: "true" as std.types.NonEmptyStr)
-  let later = test.ShellSpawnProbe.Observed(program: absent_program)
+  let first = test.claim.shell_spawn_refused_real_execution_witness.test.ShellSpawnProbe.Observed(program: "true" as std.types.NonEmptyStr)
+  let later = test.claim.shell_spawn_refused_real_execution_witness.test.ShellSpawnProbe.Observed(program: absent_program)
   exited(outcome: first.outcome) && first.success
     && spawn_refused_names(outcome: later.outcome, program: absent_program)
 }
 
 test fn present_binary_exits() -> Bool {
-  let r = test.ShellSpawnProbe.Observed(program: "true" as std.types.NonEmptyStr)
+  let r = test.claim.shell_spawn_refused_real_execution_witness.test.ShellSpawnProbe.Observed(program: "true" as std.types.NonEmptyStr)
   exited(outcome: r.outcome) && r.success
 }
 
 test fn nonzero_exit_is_not_a_spawn_refusal() -> Bool {
-  let r = test.ShellSpawnProbe.Observed(program: "false" as std.types.NonEmptyStr)
+  let r = test.claim.shell_spawn_refused_real_execution_witness.test.ShellSpawnProbe.Observed(program: "false" as std.types.NonEmptyStr)
   exited(outcome: r.outcome) && !r.success
 }

@@ -105,6 +105,79 @@ test fn a_rerun_attempt_needs_its_own_grant() -> Bool {
   }
 }
 
+fn synthetic_grant(pruned: std.types.List<extdeps.cloud.gcp.iam.GcpIamBindingCell>) -> gunbc.auth.branch_run_grant.BranchRunGrant {
+  gunbc.auth.branch_run_grant.BranchRunGrant {
+    run: facts(attempt: 2, created_at: "2026-10-09T04:10:00Z"),
+    account: "example@example.invalid", observed_etag: "e1", pruned: pruned,
+    cell: gunbc.auth.branch_dispatch_federation.branch_run_impersonation_cell(
+      run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 7 }, run_attempt: 2, expires_at: "2026-10-09T05:10:00Z")
+  }
+}
+
+test fn pruning_keeps_a_foreign_lapsed_entry_with_the_same_expression() -> Bool {
+  let lapsed = test.claim.gcp_iam_removal_witness.selected_removal()
+  let foreign = test.claim.gcp_iam_removal_witness.foreign_twin()
+  let permanent = test.claim.gcp_iam_removal_witness.unconditional_entry()
+  let g = synthetic_grant(pruned: [lapsed])
+  let before = policy(cells: [lapsed, foreign, permanent], etag: "e1")
+  match gunbc.auth.branch_run_grant.approved_grant_policy(g: g, reading: gunbc.auth.gcp_iam_converge.PolicyObserved { policy: before }) {
+    std.optional.Absent => false
+    std.optional.Present { value: next } => {
+      let cells = extdeps.cloud.gcp.iam.gcp_policy_cells(p: next)
+      cells.length() == 3 && extdeps.cloud.gcp.iam.gcp_cell_in(c: foreign, xs: cells)
+        && extdeps.cloud.gcp.iam.gcp_cell_in(c: permanent, xs: cells)
+        && gunbc.auth.branch_run_grant.grant_readback_matches(g: g, expected: next, observed: next)
+    }
+  }
+}
+
+test fn pruning_keeps_a_live_grant_with_the_wanted_rule_and_another_description() -> Bool {
+  let lapsed = test.claim.gcp_iam_removal_witness.selected_removal()
+  let g = synthetic_grant(pruned: [lapsed])
+  match g.cell.condition {
+    std.optional.Absent => false
+    std.optional.Present { value: k } => {
+      let live = extdeps.cloud.gcp.iam.GcpIamBindingCell {
+        role: g.cell.role, member: g.cell.member,
+        condition: std.optional.Present { value: extdeps.cloud.gcp.iam.IamCondition {
+          title: k.title, expression: k.expression, location: k.location,
+          description: std.optional.Present { value: "existing grant" }
+        } }
+      }
+      let before = policy(cells: [live, lapsed], etag: "e1")
+      match gunbc.auth.branch_run_grant.approved_grant_policy(g: g, reading: gunbc.auth.gcp_iam_converge.PolicyObserved { policy: before }) {
+        std.optional.Absent => false
+        std.optional.Present { value: next } => {
+          let cells = extdeps.cloud.gcp.iam.gcp_policy_cells(p: next)
+          cells.length() == 1 && extdeps.cloud.gcp.iam.gcp_entry_in(c: live, xs: cells)
+            && gunbc.auth.branch_run_grant.grant_readback_matches(g: g, expected: next, observed: policy(cells: [live], etag: "e2"))
+            && !gunbc.auth.branch_run_grant.grant_readback_matches(g: g, expected: next, observed: before)
+        }
+      }
+    }
+  }
+}
+
+test fn a_grant_counts_identical_entries_when_checking_the_pruned_cells() -> Bool {
+  let c = test.claim.gcp_iam_removal_witness.selected_removal()
+  let g = synthetic_grant(pruned: [c])
+  let next = policy(cells: [c, g.cell], etag: "e1")
+  gunbc.auth.branch_run_grant.grant_readback_matches(g: g, expected: next, observed: next)
+    && !gunbc.auth.branch_run_grant.grant_readback_matches(g: g, expected: next, observed: policy(cells: [c, c, g.cell], etag: "e2"))
+    && !gunbc.auth.branch_run_grant.grant_readback_matches(g: g, expected: next, observed: policy(cells: [g.cell], etag: "e2"))
+    && !gunbc.auth.branch_run_grant.grant_readback_matches(g: g, expected: next, observed: policy(cells: [c], etag: "e2"))
+}
+
+test fn pruning_refuses_to_drop_more_copies_than_the_grant_names() -> Bool {
+  let c = test.claim.gcp_iam_removal_witness.selected_removal()
+  let g = synthetic_grant(pruned: [c])
+  let reading = gunbc.auth.gcp_iam_converge.PolicyObserved { policy: policy(cells: [c, c], etag: "e1") }
+  match gunbc.auth.branch_run_grant.approved_grant_policy(g: g, reading: reading) {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
+  }
+}
+
 test fn the_grant_prunes_lapsed_cells_and_preserves_the_rest() -> Bool {
   let f = gunbc.auth.branch_dispatch_federation.hetzner_cloud_control_federation()
   let lapsed = gunbc.auth.branch_dispatch_federation.branch_run_impersonation_cell(run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 5 }, run_attempt: 1, expires_at: "2026-10-09T03:00:00Z")
