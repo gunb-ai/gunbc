@@ -58,6 +58,15 @@ test fn a_startup_refusal_is_carried_as_the_diagnostic_not_the_log_tail() -> Boo
   diagnostics.length() == 1 && any(diagnostics, d => std.algebra.string_contains(s: d, pattern: "runtime-keyed reads not realized"))
 }
 
+test fn a_refusals_indented_cause_is_carried_with_it_and_unrelated_lines_are_not() -> Bool {
+  let diagnostics = gunbc.live_deploy.startup_rehearsal.rehearsal_diagnostics(
+    stderr: "[resolved-program] miss\nerror: resolve failed for dag/gunbc/fabric/fabric_storage_ingress.dag\n  cause: unresolved qualified reference 'gunbc.fabric.fabric_storage_serve.fabric_storage_serve_handle'\n| child log line\n",
+  )
+  diagnostics.length() == 2
+    && any(diagnostics, d => starts_with(s: d, prefix: "cause: unresolved qualified reference"))
+    && !any(diagnostics, d => std.algebra.string_contains(s: d, pattern: "child log line"))
+}
+
 test fn the_instance_document_naming_the_rehearsed_instance_is_served() -> Bool {
   match gunbc.live_deploy.startup_rehearsal.rehearsal_response_verdict(
     answer: witness_instance_answer(),

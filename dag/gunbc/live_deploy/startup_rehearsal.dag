@@ -67,9 +67,29 @@ fn rehearsal_listening_announced(stderr: String, socket: String) -> Bool {
   any(split(s: stderr, sep: "\n"), l => starts_with(s: std.algebra.trim(s: l), prefix: concat(announced, ":")))
 }
 
+type RehearsalDiagnosticScan {
+  kept: std.types.List<String>
+  continuing: Bool
+}
+
+fn rehearsal_refusal_line(line: String) -> Bool {
+  starts_with(s: line, prefix: "REFUSED") || starts_with(s: line, prefix: "error")
+}
+
+fn rehearsal_diagnostic_scan(scan: RehearsalDiagnosticScan, line: String) -> RehearsalDiagnosticScan {
+  let head = std.algebra.trim(s: line)
+  if rehearsal_refusal_line(line: head) {
+    RehearsalDiagnosticScan { kept: concat(scan.kept, [head]), continuing: true }
+  } else if scan.continuing && head != "" && starts_with(s: line, prefix: " ") {
+    RehearsalDiagnosticScan { kept: concat(scan.kept, [head]), continuing: true }
+  } else {
+    RehearsalDiagnosticScan { kept: scan.kept, continuing: false }
+  }
+}
+
 fn rehearsal_diagnostics(stderr: String) -> std.types.List<String> {
   let lines = filter(split(s: stderr, sep: "\n"), l => std.algebra.trim(s: l) != "")
-  let refusals = filter(lines, l => starts_with(s: std.algebra.trim(s: l), prefix: "REFUSED") || starts_with(s: std.algebra.trim(s: l), prefix: "error"))
+  let refusals = fold(lines, init: RehearsalDiagnosticScan { kept: [] as std.types.List<String>, continuing: false }, f: (scan, l) => rehearsal_diagnostic_scan(scan: scan, line: l)).kept
   if count(refusals) > 0 {
     refusals
   } else {
