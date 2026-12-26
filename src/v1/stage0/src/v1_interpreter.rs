@@ -27232,7 +27232,7 @@ macro_rules! v1_builtin_arms {
 
             arm "free_call.trim" { "trim" } => {
                 let s = expect_str($positional.first().copied(), "trim")?;
-                Ok(Some(crate::v1_interpreter_dispatch_generated::v1_dispatch_literal_trim(s)?))
+                Ok(Some(crate::v1_interpreter::str_value(crate::v1_rt::trim(s))))
             },
 
             arm "free_call.length" { "length" } => match $positional.first() {
