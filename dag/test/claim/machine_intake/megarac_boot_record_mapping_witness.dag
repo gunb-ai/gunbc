@@ -41,7 +41,7 @@ fn held_result() -> gunbc.machine_intake.megarac_media_attach.MegaRacAttachResul
 
 fn refused_result() -> gunbc.machine_intake.megarac_media_attach.MegaRacAttachResult {
   gunbc.machine_intake.megarac_media_attach.MegaRacAttachResult {
-    outcome: gunbc.machine_intake.megarac_media_attach.MegaRacSessionRefused { detail: "no response" },
+    outcome: gunbc.machine_intake.megarac_media_attach.MegaRacSessionRefused { exit_code: 7 },
     session_release: gunbc.machine_intake.megarac_media_attach.SessionReleaseNotAttempted,
     baseline: none,
    secret_file: gunbc.machine_intake.megarac_media_attach.SecretFileRemoved }
@@ -140,7 +140,7 @@ test fn a_session_held_medium_is_its_own_arm() -> Bool {
 
 test fn an_attach_that_never_bound_is_not_served_with_its_reason() -> Bool {
   match gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_presentation(r: refused_result()) {
-    gunbc.host.boot_attempt.PresentationNotServed { reason: r } => std.algebra.string_contains(s: r, pattern: "no response")
+    gunbc.host.boot_attempt.PresentationNotServed { reason: r } => (r as String) == "the login request failed: curl exit 7; the answer is not shown, and whether a session was opened isn't known"
     gunbc.host.boot_attempt.Presented => false
     gunbc.host.boot_attempt.PresentationSessionHeld { detail: _ } => false
     gunbc.host.boot_attempt.PresentationUnread { reason: _ } => false
