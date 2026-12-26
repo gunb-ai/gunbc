@@ -36,7 +36,7 @@ fn test_marker_refusal_reason(src: String, file: Symbol) -> String {
 fn test_marker_find_emitted(n: Node, emitted: Symbol) -> Optional<Node> {
   match parse_production_emitted_identity_optional(node: n) {
     Present { value: e } =>
-      if e == emitted { optional_present(value: n) } else { test_marker_find_emitted_under(n: n, emitted: emitted) }
+      if e == emitted { std.optional.optional_present(value: n) } else { test_marker_find_emitted_under(n: n, emitted: emitted) }
     Absent => test_marker_find_emitted_under(n: n, emitted: emitted)
   }
 }
@@ -56,7 +56,7 @@ fn test_marker_lowered_hash(n: Node) -> Optional<Hash> {
     Accepted { value: lowered, diagnostics: d } =>
       match admit_retention_free(tree: lowered, diagnostics: d) {
         Rejected { diagnostics: _ } => optional_absent()
-        Accepted { value: root, diagnostics: _ } => optional_present(value: content_hash(n: root))
+        Accepted { value: root, diagnostics: _ } => std.optional.optional_present(value: content_hash(n: root))
       }
   }
 }
@@ -67,7 +67,7 @@ fn test_marker_lowered_pair_agrees(left: Node, right: Node) -> Optional<Bool> {
     Present { value: l } =>
       match test_marker_lowered_hash(n: right) {
         Absent => optional_absent()
-        Present { value: r } => optional_present(value: l == r)
+        Present { value: r } => std.optional.optional_present(value: l == r)
       }
   }
 }
@@ -77,7 +77,7 @@ fn test_marker_inner_declaration(shell: Node) -> Optional<Node> {
     Absent => optional_absent()
     Present { value: captured } =>
       match named_child_lookup(root: captured, name: ^grammar_sequence_right_node_projection) {
-        NamedChildFound { target: t } => optional_present(value: t)
+        NamedChildFound { target: t } => std.optional.optional_present(value: t)
         NamedChildMissing => optional_absent()
         NamedChildAmbiguous => optional_absent()
       }
@@ -112,8 +112,8 @@ fn test_marker_gather_data_decls(n: Node, acc: TestMarkerDeclarationPair) -> Tes
         Present { value: id } =>
           if id == ^dag_surface_data_decl {
             match acc.first {
-              Absent => TestMarkerDeclarationPair { first: optional_present(value: n), second: optional_absent() }
-              Present { value: _ } => TestMarkerDeclarationPair { first: acc.first, second: optional_present(value: n) }
+              Absent => TestMarkerDeclarationPair { first: std.optional.optional_present(value: n), second: optional_absent() }
+              Present { value: _ } => TestMarkerDeclarationPair { first: acc.first, second: std.optional.optional_present(value: n) }
             }
           } else {
             fold(n.children, init: acc, f: fn(a, e) { test_marker_gather_data_decls(n: e.target, acc: a) })

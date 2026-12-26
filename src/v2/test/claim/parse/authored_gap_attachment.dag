@@ -12,7 +12,7 @@ fn authored(source: String) -> Optional<v2.compiler.parse.AuthoredParseArtifact>
     Accepted { value: artifact, diagnostics: _ } =>
       match v2.compiler.parse.parse_module_authored(artifact: artifact, grammar: lm.grammar, annotation_text: fn(t) { extdeps.languages.dag.syntax.strip_line_comment_delimiter(lexeme: t) }) {
         Rejected { diagnostics: _ } => optional_absent()
-        Accepted { value: a, diagnostics: _ } => optional_present(value: a)
+        Accepted { value: a, diagnostics: _ } => std.optional.optional_present(value: a)
       }
   }
 }
@@ -56,7 +56,7 @@ fn row_with_text(rows: std.types.List<std.source_annotation.SourceAnnotationDebt
   fold_list(xs: rows, empty: optional_absent(), cons: fn(found, row) {
     match found {
       Present { value: _ } => found
-      Absent => if row_text(row: row) == text { optional_present(value: row) } else { found }
+      Absent => if row_text(row: row) == text { std.optional.optional_present(value: row) } else { found }
     }
   })
 }
