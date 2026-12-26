@@ -348,7 +348,7 @@ fn infer_algebra_field_not_carried_diagnostic(node: v2.std.node.Node) -> v2.std.
   v2.std.diagnostic.Diagnostic {
     reason: ^infer_algebra_field_not_carried,
     at: v2.std.diagnostic.node_locus(node: node),
-    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.CorrectionNotModeled }
   }
 }
 
@@ -7972,15 +7972,11 @@ fn infer_gather_unresolved_hand_up_refused(acc: InferGatherFoldAcc, child: Infer
   )
 }
 
-fn infer_diagnostic_is_the_same_occurrence(a: v2.std.diagnostic.Diagnostic, b: v2.std.diagnostic.Diagnostic) -> Bool {
-  a.reason == b.reason && v2.std.diagnostic.locus_eq(a: a.at, b: b.at)
-}
-
 fn infer_refused_names_occurrence(refused: v2.std.diagnostic.NonEmptyDiagnostics, d: v2.std.diagnostic.Diagnostic) -> Bool {
   std.algebra.fold_list(
     xs: concat([refused.head], refused.tail),
     empty: false,
-    cons: fn(acc, r) { acc || infer_diagnostic_is_the_same_occurrence(a: r, b: d) }
+    cons: fn(acc, r) { acc || v2.std.diagnostic.diagnostic_eq(a: r, b: d) }
   )
 }
 
@@ -8062,7 +8058,7 @@ fn infer_gather_branch_join(
     std.optional.Present { value: refused } =>
       infer_gather_fold_acc_failed(
         node: acc.node,
-        pending: infer_refusal_joined_over_pending(pending: r.pending, refused: refused),
+        pending: v2.std.diagnostic.rejected_with_pending(pending: r.pending, rejected: refused),
         await_branch_row: false,
         await_match_row: false,
         await_loop_row: false,

@@ -75,7 +75,22 @@ test fn irc_never_derived_let_bound_condition_refuses_with_the_grounding_reason(
 }
 
 test fn irc_derived_non_bool_condition_keeps_the_branch_reason() -> Bool {
-  v2.test.claim.compiler.equality_judged.eqj_reason(body: "fn k(a: Int) -> Int {\n  if a {\n    1\n  } else {\n    0\n  }\n}\n") == ^infer_branch_cond_not_bool
+  let body = "fn k(a: Int) -> Int {\n  if a {\n    1\n  } else {\n    0\n  }\n}\n"
+  let o = v2.test.claim.compiler.infer_arm_close_witness.ers_assemble(body: body)
+  v2.test.claim.compiler.equality_judged.eqj_reason(body: body) == ^infer_branch_cond_not_bool
+    && match irc_assembly_root(o: o) {
+         std.optional.Absent => false
+         std.optional.Present { value: root } =>
+           match irc_branch_condition_mentioning(n: root, atom: ^a) {
+             std.optional.Absent => false
+             std.optional.Present { value: condition } =>
+               match irc_infer_all(o: o) {
+                 std.optional.Absent => false
+                 std.optional.Present { value: d } =>
+                   irc_occurrence_count_at(d: d, reason: ^infer_branch_cond_not_bool, n: condition) == 1
+               }
+           }
+       }
 }
 
 test fn irc_disagreeing_operands_still_say_they_disagree() -> Bool {
@@ -278,20 +293,6 @@ fn irc_occurrence_count_at_branch(d: v2.std.diagnostic.NonEmptyDiagnostics, reas
   )
 }
 
-fn irc_infer_count_at_branch(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>, reason: v2.std.node.Symbol) -> Int {
-  match o {
-    v2.std.diagnostic.Rejected { diagnostics: _ } => 0
-    v2.std.diagnostic.Accepted { value: root, diagnostics: _ } =>
-      match v2.compiler.infer.infer(tree: root) {
-        v2.std.diagnostic.Rejected { diagnostics: d } => irc_occurrence_count_at_branch(d: d, reason: reason)
-        v2.std.diagnostic.Accepted { value: _, diagnostics: dd } =>
-          match dd {
-            v2.std.diagnostic.None => 0
-            v2.std.diagnostic.Some { diagnostics: d } => irc_occurrence_count_at_branch(d: d, reason: reason)
-          }
-      }
-  }
-}
 
 fn irc_atom_node(name: v2.std.node.Symbol) -> v2.std.node.Node {
   v2.std.node.Node {
@@ -373,20 +374,6 @@ fn irc_infer_rejected(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedT
   }
 }
 
-fn irc_infer_count(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>, reason: v2.std.node.Symbol) -> Int {
-  match o {
-    v2.std.diagnostic.Rejected { diagnostics: _ } => 0
-    v2.std.diagnostic.Accepted { value: root, diagnostics: _ } =>
-      match v2.compiler.infer.infer(tree: root) {
-        v2.std.diagnostic.Rejected { diagnostics: d } => irc_occurrence_count(d: d, reason: reason)
-        v2.std.diagnostic.Accepted { value: _, diagnostics: dd } =>
-          match dd {
-            v2.std.diagnostic.None => 0
-            v2.std.diagnostic.Some { diagnostics: d } => irc_occurrence_count(d: d, reason: reason)
-          }
-      }
-  }
-}
 
 data irc_grounding_let_condition_body: String = "fn f(b: Bool) -> Int {\n  let g = fn(x) { x }\n  if g(b) { 1 } else { 0 }\n}\n"
 
@@ -401,27 +388,8 @@ fn irc_node_mentions_atom(n: v2.std.node.Node, atom: v2.std.node.Symbol) -> Bool
   }
 }
 
-fn irc_locus_is_a_computation_mentioning(at: v2.std.diagnostic.Locus, atom: v2.std.node.Symbol) -> Bool {
-  match at {
-    v2.std.diagnostic.NodeLocus { anchor: a } =>
-      match a.at.node.kind {
-        v2.std.node.ComputationNode { behavior: _ } => irc_node_mentions_atom(n: a.at.node, atom: atom)
-        v2.std.node.TypeNode { connective: _ } => false
-      }
-    _ => false
-  }
-}
-
-fn irc_reason_entries(d: v2.std.diagnostic.NonEmptyDiagnostics, reason: v2.std.node.Symbol) -> std.types.List<v2.std.diagnostic.Diagnostic> {
-  filter(concat([d.head], d.tail), x => x.reason == reason)
-}
-
 fn irc_fatal_grounding(body: String) -> std.optional.Optional<v2.std.diagnostic.NonEmptyDiagnostics> {
   irc_infer_fatal(o: v2.test.claim.compiler.infer_arm_close_witness.ers_assemble(body: body))
-}
-
-fn irc_grounding_at_the_call(d: v2.std.diagnostic.NonEmptyDiagnostics) -> Int {
-  count(filter(irc_reason_entries(d: d, reason: ^infer_grounding_not_derived), x => irc_locus_is_a_computation_mentioning(at: x.at, atom: ^g)))
 }
 
 test fn irc_grounding_let_bound_condition_is_refused_at_infer_not_at_assembly() -> Bool {
@@ -432,49 +400,67 @@ test fn irc_grounding_let_bound_condition_is_refused_at_infer_not_at_assembly() 
 }
 
 test fn irc_grounding_refusal_is_said_once_for_the_let_bound_condition() -> Bool {
-  match irc_fatal_grounding(body: irc_grounding_let_condition_body) {
-    std.optional.Absent => false
-    std.optional.Present { value: d } => irc_grounding_at_the_call(d: d) == 1
-  }
+  irc_grounding_said_once_at_the_condition(body: irc_grounding_let_condition_body)
 }
 
 test fn irc_grounding_else_less_condition_is_refused_once_at_the_call() -> Bool {
   let o = v2.test.claim.compiler.infer_arm_close_witness.ers_assemble(body: irc_grounding_else_less_condition_body)
   irc_assembly_accepted(o: o)
     && irc_assembly_count(o: o, reason: ^infer_grounding_not_derived) == 0
-    && match irc_infer_fatal(o: o) {
-         std.optional.Absent => false
-         std.optional.Present { value: d } => irc_grounding_at_the_call(d: d) == 1
-       }
+    && irc_grounding_said_once_at_the_condition(body: irc_grounding_else_less_condition_body)
 }
 
 test fn irc_grounding_handed_up_condition_is_refused_once_at_the_call() -> Bool {
   let o = v2.test.claim.compiler.infer_arm_close_witness.ers_assemble(body: irc_grounding_handed_up_condition_body)
   irc_assembly_accepted(o: o)
     && irc_assembly_count(o: o, reason: ^infer_grounding_not_derived) == 0
-    && match irc_infer_fatal(o: o) {
-         std.optional.Absent => false
-         std.optional.Present { value: d } => irc_grounding_at_the_call(d: d) == 1
-       }
+    && irc_grounding_said_once_at_the_condition(body: irc_grounding_handed_up_condition_body)
 }
 
 data irc_branch_argument_body: String = "fn r<T>(a: List<T>) -> Int {\n  0\n}\n\nfn k(a: Bool) -> Int {\n  r(if a {\n    true\n  })\n}\n"
+
+fn irc_infer_accepted_diagnostics(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> std.optional.Optional<v2.std.diagnostic.NonEmptyDiagnostics> {
+  match o {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: root, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: root) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+        v2.std.diagnostic.Accepted { value: _, diagnostics: dd } =>
+          match dd {
+            v2.std.diagnostic.None => std.optional.optional_absent()
+            v2.std.diagnostic.Some { diagnostics: d } => std.optional.optional_present(value: d)
+          }
+      }
+  }
+}
+
+fn irc_accepted_says_it_once_at_the_branch(d: std.optional.Optional<v2.std.diagnostic.NonEmptyDiagnostics>) -> Bool {
+  match d {
+    std.optional.Absent => false
+    std.optional.Present { value: dd } => irc_occurrence_count_at_branch(d: dd, reason: ^infer_branch_else_less_as_value) == 1
+  }
+}
+
+fn irc_accepted_carries_the_note_beside_the_branch_refusal(d: std.optional.Optional<v2.std.diagnostic.NonEmptyDiagnostics>) -> Bool {
+  match d {
+    std.optional.Absent => false
+    std.optional.Present { value: dd } =>
+      irc_occurrence_count_at_branch(d: dd, reason: ^infer_branch_else_less_as_value) == 1
+        && irc_occurrence_count(d: dd, reason: ^inhabitance_undecidable_argument_type_not_derived) == 2
+  }
+}
 
 test fn irc_else_less_argument_is_filed_at_infer_not_at_assembly() -> Bool {
   let o = irc_assemble_with_list(body: irc_branch_argument_body)
   irc_assembly_accepted(o: o)
     && irc_assembly_count(o: o, reason: ^infer_branch_else_less_as_value) == 0
-    && irc_infer_count(o: o, reason: ^infer_branch_else_less_as_value) == 1
-    && irc_infer_count_at_branch(o: o, reason: ^infer_branch_else_less_as_value) == 1
+    && irc_accepted_says_it_once_at_the_branch(d: irc_infer_accepted_diagnostics(o: o))
 }
 
 test fn irc_else_less_branch_argument_says_it_once() -> Bool {
-  match irc_infer_all(o: irc_assemble_with_list(body: irc_branch_argument_body)) {
-    std.optional.Present { value: d } =>
-      irc_occurrence_count(d: d, reason: ^infer_branch_else_less_as_value) == 1
-        && irc_occurrence_count_at_branch(d: d, reason: ^infer_branch_else_less_as_value) == 1
-    std.optional.Absent => false
-  }
+  irc_accepted_carries_the_note_beside_the_branch_refusal(
+    d: irc_infer_accepted_diagnostics(o: irc_assemble_with_list(body: irc_branch_argument_body))
+  )
 }
 
 test fn irc_unary_operand_without_a_value_says_the_branch_refusal() -> Bool {
@@ -563,17 +549,201 @@ test fn irc_facts_digest_separates_undecided_from_instance_missing() -> Bool {
     )
 }
 
-test fn irc_no_correction_digest_separates_absent_from_the_absence_marker() -> Bool {
+test fn irc_no_correction_digest_separates_absent_from_testgen_s_own_absence_marker() -> Bool {
   v2.compiler.eval.no_correction_optional_symbol_digest(o: std.optional.optional_absent())
     != v2.compiler.eval.no_correction_optional_symbol_digest(
-      o: std.optional.optional_present(value: ^test_claim_no_correction_absent_symbol_tag)
+      o: std.optional.optional_present(value: ^witness_validity_no_correction_tag_absent_symbol)
     )
     && v2.std.node.content_hash(
       n: v2.compiler.lens.testgen.witness_validity_optional_symbol_node(o: std.optional.optional_absent())
     )
       != v2.std.node.content_hash(
         n: v2.compiler.lens.testgen.witness_validity_optional_symbol_node(
-          o: std.optional.optional_present(value: ^test_claim_no_correction_absent_symbol_tag)
+          o: std.optional.optional_present(value: ^witness_validity_no_correction_tag_absent_symbol)
+        )
+      )
+}
+
+fn irc_assembly_root(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> std.optional.Optional<v2.std.node.Node> {
+  match o {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: root, diagnostics: _ } => std.optional.optional_present(value: root.root)
+  }
+}
+
+fn irc_branch_condition_mentioning(n: v2.std.node.Node, atom: v2.std.node.Symbol) -> std.optional.Optional<v2.std.node.Node> {
+  match n.kind {
+    v2.std.node.ComputationNode { behavior: v2.std.node.Branch } =>
+      match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: n), index: 0) {
+        std.optional.Present { value: condition } =>
+          if irc_node_mentions_atom(n: condition, atom: atom) {
+            std.optional.optional_present(value: condition)
+          } else {
+            fold(n.children, init: std.optional.optional_absent(), f: fn(found, e) {
+              match found {
+                std.optional.Present { value: _ } => found
+                std.optional.Absent => irc_branch_condition_mentioning(n: e.target, atom: atom)
+              }
+            })
+          }
+        std.optional.Absent => std.optional.optional_absent()
+      }
+    v2.std.node.TypeNode { connective: _ } =>
+      fold(n.children, init: std.optional.optional_absent(), f: fn(found, e) {
+        match found {
+          std.optional.Present { value: _ } => found
+          std.optional.Absent => irc_branch_condition_mentioning(n: e.target, atom: atom)
+        }
+      })
+    v2.std.node.ComputationNode { behavior: _ } =>
+      fold(n.children, init: std.optional.optional_absent(), f: fn(found, e) {
+        match found {
+          std.optional.Present { value: _ } => found
+          std.optional.Absent => irc_branch_condition_mentioning(n: e.target, atom: atom)
+        }
+      })
+  }
+}
+
+fn irc_grounding_said_once_at_the_condition(body: String) -> Bool {
+  let o = v2.test.claim.compiler.infer_arm_close_witness.ers_assemble(body: body)
+  match irc_assembly_root(o: o) {
+    std.optional.Absent => false
+    std.optional.Present { value: root } =>
+      match irc_branch_condition_mentioning(n: root, atom: ^g) {
+        std.optional.Absent => false
+        std.optional.Present { value: condition } =>
+          match irc_infer_fatal(o: o) {
+            std.optional.Absent => false
+            std.optional.Present { value: d } =>
+              irc_occurrence_count_at(d: d, reason: ^infer_grounding_not_derived, n: condition) == 1
+          }
+      }
+  }
+}
+
+data irc_undecided_condition_empty_arms_body: String = "fn probe_case_cu(c: Bool) -> Int {\n  let g = fn(x) {\n    x\n  }\n  let r = if g(c) {\n    []\n  } else {\n    []\n  }\n  0\n}\n"
+
+data irc_undecided_condition_absent_arms_body: String = "fn probe_case_b5(b: Bool) -> Int? {\n  let g = fn(x) {\n    x\n  }\n  let x = if g(b) {\n    Absent\n  } else {\n    Absent\n  }\n  x\n}\n"
+
+test fn irc_undecided_condition_with_empty_arms_says_its_refusal_once_at_the_condition() -> Bool {
+  irc_grounding_said_once_at_the_condition(body: irc_undecided_condition_empty_arms_body)
+}
+
+test fn irc_undecided_condition_with_absent_arms_says_its_refusal_once_at_the_condition() -> Bool {
+  irc_grounding_said_once_at_the_condition(body: irc_undecided_condition_absent_arms_body)
+}
+
+fn irc_grounding_diagnostic_with_cause(
+  n: v2.std.node.Node,
+  binder: std.optional.Optional<v2.std.node.Symbol>
+) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
+    at: v2.std.diagnostic.node_locus(node: n),
+    reason: ^infer_grounding_not_derived,
+    correction: v2.std.diagnostic.Unavailable {
+      reason: v2.std.diagnostic.GroundingSiteUnruled {
+        site: ^grounding_site_literal_type_unknown,
+        cause: std.optional.optional_present(value: ^grounding_cause_instance_missing),
+        binder: binder
+      }
+    }
+  }
+}
+
+fn irc_join_kept(pending_head: v2.std.diagnostic.Diagnostic, refused_head: v2.std.diagnostic.Diagnostic) -> v2.std.diagnostic.NonEmptyDiagnostics {
+  v2.compiler.infer.infer_refusal_joined_over_pending(
+    pending: v2.std.diagnostic.Some {
+      diagnostics: v2.std.diagnostic.NonEmptyDiagnostics { head: pending_head, tail: [] }
+    },
+    refused: v2.std.diagnostic.NonEmptyDiagnostics { head: refused_head, tail: [] }
+  )
+}
+
+test fn irc_join_keeps_two_instance_missing_binders_apart() -> Bool {
+  let n = irc_atom_node(name: ^irc_one_and_the_same_node)
+  let reported = irc_join_kept(
+    pending_head: irc_grounding_diagnostic_with_cause(n: n, binder: std.optional.optional_present(value: ^irc_binder_t_symbol)),
+    refused_head: irc_grounding_diagnostic_with_cause(n: n, binder: std.optional.optional_present(value: ^irc_binder_u_symbol))
+  )
+  irc_occurrence_count(d: reported, reason: ^infer_grounding_not_derived) == 2
+}
+
+test fn irc_join_collapses_one_fully_equal_occurrence() -> Bool {
+  let n = irc_atom_node(name: ^irc_one_and_the_same_node)
+  let reported = irc_join_kept(
+    pending_head: irc_grounding_diagnostic_with_cause(n: n, binder: std.optional.optional_present(value: ^irc_binder_t_symbol)),
+    refused_head: irc_grounding_diagnostic_with_cause(n: n, binder: std.optional.optional_present(value: ^irc_binder_t_symbol))
+  )
+  irc_occurrence_count(d: reported, reason: ^infer_grounding_not_derived) == 1
+}
+
+fn irc_unavailable_grounding_correction(
+  site: v2.std.node.Symbol,
+  cause: std.optional.Optional<v2.std.node.Symbol>,
+  binder: std.optional.Optional<v2.std.node.Symbol>
+) -> v2.std.diagnostic.Correction {
+  v2.std.diagnostic.Unavailable {
+    reason: v2.std.diagnostic.GroundingSiteUnruled { site: site, cause: cause, binder: binder }
+  }
+}
+
+test fn irc_correction_digest_separates_a_suggestion_from_the_absence_of_one() -> Bool {
+  v2.compiler.eval.correction_verdict_digest(
+    c: v2.std.diagnostic.Suggested { node: irc_atom_node(name: ^irc_one_and_the_same_node) }
+  )
+    != v2.compiler.eval.correction_verdict_digest(
+      c: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.CorrectionNotModeled }
+    )
+    && v2.compiler.eval.correction_verdict_digest(
+      c: v2.std.diagnostic.Suggested { node: irc_atom_node(name: ^irc_one_and_the_same_node) }
+    )
+    == v2.compiler.eval.correction_verdict_digest(
+      c: v2.std.diagnostic.Suggested { node: irc_atom_node(name: ^irc_one_and_the_same_node) }
+    )
+}
+
+test fn irc_correction_digest_separates_the_grounding_site_triple() -> Bool {
+  v2.compiler.eval.correction_verdict_digest(
+    c: irc_unavailable_grounding_correction(
+      site: ^grounding_site_literal_type_unknown,
+      cause: irc_absent_symbol(),
+      binder: irc_absent_symbol()
+    )
+  )
+    != v2.compiler.eval.correction_verdict_digest(
+      c: irc_unavailable_grounding_correction(
+        site: ^grounding_site_reference_lookup_miss,
+        cause: irc_absent_symbol(),
+        binder: irc_absent_symbol()
+      )
+    )
+    && v2.compiler.eval.correction_verdict_digest(
+      c: irc_unavailable_grounding_correction(
+        site: ^grounding_site_literal_type_unknown,
+        cause: irc_absent_symbol(),
+        binder: irc_absent_symbol()
+      )
+    )
+      != v2.compiler.eval.correction_verdict_digest(
+        c: irc_unavailable_grounding_correction(
+          site: ^grounding_site_literal_type_unknown,
+          cause: std.optional.optional_present(value: ^grounding_cause_obligations_undecided),
+          binder: irc_absent_symbol()
+        )
+      )
+    && v2.compiler.eval.correction_verdict_digest(
+      c: irc_unavailable_grounding_correction(
+        site: ^grounding_site_literal_type_unknown,
+        cause: std.optional.optional_present(value: ^grounding_cause_obligations_undecided),
+        binder: irc_absent_symbol()
+      )
+    )
+      != v2.compiler.eval.correction_verdict_digest(
+        c: irc_unavailable_grounding_correction(
+          site: ^grounding_site_literal_type_unknown,
+          cause: std.optional.optional_present(value: ^grounding_cause_obligations_undecided),
+          binder: std.optional.optional_present(value: ^irc_binder_t_symbol)
         )
       )
 }
