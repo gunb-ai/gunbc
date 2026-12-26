@@ -259,6 +259,16 @@ const GUNBC_BUILD_IDENTITY: &str = env!("GUNBC_BUILD_IDENTITY");
 fn cli_command() -> clap::Command {
     <v1_compiler::gunbc_cli_dispatch_generated::Cli as clap::CommandFactory>::command()
         .version(GUNBC_BUILD_IDENTITY)
+        .mut_subcommand("run", |run| {
+            run.about("Run functions from an entry or execute named targets")
+                .mut_arg("functions", |arg| arg.help("Execute these functions in order over one load. Defaults to main."))
+                .mut_arg("entry", |arg| arg.help("Load this .dag entry for a function request"))
+                .after_help(
+                    "To run targets, use gunbc run //package:target [TARGET_PATTERN]...\n\
+                     For example, gunbc run //test/claim/demand_probe:probe_independent\n\
+                     Target options and execution rules are shared with gunbc test. See gunbc test --help.",
+                )
+        })
         .arg(
             clap::Arg::new(v1_compiler::cli_run::REQUIRE_OUTPUT_POLICY_FLAG)
                 .long(v1_compiler::cli_run::REQUIRE_OUTPUT_POLICY_FLAG)
@@ -268,9 +278,36 @@ fn cli_command() -> clap::Command {
         )
 }
 
+// Both spellings go through the generated target grammar before routing.
+// An entry request stays in the function grammar even
+// when its file, a root or a function argument starts with two slashes.
+// Neither grammar accepts a mixture, and a parse failure never retries.
+fn invocation_args() -> Vec<std::ffi::OsString> {
+    let mut args: Vec<_> = std::env::args_os().collect();
+    let Some((verb, rest)) = args.get_mut(1..).and_then(|words| {
+        let at = words
+            .iter()
+            .position(|word| !word.as_encoded_bytes().starts_with(b"-"))?;
+        words[at..].split_first_mut()
+    }) else {
+        return args;
+    };
+    if verb == "run"
+        && rest
+            .iter()
+            .any(|arg| arg.as_encoded_bytes().starts_with(b"//"))
+        && !rest
+            .iter()
+            .any(|arg| arg == "--entry" || arg.as_encoded_bytes().starts_with(b"--entry="))
+    {
+        *verb = "test".into();
+    }
+    args
+}
+
 fn parse_cli() -> v1_compiler::gunbc_cli_dispatch_generated::Cli {
     let mut command = cli_command();
-    let mut matches = command.clone().get_matches();
+    let mut matches = command.clone().get_matches_from(invocation_args());
     if let Err(why) = v1_compiler::cli_run::output_policy_requirement(
         matches.get_flag(v1_compiler::cli_run::REQUIRE_OUTPUT_POLICY_FLAG),
         v1_compiler::v1_interpreter::output_policy_installed(),

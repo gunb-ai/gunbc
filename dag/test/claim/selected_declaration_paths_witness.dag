@@ -8,14 +8,14 @@ data left_body: String = "[eval-sequence] enter test.claim.selected_path_left.pr
 data right_body: String = "[eval-sequence] enter test.claim.selected_path_right.probe_selected_path"
 data support_body: String = "[eval-sequence] enter test.claim.selected_path_right.support"
 
-fn check_labels(labels: std.types.List<String>, expected: std.types.List<String>) -> std.process.ProcessExit {
+fn check_target_request(verb: String, labels: std.types.List<String>, expected: std.types.List<String>) -> std.process.ProcessExit {
   let root = extdeps.git.inspect.git.Inspect.Toplevel().path
   let bin = concat(extdeps.rust.cargo.cargo_default_release_dir(build_root: root as String), "/gunbc")
   let result = extdeps.gunbc.gunbc.WitnessBin.Run(
     workdir: root,
     bin_path: "env" as std.types.FilePath,
     args: std.algebra.list_append(
-      left: ["GUNBC_EVAL_SEQUENCE=1", bin, "test", "--local", "--wet", "--source-root", "dag", "--source-root", "src/v2"],
+      left: ["GUNBC_EVAL_SEQUENCE=1", bin, verb, "--local", "--wet", "--source-root", "dag", "--source-root", "src/v2"],
       right: labels
     ),
     stderr_capture: std.shell_stream_capture.Complete
@@ -41,6 +41,13 @@ fn check_labels(labels: std.types.List<String>, expected: std.types.List<String>
   }
 }
 
+fn check_labels(labels: std.types.List<String>, expected: std.types.List<String>) -> std.process.ProcessExit {
+  match check_target_request(verb: "run", labels: labels, expected: expected) {
+    std.process.ExitSuccess => check_target_request(verb: "test", labels: labels, expected: expected)
+    std.process.ExitFailure { code: c, reason: r } => std.process.ExitFailure { code: c, reason: r }
+  }
+}
+
 test fn selecting_the_left_claim_runs_its_own_body() -> std.process.ProcessExit {
   check_labels(labels: [left_label], expected: [left_body, support_body])
 }
@@ -59,4 +66,16 @@ test fn reversing_the_labels_preserves_discovery_order() -> std.process.ProcessE
 
 test fn an_unmatched_label_executes_no_entry() -> std.process.ProcessExit {
   check_labels(labels: ["//test/claim/selected_path_right:probe_left_only"], expected: [])
+}
+
+test fn mixing_a_target_and_a_function_request_never_executes_the_function() -> Bool {
+  let bin = test.claim.serving.demand_serve_program_image_wet_witness.w_built_binary()
+  all([["--entry", "dag/test/claim/selected_path_left.dag"], ["--function", "probe_selected_path"], ["--arg", "x=1"]], conflict => {
+    let result = test.claim.serving.demand_serve_program_image_wet_witness.w_run(
+      bin: bin,
+      args: concat(["run", "--local", left_label], conflict)
+    )
+    result.code == 2 && std.algebra.string_contains(s: result.stderr, pattern: "unexpected argument")
+      && !std.algebra.string_contains(s: result.stdout, pattern: "outcome=")
+  })
 }
