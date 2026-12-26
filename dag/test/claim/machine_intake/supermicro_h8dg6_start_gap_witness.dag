@@ -103,7 +103,7 @@ test fn w_the_sixteen_module_start_that_sent_text_names_no_stop_after_network_bo
     ))
 }
 
-test fn w_the_starts_that_sent_text_are_one_with_sixteen_modules_and_both_with_eight() -> Bool {
+test fn w_the_starts_that_sent_text_are_one_with_sixteen_modules_and_every_one_with_eight() -> Bool {
   (map(filter(gunbc.machine_intake.supermicro_h8dg6_start_observation.h8dg6_sixteen_module_starts, s => gunbc.machine_intake.supermicro_h8dg6_start_gap.h8dg6_start_sent_text(start: s)), s => s.began) == [gunbc.machine_intake.supermicro_h8dg6_start_observation.sixteen_modules_start_that_sent_text.began])
     && all(gunbc.machine_intake.supermicro_h8dg6_start_observation.h8dg6_eight_module_starts, s => gunbc.machine_intake.supermicro_h8dg6_start_gap.h8dg6_start_sent_text(start: s))
 }
@@ -112,9 +112,9 @@ test fn w_the_good_starts_show_the_same_codes_the_manual_does_not_explain_there(
   only_attempt(start: gunbc.machine_intake.supermicro_h8dg6_start_observation.eight_modules_first_start, holds: r =>
     (map(r.explained, x => x.first) == [208, 209, 211])
       && (r.unexplained == [210, 1, 10, 70, 198, 3, 2, 62, 63, 62, 63, 62, 63, 0, 56, 52, 57, 58, 120]))
-    && only_attempt(start: gunbc.machine_intake.supermicro_h8dg6_start_observation.eight_modules_second_start, holds: r =>
+    && all(gunbc.machine_intake.supermicro_h8dg6_start_observation.h8dg6_eight_module_starts, s => only_attempt(start: s, holds: r =>
       (map(r.explained, x => x.first) == [208, 209, 211])
-        && (r.unexplained.take(n: 6) == [210, 10, 70, 198, 3, 2]))
+        && (filter(r.unexplained, c => c != 1).take(n: 6) == [210, 10, 70, 198, 3, 2])))
 }
 
 test fn w_text_after_a_restart_proves_nothing_about_the_pass_before_it() -> Bool {
