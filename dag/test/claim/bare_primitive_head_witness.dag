@@ -39,6 +39,8 @@ data bph_subject_local: String = "module p\n\nfn concat(a: String, b: String) ->
 data bph_subject_no_authority: String = "module p\n\nfn join(a: String, b: String) -> String {\n  nonesuch_primitive_head(a, b)\n}\n"
 data bph_subject_split: String = "module p\n\nfn parts(a: String, b: String) -> String {\n  split(a, b)\n}\n"
 
+data bph_algebra_subject_roster_source: String = "module std.algebra\n\nfn collection_concat_shape(a: Int) -> Int {\n  a\n}\n"
+
 fn bph_resolve_reason(subject_src: String, peers: std.types.List<v2.compiler.source_authority.DagSourceReadWitness>) -> v2.std.node.Symbol {
   match v2.test.claim.body_let_annotation.bla_assemble_with_peers(p_src: subject_src, peers: peers) {
     v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d)
@@ -326,6 +328,36 @@ test fn bph_census_and_normalized_provider_agree_on_the_mark() -> Bool {
         std.optional.Present { value: census_index } =>
           v2.std.symbol_index.symbol_index_declares_direct_module_fn_at(index: norm_index, qualified_path: row_path)
             && v2.std.symbol_index.symbol_index_declares_direct_module_fn_at(index: census_index, qualified_path: row_path)
+      }
+  }
+}
+
+test fn bph_subject_fn_marks_reach_resolved_declarations() -> Bool {
+  let module_qn = v2.std.qualified_name.qualified_name_from_dotted_string(dotted: "std.algebra")
+  let row_path = v2.std.qualified_name.qualified_name_from_dotted_string(dotted: "std.algebra.collection_concat_shape")
+  match v2.std.diagnostic.bind_outcome(
+    o: v2.compiler.tokenize.tokenize_prepared(text: bph_algebra_subject_roster_source, file: ^bare_primitive_head_witness, prepared: v2.compiler.program_assembly.dag_prepared_lex()),
+    f: fn(tokens) { v2.test.claim.parse.supplied_token_stream_support.supplied_stream_parse(tokens: tokens) }
+  ) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      match v2.compiler.normalize.normalize(parse_tree: tree) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: twin, diagnostics: _ } =>
+          let resolved = v2.compiler.resolve.resolved_tree_of(
+            root: twin.root,
+            symbol_index: v2.std.symbol_index.empty_symbol_index(),
+            closure_declarations: v2.std.symbol_index.empty_symbol_index(),
+            module_outcomes: [],
+            outcome_index: v2.compiler.resolve.empty_module_outcome_index(),
+            member_kinds: v2.std.member_declaration_kind.MemberKindsCaptured {
+              covered: [module_qn],
+              members: [v2.std.member_declaration_kind.QualifiedDeclaredMember { module: module_qn, name: ^collection_concat_shape, kind: v2.std.member_declaration_kind.DeclaredFnMember }]
+            },
+            type_declaration_modifiers: v2.compiler.body_lowering_fold.TypeDeclarationModifiersCaptured { by_module: std.algebra.empty_map() },
+            bindings: []
+          )
+          v2.std.symbol_index.symbol_index_declares_direct_module_fn_at(index: resolved.resolved_declarations, qualified_path: row_path)
       }
   }
 }
