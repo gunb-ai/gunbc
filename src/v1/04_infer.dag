@@ -9782,9 +9782,8 @@ fn infer_expr_body(texpr: v1.std.core.Node, scope: InferScope, expected: v1.std.
       let elements = texpr.children
       let elem_expected = match expected {
         Present { value: exp } =>
-          let col = v1.compiler.infer_types.collection_carrier_node(n: exp)
-          if v1.compiler.infer_types.node_is_element_collection(n: col, source_indices: scope.type_env.source_indices) {
-            match col.children |> first { Present { value: elem } => Present { value: v1.compiler.infer_types.child_type_node(ch: elem) }  Absent => none }
+          if v1.compiler.infer_types.node_is_element_collection(n: exp, source_indices: scope.type_env.source_indices) {
+            match exp.children |> first { Present { value: elem } => Present { value: v1.compiler.infer_types.child_type_node(ch: elem) }  Absent => none }
           } else { none }
         Absent => none
       }

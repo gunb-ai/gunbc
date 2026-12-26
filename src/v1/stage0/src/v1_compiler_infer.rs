@@ -20903,12 +20903,11 @@ crate::v1_compiler_infer_types::resolve_type_variables_from_template(t.clone(), 
             let elements = texpr.children.clone();
             let elem_expected = match expected.clone() {
                 Some(exp) => {
-                    let col = crate::v1_compiler_infer_types::collection_carrier_node(exp.clone());
                     if crate::v1_compiler_infer_types::node_is_element_collection(
-                        col.clone(),
+                        exp.clone(),
                         scope.type_env.source_indices.clone(),
                     ) {
-                        match col.children.clone().first().cloned() {
+                        match exp.children.clone().first().cloned() {
                             Some(elem) => Some(crate::v1_compiler_infer_types::child_type_node(
                                 elem.clone(),
                             )),
