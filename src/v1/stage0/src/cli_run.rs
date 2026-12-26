@@ -4614,6 +4614,21 @@ pub(crate) fn qualified_reference_module_paths(
     refs: &entry_resolve::ParsedFileReferences,
     holds: impl Fn(&str) -> bool,
 ) -> BTreeSet<String> {
+    let mut modules = BTreeSet::new();
+    for_each_reference_target(refs, &refs.module_declared, holds, |owner, _| {
+        modules.insert(owner);
+    });
+    modules
+}
+
+/// Keep the suffix until the consumer decides whether it needs the module or
+/// its members. Both widths probe exactly the same candidates for a reference.
+fn for_each_reference_target(
+    refs: &entry_resolve::ParsedFileReferences,
+    declared: &BTreeSet<String>,
+    holds: impl Fn(&str) -> bool,
+    mut visit: impl FnMut(String, &[String]),
+) {
     // `holds` may read the source layout. Order the set-derived names before
     // the first probe, since collecting the answers in order is too late.
     let mut dotted_names: Vec<_> = refs
@@ -4633,12 +4648,16 @@ pub(crate) fn qualified_reference_module_paths(
     refs.positions
         .free_chains
         .iter()
-        .filter(|chain| !refs.module_declared.contains(&chain[0]))
+        .filter(|chain| !declared.contains(&chain[0]))
         .cloned()
         .chain(dotted_names)
         .chain(refs.declared_key_chains.iter().cloned())
-        .filter_map(|chain| longest_module_prefix(&chain, &holds))
-        .collect()
+        .for_each(|chain| {
+            if let Some(owner) = longest_module_prefix(&chain, &holds) {
+                let prefix = owner.split('.').count();
+                visit(owner, &chain[prefix..]);
+            }
+        });
 }
 
 fn longest_module_prefix(chain: &[String], holds: &impl Fn(&str) -> bool) -> Option<String> {
