@@ -2,7 +2,7 @@ module test.claim.supplier.oracle_oci_compartment_ensure_witness
 
 
 fn decide(status: Int, body: String) -> String {
-  let c = gunbc.oracle_oci.compartment_ensure.classify_oci_compartment_ensure(read: gunbc.oracle_oci.compartment_ensure.classify_oci_compartment_list(exchange: gunbc.oracle_oci.api.OciAnswered { status: status, body: body, next_page: "" }))
+  let c = gunbc.oracle_oci.compartment_ensure.classify_oci_compartment_ensure(read: gunbc.oracle_oci.compartment_ensure.classify_oci_compartment_list(exchange: gunbc.oracle_oci.api.OciAnswered { status: status, body: body, next_page: "", header_file_remains: false }))
   let d = match c.decision {
     std.upsert_decision.Noop => "noop"
     std.upsert_decision.Apply { plan } => "apply"
@@ -55,8 +55,8 @@ test fn a_malformed_row_refuses_rather_than_reading_as_absent_or_converged() -> 
 }
 
 test fn an_empty_page_with_a_continuation_does_not_authorize_creation() -> Bool {
-  let continued = gunbc.oracle_oci.compartment_ensure.classify_oci_compartment_ensure(read: gunbc.oracle_oci.compartment_ensure.classify_oci_compartment_list(exchange: gunbc.oracle_oci.api.OciAnswered { status: 200, body: "[]", next_page: "page-2-token" }))
-  let finished = gunbc.oracle_oci.compartment_ensure.classify_oci_compartment_ensure(read: gunbc.oracle_oci.compartment_ensure.classify_oci_compartment_list(exchange: gunbc.oracle_oci.api.OciAnswered { status: 200, body: "[]", next_page: "" }))
+  let continued = gunbc.oracle_oci.compartment_ensure.classify_oci_compartment_ensure(read: gunbc.oracle_oci.compartment_ensure.classify_oci_compartment_list(exchange: gunbc.oracle_oci.api.OciAnswered { status: 200, body: "[]", next_page: "page-2-token", header_file_remains: false }))
+  let finished = gunbc.oracle_oci.compartment_ensure.classify_oci_compartment_ensure(read: gunbc.oracle_oci.compartment_ensure.classify_oci_compartment_list(exchange: gunbc.oracle_oci.api.OciAnswered { status: 200, body: "[]", next_page: "", header_file_remains: false }))
   let continued_refuses = match continued.decision { std.upsert_decision.Refuse { reason } => true  std.upsert_decision.Noop => false  std.upsert_decision.Apply { plan } => false }
   let finished_creates = match finished.decision { std.upsert_decision.Apply { plan } => true  std.upsert_decision.Noop => false  std.upsert_decision.Refuse { reason } => false }
   continued_refuses && finished_creates
