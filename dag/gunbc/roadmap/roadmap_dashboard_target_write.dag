@@ -156,16 +156,7 @@ fn dashboard_target_write_create_new(
                         }
                     }
                   EntryIdentityUnreadable { detail: why } =>
-                    match dashboard_target_run_command(instance: instance, command: extdeps.tools.gnu_coreutils.rm_force_command(path: stage), mode: gunbc.roadmap.roadmap_dashboard_instance_observe.TargetExec) {
-                      gunbc.roadmap.roadmap_dashboard_instance_observe.TargetNotRun { reason } =>
-                        CreateNewStagingResidue { stage: stage, landed: std.optional.Absent, stderr: join([why, "; ", reason], "") }
-                      gunbc.roadmap.roadmap_dashboard_instance_observe.TargetRan { exit_code: cleaned, success: _, stdout: _, stderr: cleaned_err } =>
-                        if cleaned == 0 {
-                          CreateNewRefused { exit_code: 1, stderr: concat("the staged entry could not be established at its identity, so nothing was linked to the target: ", why) }
-                        } else {
-                          CreateNewStagingResidue { stage: stage, landed: std.optional.Absent, stderr: join([why, "; ", cleaned_err], "") }
-                        }
-                    }
+                    CreateNewRefused { exit_code: 1, stderr: concat("the staged entry could not be established at its identity, so nothing was linked to the target: ", why) }
                 }
               }
           }
