@@ -22,7 +22,7 @@ test fn both_faces_select_one_printed_part_and_the_keepout() -> Bool {
 }
 
 test fn the_home_is_admitted_on_the_operators_side_allowance() -> Bool {
-  all([product.printed_chassis.printable_assembly.BackFaceSide, product.printed_chassis.printable_assembly.FrontFaceSide], s => match product.printed_chassis.card_cooling_route.admit_home(s: product.printed_chassis.card_cooling_route.a16_route_subject(), home: (product.printed_chassis.card_cooling_route.AgainstCardSide { side: s })) {
+  all([product.printed_chassis.printable_assembly.BackFaceSide, product.printed_chassis.printable_assembly.FrontFaceSide], s => match product.printed_chassis.card_cooling_route.admit_home(s: product.printed_chassis.card_cooling_route.a16_route_subject(), home: (product.printed_chassis.card_cooling_route.AgainstCardSide { side: s }), head: product.printed_chassis.card_cooling_route.plane_on_end_head_stored()) {
     product.printed_chassis.card_cooling_route.RouteAdmittedOnOperatorBound { home: _, needs: _, on_bound: _, governed_by: _, margin: _ } => true
     _ => false
   })
@@ -40,8 +40,8 @@ test fn a_blower_too_thick_for_the_side_allowance_is_refused() -> Bool {
     screw_tool_clearance_radius: b.screw_tool_clearance_radius, card_count: b.card_count, slot_pitch: b.slot_pitch,
   }
   std.measure.micrometer_count(m: product.printed_chassis.side_mount_duct.side_mount_side_spend(d: product.printed_chassis.gpu_duct.a16_duct_design, b: thick)) > 50000
-    && match product.printed_chassis.card_cooling_route.admit_home(s: (product.printed_chassis.card_cooling_route.RouteSubject { face: product.printed_chassis.gpu_duct.a16_end_face, wall: product.printed_chassis.gpu_duct.a16_duct_design, fan: thick }), home: (product.printed_chassis.card_cooling_route.AgainstCardSide { side: product.printed_chassis.printable_assembly.FrontFaceSide })) {
-      product.printed_chassis.card_cooling_route.RouteRefusedByChassis { home: _, unmet: _, gap: _ } => true
+    && match product.printed_chassis.card_cooling_route.admit_home(s: (product.printed_chassis.card_cooling_route.RouteSubject { face: product.printed_chassis.gpu_duct.a16_end_face, wall: product.printed_chassis.gpu_duct.a16_duct_design, fan: thick }), home: (product.printed_chassis.card_cooling_route.AgainstCardSide { side: product.printed_chassis.printable_assembly.FrontFaceSide }), head: product.printed_chassis.card_cooling_route.plane_on_end_head_stored()) {
+      product.printed_chassis.card_cooling_route.RouteRefusedByChassis { home: _, unmet: _, gap: _ , governing: _} => true
       _ => false
     }
 }

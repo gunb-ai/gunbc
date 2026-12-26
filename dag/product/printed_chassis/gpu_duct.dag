@@ -647,22 +647,32 @@ fn duct_readme(mount: DuctCardMount, extent: DuctExtent) -> String {
 }
 
 
-fn plane_on_end_blower_bottom_standoff(d: GpuDuctDesign) -> std.measure.Micrometer {
-  let head = um(m: product.printed_chassis.chassis_clearances.plugged_head_worst_case_reach())
-  let seat = head + 2 * um(m: product.printed_chassis.print_preparation.deposited_path_edge_allowance_um)
+type PlaneOnEndHeadReach
+  = HeadReach { reach: std.measure.Micrometer }
+  | PlugHeadUnmeasured { head_gap: product.printed_chassis.chassis_clearances.ChassisGap }
+
+fn plane_on_end_plug_head_reach(head_gap: product.printed_chassis.chassis_clearances.ChassisGap) -> PlaneOnEndHeadReach {
+  match product.printed_chassis.chassis_clearances.plugged_head_reach_for_gap(head_gap: head_gap) {
+    std.optional.Present { value: r } => HeadReach { reach: r }
+    std.optional.Absent => PlugHeadUnmeasured { head_gap: head_gap }
+  }
+}
+
+fn plane_on_end_blower_bottom_standoff(head_reach: std.measure.Micrometer, d: GpuDuctDesign) -> std.measure.Micrometer {
+  let seat = um(m: head_reach) + 2 * um(m: product.printed_chassis.print_preparation.deposited_path_edge_allowance_um)
   std.measure.micrometer(count: if seat > 2 * um(m: d.wall) { seat } else { 2 * um(m: d.wall) })
 }
 
-fn plane_on_end_blower_seat_lift(d: GpuDuctDesign) -> std.measure.Micrometer {
-  std.measure.micrometer(count: um(m: plane_on_end_blower_bottom_standoff(d: d)) - um(m: d.wall))
+fn plane_on_end_blower_seat_lift(head_reach: std.measure.Micrometer, d: GpuDuctDesign) -> std.measure.Micrometer {
+  std.measure.micrometer(count: um(m: plane_on_end_blower_bottom_standoff(head_reach: head_reach, d: d)) - um(m: d.wall))
 }
 
-fn plane_on_end_floor_behind_face(d: GpuDuctDesign) -> std.measure.Micrometer {
-  plane_on_end_blower_bottom_standoff(d: d)
+fn plane_on_end_floor_behind_face(head_reach: std.measure.Micrometer, d: GpuDuctDesign) -> std.measure.Micrometer {
+  plane_on_end_blower_bottom_standoff(head_reach: head_reach, d: d)
 }
 
-fn plane_on_end_duct_run_back(b: BlowerDuctDesign, d: GpuDuctDesign) -> std.measure.Micrometer {
-  std.measure.micrometer(count: um(m: b.blower.thickness) + um(m: b.blower.thickness_tolerance) + um(m: plane_on_end_blower_bottom_standoff(d: d)))
+fn plane_on_end_duct_run_back(b: BlowerDuctDesign, head_reach: std.measure.Micrometer, d: GpuDuctDesign) -> std.measure.Micrometer {
+  std.measure.micrometer(count: um(m: b.blower.thickness) + um(m: b.blower.thickness_tolerance) + um(m: plane_on_end_blower_bottom_standoff(head_reach: head_reach, d: d)))
 }
 
 fn plane_on_end_keepout_crossing(f: EndFaceMeasurement, d: GpuDuctDesign, b: BlowerDuctDesign) -> std.measure.Micrometer {
@@ -680,34 +690,34 @@ fn plane_on_end_housing_clears_keepout(b: BlowerDuctDesign, f: EndFaceMeasuremen
     <= um(m: plane_on_end_face_clear_of_keepout(f: f, d: d))
 }
 
-fn plane_on_end_connector_relief(f: EndFaceMeasurement, d: GpuDuctDesign, face_z: Int, floor_hi_z: Int, seat_z: Int) -> product.printed_chassis.assembly_geometry.Primitive {
+fn plane_on_end_connector_relief(head_reach: std.measure.Micrometer, f: EndFaceMeasurement, d: GpuDuctDesign, face_z: Int, floor_hi_z: Int, seat_z: Int) -> product.printed_chassis.assembly_geometry.Primitive {
   let top = um(m: f.face_length) / 2
   let keep_len = connector_keepout_length(f: f, d: d)
   let band = um(m: f.window_from_back)
   plane_on_end_slab(x_lo: top - keep_len, x_hi: top, y_lo: 0, y_hi: band,
-    z_lo: plane_on_end_flip_z(z: seat_z + um(m: plane_on_end_relief_back_reach(d: d)), face_z: face_z),
+    z_lo: plane_on_end_flip_z(z: seat_z + um(m: plane_on_end_relief_back_reach(head_reach: head_reach, d: d)), face_z: face_z),
     z_hi: plane_on_end_flip_z(z: seat_z - um(m: plane_on_end_relief_front_reach(d: d)), face_z: face_z))
 }
 
-fn plane_on_end_keepout_relief(f: EndFaceMeasurement, d: GpuDuctDesign, b: BlowerDuctDesign, face_z: Int, seat_z: Int) -> product.printed_chassis.assembly_geometry.Primitive {
+fn plane_on_end_keepout_relief(head_reach: std.measure.Micrometer, f: EndFaceMeasurement, d: GpuDuctDesign, b: BlowerDuctDesign, face_z: Int, seat_z: Int) -> product.printed_chassis.assembly_geometry.Primitive {
   let top = um(m: f.face_length) / 2
   let keep_len = connector_keepout_length(f: f, d: d)
   let band = um(m: f.window_from_back)
   let x_hi = larger_um(a: top, b: um(m: plane_on_end_shoulder_top_x(f: f, d: d, b: b)))
   plane_on_end_slab(x_lo: top - keep_len, x_hi: x_hi, y_lo: 0, y_hi: band,
     z_lo: plane_on_end_flip_z(z: seat_z + um(m: d.connector_keepout_depth) + um(m: d.wall), face_z: face_z),
-    z_hi: plane_on_end_flip_z(z: seat_z + um(m: plane_on_end_relief_back_reach(d: d)) - um(m: d.wall), face_z: face_z))
+    z_hi: plane_on_end_flip_z(z: seat_z + um(m: plane_on_end_relief_back_reach(head_reach: head_reach, d: d)) - um(m: d.wall), face_z: face_z))
 }
 
-fn plane_on_end_connector_protrusion_admits(reach: std.measure.Micrometer, b: BlowerDuctDesign, d: GpuDuctDesign, rear_bound: std.measure.Micrometer) -> Bool {
-  let floor = um(m: plane_on_end_floor_behind_face(d: d))
-  let stack = um(m: plane_on_end_duct_run_back(b: b, d: d))
+fn plane_on_end_connector_protrusion_admits(head_reach: std.measure.Micrometer, reach: std.measure.Micrometer, b: BlowerDuctDesign, d: GpuDuctDesign, rear_bound: std.measure.Micrometer) -> Bool {
+  let floor = um(m: plane_on_end_floor_behind_face(head_reach: head_reach, d: d))
+  let stack = um(m: plane_on_end_duct_run_back(b: b, head_reach: head_reach, d: d))
   let headroom = um(m: rear_bound) - stack
   um(m: reach) <= floor + headroom
 }
 
-fn plane_on_end_max_admissible_protrusion(b: BlowerDuctDesign, d: GpuDuctDesign, rear_bound: std.measure.Micrometer) -> std.measure.Micrometer {
-  std.measure.micrometer(count: um(m: plane_on_end_floor_behind_face(d: d)) + um(m: rear_bound) - um(m: plane_on_end_duct_run_back(b: b, d: d)))
+fn plane_on_end_max_admissible_protrusion(head_reach: std.measure.Micrometer, b: BlowerDuctDesign, d: GpuDuctDesign, rear_bound: std.measure.Micrometer) -> std.measure.Micrometer {
+  std.measure.micrometer(count: um(m: plane_on_end_floor_behind_face(head_reach: head_reach, d: d)) + um(m: rear_bound) - um(m: plane_on_end_duct_run_back(b: b, head_reach: head_reach, d: d)))
 }
 
 fn plane_on_end_relief_inboard_x(f: EndFaceMeasurement, d: GpuDuctDesign) -> std.measure.Micrometer {
@@ -722,8 +732,8 @@ fn plane_on_end_relief_front_reach(d: GpuDuctDesign) -> std.measure.Micrometer {
   std.measure.micrometer(count: um(m: d.flange_thickness) + um(m: d.wall))
 }
 
-fn plane_on_end_relief_back_reach(d: GpuDuctDesign) -> std.measure.Micrometer {
-  std.measure.micrometer(count: um(m: plane_on_end_blower_bottom_standoff(d: d)) + 2 * um(m: d.wall))
+fn plane_on_end_relief_back_reach(head_reach: std.measure.Micrometer, d: GpuDuctDesign) -> std.measure.Micrometer {
+  std.measure.micrometer(count: um(m: plane_on_end_blower_bottom_standoff(head_reach: head_reach, d: d)) + 2 * um(m: d.wall))
 }
 
 fn plane_on_end_shoulder_top_x(f: EndFaceMeasurement, d: GpuDuctDesign, b: BlowerDuctDesign) -> std.measure.Micrometer {
@@ -739,12 +749,12 @@ fn plane_on_end_flip_z(z: Int, face_z: Int) -> Int {
   if flipped < 0 { 0 } else { flipped }
 }
 
-fn plane_on_end_duct_parts(f: EndFaceMeasurement, card: CardEnvelope, d: GpuDuctDesign, b: BlowerDuctDesign) -> std.types.List<product.printed_chassis.assembly_geometry.AssemblyPart> {
+fn plane_on_end_duct_parts(head_reach: std.measure.Micrometer, f: EndFaceMeasurement, card: CardEnvelope, d: GpuDuctDesign, b: BlowerDuctDesign) -> std.types.List<product.printed_chassis.assembly_geometry.AssemblyPart> {
   let wall = um(m: d.wall)
   let bc = um(m: d.band_clearance)
   let fl = um(m: d.flange_thickness)
   let sc = um(m: b.socket_clearance)
-  let face_z = um(m: plane_on_end_duct_run_back(b: b, d: d))
+  let face_z = um(m: plane_on_end_duct_run_back(b: b, head_reach: head_reach, d: d))
   let top = um(m: f.face_length) / 2
   let band = um(m: f.window_from_back)
   let card_y = band - um(m: f.face_thickness) / 2
@@ -762,7 +772,7 @@ fn plane_on_end_duct_parts(f: EndFaceMeasurement, card: CardEnvelope, d: GpuDuct
   let interface = card_interface(f: f, d: d, mount: PlugAndFlange, face_z: face_z, window_x: window_x, window_y: window_y, card_y: card_y, top: top)
   let seat_z = face_z
   let floor_hi_z = seat_z + 2 * wall
-  let housing_lo_z = seat_z + um(m: plane_on_end_blower_bottom_standoff(d: d))
+  let housing_lo_z = seat_z + um(m: plane_on_end_blower_bottom_standoff(head_reach: head_reach, d: d))
   let housing_hi_z = housing_lo_z + th + tol
   let shoulder_lo_x = 0 - housing_x / 2 - wall
   let shoulder_hi_x = 0 + housing_x / 2 + wall
@@ -791,8 +801,8 @@ fn plane_on_end_duct_parts(f: EndFaceMeasurement, card: CardEnvelope, d: GpuDuct
       plane_on_end_slab(x_lo: 0 - housing_x / 2 - sc, x_hi: 0 + housing_x / 2 + sc, y_lo: housing_lo_y - sc, y_hi: housing_hi_y + sc, z_lo: plane_on_end_flip_z(z: housing_hi_z, face_z: face_z), z_hi: plane_on_end_flip_z(z: housing_lo_z, face_z: face_z)),
       plane_on_end_slab(x_lo: 0 - housing_x / 2 + wall, x_hi: 0 + housing_x / 2 - wall, y_lo: housing_lo_y - 2 * wall, y_hi: housing_lo_y + wall, z_lo: plane_on_end_flip_z(z: housing_hi_z, face_z: face_z), z_hi: plane_on_end_flip_z(z: floor_hi_z, face_z: face_z) + wall),
       plane_on_end_slab(x_lo: window_x - (plug_w - 2 * wall) / 2, x_hi: window_x + (plug_w - 2 * wall) / 2, y_lo: window_y - (plug_h - 2 * wall) / 2, y_hi: window_y + (plug_h - 2 * wall) / 2, z_lo: plane_on_end_flip_z(z: housing_hi_z + 2 * wall, face_z: face_z), z_hi: plane_on_end_flip_z(z: seat_z - fl - wall, face_z: face_z)),
-      plane_on_end_connector_relief(f: f, d: d, face_z: face_z, floor_hi_z: floor_hi_z, seat_z: seat_z),
-      plane_on_end_keepout_relief(f: f, d: d, b: b, face_z: face_z, seat_z: seat_z),
+      plane_on_end_connector_relief(head_reach: head_reach, f: f, d: d, face_z: face_z, floor_hi_z: floor_hi_z, seat_z: seat_z),
+      plane_on_end_keepout_relief(head_reach: head_reach, f: f, d: d, b: b, face_z: face_z, seat_z: seat_z),
     ], interface.cuts), card_screw_holes(f: f, d: d, face_z: face_z)),
     x: 0, y: 0, z: 0, ex: 0, ey: 0, ez: -60000, plane: product.printed_chassis.assembly_geometry.LayOnXY,
     notes: join(["Print shoulder-down; the shoulder floor is solid, the housing pocket is open upward and open toward the card along the whole outlet band, and the collector's roof needs support. Drive both ", card_screw_label(f: f), " screws into the end cap's inserts through the flange BEFORE the blower goes down, then drop the housing into the pocket with its intake facing the rear chassis fan. The 8-pin connector keep-out is CROSSED by the shoulder's top-end corner (26.28 mm) and the operator admitted it; the floor over the connector's band is relieved away so the plugged header and its 3 mm latch sit in a cleared window -- fit-test it PLUGGED, and if anything protrudes behind the end more than 36.5 mm (plane_on_end_max_admissible_protrusion) the home refuses and the blower must move forward -- the latch is not cut (the operator's ruling is that the duct accommodates the plugged connector and its latch). PLA for an unpowered fit prototype only; PETG or ASA for service."], ""))
@@ -811,12 +821,12 @@ fn plane_on_end_duct_joints(f: EndFaceMeasurement) -> std.types.List<product.pri
   ])
 }
 
-fn plane_on_end_presentation_members() -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
+fn plane_on_end_presentation_members(head_reach: std.measure.Micrometer) -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
   [
     extdeps.languages.json.emit.json_kv(key: "axes", value: extdeps.languages.json.emit.json_string(s: "z along the card's length, increasing from the plug end toward the rear chassis fan; x along the end face, the 8-pin end toward +x; y across the card's thickness, which is the slot direction, with the card centred about card_y")),
     extdeps.languages.json.emit.json_kv(key: "home", value: extdeps.languages.json.emit.json_string(s: "PlaneOnEnd: the blower lies flat behind the plug end with its intake facing the rear chassis fan, its 94.4 mm edge along the end face and its 97.2 mm edge across the slot")),
     extdeps.languages.json.emit.json_kv(key: "route_admission", value: extdeps.languages.json.emit.json_string(s: "product.printed_chassis.card_cooling_route admit_home(home: PlaneOnEnd) == RouteAdmittedOnOperatorBound, on the operator's declared conservative bounds; the print is admitted on that ruling as a fit print, and gap_is_measured remains false for both gaps")),
-    extdeps.languages.json.emit.json_kv(key: "run_back_um", value: extdeps.languages.json.emit.json_int(n: um(m: plane_on_end_duct_run_back(b: a16_blower_duct_design, d: a16_duct_design)))),
+    extdeps.languages.json.emit.json_kv(key: "run_back_um", value: extdeps.languages.json.emit.json_int(n: um(m: plane_on_end_duct_run_back(b: a16_blower_duct_design, head_reach: head_reach, d: a16_duct_design)))),
     extdeps.languages.json.emit.json_kv(key: "overhang_per_side_um", value: extdeps.languages.json.emit.json_int(n: (larger_um(a: um(m: a16_blower_duct_design.blower.housing_length), b: um(m: a16_blower_duct_design.blower.housing_depth)) - um(m: a16_blower_duct_design.slot_pitch)) / 2)),
     extdeps.languages.json.emit.json_kv(key: "material_admission", value: extdeps.languages.json.emit.json_string(s: "PLA admitted for an unpowered fit prototype only; PETG or ASA for service; no powered A16 operation admitted")),
     extdeps.languages.json.emit.json_kv(key: "power_keepout_crossing_um", value: extdeps.languages.json.emit.json_int(n: um(m: plane_on_end_keepout_crossing(f: a16_end_face, d: a16_duct_design, b: a16_blower_duct_design)))),
@@ -834,15 +844,29 @@ fn plane_on_end_presentation_members() -> std.types.List<extdeps.languages.json.
   ]
 }
 
-fn plane_on_end_readme() -> String {
+fn readme_mm(m: std.measure.Micrometer) -> String {
+  let c = (std.measure.micrometer_count(m: m) as Int)
+  let whole = c / 1000
+  let frac = c - whole * 1000
+  if frac == 0 { join([to_string(value: whole), " mm"], "") } else {
+    let d1 = frac / 100
+    let d2 = (frac / 10) % 10
+    let d3 = frac % 10
+    let digits = if d3 != 0 { join([to_string(value: d1), to_string(value: d2), to_string(value: d3)], "") } else { if d2 != 0 { join([to_string(value: d1), to_string(value: d2)], "") } else { to_string(value: d1) } }
+    join([to_string(value: whole), ".", digits, " mm"], "")
+  }
+}
+
+fn plane_on_end_readme(head_reach: std.measure.Micrometer, seat: std.measure.Micrometer, stack: std.measure.Micrometer, spare: std.measure.Micrometer) -> String {
+  let clearance = std.measure.micrometer(count: (std.measure.micrometer_count(m: seat) as Int) - (std.measure.micrometer_count(m: head_reach) as Int))
   join([
     "A16 inlet duct for a Delta BFB1012M radial blower laid FLAT on the plug end. Generated from product.printed_chassis.gpu_duct.\n",
     "Admitted by product.printed_chassis.card_cooling_route on the operator's declared conservative bounds of 2026-10-26: 70 mm behind the plug end ('i would put 70mm for now - its like 73mm but i want to be conservative') and ample space on the sides ('yes, you can assume more than enough space on the sides, 70mm is fine'). Neither is a caliper reading, and the print is admitted on that ruling anyway: one PLA plate is the cheapest instrument available, and this part is it. Report what you find -- whether the housing clears the rear fan, and whether it clears the next card -- so the bound becomes a reading.\n",
-    "What goes back is the housing's thickness plus the SEAT it rests on: 33.0 mm of thickness with its cited +/-0.5 mm tolerance, on a printed seat 7.5 mm deep -- 41.0 mm behind the end face (plane_on_end_duct_run_back). The seat is not padding: the blower's bottom face used to sit 2 mm behind the face, inside the 7 mm the plugged 8-pin head reaches, and the fan cannot be moved, so the printed part is what moved. It is sized at the head's worst-case reach plus this print's own edge allowance on BOTH of the faces in the gap -- never flush, because at exactly the reach it would be flush and flush on a +/-0.5 mm print is zero clearance. What it is checked against is the TIGHTEST reading of that span, not the most generous: the 2026-10-26 allowance was 70 mm, but on 2026-10-29 the operator read the card's back end to the 120 mm fan at 60 mm ('The gap from the card's back end to the 120 mm chassis fan is 60 mm, not the 70 mm your headroom used'), carried at 59 mm with the width on a by-eye figure, so 18 mm is what is actually to spare. What it spends is width: the 97.2 mm edge runs across the slot and overhangs this card's lane by 28.28 mm on each side. One card only -- two adjacent housings would face each other's intakes across 5.04 mm.\n",
+    "What goes back is the housing's thickness plus the SEAT it rests on: 33.0 mm of thickness with its cited +/-0.5 mm tolerance, on a printed seat ", readme_mm(m: seat), " deep -- ", readme_mm(m: stack), " behind the end face (plane_on_end_duct_run_back). The seat is not padding: the blower's bottom face used to sit 2 mm behind the face, inside the 7 mm the plugged 8-pin head reaches, and the fan cannot be moved, so the printed part is what moved. It is sized at the head's worst-case reach plus this print's own edge allowance on BOTH of the faces in the gap -- never flush, because at exactly the reach it would be flush and flush on a +/-0.5 mm print is zero clearance. What it is checked against is the TIGHTEST reading of that span, not the most generous: the 2026-10-26 allowance was 70 mm, but on 2026-10-29 the operator read the card's back end to the 120 mm fan at 60 mm ('The gap from the card's back end to the 120 mm chassis fan is 60 mm, not the 70 mm your headroom used'), carried at 59 mm with the width on a by-eye figure, so ", readme_mm(m: spare), " is what is actually to spare. What it spends is width: the 97.2 mm edge runs across the slot and overhangs this card's lane by 28.28 mm on each side. One card only -- two adjacent housings would face each other's intakes across 5.04 mm.\n",
     "The collector is an OPEN SHOULDER, not a spigot. The outlet's edge is cited on Delta's drawing -- 29.3 mm across the thickness by 53.9 mm long on the 94.4 mm depth edge, flush to one corner (extdeps.fans.delta delta_bfb1012m_outlet) -- but nothing keys the blower's rotation inside a pocket, so the whole band of the housing's periphery that faces the card is left open and either rotation feeds the window.\n",
     "KNOWN OPEN POINT, AND IT IS THE SHARP ONE: the housing's bounding rectangle cannot be placed clear of the 8-pin power connector's keep-out in either orientation. The BFB1012M is a rounded scroll, not a box; the figures below are its overall extents, and its scroll curve is not dimensioned on Delta's drawing, so whether the real outline clears the connector is not established -- check it at the fit. The A16 end face is 97.84 mm and the connector claims a 26 mm band at its top end (2.56 mm from the edge to the connector's near pin), leaving 71.84 mm clear; the BFB1012M's bounding rectangle is 94.4 mm on its shorter side and 97.2 mm on its longer one. The rectangle therefore lies over the connector's band wherever it goes on this face -- not a placement mistake, a size fact about the rectangle; the real scroll outline may or may not clear the connector. Read the presentation fields power_keepout_crossing_um, face_clear_of_power_keepout_um and housing_shorter_edge_um. The kernel's POWER-KEEPOUT check decides whether this part is allowed through; an operator who wants it anyway is overruling a keep-out and should say so out loud.\n",
-    "PLUGGED IN, NOT BARE: fit and check this part WITH THE 8-PIN PLUGGED IN, with the equipment powered off -- 'The plugged 8-pin head protrudes 6 mm, and the cable bends almost as soon as it leaves the head' (2026-10-29), carried at 7 mm worst case. Three things follow, and all three are printed, not assumed. (1) The relief window over the connector band opens the shoulder floor AND the seat across the connector's own band, so the head and the cable's turn have no printed wall in front of them; the head sits 7 mm in a 25.5 mm window. (2) The SEAT lifts the blower's bottom face to 7.5 mm behind the end face, clearing the head by 0.5 mm derived -- the head no longer crushes the fan. (3) The connector latch ('the plug latch is 3 mm', carried at 4 mm) is accommodated, not cut: nobody is asked to cut the plug.\n",
-    "WHAT THE FIT PRINT IS FOR -- report these, they are not gated by anything except one PLA plate: (a) dress the cable plugged in and confirm it really stays in the plane of the card end; a run that dips to 4 mm or shallower on its way INBOARD of the relief's edge meets the seat's end face instead (product.printed_chassis.card_cooling_route cable_bend_path names that surface and its depth); (b) the head clears the fan -- report the gap you see under the seat, since 0.5 mm is what is derived and a print is not a caliper; (c) the duct seats on the card end with no rocking and the flange lies flat; (d) the blower seats on the shoulder with its bottom face over the open relief window -- that window is 78 mm wide and the face spans it unsupported by design, so say whether the fan sits flat or sags into it; (e) whether the housing clears the rear chassis fan and the next card, so the operator's declared bounds become readings.\n",
+    "PLUGGED IN, NOT BARE: fit and check this part WITH THE 8-PIN PLUGGED IN, with the equipment powered off -- 'The plugged 8-pin head protrudes 6 mm, and the cable bends almost as soon as it leaves the head' (2026-10-29), carried at 7 mm worst case. Three things follow, and all three are printed, not assumed. (1) The relief window over the connector band opens the shoulder floor AND the seat across the connector's own band, so the head and the cable's turn have no printed wall in front of them; the head sits ", readme_mm(m: head_reach), " in a 25.5 mm window. (2) The SEAT lifts the blower's bottom face to ", readme_mm(m: seat), " behind the end face, clearing the head by ", readme_mm(m: clearance), " derived -- the head no longer crushes the fan. (3) The connector latch ('the plug latch is 3 mm', carried at 4 mm) is accommodated, not cut: nobody is asked to cut the plug.\n",
+    "WHAT THE FIT PRINT IS FOR -- report these, they are not gated by anything except one PLA plate: (a) dress the cable plugged in and confirm it really stays in the plane of the card end; a run that dips to 4 mm or shallower on its way INBOARD of the relief's edge meets the seat's end face instead (product.printed_chassis.card_cooling_route cable_bend_path names that surface and its depth); (b) the head clears the fan -- report the gap you see under the seat, since the clearance this derives is at least 0.5 mm and a print is not a caliper; (c) the duct seats on the card end with no rocking and the flange lies flat; (d) the blower seats on the shoulder with its bottom face over the open relief window -- that window is 78 mm wide and the face spans it unsupported by design, so say whether the fan sits flat or sags into it; (e) whether the housing clears the rear chassis fan and the next card, so the operator's declared bounds become readings.\n",
     "DUCT.stl prints shoulder-down and needs support under the collector's roof. Drive both ", card_screw_label(f: a16_end_face), " screws into the end cap through the flange before the blower goes down. PLA for an unpowered fit check; PETG or ASA for service.\n",
   ], "")
 }
