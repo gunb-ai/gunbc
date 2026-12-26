@@ -837,9 +837,19 @@ fn rendered_literal_dispatch_text(primitive: std.primitive_projection.PrimitiveI
   }
 }
 
+fn rostered_arms_without_emitter_literals() -> List<gunbc.v1.v1_interpreter_primitive_surface.InterpreterPrimitiveDispatchArm> {
+  gunbc.v1.v1_interpreter_primitive_surface.v1_interpreter_primitive_arms() |> filter(row => match row.literal_primitive {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
+  })
+}
+
+fn mirror_declares_generated_dispatch_for(mirror: String, name: String) -> std.types.Bool {
+  std.algebra.string_contains(s: mirror, pattern: concat(concat("pub fn v1_dispatch_literal_", name), "("))
+}
+
 test fn the_mirror_carries_exactly_the_texts_the_renderer_produces() -> std.types.Bool {
   let mirror = test.claim.primitive_emitter_literal_binding_witness.mirror_text(path: test.claim.primitive_emitter_literal_binding_witness.dispatch_generated_path)
-  let rendered = test.claim.primitive_emitter_literal_binding_witness.generated_dispatch_text()
   let arms = gunbc.v1.v1_interpreter_primitive_surface.v1_interpreter_literal_backed_arms()
   (arms |> all(row => match row.literal_primitive {
       std.optional.Present { value: primitive } =>
@@ -849,6 +859,7 @@ test fn the_mirror_carries_exactly_the_texts_the_renderer_produces() -> std.type
         }
       std.optional.Absent => false
     }))
-    && test.claim.primitive_emitter_literal_binding_witness.occurrences_in(haystack: mirror, needle: "pub fn v1_dispatch_literal_") == count(arms)
-    && test.claim.primitive_emitter_literal_binding_witness.occurrences_in(haystack: rendered, needle: "pub fn v1_dispatch_literal_") == count(arms)
+    && std.algebra.string_contains(s: mirror, pattern: test.claim.primitive_emitter_literal_binding_witness.generated_dispatch_text())
+    && (test.claim.primitive_emitter_literal_binding_witness.rostered_arms_without_emitter_literals() |> all(row =>
+      !test.claim.primitive_emitter_literal_binding_witness.mirror_declares_generated_dispatch_for(mirror: mirror, name: row.authored_spelling)))
 }
