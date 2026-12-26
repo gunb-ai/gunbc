@@ -73,7 +73,7 @@ test fn the_change_text_and_the_write_intent_text_keep_todays_spelling() -> Bool
 
 data rtn_emitted_policy: String = "{\"a\": \"ours-7c31\"}"
 data rtn_live_policy: String = "{\"a\": \"ours-7c31\", \"live_only\": \"LIVE-POLICY-MARKER-9d42\"}"
-data rtn_cleanup_fault: String = "staged files could not be removed: /runner-temp/tailnet-policy-body.json"
+data rtn_cleanup_fault: String = "staged files could not be removed: /runner-temp/tailnet-policy.json"
 
 data rtn_policy_refusal_line: String = "tailnet-policy-apply=refused not written: the operator denied the request; the reason is not shown"
 data rtn_changed_host_line: String = "tailnet-tags host=host-ab7230 name=srv4.tailecbe08.ts.net node_id=NODE-ID-MARKER-3e88 change current=[tag:CI-TAG-MARKER-5a1f] desired=[tag:ci,tag:serving]"
@@ -81,18 +81,21 @@ data rtn_refused_host_line: String = "tailnet-tags host=host-c7e1f9 refused: no 
 data rtn_two_host_count_line: String = "tailnet-tags hosts=2 changes=1 refused=1"
 data rtn_one_host_count_line: String = "tailnet-tags hosts=1 changes=1 refused=0"
 
-fn rtn_readback_digest() -> String {
+fn rtn_readback_digest() -> std.optional.Optional<String> {
   match gunbc.tailscale_tailnet_converge.tailnet_policy_readback(
     emitted: test.claim.tailnet_refusal_texts_carry_no_answer_text_witness.rtn_emitted_policy,
     read_back: test.claim.tailnet_refusal_texts_carry_no_answer_text_witness.rtn_emitted_policy,
   ) {
-    gunbc.tailscale_tailnet_converge.TailnetPolicyReadBackMatches { digest: d } => d as String
-    _ => "the row's own policy does not read back in sync"
+    gunbc.tailscale_tailnet_converge.TailnetPolicyReadBackMatches { digest: d } => std.optional.Present { value: d as String }
+    _ => std.optional.Absent
   }
 }
 
-fn rtn_written_line() -> String {
-  join(["tailnet-policy-apply=written readback=matches digest=", test.claim.tailnet_refusal_texts_carry_no_answer_text_witness.rtn_readback_digest()], "")
+fn rtn_written_line() -> std.optional.Optional<String> {
+  match test.claim.tailnet_refusal_texts_carry_no_answer_text_witness.rtn_readback_digest() {
+    std.optional.Present { value: d } => std.optional.Present { value: join(["tailnet-policy-apply=written readback=matches digest=", d], "") }
+    std.optional.Absent => std.optional.Absent
+  }
 }
 
 fn rtn_policy_plan() -> gunbc.tailscale_tailnet_converge.TailnetPolicyPlan {
@@ -170,7 +173,7 @@ test fn a_policy_write_that_failed_holds_the_written_line_and_never_the_plan() -
   failed.succeeded == false
     && gunbc.tailscale_tailnet_converge.tailnet_receipt_text(receipt: failed)
       == concat(
-        "tailnet-policy-apply=refused the tailnet answered 403; its answer is not shown staged files could not be removed: /runner-temp/tailnet-policy-body.json escalation_id=ESC-7f2a",
+        "tailnet-policy-apply=refused the tailnet answered 403; its answer is not shown staged files could not be removed: /runner-temp/tailnet-policy.json escalation_id=ESC-7f2a",
         "\n",
       )
 }
@@ -188,18 +191,23 @@ test fn the_line_of_a_policy_write_without_a_cleanup_fault_is_the_verdict_alone(
 }
 
 test fn the_line_of_a_policy_write_carries_the_cleanup_fault_once() -> Bool {
-  gunbc.tailscale_tailnet_converge.tailnet_line_with_fault(
-    line: test.claim.tailnet_refusal_texts_carry_no_answer_text_witness.rtn_written_line(),
-    fault: test.claim.tailnet_refusal_texts_carry_no_answer_text_witness.rtn_cleanup_fault,
-  )
-    == join(
-      [
-        "tailnet-policy-apply=written readback=matches digest=",
-        test.claim.tailnet_refusal_texts_carry_no_answer_text_witness.rtn_readback_digest(),
-        " staged files could not be removed: /runner-temp/tailnet-policy-body.json",
-      ],
-      "",
-    )
+  match test.claim.tailnet_refusal_texts_carry_no_answer_text_witness.rtn_written_line() {
+    std.optional.Present { value: written } =>
+      match test.claim.tailnet_refusal_texts_carry_no_answer_text_witness.rtn_readback_digest() {
+        std.optional.Present { value: digest } =>
+          gunbc.tailscale_tailnet_converge.tailnet_line_with_fault(line: written, fault: test.claim.tailnet_refusal_texts_carry_no_answer_text_witness.rtn_cleanup_fault)
+            == join(
+              [
+                "tailnet-policy-apply=written readback=matches digest=",
+                digest,
+                " staged files could not be removed: /runner-temp/tailnet-policy.json",
+              ],
+              "",
+            )
+        std.optional.Absent => false
+      }
+    std.optional.Absent => false
+  }
 }
 
 test fn the_whole_line_of_a_refused_policy_write_holds_the_verdict_and_the_fault_once() -> Bool {
@@ -211,7 +219,7 @@ test fn the_whole_line_of_a_refused_policy_write_holds_the_verdict_and_the_fault
     ),
     fault: test.claim.tailnet_refusal_texts_carry_no_answer_text_witness.rtn_cleanup_fault,
   )
-    == "tailnet-policy-apply=refused the tailnet answered 403; its answer is not shown staged files could not be removed: /runner-temp/tailnet-policy-body.json"
+    == "tailnet-policy-apply=refused the tailnet answered 403; its answer is not shown staged files could not be removed: /runner-temp/tailnet-policy.json"
 }
 
 test fn a_successful_policy_receipt_keeps_the_plan_lines_then_the_outcome_line() -> Bool {
@@ -360,35 +368,42 @@ test fn a_noop_tags_apply_receipt_of_a_clean_plan_holds_the_plan_then_the_noop_l
 
 test fn a_receipt_that_could_not_be_written_names_the_path_and_the_outcome_only() -> Bool {
   gunbc.tailscale_tailnet_converge.tailnet_receipt_unwritten_reason(
-    path: "/run/receipts/tailnet-policy-apply",
+    path: "artifacts/tailnet-device-tags-plan-receipt.txt",
     receipt: gunbc.tailscale_tailnet_converge.tailnet_device_tags_plan_receipt(plans: [test.claim.tailnet_refusal_texts_carry_no_answer_text_witness.rtn_changed_plan(), test.claim.tailnet_refusal_texts_carry_no_answer_text_witness.rtn_refused_plan()]),
-  ) == "tailnet converge: the receipt could not be written at /run/receipts/tailnet-policy-apply; outcome: tailnet-tags host=host-c7e1f9 refused: no device on the tailnet is named srv9.example.ts.net\ntailnet-tags hosts=2 changes=1 refused=1"
+  ) == "tailnet converge: the receipt could not be written at artifacts/tailnet-device-tags-plan-receipt.txt; outcome: tailnet-tags host=host-c7e1f9 refused: no device on the tailnet is named srv2.tailecbe08.ts.net\ntailnet-tags hosts=2 changes=1 refused=1"
 }
 
 test fn a_run_that_succeeded_whose_receipt_could_not_be_written_prints_only_the_written_line() -> Bool {
-  gunbc.tailscale_tailnet_converge.tailnet_receipt_unwritten_reason(
-    path: "/run/receipts/tailnet-policy-apply",
+  match test.claim.tailnet_refusal_texts_carry_no_answer_text_witness.rtn_readback_digest() {
+    std.optional.Present { value: digest } =>
+      gunbc.tailscale_tailnet_converge.tailnet_receipt_unwritten_reason(
+        path: "artifacts/tailnet-policy-apply-receipt.txt",
     receipt: gunbc.tailscale_tailnet_converge.tailnet_policy_apply_receipt(
       plan: test.claim.tailnet_refusal_texts_carry_no_answer_text_witness.rtn_policy_plan(),
       shape: gunbc.tailscale_tailnet_converge.TailnetPolicyApplyApproved {
         escalation_id: "ESC-7f2a" as std.types.NonEmptyStr,
         decided_by: "OPERATOR-MARKER-7c55" as std.types.NonEmptyStr,
-        written_line: test.claim.tailnet_refusal_texts_carry_no_answer_text_witness.rtn_written_line(),
+        written_line: join(["tailnet-policy-apply=written readback=matches digest=", digest], ""),
         written_succeeded: true,
       },
     ),
-  ) == join(
-    [
-      "tailnet converge: the receipt could not be written at /run/receipts/tailnet-policy-apply; outcome: tailnet-policy-apply=written readback=matches digest=",
-      test.claim.tailnet_refusal_texts_carry_no_answer_text_witness.rtn_readback_digest(),
-      " escalation_id=ESC-7f2a",
-    ],
-    "",
   )
+    == join(
+      [
+        "tailnet converge: the receipt could not be written at artifacts/tailnet-policy-apply-receipt.txt; outcome: tailnet-policy-apply=written readback=matches digest=",
+        digest,
+        " escalation_id=ESC-7f2a",
+      ],
+      "",
+    )
+    std.optional.Absent => false
+  }
 }
 
 test fn the_approved_policy_apply_receipt_holds_the_approval_line_in_the_plan_only() -> Bool {
-  match test.claim.tailnet_refusal_texts_carry_no_answer_text_witness.rtn_policy_plan() {
+  match test.claim.tailnet_refusal_texts_carry_no_answer_text_witness.rtn_readback_digest() {
+    std.optional.Present { value: digest } =>
+      match test.claim.tailnet_refusal_texts_carry_no_answer_text_witness.rtn_policy_plan() {
     gunbc.tailscale_tailnet_converge.TailnetPolicyDiffers { emitted_digest: e, live_digest: l, changes: _ } =>
       gunbc.tailscale_tailnet_converge.tailnet_receipt_text(
         receipt: gunbc.tailscale_tailnet_converge.tailnet_policy_apply_receipt(
@@ -396,7 +411,7 @@ test fn the_approved_policy_apply_receipt_holds_the_approval_line_in_the_plan_on
           shape: gunbc.tailscale_tailnet_converge.TailnetPolicyApplyApproved {
             escalation_id: "ESC-7f2a" as std.types.NonEmptyStr,
             decided_by: "OPERATOR-MARKER-7c55" as std.types.NonEmptyStr,
-            written_line: test.claim.tailnet_refusal_texts_carry_no_answer_text_witness.rtn_written_line(),
+            written_line: join(["tailnet-policy-apply=written readback=matches digest=", digest], ""),
             written_succeeded: true,
           },
         ),
@@ -404,9 +419,11 @@ test fn the_approved_policy_apply_receipt_holds_the_approval_line_in_the_plan_on
         join(["tailnet-policy=differs emitted_digest=", e as String, " live_digest=", l as String], ""),
         "- live_only (not in the emitted policy): \"LIVE-POLICY-MARKER-9d42\"",
         "tailnet policy write approved: escalation_id=ESC-7f2a decided_by=OPERATOR-MARKER-7c55",
-        join(["tailnet-policy-apply=written readback=matches digest=", test.claim.tailnet_refusal_texts_carry_no_answer_text_witness.rtn_readback_digest(), " escalation_id=ESC-7f2a"], ""),
+        join(["tailnet-policy-apply=written readback=matches digest=", digest, " escalation_id=ESC-7f2a"], ""),
       ], "\n"), "\n")
     _ => false
+  }
+    std.optional.Absent => false
   }
 }
 
