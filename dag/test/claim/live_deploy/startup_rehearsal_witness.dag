@@ -172,14 +172,16 @@ fn roles_of(row: gunbc.live_deploy.desired.DesiredDeployment) -> std.types.List<
   )
 }
 
-test fn the_lab_row_rehearses_its_dashboard_doors_and_fabric_storage() -> Bool {
+test fn the_lab_row_rehearses_its_dashboard_and_agent_door_and_no_role_singleton() -> Bool {
   let roles = roles_of(row: gunbc.live_deploy.desired.srv1_lab_desired_deployment())
-  any(roles, r => r == "dashboard") && any(roles, r => r == "agent_door") && any(roles, r => r == "fabric_storage")
+  any(roles, r => r == "dashboard") && any(roles, r => r == "agent_door")
+    && !any(roles, r => r == "fabric_storage") && !any(roles, r => r == "approval_broker")
 }
 
-test fn the_production_row_rehearses_its_dashboard_and_fabric_storage() -> Bool {
+test fn the_production_row_rehearses_its_dashboard_and_the_role_singletons_it_holds() -> Bool {
   let roles = roles_of(row: gunbc.live_deploy.desired.srv1_production_desired_deployment())
-  any(roles, r => r == "dashboard") && any(roles, r => r == "fabric_storage") && !any(roles, r => r == "agent_door")
+  any(roles, r => r == "dashboard") && any(roles, r => r == "fabric_storage") && any(roles, r => r == "approval_broker")
+    && !any(roles, r => r == "agent_door")
 }
 
 test fn the_rehearsal_runs_the_units_own_arguments_on_a_private_socket() -> Bool {
