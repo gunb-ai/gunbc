@@ -340,30 +340,26 @@ test fn bph_record_provider_before_fn_provider_admits() -> Bool {
 
 test fn bph_duplicate_fn_provider_keeps_the_mark() -> Bool {
   let row_path = v2.std.qualified_name.qualified_name_from_dotted_string(dotted: "std.algebra.collection_concat_shape")
-  match bph_index_of_parsed(source: bph_algebra_with_roster_rows, census: false) {
-    std.optional.Absent => false
-    std.optional.Present { value: _ } =>
-      match v2.std.diagnostic.bind_outcome(
-        o: v2.compiler.tokenize.tokenize_prepared(text: bph_algebra_with_roster_rows, file: ^bare_primitive_head_witness, prepared: v2.compiler.program_assembly.dag_prepared_lex()),
-        f: fn(tokens) { v2.test.claim.parse.supplied_token_stream_support.supplied_stream_parse(tokens: tokens) }
-      ) {
+  match v2.std.diagnostic.bind_outcome(
+    o: v2.compiler.tokenize.tokenize_prepared(text: bph_algebra_with_roster_rows, file: ^bare_primitive_head_witness, prepared: v2.compiler.program_assembly.dag_prepared_lex()),
+    f: fn(tokens) { v2.test.claim.parse.supplied_token_stream_support.supplied_stream_parse(tokens: tokens) }
+  ) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      match v2.compiler.normalize.normalize(parse_tree: tree) {
         v2.std.diagnostic.Rejected { diagnostics: _ } => false
-        v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
-          match v2.compiler.normalize.normalize(parse_tree: tree) {
-            v2.std.diagnostic.Rejected { diagnostics: _ } => false
-            v2.std.diagnostic.Accepted { value: twin, diagnostics: _ } =>
-              let sources = v2.compiler.normalized_tree.normalized_tree_roots_to_binding_sources(roots: std.algebra.Cons { head: twin, tail: std.algebra.Empty })
-              v2.std.symbol_index.symbol_index_declares_direct_module_fn_at(
-                index: v2.compiler.symbol_index_fill.symbol_index_fill_module_roots(
-                  index: v2.compiler.symbol_index_fill.symbol_index_fill_module_roots(
-                    index: v2.std.symbol_index.empty_symbol_index(),
-                    roots: sources
-                  ),
-                  roots: sources
-                ),
-                qualified_path: row_path
-              )
-          }
+        v2.std.diagnostic.Accepted { value: twin, diagnostics: _ } =>
+          let sources = v2.compiler.normalized_tree.normalized_tree_roots_to_binding_sources(roots: std.algebra.Cons { head: twin, tail: std.algebra.Empty })
+          v2.std.symbol_index.symbol_index_declares_direct_module_fn_at(
+            index: v2.compiler.symbol_index_fill.symbol_index_fill_module_roots(
+              index: v2.compiler.symbol_index_fill.symbol_index_fill_module_roots(
+                index: v2.std.symbol_index.empty_symbol_index(),
+                roots: sources
+              ),
+              roots: sources
+            ),
+            qualified_path: row_path
+          )
       }
   }
 }

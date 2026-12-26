@@ -34,12 +34,17 @@ type SymbolIndex {
   primitive_contracts: std.types.Map<v2.std.qualified_name.QualifiedName, PrimitiveContractDeclared>
   realization_entries: std.types.Map<v2.std.qualified_name.QualifiedName, OperationRealization>
   service_payloads: std.types.Map<v2.std.qualified_name.QualifiedName, ServicePayloadDeclared>
-  direct_module_fns: std.types.Map<v2.std.qualified_name.QualifiedName, DirectModuleFnDeclared>
+  direct_module_fns: std.types.Map<v2.std.qualified_name.QualifiedName, DirectModuleFnState>
 }
 
 type ServicePayloadDeclared {}
 
-type DirectModuleFnDeclared {}
+// The state of a path in `direct_module_fns`: the module's own filling marked it
+// as a directly declared fn, or a later `symbol_index_insert` replaced the entry
+// at the path (the mark must not outlive the entry it was made for).
+type DirectModuleFnState
+  = DirectModuleFnDeclared
+  | DirectModuleFnReplacedByLaterInsert
 
 type OperationRealization
   = OperationRealizable
@@ -212,7 +217,9 @@ fn symbol_index_insert(index: SymbolIndex, qualified_path: v2.std.qualified_name
     primitive_contracts: index.primitive_contracts,
     realization_entries: index.realization_entries,
     service_payloads: index.service_payloads,
-    direct_module_fns: v2.std.symbol_index.symbol_index_unmark_direct_module_fn(index: index, qualified_path: qualified_path).direct_module_fns
+    direct_module_fns: std.algebra.map_contains_key(m: index.direct_module_fns, key: qualified_path) ?
+      std.algebra.map_insert(m: index.direct_module_fns, key: qualified_path, value: DirectModuleFnReplacedByLaterInsert) :
+      index.direct_module_fns
   }
   symbol_index_track_global_bare(
     index: with_entry,
@@ -275,44 +282,16 @@ fn symbol_index_mark_direct_module_fn(index: SymbolIndex, qualified_path: v2.std
     primitive_contracts: index.primitive_contracts,
     realization_entries: index.realization_entries,
     service_payloads: index.service_payloads,
-    direct_module_fns: std.algebra.map_insert(m: index.direct_module_fns, key: qualified_path, value: DirectModuleFnDeclared {})
-  }
-}
-
-fn symbol_index_unmark_direct_module_fn(index: SymbolIndex, qualified_path: v2.std.qualified_name.QualifiedName) -> SymbolIndex {
-  let kept = std.algebra.fold_list(
-    xs: std.algebra.map_support_keys(m: index.direct_module_fns),
-    empty: std.algebra.empty_map(),
-    cons: fn(acc, key) {
-      if key == qualified_path {
-        acc
-      } else {
-        match std.algebra.map_lookup(m: index.direct_module_fns, key: key) {
-          std.optional.Present { value: v } => std.algebra.map_insert(m: acc, key: key, value: v)
-          std.optional.Absent => acc
-        }
-      }
-    }
-  )
-  SymbolIndex {
-    entries: index.entries,
-    global_bare: index.global_bare,
-    bound_declarings: index.bound_declarings,
-    declared_payloads: index.declared_payloads,
-    renaming_aliases: index.renaming_aliases,
-    declared_type_params: index.declared_type_params,
-    declared_resources: index.declared_resources,
-    namespace_bodies: index.namespace_bodies,
-    module_roots: index.module_roots,
-    primitive_contracts: index.primitive_contracts,
-    realization_entries: index.realization_entries,
-    service_payloads: index.service_payloads,
-    direct_module_fns: kept
+    direct_module_fns: std.algebra.map_insert(m: index.direct_module_fns, key: qualified_path, value: DirectModuleFnDeclared)
   }
 }
 
 fn symbol_index_declares_direct_module_fn_at(index: SymbolIndex, qualified_path: v2.std.qualified_name.QualifiedName) -> Bool {
-  std.algebra.map_contains_key(m: index.direct_module_fns, key: qualified_path)
+  match std.algebra.map_lookup(m: index.direct_module_fns, key: qualified_path) {
+    std.optional.Present { value: DirectModuleFnDeclared } => true
+    std.optional.Present { value: DirectModuleFnReplacedByLaterInsert } => false
+    std.optional.Absent => false
+  }
 }
 
 fn symbol_index_mark_namespace_body(index: SymbolIndex, qualified_path: v2.std.qualified_name.QualifiedName) -> SymbolIndex {
