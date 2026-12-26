@@ -7,12 +7,6 @@ use self::OutputChannel::*;
 use self::OutputDecision::*;
 use self::StreamDisposition::*;
 use self::Verbosity::*;
-pub use crate::extdeps_github_log_annotations::{
-    neutralize_workflow_commands, subject_text_line_guard,
-};
-pub use crate::std_algebra::{count_where, list_find_first};
-pub use crate::std_optional::{optional_is_absent, optional_prefer_first_present};
-pub use crate::std_types::NonEmptyStr;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -168,15 +162,6 @@ pub fn output_decision_word(decision: OutputDecision) -> String {
     }
 }
 
-pub fn output_decision_from_word(word: String) -> Option<OutputDecision> {
-    match word.clone().as_str() {
-        "Suppressed" => Some(OutputDecision::Suppressed),
-        "Condensed" => Some(OutputDecision::Condensed),
-        "Full" => Some(OutputDecision::Full),
-        _ => std::option::Option::None,
-    }
-}
-
 pub fn channel_decision_for_reader(
     channel: OutputChannel,
     read: Rc<Vec<OutputChannel>>,
@@ -197,24 +182,24 @@ pub fn channel_decision_for_reader(
     }
 }
 
-pub fn installed_output_policy_variable() -> NonEmptyStr {
+pub fn installed_output_policy_variable() -> crate::std_types::NonEmptyStr {
     thread_local! {
-        static CACHED: NonEmptyStr = {
+        static CACHED: crate::std_types::NonEmptyStr = {
             serde_json::from_str("\"GUNBC_OUTPUT_POLICY\"")
                 .expect("valid data definition")
         };
     }
-    CACHED.with(|c: &NonEmptyStr| c.clone())
+    CACHED.with(|c: &crate::std_types::NonEmptyStr| c.clone())
 }
 
-pub fn require_output_policy_flag() -> NonEmptyStr {
+pub fn require_output_policy_flag() -> crate::std_types::NonEmptyStr {
     thread_local! {
-        static CACHED: NonEmptyStr = {
+        static CACHED: crate::std_types::NonEmptyStr = {
             serde_json::from_str("\"--require-output-policy\"")
                 .expect("valid data definition")
         };
     }
-    CACHED.with(|c: &NonEmptyStr| c.clone())
+    CACHED.with(|c: &crate::std_types::NonEmptyStr| c.clone())
 }
 
 pub fn installed_output_policy_value(read: Rc<Vec<OutputChannel>>) -> String {
@@ -242,207 +227,6 @@ pub fn installed_output_policy_assignment(read: Rc<Vec<OutputChannel>>) -> Strin
         installed_output_policy_value(read),
     ])
     .join(&"".to_string())
-}
-
-pub fn output_decision_fallback() -> OutputDecision {
-    OutputDecision::Full
-}
-
-pub fn installed_output_policy_pair_refusal(entry: String) -> String {
-    Rc::new(vec![
-        "the installed output policy entry `".to_string(),
-        entry.clone(),
-        "` is not a `channel:Decision` pair".to_string(),
-    ])
-    .join(&"".to_string())
-}
-
-pub fn installed_output_policy_unknown_channel_refusal(word: String) -> String {
-    Rc::new(vec![
-        "the installed output policy names channel `".to_string(),
-        word.clone(),
-        "`, which gunbc.output_policy does not declare".to_string(),
-    ])
-    .join(&"".to_string())
-}
-
-pub fn installed_output_policy_duplicate_channel_refusal(word: String) -> String {
-    Rc::new(vec![
-        "the installed output policy names channel `".to_string(),
-        word.clone(),
-        "` more than once".to_string(),
-    ])
-    .join(&"".to_string())
-}
-
-pub fn installed_output_policy_missing_channel_refusal(word: String) -> String {
-    Rc::new(vec![
-        "the installed output policy does not name channel `".to_string(),
-        word.clone(),
-        "`".to_string(),
-    ])
-    .join(&"".to_string())
-}
-
-pub fn installed_output_policy_decision_refusal(channel: String, word: String) -> String {
-    Rc::new(vec!["output policy drift: channel `".to_string(), channel.clone(), "` carries decision word `".to_string(), word.clone(), "`, which gunbc.output_policy does not spell. Refusing rather than substituting Full (which is the pre-funnel behaviour and would read as landed).".to_string()]).join(&"".to_string())
-}
-
-pub fn require_output_policy_refusal() -> String {
-    Rc::new(vec![
-        require_output_policy_flag(),
-        " refused: no output policy is installed; ".to_string(),
-        installed_output_policy_variable(),
-        " is unset".to_string(),
-    ])
-    .join(&"".to_string())
-}
-
-pub fn installed_policy_entries(value: String) -> Rc<Vec<String>> {
-    Rc::new(
-        value
-            .clone()
-            .split(&",".to_string())
-            .map(|s| s.to_string())
-            .collect::<Vec<_>>(),
-    )
-}
-
-pub fn installed_policy_pair_parts(entry: String) -> Rc<Vec<String>> {
-    Rc::new(
-        entry
-            .clone()
-            .split(&":".to_string())
-            .map(|s| s.to_string())
-            .collect::<Vec<_>>(),
-    )
-}
-
-pub fn installed_policy_pair_channel(entry: String) -> String {
-    match crate::std_algebra::list_find_first(installed_policy_pair_parts(entry), |part| true) {
-        Some(first) => first.clone(),
-        std::option::Option::None => "".to_string(),
-    }
-}
-
-pub fn installed_policy_pair_decision(entry: String) -> String {
-    installed_policy_pair_parts(entry)
-        .iter()
-        .cloned()
-        .fold("".to_string(), |last: String, part: String| part.clone())
-}
-
-pub fn installed_policy_entry_is_well_formed(entry: String) -> bool {
-    (crate::std_algebra::count_where(installed_policy_pair_parts(entry), |part| true) == 2)
-}
-
-pub fn output_channel_word_declared(word: String) -> bool {
-    {
-        let mut __found = false;
-        for c in output_channels().iter().cloned() {
-            if (output_channel_word(c.clone()) == word.clone()) {
-                __found = true;
-                break;
-            }
-        }
-        __found
-    }
-}
-
-pub fn policy_pair_shape_refusal(value: String) -> Option<String> {
-    match crate::std_algebra::list_find_first(installed_policy_entries(value), |e| {
-        !installed_policy_entry_is_well_formed(e)
-    }) {
-        Some(e) => Some(installed_output_policy_pair_refusal(e.clone())),
-        std::option::Option::None => std::option::Option::None,
-    }
-}
-
-pub fn policy_unknown_channel_refusal(value: String) -> Option<String> {
-    match crate::std_algebra::list_find_first(installed_policy_entries(value), |e| {
-        (installed_policy_entry_is_well_formed(e.clone())
-            && !output_channel_word_declared(installed_policy_pair_channel(e.clone())))
-    }) {
-        Some(e) => Some(installed_output_policy_unknown_channel_refusal(
-            installed_policy_pair_channel(e.clone()),
-        )),
-        std::option::Option::None => std::option::Option::None,
-    }
-}
-
-pub fn policy_decision_word_refusal(value: String) -> Option<String> {
-    match crate::std_algebra::list_find_first(installed_policy_entries(value), |e| {
-        ((installed_policy_entry_is_well_formed(e.clone())
-            && output_channel_word_declared(installed_policy_pair_channel(e.clone())))
-            && crate::std_optional::optional_is_absent(output_decision_from_word(
-                installed_policy_pair_decision(e.clone()),
-            )))
-    }) {
-        Some(e) => Some(installed_output_policy_decision_refusal(
-            installed_policy_pair_channel(e.clone()),
-            installed_policy_pair_decision(e.clone()),
-        )),
-        std::option::Option::None => std::option::Option::None,
-    }
-}
-
-pub fn policy_missing_channel_refusal(value: String) -> Option<String> {
-    match crate::std_algebra::list_find_first(output_channels(), |c| !{
-        let mut __found = false;
-        for e in installed_policy_entries(value.clone()).iter().cloned() {
-            if (installed_policy_pair_channel(e.clone()) == output_channel_word(c.clone())) {
-                __found = true;
-                break;
-            }
-        }
-        __found
-    }) {
-        Some(c) => Some(installed_output_policy_missing_channel_refusal(
-            output_channel_word(c.clone()),
-        )),
-        std::option::Option::None => std::option::Option::None,
-    }
-}
-
-pub fn policy_duplicate_channel_refusal(value: String) -> Option<String> {
-    match crate::std_algebra::list_find_first(output_channels(), |c| {
-        (crate::std_algebra::count_where(installed_policy_entries(value.clone()), |e| {
-            (installed_policy_pair_channel(e) == output_channel_word(c.clone()))
-        }) > 1)
-    }) {
-        Some(c) => Some(installed_output_policy_duplicate_channel_refusal(
-            output_channel_word(c.clone()),
-        )),
-        std::option::Option::None => std::option::Option::None,
-    }
-}
-
-pub fn installed_output_policy_refusal(value: String) -> Option<String> {
-    crate::std_optional::optional_prefer_first_present(
-        policy_pair_shape_refusal(value.clone()),
-        crate::std_optional::optional_prefer_first_present(
-            policy_unknown_channel_refusal(value.clone()),
-            crate::std_optional::optional_prefer_first_present(
-                policy_decision_word_refusal(value.clone()),
-                crate::std_optional::optional_prefer_first_present(
-                    policy_missing_channel_refusal(value.clone()),
-                    policy_duplicate_channel_refusal(value.clone()),
-                ),
-            ),
-        ),
-    )
-}
-
-pub fn installed_output_decision(value: String, channel: OutputChannel) -> Option<OutputDecision> {
-    {
-        let word = output_channel_word(channel);
-        match crate::std_algebra::list_find_first(installed_policy_entries(value), |e| {
-            (installed_policy_pair_channel(e) == word.clone())
-        }) {
-            Some(e) => output_decision_from_word(installed_policy_pair_decision(e.clone())),
-            std::option::Option::None => std::option::Option::None,
-        }
-    }
 }
 
 pub fn is_emitted(channel: OutputChannel, verbosity: Verbosity) -> bool {
@@ -617,7 +401,7 @@ pub fn shell_trace_stream_policy(verbosity: Verbosity) -> Rc<EffectStreamPolicy>
             ExpectedOutcome::OutcomeIsData,
             observed_outcome_from_exit(1),
         ),
-        subject_line_guard: subject_text_line_guard(),
+        subject_line_guard: crate::extdeps_github_log_annotations::subject_text_line_guard(),
     })
 }
 
@@ -626,6 +410,216 @@ pub fn resolve_shell_trace_stream_policy(verbose: bool, quiet: bool) -> Rc<Effec
         verbose: verbose.clone(),
         quiet: quiet.clone(),
     }))
+}
+
+pub fn require_output_policy_refusal() -> String {
+    Rc::new(vec![
+        require_output_policy_flag(),
+        " refused: no output policy is installed; ".to_string(),
+        installed_output_policy_variable(),
+        " is unset".to_string(),
+    ])
+    .join(&"".to_string())
+}
+
+pub fn output_decision_from_word(word: String) -> Option<OutputDecision> {
+    match word.clone().as_str() {
+        "Suppressed" => Some(OutputDecision::Suppressed),
+        "Condensed" => Some(OutputDecision::Condensed),
+        "Full" => Some(OutputDecision::Full),
+        _ => std::option::Option::None,
+    }
+}
+
+pub fn output_decision_fallback() -> OutputDecision {
+    OutputDecision::Full
+}
+
+pub fn installed_output_policy_refusal(value: String) -> Option<String> {
+    crate::std_optional::optional_prefer_first_present(
+        policy_pair_shape_refusal(value.clone()),
+        crate::std_optional::optional_prefer_first_present(
+            policy_unknown_channel_refusal(value.clone()),
+            crate::std_optional::optional_prefer_first_present(
+                policy_decision_word_refusal(value.clone()),
+                crate::std_optional::optional_prefer_first_present(
+                    policy_missing_channel_refusal(value.clone()),
+                    policy_duplicate_channel_refusal(value.clone()),
+                ),
+            ),
+        ),
+    )
+}
+
+pub fn policy_duplicate_channel_refusal(value: String) -> Option<String> {
+    match crate::std_algebra::list_find_first(output_channels(), |c| {
+        (crate::std_algebra::count_where(installed_policy_entries(value.clone()), |e| {
+            (installed_policy_pair_channel(e) == output_channel_word(c.clone()))
+        }) > 1)
+    }) {
+        Some(c) => Some(installed_output_policy_duplicate_channel_refusal(
+            output_channel_word(c.clone()),
+        )),
+        std::option::Option::None => std::option::Option::None,
+    }
+}
+
+pub fn installed_output_policy_duplicate_channel_refusal(word: String) -> String {
+    Rc::new(vec![
+        "the installed output policy names channel `".to_string(),
+        word.clone(),
+        "` more than once".to_string(),
+    ])
+    .join(&"".to_string())
+}
+
+pub fn installed_policy_pair_channel(entry: String) -> String {
+    match crate::std_algebra::list_find_first(installed_policy_pair_parts(entry), |part| true) {
+        Some(first) => first.clone(),
+        std::option::Option::None => "".to_string(),
+    }
+}
+
+pub fn installed_policy_pair_parts(entry: String) -> Rc<Vec<String>> {
+    Rc::new(
+        entry
+            .clone()
+            .split(&":".to_string())
+            .map(|s| s.to_string())
+            .collect::<Vec<_>>(),
+    )
+}
+
+pub fn installed_policy_entries(value: String) -> Rc<Vec<String>> {
+    Rc::new(
+        value
+            .clone()
+            .split(&",".to_string())
+            .map(|s| s.to_string())
+            .collect::<Vec<_>>(),
+    )
+}
+
+pub fn policy_missing_channel_refusal(value: String) -> Option<String> {
+    match crate::std_algebra::list_find_first(output_channels(), |c| !{
+        let mut __found = false;
+        for e in installed_policy_entries(value.clone()).iter().cloned() {
+            if (installed_policy_pair_channel(e.clone()) == output_channel_word(c.clone())) {
+                __found = true;
+                break;
+            }
+        }
+        __found
+    }) {
+        Some(c) => Some(installed_output_policy_missing_channel_refusal(
+            output_channel_word(c.clone()),
+        )),
+        std::option::Option::None => std::option::Option::None,
+    }
+}
+
+pub fn installed_output_policy_missing_channel_refusal(word: String) -> String {
+    Rc::new(vec![
+        "the installed output policy does not name channel `".to_string(),
+        word.clone(),
+        "`".to_string(),
+    ])
+    .join(&"".to_string())
+}
+
+pub fn policy_decision_word_refusal(value: String) -> Option<String> {
+    match crate::std_algebra::list_find_first(installed_policy_entries(value), |e| {
+        ((installed_policy_entry_is_well_formed(e.clone())
+            && output_channel_word_declared(installed_policy_pair_channel(e.clone())))
+            && crate::std_optional::optional_is_absent(output_decision_from_word(
+                installed_policy_pair_decision(e.clone()),
+            )))
+    }) {
+        Some(e) => Some(installed_output_policy_decision_refusal(
+            installed_policy_pair_channel(e.clone()),
+            installed_policy_pair_decision(e.clone()),
+        )),
+        std::option::Option::None => std::option::Option::None,
+    }
+}
+
+pub fn installed_policy_pair_decision(entry: String) -> String {
+    installed_policy_pair_parts(entry)
+        .iter()
+        .cloned()
+        .fold("".to_string(), |last: String, part: String| part.clone())
+}
+
+pub fn output_channel_word_declared(word: String) -> bool {
+    {
+        let mut __found = false;
+        for c in output_channels().iter().cloned() {
+            if (output_channel_word(c.clone()) == word.clone()) {
+                __found = true;
+                break;
+            }
+        }
+        __found
+    }
+}
+
+pub fn installed_policy_entry_is_well_formed(entry: String) -> bool {
+    (crate::std_algebra::count_where(installed_policy_pair_parts(entry), |part| true) == 2)
+}
+
+pub fn policy_unknown_channel_refusal(value: String) -> Option<String> {
+    match crate::std_algebra::list_find_first(installed_policy_entries(value), |e| {
+        (installed_policy_entry_is_well_formed(e.clone())
+            && !output_channel_word_declared(installed_policy_pair_channel(e.clone())))
+    }) {
+        Some(e) => Some(installed_output_policy_unknown_channel_refusal(
+            installed_policy_pair_channel(e.clone()),
+        )),
+        std::option::Option::None => std::option::Option::None,
+    }
+}
+
+pub fn installed_output_policy_unknown_channel_refusal(word: String) -> String {
+    Rc::new(vec![
+        "the installed output policy names channel `".to_string(),
+        word.clone(),
+        "`, which gunbc.output_policy does not declare".to_string(),
+    ])
+    .join(&"".to_string())
+}
+
+pub fn policy_pair_shape_refusal(value: String) -> Option<String> {
+    match crate::std_algebra::list_find_first(installed_policy_entries(value), |e| {
+        !installed_policy_entry_is_well_formed(e)
+    }) {
+        Some(e) => Some(installed_output_policy_pair_refusal(e.clone())),
+        std::option::Option::None => std::option::Option::None,
+    }
+}
+
+pub fn installed_output_policy_pair_refusal(entry: String) -> String {
+    Rc::new(vec![
+        "the installed output policy entry `".to_string(),
+        entry.clone(),
+        "` is not a `channel:Decision` pair".to_string(),
+    ])
+    .join(&"".to_string())
+}
+
+pub fn installed_output_policy_decision_refusal(channel: String, word: String) -> String {
+    Rc::new(vec!["output policy drift: channel `".to_string(), channel.clone(), "` carries decision word `".to_string(), word.clone(), "`, which gunbc.output_policy does not spell. Refusing rather than substituting Full (which is the pre-funnel behaviour and would read as landed).".to_string()]).join(&"".to_string())
+}
+
+pub fn installed_output_decision(value: String, channel: OutputChannel) -> Option<OutputDecision> {
+    {
+        let word = output_channel_word(channel);
+        match crate::std_algebra::list_find_first(installed_policy_entries(value), |e| {
+            (installed_policy_pair_channel(e) == word.clone())
+        }) {
+            Some(e) => output_decision_from_word(installed_policy_pair_decision(e.clone())),
+            std::option::Option::None => std::option::Option::None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
