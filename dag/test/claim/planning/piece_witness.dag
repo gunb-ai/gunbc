@@ -431,6 +431,14 @@ test fn a_diskless_boot_waits_on_no_disk_only_piece() -> Bool {
   count(disk_only_pieces_reached(given: gunbc.planning.plan.plan)) == 0
 }
 
+test fn every_diskless_host_waits_for_repeat_boot_and_standing_offer_rules() -> Bool {
+  let index = gunbc.planning.piece.plan_index(given: gunbc.planning.plan.plan)
+  all([gunbc.planning.piece.john_boots_its_image_by_one_dispatch.john_boots_its_image_by_one_dispatch.id, gunbc.planning.piece.h8dg6_serves_after_power_on_with_no_hand_step.h8dg6_serves_after_power_on_with_no_hand_step.id, gunbc.planning.piece.diskless_host_rolls_images_and_rolls_back.diskless_host_rolls_images_and_rolls_back.id], host => {
+    let reached = gunbc.planning.piece.reached_from(index: index, piece: host)
+    set_contains(reached, gunbc.planning.piece.repeat_boots_are_resumed_ignored_or_authorized.repeat_boots_are_resumed_ignored_or_authorized.id) && set_contains(reached, gunbc.planning.piece.image_boot_offer_stands_for_its_machine.image_boot_offer_stands_for_its_machine.id)
+  })
+}
+
 test fn a_disk_only_piece_put_back_on_the_diskless_path_is_named() -> Bool {
   let tangled = with_need(given: gunbc.planning.plan.plan, piece: gunbc.planning.piece.srv4_site_pxe_edge_live_source_row.srv4_site_pxe_edge_live_source_row, need: gunbc.planning.piece.srv4_install_client_user_data_drift.srv4_install_client_user_data_drift)
   disk_only_pieces_reached(given: tangled) == [gunbc.planning.piece.srv4_install_client_user_data_drift.srv4_install_client_user_data_drift.id as String]
