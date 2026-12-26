@@ -82,7 +82,7 @@ fn plane_on_end_selection_of(root: product.printed_chassis.printable_assembly.Pr
     product.printed_chassis.gpu_duct.HeadReach { reach: head_reach } => match product.printed_chassis.card_cooling_route.admitted_back_need(ns: ns) {
       std.optional.Absent => product.printed_chassis.printable_assembly.PrintableAssemblyRefused { reason: "flat-on-end assembly refused: the admitted answer carries no demand named behind the plug end" }
       std.optional.Present { value: stack_mm } => {
-      let parts = product.printed_chassis.gpu_duct.plane_on_end_duct_parts(head_reach: head_reach, f: dims.face, card: dims.card, d: dims.wall, b: dims.fan)
+      let parts = product.printed_chassis.gpu_duct.plane_on_end_duct_parts(head_reach: match product.printed_chassis.card_cooling_route.plane_on_end_head_stored() { product.printed_chassis.gpu_duct.HeadReach { reach: sr } => sr product.printed_chassis.gpu_duct.PlugHeadUnmeasured { head_gap: _ } => std.measure.micrometer(count: 0) }, f: dims.face, card: dims.card, d: dims.wall, b: dims.fan)
       product.printed_chassis.printable_assembly.PrintableAssemblyReady {
         assembly: product.printed_chassis.printable_assembly.PrintableAssembly {
           root: root,
