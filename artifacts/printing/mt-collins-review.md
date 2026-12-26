@@ -41,3 +41,14 @@ The operator measured the bare PSU bottom 3.5 mm below the board underside on 26
 The fit trial adds two 112 × 10 mm strips on P1, centred 25 mm and 115 mm forward of the tray rear edge. Both run from 32 to 144 mm across the tray from the left edge. These positions are design choices based on the notch and solid bands around the vents. The strips carry the cases directly without the original cage. They provide no lateral retention or latch.
 
 Confirm actual PSU length, width and spacing. Check both cases for level contact on both strips without rocking, loading the connectors or lifting the board. Verify final height after slicing and printing. No fit or load test has been performed.
+
+## Four-panel PlateCycler trial
+
+Use the `mt-collins-tray` root and `a1-mini-petg-functional-v2-platecycler` recipe. The four panels make a contiguous two-by-two section. Each job prints one panel per plate, with the cycler end routine after each panel including the last.
+
+| Printer | Plate order | Request ID |
+| --- | --- | --- |
+| printer-01 | p2,p5 | mc-trial-20261226-01 |
+| printer-02 | p3,p6 | mc-trial-20261226-02 |
+
+Check the first automatic exchange on each printer. The installed cycler reading records hardware presence only. A successful exchange requires the old plate to leave and the new plate to seat correctly before the next panel starts. Keep the same request ID for subsequent status passes.

@@ -164,10 +164,8 @@ fn inventory_root(plan_file:String) -> InventoryRoot {
     Present {value:prepared}=>match product.printed_chassis.printable_assembly_selection.printed_assembly_root_from_wire(s:prepared.root_wire) {
      Absent=>InventoryRootRefused
      Present {value:r}=>match r {
-      product.printed_chassis.printable_assembly.ResidentialCassette=>match product.printed_chassis.printable_assembly_selection.select_printable_assembly(root:r) {
-       product.printed_chassis.printable_assembly.PrintableAssemblyReady {assembly:a}=>cassette_inventory_root(parts:a.parts,bindings:prepared.slots)
-       product.printed_chassis.printable_assembly.PrintableAssemblyRefused {reason:_}=>InventoryRootRefused
-      }
+      product.printed_chassis.printable_assembly.ResidentialCassette=>inventory_for_root(r:r,prepared:prepared.slots)
+      product.printed_chassis.printable_assembly.TrayRoot {profile:_}=>inventory_for_root(r:r,prepared:prepared.slots)
       product.printed_chassis.printable_assembly.CassetteRackReview=>InventoryRootRefused
       product.printed_chassis.printable_assembly.DuctCardRoot {card:_,kind:_}=>InventoryRootRefused
       product.printed_chassis.printable_assembly.CardGroupRoot {plan:_,kind:_}=>InventoryRootRefused
@@ -176,6 +174,12 @@ fn inventory_root(plan_file:String) -> InventoryRoot {
    }
   }
  }
+}
+fn inventory_for_root(r:product.printed_chassis.printable_assembly.PrintedAssemblyRoot,prepared:std.types.List<product.printed_chassis.preparation_identity.PreparedSlot>) -> InventoryRoot {
+ match product.printed_chassis.printable_assembly_selection.select_printable_assembly(root:r) {
+       product.printed_chassis.printable_assembly.PrintableAssemblyReady {assembly:a}=>cassette_inventory_root(parts:a.parts,bindings:prepared)
+       product.printed_chassis.printable_assembly.PrintableAssemblyRefused {reason:_}=>InventoryRootRefused
+      }
 }
 fn cassette_inventory_root(parts:std.types.List<product.printed_chassis.assembly_geometry.AssemblyPart>,bindings:std.types.List<product.printed_chassis.preparation_identity.PreparedSlot>) -> InventoryRoot {
  let desired=product.printed_chassis.assembly_inventory.required_printed_parts(parts:parts,bindings:bindings)

@@ -167,12 +167,16 @@ fn vent_features(g:product.printed_chassis.board_seat.SeatGeometry,pc:TrayPiece,
  })
 }
 fn hole_y(d:Int,x:Int,z:Int) -> product.printed_chassis.assembly_geometry.Primitive {product.printed_chassis.assembly_geometry.round(diameter:d,length:50000,axis:std.euclidean_geometry.Axis3Y,x:x,y:0,z:z)}
+fn dock_centres(l:product.printed_chassis.cassette_layout.CassetteLayout) -> std.types.List<Int> {
+ map([-1,1],sx=>sx*(um(m:l.tray_width)/2-um(m:product.printed_chassis.tray_panel_features.rear_socket_inset_um)))
+}
+fn dock_z(l:product.printed_chassis.cassette_layout.CassetteLayout) -> Int {0-um(m:l.tray_depth)/2+22000}
 fn dock_xs(pc:TrayPiece,l:product.printed_chassis.cassette_layout.CassetteLayout) -> std.types.List<Int> {
  if pc.row>0 {return []}
- filter(map([-1,1],sx=>sx*(um(m: l.tray_width)/2-um(m: product.printed_chassis.tray_panel_features.rear_socket_inset_um))),x=>x>pc.x_lo && x<pc.x_hi)
+ filter(dock_centres(l:l),x=>x>pc.x_lo && x<pc.x_hi)
 }
 fn dock_features(pc:TrayPiece,l:product.printed_chassis.cassette_layout.CassetteLayout,cx:Int,cz:Int) -> std.types.List<product.printed_chassis.assembly_geometry.Primitive> {
- let z=0-um(m: l.tray_depth)/2+22000
+ let z=dock_z(l:l)
  map(dock_xs(pc:pc,l:l),x=>hole_y(d:4400,x:x-cx,z:z-cz))
 }
 fn window_features(g:product.printed_chassis.board_seat.SeatGeometry,pc:TrayPiece,cx:Int,cz:Int) -> std.types.List<product.printed_chassis.assembly_geometry.Primitive> {
