@@ -24,7 +24,7 @@ fn tpb_std_optional_witness() -> v2.compiler.source_authority.DagSourceReadWitne
   }
 }
 
-fn tpb_src_ingest(src: String) -> List<v2.compiler.source_authority.DagSourceReadWitness> {
+fn tpb_src_ingest(src: v2.std.text.String) -> List<v2.compiler.source_authority.DagSourceReadWitness> {
   std.algebra.Cons {
     head: v2.compiler.source_authority.DagSourceReadWitness {
       source: extdeps.communication.medium.Medium { carried: src, fidelity: extdeps.communication.medium.Lossless },
@@ -53,7 +53,7 @@ fn tpb_assemble_over(ingest: List<v2.compiler.source_authority.DagSourceReadWitn
   )
 }
 
-fn tpb_assemble(src: String) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+fn tpb_assemble(src: v2.std.text.String) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   tpb_assemble_ingest(ingest: tpb_src_ingest(src: src))
 }
 
@@ -300,7 +300,7 @@ fn tpb_kinded_t_binders() -> v2.std.node.Node {
       binders: [v2.std.node.Edge {
         label: v2.std.node.Authored { name: ^T },
         target: v2.std.node.node_synthetic(
-          kind: v2.std.node.TypeNode { connective: Atom { identity: ^T } },
+          kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^T } },
           children: [v2.std.node.Edge { label: v2.std.node.core_edge_label(marker: v2.std.node.BinderTypeEdge), target: v2.extdeps.languages.dag.dag_type_atom_node(identity: ^dag_binding_type_int), declaration: v2.std.node.NotADeclaration }]
         ),
         declaration: v2.std.node.NotADeclaration
@@ -322,18 +322,18 @@ test fn tpb_kinded_type_param_refuses_rather_than_rendering_unkinded() -> Bool {
   }
 }
 
-fn tpb_emitted_add_twin() -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
+fn tpb_emitted_add_twin() -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<v2.std.text.String>> {
   match v2.test.claim.complexity_gate.table_fixture_add_subject_producer.table_fixture_add_decl_node(fn_name: ^rust_binding_fn_add) {
     v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
     v2.std.diagnostic.Accepted { value: decl, diagnostics: _ } => v2.compiler.emit_produced.emit_produced_decl(decl: decl, target: v2.extdeps.languages.rust.rust_target_model())
   }
 }
 
-fn tpb_emitted_add_generic() -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
+fn tpb_emitted_add_generic() -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<v2.std.text.String>> {
   tpb_emitted_add_generic_for(target: v2.extdeps.languages.rust.rust_target_model())
 }
 
-fn tpb_emitted_add_generic_for(target: v2.std.compilers.target_model.TargetModel) -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
+fn tpb_emitted_add_generic_for(target: v2.std.compilers.target_model.TargetModel) -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<v2.std.text.String>> {
   match v2.test.claim.complexity_gate.table_fixture_add_subject_producer.table_fixture_add_decl_node(fn_name: ^rust_binding_fn_add) {
     v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
     v2.std.diagnostic.Accepted { value: decl, diagnostics: _ } =>
@@ -341,7 +341,7 @@ fn tpb_emitted_add_generic_for(target: v2.std.compilers.target_model.TargetModel
   }
 }
 
-data tpb_rust_generic_add_golden: String = "fn add<T>(x: i32, y: i32) -> i32 { x + y }"
+data tpb_rust_generic_add_golden: v2.std.text.String = "fn add<T>(x: i32, y: i32) -> i32 { x + y }"
 
 test fn tpb_emitter_renders_a_generic_arrow_header_where_rows_declare_one() -> Bool {
   let twin_emits = match tpb_emitted_add_twin() {
@@ -524,7 +524,7 @@ test fn tpb_binder_mixed_into_a_member_is_refused() -> Bool {
     && v2.std.type_binder.type_binder_labels_conform(root: tpb_box_member(with_params: false))
 }
 
-fn tpb_semantic_emit(with_params: Bool) -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
+fn tpb_semantic_emit(with_params: Bool) -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<v2.std.text.String>> {
   v2.compiler.emit_semantic_decl.emit_semantic_type_decl(header: [], documentation: v2.std.compilers.semantic_decl_emission.target_semantic_decl_no_documentation(), conformances: v2.std.compilers.semantic_decl_emission.ConformancesTargetDefault, imports: [], members: [],
     name: ^Box,
     params: std.algebra.Empty,
