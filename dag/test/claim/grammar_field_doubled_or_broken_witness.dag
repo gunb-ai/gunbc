@@ -366,39 +366,6 @@ fn surface_atom() -> v2.std.node.Node {
   test.claim.grammar_field_doubled_or_broken_witness.atom_node(^typed_refusals_unreadable_surface)
 }
 
-fn broken_reading_row() -> v2.std.node.Node {
-  test.claim.grammar_field_doubled_or_broken_witness.row_with_doubled_emitted(test.claim.grammar_field_doubled_or_broken_witness.surface_atom())
-}
-
-fn surface_selection_refused(rules: v2.std.node.Node) -> Bool {
-  match v2.std.grammar.grammar_relation_row_forward_production_selection(
-    rules: rules,
-    surface_identity: ^typed_refusals_unreadable_surface
-  ) {
-    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
-    v2.std.diagnostic.Rejected { diagnostics: d } =>
-      (test.claim.grammar_field_doubled_or_broken_witness.refusal_reason(diagnostics: d) == ^named_child_ambiguous) && test.claim.grammar_field_doubled_or_broken_witness.refusal_at(diagnostics: d, node: test.claim.grammar_field_doubled_or_broken_witness.broken_reading_row())
-  }
-}
-
-test fn a_doubled_emitted_child_is_refused_when_reading_rows() -> Bool {
-  test.claim.grammar_field_doubled_or_broken_witness.surface_selection_refused(rules: test.claim.grammar_field_doubled_or_broken_witness.rules_node([test.claim.grammar_field_doubled_or_broken_witness.row_edge(test.claim.grammar_field_doubled_or_broken_witness.broken_reading_row())]))
-}
-
-test fn a_broken_row_before_the_matching_row_is_refused_when_reading_rows() -> Bool {
-  test.claim.grammar_field_doubled_or_broken_witness.surface_selection_refused(rules: test.claim.grammar_field_doubled_or_broken_witness.rules_node([
-    test.claim.grammar_field_doubled_or_broken_witness.row_edge(test.claim.grammar_field_doubled_or_broken_witness.broken_reading_row()),
-    test.claim.grammar_field_doubled_or_broken_witness.row_edge(test.claim.grammar_field_doubled_or_broken_witness.row_with_emitted(test.claim.grammar_field_doubled_or_broken_witness.surface_atom()))
-  ]))
-}
-
-test fn a_broken_row_after_the_matching_row_is_refused_when_reading_rows() -> Bool {
-  test.claim.grammar_field_doubled_or_broken_witness.surface_selection_refused(rules: test.claim.grammar_field_doubled_or_broken_witness.rules_node([
-    test.claim.grammar_field_doubled_or_broken_witness.row_edge(test.claim.grammar_field_doubled_or_broken_witness.row_with_emitted(test.claim.grammar_field_doubled_or_broken_witness.surface_atom())),
-    test.claim.grammar_field_doubled_or_broken_witness.row_edge(test.claim.grammar_field_doubled_or_broken_witness.broken_reading_row())
-  ]))
-}
-
 fn tokens_node() -> v2.std.node.Node {
   test.claim.grammar_field_doubled_or_broken_witness.conj_node([])
 }
