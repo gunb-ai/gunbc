@@ -5360,7 +5360,7 @@ fn infer_judge_generic_formal(
         v2.std.diagnostic.Accepted { value: _, diagnostics: d } => v2.std.diagnostic.Accepted { value: instances, diagnostics: d }
       }
     v2.compiler.infer.InferGenericFormalArgumentValueTypeUnknown =>
-      match infer_inhabitance_undecidable_accepted(application: application, reason: v2.std.inhabitance.undecidable_argument_type_not_derived()) {
+      match v2.compiler.infer.infer_inhabitance_undecidable_accepted(application: application, reason: v2.std.inhabitance.undecidable_argument_type_not_derived()) {
         v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
         v2.std.diagnostic.Accepted { value: _, diagnostics: d } => v2.std.diagnostic.Accepted { value: instances, diagnostics: d }
       }
@@ -5398,11 +5398,11 @@ fn infer_argument_without_a_value_diagnostic(
   entries: std.types.Map<v2.std.node.Node, std.types.List<v2.compiler.inferred_tree.InferredFacts>>,
   arg: v2.std.node.Node,
 ) -> std.optional.Optional<v2.std.diagnostic.Diagnostic> {
-  match lookup_inferred_facts_in_entries(entries: entries, key: arg) {
+  match v2.compiler.infer.lookup_inferred_facts_in_entries(entries: entries, key: arg) {
     std.optional.Absent => std.optional.optional_absent()
     std.optional.Present { value: facts } =>
       match facts.grounding {
-        v2.compiler.inferred_tree.GroundingNoValue { node: n } => std.optional.optional_present(value: infer_branch_else_less_as_value_diagnostic(node: n))
+        v2.compiler.inferred_tree.GroundingNoValue { node: n } => std.optional.optional_present(value: v2.compiler.infer.infer_branch_else_less_as_value_diagnostic(node: n))
         v2.compiler.inferred_tree.GroundingNotDerived { node: _, site: _, cause: _ } => std.optional.optional_absent()
         v2.compiler.inferred_tree.DerivedGrounding { grounding: _ } => std.optional.optional_absent()
       }
@@ -5421,7 +5421,7 @@ fn infer_judge_application_argument_instantiating(
   instances: std.types.List<v2.std.inhabitance.TypeVariableInstance>,
   rigid_binders: std.types.List<v2.std.node.Symbol>,
 ) -> v2.std.diagnostic.Outcome<std.types.List<v2.std.inhabitance.TypeVariableInstance>> {
-  match infer_argument_without_a_value_diagnostic(entries: entries, arg: arg) {
+  match v2.compiler.infer.infer_argument_without_a_value_diagnostic(entries: entries, arg: arg) {
     std.optional.Present { value: d } => v2.std.diagnostic.Rejected { diagnostics: v2.std.diagnostic.diagnostics_singleton(d: d) }
     std.optional.Absent => match v2.std.inhabitance.inhabitance_formal_declaration(declared: formal.declared, type_params: type_params) {
     v2.std.inhabitance.DeclaredType { declared: declared } =>
@@ -9425,7 +9425,7 @@ fn infer_fold_member_frame(loop_node: v2.std.node.Node, frame: InferFrame, acc: 
                 std.optional.Present { value: member } =>
                   match v2.compiler.fold_lowering.fold_step_member_formal(step: step) {
                     std.optional.Absent => infer_frame_with_advisory(frame: frame, reason: ^infer_reason_fold_member_formal_unread, at: step)
-                    std.optional.Present { value: formal } => infer_fold_member_formal_frame(frame: frame, formal: formal, member: member, step: step, resolved: resolved, entries: acc.entries)
+                    std.optional.Present { value: formal } => v2.compiler.infer.infer_fold_member_formal_frame(frame: frame, formal: formal, member: member, step: step, resolved: resolved, entries: acc.entries)
                   }
               }
           }
@@ -9447,16 +9447,16 @@ fn infer_fold_member_formal_frame(frame: InferFrame, formal: v2.compiler.fold_lo
           rigid_binders: frame.rigid_binders
         }
       } else {
-        infer_fold_member_judged_frame(frame: frame, formal: formal, member: member, step: step, resolved: resolved, entries: entries)
+        v2.compiler.infer.infer_fold_member_judged_frame(frame: frame, formal: formal, member: member, step: step, resolved: resolved, entries: entries)
       }
-    std.optional.Absent => infer_fold_member_judged_frame(frame: frame, formal: formal, member: member, step: step, resolved: resolved, entries: entries)
+    std.optional.Absent => v2.compiler.infer.infer_fold_member_judged_frame(frame: frame, formal: formal, member: member, step: step, resolved: resolved, entries: entries)
   }
 }
 
 fn infer_fold_member_judged_frame(frame: InferFrame, formal: v2.compiler.fold_lowering.FoldMemberFormal, member: v2.std.node.Node, step: v2.std.node.Node, resolved: v2.compiler.resolve.ResolvedTree, entries: std.types.Map<v2.std.node.Node, std.types.List<v2.compiler.inferred_tree.InferredFacts>>) -> InferFrame {
   let obligation = infer_declared_type_obligation(position: v2.std.inhabitance.PositionDirectCallArgument, parameter_identity: formal.formal.name, declared: infer_declared_type_denotation(declared: formal.formal.type_node), produced: member, application: formal.formal.type_node, type_variables: v2.std.type_binder.type_param_names(n: step), declarations: resolved.resolved_declarations, bindings: resolved.symbol_index)
-  match infer_argument_without_a_value_diagnostic(entries: entries, arg: member) {
-    std.optional.Present { value: d } => InferFrame { instances: frame.instances, binder_types: frame.binder_types, entering: InferFrameEnteredRefused { refused: v2.std.diagnostic.diagnostics_singleton(d: d) }, declared_position_expected: std.optional.Absent, rigid_binders: frame.rigid_binders }
+  match v2.compiler.infer.infer_argument_without_a_value_diagnostic(entries: entries, arg: member) {
+    std.optional.Present { value: d } => v2.compiler.infer.InferFrame { instances: frame.instances, binder_types: frame.binder_types, entering: v2.compiler.infer.InferFrameEnteredRefused { refused: v2.std.diagnostic.diagnostics_singleton(d: d) }, declared_position_expected: std.optional.Absent, rigid_binders: frame.rigid_binders }
     std.optional.Absent => match v2.std.inhabitance.declared_type_inhabitance(obligation: obligation) {
     v2.std.inhabitance.Inhabits { homomorphism: _ } => InferFrame { instances: frame.instances, binder_types: frame.binder_types, entering: InferFrameEnteredPlain, declared_position_expected: std.optional.Absent, rigid_binders: frame.rigid_binders }
     v2.std.inhabitance.InhabitanceUndecidable { reason: _ } =>
@@ -10415,7 +10415,7 @@ fn infer_fold_carrier_frame(bind: v2.std.node.Node, frame: InferFrame, acc: Infe
             std.optional.Present { value: step } =>
               match v2.compiler.fold_lowering.fold_step_carrier_formal(step: step) {
                 std.optional.Absent => infer_frame_with_advisory(frame: frame, reason: ^infer_reason_fold_member_formal_unread, at: step)
-                std.optional.Present { value: formal } => infer_fold_member_formal_frame(frame: frame, formal: formal, member: carrier, step: step, resolved: resolved, entries: acc.entries)
+                std.optional.Present { value: formal } => v2.compiler.infer.infer_fold_member_formal_frame(frame: frame, formal: formal, member: carrier, step: step, resolved: resolved, entries: acc.entries)
               }
           }
       }
