@@ -2993,38 +2993,13 @@ fn declared_row_keys(
     tree: &Rc<crate::v1_std_core::Node>,
     self_module: &str,
 ) -> Vec<Rc<crate::v1_compiler_infer::RealizationEdge>> {
-    let mut keys = Vec::new();
-    for reader in crate::v1_compiler_infer::runtime_key_readers().iter() {
-        let crate::v1_compiler_infer::RuntimeKeyReader::DeclaredKeyRow {
-            name,
-            reader_module,
-            row_name,
-        } = &**reader
-        else {
-            continue;
-        };
-        if reader_module != self_module {
-            continue;
-        }
-        for item in tree.children.iter() {
-            if item.module_item_kind
-                != crate::v1_std_core::ParsedModuleItemKind::ModuleItemDataValue
-                || &item.name != row_name
-            {
-                continue;
-            }
-            for key in crate::v1_compiler_infer::runtime_key_declared_row_keys(item.clone()).iter()
-            {
-                let edge = Rc::new(crate::v1_compiler_infer::RealizationEdge {
-                    reader: name.clone(),
-                    name: key.clone(),
-                    span: item.span.clone(),
-                });
-                keys.push(edge);
-            }
-        }
-    }
-    keys
+    crate::v1_compiler_infer_demand_key::declared_row_keys(
+        self_module.to_owned(),
+        tree.children.clone(),
+    )
+    .iter()
+    .cloned()
+    .collect()
 }
 
 /// THE PER-FILE HALF: one file's reference edges, from that file's own full parse and the pool

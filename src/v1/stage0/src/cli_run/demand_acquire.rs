@@ -24,6 +24,7 @@ use crate::v1_compiler_compile::{
     self, CompilePipelineOptions, ResolvedPipelineResult, SourceFile,
 };
 use crate::v1_compiler_infer;
+use crate::v1_compiler_infer_demand_key as demand;
 use crate::v1_std_core::{
     is_error_diagnostic, is_interpreter_blocking_diagnostic, ErrorNode, NewlineIndex,
 };
@@ -557,17 +558,9 @@ struct AcquiredLayoutClosure {
 
 type Members = BTreeMap<String, BTreeSet<String>>;
 
-fn selected_roots(scope: &v1_compiler_infer::DeclarationScope) -> Option<Members> {
-    // The host model API also accepts an unqualified, closure-wide request.
-    // Only an explicit set of declaration identities admits projection.
-    let v1_compiler_infer::DeclarationScope::ReachableFrom { requested } = scope else {
-        return None;
-    };
+fn selected_roots(scope: &Rc<v1_compiler_infer::DeclarationScope>) -> Option<Members> {
     let mut roots = Members::new();
-    for name in requested.iter() {
-        let (owner, member) = name.rsplit_once('.')?;
-        roots.entry(owner.into()).or_default().insert(member.into());
-    }
+    enqueue_reads(&mut roots, &demand::named_roots(scope.clone()));
     (!roots.is_empty()).then_some(roots)
 }
 
@@ -578,32 +571,12 @@ fn inferred_reads(
     graph: &v1_compiler_compile::ResolvedGraph,
     mut read: impl FnMut(&str, &str, &crate::v1_std_core::Node),
 ) {
-    use crate::v1_std_core::{call_semantics_target, CallTargetIdentity, ExprData, InferredNode};
     for module in graph.modules.iter() {
         for item in module.items.iter() {
             super::declaration_index::for_each_node(item, &mut |node| {
-                let mut declared = |reference: &crate::v1_std_core::Node| {
-                    if let Some(decl) = &reference.declaration {
-                        if !crate::std_decl_ref::declaration_ref_is_type_parameter(decl.clone()) {
-                            read(&decl.module_path, &decl.decl_name, node);
-                        }
-                    }
-                };
-                declared(node);
-                if let Some(InferredNode::Resolved { node: ty }) = node.inferred.as_deref() {
-                    declared(ty);
-                }
-                if let ExprData::ExprCall {
-                    call_semantics: Some(cs),
-                    ..
-                } = node.expr_data.as_ref()
-                {
-                    if let CallTargetIdentity::SourceDeclarationCall {
-                        owner_module_path,
-                        decl_name,
-                    } = call_semantics_target(Some(cs.clone())).as_ref()
-                    {
-                        read(owner_module_path, decl_name, node);
+                for binding in demand::checked_reads(Rc::clone(node)).iter() {
+                    if let Some(member) = &binding.decl_name {
+                        read(&binding.module_path, member, node);
                     }
                 }
             });
@@ -611,120 +584,36 @@ fn inferred_reads(
     }
 }
 
-fn request_builtin_result(names: &mut Members, result: &crate::v1_std_core::Node) {
-    if result.inferred.is_some()
-        || result.connective != crate::v1_std_core::Connective::NoConnective
-    {
-        return;
-    }
-    let Some((owner, member)) = result.name.rsplit_once('.') else {
-        return;
-    };
-    let target = names.entry(owner.to_owned()).or_default();
-    target.insert(member.to_owned());
-    for argument in result.children.iter() {
-        request_builtin_result(names, argument);
+fn enqueue_reads(targets: &mut Members, reads: &im::Vector<Rc<demand::SourceDemand>>) {
+    for request in reads {
+        targets
+            .entry(request.module_path.clone())
+            .or_default()
+            .extend(request.decl_name.clone());
     }
 }
 
-#[derive(Default)]
 struct Selection {
-    names: BTreeSet<String>,
-    pending: BTreeSet<String>,
-    bindings: BTreeMap<String, Vec<usize>>,
-    expanded: BTreeSet<usize>,
+    state: Rc<demand::ModuleSelection>,
     // These names are values in a declared reader table. A missing binding
     // must be diagnosed at that table, before the host can consult it.
     keyed_reads: BTreeMap<(String, String), Rc<crate::std_types::SourceSpan>>,
 }
 
+impl Default for Selection {
+    fn default() -> Self {
+        Self {
+            state: demand::empty_selection(),
+            keyed_reads: BTreeMap::new(),
+        }
+    }
+}
+
 impl Selection {
     fn request(&mut self, names: BTreeSet<String>) -> bool {
-        for name in names {
-            if self.names.insert(name.clone()) {
-                self.pending.insert(name);
-            }
-        }
-        !self.pending.is_empty()
-    }
-
-    fn headers(&mut self, parsed: &ParsedSource, module: &str) -> Result<(), ResolveFailure> {
-        let tree = parsed.tree().map_err(ResolveFailure::Diagnostics)?;
-        let si = Rc::new(im::hashmap! { parsed.lines.file.clone() => parsed.lines.clone() });
-        for (i, item) in tree.children.iter().enumerate() {
-            for name in
-                crate::v1_compiler_resolve::get_declared_names(item.clone(), si.clone()).iter()
-            {
-                self.bindings.entry(name.clone()).or_default().push(i);
-            }
-        }
-        for reader in v1_compiler_infer::runtime_key_readers().iter() {
-            if let v1_compiler_infer::RuntimeKeyReader::DeclaredKeyRow {
-                reader_module,
-                row_name,
-                ..
-            } = &**reader
-            {
-                if reader_module == module {
-                    self.request(BTreeSet::from([row_name.clone()]));
-                }
-            }
-        }
-        Ok(())
-    }
-}
-
-// A wire row and the type it describes may be discovered in either order.
-// The key is the target declaration, or its module for a default. Only the
-// typed wire reader can decide whether a candidate actually declares a policy.
-type WireKey = (String, Option<String>);
-
-pub(super) fn wire_keys(
-    module: &str,
-    item: &Rc<crate::v1_std_core::Node>,
-    si: &Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> Vec<WireKey> {
-    let mut keys = Vec::new();
-    if item.module_item_kind == crate::v1_std_core::ParsedModuleItemKind::ModuleItemDataValue {
-        if let Some(target) =
-            crate::v1_compiler_infer_types::wire_row_target(item.clone(), si.clone())
-        {
-            keys.push((target.module_path.clone(), Some(target.decl_name.clone())));
-        }
-        if item.name == "wire_contract" {
-            keys.push((module.to_owned(), None));
-            if let Some(parent) = module.strip_suffix("_contracts") {
-                keys.push((parent.to_owned(), None));
-            }
-        }
-    }
-    keys
-}
-
-#[derive(Default)]
-struct WireReads {
-    wanted: BTreeSet<WireKey>,
-    waiting: BTreeMap<WireKey, Vec<(String, String)>>,
-}
-
-impl WireReads {
-    fn candidate(&mut self, key: WireKey, owner: &str, row: &str, targets: &mut Members) {
-        if self.wanted.contains(&key) {
-            targets.entry(owner.into()).or_default().insert(row.into());
-        } else {
-            self.waiting
-                .entry(key)
-                .or_default()
-                .push((owner.into(), row.into()));
-        }
-    }
-
-    fn require(&mut self, key: WireKey, targets: &mut Members) {
-        if self.wanted.insert(key.clone()) {
-            for (owner, row) in self.waiting.remove(&key).unwrap_or_default() {
-                targets.entry(owner).or_default().insert(row);
-            }
-        }
+        self.state =
+            demand::request_members(self.state.clone(), Rc::new(names.into_iter().collect()));
+        !self.state.pending.is_empty()
     }
 }
 
@@ -737,7 +626,7 @@ struct DeclarationWork {
     selections: BTreeMap<String, Selection>,
     edges: HashSet<(String, String)>,
     acquired: AcquiredLayoutClosure,
-    wire: WireReads,
+    wire: Option<Rc<demand::WireDemands>>,
 }
 
 impl DeclarationWork {
@@ -753,10 +642,7 @@ impl DeclarationWork {
         for (module, selection) in &self.selections {
             for ((owner, name), site) in &selection.keyed_reads {
                 let present = self.selections.get(owner).is_some_and(|target| {
-                    target
-                        .bindings
-                        .get(name)
-                        .is_some_and(|indices| indices.iter().all(|i| target.expanded.contains(i)))
+                    demand::declaration_was_selected(target.state.clone(), name.clone())
                 });
                 if !present {
                     let lines = &self.acquired.syntax[&self.acquired.sources[module].path].lines;
@@ -836,9 +722,15 @@ impl DeclarationWork {
                     targets.entry(owner).or_default();
                 }
             }
+            let si = Rc::new(im::hashmap! { parsed.lines.file.clone() => parsed.lines.clone() });
             let scope = self.selections.get_mut(&module).unwrap();
             if first {
-                scope.headers(&parsed, &module)?;
+                scope.state = demand::bind_module_headers(
+                    scope.state.clone(),
+                    module.clone(),
+                    tree.children.clone(),
+                    si.clone(),
+                );
                 self.acquired
                     .admitted
                     .push((module.clone(), source.path.clone()));
@@ -846,57 +738,27 @@ impl DeclarationWork {
                     .syntax
                     .insert(source.path.clone(), parsed.clone());
             }
-            let mut batch = BTreeSet::<usize>::new();
-            let mut free = BTreeSet::new();
-            for name in std::mem::take(&mut scope.pending) {
-                if let Some(indices) = scope.bindings.get(&name) {
-                    batch.extend(indices);
-                } else {
-                    free.insert(name);
-                }
-            }
-            batch.retain(|i| scope.expanded.insert(*i));
+            let step = demand::next_declaration_batch(scope.state.clone());
+            scope.state = step.selection.clone();
+            let batch = &step.indices;
             if first || !batch.is_empty() {
                 changed.insert(module.clone());
             }
-            let mut visible = BTreeSet::new();
-            let si = Rc::new(im::hashmap! { parsed.lines.file.clone() => parsed.lines.clone() });
-            for (dot, _) in module.match_indices('.') {
-                visible.insert(module[..dot].to_string());
-            }
-            for import in tree.params.iter() {
-                if first {
-                    self.acquired
-                        .imports
-                        .push((source.path.clone(), import.name.clone()));
-                    let requested = targets.entry(import.name.clone()).or_default();
-                    if !crate::v1_std_core::import_is_all(import.clone()) {
-                        requested.extend(
-                            crate::v1_std_core::import_specific_names_at(
-                                import.clone(),
-                                si.clone(),
-                            )
-                            .iter()
-                            .cloned(),
-                        );
-                    }
-                }
-                if crate::v1_std_core::import_is_all(import.clone()) {
-                    visible.insert(import.name.clone());
-                }
-            }
+            let mut references = im::Vector::new();
+            let local_names = scope.state.bindings.clone();
             if first {
-                for row in tree.children.iter() {
-                    for key in wire_keys(&module, row, &si) {
-                        self.wire.candidate(key, &module, &row.name, &mut targets);
-                    }
-                }
+                self.acquired.imports.extend(
+                    tree.params
+                        .iter()
+                        .map(|i| (source.path.clone(), i.name.clone())),
+                );
             }
+            let mut wire = Rc::new(im::Vector::new());
             if !batch.is_empty() {
                 let items = batch
                     .iter()
                     .map(|&i| {
-                        let item = &tree.children[i];
+                        let item = &tree.children[i as usize];
                         #[cfg(feature = "interp_test_witness")]
                         observe_load("expand", &format!("{module}.{}", item.name));
                         item.clone()
@@ -908,109 +770,32 @@ impl DeclarationWork {
                 let refs = part
                     .references(&module, &known)
                     .map_err(ResolveFailure::Diagnostics)?;
-                // A call can require a declared carrier before inference can
-                // check its result. Consult the checker's own registry.
-                let builtins = crate::v1_compiler_infer_method::builtin_function_registry();
-                for callee in &refs.positions.callees {
-                    if let Some(signature) = builtins.get(callee) {
-                        request_builtin_result(&mut targets, &signature.returns);
+                let reads = demand::declaration_reads(
+                    module.clone(),
+                    part.tree()
+                        .map_err(ResolveFailure::Diagnostics)?
+                        .children
+                        .clone(),
+                    Rc::new(refs.positions.callees.iter().cloned().collect()),
+                    Rc::new(refs.cast_targets.iter().cloned().collect()),
+                    si.clone(),
+                );
+                enqueue_reads(&mut targets, &reads.sources);
+                wire = reads.wire.clone();
+                for op in reads.operations.iter() {
+                    if let Some(owner) = acquisition.operation_owner(&op.path)? {
+                        targets.entry(owner).or_default().extend(op.service.clone());
                     }
                 }
-                let mut carriers = refs.cast_targets.clone();
-                for &i in &batch {
-                    let item = &tree.children[i];
-                    if item.module_item_kind
-                        == crate::v1_std_core::ParsedModuleItemKind::ModuleItemTypeDeclaration
-                    {
-                        for edge in
-                            v1_compiler_infer::realization_row_edges(item.clone(), si.clone())
-                                .iter()
-                        {
-                            if matches!(
-                                edge.reader.as_str(),
-                                "alias_rhs_expansion" | "where_refinement_chain"
-                            ) {
-                                carriers.insert(edge.name.clone());
-                            }
-                        }
-                    }
-                }
-                for row in crate::std_kernel_spelling::kernel_spelling_rows().iter() {
-                    if !carriers.contains(&row.spelling) {
-                        continue;
-                    }
-                    use crate::std_kernel_spelling::{
-                        kernel_declaration_home, KernelDeclarationHome,
-                    };
-                    if let KernelDeclarationHome::KernelDeclarationHomeDeclared {
-                        declaration,
-                        ..
-                    } = kernel_declaration_home(row.clone()).as_ref()
-                    {
-                        targets
-                            .entry(declaration.module_path.clone())
-                            .or_default()
-                            .insert(declaration.decl_name.clone());
-                    }
-                }
-                for &i in &batch {
-                    let item = &tree.children[i];
-                    if item.connective == crate::v1_std_core::Connective::Disj {
-                        self.wire
-                            .require((module.clone(), Some(item.name.clone())), &mut targets);
-                        self.wire.require((module.clone(), None), &mut targets);
-                        targets.entry(format!("{module}_contracts")).or_default();
-                    }
-                    // The binding is keyed by its declaring file and its service.
-                    // No dynamic expression is evaluated during acquisition.
-                    for literal in v1_compiler_infer::operation_reference_literals(
-                        item.clone(),
-                        si.clone(),
-                        Rc::new(im::Vector::new()),
-                    )
-                    .iter()
-                    {
-                        let field = |name: &str| {
-                            v1_compiler_infer::realization_record_string_field(
-                                literal.clone(),
-                                name.to_owned(),
-                                si.clone(),
-                            )
-                        };
-                        if let Some(path) = field("path") {
-                            if let Some(owner) = acquisition.operation_owner(&path)? {
-                                // An authored file with a computed service still
-                                // supplies the headers the frame has to consult.
-                                targets.entry(owner).or_default().extend(field("service"));
-                            }
-                        }
-                    }
-                    if v1_compiler_infer::service_is_rest_declared(item.clone(), si.clone()) {
-                        let carrier = v1_compiler_infer::rest_result_carrier_declaration();
-                        targets
-                            .entry(carrier.module_path.clone())
-                            .or_default()
-                            .insert(carrier.decl_name.clone());
-                    }
-                }
-                let declared = scope.bindings.keys().cloned().collect();
-                for name in refs
+                references = refs
                     .bare
                     .iter()
                     .chain(refs.authored_types.iter())
                     .chain(refs.positions.undotted.iter())
                     .chain(refs.positions.dotted_heads.iter())
-                {
-                    let head = name.split('.').next().unwrap();
-                    if scope.bindings.contains_key(head) {
-                        targets
-                            .entry(module.clone())
-                            .or_default()
-                            .insert(head.into());
-                    } else if !name.contains('.') {
-                        free.insert(name.clone());
-                    }
-                }
+                    .cloned()
+                    .collect();
+                let declared = local_names.keys().cloned().collect();
                 super::for_each_reference_target(
                     &refs,
                     &declared,
@@ -1037,15 +822,31 @@ impl DeclarationWork {
                         .insert((owner.to_owned(), member.to_owned()), key.span.clone());
                 }
             }
-            // Keep candidate discovery distinct from resolution. A wildcard can
-            // itself import another wildcard. Forward even through a header with
-            // no selected body, until the (module, name) pair has already been seen.
-            for owner in visible {
-                targets
-                    .entry(owner)
-                    .or_default()
-                    .extend(free.iter().cloned());
+            if first || !wire.is_empty() {
+                let batch = demand::wire_reads(
+                    self.wire.take().unwrap_or_else(demand::empty_wire_demands),
+                    module.clone(),
+                    if first {
+                        tree.children.clone()
+                    } else {
+                        Rc::new(im::Vector::new())
+                    },
+                    wire,
+                    si.clone(),
+                );
+                self.wire = Some(batch.index.clone());
+                enqueue_reads(&mut targets, &batch.sources);
             }
+            let visible = demand::visible_reads(
+                module.clone(),
+                tree.params.clone(),
+                first,
+                local_names,
+                Rc::new(references),
+                step.forwarded.clone(),
+                si,
+            );
+            enqueue_reads(&mut targets, &visible);
             for (owner, members) in targets {
                 let fresh = !known.contains(&owner);
                 if fresh {
@@ -1081,15 +882,14 @@ impl DeclarationWork {
             let source = &self.acquired.sources[&module];
             let parsed = frontend.parse(source);
             let tree = parsed.tree().map_err(ResolveFailure::Diagnostics)?;
-            let items = self.selections[&module]
-                .expanded
-                .iter()
-                .map(|&i| tree.children[i].clone())
-                .collect();
+            let items = demand::project_declarations(
+                self.selections[&module].state.clone(),
+                tree.children.clone(),
+            );
             self.acquired.syntax.insert(
                 source.path.clone(),
                 parsed
-                    .with_items(items)
+                    .with_items((*items).clone())
                     .map_err(ResolveFailure::Diagnostics)?,
             );
         }
@@ -1619,11 +1419,11 @@ impl DemandAcquisition {
                 let mut missing = None;
                 inferred_reads(graph, |owner, name, site| {
                     if let Some(selection) = work.selections.get(owner) {
-                        if !cfg!(feature = "selected_declarations")
-                            || !selection.bindings.get(name).is_some_and(|items| {
-                                items.iter().any(|i| !selection.expanded.contains(i))
-                            })
-                        {
+                        if !demand::declaration_was_excluded(
+                            selection.state.clone(),
+                            name.to_owned(),
+                            cfg!(feature = "selected_declarations"),
+                        ) {
                             return;
                         }
                     }
@@ -1672,12 +1472,11 @@ impl DemandAcquisition {
                     let owner = &demand.declaration.module_path;
                     let member = &demand.declaration.decl_name;
                     if let Some(selection) = work.selections.get(owner) {
-                        if selection.names.contains(member)
-                            || selection.bindings.get(member).is_some_and(|items| {
-                                !cfg!(feature = "selected_declarations")
-                                    || items.iter().all(|i| selection.expanded.contains(i))
-                            })
-                        {
+                        if !demand::needs_generated_provider(
+                            selection.state.clone(),
+                            member.clone(),
+                            cfg!(feature = "selected_declarations"),
+                        ) {
                             continue;
                         }
                     } else if !matches!(work.lookup(owner, &|name| self.read(name)), Ok(Some(_))) {

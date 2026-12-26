@@ -239,7 +239,7 @@ impl BatchFrontend {
         entry: &mut super::demand_acquire::ResolvedEntry,
         operation_owner: impl Fn(&str) -> Result<Option<String>, String>,
     ) -> Result<(), String> {
-        use crate::v1_std_core::{authored_name_at, ParsedModuleItemKind};
+        use crate::v1_compiler_infer_demand_key as demand;
         let si = &entry.source_indices;
         // Only a witness frame can turn a missing OperationRef into a
         // verdict. Establish negatives from authored paths at acquisition,
@@ -254,26 +254,12 @@ impl BatchFrontend {
             for item in module.items.iter() {
                 present.insert((item.span.file.as_str(), item.span.start));
                 if frames {
-                    for literal in crate::v1_compiler_infer::operation_reference_literals(
-                        item.clone(),
-                        si.clone(),
-                        Rc::new(im::Vector::new()),
-                    )
-                    .iter()
-                    {
-                        if let Some(path) =
-                            crate::v1_compiler_infer::realization_record_string_field(
-                                literal.clone(),
-                                "path".to_owned(),
-                                si.clone(),
-                            )
+                    for op in demand::operation_reads(item.clone(), si.clone()).iter() {
+                        if !si.contains_key(op.path.as_str())
+                            && !absent.contains(&op.path)
+                            && operation_owner(&op.path)?.is_none()
                         {
-                            if !si.contains_key(path.as_str())
-                                && !absent.contains(&path)
-                                && operation_owner(&path)?.is_none()
-                            {
-                                absent.insert(path);
-                            }
+                            absent.insert(op.path.clone());
                         }
                     }
                 }
@@ -290,28 +276,21 @@ impl BatchFrontend {
                 if present.contains(&(item.span.file.as_str(), item.span.start)) {
                     continue;
                 }
-                for (owner, member) in super::demand_acquire::wire_keys(&tree.name, item, si) {
-                    entry
-                        .omitted
-                        .wire
-                        .insert((owner, member), item.span.clone());
+                for key in
+                    demand::wire_candidate_keys(tree.name.clone(), item.clone(), si.clone()).iter()
+                {
+                    entry.omitted.wire.insert(
+                        (key.module_path.clone(), key.decl_name.clone()),
+                        item.span.clone(),
+                    );
                 }
-                if item.module_item_kind == ParsedModuleItemKind::ModuleItemService {
-                    let name = authored_name_at(si.clone(), item.clone());
-                    let operations = entry
+                for key in demand::service_operation_keys(item.clone(), si.clone()).iter() {
+                    entry
                         .omitted
                         .operations
                         .entry(item.span.file.clone())
-                        .or_default();
-                    for op in item.children.iter() {
-                        let operation = authored_name_at(si.clone(), op.clone());
-                        for service in [&name, &item.name] {
-                            if !service.is_empty() && !operation.is_empty() {
-                                operations
-                                    .insert(format!("{service}.{operation}"), op.span.clone());
-                            }
-                        }
-                    }
+                        .or_default()
+                        .insert(key.name.clone(), key.span.clone());
                 }
             }
         }
