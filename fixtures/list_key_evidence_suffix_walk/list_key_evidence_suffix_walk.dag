@@ -53,3 +53,30 @@ fn append_step(acc: std.types.List<Int>, h: Int) -> std.types.List<Int> {
 fn append_sum(xs: std.types.List<Int>) -> Int {
   std.algebra.length(xs: fold(xs, init: [], f: (acc, h) => list_key_evidence_suffix_walk.append_step(acc: acc, h: h)))
 }
+
+// THE NON-TAIL SIBLING (with the tail-frame rule, gunbc#17935 leaf via #17942):
+// suffix_walk_nt recurses in OPERAND position (`0 + call`), so no activation is
+// reused: every step is a fresh keyed demand on two fresh list roots. It carries
+// the positive control that key evidence is still BUILT and USED per step; the
+// tail walk above builds no per-step keys.
+fn suffix_walk_nt(xs: std.types.List<Int>, acc: std.types.List<Int>) -> Int {
+  match xs {
+    std.algebra.Empty => std.algebra.length(xs: acc)
+    std.algebra.Cons { head: h, tail: fewer } =>
+      if h % 2 == 0 {
+        0 + list_key_evidence_suffix_walk.suffix_walk_nt(xs: fewer, acc: std.algebra.list_push(xs: acc, item: h))
+      } else {
+        0 + list_key_evidence_suffix_walk.suffix_walk_nt(xs: fewer, acc: acc)
+      }
+  }
+}
+
+fn suffix_sum_nt(xs: std.types.List<Int>) -> Int {
+  list_key_evidence_suffix_walk.suffix_walk_nt(xs: xs, acc: [])
+}
+
+fn suffix_sum_twice_nt(xs: std.types.List<Int>) -> Int {
+  let a = list_key_evidence_suffix_walk.suffix_sum_nt(xs)
+  let b = list_key_evidence_suffix_walk.suffix_sum_nt(xs)
+  a + b
+}
