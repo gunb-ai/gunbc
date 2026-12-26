@@ -4149,18 +4149,11 @@ pub fn transport_auth_basic(
     )
 }
 
-pub fn transport_tls_posture(
+pub fn transport_tls(
     t: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> Option<String> {
-    match find_property(
-        t.properties.clone(),
-        transport_tls_key(),
-        source_indices.clone(),
-    ) {
-        Some(n) => Some(authored_name_at(source_indices.clone(), n.clone())),
-        std::option::Option::None => std::option::Option::None,
-    }
+) -> Option<Rc<Node>> {
+    find_property(t.properties.clone(), transport_tls_key(), source_indices)
 }
 
 pub fn transport_headers(

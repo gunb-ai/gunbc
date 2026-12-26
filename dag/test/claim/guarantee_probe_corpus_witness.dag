@@ -65,7 +65,7 @@ fn known_v1_migration_gap_ids() -> std.types.List<String> {
   [gunbc.guarantee_probe_corpus.sole_ctor_mint_fn_hole_probe as String]
 }
 
-fn disposition_dag_probe_ids() -> std.types.List<GuaranteeProbeId> {
+fn disposition_dag_probe_ids() -> std.types.List<gunbc.guarantee_measurement.GuaranteeProbeId> {
   gunbc.guarantee_probe_corpus.guarantee_probe_dark_suite_dispositions()
     |> flat_map(d => match d {
       gunbc.guarantee_probe_corpus.MigratedToEnrolledDagProbe { rust_witness: _, dag_probes: probes, rust_retained_until: _ } => probes
@@ -105,7 +105,7 @@ fn measured_v1_compile_harness_source() -> std.optional.Optional<std.types.NonEm
   harness_source_material_opt(paths: gunbc.guarantee_probe_corpus.v1_compile_harness_source_paths())
 }
 
-fn witness_harness_revision(probe: GuaranteeProbeId) -> std.optional.Optional<gunbc.guarantee_measurement.MeasurementRevision> {
+fn witness_harness_revision(probe: gunbc.guarantee_measurement.GuaranteeProbeId) -> std.optional.Optional<gunbc.guarantee_measurement.MeasurementRevision> {
   match measured_v1_compile_harness_source() {
     std.optional.Absent => std.optional.Absent
     std.optional.Present { value: harness_source } =>
@@ -261,7 +261,7 @@ test fn canonical_probe_resolution_refuses_duplicate_population() -> Bool {
 
 test fn dark_suite_dispositions_cover_migrated_v1_probes() -> Bool {
   let dispositions = gunbc.guarantee_probe_corpus.guarantee_probe_dark_suite_dispositions()
-  let disposition_probes: std.types.List<GuaranteeProbeId> = disposition_dag_probe_ids()
+  let disposition_probes: std.types.List<gunbc.guarantee_measurement.GuaranteeProbeId> = disposition_dag_probe_ids()
   let disposition_ids: std.types.List<String> = disposition_probe_ids()
   let dispositions_name_the_finite_classification_gate = dispositions
     |> all(d => match d {
