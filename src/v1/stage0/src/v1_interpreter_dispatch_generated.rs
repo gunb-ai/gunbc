@@ -507,11 +507,6 @@ pub fn v1_dispatch_literal_string_contains(s: &str, pattern: String) -> crate::v
     Ok(crate::v1_interpreter::Value::Bool(answer))
 }
 #[rustfmt::skip]
-pub fn v1_dispatch_literal_trim(s: String) -> crate::v1_interpreter::InterpResult<crate::v1_interpreter::Value> {
-    let answer = crate::v1_rt::trim(s);
-    Ok(crate::v1_interpreter::str_value(answer))
-}
-#[rustfmt::skip]
 pub fn v1_dispatch_literal_char_at_optional(text: &str, pos: i64) -> crate::v1_interpreter::InterpResult<std::option::Option<String>> {
     let answer = crate::v1_rt::char_at_optional(text, pos);
     Ok(answer)
