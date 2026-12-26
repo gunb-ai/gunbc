@@ -1841,15 +1841,20 @@ mod unwind_boundary_tests {
     use crate::v1_rt::RcStr;
     use std::rc::Rc;
 
-    /// A context over the smallest program that normalizes, so the route has the interner it needs
-    /// to read a row. The row itself is handed in as data; the boundary is about the compile the
-    /// route runs, not about how the row was authored.
+    /// A context over the smallest program that declares the sum types the row names, because the
+    /// route encodes each variant by its loaded declaration. The row itself is handed in as data;
+    /// the boundary is about the compile the route runs, not about how the row was authored.
     fn probe_ctx() -> InterpContext {
         let result =
             crate::v1_compiler_compile::compile_to_resolved(Rc::new(im::vector![Rc::new(
                 SourceFile {
                     path: "fixture/row_boundary.dag".to_string(),
-                    content: "module fixture.row_boundary\n\nfn probe() -> Int { 1 }\n".to_string(),
+                    content: "module fixture.row_boundary\n\n\
+                              type RunnerFixtureBody = InlineFixtureContent { content: String }\n\n\
+                              type FixtureAcquisition = MeasureArmedSingleSource | HermeticRenderedManifest\n\n\
+                              type CompileExpectation = UnnamedRefusalExpected { rendered_path: String }\n\n\
+                              fn probe() -> Int { 1 }\n"
+                        .to_string(),
                 }
             )]));
         let graph = result.graph.as_ref().expect("fixture graph");
