@@ -2051,6 +2051,78 @@ mod tests {
         assert!(probe().is_none());
         std::fs::remove_file(new_member).unwrap();
         assert!(probe().is_some());
+        // A committed product answers a spelling only where the load itself admits it. Each spelling
+        // below is one the load refuses, so it brings no hit; the plain spelling answers again right
+        // after, which makes the refusal, not the store, the cause. The scope axis of an admitted
+        // spelling is compared, so a refusal is never mistaken for a different scope.
+        let backslash = entry.replace("/src/", "/src\\");
+        assert!(entry_scope(&store, &workspace, &roots, &backslash).is_none());
+        assert!(probe_entry(
+            &store,
+            &workspace,
+            &build_at("probe-build"),
+            &roots,
+            &backslash
+        )
+        .is_none());
+        let escape = format!("../{entry}");
+        assert!(entry_scope(&store, &workspace, &roots, &escape).is_none());
+        assert!(probe_entry(
+            &store,
+            &workspace,
+            &build_at("probe-build"),
+            &roots,
+            &escape
+        )
+        .is_none());
+        #[cfg(unix)]
+        {
+            // Two files under one spelling: `..` folds lexically while a link is followed to its target,
+            // so the fold's file and the followed file differ. With one file of that spelling the scope
+            // is admitted and is the committed one; with the second file the same spelling is refused.
+            // `..` after a followed link names the parent of the link's TARGET, so the second file
+            // stands there: `src/twinlink` leads to `nested/deep`, and `src/twinlink/../entry.dag`
+            // reaches `nested/entry.dag` while the fold's own file is `src/entry.dag`.
+            let nested = fixture.join("nested");
+            let deep = nested.join("deep");
+            std::fs::create_dir_all(&deep).unwrap();
+            let twin_link = sources.join("twinlink");
+            std::os::unix::fs::symlink(&deep, &twin_link).unwrap();
+            let twin_spelling = entry.replace("/src/entry.dag", "/src/twinlink/../entry.dag");
+            let twin_file = nested.join("entry.dag");
+            let twin_scope = entry_scope(&store, &workspace, &roots, &twin_spelling)
+                .expect("one file of that spelling admits a scope");
+            assert_eq!(
+                twin_scope.scope,
+                entry_scope(&store, &workspace, &roots, entry)
+                    .expect("the plain spelling admits a scope")
+                    .scope,
+                "the spelling with a followed link keys the same file as the plain one"
+            );
+            std::fs::write(&twin_file, "module fixture.entry\nfn get() -> Int { 41 }\n").unwrap();
+            assert!(
+                entry_scope(&store, &workspace, &roots, &twin_spelling).is_none(),
+                "a second file of that spelling admits no scope"
+            );
+            assert!(
+                probe_entry(
+                    &store,
+                    &workspace,
+                    &build_at("probe-build"),
+                    &roots,
+                    &twin_spelling
+                )
+                .is_none(),
+                "a refused spelling brings no committed product"
+            );
+            std::fs::remove_file(&twin_file).unwrap();
+            let _ = std::fs::remove_file(&twin_link);
+            let _ = std::fs::remove_dir_all(&nested);
+        }
+        assert!(
+            probe().is_some(),
+            "the committed product still answers its spelling"
+        );
         manifest.discriminating_red_held = false;
         write(&manifest);
         assert!(probe().is_none());
