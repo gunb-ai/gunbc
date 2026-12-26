@@ -17,6 +17,10 @@ data cps_grounded_consumed_source: String = "module cps_grounded_consumed\nimpor
 data cps_checked_consumed_source: String = "module cps_checked_consumed\nimport v2.compiler.checked_program { CheckedProgram, checked_program_root }\nimport v2.std.node { Node }\nfn cps_use(program: CheckedProgram) -> Node = checked_program_root(program: program)\n"
 data cps_discharge_consumed_source: String = "module cps_discharge_consumed\nimport std.types { List }\nimport v2.compiler.checked_program { DischargeComplete, discharge_complete_obligations }\nimport v2.compiler.inferred_tree { RefinementObligation }\nfn cps_use(complete: DischargeComplete) -> List<RefinementObligation> = discharge_complete_obligations(complete: complete)\n"
 
+data cps_body_members_bare_tree_source: String = "module cps_body_members_bare_tree\nfn cps_forge(program: v2.compiler.inferred_tree.InferredTree, target: v2.std.compilers.target_model.TargetModel, realization_host: v2.std.compilers.target_model.TargetModel, kinds: std.algebra.FreeMonoid<v2.compiler.body_lowering_fold.DeclaredTypeKind>, declarations: v2.std.symbol_index.SymbolIndex, resolved: std.optional.Optional<v2.std.compilers.target_model.ResolvedDeclarationChannel>) -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<std.types.String>> = v2.compiler.emit_produced.emit_module_body_members(program: program, target: target, realization_host: realization_host, kinds: kinds, declarations: declarations, resolved_declarations: resolved)\n"
+
+data cps_body_members_carrier_source: String = "module cps_body_members_carrier\nfn cps_forge(program: v2.compiler.checked_program.CheckedProgram, target: v2.std.compilers.target_model.TargetModel, realization_host: v2.std.compilers.target_model.TargetModel, kinds: std.algebra.FreeMonoid<v2.compiler.body_lowering_fold.DeclaredTypeKind>, declarations: v2.std.symbol_index.SymbolIndex, resolved: std.optional.Optional<v2.std.compilers.target_model.ResolvedDeclarationChannel>) -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<std.types.String>> = v2.compiler.emit_produced.emit_module_body_members(program: program, target: target, realization_host: realization_host, kinds: kinds, declarations: declarations, resolved_declarations: resolved)\n"
+
 
 fn cps_fixture(source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
   gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
@@ -37,6 +41,11 @@ test data a_forged_discharge_record_refuses_at_its_sealed_type: gunbc.instrument
   gunbc.instruments.multi_module_compile_fixture.row_census(
     fixture: test.claim.checked_program_carrier_seal_witness.cps_fixture(source: test.claim.checked_program_carrier_seal_witness.cps_forged_discharge_source),
     rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "SoleConstructorViolation", subject_name: "DischargeComplete", count: 1)])
+
+test data a_call_at_the_emit_module_body_members_door_with_a_bare_tree_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: test.claim.checked_program_carrier_seal_witness.cps_fixture(source: test.claim.checked_program_carrier_seal_witness.cps_body_members_bare_tree_source),
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "Named(InferredTree)", count: 1)])
 
 test data an_outside_admit_grounded_program_call_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_census(
@@ -130,3 +139,8 @@ test data forged_target_bundle_emission_admit_call_refuses: gunbc.instruments.mu
   gunbc.instruments.multi_module_compile_fixture.row_census(
     fixture: test.claim.checked_program_carrier_seal_witness.cps_fixture(source: test.claim.checked_program_carrier_seal_witness.cps_et_forged_target_bundle_admit_source),
     rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "admit_target_bundle_emission_root", count: 1)])
+
+test data a_call_at_the_emit_module_body_members_door_with_a_carrier_compiles: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: test.claim.checked_program_carrier_seal_witness.cps_fixture(source: test.claim.checked_program_carrier_seal_witness.cps_body_members_carrier_source),
+    rows: [])
