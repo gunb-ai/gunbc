@@ -72,24 +72,6 @@ type ChannelPolicy {
   progress: OutputDecision
   shell_trace: OutputDecision
   instrumentation: OutputDecision
-  routine_rollup_grain: std.observation.ObservationGrain?
-}
-
-fn routine_rollup_grain_for(verbosity: Verbosity) -> std.observation.ObservationGrain? {
-  match verbosity {
-    Quiet => Present { value: std.observation.BatchGrain }
-    Normal => Present { value: std.observation.BatchGrain }
-    Verbose => none
-  }
-}
-
-fn routine_rollup_folds(verbose: Bool, quiet: Bool) -> Bool {
-  match routine_rollup_grain_for(
-    verbosity: resolve_verbosity(env: VerbosityEnv { verbose: verbose, quiet: quiet })
-  ) {
-    Present { value: _ } => true
-    Absent => false
-  }
 }
 
 fn channel_policy(verbosity: Verbosity) -> ChannelPolicy {
@@ -100,7 +82,6 @@ fn channel_policy(verbosity: Verbosity) -> ChannelPolicy {
     progress: channel_decision(channel: Progress, verbosity: verbosity)
     shell_trace: channel_decision(channel: ShellTrace, verbosity: verbosity)
     instrumentation: channel_decision(channel: Instrumentation, verbosity: verbosity)
-    routine_rollup_grain: routine_rollup_grain_for(verbosity: verbosity)
   }
 }
 
@@ -265,13 +246,6 @@ fn resolve_shell_trace_stream_policy(verbose: Bool, quiet: Bool) -> EffectStream
   shell_trace_stream_policy(verbosity: resolve_verbosity(env: VerbosityEnv { verbose: verbose, quiet: quiet }))
 }
 
-fn concluded_outcome_folds(passed: Bool) -> Bool {
-  match std.observation.observation_class_density(c: if passed { std.observation.ClassDone } else { std.observation.ClassFailed }) {
-    std.observation.RoutineCollapsible => true
-    std.observation.SummaryAlwaysShown => false
-    std.observation.AnomalyExpanded => false
-  }
-}
 
 fn require_output_policy_refusal() -> String {
   join([require_output_policy_flag as String, " refused: no output policy is installed; ", installed_output_policy_variable as String, " is unset"], "")

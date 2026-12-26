@@ -424,7 +424,7 @@ test fn w_RED_the_summary_duration_is_labelled_work_not_elapsed_wall() -> Bool {
 }
 
 fn proj_grain_says_fold(verbose: Bool, quiet: Bool) -> Bool {
-  match gunbc.output_policy.routine_rollup_grain_for(
+  match gunbc.observation_rollup.routine_rollup_grain_for(
     verbosity: gunbc.output_policy.resolve_verbosity(env: (gunbc.output_policy.VerbosityEnv { verbose: verbose, quiet: quiet }))
   ) {
     Present { value: _ } => true
@@ -433,15 +433,15 @@ fn proj_grain_says_fold(verbose: Bool, quiet: Bool) -> Bool {
 }
 
 test fn w_the_bool_seam_agrees_with_the_grain_at_every_verbosity() -> Bool {
-  (gunbc.output_policy.routine_rollup_folds(verbose: false, quiet: false) == proj_grain_says_fold(verbose: false, quiet: false))
-    && (gunbc.output_policy.routine_rollup_folds(verbose: true, quiet: false) == proj_grain_says_fold(verbose: true, quiet: false))
-    && (gunbc.output_policy.routine_rollup_folds(verbose: false, quiet: true) == proj_grain_says_fold(verbose: false, quiet: true))
+  (gunbc.observation_rollup.routine_rollup_folds(verbose: false, quiet: false) == proj_grain_says_fold(verbose: false, quiet: false))
+    && (gunbc.observation_rollup.routine_rollup_folds(verbose: true, quiet: false) == proj_grain_says_fold(verbose: true, quiet: false))
+    && (gunbc.observation_rollup.routine_rollup_folds(verbose: false, quiet: true) == proj_grain_says_fold(verbose: false, quiet: true))
 }
 
 test fn w_RED_verbose_does_not_fold_but_normal_and_quiet_do() -> Bool {
-  gunbc.output_policy.routine_rollup_folds(verbose: false, quiet: false)
-    && gunbc.output_policy.routine_rollup_folds(verbose: false, quiet: true)
-    && !gunbc.output_policy.routine_rollup_folds(verbose: true, quiet: false)
+  gunbc.observation_rollup.routine_rollup_folds(verbose: false, quiet: false)
+    && gunbc.observation_rollup.routine_rollup_folds(verbose: false, quiet: true)
+    && !gunbc.observation_rollup.routine_rollup_folds(verbose: true, quiet: false)
 }
 
 fn proj_folds_at_batch(e: std.observation.ObservationEvent) -> Bool {
@@ -454,13 +454,13 @@ fn proj_folds_at_batch(e: std.observation.ObservationEvent) -> Bool {
 test fn w_the_transported_fold_verdict_agrees_with_the_projection() -> Bool {
   let pass_event = proj_event(subject: proj_leaf_subject(entry: "dag/a.dag"), transition: std.observation.Concluded { outcome: std.observation.Done })
   let fail_event = proj_event(subject: proj_leaf_subject(entry: "dag/b.dag"), transition: std.observation.Concluded { outcome: std.observation.Failed { error: "x", output: "" } })
-  let pass_agrees = gunbc.output_policy.concluded_outcome_folds(passed: true) == proj_folds_at_batch(e: pass_event)
-  let fail_agrees = gunbc.output_policy.concluded_outcome_folds(passed: false) == proj_folds_at_batch(e: fail_event)
+  let pass_agrees = gunbc.observation_rollup.concluded_outcome_folds(passed: true) == proj_folds_at_batch(e: pass_event)
+  let fail_agrees = gunbc.observation_rollup.concluded_outcome_folds(passed: false) == proj_folds_at_batch(e: fail_event)
   pass_agrees && fail_agrees
 }
 
 test fn w_RED_a_pass_folds_and_a_failure_does_not() -> Bool {
-  gunbc.output_policy.concluded_outcome_folds(passed: true) && !gunbc.output_policy.concluded_outcome_folds(passed: false)
+  gunbc.observation_rollup.concluded_outcome_folds(passed: true) && !gunbc.observation_rollup.concluded_outcome_folds(passed: false)
 }
 
 test fn w_RED_deferred_rows_do_not_over_count_against_the_declared_population() -> Bool {
