@@ -821,17 +821,19 @@ test fn a_declaration_whose_only_seam_row_is_modeled_refuses_a_marker_body() -> 
   }
 }
 
-fn rendered_literal_dispatch_text(primitive: std.primitive_projection.PrimitiveIdentity) -> String {
+fn rendered_literal_dispatch_text(primitive: std.primitive_projection.PrimitiveIdentity) -> std.optional.Optional<String> {
   match extdeps.languages.rust.emit.native_emitter_literal_row_selection(
     all_rows: extdeps.languages.rust.emit.native_emitter_literals,
     primitive: primitive) {
     extdeps.languages.rust.emit.RowSelected { literal: literal } =>
-      gunbc.v1.v1_interpreter_dispatch_emit.render_literal_dispatch_fn(
-        name: gunbc.v1.v1_interpreter_dispatch_emit.literal_dispatch_fn_name(primitive: primitive),
-        literal: literal)
-    extdeps.languages.rust.emit.RowAbsent { primitive: _ } => ""
-    extdeps.languages.rust.emit.RowDuplicated { primitive: _, row_count: _ } => ""
-    extdeps.languages.rust.emit.RowArmClaimedByTwoRows { arm_identity: _, claim_count: _ } => ""
+      std.optional.Present {
+        value: gunbc.v1.v1_interpreter_dispatch_emit.render_literal_dispatch_fn(
+          name: gunbc.v1.v1_interpreter_dispatch_emit.literal_dispatch_fn_name(primitive: primitive),
+          literal: literal)
+      }
+    extdeps.languages.rust.emit.RowAbsent { primitive: _ } => std.optional.Absent
+    extdeps.languages.rust.emit.RowDuplicated { primitive: _, row_count: _ } => std.optional.Absent
+    extdeps.languages.rust.emit.RowArmClaimedByTwoRows { arm_identity: _, claim_count: _ } => std.optional.Absent
   }
 }
 
@@ -841,7 +843,10 @@ test fn the_mirror_carries_exactly_the_texts_the_renderer_produces() -> std.type
   let arms = gunbc.v1.v1_interpreter_primitive_surface.v1_interpreter_literal_backed_arms()
   (arms |> all(row => match row.literal_primitive {
       std.optional.Present { value: primitive } =>
-        std.algebra.string_contains(s: mirror, pattern: test.claim.primitive_emitter_literal_binding_witness.rendered_literal_dispatch_text(primitive: primitive))
+        match test.claim.primitive_emitter_literal_binding_witness.rendered_literal_dispatch_text(primitive: primitive) {
+          std.optional.Present { value: text } => std.algebra.string_contains(s: mirror, pattern: text)
+          std.optional.Absent => false
+        }
       std.optional.Absent => false
     }))
     && test.claim.primitive_emitter_literal_binding_witness.occurrences_in(haystack: mirror, needle: "pub fn v1_dispatch_literal_") == count(arms)
