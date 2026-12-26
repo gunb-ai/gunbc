@@ -1,26 +1,26 @@
 module test.claim.build_cache_endpoint_path
 
-data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-fn srv4_instance() -> gunbc.build_cache.build_cache_instance.BuildCacheInstance {
-  gunbc.build_cache.build_cache_instance.ci_cache_instance(host: "srv4")
+fn srv4_instance() -> BuildCacheInstance {
+  ci_cache_instance(host: "srv4")
 }
 
-fn current() -> gunbc.build_cache.build_cache_endpoint_path.ObservationCurrency {
-  gunbc.build_cache.build_cache_endpoint_path.ObservationCurrent { observed_at_boot: "73c8153e-0e0e-4480-a36c-bc7560c50e8b" as std.types.NonEmptyStr }
+fn current() -> ObservationCurrency {
+  ObservationCurrent { observed_at_boot: "73c8153e-0e0e-4480-a36c-bc7560c50e8b" as NonEmptyStr }
 }
 
 fn live_owner() -> gunbc.build_cache.build_cache_instance.ProcessIdentity {
   gunbc.build_cache.build_cache_instance.ProcessIdentity {
-    boot_id: "73c8153e-0e0e-4480-a36c-bc7560c50e8b" as std.types.NonEmptyStr,
+    boot_id: "73c8153e-0e0e-4480-a36c-bc7560c50e8b" as NonEmptyStr,
     pid: 3975946,
-    start_time: "79870020" as std.types.NonEmptyStr,
+    start_time: "79870020" as NonEmptyStr,
   }
 }
 
-fn unlinks(observed: gunbc.build_cache.build_cache_endpoint_path.EndpointPathState, currency: gunbc.build_cache.build_cache_endpoint_path.ObservationCurrency) -> Bool {
-  gunbc.build_cache.build_cache_endpoint_path.admission_yields_unlink(
-    admission: gunbc.build_cache.build_cache_endpoint_path.admit_stale_socket_unlink(
+fn unlinks(observed: EndpointPathState, currency: ObservationCurrency) -> Bool {
+  admission_yields_unlink(
+    admission: admit_stale_socket_unlink(
       instance: srv4_instance(),
       observed: observed,
       currency: currency,
@@ -28,9 +28,9 @@ fn unlinks(observed: gunbc.build_cache.build_cache_endpoint_path.EndpointPathSta
   )
 }
 
-fn srv4_stale() -> gunbc.build_cache.build_cache_endpoint_path.EndpointPathState {
-  gunbc.build_cache.build_cache_endpoint_path.EndpointStaleSocket {
-    detail: "server.sock present, no listening entry in /proc/net/unix, no fd owner; sccache error log reads 'Address in use (os error 98)'" as std.types.NonEmptyStr,
+fn srv4_stale() -> EndpointPathState {
+  EndpointStaleSocket {
+    detail: "server.sock present, no listening entry in /proc/net/unix, no fd owner; sccache error log reads 'Address in use (os error 98)'" as NonEmptyStr,
   }
 }
 
@@ -40,27 +40,27 @@ test fn witness_the_srv4_stale_socket_is_the_one_state_that_unlinks() -> Bool {
 
 test fn witness_a_live_listener_is_never_unlinked() -> Bool {
   let refused = unlinks(observed: gunbc.build_cache.build_cache_endpoint_path.EndpointListening { owner: live_owner() }, currency: current())
-  let naive = gunbc.build_cache.build_cache_endpoint_path.unconditional_unlink_sketch(observed: gunbc.build_cache.build_cache_endpoint_path.EndpointListening { owner: live_owner() })
+  let naive = unconditional_unlink_sketch(observed: gunbc.build_cache.build_cache_endpoint_path.EndpointListening { owner: live_owner() })
   (refused == false) && naive
 }
 
 test fn witness_a_non_socket_path_is_never_unlinked() -> Bool {
-  let conflict = gunbc.build_cache.build_cache_endpoint_path.EndpointPathConflict {
-    detail: "path exists and stat reports a regular file, not a socket" as std.types.NonEmptyStr,
+  let conflict = EndpointPathConflict {
+    detail: "path exists and stat reports a regular file, not a socket" as NonEmptyStr,
   }
   let refused = unlinks(observed: conflict, currency: current())
-  let naive = gunbc.build_cache.build_cache_endpoint_path.unconditional_unlink_sketch(observed: conflict)
+  let naive = unconditional_unlink_sketch(observed: conflict)
   (refused == false) && naive
 }
 
 test fn witness_an_absent_path_refuses_rather_than_no_ops() -> Bool {
-  unlinks(observed: gunbc.build_cache.build_cache_endpoint_path.EndpointPathAbsent, currency: current()) == false
+  unlinks(observed: EndpointPathAbsent, currency: current()) == false
 }
 
 test fn witness_an_unreadable_path_does_not_default_to_stale() -> Bool {
   unlinks(
-    observed: gunbc.build_cache.build_cache_endpoint_path.EndpointPathObservationUnavailable {
-      reason: gunbc.build_cache.build_cache_instance.EndpointPathUnreadable { detail: "permission denied reading /proc/net/unix" as std.types.NonEmptyStr },
+    observed: EndpointPathObservationUnavailable {
+      reason: EndpointPathUnreadable { detail: "permission denied reading /proc/net/unix" as NonEmptyStr },
     },
     currency: current(),
   ) == false
@@ -69,28 +69,28 @@ test fn witness_an_unreadable_path_does_not_default_to_stale() -> Bool {
 test fn witness_a_stale_read_cannot_license_an_unlink() -> Bool {
   let stale_read = unlinks(
     observed: srv4_stale(),
-    currency: gunbc.build_cache.build_cache_endpoint_path.ObservationStale { detail: "observation predates a reboot" as std.types.NonEmptyStr },
+    currency: ObservationStale { detail: "observation predates a reboot" as NonEmptyStr },
   )
   let unknown_currency = unlinks(
     observed: srv4_stale(),
-    currency: gunbc.build_cache.build_cache_endpoint_path.ObservationCurrencyUnknown { detail: "boot id could not be read" as std.types.NonEmptyStr },
+    currency: ObservationCurrencyUnknown { detail: "boot id could not be read" as NonEmptyStr },
   )
   (stale_read == false) && (unknown_currency == false)
 }
 
 test fn witness_a_tcp_endpoint_has_no_stale_socket_state() -> Bool {
-  let tcp = gunbc.build_cache.build_cache_instance.BuildCacheInstance {
+  let tcp = BuildCacheInstance {
     identity: srv4_instance().identity,
     implementation: srv4_instance().implementation,
-    endpoint: extdeps.cache.sccache.SccacheServerTcpPort { port: 4226 },
+    endpoint: SccacheServerTcpPort { port: 4226 },
     intended_unit: srv4_instance().intended_unit,
     intended_principal: srv4_instance().intended_principal,
     intended_storage: srv4_instance().intended_storage,
     intended_capacity: srv4_instance().intended_capacity,
     intended_compile_pool: srv4_instance().intended_compile_pool,
   }
-  gunbc.build_cache.build_cache_endpoint_path.admission_yields_unlink(
-    admission: gunbc.build_cache.build_cache_endpoint_path.admit_stale_socket_unlink(
+  admission_yields_unlink(
+    admission: admit_stale_socket_unlink(
       instance: tcp,
       observed: srv4_stale(),
       currency: current(),
@@ -101,7 +101,7 @@ test fn witness_a_tcp_endpoint_has_no_stale_socket_state() -> Bool {
 test fn witness_the_unconditional_sketch_differs_where_it_is_destructive() -> Bool {
   let states = [
     gunbc.build_cache.build_cache_endpoint_path.EndpointListening { owner: live_owner() },
-    gunbc.build_cache.build_cache_endpoint_path.EndpointPathConflict { detail: "regular file" as std.types.NonEmptyStr },
+    EndpointPathConflict { detail: "regular file" as NonEmptyStr },
   ]
-  states |> all(s => gunbc.build_cache.build_cache_endpoint_path.unconditional_unlink_sketch(observed: s) && (unlinks(observed: s, currency: current()) == false))
+  states |> all(s => unconditional_unlink_sketch(observed: s) && (unlinks(observed: s, currency: current()) == false))
 }

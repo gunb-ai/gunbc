@@ -17,29 +17,6 @@ fn apt_installed_bin_path(bin_dir: std.types.FilePath, binary: std.types.NonEmpt
   concat(bin_dir as String, concat("/", binary as String)) as std.types.FilePath
 }
 
-fn apt_binary_path_of(tool: extdeps.tools.CliTool) -> std.types.FilePath? {
-  std.algebra.fold_list(
-    xs: tool.installable_via,
-    empty: none,
-    cons: fn(acc, source) {
-      match acc {
-        Present { value: found } => Present { value: found }
-        Absent =>
-          match source {
-            extdeps.tools.SourceApt { package: _, bin_dir: d } =>
-              Present { value: apt_installed_bin_path(bin_dir: d, binary: tool.program.invocation) }
-            extdeps.tools.SourceCoreutils => none
-            extdeps.tools.SourceRustup => none
-            extdeps.tools.SourceBrew { formula: _ } => none
-            extdeps.tools.SourceGitHubRelease {
-              repo: _, tag: _, asset_aarch64: _, asset_x86_64: _, install_path: _
-            } => none
-          }
-      }
-    },
-  )
-}
-
 data package_coreutils: std.types.NonEmptyStr = "coreutils"
 data package_grep: std.types.NonEmptyStr = "grep"
 data package_diffutils: std.types.NonEmptyStr = "diffutils"
@@ -137,40 +114,40 @@ type AptGetInstallCommand
   | AptGetInstallCommandRefused { cause: String }
 
 fn apt_get_install_command(package: std.types.NonEmptyStr) -> AptGetInstallCommand {
-  match extdeps.exec.operation_row_command.operation_row_argv_command(
+  match extdeps.exec.command.operation_row_argv_command(
     path: apt_get_install_operation_path,
     service: apt_get_install_operation_service,
     operation: apt_get_install_operation_name,
     binds: [std.operation_argv.operation_argv_bind_text(name: apt_get_install_input_name, text: package as String)],
   ) {
-    extdeps.exec.operation_row_command.OperationRowArgvCommandReady { command: command } =>
+    extdeps.exec.command.OperationRowArgvCommandReady { command: command } =>
       AptGetInstallCommandReady { command: command }
-    extdeps.exec.operation_row_command.OperationRowArgvCommandRefused { cause: cause } =>
+    extdeps.exec.command.OperationRowArgvCommandRefused { cause: cause } =>
       AptGetInstallCommandRefused { cause: cause }
   }
 }
 
 fn apt_exact_non_removing_install_command(selection: std.types.NonEmptyStr) -> AptGetInstallCommand {
-  match extdeps.exec.operation_row_command.operation_row_argv_command(
+  match extdeps.exec.command.operation_row_argv_command(
     path: apt_get_install_operation_path,
     service: apt_get_install_operation_service,
     operation: "InstallExactNonRemoving",
     binds: [std.operation_argv.operation_argv_bind_text(name: "selection", text: selection as String)],
   ) {
-    extdeps.exec.operation_row_command.OperationRowArgvCommandReady { command: command } => AptGetInstallCommandReady { command: command }
-    extdeps.exec.operation_row_command.OperationRowArgvCommandRefused { cause: cause } => AptGetInstallCommandRefused { cause: cause }
+    extdeps.exec.command.OperationRowArgvCommandReady { command: command } => AptGetInstallCommandReady { command: command }
+    extdeps.exec.command.OperationRowArgvCommandRefused { cause: cause } => AptGetInstallCommandRefused { cause: cause }
   }
 }
 
 fn apt_remove_command(package: std.types.NonEmptyStr) -> AptGetInstallCommand {
-  match extdeps.exec.operation_row_command.operation_row_argv_command(
+  match extdeps.exec.command.operation_row_argv_command(
     path: apt_get_install_operation_path,
     service: apt_get_install_operation_service,
     operation: "Remove",
     binds: [std.operation_argv.operation_argv_bind_text(name: "package", text: package as String)],
   ) {
-    extdeps.exec.operation_row_command.OperationRowArgvCommandReady { command: command } => AptGetInstallCommandReady { command: command }
-    extdeps.exec.operation_row_command.OperationRowArgvCommandRefused { cause: cause } => AptGetInstallCommandRefused { cause: cause }
+    extdeps.exec.command.OperationRowArgvCommandReady { command: command } => AptGetInstallCommandReady { command: command }
+    extdeps.exec.command.OperationRowArgvCommandRefused { cause: cause } => AptGetInstallCommandRefused { cause: cause }
   }
 }
 

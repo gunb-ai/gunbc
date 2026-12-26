@@ -273,22 +273,22 @@ type ConsoleMilestoneObservation {
 
 fn failure_kind_of(line: String) -> ConsoleFailureLine? {
   if gunbc.machine_intake.pre_os_bringup_verdict.is_firmware_error_line(line: line) || gunbc.machine_intake.pre_os_bringup_verdict.is_firmware_err_code_line(line: line) { std.optional.Present { value: FirmwareErrorStatementLine } }
-  else if std.algebra.string_contains(s: line, pattern: extdeps.bootloader.grub.grub_failed_default_and_fallback as String) || starts_with(s: line, prefix: extdeps.bootloader.grub.grub_error_prefix as String) { std.optional.Present { value: GrubFailureLine } }
-  else if std.algebra.string_contains(s: line, pattern: extdeps.linux.efi_stub.linux_efi_stub_initrd_load_failed_prefix as String) { std.optional.Present { value: InitrdLoadFailureLine } }
-  else if std.algebra.string_contains(s: line, pattern: extdeps.linux.boot_console.linux_kernel_panic_prefix as String) && !std.algebra.string_contains(s: line, pattern: extdeps.linux.boot_console.linux_kernel_panic_end_marker as String) { std.optional.Present { value: KernelPanicLine } }
-  else if std.algebra.string_contains(s: line, pattern: extdeps.linux.module_decompress.linux_module_zstd_decompress_failed_stem as String) { std.optional.Present { value: ModuleDecompressionRefusalLine } }
+  else if string_contains(s: line, pattern: extdeps.bootloader.grub.grub_failed_default_and_fallback as String) || starts_with(s: line, prefix: extdeps.bootloader.grub.grub_error_prefix as String) { std.optional.Present { value: GrubFailureLine } }
+  else if string_contains(s: line, pattern: extdeps.linux.efi_stub.linux_efi_stub_initrd_load_failed_prefix as String) { std.optional.Present { value: InitrdLoadFailureLine } }
+  else if string_contains(s: line, pattern: extdeps.linux.boot_console.linux_kernel_panic_prefix as String) && !string_contains(s: line, pattern: extdeps.linux.boot_console.linux_kernel_panic_end_marker as String) { std.optional.Present { value: KernelPanicLine } }
+  else if string_contains(s: line, pattern: extdeps.linux.module_decompress.linux_module_zstd_decompress_failed_stem as String) { std.optional.Present { value: ModuleDecompressionRefusalLine } }
   else { none }
 }
 
 fn milestone_marker_of(line: String) -> ConsoleMilestoneSighting? {
-  let banner_shell = starts_with(s: line, prefix: edk2_shell_banner_prefix as String) && std.algebra.string_contains(s: line, pattern: edk2_shell_banner_infix as String)
-  if std.algebra.string_contains(s: line, pattern: gunbc.machine_intake.ampere_dram_console_observation.ampere_dram_fw_version_marker) { std.optional.Present { value: sighting(m: DramFirmwareBannerObserved, line: line, marker: gunbc.machine_intake.ampere_dram_console_observation.ampere_dram_fw_version_marker) } }
+  let banner_shell = starts_with(s: line, prefix: edk2_shell_banner_prefix as String) && string_contains(s: line, pattern: edk2_shell_banner_infix as String)
+  if string_contains(s: line, pattern: gunbc.machine_intake.ampere_dram_console_observation.ampere_dram_fw_version_marker) { std.optional.Present { value: sighting(m: DramFirmwareBannerObserved, line: line, marker: gunbc.machine_intake.ampere_dram_console_observation.ampere_dram_fw_version_marker) } }
   else if starts_with(s: line, prefix: gunbc.machine_intake.ampere_socket_console_observation.ampere_summary_rc_marker) { std.optional.Present { value: sighting(m: FirmwareSummaryObserved, line: line, marker: gunbc.machine_intake.ampere_socket_console_observation.ampere_summary_rc_marker) } }
-  else if std.algebra.string_contains(s: line, pattern: ami_aptio_setup_prompt_marker as String) { std.optional.Present { value: sighting(m: UefiConsolePromptObserved, line: line, marker: ami_aptio_setup_prompt_marker as String) } }
+  else if string_contains(s: line, pattern: ami_aptio_setup_prompt_marker as String) { std.optional.Present { value: sighting(m: UefiConsolePromptObserved, line: line, marker: ami_aptio_setup_prompt_marker as String) } }
   else if banner_shell { std.optional.Present { value: sighting(m: UefiShellObserved, line: line, marker: concat(edk2_shell_banner_prefix as String, "%s", edk2_shell_banner_infix as String)) } }
-  else if std.algebra.string_contains(s: line, pattern: extdeps.bootloader.grub.grub_console_banner_prefix as String) { std.optional.Present { value: sighting(m: GrubBannerObserved, line: line, marker: extdeps.bootloader.grub.grub_console_banner_prefix as String) } }
-  else if std.algebra.string_contains(s: line, pattern: extdeps.linux.efi_stub.linux_efi_stub_line_prefix as String) { std.optional.Present { value: sighting(m: EfiStubLineObserved, line: line, marker: extdeps.linux.efi_stub.linux_efi_stub_line_prefix as String) } }
-  else if std.algebra.string_contains(s: line, pattern: extdeps.linux.boot_console.linux_banner_prefix as String) { std.optional.Present { value: sighting(m: KernelBannerObserved, line: line, marker: extdeps.linux.boot_console.linux_banner_prefix as String) } }
+  else if string_contains(s: line, pattern: extdeps.bootloader.grub.grub_console_banner_prefix as String) { std.optional.Present { value: sighting(m: GrubBannerObserved, line: line, marker: extdeps.bootloader.grub.grub_console_banner_prefix as String) } }
+  else if string_contains(s: line, pattern: extdeps.linux.efi_stub.linux_efi_stub_line_prefix as String) { std.optional.Present { value: sighting(m: EfiStubLineObserved, line: line, marker: extdeps.linux.efi_stub.linux_efi_stub_line_prefix as String) } }
+  else if string_contains(s: line, pattern: extdeps.linux.boot_console.linux_banner_prefix as String) { std.optional.Present { value: sighting(m: KernelBannerObserved, line: line, marker: extdeps.linux.boot_console.linux_banner_prefix as String) } }
   else { none }
 }
 

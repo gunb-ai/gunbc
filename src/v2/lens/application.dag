@@ -112,10 +112,14 @@ fn find_child_by_name(root: v2.std.node.Node, name: v2.std.node.Symbol) -> v2.st
 }
 
 fn find_child_by_label(root: v2.std.node.Node, label: v2.std.node.EdgeLabel) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
-  match v2.std.node_query.labeled_child_lookup(root: root, label: label) {
-    v2.std.node_query.NamedChildFound { target: child } => v2.std.diagnostic.outcome_accepted(value: child)
-    v2.std.node_query.NamedChildAmbiguous => v2.std.diagnostic.outcome_rejected(d: path_ambiguous_diagnostic(at: root))
-    v2.std.node_query.NamedChildMissing => v2.std.diagnostic.outcome_rejected(d: path_unresolvable_diagnostic(at: root))
+  match v2.std.node_query.find_labeled_child(root: root, label: label) {
+    v2.std.diagnostic.Accepted { value: child, diagnostics: d } => v2.std.diagnostic.Accepted { value: child, diagnostics: d }
+    v2.std.diagnostic.Rejected { diagnostics: diags } =>
+      if v2.std.diagnostic.diagnostics_fatal_reason(d: diags) == ^named_child_ambiguous {
+        v2.std.diagnostic.outcome_rejected(d: path_ambiguous_diagnostic(at: root))
+      } else {
+        v2.std.diagnostic.outcome_rejected(d: path_unresolvable_diagnostic(at: root))
+      }
   }
 }
 

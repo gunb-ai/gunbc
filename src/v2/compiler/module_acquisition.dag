@@ -662,9 +662,16 @@ fn acquisition_requests_ok(front: AcquisitionFrontEnd, sites: v2.compiler.refere
   }
 }
 
+fn acquisition_parsed(env: AcquisitionEnv, file: v2.compiler.source_authority.ModuleFileRef, content: String) -> v2.std.diagnostic.Outcome<v2.compiler.parse.ParseArtifact> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.compiler.tokenize.tokenize_prepared(text: content, file: v2.std.node.symbol_intern_lexeme(lexeme: v2.compiler.source_authority.module_file_key(file: file)), prepared: env.lex),
+    f: fn(tokens) { v2.compiler.parse.parse_module_prepared(tokens: tokens, prepared: env.grammar) }
+  )
+}
+
 fn acquisition_front_end(env: AcquisitionEnv, file: v2.compiler.source_authority.ModuleFileRef, content: String) -> v2.std.diagnostic.Outcome<AcquisitionFrontEnd> {
   v2.std.diagnostic.bind_outcome(
-    o: v2.compiler.member_parse.member_parsed(lex: env.lex, grammar: env.grammar, key: v2.compiler.source_authority.module_file_key(file: file), content: content),
+    o: acquisition_parsed(env: env, file: file, content: content),
     f: fn(artifact) {
       v2.std.diagnostic.bind_outcome(
         o: v2.compiler.normalize.normalize(parse_tree: artifact.tree),
@@ -672,6 +679,34 @@ fn acquisition_front_end(env: AcquisitionEnv, file: v2.compiler.source_authority
       )
     }
   )
+}
+
+type MemberParse
+  = MemberParses
+  | MemberParseRefused { cause: String, at: std.optional.Optional<String> }
+
+fn acquisition_refusal_at(d: v2.std.diagnostic.NonEmptyDiagnostics, content: String) -> std.optional.Optional<String> {
+  match v2.std.diagnostic.diagnostics_fatal(d: d).at {
+    v2.std.diagnostic.SourcePortLocus { anchor: _, file: _, extent: v2.std.diagnostic.ByteRange { start: s, end: _ } } => std.optional.optional_present(value: v2.workflow.source_locus.locus_at(starts: v2.workflow.source_locus.line_starts(text: content), offset: s))
+    v2.std.diagnostic.Textual { file: _, extent: v2.std.diagnostic.ByteRange { start: s, end: _ } } => std.optional.optional_present(value: v2.workflow.source_locus.locus_at(starts: v2.workflow.source_locus.line_starts(text: content), offset: s))
+    _ => std.optional.optional_absent()
+  }
+}
+
+fn acquisition_parse(env: AcquisitionEnv, file: v2.compiler.source_authority.ModuleFileRef, content: String) -> MemberParse {
+  match acquisition_parsed(env: env, file: file, content: content) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => MemberParseRefused { cause: v2.std.node.symbol_lexeme(sym: v2.std.diagnostic.diagnostics_fatal_reason(d: d)), at: acquisition_refusal_at(d: d, content: content) }
+    v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } =>
+      match v2.lens.reference_deps.collect_import_decl_nodes(n: artifact.tree, acc: std.algebra.Empty) {
+        std.algebra.Empty => MemberParses {}
+        std.algebra.Cons { head: _, tail: _ } =>
+          if gunbc.parse_verdict_schema.parse_verdict_import_specimen(key: v2.compiler.source_authority.module_file_key(file: file)) {
+            MemberParses {}
+          } else {
+            MemberParseRefused { cause: "authored_import_forbidden", at: std.optional.Absent }
+          }
+      }
+  }
 }
 
 type AcquisitionMarkedDeclaration {
@@ -684,7 +719,7 @@ type AcquisitionMarkerRead
   | AcquisitionMarkersRefused { cause: String }
 
 fn acquisition_test_markers(env: AcquisitionEnv, file: v2.compiler.source_authority.ModuleFileRef, content: String) -> AcquisitionMarkerRead {
-  match v2.compiler.member_parse.member_parsed(lex: env.lex, grammar: env.grammar, key: v2.compiler.source_authority.module_file_key(file: file), content: content) {
+  match acquisition_parsed(env: env, file: file, content: content) {
     v2.std.diagnostic.Rejected { diagnostics: d } => AcquisitionMarkersRefused { cause: v2.std.node.symbol_lexeme(sym: v2.std.diagnostic.diagnostics_fatal_reason(d: d)) }
     v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } =>
       match v2.compiler.test_marker_capture.test_marker_content(tree: artifact.tree) {
@@ -734,7 +769,7 @@ fn acquisition_identity_checked(front: AcquisitionFrontEnd, module: String, file
 }
 
 fn acquisition_import_requests(env: AcquisitionEnv, module: String, file: v2.compiler.source_authority.ModuleFileRef, content: String) -> AcquisitionMemberRead {
-  match v2.compiler.member_parse.member_parsed(lex: env.lex, grammar: env.grammar, key: v2.compiler.source_authority.module_file_key(file: file), content: content) {
+  match acquisition_parsed(env: env, file: file, content: content) {
     v2.std.diagnostic.Rejected { diagnostics: d } =>
       AcquisitionMemberReadRefused { refusal: AcquisitionMemberRefused { module: module, file: file, diagnostics: d } }
     v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } =>
@@ -989,9 +1024,12 @@ type AcquisitionEnvPrepared
   | AcquisitionEnvUnprepared { diagnostics: v2.std.diagnostic.NonEmptyDiagnostics }
 
 fn acquisition_env(layout: v2.compiler.source_authority.SourceStorageLayout, bindings: std.types.List<SourceRootBinding>) -> AcquisitionEnvPrepared {
-  match v2.compiler.member_parse.prepare_member_parser() {
-    v2.compiler.member_parse.MemberParserUnprepared { diagnostics: d } => v2.compiler.module_acquisition.AcquisitionEnvUnprepared { diagnostics: d }
-    v2.compiler.member_parse.MemberParserReady { lex: lex, grammar: grammar } => v2.compiler.module_acquisition.AcquisitionEnvReady { env: v2.compiler.module_acquisition.acquisition_env_over(layout: layout, bindings: bindings, lex: lex, grammar: grammar) }
+  match v2.compiler.parse.prepare_grammar(grammar: v2.extdeps.languages.dag.dag_language_model().grammar) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => AcquisitionEnvUnprepared { diagnostics: d }
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      AcquisitionEnvReady {
+        env: acquisition_env_over(layout: layout, bindings: bindings, lex: v2.compiler.tokenize.prepare_lex_rules(rules: v2.extdeps.languages.dag.dag_language_model().lex), grammar: prepared)
+      }
   }
 }
 

@@ -67,3 +67,26 @@ fn apt_package_of(tool: CliTool) -> std.types.NonEmptyStr? {
     },
   )
 }
+
+fn apt_binary_path_of(tool: CliTool) -> std.types.FilePath? {
+  std.algebra.fold_list(
+    xs: tool.installable_via,
+    empty: none,
+    cons: fn(acc, source) {
+      match acc {
+        Present { value: found } => Present { value: found }
+        Absent =>
+          match source {
+            SourceApt { package: _, bin_dir: d } =>
+              Present { value: extdeps.package_managers.apt.apt_installed_bin_path(bin_dir: d, binary: tool.program.invocation) }
+            SourceCoreutils => none
+            SourceRustup => none
+            SourceBrew { formula: _ } => none
+            SourceGitHubRelease {
+              repo: _, tag: _, asset_aarch64: _, asset_x86_64: _, install_path: _
+            } => none
+          }
+      }
+    },
+  )
+}

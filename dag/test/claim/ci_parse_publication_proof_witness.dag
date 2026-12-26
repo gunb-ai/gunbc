@@ -2,14 +2,23 @@ module test.claim.ci_parse_publication_proof_witness
 
 
 fn audit_guard_tree() -> extdeps.github.expressions.Expression {
-  gunbc.parse_verdict_publish.materialization_audit_publish_guard()
+  extdeps.github.expressions.LogicalAnd {
+    left: extdeps.github.expressions.Equals {
+      left: extdeps.github.expressions.ContextAccess { context: extdeps.github.expressions.Github, path: ["event_name"] },
+      right: extdeps.github.expressions.StringLiteral { value: extdeps.github.actions.github_event_name_schedule }
+    },
+    right: extdeps.github.expressions.Equals {
+      left: extdeps.github.expressions.ContextAccess { context: extdeps.github.expressions.Github, path: ["ref"] },
+      right: extdeps.github.expressions.StringLiteral { value: gunbc.parse_verdict_publish.materialization_default_branch_ref }
+    }
+  }
 }
 
 fn audit_guard_mutant_tree() -> extdeps.github.expressions.Expression {
   extdeps.github.expressions.LogicalAnd {
     left: extdeps.github.expressions.Equals {
       left: extdeps.github.expressions.ContextAccess { context: extdeps.github.expressions.Github, path: ["event_name"] },
-      right: extdeps.github.expressions.StringLiteral { value: extdeps.github.actions.github_event_name_push }
+      right: extdeps.github.expressions.StringLiteral { value: extdeps.github.actions.github_event_name_schedule }
     },
     right: extdeps.github.expressions.LogicalNot {
       operand: extdeps.github.expressions.Equals {
@@ -85,7 +94,7 @@ fn standing_under(head: String, base: std.optional.Optional<String>, module_path
   }
 }
 
-fn stmt_tag_identity(n: v2.std.node.Node) -> String {
+fn stmt_tag_identity(n: Node) -> String {
   match std.algebra.list_at_optional(xs: n.children, index: 0) {
     std.optional.Present { value: edge } => match edge.target.kind { TypeNode { connective: Atom { identity: b } } => b, _ => "" }
     std.optional.Absent => ""
@@ -97,7 +106,7 @@ fn digest_head_tag() -> String {
 fn or_else_stmt_tag() -> String { stmt_tag_identity(n: v2.extdeps.languages.bash_build.bash_build_or_else(left: v2.extdeps.languages.bash_build.bash_build_assign_lit(name: "N", text: "V"), right: v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["true"]))) }
 fn assign_stmt_tag() -> String { stmt_tag_identity(n: v2.extdeps.languages.bash_build.bash_build_assign_lit(name: "N", text: "V")) }
 
-fn digest_head_stmt() -> v2.std.node.Node {
+fn digest_head_stmt() -> Node {
   match std.algebra.list_head(xs: gunbc.parse_verdict_restore.parse_verdict_population_digest_statements(roots: ["dag"])) {
     std.optional.Present { value: n } => n,
     std.optional.Absent => v2.extdeps.languages.bash_build.bash_build_or_else(left: v2.extdeps.languages.bash_build.bash_build_assign_lit(name: "MISSING", text: "MISSING"), right: v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["absent"]))
@@ -111,7 +120,7 @@ fn digest_head_left_tag() -> String {
   }
 }
 
-fn or_else_fallback_words_contains(n: v2.std.node.Node, v: String) -> Bool {
+fn or_else_fallback_words_contains(n: Node, v: String) -> Bool {
   match std.algebra.list_at_optional(xs: n.children, index: 2) {
     std.optional.Present { value: e } => std.algebra.fold_list(xs: v2.extdeps.languages.bash_build.bash_word_literal_texts(n: e.target, acc: []), empty: false, cons: fn(acc, t) { acc || t == v })
     std.optional.Absent => false
@@ -125,7 +134,7 @@ fn digest_head_right_words_contains(v: String) -> Bool {
   }
 }
 
-fn mutant_or_else_with_fallback(word: String) -> v2.std.node.Node {
+fn mutant_or_else_with_fallback(word: String) -> Node {
   v2.extdeps.languages.bash_build.bash_build_or_else(left: v2.extdeps.languages.bash_build.bash_build_assign_lit(name: "N", text: "git rev-parse --verify --quiet HEAD:dag"), right: v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: [word]))
 }
 
@@ -135,19 +144,19 @@ fn mutant_or_else_with_fallback(word: String) -> v2.std.node.Node {
 
 
 
-fn proper_digest_left_value() -> v2.std.node.Node {
+fn proper_digest_left_value() -> Node {
   v2.extdeps.languages.bash_build.bash_build_word_cmdsubst(body: v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["git", "rev-parse", "--verify", "--quiet", "HEAD:dag"]))
 }
 
-fn mutant_fallback_test_z_true() -> v2.std.node.Node {
+fn mutant_fallback_test_z_true() -> Node {
   v2.extdeps.languages.bash_build.bash_build_or_else(left: v2.extdeps.languages.bash_build.bash_build_assign(name: "PARSE_VERDICT_ROOT_0", value: proper_digest_left_value()), right: v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["test", "-z", "true"]))
 }
 
-fn mutant_left_bare_literal() -> v2.std.node.Node {
+fn mutant_left_bare_literal() -> Node {
   v2.extdeps.languages.bash_build.bash_build_or_else(left: v2.extdeps.languages.bash_build.bash_build_assign(name: "PARSE_VERDICT_ROOT_0", value: v2.extdeps.languages.bash_build.bash_build_word_lit(text: "git rev-parse --verify --quiet HEAD:dag")), right: v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["true"]))
 }
 
-fn parse_verdict_digest_root_lookup() -> v2.std.node.Node {
+fn parse_verdict_digest_root_lookup() -> Node {
   v2.extdeps.languages.bash_build.bash_build_word_cmdsubst(body: v2.extdeps.languages.bash_build.bash_build_command_with_words(words: [
     v2.extdeps.languages.bash_build.bash_build_word_lit(text: "git"),
     v2.extdeps.languages.bash_build.bash_build_word_lit(text: "rev-parse"),
@@ -157,21 +166,21 @@ fn parse_verdict_digest_root_lookup() -> v2.std.node.Node {
   ]))
 }
 
-fn expected_digest_root_or_else() -> v2.std.node.Node {
+fn expected_digest_root_or_else() -> Node {
   v2.extdeps.languages.bash_build.bash_build_or_else(
     left: v2.extdeps.languages.bash_build.bash_build_assign(name: "PARSE_VERDICT_ROOT_0", value: parse_verdict_digest_root_lookup()),
     right: v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["true"]),
   )
 }
 
-fn mutant_digest_negated_fallback() -> v2.std.node.Node {
+fn mutant_digest_negated_fallback() -> Node {
   v2.extdeps.languages.bash_build.bash_build_or_else(
     left: v2.extdeps.languages.bash_build.bash_build_assign(name: "PARSE_VERDICT_ROOT_0", value: parse_verdict_digest_root_lookup()),
     right: v2.extdeps.languages.bash_build.bash_build_negation(inner: v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["true"])),
   )
 }
 
-fn flatten_contains_text(n: v2.std.node.Node, v: String) -> Bool {
+fn flatten_contains_text(n: Node, v: String) -> Bool {
   std.algebra.fold_list(xs: v2.extdeps.languages.bash_build.bash_word_literal_texts(n: n, acc: []), empty: false, cons: fn(acc, t) { acc || t == v })
 }
 
@@ -192,7 +201,7 @@ fn consumer_standing_roundtrip(stamped_compiler: String, reader_compiler: String
 
 fn walk_skips_on_main_guard_tree() -> extdeps.github.expressions.Expression {
   extdeps.github.expressions.LogicalAnd {
-    left: extdeps.github.expressions.Equals { left: extdeps.github.expressions.ContextAccess { context: extdeps.github.expressions.Github, path: ["event_name"] }, right: extdeps.github.expressions.StringLiteral { value: extdeps.github.actions.github_event_name_push } },
+    left: extdeps.github.expressions.Equals { left: extdeps.github.expressions.ContextAccess { context: extdeps.github.expressions.Github, path: ["event_name"] }, right: extdeps.github.expressions.StringLiteral { value: extdeps.github.actions.github_event_name_schedule } },
     right: extdeps.github.expressions.Equals { left: extdeps.github.expressions.ContextAccess { context: extdeps.github.expressions.Github, path: ["ref"] }, right: extdeps.github.expressions.StringLiteral { value: "refs/heads/other" } }
   }
 }
@@ -251,12 +260,12 @@ fn modelled_population_digest(scenario: SaveRunScenario) -> String {
 
 fn bound_outcome(b: gunbc.witness.compiler_gate_workflow.CompilerGateBoundStep, scenario: SaveRunScenario) -> String {
   let id = step_id_of(step: b.step)
-  if id == gunbc.read_set_schema.fast_lane_decision_step_id { producer_self_outcome(scenario: scenario) }
+  if id == gunbc.emitted_subject_build_gate.emitted_subject_v2_native_cli_step_id { producer_self_outcome(scenario: scenario) }
   else {
     if id == gunbc.parse_verdict_publish.parse_verdict_digest_step_id { digest_step_result_outcome(digest_field: scenario.digest) }
     else {
       if b.step_name == gunbc.parse_verdict_publish.parse_verdict_publish_step_name { walk_effective_outcome(scenario: scenario) }
-      else { if b.step_name == gunbc.read_set_restore.fast_lane_published_unit_restore_step_name { scenario.seed_build } else { "success" } }
+      else { if b.step_name == gunbc.witness.compiler_gate_workflow.compiler_gate_build_step_name { scenario.seed_build } else { "success" } }
     }
   }
 }
@@ -291,10 +300,10 @@ fn light_bound_step(step_name: String, id: String) -> gunbc.witness.compiler_gat
 
 fn audit_trust_prefix() -> std.types.List<gunbc.witness.compiler_gate_workflow.CompilerGateBoundStep> {
   [
-    light_bound_step(step_name: gunbc.read_set_restore.fast_lane_published_unit_restore_step_name, id: "build_witness_fold"),
-    light_bound_step(step_name: "emit_build_v2_native_cli_row", id: gunbc.read_set_schema.fast_lane_decision_step_id),
+    light_bound_step(step_name: gunbc.witness.compiler_gate_workflow.compiler_gate_build_step_name, id: "build_witness_fold"),
+    light_bound_step(step_name: "emit_build_v2_native_cli_row", id: gunbc.emitted_subject_build_gate.emitted_subject_v2_native_cli_step_id),
     light_bound_step(step_name: gunbc.parse_verdict_publish.parse_verdict_publish_step_name, id: ""),
-    light_bound_step(step_name: gunbc.parse_verdict_publish.parse_verdict_digest_step_name, id: gunbc.parse_verdict_publish.parse_verdict_digest_step_id),
+    light_bound_step(step_name: parse_verdict_digest_step_name, id: gunbc.parse_verdict_publish.parse_verdict_digest_step_id),
   ]
 }
 
@@ -307,10 +316,10 @@ fn step_fingerprint(b: gunbc.witness.compiler_gate_workflow.CompilerGateBoundSte
 
 fn is_trust_step(b: gunbc.witness.compiler_gate_workflow.CompilerGateBoundStep) -> Bool {
   let id = step_id_of(step: b.step)
-  (id == gunbc.read_set_schema.fast_lane_decision_step_id)
+  (id == gunbc.emitted_subject_build_gate.emitted_subject_v2_native_cli_step_id)
     || (id == gunbc.parse_verdict_publish.parse_verdict_digest_step_id)
     || (b.step_name == gunbc.parse_verdict_publish.parse_verdict_publish_step_name)
-    || (b.step_name == gunbc.read_set_restore.fast_lane_published_unit_restore_step_name)
+    || (b.step_name == gunbc.witness.compiler_gate_workflow.compiler_gate_build_step_name)
 }
 
 fn trust_fingerprint(pre: std.types.List<gunbc.witness.compiler_gate_workflow.CompilerGateBoundStep>) -> String {
@@ -351,7 +360,7 @@ test fn the_save_guard_states_the_walk_outcome_and_digest_trust() -> Bool {
   let gate = gunbc.parse_verdict_publish.parse_verdict_publish_save_guard_if(scope: gunbc.parse_verdict_publish.materialization_audit_publish_guard())
   (gate == save_guard())
     && (gate != gunbc.parse_verdict_publish.materialization_audit_publish_if())
-    && std.algebra.string_contains(s: gate, pattern: "github.event_name == 'push'")
+    && std.algebra.string_contains(s: gate, pattern: "github.event_name == 'schedule'")
     && std.algebra.string_contains(s: gate, pattern: "refs/heads/main")
     && std.algebra.string_contains(s: gate, pattern: join(["steps.", gunbc.parse_verdict_publish.parse_verdict_walk_step_id, ".outcome == 'success'"], ""))
     && std.algebra.string_contains(s: gate, pattern: join(["steps.", gunbc.parse_verdict_publish.parse_verdict_digest_step_id, ".outcome == 'success'"], ""))
@@ -360,18 +369,13 @@ test fn the_save_guard_states_the_walk_outcome_and_digest_trust() -> Bool {
     && std.algebra.string_contains(s: gate, pattern: join(["== '", gunbc.parse_verdict_publish.parse_verdict_digest_trusted_value, "'"], ""))
 }
 
-test fn the_guard_authorizes_a_push_to_main() -> Bool {
-  guard_value_under(tree: audit_guard_tree(), event: extdeps.github.actions.github_event_name_push, branch_ref: gunbc.parse_verdict_publish.materialization_default_branch_ref) == "true"
-}
-
-test fn the_guard_authorizes_the_clock_on_main_only() -> Bool {
+test fn the_guard_authorizes_for_the_clock_on_main() -> Bool {
   guard_value_under(tree: audit_guard_tree(), event: extdeps.github.actions.github_event_name_schedule, branch_ref: gunbc.parse_verdict_publish.materialization_default_branch_ref) == "true"
-    && (guard_value_under(tree: audit_guard_tree(), event: extdeps.github.actions.github_event_name_schedule, branch_ref: "refs/heads/other") == "true") == false
 }
 
 test fn the_save_key_binds_the_trusted_producing_step_outputs() -> Bool {
   let key = gunbc.parse_verdict_publish.parse_verdict_publish_cache_key()
-  std.algebra.string_contains(s: key, pattern: gunbc.read_set_schema.fast_lane_decision_step_id)
+  std.algebra.string_contains(s: key, pattern: gunbc.emitted_subject_build_gate.emitted_subject_v2_native_cli_step_id)
     && std.algebra.string_contains(s: key, pattern: "compiler_identity")
     && std.algebra.string_contains(s: key, pattern: gunbc.parse_verdict_publish.parse_verdict_digest_step_id)
     && std.algebra.string_contains(s: key, pattern: gunbc.parse_verdict_publish.parse_verdict_population_digest_output)
@@ -443,26 +447,26 @@ test fn w_RED_the_digest_operand_mutants_are_refused() -> Bool {
 test fn w_RED_a_pull_request_never_authorizes_the_save() -> Bool {
   let tree = audit_guard_tree()
   (guard_value_under(tree: tree, event: extdeps.github.actions.github_event_name_pull_request, branch_ref: gunbc.parse_verdict_publish.materialization_default_branch_ref) == "true") == false
-    && (guard_value_under(tree: tree, event: extdeps.github.actions.github_event_name_push, branch_ref: gunbc.parse_verdict_publish.materialization_default_branch_ref) == "true")
+    && (guard_value_under(tree: tree, event: extdeps.github.actions.github_event_name_schedule, branch_ref: gunbc.parse_verdict_publish.materialization_default_branch_ref) == "true")
 }
 
 test fn w_RED_a_non_main_branch_never_authorizes_the_save() -> Bool {
   let tree = audit_guard_tree()
-  (guard_value_under(tree: tree, event: extdeps.github.actions.github_event_name_push, branch_ref: "refs/heads/other") == "true") == false
-    && (guard_value_under(tree: tree, event: extdeps.github.actions.github_event_name_push, branch_ref: gunbc.parse_verdict_publish.materialization_default_branch_ref) == "true")
+  (guard_value_under(tree: tree, event: extdeps.github.actions.github_event_name_schedule, branch_ref: "refs/heads/other") == "true") == false
+    && (guard_value_under(tree: tree, event: extdeps.github.actions.github_event_name_schedule, branch_ref: gunbc.parse_verdict_publish.materialization_default_branch_ref) == "true")
 }
 
 test fn w_RED_a_workflow_dispatch_never_authorizes_the_save() -> Bool {
   let tree = audit_guard_tree()
   (guard_value_under(tree: tree, event: extdeps.github.actions.github_event_name_workflow_dispatch, branch_ref: gunbc.parse_verdict_publish.materialization_default_branch_ref) == "true") == false
-    && (guard_value_under(tree: tree, event: extdeps.github.actions.github_event_name_push, branch_ref: gunbc.parse_verdict_publish.materialization_default_branch_ref) == "true")
+    && (guard_value_under(tree: tree, event: extdeps.github.actions.github_event_name_schedule, branch_ref: gunbc.parse_verdict_publish.materialization_default_branch_ref) == "true")
 }
 
-test fn w_RED_a_negated_ref_guard_mutant_authorizes_a_wrong_branch_and_refuses_main() -> Bool {
+test fn w_RED_a_negated_ref_guard_mutant_authorizes_a_wrong_branch_and_refuses_the_clock() -> Bool {
   let m = audit_guard_mutant_tree()
   (extdeps.github.expressions.serialize_expression(expression: m) == gunbc.parse_verdict_publish.materialization_audit_publish_if()) == false
-    && (guard_value_under(tree: m, event: extdeps.github.actions.github_event_name_push, branch_ref: "refs/heads/other") == "true")
-    && (guard_value_under(tree: m, event: extdeps.github.actions.github_event_name_push, branch_ref: gunbc.parse_verdict_publish.materialization_default_branch_ref) == "true") == false
+    && (guard_value_under(tree: m, event: extdeps.github.actions.github_event_name_schedule, branch_ref: "refs/heads/other") == "true")
+    && (guard_value_under(tree: m, event: extdeps.github.actions.github_event_name_schedule, branch_ref: gunbc.parse_verdict_publish.materialization_default_branch_ref) == "true") == false
     && (guard_value_under(tree: m, event: extdeps.github.actions.github_event_name_pull_request, branch_ref: gunbc.parse_verdict_publish.materialization_default_branch_ref) == "true") == false
 }
 
@@ -528,14 +532,14 @@ test fn w_RED_the_digest_mask_distinguishes_true_from_false_fallback() -> Bool {
 test fn w_RED_a_failed_required_prerequisite_never_authorizes_the_save() -> Bool {
   let pre = audit_trust_prefix()
   let prerequisite_failed = SaveRunScenario { walk: "success", identity_producer: "success", digest: "success", seed_build: "failure" }
-  (shipped_save_runs_over(pre: pre, scenario: prerequisite_failed, event: extdeps.github.actions.github_event_name_push, branch_ref: gunbc.parse_verdict_publish.materialization_default_branch_ref) == false)
-    && (proposed_save_runs(pre: pre, scenario: prerequisite_failed, event: extdeps.github.actions.github_event_name_push, branch_ref: gunbc.parse_verdict_publish.materialization_default_branch_ref) == false)
-    && (shipped_save_runs_over(pre: pre, scenario: all_steps_succeeded, event: extdeps.github.actions.github_event_name_push, branch_ref: gunbc.parse_verdict_publish.materialization_default_branch_ref))
+  (shipped_save_runs_over(pre: pre, scenario: prerequisite_failed, event: extdeps.github.actions.github_event_name_schedule, branch_ref: gunbc.parse_verdict_publish.materialization_default_branch_ref) == false)
+    && (proposed_save_runs(pre: pre, scenario: prerequisite_failed, event: extdeps.github.actions.github_event_name_schedule, branch_ref: gunbc.parse_verdict_publish.materialization_default_branch_ref) == false)
+    && (shipped_save_runs_over(pre: pre, scenario: all_steps_succeeded, event: extdeps.github.actions.github_event_name_schedule, branch_ref: gunbc.parse_verdict_publish.materialization_default_branch_ref))
 }
 
 test fn w_RED_a_skipped_walk_builder_level_can_publish_an_unwalked_unit() -> Bool {
-  (guard_value_under(tree: walk_skips_on_main_guard_tree(), event: extdeps.github.actions.github_event_name_push, branch_ref: gunbc.parse_verdict_publish.materialization_default_branch_ref) == "true") == false
-    && (guard_value_under(tree: audit_guard_tree(), event: extdeps.github.actions.github_event_name_push, branch_ref: gunbc.parse_verdict_publish.materialization_default_branch_ref) == "true")
+  (guard_value_under(tree: walk_skips_on_main_guard_tree(), event: extdeps.github.actions.github_event_name_schedule, branch_ref: gunbc.parse_verdict_publish.materialization_default_branch_ref) == "true") == false
+    && (guard_value_under(tree: audit_guard_tree(), event: extdeps.github.actions.github_event_name_schedule, branch_ref: gunbc.parse_verdict_publish.materialization_default_branch_ref) == "true")
 }
 
 test fn w_RED_the_consumer_trust_is_content_not_ordering() -> Bool {
@@ -547,23 +551,23 @@ test fn w_RED_the_consumer_trust_is_content_not_ordering() -> Bool {
 test fn the_skipped_walk_no_longer_saves_through_the_assembled_job() -> Bool {
   let pre = audit_trust_prefix()
   let walk_skipped = SaveRunScenario { walk: "skipped", identity_producer: "success", digest: "success", seed_build: "success" }
-  (shipped_save_runs_over(pre: pre, scenario: walk_skipped, event: extdeps.github.actions.github_event_name_push, branch_ref: gunbc.parse_verdict_publish.materialization_default_branch_ref) == false)
-    && (proposed_save_runs(pre: pre, scenario: walk_skipped, event: extdeps.github.actions.github_event_name_push, branch_ref: gunbc.parse_verdict_publish.materialization_default_branch_ref) == false)
+  (shipped_save_runs_over(pre: pre, scenario: walk_skipped, event: extdeps.github.actions.github_event_name_schedule, branch_ref: gunbc.parse_verdict_publish.materialization_default_branch_ref) == false)
+    && (proposed_save_runs(pre: pre, scenario: walk_skipped, event: extdeps.github.actions.github_event_name_schedule, branch_ref: gunbc.parse_verdict_publish.materialization_default_branch_ref) == false)
 }
 
 test fn the_failed_walk_skips_the_save_under_both_models() -> Bool {
   let pre = audit_trust_prefix()
   let walk_failed = SaveRunScenario { walk: "failure", identity_producer: "success", digest: "success", seed_build: "success" }
-  (shipped_save_runs_over(pre: pre, scenario: walk_failed, event: extdeps.github.actions.github_event_name_push, branch_ref: gunbc.parse_verdict_publish.materialization_default_branch_ref) == false)
-    && (proposed_save_runs(pre: pre, scenario: walk_failed, event: extdeps.github.actions.github_event_name_push, branch_ref: gunbc.parse_verdict_publish.materialization_default_branch_ref) == false)
+  (shipped_save_runs_over(pre: pre, scenario: walk_failed, event: extdeps.github.actions.github_event_name_schedule, branch_ref: gunbc.parse_verdict_publish.materialization_default_branch_ref) == false)
+    && (proposed_save_runs(pre: pre, scenario: walk_failed, event: extdeps.github.actions.github_event_name_schedule, branch_ref: gunbc.parse_verdict_publish.materialization_default_branch_ref) == false)
 }
 
 test fn w_RED_a_missing_identity_refuses_the_effective_save() -> Bool {
   let pre = audit_trust_prefix()
   let missing = SaveRunScenario { walk: "success", identity_producer: "missing", digest: "success", seed_build: "success" }
   (walk_effective_outcome(scenario: missing) == "failure")
-    && (shipped_save_runs_over(pre: pre, scenario: missing, event: extdeps.github.actions.github_event_name_push, branch_ref: gunbc.parse_verdict_publish.materialization_default_branch_ref) == false)
-    && (proposed_save_runs(pre: pre, scenario: missing, event: extdeps.github.actions.github_event_name_push, branch_ref: gunbc.parse_verdict_publish.materialization_default_branch_ref) == false)
+    && (shipped_save_runs_over(pre: pre, scenario: missing, event: extdeps.github.actions.github_event_name_schedule, branch_ref: gunbc.parse_verdict_publish.materialization_default_branch_ref) == false)
+    && (proposed_save_runs(pre: pre, scenario: missing, event: extdeps.github.actions.github_event_name_schedule, branch_ref: gunbc.parse_verdict_publish.materialization_default_branch_ref) == false)
     && (modelled_save_key(scenario: missing) != modelled_save_key(scenario: all_steps_succeeded))
 }
 
@@ -571,8 +575,8 @@ test fn the_stale_identity_is_accepted_by_the_parser_and_the_consumer_only_catch
   let pre = audit_trust_prefix()
   let stale = SaveRunScenario { walk: "success", identity_producer: "stale", digest: "success", seed_build: "success" }
   (walk_effective_outcome(scenario: stale) == "success")
-    && (shipped_save_runs_over(pre: pre, scenario: stale, event: extdeps.github.actions.github_event_name_push, branch_ref: gunbc.parse_verdict_publish.materialization_default_branch_ref))
-    && (proposed_save_runs(pre: pre, scenario: stale, event: extdeps.github.actions.github_event_name_push, branch_ref: gunbc.parse_verdict_publish.materialization_default_branch_ref))
+    && (shipped_save_runs_over(pre: pre, scenario: stale, event: extdeps.github.actions.github_event_name_schedule, branch_ref: gunbc.parse_verdict_publish.materialization_default_branch_ref))
+    && (proposed_save_runs(pre: pre, scenario: stale, event: extdeps.github.actions.github_event_name_schedule, branch_ref: gunbc.parse_verdict_publish.materialization_default_branch_ref))
     && (modelled_save_key(scenario: stale) != modelled_save_key(scenario: all_steps_succeeded))
     && (consumer_standing_roundtrip(stamped_compiler: "B", reader_compiler: "A", base_identity: std.optional.Present { value: "B" }, module_path: "mod", recorded_digest: "d", current_source_digest: "d") == "identity-mismatch")
     && (consumer_standing_roundtrip(stamped_compiler: "B", reader_compiler: "B", base_identity: std.optional.Present { value: "B" }, module_path: "mod", recorded_digest: "d", current_source_digest: "d") == "reused")
@@ -587,62 +591,62 @@ test fn an_incomplete_population_never_saves_under_the_masked_digest_step() -> B
   let sc_unmasked = SaveRunScenario { walk: "success", identity_producer: "success", digest: unmasked, seed_build: "success" }
   (masked == "masked-incomplete")
     && ((digest_trusted_output(scenario: sc_masked) == "1") == false)
-    && ((shipped_save_runs_over(pre: pre, scenario: sc_masked, event: extdeps.github.actions.github_event_name_push, branch_ref: gunbc.parse_verdict_publish.materialization_default_branch_ref)) == false)
-    && (proposed_save_runs(pre: pre, scenario: sc_masked, event: extdeps.github.actions.github_event_name_push, branch_ref: gunbc.parse_verdict_publish.materialization_default_branch_ref))
+    && ((shipped_save_runs_over(pre: pre, scenario: sc_masked, event: extdeps.github.actions.github_event_name_schedule, branch_ref: gunbc.parse_verdict_publish.materialization_default_branch_ref)) == false)
+    && (proposed_save_runs(pre: pre, scenario: sc_masked, event: extdeps.github.actions.github_event_name_schedule, branch_ref: gunbc.parse_verdict_publish.materialization_default_branch_ref))
     && (unmasked == "failure")
-    && ((shipped_save_runs_over(pre: pre, scenario: sc_unmasked, event: extdeps.github.actions.github_event_name_push, branch_ref: gunbc.parse_verdict_publish.materialization_default_branch_ref)) == false)
-    && ((proposed_save_runs(pre: pre, scenario: sc_unmasked, event: extdeps.github.actions.github_event_name_push, branch_ref: gunbc.parse_verdict_publish.materialization_default_branch_ref)) == false)
+    && ((shipped_save_runs_over(pre: pre, scenario: sc_unmasked, event: extdeps.github.actions.github_event_name_schedule, branch_ref: gunbc.parse_verdict_publish.materialization_default_branch_ref)) == false)
+    && ((proposed_save_runs(pre: pre, scenario: sc_unmasked, event: extdeps.github.actions.github_event_name_schedule, branch_ref: gunbc.parse_verdict_publish.materialization_default_branch_ref)) == false)
 }
 
 test fn the_delayed_other_entry_is_ordering_not_trust() -> Bool {
   let pre = audit_trust_prefix()
   let prerequisite_skipped = SaveRunScenario { walk: "success", identity_producer: "success", digest: "success", seed_build: "skipped" }
   let prerequisite_failed = SaveRunScenario { walk: "success", identity_producer: "success", digest: "success", seed_build: "failure" }
-  (shipped_save_runs_over(pre: pre, scenario: prerequisite_skipped, event: extdeps.github.actions.github_event_name_push, branch_ref: gunbc.parse_verdict_publish.materialization_default_branch_ref)
-   == shipped_save_runs_over(pre: pre, scenario: all_steps_succeeded, event: extdeps.github.actions.github_event_name_push, branch_ref: gunbc.parse_verdict_publish.materialization_default_branch_ref))
-    && (proposed_save_runs(pre: pre, scenario: prerequisite_skipped, event: extdeps.github.actions.github_event_name_push, branch_ref: gunbc.parse_verdict_publish.materialization_default_branch_ref)
-        == proposed_save_runs(pre: pre, scenario: all_steps_succeeded, event: extdeps.github.actions.github_event_name_push, branch_ref: gunbc.parse_verdict_publish.materialization_default_branch_ref))
-    && (shipped_save_runs_over(pre: pre, scenario: prerequisite_failed, event: extdeps.github.actions.github_event_name_push, branch_ref: gunbc.parse_verdict_publish.materialization_default_branch_ref) == false)
-    && (proposed_save_runs(pre: pre, scenario: prerequisite_failed, event: extdeps.github.actions.github_event_name_push, branch_ref: gunbc.parse_verdict_publish.materialization_default_branch_ref) == false)
+  (shipped_save_runs_over(pre: pre, scenario: prerequisite_skipped, event: extdeps.github.actions.github_event_name_schedule, branch_ref: gunbc.parse_verdict_publish.materialization_default_branch_ref)
+   == shipped_save_runs_over(pre: pre, scenario: all_steps_succeeded, event: extdeps.github.actions.github_event_name_schedule, branch_ref: gunbc.parse_verdict_publish.materialization_default_branch_ref))
+    && (proposed_save_runs(pre: pre, scenario: prerequisite_skipped, event: extdeps.github.actions.github_event_name_schedule, branch_ref: gunbc.parse_verdict_publish.materialization_default_branch_ref)
+        == proposed_save_runs(pre: pre, scenario: all_steps_succeeded, event: extdeps.github.actions.github_event_name_schedule, branch_ref: gunbc.parse_verdict_publish.materialization_default_branch_ref))
+    && (shipped_save_runs_over(pre: pre, scenario: prerequisite_failed, event: extdeps.github.actions.github_event_name_schedule, branch_ref: gunbc.parse_verdict_publish.materialization_default_branch_ref) == false)
+    && (proposed_save_runs(pre: pre, scenario: prerequisite_failed, event: extdeps.github.actions.github_event_name_schedule, branch_ref: gunbc.parse_verdict_publish.materialization_default_branch_ref) == false)
     && (modelled_save_key(scenario: prerequisite_failed) == modelled_save_key(scenario: all_steps_succeeded))
 }
 
 fn plant_wrong_order() -> std.types.List<gunbc.witness.compiler_gate_workflow.CompilerGateBoundStep> {
   [
     light_bound_step(step_name: gunbc.parse_verdict_publish.parse_verdict_publish_step_name, id: ""),
-    light_bound_step(step_name: gunbc.read_set_restore.fast_lane_published_unit_restore_step_name, id: "build_witness_fold"),
-    light_bound_step(step_name: "emit_build_v2_native_cli_row", id: gunbc.read_set_schema.fast_lane_decision_step_id),
-    light_bound_step(step_name: gunbc.parse_verdict_publish.parse_verdict_digest_step_name, id: gunbc.parse_verdict_publish.parse_verdict_digest_step_id),
+    light_bound_step(step_name: gunbc.witness.compiler_gate_workflow.compiler_gate_build_step_name, id: "build_witness_fold"),
+    light_bound_step(step_name: "emit_build_v2_native_cli_row", id: gunbc.emitted_subject_build_gate.emitted_subject_v2_native_cli_step_id),
+    light_bound_step(step_name: parse_verdict_digest_step_name, id: gunbc.parse_verdict_publish.parse_verdict_digest_step_id),
   ]
 }
 
 fn plant_renamed_walk() -> std.types.List<gunbc.witness.compiler_gate_workflow.CompilerGateBoundStep> {
   [
-    light_bound_step(step_name: gunbc.read_set_restore.fast_lane_published_unit_restore_step_name, id: "build_witness_fold"),
-    light_bound_step(step_name: "emit_build_v2_native_cli_row", id: gunbc.read_set_schema.fast_lane_decision_step_id),
+    light_bound_step(step_name: gunbc.witness.compiler_gate_workflow.compiler_gate_build_step_name, id: "build_witness_fold"),
+    light_bound_step(step_name: "emit_build_v2_native_cli_row", id: gunbc.emitted_subject_build_gate.emitted_subject_v2_native_cli_step_id),
     light_bound_step(step_name: "Walk parse-population RENAMED", id: ""),
-    light_bound_step(step_name: gunbc.parse_verdict_publish.parse_verdict_digest_step_name, id: gunbc.parse_verdict_publish.parse_verdict_digest_step_id),
+    light_bound_step(step_name: parse_verdict_digest_step_name, id: gunbc.parse_verdict_publish.parse_verdict_digest_step_id),
   ]
 }
 
 fn plant_dropped_digest() -> std.types.List<gunbc.witness.compiler_gate_workflow.CompilerGateBoundStep> {
   [
-    light_bound_step(step_name: gunbc.read_set_restore.fast_lane_published_unit_restore_step_name, id: "build_witness_fold"),
-    light_bound_step(step_name: "emit_build_v2_native_cli_row", id: gunbc.read_set_schema.fast_lane_decision_step_id),
+    light_bound_step(step_name: gunbc.witness.compiler_gate_workflow.compiler_gate_build_step_name, id: "build_witness_fold"),
+    light_bound_step(step_name: "emit_build_v2_native_cli_row", id: gunbc.emitted_subject_build_gate.emitted_subject_v2_native_cli_step_id),
     light_bound_step(step_name: gunbc.parse_verdict_publish.parse_verdict_publish_step_name, id: ""),
   ]
 }
 
 fn plant_continue_on_error_added() -> std.types.List<gunbc.witness.compiler_gate_workflow.CompilerGateBoundStep> {
   [
-    light_bound_step(step_name: gunbc.read_set_restore.fast_lane_published_unit_restore_step_name, id: "build_witness_fold"),
-    light_bound_step(step_name: "emit_build_v2_native_cli_row", id: gunbc.read_set_schema.fast_lane_decision_step_id),
+    light_bound_step(step_name: gunbc.witness.compiler_gate_workflow.compiler_gate_build_step_name, id: "build_witness_fold"),
+    light_bound_step(step_name: "emit_build_v2_native_cli_row", id: gunbc.emitted_subject_build_gate.emitted_subject_v2_native_cli_step_id),
     gunbc.witness.compiler_gate_workflow.CompilerGateBoundStep {
       step: extdeps.github.actions.RunStep { name: std.optional.Present { value: gunbc.parse_verdict_publish.parse_verdict_publish_step_name }, id: std.optional.Absent, run: "", shell: none, env: none, working_directory: none, if_condition: none, continue_on_error: std.optional.Present { value: true }, timeout_minutes: none },
       role: gunbc.workflow_capability_closure.capability_neutral,
       step_name: gunbc.parse_verdict_publish.parse_verdict_publish_step_name,
     },
-    light_bound_step(step_name: gunbc.parse_verdict_publish.parse_verdict_digest_step_name, id: gunbc.parse_verdict_publish.parse_verdict_digest_step_id),
+    light_bound_step(step_name: parse_verdict_digest_step_name, id: gunbc.parse_verdict_publish.parse_verdict_digest_step_id),
   ]
 }
 
@@ -657,7 +661,7 @@ test fn the_trust_fingerprint_distinguishes_planted_prefixes() -> Bool {
     && (save_if != extdeps.github.expressions.serialize_expression(expression: audit_guard_mutant_tree()))
     && (std.algebra.string_contains(s: fp, pattern: gunbc.parse_verdict_publish.parse_verdict_publish_step_name))
     && (std.algebra.string_contains(s: fp, pattern: gunbc.parse_verdict_publish.parse_verdict_digest_step_id))
-    && (std.algebra.string_contains(s: fp, pattern: gunbc.read_set_schema.fast_lane_decision_step_id))
+    && (std.algebra.string_contains(s: fp, pattern: gunbc.emitted_subject_build_gate.emitted_subject_v2_native_cli_step_id))
     && (std.algebra.fold_list(xs: pre, empty: true, cons: fn(acc, b) { acc && step_continue_on_error_absent(step: b.step) }))
     && (fp != trust_fingerprint(pre: plant_wrong_order()))
     && (fp != trust_fingerprint(pre: plant_renamed_walk()))

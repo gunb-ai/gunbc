@@ -9,20 +9,16 @@ type ModelCorePrimitiveFactAxis
   | ModelCoreFactAxisSurfaceSpelling {}
   | ModelCoreFactAxisOverflowDisposition {}
 
-fn model_core_primitive_fact_axis_symbol(axis: ModelCorePrimitiveFactAxis) -> v2.std.node.Symbol {
-  v2.std.node.symbol_intern_lexeme(lexeme: std.reflection.discriminant(v: axis))
-}
-
 fn model_core_primitive_fact_axis_is_surface(axis: v2.std.node.Symbol) -> Bool {
-  axis == model_core_primitive_fact_axis_symbol(axis: ModelCoreFactAxisSurfaceSpelling {})
+  axis == std.reflection.discriminant(v: ModelCoreFactAxisSurfaceSpelling {})
 }
 
 fn model_core_primitive_fact_axis_is_core(axis: v2.std.node.Symbol) -> Bool {
-  (axis == model_core_primitive_fact_axis_symbol(axis: ModelCoreFactAxisEncoding {}))
-    || (axis == model_core_primitive_fact_axis_symbol(axis: ModelCoreFactAxisWidth {}))
-    || (axis == model_core_primitive_fact_axis_symbol(axis: ModelCoreFactAxisSignedness {}))
-    || (axis == model_core_primitive_fact_axis_symbol(axis: ModelCoreFactAxisRange {}))
-    || (axis == model_core_primitive_fact_axis_symbol(axis: ModelCoreFactAxisOverflowDisposition {}))
+  (axis == std.reflection.discriminant(v: ModelCoreFactAxisEncoding {}))
+    || (axis == std.reflection.discriminant(v: ModelCoreFactAxisWidth {}))
+    || (axis == std.reflection.discriminant(v: ModelCoreFactAxisSignedness {}))
+    || (axis == std.reflection.discriminant(v: ModelCoreFactAxisRange {}))
+    || (axis == std.reflection.discriminant(v: ModelCoreFactAxisOverflowDisposition {}))
 }
 
 type PrimitiveFactBundle {
@@ -115,9 +111,9 @@ fn model_core_atom(id: v2.std.node.Symbol) -> v2.std.node.Node {
 }
 
 fn model_core_bool_fact_lookup(facts: v2.std.logic.BoolPrimitiveFacts, axis: v2.std.node.Symbol) -> v2.std.witness.Witness<v2.std.node.Node> {
-  if axis == model_core_primitive_fact_axis_symbol(axis: ModelCoreFactAxisWidth {}) {
+  if axis == std.reflection.discriminant(v: ModelCoreFactAxisWidth {}) {
     v2.std.witness.Holds { value: v2.std.logic.bool_width_fact_node(width: facts.width) }
-  } else if axis == model_core_primitive_fact_axis_symbol(axis: ModelCoreFactAxisEncoding {}) {
+  } else if axis == std.reflection.discriminant(v: ModelCoreFactAxisEncoding {}) {
     v2.std.witness.Holds { value: v2.std.logic.bool_encoding_fact_node(encoding: facts.encoding) }
   } else {
     v2.std.witness.Violates {
@@ -130,10 +126,10 @@ fn model_core_bool_spec_facts(facts: v2.std.logic.BoolPrimitiveFacts) -> std.typ
   std.algebra.map_insert(
     std.algebra.map_insert(
       std.algebra.empty_map(),
-      model_core_primitive_fact_axis_symbol(axis: ModelCoreFactAxisWidth {}),
+      std.reflection.discriminant(v: ModelCoreFactAxisWidth {}),
       v2.std.logic.bool_width_fact_node(width: facts.width)
     ),
-    model_core_primitive_fact_axis_symbol(axis: ModelCoreFactAxisEncoding {}),
+    std.reflection.discriminant(v: ModelCoreFactAxisEncoding {}),
     v2.std.logic.bool_encoding_fact_node(encoding: facts.encoding)
   )
 }

@@ -83,42 +83,72 @@ test fn an_admitted_pair_arrives_with_both_figures_intact_and_distinct() -> Bool
   }
 }
 
-fn violation_verdict(source: String, wanted: String, holds: fn(Int) -> Bool) -> gunbc.compile_census_probe.CensusVerdict {
-  gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.any_class_census(source: source, wanted_class: wanted), holds: holds)
-}
-
-fn census_ran_verdict(source: String) -> gunbc.compile_census_probe.CensusVerdict {
-  gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.total_rows_census(source: source), holds: fn(n) { n >= 1 })
-}
-
 data foreign_literal_source: String = "module probe_home_power_foreign\nimport std.measure { Watt }\nimport extdeps.external_authority { CitedFigureStanding }\nimport gunbc.serving.home_serving_power_policy { HomeServingPowerAdmission }\nfn forge(ceiling: Watt, limit: Watt, ground: CitedFigureStanding) -> HomeServingPowerAdmission = HomeServingPowerAdmission {\n  tdp_watts: ceiling,\n  tdp_standing: ground,\n  applied_watts: limit,\n  applied_standing: ground,\n}\n"
 
-test fn a_foreign_module_cannot_write_the_funded_admission_by_literal() -> std.process.ProcessExit {
-  gunbc.compile_census_probe.census_exit(verdict: violation_verdict(source: foreign_literal_source, wanted: "SoleConstructorViolation", holds: fn(n) { n >= 1 }))
-}
+test data a_foreign_module_cannot_write_the_funded_admission_by_literal: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_classes_at_least(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: foreign_literal_source)),
+    classes: ["SoleConstructorViolation"],
+    severity: gunbc.instruments.multi_module_compile_fixture.severity_either(),
+    k: 1,
+  )
 
 data unlisted_caller_source: String = "module probe_home_power_unlisted\nimport std.measure { Watt }\nimport extdeps.external_authority { CitedFigureStanding }\nimport gunbc.serving.home_serving_power_policy { HomeServingPowerAdmission, home_serving_power_admission }\nfn forge_unlisted(ceiling: Watt, limit: Watt, ground: CitedFigureStanding) -> HomeServingPowerAdmission = home_serving_power_admission(\n  tdp_watts: ceiling,\n  tdp_standing: ground,\n  applied_watts: limit,\n  applied_standing: ground,\n)\n"
 
-test fn an_unlisted_caller_is_refused_by_the_roster() -> std.process.ProcessExit {
-  gunbc.compile_census_probe.census_exit(verdict: violation_verdict(source: unlisted_caller_source, wanted: "ConstructorCallAdmissionRefused", holds: fn(n) { n >= 1 }))
-}
+test data an_unlisted_caller_is_refused_by_the_roster: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_classes_at_least(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: unlisted_caller_source)),
+    classes: ["ConstructorCallAdmissionRefused"],
+    severity: gunbc.instruments.multi_module_compile_fixture.severity_either(),
+    k: 1,
+  )
 
 data admitted_call_source: String = "module probe_home_power_admitted_call\nimport std.measure { Watt, watt }\nimport std.optional { Present }\nimport extdeps.external_authority { CitedFigureStanding }\nimport gunbc.serving.home_serving_power_policy { HomeServingPowerReading, home_serving_power_policy }\nfn read_the_ceiling(ground: CitedFigureStanding) -> Bool =\n  match home_serving_power_policy(\n    tdp: Present { value: HomeServingPowerReading { limit: watt(count: 600), standing: ground } },\n    applied: Present { value: HomeServingPowerReading { limit: watt(count: 600), standing: ground } },\n  ) {\n    _ => false\n  }\n"
 
-test fn the_census_resolves_the_subject_module_so_the_refusals_are_not_vacuous() -> std.process.ProcessExit {
-  gunbc.compile_census_probe.census_verdict_all(verdicts: [
-    census_ran_verdict(source: admitted_call_source),
-    violation_verdict(source: admitted_call_source, wanted: "UnresolvedImport", holds: fn(n) { n == 0 }),
-    violation_verdict(source: admitted_call_source, wanted: "SoleConstructorViolation", holds: fn(n) { n == 0 }),
-    violation_verdict(source: admitted_call_source, wanted: "ConstructorCallAdmissionRefused", holds: fn(n) { n == 0 })
+test data the_census_resolves_the_subject_module_so_the_refusals_are_not_vacuous: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+      gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: admitted_call_source)),
+      gunbc.instruments.multi_module_compile_fixture.selector_all_rows(),
+      gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
+      1,
+      measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
+    ),
+    gunbc.instruments.multi_module_compile_fixture.row_classes_eq(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: admitted_call_source)),
+      classes: ["UnresolvedImport"],
+      severity: gunbc.instruments.multi_module_compile_fixture.severity_either(),
+      k: 0,
+    ),
+    gunbc.instruments.multi_module_compile_fixture.row_classes_eq(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: admitted_call_source)),
+      classes: ["SoleConstructorViolation"],
+      severity: gunbc.instruments.multi_module_compile_fixture.severity_either(),
+      k: 0,
+    ),
+    gunbc.instruments.multi_module_compile_fixture.row_classes_eq(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: admitted_call_source)),
+      classes: ["ConstructorCallAdmissionRefused"],
+      severity: gunbc.instruments.multi_module_compile_fixture.severity_either(),
+      k: 0,
+    ),
   ])
-}
 
 data unresolvable_import_source: String = "module probe_home_power_unresolvable\nimport std.measure { Watt, watt }\nimport std.optional { Present }\nimport extdeps.external_authority { CitedFigureStanding }\nimport gunbc.serving.home_serving_power_policy_typo { HomeServingPowerReading, home_serving_power_policy }\nfn read_the_ceiling(ground: CitedFigureStanding) -> Bool =\n  match home_serving_power_policy(\n    tdp: Present { value: HomeServingPowerReading { limit: watt(count: 600), standing: ground } },\n    applied: Present { value: HomeServingPowerReading { limit: watt(count: 600), standing: ground } },\n  ) {\n    _ => false\n  }\n"
 
-test fn the_control_can_go_red_when_the_subject_module_stops_resolving() -> std.process.ProcessExit {
-  gunbc.compile_census_probe.census_verdict_all(verdicts: [
-    census_ran_verdict(source: unresolvable_import_source),
-    violation_verdict(source: unresolvable_import_source, wanted: "UnresolvedImport", holds: fn(n) { n >= 1 })
+test data the_control_can_go_red_when_the_subject_module_stops_resolving: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+      gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: unresolvable_import_source)),
+      gunbc.instruments.multi_module_compile_fixture.selector_all_rows(),
+      gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
+      1,
+      measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
+    ),
+    gunbc.instruments.multi_module_compile_fixture.row_classes_at_least(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: unresolvable_import_source)),
+      classes: ["UnresolvedImport"],
+      severity: gunbc.instruments.multi_module_compile_fixture.severity_either(),
+      k: 1,
+    ),
   ])
-}

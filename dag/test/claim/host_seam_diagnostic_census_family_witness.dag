@@ -94,12 +94,12 @@ test fn a_full_path_call_to_a_declaration_in_a_no_import_owner_resolves_to_that_
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
     gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
       [
-        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("test/claim/seam_seam_owner.dag", "module test.claim.seam_seam_owner\n\nfn seam_seam(xs: Int) -> Int { xs }\n"),
-        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("test/claim/seam_full_path_bridged.dag", "module test.claim.seam_full_path_bridged\n\nfn probe() -> Int { test.claim.seam_seam_owner.seam_seam(xs: 3) }\n"),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("test/claim/ss261_seam_owner.dag", "module test.claim.ss261_seam_owner\n\nfn ss261_seam(xs: Int) -> Int { xs }\n"),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("test/claim/ss261_full_path_bridged.dag", "module test.claim.ss261_full_path_bridged\n\nfn probe() -> Int { test.claim.ss261_seam_owner.ss261_seam(xs: 3) }\n"),
       ],
-      "test/claim/seam_full_path_bridged.dag"),
-    "src/test_claim_seam_full_path_bridged.rs",
-    ["crate::test_claim_seam_seam_owner::seam_seam("],
+      "test/claim/ss261_full_path_bridged.dag"),
+    "src/test_claim_ss261_full_path_bridged.rs",
+    ["crate::test_claim_ss261_seam_owner::ss261_seam("],
     ["unrealized_host_seam", "compile_error!(", "has no v1_rt realization"]
   )
 }
@@ -107,8 +107,8 @@ test fn a_full_path_call_to_a_declaration_in_a_no_import_owner_resolves_to_that_
 test fn a_full_path_call_to_a_declared_fn_whose_leaf_collides_with_a_builtin_resolves_to_the_declaration() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
     gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
-      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module test.claim.seam_builtin_collision\nfn parse_int(s: Int) -> Int { s }\nfn probe() -> Int { test.claim.seam_builtin_collision.parse_int(s: 5) }\n")),
-    "src/test_claim_seam_builtin_collision.rs",
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module test.claim.ss261_builtin_collision\nfn parse_int(s: Int) -> Int { s }\nfn probe() -> Int { test.claim.ss261_builtin_collision.parse_int(s: 5) }\n")),
+    "src/test_claim_ss261_builtin_collision.rs",
     ["pub fn parse_int(s: i64) -> i64 {\n    s\n}", "pub fn probe() -> i64 {\n    parse_int(5)\n}"],
     ["v1_rt::parse_int", "compile_error!("]
   )
@@ -117,14 +117,14 @@ test fn a_full_path_call_to_a_declared_fn_whose_leaf_collides_with_a_builtin_res
 test fn a_full_path_call_to_an_absent_leaf_under_a_loaded_owner_refuses_located() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.row_census(
     fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
-      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module test.claim.seam_leaf_absent\nfn probe() -> Int { std.algebra.seam_no_such_fn(x: 1) }\n")),
-    rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "InternalError", subject_name: "function:std.algebra.seam_no_such_fn", count: 1),
-            gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "InternalError", subject_name: "effect summary incomplete: call to 'std.algebra.seam_no_such_fn' in test.clai…", count: 1)])
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module test.claim.ss261_leaf_absent\nfn probe() -> Int { std.algebra.ss261_no_such_fn(x: 1) }\n")),
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "InternalError", subject_name: "function:std.algebra.ss261_no_such_fn", count: 1),
+            gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "InternalError", subject_name: "effect summary incomplete: call to 'std.algebra.ss261_no_such_fn' in test.cla…", count: 1)])
 }
 
 test fn a_full_path_call_to_an_unloaded_owner_module_refuses_located() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.row_census(
     fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
-      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module test.claim.seam_owner_absent\nfn probe() -> Int { test.claim.seam_never_loaded_owner.seam_fn(x: 1) }\n")),
-    rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "UnresolvedQualifiedReference", subject_name: "test.claim.seam_never_loaded_owner.seam_fn", count: 1)])
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module test.claim.ss261_owner_absent\nfn probe() -> Int { test.claim.ss261_never_loaded_owner.ss261_fn(x: 1) }\n")),
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "UnresolvedQualifiedReference", subject_name: "test.claim.ss261_never_loaded_owner.ss261_fn", count: 1)])
 }

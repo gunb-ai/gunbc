@@ -333,10 +333,7 @@ fn workspace_transcript_rate_row_rates(rows: std.types.List<TranscriptAppendInte
 fn workspace_transcript_rate_percentile(rates: std.types.List<std.measure.Bandwidth>, percent: Int) -> std.measure.Bandwidth? {
   match gunbc.floor_cost_distribution.permille_percentile(values: map(rates, b => std.measure.bandwidth_count(b: b)), percent: percent) {
     std.optional.Absent => none
-    std.optional.Present { value: v } => match std.checked_arithmetic.checked_int_to_nat(n: v) {
-      std.optional.Absent => none
-      std.optional.Present { value: n } => std.optional.Present { value: std.measure.bandwidth(count: n) }
-    }
+    std.optional.Present { value: v } => std.optional.Present { value: std.measure.bandwidth(count: v) }
   }
 }
 

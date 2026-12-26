@@ -50,7 +50,7 @@ fn no_run() -> gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacRunRec
   gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_run_record_not_taken(reason: "fixture: no run record")
 }
 
-fn sensors_socket1_dark() -> gunbc.machine_intake.megarac_boot_diagnostic_bundle.SensorReading {
+fn sensors_socket1_dark() -> SensorReading {
   match gunbc.host.megarac_managed_host.megarac_host_admission_for(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df as std.types.NonEmptyStr, operation: gunbc.host.megarac_operation_standing.MegaRacSdrSocketNaming) {
     gunbc.host.megarac_managed_host.MegaRacHostRefused { cause: c } => gunbc.machine_intake.megarac_boot_diagnostic_bundle.SensorsNotTaken { reason: gunbc.host.megarac_managed_host.megarac_host_refusal_text(cause: c) }
     gunbc.host.megarac_managed_host.MegaRacHostAdmitted { host: h } =>
@@ -70,7 +70,7 @@ fn bundle_socket1_absent() -> gunbc.machine_intake.megarac_boot_diagnostic_bundl
     sdr_cache: gunbc.machine_intake.megarac_boot_diagnostic_bundle.SdrCacheDumped { path: "/w/_temp/mtcollins1-bmc-credential.sdr-cache", at: "2026-09-23T00:58:50Z" },
     sensors: sensors_socket1_dark(),
     smpro: gunbc.host.smpro_platform_capability.SmproNotTaken { reason: "t" },
-    inventory: gunbc.machine_intake.megarac_boot_diagnostic_bundle.InventoryReading {
+    inventory: InventoryReading {
       system_id: "Self",
       memory: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MembersRead { members: concat(parsed_memory(body: memory_member_present_fixture), socket1_absent_members()) },
       processors: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MembersRead { members: processors_socket0_only() },
@@ -93,7 +93,7 @@ fn bundle_bmc_silent() -> gunbc.machine_intake.megarac_boot_diagnostic_bundle.Bo
     sdr_cache: gunbc.machine_intake.megarac_boot_diagnostic_bundle.SdrCacheUnread { cause: ipmi },
     sensors: gunbc.machine_intake.megarac_boot_diagnostic_bundle.SensorsNotTaken { reason: "no SDR cache was dumped" },
     smpro: gunbc.host.smpro_platform_capability.SmproNotTaken { reason: "t" },
-    inventory: gunbc.machine_intake.megarac_boot_diagnostic_bundle.InventoryReading { system_id: "", memory: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MembersUnread { cause: cause }, processors: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MembersUnread { cause: cause }, credential_removed: true },
+    inventory: InventoryReading { system_id: "", memory: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MembersUnread { cause: cause }, processors: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MembersUnread { cause: cause }, credential_removed: true },
     console: gunbc.host.boot_console_observation.ConsoleNotConfigured,
     run: no_run(),
     screen: no_screen(),
@@ -251,7 +251,7 @@ test fn an_incomplete_memory_collection_mints_no_short_inventory_finding() -> Bo
   let cause = gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcCollectionIncomplete { endpoint: "https://192.168.1.228/redfish/v1/Systems/Self/Memory", at: "2026-09-23T01:00:00Z", detail: "Members@odata.nextLink not followed" }
   let b = bundle_socket1_absent()
   let bundle = gunbc.machine_intake.megarac_boot_diagnostic_bundle.BootDiagnosticBundle { configuration: b.configuration, attempt: b.attempt, outcome: b.outcome, sel_before: b.sel_before, sel_after: b.sel_after, sdr_cache: b.sdr_cache, sensors: b.sensors, smpro: b.smpro,
-    inventory: gunbc.machine_intake.megarac_boot_diagnostic_bundle.InventoryReading { system_id: "/redfish/v1/Systems/Self", memory: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MembersUnread { cause: cause }, processors: b.inventory.processors, credential_removed: true },
+    inventory: InventoryReading { system_id: "/redfish/v1/Systems/Self", memory: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MembersUnread { cause: cause }, processors: b.inventory.processors, credential_removed: true },
     console: gunbc.host.boot_console_observation.ConsoleNotConfigured, run: no_run(), screen: no_screen() }
   !any_contains(xs: found(bundle: bundle), pattern: "Memory member(s); the board has")
     && contains(gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_boot_bundle_text(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value, bundle: bundle, account: row_account(bundle: bundle)), "memory: UNREAD: collection incomplete at https://192.168.1.228/redfish/v1/Systems/Self/Memory")
@@ -273,7 +273,7 @@ test fn a_partial_bundle_renders_the_reads_not_reached() -> Bool {
   let b = bundle_socket1_absent()
   let cause = gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcDeadlineReached { endpoint: "https://192.168.1.228/redfish/v1/Systems/Self/Memory/DIMM_20", at: "t", not_reached: gunbc.machine_intake.megarac_boot_diagnostic_bundle.member_not_reached(total: 32, read: 20) }
   let bundle = gunbc.machine_intake.megarac_boot_diagnostic_bundle.BootDiagnosticBundle { configuration: b.configuration, attempt: b.attempt, outcome: b.outcome, sel_before: b.sel_before, sel_after: b.sel_after, sdr_cache: b.sdr_cache, sensors: b.sensors, smpro: b.smpro,
-    inventory: gunbc.machine_intake.megarac_boot_diagnostic_bundle.InventoryReading { system_id: "/redfish/v1/Systems/Self", memory: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MembersUnread { cause: cause }, processors: b.inventory.processors, credential_removed: true },
+    inventory: InventoryReading { system_id: "/redfish/v1/Systems/Self", memory: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MembersUnread { cause: cause }, processors: b.inventory.processors, credential_removed: true },
     console: gunbc.host.boot_console_observation.ConsoleNotConfigured, run: no_run(), screen: no_screen() }
   contains(gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_boot_bundle_text(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value, bundle: bundle, account: row_account(bundle: bundle)), "memory: UNREAD: diagnostics read budget spent before https://192.168.1.228/redfish/v1/Systems/Self/Memory/DIMM_20 (t); not reached: 12 of 32 member read(s)")
 }
@@ -662,42 +662,9 @@ test fn a_member_answering_as_another_resource_leaves_the_section_unread() -> Bo
     (gunbc.machine_intake.megarac_boot_diagnostic_bundle.MemberBody { link: link_a, body: dimm_body(odata_id: link_a as String, id: "DIMM_A", socket: 0) }),
     (gunbc.machine_intake.megarac_boot_diagnostic_bundle.MemberBody { link: link_b, body: dimm_body(odata_id: link_a as String, id: "DIMM_B", socket: 0) }),
   ]) {
-    gunbc.machine_intake.megarac_boot_diagnostic_bundle.MembersUnread { cause: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcResponseMalformed { endpoint: _, at: _, detail: d } } => d == "member 2 of 2: it answered as another resource"
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.MembersUnread { cause: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcResponseMalformed { endpoint: _, at: _, detail: d } } => contains(d, "link /redfish/v1/Systems/Self/Memory/DIMM_B returned the resource /redfish/v1/Systems/Self/Memory/DIMM_A")
     _ => false
   }
-}
-
-test fn a_member_whose_resource_identity_cannot_be_read_names_its_position_of_the_whole() -> Bool {
-  match gunbc.machine_intake.megarac_boot_diagnostic_bundle.first_member_mismatch(bodies: [
-    (gunbc.machine_intake.megarac_boot_diagnostic_bundle.MemberBody { link: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.link_a, body: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.dimm_body(odata_id: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.link_a as String, id: "DIMM_A", socket: 0) }),
-    (gunbc.machine_intake.megarac_boot_diagnostic_bundle.MemberBody { link: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.link_b, body: "no answer shape at all" }),
-    (gunbc.machine_intake.megarac_boot_diagnostic_bundle.MemberBody { link: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.link_b, body: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.dimm_body(odata_id: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.link_b as String, id: "DIMM_B", socket: 1) }),
-  ]) {
-    std.optional.Present { value: reason } => reason == "member 2 of 3: its resource identity could not be read"
-    std.optional.Absent => false
-  }
-}
-
-test fn first_member_mismatch_names_the_first_mismatch_and_is_absent_for_all_matching_and_empty_lists() -> Bool {
-  let two_mismatch = match gunbc.machine_intake.megarac_boot_diagnostic_bundle.first_member_mismatch(bodies: [
-    (gunbc.machine_intake.megarac_boot_diagnostic_bundle.MemberBody { link: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.link_a, body: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.dimm_body(odata_id: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.link_b as String, id: "DIMM_A", socket: 0) }),
-    (gunbc.machine_intake.megarac_boot_diagnostic_bundle.MemberBody { link: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.link_b, body: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.dimm_body(odata_id: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.link_a as String, id: "DIMM_B", socket: 1) }),
-  ]) {
-    std.optional.Present { value: reason } => reason == "member 1 of 2: it answered as another resource" && !std.algebra.string_contains(s: reason, pattern: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.link_a as String) && !std.algebra.string_contains(s: reason, pattern: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.link_b as String)
-    std.optional.Absent => false
-  }
-  let all_matching = match gunbc.machine_intake.megarac_boot_diagnostic_bundle.first_member_mismatch(bodies: [
-    (gunbc.machine_intake.megarac_boot_diagnostic_bundle.MemberBody { link: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.link_a, body: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.dimm_body(odata_id: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.link_a as String, id: "DIMM_A", socket: 0) }),
-    (gunbc.machine_intake.megarac_boot_diagnostic_bundle.MemberBody { link: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.link_b, body: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.dimm_body(odata_id: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.link_b as String, id: "DIMM_B", socket: 1) }),
-  ]) {
-    std.optional.Absent => true
-    std.optional.Present { value: _ } => false
-  }
-  let empty = match gunbc.machine_intake.megarac_boot_diagnostic_bundle.first_member_mismatch(bodies: []) {
-    std.optional.Absent => true
-    std.optional.Present { value: _ } => false
-  }
-  two_mismatch && all_matching && empty
 }
 
 test fn distinct_links_stable_total_and_matching_ids_are_complete() -> Bool {

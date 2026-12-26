@@ -24,7 +24,7 @@ test fn the_save_guard_states_the_walk_outcome_digest_outcome_and_digest_trust()
   (save_step_if_text() == gate)
     && (walk_step_id_text() == gunbc.parse_verdict_publish.parse_verdict_walk_step_id)
     && (gate != gunbc.parse_verdict_publish.materialization_audit_publish_if())
-    && std.algebra.string_contains(s: gate, pattern: "github.event_name == 'push'")
+    && std.algebra.string_contains(s: gate, pattern: "github.event_name == 'schedule'")
     && std.algebra.string_contains(s: gate, pattern: "refs/heads/main")
     && std.algebra.string_contains(s: gate, pattern: join(["steps.", gunbc.parse_verdict_publish.parse_verdict_walk_step_id, ".outcome == 'success'"], ""))
     && std.algebra.string_contains(s: gate, pattern: join(["steps.", gunbc.parse_verdict_publish.parse_verdict_digest_step_id, ".outcome == 'success'"], ""))
@@ -32,7 +32,7 @@ test fn the_save_guard_states_the_walk_outcome_digest_outcome_and_digest_trust()
     && std.algebra.string_contains(s: gate, pattern: join(["== '", gunbc.parse_verdict_publish.parse_verdict_digest_trusted_value, "'"], ""))
 }
 
-fn resolve_steps(path: List<String>, walk: String, digest_outcome: String, digest_trusted: String) -> extdeps.github.expressions.GithubPathResolution {
+fn resolve_steps(path: List<String>, walk: String, digest_outcome: String, digest_trusted: String) -> GithubPathResolution {
   match std.algebra.list_at_optional(xs: path, index: 0) {
     std.optional.Absent => extdeps.github.expressions.GithubPathUnmodeled
     std.optional.Present { value: sid } =>
@@ -71,7 +71,7 @@ fn guard_value(expr: extdeps.github.expressions.Expression, walk: String, digest
     github_path: fn(path) {
       match std.algebra.list_head(xs: path) {
         std.optional.Present { value: h } =>
-          if h == "event_name" { (extdeps.github.expressions.GithubPathValue { value: extdeps.github.actions.github_event_name_push }) }
+          if h == "event_name" { (extdeps.github.expressions.GithubPathValue { value: extdeps.github.actions.github_event_name_schedule }) }
           else { if h == "ref" { (extdeps.github.expressions.GithubPathValue { value: gunbc.parse_verdict_publish.materialization_default_branch_ref }) } else { extdeps.github.expressions.GithubPathUnmodeled } }
         std.optional.Absent => extdeps.github.expressions.GithubPathUnmodeled
       }

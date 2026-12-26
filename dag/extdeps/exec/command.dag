@@ -44,7 +44,7 @@ fn argv_command(program: extdeps.exec.program.ProgramIdentity, arguments: std.ty
     decl_ref(module_path: "extdeps.exec.command", decl_name: "env_cleared_command_in"),
     decl_ref(module_path: "extdeps.exec.command", decl_name: "env_cleared_command"),
     decl_ref(module_path: "extdeps.exec.command", decl_name: "command_over_transport"),
-    decl_ref(module_path: "extdeps.exec.operation_row_command", decl_name: "operation_row_argv_command"),
+    decl_ref(module_path: "extdeps.exec.command", decl_name: "operation_row_argv_command"),
     decl_ref(module_path: "extdeps.tools.util_linux_setsid", decl_name: "setsid_fork_command"),
     decl_ref(module_path: "extdeps.tools.curl", decl_name: "curl_file_download_command"),
     decl_ref(module_path: "extdeps.tools.gh", decl_name: "gh_run_download_command"),
@@ -410,6 +410,44 @@ fn argv_command(program: extdeps.exec.program.ProgramIdentity, arguments: std.ty
     decl_ref(module_path: "test.claim.live_deploy.release_pair_launcher_emission_witness", decl_name: "e_mkdir_scratch"),
   ]
   = ArgvCommand { program: program, arguments: arguments }
+
+type OperationRowArgvCommand
+  = OperationRowArgvCommandReady { command: ArgvCommand }
+  | OperationRowArgvCommandRefused { cause: String }
+
+fn operation_row_argv_command(
+  path: String,
+  service: String,
+  operation: String,
+  binds: std.types.List<std.operation_argv.OperationInputBinding>,
+) -> OperationRowArgvCommand {
+  match std.operation_argv.shell_materialize_operation_argv(path, service, operation, binds) {
+    std.operation_argv.ArgvMaterialized { argv: materialized } =>
+      match materialized {
+        std.algebra.Cons { head: head, tail: tail } =>
+          if head == "" {
+            OperationRowArgvCommandRefused {
+              cause: concat("operation row ", service, " ", operation, " materialized an empty token in its executable position"),
+            }
+          } else {
+            OperationRowArgvCommandReady {
+              command: argv_command(
+                program: extdeps.exec.program.uncataloged_program(invocation: head as std.types.NonEmptyStr),
+                arguments: tail,
+              ),
+            }
+          }
+        std.algebra.Empty =>
+          OperationRowArgvCommandRefused {
+            cause: concat("operation row ", service, " ", operation, " materialized an empty argv"),
+          }
+      }
+    std.operation_argv.ArgvMaterializationRefused { at: _, cause: c } =>
+      OperationRowArgvCommandRefused {
+        cause: concat("operation row ", service, " ", operation, " refused materialization: ", std.operation_argv.operation_argv_cause_label(cause: c)),
+      }
+  }
+}
 
 fn argv_words(command: ArgvCommand) -> std.types.List<String> {
   append([command.program.invocation as String], items: command.arguments)

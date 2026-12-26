@@ -25,13 +25,13 @@ fn reference_qn_from_import_decl_strict(node: v2.std.node.Node, module_root: v2.
     root: node,
     emitted: ^dag_surface_qualified_name
   ) {
-    v2.extdeps.languages.dag.ParseSubtreeAbsent =>
+    ParseSubtreeAbsent =>
       match v2.std.node_query.find_labeled_child(root: node, label: v2.extdeps.languages.dag.dag_surface_edge_label(edge: ^dag_surface_import_decl_qualified_name)) {
         v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
         v2.std.diagnostic.Accepted { value: qn_node, diagnostics: _ } =>
           v2.std.qualified_name.qualified_name_from_node(root: qn_node)
       }
-    v2.extdeps.languages.dag.ParseSubtreeFound { captured: qn_capture } =>
+    ParseSubtreeFound { captured: qn_capture } =>
       match v2.extdeps.languages.dag.parse_qualified_name_segments_from_capture(qn_capture: qn_capture, root: module_root) {
         v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
         v2.std.diagnostic.Accepted { value: segments, diagnostics: _ } =>
@@ -40,13 +40,28 @@ fn reference_qn_from_import_decl_strict(node: v2.std.node.Node, module_root: v2.
   }
 }
 
+fn collect_import_decl_nodes(n: v2.std.node.Node, acc: std.algebra.FreeMonoid<v2.std.node.Node>) -> std.algebra.FreeMonoid<v2.std.node.Node> {
+  let here = match v2.std.grammar.parse_production_emitted_identity_optional(node: n) {
+    std.optional.Present { value: id } =>
+      if id == ^dag_surface_import_decl {
+        std.algebra.Cons { head: n, tail: acc }
+      } else {
+        acc
+      }
+    std.optional.Absent => acc
+  }
+  fold(n.children, init: here, f: fn(a, e) {
+    collect_import_decl_nodes(n: e.target, acc: a)
+  })
+}
+
 type ImportRowsState
   = ImportRowsFailed { reason: v2.std.node.Symbol }
   | ImportRowsOk { rows: List<v2.compiler.name_resolve.Import> }
 
 fn import_rows_from_parsed_module(root: v2.std.node.Node) -> ImportRowsState {
   let gathered = std.algebra.fold_list(
-    xs: std.algebra.list_reverse(xs: v2.compiler.member_parse.collect_import_decl_nodes(n: root, acc: std.algebra.Empty)),
+    xs: std.algebra.list_reverse(xs: collect_import_decl_nodes(n: root, acc: std.algebra.Empty)),
     empty: ImportRowsOk { rows: std.algebra.Empty },
     cons: fn(state, import_node) {
       match state {

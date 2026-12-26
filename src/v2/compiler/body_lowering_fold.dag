@@ -3193,19 +3193,14 @@ fn body_lower_string_template_text(text: v2.extdeps.languages.dag.StringTemplate
 }
 
 fn body_lower_string_template_hole(expr: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
-  match body_lower_value_lowered(node: expr) {
-    v2.std.diagnostic.Accepted { value: std.optional.Present { value: lowered }, diagnostics: d } =>
-      v2.std.diagnostic.outcome_with_diagnostics(value: lowered, diagnostics: d)
-    v2.std.diagnostic.Accepted { value: std.optional.Absent, diagnostics: d } =>
-      v2.std.diagnostic.Rejected {
-        diagnostics: v2.std.diagnostic.rejected_with_pending(
-          pending: d,
-          rejected: v2.std.diagnostic.diagnostics_singleton(
-            d: body_lower_diagnostic(reason: ^body_lowering_reason_string_template_hole_unlowered, n: expr)
-          )
-        )
+  match body_lower_value_read(value: expr) {
+    v2.std.diagnostic.Accepted { value: lowered, diagnostics: d } => v2.std.diagnostic.Accepted { value: lowered, diagnostics: d }
+    v2.std.diagnostic.Rejected { diagnostics: r } =>
+      if v2.std.diagnostic.diagnostics_fatal_reason(d: r) == ^body_lowering_reason_value_unlowered {
+        v2.std.diagnostic.outcome_rejected(d: body_lower_diagnostic(reason: ^body_lowering_reason_string_template_hole_unlowered, n: expr))
+      } else {
+        v2.std.diagnostic.Rejected { diagnostics: r }
       }
-    v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
   }
 }
 

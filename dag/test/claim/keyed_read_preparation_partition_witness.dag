@@ -75,3 +75,15 @@ test fn resolve_type_node_four_times_share_one_preparation() -> Bool {
     }
   }
 }
+
+test fn module_graph_import_query_once_is_established() -> Bool {
+  length(xs: v2.lens.module_graph.module_import_names(module_name: partition_home_b)) > 0
+}
+
+test fn module_graph_import_queries_four_times_are_established() -> Bool {
+  let answers = map(
+    xs: [partition_home_b, partition_home_b, partition_home_b, partition_home_b],
+    f: fn(name) { v2.lens.module_graph.module_import_names(module_name: name) }
+  )
+  std.algebra.for_all(xs: answers, predicate: fn(names) { length(xs: names) > 0 })
+}

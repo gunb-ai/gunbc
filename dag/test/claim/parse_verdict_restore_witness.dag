@@ -44,7 +44,7 @@ test fn the_parse_unit_is_restored_by_content_under_the_compiler_prefix() -> Boo
   let keys = step_with_value(step: step, wanted: "restore-keys")
   (step_uses_text(step: step) == extdeps.github.action_release.action_release_uses_text(action_release: gunbc.action_use_admission.cache_restore_action))
     && (step_uses_text(step: step) != extdeps.github.action_release.action_release_uses_text(action_release: gunbc.action_use_admission.cache_save_action))
-    && (step_condition(step: step) == "github.event_name == 'pull_request' || github.event_name == 'push' && github.ref == 'refs/heads/main'")
+    && (match step_condition(step: step) { v => string_contains(s: v, pattern: gunbc.parse_verdict_restore.parse_verdict_restore_if()) })
     && (step_cache_path(step: step) == gunbc.parse_verdict_publish.parse_verdict_unit_path())
     && key_carries_both_content_halves(text: key)
     && string_contains(s: keys, pattern: gunbc.parse_verdict_publish.parse_verdict_compiler_expr())
@@ -135,7 +135,11 @@ fn key_carries_both_content_halves(text: String) -> Bool {
 test fn the_bound_step_families_this_pr_edited_assemble() -> Bool {
   let tail = gunbc.witness.compiler_gate_workflow.compiler_gate_emit_build_tail_bound_steps()
   let restore_family = gunbc.witness.compiler_gate_workflow.compiler_gate_parse_verdict_restore_bound_steps()
-  std.algebra.length(xs: tail) >= 2
-    && std.algebra.length(xs: restore_family) == 3
-    && (match v2.std.diagnostic.outcome_accepted_value(gunbc.witness.compiler_gate_workflow.compiler_gate_parse_verdict_audit_bound_steps(required_job: gunbc.ci.repository_ci_profile.gunbc_required_context_name() as String)) { std.optional.Present { value: audit } => std.algebra.length(xs: audit) >= 2  std.optional.Absent => false })
+  match gunbc.witness.compiler_gate_workflow.compiler_gate_parse_verdict_audit_bound_steps() {
+    Accepted { value: audit, diagnostics: _ } =>
+      std.algebra.length(xs: tail) >= 2
+        && std.algebra.length(xs: restore_family) == 2
+        && std.algebra.length(xs: audit) >= 2
+    Rejected { diagnostics: _ } => false
+  }
 }

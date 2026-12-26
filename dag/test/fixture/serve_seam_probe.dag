@@ -9,23 +9,6 @@ fn serve_seam_probe(method: String, path: String, body: String) -> extdeps.http.
   }
 }
 
-fn serve_seam_short_name_probe(method: String, path: String, body: String) -> extdeps.http.server.ServeWireResponse {
-  extdeps.http.server.serve_wire_response(r: extdeps.http.server.ServeHttpResponse {
-    status: 200,
-    content_type: extdeps.http.server.text_plain_utf8,
-    body: join(["short-name method=", method, " path=", path, " body=", body], ""),
-    headers: [extdeps.http.server.ServeResponseHeaderSetCookie { cookie: extdeps.http.server.SetCookie {
-      name: "seam" as std.types.NonEmptyStr,
-      value: "cookie-marker",
-      path: "/" as std.types.NonEmptyStr,
-      secure: true,
-      http_only: true,
-      same_site: std.optional.Absent,
-      max_age_seconds: 60,
-    } }],
-  })
-}
-
 fn serve_budget_burn(n: Int) -> Int {
   if n <= 0 { 0 } else { serve_budget_burn(n: n - 1) }
 }

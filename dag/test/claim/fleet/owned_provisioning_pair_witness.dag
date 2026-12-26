@@ -1,47 +1,33 @@
 module test.claim.fleet.owned_provisioning_pair_witness
 
-fn located_row(source: String, diagnostic_class: String, subject_name: String, cmp: gunbc.instruments.multi_module_compile_fixture.CensusCmp, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: diagnostic_class, subject_name: subject_name, severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
-    cmp: cmp,
-    k: k,
-    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
-  )
-}
-
-fn class_row(source: String, diagnostic_class: String, cmp: gunbc.instruments.multi_module_compile_fixture.CensusCmp, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(class_filter: gunbc.instruments.multi_module_compile_fixture.class_is(diagnostic_class: diagnostic_class), subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_any(), severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
-    cmp: cmp,
-    k: k,
-    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
-  )
-}
 
 data impossible_pair_source: String = "module probe_impossible_pair\nimport gunbc.fleet.fleet_host_backing { OwnedProvisioning, NoOutOfBand, InstalledViaVirtualMedia }\nfn impossible_pair() -> OwnedProvisioning {\n  OwnedProvisioning { control: NoOutOfBand, delivery: InstalledViaVirtualMedia }\n}\n"
 
-test data the_impossible_pairing_is_refused_where_it_is_written: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  located_row(source: impossible_pair_source, diagnostic_class: "SoleConstructorViolation", subject_name: "OwnedProvisioning", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1)
+test fn the_impossible_pairing_is_refused_where_it_is_written() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.blocking_subject_census(source: impossible_pair_source, wanted_class: "SoleConstructorViolation", wanted_subject: "OwnedProvisioning"), holds: fn(n) { n == 1 }))
+}
 
 data pair_from_facts_source: String = "module probe_pair_from_facts\nimport gunbc.fleet.fleet_host_backing { OwnedProvisioning, OwnedControlRoute, OwnedOsDelivery }\nfn any_pair(control: OwnedControlRoute, delivery: OwnedOsDelivery) -> OwnedProvisioning {\n  OwnedProvisioning { control: control, delivery: delivery }\n}\n"
 
-test data the_pairing_is_refused_wherever_it_is_written: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  located_row(source: pair_from_facts_source, diagnostic_class: "SoleConstructorViolation", subject_name: "OwnedProvisioning", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1)
+test fn the_pairing_is_refused_wherever_it_is_written() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.blocking_subject_census(source: pair_from_facts_source, wanted_class: "SoleConstructorViolation", wanted_subject: "OwnedProvisioning"), holds: fn(n) { n == 1 }))
+}
 
 data self_route_virtual_media_source: String = "module probe_self_route_virtual_media\nimport gunbc.fleet.fleet_host_backing { OwnedProvisioning, provisioning_self_installed_from_virtual_media }\nfn impossible_pair() -> OwnedProvisioning {\n  provisioning_self_installed_from_virtual_media()\n}\n"
 
-test data the_route_without_out_of_band_control_has_no_virtual_media_constructor: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  located_row(source: self_route_virtual_media_source, diagnostic_class: "MissingExport", subject_name: "provisioning_self_installed_from_virtual_media", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1)
+test fn the_route_without_out_of_band_control_has_no_virtual_media_constructor() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.blocking_subject_census(source: self_route_virtual_media_source, wanted_class: "MissingExport", wanted_subject: "provisioning_self_installed_from_virtual_media"), holds: fn(n) { n == 1 }))
+}
 
 data canonical_pair_source: String = "module probe_canonical_pair\nimport gunbc.fleet.fleet_host_backing { OwnedProvisioning, provisioning_over_bmc_via_virtual_media }\nfn written_through_the_route() -> OwnedProvisioning {\n  provisioning_over_bmc_via_virtual_media()\n}\n"
 
-test data a_pairing_the_fleet_runs_is_writable_through_the_constructor: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  located_row(source: canonical_pair_source, diagnostic_class: "SoleConstructorViolation", subject_name: "OwnedProvisioning", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0)
+test fn a_pairing_the_fleet_runs_is_writable_through_the_constructor() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.blocking_subject_census(source: canonical_pair_source, wanted_class: "SoleConstructorViolation", wanted_subject: "OwnedProvisioning"), holds: fn(n) { n == 0 }))
+}
 
-test data the_constructor_route_takes_the_pairing_without_a_refusal: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  class_row(source: canonical_pair_source, diagnostic_class: "ConstructorCallAdmissionRefused", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0)
+test fn the_constructor_route_takes_the_pairing_without_a_refusal() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.blocking_class_census(source: canonical_pair_source, wanted_class: "ConstructorCallAdmissionRefused"), holds: fn(n) { n == 0 }))
+}
 
 type PairingRow { control_label: String, delivery_label: String }
 
@@ -119,4 +105,3 @@ test fn the_network_boot_pairing_carries_the_route_its_name_promises() -> Bool {
     && bmc_netboot.delivery_label == "network-boot"
     && !any(pair_table(), row => row_label(row) == "no-out-of-band:network-boot")
 }
-

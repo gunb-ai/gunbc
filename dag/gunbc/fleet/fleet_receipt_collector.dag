@@ -9,7 +9,7 @@ type CollectedHostReceipt
 
 fn parse_converge_receipt_line(line: String) -> gunbc.fleet.fleet_converge_cli.ConvergeCliReceipt? {
   let tokens = split(s: std.algebra.trim(s: line), delimiter: " ")
-  if std.algebra.length(tokens) == 5
+  if length(tokens) == 5
     && match tokens.first() { Present { value: t } => t == "converge-receipt" Absent => false } {
     match receipt_field(tokens: tokens, key: "host=") {
       Present { value: host } =>
@@ -171,14 +171,14 @@ fn collected_line(c: CollectedHostReceipt) -> String {
 fn fleet_verdict_line(verdict: gunbc.fleet.fleet_convergence_verdict.FleetConvergenceVerdict) -> String {
   match verdict {
     gunbc.fleet.fleet_convergence_verdict.FleetConverged { host_count: n } => concat("fleet-verdict converged hosts=", to_string(n))
-    gunbc.fleet.fleet_convergence_verdict.FleetNotConverged { standings: s } => concat("fleet-verdict not-converged standings=", to_string(std.algebra.length(s)))
+    gunbc.fleet.fleet_convergence_verdict.FleetNotConverged { standings: s } => concat("fleet-verdict not-converged standings=", to_string(length(s)))
   }
 }
 
 data fleet_collect_receipt_path: String = "target/fleet-converge-collect-receipt.txt"
 
 fn collect_fleet_convergence_wet() -> std.process.ProcessExit {
-  let home = match extdeps.shell.shell.Env.Get(name: "HOME" as std.types.NonEmptyStr).value {
+  let home = match shell.Env.Get(name: "HOME" as std.types.NonEmptyStr).value {
     Absent => ""
     Present { value: raw } => std.algebra.trim(s: raw)
   }

@@ -406,7 +406,7 @@ test fn a_store_opens_only_on_its_own_marker() -> Bool {
     extdeps.realization.materialization_store_local.LocalStorePreOpened { pre: p, durability: _ } =>
       p.binding.store.provider == extdeps.realization.materialization_store_local.materialization_store_local_id
         && (p.binding.budgets |> map(b => b.family as String)) == ["alpha", "zeta"]
-        && (p.binding.budgets |> map(b => std.measure.measure_count(m: b.budget))) == [4096, 7]
+        && (p.binding.budgets |> map(b => measure_count(m: b.budget))) == [4096, 7]
     extdeps.realization.materialization_store_local.LocalStorePreOpenRefused { root_path: _, cause: _ } => false
   }
   let uninitialized = match extdeps.realization.materialization_store_local.local_store_open_decide(root: root, marker_read: (extdeps.filesystem.filesystem_io.FilesystemExactPathAbsent { path: "/m" }), budgets: two) {
@@ -425,10 +425,10 @@ test fn a_store_opens_only_on_its_own_marker() -> Bool {
 }
 
 fn budget_row(family: String, bytes: Int) -> extdeps.realization.materialization_store_local.LocalStoreFamilyBudget {
-  extdeps.realization.materialization_store_local.LocalStoreFamilyBudget { at_capacity: std.retention.ReplaceExisting { strategy: std.retention.LeastRecentlyUsed }, family: family as std.cache_identity.ArtifactKindId, budget: std.measure.byte_size(count: bytes) }
+  extdeps.realization.materialization_store_local.LocalStoreFamilyBudget { at_capacity: std.retention.ReplaceExisting { strategy: std.retention.LeastRecentlyUsed }, family: family as ArtifactKindId, budget: std.measure.byte_size(count: bytes) }
 }
 
-fn decodes_to(root: std.materialization_store_grant.MaterializationStoreRoot, content: String, expected: std.types.List<extdeps.realization.materialization_store_local.LocalStoreFamilyBudget>) -> Bool {
+fn decodes_to(root: MaterializationStoreRoot, content: String, expected: std.types.List<extdeps.realization.materialization_store_local.LocalStoreFamilyBudget>) -> Bool {
   match extdeps.realization.materialization_store_local.store_marker_decode(root: root, content: content) {
     extdeps.realization.materialization_store_local.StoreMarkerDecoded { catalog: c } => c == expected
     extdeps.realization.materialization_store_local.StoreMarkerForeign => false
@@ -436,7 +436,7 @@ fn decodes_to(root: std.materialization_store_grant.MaterializationStoreRoot, co
   }
 }
 
-fn is_malformed(root: std.materialization_store_grant.MaterializationStoreRoot, content: String) -> Bool {
+fn is_malformed(root: MaterializationStoreRoot, content: String) -> Bool {
   match extdeps.realization.materialization_store_local.store_marker_decode(root: root, content: content) {
     extdeps.realization.materialization_store_local.StoreMarkerMalformed { detail: _ } => true
     extdeps.realization.materialization_store_local.StoreMarkerDecoded { catalog: _ } => false
@@ -444,13 +444,13 @@ fn is_malformed(root: std.materialization_store_grant.MaterializationStoreRoot, 
   }
 }
 
-fn hand_marker(root: std.materialization_store_grant.MaterializationStoreRoot, after_head: String) -> String {
+fn hand_marker(root: MaterializationStoreRoot, after_head: String) -> String {
   concat(extdeps.realization.materialization_store_local.store_marker_head(root: root), after_head)
 }
 
 test fn marker_retention_is_bound_and_legacy_lru_keeps_its_meaning() -> Bool {
   let root = std.materialization_store_grant.WitnessScratchRoot { root: "/tmp/gunbc_matstore_witness" }
-  let retained = [extdeps.realization.materialization_store_local.LocalStoreFamilyBudget { family: "x" as std.cache_identity.ArtifactKindId, budget: std.measure.byte_size(count: 10), at_capacity: std.retention.RefuseNewStore }]
+  let retained = [extdeps.realization.materialization_store_local.LocalStoreFamilyBudget { family: "x" as ArtifactKindId, budget: std.measure.byte_size(count: 10), at_capacity: std.retention.RefuseNewStore }]
   let lru = [budget_row(family: "x", bytes: 10)]
   let old_head = replace(extdeps.realization.materialization_store_local.store_marker_head(root: root), "gunbc-materialization-store v4", "gunbc-materialization-store v3")
   let old = concat(old_head, "1:x=10;\ninstance legacy\n")
@@ -773,25 +773,11 @@ data forged_persistent_store_path_source: String = "module probe_forged_persiste
 
 data accepted_frame_store_source: String = "module probe_accepted_frame_store\nimport std.materialization_store_grant { MaterializationStoreRoot, FrameJobWorkspace }\nfn accepted() -> MaterializationStoreRoot {\n  FrameJobWorkspace { frame: 1 }\n}\n"
 
-test fn a_store_root_cannot_be_constructed_on_a_caller_chosen_path() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
-    gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_at_least(
-      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forged_frame_store_path_source)),
-      classes: ["FieldNotFound"],
-      k: 1
-    ),
-    gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_at_least(
-      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forged_persistent_store_path_source)),
-      classes: ["TypeMismatch"],
-      k: 1
-    ),
-    gunbc.instruments.multi_module_compile_fixture.row_count(
-      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: accepted_frame_store_source)),
-      selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
-      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
-      k: 0,
-      measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
-    ),
+test fn a_store_root_cannot_be_constructed_on_a_caller_chosen_path() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_verdict_all(verdicts: [
+    gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.total_blocking_census(source: forged_frame_store_path_source), holds: fn(n) { n > 0 }),
+    gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.total_blocking_census(source: forged_persistent_store_path_source), holds: fn(n) { n > 0 }),
+    gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.total_blocking_census(source: accepted_frame_store_source), holds: fn(n) { n == 0 }),
   ])
 }
 

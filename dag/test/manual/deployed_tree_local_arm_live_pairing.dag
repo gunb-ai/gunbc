@@ -66,7 +66,7 @@ fn live_pairing_local_route_and_index_ownership() -> std.process.ProcessExit {
     return std.process.exit_failure(reason: join([pairing_label, " mktemp refused: ", outcome_refusal(outcome: dir_outcome)], ""))
   }
   let repo_dir = trim_stdout(outcome: dir_outcome)
-  let wrote_one = extdeps.filesystem.filesystem_io.Filesystem.Write(path: join([repo_dir, "/hello.txt"], ""), content: "one\n")
+  let wrote_one = std.resources.Filesystem.Write(path: join([repo_dir, "/hello.txt"], ""), content: "one\n")
   if !wrote_one.success {
     let _cleanup = pairing_drop_repo(repo_dir: repo_dir)
     return std.process.exit_failure(reason: join([pairing_label, " could not stage hello.txt (revision one) in ", repo_dir], ""))
@@ -97,7 +97,7 @@ fn live_pairing_local_route_and_index_ownership() -> std.process.ProcessExit {
     let _cleanup = pairing_drop_repo(repo_dir: repo_dir)
     return std.process.exit_failure(reason: join([pairing_label, " the production revision command did not answer revision one: ", outcome_stdout(outcome: rev_a_outcome)], ""))
   }
-  let wrote_two = extdeps.filesystem.filesystem_io.Filesystem.Write(path: join([repo_dir, "/hello.txt"], ""), content: "two\n")
+  let wrote_two = std.resources.Filesystem.Write(path: join([repo_dir, "/hello.txt"], ""), content: "two\n")
   if !wrote_two.success {
     let _cleanup = pairing_drop_repo(repo_dir: repo_dir)
     return std.process.exit_failure(reason: join([pairing_label, " could not restage hello.txt (revision two) in ", repo_dir], ""))
@@ -257,7 +257,7 @@ fn live_pairing_local_route_and_index_ownership() -> std.process.ProcessExit {
             ],
             "",
           )
-          let _logged = extdeps.filesystem.filesystem_io.Filesystem.Write(path: "/tmp/gunbc-deployed-tree-live-pairing.log", content: report)
+          let _logged = std.resources.Filesystem.Write(path: "/tmp/gunbc-deployed-tree-live-pairing.log", content: report)
           return std.process.ExitSuccess
         }
       }

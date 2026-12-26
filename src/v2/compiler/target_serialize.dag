@@ -2384,6 +2384,12 @@ fn translate_apply_use_site_ownership_to_type_shell(
   }
 }
 
+fn translate_outcome_is_signature_realization_miss(
+  diagnostics: v2.std.diagnostic.NonEmptyDiagnostics
+) -> Bool {
+  v2.std.diagnostic.diagnostics_fatal_reason(d: diagnostics) == ^target_function_signature_realization_lookup_miss
+}
+
 fn translate_boundary_source_carrier_node(binding: v2.std.node.Symbol) -> v2.std.node.Node {
   v2.std.node.Node {
     kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: binding } },
@@ -2399,36 +2405,6 @@ fn function_boundary_site_to_ownership_use_site(
     v2.std.compilers.target_model.FunctionBoundaryParam => v2.std.compilers.target_model.OwnershipAtFunctionParameter
     v2.std.compilers.target_model.FunctionBoundaryReturn => v2.std.compilers.target_model.OwnershipAtFunctionReturn
   }
-}
-
-fn translate_optional_target_function_signature_realization_in_catalog(
-  catalog: v2.std.node.Node,
-  source_carrier: v2.std.node.Node,
-  boundary_site: v2.std.compilers.target_model.FunctionBoundarySite,
-  target: v2.std.compilers.target_model.TargetModel
-) -> v2.std.diagnostic.Outcome<std.optional.Optional<v2.std.compilers.target_model.TargetFunctionSignatureRealization>> {
-  v2.std.diagnostic.bind_outcome(
-    o: v2.std.compilers.target_model.target_function_signature_realization_catalog_candidates(
-      catalog: catalog,
-      source_carrier: source_carrier,
-      boundary_site: boundary_site,
-      host_target_model: target
-    ),
-    f: fn(candidates) {
-      match candidates {
-        v2.std.passing_candidate_fold.NoPassingCandidate =>
-          v2.std.diagnostic.outcome_accepted(value: std.optional.optional_absent())
-        v2.std.passing_candidate_fold.OnePassingCandidate { candidate: row } =>
-          v2.std.diagnostic.outcome_accepted(value: std.optional.optional_present(value: row))
-        v2.std.passing_candidate_fold.ManyPassingCandidates =>
-          v2.std.diagnostic.outcome_rejected(
-            v2.std.compilers.target_model.target_function_signature_realization_lookup_ambiguous_diagnostic(
-              source_carrier: source_carrier
-            )
-          )
-      }
-    }
-  )
 }
 
 fn translate_target_function_signature_realization_for_boundary(
@@ -2448,12 +2424,21 @@ fn translate_target_function_signature_realization_for_boundary(
           v2.std.diagnostic.bind_outcome(
             o: type_expr_atom_binding(node: emitted),
             f: fn(binding) {
-              translate_optional_target_function_signature_realization_in_catalog(
+              match v2.std.compilers.target_model.target_function_signature_realization_lookup_in_catalog_node(
                 catalog: catalog,
                 source_carrier: translate_boundary_source_carrier_node(binding: binding),
                 boundary_site: boundary_site,
-                target: target
-              )
+                host_target_model: target
+              ) {
+                v2.std.diagnostic.Accepted { value: row, diagnostics: _ } =>
+                  v2.std.diagnostic.outcome_accepted(std.optional.optional_present(row))
+                v2.std.diagnostic.Rejected { diagnostics: r } =>
+                  if translate_outcome_is_signature_realization_miss(diagnostics: r) {
+                    v2.std.diagnostic.outcome_accepted(std.optional.optional_absent())
+                  } else {
+                    v2.std.diagnostic.Rejected { diagnostics: r }
+                  }
+              }
             }
           )
       }

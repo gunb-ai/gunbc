@@ -271,23 +271,24 @@ fn ordinary_front_end_retains_an_authored_annotation() {
 }
 
 #[test]
-fn a_duplicate_variant_is_swept_wherever_it_is_a_module_and_is_data_only_in_the_witness() {
+fn the_negative_arm_fixture_is_data_but_its_siblings_are_swept() {
     use v1_compiler::cli_run::{namespace_baseline::in_sweep_scope, run_dag_parse_sweep};
-    let root = scratch_root("duplicate_variant_swept");
+    let root = scratch_root("duplicate_arm_fixture");
+    let negative = "dag/test/fixture/unit_variant_binding/duplicate_arm_provider.dag";
     let sibling = "dag/test/fixture/unit_variant_binding/other.dag";
+    assert!(!in_sweep_scope(negative));
     assert!(in_sweep_scope(sibling));
-    std::fs::create_dir_all(root.join(sibling).parent().unwrap()).unwrap();
+    std::fs::create_dir_all(root.join(negative).parent().unwrap()).unwrap();
+    let malformed = include_str!(
+        "../../../../dag/test/fixture/unit_variant_binding/duplicate_arm_provider.dag"
+    );
+    std::fs::write(root.join(negative), malformed).unwrap();
     std::fs::write(
         root.join(sibling),
         "module test.fixture.unit_variant_binding.other\n",
     )
     .unwrap();
     assert_eq!(run_dag_parse_sweep(&root, &["dag"]).unwrap().parse_clean, 1);
-    let malformed = concat!(
-        "module test.fixture.unit_variant_binding.duplicate_arm_provider\n",
-        "\n",
-        "type Twice = Delta | Delta\n",
-    );
     std::fs::write(root.join(sibling), malformed).unwrap();
     let errors = run_dag_parse_sweep(&root, &["dag"]).err().unwrap();
     assert_eq!(errors.len(), 1);

@@ -118,8 +118,6 @@ fn heal_partition(emitted_dir: String) -> HealPartition {
   }
 }
 
-data heal_emitted_not_committed_advice: String = "The module has no row in v2.workflow.rust_crate_partition. If the seed's own crate needs it (a module under src/v1, or one that v1.compiler.seed_host_policy seed_rust_module_inputs lists, or one that such a module reaches directly or through others), install its first mirror from the round's emitted bytes as its own commit, rebuild the compiler from that commit and run heal again; if it is meant for a partition crate, add its row there."
-
 fn heal_emitted_not_committed(basename: String, partition: HealPartition) -> gunbc.heal_check.HealFinding {
   match partition {
     HealPartitionUnavailable { reason: r } =>
@@ -129,7 +127,7 @@ fn heal_emitted_not_committed(basename: String, partition: HealPartition) -> gun
       if count(projecting) == 1 {
         gunbc.heal_check.MirrorAdmitted { basename: basename, module: join(projecting, "") }
       } else if count(projecting) == 0 {
-        gunbc.heal_check.EmittedNotCommitted { basename: basename, why: heal_emitted_not_committed_advice }
+        gunbc.heal_check.EmittedNotCommitted { basename: basename, why: "it is not the mirror of any module the change's partition declares; add the module's row in v2.workflow.rust_crate_partition if it is meant to be one" }
       } else {
         gunbc.heal_check.EmittedNotCommitted { basename: basename, why: concat("it is the mirror of more than one declared module: ", join(projecting, ", ")) }
       }
@@ -412,8 +410,7 @@ fn heal_install_one(basename: String, emitted_src: String, expect_present: Bool)
 }
 
 type HealRepairAction
-  = WriteProgressReport
-  | WriteSeedBuildArtifacts
+  = WriteSeedBuildArtifacts
   | InstallMirror { basename: String, expect_present: Bool }
   | WritePartitionCrates
   | RebuildCompiler
@@ -429,7 +426,7 @@ fn heal_repair_actions(findings: std.types.List<gunbc.heal_check.HealFinding>, g
     }
   })
   let partitions = if any(findings, f => match f { gunbc.heal_check.PartitionCrateDrifted { path: _ } => true  _ => false }) { [WritePartitionCrates] } else { [] }
-  concat([WriteProgressReport], concat(concat(concat(artifacts, mirrors), partitions), [RebuildCompiler, RecheckInFreshProcess { generation: generation + 1 }]))
+  concat(concat(concat(artifacts, mirrors), partitions), [RebuildCompiler, RecheckInFreshProcess { generation: generation + 1 }])
 }
 
 type HealRepairStep
@@ -454,19 +451,8 @@ fn heal_rebuild_compiler() -> gunbc.heal_check.HealRun {
   gunbc.heal_check.heal_run(command: extdeps.rust.cargo_build.cargo_build_release_bin_offline_into_command(package: "v1-compiler", bin: "gunbc", target_dir: extdeps.rust.cargo.cargo_default_target_relative_segment))
 }
 
-data heal_repair_progress_line_is_progress: String = "this line is progress, not the verdict: the verdict is the repair's exit"
-
-fn heal_repair_progress_report(generation: Int, report: String) -> String {
-  concat(concat(concat(concat(concat("heal-repair: generation ", to_string(generation)), " is repairing these findings; "), heal_repair_progress_line_is_progress), "\n"), report)
-}
-
-fn heal_repair_act(action: HealRepairAction, emitted_src: String, work: String, report: String, generation: Int) -> String {
+fn heal_repair_act(action: HealRepairAction, emitted_src: String) -> String {
   match action {
-    WriteProgressReport =>
-      match heal_report_written(work: work, report: heal_repair_progress_report(generation: generation, report: report)) {
-        std.process.ExitSuccess => ""
-        std.process.ExitFailure { code: _, reason: r } => concat("progress report: ", r)
-      }
     WriteSeedBuildArtifacts =>
       match gunbc.instruments.seed_build_artifacts_regen.main_wet() {
         std.process.ExitSuccess => ""
@@ -507,11 +493,11 @@ fn heal_repair_verdict(outcome: gunbc.heal_check.HealCheckOutcome, generation: I
         RepairOutOfGenerations => std.process.exit_failure(reason: concat(concat("heal-repair: no fixed point after ", to_string(heal_repair_max_generations)), concat(" generations; still drifting:\n", report)))
         RepairApply { actions: acts } => {
           let emitted_src = gunbc.heal_check.heal_join_path(dir: gunbc.heal_check.heal_join_path(dir: w, name: "emitted"), name: "src")
-          let err = fold(acts, init: "", f: fn(e, a) { if e != "" { e } else { heal_repair_act(action: a, emitted_src: emitted_src, work: w, report: report, generation: generation) } })
+          let err = fold(acts, init: "", f: fn(e, a) { if e != "" { e } else { heal_repair_act(action: a, emitted_src: emitted_src) } })
           if err != "" {
             std.process.exit_failure(reason: concat(concat(concat("heal-repair: generation ", to_string(generation)), ": "), err))
           } else {
-            std.process.ExitSuccess
+            heal_report_written(work: w, report: concat(concat(concat("heal-repair: generation ", to_string(generation)), " repaired these findings and rebuilt; a fresh process of the rebuilt compiler reached the fixed point and wrote its own report\n"), report))
           }
         }
       }

@@ -1070,9 +1070,20 @@ pub fn emit_data_value_json(
     crate::v1_compiler_infer_emit_info::DataVariantWireSpelling::DataVariantSpellingRefused { reason: r, .. } => Rc::new(EmitterOutcome::Refused {
     reason: r.clone(),
 }),
-    crate::v1_compiler_infer_emit_info::DataVariantWireSpelling::DataVariantUntagged => Rc::new(EmitterOutcome::Refused {
-    reason: v1_rt::concat(v1_rt::concat("a data row holds ".to_string(), key.clone()), " in its untagged wire form, which does not say which arm it is; build the value in a function".to_string()),
+    crate::v1_compiler_infer_emit_info::DataVariantWireSpelling::DataVariantUntagged => if ((value.children.clone().len() as i64) == 0) {
+                Rc::new(EmitterOutcome::Emitted {
+    json: "null".to_string(),
+})
+            } else {
+                match (*emit_data_fields_json(value.clone(), source_indices.clone(), variant_wire.clone())).clone() {
+    crate::v1_compiler_emit::JsonFragmentsAccum::FragmentsRefused { reason: r, .. } => Rc::new(EmitterOutcome::Refused {
+    reason: r.clone(),
 }),
+    crate::v1_compiler_emit::JsonFragmentsAccum::FragmentsAccumulated { pieces: ps, .. } => Rc::new(EmitterOutcome::Emitted {
+    json: v1_rt::concat(v1_rt::concat("{".to_string(), ps.clone().join(&", ".to_string())), "}".to_string()),
+}),
+}
+            },
     crate::v1_compiler_infer_emit_info::DataVariantWireSpelling::DataVariantBareString { tag: t, .. } => if ((value.children.clone().len() as i64) == 0) {
                 Rc::new(EmitterOutcome::Emitted {
     json: v1_rt::concat(v1_rt::concat("\"".to_string(), crate::v1_compiler_emit_core_support::escape_json_string(t.clone())), "\"".to_string()),

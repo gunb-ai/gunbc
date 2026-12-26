@@ -1,21 +1,28 @@
 module test.claim.fleet.health_read_only_fixture_refusal_witness
 
+
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
-data mutation_probe_source: String = "module test.fixture.health_read_only.mutation_probe\n\nimport std.types { Bool, NonEmptyStr, String }\n\nfn fixture_probe_entry(bmc_host: NonEmptyStr) -> Bool {\n  fixture_probe_creates_account(bmc_host: bmc_host)\n    && fixture_probe_service_call_mutation(bmc_host: bmc_host)\n    && fixture_probe_runs_host_shell(bmc_host: bmc_host)\n}\n\nfn fixture_probe_creates_account(bmc_host: NonEmptyStr) -> Bool {\n  CreateAccount(bmc_host: bmc_host, netrc_file: \"netrc\", request_body_file: \"body.json\").success\n}\n\nfn fixture_probe_service_call_mutation(bmc_host: NonEmptyStr) -> Bool {\n  redfish.Http.SetAccountPassword(bmc_host: bmc_host, netrc_file: \"netrc\", account_id: \"root\", request_body_file: \"body.json\").success\n}\n\nfn fixture_probe_runs_host_shell(bmc_host: NonEmptyStr) -> Bool {\n  ssh_session_exec(target: SshShell { ssh_host: bmc_host }, command: \"reboot\").success\n}\n"
+data fixture_path: String = "dag/test/fixture/health_read_only/mutation_probe.dag"
 
-test data the_fixture_still_refuses_on_its_undeclared_account_callee: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: mutation_probe_source)),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "InternalError", subject_name: "function:CreateAccount", severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1,
-    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
-  )
+fn fixture_census() -> gunbc.compile_diagnostic_census.CompileDiagnosticCensus {
+  compile_dag_diagnostic_census(filesystem_read(path: fixture_path).content)
+}
 
-test data the_fixture_still_refuses_on_its_undeclared_shell_provider: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: mutation_probe_source)),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "UnresolvedType", subject_name: "SshShell", severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1,
-    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
-  )
+fn blocking_count(c: gunbc.compile_diagnostic_census.CompileDiagnosticCensus, wanted: String, subject: String) -> Int {
+  match c {
+    gunbc.compile_diagnostic_census.CensusNotRunnable { cause: _ } => -1
+    gunbc.compile_diagnostic_census.CensusObserved { rows: rows } =>
+      rows
+        |> filter(r => (r.diagnostic_class as String) == wanted && r.subject_name == subject && r.blocking)
+        |> fold(init: 0, f: (acc, r) => acc + r.count)
+  }
+}
+
+test fn the_fixture_still_refuses_on_its_undeclared_account_callee() -> Bool {
+  blocking_count(c: fixture_census(), wanted: "InternalError", subject: "function:CreateAccount") >= 1
+}
+
+test fn the_fixture_still_refuses_on_its_undeclared_shell_provider() -> Bool {
+  blocking_count(c: fixture_census(), wanted: "UnresolvedType", subject: "SshShell") >= 1
+}

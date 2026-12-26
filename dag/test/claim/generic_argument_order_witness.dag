@@ -1,24 +1,5 @@
 module test.claim.generic_argument_order_witness
 
-fn blocking_total_row(source: String, cmp: gunbc.instruments.multi_module_compile_fixture.CensusCmp, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
-    cmp: cmp,
-    k: k,
-    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
-  )
-}
-
-fn class_row(source: String, diagnostic_class: String, cmp: gunbc.instruments.multi_module_compile_fixture.CensusCmp, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(class_filter: gunbc.instruments.multi_module_compile_fixture.class_is(diagnostic_class: diagnostic_class), subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_any(), severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
-    cmp: cmp,
-    k: k,
-    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
-  )
-}
 
 data left_bound_lambda_source: String = "module test.claim.gar_left_bound\nimport std.types { Int }\nfn gar_bind<T, R>(o: T, f: fn(T) -> R) -> R { f(o) }\nfn probe() -> Int { gar_bind(o: 1, f: fn(v) { v }) }\n"
 
@@ -36,32 +17,40 @@ data empty_list_before_its_binding_lambda_source: String = "module test.claim.ga
 
 data lambda_return_joins_present_and_absent_source: String = "module test.claim.gar_present_absent\nimport std.types { Int, Bool }\nimport std.optional { Optional, Absent, Present }\nfn gar_apply<T, U>(x: T, f: fn(T) -> U) -> U { f(x) }\nfn probe(c: Bool) -> Int? {\n  let r = gar_apply(x: 1, f: fn(v) { if c { Present { value: v } } else { Absent } })\n  r\n}\n"
 
-test data a_lambda_whose_return_alone_binds_the_result_may_join_present_and_absent: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  blocking_total_row(source: lambda_return_joins_present_and_absent_source, cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0)
+test fn a_lambda_whose_return_alone_binds_the_result_may_join_present_and_absent() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.total_blocking_census(source: lambda_return_joins_present_and_absent_source), holds: fn(n) { n == 0 }))
+}
 
-test data an_empty_list_at_a_parameter_only_a_later_lambda_binds_is_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  blocking_total_row(source: empty_list_before_its_binding_lambda_source, cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0)
+test fn an_empty_list_at_a_parameter_only_a_later_lambda_binds_is_accepted() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.total_blocking_census(source: empty_list_before_its_binding_lambda_source), holds: fn(n) { n == 0 }))
+}
 
-test data a_lambda_after_the_argument_that_binds_its_parameter_is_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  blocking_total_row(source: left_bound_lambda_source, cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0)
+test fn a_lambda_after_the_argument_that_binds_its_parameter_is_accepted() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.total_blocking_census(source: left_bound_lambda_source), holds: fn(n) { n == 0 }))
+}
 
-test data a_lambda_before_the_argument_that_binds_its_parameter_is_accepted_under_the_final_context: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  blocking_total_row(source: right_bound_lambda_source, cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0)
+test fn a_lambda_before_the_argument_that_binds_its_parameter_is_accepted_under_the_final_context() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.total_blocking_census(source: right_bound_lambda_source), holds: fn(n) { n == 0 }))
+}
 
-test data a_nested_left_bound_bind_chain_is_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  blocking_total_row(source: nested_left_bound_chain_source, cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0)
+test fn a_nested_left_bound_bind_chain_is_accepted() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.total_blocking_census(source: nested_left_bound_chain_source), holds: fn(n) { n == 0 }))
+}
 
-test data a_twenty_deep_left_bound_bind_chain_is_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  blocking_total_row(source: deep_left_bound_chain_source, cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0)
+test fn a_twenty_deep_left_bound_bind_chain_is_accepted() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.total_blocking_census(source: deep_left_bound_chain_source), holds: fn(n) { n == 0 }))
+}
 
-test data an_inner_generic_settled_only_by_a_later_argument_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
-    class_row(source: inner_generic_settled_by_later_argument_source, diagnostic_class: "TypeMismatch", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1),
-    blocking_total_row(source: inner_generic_settled_by_later_argument_source, cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1),
+test fn an_inner_generic_settled_only_by_a_later_argument_refuses() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_verdict_all(verdicts: [
+    gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.blocking_class_census(source: inner_generic_settled_by_later_argument_source, wanted_class: "TypeMismatch"), holds: fn(n) { n == 1 }),
+    gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.total_blocking_census(source: inner_generic_settled_by_later_argument_source), holds: fn(n) { n == 1 }),
   ])
+}
 
-test data an_inner_generic_settled_by_a_later_argument_stays_accepted_when_consistent: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  blocking_total_row(source: inner_generic_compatible_control_source, cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0)
+test fn an_inner_generic_settled_by_a_later_argument_stays_accepted_when_consistent() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.total_blocking_census(source: inner_generic_compatible_control_source), holds: fn(n) { n == 0 }))
+}
 
 data deep_declared_fold_in_init_source: String = "module test.claim.gar_deep_declared_fold\nimport std.types { Int, List }\nfn fold<T, A>(xs: List<T>, init: A, f: fn(A, T) -> A) -> A { init }\nfn gar_step(acc: Int, x: Int) -> Int { acc }\nfn probe() -> Int { fold(xs: [1], init: fold(xs: [1], init: fold(xs: [1], init: fold(xs: [1], init: fold(xs: [1], init: fold(xs: [1], init: fold(xs: [1], init: fold(xs: [1], init: fold(xs: [1], init: fold(xs: [1], init: fold(xs: [1], init: fold(xs: [1], init: fold(xs: [1], init: fold(xs: [1], init: fold(xs: [1], init: fold(xs: [1], init: fold(xs: [1], init: fold(xs: [1], init: fold(xs: [1], init: fold(xs: [1], init: 0, f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step) }\n"
 
@@ -75,20 +64,26 @@ data local_fold_value_empty_list_source: String = "module test.claim.gar_local_f
 
 data local_apply_value_empty_list_source: String = "module test.claim.gar_local_apply_value\nimport std.types { Int, List }\nfn probe(apply: fn(Int, List<Int>, Int) -> Int) -> Int { apply(1, [], 0) }\n"
 
-test data a_twenty_deep_declared_fold_in_init_is_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  blocking_total_row(source: deep_declared_fold_in_init_source, cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0)
+test fn a_twenty_deep_declared_fold_in_init_is_accepted() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.total_blocking_census(source: deep_declared_fold_in_init_source), holds: fn(n) { n == 0 }))
+}
 
-test data a_twenty_deep_named_step_fold_in_init_is_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  blocking_total_row(source: deep_named_step_fold_in_init_source, cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0)
+test fn a_twenty_deep_named_step_fold_in_init_is_accepted() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.total_blocking_census(source: deep_named_step_fold_in_init_source), holds: fn(n) { n == 0 }))
+}
 
-test data a_named_step_fold_types_an_empty_init_under_its_expected_type: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  blocking_total_row(source: named_step_fold_empty_init_source, cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0)
+test fn a_named_step_fold_types_an_empty_init_under_its_expected_type() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.total_blocking_census(source: named_step_fold_empty_init_source), holds: fn(n) { n == 0 }))
+}
 
-test data a_declared_fold_whose_init_disagrees_with_its_step_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  class_row(source: declared_fold_wrong_init_source, diagnostic_class: "TypeMismatch", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1)
+test fn a_declared_fold_whose_init_disagrees_with_its_step_refuses() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.blocking_class_census(source: declared_fold_wrong_init_source, wanted_class: "TypeMismatch"), holds: fn(n) { n >= 1 }))
+}
 
-test data a_local_function_value_named_fold_types_an_empty_list_argument_as_any_local_callee: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  blocking_total_row(source: local_fold_value_empty_list_source, cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0)
+test fn a_local_function_value_named_fold_types_an_empty_list_argument_as_any_local_callee() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.total_blocking_census(source: local_fold_value_empty_list_source), holds: fn(n) { n == 0 }))
+}
 
-test data a_local_function_value_named_apply_accepts_the_same_call: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  blocking_total_row(source: local_apply_value_empty_list_source, cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0)
+test fn a_local_function_value_named_apply_accepts_the_same_call() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.total_blocking_census(source: local_apply_value_empty_list_source), holds: fn(n) { n == 0 }))
+}

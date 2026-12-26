@@ -6,43 +6,34 @@ data addressable_name: String = "projects/gunbai-secrets/secrets/bmc-witness-sec
 test fn a_returned_version_name_addresses_that_exact_version() -> Bool {
   match gunbc.tools.bmc_onboard.bmc_readback_target(stored_name: addressable_name) {
     gunbc.tools.bmc_onboard.BmcReadbackAddressed { identity: _, version: v } => (v as String) == "7"
-    gunbc.tools.bmc_onboard.BmcReadbackUnaddressable => false
+    gunbc.tools.bmc_onboard.BmcReadbackUnaddressable { supplied: _ } => false
   }
 }
 
 test fn the_addressed_version_is_never_the_moving_alias() -> Bool {
   match gunbc.tools.bmc_onboard.bmc_readback_target(stored_name: addressable_name) {
     gunbc.tools.bmc_onboard.BmcReadbackAddressed { identity: _, version: v } => (v as String) != "latest"
-    gunbc.tools.bmc_onboard.BmcReadbackUnaddressable => false
+    gunbc.tools.bmc_onboard.BmcReadbackUnaddressable { supplied: _ } => false
   }
 }
 
 test fn the_addressed_identity_is_the_name_the_write_returned() -> Bool {
   match gunbc.tools.bmc_onboard.bmc_readback_target(stored_name: addressable_name) {
     gunbc.tools.bmc_onboard.BmcReadbackAddressed { identity: id, version: _ } => (id as String) == addressable_name
-    gunbc.tools.bmc_onboard.BmcReadbackUnaddressable => false
+    gunbc.tools.bmc_onboard.BmcReadbackUnaddressable { supplied: _ } => false
   }
 }
 
 test fn a_name_that_is_not_a_version_resource_refuses() -> Bool {
   match gunbc.tools.bmc_onboard.bmc_readback_target(stored_name: "not-a-version-resource") {
-    gunbc.tools.bmc_onboard.BmcReadbackUnaddressable => true
+    gunbc.tools.bmc_onboard.BmcReadbackUnaddressable { supplied: s } => s == "not-a-version-resource"
     gunbc.tools.bmc_onboard.BmcReadbackAddressed { identity: _, version: _ } => false
   }
 }
 
 test fn a_secret_without_a_version_segment_refuses() -> Bool {
   match gunbc.tools.bmc_onboard.bmc_readback_target(stored_name: "projects/gunbai-secrets/secrets/bmc-witness-secret") {
-    gunbc.tools.bmc_onboard.BmcReadbackUnaddressable => true
+    gunbc.tools.bmc_onboard.BmcReadbackUnaddressable { supplied: _ } => true
     gunbc.tools.bmc_onboard.BmcReadbackAddressed { identity: _, version: _ } => false
-  }
-}
-
-data marker_shaped_version_name: String = "projects/p/secrets/s/versions/ZQXV7T"
-
-test fn a_marker_shaped_version_name_is_still_addressed() -> Bool {
-  match gunbc.tools.bmc_onboard.bmc_readback_target(stored_name: marker_shaped_version_name) {
-    gunbc.tools.bmc_onboard.BmcReadbackAddressed { identity: id, version: _ } => (id as String) == marker_shaped_version_name
-    gunbc.tools.bmc_onboard.BmcReadbackUnaddressable => false
   }
 }

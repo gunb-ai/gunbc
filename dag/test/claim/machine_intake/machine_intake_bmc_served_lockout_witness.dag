@@ -96,7 +96,7 @@ fn budget_blocks(outcome: gunbc.machine_intake.bmc_secure.BmcAccountPlanOutcome)
   }
 }
 
-fn sealed_forced_change_on(endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint, attempt: std.scoped_authorization.AttemptIdentity) -> gunbc.machine_intake.bmc_credential_policy.PublishedCredentialChangeForced? {
+fn sealed_forced_change_on(endpoint: BmcControllerEndpoint, attempt: std.scoped_authorization.AttemptIdentity) -> gunbc.machine_intake.bmc_credential_policy.PublishedCredentialChangeForced? {
   match gunbc.machine_intake.bmc_credential_policy.admit_published_credential_change_forced(
     reading: test.claim.machine_intake.machine_intake_bmc_credential_policy_witness.controller_reading(
       endpoint: endpoint,
@@ -244,7 +244,7 @@ test fn the_forced_change_path_costs_no_failed_login_on_the_surface_it_is_ground
   let exempt = plan_lock(reading: tight, forced_change: sealed, declared_retries: [], store_at: store_at, fetch_at: fetch_at, plan_at: plan_at)
   let unsealed = plan_lock(reading: tight, forced_change: none, declared_retries: [], store_at: store_at, fetch_at: fetch_at, plan_at: plan_at)
   let unread_still_refuses = plan_lock(reading: unread, forced_change: sealed, declared_retries: [], store_at: store_at, fetch_at: fetch_at, plan_at: plan_at)
-  let elsewhere = match sealed_forced_change_on(endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint { host: "198.51.100.160" }, attempt: "attempt-1" as std.scoped_authorization.AttemptIdentity) {
+  let elsewhere = match sealed_forced_change_on(endpoint: BmcControllerEndpoint { host: "198.51.100.160" }, attempt: "attempt-1" as std.scoped_authorization.AttemptIdentity) {
     std.optional.Present { value: f } => std.optional.Present { value: f }
     std.optional.Absent => none
   }

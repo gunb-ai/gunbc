@@ -1983,30 +1983,22 @@ fn wire_contract_read_seed_body() {
         si.clone(),
         crate::v1_interpreter::ExecutionMode::Hermetic,
     );
-    // The same resolution the REST decode now performs: find the coproduct's DECLARATION, then the
-    // contract row that names it. A resolution that cannot see the row answers with the default
-    // tagged form, which is exactly the silent miss this assertion guards.
-    use crate::v1_compiler_emit_rust::policy_is_string_variant;
-    let string_variant_policy = |written: &str| -> bool {
-        match crate::v1_interpreter::wire_type_candidates(&ctx, written).as_slice() {
-            [(module, item)] => {
-                let leaf = written.rsplit('.').next().unwrap_or(written);
-                policy_is_string_variant(crate::v1_interpreter::wire_coproduct_policy(
-                    &ctx, module, leaf, item,
-                ))
-            }
-            [] => false,
-            more => panic!("{written} names {} declarations", more.len()),
-        }
-    };
+    let index = crate::v1_interpreter::build_coproduct_wire_contract_index(&ctx);
     assert!(
-        string_variant_policy("extdeps.github.github.UserType"),
-        "the decode reads the UserType spelling; a resolution that cannot see its CoproductWireContract row is a silent miss"
+        index
+            .encodings
+            .contains_key(&("extdeps.github.github".to_string(), "UserType".to_string())),
+        "the decode reads the UserType spelling; an index that cannot see the row is a silent miss"
     );
     assert!(
-        string_variant_policy("extdeps.github.workflow_runs.WorkflowRunStatus")
-            || string_variant_policy("extdeps.github.github.WorkflowRunStatus"),
-        "the list decode reads the WorkflowRunStatus spelling; its row must resolve too"
+        index.encodings.contains_key(&(
+            "extdeps.github.workflow_runs".to_string(),
+            "WorkflowRunStatus".to_string()
+        )) || index.encodings.contains_key(&(
+            "extdeps.github.github".to_string(),
+            "WorkflowRunStatus".to_string()
+        )),
+        "the list decode reads the WorkflowRunStatus spelling; its row must be indexed too"
     );
 }
 

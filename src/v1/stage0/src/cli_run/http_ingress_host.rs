@@ -963,40 +963,6 @@ fn budget_refused_bytes(
         .ok()
 }
 
-/// The declaration a handler's answer must be.
-const RESPONSE_MODULE: &str = "extdeps.http.server";
-const RESPONSE_TYPE: &str = "ServeWireResponse";
-
-/// Why a record is not the declared response, or None if it is. The written name is resolved to its
-/// declaration first, because a literal may spell the type with or without its module path and a
-/// type of another module may share the name.
-fn serve_wire_response_refusal(
-    ctx: &v1_interpreter::InterpContext,
-    type_name: v1_interpreter::Symbol,
-) -> Option<String> {
-    let written = ctx.resolve(type_name);
-    match v1_interpreter::wire_type_declaration(ctx, &written) {
-        v1_interpreter::WireTypeDeclaration::Found { module, item } => {
-            let authored = crate::v1_std_core::authored_name_at(ctx.source_indices(), item);
-            let leaf = authored.rsplit('.').next().unwrap_or(&authored);
-            if module == RESPONSE_MODULE && leaf == RESPONSE_TYPE {
-                None
-            } else {
-                Some(format!(
-                    "`{written}` resolves to the declaration `{module}.{leaf}`, not `{RESPONSE_MODULE}.{RESPONSE_TYPE}`"
-                ))
-            }
-        }
-        v1_interpreter::WireTypeDeclaration::Ambiguous { leaf, modules } => Some(format!(
-            "`{written}` is ambiguous: `{leaf}` is declared in {}",
-            modules.join(", ")
-        )),
-        v1_interpreter::WireTypeDeclaration::NotFound { written } => {
-            Some(format!("`{written}` names no declaration"))
-        }
-    }
-}
-
 /// The handler call, by the handler's MODULE-QUALIFIED identity (`gunbc.http_ingress`
 /// `http_ingress_handler_identity`), so a binding naming one module's handler can never run another
 /// module's declaration of the same bare name.
@@ -1022,24 +988,19 @@ fn answer_with_handler(
     )?;
     let args = handler_args(ctx, &arguments)?;
     match v1_interpreter::evaluate_entry(ctx, handler, &args) {
-        Ok(value) => {
-            let refusal = match &value {
-                Value::Record { type_name, .. } => serve_wire_response_refusal(ctx, *type_name),
-                _ => Some(format!(
-                    "the value is a {} value",
-                    value.type_label_public()
-                )),
-            };
-            match refusal {
-                None => Ok(value),
-                // The reason names types only: the answer's content may be secret.
-                Some(reason) => eval(
-                    ctx,
-                    "http_ingress_not_a_response",
-                    vec![("reason", v1_interpreter::str_value(reason))],
-                ),
+        Ok(value) => match &value {
+            Value::Record { type_name, .. } if ctx.sym_eq(*type_name, "ServeWireResponse") => {
+                Ok(value)
             }
-        }
+            other => eval(
+                ctx,
+                "http_ingress_not_a_response",
+                vec![(
+                    "rendered",
+                    v1_interpreter::str_value(ctx.format_value(other)),
+                )],
+            ),
+        },
         Err(e) if serve_budget_refusal::serve_budget_refusal_from_exceeded(&e).is_some() => {
             Err(RequestFailure::Budget(e))
         }
@@ -1054,19 +1015,6 @@ fn answer_with_handler(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// Loading a program starts `git`, and until the child has replaced itself it holds a copy of
-    /// every open file of this process, a socket path's lock included. A test that releases such a
-    /// lock and takes it again therefore excludes loads (write); a load excludes only those (read).
-    static CHILD_STARTS: std::sync::RwLock<()> = std::sync::RwLock::new(());
-
-    fn no_child_starts() -> std::sync::RwLockWriteGuard<'static, ()> {
-        CHILD_STARTS.write().unwrap_or_else(|e| e.into_inner())
-    }
-
-    fn a_child_may_start() -> std::sync::RwLockReadGuard<'static, ()> {
-        CHILD_STARTS.read().unwrap_or_else(|e| e.into_inner())
-    }
 
     fn temp_socket_path(tag: &str) -> String {
         let dir =
@@ -1106,7 +1054,6 @@ mod tests {
     #[test]
     fn a_unix_listener_replaces_only_a_socket_and_takes_the_binding_mode() {
         use std::os::unix::fs::PermissionsExt;
-        let _alone = no_child_starts();
         let path = temp_socket_path("replace");
         drop(bind_unix(&path, 0o666).expect("first bind"));
         assert!(
@@ -1153,7 +1100,6 @@ mod tests {
     #[test]
     fn a_held_socket_lock_refuses_a_second_start_and_leaves_the_path_untouched() {
         use std::os::unix::fs::MetadataExt;
-        let _alone = no_child_starts();
         let path = temp_socket_path("locked");
         drop(std::os::unix::net::UnixListener::bind(&path).unwrap());
         let before = std::fs::metadata(&path).unwrap().ino();
@@ -1218,7 +1164,6 @@ mod tests {
             .join("dag/test/fixture/serve_seam_direct_ingress.dag")
             .display()
             .to_string();
-        let _load = a_child_may_start();
         let (_, ctx, _) = crate::cli_run::load_entry_for_functions(
             &crate::cli_run::EntrySession::per_entry(&roots),
             crate::cli_run::ProgramEntry::Path(&entry),
@@ -1272,143 +1217,6 @@ mod tests {
         assert!(
             !std::path::Path::new(&format!("{path}.lock")).exists(),
             "the path was not locked either"
-        );
-    }
-
-    /// One request through the route a served connection takes after its head is read, answered by
-    /// `handler`. The program is `entry`; `bodies` is its function that calls the handlers, which
-    /// brings them into the demanded program.
-    fn answer_of(entry: &str, admission: &str, bodies: &str, handler: &str) -> String {
-        let root = crate::cli_run::workspace_root();
-        let roots = vec![
-            root.join("dag").display().to_string(),
-            root.join("src/v2").display().to_string(),
-        ];
-        let entry = root.join(entry).display().to_string();
-        let _load = a_child_may_start();
-        let (_, ctx, _) = crate::cli_run::load_entry_for_functions(
-            &crate::cli_run::EntrySession::per_entry(&roots),
-            crate::cli_run::ProgramEntry::Path(&entry),
-            &[admission, bodies],
-            v1_interpreter::ExecutionMode::Wet,
-            None,
-            None,
-        )
-        .unwrap_or_else(|_| panic!("{entry} resolves"));
-        v1_interpreter::with_active_context(&ctx, || {
-            let admitted = fold(
-                &ctx,
-                admission,
-                vec![("socket_path", v1_interpreter::str_value("/unused"))],
-            )
-            .expect("the constructor answers");
-            let IngressAnswer::Bound(binding) = ingress_answer(&admitted, &ctx) else {
-                panic!("the constructor answers a binding")
-            };
-            let declared = v1_interpreter::declared_parameter_names(&ctx, handler)
-                .expect("the handler is loaded");
-            let plan = fold(
-                &ctx,
-                "http_ingress_fact_plan",
-                vec![("b", binding.clone()), ("declared", str_list(&declared))],
-            )
-            .expect("the plan answers");
-            let Value::Variant { fields, .. } = &plan else {
-                panic!("the plan is a variant")
-            };
-            let facts = ctx.field(fields, "facts").expect("the plan holds").clone();
-            let answered = evaluate_request(
-                &ctx,
-                &binding,
-                &facts,
-                handler,
-                &mut std::io::empty(),
-                "GET /row HTTP/1.1",
-                &["Host: localhost".to_string()],
-                "",
-            );
-            match answered {
-                Ok(bytes) => String::from_utf8(bytes).expect("the answer is utf-8"),
-                Err(RequestFailure::Budget(e)) => panic!("budget: {e}"),
-                Err(RequestFailure::Defect(e)) => panic!("defect: {e}"),
-            }
-        })
-    }
-
-    fn answer_in_the_plain_program(handler: &str) -> String {
-        answer_of(
-            "dag/test/fixture/serve_seam_direct_ingress.dag",
-            "serve_seam_direct_mode_ingress",
-            "serve_seam_direct_handler_bodies",
-            handler,
-        )
-    }
-
-    fn answer_beside_a_namesake(handler: &str) -> String {
-        answer_of(
-            "dag/test/fixture/serve_seam_namesake_ingress.dag",
-            "serve_seam_namesake_admission",
-            "serve_seam_namesake_handler_bodies",
-            handler,
-        )
-    }
-
-    fn assert_answers(answer: &str, body: &str) {
-        assert!(answer.starts_with("HTTP/1.1 200 "), "{answer}");
-        assert!(answer.ends_with(body), "{answer}");
-    }
-
-    #[test]
-    fn a_response_written_with_its_module_path_is_served() {
-        let handler = "test.fixture.serve_seam_probe.serve_seam_probe";
-        let body = "\r\n\r\nprobe method=GET path=/row body=";
-        assert_answers(&answer_in_the_plain_program(handler), body);
-        assert_answers(&answer_beside_a_namesake(handler), body);
-    }
-
-    #[test]
-    fn a_response_written_with_its_short_name_is_served() {
-        let answer = answer_in_the_plain_program(
-            "test.fixture.serve_seam_probe.serve_seam_short_name_probe",
-        );
-        assert_answers(&answer, "\r\n\r\nshort-name method=GET path=/row body=");
-        assert!(answer.contains("cookie-marker"), "{answer}");
-    }
-
-    // The same answer as in the row above, refused: neither its body nor its header reaches the client.
-    #[test]
-    fn a_refused_answer_does_not_show_its_content() {
-        let answer =
-            answer_beside_a_namesake("test.fixture.serve_seam_probe.serve_seam_short_name_probe");
-        assert!(answer.starts_with("HTTP/1.1 500 "), "{answer}");
-        assert!(
-            !answer.contains("short-name") && !answer.contains("cookie-marker"),
-            "{answer}"
-        );
-    }
-
-    // The value carries no declaration, so beside a namesake the short name could be either type.
-    #[test]
-    fn a_short_name_two_loaded_modules_declare_is_refused_naming_both() {
-        let answer =
-            answer_beside_a_namesake("test.fixture.serve_seam_probe.serve_seam_short_name_probe");
-        assert!(answer.starts_with("HTTP/1.1 500 "), "{answer}");
-        assert!(
-            answer.contains("`ServeWireResponse` is ambiguous")
-                && answer.contains("extdeps.http.server")
-                && answer.contains("test.fixture.serve_seam_namesake"),
-            "{answer}"
-        );
-    }
-
-    #[test]
-    fn a_namesake_of_another_module_is_refused() {
-        let answer =
-            answer_beside_a_namesake("test.fixture.serve_seam_namesake.serve_seam_namesake_probe");
-        assert!(answer.starts_with("HTTP/1.1 500 "), "{answer}");
-        assert!(
-            answer.contains("resolves to the declaration `test.fixture.serve_seam_namesake.ServeWireResponse`, not `extdeps.http.server.ServeWireResponse`"),
-            "{answer}"
         );
     }
 

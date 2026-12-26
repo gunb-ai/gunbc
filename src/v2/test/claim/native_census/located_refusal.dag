@@ -47,9 +47,9 @@ data planted_ingest: v2.compiler.source_authority.SourceRootIngest = std.algebra
 type LocatedCensus
   = LocatedCensusContextRefused
   | LocatedCensusReported {
-      resolve_at: std.optional.Optional<v2.compiler.native_test_vocabulary.FileRefusalAt>
-      infer_at: std.optional.Optional<v2.compiler.native_test_vocabulary.FileRefusalAt>
-      collide_b_at: std.optional.Optional<v2.compiler.native_test_vocabulary.FileRefusalAt>
+      resolve_at: v2.compiler.native_test_vocabulary.FileRefusalAt
+      infer_at: v2.compiler.native_test_vocabulary.FileRefusalAt
+      collide_b_at: v2.compiler.native_test_vocabulary.FileRefusalAt
       two_unbound_first_refusal: std.optional.Optional<v2.compiler.source_root_eval.NativeCensusFirstRefusal>
       two_unbound_unreached_row: String
       accepted_first_refusal: std.optional.Optional<v2.compiler.source_root_eval.NativeCensusFirstRefusal>
@@ -92,28 +92,28 @@ fn located_census() -> LocatedCensus {
   }
 }
 
-fn residual_fatal_at(context: v2.compiler.source_root_eval.NativeTestContext, entry: v2.compiler.source_root_eval.NativeCensusModule, outcome: v2.compiler.source_root_eval.NativeCensusModuleOutcome) -> std.optional.Optional<v2.compiler.native_test_vocabulary.FileRefusalAt> {
+fn residual_fatal_at(context: v2.compiler.source_root_eval.NativeTestContext, entry: v2.compiler.source_root_eval.NativeCensusModule, outcome: v2.compiler.source_root_eval.NativeCensusModuleOutcome) -> v2.compiler.native_test_vocabulary.FileRefusalAt {
   match outcome {
     v2.compiler.source_root_eval.NativeCensusModuleResolveRefused { first: f, rest: r, observation: _ } =>
       match v2.compiler.source_root_eval.native_census_residual_rows(positions: context.positions, entry: entry, first: f, rest: r) {
-        std.algebra.Cons { head: row, tail: _ } => std.optional.Present { value: row.at }
-        std.algebra.Empty => std.optional.Absent
+        std.algebra.Cons { head: row, tail: _ } => row.at
+        std.algebra.Empty => v2.compiler.native_test_vocabulary.FileRefusalAtUnresolvedNode
       }
-    v2.compiler.source_root_eval.NativeCensusModuleFileRefused => std.optional.Absent
-    v2.compiler.source_root_eval.NativeCensusModuleResolved => std.optional.Absent
+    v2.compiler.source_root_eval.NativeCensusModuleFileRefused => v2.compiler.native_test_vocabulary.FileRefusalAtUnresolvedNode
+    v2.compiler.source_root_eval.NativeCensusModuleResolved => v2.compiler.native_test_vocabulary.FileRefusalAtUnresolvedNode
   }
 }
 
-fn infer_fatal_at(context: v2.compiler.source_root_eval.NativeTestContext, entry: v2.compiler.source_root_eval.NativeCensusModule, outcome: v2.compiler.source_root_eval.NativeInferCensusOutcome) -> std.optional.Optional<v2.compiler.native_test_vocabulary.FileRefusalAt> {
+fn infer_fatal_at(context: v2.compiler.source_root_eval.NativeTestContext, entry: v2.compiler.source_root_eval.NativeCensusModule, outcome: v2.compiler.source_root_eval.NativeInferCensusOutcome) -> v2.compiler.native_test_vocabulary.FileRefusalAt {
   match outcome {
     v2.compiler.source_root_eval.NativeInferCensusInferRefused { resolved: _, chain: chain } =>
       match v2.compiler.source_root_eval.native_census_residual_rows(positions: context.positions, entry: entry, first: chain, rest: []) {
-        std.algebra.Cons { head: row, tail: _ } => std.optional.Present { value: row.at }
-        std.algebra.Empty => std.optional.Absent
+        std.algebra.Cons { head: row, tail: _ } => row.at
+        std.algebra.Empty => v2.compiler.native_test_vocabulary.FileRefusalAtUnresolvedNode
       }
-    v2.compiler.source_root_eval.NativeInferCensusFileRefused => std.optional.Absent
-    v2.compiler.source_root_eval.NativeInferCensusResolveRefused { first: _, rest: _, observation: _, partial: _ } => std.optional.Absent
-    v2.compiler.source_root_eval.NativeInferCensusInferred { resolved: _, inferred: _, frontier: _ } => std.optional.Absent
+    v2.compiler.source_root_eval.NativeInferCensusFileRefused => v2.compiler.native_test_vocabulary.FileRefusalAtUnresolvedNode
+    v2.compiler.source_root_eval.NativeInferCensusResolveRefused { first: _, rest: _, observation: _, partial: _ } => v2.compiler.native_test_vocabulary.FileRefusalAtUnresolvedNode
+    v2.compiler.source_root_eval.NativeInferCensusInferred { resolved: _, inferred: _, frontier: _ } => v2.compiler.native_test_vocabulary.FileRefusalAtUnresolvedNode
   }
 }
 
@@ -127,22 +127,7 @@ fn at_is_line(at: v2.compiler.native_test_vocabulary.FileRefusalAt, line: Int) -
 fn at_is_other_file(at: v2.compiler.native_test_vocabulary.FileRefusalAt, file: v2.std.node.Symbol) -> Bool {
   match at {
     v2.compiler.native_test_vocabulary.FileRefusalAtOtherFile { file: f } => f == file
-    v2.compiler.native_test_vocabulary.FileRefusalAtOtherFileLine { file: f, line: _, byte_column: _ } => f == file
     _ => false
-  }
-}
-
-fn optional_at_is_line(at: std.optional.Optional<v2.compiler.native_test_vocabulary.FileRefusalAt>, line: Int) -> Bool {
-  match at {
-    std.optional.Present { value: present } => at_is_line(at: present, line: line)
-    std.optional.Absent => false
-  }
-}
-
-fn optional_at_is_other_file(at: std.optional.Optional<v2.compiler.native_test_vocabulary.FileRefusalAt>, file: v2.std.node.Symbol) -> Bool {
-  match at {
-    std.optional.Present { value: present } => at_is_other_file(at: present, file: file)
-    std.optional.Absent => false
   }
 }
 
@@ -190,14 +175,14 @@ fn located_refusal_census() -> LocatedCensus { located_census() }
 test fn census_resolve_refusal_carries_the_planted_line_holds() -> Bool {
   match located_refusal_census() {
     LocatedCensusContextRefused => false
-    LocatedCensusReported { resolve_at: at, infer_at: _, collide_b_at: _ } => optional_at_is_line(at: at, line: 6)
+    LocatedCensusReported { resolve_at: at, infer_at: _, collide_b_at: _ } => at_is_line(at: at, line: 6)
   }
 }
 
 test fn census_infer_refusal_carries_the_planted_line_holds() -> Bool {
   match located_refusal_census() {
     LocatedCensusContextRefused => false
-    LocatedCensusReported { resolve_at: _, infer_at: at, collide_b_at: _ } => optional_at_is_line(at: at, line: 6)
+    LocatedCensusReported { resolve_at: _, infer_at: at, collide_b_at: _ } => at_is_line(at: at, line: 6)
   }
 }
 
@@ -205,7 +190,7 @@ test fn colliding_occurrence_ids_do_not_borrow_the_other_file_position_holds() -
   match located_refusal_census() {
     LocatedCensusContextRefused => false
     LocatedCensusReported { resolve_at: _, infer_at: _, collide_b_at: at } =>
-      optional_at_is_line(at: at, line: 10) && !optional_at_is_other_file(at: at, file: ^cl_collide_a_cu)
+      at_is_line(at: at, line: 10) && !at_is_other_file(at: at, file: ^cl_collide_a_cu)
   }
 }
 

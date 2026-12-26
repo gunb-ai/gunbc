@@ -21,7 +21,7 @@ fn write_fake_sccache(dir_path: String, exit_code: String) -> Bool {
     content: concat("#!/bin/sh\nexit ", concat(exit_code, "\n")),
   )
   let cmd = fake_sccache_chmod_command(path: path)
-  let chmod = extdeps.shell.exec.shell.Exec.RunArgv(program: cmd.program.invocation as String, arguments: cmd.arguments)
+  let chmod = shell.Exec.RunArgv(program: cmd.program.invocation as String, arguments: cmd.arguments)
   wrote.success && chmod.exit_code == 0
 }
 
@@ -43,8 +43,8 @@ test fn provision_read_back_failure_not_converged_by_real_execution() -> Bool {
         && o.exit_code != 0
         && match gunbc.host.host_effect_realize.provision_build_cache_reconcile_shell_observed(observed: o) {
           std.realization_reconcile.NotConverged { reason: why, applied: _ } =>
-            std.algebra.string_contains(s: why, pattern: "fail-closed")
-              && std.algebra.string_contains(s: why, pattern: "EnsureBuildCacheInstance")
+            string_contains(s: why, pattern: "fail-closed")
+              && string_contains(s: why, pattern: "EnsureBuildCacheInstance")
           std.realization_reconcile.Converged { evidence: _, applied: _ } => false
         }
         && build_cache_read_back_refuses_the_failing_host(capture: o)
@@ -62,19 +62,19 @@ fn build_cache_read_back_refuses_the_failing_host(capture: gunbc.host.host_effec
     }),
     placement: (gunbc.build_cache.build_cache_instance.ServerManagedUnitOwned { unit: "sccache-server.service" as std.types.NonEmptyStr }),
   ) {
-    gunbc.build_cache.build_cache_provision_verdict.DaemonStatsOk { stats_line: _, placement: _ } => false
-    gunbc.build_cache.build_cache_provision_verdict.DaemonMisconfigured { matched_fragment: _, detail: _ } => false
-    gunbc.build_cache.build_cache_provision_verdict.DaemonUnresponsive { detail: d } => build_cache_detail_names_the_failed_read_back(
+    DaemonStatsOk { stats_line: _, placement: _ } => false
+    DaemonMisconfigured { matched_fragment: _, detail: _ } => false
+    DaemonUnresponsive { detail: d } => build_cache_detail_names_the_failed_read_back(
       detail: d as String,
       exit_code: capture.exit_code,
     )
     DaemonAbsent => false
-    gunbc.build_cache.build_cache_provision_verdict.DaemonPathShadowed { resolved: _, expected: _ } => false
-    gunbc.build_cache.build_cache_provision_verdict.DaemonUnsupervised { unit: _, unit_state: _ } => false
+    DaemonPathShadowed { resolved: _, expected: _ } => false
+    DaemonUnsupervised { unit: _, unit_state: _ } => false
   }
 }
 
 fn build_cache_detail_names_the_failed_read_back(detail: String, exit_code: Int) -> Bool {
-  std.algebra.string_contains(s: detail, pattern: "the build-cache ensure exited ")
-    && std.algebra.string_contains(s: detail, pattern: to_string(exit_code))
+  string_contains(s: detail, pattern: "the build-cache ensure exited ")
+    && string_contains(s: detail, pattern: to_string(exit_code))
 }

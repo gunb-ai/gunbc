@@ -65,12 +65,10 @@ fn account_service_served() -> extdeps.bmc.redfish.RedfishAccountServiceLockoutV
   }
 }
 
-fn lan_secs_zero() -> std.nat.Nat { 0 }
-
 fn lan_threshold_served() -> extdeps.bmc.ipmi_channel.IpmiLanBadPasswordThresholdVerdict {
   match extdeps.bmc.ipmi_channel.ipmi_lan_bad_password_threshold_served(
     invalid_password_disable: true, bad_password_threshold: 20,
-    attempt_count_reset_secs: lan_secs_zero(), user_lockout_interval_secs: lan_secs_zero(),
+    attempt_count_reset_secs: 0, user_lockout_interval_secs: 0,
   ) {
     extdeps.bmc.ipmi_channel.IpmiLanBadPasswordThresholdAccepted { parameters: parameters } =>
       extdeps.bmc.ipmi_channel.IpmiLanBadPasswordThresholdRead { channel: 1, served: parameters }

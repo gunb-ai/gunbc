@@ -1011,35 +1011,6 @@ fn probe_compiler_identity(compiler: &Path, crate_dir: &Path) -> Result<String, 
     Ok(identity)
 }
 
-/// The variables the `cc` crate builds a dependency's C code with. It reads each of them bare, as
-/// `HOST_<name>`, as `TARGET_<name>` and as `<name>_<target>`. `cc` doesn't read `LDFLAGS`; it goes
-/// with them because C toolchains do.
-const C_BUILD_VARIABLES: [&str; 12] = [
-    "CC",
-    "CXX",
-    "AR",
-    "ARFLAGS",
-    "RANLIB",
-    "RANLIBFLAGS",
-    "CFLAGS",
-    "CXXFLAGS",
-    "LDFLAGS",
-    "CXXSTDLIB",
-    "CROSS_COMPILE",
-    "CRATE_CC_NO_DEFAULTS",
-];
-
-fn is_c_build_variable(name: &str) -> bool {
-    let bare = name
-        .strip_prefix("HOST_")
-        .or_else(|| name.strip_prefix("TARGET_"))
-        .unwrap_or(name);
-    C_BUILD_VARIABLES.iter().any(|variable| {
-        bare.strip_prefix(variable)
-            .is_some_and(|rest| rest.is_empty() || rest.starts_with('_'))
-    })
-}
-
 /// The `Command` and its receipt description, from one construction, with `compiler` and its
 /// `identity` supplied by the caller that resolved them (so the pure env shape is testable
 /// without a toolchain, and the resolving arm is testable separately). Every channel named
@@ -1048,21 +1019,19 @@ fn is_c_build_variable(name: &str) -> bool {
 /// THE ONE REMOVAL LOOP, injectable so the control exercises the SAME code the production
 /// spawn runs: `ambient` names the variables the spawn would inherit (production passes the
 /// process's own keys; the control passes a planted list) and every `CARGO_*` name outside the
-/// three the lane itself binds or folds, and every C build variable, is removed from the command.
-/// A control that mutated the harness process instead would leak its planted variables into
-/// sibling tests.
+/// three the lane itself binds or folds is removed from the command. A control that mutated the
+/// harness process instead would leak its planted variables into sibling tests.
 fn bind_probe_cargo_removals(
     command: &mut std::process::Command,
     ambient: impl IntoIterator<Item = std::ffi::OsString>,
 ) {
     for key in ambient {
         let name = key.to_string_lossy().into_owned();
-        if is_c_build_variable(&name)
-            || name.starts_with("CARGO_")
-                && !matches!(
-                    name.as_str(),
-                    "CARGO_HOME" | "CARGO_TARGET_DIR" | "CARGO_ENCODED_RUSTFLAGS"
-                )
+        if name.starts_with("CARGO_")
+            && !matches!(
+                name.as_str(),
+                "CARGO_HOME" | "CARGO_TARGET_DIR" | "CARGO_ENCODED_RUSTFLAGS"
+            )
         {
             command.env_remove(name);
         }
@@ -1113,8 +1082,7 @@ pub(crate) fn probe_cargo_command_bound(
     // lane itself binds or folds: `CARGO_HOME` (its config the digest folds), `CARGO_TARGET_DIR`
     // and `CARGO_ENCODED_RUSTFLAGS` (both set explicitly above). The completeness claim of the
     // build-configuration axis is bounded by this removal: the probe build never sees an
-    // ambient `CARGO_*` override, so none needs an axis. The C build variables are removed for the
-    // same reason.
+    // ambient `CARGO_*` override, so none needs an axis.
     bind_probe_cargo_removals(&mut command, std::env::vars_os().map(|(key, _)| key));
     (
         command,
@@ -2901,38 +2869,6 @@ fn cargo_segments_hit_semantic_key(table: &toml::Table) -> bool {
     crate::v1_interpreter::value_depth_guarded(|| table_hits(table))
 }
 
-/// The key by which a config file replaces a dependency's source with a local folder: `paths`,
-/// `patch.*.*.path`, `source.*.directory` or `source.*.local-registry`. The lock's checksums cover
-/// a local registry's archives, but not the index cargo resolves features from.
-fn cargo_local_source_override(table: &toml::Table) -> Option<String> {
-    let nested = |key: &str| {
-        table
-            .get(key)
-            .and_then(toml::Value::as_table)
-            .into_iter()
-            .flatten()
-            .filter_map(|(name, value)| Some((name, value.as_table()?)))
-    };
-    if table.contains_key("paths") {
-        return Some("paths".to_string());
-    }
-    for (source, entries) in nested("source") {
-        for key in ["directory", "local-registry"] {
-            if entries.contains_key(key) {
-                return Some(format!("source.{source}.{key}"));
-            }
-        }
-    }
-    for (source, packages) in nested("patch") {
-        for (package, entry) in packages {
-            if entry.as_table().is_some_and(|e| e.contains_key("path")) {
-                return Some(format!("patch.{source}.{package}.path"));
-            }
-        }
-    }
-    None
-}
-
 /// Decoded variable names declared by the file's TOP-LEVEL `[env]` table (exact `env`,
 /// case-sensitive - cargo looks the table up by exact key). A non-table `[env]` declares none.
 fn cargo_env_declarations(table: &toml::Table) -> Vec<String> {
@@ -3211,14 +3147,6 @@ fn collect_discovered_cargo_config(
                         "CargoConfigUnparseable: {label}: the TOML parser reports {e}; cargo fails                  the build on this file, so this lane refuses the key"
                     )
                 })?;
-                if let Some(key) = cargo_local_source_override(&table) {
-                    return Err(format!(
-                        "CargoConfigLocalSourceUnsupported: {label} at {} takes a dependency's \
-                         source from a local folder through `{key}`; that folder's content is in \
-                         no key",
-                        path.display()
-                    ));
-                }
                 folds.push(DiscoveredConfigFold {
                     label: label.to_string(),
                     path: path.to_path_buf(),
@@ -3408,7 +3336,7 @@ pub(crate) fn toolchain_axis_for_key_observed(
     )
 }
 
-pub(crate) fn toolchain_axis_from_cargo(
+fn toolchain_axis_from_cargo(
     cargo: &str,
     build_location: &Path,
     rustc_identity: &str,
@@ -3766,56 +3694,6 @@ mod tests {
     // bound spawn removes the whole namespace except the variables the lane itself binds or
     // folds; the fetch copies the spawn's environment, so it carries the same removals.
     #[test]
-    fn the_probe_spawn_carries_no_ambient_c_build_variable() {
-        let forms = |name: &str| {
-            [
-                name.to_string(),
-                format!("HOST_{name}"),
-                format!("TARGET_{name}"),
-                format!("{name}_aarch64_unknown_linux_gnu"),
-                format!("{name}_aarch64-unknown-linux-gnu"),
-            ]
-        };
-        let planted: Vec<String> = [
-            "CC",
-            "CXX",
-            "AR",
-            "ARFLAGS",
-            "RANLIB",
-            "RANLIBFLAGS",
-            "CFLAGS",
-            "CXXFLAGS",
-            "LDFLAGS",
-            "CXXSTDLIB",
-            "CROSS_COMPILE",
-        ]
-        .iter()
-        .flat_map(|name| forms(name))
-        .chain(
-            [
-                "CRATE_CC_NO_DEFAULTS",
-                "CC_FORCE_DISABLE",
-                "CC_SHELL_ESCAPED_FLAGS",
-                "CC_KNOWN_WRAPPER_CUSTOM",
-            ]
-            .map(String::from),
-        )
-        .collect();
-        for name in planted {
-            let mut command = std::process::Command::new("true");
-            bind_probe_cargo_removals(&mut command, [std::ffi::OsString::from(&name)]);
-            let removed: Vec<_> = command.get_envs().collect();
-            assert_eq!(removed, [(std::ffi::OsStr::new(&name), None)], "{name}");
-        }
-        let mut command = std::process::Command::new("true");
-        bind_probe_cargo_removals(
-            &mut command,
-            ["PATH", "HOME", "CCACHE_DIR", "ARCH"].map(std::ffi::OsString::from),
-        );
-        assert_eq!(command.get_envs().count(), 0);
-    }
-
-    #[test]
     fn the_probe_spawn_carries_no_ambient_cargo_config_overrides() {
         // THE CONTROL DRIVES THE PRODUCTION REMOVAL LOOP DIRECTLY: the planted names are
         // passed in, not written into the harness process, so nothing leaks to sibling tests
@@ -3981,50 +3859,6 @@ mod tests {
             cause.contains("CargoConfigIncludeExtUnsupported"),
             "the refusal must name the extension rule: {cause}"
         );
-    }
-
-    #[test]
-    fn a_local_source_override_refuses_the_key() {
-        for (at, (config, key)) in [
-            ("paths = [\"vendor/im\"]\n", "`paths`"),
-            (
-                "[patch.crates-io]\nim = { path = \"vendor/im\" }\n",
-                "`patch.crates-io.im.path`",
-            ),
-            (
-                "[source.vendored]\ndirectory = \"vendor\"\n",
-                "`source.vendored.directory`",
-            ),
-            (
-                "[source.local]\nlocal-registry = \"vendor\"\n",
-                "`source.local.local-registry`",
-            ),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let direct = plant_cargo_config_scratch(&format!("local-source-{at}"), config, &[]);
-            let included = plant_cargo_config_scratch(
-                &format!("local-source-{at}-included"),
-                "include = [\"b.toml\"]",
-                &[("b.toml", config)],
-            );
-            for root in [direct, included] {
-                let cause = probe_build_configuration_for_key_with_roots(&root, None)
-                    .expect_err("a local source override must refuse");
-                assert!(
-                    cause.contains("CargoConfigLocalSourceUnsupported") && cause.contains(key),
-                    "{key}: {cause}"
-                );
-            }
-        }
-        let root = plant_cargo_config_scratch(
-            "local-source-admitted",
-            "[patch.crates-io]\nim = { git = \"https://example.com/im\" }\n",
-            &[],
-        );
-        probe_build_configuration_for_key_with_roots(&root, None)
-            .expect("a source the lock names is admitted");
     }
 
     #[test]
@@ -4236,8 +4070,9 @@ mod tests {
     // met the home directory itself (rust-lang/cargo@083ac5135f96
     // src/cargo/util/context/mod.rs L1670-1693). Identical configs in the met `.cargo`
     // directory (base/.cargo, met from base/build) and in a separate CARGO_HOME directory
-    // give the build's cargo TWO target files - a relative `build.target` entry resolves against its
-    // defining config's directory - while with the met home skipped there is ONE. Pre-change both scenarios folded two entries and minted one digest.
+    // give the build's cargo TWO paths-source roots - a relative `paths = { mycrate =
+    // "vendor/mycrate" }` resolves against its defining config's directory - while with the met home skipped there is
+    // ONE. Pre-change both scenarios folded two entries and minted one digest.
     #[test]
     fn a_home_equal_to_a_met_ancestor_cargo_dir_mints_once() {
         let scratch = build_probe_scratch("r9-home");
@@ -4247,23 +4082,20 @@ mod tests {
         std::fs::create_dir_all(&ancestor_cargo).expect("ancestor .cargo");
         std::fs::write(
             ancestor_cargo.join("config"),
-            "[build]\ntarget = [\"vendor/custom.json\"]\n",
+            "paths = [\"vendor/mycrate\"]\n",
         )
         .expect("ancestor config");
         let met = probe_build_configuration_for_key_with_roots(&build, Some(&ancestor_cargo))
             .expect("a home the ancestor walk met must mint");
         let other_home = scratch.join("home");
         std::fs::create_dir_all(&other_home).expect("home dir");
-        std::fs::write(
-            other_home.join("config"),
-            "[build]\ntarget = [\"vendor/custom.json\"]\n",
-        )
-        .expect("home config");
+        std::fs::write(other_home.join("config"), "paths = [\"vendor/mycrate\"]\n")
+            .expect("home config");
         let separate = probe_build_configuration_for_key_with_roots(&build, Some(&other_home))
             .expect("a separate home must mint");
         assert_ne!(
             met, separate,
-            "one target file and two target files must not share a folded digest"
+            "one override root and two override roots must not share a folded digest"
         );
         let _ = std::fs::remove_dir_all(scratch);
     }
@@ -4272,9 +4104,9 @@ mod tests {
     // comparison is raw `PathBuf` equality (rust-lang/cargo@083ac5135f96
     // src/cargo/util/context/mod.rs L1674-1691), so a home spelled as a SYMLINK to a met
     // ancestor `.cargo` is not met and cargo loads its config a second time - arrays
-    // ACCUMULATE (the target list gains a second entry) and cargo's target files become
-    // {one from the ancestor spelling, one from the link spelling},
-    // two entries even though both name the same directory, because each relative value keeps
+    // ACCUMULATE (the paths list gains a second entry) and cargo's override roots become
+    // {scratch/override from the ancestor spelling, scratch/override from the link spelling},
+    // two roots even though both name the same directory, because each relative value keeps
     // its own defining directory (src/cargo/util/context/value.rs L105-112). With the plain
     // met spelling the home is skipped and there is ONE discovery. The key must differ.
     // The round-9 physical-directory skip minted one key for both spellings; this control
@@ -4288,7 +4120,7 @@ mod tests {
         std::fs::create_dir_all(&ancestor_cargo).expect("ancestor .cargo");
         std::fs::write(
             ancestor_cargo.join("config"),
-            "[build]\ntarget = [\"vendor/custom.json\"]\n",
+            "paths = [\"vendor/mycrate\"]\n",
         )
         .expect("ancestor config");
         let met = probe_build_configuration_for_key_with_roots(&build, Some(&ancestor_cargo))
@@ -4299,15 +4131,15 @@ mod tests {
             .expect("the symlinked met home must mint");
         assert_ne!(
             met, linked,
-            "a symlinked home is a second discovery for cargo (two accumulating target \
-             files), so it must not share the skipped-home key"
+            "a symlinked home is a second discovery for cargo (two accumulating override \
+             roots), so it must not share the skipped-home key"
         );
         let _ = std::fs::remove_dir_all(scratch);
     }
 
     // ROUND-10 CONTROL (side-chat P1, the defining-root binding): two homes in DIFFERENT
-    // parent directories carrying byte-identical relative `build.target` give the build's
-    // cargo two DIFFERENT target files - each relative entry resolves against its own
+    // parent directories carrying byte-identical `paths = [\"vendor/mycrate\"]` give the build's
+    // cargo two DIFFERENT override roots - each relative entry resolves against its own
     // defining config's root, the directory above `.cargo` (rust-lang/cargo@083ac5135f96
     // src/cargo/util/context/value.rs L105-112; tests/testsuite/path.rs L1573) - so a digest
     // that folded bare bytes at a fixed label could never tell the runs apart. It must.
@@ -4320,23 +4152,17 @@ mod tests {
         let home2 = scratch.join("home2/.cargo");
         std::fs::create_dir_all(&home1).expect("home1 .cargo");
         std::fs::create_dir_all(&home2).expect("home2 .cargo");
-        std::fs::write(
-            home1.join("config"),
-            "[build]\ntarget = [\"vendor/custom.json\"]\n",
-        )
-        .expect("home1 config");
-        std::fs::write(
-            home2.join("config"),
-            "[build]\ntarget = [\"vendor/custom.json\"]\n",
-        )
-        .expect("home2 config");
+        std::fs::write(home1.join("config"), "paths = [\"vendor/mycrate\"]\n")
+            .expect("home1 config");
+        std::fs::write(home2.join("config"), "paths = [\"vendor/mycrate\"]\n")
+            .expect("home2 config");
         let first = probe_build_configuration_for_key_with_roots(&build, Some(&home1))
             .expect("home1 mints");
         let second = probe_build_configuration_for_key_with_roots(&build, Some(&home2))
             .expect("home2 mints");
         assert_ne!(
             first, second,
-            "byte-identical relative `build.target` under distinct defining roots must not share a \
+            "byte-identical relative `paths` under distinct defining roots must not share a \
              digest"
         );
         let _ = std::fs::remove_dir_all(scratch);
@@ -5323,7 +5149,6 @@ error: could not compile `probe` (lib) due to 1 previous error
             module_dir: src,
             modules: vec!["m".to_string()],
             crate_count: 1,
-            members: Vec::new(),
             files: vec!["src/lib.rs".to_string(), "src/m.rs".to_string()],
         };
         (workspace, root.join("target"))

@@ -4,7 +4,7 @@ module gunbc.native_product_shared_store
 type NativeProductRunStanding
   = ForkPullRequestRun
   | SameRepoPullRequestRun
-  | MainPushRun
+  | MergeGroupRun
   | UnattributedRun
 
 type NativeProductStoreAccess
@@ -12,22 +12,12 @@ type NativeProductStoreAccess
   | NativeProductStoreReadWrite
   | NativeProductStoreNoAccess { cause: std.types.NonEmptyStr }
 
-type NativeProductSharedWriterFacts {
-  event_name: String
-  ref: String
-}
-
-data native_product_shared_writer_facts: NativeProductSharedWriterFacts = NativeProductSharedWriterFacts {
-  event_name: extdeps.github.actions.github_event_name_push,
-  ref: concat(extdeps.git.advertised_ref_heads_prefix, gunbc.repository.gunbc_repository.default_branch),
-}
-
 fn native_product_store_access(standing: NativeProductRunStanding) -> NativeProductStoreAccess {
   match standing {
     ForkPullRequestRun => NativeProductStoreNoAccess { cause: "a fork's pull request is handed no workload identity: the shared store is unreachable, the per-host store alone applies" as std.types.NonEmptyStr }
-    UnattributedRun => NativeProductStoreNoAccess { cause: "the run's origin is not one of fork pull request, same-repo pull request or push of the repository's main branch: no standing to read or publish a shared product" as std.types.NonEmptyStr }
+    UnattributedRun => NativeProductStoreNoAccess { cause: "the run's origin is not one of fork pull request, same-repo pull request or merge group: no standing to read or publish a shared product" as std.types.NonEmptyStr }
     SameRepoPullRequestRun => NativeProductStoreReadOnly
-    MainPushRun => NativeProductStoreReadWrite
+    MergeGroupRun => NativeProductStoreReadWrite
   }
 }
 
@@ -54,25 +44,10 @@ fn native_product_shared_get(standing: NativeProductRunStanding, address: std.fa
   }
 }
 
-type NativeProductSharedPutAdmission
-  = NativeProductSharedPutAdmitted
-  | NativeProductSharedPutRefused { cause: std.types.NonEmptyStr }
-
-fn native_product_shared_put_admission(standing: NativeProductRunStanding, token_source: gunbc.auth.access_token_source.AccessTokenSource) -> NativeProductSharedPutAdmission {
-  match native_product_store_access(standing: standing) {
-    NativeProductStoreNoAccess { cause: cause } => NativeProductSharedPutRefused { cause: cause }
-    NativeProductStoreReadOnly => NativeProductSharedPutRefused { cause: "only a run executing code already on main publishes a shared product: a pull request controls its own CI code, so its write would be untrustworthy to every other run" as std.types.NonEmptyStr }
-    NativeProductStoreReadWrite => match token_source {
-      gunbc.auth.access_token_source.WorkloadIdentityToken => NativeProductSharedPutAdmitted
-      gunbc.auth.access_token_source.OperatorSuppliedToken { token: _ } => NativeProductSharedPutRefused { cause: "the shared store upload accepts only the workload identity token: this run asked for the operator supplied source" as std.types.NonEmptyStr }
-      gunbc.auth.access_token_source.GcloudPrintToken => NativeProductSharedPutRefused { cause: "the shared store upload accepts only the workload identity token: this run asked for the gcloud print source" as std.types.NonEmptyStr }
-    }
-  }
-}
-
 fn native_product_shared_put(standing: NativeProductRunStanding, address: std.fabric_blob.FabricBlobAddress, reading: std.fabric_blob.FabricBlobReading, token_source: gunbc.auth.access_token_source.AccessTokenSource) -> NativeProductSharedPut {
-  match native_product_shared_put_admission(standing: standing, token_source: token_source) {
-    NativeProductSharedPutRefused { cause: cause } => NativeProductSharedPutNotAdmitted { cause: cause }
-    NativeProductSharedPutAdmitted => NativeProductSharedPutAnswered { result: gunbc.fabric.fabric_blob_r2.put_cache_blob(address: address, reading: reading, token_source: token_source) }
+  match native_product_store_access(standing: standing) {
+    NativeProductStoreNoAccess { cause: cause } => NativeProductSharedPutNotAdmitted { cause: cause }
+    NativeProductStoreReadOnly => NativeProductSharedPutNotAdmitted { cause: "only the merge queue's composed revision publishes a shared product: a pull request controls its own CI code, so its write would be untrustworthy to every other run" as std.types.NonEmptyStr }
+    NativeProductStoreReadWrite => NativeProductSharedPutAnswered { result: gunbc.fabric.fabric_blob_r2.put_cache_blob(address: address, reading: reading, token_source: token_source) }
   }
 }

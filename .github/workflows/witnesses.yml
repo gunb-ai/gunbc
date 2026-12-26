@@ -38,9 +38,6 @@ jobs:
     if: github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     permissions:
       contents: read
-    outputs:
-      parse_verdict_published: ${{ steps.parse_receipts_usable.outputs.usable }}
-      compiler_identity: ${{ steps.fast_lane.outputs.skip == 'true' && steps.fast_lane.outputs.compiler_identity || steps.emit_build_v2_native_cli.outputs.compiler_identity }}
     steps:
       - name: Checkout the commit this lane judges
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
@@ -772,17 +769,7 @@ jobs:
             gunbc-parse-verdict-receipts.tsv
           key: gunbc-materialization-parse-verdict-${{ steps.fast_lane.outputs.skip == 'true' && steps.fast_lane.outputs.compiler_identity || steps.emit_build_v2_native_cli.outputs.compiler_identity }}-${{ steps.parse_population_digest.outputs['population-digest'] }}
           restore-keys: gunbc-materialization-parse-verdict-${{ steps.fast_lane.outputs.skip == 'true' && steps.fast_lane.outputs.compiler_identity || steps.emit_build_v2_native_cli.outputs.compiler_identity }}-
-        if: github.event_name == 'pull_request' || github.event_name == 'push' && github.ref == 'refs/heads/main'
-        continue-on-error: true
-      - name: Check that the restored parse-verdict unit matches this compiler
-        id: parse_receipts_usable
-        run: |
-          set -e
-          if 'test' "$RESTORED" '=' 'true' && 'test' '-s' 'gunbc-parse-verdict-receipts.tsv' && 'printf' '%s' "$COMPILER" | 'cmp' '-s' '-' 'gunbc-parse-compiler-identity'; then 'echo' 'usable=true' | 'tee' '-a' "$GITHUB_OUTPUT" > '/dev/null'; else 'echo' 'usable=false' | 'tee' '-a' "$GITHUB_OUTPUT" > '/dev/null'; fi
-        env:
-          RESTORED: ${{ steps.parse_receipts_.outcome == 'success' && steps.parse_receipts_.outputs['cache-matched-key'] != '' }}
-          COMPILER: ${{ steps.fast_lane.outputs.skip == 'true' && steps.fast_lane.outputs.compiler_identity || steps.emit_build_v2_native_cli.outputs.compiler_identity }}
-        if: github.event_name == 'pull_request' || github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.event_name == 'pull_request'
       - name: Record the restored parse-verdict publication
         run: |
           set -e
@@ -795,22 +782,7 @@ jobs:
           ${{ steps.fast_lane.outputs.skip == 'true' && './gunbc-fast-lane-native-cli' || format('{0}/v2-native-cli-gen-one', runner.temp) }} parse-population --compiler ${{ steps.fast_lane.outputs.skip == 'true' && steps.fast_lane.outputs.compiler_identity || steps.emit_build_v2_native_cli.outputs.compiler_identity }} --reuse-from . --source-root dag --source-root src/v2
         env:
           GUNBC_MEMORY_ENVELOPE_REQUIRED: slot
-        if: github.event_name == 'pull_request' && steps.parse_receipts_usable.outputs.usable == 'true'
-      - name: Walk parse-population and publish its receipts
-        id: parse_population_walk
-        run: |
-          ${{ steps.fast_lane.outputs.skip == 'true' && './gunbc-fast-lane-native-cli' || format('{0}/v2-native-cli-gen-one', runner.temp) }} parse-population --compiler ${{ steps.fast_lane.outputs.skip == 'true' && steps.fast_lane.outputs.compiler_identity || steps.emit_build_v2_native_cli.outputs.compiler_identity }} --write-identity gunbc-parse-compiler-identity --receipts gunbc-parse-verdict-receipts.tsv --source-root dag --source-root src/v2
-        env:
-          GUNBC_MEMORY_ENVELOPE_REQUIRED: slot
-        if: github.event_name == 'pull_request' && steps.parse_receipts_usable.outputs.usable != 'true'
-      - name: Save parse-verdict receipts to Actions cache
-        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25
-        with:
-          path: |-
-            gunbc-parse-compiler-identity
-            gunbc-parse-verdict-receipts.tsv
-          key: gunbc-materialization-parse-verdict-${{ steps.fast_lane.outputs.skip == 'true' && steps.fast_lane.outputs.compiler_identity || steps.emit_build_v2_native_cli.outputs.compiler_identity }}-${{ steps.parse_population_digest.outputs['population-digest'] }}
-        if: github.event_name == 'pull_request' && steps.parse_receipts_usable.outputs.usable != 'true' && steps.parse_population_walk.outcome == 'success' && steps.parse_population_digest.outcome == 'success' && steps.parse_population_digest.outputs['digest-trusted'] == '1'
+        if: github.event_name == 'pull_request'
       - name: Why this lane is red, and what would be a real finding
         run: |-
           printf '%s\n' 'emit-build is a REQUIRED lane: a red here BLOCKS your merge, through the required context `v2-bootstrap`.'
@@ -824,9 +796,8 @@ jobs:
       MALLOC_ARENA_MAX: "2"
   parse-verdict-audit:
     runs-on: [self-hosted, linux, arm64]
-    needs: [v2-bootstrap]
     timeout-minutes: 90
-    if: "!cancelled() && (github.event_name == 'schedule' && github.ref == 'refs/heads/main' || github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'gunb-ai/gunbc' && needs['v2-bootstrap'].result == 'success' && needs['v2-bootstrap'].outputs.parse_verdict_published != 'true')"
+    if: github.event_name == 'schedule'
     permissions:
       contents: read
     steps:
@@ -932,31 +903,6 @@ jobs:
           ' 'REFUSED gunbc contract stamp evidence: the harness reported gunbc-contract-stamp-evidence-case case lines, expected 15 modelled cases FOR THIS RUN -- the harness is missing, crashed, or ran a table that is not the model'\''s. See $GUNBC_CONTRACT_STAMP_EVIDENCE_LOG'; exit 1; fi
           if '[' '-e' "$GUNBC_CONTRACT_STAMP_EVIDENCE_FAIL" ']'; then 'printf' '%s
           ' 'REFUSED gunbc contract stamp evidence: the harness did not report ALL ASSERTIONS HELD. See its output above.'; exit 1; fi
-      - name: Restore the compiler this main run published
-        id: published_compiler
-        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
-        with:
-          path: |-
-            gunbc-read-set.txt
-            gunbc-fast-lane-native-cli
-            gunbc-fast-lane-compiler-identity
-          key: gunbc-materialization-fast-lane-${{ runner.arch }}-${{ github.sha }}
-          fail-on-cache-miss: true
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-      - name: Admit the compiler this main run published
-        id: fast_lane
-        run: |
-          set -e
-          'test' "$RESTORED" '=' 'true'
-          'test' '-x' 'gunbc-fast-lane-native-cli'
-          'grep' '-qxE' '[0-9a-f]{64}' 'gunbc-fast-lane-compiler-identity'
-          'echo' "$REQUIRED_JOB_COMPILER" | 'cmp' '-s' '-' 'gunbc-fast-lane-compiler-identity'
-          'echo' 'compiler_identity='"$REQUIRED_JOB_COMPILER" | 'tee' '-a' "$GITHUB_OUTPUT" > '/dev/null'
-          'echo' 'skip=''true' | 'tee' '-a' "$GITHUB_OUTPUT" > '/dev/null'
-        env:
-          RESTORED: ${{ steps.published_compiler.outputs['cache-hit'] }}
-          REQUIRED_JOB_COMPILER: ${{ needs['v2-bootstrap'].outputs.compiler_identity }}
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
       - name: Isolate toolchain homes
         run: |-
           # dissolve-on: ci_toolchain_home_isolation_script -- orch-emitted foreign-executor prelude step wiping and setting HOME/CARGO_HOME/RUSTUP_HOME under RUNNER_TEMP so concurrent runner slots stop sharing one toolchain; leaf rm/echo strings remain until a typed per-job filesystem-and-environment effect lands on host_effect_apply (shell-to-intent Phase 2). This obligation covers THIS carrier and ci_isolate_toolchain_script, which share that terminal construction; ci_pin_rustup_default_script carries its own obligation because it does not
@@ -1026,7 +972,6 @@ jobs:
           if (! '[' '-f' "$GUNBC_FLOOR_RECEIPT" ']') || '[' "$GUNBC_FLOOR_CLASS" '=' 'structural' ']' || ('[' "$GUNBC_FLOOR_CLASS" '=' 'infra' ']' && (! ('[' '-f' "$GUNBC_FLOOR_RECEIPT" ']' && 'grep' '-q' 'class=structural' "$GUNBC_FLOOR_RECEIPT"))) || ('[' "$GUNBC_FLOOR_CLASS" '=' 'none' ']' && (! ('[' '-f' "$GUNBC_FLOOR_RECEIPT" ']' && 'grep' '-q' 'class=structural' "$GUNBC_FLOOR_RECEIPT")) && (! ('[' '-f' "$GUNBC_FLOOR_RECEIPT" ']' && 'grep' '-q' 'class=infra' "$GUNBC_FLOOR_RECEIPT"))); then 'printf' 'class=%s\nsignature=%s\nexit=%s\n' "$GUNBC_FLOOR_CLASS" "$GUNBC_FLOOR_SIGNATURE" "$GUNBC_FLOOR_EXIT" > "$GUNBC_FLOOR_RECEIPT"; if '[' "$GUNBC_FLOOR_CLASS" '=' 'infra' ']'; then 'echo' '::error title=environment::floor_class='"$GUNBC_FLOOR_CLASS"' signature='"$GUNBC_FLOOR_SIGNATURE"' exit='"$GUNBC_FLOOR_EXIT"'; this is not a verdict about the diff. Attempt receipt: '"$GUNBC_FLOOR_RECEIPT"; fi; if '[' "$GUNBC_FLOOR_CLASS" '=' 'structural' ']'; then 'echo' '::error title=subject::floor_class='"$GUNBC_FLOOR_CLASS"' exit='"$GUNBC_FLOOR_EXIT"'; read the step log for the subject defect'; fi; fi
           'exit' "$GUNBC_FLOOR_EXIT"
 
-        if: steps.fast_lane.outputs.skip != 'true'
       - name: Require isolated toolchain homes
         run: |
           if [ -z "${CARGO_HOME:-}" ] || [ -z "${RUSTUP_HOME:-}" ]; then echo "::error::ToolchainHomesNotIsolated CARGO_HOME=${CARGO_HOME:-unset} RUSTUP_HOME=${RUSTUP_HOME:-unset} -- the isolation step did not run, so this job shares a toolchain with every other runner slot on this host and a concurrent install can replace a binary mid-run" >&2; exit 1; fi
@@ -1060,14 +1005,13 @@ jobs:
           GUNBC_NATIVE_PRODUCT_REUSE: fresh
           GUNBC_READ_SET_OUT: gunbc-read-set.txt
           GUNBC_MEMORY_ENVELOPE_REQUIRED: slot
-        if: steps.fast_lane.outputs.skip != 'true'
-      - name: Walk parse-population and publish its receipts
+      - name: Walk parse-population on default-branch push
         id: parse_population_walk
         run: |
           ${{ steps.fast_lane.outputs.skip == 'true' && './gunbc-fast-lane-native-cli' || format('{0}/v2-native-cli-gen-one', runner.temp) }} parse-population --compiler ${{ steps.fast_lane.outputs.skip == 'true' && steps.fast_lane.outputs.compiler_identity || steps.emit_build_v2_native_cli.outputs.compiler_identity }} --write-identity gunbc-parse-compiler-identity --receipts gunbc-parse-verdict-receipts.tsv --source-root dag --source-root src/v2
         env:
           GUNBC_MEMORY_ENVELOPE_REQUIRED: slot
-        if: github.event_name == 'schedule' && github.ref == 'refs/heads/main' || github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.event_name == 'schedule' && github.ref == 'refs/heads/main'
       - name: Digest the walked population
         id: parse_population_digest
         run: |
@@ -1083,35 +1027,13 @@ jobs:
             gunbc-parse-compiler-identity
             gunbc-parse-verdict-receipts.tsv
           key: gunbc-materialization-parse-verdict-${{ steps.fast_lane.outputs.skip == 'true' && steps.fast_lane.outputs.compiler_identity || steps.emit_build_v2_native_cli.outputs.compiler_identity }}-${{ steps.parse_population_digest.outputs['population-digest'] }}
-        if: (github.event_name == 'schedule' && github.ref == 'refs/heads/main' || github.event_name == 'push' && github.ref == 'refs/heads/main') && steps.parse_population_walk.outcome == 'success' && steps.parse_population_digest.outcome == 'success' && steps.parse_population_digest.outputs['digest-trusted'] == '1'
-      - name: Remove the parse-verdict unit this audit wrote
-        run: |
-          set -e
-          'rm' '-f' 'gunbc-parse-compiler-identity' 'gunbc-parse-verdict-receipts.tsv'
-        if: github.event_name == 'schedule' && github.ref == 'refs/heads/main' || github.event_name == 'push' && github.ref == 'refs/heads/main'
-      - name: Restore the parse-verdict unit this audit saved
-        id: parse_receipts_readback
-        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
-        with:
-          path: |-
-            gunbc-parse-compiler-identity
-            gunbc-parse-verdict-receipts.tsv
-          key: gunbc-materialization-parse-verdict-${{ steps.fast_lane.outputs.skip == 'true' && steps.fast_lane.outputs.compiler_identity || steps.emit_build_v2_native_cli.outputs.compiler_identity }}-${{ steps.parse_population_digest.outputs['population-digest'] }}
-          fail-on-cache-miss: true
-        if: github.event_name == 'schedule' && github.ref == 'refs/heads/main' || github.event_name == 'push' && github.ref == 'refs/heads/main'
-      - name: Refuse unless the saved parse-verdict unit reads back
-        run: |
-          set -e
-          'test' "$RESTORED" '=' 'true' && 'test' '-s' 'gunbc-parse-verdict-receipts.tsv' && 'printf' '%s' "$COMPILER" | 'cmp' '-s' '-' 'gunbc-parse-compiler-identity'
-        env:
-          RESTORED: ${{ steps.parse_receipts_readback.outputs['cache-hit'] }}
-          COMPILER: ${{ steps.fast_lane.outputs.skip == 'true' && steps.fast_lane.outputs.compiler_identity || steps.emit_build_v2_native_cli.outputs.compiler_identity }}
-      - name: Why this parse-verdict audit is red, and what a red here means
+        if: github.event_name == 'schedule' && github.ref == 'refs/heads/main' && steps.parse_population_walk.outcome == 'success' && steps.parse_population_digest.outcome == 'success' && steps.parse_population_digest.outputs['digest-trusted'] == '1'
+      - name: Why this scheduled audit is red, and what a red here means
         run: |-
-          printf '%s\n' 'parse-verdict-audit walks parse-population on main. After a push it uses the compiler this run published, only when no usable receipts are published for that compiler (gunbc.design_ruling::parse_results_are_published_on_demand_not_nightly_2026_12_17); on the daily schedule it builds its own.'
-          printf '%s\n' 'It is NOT a required check: a red here blocks no merge, and no pull-request author owns this run.'
-          printf '%s\n' 'What a red means: the compiler could not be restored or built, a module of this main revision failed the walk, or the saved receipts did not read back.'
-          printf '%s\n' 'Consequence of leaving it red: the next main push tries again, and until one succeeds a pull request walks every module and saves receipts only its own later runs restore.'
+          printf '%s\n' 'parse-verdict-audit is the DAILY SCHEDULED MAIN AUDIT of the fresh parse-population walk and its receipt save (gunbc.design_ruling::parse_verdict_walk_moves_to_scheduled_audit_2026_11_24).'
+          printf '%s\n' 'It is NOT a required check: a red here blocks no merge, and no pull-request author owns this run -- a scheduled audit has no author.'
+          printf '%s\n' 'What a red means: this run'\''s judged head of main failed the walk, the receipt save, or a subject arm before them. The required lane `v2-bootstrap` is a separate job and is unaffected by this one.'
+          printf '%s\n' 'Consequence of leaving it red: the published parse-verdict receipts age past this lane'\''s cadence (once daily is the freshness bound), and pull-request parse-verdict reuse loses the receipts it would restore: the restore finds no unit this compiler published for comparable content, so every module falls through to a fresh parse -- a typed miss, never a pass (gunbc.design_argument::fail_closed). No gate degrades silently: the required lane still walks every module those receipts do not cover.'
           printf '%s\n' 'This step ran inside the fleet slot'\''s memory envelope (gunbc.runner.runner_slot_desired: MemoryMax 26843545600 bytes, no swap once converged), which gunbc test required (GUNBC_MEMORY_ENVELOPE_REQUIRED=slot) and receipted at exit.'
           printf '%s\n' 'The per-step trip at 25769803776 bytes is not asked for: a fleet job runs as the setpriv'\''d job user under a root unit (gunbc.runner.runner_host_deploy unit_user and job_user) and memory_governor apply_memory_cgroup_bind creates its leaf at the cgroup root, so no process of a job can create or join a bounded cgroup; the first required run that asked refused in four seconds (run 38002497388, MemoryCgroupBindRefused) (gunbc.runner.runner_slot_desired gunbc_runner_slot_job_cgroup_ownership; the climb is gunbc.guarantee_stall native_step_trip_awaits_fleet_job_cgroup_stall).'
           printf '%s\n' 'An exit of 137 here is the kernel tripping the envelope'\''s memory.max: the compiler outgrew it. There is no larger runner and no retry; the line stops until the growth is understood (gunbc.design_argument::earliest_unjustified_boundary).'

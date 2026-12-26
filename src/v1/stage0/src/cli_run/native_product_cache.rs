@@ -1720,17 +1720,14 @@ mod tests {
         std::fs::create_dir_all(&ancestor_cargo).expect("ancestor .cargo");
         std::fs::write(
             ancestor_cargo.join("config"),
-            "[build]\ntarget = [\"vendor/custom.json\"]\n",
+            "paths = [\"vendor/mycrate\"]\n",
         )
         .expect("ancestor config");
         let build = base.join("build");
         std::fs::create_dir_all(&build).expect("build dir");
         let other_home = build_at("r9inj-home");
-        std::fs::write(
-            other_home.join("config"),
-            "[build]\ntarget = [\"vendor/custom.json\"]\n",
-        )
-        .expect("home config");
+        std::fs::write(other_home.join("config"), "paths = [\"vendor/mycrate\"]\n")
+            .expect("home config");
         std::env::set_var("CARGO_HOME", &ancestor_cargo);
         let met = derive_key(&[], "dag/e", &workspace, &build)
             .expect("a home the ancestor walk met mints at key level");
@@ -1740,7 +1737,7 @@ mod tests {
         std::env::remove_var("CARGO_HOME");
         assert_ne!(
             met.digest, separate.digest,
-            "one target file and two target files must not share a product key"
+            "one override root and two override roots must not share a product key"
         );
         let _ = std::fs::remove_dir_all(&build);
         let _ = std::fs::remove_dir_all(&base);

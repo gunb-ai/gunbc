@@ -73,7 +73,7 @@ test fn workflow_dispatch_empty_inputs_preserve_null_projection() -> Bool {
   }
 }
 
-fn mode_input_has_choice_options(v: extdeps.languages.yaml.types.YamlValue, expected: std.types.List<String>) -> Bool {
+fn mode_input_has_choice_options(v: extdeps.languages.yaml.types.YamlValue, expected: List<String>) -> Bool {
   match v {
     extdeps.languages.yaml.types.YamlMapping { entries } =>
       fold(entries, init: false, f: fn(acc, entry) {
@@ -85,7 +85,7 @@ fn mode_input_has_choice_options(v: extdeps.languages.yaml.types.YamlValue, expe
                   fold(fields, init: false, f: fn(has_opts, field) {
                     has_opts || (field.key == "options" && match field.value {
                       extdeps.languages.yaml.types.YamlSequence { elements: opts } =>
-                        std.algebra.length(opts) == std.algebra.length(expected)
+                        length(opts) == length(expected)
                           && all(expected, m => any(opts, o => match o { extdeps.languages.yaml.types.YamlString { value } => value == m  _ => false }))
                       extdeps.languages.yaml.types.YamlNull => false
                       extdeps.languages.yaml.types.YamlBool { value: _ } => false
@@ -134,32 +134,32 @@ test fn workflow_dispatch_choice_input_projects_options_list() -> Bool {
     && mode_input_has_choice_options(v: entry.value, expected: ["plan", "apply"])
 }
 
-fn fleet_converge_expected_job_ids() -> std.types.List<String> {
+fn fleet_converge_expected_job_ids() -> List<String> {
   concat([gunbc.fleet.fleet_converge_workflow.fleet_converge_plan_revision_job_id as String, gunbc.fleet.fleet_workflow_steps.fleet_converge_release_bins_job_id as String, gunbc.fleet.fleet_converge_workflow.fleet_converge_branch_run_grant_await_job_id as String, gunbc.fleet.fleet_converge_workflow.fleet_converge_gcp_iam_bootstrap_request_job_id as String, gunbc.fleet.fleet_converge_workflow.fleet_converge_gcp_iam_bootstrap_job_id as String],
     map(gunbc.fleet.fleet_converge_workflow.fleet_converge_workflow_modes, m => gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_job_id(mode: m) as String))
 }
 
-fn fleet_converge_job_roster_missing(edges: std.types.List<gunbc.fleet.fleet_converge_workflow.FleetConvergeJobEdge>, expected: std.types.List<String>) -> std.types.List<String> {
+fn fleet_converge_job_roster_missing(edges: List<gunbc.fleet.fleet_converge_workflow.FleetConvergeJobEdge>, expected: List<String>) -> List<String> {
   filter(expected, x => !any(edges, e => (e.id as String) == x))
 }
 
-fn fleet_converge_job_roster_extra(edges: std.types.List<gunbc.fleet.fleet_converge_workflow.FleetConvergeJobEdge>, expected: std.types.List<String>) -> std.types.List<String> {
+fn fleet_converge_job_roster_extra(edges: List<gunbc.fleet.fleet_converge_workflow.FleetConvergeJobEdge>, expected: List<String>) -> List<String> {
   filter(map(edges, e => e.id as String), id => !any(expected, x => x == id))
 }
 
-fn fleet_converge_job_roster_duplicated(edges: std.types.List<gunbc.fleet.fleet_converge_workflow.FleetConvergeJobEdge>) -> std.types.List<String> {
-  filter(map(edges, e => e.id as String), id => std.algebra.length(filter(edges, e => (e.id as String) == id)) > 1)
+fn fleet_converge_job_roster_duplicated(edges: List<gunbc.fleet.fleet_converge_workflow.FleetConvergeJobEdge>) -> List<String> {
+  filter(map(edges, e => e.id as String), id => length(filter(edges, e => (e.id as String) == id)) > 1)
 }
 
-fn fleet_converge_jobs_without_a_release_pack() -> std.types.List<String> {
+fn fleet_converge_jobs_without_a_release_pack() -> List<String> {
   [gunbc.fleet.fleet_converge_workflow.fleet_converge_branch_run_grant_await_job_id as String, gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_job_id(mode: gunbc.fleet.fleet_converge_workflow.FleetKeypairMint) as String, gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_job_id(mode: gunbc.fleet.fleet_converge_workflow.QualificationFloor) as String]
 }
 
-fn fleet_converge_pair_job_needs_hold(e: gunbc.fleet.fleet_converge_workflow.FleetConvergeJobEdge, expected: std.types.List<String>) -> Bool {
+fn fleet_converge_pair_job_needs_hold(e: gunbc.fleet.fleet_converge_workflow.FleetConvergeJobEdge, expected: List<String>) -> Bool {
   all(e.needs, n => n != (gunbc.fleet.fleet_workflow_steps.fleet_converge_release_bins_job_id as String) && n != (e.id as String) && any(expected, x => x == n))
 }
 
-fn fleet_converge_job_edges_hold(edges: std.types.List<gunbc.fleet.fleet_converge_workflow.FleetConvergeJobEdge>, expected: std.types.List<String>) -> Bool {
+fn fleet_converge_job_edges_hold(edges: List<gunbc.fleet.fleet_converge_workflow.FleetConvergeJobEdge>, expected: List<String>) -> Bool {
   let build = [gunbc.fleet.fleet_workflow_steps.fleet_converge_release_bins_job_id as String]
   fleet_converge_job_roster_missing(edges: edges, expected: expected) == []
     && fleet_converge_job_roster_extra(edges: edges, expected: expected) == []
@@ -182,7 +182,7 @@ test fn fleet_converge_workflow_has_build_job_needs_release_bins() -> Bool {
 
 test fn fleet_converge_job_roster_red_names_a_job_with_no_rostered_mode() -> Bool {
   let edges = concat(gunbc.fleet.fleet_converge_workflow.fleet_converge_job_edges,
-    [gunbc.fleet.fleet_converge_workflow.FleetConvergeJobEdge { id: "orphan-job" as std.types.NonEmptyStr, needs: [gunbc.fleet.fleet_workflow_steps.fleet_converge_release_bins_job_id as String] }])
+    [gunbc.fleet.fleet_converge_workflow.FleetConvergeJobEdge { id: "orphan-job" as NonEmptyStr, needs: [gunbc.fleet.fleet_workflow_steps.fleet_converge_release_bins_job_id as String] }])
   !fleet_converge_job_edges_hold(edges: edges, expected: fleet_converge_expected_job_ids())
     && fleet_converge_job_roster_extra(edges: edges, expected: fleet_converge_expected_job_ids()) == ["orphan-job"]
 }
@@ -195,7 +195,7 @@ test fn fleet_converge_job_roster_red_names_a_rostered_mode_job_with_no_edge() -
 
 test fn fleet_converge_job_roster_red_names_a_duplicated_edge_row() -> Bool {
   let edges = concat(gunbc.fleet.fleet_converge_workflow.fleet_converge_job_edges,
-    [gunbc.fleet.fleet_converge_workflow.FleetConvergeJobEdge { id: "namecheap-observe" as std.types.NonEmptyStr, needs: [] }])
+    [gunbc.fleet.fleet_converge_workflow.FleetConvergeJobEdge { id: "namecheap-observe" as NonEmptyStr, needs: [] }])
   !fleet_converge_job_edges_hold(edges: edges, expected: fleet_converge_expected_job_ids())
     && fleet_converge_job_roster_duplicated(edges: edges) == ["namecheap-observe", "namecheap-observe"]
 }
@@ -205,7 +205,7 @@ test fn fleet_converge_in_job_pair_jobs_build_the_pair_and_wait_on_nothing() -> 
     && all(gunbc.fleet.fleet_converge_workflow.fleet_converge_job_edges, e => if any(gunbc.fleet.fleet_converge_workflow.fleet_converge_in_job_compiler_pair_jobs, j => j == (e.id as String)) { fleet_converge_pair_job_needs_hold(e: e, expected: fleet_converge_expected_job_ids()) } else { true })
     && match gunbc.fleet.fleet_converge_workflow.fleet_converge_mtcollins1_boot_pair_build_step() {
       extdeps.github.actions.RunStep { name: _, id: i, run: r, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
-        !std.algebra.string_contains(s: r, pattern: "--bin claim_executor") && std.algebra.string_contains(s: r, pattern: "--bin gunbc")
+        !string_contains(s: r, pattern: "--bin claim_executor") && string_contains(s: r, pattern: "--bin gunbc")
       extdeps.github.actions.UsesStep { name: _, id: _, uses: _, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => false
     }
 }
@@ -240,8 +240,8 @@ fn expected_fleet_converge_yml_content() -> String {
 
 test fn fleet_converge_workflow_has_no_heal_revalidation_paste_through() -> Bool {
   let yml = expected_fleet_converge_yml_content()
-  !std.algebra.string_contains(s: yml, pattern: "expected_healed_sha")
-    && !std.algebra.string_contains(s: yml, pattern: "secrets.GUNBC_ORG_ADMIN_TOKEN")
+  !string_contains(s: yml, pattern: "expected_healed_sha")
+    && !string_contains(s: yml, pattern: "secrets.GUNBC_ORG_ADMIN_TOKEN")
 }
 
 test fn fleet_converge_apply_step_binds_plan_hash_to_env_not_shell_literal() -> Bool {
@@ -249,15 +249,15 @@ test fn fleet_converge_apply_step_binds_plan_hash_to_env_not_shell_literal() -> 
   match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_plan_apply_ci_step.gunbc_ci_fleet_converge_apply_invoke()) {
     std.optional.Absent => false
     std.optional.Present { value: s } =>
-      std.algebra.string_contains(
+      string_contains(
       s: yml,
       pattern: "EXPECTED_HASH: $\{\{ github.event.inputs.plan_artifact_hash \}\}",
     )
-      && !std.algebra.string_contains(
+      && !string_contains(
         s: yml,
         pattern: "EXPECTED=\"$\{\{ github.event.inputs.plan_artifact_hash \}\}\"",
       )
-      && std.algebra.string_contains(s: s, pattern: "$\{EXPECTED_HASH:-\}")
+      && string_contains(s: s, pattern: "$\{EXPECTED_HASH:-\}")
   }
 }
 
@@ -265,46 +265,46 @@ test fn fleet_converge_spark_bootstrap_mode_reuses_the_grant_prelude_and_names_i
   match v2.std.diagnostic.outcome_accepted_value(gunbc.spark.spark_ci_step.gunbc_ci_spark_bootstrap_invoke()) {
     std.optional.Absent => false
     std.optional.Present { value: invoke } =>
-      std.algebra.string_contains(s: invoke, pattern: "--entry dag/gunbc/spark/managed_access_apply.dag --function spark_managed_access_bootstrap_ci_wet")
-        && std.algebra.string_contains(s: invoke, pattern: "GUNBC_SPARK_BOOTSTRAP_CREDENTIAL_FILE")
-        && std.algebra.string_contains(s: invoke, pattern: "SparkAdministratorCredentialHostUnrostered")
-        && std.algebra.string_contains(s: gunbc.fleet.fleet_converge_workflow.fleet_converge_spark_bootstrap_step_if, pattern: "mode == 'spark_bootstrap'")
+      string_contains(s: invoke, pattern: "--entry dag/gunbc/spark/managed_access_apply.dag --function spark_managed_access_bootstrap_ci_wet")
+        && string_contains(s: invoke, pattern: "GUNBC_SPARK_BOOTSTRAP_CREDENTIAL_FILE")
+        && string_contains(s: invoke, pattern: "SparkAdministratorCredentialHostUnrostered")
+        && string_contains(s: gunbc.fleet.fleet_converge_workflow.fleet_converge_spark_bootstrap_step_if, pattern: "mode == 'spark_bootstrap'")
   }
 }
 
 test fn fleet_converge_spark_serving_apply_prints_the_receipt_its_entry_writes() -> Bool {
   let invoke = gunbc.spark.spark_ci_step.gunbc_ci_spark_serving_apply_invoke()
-  std.algebra.string_contains(s: invoke, pattern: "DGX Spark serving path retired")
-    && std.algebra.string_contains(s: invoke, pattern: "exit 1")
-    && !std.algebra.string_contains(s: invoke, pattern: "pair_serving_apply")
+  string_contains(s: invoke, pattern: "DGX Spark serving path retired")
+    && string_contains(s: invoke, pattern: "exit 1")
+    && !string_contains(s: invoke, pattern: "pair_serving_apply")
 }
 
 test fn the_dark_install_step_invokes_the_runner_principal_fold() -> Bool {
   match v2.std.diagnostic.outcome_accepted_value(gunbc.auth.approval_ci_step.gunbc_ci_approval_broker_dark_install_invoke()) {
     std.optional.Absent => false
     std.optional.Present { value: invoke } =>
-      std.algebra.string_contains(s: invoke, pattern: "--entry dag/gunbc/live_deploy/apply.dag --function approval_broker_dark_install_wet")
-        && !std.algebra.string_contains(s: invoke, pattern: "apply_dispatch")
+      string_contains(s: invoke, pattern: "--entry dag/gunbc/live_deploy/apply.dag --function approval_broker_dark_install_wet")
+        && !string_contains(s: invoke, pattern: "apply_dispatch")
   }
 }
 
 test fn the_dark_install_job_guards_on_its_own_dispatch_mode() -> Bool {
-  std.algebra.string_contains(s: gunbc.fleet.fleet_converge_workflow.fleet_converge_approval_broker_dark_install_step_if, pattern: gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_step_if(mode: gunbc.fleet.fleet_converge_workflow.Srv1RootMutation(gunbc.fleet.srv1_root_mutation_mode.ApprovalBrokerDarkInstall)))
-    && std.algebra.string_contains(s: gunbc.fleet.fleet_converge_workflow.fleet_converge_approval_broker_dark_install_step_if, pattern: "github.event.inputs.mode == 'approval_broker_dark_install'")
-    && std.algebra.string_contains(s: gunbc.fleet.fleet_converge_workflow.fleet_converge_approval_broker_dark_install_step_if, pattern: "github.event.inputs.host == 'srv1'")
+  string_contains(s: gunbc.fleet.fleet_converge_workflow.fleet_converge_approval_broker_dark_install_step_if, pattern: gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_step_if(mode: gunbc.fleet.fleet_converge_workflow.Srv1RootMutation(ApprovalBrokerDarkInstall)))
+    && string_contains(s: gunbc.fleet.fleet_converge_workflow.fleet_converge_approval_broker_dark_install_step_if, pattern: "github.event.inputs.mode == 'approval_broker_dark_install'")
+    && string_contains(s: gunbc.fleet.fleet_converge_workflow.fleet_converge_approval_broker_dark_install_step_if, pattern: "github.event.inputs.host == 'srv1'")
 }
 
 test fn fleet_converge_org_actions_mode_binds_secret_and_modeled_entry_holds() -> Bool {
   match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.org_actions_inspection_ci_step.gunbc_ci_org_actions_inspect_invoke()) {
     std.optional.Absent => false
     std.optional.Present { value: invoke } =>
-      std.algebra.string_contains(s: invoke, pattern: "--entry dag/gunbc/fleet/org_actions_inspection.dag --function org_actions_inspect_wet")
-        && std.algebra.string_contains(s: invoke, pattern: "app/installations/104134109/access_tokens")
-        && std.algebra.string_contains(s: invoke, pattern: "secrets/ci-github-app-private-key/")
-        && std.algebra.string_contains(s: invoke, pattern: "openssl dgst -sha256 -sign")
-        && std.algebra.string_contains(s: invoke, pattern: "OrgAdminInstallationTokenRefused")
-        && std.algebra.string_contains(s: invoke, pattern: "OrgAdminAppKeyUnreadable")
-        && !std.algebra.string_contains(s: invoke, pattern: "curl -sSf -H @\"$HDR_FILE\" \"https://secretmanager")
+      string_contains(s: invoke, pattern: "--entry dag/gunbc/fleet/org_actions_inspection.dag --function org_actions_inspect_wet")
+        && string_contains(s: invoke, pattern: "app/installations/104134109/access_tokens")
+        && string_contains(s: invoke, pattern: "secrets/ci-github-app-private-key/")
+        && string_contains(s: invoke, pattern: "openssl dgst -sha256 -sign")
+        && string_contains(s: invoke, pattern: "OrgAdminInstallationTokenRefused")
+        && string_contains(s: invoke, pattern: "OrgAdminAppKeyUnreadable")
+        && !string_contains(s: invoke, pattern: "curl -sSf -H @\"$HDR_FILE\" \"https://secretmanager")
   }
 }
 
@@ -347,10 +347,10 @@ test fn the_reset_observer_dispatch_admission_step_carries_its_gate_entry_and_in
                 std.optional.Absent => false
               })
           && (match v2.std.diagnostic.outcome_accepted_value(v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_target_entry_or_refusal(target: gunbc.host.host_fleet_run_step.gunbc_ci_host_reset_dispatch_admission_target)) {
-                std.optional.Present { value: entry_path } => std.algebra.string_contains(s: r, pattern: entry_path)
+                std.optional.Present { value: entry_path } => string_contains(s: r, pattern: entry_path)
                 std.optional.Absent => false
               })
-          && std.algebra.string_contains(s: r, pattern: gunbc.host.host_fleet_run_step.gunbc_ci_host_reset_dispatch_admission_target.declaration.decl_name as String)
+          && string_contains(s: r, pattern: gunbc.host.host_fleet_run_step.gunbc_ci_host_reset_dispatch_admission_target.declaration.decl_name as String)
           && step_env_binds(env: e, key: gunbc.host.host_reset_return_run.host_reset_dispatch_mode_env as String, input: "${{ github.event.inputs.mode }}")
           && step_env_binds(env: e, key: gunbc.host.host_reset_return.host_reset_observer_label_env as String, input: "${{ github.event.inputs.reset_observer }}")
       extdeps.github.actions.UsesStep { name: _, id: _, uses: _, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => false
@@ -375,7 +375,7 @@ test fn the_host_reset_return_job_is_gated_by_the_admissions_gate() -> Bool {
   }
 }
 
-fn step_env_binds(env: std.types.List<extdeps.languages.yaml.types.YamlKeyValue>?, key: String, input: String) -> Bool {
+fn step_env_binds(env: List<extdeps.languages.yaml.types.YamlKeyValue>?, key: String, input: String) -> Bool {
   match env {
     std.optional.Present { value: kvs } =>
       any(kvs, p => p.key == key && match p.value { extdeps.languages.yaml.types.YamlString { value: v } => v == input  _ => false })
@@ -384,10 +384,10 @@ fn step_env_binds(env: std.types.List<extdeps.languages.yaml.types.YamlKeyValue>
 }
 
 test fn the_reset_job_shares_the_mutation_domain_of_its_subject() -> Bool {
-  std.algebra.string_contains(s: gunbc.fleet.fleet_converge_workflow.fleet_converge_reset_subject_mutation_concurrency_group_expression, pattern: "gunbc-host-mutation-")
-    && std.algebra.string_contains(s: gunbc.fleet.fleet_converge_workflow.fleet_converge_reset_subject_mutation_concurrency_group_expression, pattern: "github.event.inputs.reset_observer")
-    && std.algebra.string_contains(s: gunbc.fleet.fleet_converge_workflow.fleet_converge_reset_subject_map_json(), pattern: "mtcollins1")
-    && !std.algebra.string_contains(s: gunbc.fleet.fleet_converge_workflow.fleet_converge_reset_subject_mutation_concurrency_group_expression, pattern: "gunbc-host-mutation-${{ github.event.inputs.reset_observer")
+  string_contains(s: gunbc.fleet.fleet_converge_workflow.fleet_converge_reset_subject_mutation_concurrency_group_expression, pattern: "gunbc-host-mutation-")
+    && string_contains(s: gunbc.fleet.fleet_converge_workflow.fleet_converge_reset_subject_mutation_concurrency_group_expression, pattern: "github.event.inputs.reset_observer")
+    && string_contains(s: gunbc.fleet.fleet_converge_workflow.fleet_converge_reset_subject_map_json(), pattern: "mtcollins1")
+    && !string_contains(s: gunbc.fleet.fleet_converge_workflow.fleet_converge_reset_subject_mutation_concurrency_group_expression, pattern: "gunbc-host-mutation-${{ github.event.inputs.reset_observer")
 }
 
 test fn a_reset_subject_map_escapes_a_label_that_would_break_the_json() -> Bool {
@@ -398,8 +398,8 @@ test fn a_reset_subject_map_escapes_a_label_that_would_break_the_json() -> Bool 
     gunbc.host.host_reset_return.DispatchAssignmentRefused { cause: _ } => ""
     gunbc.host.host_reset_return.DispatchAssignment { pairings: ps } => gunbc.fleet.fleet_converge_workflow.reset_subject_map_json(pairings: ps)
   }
-  std.algebra.string_contains(s: rendered, pattern: "\\\"")
-    && !std.algebra.string_contains(s: rendered, pattern: "\"srv\"1\"")
+  string_contains(s: rendered, pattern: "\\\"")
+    && !string_contains(s: rendered, pattern: "\"srv\"1\"")
 }
 
 test fn the_password_session_tool_mode_is_on_the_roster_with_distinct_wires() -> Bool {
@@ -416,7 +416,7 @@ test fn the_browser_toolchain_mode_is_on_the_roster_with_distinct_wires() -> Boo
 
 test fn the_gpu_container_toolchain_mode_is_on_the_roster_with_distinct_wires() -> Bool {
   let wires = map(gunbc.fleet.fleet_converge_workflow.fleet_converge_workflow_modes, m => gunbc.fleet.fleet_converge_workflow.fleet_converge_workflow_mode_wire(mode: m))
-  any(wires, w => w == gunbc.fleet.fleet_converge_workflow.fleet_converge_workflow_mode_wire(mode: gunbc.fleet.fleet_converge_workflow.RunnerGpuContainerToolchainConverge))
+  any(wires, w => w == gunbc.fleet.fleet_converge_workflow.fleet_converge_workflow_mode_wire(mode: RunnerGpuContainerToolchainConverge))
     && std.algebra.unique(xs: wires, eq: (a, b) => a == b)
 }
 
@@ -433,22 +433,22 @@ test fn empty_spark_roster_does_not_emit_an_empty_choice_or_spark_dispatch_modes
 }
 
 test fn a_step_condition_is_the_wire_value_of_the_mode_it_selects() -> Bool {
-  gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_step_if(mode: gunbc.fleet.fleet_converge_workflow.Srv1RootMutation(gunbc.fleet.srv1_root_mutation_mode.DashboardDeploy)) == "github.event.inputs.mode == 'dashboard_deploy'"
-    && gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_step_if(mode: gunbc.fleet.fleet_converge_workflow.FullHostPlan) != gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_step_if(mode: gunbc.fleet.fleet_converge_workflow.Srv1RootMutation(gunbc.fleet.srv1_root_mutation_mode.DashboardDeploy))
+  gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_step_if(mode: gunbc.fleet.fleet_converge_workflow.Srv1RootMutation(DashboardDeploy)) == "github.event.inputs.mode == 'dashboard_deploy'"
+    && gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_step_if(mode: gunbc.fleet.fleet_converge_workflow.FullHostPlan) != gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_step_if(mode: gunbc.fleet.fleet_converge_workflow.Srv1RootMutation(DashboardDeploy))
 }
 
 test fn srv1_root_mutation_jobs_name_the_protected_environment() -> Bool {
   let env = gunbc.fleet.fleet_converge_workflow.fleet_converge_srv1_root_mutation_environment as String
-  std.algebra.string_contains(s: gunbc.fleet.fleet_converge_workflow.fleet_converge_dashboard_deploy_step_if, pattern: "github.event.inputs.mode == 'dashboard_deploy'")
-    && std.algebra.string_contains(s: gunbc.fleet.fleet_converge_workflow.fleet_converge_dashboard_deploy_step_if, pattern: "github.event.inputs.host == 'srv1'")
-    && !std.algebra.string_contains(s: gunbc.fleet.fleet_converge_workflow.fleet_converge_dashboard_deploy_step_if, pattern: "github.ref")
+  string_contains(s: gunbc.fleet.fleet_converge_workflow.fleet_converge_dashboard_deploy_step_if, pattern: "github.event.inputs.mode == 'dashboard_deploy'")
+    && string_contains(s: gunbc.fleet.fleet_converge_workflow.fleet_converge_dashboard_deploy_step_if, pattern: "github.event.inputs.host == 'srv1'")
+    && !string_contains(s: gunbc.fleet.fleet_converge_workflow.fleet_converge_dashboard_deploy_step_if, pattern: "github.ref")
     && (match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_dashboard_deploy_job()) { std.optional.Absent => false  std.optional.Present { value: jj } => match jj.environment { std.optional.Present { value: v } => v == env  std.optional.Absent => false } })
     && (match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_approval_broker_dark_install_job()) { std.optional.Absent => false  std.optional.Present { value: jj } => match jj.environment { std.optional.Present { value: v } => v == env  std.optional.Absent => false } })
     && (match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_microvm_controller_install_job()) { std.optional.Absent => false  std.optional.Present { value: jj } => match jj.environment { std.optional.Present { value: v } => v == env  std.optional.Absent => false } })
 }
 
 test fn dashboard_deploy_selects_live_deploy_scope_while_the_plan_modes_do() -> Bool {
-  let deploy_live = match gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_scope(mode: gunbc.fleet.fleet_converge_workflow.Srv1RootMutation(gunbc.fleet.srv1_root_mutation_mode.DashboardDeploy)) {
+  let deploy_live = match gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_scope(mode: gunbc.fleet.fleet_converge_workflow.Srv1RootMutation(DashboardDeploy)) {
     std.optional.Absent => false
     std.optional.Present { value: s } => match s {
       gunbc.fleet.fleet_converge_scope.LiveDeploy => true
@@ -499,7 +499,7 @@ fn step_id_text(step: extdeps.github.actions.Step) -> String {
   }
 }
 
-fn step_id_of(step_o: v2.std.diagnostic.Outcome<extdeps.github.actions.Step>) -> String {
+fn step_id_of(step_o: Outcome<extdeps.github.actions.Step>) -> String {
   match v2.std.diagnostic.outcome_accepted_value(step_o) {
     std.optional.Present { value: step } => step_id_text(step: step)
     std.optional.Absent => ""
@@ -529,7 +529,7 @@ fn microvm_network_step_env_text() -> String {
 
 test fn the_microvm_network_step_binds_the_dispatched_host_into_its_environment() -> Bool {
   let env = microvm_network_step_env_text()
-  std.algebra.string_contains(s: env, pattern: "FLEET_CONVERGE_EXPECTED_HOST=$\{\{ github.event.inputs.host \}\}")
+  string_contains(s: env, pattern: "FLEET_CONVERGE_EXPECTED_HOST=$\{\{ github.event.inputs.host \}\}")
     && step_id_of(step_o: gunbc.fleet.fleet_converge_workflow.fleet_converge_microvm_network_observe_step()) == "microvm_network_observe"
 }
 
@@ -549,21 +549,21 @@ test fn the_fabric_writer_identity_receipt_upload_survives_a_failed_observation(
 test fn the_approval_keyring_converge_prelude_carries_the_shared_total_bound() -> Bool {
   match v2.std.diagnostic.outcome_accepted_value(gunbc.auth.approval_ci_step.gunbc_ci_approval_keyring_converge_invoke()) {
     std.optional.Absent => false
-    std.optional.Present { value: s } => std.algebra.string_contains(s: s, pattern: join(["--max-time ", to_string(std.measure.second_count(s: gunbc.auth.secret_manager_shell_fetch.gunbc_ci_sm_max_time))], ""))
+    std.optional.Present { value: s } => string_contains(s: s, pattern: join(["--max-time ", to_string(std.measure.second_count(s: gunbc.auth.secret_manager_shell_fetch.gunbc_ci_sm_max_time))], ""))
   }
 }
 
 test fn the_mtcollins1_boot_prelude_carries_the_shared_total_bound() -> Bool {
   match v2.std.diagnostic.outcome_accepted_value(gunbc.machine_intake.mtcollins1_boot_step.gunbc_ci_mtcollins1_boot_invoke()) {
     std.optional.Absent => false
-    std.optional.Present { value: s } => std.algebra.string_contains(s: s, pattern: join(["'--max-time' '", to_string(std.measure.second_count(s: gunbc.auth.secret_manager_shell_fetch.gunbc_ci_sm_max_time)), "'"], ""))
+    std.optional.Present { value: s } => string_contains(s: s, pattern: join(["'--max-time' '", to_string(std.measure.second_count(s: gunbc.auth.secret_manager_shell_fetch.gunbc_ci_sm_max_time)), "'"], ""))
   }
 }
 
 test fn the_mtcollins1_fan_observe_prelude_carries_the_shared_total_bound() -> Bool {
   match v2.std.diagnostic.outcome_accepted_value(gunbc.machine_intake.mtcollins1_probe_step.gunbc_ci_mtcollins1_fan_observe_invoke()) {
     std.optional.Absent => false
-    std.optional.Present { value: s } => std.algebra.string_contains(s: s, pattern: join(["--max-time ", to_string(std.measure.second_count(s: gunbc.auth.secret_manager_shell_fetch.gunbc_ci_sm_max_time))], ""))
+    std.optional.Present { value: s } => string_contains(s: s, pattern: join(["--max-time ", to_string(std.measure.second_count(s: gunbc.auth.secret_manager_shell_fetch.gunbc_ci_sm_max_time))], ""))
   }
 }
 
@@ -580,10 +580,10 @@ test fn workspace_commissioning_plan_is_bound_and_uploaded() -> Bool {
         _ => false
       })
         && step_id_text(step: step) == "workspace_commissioning_plan"
-        && std.algebra.string_contains(s: step_run_text(step: step), pattern: "--function fleet_converge_workspace_commissioning_plan_wet")
-        && std.algebra.string_contains(s: step_env_text(step: step), pattern: "FLEET_CONVERGE_EXPECTED_HOST=$\{\{ github.event.inputs.host \}\}")
-        && std.algebra.string_contains(s: step_env_text(step: step), pattern: "RLM_EXPECTED_REVISION=$\{\{ github.event.inputs.expected_revision \}\}")
-        && std.algebra.string_contains(s: gunbc.fleet.fleet_converge_workflow.fleet_converge_any_plan_step_if, pattern: "workspace_commissioning_plan")
+        && string_contains(s: step_run_text(step: step), pattern: "--function fleet_converge_workspace_commissioning_plan_wet")
+        && string_contains(s: step_env_text(step: step), pattern: "FLEET_CONVERGE_EXPECTED_HOST=$\{\{ github.event.inputs.host \}\}")
+        && string_contains(s: step_env_text(step: step), pattern: "RLM_EXPECTED_REVISION=$\{\{ github.event.inputs.expected_revision \}\}")
+        && string_contains(s: gunbc.fleet.fleet_converge_workflow.fleet_converge_any_plan_step_if, pattern: "workspace_commissioning_plan")
         && match step {
           extdeps.github.actions.RunStep { name: _, id: _, run: _, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: std.optional.Present { value: bound } } =>
             bound == gunbc.fleet.fleet_workflow_steps.gunbc_ci_fleet_converge_plan_step_timeout_minutes
@@ -610,13 +610,13 @@ test fn the_host_021171_versions_read_step_is_the_model_projection() -> Bool {
   match v2.std.diagnostic.outcome_accepted_value(gunbc.auth.auth_ci_step.gunbc_ci_bmc_secret_versions_read_invoke()) {
     std.optional.Absent => false
     std.optional.Present { value: invoke } =>
-      std.algebra.string_contains(s: invoke, pattern: "bmc_secret_versions_receipt.dag")
-        && std.algebra.string_contains(s: invoke, pattern: "bmc_secret_versions_read_wet")
-        && !std.algebra.string_contains(s: invoke, pattern: "gcp-iam-converge-auth-header")
-        && !std.algebra.string_contains(s: invoke, pattern: "approval-submission-mac-key")
-        && !std.algebra.string_contains(s: invoke, pattern: "GUNBC_APPROVAL_SUBMISSION_MAC_KEY_FILE")
-        && std.algebra.string_contains(s: yml, pattern: join(["path: ${{ runner.temp }}/", gunbc.auth.bmc_secret_versions_receipt.bmc_secret_versions_receipt_file_name(unit: gunbc.auth.arrival_federation_pair.bmc_secret_versions_read_pair.unit)], ""))
-        && !std.algebra.string_contains(s: yml, pattern: join(["path: ${{ env.RUNNER_TEMP }}/", gunbc.auth.bmc_secret_versions_receipt.bmc_secret_versions_receipt_file_name(unit: gunbc.auth.arrival_federation_pair.bmc_secret_versions_read_pair.unit)], ""))
+      string_contains(s: invoke, pattern: "bmc_secret_versions_receipt.dag")
+        && string_contains(s: invoke, pattern: "bmc_secret_versions_read_wet")
+        && !string_contains(s: invoke, pattern: "gcp-iam-converge-auth-header")
+        && !string_contains(s: invoke, pattern: "approval-submission-mac-key")
+        && !string_contains(s: invoke, pattern: "GUNBC_APPROVAL_SUBMISSION_MAC_KEY_FILE")
+        && string_contains(s: yml, pattern: join(["path: ${{ runner.temp }}/", gunbc.auth.bmc_secret_versions_receipt.bmc_secret_versions_receipt_file_name(unit: gunbc.auth.arrival_federation_pair.bmc_secret_versions_read_pair.unit)], ""))
+        && !string_contains(s: yml, pattern: join(["path: ${{ env.RUNNER_TEMP }}/", gunbc.auth.bmc_secret_versions_receipt.bmc_secret_versions_receipt_file_name(unit: gunbc.auth.arrival_federation_pair.bmc_secret_versions_read_pair.unit)], ""))
   }
 }
 
@@ -647,7 +647,7 @@ test fn the_host_021171_read_consumes_only_its_own_mint() -> Bool {
       _ => false
     }
   }
-    && std.algebra.string_contains(s: yml, pattern: join(["steps.", gunbc.fleet.fleet_converge_workflow.fleet_converge_bmc_secret_versions_read_wif_step_id as String, ".outputs.access_token"], ""))
+    && string_contains(s: yml, pattern: join(["steps.", gunbc.fleet.fleet_converge_workflow.fleet_converge_bmc_secret_versions_read_wif_step_id as String, ".outputs.access_token"], ""))
     && (fold(split(s: yml, delimiter: join(["steps.", gunbc.fleet.fleet_converge_workflow.fleet_converge_bmc_secret_versions_read_wif_step_id as String, ".outputs.access_token"], "")), init: 0, f: fn(acc, _part) { acc + 1 }) - 1) == 1
 }
 
@@ -655,22 +655,22 @@ test fn the_host_021171_read_runs_without_any_approval_gate() -> Bool {
   match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_gcp_iam_bootstrap_request_job()) {
     std.optional.Absent => false
     std.optional.Present { value: request } =>
-      match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_gcp_iam_converge_job_on(host: "srv1" as std.types.NonEmptyStr)) {
+      match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_gcp_iam_converge_job_on(host: "srv1" as NonEmptyStr)) {
         std.optional.Absent => false
         std.optional.Present { value: converge } =>
           match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_bmc_secret_versions_read_step()) {
             std.optional.Absent => false
             std.optional.Present { value: read } =>
               let ids = join(map(request.steps, s => step_id_text(step: s)), ",")
-              std.algebra.string_contains(s: ids, pattern: (gunbc.fleet.fleet_converge_workflow.fleet_converge_bmc_secret_versions_read_wif_step_id as String) + "," + (gunbc.fleet.fleet_converge_workflow.fleet_converge_bmc_secret_versions_read_step_id as String) + ",," + "gcp_iam_bootstrap_request")
+              string_contains(s: ids, pattern: (gunbc.fleet.fleet_converge_workflow.fleet_converge_bmc_secret_versions_read_wif_step_id as String) + "," + (gunbc.fleet.fleet_converge_workflow.fleet_converge_bmc_secret_versions_read_step_id as String) + ",," + "gcp_iam_bootstrap_request")
               && !any(xs: converge.steps, where: st => step_id_text(step: st) == (gunbc.fleet.fleet_converge_workflow.fleet_converge_bmc_secret_versions_read_step_id as String))
               && match request.if_condition {
-                   std.optional.Present { value: jif } => std.algebra.string_contains(s: jif, pattern: "gcp_iam_converge") && !std.algebra.string_contains(s: jif, pattern: "approved")
+                   std.optional.Present { value: jif } => string_contains(s: jif, pattern: "gcp_iam_converge") && !string_contains(s: jif, pattern: "approved")
                    std.optional.Absent => false
                  }
               && match read {
                    extdeps.github.actions.RunStep { name: _, id: _, run: _, shell: _, env: _, working_directory: _, if_condition: std.optional.Present { value: ric }, continue_on_error: _, timeout_minutes: _ } =>
-                     std.algebra.string_contains(s: ric, pattern: "gcp_iam_converge") && !std.algebra.string_contains(s: ric, pattern: "approved")
+                     string_contains(s: ric, pattern: "gcp_iam_converge") && !string_contains(s: ric, pattern: "approved")
                    _ => false
                  }
               && match request.environment {

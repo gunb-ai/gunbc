@@ -157,19 +157,19 @@ fn fs_resolved(cwd: String, path: String) -> String {
 fn filesystem_bindings<S>(get: fn(S) -> ModeledFilesystem, put: fn(S, ModeledFilesystem) -> S, cwd: fn(S) -> String) -> std.types.List<v2.std.operation_realization.OperationBinding<S>> {
   let reading = fn(state, call) {
     match v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: "path") {
-      Absent => v2.std.operation_realization.OperationHarnessFault { reason: "a filesystem read was dispatched without a path" as std.types.NonEmptyStr }
+      Absent => v2.std.operation_realization.OperationHarnessFault { reason: "a filesystem read was dispatched without a path" as NonEmptyStr }
       Present { value: path } => file_step(state: state, observation: fs_read(fs: get(state), path: fs_resolved(cwd: cwd(state), path: path)))
     }
   }
   let listing = fn(state, call) {
     match v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: "path") {
-      Absent => v2.std.operation_realization.OperationHarnessFault { reason: "a filesystem list was dispatched without a path" as std.types.NonEmptyStr }
+      Absent => v2.std.operation_realization.OperationHarnessFault { reason: "a filesystem list was dispatched without a path" as NonEmptyStr }
       Present { value: path } => file_step(state: state, observation: fs_list(fs: get(state), path: fs_resolved(cwd: cwd(state), path: path)))
     }
   }
   let deleting = fn(state, call) {
     match v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: "path") {
-      Absent => v2.std.operation_realization.OperationHarnessFault { reason: "a filesystem delete was dispatched without a path" as std.types.NonEmptyStr }
+      Absent => v2.std.operation_realization.OperationHarnessFault { reason: "a filesystem delete was dispatched without a path" as NonEmptyStr }
       Present { value: path } => {
         let w = fs_delete(fs: get(state), path: fs_resolved(cwd: cwd(state), path: path))
         file_step(state: put(state, w.fs), observation: w.observation)
@@ -193,9 +193,9 @@ fn filesystem_bindings<S>(get: fn(S) -> ModeledFilesystem, put: fn(S, ModeledFil
 fn writing<S>(get: fn(S) -> ModeledFilesystem, put: fn(S, ModeledFilesystem) -> S, cwd: fn(S) -> String, create_new: Bool) -> fn(S, v2.std.operation_realization.OperationCall) -> v2.std.operation_realization.OperationStep<S> {
   fn(state, call) {
     match v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: "path") {
-      Absent => v2.std.operation_realization.OperationHarnessFault { reason: "a filesystem write was dispatched without a path" as std.types.NonEmptyStr }
+      Absent => v2.std.operation_realization.OperationHarnessFault { reason: "a filesystem write was dispatched without a path" as NonEmptyStr }
       Present { value: path } => match v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: "content") {
-        Absent => v2.std.operation_realization.OperationHarnessFault { reason: "a filesystem write was dispatched without content" as std.types.NonEmptyStr }
+        Absent => v2.std.operation_realization.OperationHarnessFault { reason: "a filesystem write was dispatched without content" as NonEmptyStr }
         Present { value: content } => {
           let w = fs_write(fs: get(state), path: fs_resolved(cwd: cwd(state), path: path), content: content, create_new: create_new)
           file_step(state: put(state, w.fs), observation: w.observation)
@@ -223,9 +223,9 @@ fn fs_move(fs: ModeledFilesystem, source: String, destination: String) -> Modele
 fn moving<S>(get: fn(S) -> ModeledFilesystem, put: fn(S, ModeledFilesystem) -> S, cwd: fn(S) -> String) -> fn(S, v2.std.operation_realization.OperationCall) -> v2.std.operation_realization.OperationStep<S> {
   fn(state, call) {
     match v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: "source") {
-      Absent => v2.std.operation_realization.OperationHarnessFault { reason: "a move was dispatched without a source" as std.types.NonEmptyStr }
+      Absent => v2.std.operation_realization.OperationHarnessFault { reason: "a move was dispatched without a source" as NonEmptyStr }
       Present { value: source } => match v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: "destination") {
-        Absent => v2.std.operation_realization.OperationHarnessFault { reason: "a move was dispatched without a destination" as std.types.NonEmptyStr }
+        Absent => v2.std.operation_realization.OperationHarnessFault { reason: "a move was dispatched without a destination" as NonEmptyStr }
         Present { value: destination } => {
           let m = fs_move(fs: get(state), source: fs_resolved(cwd: cwd(state), path: source), destination: fs_resolved(cwd: cwd(state), path: destination))
           let exited = match m.observation {
@@ -270,7 +270,7 @@ fn shell_exited_of(observation: extdeps.transports.file.FileExchangeObservation,
 fn making_parents<S>(get: fn(S) -> ModeledFilesystem, put: fn(S, ModeledFilesystem) -> S, cwd: fn(S) -> String) -> fn(S, v2.std.operation_realization.OperationCall) -> v2.std.operation_realization.OperationStep<S> {
   fn(state, call) {
     match v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: "path") {
-      Absent => v2.std.operation_realization.OperationHarnessFault { reason: "mkdir -p was dispatched without a path" as std.types.NonEmptyStr }
+      Absent => v2.std.operation_realization.OperationHarnessFault { reason: "mkdir -p was dispatched without a path" as NonEmptyStr }
       Present { value: path } => {
         let m = fs_make_parents(fs: get(state), path: fs_resolved(cwd: cwd(state), path: path))
         v2.std.operation_realization.OperationObserved { observation: v2.std.operation_realization.ShellObserved { observation: shell_exited_of(observation: m.observation, stdout: "") }, state: put(state, m.fs), elapsed: std.measure.second(count: 0) }
@@ -284,7 +284,7 @@ data shell_path_canonical_operation: std.operation_argv.OperationRef = std.opera
 fn canonicalising<S>(get: fn(S) -> ModeledFilesystem, cwd: fn(S) -> String) -> fn(S, v2.std.operation_realization.OperationCall) -> v2.std.operation_realization.OperationStep<S> {
   fn(state, call) {
     match v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: "path") {
-      Absent => v2.std.operation_realization.OperationHarnessFault { reason: "realpath was dispatched without a path" as std.types.NonEmptyStr }
+      Absent => v2.std.operation_realization.OperationHarnessFault { reason: "realpath was dispatched without a path" as NonEmptyStr }
       Present { value: path } => {
         let resolved = fs_resolved(cwd: cwd(state), path: path)
         let fs = get(state)
@@ -343,7 +343,7 @@ fn stat_step<S>(state: S, fs: ModeledFilesystem, path: String, read: fn(ModeledP
     v2.std.operation_realization.OperationObserved { observation: v2.std.operation_realization.ShellObserved { observation: extdeps.transports.shell.ShellProcessExited { exit_code: 1, stdout: "", stderr: join(["stat: cannot statx '", path, "': No such file or directory\n"], "") } }, state: state, elapsed: std.measure.second(count: 0) }
   } else {
     match fs_stat(fs: fs, path: path) {
-      Absent => v2.std.operation_realization.OperationHarnessFault { reason: join(["the modeled filesystem records no mode or owner for ", path], "") as std.types.NonEmptyStr }
+      Absent => v2.std.operation_realization.OperationHarnessFault { reason: join(["the modeled filesystem records no mode or owner for ", path], "") as NonEmptyStr }
       Present { value: t } => v2.std.operation_realization.OperationObserved { observation: v2.std.operation_realization.ShellObserved { observation: extdeps.transports.shell.ShellProcessExited { exit_code: 0, stdout: concat(read(t), "\n"), stderr: "" } }, state: state, elapsed: std.measure.second(count: 0) }
     }
   }
@@ -352,7 +352,7 @@ fn stat_step<S>(state: S, fs: ModeledFilesystem, path: String, read: fn(ModeledP
 fn filesystem_ownership_bindings<S>(get: fn(S) -> ModeledFilesystem, put: fn(S, ModeledFilesystem) -> S, cwd: fn(S) -> String, principal: fn(S) -> String) -> std.types.List<v2.std.operation_realization.OperationBinding<S>> {
   let making = fn(state, call) {
     match v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: "path") {
-      Absent => v2.std.operation_realization.OperationHarnessFault { reason: "mkdir -m 00700 was dispatched without a path" as std.types.NonEmptyStr }
+      Absent => v2.std.operation_realization.OperationHarnessFault { reason: "mkdir -m 00700 was dispatched without a path" as NonEmptyStr }
       Present { value: path } => {
         let m = fs_make_owner_only(fs: get(state), path: fs_resolved(cwd: cwd(state), path: path), principal: principal(state))
         v2.std.operation_realization.OperationObserved { observation: v2.std.operation_realization.ShellObserved { observation: shell_exited_of(observation: m.observation, stdout: "") }, state: put(state, m.fs), elapsed: std.measure.second(count: 0) }
@@ -361,13 +361,13 @@ fn filesystem_ownership_bindings<S>(get: fn(S) -> ModeledFilesystem, put: fn(S, 
   }
   let mode_of = fn(state, call) {
     match v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: "path") {
-      Absent => v2.std.operation_realization.OperationHarnessFault { reason: "stat -c %a was dispatched without a path" as std.types.NonEmptyStr }
+      Absent => v2.std.operation_realization.OperationHarnessFault { reason: "stat -c %a was dispatched without a path" as NonEmptyStr }
       Present { value: path } => stat_step(state: state, fs: get(state), path: fs_resolved(cwd: cwd(state), path: path), read: fn(t) { stat_access_rights_text(mode: t.mode) })
     }
   }
   let owner_of = fn(state, call) {
     match v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: "path") {
-      Absent => v2.std.operation_realization.OperationHarnessFault { reason: "stat -c %U was dispatched without a path" as std.types.NonEmptyStr }
+      Absent => v2.std.operation_realization.OperationHarnessFault { reason: "stat -c %U was dispatched without a path" as NonEmptyStr }
       Present { value: path } => stat_step(state: state, fs: get(state), path: fs_resolved(cwd: cwd(state), path: path), read: fn(t) { t.owner })
     }
   }
@@ -440,7 +440,7 @@ fn private_secret_file_bindings<S>(get: fn(S) -> ModeledFilesystem, put: fn(S, M
   let making_templated = fn(state, call) {
     if mktemp_refused(state) { refused_step(state) } else {
     match v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: "template") {
-      Absent => v2.std.operation_realization.OperationHarnessFault { reason: "mktemp -d was dispatched with a template operand missing" as std.types.NonEmptyStr }
+      Absent => v2.std.operation_realization.OperationHarnessFault { reason: "mktemp -d was dispatched with a template operand missing" as NonEmptyStr }
       Present { value: template } => {
         let fs = get(state)
         let dir = fs_fresh_private_dir_name(fs: fs, parent: fs_parent(path: template), at: 0)
@@ -451,7 +451,7 @@ fn private_secret_file_bindings<S>(get: fn(S) -> ModeledFilesystem, put: fn(S, M
   }
   let removing_file = fn(state, call) {
     match v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: "path") {
-      Absent => v2.std.operation_realization.OperationHarnessFault { reason: "rm -f was dispatched without a path" as std.types.NonEmptyStr }
+      Absent => v2.std.operation_realization.OperationHarnessFault { reason: "rm -f was dispatched without a path" as NonEmptyStr }
       Present { value: path } => {
         let w = fs_delete(fs: get(state), path: fs_resolved(cwd: cwd(state), path: path))
         v2.std.operation_realization.OperationObserved {
@@ -464,7 +464,7 @@ fn private_secret_file_bindings<S>(get: fn(S) -> ModeledFilesystem, put: fn(S, M
   }
   let removing_dir = fn(state, call) {
     match v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: "path") {
-      Absent => v2.std.operation_realization.OperationHarnessFault { reason: "rmdir was dispatched without a path" as std.types.NonEmptyStr }
+      Absent => v2.std.operation_realization.OperationHarnessFault { reason: "rmdir was dispatched without a path" as NonEmptyStr }
       Present { value: path } => {
         let resolved = fs_resolved(cwd: cwd(state), path: path)
         let fs = get(state)

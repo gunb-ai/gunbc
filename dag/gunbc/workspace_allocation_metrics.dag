@@ -2,7 +2,7 @@ module gunbc.workspace_allocation_metrics
 
 
 fn workspace_metric_property(unit: std.types.NonEmptyStr, property: extdeps.systemd.SystemdUnitProperty) -> extdeps.languages.json.emit.JsonValue {
-  let shown = extdeps.systemd.systemctl.systemd.Systemctl.ShowProperty(unit: unit, property: extdeps.systemd.systemd_unit_property_wire(property: property))
+  let shown = systemd.Systemctl.ShowProperty(unit: unit, property: extdeps.systemd.systemd_unit_property_wire(property: property))
   if !shown.success || std.algebra.trim(s: shown.value) == "" || std.algebra.trim(s: shown.value) == "[not set]" { extdeps.languages.json.emit.json_null() }
   else { extdeps.languages.json.emit.json_string(s: std.algebra.trim(s: shown.value)) }
 }

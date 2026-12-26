@@ -170,10 +170,12 @@ pub(crate) fn refuse_module_index_build(refusal: &str) -> ! {
     std::process::exit(1)
 }
 
+#[cfg(test)]
 fn file_key_in_workspace(workspace: &Path, rel: &str) -> String {
     normalize_repo_path(&module_index_path_key(&workspace.join(rel)))
 }
 
+#[cfg(test)]
 /// The Class B gate skip-set: seed entries plus every module the one closure
 /// authority (`extend_sources_to_both_closure_fixpoint`) reaches from them —
 /// import edges, qualified references, and bare references, to a joint fixpoint.
