@@ -679,7 +679,7 @@ fn dashboard_read_path(
       PathNotObservable { detail: reason }
     gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservedPresent => {
       let admission = dashboard_target_entry_identity(instance: instance, path: path)
-      let read = dashboard_target_exec(instance: instance, program: "/bin/cat" as std.types.FilePath, args: ["--", path as String])
+      let read = dashboard_target_text(instance: instance, path: path)
       let is_written = match written_identity {
         std.optional.Absent => false
         std.optional.Present { value: carried_written } => match written_body {
@@ -954,7 +954,7 @@ fn dashboard_pair_slot_entry_admission(
       }
       gunbc.host.host_held_state_collector.HostHeldStateReportUnreadable { reason } => EntryUnreadable { detail: reason }
       gunbc.host.host_held_state_collector.HostHeldStateReleasePastRetention { age_seconds } => {
-        let read = dashboard_target_exec(instance: instance, program: "/bin/cat" as std.types.FilePath, args: ["--", slot])
+        let read = dashboard_target_text(instance: instance, path: slot)
         if !read.success {
           EntryUnreadable { detail: concat("reading the slot entry was refused: ", std.algebra.trim(read.stderr)) }
         } else {
@@ -1043,7 +1043,7 @@ fn dashboard_hold_previous_pair_receipt(
         HoldRefused { detail: concat("the receipt destination could not be observed — this run refuses to move or overwrite what it cannot read (fail-closed); ", reason) }
       gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservedPresent => match dashboard_held_entry_of_read(
         admission: dashboard_target_entry_identity(instance: instance, path: destination as std.types.FilePath),
-        read: dashboard_target_exec(instance: instance, program: "/bin/cat" as std.types.FilePath, args: ["--", destination]),
+        read: dashboard_target_text(instance: instance, path: destination),
       ) {
         HeldEntryUnreadable { detail: detail } =>
           HoldRefused { detail: concat("this run refuses to move a current pair receipt whose entry or declaration it cannot establish (fail-closed; the entry stands untouched at the receipt locus): ", detail) }
@@ -1441,7 +1441,7 @@ fn dashboard_restore_previous_after_refused_install(
       std.optional.Present { value: entry } => dashboard_identity_matches_carried(carried: entry.identity, admission: slot_identity_read)
     }
   let slot_read = if slot != "" && !locus_ownership_lost && cleared.success && slot_regular {
-    dashboard_target_exec(instance: instance, program: "/bin/cat" as std.types.FilePath, args: ["--", slot])
+    dashboard_target_text(instance: instance, path: slot)
   } else {
     gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(detail: "this run reads nothing from the previous-receipt slot")
   }
@@ -2484,11 +2484,27 @@ fn dashboard_retire_legacy_writer_act(instance: gunbc.roadmap.roadmap_dashboard_
 }
 
 fn dashboard_target_digest(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, path: String) -> String {
+  if gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_target_path_observe(instance: instance, flag: "-f", path: path as std.types.FilePath) != gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservedPresent {
+    ""
+  } else {
   let r = dashboard_target_exec(instance: instance, program: "/usr/bin/sha256sum" as std.types.FilePath, args: ["--", path])
   if r.success {
     fold(split(s: std.algebra.trim(s: r.stdout), delimiter: " "), init: "", f: (acc, w) => if acc == "" { w } else { acc })
   } else {
     ""
+  }
+  }
+}
+
+fn dashboard_target_text(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, path: String) -> gunbc.roadmap.roadmap_dashboard_instance_observe.DashboardExecResult {
+  if gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_target_path_observe(instance: instance, flag: "-f", path: path as std.types.FilePath) != gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservedPresent {
+    gunbc.roadmap.roadmap_dashboard_instance_observe.DashboardExecResult {
+      success: false,
+      stdout: "",
+      stderr: join(["the entry at ", path, " is not a regular file this run can read; nothing was read"], ""),
+    }
+  } else {
+    dashboard_target_exec(instance: instance, program: "/bin/cat" as std.types.FilePath, args: ["--", path])
   }
 }
 
@@ -3054,7 +3070,7 @@ fn dashboard_pair_receipt_record_at(
   if path == "" {
     std.optional.Absent
   } else {
-    let receipt = dashboard_target_exec(instance: instance, program: "/bin/cat" as std.types.FilePath, args: ["--", path])
+    let receipt = dashboard_target_text(instance: instance, path: path)
     if !receipt.success {
       std.optional.Absent
     } else {
