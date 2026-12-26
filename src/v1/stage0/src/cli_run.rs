@@ -9476,25 +9476,64 @@ mod module_schedule_batches_tests {
     }
 }
 
-type TypedSlot = (
+pub type TypedSlot = (
     Rc<im::Vector<Rc<ErrorNode>>>,
     Rc<v1_compiler_infer::TypecheckModuleResult>,
 );
 
+pub type CarriedCalleeEdgesByModule = Rc<
+    HashMap<
+        String,
+        Rc<HashMap<String, Rc<im::Vector<Rc<crate::v1_compiler_infer_service::MarkedCalleeEdge>>>>>,
+    >,
+>;
+
 // Both cache paths supply resolver order. Parent diagnostics precede local ones
-// in every slot, and incompleteness diagnostics follow the last module.
-fn finish_resolved_graph_assembly(
+// in every slot, and incompleteness diagnostics follow the last module. The third
+// result is the map this call fed to `expand_transitive_services`, keyed by the
+// authored module name the pass looks each module up under.
+//
+// THE DUPLICATE CENSUS RUNS ON THE AUTHORED MODULE NODES, NOT ON THE TYPED ONES.
+// `typecheck_module` rebuilds each module node from its realized items, and realization
+// REPLACES authored declarations: `v2.lens.module_graph.running_program_source_closure`
+// and `keyed_import_facts` are synthesized (or withheld into a refusal carrier) in their
+// declaring module, and a successful derived-equality or coproduct-nullary synthesis
+// replaces the name it mints (`compiler_realized_synthesized_items`, `src/v1/04_infer.dag`).
+// A name declared twice
+// behind one of those replacements is gone from the typed view -- one synthesized item
+// where the source has two -- so a census fed the typed modules would call it clean while
+// the compile route, which censuses `graph.modules`' authored nodes
+// (`src/v1/04_infer.dag`, `typecheck`), refuses it. Both routes now census the same input:
+// the caller hands in the resolved modules of its own closure, in resolver order.
+pub fn finish_resolved_graph_assembly(
     slots: impl ExactSizeIterator<Item = TypedSlot>,
+    authored_modules: impl IntoIterator<Item = Rc<v1_compiler_resolve::ResolvedModule>>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> Result<(Rc<ResolvedGraph>, provider_acquire::ProviderDemands), String> {
+) -> Result<
+    (
+        Rc<ResolvedGraph>,
+        provider_acquire::ProviderDemands,
+        CarriedCalleeEdgesByModule,
+    ),
+    String,
+> {
     let mut modules = im::Vector::new();
     let mut diagnostics = im::Vector::new();
+    let mut callee_edges_by_module = v1_rt::rc_empty_map();
     let mut demand_chunks = Vec::with_capacity(slots.len());
     let mut same_tree_fork_count = 0usize;
     let mut cross_tree_fork_count = 0usize;
     for (parent_diags, result) in slots {
         let graph_started = std::time::Instant::now();
         modules.push_back(result.typed.clone());
+        callee_edges_by_module = v1_rt::rc_map_insert(
+            callee_edges_by_module,
+            crate::v1_std_core::authored_name_at(
+                source_indices.clone(),
+                result.typed.module.clone(),
+            ),
+            result.callee_edges.clone(),
+        );
         resolve_stage_slot_add(|s| s.assembly_graph += graph_started.elapsed().as_nanos());
         let diagnostics_started = std::time::Instant::now();
         diagnostics.extend(parent_diags.iter().cloned());
@@ -9512,6 +9551,18 @@ fn finish_resolved_graph_assembly(
             s.assembly_diagnostics += diagnostics_started.elapsed().as_nanos()
         });
     }
+    let duplicate_started = std::time::Instant::now();
+    let duplicates = v1_compiler_infer::census_duplicate_provider_diagnostics(
+        Rc::new(
+            authored_modules
+                .into_iter()
+                .map(|resolved| resolved.module.clone())
+                .collect::<im::Vector<_>>(),
+        ),
+        source_indices.clone(),
+    );
+    diagnostics.extend(duplicates.iter().cloned());
+    resolve_stage_slot_add(|s| s.assembly_diagnostics += duplicate_started.elapsed().as_nanos());
     let modules = Rc::new(modules);
     let registry_started = std::time::Instant::now();
     let item_registry = modules.iter().fold(v1_rt::rc_empty_map(), |acc, typed| {
@@ -9522,6 +9573,7 @@ fn finish_resolved_graph_assembly(
     let effect_analysis = crate::v1_compiler_infer_service::expand_transitive_services(
         modules.clone(),
         item_registry,
+        callee_edges_by_module.clone(),
     );
     // ONE AUTHORITY FOR THE CAUSE-TO-DIAGNOSTIC MAPPING, called rather than mirrored by hand. This
     // block used to hand-copy `typecheck`'s five-arm `EffectIncompleteness` match,
@@ -9601,7 +9653,11 @@ fn finish_resolved_graph_assembly(
         diagnostics,
     });
     resolve_stage_slot_add(|s| s.assembly_graph += graph_started.elapsed().as_nanos());
-    Ok((graph, provider_acquire::group_pass_demands(&demand_chunks)))
+    Ok((
+        graph,
+        provider_acquire::group_pass_demands(&demand_chunks),
+        callee_edges_by_module,
+    ))
 }
 
 /// When every module in the closure is already in the typed cache, skip the
@@ -9707,7 +9763,8 @@ fn try_reconcile_all_cache_hits(
         let result = entry.expect("every slot filled by the dependency-order pass above");
         (empty.clone(), result)
     });
-    finish_resolved_graph_assembly(slots, source_indices).map(Some)
+    finish_resolved_graph_assembly(slots, closure_modules.iter().cloned(), source_indices)
+        .map(|(graph, demands, _)| Some((graph, demands)))
 }
 
 /// Record the source-content hash for `source` (insert-if-absent: the tree is a fixed
@@ -10428,7 +10485,8 @@ fn reconcile_with_typed_cache(
             )
         })
     });
-    finish_resolved_graph_assembly(slots, source_indices)
+    finish_resolved_graph_assembly(slots, closure_modules.iter().cloned(), source_indices)
+        .map(|(graph, demands, _)| (graph, demands))
 }
 
 /// THE ONE HOST ENTRY TO THE SPAN AUTHORITY. Every reader-facing `file:line:col` this file prints

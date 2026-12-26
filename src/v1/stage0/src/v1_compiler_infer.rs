@@ -38264,12 +38264,17 @@ v1_rt::rc_map_insert(acc.clone(), item_ident.clone(), Rc::new(crate::v1_compiler
     }
 }
 
+pub struct ItemRefreshResult {
+    pub registry: Rc<HashMap<String, Rc<ItemInfo>>>,
+    pub callee_edges: Rc<HashMap<String, Rc<Vec<Rc<crate::v1_compiler_infer_service::MarkedCalleeEdge>>>>>,
+}
+
 pub fn refresh_one_item_service_names(
-    acc: Rc<HashMap<String, Rc<ItemInfo>>>,
+    acc: Rc<ItemRefreshResult>,
     item: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     module_name: String,
-) -> Rc<HashMap<String, Rc<ItemInfo>>> {
+) -> Rc<ItemRefreshResult> {
     {
         let item_name = crate::v1_std_core::authored_name_at(source_indices.clone(), item.clone());
         let key = crate::v1_std_core::callable_identity(Rc::new(
@@ -38278,7 +38283,7 @@ pub fn refresh_one_item_service_names(
                 decl_name: item_name.clone(),
             },
         ));
-        match v1_rt::map_get(&acc, key.clone()) {
+        match v1_rt::map_get(&acc.registry, key.clone()) {
             std::option::Option::None => acc.clone(),
             Some(info) => {
                 if (info.module_name.clone() != module_name.clone()) {
@@ -38287,18 +38292,21 @@ pub fn refresh_one_item_service_names(
                     if (item.body.clone() == std::option::Option::None) {
                         acc.clone()
                     } else {
-                        v1_rt::rc_map_insert(
-                            acc.clone(),
-                            key.clone(),
-                            Rc::new(ItemInfo {
-                                service_names:
-                                    crate::v1_compiler_infer_service::collect_typed_service_calls(
-                                        item.body.clone().clone().unwrap(),
-                                        source_indices.clone(),
-                                    ),
+                        let sources = crate::v1_compiler_infer_service::collect_declaration_effect_sources(item.clone(), source_indices.clone());
+                        Rc::new(ItemRefreshResult {
+                            registry: v1_rt::rc_map_insert(acc.registry.clone(), key.clone(), Rc::new(ItemInfo {
+                                service_names: sources.body_services.clone(),
+                                reached_effects: crate::v1_compiler_infer_items::declaration_reached_effects(
+                                    info.resource_requirements.clone(),
+                                    sources.body_services.clone(),
+                                    sources.default_services.clone(),
+                                    sources.effect_services.clone(),
+                                    module_name.clone(),
+                                ),
                                 ..(*info.clone()).clone()
-                            }),
-                        )
+                            })),
+                            callee_edges: v1_rt::rc_map_insert(acc.callee_edges.clone(), key.clone(), sources.edges.clone()),
+                        })
                     }
                 }
             }
@@ -38311,10 +38319,13 @@ pub fn refresh_direct_service_names(
     typed_items: Rc<Vec<Rc<Node>>>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     module_name: String,
-) -> Rc<HashMap<String, Rc<ItemInfo>>> {
+) -> Rc<ItemRefreshResult> {
     typed_items.iter().cloned().fold(
-        registry.clone(),
-        |acc: Rc<HashMap<String, Rc<ItemInfo>>>, item: Rc<Node>| {
+        Rc::new(ItemRefreshResult {
+            registry: registry.clone(),
+            callee_edges: v1_rt::rc_empty_map::<String, Rc<Vec<Rc<crate::v1_compiler_infer_service::MarkedCalleeEdge>>>>(),
+        }),
+        |acc: Rc<ItemRefreshResult>, item: Rc<Node>| {
             refresh_one_item_service_names(
                 acc,
                 item.clone(),
@@ -38338,21 +38349,25 @@ pub fn build_item_info(
         );
         let item_name_str =
             crate::v1_std_core::authored_name_at(source_indices.clone(), item.clone());
+        let sources = crate::v1_compiler_infer_service::collect_declaration_effect_sources(
+            item.clone(),
+            source_indices.clone(),
+        );
         match kind.clone() {
             crate::v1_compiler_infer_items::ItemKind::FnItem => {
                 Rc::new(crate::v1_compiler_infer_items::ItemInfo {
                     name: item_name_str.clone(),
                     module_name: module_name.clone(),
                     kind: kind.clone(),
-                    service_names: if (item.body.clone() == std::option::Option::None) {
-                        Rc::new(vec![])
-                    } else {
-                        crate::v1_compiler_infer_service::collect_typed_service_calls(
-                            item.body.clone().clone().unwrap(),
-                            source_indices.clone(),
-                        )
-                    },
+                    service_names: sources.body_services.clone(),
                     resource_requirements: requirements.clone(),
+                    reached_effects: crate::v1_compiler_infer_items::declaration_reached_effects(
+                        requirements.clone(),
+                        sources.body_services.clone(),
+                        sources.default_services.clone(),
+                        sources.effect_services.clone(),
+                        module_name.clone(),
+                    ),
                     params: item.params.clone(),
                     is_self_recursive: if (item.body.clone() == std::option::Option::None) {
                         false
@@ -38381,6 +38396,10 @@ pub fn build_item_info(
                 kind: kind.clone(),
                 service_names: Rc::new(vec![]),
                 resource_requirements: requirements.clone(),
+                reached_effects: crate::v1_compiler_infer_items::reached_effects_of(
+                    requirements.clone(),
+                    module_name.clone(),
+                ),
                 params: item.params.clone(),
                 is_self_recursive: false,
                 has_non_tail_self_call: false,
@@ -39361,6 +39380,7 @@ pub struct TypecheckModuleResult {
     pub diagnostics: Rc<Vec<Rc<crate::v1_std_core::ErrorNode>>>,
     pub provider_demands: Rc<Vec<Rc<crate::std_generated_provider::GeneratedProviderDemand>>>,
     pub binding_forks: Rc<Vec<Rc<crate::v1_compiler_infer_env::TypeEnvCacheMergeConflict>>>,
+    pub callee_edges: Rc<HashMap<String, Rc<Vec<Rc<crate::v1_compiler_infer_service::MarkedCalleeEdge>>>>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -44235,6 +44255,7 @@ pub fn typecheck_module_demanded(
                 diagnostics: v1_rt::concat(env_diags.clone(), seed_diags.clone()),
                 provider_demands: Rc::new(vec![]),
                 binding_forks: env_result.binding_forks.clone(),
+                callee_edges: v1_rt::rc_empty_map::<String, Rc<Vec<Rc<crate::v1_compiler_infer_service::MarkedCalleeEdge>>>>(),
             });
         }
         if ((realized_items.clone().len() as i64) == 0) {
@@ -44275,6 +44296,7 @@ pub fn typecheck_module_demanded(
                 diagnostics: v1_rt::concat(env_diags.clone(), seed_diags.clone()),
                 provider_demands: Rc::new(vec![]),
                 binding_forks: env_result.binding_forks.clone(),
+                callee_edges: v1_rt::rc_empty_map::<String, Rc<Vec<Rc<crate::v1_compiler_infer_service::MarkedCalleeEdge>>>>(),
             });
         }
         let resolved_module_name =
@@ -44480,6 +44502,12 @@ pub fn typecheck_module_demanded(
             ctx.resolved_items.clone(),
             resolved.module.span.clone(),
         );
+        let refreshed = refresh_direct_service_names(
+            ctx.item_registry.clone(),
+            grounded.items.clone(),
+            source_indices.clone(),
+            resolved_module_name.clone(),
+        );
         let typed_module = Rc::new(Node {
             ident_span: resolved.module.ident_span.clone(),
             ..(*typed_base).clone()
@@ -44499,12 +44527,7 @@ pub fn typecheck_module_demanded(
                     source_indices.clone(),
                 ),
                 func_env: updated_func_env.clone(),
-                item_registry: refresh_direct_service_names(
-                    ctx.item_registry.clone(),
-                    grounded.items.clone(),
-                    source_indices.clone(),
-                    resolved_module_name.clone(),
-                ),
+                item_registry: refreshed.registry.clone(),
                 occurrence_transport: Some(resolved.occurrence_transport.clone()),
             }),
             diagnostics: frontier_occurrence_budget_checked(
@@ -44536,6 +44559,7 @@ pub fn typecheck_module_demanded(
             ),
             provider_demands: infer_emissions.provider_demands.clone(),
             binding_forks: env_result.binding_forks.clone(),
+            callee_edges: refreshed.callee_edges.clone(),
         })
     }
 }
@@ -45389,6 +45413,7 @@ pub struct RealizeState {
     pub demands_by_name:
         Rc<HashMap<String, Rc<Vec<Rc<crate::std_generated_provider::GeneratedProviderDemand>>>>>,
     pub equality_by_target: Rc<HashMap<String, bool>>,
+    pub callee_edges_by_module: Rc<HashMap<String, Rc<HashMap<String, Rc<Vec<Rc<crate::v1_compiler_infer_service::MarkedCalleeEdge>>>>>>>,
 }
 
 pub fn span_contains(outer: Rc<SourceSpan>, inner: Rc<SourceSpan>) -> bool {
@@ -45623,6 +45648,12 @@ pub fn generated_provider_unavailable_diagnostics(
 pub struct TypecheckPass {
     pub graph: Rc<crate::v1_compiler_infer_items::TypedGraph>,
     pub provider_demands: Rc<Vec<Rc<crate::std_generated_provider::GeneratedProviderDemand>>>,
+    pub callee_edges_by_module: Rc<
+        HashMap<
+            String,
+            Rc<HashMap<String, Rc<Vec<Rc<crate::v1_compiler_infer_service::MarkedCalleeEdge>>>>>,
+        >,
+    >,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -45832,6 +45863,7 @@ pub fn typecheck_with_provider_roots(
                         Rc<Vec<Rc<GeneratedProviderDemand>>>,
                     >(),
                     equality_by_target: v1_rt::rc_empty_map::<String, bool>(),
+                    callee_edges_by_module: v1_rt::rc_empty_map::<String, Rc<HashMap<String, Rc<Vec<Rc<crate::v1_compiler_infer_service::MarkedCalleeEdge>>>>>>(),
                 }),
                 |st: Rc<RealizeState>, rm: Rc<crate::v1_compiler_resolve::ResolvedModule>| {
                     realize_module(
@@ -45909,6 +45941,7 @@ pub fn typecheck_with_provider_roots(
             let analysis = crate::v1_compiler_infer_service::expand_transitive_services(
                 modules.clone(),
                 state.item_registry.clone(),
+                state.callee_edges_by_module.clone(),
             );
             let analysed_registry = match (*analysis.clone()).clone() {
                 crate::v1_compiler_infer_service::ServiceEffectAnalysis::EffectsComplete {
@@ -45999,6 +46032,7 @@ pub fn typecheck_with_provider_roots(
                     }
                     __result
                 })),
+                callee_edges_by_module: state.callee_edges_by_module.clone(),
             });
             let more = match (*scope.clone()).clone() {
                 crate::v1_compiler_infer::DeclarationScope::EveryDeclaration => Rc::new(vec![]),
@@ -46394,6 +46428,11 @@ pub fn realize_module(
                             typed.clone(),
                             source_indices.clone(),
                         ),
+                        callee_edges_by_module: v1_rt::rc_map_insert(
+                            dep_state.callee_edges_by_module.clone(),
+                            typed_path.clone(),
+                            tc_result.callee_edges.clone(),
+                        ),
                     })
                 }
             },
@@ -46551,6 +46590,11 @@ pub fn realization_retype(
                             st.equality_by_target.clone(),
                             typed.clone(),
                             source_indices.clone(),
+                        ),
+                        callee_edges_by_module: v1_rt::rc_map_insert(
+                            st.callee_edges_by_module.clone(),
+                            typed_path.clone(),
+                            tc_result.callee_edges.clone(),
                         ),
                     })
                 }

@@ -1,0 +1,49 @@
+module gunbc.integration_concern.the_interpreter_answers_demand_purity_from_declared_clauses_while_the_effect_join_holds_the_analysis
+
+
+data the_interpreter_answers_demand_purity_from_declared_clauses_while_the_effect_join_holds_the_analysis: gunbc.integration_concern.IntegrationConcern = gunbc.integration_concern.IntegrationConcern {
+  identity: "the_interpreter_answers_demand_purity_from_declared_clauses_while_the_effect_join_holds_the_analysis",
+  kind: gunbc.integration_concern.SuspectedFork {
+    authorities: gunbc.integration_concern.the_interpreter_answers_demand_purity_from_declared_clauses_while_the_effect_join_holds_the_analysis_authorities,
+  },
+  affected: std.algebra.FreeSemigroup {
+    head: std.decl_ref.decl_ref(module_path: "v1.compiler.infer_items", decl_name: "ItemInfo"),
+    tail: [
+      std.decl_ref.decl_ref(module_path: "v1.compiler.infer_items", decl_name: "reached_effects_of"),
+      std.decl_ref.decl_ref(module_path: "v1.compiler.infer_items", decl_name: "reached_service_key"),
+      std.decl_ref.decl_ref(module_path: "v1.compiler.infer_items", decl_name: "reached_resource_key"),
+      std.decl_ref.decl_ref(module_path: "v1.compiler.infer_items", decl_name: "has_undetermined_effect"),
+      std.decl_ref.decl_ref(module_path: "v1.compiler.infer_service", decl_name: "expand_transitive_services_once"),
+      std.decl_ref.decl_ref(module_path: "v1.compiler.infer_service", decl_name: "unjoinable_callee_edges"),
+      std.decl_ref.decl_ref(module_path: "v1_interpreter", decl_name: "demand_share_reach"),
+      std.decl_ref.decl_ref(module_path: "std.demand_occurrence", decl_name: "PurityEvidence"),
+    ],
+  },
+  question: "Which authority answers whether a declaration's reach is effect-free? The compiler's effect join answers it once, at compile time, and publishes it on the analysed row: v1.compiler.infer_items.ItemInfo carries service_names, the declared resource_requirements, and reached_effects -- a list of v1.compiler.infer_items.ReachedEffect entries, each a ReachedService (a service reached through a body or a parameter default), a ReachedResource (a resource reached through a body or a parameter default), or an UndeterminedEffect (a call the join could not resolve, carrying its cause and call site). v1.compiler.infer_service.expand_transitive_services_once folds a callee's service_names and reached_effects into its caller to a fixed point, so reach reached through a helper reaches the helper's caller, and v1.compiler.infer_items.has_undetermined_effect says when a row is a lower bound rather than an answer. Separately, at graph level, v1.compiler.infer_service.unresolved_callee_edges and v1.compiler.infer_service.unjoinable_callee_edges publish the EffectIncompleteness diagnostics for the calls the join could not resolve -- those diagnostics are not on the row, and a row reader sees only the UndeterminedEffect entries. The interpreter's DemandShareReach walk answers the same question per evaluation by re-deriving it from the declaration's own syntax and its resolved callees, and nothing makes the two answers the same computation. Can the sharing decision read the analysed row instead, so there is one analysis of one fact?",
+  sightings: std.algebra.FreeSemigroup {
+    head: gunbc.integration_concern.ConcernSighting {
+      revision: "81be50eacadc1214c5717bf40acb8837ac14a113",
+      evidence: std.algebra.FreeSemigroup {
+        head: gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "v1.compiler.infer_items", decl_name: "ItemInfo") },
+        tail: [
+          gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "v1.compiler.infer_service", decl_name: "expand_transitive_services_once") },
+          gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "v1_interpreter", decl_name: "demand_share_reach") },
+          gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "std.demand_occurrence", decl_name: "PurityEvidence") },
+        ],
+      },
+      account: "Read at 81be50eacadc1214c5717bf40acb8837ac14a113, and executed at that revision; the interpreter side was read in the same tree, which does not differ from 0cececae598b24989511176834572896a887bb0d there. Two analyses answer one fact, and neither is the other's authority. The compiler's, published on the row: v1.compiler.infer_service.collect_declaration_effect_sources walks a declaration's body and then each parameter default once, splitting what it finds by origin -- a service named by a body receiver is the only thing that reaches service_names, which is what emission reads -- and v1.compiler.infer_service.fold_callee_effects then turns each callee edge into reached effects for the caller: a resolved callee contributes its service_names (body edges only) and its reached_effects; a call through a function value, a local binding, an unresolved callee, a resolved callee whose registry row is absent, a resolved callee whose row is not an analysed FnItem body, a method call whose method_semantics is absent or plain, and a service referenced as a value, and a call through a method with no algebra semantics each contribute a v1.compiler.infer_items.UndeterminedEffect keyed by the owner and the cause: a row keeps ONE representative call site per owner and cause, not one per call, and callers inherit the entry. Each reached entry carries the key its declaring item minted -- v1.compiler.infer_items.reached_resource_key for a resource, v1.compiler.infer_items.reached_service_key for a service -- so one leaf name reached from two modules stays two entries. What the row does NOT judge, and what no reader may read as pure: (1) a runtime primitive -- a PrimitiveCallee edge contributes nothing, because whether a primitive is pure is the interpreter's question, answered there against its table of pure operations, not by this field; (2) a source function whose execution the host replaces -- v1_interpreter.executed_implementation answers HostPrimitive or HostSeam for such a declaration and the authored body is then not what runs, a fact this compile-time field cannot see. An empty reached_effects is therefore a lower bound, not proof of purity, until some reader joins these two facts to it; v1.compiler.infer_items.has_undetermined_effect is the only purity signal the row publishes today and it says nothing about either. A THIRD fact the field does not judge is a REFERENCE to a data declaration. The registry refresh (v1.compiler.infer.refresh_one_item_service_names) does walk a data item's initializer, so the reach of what a data value computes IS on that data item's own row; what is missing is the link from a reference to the data declaration to the reach on its row -- v1.compiler.infer.build_item_info seeds a non-FnItem row from its declared resource_requirements alone, and the collector of the referencing declaration sees a name and a binding kind, not the referenced declaration's identity, so the edge needs the name-resolution step this pass does not own. The interpreter's v1_interpreter.demand_share_reach answers the same question the other way: its data_reference step follows the initializer only when the walk was entered in following mode, and refuses the reference otherwise. Recorded as a gap, not added as an arm of this walk. The interpreter's: v1_interpreter.demand_share_reach, via DemandShareReach.declaration and DemandShareReach.node, refuses a row whose declared services or resource parameters make it effectful, a declaration with a uses clause, a method with no algebra semantics, a call of a function value or of a local binding, an undetermined callee, a function or service referenced as a value, a primitive outside its pure-operations table, and a host-executed implementation -- re-deriving the answer on every evaluation, never reading reached_effects. The sharing decision consumes the interpreter's walk as an optional refusal reason today: v1_interpreter.demand_share_reach answers None when every operation its walk reached is known pure and Some(reason) for the first that is not, and its callers use it as a predicate. std.demand_occurrence PurityEvidence is the PROPOSED typed consumer of the reach this pass publishes -- it does not read reached_effects today, and no production reader does yet. THIS ROW IS THE FRONTIER RECORD, and its trigger is the next climb below. No misshare was witnessed: the concern is that two analyses of one fact can drift apart, and that a reader of the empty list would be wrong in the two ways named above.",
+    },
+    tail: [],
+  },
+  disposition: gunbc.integration_concern.Triaged {
+    home: gunbc.integration_concern.ExistingHome { model: std.decl_ref.decl_ref(module_path: "v1.compiler.infer_service", decl_name: "expand_transitive_services") },
+    preserve: [
+      gunbc.integration_concern.PreservedObligation {
+        holder: std.decl_ref.decl_ref(module_path: "v1_interpreter", decl_name: "demand_share_reach"),
+        control: std.optional.Absent,
+        statement: "the interpreter keeps answering demand sharing from the declared clauses and its own walk while reached_effects has no reader, so this row records the fork and changes no interpreter behaviour",
+      },
+    ],
+    next: gunbc.guarantee_stall.climbs_when(capability: "the sharing decision reads the analysed row's has_undetermined_effect and reached_effects instead of re-deriving them, joins the primitive and host-executed facts this field does not judge, an undetermined caller never shares, and the closure this adds to the interpreter's subject is admitted within its time and memory budgets"),
+  },
+}

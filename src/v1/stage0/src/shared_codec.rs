@@ -1239,7 +1239,7 @@ tuple_codec!(A, B, C, D);
 pub const ENVELOPE_MAGIC: &[u8; 8] = b"GUNBCRP\0";
 
 /// Bumped whenever an encoding in this module or in an implementation for a generated type changes.
-pub const FORMAT_VERSION: u32 = 2;
+pub const FORMAT_VERSION: u32 = 3;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EnvelopeError {
