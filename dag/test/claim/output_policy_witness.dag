@@ -268,65 +268,65 @@ test fn w_a_whole_installed_policy_carries_no_refusal() -> Bool {
 
 test fn w_every_declared_channel_decodes_from_the_installed_policy() -> Bool {
   let value = whole_policy_value()
-  all(gunbc.output_policy.output_channels, c => match gunbc.output_policy.installed_output_decision(value: value, channel: c) {
-    Present { value: d } => d == gunbc.output_policy.Full
-    Absent => false
-  })
+  match gunbc.output_policy.decode_installed_policy(value: value) {
+    gunbc.output_policy.Accepted { policy: p } => all(gunbc.output_policy.output_channels, c => gunbc.output_policy.channel_policy_decision(policy: p, channel: c) == gunbc.output_policy.Full)
+    gunbc.output_policy.Refused { text: _ } => false
+  }
 }
 
 test fn w_a_channel_left_out_of_the_read_decodes_as_suppressed() -> Bool {
   let value = gunbc.output_policy.installed_output_policy_value(read: [gunbc.output_policy.Diagnostic])
-  match gunbc.output_policy.installed_output_decision(value: value, channel: gunbc.output_policy.ClaimResult) {
-    Present { value: d } => d == gunbc.output_policy.Suppressed
-    Absent => false
+  match gunbc.output_policy.decode_installed_policy(value: value) {
+    gunbc.output_policy.Accepted { policy: p } => gunbc.output_policy.channel_policy_decision(policy: p, channel: gunbc.output_policy.ClaimResult) == gunbc.output_policy.Suppressed
+    gunbc.output_policy.Refused { text: _ } => false
   }
 }
 
 test fn w_a_pair_without_a_decision_is_refused_by_name() -> Bool {
   let value = "diagnostic:Full,advisory_diagnostic:Full,claim_result,progress:Full,shell_trace:Full,instrumentation:Full"
-  match gunbc.output_policy.installed_output_policy_refusal(value: value) {
-    Present { value: r } => string_contains(s: r, pattern: "claim_result") && string_contains(s: r, pattern: "pair")
-    Absent => false
+  match gunbc.output_policy.decode_installed_policy(value: value) {
+    gunbc.output_policy.Accepted { policy: _ } => false
+    gunbc.output_policy.Refused { text: r } => string_contains(s: r, pattern: "claim_result") && string_contains(s: r, pattern: "pair")
   }
 }
 
 test fn w_an_undeclared_channel_word_is_refused_by_word() -> Bool {
   let value = "diagnostic:Full,advisory_diagnostic:Full,claim_result:Full,progress:Full,shell_trace:Full,bogus:Full"
-  match gunbc.output_policy.installed_output_policy_refusal(value: value) {
-    Present { value: r } => string_contains(s: r, pattern: "bogus")
-    Absent => false
+  match gunbc.output_policy.decode_installed_policy(value: value) {
+    gunbc.output_policy.Accepted { policy: _ } => false
+    gunbc.output_policy.Refused { text: r } => string_contains(s: r, pattern: "bogus") && string_contains(s: r, pattern: "does not declare")
   }
 }
 
 test fn w_a_missing_declared_channel_is_refused_by_name() -> Bool {
   let value = "diagnostic:Full,advisory_diagnostic:Full,claim_result:Full,progress:Full,shell_trace:Full"
-  match gunbc.output_policy.installed_output_policy_refusal(value: value) {
-    Present { value: r } => string_contains(s: r, pattern: "instrumentation")
-    Absent => false
+  match gunbc.output_policy.decode_installed_policy(value: value) {
+    gunbc.output_policy.Accepted { policy: _ } => false
+    gunbc.output_policy.Refused { text: r } => string_contains(s: r, pattern: "instrumentation") && string_contains(s: r, pattern: "does not name")
   }
 }
 
 test fn w_a_duplicated_channel_is_refused_by_name() -> Bool {
   let value = "diagnostic:Full,diagnostic:Full,advisory_diagnostic:Full,claim_result:Full,progress:Full,shell_trace:Full,instrumentation:Full"
-  match gunbc.output_policy.installed_output_policy_refusal(value: value) {
-    Present { value: r } => string_contains(s: r, pattern: "diagnostic")
-    Absent => false
+  match gunbc.output_policy.decode_installed_policy(value: value) {
+    gunbc.output_policy.Accepted { policy: _ } => false
+    gunbc.output_policy.Refused { text: r } => string_contains(s: r, pattern: "diagnostic") && string_contains(s: r, pattern: "more than once")
   }
 }
 
 test fn w_a_decision_word_the_authority_does_not_spell_refuses_the_whole_policy() -> Bool {
   let value = "diagnostic:Full,advisory_diagnostic:Full,claim_result:RolledUp,progress:Full,shell_trace:Full,instrumentation:Full"
-  match gunbc.output_policy.installed_output_policy_refusal(value: value) {
-    Present { value: r } =>
-      string_contains(s: r, pattern: "claim_result") && string_contains(s: r, pattern: "RolledUp")
-    Absent => false
+  match gunbc.output_policy.decode_installed_policy(value: value) {
+    gunbc.output_policy.Accepted { policy: _ } => false
+    gunbc.output_policy.Refused { text: r } =>
+      string_contains(s: r, pattern: "claim_result") && string_contains(s: r, pattern: "RolledUp") && string_contains(s: r, pattern: "Refusing rather than substituting Full")
   }
 }
 
-test fn w_a_channel_the_policy_does_not_name_decodes_to_nothing() -> Bool {
+test fn w_the_decode_refuses_a_policy_that_omits_a_declared_channel() -> Bool {
   let value = "diagnostic:Full,advisory_diagnostic:Full,claim_result:Full,progress:Full,shell_trace:Full"
-  match gunbc.output_policy.installed_output_decision(value: value, channel: gunbc.output_policy.Instrumentation) {
-    Present { value: _ } => false
-    Absent => true
+  match gunbc.output_policy.decode_installed_policy(value: value) {
+    gunbc.output_policy.Accepted { policy: _ } => false
+    gunbc.output_policy.Refused { text: r } => string_contains(s: r, pattern: "instrumentation") && string_contains(s: r, pattern: "does not name")
   }
 }
