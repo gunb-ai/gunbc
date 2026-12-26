@@ -1591,6 +1591,21 @@ impl DemandAcquisition {
         self.resolve(&module, &source, functions)
     }
 
+    // Only data declarations can supply a live-tree disposition or a wire row.
+    // If the full parse failed, keep discovery's head and diagnostic path.
+    pub(super) fn needs_source_policy(&self, source: &Rc<SourceFile>) -> bool {
+        self.frontend
+            .borrow_mut()
+            .parse(source)
+            .tree()
+            .map_or(true, |tree| {
+                tree.children.iter().any(|item| {
+                    item.module_item_kind
+                        == crate::v1_std_core::ParsedModuleItemKind::ModuleItemDataValue
+                })
+            })
+    }
+
     pub(super) fn marked_decls(
         &self,
         source: &Rc<SourceFile>,

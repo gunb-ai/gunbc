@@ -15289,12 +15289,25 @@ fn run_claims(
     if selected.is_empty() {
         return Ok(Vec::new());
     }
-    let selected_by_path: std::collections::HashMap<_, _> = selected
-        .iter()
-        .map(|(module, source)| (source.path.replace('\\', "/"), (module, source)))
-        .collect();
+    // Markers come from the same parse the selected program will consume.
+    // Only a source with policy inputs demands the policy program. Keep its
+    // validation ahead of every evaluation, including for an unmatched label.
     let session = EntrySession::shared(acquisition);
-    let rows = {
+    let mut policy_sources = Vec::new();
+    let mut entries = std::collections::HashMap::<String, Vec<String>>::new();
+    for (_, source) in &selected {
+        let path = source.path.replace('\\', "/");
+        if acquisition.needs_source_policy(source) {
+            policy_sources.push(source);
+        } else {
+            let marked = acquisition.marked_decls(source, &path)?;
+            let names = marked.into_iter().map(|d| d.name).collect();
+            entries.insert(path, names);
+        }
+    }
+    let rows = if policy_sources.is_empty() {
+        Vec::new()
+    } else {
         let anchored = FLOOR_DISCOVERY_PRODUCER_ENTRY.anchored(&process_workspace_root());
         let (_discovery_graph, discovery_ctx, _discovery_subject) = load_entry_for_functions(
             &session,
@@ -15315,36 +15328,27 @@ fn run_claims(
             };
             format!("floor discovery authority resolve: {cause}")
         })?;
-        floor_discovery_rows_over_sources(
-            &discovery_ctx,
-            acquisition,
-            selected.iter().map(|(_, sf)| sf),
-        )
-        .map_err(|refusal| refusal.rendered())?
+        floor_discovery_rows_over_sources(&discovery_ctx, acquisition, policy_sources)
+            .map_err(|refusal| refusal.rendered())?
     };
-    let mut groups: Vec<(&String, &Rc<v1_compiler_compile::SourceFile>, Vec<String>)> = Vec::new();
-    // THE ONE FOLD IS THE SINGLE AUTHORITY OVER IDENTITY UNIQUENESS -- the producer does NOT dedup.
-    // Every selected discovery row is enrolled as-is; if discovery names one claim under two entries,
-    // BOTH reach `claim_route_fold`, which drops the duplicate and fails the run closed as
-    // `SubjectUnreached` (fail_closed: a silent drop here would be an uncounted degradation, and a
-    // second outcome for A can never stand in for a missing B). The route owes exactly one outcome per
-    // identity BY THE FOLD'S REFUSAL, not by a producer-side `continue` that hides the discovery
-    // defect. In the normal case each identity is enrolled once, so this changes nothing.
     for row in rows {
-        let Some(&(module, source)) = selected_by_path.get(row.entry.as_str()) else {
-            return Err(format!(
-                "cause=FloorDiscoveryEntryOutsideSubject entry={} — the discovery authority \
-             enrolled an entry the selected subject does not hold",
-                row.entry
-            ));
-        };
-        if !claim_selected(module, &row.function) {
+        entries.entry(row.entry).or_default().push(row.function);
+    }
+    let mut groups = Vec::new();
+    for (module, source) in &selected {
+        let path = source.path.replace('\\', "/");
+        let Some(mut functions) = entries.remove(&path) else {
             continue;
+        };
+        functions.retain(|name| claim_selected(module, name));
+        if !functions.is_empty() {
+            groups.push((module, source, functions));
         }
-        match groups.last_mut() {
-            Some((previous, _, functions)) if *previous == module => functions.push(row.function),
-            _ => groups.push((module, source, vec![row.function])),
-        }
+    }
+    if let Some(path) = entries.keys().min() {
+        return Err(format!(
+            "cause=FloorDiscoveryEntryOutsideSubject entry={path} — the discovery authority enrolled an entry the selected subject does not hold"
+        ));
     }
     let mut members = Vec::new();
     for (module_path, entry_source, functions) in groups {

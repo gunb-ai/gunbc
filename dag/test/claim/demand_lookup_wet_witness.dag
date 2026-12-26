@@ -5,11 +5,11 @@ data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.Su
 
 type ProbeResult { answered: Bool, steps: std.types.List<String> }
 
-fn probe(bin: String, claim: Bool, name: String) -> ProbeResult {
+fn probe(bin: String, verb: String, claim: Bool, name: String) -> ProbeResult {
   let path = concat("test.claim.demand_probe.", name)
   let label = concat("//test/claim/demand_probe:", name)
   let args = if claim {
-    ["test", "--local", "--wet", "--source-root", "dag", "--source-root", "src/v2", label]
+    [verb, "--local", "--wet", "--source-root", "dag", "--source-root", "src/v2", label]
   } else {
     ["run", "--dry-run", "--entry", "dag/test/claim/demand_probe.dag", "--source-root", "dag", "--source-root", "src/v2", "--function", path]
   }
@@ -32,33 +32,24 @@ fn probe(bin: String, claim: Bool, name: String) -> ProbeResult {
   }
 }
 
-fn probe_scope(result: ProbeResult) -> std.types.List<String> {
-  filter(xs: result.steps, predicate: fn(step) {
-    starts_with(s: step, prefix: "[load-sequence] root ") ||
-      step == "[load-sequence] validate src/v2/workflow/floor_discovery_source_authority.dag"
-  })
-}
-
-test fn discovery_is_reused_for_a_different_label_and_both_programs_are_reused_on_repeat() -> Bool {
+test fn target_spellings_share_the_program_and_need_no_policy_without_data() -> Bool {
   let dir = test.claim.serving.demand_serve_program_image_wet_witness.w_bin_dir(label: "discovery")
   let bin = test.claim.serving.demand_serve_program_image_wet_witness.w_bin(dir: dir, store: true)
   let held = if bin == "" { false } else {
-    let first = probe(bin: bin, claim: true, name: "probe_independent")
-    let other = probe(bin: bin, claim: true, name: "probe_dependent")
-    let again = probe(bin: bin, claim: true, name: "probe_independent")
-    let validated = "[load-sequence] validate src/v2/workflow/floor_discovery_source_authority.dag"
+    let first = probe(bin: bin, verb: "run", claim: true, name: "probe_independent")
+    let other = probe(bin: bin, verb: "test", claim: true, name: "probe_dependent")
+    let again = probe(bin: bin, verb: "test", claim: true, name: "probe_independent")
     first.answered && other.answered && again.answered &&
-      probe_scope(result: first) == [
-        "[load-sequence] root v2.workflow.floor_discovery_source_authority.discover_floor_rows_for_source",
-        "[load-sequence] root v2.workflow.floor_discovery_source_authority.floor_discovery_finalize_source_outcomes",
-        "[load-sequence] root test.claim.demand_probe.probe_independent",
-      ] &&
-      probe_scope(result: other) == [validated, "[load-sequence] root test.claim.demand_probe.probe_dependent"] &&
-      probe_scope(result: again) == [validated] &&
-      any(again.steps, step => step == "[load-sequence] validate dag/test/claim/demand_probe.dag")
+      first.steps == concat(expected_selection(), expected_load(dependent: false, claim: true)) &&
+      other.steps == concat(expected_selection(), expected_load(dependent: true, claim: true)) &&
+      again.steps == concat(expected_selection(), expected_reuse(dependent: false))
   }
   let removed = test.claim.serving.demand_serve_program_image_wet_witness.w_cleanup(dirs: [dir])
   held && removed
+}
+
+fn expected_selection() -> std.types.List<String> {
+  concat(["[load-sequence] lookup test.claim.demand_probe", "[load-sequence] snapshot dag/test/claim/demand_probe.dag"], parsed_entry())
 }
 
 fn parsed_entry() -> std.types.List<String> {
@@ -125,21 +116,6 @@ fn expected_reuse(dependent: Bool) -> std.types.List<String> {
   }
 }
 
-type LoadPart { selected: Bool, steps: std.types.List<String> }
-
-fn command_steps(result: ProbeResult, claim: Bool) -> std.types.List<String> {
-  if !claim { result.steps } else {
-    let part = fold(result.steps, init: LoadPart { selected: false, steps: [] }, f: (state, step) => {
-      let selected = state.selected || starts_with(s: step, prefix: "[load-sequence] root test.claim.") ||
-        starts_with(s: step, prefix: "[load-sequence] validate dag/test/")
-      let keep = selected || std.algebra.string_contains(s: step, pattern: "test.claim.") ||
-        std.algebra.string_contains(s: step, pattern: "dag/test/")
-      LoadPart { selected: selected, steps: if keep { std.algebra.list_push(xs: state.steps, item: step) } else { state.steps } }
-    })
-    part.steps
-  }
-}
-
 fn check_selected(claim: Bool, dependent: Bool) -> std.process.ProcessExit {
   let dir = test.claim.serving.demand_serve_program_image_wet_witness.w_bin_dir(label: "lookup")
   let bin = test.claim.serving.demand_serve_program_image_wet_witness.w_bin(dir: dir, store: true)
@@ -147,17 +123,17 @@ fn check_selected(claim: Bool, dependent: Bool) -> std.process.ProcessExit {
     std.process.exit_failure(reason: "Cannot stage the child program")
   } else {
     let name = if dependent { "probe_dependent" } else { "probe_independent" }
-    let first = probe(bin: bin, claim: claim, name: name)
-    let again = probe(bin: bin, claim: claim, name: name)
+    let first = probe(bin: bin, verb: "test", claim: claim, name: name)
+    let again = probe(bin: bin, verb: "test", claim: claim, name: name)
     let entry = "[load-sequence] snapshot dag/test/claim/demand_probe.dag"
-    let selection = if claim { std.algebra.list_append(left: ["[load-sequence] lookup test.claim.demand_probe", entry], right: parsed_entry()) } else { [] }
+    let selection = if claim { expected_selection() } else { [] }
     let cold = std.algebra.list_append(left: if claim { selection } else { [entry] }, right: expected_load(dependent: dependent, claim: claim))
     let warm = std.algebra.list_append(left: selection, right: expected_reuse(dependent: dependent))
     if !first.answered || !again.answered {
       std.process.exit_failure(reason: "The selected function must return true on both loads")
     } else {
-      match test.claim.entry_sequence_wet_witness.compare_visits(expected: cold, observed: command_steps(result: first, claim: claim), step: 1) {
-        std.process.ExitSuccess => test.claim.entry_sequence_wet_witness.compare_visits(expected: warm, observed: command_steps(result: again, claim: claim), step: 1)
+      match test.claim.entry_sequence_wet_witness.compare_visits(expected: cold, observed: first.steps, step: 1) {
+        std.process.ExitSuccess => test.claim.entry_sequence_wet_witness.compare_visits(expected: warm, observed: again.steps, step: 1)
         std.process.ExitFailure { code: c, reason: r } => std.process.ExitFailure { code: c, reason: r }
       }
     }
