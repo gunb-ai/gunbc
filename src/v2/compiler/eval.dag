@@ -353,14 +353,21 @@ fn test_claim_evaluation_nodes_digest(c: v2.std.verification.TestClaim) -> v2.st
   )
 }
 
-fn no_correction_cause_symbol(cause: v2.compiler.inferred_tree.ConstructTypeAbsentCause) -> v2.std.node.Symbol {
-  v2.compiler.infer.infer_grounding_cause_symbol(cause: cause)
-}
-
 fn no_correction_optional_cause_digest(cause: std.optional.Optional<v2.compiler.inferred_tree.ConstructTypeAbsentCause>) -> v2.std.node.Hash {
   match cause {
     std.optional.Present { value: c } =>
-      no_correction_optional_symbol_digest(o: std.optional.optional_present(value: no_correction_cause_symbol(cause: c)))
+      match c {
+        v2.compiler.inferred_tree.InstanceMissing { binder: b } =>
+          v2.std.node.combine_hash(
+            a: test_claim_symbol_digest(sym: v2.compiler.infer.infer_grounding_cause_symbol(cause: c)),
+            b: no_correction_optional_symbol_digest(o: std.optional.optional_present(value: b))
+          )
+        v2.compiler.inferred_tree.ObligationsUndecided =>
+          v2.std.node.combine_hash(
+            a: test_claim_symbol_digest(sym: v2.compiler.infer.infer_grounding_cause_symbol(cause: c)),
+            b: no_correction_optional_symbol_digest(o: std.optional.optional_absent())
+          )
+      }
     std.optional.Absent => no_correction_optional_symbol_digest(o: std.optional.optional_absent())
   }
 }

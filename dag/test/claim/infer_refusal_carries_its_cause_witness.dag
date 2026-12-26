@@ -519,6 +519,50 @@ test fn irc_facts_digest_is_one_for_one_site_of_one_node() -> Bool {
     )
 }
 
+fn irc_instance_missing(binder: v2.std.node.Symbol) -> std.optional.Optional<v2.compiler.inferred_tree.ConstructTypeAbsentCause> {
+  std.optional.optional_present(value: v2.compiler.inferred_tree.InstanceMissing { binder: binder })
+}
+
+fn irc_undecided_cause() -> std.optional.Optional<v2.compiler.inferred_tree.ConstructTypeAbsentCause> {
+  std.optional.optional_present(value: v2.compiler.inferred_tree.ObligationsUndecided)
+}
+
+test fn irc_facts_digest_separates_two_binders_of_one_instance_missing() -> Bool {
+  let n = irc_atom_node(name: ^irc_one_and_the_same_node)
+  v2.compiler.eval.inferred_facts_digest(
+    facts: irc_facts_without_a_value(
+      node: n,
+      site: v2.compiler.inferred_tree.LiteralTypeUnknown,
+      cause: irc_instance_missing(binder: ^irc_binder_t_symbol)
+    )
+  )
+    != v2.compiler.eval.inferred_facts_digest(
+      facts: irc_facts_without_a_value(
+        node: n,
+        site: v2.compiler.inferred_tree.LiteralTypeUnknown,
+        cause: irc_instance_missing(binder: ^irc_binder_u_symbol)
+      )
+    )
+}
+
+test fn irc_facts_digest_separates_undecided_from_instance_missing() -> Bool {
+  let n = irc_atom_node(name: ^irc_one_and_the_same_node)
+  v2.compiler.eval.inferred_facts_digest(
+    facts: irc_facts_without_a_value(
+      node: n,
+      site: v2.compiler.inferred_tree.LiteralTypeUnknown,
+      cause: irc_undecided_cause()
+    )
+  )
+    != v2.compiler.eval.inferred_facts_digest(
+      facts: irc_facts_without_a_value(
+        node: n,
+        site: v2.compiler.inferred_tree.LiteralTypeUnknown,
+        cause: irc_instance_missing(binder: ^irc_binder_t_symbol)
+      )
+    )
+}
+
 test fn irc_no_correction_digest_separates_absent_from_the_absence_marker() -> Bool {
   v2.compiler.eval.no_correction_optional_symbol_digest(o: std.optional.optional_absent())
     != v2.compiler.eval.no_correction_optional_symbol_digest(
