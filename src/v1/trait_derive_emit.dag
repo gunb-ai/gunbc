@@ -25,7 +25,7 @@ data trait_derive_emit_emitted_record_closed_module_allowlist: std.types.List<St
 
 fn trait_derive_emit_emitted_record_closed_module(module_path: String) -> Bool {
   fold(
-    trait_derive_emit_emitted_record_closed_module_allowlist,
+    v1.compiler.trait_derive_emit.trait_derive_emit_emitted_record_closed_module_allowlist,
     init: false,
     f: fn(acc, m) { acc || m == module_path }
   )
@@ -36,9 +36,9 @@ fn trait_derive_emit_emitted_record_closedness_attr(
   name: String,
   deserialize_forbidden: Bool
 ) -> String {
-  if trait_derive_emit_emitted_record_closed_module(module_path: module_path) {
+  if v1.compiler.trait_derive_emit.trait_derive_emit_emitted_record_closed_module(module_path: module_path) {
     if deserialize_forbidden {
-      v1_trait_derive_refuse(concat(
+      v1.compiler.trait_derive_emit.v1_trait_derive_refuse(concat(
         "trait_derive_emit: '",
         module_path,
         "' declares its records closed, but '",
@@ -2343,7 +2343,7 @@ fn v1_emit_struct_from_capability_table(
       extdeps.languages.rust.emit.rust_trait_derive_attr_from_traits(v1_freemonoid_filter_hand_written(traits: base)),
       "\n",
       v1_freemonoid_serde_bound_attr(generic_param_names: generic_param_names, fm_params: fm_params, ord_params: ord_params),
-      trait_derive_emit_emitted_record_closedness_attr(
+      v1.compiler.trait_derive_emit.trait_derive_emit_emitted_record_closedness_attr(
         module_path: module_path,
         name: name,
         deserialize_forbidden: deserialize_forbidden
@@ -2365,7 +2365,7 @@ fn v1_emit_struct_from_capability_table(
         set_row_refusal,
         extdeps.languages.rust.emit.rust_trait_derive_attr_from_traits(derived_traits),
         v1_set_serde_bound_attr_for_traits(traits: base, generic_param_names: generic_param_names, set_params: ord_params),
-        trait_derive_emit_emitted_record_closedness_attr(
+        v1.compiler.trait_derive_emit.trait_derive_emit_emitted_record_closedness_attr(
           module_path: module_path,
           name: name,
           deserialize_forbidden: deserialize_forbidden
@@ -2380,7 +2380,7 @@ fn v1_emit_struct_from_capability_table(
       StructCapabilityEmit { derive_attr: derive_attr, impl_bodies: impl_bodies }
     } else {
       let derive_attr = concat(
-        v1_emit_struct_derives(
+        v1.compiler.trait_derive_emit.v1_emit_struct_derives(
           name: name,
           children: children,
           declared_shared: declared_shared,
@@ -2389,7 +2389,7 @@ fn v1_emit_struct_from_capability_table(
           deserialize_forbidden: deserialize_forbidden,
           source_indices: source_indices
         ),
-        trait_derive_emit_emitted_record_closedness_attr(
+        v1.compiler.trait_derive_emit.trait_derive_emit_emitted_record_closedness_attr(
           module_path: module_path,
           name: name,
           deserialize_forbidden: deserialize_forbidden
