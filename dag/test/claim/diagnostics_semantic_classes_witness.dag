@@ -28,21 +28,21 @@ data bare_list_source: String = "module dw_claim_b_bare\nimport std.types { List
 
 data parameterized_list_source: String = "module dw_claim_b_param\nimport std.types { List }\ntype Foo { items: List<Int> }\n"
 
-data unbound_ctor_source: String = "module dw_claim_b_unbound\nfn mk() -> Int { let g = GhostArm { x: 1 } 2 }\n"
+data unbound_ctor_source: String = "module dw_claim_b_ctor\ntype OnlyOwner = SoleArm { x: Int } | OtherArm\nfn mk() -> OnlyOwner { GhostArm { x: 1 } }\n"
 
-data sole_owner_source: String = "module dw_claim_b_sole\ntype OnlyOwner = SoleArm | OtherArm\nfn mk() -> OnlyOwner { SoleArm }\n"
+data sole_owner_source: String = "module dw_claim_b_ctor\ntype OnlyOwner = SoleArm { x: Int } | OtherArm\nfn mk() -> OnlyOwner { SoleArm { x: 1 } }\n"
 
 data int_for_float_source: String = "module dw_claim_b_cast\ntype Fl { x: Float }\ndata f: Fl = Fl { x: 3 }\n"
 
-data optional_wrapper_green_source: String = "module dw_claim_b_optg\nimport std.optional { Optional, Present }\ntype Payload { n: Int }\ntype Holder { value: Payload? }\ndata h: Holder = Holder { value: Present { value: Payload { n: 1 } } }\n"
+data optional_wrapper_green_source: String = "module dw_claim_b_opt\nimport std.optional { Optional, Present }\ntype NonEmptyDiagnostics { head: Int, tail: List<Int> }\ntype Rejected { diagnostics: NonEmptyDiagnostics? }\nfn bad() -> Rejected {\n  Rejected {\n    diagnostics: Present {\n      value: NonEmptyDiagnostics { head: 1, tail: [] }\n    }\n  }\n}\n"
 
-data optional_wrapper_red_source: String = "module dw_claim_b_optr\nimport std.optional { Optional, Present }\ntype NonEmptyDiagnostics { head: Int, tail: List<Int> }\ntype Rejected { diagnostics: NonEmptyDiagnostics }\nfn bad() -> Rejected {\n  Rejected {\n    diagnostics: Present {\n      value: NonEmptyDiagnostics { head: 1, tail: [] }\n    }\n  }\n}\n"
+data optional_wrapper_red_source: String = "module dw_claim_b_opt\nimport std.optional { Optional, Present }\ntype NonEmptyDiagnostics { head: Int, tail: List<Int> }\ntype Rejected { diagnostics: NonEmptyDiagnostics }\nfn bad() -> Rejected {\n  Rejected {\n    diagnostics: Present {\n      value: NonEmptyDiagnostics { head: 1, tail: [] }\n    }\n  }\n}\n"
 
 fn ambloc_fixture(entry_body: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
   gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
     modules: [
-      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "ambloc/a.dag", content: ambloc_a),
-      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "ambloc/b.dag", content: ambloc_b),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "ambloc/a.dag", content: test.claim.diagnostics_semantic_classes_witness.ambloc_a),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "ambloc/b.dag", content: test.claim.diagnostics_semantic_classes_witness.ambloc_b),
       gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "ambloc/entry.dag", content: entry_body),
     ],
     entry: "ambloc/entry.dag"
@@ -52,8 +52,8 @@ fn ambloc_fixture(entry_body: String) -> gunbc.instruments.multi_module_compile_
 fn reexport_fixture(use_body: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
   gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
     modules: [
-      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "def.dag", content: reexport_def),
-      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "proxy.dag", content: reexport_proxy),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "def.dag", content: test.claim.diagnostics_semantic_classes_witness.reexport_def),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "proxy.dag", content: test.claim.diagnostics_semantic_classes_witness.reexport_proxy),
       gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "use_mod.dag", content: use_body),
     ],
     entry: "use_mod.dag"
@@ -63,20 +63,6 @@ fn reexport_fixture(use_body: String) -> gunbc.instruments.multi_module_compile_
 fn single_fixture(source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
   gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
     source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)
-  )
-}
-
-fn class_row(fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest, diagnostic_class: String, subject_substring: String, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: fixture,
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(
-      class_filter: gunbc.instruments.multi_module_compile_fixture.class_is(diagnostic_class: diagnostic_class),
-      subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_contains(subject_substring: subject_substring),
-      severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()
-    ),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
-    k: k,
-    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
   )
 }
 
@@ -96,7 +82,7 @@ fn class_row_subject_is(fixture: gunbc.instruments.multi_module_compile_fixture.
 
 test data an_ambiguous_bare_name_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_census(
-    fixture: ambloc_fixture(entry_body: ambloc_two_entry),
+    fixture: test.claim.diagnostics_semantic_classes_witness.ambloc_fixture(entry_body: test.claim.diagnostics_semantic_classes_witness.ambloc_two_entry),
     rows: [
       gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "AmbiguousReference", subject_name: "Leaf", count: 1)
     ]
@@ -106,8 +92,8 @@ test data an_ambiguous_name_with_one_declarer_is_clean: gunbc.instruments.multi_
   gunbc.instruments.multi_module_compile_fixture.row_count(
     fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
       modules: [
-        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "ambloc/a.dag", content: ambloc_a),
-        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "ambloc/entry.dag", content: ambloc_single_entry),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "ambloc/a.dag", content: test.claim.diagnostics_semantic_classes_witness.ambloc_a),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "ambloc/entry.dag", content: test.claim.diagnostics_semantic_classes_witness.ambloc_single_entry),
       ],
       entry: "ambloc/entry.dag"
     ),
@@ -119,7 +105,7 @@ test data an_ambiguous_name_with_one_declarer_is_clean: gunbc.instruments.multi_
 
 test data an_ambiguous_name_beside_a_same_name_local_binder_is_still_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: ambloc_fixture(entry_body: ambloc_binder_entry),
+    fixture: test.claim.diagnostics_semantic_classes_witness.ambloc_fixture(entry_body: test.claim.diagnostics_semantic_classes_witness.ambloc_binder_entry),
     selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(
       class_filter: gunbc.instruments.multi_module_compile_fixture.class_is(diagnostic_class: "AmbiguousReference"),
       subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_is(subject_name: "Leaf"),
@@ -132,7 +118,7 @@ test data an_ambiguous_name_beside_a_same_name_local_binder_is_still_refused: gu
 
 test data an_ambiguous_global_bound_by_a_parameter_is_clean: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: ambloc_fixture(entry_body: ambloc_param_entry),
+    fixture: test.claim.diagnostics_semantic_classes_witness.ambloc_fixture(entry_body: test.claim.diagnostics_semantic_classes_witness.ambloc_param_entry),
     selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
     cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     k: 0,
@@ -141,7 +127,7 @@ test data an_ambiguous_global_bound_by_a_parameter_is_clean: gunbc.instruments.m
 
 test data an_ambiguous_global_bound_by_a_let_is_clean: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: ambloc_fixture(entry_body: ambloc_let_entry),
+    fixture: test.claim.diagnostics_semantic_classes_witness.ambloc_fixture(entry_body: test.claim.diagnostics_semantic_classes_witness.ambloc_let_entry),
     selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
     cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     k: 0,
@@ -150,7 +136,7 @@ test data an_ambiguous_global_bound_by_a_let_is_clean: gunbc.instruments.multi_m
 
 test data a_variant_through_a_module_reexporting_only_the_type_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: reexport_fixture(use_body: reexport_use),
+    fixture: test.claim.diagnostics_semantic_classes_witness.reexport_fixture(use_body: test.claim.diagnostics_semantic_classes_witness.reexport_use),
     selector: gunbc.instruments.multi_module_compile_fixture.selector_located(
       diagnostic_class: "MissingExport",
       subject_name: "B",
@@ -163,7 +149,7 @@ test data a_variant_through_a_module_reexporting_only_the_type_is_refused: gunbc
 
 test data the_reexported_type_import_is_clean: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: reexport_fixture(use_body: reexport_use_e),
+    fixture: test.claim.diagnostics_semantic_classes_witness.reexport_fixture(use_body: test.claim.diagnostics_semantic_classes_witness.reexport_use_e),
     selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
     cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     k: 0,
@@ -171,11 +157,11 @@ test data the_reexported_type_import_is_clean: gunbc.instruments.multi_module_co
   )
 
 test data a_bare_container_without_type_arguments_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  class_row(fixture: single_fixture(source: bare_list_source), diagnostic_class: "ArityMismatch", subject_substring: "List", k: 1)
+  test.claim.diagnostics_semantic_classes_witness.class_row_subject_is(fixture: test.claim.diagnostics_semantic_classes_witness.single_fixture(source: test.claim.diagnostics_semantic_classes_witness.bare_list_source), diagnostic_class: "ArityMismatch", subject_name: "List", k: 1)
 
 test data a_parameterized_container_is_clean: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: single_fixture(source: parameterized_list_source),
+    fixture: test.claim.diagnostics_semantic_classes_witness.single_fixture(source: test.claim.diagnostics_semantic_classes_witness.parameterized_list_source),
     selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
     cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     k: 0,
@@ -183,11 +169,11 @@ test data a_parameterized_container_is_clean: gunbc.instruments.multi_module_com
   )
 
 test data an_unbound_constructor_literal_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  class_row_subject_is(fixture: single_fixture(source: unbound_ctor_source), diagnostic_class: "UnresolvedType", subject_name: "GhostArm", k: 1)
+  test.claim.diagnostics_semantic_classes_witness.class_row_subject_is(fixture: test.claim.diagnostics_semantic_classes_witness.single_fixture(source: test.claim.diagnostics_semantic_classes_witness.unbound_ctor_source), diagnostic_class: "UnresolvedType", subject_name: "GhostArm", k: 1)
 
 test data a_sole_owner_constructor_is_clean: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: single_fixture(source: sole_owner_source),
+    fixture: test.claim.diagnostics_semantic_classes_witness.single_fixture(source: test.claim.diagnostics_semantic_classes_witness.sole_owner_source),
     selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
     cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     k: 0,
@@ -196,7 +182,7 @@ test data a_sole_owner_constructor_is_clean: gunbc.instruments.multi_module_comp
 
 test data an_int_literal_at_a_float_field_is_clean: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: single_fixture(source: int_for_float_source),
+    fixture: test.claim.diagnostics_semantic_classes_witness.single_fixture(source: test.claim.diagnostics_semantic_classes_witness.int_for_float_source),
     selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
     cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     k: 0,
@@ -205,7 +191,7 @@ test data an_int_literal_at_a_float_field_is_clean: gunbc.instruments.multi_modu
 
 test data a_present_wrapper_at_an_optional_field_is_clean: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: single_fixture(source: optional_wrapper_green_source),
+    fixture: test.claim.diagnostics_semantic_classes_witness.single_fixture(source: test.claim.diagnostics_semantic_classes_witness.optional_wrapper_green_source),
     selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
     cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     k: 0,
@@ -214,7 +200,7 @@ test data a_present_wrapper_at_an_optional_field_is_clean: gunbc.instruments.mul
 
 test data a_present_wrapper_at_a_required_field_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: single_fixture(source: optional_wrapper_red_source),
+    fixture: test.claim.diagnostics_semantic_classes_witness.single_fixture(source: test.claim.diagnostics_semantic_classes_witness.optional_wrapper_red_source),
     selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(
       class_filter: gunbc.instruments.multi_module_compile_fixture.class_is(diagnostic_class: "DeclaredTypeNotInhabited"),
       subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_is(subject_name: "record literal field 'diagnostics'"),
