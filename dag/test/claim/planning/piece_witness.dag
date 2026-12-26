@@ -416,6 +416,26 @@ test fn the_active_results_are_four_declared_results_with_the_factory_first() ->
     && count(gunbc.planning.plan.active_roots()) == 4 && any(gunbc.planning.plan.active_roots(), root => root == (gunbc.planning.piece.altrad8ud_unit_onboards_with_no_hand_step.altrad8ud_unit_onboards_with_no_hand_step.id as String)) && any(gunbc.planning.plan.active_roots(), root => root == (gunbc.planning.piece.factory_runs_a_piece_end_to_end.factory_runs_a_piece_end_to_end.id as String)) && any(gunbc.planning.plan.active_roots(), root => root == (gunbc.planning.piece.native_seven.native_seven.id as String)) && any(gunbc.planning.plan.active_roots(), root => root == (gunbc.planning.piece.repository_source_cutover.repository_source_cutover.id as String))
 }
 
+fn disk_only_pieces_reached(given: gunbc.planning.piece.Plan) -> std.types.List<String> {
+  let reached = gunbc.planning.piece.reached_from(index: gunbc.planning.piece.plan_index(given: given), piece: gunbc.planning.piece.john_boots_its_image_by_one_dispatch.john_boots_its_image_by_one_dispatch.id)
+  map(filter([gunbc.planning.piece.srv4_install_client_user_data_drift.srv4_install_client_user_data_drift.id, gunbc.planning.piece.install_target_designated_or_unformatted.install_target_designated_or_unformatted.id, gunbc.planning.piece.install_adoption_of_installed_units.install_adoption_of_installed_units.id, gunbc.planning.piece.install_survives_a_mirror_sync_race.install_survives_a_mirror_sync_race.id], id => set_contains(reached, id)), id => id as String)
+}
+
+fn with_need(given: gunbc.planning.piece.Plan, piece: gunbc.planning.piece.Piece, need: gunbc.planning.piece.Piece) -> gunbc.planning.piece.Plan {
+  gunbc.planning.piece.Plan { pieces: map(given.pieces, p => if (p.id as String) == (piece.id as String) {
+    gunbc.planning.piece.Piece { id: p.id, identity: p.identity, owner: p.owner, name: p.name, produces: p.produces, delivers: p.delivers, needs: concat(p.needs, [need.id]), checks: p.checks }
+  } else { p }) }
+}
+
+test fn a_diskless_boot_waits_on_no_disk_only_piece() -> Bool {
+  count(disk_only_pieces_reached(given: gunbc.planning.plan.plan)) == 0
+}
+
+test fn a_disk_only_piece_put_back_on_the_diskless_path_is_named() -> Bool {
+  let tangled = with_need(given: gunbc.planning.plan.plan, piece: gunbc.planning.piece.srv4_site_pxe_edge_live_source_row.srv4_site_pxe_edge_live_source_row, need: gunbc.planning.piece.srv4_install_client_user_data_drift.srv4_install_client_user_data_drift)
+  disk_only_pieces_reached(given: tangled) == [gunbc.planning.piece.srv4_install_client_user_data_drift.srv4_install_client_user_data_drift.id as String]
+}
+
 test fn the_full_path_rewrite_waits_for_kernel_types_and_serves_the_names_result() -> Bool {
   let index = gunbc.planning.piece.plan_index(given: gunbc.planning.plan.plan)
   let rewrite = gunbc.planning.piece.every_declaration_reference_is_written_by_full_path.every_declaration_reference_is_written_by_full_path
