@@ -1,0 +1,52 @@
+module gunbc.integration_concern.resolve_lacks_an_eligibility_rule_for_expected_type_expression_positions
+
+
+data resolve_lacks_an_eligibility_rule_for_expected_type_expression_positions: gunbc.integration_concern.IntegrationConcern = gunbc.integration_concern.IntegrationConcern {
+  identity: "resolve_lacks_an_eligibility_rule_for_expected_type_expression_positions",
+  kind: gunbc.integration_concern.SuspectedCapabilityGap {
+    model: std.decl_ref.decl_ref(module_path: "v2.compiler.resolve", decl_name: "resolve_pattern_node_walk"),
+    requirement: "a bare constructor-naming reference in a position whose type is known by expectation but whose name is not lexically reachable must be admitted from the expected owner, by the same rule that admits a bare match arm from the scrutinee declaration; resolve must defer it to the stage that knows the expected type rather than refuse it as an unbound symbol",
+    standing: gunbc.integration_concern.RequirementEstablished {
+      by: gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "v2.compiler.infer", decl_name: "infer_scrutinee_variant_path") },
+    },
+  },
+  affected: std.algebra.FreeSemigroup {
+    head: std.decl_ref.decl_ref(module_path: "v2.compiler.resolve", decl_name: "resolve_node_walk"),
+    tail: [
+      std.decl_ref.decl_ref(module_path: "v2.compiler.infer", decl_name: "infer_scrutinee_variant_path"),
+      std.decl_ref.decl_ref(module_path: "v2.std.node", decl_name: "pending_owner_reference_node"),
+    ],
+  },
+  question: "The scrutinee-declaration admission is realized for match arm names and refuses at the arm token for everything else. Two sibling positions still refuse at resolve as unbound symbols although an expected type is known there: a nested constructor pattern under an admitted arm (PendingOwnerSite NestedConstructorSite is recorded and REFUSED, not admitted, because the owner there is the payload field type, not the scrutinee), and a bare constructor expression in a value position whose type is fixed only by expectation. Both should defer to the one expected-owner primitive and admit the way arms now do. Planned arm: an ExpectedPositionSite carrier (deliberately absent from PendingOwnerSite until a producer exists, per the consumption rule). Residual until then: the primitive infer_scrutinee_variant_path stays arm-shaped.",
+  sightings: std.algebra.FreeSemigroup {
+    head: gunbc.integration_concern.ConcernSighting {
+      revision: "faac45e0414f13b9d098e90001ead6d1b373c5e0",
+      evidence: std.algebra.FreeSemigroup {
+        head: gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "v2.compiler.infer", decl_name: "infer_admit_pending_owner_arm") },
+        tail: [],
+      },
+      account: "fierce-dove-781 root-generalization review (session nimble-crab-46, plan gunbc.plans.names_without_imports): the sibling census over the seed's expected-owner reads (v1_compiler_infer.rs stamped_variant_arm_admission reads the expected owner at top-level arms, nested constructor fields, and bare constructor expressions at 8552/8600) found the native side admits only the first; the deferral carrier was built site-categoried so the other two can be added at the same primitive without touching the rule.",
+    },
+    tail: [
+      gunbc.integration_concern.ConcernSighting {
+        revision: "faac45e0414f13b9d098e90001ead6d1b373c5e0",
+        evidence: std.algebra.FreeSemigroup {
+          head: gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "v2.std.node", decl_name: "pending_owner_reference_site_optional") },
+          tail: [],
+        },
+        account: "the NestedConstructorSite arm of the carrier records the nested shape at resolve time and infer_admit_pending_owner_arm REFUSES it located (infer_reason_pending_owner_reference_undecided) instead of admitting from the payload field type; today that position refused as unbound at resolve, so the verdict is unchanged, but the rule is not yet generalized there.",
+      },
+    ],
+  },
+  disposition: gunbc.integration_concern.Triaged {
+    home: gunbc.integration_concern.ExistingHome { model: std.decl_ref.decl_ref(module_path: "v2.compiler.infer", decl_name: "infer_scrutinee_variant_path") },
+    preserve: [
+      gunbc.integration_concern.PreservedObligation {
+        holder: std.decl_ref.decl_ref(module_path: "v2.compiler.infer", decl_name: "infer_scrutinee_variant_path"),
+        control: std.optional.Absent,
+        statement: "the expected-owner admission stays the SINGLE rule every site reads (arm names today; nested constructor fields and expected-type expression positions when they arrive); no site may re-implement variant lookup against an expected type, and a pending node must never be emitted: it is either replaced by a declaration reference or refused located",
+      },
+    ],
+    next: gunbc.guarantee_stall.climbs_when(capability: "the first RED with a bare constructor at a non-annotated expected-type position (or a nested constructor field under an admitted arm) admits through infer_scrutinee_variant_path, with a producer for the planned ExpectedPositionSite carrier"),
+  },
+}

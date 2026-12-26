@@ -137,6 +137,7 @@ type CoreEdgeLabel
   | BodyTermLoweredEdge { seal: BodyTermLoweredSeal }
   | MatchArmScopeExitEdge
   | ConstantMemberEdge
+  | PendingOwnerReferenceEdge
 
 type BodyTermLoweredSeal sole_constructor {
   shape: v2.std.compilers.lowered_shape.LoweredShape,
@@ -213,6 +214,7 @@ fn core_edge_labels() -> std.types.List<CoreEdgeLabel> {
     MapLiteralEntriesEdge,
     MatchArmScopeExitEdge,
     ConstantMemberEdge,
+    PendingOwnerReferenceEdge,
   ]
 }
 
@@ -250,6 +252,7 @@ fn core_edge_label_canonical_symbol(marker: CoreEdgeLabel) -> Symbol {
     BodyTermLoweredEdge { seal: _ } => ^core_body_term_lowered_edge
     MatchArmScopeExitEdge => ^core_match_arm_scope_exit_edge
     ConstantMemberEdge => ^core_constant_member_edge
+    PendingOwnerReferenceEdge => ^core_pending_owner_reference_edge
   }
 }
 type EdgeDeclaration = DeclaresAt { occurrence: std.occurrence_identity.NodeOccurrenceIdentity } | NotADeclaration
@@ -2723,4 +2726,125 @@ fn algebra_empty_conj() -> Node {
   Node { kind: TypeNode { connective: Conj }, children: [],
  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
+}
+
+type PendingOwnerSite
+  = ArmNameSite
+  | NestedConstructorSite
+
+fn pending_owner_site_atom(site: PendingOwnerSite) -> Node {
+  match site {
+    ArmNameSite => node_synthetic(kind: TypeNode { connective: Atom { identity: ^pending_owner_arm_name_site } }, children: [])
+    NestedConstructorSite => node_synthetic(kind: TypeNode { connective: Atom { identity: ^pending_owner_nested_constructor_site } }, children: [])
+  }
+}
+
+fn pending_owner_reference_node(site: PendingOwnerSite, authored: Symbol, occurrence_id: std.occurrence_identity.NodeOccurrenceIdentity) -> Node {
+  node_with_occurrence_id(
+    kind: TypeNode { connective: Conj },
+    children: [
+      core_edge(
+        marker: PendingOwnerReferenceEdge,
+        target: node_synthetic(
+          kind: TypeNode { connective: Conj },
+          children: [
+            Edge { label: Authored { name: ^pending_owner_reference_site }, target: pending_owner_site_atom(site: site), declaration: NotADeclaration },
+            Edge { label: Authored { name: ^pending_owner_reference_authored }, target: node_synthetic(kind: TypeNode { connective: Atom { identity: authored } }, children: []), declaration: NotADeclaration }
+          ]
+        )
+      )
+    ],
+    occurrence_id: occurrence_id
+  )
+}
+
+fn pending_owner_marker_target(node: Node) -> std.optional.Optional<Node> {
+  match node.kind {
+    TypeNode { connective: Conj } =>
+      fold(node.children, init: std.optional.optional_absent(), f: fn(acc, e) {
+        match acc {
+          std.optional.Present { value: _ } => acc
+          std.optional.Absent =>
+            if edge_is_core(e: e, marker: PendingOwnerReferenceEdge) {
+              std.optional.optional_present(value: e.target)
+            } else {
+              std.optional.optional_absent()
+            }
+        }
+      })
+    TypeNode { connective: _ } => std.optional.optional_absent()
+    ComputationNode { behavior: _ } => std.optional.optional_absent()
+  }
+}
+
+fn pending_owner_reference_site_optional(node: Node) -> std.optional.Optional<PendingOwnerSite> {
+  match pending_owner_marker_target(node: node) {
+    std.optional.Absent => std.optional.optional_absent()
+    std.optional.Present { value: marker } =>
+      if std.algebra.length(xs: marker.children) != 2 {
+        std.optional.optional_absent()
+      } else {
+        match std.algebra.list_at_optional(xs: marker.children, index: 0) {
+          std.optional.Present { value: Edge { label: _, target: site_atom, declaration: _ } } =>
+            match site_atom.kind {
+              TypeNode { connective: Atom { identity: site_sym } } =>
+                if site_sym == ^pending_owner_arm_name_site {
+                  match pending_owner_reference_authored(node: node) {
+                    std.optional.Present { value: _ } => std.optional.optional_present(value: ArmNameSite)
+                    std.optional.Absent => std.optional.optional_absent()
+                  }
+                } else {
+                  if site_sym == ^pending_owner_nested_constructor_site {
+                    match pending_owner_reference_authored(node: node) {
+                      std.optional.Present { value: _ } => std.optional.optional_present(value: NestedConstructorSite)
+                      std.optional.Absent => std.optional.optional_absent()
+                    }
+                  } else {
+                    std.optional.optional_absent()
+                  }
+                }
+              TypeNode { connective: _ } => std.optional.optional_absent()
+              ComputationNode { behavior: _ } => std.optional.optional_absent()
+            }
+          std.optional.Absent => std.optional.optional_absent()
+        }
+      }
+  }
+}
+
+fn pending_owner_reference_authored(node: Node) -> std.optional.Optional<Symbol> {
+  match pending_owner_marker_target(node: node) {
+    std.optional.Absent => std.optional.optional_absent()
+    std.optional.Present { value: marker } =>
+      match std.algebra.list_at_optional(xs: marker.children, index: 1) {
+        std.optional.Present { value: Edge { label: _, target: authored_atom, declaration: _ } } =>
+          match authored_atom.kind {
+            TypeNode { connective: Atom { identity: authored } } => std.optional.optional_present(value: authored)
+            TypeNode { connective: _ } => std.optional.optional_absent()
+            ComputationNode { behavior: _ } => std.optional.optional_absent()
+          }
+        std.optional.Absent => std.optional.optional_absent()
+      }
+  }
+}
+
+fn pending_owner_reference_optional(node: Node) -> Bool {
+  match pending_owner_reference_site_optional(node: node) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
+  }
+}
+
+fn pending_owner_reference_at_any_depth(node: Node) -> Bool {
+  fold(node.children, init: false, f: fn(acc, e) {
+    if acc {
+      true
+    } else {
+      if edge_is_core(e: e, marker: PendingOwnerReferenceEdge) {
+        true
+      } else {
+        pending_owner_reference_at_any_depth(node: e.target)
+      }
+    }
+  })
 }
