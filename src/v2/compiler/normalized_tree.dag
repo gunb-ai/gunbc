@@ -141,6 +141,13 @@ fn normalized_tree_resource_declarations(t: NormalizedTree) -> std.algebra.FreeM
   v2.compiler.body_lowering_fold.declared_resource_names(kinds: t.type_declaration_kinds)
 }
 
+fn normalized_tree_fn_declarations(t: NormalizedTree) -> std.algebra.FreeMonoid<v2.std.node.Symbol> {
+  match t.member_declarations {
+    MemberDeclarationsNotRead => std.algebra.Empty
+    MemberDeclarationsRead { members: members } => v2.std.member_declaration_kind.declared_member_fn_names(members: members)
+  }
+}
+
 fn no_resource_declarations() -> std.algebra.FreeMonoid<v2.std.node.Symbol> {
   std.algebra.Empty
 }
@@ -151,6 +158,7 @@ type CensusTree sole_constructor {
   imported_modules: std.algebra.FreeMonoid<v2.std.namespace_alias.CapturedImportTarget>,
   record_declarations: std.algebra.FreeMonoid<v2.std.node.Symbol>,
   resource_declarations: std.algebra.FreeMonoid<v2.std.node.Symbol>,
+  fn_declarations: std.algebra.FreeMonoid<v2.std.node.Symbol>,
 }
 
 fn admit_census_tree(
@@ -159,6 +167,7 @@ fn admit_census_tree(
   imported_modules: std.algebra.FreeMonoid<v2.std.namespace_alias.CapturedImportTarget>,
   record_declarations: std.algebra.FreeMonoid<v2.std.node.Symbol>,
   resource_declarations: std.algebra.FreeMonoid<v2.std.node.Symbol>,
+  fn_declarations: std.algebra.FreeMonoid<v2.std.node.Symbol>,
   diagnostics: v2.std.diagnostic.Diagnostics
 ) -> v2.std.diagnostic.Outcome<CensusTree> {
   match occurrence_wall_refusal(root: root) {
@@ -171,7 +180,8 @@ fn admit_census_tree(
           import_bindings: import_bindings,
           imported_modules: imported_modules,
           record_declarations: record_declarations,
-          resource_declarations: resource_declarations
+          resource_declarations: resource_declarations,
+          fn_declarations: fn_declarations
         },
         diagnostics: diagnostics
       }
@@ -183,7 +193,8 @@ fn census_tree_binding_source(t: CensusTree) -> v2.std.namespace_alias.ModuleBin
     root: t.root,
     import_bindings: t.import_bindings,
     record_declarations: t.record_declarations,
-    resource_declarations: t.resource_declarations
+    resource_declarations: t.resource_declarations,
+    fn_declarations: t.fn_declarations
   }
 }
 
@@ -208,7 +219,8 @@ fn normalized_tree_roots_to_binding_sources(
           root: tree.root,
           import_bindings: tree.import_bindings,
           record_declarations: normalized_tree_record_declarations(t: tree),
-          resource_declarations: normalized_tree_resource_declarations(t: tree)
+          resource_declarations: normalized_tree_resource_declarations(t: tree),
+          fn_declarations: normalized_tree_fn_declarations(t: tree)
         }
       )
     }
