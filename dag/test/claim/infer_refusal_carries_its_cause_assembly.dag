@@ -1,0 +1,124 @@
+module test.claim.infer_refusal_carries_its_cause_assembly
+
+data irc_a_p_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: ^irc_a_p_artifact, file_path: "src/v2/pilot/irc_a_p.dag" }
+
+data irc_a_std_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: ^irc_a_std_artifact, file_path: "src/v2/pilot/irc_a_std.dag" }
+
+data irc_a_collection_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: ^irc_a_collection_artifact, file_path: "src/v2/pilot/irc_a_collection.dag" }
+
+data irc_a_algebra_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: ^irc_a_algebra_artifact, file_path: "src/v2/pilot/irc_a_algebra.dag" }
+
+data irc_a_types_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: ^irc_a_types_artifact, file_path: "src/v2/pilot/irc_a_types.dag" }
+
+data irc_a_nat_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: ^irc_a_nat_artifact, file_path: "src/v2/pilot/irc_a_nat.dag" }
+
+data irc_a_std_optional_peer: String = "module std.optional\n\ntype Optional<T>\n  = Absent\n  | Present { value: T }\n"
+
+data irc_a_collection_peer: String = "module v2.std.collection\n\nimport std.algebra { FreeMonoid }\n\ntype List<T> = std.algebra.FreeMonoid<T>\n"
+
+data irc_a_algebra_peer: String = "module std.algebra\n\ntype FreeMonoid<T> = | Empty | Cons { head: T, tail: FreeMonoid<T> }\n\nfn collection_concat_shape() -> Int { 0 }\n\nfn collection_count_shape() -> Int { 0 }\n"
+
+data irc_a_types_peer: String = "module std.types\n\nimport std.algebra { FreeMonoid }\n\ntype List<T> = FreeMonoid<T>\n"
+
+data irc_a_nat_peer: String = "module std.nat\n\ntype Nat\n  = Zero\n  | Succ { prev: Nat }\n"
+
+data irc_a_not_a_list: String = "module p\n\nimport std.types { List }\n\ntype Pair {\n  target: Int\n}\n\nfn g<T>(a: List<T>, b: List<T>) -> List<T> {\n  a\n}\n\nfn h<T>(a: List<List<T>>, b: T) -> T {\n  b\n}\n\nfn f(a: Int, b: Int) -> Int {\n  0\n}\n\nfn k(a: Int, b: Int) -> List<Int> {\n  g(a, b)\n}\n"
+
+fn irc_a_source(src: String, artifact: v2.std.artifact.Artifact, cu: v2.std.node.Symbol) -> v2.compiler.source_authority.DagSourceReadWitness {
+  v2.compiler.source_authority.DagSourceReadWitness {
+    source: extdeps.communication.medium.Medium { carried: src, fidelity: extdeps.communication.medium.Lossless },
+    artifact: artifact,
+    compilation_unit: cu,
+    source_root: v2.std.cross_tree.import_model.V2Tree
+  }
+}
+
+fn irc_a_admission() -> v2.compiler.name_resolve.Admission {
+  v2.compiler.name_resolve.Admission {
+    subject: v2.compiler.name_resolve.ResolutionSubject { name: std.algebra.Cons { head: ^p, tail: std.algebra.Empty } },
+    imports: std.algebra.Empty
+  }
+}
+
+fn irc_a_ingest(p_src: String, peers: std.types.List<v2.compiler.source_authority.DagSourceReadWitness>) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.compiler.program_assembly.assemble_program_from_ingest(
+    ingest: std.algebra.Cons {
+      head: irc_a_source(src: p_src, artifact: irc_a_p_artifact, cu: ^irc_a_p_cu),
+      tail: peers
+    },
+    admission: irc_a_admission(),
+    lm: v2.extdeps.languages.dag.dag_language_model()
+  )
+}
+
+fn irc_a_assemble(body: String) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  irc_a_ingest(
+    p_src: concat("module p\n\nimport std.optional { Absent, Optional, Present }\nimport v2.std.collection { List }\nimport std.algebra { collection_concat_shape }\n\n", body),
+    peers: [
+      irc_a_source(src: irc_a_std_optional_peer, artifact: irc_a_std_artifact, cu: ^irc_a_std_cu),
+      irc_a_source(src: irc_a_collection_peer, artifact: irc_a_collection_artifact, cu: ^irc_a_collection_cu),
+      irc_a_source(src: irc_a_algebra_peer, artifact: irc_a_algebra_artifact, cu: ^irc_a_algebra_cu)
+    ]
+  )
+}
+
+fn irc_a_assemble_plain(body: String) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  irc_a_ingest(p_src: concat("module p\n\n", body), peers: [])
+}
+
+fn irc_a_assemble_types(src: String) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  irc_a_ingest(
+    p_src: src,
+    peers: [
+      irc_a_source(src: irc_a_types_peer, artifact: irc_a_types_artifact, cu: ^irc_a_types_cu),
+      irc_a_source(src: irc_a_algebra_peer, artifact: irc_a_algebra_artifact, cu: ^irc_a_algebra_cu)
+    ]
+  )
+}
+
+fn irc_a_assemble_nat(src: String) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  irc_a_ingest(
+    p_src: src,
+    peers: [irc_a_source(src: irc_a_nat_peer, artifact: irc_a_nat_artifact, cu: ^irc_a_nat_cu)]
+  )
+}
+
+fn irc_a_reason(body: String) -> v2.std.node.Symbol {
+  match irc_a_assemble_plain(body: body) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => ^irc_a_assembly_refused
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: tree) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => ^irc_a_accepted
+        v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d)
+      }
+  }
+}
+
+fn irc_a_nat_reason(body: String) -> v2.std.node.Symbol {
+  match irc_a_assemble_nat(src: concat("module p\n\nimport std.nat { Nat, Zero, Succ }\n\n", body)) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => ^irc_a_accepted
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d)
+  }
+}
+
+fn irc_a_fatal_is(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>, reason: v2.std.node.Symbol) -> Bool {
+  match o {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: root, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: root) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+        v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d) == reason
+      }
+  }
+}
+
+fn irc_a_infer_accepted(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> Bool {
+  match o {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: root, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: root) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+      }
+  }
+}

@@ -37,7 +37,7 @@ fn irc_suggested_carries(d: v2.std.diagnostic.NonEmptyDiagnostics, label: v2.std
   match v2.std.diagnostic.diagnostics_fatal(d: d).correction {
     v2.std.diagnostic.Suggested { node: n } =>
       std.algebra.fold_list(xs: n.children, empty: false, cons: fn(acc, e) {
-        acc || irc_edge_label_is(e: e, label: label)
+        acc || test.claim.infer_refusal_carries_its_cause_witness.irc_edge_label_is(e: e, label: label)
       })
     v2.std.diagnostic.Unavailable { reason: _ } => false
   }
@@ -46,74 +46,74 @@ fn irc_suggested_carries(d: v2.std.diagnostic.NonEmptyDiagnostics, label: v2.std
 data irc_unseeded_formal_src: String = "module p\n\nimport std.types { List }\n\nfn r<T>(a: List<T>) -> Int {\n  0\n}\n\nfn k(a: Int) -> Int {\n  r(a)\n}\n"
 
 fn irc_fmi_fatal(src: String) -> std.optional.Optional<v2.std.diagnostic.NonEmptyDiagnostics> {
-  irc_infer_fatal(o: v2.test.claim.compiler.infer_fold_member_instance.fmi_assemble(src: src))
+  test.claim.infer_refusal_carries_its_cause_witness.irc_infer_fatal(o: test.claim.infer_refusal_carries_its_cause_assembly.irc_a_assemble_types(src: src))
 }
 
 test fn irc_unseeded_generic_formal_names_the_position_and_carries_the_shape_mismatch() -> Bool {
-  match irc_fmi_fatal(src: irc_unseeded_formal_src) {
+  match test.claim.infer_refusal_carries_its_cause_witness.irc_fmi_fatal(src: test.claim.infer_refusal_carries_its_cause_witness.irc_unseeded_formal_src) {
     std.optional.Absent => false
     std.optional.Present { value: d } =>
       v2.std.diagnostic.diagnostics_fatal_reason(d: d) == ^application_argument_does_not_inhabit
-        && irc_suggested_carries(d: d, label: ^infer_generic_formal_shape_mismatch)
+        && test.claim.infer_refusal_carries_its_cause_witness.irc_suggested_carries(d: d, label: ^infer_generic_formal_shape_mismatch)
   }
 }
 
 test fn irc_seeded_generic_formal_keeps_the_no_candidate_cause() -> Bool {
-  match irc_fmi_fatal(src: v2.test.claim.compiler.generic_formal_instantiation.gfi_not_a_list) {
+  match test.claim.infer_refusal_carries_its_cause_witness.irc_fmi_fatal(src: test.claim.infer_refusal_carries_its_cause_assembly.irc_a_not_a_list) {
     std.optional.Absent => false
     std.optional.Present { value: d } =>
       v2.std.diagnostic.diagnostics_fatal_reason(d: d) == ^application_argument_does_not_inhabit
-        && irc_suggested_carries(d: d, label: ^find_witness_reason_no_candidate)
+        && test.claim.infer_refusal_carries_its_cause_witness.irc_suggested_carries(d: d, label: ^find_witness_reason_no_candidate)
   }
 }
 
 test fn irc_never_derived_let_bound_condition_refuses_with_the_grounding_reason() -> Bool {
-  v2.test.claim.compiler.infer_arm_close_witness.ers_fatal_is(
-    o: v2.test.claim.compiler.infer_arm_close_witness.ers_assemble(body: "fn f(b: Bool) -> Int {\n  let g = fn(x) { x }\n  if g(b) { 1 } else { 0 }\n}\n"),
+  test.claim.infer_refusal_carries_its_cause_assembly.irc_a_fatal_is(
+    o: test.claim.infer_refusal_carries_its_cause_assembly.irc_a_assemble(body: "fn f(b: Bool) -> Int {\n  let g = fn(x) { x }\n  if g(b) { 1 } else { 0 }\n}\n"),
     reason: ^infer_grounding_not_derived
   )
 }
 
 test fn irc_derived_non_bool_condition_keeps_the_branch_reason() -> Bool {
   let body = "fn k(a: Int) -> Int {\n  if a {\n    1\n  } else {\n    0\n  }\n}\n"
-  let o = v2.test.claim.compiler.infer_arm_close_witness.ers_assemble(body: body)
-  v2.test.claim.compiler.equality_judged.eqj_reason(body: body) == ^infer_branch_cond_not_bool
-    && match irc_assembly_root(o: o) {
+  let o = test.claim.infer_refusal_carries_its_cause_assembly.irc_a_assemble(body: body)
+  test.claim.infer_refusal_carries_its_cause_assembly.irc_a_reason(body: body) == ^infer_branch_cond_not_bool
+    && match test.claim.infer_refusal_carries_its_cause_witness.irc_assembly_root(o: o) {
          std.optional.Absent => false
          std.optional.Present { value: root } =>
-           match irc_branch_condition_mentioning(n: root, atom: ^a) {
+           match test.claim.infer_refusal_carries_its_cause_witness.irc_branch_condition_mentioning(n: root, atom: ^a) {
              std.optional.Absent => false
              std.optional.Present { value: condition } =>
-               match irc_infer_all(o: o) {
+               match test.claim.infer_refusal_carries_its_cause_witness.irc_infer_all(o: o) {
                  std.optional.Absent => false
                  std.optional.Present { value: d } =>
-                   irc_occurrence_count_at(d: d, reason: ^infer_branch_cond_not_bool, n: condition) == 1
+                   test.claim.infer_refusal_carries_its_cause_witness.irc_occurrence_count_at(d: d, reason: ^infer_branch_cond_not_bool, n: condition) == 1
                }
            }
        }
 }
 
 test fn irc_disagreeing_operands_still_say_they_disagree() -> Bool {
-  v2.test.claim.compiler.equality_judged.eqj_reason(body: "type P {\n  x: Int\n}\n\ntype Q {\n  x: Int\n}\n\nfn k(a: P, b: Q) -> Bool {\n  a == b\n}\n") == ^infer_transform_operand_type_mismatch
+  test.claim.infer_refusal_carries_its_cause_assembly.irc_a_reason(body: "type P {\n  x: Int\n}\n\ntype Q {\n  x: Int\n}\n\nfn k(a: P, b: Q) -> Bool {\n  a == b\n}\n") == ^infer_transform_operand_type_mismatch
 }
 
 test fn irc_operand_that_could_not_be_judged_says_so() -> Bool {
-  v2.test.claim.compiler.equality_judged.eqj_nat_reason(body: "fn zz(n: Nat) -> Nat {\n  n + 1\n}\n") == ^infer_transform_operand_types_not_judged
+  test.claim.infer_refusal_carries_its_cause_assembly.irc_a_nat_reason(body: "fn zz(n: Nat) -> Nat {\n  n + 1\n}\n") == ^infer_transform_operand_types_not_judged
 }
 
 test fn irc_operation_the_carrier_lacks_says_so() -> Bool {
-  v2.test.claim.compiler.equality_judged.eqj_reason(body: "fn k(a: Bool, b: Bool) -> Bool {\n  a + b\n}\n") == ^infer_algebra_field_not_carried
+  test.claim.infer_refusal_carries_its_cause_assembly.irc_a_reason(body: "fn k(a: Bool, b: Bool) -> Bool {\n  a + b\n}\n") == ^infer_algebra_field_not_carried
 }
 
 test fn irc_law_well_typed_branch_and_int_addition_is_still_accepted() -> Bool {
-  v2.test.claim.compiler.infer_arm_close_witness.ers_infer_accepted(
-    o: v2.test.claim.compiler.infer_arm_close_witness.ers_assemble(body: "fn k(a: Int, b: Int) -> Int {\n  if a == b {\n    a + b\n  } else {\n    0\n  }\n}\n")
+  test.claim.infer_refusal_carries_its_cause_assembly.irc_a_infer_accepted(
+    o: test.claim.infer_refusal_carries_its_cause_assembly.irc_a_assemble(body: "fn k(a: Int, b: Int) -> Int {\n  if a == b {\n    a + b\n  } else {\n    0\n  }\n}\n")
   )
 }
 
 test fn irc_law_disagreeing_operands_are_still_refused() -> Bool {
-  v2.test.claim.compiler.infer_arm_close_witness.ers_fatal_is(
-    o: v2.test.claim.compiler.infer_arm_close_witness.ers_assemble(body: "type P {\n  x: Int\n}\n\ntype Q {\n  x: Int\n}\n\nfn k(a: P, b: Q) -> Bool {\n  a == b\n}\n"),
+  test.claim.infer_refusal_carries_its_cause_assembly.irc_a_fatal_is(
+    o: test.claim.infer_refusal_carries_its_cause_assembly.irc_a_assemble(body: "type P {\n  x: Int\n}\n\ntype Q {\n  x: Int\n}\n\nfn k(a: P, b: Q) -> Bool {\n  a == b\n}\n"),
     reason: ^infer_transform_operand_type_mismatch
   )
 }
@@ -146,10 +146,10 @@ fn irc_locus_is_node(d: v2.std.diagnostic.Diagnostic, n: v2.std.node.Node) -> Bo
 }
 
 test fn irc_operand_that_could_not_be_judged_is_named_as_the_place() -> Bool {
-  let left = irc_operand_node(atom: ^irc_left_operand_atom)
-  let right = irc_operand_node(atom: ^irc_right_operand_atom)
+  let left = test.claim.infer_refusal_carries_its_cause_witness.irc_operand_node(atom: ^irc_left_operand_atom)
+  let right = test.claim.infer_refusal_carries_its_cause_witness.irc_operand_node(atom: ^irc_right_operand_atom)
   let refused = v2.compiler.infer.InferLiteralElaborationRefused { cause: ^irc_operand_left_refused }
-  let judged = v2.compiler.infer.InferLiteralElaboratesTo { destination_type: irc_operand_node(atom: ^Int) }
+  let judged = v2.compiler.infer.InferLiteralElaboratesTo { destination_type: test.claim.infer_refusal_carries_its_cause_witness.irc_operand_node(atom: ^Int) }
   match v2.compiler.infer.infer_operands_disagreement_from_judgments(
     left_node: left,
     right_node: right,
@@ -158,17 +158,17 @@ test fn irc_operand_that_could_not_be_judged_is_named_as_the_place() -> Bool {
   ) {
     v2.compiler.infer.OperandsNotJudged { diagnostic: d } =>
       d.reason == ^infer_transform_operand_types_not_judged
-        && irc_locus_is_node(d: d, n: left)
-        && irc_correction_is_unavailable(d: d, reason: v2.std.diagnostic.CorrectionNotModeled)
+        && test.claim.infer_refusal_carries_its_cause_witness.irc_locus_is_node(d: d, n: left)
+        && test.claim.infer_refusal_carries_its_cause_witness.irc_correction_is_unavailable(d: d, reason: v2.std.diagnostic.CorrectionNotModeled)
     _ => false
   }
 }
 
 test fn irc_reversed_operands_place_the_refusal_on_the_other_operand() -> Bool {
-  let left = irc_operand_node(atom: ^irc_left_operand_atom)
-  let right = irc_operand_node(atom: ^irc_right_operand_atom)
+  let left = test.claim.infer_refusal_carries_its_cause_witness.irc_operand_node(atom: ^irc_left_operand_atom)
+  let right = test.claim.infer_refusal_carries_its_cause_witness.irc_operand_node(atom: ^irc_right_operand_atom)
   let refused = v2.compiler.infer.InferLiteralElaborationRefused { cause: ^irc_operand_right_refused }
-  let judged = v2.compiler.infer.InferLiteralElaboratesTo { destination_type: irc_operand_node(atom: ^Int) }
+  let judged = v2.compiler.infer.InferLiteralElaboratesTo { destination_type: test.claim.infer_refusal_carries_its_cause_witness.irc_operand_node(atom: ^Int) }
   match v2.compiler.infer.infer_operands_disagreement_from_judgments(
     left_node: left,
     right_node: right,
@@ -177,15 +177,15 @@ test fn irc_reversed_operands_place_the_refusal_on_the_other_operand() -> Bool {
   ) {
     v2.compiler.infer.OperandsNotJudged { diagnostic: d } =>
       d.reason == ^infer_transform_operand_types_not_judged
-        && irc_locus_is_node(d: d, n: right)
-        && irc_correction_is_unavailable(d: d, reason: v2.std.diagnostic.CorrectionNotModeled)
+        && test.claim.infer_refusal_carries_its_cause_witness.irc_locus_is_node(d: d, n: right)
+        && test.claim.infer_refusal_carries_its_cause_witness.irc_correction_is_unavailable(d: d, reason: v2.std.diagnostic.CorrectionNotModeled)
     _ => false
   }
 }
 
 test fn irc_refused_operand_is_named_with_its_own_cause() -> Bool {
-  let left = irc_operand_node(atom: ^irc_left_operand_atom)
-  let right = irc_operand_node(atom: ^irc_right_operand_atom)
+  let left = test.claim.infer_refusal_carries_its_cause_witness.irc_operand_node(atom: ^irc_left_operand_atom)
+  let right = test.claim.infer_refusal_carries_its_cause_witness.irc_operand_node(atom: ^irc_right_operand_atom)
   let left_refused = v2.compiler.infer.InferLiteralElaborationRefused { cause: ^irc_operand_left_refused }
   let right_refused = v2.compiler.infer.InferLiteralElaborationRefused { cause: ^irc_operand_right_refused }
   match v2.compiler.infer.infer_operands_disagreement_from_judgments(
@@ -196,15 +196,15 @@ test fn irc_refused_operand_is_named_with_its_own_cause() -> Bool {
   ) {
     v2.compiler.infer.OperandsDisagree { diagnostic: d } =>
       d.reason == ^irc_operand_right_refused
-        && irc_locus_is_node(d: d, n: right)
-        && irc_correction_is_unavailable(d: d, reason: v2.std.diagnostic.CorrectionNotModeled)
+        && test.claim.infer_refusal_carries_its_cause_witness.irc_locus_is_node(d: d, n: right)
+        && test.claim.infer_refusal_carries_its_cause_witness.irc_correction_is_unavailable(d: d, reason: v2.std.diagnostic.CorrectionNotModeled)
     _ => false
   }
 }
 
 test fn irc_operand_mismatch_correction_still_says_not_modeled() -> Bool {
-  let left = irc_operand_node(atom: ^irc_left_operand_atom)
-  let right = irc_operand_node(atom: ^irc_right_operand_atom)
+  let left = test.claim.infer_refusal_carries_its_cause_witness.irc_operand_node(atom: ^irc_left_operand_atom)
+  let right = test.claim.infer_refusal_carries_its_cause_witness.irc_operand_node(atom: ^irc_right_operand_atom)
   let left_judged = v2.compiler.infer.InferLiteralNotElaborated
   let right_judged = v2.compiler.infer.InferLiteralNotElaborated
   match v2.compiler.infer.infer_operands_disagreement_from_judgments(
@@ -215,24 +215,24 @@ test fn irc_operand_mismatch_correction_still_says_not_modeled() -> Bool {
   ) {
     v2.compiler.infer.OperandsDisagree { diagnostic: d } =>
       d.reason == ^infer_transform_operand_type_mismatch
-        && irc_locus_is_node(d: d, n: left)
-        && irc_correction_is_unavailable(d: d, reason: v2.std.diagnostic.CorrectionNotModeled)
+        && test.claim.infer_refusal_carries_its_cause_witness.irc_locus_is_node(d: d, n: left)
+        && test.claim.infer_refusal_carries_its_cause_witness.irc_correction_is_unavailable(d: d, reason: v2.std.diagnostic.CorrectionNotModeled)
     _ => false
   }
 }
 
 test fn irc_demanded_grounding_names_the_site_it_was_given() -> Bool {
   let d = v2.compiler.infer.infer_grounding_demanded_not_derived_diagnostic(
-    at: v2.std.diagnostic.node_locus(node: irc_operand_node(atom: ^irc_demanded_atom)),
+    at: v2.std.diagnostic.node_locus(node: test.claim.infer_refusal_carries_its_cause_witness.irc_operand_node(atom: ^irc_demanded_atom)),
     site: std.optional.optional_present(value: v2.compiler.inferred_tree.ComparisonNotDerived),
-    cause: irc_absent_cause()
+    cause: test.claim.infer_refusal_carries_its_cause_witness.irc_absent_cause()
   )
   d.reason == ^infer_grounding_demanded_not_derived
     && match d.correction {
       v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.GroundingSiteUnruled { site: s, cause: c, binder: b } } =>
         s == ^grounding_site_comparison_not_derived
-          && c == irc_absent_symbol()
-          && b == irc_absent_symbol()
+          && c == test.claim.infer_refusal_carries_its_cause_witness.irc_absent_symbol()
+          && b == test.claim.infer_refusal_carries_its_cause_witness.irc_absent_symbol()
       _ => false
     }
 }
@@ -284,7 +284,7 @@ fn irc_occurrence_count_at_branch(d: v2.std.diagnostic.NonEmptyDiagnostics, reas
     xs: concat([d.head], d.tail),
     empty: 0,
     cons: fn(count, x) {
-      if x.reason == reason && irc_locus_is_a_branch(at: x.at) {
+      if x.reason == reason && test.claim.infer_refusal_carries_its_cause_witness.irc_locus_is_a_branch(at: x.at) {
         count + 1
       } else {
         count
@@ -317,14 +317,14 @@ fn irc_facts_without_a_value(
 }
 
 test fn irc_branch_refusal_drops_the_copy_of_the_fatal_occurrence() -> Bool {
-  let fatal_node = irc_operand_node(atom: ^irc_fatal_branch_atom)
-  let other_node = irc_operand_node(atom: ^irc_other_branch_atom)
-  let fatal = irc_diagnostic_at(reason: ^infer_branch_else_less_as_value, n: fatal_node)
+  let fatal_node = test.claim.infer_refusal_carries_its_cause_witness.irc_operand_node(atom: ^irc_fatal_branch_atom)
+  let other_node = test.claim.infer_refusal_carries_its_cause_witness.irc_operand_node(atom: ^irc_other_branch_atom)
+  let fatal = test.claim.infer_refusal_carries_its_cause_witness.irc_diagnostic_at(reason: ^infer_branch_else_less_as_value, n: fatal_node)
   let pending = v2.std.diagnostic.Some {
     diagnostics: v2.std.diagnostic.NonEmptyDiagnostics {
-      head: irc_diagnostic_at(reason: ^infer_branch_else_less_as_value, n: fatal_node),
+      head: test.claim.infer_refusal_carries_its_cause_witness.irc_diagnostic_at(reason: ^infer_branch_else_less_as_value, n: fatal_node),
       tail: [
-        irc_diagnostic_at(reason: ^infer_branch_else_less_as_value, n: other_node)
+        test.claim.infer_refusal_carries_its_cause_witness.irc_diagnostic_at(reason: ^infer_branch_else_less_as_value, n: other_node)
       ]
     }
   }
@@ -334,15 +334,15 @@ test fn irc_branch_refusal_drops_the_copy_of_the_fatal_occurrence() -> Bool {
     refused: refused
   )
   let reported = v2.std.diagnostic.rejected_with_pending(pending: kept, rejected: refused)
-  irc_occurrence_count(d: reported, reason: ^infer_branch_else_less_as_value) == 2
-    && irc_occurrence_count_at(d: reported, reason: ^infer_branch_else_less_as_value, n: fatal_node) == 1
-    && irc_occurrence_count_at(d: reported, reason: ^infer_branch_else_less_as_value, n: other_node) == 1
+  test.claim.infer_refusal_carries_its_cause_witness.irc_occurrence_count(d: reported, reason: ^infer_branch_else_less_as_value) == 2
+    && test.claim.infer_refusal_carries_its_cause_witness.irc_occurrence_count_at(d: reported, reason: ^infer_branch_else_less_as_value, n: fatal_node) == 1
+    && test.claim.infer_refusal_carries_its_cause_witness.irc_occurrence_count_at(d: reported, reason: ^infer_branch_else_less_as_value, n: other_node) == 1
     && v2.std.diagnostic.diagnostics_fatal(d: reported).reason == ^infer_branch_else_less_as_value
-    && irc_locus_is_node(d: v2.std.diagnostic.diagnostics_fatal(d: reported), n: fatal_node)
+    && test.claim.infer_refusal_carries_its_cause_witness.irc_locus_is_node(d: v2.std.diagnostic.diagnostics_fatal(d: reported), n: fatal_node)
 }
 
 fn irc_assemble_with_list(body: String) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
-  v2.test.claim.compiler.infer_fold_member_instance.fmi_assemble(src: concat("module p\n\nimport std.types { List }\n\n", body))
+  test.claim.infer_refusal_carries_its_cause_assembly.irc_a_assemble_types(src: concat("module p\n\nimport std.types { List }\n\n", body))
 }
 
 fn irc_assembly_accepted(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> Bool {
@@ -354,11 +354,11 @@ fn irc_assembly_accepted(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.Resolv
 
 fn irc_assembly_count(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>, reason: v2.std.node.Symbol) -> Int {
   match o {
-    v2.std.diagnostic.Rejected { diagnostics: d } => irc_occurrence_count(d: d, reason: reason)
+    v2.std.diagnostic.Rejected { diagnostics: d } => test.claim.infer_refusal_carries_its_cause_witness.irc_occurrence_count(d: d, reason: reason)
     v2.std.diagnostic.Accepted { value: _, diagnostics: dd } =>
       match dd {
         v2.std.diagnostic.None => 0
-        v2.std.diagnostic.Some { diagnostics: d } => irc_occurrence_count(d: d, reason: reason)
+        v2.std.diagnostic.Some { diagnostics: d } => test.claim.infer_refusal_carries_its_cause_witness.irc_occurrence_count(d: d, reason: reason)
       }
   }
 }
@@ -384,36 +384,36 @@ data irc_grounding_handed_up_condition_body: String = "fn f(b: Bool) -> Int {\n 
 fn irc_node_mentions_atom(n: v2.std.node.Node, atom: v2.std.node.Symbol) -> Bool {
   match v2.std.grammar.node_atom_identity_optional(node: n) {
     std.optional.Present { value: id } => id == atom
-    std.optional.Absent => fold(n.children, init: false, f: fn(found, e) { found || irc_node_mentions_atom(n: e.target, atom: atom) })
+    std.optional.Absent => fold(n.children, init: false, f: fn(found, e) { found || test.claim.infer_refusal_carries_its_cause_witness.irc_node_mentions_atom(n: e.target, atom: atom) })
   }
 }
 
 test fn irc_grounding_let_bound_condition_is_refused_at_infer_not_at_assembly() -> Bool {
-  let o = v2.test.claim.compiler.infer_arm_close_witness.ers_assemble(body: irc_grounding_let_condition_body)
-  irc_assembly_accepted(o: o)
-    && irc_assembly_count(o: o, reason: ^infer_grounding_not_derived) == 0
-    && irc_infer_rejected(o: o)
+  let o = test.claim.infer_refusal_carries_its_cause_assembly.irc_a_assemble(body: test.claim.infer_refusal_carries_its_cause_witness.irc_grounding_let_condition_body)
+  test.claim.infer_refusal_carries_its_cause_witness.irc_assembly_accepted(o: o)
+    && test.claim.infer_refusal_carries_its_cause_witness.irc_assembly_count(o: o, reason: ^infer_grounding_not_derived) == 0
+    && test.claim.infer_refusal_carries_its_cause_witness.irc_infer_rejected(o: o)
 }
 
 test fn irc_grounding_refusal_is_said_once_for_the_let_bound_condition() -> Bool {
-  irc_grounding_said_once_at_the_condition(body: irc_grounding_let_condition_body)
+  test.claim.infer_refusal_carries_its_cause_witness.irc_grounding_said_once_at_the_condition(body: test.claim.infer_refusal_carries_its_cause_witness.irc_grounding_let_condition_body)
 }
 
 test fn irc_grounding_else_less_condition_is_refused_once_at_the_call() -> Bool {
-  let o = v2.test.claim.compiler.infer_arm_close_witness.ers_assemble(body: irc_grounding_else_less_condition_body)
-  irc_assembly_accepted(o: o)
-    && irc_assembly_count(o: o, reason: ^infer_grounding_not_derived) == 0
-    && irc_grounding_said_once_at_the_condition(body: irc_grounding_else_less_condition_body)
+  let o = test.claim.infer_refusal_carries_its_cause_assembly.irc_a_assemble(body: test.claim.infer_refusal_carries_its_cause_witness.irc_grounding_else_less_condition_body)
+  test.claim.infer_refusal_carries_its_cause_witness.irc_assembly_accepted(o: o)
+    && test.claim.infer_refusal_carries_its_cause_witness.irc_assembly_count(o: o, reason: ^infer_grounding_not_derived) == 0
+    && test.claim.infer_refusal_carries_its_cause_witness.irc_grounding_said_once_at_the_condition(body: test.claim.infer_refusal_carries_its_cause_witness.irc_grounding_else_less_condition_body)
 }
 
 test fn irc_grounding_handed_up_condition_is_refused_once_at_the_call() -> Bool {
-  let o = v2.test.claim.compiler.infer_arm_close_witness.ers_assemble(body: irc_grounding_handed_up_condition_body)
-  irc_assembly_accepted(o: o)
-    && irc_assembly_count(o: o, reason: ^infer_grounding_not_derived) == 0
-    && irc_grounding_said_once_at_the_condition(body: irc_grounding_handed_up_condition_body)
+  let o = test.claim.infer_refusal_carries_its_cause_assembly.irc_a_assemble(body: test.claim.infer_refusal_carries_its_cause_witness.irc_grounding_handed_up_condition_body)
+  test.claim.infer_refusal_carries_its_cause_witness.irc_assembly_accepted(o: o)
+    && test.claim.infer_refusal_carries_its_cause_witness.irc_assembly_count(o: o, reason: ^infer_grounding_not_derived) == 0
+    && test.claim.infer_refusal_carries_its_cause_witness.irc_grounding_said_once_at_the_condition(body: test.claim.infer_refusal_carries_its_cause_witness.irc_grounding_handed_up_condition_body)
 }
 
-data irc_branch_argument_body: String = "fn r<T>(a: List<T>) -> Int {\n  0\n}\n\nfn k(a: Bool) -> Int {\n  r(if a {\n    true\n  })\n}\n"
+data irc_branch_argument_body: String = "fn r<T>(a: List<T>) -> Int {\n  0\n}\n\nfn k(a: Bool) -> Int {\n  let _ = r(if a {\n    true\n  })\n  0\n}\n"
 
 fn irc_infer_accepted_diagnostics(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> std.optional.Optional<v2.std.diagnostic.NonEmptyDiagnostics> {
   match o {
@@ -433,7 +433,7 @@ fn irc_infer_accepted_diagnostics(o: v2.std.diagnostic.Outcome<v2.compiler.resol
 fn irc_accepted_says_it_once_at_the_branch(d: std.optional.Optional<v2.std.diagnostic.NonEmptyDiagnostics>) -> Bool {
   match d {
     std.optional.Absent => false
-    std.optional.Present { value: dd } => irc_occurrence_count_at_branch(d: dd, reason: ^infer_branch_else_less_as_value) == 1
+    std.optional.Present { value: dd } => test.claim.infer_refusal_carries_its_cause_witness.irc_occurrence_count_at_branch(d: dd, reason: ^infer_branch_else_less_as_value) == 1
   }
 }
 
@@ -441,62 +441,62 @@ fn irc_accepted_carries_the_note_beside_the_branch_refusal(d: std.optional.Optio
   match d {
     std.optional.Absent => false
     std.optional.Present { value: dd } =>
-      irc_occurrence_count_at_branch(d: dd, reason: ^infer_branch_else_less_as_value) == 1
-        && irc_occurrence_count(d: dd, reason: ^inhabitance_undecidable_argument_type_not_derived) >= 1
+      test.claim.infer_refusal_carries_its_cause_witness.irc_occurrence_count_at_branch(d: dd, reason: ^infer_branch_else_less_as_value) == 1
+        && test.claim.infer_refusal_carries_its_cause_witness.irc_occurrence_count(d: dd, reason: ^inhabitance_undecidable_argument_type_not_derived) >= 1
   }
 }
 
 test fn irc_else_less_argument_is_filed_at_infer_not_at_assembly() -> Bool {
-  let o = irc_assemble_with_list(body: irc_branch_argument_body)
-  irc_assembly_accepted(o: o)
-    && irc_assembly_count(o: o, reason: ^infer_branch_else_less_as_value) == 0
-    && irc_accepted_says_it_once_at_the_branch(d: irc_infer_accepted_diagnostics(o: o))
+  let o = test.claim.infer_refusal_carries_its_cause_witness.irc_assemble_with_list(body: test.claim.infer_refusal_carries_its_cause_witness.irc_branch_argument_body)
+  test.claim.infer_refusal_carries_its_cause_witness.irc_assembly_accepted(o: o)
+    && test.claim.infer_refusal_carries_its_cause_witness.irc_assembly_count(o: o, reason: ^infer_branch_else_less_as_value) == 0
+    && test.claim.infer_refusal_carries_its_cause_witness.irc_accepted_says_it_once_at_the_branch(d: test.claim.infer_refusal_carries_its_cause_witness.irc_infer_accepted_diagnostics(o: o))
 }
 
 test fn irc_else_less_branch_argument_says_it_once() -> Bool {
-  irc_accepted_carries_the_note_beside_the_branch_refusal(
-    d: irc_infer_accepted_diagnostics(o: irc_assemble_with_list(body: irc_branch_argument_body))
+  test.claim.infer_refusal_carries_its_cause_witness.irc_accepted_carries_the_note_beside_the_branch_refusal(
+    d: test.claim.infer_refusal_carries_its_cause_witness.irc_infer_accepted_diagnostics(o: test.claim.infer_refusal_carries_its_cause_witness.irc_assemble_with_list(body: test.claim.infer_refusal_carries_its_cause_witness.irc_branch_argument_body))
   )
 }
 
 test fn irc_unary_operand_without_a_value_says_the_branch_refusal() -> Bool {
-  v2.test.claim.compiler.equality_judged.eqj_reason(
+  test.claim.infer_refusal_carries_its_cause_assembly.irc_a_reason(
     body: "fn k(a: Bool) -> Bool {\n  !(if a { true })\n}\n"
   ) == ^infer_branch_else_less_as_value
 }
 
 test fn irc_facts_digest_separates_two_sites_of_one_node() -> Bool {
-  let n = irc_atom_node(name: ^irc_one_and_the_same_node)
+  let n = test.claim.infer_refusal_carries_its_cause_witness.irc_atom_node(name: ^irc_one_and_the_same_node)
   v2.compiler.eval.inferred_facts_digest(
-    facts: irc_facts_without_a_value(
+    facts: test.claim.infer_refusal_carries_its_cause_witness.irc_facts_without_a_value(
       node: n,
       site: v2.compiler.inferred_tree.LiteralTypeUnknown,
-      cause: irc_absent_cause()
+      cause: test.claim.infer_refusal_carries_its_cause_witness.irc_absent_cause()
     )
   )
     != v2.compiler.eval.inferred_facts_digest(
-      facts: irc_facts_without_a_value(
+      facts: test.claim.infer_refusal_carries_its_cause_witness.irc_facts_without_a_value(
         node: n,
         site: v2.compiler.inferred_tree.ReferenceLookupMiss,
-        cause: irc_absent_cause()
+        cause: test.claim.infer_refusal_carries_its_cause_witness.irc_absent_cause()
       )
     )
 }
 
 test fn irc_facts_digest_is_one_for_one_site_of_one_node() -> Bool {
-  let n = irc_atom_node(name: ^irc_one_and_the_same_node)
+  let n = test.claim.infer_refusal_carries_its_cause_witness.irc_atom_node(name: ^irc_one_and_the_same_node)
   v2.compiler.eval.inferred_facts_digest(
-    facts: irc_facts_without_a_value(
+    facts: test.claim.infer_refusal_carries_its_cause_witness.irc_facts_without_a_value(
       node: n,
       site: v2.compiler.inferred_tree.LiteralTypeUnknown,
-      cause: irc_absent_cause()
+      cause: test.claim.infer_refusal_carries_its_cause_witness.irc_absent_cause()
     )
   )
     == v2.compiler.eval.inferred_facts_digest(
-      facts: irc_facts_without_a_value(
+      facts: test.claim.infer_refusal_carries_its_cause_witness.irc_facts_without_a_value(
         node: n,
         site: v2.compiler.inferred_tree.LiteralTypeUnknown,
-        cause: irc_absent_cause()
+        cause: test.claim.infer_refusal_carries_its_cause_witness.irc_absent_cause()
       )
     )
 }
@@ -510,37 +510,37 @@ fn irc_undecided_cause() -> std.optional.Optional<v2.compiler.inferred_tree.Cons
 }
 
 test fn irc_facts_digest_separates_two_binders_of_one_instance_missing() -> Bool {
-  let n = irc_atom_node(name: ^irc_one_and_the_same_node)
+  let n = test.claim.infer_refusal_carries_its_cause_witness.irc_atom_node(name: ^irc_one_and_the_same_node)
   v2.compiler.eval.inferred_facts_digest(
-    facts: irc_facts_without_a_value(
+    facts: test.claim.infer_refusal_carries_its_cause_witness.irc_facts_without_a_value(
       node: n,
       site: v2.compiler.inferred_tree.LiteralTypeUnknown,
-      cause: irc_instance_missing(binder: ^irc_binder_t_symbol)
+      cause: test.claim.infer_refusal_carries_its_cause_witness.irc_instance_missing(binder: ^irc_binder_t_symbol)
     )
   )
     != v2.compiler.eval.inferred_facts_digest(
-      facts: irc_facts_without_a_value(
+      facts: test.claim.infer_refusal_carries_its_cause_witness.irc_facts_without_a_value(
         node: n,
         site: v2.compiler.inferred_tree.LiteralTypeUnknown,
-        cause: irc_instance_missing(binder: ^irc_binder_u_symbol)
+        cause: test.claim.infer_refusal_carries_its_cause_witness.irc_instance_missing(binder: ^irc_binder_u_symbol)
       )
     )
 }
 
 test fn irc_facts_digest_separates_undecided_from_instance_missing() -> Bool {
-  let n = irc_atom_node(name: ^irc_one_and_the_same_node)
+  let n = test.claim.infer_refusal_carries_its_cause_witness.irc_atom_node(name: ^irc_one_and_the_same_node)
   v2.compiler.eval.inferred_facts_digest(
-    facts: irc_facts_without_a_value(
+    facts: test.claim.infer_refusal_carries_its_cause_witness.irc_facts_without_a_value(
       node: n,
       site: v2.compiler.inferred_tree.LiteralTypeUnknown,
-      cause: irc_undecided_cause()
+      cause: test.claim.infer_refusal_carries_its_cause_witness.irc_undecided_cause()
     )
   )
     != v2.compiler.eval.inferred_facts_digest(
-      facts: irc_facts_without_a_value(
+      facts: test.claim.infer_refusal_carries_its_cause_witness.irc_facts_without_a_value(
         node: n,
         site: v2.compiler.inferred_tree.LiteralTypeUnknown,
-        cause: irc_instance_missing(binder: ^irc_binder_t_symbol)
+        cause: test.claim.infer_refusal_carries_its_cause_witness.irc_instance_missing(binder: ^irc_binder_t_symbol)
       )
     )
 }
@@ -572,13 +572,13 @@ fn irc_branch_condition_mentioning(n: v2.std.node.Node, atom: v2.std.node.Symbol
     v2.std.node.ComputationNode { behavior: v2.std.node.Branch } =>
       match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: n), index: 0) {
         std.optional.Present { value: condition } =>
-          if irc_node_mentions_atom(n: condition, atom: atom) {
+          if test.claim.infer_refusal_carries_its_cause_witness.irc_node_mentions_atom(n: condition, atom: atom) {
             std.optional.optional_present(value: condition)
           } else {
             fold(n.children, init: std.optional.optional_absent(), f: fn(found, e) {
               match found {
                 std.optional.Present { value: _ } => found
-                std.optional.Absent => irc_branch_condition_mentioning(n: e.target, atom: atom)
+                std.optional.Absent => test.claim.infer_refusal_carries_its_cause_witness.irc_branch_condition_mentioning(n: e.target, atom: atom)
               }
             })
           }
@@ -588,14 +588,14 @@ fn irc_branch_condition_mentioning(n: v2.std.node.Node, atom: v2.std.node.Symbol
       fold(n.children, init: std.optional.optional_absent(), f: fn(found, e) {
         match found {
           std.optional.Present { value: _ } => found
-          std.optional.Absent => irc_branch_condition_mentioning(n: e.target, atom: atom)
+          std.optional.Absent => test.claim.infer_refusal_carries_its_cause_witness.irc_branch_condition_mentioning(n: e.target, atom: atom)
         }
       })
     v2.std.node.ComputationNode { behavior: _ } =>
       fold(n.children, init: std.optional.optional_absent(), f: fn(found, e) {
         match found {
           std.optional.Present { value: _ } => found
-          std.optional.Absent => irc_branch_condition_mentioning(n: e.target, atom: atom)
+          std.optional.Absent => test.claim.infer_refusal_carries_its_cause_witness.irc_branch_condition_mentioning(n: e.target, atom: atom)
         }
       })
   }
@@ -607,18 +607,18 @@ fn irc_fatal_is_at(d: v2.std.diagnostic.NonEmptyDiagnostics, reason: v2.std.node
 }
 
 fn irc_grounding_said_once_at_the_condition(body: String) -> Bool {
-  let o = v2.test.claim.compiler.infer_arm_close_witness.ers_assemble(body: body)
-  match irc_assembly_root(o: o) {
+  let o = test.claim.infer_refusal_carries_its_cause_assembly.irc_a_assemble(body: body)
+  match test.claim.infer_refusal_carries_its_cause_witness.irc_assembly_root(o: o) {
     std.optional.Absent => false
     std.optional.Present { value: root } =>
-      match irc_branch_condition_mentioning(n: root, atom: ^g) {
+      match test.claim.infer_refusal_carries_its_cause_witness.irc_branch_condition_mentioning(n: root, atom: ^g) {
         std.optional.Absent => false
         std.optional.Present { value: condition } =>
-          match irc_infer_fatal(o: o) {
+          match test.claim.infer_refusal_carries_its_cause_witness.irc_infer_fatal(o: o) {
             std.optional.Absent => false
             std.optional.Present { value: d } =>
-              irc_occurrence_count_at(d: d, reason: ^infer_grounding_not_derived, n: condition) == 1
-                && irc_fatal_is_at(d: d, reason: ^infer_grounding_not_derived, n: condition)
+              test.claim.infer_refusal_carries_its_cause_witness.irc_occurrence_count_at(d: d, reason: ^infer_grounding_not_derived, n: condition) == 1
+                && test.claim.infer_refusal_carries_its_cause_witness.irc_fatal_is_at(d: d, reason: ^infer_grounding_not_derived, n: condition)
           }
       }
   }
@@ -629,11 +629,11 @@ data irc_undecided_condition_empty_arms_body: String = "fn probe_case_cu(c: Bool
 data irc_undecided_condition_absent_arms_body: String = "fn probe_case_b5(b: Bool) -> Int? {\n  let g = fn(x) {\n    x\n  }\n  let x = if g(b) {\n    Absent\n  } else {\n    Absent\n  }\n  x\n}\n"
 
 test fn irc_undecided_condition_with_empty_arms_says_its_refusal_once_at_the_condition() -> Bool {
-  irc_grounding_said_once_at_the_condition(body: irc_undecided_condition_empty_arms_body)
+  test.claim.infer_refusal_carries_its_cause_witness.irc_grounding_said_once_at_the_condition(body: test.claim.infer_refusal_carries_its_cause_witness.irc_undecided_condition_empty_arms_body)
 }
 
 test fn irc_undecided_condition_with_absent_arms_says_its_refusal_once_at_the_condition() -> Bool {
-  irc_grounding_said_once_at_the_condition(body: irc_undecided_condition_absent_arms_body)
+  test.claim.infer_refusal_carries_its_cause_witness.irc_grounding_said_once_at_the_condition(body: test.claim.infer_refusal_carries_its_cause_witness.irc_undecided_condition_absent_arms_body)
 }
 
 fn irc_grounding_diagnostic_with_cause(
@@ -672,7 +672,7 @@ fn irc_occurrence_count_with_binder(d: v2.std.diagnostic.NonEmptyDiagnostics, re
       if x.reason != reason {
         count
       } else {
-        match irc_correction_binder(c: x.correction) {
+        match test.claim.infer_refusal_carries_its_cause_witness.irc_correction_binder(c: x.correction) {
           std.optional.Present { value: b } => if b == binder { count + 1 } else { count }
           std.optional.Absent => count
         }
@@ -691,23 +691,23 @@ fn irc_join_kept(pending_head: v2.std.diagnostic.Diagnostic, refused_head: v2.st
 }
 
 test fn irc_join_keeps_two_instance_missing_binders_apart() -> Bool {
-  let n = irc_atom_node(name: ^irc_one_and_the_same_node)
-  let reported = irc_join_kept(
-    pending_head: irc_grounding_diagnostic_with_cause(n: n, binder: std.optional.optional_present(value: ^irc_binder_t_symbol)),
-    refused_head: irc_grounding_diagnostic_with_cause(n: n, binder: std.optional.optional_present(value: ^irc_binder_u_symbol))
+  let n = test.claim.infer_refusal_carries_its_cause_witness.irc_atom_node(name: ^irc_one_and_the_same_node)
+  let reported = test.claim.infer_refusal_carries_its_cause_witness.irc_join_kept(
+    pending_head: test.claim.infer_refusal_carries_its_cause_witness.irc_grounding_diagnostic_with_cause(n: n, binder: std.optional.optional_present(value: ^irc_binder_t_symbol)),
+    refused_head: test.claim.infer_refusal_carries_its_cause_witness.irc_grounding_diagnostic_with_cause(n: n, binder: std.optional.optional_present(value: ^irc_binder_u_symbol))
   )
-  irc_occurrence_count(d: reported, reason: ^infer_grounding_not_derived) == 2
-    && irc_occurrence_count_with_binder(d: reported, reason: ^infer_grounding_not_derived, binder: ^irc_binder_t_symbol) == 1
-    && irc_occurrence_count_with_binder(d: reported, reason: ^infer_grounding_not_derived, binder: ^irc_binder_u_symbol) == 1
+  test.claim.infer_refusal_carries_its_cause_witness.irc_occurrence_count(d: reported, reason: ^infer_grounding_not_derived) == 2
+    && test.claim.infer_refusal_carries_its_cause_witness.irc_occurrence_count_with_binder(d: reported, reason: ^infer_grounding_not_derived, binder: ^irc_binder_t_symbol) == 1
+    && test.claim.infer_refusal_carries_its_cause_witness.irc_occurrence_count_with_binder(d: reported, reason: ^infer_grounding_not_derived, binder: ^irc_binder_u_symbol) == 1
 }
 
 test fn irc_join_collapses_one_fully_equal_occurrence() -> Bool {
-  let n = irc_atom_node(name: ^irc_one_and_the_same_node)
-  let reported = irc_join_kept(
-    pending_head: irc_grounding_diagnostic_with_cause(n: n, binder: std.optional.optional_present(value: ^irc_binder_t_symbol)),
-    refused_head: irc_grounding_diagnostic_with_cause(n: n, binder: std.optional.optional_present(value: ^irc_binder_t_symbol))
+  let n = test.claim.infer_refusal_carries_its_cause_witness.irc_atom_node(name: ^irc_one_and_the_same_node)
+  let reported = test.claim.infer_refusal_carries_its_cause_witness.irc_join_kept(
+    pending_head: test.claim.infer_refusal_carries_its_cause_witness.irc_grounding_diagnostic_with_cause(n: n, binder: std.optional.optional_present(value: ^irc_binder_t_symbol)),
+    refused_head: test.claim.infer_refusal_carries_its_cause_witness.irc_grounding_diagnostic_with_cause(n: n, binder: std.optional.optional_present(value: ^irc_binder_t_symbol))
   )
-  irc_occurrence_count(d: reported, reason: ^infer_grounding_not_derived) == 1
+  test.claim.infer_refusal_carries_its_cause_witness.irc_occurrence_count(d: reported, reason: ^infer_grounding_not_derived) == 1
 }
 
 fn irc_unavailable_grounding_correction(
@@ -722,57 +722,57 @@ fn irc_unavailable_grounding_correction(
 
 test fn irc_correction_digest_separates_a_suggestion_from_the_absence_of_one() -> Bool {
   v2.compiler.eval.correction_verdict_digest(
-    c: v2.std.diagnostic.Suggested { node: irc_atom_node(name: ^irc_one_and_the_same_node) }
+    c: v2.std.diagnostic.Suggested { node: test.claim.infer_refusal_carries_its_cause_witness.irc_atom_node(name: ^irc_one_and_the_same_node) }
   )
     != v2.compiler.eval.correction_verdict_digest(
       c: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.CorrectionNotModeled }
     )
     && v2.compiler.eval.correction_verdict_digest(
-      c: v2.std.diagnostic.Suggested { node: irc_atom_node(name: ^irc_one_and_the_same_node) }
+      c: v2.std.diagnostic.Suggested { node: test.claim.infer_refusal_carries_its_cause_witness.irc_atom_node(name: ^irc_one_and_the_same_node) }
     )
     == v2.compiler.eval.correction_verdict_digest(
-      c: v2.std.diagnostic.Suggested { node: irc_atom_node(name: ^irc_one_and_the_same_node) }
+      c: v2.std.diagnostic.Suggested { node: test.claim.infer_refusal_carries_its_cause_witness.irc_atom_node(name: ^irc_one_and_the_same_node) }
     )
 }
 
 test fn irc_correction_digest_separates_the_grounding_site_triple() -> Bool {
   v2.compiler.eval.correction_verdict_digest(
-    c: irc_unavailable_grounding_correction(
+    c: test.claim.infer_refusal_carries_its_cause_witness.irc_unavailable_grounding_correction(
       site: ^grounding_site_literal_type_unknown,
-      cause: irc_absent_symbol(),
-      binder: irc_absent_symbol()
+      cause: test.claim.infer_refusal_carries_its_cause_witness.irc_absent_symbol(),
+      binder: test.claim.infer_refusal_carries_its_cause_witness.irc_absent_symbol()
     )
   )
     != v2.compiler.eval.correction_verdict_digest(
-      c: irc_unavailable_grounding_correction(
+      c: test.claim.infer_refusal_carries_its_cause_witness.irc_unavailable_grounding_correction(
         site: ^grounding_site_reference_lookup_miss,
-        cause: irc_absent_symbol(),
-        binder: irc_absent_symbol()
+        cause: test.claim.infer_refusal_carries_its_cause_witness.irc_absent_symbol(),
+        binder: test.claim.infer_refusal_carries_its_cause_witness.irc_absent_symbol()
       )
     )
     && v2.compiler.eval.correction_verdict_digest(
-      c: irc_unavailable_grounding_correction(
+      c: test.claim.infer_refusal_carries_its_cause_witness.irc_unavailable_grounding_correction(
         site: ^grounding_site_literal_type_unknown,
-        cause: irc_absent_symbol(),
-        binder: irc_absent_symbol()
+        cause: test.claim.infer_refusal_carries_its_cause_witness.irc_absent_symbol(),
+        binder: test.claim.infer_refusal_carries_its_cause_witness.irc_absent_symbol()
       )
     )
       != v2.compiler.eval.correction_verdict_digest(
-        c: irc_unavailable_grounding_correction(
+        c: test.claim.infer_refusal_carries_its_cause_witness.irc_unavailable_grounding_correction(
           site: ^grounding_site_literal_type_unknown,
           cause: std.optional.optional_present(value: ^grounding_cause_obligations_undecided),
-          binder: irc_absent_symbol()
+          binder: test.claim.infer_refusal_carries_its_cause_witness.irc_absent_symbol()
         )
       )
     && v2.compiler.eval.correction_verdict_digest(
-      c: irc_unavailable_grounding_correction(
+      c: test.claim.infer_refusal_carries_its_cause_witness.irc_unavailable_grounding_correction(
         site: ^grounding_site_literal_type_unknown,
         cause: std.optional.optional_present(value: ^grounding_cause_obligations_undecided),
-        binder: irc_absent_symbol()
+        binder: test.claim.infer_refusal_carries_its_cause_witness.irc_absent_symbol()
       )
     )
       != v2.compiler.eval.correction_verdict_digest(
-        c: irc_unavailable_grounding_correction(
+        c: test.claim.infer_refusal_carries_its_cause_witness.irc_unavailable_grounding_correction(
           site: ^grounding_site_literal_type_unknown,
           cause: std.optional.optional_present(value: ^grounding_cause_obligations_undecided),
           binder: std.optional.optional_present(value: ^irc_binder_t_symbol)
