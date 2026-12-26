@@ -61,24 +61,32 @@ fn oci_send(shape: extdeps.cloud.oracle_oci_request_signing.OciRequestShape, url
   )
 }
 
+fn oci_run_exchange(run: extdeps.tools.curl.CurlSignedRun) -> OciExchange {
+  match run.outcome {
+    extdeps.transports.shell.ShellSpawnRefused { program: _, cause: _ } => OciExchangeRefused { cause: "the request was not sent: curl could not be started" as std.types.NonEmptyStr }
+    extdeps.transports.shell.ShellExited =>
+      if run.exit_code != 0 {
+        oci_refused(cause: oci_curl_exit_cause(exit_code: run.exit_code))
+      } else {
+        match extdeps.tools.curl.classify_curl_http_code_after_newline(stdout: run.stdout) {
+          extdeps.tools.curl.CurlWroteNoHttpStatus { cause } => oci_refused(cause: cause as String)
+          extdeps.tools.curl.CurlWroteHttpStatus { status } => OciAnswered {
+            status: status as Int,
+            body: extdeps.tools.curl.curl_body_before_http_code(stdout: run.stdout),
+            next_page: extdeps.tools.curl.curl_dumped_header_value(dump: run.stderr, name: "opc-next-page"),
+            header_file_remains: false,
+          }
+        }
+      }
+  }
+}
+
 fn oci_exchange_with_header(shape: extdeps.cloud.oracle_oci_request_signing.OciRequestShape, url: std.types.NonEmptyStr, path_and_query: std.types.NonEmptyStr, date: std.types.NonEmptyStr, header_file: std.types.NonEmptyStr, content_sha256: String) -> OciExchange uses net: std.resources.Network {
   let run = match shape {
     extdeps.cloud.oracle_oci_request_signing.OciGetRequest => extdeps.tools.curl.curl_http_signature_get(url: url, date: date, header_file: header_file, max_time: oci_request_timeout)
     extdeps.cloud.oracle_oci_request_signing.OciPostJson { text } => extdeps.tools.curl.curl_http_signature_post_json(url: url, date: date, header_file: header_file, max_time: oci_request_timeout, content_sha256: content_sha256 as std.types.NonEmptyStr, retry_token: oci_retry_token(path_and_query: path_and_query as String, body: text), body: text)
   }
-  if run.exit_code != 0 {
-    oci_refused(cause: oci_curl_exit_cause(exit_code: run.exit_code))
-  } else {
-    match extdeps.tools.curl.classify_curl_http_code_after_newline(stdout: run.stdout) {
-      extdeps.tools.curl.CurlWroteNoHttpStatus { cause } => oci_refused(cause: cause as String)
-      extdeps.tools.curl.CurlWroteHttpStatus { status } => OciAnswered {
-        status: status as Int,
-        body: extdeps.tools.curl.curl_body_before_http_code(stdout: run.stdout),
-        next_page: extdeps.tools.curl.curl_dumped_header_value(dump: run.stderr, name: "opc-next-page"),
-        header_file_remains: false,
-      }
-    }
-  }
+  gunbc.oracle_oci.api.oci_run_exchange(run: run)
 }
 
 fn oci_signed_exchange(shape: extdeps.cloud.oracle_oci_request_signing.OciRequestShape, host: std.types.NonEmptyStr, path_and_query: std.types.NonEmptyStr) -> OciExchange uses net: std.resources.Network {
@@ -132,7 +140,7 @@ fn oci_answer_mark(value: OciExchange, remains: Bool) -> OciExchange {
 }
 
 fn oci_header_residue_note(remains: Bool) -> String {
-  if remains { "; the signed header file could not be removed and needs cleaning up" } else { "" }
+  if remains { "; the signed header's private directory or file could not be removed and needs cleaning up" } else { "" }
 }
 
 fn oci_signer_refusal_cause() -> String {
