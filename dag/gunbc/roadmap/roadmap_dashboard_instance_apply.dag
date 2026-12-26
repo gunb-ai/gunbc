@@ -510,6 +510,7 @@ fn dashboard_prepare_staged_binary(instance: gunbc.roadmap.roadmap_dashboard_ins
 
 type DashboardSlotEntryRelease
   = NoSlotEntry
+  | SlotAlreadyHeldThisReceipt
   | ReleasedSlotEntry { declared_revision: String, artifact_digest: String }
 
 type DashboardSlotEntryAdmission
@@ -582,7 +583,7 @@ type DashboardLinkedSlotKeptWhy
 type DashboardNotAttempted
   = LocusNotOurs
   | ClearingFailed { detail: String }
-  | BinaryNotOurs { detail: String }
+  | BinaryNotOurs
   | LocusWrittenUnestablished
   | SlotNotReadableOrNotHeld
   | SlotNotAReceipt
@@ -609,7 +610,7 @@ fn dashboard_restore_outcome_sentence(outcome: DashboardRestoreOutcome, restored
     LinkRefused { detail: detail } => concat("; the held-aside receipt is left in its slot: the exclusive restore refused to displace an entry at the destination that this run does not own (", detail, ")")
     NotAttempted { reason: LocusNotOurs } => "; the receipt locus does not read as the entry this run wrote — this run removes nothing it cannot prove its own and keeps the held-aside slot entry: ownership of the locus receipt could not be established"
     NotAttempted { reason: ClearingFailed { detail: detail } } => concat("; and clearing the sibling receipt FAILED, the refused receipt is live: ", detail)
-    NotAttempted { reason: BinaryNotOurs { detail: detail } } => concat("; the install is not this run's own — ", detail, "; the held-aside receipt stands in its slot and nothing was restored or removed")
+    NotAttempted { reason: BinaryNotOurs } => "; nothing was restored from the slot, because the binary at the install path isn't one this receipt can stand beside"
     NotAttempted { reason: LocusWrittenUnestablished } => "; what stands at the receipt locus could not be established as the receipt this run wrote — it stands, this run removes nothing there and restores nothing from the slot"
     NotAttempted { reason: SlotNotReadableOrNotHeld } => "; the slot entry could not be read, or its identity is not the entry this run moved aside — it is reported, never restored and never removed"
     NotAttempted { reason: SlotNotAReceipt } => "; the slot entry was read and is not a valid receipt — it is reported, never restored and never removed"
@@ -1014,6 +1015,7 @@ fn dashboard_slot_displaced_report(held: DashboardPairHold) -> String {
       "); its retention declaration (class PairPreviousReceiptSlot: one generation, the receipt the current run moved aside) released it, and this run replaced it (RULED by gunbc.design_ruling::pair_previous_receipt_slot_retention_is_one_generation_operator_ruled_2026_12_22)",
     )
     ReceiptMovedAside { displaced_slot_entry: NoSlotEntry, held: _ } => "nothing stood in the previous-receipt slot"
+    ReceiptMovedAside { displaced_slot_entry: SlotAlreadyHeldThisReceipt, held: _ } => "the slot already held this same receipt — this run removed only its second name at the receipt locus"
     ReceiptMovedNotEstablished { detail: detail } => concat("the current sibling receipt was moved into the previous-receipt slot by this run but its identity could not be established there — it stands in the slot and nothing was removed (fail-closed; ", detail, ")")
     NoReceiptAtDestination => "no sibling receipt stood at the destination, so this run moved nothing into the previous-receipt slot and the slot was not inspected"
     HoldRefused { detail: _ } => "this run moved nothing into the previous-receipt slot"
@@ -1066,7 +1068,7 @@ fn dashboard_hold_previous_pair_receipt(
                   if !unlinked.success {
                     HoldRefused { detail: concat("the receipt destination and the slot are two names of one entry, and the destination name could not be removed — the entry stands in the slot and nothing else changed (fail-closed): ", std.algebra.trim(s: unlinked.stderr)) }
                   } else {
-                    ReceiptMovedAside { slot: previous_slot, displaced_slot_entry: NoSlotEntry, held: carried }
+                    ReceiptMovedAside { slot: previous_slot, displaced_slot_entry: SlotAlreadyHeldThisReceipt, held: carried }
                   }
                 } else {
                   match dashboard_pair_slot_entry_admission(instance: instance, build: build) {
@@ -1161,6 +1163,110 @@ fn dashboard_keep_previous_serve_binary(
   }
 }
 
+type DashboardInstallBinaryFact
+  = BackupNotOurs
+  | BackupContentChanged
+  | InstallNotOurs
+  | InstallContentChanged
+  | MoveFailed { detail: String, live_digest: String }
+  | ReadbackDiffers
+  | RestoredAtInstall
+  | OriginalStillOursAtInstall
+  | InstallNotLinkedFromEntry
+  | RenamedInStands
+  | RenamedInNoLongerReads
+  | UntouchedStillOurs
+  | UntouchedNotOurs
+  | SeedInPlace
+  | SeedGone
+  | AbsentAtHold
+  | NotAbsentAtHold
+
+fn dashboard_install_binary_is_ours(fact: DashboardInstallBinaryFact) -> Bool {
+  match fact {
+    RestoredAtInstall => true
+    OriginalStillOursAtInstall => true
+    RenamedInStands => true
+    UntouchedStillOurs => true
+    SeedInPlace => true
+    AbsentAtHold => true
+    BackupNotOurs => false
+    BackupContentChanged => false
+    InstallNotOurs => false
+    InstallContentChanged => false
+    MoveFailed { detail: _, live_digest: _ } => false
+    ReadbackDiffers => false
+    InstallNotLinkedFromEntry => false
+    RenamedInNoLongerReads => false
+    UntouchedNotOurs => false
+    SeedGone => false
+    NotAbsentAtHold => false
+  }
+}
+
+fn dashboard_binary_detail(fact: DashboardInstallBinaryFact) -> String {
+  match fact {
+    BackupNotOurs => "; the previous path does not show the backup entry this run made — nothing was moved from it"
+    BackupContentChanged => "; the backup at the previous path no longer reads as the binary this run backed up — it was not moved"
+    InstallNotOurs => "; the install path does not read as the entry this run renamed in — this run restored nothing over it, and no receipt is restored beside it"
+    InstallContentChanged => "; the file at the install path is still the entry this run renamed in; its content no longer reads as what this run moved in — nothing was moved over it, the backup stands at the previous path, and no receipt is restored beside it"
+    MoveFailed { detail: detail, live_digest: live_digest } => if live_digest == "" {
+      concat("; RESTORING the previous binary FAILED, and the binary standing at the install path could not be read: ", detail)
+    } else {
+      concat("; RESTORING the previous binary FAILED, the refused binary is live (its digest was just read: ", live_digest, "): ", detail)
+    }
+    ReadbackDiffers => "; the restore did not read back as the entry this run backed up (identity or digest at the install path differ) — the install path is left standing and no receipt is restored beside it"
+    RestoredAtInstall => "; the previous binary was restored (the install path reads back as the entry this run backed up, by identity and digest)"
+    OriginalStillOursAtInstall => "; the backup this run made stands at the previous path; the install rename never completed and the original binary still stands at the install path (its identity was read against the one this run recorded before the link, its digest against the one this run backed up), so this run restores nothing over it"
+    InstallNotLinkedFromEntry => "; the install path no longer reads as the binary this run linked its backup from — this run restores nothing, and no receipt is restored beside it"
+    RenamedInStands => "; the new binary this run renamed in stands at the install path (its identity and digest read as the ones this run established), without a receipt"
+    RenamedInNoLongerReads => "; the entry at the install path no longer reads, by identity and digest, as the binary this run renamed in — it is left exactly as found, and no receipt is restored beside it"
+    UntouchedStillOurs => "; this run changed nothing at the install path"
+    UntouchedNotOurs => "; this run changed nothing at the install path"
+    SeedInPlace => "; the reused seed stands at the install path (identity and digest read against the ones this run recorded before the hold)"
+    SeedGone => "; the install path no longer holds the seed this run admitted — no receipt is restored beside it"
+    AbsentAtHold => "; this run changed nothing at the install path"
+    NotAbsentAtHold => "; this run changed nothing at the install path"
+  }
+}
+
+type DashboardLocusWriteFact
+  = ClearedByThisRun
+  | ClearFailed { detail: String }
+  | LocusNotProvableOurs
+  | WrittenUnestablished
+  | NothingWrittenHere
+
+fn dashboard_locus_write_sentence(fact: DashboardLocusWriteFact, standing: DashboardPathReading) -> String {
+  match fact {
+    ClearedByThisRun => "the untrusted receipt was cleared from the locus"
+    ClearFailed { detail: _ } => "clearing the untrusted receipt FAILED, the refused receipt is LIVE"
+    LocusNotProvableOurs => "the receipt locus does not read as the body this run wrote; this run removed nothing it could not prove its own"
+    WrittenUnestablished => match standing {
+      PathValidReceipt { revision: _, artifact_digest: _ } => "a valid receipt stands at the receipt locus; whether it is the one this run wrote could not be established"
+      PathAbsent => "what stands at the receipt locus could not be established as the receipt this run wrote; this run removed nothing from it"
+      PathNotObservable { detail: _ } => "what stands at the receipt locus could not be established as the receipt this run wrote; this run removed nothing from it"
+      PathOurWritten => "what stands at the receipt locus could not be established as the receipt this run wrote; this run removed nothing from it"
+      PathHeldEntryOk => "what stands at the receipt locus could not be established as the receipt this run wrote; this run removed nothing from it"
+      PathHeldEntryDeclChanged => "what stands at the receipt locus could not be established as the receipt this run wrote; this run removed nothing from it"
+      PathHeldEntryUnreadable { detail: _ } => "what stands at the receipt locus could not be established as the receipt this run wrote; this run removed nothing from it"
+      PathNotAReceipt => "what stands at the receipt locus could not be established as the receipt this run wrote; this run removed nothing from it"
+      PathEntryUnreadable { detail: _ } => "what stands at the receipt locus could not be established as the receipt this run wrote; this run removed nothing from it"
+    }
+    NothingWrittenHere => "nothing of this run was written at the receipt locus; nothing was removed from it"
+  }
+}
+
+fn dashboard_locus_clear_clause(fact: DashboardLocusWriteFact) -> String {
+  match fact {
+    ClearedByThisRun => "; the untrusted receipt this run wrote at the locus was cleared"
+    ClearFailed { detail: _ } => ""
+    LocusNotProvableOurs => "; the receipt this run wrote at the locus no longer reads as its own; this run removed nothing it could not prove its own"
+    WrittenUnestablished => ""
+    NothingWrittenHere => ""
+  }
+}
+
 fn dashboard_restore_previous_after_refused_install(
   instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
   build: gunbc.live_deploy.serve_binary_build.ServeBinaryBuild,
@@ -1242,6 +1348,22 @@ fn dashboard_restore_previous_after_refused_install(
   } else {
     gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_ok(stdout: "nothing of this run to clear at the receipt locus")
   }
+  let locus_write_fact: DashboardLocusWriteFact =
+    if wrote_here && destination != "" {
+      if owns_locus_receipt {
+        if cleared.success {
+          ClearedByThisRun
+        } else {
+          ClearFailed { detail: std.algebra.trim(s: cleared.stderr) }
+        }
+      } else {
+        LocusNotProvableOurs
+      }
+    } else if published_unestablished {
+      WrittenUnestablished
+    } else {
+      NothingWrittenHere
+    }
   let backup_identity_established = match carried_backup {
     std.optional.Absent => false
     std.optional.Present { value: carried } => dashboard_identity_matches_carried(
@@ -1387,18 +1509,32 @@ fn dashboard_restore_previous_after_refused_install(
     && install_entry_moved_back
     && carried_backup_digest != ""
     && dashboard_target_digest(instance: instance, path: build.install_path as String) == carried_backup_digest
-  let install_reading_not_ours = match install_reading {
-    std.optional.Present { value: NotOurEntry } => true
-    _ => false
-  }
-  let install_reading_changed = match install_reading {
-    std.optional.Present { value: OurEntryContentChanged } => true
-    _ => false
-  }
-  let binary_is_ours = match binary {
-    BinaryMovedAside { previous: _ } => backup_identity_established && backup_content_established && install_still_ours && binary_move_restored
-    BinaryBackupMade { previous: _ } => backup_made_ours
-    BinaryRenamedNoBackup { installed: _ } => no_backup_is_in_place
+  let install_binary_fact: DashboardInstallBinaryFact = match binary {
+    BinaryMovedAside { previous: _ } =>
+      if !backup_identity_established {
+        BackupNotOurs
+      } else if !backup_content_established {
+        BackupContentChanged
+      } else if match install_reading {
+        std.optional.Present { value: NotOurEntry } => true
+        std.optional.Absent => true
+        _ => false
+      } {
+        InstallNotOurs
+      } else if match install_reading {
+        std.optional.Present { value: OurEntryContentChanged } => true
+        _ => false
+      } {
+        InstallContentChanged
+      } else if !binary_restored.success {
+        MoveFailed { detail: std.algebra.trim(s: binary_restored.stderr), live_digest: dashboard_target_digest(instance: instance, path: build.install_path as String) }
+      } else if !binary_move_restored {
+        ReadbackDiffers
+      } else {
+        RestoredAtInstall
+      }
+    BinaryBackupMade { previous: _ } => if backup_made_ours { OriginalStillOursAtInstall } else { InstallNotLinkedFromEntry }
+    BinaryRenamedNoBackup { installed: _ } => if no_backup_is_in_place { RenamedInStands } else { RenamedInNoLongerReads }
     BinaryUntouchedAtHold { installed: carried, installed_content: content } =>
       match dashboard_installed_binary_reading(
         carried: carried,
@@ -1406,31 +1542,14 @@ fn dashboard_restore_previous_after_refused_install(
         now: dashboard_target_entry_identity(instance: instance, path: build.install_path as std.types.FilePath),
         now_digest: dashboard_target_digest(instance: instance, path: build.install_path as String),
       ) {
-        StillOurs => true
-        NotOurEntry => false
-        OurEntryContentChanged => false
+        StillOurs => UntouchedStillOurs
+        NotOurEntry => UntouchedNotOurs
+        OurEntryContentChanged => UntouchedNotOurs
       }
-    ReusedSeedInPlace { seed: _ } => reused_seed_is_in_place
-    NoBinaryAtInstall => dashboard_install_path_is_absent(instance: instance, path: build.install_path as std.types.FilePath)
+    ReusedSeedInPlace { seed: _ } => if reused_seed_is_in_place { SeedInPlace } else { SeedGone }
+    NoBinaryAtInstall => if dashboard_install_path_is_absent(instance: instance, path: build.install_path as std.types.FilePath) { AbsentAtHold } else { NotAbsentAtHold }
   }
-  let binary_not_ours_detail = match binary {
-    BinaryMovedAside { previous: _ } => if !backup_identity_established {
-        "the backup at the previous path is not the entry this run made"
-      } else if !backup_content_established {
-        "the backup at the previous path no longer reads as the binary this run backed up"
-      } else if install_reading_not_ours {
-        "the install path does not read as the entry this run renamed in"
-      } else if install_reading_changed {
-        "the entry at the install path no longer reads as the content this run established"
-      } else {
-        "the restore did not read back as the entry this run backed up"
-      }
-    BinaryBackupMade { previous: _ } => "the install path no longer reads as the binary this run linked its backup from"
-    BinaryRenamedNoBackup { installed: _ } => "the entry this run renamed in no longer reads, by identity and digest, as the binary this run established"
-    BinaryUntouchedAtHold { installed: _ } => "the installed binary no longer reads, by identity and digest, as what this run read before the hold"
-    ReusedSeedInPlace { seed: _ } => "the reused seed no longer reads as the release its pair receipt declares"
-    NoBinaryAtInstall => "the install path no longer reads as absent; this run restores no receipt beside it"
-  }
+  let binary_is_ours = dashboard_install_binary_is_ours(fact: install_binary_fact)
   let slot_identity_read = match held_entry {
     std.optional.Absent => gunbc.roadmap.roadmap_dashboard_target_write.EntryIdentityUnreadable { detail: "this run carried no established entry for the slot" }
     std.optional.Present { value: entry } => dashboard_target_entry_identity(instance: instance, path: slot as std.types.FilePath)
@@ -1471,7 +1590,7 @@ fn dashboard_restore_previous_after_refused_install(
     } else if published_unestablished {
       NotAttempted { reason: LocusWrittenUnestablished }
     } else if !binary_is_ours {
-      NotAttempted { reason: BinaryNotOurs { detail: binary_not_ours_detail } }
+      NotAttempted { reason: BinaryNotOurs }
     } else if !slot_regular || !slot_read.success {
       NotAttempted { reason: SlotNotReadableOrNotHeld }
     } else if !slot_parses {
@@ -1539,61 +1658,20 @@ fn dashboard_restore_previous_after_refused_install(
       PathHeldEntryOk => "; the entry at the receipt locus is the held receipt by identity and declaration, but the restore is not credited (readback or slot removal failed); both entries are left standing for the next run"
       PathHeldEntryDeclChanged => "; an entry at the receipt locus carries the identity of the held receipt, but its declaration no longer names what this run recorded when it moved the entry aside — it is reported, never removed"
       PathHeldEntryUnreadable { detail: detail } => concat("; an entry at the receipt locus carries the identity of the held receipt but could not be read — it is reported, never removed: ", detail)
-      PathValidReceipt { revision: revision, artifact_digest: artifact_digest } => concat("; a receipt this run neither wrote nor moved stands at the receipt locus — it was read and names artifact ", artifact_digest, " from revision ", revision, "; it is left standing")
+      PathValidReceipt { revision: revision, artifact_digest: artifact_digest } => match locus_write_fact {
+        WrittenUnestablished => concat("; the receipt standing at the receipt locus was read and names artifact ", artifact_digest, " from revision ", revision, "; it is left standing")
+        ClearedByThisRun => concat("; the receipt standing at the receipt locus was read and names artifact ", artifact_digest, " from revision ", revision, "; it is left standing")
+        ClearFailed { detail: _ } => concat("; the receipt standing at the receipt locus was read and names artifact ", artifact_digest, " from revision ", revision, "; it is left standing")
+        LocusNotProvableOurs => concat("; the receipt standing at the receipt locus was read and names artifact ", artifact_digest, " from revision ", revision, "; it is left standing")
+        NothingWrittenHere => concat("; a receipt this run neither wrote nor moved stands at the receipt locus — it was read and names artifact ", artifact_digest, " from revision ", revision, "; it is left standing")
+      }
       PathNotAReceipt => "; an entry stands at the receipt locus, was read, and is not a valid receipt — it is reported, never removed"
       PathEntryUnreadable { detail: detail } => concat("; an entry stands at the receipt locus and could not be read — it is reported, never removed: ", detail)
       PathNotObservable { detail: detail } => concat("; the receipt locus could not be observed — this run removes nothing there and claims nothing there: ", detail)
       PathAbsent => "; the receipt locus is left with NO receipt this run can credit — the belt reads unreadable rather than naming a release it cannot prove, and the next run converges forward"
     }
   }
-  let binary_detail = if moved_previous != "" {
-    if !backup_identity_established {
-      "; the previous path does not show the backup entry this run made — nothing was moved from it"
-    } else if !backup_content_established {
-      "; the backup at the previous path no longer reads as the binary this run backed up — it was not moved"
-    } else if match install_reading {
-      std.optional.Present { value: NotOurEntry } => true
-      std.optional.Absent => true
-      _ => false
-    } {
-      "; the install path does not read as the entry this run renamed in — this run restored nothing over it, and no receipt is restored beside it"
-    } else if match install_reading {
-      std.optional.Present { value: OurEntryContentChanged } => true
-      _ => false
-    } {
-      "; the file at the install path is still the entry this run renamed in; its content no longer reads as what this run moved in — nothing was moved over it, the backup stands at the previous path, and no receipt is restored beside it"
-    } else if !binary_restored.success {
-      if dashboard_target_digest(instance: instance, path: build.install_path as String) == "" {
-        concat("; RESTORING the previous binary FAILED, and the binary standing at the install path could not be read: ", std.algebra.trim(binary_restored.stderr))
-      } else {
-        concat("; RESTORING the previous binary FAILED, the refused binary is live (its digest was just read: ", dashboard_target_digest(instance: instance, path: build.install_path as String), "): ", std.algebra.trim(binary_restored.stderr))
-      }
-    } else if !binary_move_restored {
-      "; the restore did not read back as the entry this run backed up (identity or digest at the install path differ) — the install path is left standing and no receipt is restored beside it"
-    } else {
-      "; the previous binary was restored (the install path reads back as the entry this run backed up, by identity and digest)"
-    }
-  } else if backup_made_present {
-    if backup_made_ours {
-      "; the backup this run made stands at the previous path; the install rename never completed and the original binary still stands at the install path (its identity was read against the one this run recorded before the link, its digest against the one this run backed up), so this run restores nothing over it"
-    } else {
-      "; the install path no longer reads as the binary this run linked its backup from — this run restores nothing, and no receipt is restored beside it"
-    }
-  } else if no_backup_present {
-    if no_backup_is_in_place {
-      "; the new binary this run renamed in stands at the install path (its identity and digest read as the ones this run established), without a receipt"
-    } else {
-      "; the entry at the install path no longer reads, by identity and digest, as the binary this run renamed in — it is left exactly as found, and no receipt is restored beside it"
-    }
-  } else if reused_seed_present {
-    if reused_seed_is_in_place {
-      "; the reused seed stands at the install path (identity and digest read against the ones this run recorded before the hold)"
-    } else {
-      "; the install path no longer holds the seed this run admitted — no receipt is restored beside it"
-    }
-  } else {
-    "; this run changed nothing at the install path"
-  }
+  let binary_detail = dashboard_binary_detail(fact: install_binary_fact)
   let moved_not_established_sentence = match held {
     ReceiptMovedNotEstablished { slot: slot_name, detail: detail } => std.optional.Present {
       value: concat("; the current sibling receipt was moved by this run into the slot ", slot_name, ", but its identity could not be established there — it stands in the slot; this run removes nothing and restores nothing (fail-closed; ", detail, ")"),
@@ -1613,8 +1691,7 @@ fn dashboard_restore_previous_after_refused_install(
   } else {
     concat(
       "; the sibling receipt was never displaced; it stands where it was",
-      if wrote_here && owns_locus_receipt && cleared.success { "; the untrusted receipt this run wrote at the locus was cleared" } else { "" },
-      if wrote_here && locus_ownership_lost { "; the receipt this run wrote at the locus no longer reads as its own; this run removed nothing it could not prove its own" } else { "" },
+      dashboard_locus_clear_clause(fact: locus_write_fact),
       if slot == "" && destination != "" && gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_target_path_observe(instance: instance, flag: "-f", path: gunbc.live_deploy.serve_binary_build.serve_binary_previous_receipt_slot(build: build) as std.types.FilePath) == gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservedPresent {
         "; an entry stands in the previous-receipt slot from an EARLIER run — this run never moved it and leaves it for the next run"
       } else { "" },
@@ -1624,15 +1701,16 @@ fn dashboard_restore_previous_after_refused_install(
     detail: concat(
       gunbc.live_deploy.serve_binary_build.serve_binary_refusal_detail(verdict: refusal),
       "; ",
-      if wrote_here && destination != "" {
-        if owns_locus_receipt && cleared.success { "the untrusted receipt was cleared from the locus" }
-        else if owns_locus_receipt { "clearing the untrusted receipt FAILED, the refused receipt is LIVE" }
-        else { "the receipt locus does not read as the body this run wrote; this run removed nothing it could not prove its own" }
-      } else if published_unestablished { "what stands at the receipt locus could not be established as the receipt this run wrote; this run removed nothing from it" }
-      else { "nothing of this run was written at the receipt locus; nothing was removed from it" },
+      dashboard_locus_write_sentence(fact: locus_write_fact, standing: locus_reading),
       binary_detail,
       receipt_detail,
       if overwrote_a_stale_slot_entry && !restored_together {
+        concat("; ", dashboard_slot_displaced_report(held))
+      } else { "" },
+      if match held {
+        ReceiptMovedAside { displaced_slot_entry: SlotAlreadyHeldThisReceipt, held: _ } => true
+        _ => false
+      } {
         concat("; ", dashboard_slot_displaced_report(held))
       } else { "" },
       pair_detail,
