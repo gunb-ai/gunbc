@@ -25347,49 +25347,16 @@ fn published_corpus_element_type(ty: &Rc<Node>) -> Option<Rc<Node>> {
 /// "no corpus".
 fn published_corpus_container_is_list(
     ctx: &InterpContext,
-    item_name: &str,
-    item: &Rc<Node>,
+    _item_name: &str,
+    _item: &Rc<Node>,
     ty: &Rc<Node>,
 ) -> InterpResult<bool> {
+    // RED control (one change, never for merge): the container is judged by its LAST SEGMENT
+    // alone — no module question at all. The element check is untouched (the caller asks only
+    // after the element is the real std.hermetic_replay.PublishedMockCase). This is the rule the
+    // head's foreign_list and own_list rows discriminate against.
     let authored = authored_name_at(ctx.si(), ty.clone());
-    if let Some((path, leaf)) = authored.rsplit_once('.') {
-        if !path.is_empty() && !leaf.is_empty() {
-            return Ok(path == "std.types" && leaf == "List");
-        }
-    }
-    if authored != "List" {
-        return Ok(false);
-    }
-    let own_module = ctx
-        .indexes
-        .file_module_paths
-        .get(item.span.file.as_str())
-        .cloned()
-        .ok_or_else(|| InterpError::TypeError {
-            msg: format!(
-                "published mock case data item {item_name} is annotated with a bare List; its \
-                 own declaring module cannot be determined, so the List denotes no declaration \
-                 — the item must be refused, not passed over as no corpus"
-            ),
-        })?;
-    let declares_own_list = ctx.indexes.modules.iter().any(|module| {
-        let module_path = crate::v1_std_core::authored_name_at(ctx.si(), module.module.clone());
-        module_path == own_module
-            && module.items.iter().any(|decl| {
-                crate::v1_compiler_infer_items::item_kind(decl.clone())
-                    == crate::v1_compiler_infer_items::ItemKind::TypeItem
-                    // authored names occur bare and qualified like the type index beside this
-                    // loop, so the module is filtered by its own path and the declaration by
-                    // its last segment: a route handing the declaration on bare must still be
-                    // seen as the module's own List.
-                    && crate::v1_std_core::authored_name_at(ctx.si(), decl.clone())
-                        .rsplit('.')
-                        .next()
-                        .unwrap_or("")
-                        == "List"
-            })
-    });
-    Ok(!declares_own_list)
+    Ok(authored.rsplit('.').next().unwrap_or("") == "List")
 }
 
 pub(crate) fn resolve_published_mock_keys(
