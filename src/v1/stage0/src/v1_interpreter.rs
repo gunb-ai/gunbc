@@ -22778,10 +22778,7 @@ fn file_transport_path(
         "base_path".to_string(),
         ctx.si(),
     ) {
-        Some(path_node) => {
-            let path_val = eval_expr(&path_node, param_env, ctx)?;
-            substitute_template(&format!("{}", path_val), param_env, ctx)
-        }
+        Some(path_node) => transport_path_text(&path_node, param_env, ctx)?,
         None => {
             return Err(InterpError::TypeError {
                 msg: "file transport has no path".to_string(),
@@ -23867,11 +23864,7 @@ fn dispatch_rest(
         };
 
     let path = match find_property(transport.properties.clone(), "path".to_string(), si.clone()) {
-        Some(path_node) => {
-            let path_val = eval_expr(&path_node, param_env, ctx)?;
-            let path_str = format!("{}", path_val);
-            substitute_template(&path_str, param_env, ctx)
-        }
+        Some(path_node) => transport_path_text(&path_node, param_env, ctx)?,
         None => String::new(),
     };
 
@@ -24429,30 +24422,51 @@ fn find_service_config_string(
     }
     None
 }
-fn substitute_template(template: &str, env: &Rc<Env>, ctx: &InterpContext) -> String {
-    let mut result = String::new();
-    let mut chars = template.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c == '{' {
-            let mut var_name = String::new();
-            for c2 in chars.by_ref() {
-                if c2 == '}' {
-                    break;
+fn transport_path_text(
+    path_node: &Rc<Node>,
+    param_env: &Rc<Env>,
+    ctx: &InterpContext,
+) -> InterpResult<String> {
+    if let ExprData::ExprStringInterp = path_node.expr_data.as_ref() {
+        let mut path = String::new();
+        for part in extract_string_interp_parts(path_node.clone()).iter() {
+            match part.as_ref() {
+                StringPart::Text { value } => {
+                    path.push_str(&fill_path_template(value.as_str(), param_env, ctx)?)
                 }
-                var_name.push(c2);
+                StringPart::Interpolation { expr } => {
+                    let value = eval_expr(expr, param_env, ctx)?;
+                    path.push_str(&value_to_host_string(&value));
+                }
             }
-            if let Some(val) = env.lookup(ctx.sym(&var_name)) {
-                result.push_str(&value_to_host_string(&val));
-            } else {
-                result.push('{');
-                result.push_str(&var_name);
-                result.push('}');
-            }
-        } else {
-            result.push(c);
         }
+        return Ok(path);
     }
-    result
+    let template = eval_expr(path_node, &lexical_base_env(param_env), ctx)?;
+    fill_path_template(&format!("{}", template), param_env, ctx)
+}
+
+fn fill_path_template(template: &str, env: &Rc<Env>, ctx: &InterpContext) -> InterpResult<String> {
+    let mut filled = String::new();
+    let mut rest = template;
+    while let Some(open) = rest.find('{') {
+        filled.push_str(&rest[..open]);
+        let Some(close) = rest[open..].find('}') else {
+            return Err(InterpError::TypeError {
+                msg: "the transport path opens a placeholder and does not close it".to_string(),
+            });
+        };
+        let name = &rest[open + 1..open + close];
+        let Some(value) = env.lookup(ctx.sym(name)) else {
+            return Err(InterpError::NoSuchVariable {
+                name: name.to_string(),
+            });
+        };
+        filled.push_str(&value_to_host_string(&value));
+        rest = &rest[open + close + 1..];
+    }
+    filled.push_str(rest);
+    Ok(filled)
 }
 
 fn map_response_to_value(text: &str, op_node: &Rc<Node>, ctx: &InterpContext) -> Value {
