@@ -53,7 +53,78 @@ fn bootstrap_authority_intent_wire(intent: BootstrapAuthorityIntent) -> String {
 
 type BootstrapAuthorityObservation = AuthorityAbsent | AuthorityPresent | AuthorityUnreadable
 
-type BootstrapAuthorityAction = PublishAuthority | UseAuthority | RemoveAuthority | AuthoritySettled | AuthorityRefused
+type BootstrapAuthorityAction = PublishAuthority | UseAuthority | RemoveAuthority | AuthoritySettled | AuthorityRefused | AuthorityReadbackBlocked { reason: String }
+
+type AuthorityPolicyReading
+  = AuthorityConditionsHidden { reason: String }
+  | AuthorityEntriesRead { present: Bool, remaining: extdeps.cloud.gcp.iam.GcpRemovalReadback }
+
+fn authority_policy_reading(cell: extdeps.cloud.gcp.iam.GcpIamBindingCell, policy: extdeps.cloud.gcp.iam.GcpPolicy) -> AuthorityPolicyReading {
+  if extdeps.cloud.gcp.iam.condition_mangled_roles(p: policy).length() > 0 {
+    AuthorityConditionsHidden { reason: "the policy hides conditions, so the authority entry cannot be verified" }
+  } else {
+    let cells = extdeps.cloud.gcp.iam.gcp_policy_cells(p: policy)
+    AuthorityEntriesRead {
+      present: extdeps.cloud.gcp.iam.gcp_entry_in(c: cell, xs: cells),
+      remaining: extdeps.cloud.gcp.iam.gcp_removal_readback(c: cell, xs: cells)
+    }
+  }
+}
+
+fn authority_removal_matches(cell: extdeps.cloud.gcp.iam.GcpIamBindingCell, removed: std.types.List<extdeps.cloud.gcp.iam.GcpIamBindingCell>) -> Bool {
+  removed.length() == 1 && extdeps.cloud.gcp.iam.gcp_cell_count_matches(c: cell, expected: [cell], actual: removed)
+}
+
+fn authority_readback_failure(reading: AuthorityPolicyReading, removing: Bool) -> String {
+  match reading {
+    AuthorityConditionsHidden { reason } => reason
+    AuthorityEntriesRead { present, remaining } => if !removing {
+      if present { "" } else { "authority mutation lacks the required independent readback" }
+    } else {
+      let reason = match remaining {
+        extdeps.cloud.gcp.iam.SameRuleRemains =>
+          if present {
+            "the entry selected for removal is still present on this resource"
+          } else {
+            "the member still holds this role here through another entry with the same rule"
+          }
+        extdeps.cloud.gcp.iam.UnconditionalEntryRemains =>
+          "the member still holds this role here through another entry that is unconditional"
+        extdeps.cloud.gcp.iam.OtherExpressionRemains => ""
+        extdeps.cloud.gcp.iam.NoOtherEntry => ""
+      }
+      if reason == "" { "" } else { concat(reason, ". This check excludes groups and parent resources.") }
+    }
+  }
+}
+
+fn unowned_authority_failure(reading: AuthorityPolicyReading, withdrawing: Bool) -> String {
+  match reading {
+    AuthorityConditionsHidden { reason } => reason
+    AuthorityEntriesRead { present: _, remaining } => match remaining {
+      extdeps.cloud.gcp.iam.SameRuleRemains => "existing authority cell has no ownership journal; refusing adoption or removal"
+      _ => if withdrawing { authority_readback_failure(reading: reading, removing: true) } else { "" }
+    }
+  }
+}
+
+fn bootstrap_authority_policy_action(
+  reading: AuthorityPolicyReading,
+  publication_elected: Bool, publication_closed: Bool, retired: Bool, withdrawing: Bool, live: Bool
+) -> BootstrapAuthorityAction {
+  match reading {
+    AuthorityConditionsHidden { reason } => AuthorityReadbackBlocked { reason: reason }
+    AuthorityEntriesRead { present, remaining: _ } => {
+      let reason = if withdrawing && !present { authority_readback_failure(reading: reading, removing: true) } else { "" }
+      if reason != "" { AuthorityReadbackBlocked { reason: reason } }
+      else {
+        bootstrap_authority_action(observed: if present { AuthorityPresent } else { AuthorityAbsent },
+          publication_elected: publication_elected, publication_closed: publication_closed,
+          retired: retired, withdrawing: withdrawing, live: live)
+      }
+    }
+  }
+}
 
 fn bootstrap_authority_action(observed: BootstrapAuthorityObservation, publication_elected: Bool, publication_closed: Bool, retired: Bool, withdrawing: Bool, live: Bool) -> BootstrapAuthorityAction {
   match observed {

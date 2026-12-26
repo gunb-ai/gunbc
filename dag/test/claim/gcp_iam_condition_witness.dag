@@ -289,3 +289,61 @@ test fn a_different_description_puts_the_new_binding_at_the_end() -> Bool {
   binding_order(bs: after) == "foreign|ours"
     && any(after, x => join(x.members, ",") == "ours" && extdeps.cloud.gcp.iam.gcp_binding_condition_eq(a: x.condition, b: other.condition))
 }
+
+fn read_denial_rules(condition: String) -> std.types.List<extdeps.cloud.gcp.iam_deny.GcpDenyPolicyRule>? {
+  read_deny_rule(rule: join(["{\"deniedPrincipals\":[\"foreign\"],\"deniedPermissions\":[\"example.read\"],\"denialCondition\":", condition, "}"], ""))
+}
+
+fn denial_reads_expression(condition: String) -> Bool {
+  match read_denial_rules(condition: condition) {
+    std.optional.Present { value: rs } => any(rs, r => match r.deny_rule {
+      std.optional.Present { value: d } => reads_expression(c: d.denial_condition)
+      std.optional.Absent => false
+    })
+    std.optional.Absent => false
+  }
+}
+
+test fn a_denial_condition_reads_with_and_without_a_title() -> Bool {
+  denial_reads_expression(condition: "{\"title\":\"t\",\"expression\":\"resource.name == 'a'\"}")
+    && denial_reads_expression(condition: "{\"expression\":\"resource.name == 'a'\"}")
+}
+
+fn denial_keeps(condition: String, expected: extdeps.cloud.gcp.iam.IamCondition) -> Bool {
+  match read_denial_rules(condition: condition) {
+    std.optional.Absent => false
+    std.optional.Present { value: rs } => any(rs, r => match r.deny_rule {
+      std.optional.Absent => false
+      std.optional.Present { value: d } => extdeps.cloud.gcp.iam.gcp_binding_condition_eq(
+        a: d.denial_condition, b: std.optional.Present { value: expected })
+    })
+  }
+}
+
+test fn a_denial_condition_keeps_its_location_without_a_title() -> Bool {
+  denial_keeps(condition: "{\"expression\":\"resource.name == 'a'\",\"description\":\"kept verbatim\",\"location\":\"policy.cel:2:5\"}",
+    expected: foreign_expression(title: none, location: std.optional.Present { value: "policy.cel:2:5" }))
+}
+
+test fn a_denial_condition_keeps_an_empty_title_without_a_location() -> Bool {
+  denial_keeps(condition: "{\"expression\":\"resource.name == 'a'\",\"description\":\"kept verbatim\",\"title\":\"\"}",
+    expected: foreign_expression(title: std.optional.Present { value: "" }, location: none))
+}
+
+test fn a_missing_deny_list_stays_distinct_from_an_empty_list() -> Bool {
+  match read_deny_rule(rule: "{\"deniedPermissions\":[]}") {
+    std.optional.Absent => false
+    std.optional.Present { value: rules } => any(rules, r => match r.deny_rule {
+      std.optional.Absent => false
+      std.optional.Present { value: d } => std.optional.optional_is_absent(opt: d.denied_principals)
+        && match d.denied_permissions { std.optional.Absent => false  std.optional.Present { value: xs } => xs.length() == 0 }
+    })
+  } && match read_deny_rule(rule: "{\"deniedPrincipals\":[]}") {
+    std.optional.Absent => false
+    std.optional.Present { value: rules } => any(rules, r => match r.deny_rule {
+      std.optional.Absent => false
+      std.optional.Present { value: d } => std.optional.optional_is_absent(opt: d.denied_permissions)
+        && match d.denied_principals { std.optional.Absent => false  std.optional.Present { value: xs } => xs.length() == 0 }
+    })
+  }
+}

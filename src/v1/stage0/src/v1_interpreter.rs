@@ -1052,7 +1052,10 @@ pub fn free_monoid_symbol_value_to_dotted_string(value: &Value) -> String {
             }
         }
         other => {
-            panic!("free_monoid_symbol_to_dotted: expected FreeMonoid variant, got {other:?}")
+            panic!(
+                "free_monoid_symbol_to_dotted: expected FreeMonoid variant, got {}",
+                other.type_and_arm()
+            )
         }
     })
 }
@@ -1432,6 +1435,20 @@ impl Value {
             Value::Closure { .. } => "Closure",
             Value::Fn { .. } => "Fn",
             Value::Unit => "Unit",
+        }
+    }
+
+    fn type_and_arm(&self) -> String {
+        match self {
+            Value::Record { type_name, .. } if !resolve_sym(*type_name).is_empty() => {
+                resolve_sym(*type_name)
+            }
+            Value::Variant {
+                type_name,
+                variant_name,
+                ..
+            } => format!("{}.{}", resolve_sym(*type_name), resolve_sym(*variant_name)),
+            other => other.type_label().to_string(),
         }
     }
 
@@ -2072,6 +2089,16 @@ impl Env {
     }
 }
 
+/// The value of a `return` on its way to its function's frame; printed by its type.
+#[derive(Clone)]
+pub struct ReturnedValue(Value);
+
+impl fmt::Debug for ReturnedValue {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0.type_and_arm())
+    }
+}
+
 #[derive(Debug, Clone)]
 pub enum InterpError {
     NoSuchFunction {
@@ -2140,7 +2167,7 @@ pub enum InterpError {
         refusal: crate::coproduct_reflection::DeclFactsKeyedRefusal,
     },
     PatternMatchFailure {
-        value: String,
+        found: String,
     },
     /// A match-arm guard evaluated to a non-`Bool`. The guard decides whether a structurally
     /// matching arm admits; a value that is neither `true` nor `false` answers neither, so the
@@ -2183,7 +2210,7 @@ pub enum InterpError {
         what: String,
     },
     EarlyReturn {
-        value: Value,
+        value: ReturnedValue,
     },
     AuthDeclaredButUnwired {
         service: String,
@@ -2496,11 +2523,11 @@ impl fmt::Display for InterpError {
                     crate::coproduct_reflection::decl_facts_keyed_refusal_sentence(refusal)
                 )
             }
-            InterpError::PatternMatchFailure { value } => {
-                write!(f, "non-exhaustive pattern match on: {}", value)
+            InterpError::PatternMatchFailure { found } => {
+                write!(f, "no arm of the match fits a value of type {}", found)
             }
             InterpError::MatchGuardNotBool { at, found } => {
-                write!(f, "match guard at {} evaluated to {}, not a Bool", at, found)
+                write!(f, "match guard at {} has a value of type {}, not a Bool", at, found)
             }
             InterpError::RestResponseUndecodable { refusal } => {
                 write!(f, "REST response undecodable: {}", refusal)
@@ -9548,7 +9575,7 @@ fn call_function_inner(
     // The fn body's final expression is a tail position (TAIL FRAME REUSE).
     let body_result = eval_tail_expr(body, &call_env, ctx);
     match body_result {
-        Err(InterpError::EarlyReturn { value }) => Ok(value),
+        Err(InterpError::EarlyReturn { value }) => Ok(value.0),
         other => other,
     }
 }
@@ -10153,7 +10180,9 @@ fn eval_expr_inner(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> Inter
 
         ExprData::ExprReturn => {
             let val = eval_expr(&return_value(node.clone()), env, ctx)?;
-            Err(InterpError::EarlyReturn { value: val })
+            Err(InterpError::EarlyReturn {
+                value: ReturnedValue(val),
+            })
         }
 
         ExprData::ExprError { message, .. } => Err(InterpError::TypeError {
@@ -10616,8 +10645,8 @@ fn fields_numeric_straddle(af: &[(Symbol, Value)], bf: &[(Symbol, Value)]) -> Op
 
 fn describe_repr(v: &Value) -> String {
     match v {
-        Value::Int(n) => format!("native Int({})", n),
-        Value::Float(f) => format!("native Float({})", f),
+        Value::Int(_) => "native Int".to_string(),
+        Value::Float(_) => "native Float".to_string(),
         Value::Variant { variant_name, .. } => {
             format!("coproduct Variant `{}`", resolve_sym(*variant_name))
         }
@@ -11123,7 +11152,7 @@ fn eval_match(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResu
                     other => {
                         return Err(InterpError::MatchGuardNotBool {
                             at: format!("{}:{}", guard.span.file, guard.span.start),
-                            found: format!("{} ({})", other, other.type_label()),
+                            found: other.type_and_arm(),
                         });
                     }
                 }
@@ -11133,7 +11162,7 @@ fn eval_match(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResu
     }
 
     Err(InterpError::PatternMatchFailure {
-        value: format!("{}", scrutinee_val),
+        found: scrutinee_val.type_and_arm(),
     })
 }
 
@@ -11142,6 +11171,20 @@ fn eval_match(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResu
 /// refuses rather than passing through.
 fn coalesce_present(left: &Value, ctx: &InterpContext) -> InterpResult<Option<Value>> {
     optional_present_payload(left, ctx)
+}
+
+/// Whether a value is a std `Optional`, by the question a body asks: another type may have that name.
+fn value_is_std_optional(value: &Value, ctx: &InterpContext) -> InterpResult<bool> {
+    let Value::Variant {
+        type_name,
+        variant_name,
+        ..
+    } = value
+    else {
+        return Ok(false);
+    };
+    crate::cli_run::is_std_optional(&ctx.resolve(*type_name), &ctx.resolve(*variant_name), ctx)
+        .map_err(|msg| InterpError::TypeError { msg })
 }
 
 fn is_optional_variant(value: &Value, ctx: &InterpContext) -> bool {
@@ -11165,12 +11208,18 @@ fn optional_present_payload(value: &Value, ctx: &InterpContext) -> InterpResult<
             match fields_get(fields, ctx.sym("value")) {
                 Some(payload) => Ok(Some(payload.clone())),
                 None => Err(InterpError::TypeError {
-                    msg: format!("malformed Optional.Present without a `value` field: {value}"),
+                    msg: format!(
+                        "an Optional.Present carries no `value` field: {}",
+                        value.type_and_arm()
+                    ),
                 }),
             }
         }
         other => Err(InterpError::TypeError {
-            msg: format!("matched an Optional but the value is not an Optional variant: {other}"),
+            msg: format!(
+                "matched an Optional but the value is not an Optional variant: {}",
+                other.type_and_arm()
+            ),
         }),
     }
 }
@@ -11550,7 +11599,10 @@ fn admit_modeled_realization(
             let at = ctx
                 .field(&fields, "value")
                 .and_then(|b| record_field(ctx, b, "at"))
-                .map(|at| format!("{at}"))
+                .and_then(|at| match record_field(ctx, &at, "operation") {
+                    Some(Value::Str(ref operation)) => Some(operation.to_string()),
+                    _ => None,
+                })
                 .unwrap_or_default();
             return Err(modeled_refused(
                 "(frame)",
@@ -11836,7 +11888,7 @@ fn dispatch_modeled_operation(
             .ok_or_else(|| modeled_refused(&key, "selection omitted its binding"))?,
         "OperationHandlerRefused" => {
             let cause = ctx.field(&fields, "cause").cloned().unwrap_or(Value::Unit);
-            let rendered = format!("{cause}");
+            let rendered = cause.type_and_arm();
             log(
                 variant_value(
                     ctx,
@@ -16938,21 +16990,24 @@ fn wire_container(ty: &Rc<Node>, ctx: &InterpContext) -> Option<&'static str> {
         "Optional" => ("Optional", "std.optional"),
         _ => return None,
     };
-    let owner =
-        crate::v1_compiler_infer_types::declaration_carried_through_resolution(ty.clone(), 3)
-            .map(|d| d.module_path.to_string())
-            .or_else(|| {
-                crate::data_initializer_identity::module_path_for_type_decl_node(ctx, ty, &ctx.si())
-            });
-    match owner {
-        Some(module)
-            if module != home
-                && !wire_type_candidates(ctx, &format!("{module}.{container}")).is_empty() =>
-        {
-            None
-        }
-        _ => Some(container),
-    }
+    wire_type_is_from(ty, container, home, ctx).then_some(container)
+}
+
+/// Whether a type node named `leaf` is `home`'s, not a loaded type of that name from elsewhere.
+fn wire_type_is_from(ty: &Rc<Node>, leaf: &str, home: &str, ctx: &InterpContext) -> bool {
+    crate::v1_compiler_infer_types::declaration_carried_through_resolution(ty.clone(), 3)
+        .map(|d| d.module_path.to_string())
+        .or_else(|| {
+            crate::data_initializer_identity::module_path_for_type_decl_node(ctx, ty, &ctx.si())
+        })
+        .is_none_or(|module| {
+            module == home || wire_type_candidates(ctx, &format!("{module}.{leaf}")).is_empty()
+        })
+}
+
+fn wire_is_exact_decimal(ty: &Rc<Node>, ctx: &InterpContext) -> bool {
+    wire_type_leaf(ty, ctx) == "ExactDecimal"
+        && wire_type_is_from(ty, "ExactDecimal", "std.decimal", ctx)
 }
 
 /// The node that writes a type's fields, arms or arguments: a reference is followed to the type it
@@ -16973,6 +17028,57 @@ fn wire_type_shape(ty: &Rc<Node>, ctx: &InterpContext) -> Rc<Node> {
     shape
 }
 
+/// The node a value is read or sent against. A type written by its full path is a reference without
+/// fields or arms, so they are its declaration's, through any names it has.
+fn wire_declared_shape(ty: &Rc<Node>, ctx: &InterpContext) -> Rc<Node> {
+    wire_declared_reading(ty, ctx).node
+}
+
+/// That node, with what the way to it says: `optional`, the type or one it is another name for is
+/// written `T?` or `Optional<T>`; `generic`, a generic declaration is on the way. Its arguments are
+/// not followed: the node is then the one the type resolved to.
+struct WireReading {
+    node: Rc<Node>,
+    generic: bool,
+    optional: bool,
+}
+
+fn wire_declared_reading(ty: &Rc<Node>, ctx: &InterpContext) -> WireReading {
+    let marked = |n: &Rc<Node>| n.return_cardinality == Cardinality::CardOptional;
+    let mut optional = marked(ty);
+    let mut generic = false;
+    let mut place = WirePlace::as_written(ty, ctx);
+    let mut followed: Vec<Rc<Node>> = Vec::new();
+    while let Some(owner) = place.owner(ctx) {
+        let container = wire_container(&owner, ctx);
+        generic = place
+            .named(ctx)
+            .or_else(|| place.declaration(ctx))
+            .is_some_and(|(_, _, item)| !item.params.is_empty());
+        if generic || followed.iter().any(|seen| Rc::ptr_eq(seen, &owner)) {
+            break;
+        }
+        if owner.connective != Connective::NoConnective || container.is_some() {
+            return WireReading {
+                node: owner,
+                generic,
+                optional: optional || container == Some("Optional"),
+            };
+        }
+        let Some(named) = type_declaration_rhs(&owner) else {
+            break;
+        };
+        optional = optional || marked(&named);
+        place = WirePlace::as_written(&named, ctx);
+        followed.push(owner);
+    }
+    WireReading {
+        node: wire_type_shape(ty, ctx),
+        generic,
+        optional,
+    }
+}
+
 impl WirePlace {
     pub(crate) fn at_declaration(item: &Rc<Node>) -> Self {
         WirePlace::Declared {
@@ -16990,6 +17096,13 @@ impl WirePlace {
     }
 
     fn at_type(ty: &Rc<Node>, ctx: &InterpContext) -> Self {
+        WirePlace::Declared {
+            shape: wire_declared_shape(ty, ctx),
+            reference: ty.clone(),
+        }
+    }
+
+    fn as_written(ty: &Rc<Node>, ctx: &InterpContext) -> Self {
         WirePlace::Declared {
             shape: wire_type_shape(ty, ctx),
             reference: ty.clone(),
@@ -17064,6 +17177,19 @@ impl WirePlace {
                 _ => None,
             }
         })
+    }
+
+    /// The declaration of the name written here, where what it resolved to is already another one's:
+    /// a name for a list resolves to `List`.
+    fn named(&self, ctx: &InterpContext) -> Option<(String, String, Rc<Node>)> {
+        let WirePlace::Declared { reference, .. } = self else {
+            return None;
+        };
+        WirePlace::at_declaration(&Rc::new(Node {
+            inferred: None,
+            ..(**reference).clone()
+        }))
+        .declaration(ctx)
     }
 
     /// The node whose children are this place's fields or arms: its own, when it writes them (an
@@ -18918,7 +19044,10 @@ fn dispatch_env_get_native(
         Some(Value::Str(s)) => s.to_string(),
         Some(other) => {
             return Err(InterpError::TypeError {
-                msg: format!("shell.Env.Get name must be String, got {other}"),
+                msg: format!(
+                    "shell.Env.Get name must be String, got {}",
+                    other.type_and_arm()
+                ),
             });
         }
         None => {
@@ -19091,7 +19220,8 @@ fn push_process_argv_expansion(
         other => {
             return Err(InterpError::TypeError {
                 msg: format!(
-                    "ProcessArgvExpansion.surface must be a CliSurface record, found `{other}`"
+                    "ProcessArgvExpansion.surface must be a CliSurface record, found `{}`",
+                    other.type_and_arm()
                 ),
             })
         }
@@ -19106,7 +19236,10 @@ fn push_process_argv_expansion(
         }
         other => {
             return Err(InterpError::TypeError {
-                msg: format!("CliSurface.arguments must be a list, found `{other}`"),
+                msg: format!(
+                    "CliSurface.arguments must be a list, found `{}`",
+                    other.type_and_arm()
+                ),
             })
         }
     };
@@ -19132,7 +19265,8 @@ fn push_process_argv_expansion(
             other => {
                 return Err(InterpError::TypeError {
                     msg: format!(
-                        "CliSurface.arguments member must be a CliArgument, found `{other}`"
+                        "CliSurface.arguments member must be a CliArgument, found `{}`",
+                        other.type_and_arm()
                     ),
                 })
             }
@@ -20606,7 +20740,10 @@ fn shell_stdin_payload(val: &Value) -> InterpResult<Vec<u8>> {
     match val {
         Value::Str(s) => Ok(s.as_bytes().to_vec()),
         _ => Err(InterpError::TypeError {
-            msg: format!("shell transport stdin must be String, got {val}"),
+            msg: format!(
+                "shell transport stdin must be String, got {}",
+                val.type_and_arm()
+            ),
         }),
     }
 }
@@ -20694,7 +20831,8 @@ fn declared_shell_leg_ceiling(
         }
         other => Err(InterpError::TypeError {
             msg: format!(
-                "{intent}: shell transport wall_deadline must be Optional<Second>, found `{other}`"
+                "{intent}: shell transport wall_deadline must be Optional<Second>, found `{}`",
+                other.type_and_arm()
             ),
         }),
     }
@@ -21029,7 +21167,10 @@ fn dispatch_shell(
         }
         Some(other) => {
             return Err(InterpError::TypeError {
-                msg: format!("unknown WitnessStderrCapturePolicy value: {other}"),
+                msg: format!(
+                    "unknown WitnessStderrCapturePolicy value: {}",
+                    other.type_and_arm()
+                ),
             })
         }
         None => (
@@ -21292,14 +21433,16 @@ fn dispatch_start_detached_native(
                     Value::Str(s) => Ok(s.to_string()),
                     other => Err(InterpError::TypeError {
                         msg: format!(
-                            "posix.Process.StartDetached `{name}` must carry String words, found `{other}`"
+                            "posix.Process.StartDetached `{name}` must carry String words, found `{}`",
+                            other.type_and_arm()
                         ),
                     }),
                 })
                 .collect(),
             Some(other) => Err(InterpError::TypeError {
                 msg: format!(
-                    "posix.Process.StartDetached `{name}` must be a List of String words, found `{other}`"
+                    "posix.Process.StartDetached `{name}` must be a List of String words, found `{}`",
+                    other.type_and_arm()
                 ),
             }),
             None => Err(InterpError::TypeError {
@@ -21309,12 +21452,19 @@ fn dispatch_start_detached_native(
     };
     let program = match param_env.lookup(ctx.sym("program")) {
         Some(Value::Str(s)) if !s.is_empty() => s.to_string(),
+        Some(Value::Str(_)) => {
+            return Err(InterpError::TypeError {
+                msg: "posix.Process.StartDetached `program` must be a non-empty String, found an empty String"
+                    .to_string(),
+            })
+        }
         Some(other) => {
+            let found = other.type_and_arm();
             return Err(InterpError::TypeError {
                 msg: format!(
-                "posix.Process.StartDetached `program` must be a non-empty String, found `{other}`"
+                "posix.Process.StartDetached `program` must be a non-empty String, found `{found}`"
             ),
-            })
+            });
         }
         None => {
             return Err(InterpError::TypeError {
@@ -21394,7 +21544,8 @@ fn stdio_path_input(param_env: &Rc<Env>, ctx: &InterpContext, name: &str) -> Int
         }),
         Some(other) => Err(InterpError::TypeError {
             msg: format!(
-                "posix.Process.StartDetached `{name}` must be a String path, found `{other}`"
+                "posix.Process.StartDetached `{name}` must be a String path, found `{}`",
+                other.type_and_arm()
             ),
         }),
         None => Err(InterpError::TypeError {
@@ -21479,8 +21630,12 @@ fn dispatch_process_reap_native(
                 )),
             }
         }
+        Value::Int(n) => ReapObservation::Refused(format!(
+            "pid `{n}` is not a positive Int (waitpid: no such child)"
+        )),
         other => ReapObservation::Refused(format!(
-            "pid `{other}` is not a positive Int (waitpid: no such child)"
+            "the pid is not a positive Int, found `{}` (waitpid: no such child)",
+            other.type_and_arm()
         )),
     };
     let outcome = match observation {
@@ -22733,7 +22888,10 @@ fn dispatch_file(
                             msg: format!(
                                 "file write_create_new_with_mode for {} needs an Int `mode` within 0..=0o7777, got {:?}",
                                 path,
-                                other.map(|v| format!("{}", v))
+                                other.map(|v| match v {
+                                    Value::Int(n) => n.to_string(),
+                                    v => v.type_and_arm(),
+                                })
                             ),
                         })
                     }
@@ -22751,11 +22909,9 @@ fn dispatch_file(
                 let result = write_file_create_new(&path, content.as_bytes(), Some(mode));
                 return Ok(FileResult::mutation(path, byte_count, result));
             }
-            other => {
+            _ => {
                 return Err(InterpError::TypeError {
-                    msg: format!(
-                        "file transport verb '{other}' is not a known action (delete, list, write_owner_only, write_create_new, write_create_new_with_mode)"
-                    ),
+                    msg: "the file transport verb is not a known action (delete, list, write_owner_only, write_create_new, write_create_new_with_mode)".to_string(),
                 })
             }
         }
@@ -23140,6 +23296,47 @@ fn fnv1a64_structural_value(digest: String, ctx: &InterpContext) -> Value {
     }
 }
 
+/// The `scheme://host[:port]` of a plain HTTP(S) URL; any other text is named by a fixed phrase.
+fn rest_url_origin(url: &str) -> String {
+    plain_http_origin(url).unwrap_or_else(|| "<not a plain HTTP(S) URL>".to_string())
+}
+
+fn plain_http_origin(url: &str) -> Option<String> {
+    let (scheme, rest) = ["https", "http"].iter().find_map(|scheme| {
+        let rest = url.strip_prefix(scheme)?.strip_prefix("://")?;
+        Some((*scheme, rest))
+    })?;
+    if rest.contains('@') {
+        return None;
+    }
+    let authority = rest.split(['/', '?', '#']).next()?;
+    let (host, after_host) = match authority.strip_prefix('[') {
+        Some(bracketed) => {
+            let (address, after_host) = bracketed.split_once(']')?;
+            let address: std::net::Ipv6Addr = address.parse().ok()?;
+            (format!("[{address}]"), after_host)
+        }
+        None => {
+            let end = authority.find(':').unwrap_or(authority.len());
+            let (name, after_host) = authority.split_at(end);
+            let is_name = !name.is_empty()
+                && name
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-');
+            (is_name.then(|| name.to_string())?, after_host)
+        }
+    };
+    if after_host.is_empty() {
+        return Some(format!("{scheme}://{host}"));
+    }
+    let port = after_host.strip_prefix(':')?;
+    if !port.chars().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    let port: u16 = port.parse().ok()?;
+    Some(format!("{scheme}://{host}:{port}"))
+}
+
 fn rest_uri_value(url: &str, ctx: &InterpContext) -> InterpResult<Value> {
     let (scheme, locator) = if let Some(locator) = url.strip_prefix("https://") {
         ("Https", locator)
@@ -23147,7 +23344,7 @@ fn rest_uri_value(url: &str, ctx: &InterpContext) -> InterpResult<Value> {
         ("Http", locator)
     } else {
         return Err(InterpError::TypeError {
-            msg: format!("REST target is not an absolute HTTP(S) URI: {}", url),
+            msg: "REST target is not an absolute HTTP(S) URI".to_string(),
         });
     };
     Ok(Value::Record {
@@ -23258,16 +23455,16 @@ fn rest_observation_from_value(
 /// Renders a `Uri` record back to its canonical `scheme://locator` string, for a refusal
 /// message that must name the bound target. `rest_uri_value` split the scheme into the
 /// `UriScheme` variant and stripped it from the locator, so the two halves are recombined here
-/// rather than read off either alone. A `Uri` that is not the expected record falls back to the
-/// ordinary value rendering rather than dropping the evidence entirely.
+/// rather than read off either alone. A `Uri` that is not the expected record falls back to its
+/// type's name.
 fn rest_uri_render(ctx: &InterpContext, uri: &Value) -> String {
     let scheme = match record_field(ctx, uri, "scheme") {
         Some(Value::Variant { variant_name, .. }) => ctx.resolve(variant_name).to_lowercase(),
-        _ => return format!("{uri}"),
+        _ => return uri.type_and_arm(),
     };
     match record_field(ctx, uri, "locator") {
         Some(Value::Str(ref locator)) => format!("{scheme}://{locator}"),
-        _ => format!("{uri}"),
+        _ => uri.type_and_arm(),
     }
 }
 
@@ -23373,6 +23570,16 @@ fn rest_exchange_selection(
     }
 }
 
+fn rest_transport_cause(error: &ureq::Transport) -> String {
+    let io_kind = std::error::Error::source(error)
+        .and_then(|source| source.downcast_ref::<std::io::Error>())
+        .map(std::io::Error::kind);
+    match io_kind {
+        Some(kind) => format!("{}: {kind}", error.kind()),
+        None => error.kind().to_string(),
+    }
+}
+
 fn observe_rest_exchange(
     selection: RestExchangeSelectionHost,
     request: ureq::Request,
@@ -23404,7 +23611,9 @@ fn observe_rest_exchange(
             );
             RestExchangeObservationHost::Response { status, body }
         }
-        Err(error) => RestExchangeObservationHost::ExchangeRefused(error.to_string()),
+        Err(ureq::Error::Transport(error)) => {
+            RestExchangeObservationHost::ExchangeRefused(rest_transport_cause(&error))
+        }
     }
 }
 
@@ -23585,7 +23794,7 @@ fn dispatch_rest(
                 param_env,
                 ctx,
             ) {
-                Some(Ok(url)) => url,
+                Some(Ok(url)) => rest_url_origin(&url),
                 Some(Err(spelled)) => format!("<unresolved: {}>", spelled),
                 None => "<unknown>".to_string(),
             },
@@ -23624,9 +23833,16 @@ fn dispatch_rest(
         for child in query_record.children.iter() {
             let qname = field_init_node_name_at(child.clone(), si.clone());
             let qval = eval_expr(&field_init_node_value(child.clone()), param_env, ctx)?;
-            match &qval {
-                Value::Null => {}
-                _ => query_params.push((qname, format!("{}", qval))),
+            // As in a body, an optional is its payload on the wire and an absent one is left out.
+            let sent = match &qval {
+                Value::Null => None,
+                optional if value_is_std_optional(optional, ctx)? => {
+                    optional_present_payload(optional, ctx)?
+                }
+                _ => Some(qval),
+            };
+            if let Some(sent) = sent {
+                query_params.push((qname, format!("{}", sent)));
             }
         }
     }
@@ -23659,8 +23875,11 @@ fn dispatch_rest(
         None => "Json".to_string(),
         Some(node) => {
             let authored = crate::v1_std_core::authored_name_at(si.clone(), node.clone());
-            if authored == "Text" || authored == "Json" {
-                authored
+            let format = authored
+                .strip_prefix("std.serialization.")
+                .unwrap_or(&authored);
+            if format == "Text" || format == "Json" {
+                format.to_string()
             } else {
                 return Err(InterpError::TypeError {
                     msg: format!(
@@ -23769,7 +23988,8 @@ fn dispatch_rest(
                     return Err(InterpError::TypeError {
                         msg: format!(
                             "auth_basic.{} must resolve to a String credential, got {}",
-                            fname, fval
+                            fname,
+                            fval.type_and_arm()
                         ),
                     });
                 }
@@ -24119,7 +24339,7 @@ fn rest_output_child_is_list(child: &Rc<Node>, ctx: &InterpContext) -> bool {
     else {
         return false;
     };
-    authored_name_at(ctx.si(), node.clone()).rsplit('.').next() == Some("List")
+    wire_container(node, ctx) == Some("List")
 }
 
 fn rest_output_child_is_optional(child: &Rc<Node>) -> bool {
@@ -24138,7 +24358,7 @@ fn rest_optional_output_field_names(op_node: &Rc<Node>, ctx: &InterpContext) -> 
             return_type
                 .children
                 .iter()
-                .filter(|child| rest_output_child_is_optional(child))
+                .filter(|child| rest_declared_member_is_nullable(child, ctx))
                 .map(|child| authored_name_at(ctx.si(), child.clone()))
                 .collect()
         })
@@ -24216,13 +24436,13 @@ fn mapped_member<'a>(mapped: &'a Value, authored: &str, ctx: &InterpContext) -> 
 }
 
 /// Whether the declaration lets this member be absent or null: by cardinality (`field?`) or by the
-/// `Optional` spelling the decoder itself dispatches on.
+/// `Optional` spelling the decoder itself dispatches on, also through another name for it.
 fn rest_declared_member_is_nullable(field: &Rc<Node>, ctx: &InterpContext) -> bool {
     rest_output_child_is_optional(field)
         || matches!(
             field.inferred.as_deref(),
             Some(InferredNode::Resolved { node })
-                if authored_name_at(ctx.si(), node.clone()).rsplit('.').next() == Some("Optional")
+                if wire_declared_reading(node, ctx).optional
         )
 }
 
@@ -24237,7 +24457,21 @@ fn rest_declared_field_uninhabited_members(
 ) {
     match field.inferred.as_deref() {
         Some(InferredNode::Resolved { node }) => {
-            rest_declared_type_uninhabited_members(node, value, path, ctx, out)
+            // A field declared `T?` holds its value wrapped once decoded; the T is what is judged.
+            let presented = match value {
+                Value::Variant {
+                    type_name,
+                    variant_name,
+                    fields,
+                } if rest_output_child_is_optional(field)
+                    && ctx.sym_eq(*type_name, "Optional")
+                    && ctx.sym_eq(*variant_name, "Present") =>
+                {
+                    fields.first().map_or(value, |(_, inner)| inner)
+                }
+                _ => value,
+            };
+            rest_declared_type_uninhabited_members(node, presented, path, ctx, out)
         }
         // Unresolved: the decoder itself decodes it body-shaped, so nothing is declared about its
         // members and this authority has nothing to hold the body to.
@@ -24252,90 +24486,119 @@ fn rest_declared_type_uninhabited_members(
     ctx: &InterpContext,
     out: &mut Vec<RestMemberPath>,
 ) {
-    // Dispatch in the order `decode_json_by_declared_type` dispatches, so this walk can only judge a
-    // shape that decoder actually read.
-    let name = authored_name_at(ctx.si(), ty.clone());
-    let last = name.rsplit('.').next().unwrap_or(name.as_str());
-    if last == "ExactDecimal" || ty.connective == Connective::Disj {
-        // a number carried on the wire, or a spelling: neither is a member shape this authority reads
-        // (the coproduct leg is the wire contract's own authority, settled separately).
-        return;
-    }
-    if last == "Optional" {
-        // `T?` declares null and absence as its OWN inhabitants; a value that is presented still has
-        // to inhabit the T declared under the optional layer.
-        let presented = match value {
-            Value::Null => None,
-            Value::Variant {
-                type_name,
-                variant_name,
-                fields,
-            } if ctx.resolve(*type_name) == "Optional"
-                && ctx.resolve(*variant_name) == "Absent" =>
-            {
-                None
-            }
-            Value::Variant {
-                type_name,
-                variant_name,
-                fields,
-            } if ctx.resolve(*type_name) == "Optional"
-                && ctx.resolve(*variant_name) == "Present" =>
-            {
-                fields.first().map(|(_, inner)| inner)
-            }
-            other => Some(other),
-        };
-        if let (Some(presented), Some(inner)) = (presented, ty.children.first()) {
-            rest_declared_field_uninhabited_members(inner, presented, path, ctx, out);
+    value_depth_guarded(|| {
+        // Dispatch in the order `decode_json_by_declared_type` dispatches, so this walk can only judge a
+        // shape that decoder actually read.
+        let reading = wire_declared_reading(ty, ctx);
+        if reading.generic {
+            // An applied generic's fields keep the cardinality they were declared with, whatever the
+            // argument says, so none is judged missing here.
+            return;
         }
-        return;
-    }
-    if last == "List" {
-        if let (Value::List(items), Some(element)) = (value, ty.children.first()) {
-            for (index, item) in items.iter().enumerate() {
-                rest_declared_field_uninhabited_members(
-                    element,
-                    item,
-                    &format!("{path}[{index}]"),
+        let ty = &reading.node;
+        if wire_is_exact_decimal(ty, ctx) || ty.connective == Connective::Disj {
+            // a number carried on the wire, or a spelling: neither is a member shape this authority reads
+            // (the coproduct leg is the wire contract's own authority, settled separately).
+            return;
+        }
+        let container = wire_container(ty, ctx);
+        if container == Some("Optional") {
+            // `T?` declares null and absence as its OWN inhabitants; a value that is presented still has
+            // to inhabit the T declared under the optional layer.
+            let presented = match value {
+                Value::Null => None,
+                Value::Variant {
+                    type_name,
+                    variant_name,
+                    fields,
+                } if ctx.resolve(*type_name) == "Optional"
+                    && ctx.resolve(*variant_name) == "Absent" =>
+                {
+                    None
+                }
+                Value::Variant {
+                    type_name,
+                    variant_name,
+                    fields,
+                } if ctx.resolve(*type_name) == "Optional"
+                    && ctx.resolve(*variant_name) == "Present" =>
+                {
+                    fields.first().map(|(_, inner)| inner)
+                }
+                other => Some(other),
+            };
+            if let (Some(presented), Some(inner)) = (presented, ty.children.first()) {
+                rest_declared_type_uninhabited_members(inner, presented, path, ctx, out);
+            }
+            return;
+        }
+        if container == Some("List") {
+            if let (Value::List(items), Some(element)) = (value, ty.children.first()) {
+                for (index, item) in items.iter().enumerate() {
+                    rest_declared_type_uninhabited_members(
+                        element,
+                        item,
+                        &format!("{path}[{index}]"),
+                        ctx,
+                        out,
+                    );
+                }
+            }
+            return;
+        }
+        if container == Some("Map") {
+            // The key is the reply's own text, so the path does not carry it.
+            if let (Value::Map(entries), Some(entry)) = (value, ty.children.last()) {
+                let at = format!("{path}[*]");
+                let mut found = Vec::new();
+                for (_, item) in entries.iter() {
+                    rest_declared_type_uninhabited_members(entry, item, &at, ctx, &mut found);
+                }
+                // The entries come in no fixed order; the refusal names their members in one.
+                found.sort_by(|a, b| a.name().cmp(b.name()));
+                out.append(&mut found);
+            }
+            return;
+        }
+        if container.is_some() || ty.connective != Connective::Conj || ty.children.is_empty() {
+            // Set, scalar, opaque type: no members are declared, so none can be missing.
+            return;
+        }
+        if !(matches!(value, Value::Map(_) | Value::Record { .. })) {
+            // The body presented something that is not a record where one is declared. That is the wrong
+            // SHAPE rather than an uninhabited MEMBER, and it is the population the row keeps outside this
+            // wall ("a 200 whose JSON is the wrong shape but not Null at those fields"); a constrained
+            // alias over a string reaches here too, its declaration carrying children the wire never
+            // presents as members. Guessing a member out of a string would refuse a shape the walk was
+            // not given, so the walk stops at the shape it can actually read.
+            return;
+        }
+        for member in ty.children.iter() {
+            let member_name = authored_name_at(ctx.si(), member.clone());
+            let member_path = if path.is_empty() {
+                member_name.clone()
+            } else {
+                format!("{path}.{member_name}")
+            };
+            let presented = mapped_member(value, &member_name, ctx).filter(|presented| {
+                !matches!(presented, Value::Null)
+                    && !matches!(presented, Value::Variant { variant_name, .. }
+                        if ctx.sym_eq(*variant_name, "Absent")
+                            && value_is_std_optional(presented, ctx).unwrap_or(true))
+            });
+            match presented {
+                None if rest_declared_member_is_nullable(member, ctx) => {}
+                None => out.push(RestMemberPath::Declared(member_path)),
+                Some(presented) => rest_declared_field_uninhabited_members(
+                    member,
+                    presented,
+                    &member_path,
                     ctx,
                     out,
-                );
+                ),
             }
         }
-        return;
-    }
-    if ty.connective != Connective::Conj || ty.children.is_empty() {
-        // Map, Set, scalar, opaque type: no members are declared, so none can be missing.
-        return;
-    }
-    if !(matches!(value, Value::Map(_) | Value::Record { .. })) {
-        // The body presented something that is not a record where one is declared. That is the wrong
-        // SHAPE rather than an uninhabited MEMBER, and it is the population the row keeps outside this
-        // wall ("a 200 whose JSON is the wrong shape but not Null at those fields"); a constrained
-        // alias over a string reaches here too, its declaration carrying children the wire never
-        // presents as members. Guessing a member out of a string would refuse a shape the walk was
-        // not given, so the walk stops at the shape it can actually read.
-        return;
-    }
-    for member in ty.children.iter() {
-        let member_name = authored_name_at(ctx.si(), member.clone());
-        let member_path = if path.is_empty() {
-            member_name.clone()
-        } else {
-            format!("{path}.{member_name}")
-        };
-        let nullable = rest_declared_member_is_nullable(member, ctx);
-        match mapped_member(value, &member_name, ctx) {
-            None if nullable => {}
-            None => out.push(RestMemberPath::Declared(member_path)),
-            Some(Value::Null) if nullable => {}
-            Some(Value::Null) => out.push(RestMemberPath::Declared(member_path)),
-            Some(presented) => {
-                rest_declared_field_uninhabited_members(member, presented, &member_path, ctx, out)
-            }
-        }
-    }
+    })
 }
 
 /// THE SAME ADMISSION AT EVERY DEPTH THE DECLARATION REACHES.
@@ -24355,7 +24618,7 @@ fn rest_declared_type_uninhabited_members(
 /// The walk reads the DECLARATION and never the body, so every name it emits is a declared member's
 /// authored name -- which is what lets the refusal publish it on a credential path. Where the
 /// declaration stops being a shape this authority can read -- an unresolved type, a coproduct, a
-/// `Map`, an `ExactDecimal`, an opaque scalar -- the walk STOPS rather than guesses, so it cannot
+/// `Set`, an `ExactDecimal`, an opaque scalar -- the walk STOPS rather than guesses, so it cannot
 /// refuse a shape it has not been told about.
 fn rest_declared_uninhabited_member_paths(
     mapped: &Value,
@@ -24507,10 +24770,11 @@ fn map_response_to_value_json(
                 None => Value::Null,
             },
         };
-        fields.push((
-            ctx.sym(&field_name),
-            declared_optional_field(child, val, ctx),
-        ));
+        let val = match val {
+            Value::Null if rest_declared_member_is_nullable(child, ctx) => optional_absent(ctx),
+            val => declared_optional_field(child, val, ctx),
+        };
+        fields.push((ctx.sym(&field_name), val));
     }
     fields.sort_unstable_by_key(|(k, _)| k.0);
 
@@ -24732,54 +24996,7 @@ fn rest_response_declared_cause(refusal: &RestResponseDecodeRefusal) -> String {
 
 impl fmt::Display for RestResponseDecodeRefusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "at {} ({}): ", self.field_path, self.coproduct)?;
-        match &self.cause {
-            RestResponseDecodeCause::DeclarationUnresolved => {
-                write!(f, "the coproduct's declaration identity is unresolved")
-            }
-            RestResponseDecodeCause::NoWireContract => write!(
-                f,
-                "no CoproductWireContract row names this coproduct and its module declares no wire_contract, so its wire spelling is undeclared"
-            ),
-            RestResponseDecodeCause::ModuleWireContractUnresolved { cause } => {
-                write!(f, "the declaring module's wire_contract does not resolve: {}", cause)
-            }
-            RestResponseDecodeCause::AmbiguousWireContract { count } => {
-                write!(f, "{} CoproductWireContract rows name this coproduct", count)
-            }
-            RestResponseDecodeCause::UnsupportedEncoding { encoding } => write!(
-                f,
-                "encoding {} cannot carry a nullary coproduct as a JSON string",
-                encoding
-            ),
-            RestResponseDecodeCause::ContractUnusable { message } => {
-                write!(f, "the declared wire contract cannot be applied: {}", message)
-            }
-            RestResponseDecodeCause::UnsupportedNaming { naming } => {
-                write!(f, "naming policy {} has no interpreter realization", naming)
-            }
-            RestResponseDecodeCause::NotAString { json_kind } => {
-                write!(f, "expected a JSON string, found {}", json_kind)
-            }
-            // Delegates rather than re-wording: one owner per sentence, shared with the published
-            // declared-side cause. Two renderers wording the same cause differently is what let the
-            // published line and the claims in dag/test/claim/dedicated_federation_provision_witness.dag fall out
-            // of step without any model changing.
-            RestResponseDecodeCause::AuthoredNameIsNotTheWireKey { authored, wire } => {
-                write!(f, "{}", rest_authored_name_sentence(authored, wire))
-            }
-            RestResponseDecodeCause::AmbiguousWireSpelling { authored, wire } => {
-                write!(f, "{}", rest_ambiguous_spelling_sentence(authored, wire))
-            }
-            RestResponseDecodeCause::UnknownSpelling { spelling } => {
-                write!(f, "\"{}\" names no arm under the declared wire contract", spelling)
-            }
-            RestResponseDecodeCause::NotAnExactDecimal { json_text } => write!(
-                f,
-                "declared ExactDecimal, answered `{}`, which is not a finite decimal whose digits fit Int units",
-                json_text
-            ),
-        }
+        f.write_str(&rest_response_declared_cause(self))
     }
 }
 
@@ -24880,6 +25097,15 @@ fn decode_json_by_declared_field(
     field: &Rc<Node>,
     ctx: &InterpContext,
 ) -> Result<Value, RestResponseDecodeRefusal> {
+    if json.is_null()
+        && matches!(
+            field.inferred.as_deref(),
+            Some(InferredNode::Resolved { .. })
+        )
+    {
+        // `map_response_to_value_json` decides by the declaration whether this is absence.
+        return Ok(Value::Null);
+    }
     let path = authored_name_at(ctx.si(), field.clone());
     decode_json_by_declared_field_at(json, field, &path, ctx)
 }
@@ -24892,9 +25118,30 @@ fn decode_json_by_declared_field_at(
 ) -> Result<Value, RestResponseDecodeRefusal> {
     match field.inferred.as_deref() {
         Some(InferredNode::Resolved { node }) => {
-            decode_json_by_declared_type(json, node, path, ctx)
+            let value = decode_json_by_declared_type(json, node, path, ctx)?;
+            Ok(present_arm(value, ctx, || {
+                rest_output_child_is_optional(field)
+            }))
         }
         _ => Ok(json_to_value(json, ctx)),
+    }
+}
+
+/// A present optional is carried bare here, and its `match` goes by the arm's name: an arm of the
+/// payload's own type called `Absent` or `Present` would answer for it, so that one is wrapped.
+fn present_arm(value: Value, ctx: &InterpContext, optional: impl Fn() -> bool) -> Value {
+    match &value {
+        Value::Variant {
+            type_name,
+            variant_name,
+            ..
+        } if matches!(ctx.resolve(*variant_name).as_str(), "Absent" | "Present")
+            && !ctx.sym_eq(*type_name, "Optional")
+            && optional() =>
+        {
+            optional_present(value, ctx)
+        }
+        _ => value,
     }
 }
 
@@ -24905,9 +25152,10 @@ fn decode_json_by_declared_type(
     ctx: &InterpContext,
 ) -> Result<Value, RestResponseDecodeRefusal> {
     if json.is_null() {
-        return Ok(Value::Null);
+        return Ok(json_to_value(json, ctx));
     }
-    let ty = &wire_type_shape(ty, ctx);
+    let written = ty;
+    let ty = &wire_declared_shape(ty, ctx);
     let container = wire_container(ty, ctx);
     let name = authored_name_at(ctx.si(), ty.clone());
     if container == Some("List") {
@@ -24916,7 +25164,7 @@ fn decode_json_by_declared_type(
                 let mut out = Vec::with_capacity(items.len());
                 for (i, item) in items.iter().enumerate() {
                     let at = format!("{}[{}]", path, i);
-                    out.push(decode_json_by_declared_field_at(item, element, &at, ctx)?);
+                    out.push(decode_json_by_declared_type(item, element, &at, ctx)?);
                 }
                 Ok(list_value(out))
             }
@@ -24928,8 +25176,8 @@ fn decode_json_by_declared_type(
             (serde_json::Value::Object(members), Some(value_type)) if ty.children.len() == 2 => {
                 let mut entries: HamtMap<CanonKey, Value> = HamtMap::new();
                 for (key, member) in members {
-                    let at = format!("{}[{}]", path, key);
-                    let decoded = decode_json_by_declared_field_at(member, value_type, &at, ctx)?;
+                    let at = format!("{path}[*]");
+                    let decoded = decode_json_by_declared_type(member, value_type, &at, ctx)?;
                     if let Some(key) = CanonKey::new(str_value(key)) {
                         entries.insert(key, decoded);
                     }
@@ -24950,10 +25198,11 @@ fn decode_json_by_declared_type(
     // under the optional layer was never consulted.
     if container == Some("Optional") {
         if let Some(inner) = ty.children.first() {
-            return decode_json_by_declared_type(json, inner, path, ctx);
+            return decode_json_by_declared_type(json, inner, path, ctx)
+                .map(|value| present_arm(value, ctx, || true));
         }
     }
-    if name.rsplit('.').next() == Some("ExactDecimal") {
+    if wire_is_exact_decimal(ty, ctx) {
         if let serde_json::Value::Number(n) = json {
             let text = n.to_string();
             return match exact_decimal_from_json_number_text(&text) {
@@ -24989,12 +25238,18 @@ fn decode_json_by_declared_type(
             // A payload-carrying coproduct is not a JSON string and is outside this decode.
             return Ok(json_to_value(json, ctx));
         }
-        if json.is_boolean() && name.rsplit('.').next() == Some("Bool") {
+        if json.is_boolean()
+            && name.rsplit('.').next() == Some("Bool")
+            && wire_type_is_from(ty, "Bool", "std.types", ctx)
+        {
             // `Bool = True | False` is carried natively (`Value::Bool`), and a JSON boolean is
             // its wire form; every other nullary coproduct is spelled as a string.
             return Ok(json_to_value(json, ctx));
         }
-        return decode_nullary_coproduct(json, ty, &name, path, ctx);
+        let value = decode_nullary_coproduct(json, ty, &name, path, ctx)?;
+        return Ok(present_arm(value, ctx, || {
+            wire_declared_reading(written, ctx).optional
+        }));
     }
     if let serde_json::Value::Object(obj) = json {
         if ty.connective == Connective::Conj && !ty.children.is_empty() {
@@ -26332,9 +26587,8 @@ fn observe_tool_identity(
         return Err(InterpError::TypeError {
             msg: format!(
                 "emit_host_run_transport_cached: version probe for {requested:?} \
-                 exited {}: {}",
-                output.status,
-                String::from_utf8_lossy(&output.stderr)
+                 exited {}; its error output is not shown",
+                output.status
             ),
         });
     }
@@ -27903,7 +28157,7 @@ fn apply_closure_inner(
                 eval_expr(body, &call_env, ctx)
             };
             match body_result {
-                Err(InterpError::EarlyReturn { value }) => Ok(value),
+                Err(InterpError::EarlyReturn { value }) => Ok(value.0),
                 other => other,
             }
         }
