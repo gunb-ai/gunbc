@@ -23,6 +23,34 @@ fn w_dual_auth_refuses_at_emit() -> gunbc.instruments.multi_module_compile_fixtu
   gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module rax_dual\n\nimport extdeps.transports.rest { RestResult }\n\nimport std.types { AuthScheme }\n\nservice test.Bmc {\n  config {\n    endpoint: \"https://bmc.example.com\"\n    auth: Bearer\n    auth_input: token\n  }\n  operation GetSystem {\n    input { token: String, username: String, password: String }\n    output { name: String }\n    transport rest { method: GET, path: \"/redfish/v1/Systems/system\", auth_basic: { username: username, password: password } }\n    response {\n      200 => String\n    }\n    mock_response {\n      200 => \"ok\" \"name\"\n    }\n  }\n}\n"))
 }
 
+fn w_qualified_method_emits_the_method_call() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module rax_qual_method\n\nimport extdeps.transports.rest { RestResult }\n\nservice test.Bmc {\n  config {\n    endpoint: \"https://bmc.example.com\"\n  }\n  operation GetSystem {\n    output { name: String }\n    transport rest { method: extdeps.ietf.http_semantics.GET, path: \"/redfish/v1/Systems/system\" }\n    response {\n      200 => String\n    }\n    mock_response {\n      200 => \"ok\" \"name\"\n    }\n  }\n}\n"))
+}
+
+fn w_qualified_tls_insecure_emits_danger_accept() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module rax_qual_tls_a\n\nimport extdeps.transports.rest { RestResult }\n\nservice test.Bmc {\n  config {\n    endpoint: \"https://bmc.example.com\"\n  }\n  operation GetSystem {\n    output { name: String }\n    transport rest { method: GET, path: \"/redfish/v1/Systems/system\", tls: extdeps.transports.rest.InsecureAcceptAnyCert }\n    response {\n      200 => String\n    }\n    mock_response {\n      200 => \"ok\" \"name\"\n    }\n  }\n}\n"))
+}
+
+fn w_qualified_tls_verify_peer_omits_danger_accept() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module rax_qual_tls_b\n\nimport extdeps.transports.rest { RestResult }\n\nservice test.Bmc {\n  config {\n    endpoint: \"https://bmc.example.com\"\n  }\n  operation GetSystem {\n    output { name: String }\n    transport rest { method: GET, path: \"/redfish/v1/Systems/system\", tls: extdeps.transports.rest.VerifyPeer }\n    response {\n      200 => String\n    }\n    mock_response {\n      200 => \"ok\" \"name\"\n    }\n  }\n}\n"))
+}
+
+fn w_qualified_text_format_reads_the_body_as_text() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module rax_qual_text\n\nimport extdeps.transports.rest { RestResult }\n\nservice test.Bmc {\n  config {\n    endpoint: \"https://bmc.example.com\"\n  }\n  operation GetSystem {\n    output { name: String }\n    transport rest { method: GET, path: \"/redfish/v1/Systems/system\", response_format: std.serialization.Text }\n    response {\n      200 => String\n    }\n    mock_response {\n      200 => \"ok\" \"name\"\n    }\n  }\n}\n"))
+}
+
+fn w_bare_text_format_reads_the_body_as_text() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module rax_bare_text\n\nimport extdeps.transports.rest { RestResult }\n\nservice test.Bmc {\n  config {\n    endpoint: \"https://bmc.example.com\"\n  }\n  operation GetSystem {\n    output { name: String }\n    transport rest { method: GET, path: \"/redfish/v1/Systems/system\", response_format: Text }\n    response {\n      200 => String\n    }\n    mock_response {\n      200 => \"ok\" \"name\"\n    }\n  }\n}\n"))
+}
+
+fn w_qualified_header_auth_emits_the_named_header() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module rax_qual_header\n\nimport extdeps.transports.rest { RestResult }\n\nservice test.Bmc {\n  config {\n    endpoint: \"https://bmc.example.com\"\n    auth: std.types.Header(\"x-api-key\")\n    auth_input: token\n  }\n  operation GetSystem {\n    input { token: String }\n    output { name: String }\n    transport rest { method: GET, path: \"/redfish/v1/Systems/system\" }\n    response {\n      200 => String\n    }\n    mock_response {\n      200 => \"ok\" \"name\"\n    }\n  }\n}\n"))
+}
+
+fn w_unrealized_auth_scheme_refuses_at_emit() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module rax_apikey\n\nimport extdeps.transports.rest { RestResult }\n\nservice test.Bmc {\n  config {\n    endpoint: \"https://bmc.example.com\"\n    auth: std.types.ApiKey\n    auth_input: token\n  }\n  operation GetSystem {\n    input { token: String }\n    output { name: String }\n    transport rest { method: GET, path: \"/redfish/v1/Systems/system\" }\n    response {\n      200 => String\n    }\n    mock_response {\n      200 => \"ok\" \"name\"\n    }\n  }\n}\n"))
+}
+
 test data rest_axes_emit_tls_insecure: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_tls_insecure_emits_danger_accept(), "src/rax_tls_a.rs", ["danger_accept_invalid_certs(true)"], [])
 test data rest_axes_emit_tls_verify_peer_control: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
@@ -33,3 +61,17 @@ test data rest_axes_emit_basic_auth: gunbc.instruments.multi_module_compile_fixt
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_basic_auth_emits_basic_auth_call(), "src/rax_basic_a.rs", [".basic_auth(", "username", "password"], [])
 test data rest_axes_emit_dual_auth_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_dual_auth_refuses_at_emit(), "src/rax_dual.rs", ["compile_error!"], [".basic_auth("])
+test data rest_axes_emit_qualified_method: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_qualified_method_emits_the_method_call(), "src/rax_qual_method.rs", ["client.get(&url)"], ["compile_error!", "http_semantics"])
+test data rest_axes_emit_qualified_tls_insecure: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_qualified_tls_insecure_emits_danger_accept(), "src/rax_qual_tls_a.rs", ["danger_accept_invalid_certs(true)"], ["compile_error!"])
+test data rest_axes_emit_qualified_tls_verify_peer: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_qualified_tls_verify_peer_omits_danger_accept(), "src/rax_qual_tls_b.rs", ["reqwest::Client::builder()"], ["danger_accept_invalid_certs", "compile_error!"])
+test data rest_axes_emit_qualified_text_format: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_qualified_text_format_reads_the_body_as_text(), "src/rax_qual_text.rs", ["Ok(__rest_text.clone())"], ["serde_json::from_str(&__rest_text)", "compile_error!"])
+test data rest_axes_emit_bare_text_format_control: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_bare_text_format_reads_the_body_as_text(), "src/rax_bare_text.rs", ["Ok(__rest_text.clone())"], ["serde_json::from_str(&__rest_text)", "compile_error!"])
+test data rest_axes_emit_qualified_header_auth: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_qualified_header_auth_emits_the_named_header(), "src/rax_qual_header.rs", [".header(\"x-api-key\""], ["Authorization", "compile_error!"])
+test data rest_axes_emit_unrealized_auth_scheme_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_unrealized_auth_scheme_refuses_at_emit(), "src/rax_apikey.rs", ["compile_error!(\"rest transport auth: scheme ApiKey is not realized"], ["Bearer {}"])
