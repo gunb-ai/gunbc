@@ -4840,7 +4840,7 @@ impl std::fmt::Display for AnchoredEntryRefusal {
                 "--entry {typed} leaves the workspace root {}.\n  \
                  cause: every module a run reads is keyed by its path relative to that root, so a \
                  file outside it has no key.\n  \
-                 remedy: name a path under {}, or give the absolute path of the file you mean.",
+                 remedy: name a path under {}, or run from the checkout that holds the file.",
                 root.display(),
                 root.display()
             ),
@@ -4996,9 +4996,10 @@ pub(crate) fn anchored_entry_path(
 ) -> Result<AnchoredEntry, AnchoredEntryRefusal> {
     let typed = spelling.to_string();
     if typed.contains('\\') {
+        let slash_spelling = typed.replace('\\', "/");
         return Err(AnchoredEntryRefusal::Backslash {
             typed,
-            slash_spelling: typed.replace('\\', "/"),
+            slash_spelling,
             root: root.to_path_buf(),
         });
     }
