@@ -49,36 +49,18 @@ type WireMaybeTextAgain = test.fixture.rest_exchange_replay_probe.WireMaybeText
 
 type WireNamedText = String?
 
-type WireMaybe<T> = std.optional.Optional<T>
+type WireStateAgain = test.fixture.rest_exchange_replay_probe.WireIssuerState
 
-type WireMaybeShort<T> = T?
-
-type WireMaybeNested<T> = test.fixture.rest_exchange_replay_probe.WireMaybe<T>
-
-type WireSame<T> = T
-
-type WirePage<T> = std.types.List<T>
-
-type WireBinderNamedOptional<Optional> = Optional
-
-type WireBinderNote {
-  must: test.fixture.rest_exchange_replay_probe.WireBinderNamedOptional<String>
-}
-
-type WireMaybeStates {
-  long: test.fixture.rest_exchange_replay_probe.WireMaybe<test.fixture.rest_exchange_replay_probe.WireIssuerState>
-  short: test.fixture.rest_exchange_replay_probe.WireMaybeShort<test.fixture.rest_exchange_replay_probe.WireIssuerState>
-}
-
-type WireGenericNotes {
-  long: test.fixture.rest_exchange_replay_probe.WireMaybe<String>
-  short: test.fixture.rest_exchange_replay_probe.WireMaybeShort<String>
-  nested: test.fixture.rest_exchange_replay_probe.WireMaybeNested<String>
-  same: test.fixture.rest_exchange_replay_probe.WireSame<String?>
-  must: test.fixture.rest_exchange_replay_probe.WireSame<String>
-}
+type WirePage = std.types.List<test.fixture.rest_exchange_replay_probe.WireIssuer>
 
 type WireAmount = test.fixture.rest_exchange_replay_probe_homonym.ExactDecimal
+
+type WireIssuersByKey = std.types.Map<String, test.fixture.rest_exchange_replay_probe.WireIssuer>
+
+type WireNamedCollections {
+  page: test.fixture.rest_exchange_replay_probe.WirePage
+  by_key: test.fixture.rest_exchange_replay_probe.WireIssuersByKey
+}
 
 type WirePrices {
   price: test.fixture.rest_exchange_replay_probe.WireAmount
@@ -308,20 +290,6 @@ service test.RestReplay {
     response { 200 => test.fixture.rest_exchange_replay_probe.WireNotes }
   }
 
-  operation GenericNotesById {
-    output { boxed: std.types.Map<String, test.fixture.rest_exchange_replay_probe.WireGenericNotes> }
-    readonly
-    transport rest { method: GET, path: "/answer" }
-    response { 200 => test.fixture.rest_exchange_replay_probe.WireNotes }
-  }
-
-  operation GenericNotesDirect {
-    output { boxed: test.fixture.rest_exchange_replay_probe.WireGenericNotes }
-    readonly
-    transport rest { method: GET, path: "/answer" }
-    response { 200 => test.fixture.rest_exchange_replay_probe.WireNotes }
-  }
-
   operation Prices {
     output { boxed: test.fixture.rest_exchange_replay_probe.WirePrices }
     readonly
@@ -329,25 +297,11 @@ service test.RestReplay {
     response { 200 => test.fixture.rest_exchange_replay_probe.WireNotes }
   }
 
-  operation IssuerPage {
-    output { boxed: test.fixture.rest_exchange_replay_probe.WirePage<test.fixture.rest_exchange_replay_probe.WireIssuer> }
+  operation NamedCollections {
+    output { boxed: test.fixture.rest_exchange_replay_probe.WireNamedCollections }
     readonly
     transport rest { method: GET, path: "/answer" }
     response { 200 => test.fixture.rest_exchange_replay_probe.WireIssuer }
-  }
-
-  operation BinderNote {
-    output { boxed: test.fixture.rest_exchange_replay_probe.WireBinderNote }
-    readonly
-    transport rest { method: GET, path: "/answer" }
-    response { 200 => test.fixture.rest_exchange_replay_probe.WireNotes }
-  }
-
-  operation MaybeStates {
-    output { boxed: test.fixture.rest_exchange_replay_probe.WireMaybeStates }
-    readonly
-    transport rest { method: GET, path: "/answer" }
-    response { 200 => test.fixture.rest_exchange_replay_probe.WireNotes }
   }
 
   operation PoolOperation {

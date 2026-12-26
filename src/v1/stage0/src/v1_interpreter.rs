@@ -16977,13 +16977,14 @@ fn wire_type_shape(ty: &Rc<Node>, ctx: &InterpContext) -> Rc<Node> {
 }
 
 /// The node a value is read or sent against. A type written by its full path is a reference without
-/// fields or arms, so they are its declaration's, through any names it has, generic ones included.
+/// fields or arms, so they are its declaration's, through any names it has.
 fn wire_declared_shape(ty: &Rc<Node>, ctx: &InterpContext) -> Rc<Node> {
     wire_declared_reading(ty, ctx).node
 }
 
-/// That node, with what the way to it says: `generic`, it is a generic record applied to
-/// arguments; `optional`, the type or one it is another name for is written `T?` or `Optional<T>`.
+/// That node, with what the way to it says: `optional`, the type or one it is another name for is
+/// written `T?` or `Optional<T>`; `generic`, a generic declaration is on the way. Its arguments are
+/// not followed: the node is then the one the type resolved to.
 struct WireReading {
     node: Rc<Node>,
     generic: bool,
@@ -16992,78 +16993,38 @@ struct WireReading {
 
 fn wire_declared_reading(ty: &Rc<Node>, ctx: &InterpContext) -> WireReading {
     let marked = |n: &Rc<Node>| n.return_cardinality == Cardinality::CardOptional;
-    let mut written = ty.clone();
     let mut optional = marked(ty);
     let mut generic = false;
+    let mut place = WirePlace::as_written(ty, ctx);
     let mut followed: Vec<Rc<Node>> = Vec::new();
-    // A type that names itself, directly or through its arguments, has no node to read.
-    while followed.len() < 64 {
-        let named = match wire_generic_name_target(&written, ctx) {
-            Some(target) => Some(target),
-            None => {
-                let place = WirePlace::as_written(&written, ctx);
-                let Some(owner) = place.owner(ctx) else {
-                    break;
-                };
-                let container = wire_container(&owner, ctx);
-                generic = container.is_none()
-                    && place
-                        .declaration(ctx)
-                        .is_some_and(|(_, _, item)| !item.params.is_empty());
-                if owner.connective != Connective::NoConnective || container.is_some() {
-                    return WireReading {
-                        node: owner,
-                        generic,
-                        optional: optional || container == Some("Optional"),
-                    };
-                }
-                if generic || followed.iter().any(|seen| Rc::ptr_eq(seen, &owner)) {
-                    break;
-                }
-                followed.push(owner.clone());
-                type_declaration_rhs(&owner)
-            }
-        };
-        let Some(named) = named else {
+    while let Some(owner) = place.owner(ctx) {
+        let container = wire_container(&owner, ctx);
+        generic = place
+            .named(ctx)
+            .or_else(|| place.declaration(ctx))
+            .is_some_and(|(_, _, item)| !item.params.is_empty());
+        if generic || followed.iter().any(|seen| Rc::ptr_eq(seen, &owner)) {
+            break;
+        }
+        if owner.connective != Connective::NoConnective || container.is_some() {
+            return WireReading {
+                node: owner,
+                generic,
+                optional: optional || container == Some("Optional"),
+            };
+        }
+        let Some(named) = type_declaration_rhs(&owner) else {
             break;
         };
         optional = optional || marked(&named);
-        followed.push(written);
-        written = named;
+        place = WirePlace::as_written(&named, ctx);
+        followed.push(owner);
     }
     WireReading {
         node: wire_type_shape(ty, ctx),
         generic,
         optional,
     }
-}
-
-/// The type a generic name stands for with the arguments it is written with. What the name resolved
-/// to can still hold the parameters, or be a further name, so only the name itself is looked up.
-fn wire_generic_name_target(written: &Rc<Node>, ctx: &InterpContext) -> Option<Rc<Node>> {
-    if written.children.is_empty() || written.connective != Connective::NoConnective {
-        return None;
-    }
-    let name = Rc::new(Node {
-        inferred: None,
-        ..(**written).clone()
-    });
-    let (_, _, item) = WirePlace::at_declaration(&name).declaration(ctx)?;
-    if item.params.is_empty() || item.connective != Connective::NoConnective {
-        return None;
-    }
-    let arguments = item
-        .params
-        .iter()
-        .map(|p| authored_name_at(ctx.si(), p.clone()))
-        .zip(written.children.iter().cloned())
-        .collect();
-    let target = type_declaration_rhs(&item)?;
-    Some(crate::v1_compiler_infer::substitute_generics(
-        target,
-        Rc::new(arguments),
-        ctx.si(),
-    ))
 }
 
 impl WirePlace {
@@ -17164,6 +17125,19 @@ impl WirePlace {
                 _ => None,
             }
         })
+    }
+
+    /// The declaration of the name written here, where what it resolved to is already another one's:
+    /// a name for a list resolves to `List`.
+    fn named(&self, ctx: &InterpContext) -> Option<(String, String, Rc<Node>)> {
+        let WirePlace::Declared { reference, .. } = self else {
+            return None;
+        };
+        WirePlace::at_declaration(&Rc::new(Node {
+            inferred: None,
+            ..(**reference).clone()
+        }))
+        .declaration(ctx)
     }
 
     /// The node whose children are this place's fields or arms: its own, when it writes them (an
@@ -24222,7 +24196,7 @@ fn rest_output_child_is_list(child: &Rc<Node>, ctx: &InterpContext) -> bool {
     else {
         return false;
     };
-    wire_container(&wire_declared_shape(node, ctx), ctx) == Some("List")
+    wire_container(node, ctx) == Some("List")
 }
 
 fn rest_output_child_is_optional(child: &Rc<Node>) -> bool {

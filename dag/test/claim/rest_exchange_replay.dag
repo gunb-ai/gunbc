@@ -789,69 +789,10 @@ fn boxed_state(body: String) -> String {
   }
 }
 
-fn issuer_page(body: String) -> String {
-  match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: issuer_frame(operation: "IssuerPage", body: body), subject: fn(_scope) {
-    match test.fixture.rest_exchange_replay_probe.test.RestReplay.IssuerPage() {
-      extdeps.transports.rest.RestAnswered { answer } => concat("READ ", join(answer.boxed |> map(i => i.issuer_uri), ","))
-      extdeps.transports.rest.RestRefused { refusal } => issuer_refusal(refusal: refusal)
-    }
-  }) {
-    v2.std.witness_evaluation.WitnessReturned { value } => value
-    v2.std.witness_evaluation.WitnessRefused { diagnostic: _ } => "FRAME REFUSED"
-    v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _ } => "INTERRUPTED"
-  }
-}
-
-fn binder_note(body: String) -> String {
-  match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: issuer_frame(operation: "BinderNote", body: body), subject: fn(_scope) {
-    match test.fixture.rest_exchange_replay_probe.test.RestReplay.BinderNote() {
-      extdeps.transports.rest.RestAnswered { answer: _ } => "READ"
-      extdeps.transports.rest.RestRefused { refusal } => issuer_refusal(refusal: refusal)
-    }
-  }) {
-    v2.std.witness_evaluation.WitnessReturned { value } => value
-    v2.std.witness_evaluation.WitnessRefused { diagnostic: _ } => "FRAME REFUSED"
-    v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _ } => "INTERRUPTED"
-  }
-}
-
-fn state_or_none(s: test.fixture.rest_exchange_replay_probe.WireIssuerState?) -> String {
-  match s {
-    Absent => "none"
-    Present { value: x } => match x { test.fixture.rest_exchange_replay_probe.IssuerActive => "active" test.fixture.rest_exchange_replay_probe.IssuerDeleted => "deleted" }
-  }
-}
-
-fn maybe_states(body: String) -> String {
-  match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: issuer_frame(operation: "MaybeStates", body: body), subject: fn(_scope) {
-    match test.fixture.rest_exchange_replay_probe.test.RestReplay.MaybeStates() {
-      extdeps.transports.rest.RestAnswered { answer } => join(["READ ", state_or_none(s: answer.boxed.long), " ", state_or_none(s: answer.boxed.short)], "")
-      extdeps.transports.rest.RestRefused { refusal } => issuer_refusal(refusal: refusal)
-    }
-  }) {
-    v2.std.witness_evaluation.WitnessReturned { value } => value
-    v2.std.witness_evaluation.WitnessRefused { diagnostic: _ } => "FRAME REFUSED"
-    v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _ } => "INTERRUPTED"
-  }
-}
-
-fn generic_notes_by_id(body: String) -> String {
-  match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: issuer_frame(operation: "GenericNotesById", body: body), subject: fn(_scope) {
-    match test.fixture.rest_exchange_replay_probe.test.RestReplay.GenericNotesById() {
-      extdeps.transports.rest.RestAnswered { answer: _ } => "READ"
-      extdeps.transports.rest.RestRefused { refusal } => issuer_refusal(refusal: refusal)
-    }
-  }) {
-    v2.std.witness_evaluation.WitnessReturned { value } => value
-    v2.std.witness_evaluation.WitnessRefused { diagnostic: _ } => "FRAME REFUSED"
-    v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _ } => "INTERRUPTED"
-  }
-}
-
-fn generic_notes_direct(body: String) -> String {
-  match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: issuer_frame(operation: "GenericNotesDirect", body: body), subject: fn(_scope) {
-    match test.fixture.rest_exchange_replay_probe.test.RestReplay.GenericNotesDirect() {
-      extdeps.transports.rest.RestAnswered { answer: _ } => "READ"
+fn named_collections(body: String) -> String {
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: issuer_frame(operation: "NamedCollections", body: body), subject: fn(_scope) {
+    match test.fixture.rest_exchange_replay_probe.test.RestReplay.NamedCollections() {
+      extdeps.transports.rest.RestAnswered { answer } => join(["READ ", join(answer.boxed.page |> map(i => i.issuer_uri), ","), " ", match map_get(answer.boxed.by_key, "k") { Present { value: i } => i.issuer_uri  Absent => "none" }], "")
       extdeps.transports.rest.RestRefused { refusal } => issuer_refusal(refusal: refusal)
     }
   }) {
@@ -986,32 +927,10 @@ test fn members_missing_in_a_map_are_named_in_one_order() -> Bool {
   string_contains(s: read, pattern: "by_id[*].audience, by_id[*].issuer_uri, by_id[*].state")
 }
 
-test fn a_generic_name_of_a_list_reads_a_root_array() -> Bool {
-  issuer_page(body: "[{\"issuerUri\":\"u\",\"audience\":\"a\",\"state\":\"active\"},{\"issuerUri\":\"v\",\"audience\":\"a\",\"state\":\"active\"}]") == "READ u,v"
-    && string_contains(s: issuer_page(body: "[{\"issuerUri\":\"u\",\"state\":\"active\"}]"), pattern: "boxed[0].audience")
-}
-
-test fn a_generic_name_of_an_optional_decodes_the_type_it_names() -> Bool {
-  maybe_states(body: "{\"boxed\":{\"long\":\"active\",\"short\":\"deleted\"}}") == "READ active deleted"
-    && maybe_states(body: "{\"boxed\":{\"long\":null}}") == "READ none none"
-    && string_contains(s: maybe_states(body: "{\"boxed\":{\"long\":\"nope\"}}"), pattern: "at boxed.long (WireIssuerState)")
-    && string_contains(s: maybe_states(body: "{\"boxed\":{\"short\":\"nope\"}}"), pattern: "at boxed.short (WireIssuerState)")
-}
-
-test fn a_parameter_named_optional_is_not_the_optional_type() -> Bool {
-  binder_note(body: "{\"boxed\":{\"must\":\"m\"}}") == "READ"
-    && string_contains(s: binder_note(body: "{\"boxed\":{}}"), pattern: "boxed.must")
-}
-
-test fn a_member_whose_type_applies_a_generic_name_of_an_optional_may_be_missing_or_null() -> Bool {
-  generic_notes_by_id(body: "{\"boxed\":{\"k\":{\"must\":\"m\"}}}") == "READ"
-    && generic_notes_by_id(body: "{\"boxed\":{\"k\":{\"long\":null,\"short\":null,\"nested\":null,\"same\":null,\"must\":\"m\"}}}") == "READ"
-    && generic_notes_by_id(body: "{\"boxed\":{\"k\":{\"long\":\"l\",\"short\":\"s\",\"nested\":\"n\",\"same\":\"e\",\"must\":\"m\"}}}") == "READ"
-    && generic_notes_direct(body: "{\"boxed\":{\"must\":\"m\"}}") == "READ"
-    && generic_notes_direct(body: "{\"boxed\":{\"long\":null,\"short\":null,\"nested\":null,\"same\":null,\"must\":\"m\"}}") == "READ"
-    && generic_notes_direct(body: "{\"boxed\":{\"long\":\"l\",\"short\":\"s\",\"nested\":\"n\",\"same\":\"e\",\"must\":\"m\"}}") == "READ"
-    && string_contains(s: generic_notes_by_id(body: "{\"boxed\":{\"k\":{}}}"), pattern: "1 declared member left uninhabited: boxed[*].must")
-    && string_contains(s: generic_notes_direct(body: "{\"boxed\":{}}"), pattern: "1 declared member left uninhabited: boxed.must")
+test fn a_member_that_names_a_list_or_a_map_is_read_as_one() -> Bool {
+  named_collections(body: "{\"boxed\":{\"page\":[{\"issuerUri\":\"u\",\"audience\":\"a\",\"state\":\"active\"}],\"by_key\":{\"k\":{\"issuerUri\":\"u\",\"audience\":\"a\",\"state\":\"active\"}}}}") == "READ u u"
+    && string_contains(s: named_collections(body: "{\"boxed\":{\"page\":[{}],\"by_key\":{\"k\":{}}}}"), pattern: "boxed.page[0].issuer_uri")
+    && string_contains(s: named_collections(body: "{\"boxed\":{\"page\":[],\"by_key\":{\"k\":{}}}}"), pattern: "boxed.by_key[*].issuer_uri")
 }
 
 test fn a_record_named_like_the_exact_decimal_is_read_as_a_record() -> Bool {
