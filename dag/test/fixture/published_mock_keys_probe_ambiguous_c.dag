@@ -1,0 +1,14 @@
+module test.fixture.published_mock_keys_probe_ambiguous_c
+
+
+data ambiguous_published_mock_corpus: List<PublishedMockCase> = [
+  test.fixture.published_mock_keys_probe_ambiguous_a.case_a,
+  test.fixture.published_mock_keys_probe_ambiguous_b.case_b
+]
+
+fn probe_bare_name_ambiguous_refuses() -> std.process.ProcessExit {
+  return match ambiguous_published_mock_corpus.first() {
+    Present { value: _c } => std.process.ExitSuccess
+    Absent => std.process.exit_failure(reason: "ambiguous corpus empty")
+  }
+}

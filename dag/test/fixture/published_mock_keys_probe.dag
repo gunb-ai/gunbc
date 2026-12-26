@@ -1,0 +1,21 @@
+module test.fixture.published_mock_keys_probe
+
+
+fn probe_corpus_loaded() -> std.process.ProcessExit {
+  return match test.fixture.m4_universal_governed_corpus.m4_universal_governed_probe_corpus.first() {
+    Present { value: _c } => std.process.ExitSuccess
+    Absent => std.process.exit_failure(reason: "corpus list empty")
+  }
+}
+
+fn probe_allowed_served() -> std.process.ProcessExit {
+  let _loaded = probe_corpus_loaded()
+  let r = test.fixture.m4_universal_governed_probe.GovernedUniversalProbe.Allowed()
+  return if r.ok == "universal-published-realized" { std.process.ExitSuccess } else { std.process.exit_failure(reason: "allowed not served with published response") }
+}
+
+fn probe_forbidden_refused() -> std.process.ProcessExit {
+  let _loaded = probe_corpus_loaded()
+  let r = test.fixture.m4_universal_governed_probe.GovernedUniversalProbe.Forbidden()
+  return if r.ok != "" { std.process.exit_failure(reason: "forbidden was served: the unpublished gate is not enforcing") } else { std.process.ExitSuccess }
+}

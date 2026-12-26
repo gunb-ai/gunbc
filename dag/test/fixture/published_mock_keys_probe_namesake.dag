@@ -1,0 +1,27 @@
+module test.fixture.published_mock_keys_probe_namesake
+
+
+type PublishedMockCase {
+  service: String,
+  operation: String,
+  operation_key: String,
+  case_id: Int
+}
+
+data namesake_case: test.fixture.published_mock_keys_probe_namesake.PublishedMockCase = test.fixture.published_mock_keys_probe_namesake.PublishedMockCase {
+  service: "NamesakeProbe",
+  operation: "Anything",
+  operation_key: "NamesakeProbe.Anything",
+  case_id: 0
+}
+
+data namesake_published_mock_corpus: std.types.List<test.fixture.published_mock_keys_probe_namesake.PublishedMockCase> = [
+  namesake_case
+]
+
+fn probe_namesake_list_is_not_a_corpus() -> std.process.ProcessExit {
+  return match namesake_published_mock_corpus.first() {
+    Present { value: _c } => std.process.ExitSuccess
+    Absent => std.process.exit_failure(reason: "namesake corpus empty")
+  }
+}
