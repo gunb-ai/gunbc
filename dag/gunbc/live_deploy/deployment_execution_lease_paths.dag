@@ -1,0 +1,33 @@
+module gunbc.live_deploy.deployment_execution_lease_paths
+
+data deployment_execution_lease_path_name_infix: std.types.NonEmptyStr = "/.gunbc-deployment-execution."
+
+data deployment_execution_lease_lock_suffix: std.types.NonEmptyStr = ".lock"
+
+data deployment_execution_lease_stage_infix: std.types.NonEmptyStr = ".stage."
+
+data fleet_ci_deployment_tree_root: std.types.NonEmptyStr = "/opt/gunbc"
+
+data deployment_execution_lease_token_head_chars: std.types.NonEmptyStr = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+
+data deployment_execution_lease_token_tail_extra_chars: std.types.NonEmptyStr = "._-"
+
+fn deployment_execution_lease_token_head_chars_s() -> String = deployment_execution_lease_token_head_chars as String
+
+fn deployment_execution_lease_token_tail_chars_s() -> String {
+  concat(
+    deployment_execution_lease_token_head_chars as String,
+    deployment_execution_lease_token_tail_extra_chars as String,
+  )
+}
+
+fn deployment_execution_lease_sudoers_token_class() -> String {
+  concat(
+    concat("[", deployment_execution_lease_token_head_chars_s()),
+    concat("]", concat("[", concat(deployment_execution_lease_token_tail_chars_s(), "]*"))),
+  )
+}
+
+fn deployment_execution_lease_regex_escape_dots(text: String) -> String {
+  std.host_text.replace(s: text, from: ".", to: "\\.")
+}

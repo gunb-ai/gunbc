@@ -3406,55 +3406,111 @@ fn realize_sudo_nopasswd_execute_probe_on_host(
   }
 }
 
-fn sudo_nopasswd_grant_list_observed(
-  probe: extdeps.sudo.nopasswd_execute_probe.SudoNopasswdGrantListProbeShape,
-  exit_code: Int,
-  query_success: Bool,
-  stdout: String,
-  stderr: String,
-) -> ShellExecObserved {
-  let admitted = query_success
-    && extdeps.sudo.nopasswd_execute_probe_check_op.sudo_nopasswd_grant_list_admits_probe(listing: stdout, probe: probe)
-  let observed_exit_code = if admitted {
-    0
-  } else if exit_code == 0 {
-    1
-  } else {
-    exit_code
+fn sudo_nopasswd_grant_list_query(probe: extdeps.sudo.nopasswd_execute_probe.SudoNopasswdGrantListProbeShape) -> extdeps.sudo.nopasswd_decision.SudoDecisionQuery {
+  extdeps.sudo.nopasswd_decision.SudoDecisionQuery { runas: extdeps.sudo.nopasswd_execute_probe_check_op.sudo_nopasswd_grant_list_runas, argv: extdeps.sudo.nopasswd_execute_probe_check_op.sudo_nopasswd_grant_list_query_argv(probe: probe) }
+}
+
+fn sudo_grant_list_version_from_outcome(outcome: extdeps.shell.exec.ProcessRunOutcome) -> extdeps.sudo.nopasswd_decision.SudoVersionRead {
+  extdeps.sudo.nopasswd_decision.sudo_version_from_run(outcome: outcome)
+}
+
+fn sudo_grant_list_local_version_run() -> extdeps.shell.exec.ProcessRunOutcome {
+  wrap_sudo_grant_list_local_not_spawned(
+    leg_hint: "the version read could not be spawned",
+    outcome: gunbc.command_runner.run_shell_command_observe_outcome(
+      command: extdeps.exec.command.argv_command(program: extdeps.sudo.elevation.sudo_program(), arguments: ["-V"]),
+      transport: extdeps.exec.command.LocalExec,
+    ),
+  )
+}
+
+fn wrap_sudo_grant_list_local_not_spawned(leg_hint: String, outcome: extdeps.shell.exec.ProcessRunOutcome) -> extdeps.shell.exec.ProcessRunOutcome {
+  match outcome {
+    ProcessRan { observation: o } => extdeps.shell.exec.ProcessRan { observation: o }
+    ProcessNotSpawned { program: p, cause: why } =>
+      extdeps.shell.exec.ProcessNotSpawned {
+        program: p,
+        cause: concat(concat("sudo was not run: ", leg_hint), concat(": ", why as String)) as std.types.NonEmptyStr,
+      }
   }
-  ShellExecObserved {
-    exit_code: observed_exit_code,
-    success: admitted,
-    stdout: stdout,
-    stderr: stderr,
+}
+
+fn sudo_grant_list_local_argv_run(words: std.types.List<String>) -> extdeps.shell.exec.ProcessRunOutcome {
+  wrap_sudo_grant_list_local_not_spawned(
+    leg_hint: "the grant-list query could not be spawned",
+    outcome: gunbc.command_runner.run_shell_command_observe_outcome(
+      command: extdeps.exec.command.argv_command(program: extdeps.sudo.elevation.sudo_program(), arguments: words.skip(n: 1)),
+      transport: extdeps.exec.command.LocalExec,
+    ),
+  )
+}
+
+fn sudo_grant_list_ssh_outcome_to_run(outcome: gunbc.typed_argv_exec.TypedArgvExecOutcome) -> extdeps.shell.exec.ProcessRunOutcome {
+  match outcome {
+    gunbc.typed_argv_exec.TypedArgvExecConverged { result: r } =>
+      extdeps.shell.exec.ProcessRan { observation: extdeps.shell.exec.process_observation(exit_code: r.exit_code, stdout: r.stdout, stderr: r.stderr) }
+    gunbc.typed_argv_exec.TypedArgvExecOverran { deadline: d } =>
+      extdeps.shell.exec.ProcessNotSpawned {
+        program: extdeps.sudo.elevation.sudo_program().invocation,
+        cause: host_effect_typed_argv_overran_reason(leg_hint: "sudo nopasswd grant list", deadline: d) as std.types.NonEmptyStr,
+      }
+    gunbc.typed_argv_exec.TypedArgvExecRefused { reason: why } =>
+      extdeps.shell.exec.ProcessNotSpawned { program: extdeps.sudo.elevation.sudo_program().invocation, cause: why as std.types.NonEmptyStr }
+  }
+}
+
+fn sudo_grant_list_decision_reconcile(
+  probe: extdeps.sudo.nopasswd_execute_probe.SudoNopasswdGrantListProbeShape,
+  version: extdeps.sudo.nopasswd_decision.SudoVersionRead,
+  ask: extdeps.shell.exec.ProcessRunOutcome,
+  intent: gunbc.host.host_effect.HostEffectIntent,
+) -> std.realization_reconcile.Reconciliation<gunbc.host.host_effect.HostEffectIntent, gunbc.host.host_effect.HostEffectEvidence> {
+  let decision = extdeps.sudo.nopasswd_decision.sudo_decision_from_run(query: sudo_nopasswd_grant_list_query(probe), version: version, outcome: ask)
+  match decision {
+    SudoDecisionAdmits =>
+      reconcile_shell_exec_observed(
+        observed: ShellExecObserved {
+          exit_code: 0,
+          success: true,
+          stdout: sudo_grant_list_ask_stdout(ask: ask),
+          stderr: "",
+        },
+        intent: intent,
+      )
+    SudoDecisionNeedsPassword =>
+      std.realization_reconcile.NotConverged {
+        reason: "host_effect_apply: sudo -n -ll selected an entry for the grant-list query whose Options require authentication; the typed-argv leg is not passwordless (fail-closed, never Admit on exit 0 alone)",
+        applied: intent,
+      }
+    SudoDecisionDenied { reason: why } =>
+      std.realization_reconcile.NotConverged { reason: join(["host_effect_apply: sudo denied the grant-list query: ", why], ""), applied: intent }
+    SudoDecisionUnobserved { cause: why } =>
+      std.realization_reconcile.NotConverged {
+        reason: join(["host_effect_apply: sudo's grant-list decision was not observed (the long-listing reading is uncited or unparseable — Unobserved, never Admit): ", why as String], ""),
+        applied: intent,
+      }
+  }
+}
+
+fn sudo_grant_list_ask_stdout(ask: extdeps.shell.exec.ProcessRunOutcome) -> String {
+  match ask {
+    ProcessRan { observation: o } => o.stdout
+    ProcessNotSpawned { program: _, cause: why } => why as String
   }
 }
 
 fn reconcile_sudo_nopasswd_grant_list_outcome(
   probe: extdeps.sudo.nopasswd_execute_probe.SudoNopasswdGrantListProbeShape,
+  version_outcome: extdeps.shell.exec.ProcessRunOutcome,
   outcome: gunbc.typed_argv_exec.TypedArgvExecOutcome,
   intent: gunbc.host.host_effect.HostEffectIntent,
 ) -> std.realization_reconcile.Reconciliation<gunbc.host.host_effect.HostEffectIntent, gunbc.host.host_effect.HostEffectEvidence> {
-  match outcome {
-    gunbc.typed_argv_exec.TypedArgvExecConverged { result: r } =>
-      reconcile_shell_exec_observed(
-        observed: sudo_nopasswd_grant_list_observed(
-          probe: probe,
-          exit_code: r.exit_code,
-          query_success: r.success,
-          stdout: r.stdout,
-          stderr: r.stderr,
-        ),
-        intent: intent,
-      )
-      gunbc.typed_argv_exec.TypedArgvExecOverran { deadline: d } =>
-        std.realization_reconcile.NotConverged {
-          reason: host_effect_typed_argv_overran_reason(leg_hint: "sudo nopasswd grant list", deadline: d),
-          applied: intent,
-        }
-    gunbc.typed_argv_exec.TypedArgvExecRefused { reason: why } =>
-      std.realization_reconcile.NotConverged { reason: why, applied: intent }
-  }
+  sudo_grant_list_decision_reconcile(
+    probe: probe,
+    version: sudo_grant_list_version_from_outcome(outcome: version_outcome),
+    ask: sudo_grant_list_ssh_outcome_to_run(outcome: outcome),
+    intent: intent,
+  )
 }
 
 fn realize_sudo_nopasswd_grant_list_probe_on_host(
@@ -3462,30 +3518,31 @@ fn realize_sudo_nopasswd_grant_list_probe_on_host(
   transport: gunbc.host.host_effect.HostEffectTransport,
   intent: gunbc.host.host_effect.HostEffectIntent,
 ) -> std.realization_reconcile.Reconciliation<gunbc.host.host_effect.HostEffectIntent, gunbc.host.host_effect.HostEffectEvidence> {
-  let argv = extdeps.sudo.nopasswd_execute_probe_check_op.sudo_nopasswd_grant_list_argv()
+  let argv = extdeps.sudo.nopasswd_execute_probe_check_op.sudo_nopasswd_grant_list_argv(probe: probe)
   match transport {
-    gunbc.host.host_effect.LocalShell => {
-      let result = extdeps.sudo.nopasswd_execute_probe_check_op.sudo.NopasswdGrantList.Read()
-      reconcile_shell_exec_observed(
-        observed: sudo_nopasswd_grant_list_observed(
-          probe: probe,
-          exit_code: result.exit_code,
-          query_success: result.success,
-          stdout: result.stdout,
-          stderr: result.stderr,
-        ),
+    gunbc.host.host_effect.LocalShell =>
+      sudo_grant_list_decision_reconcile(
+        probe: probe,
+        version: sudo_grant_list_version_from_outcome(outcome: sudo_grant_list_local_version_run()),
+        ask: if probe.list_argv != "" {
+            sudo_grant_list_local_argv_run(words: argv)
+          } else {
+            let result = sudo.NopasswdGrantList.Read()
+            extdeps.shell.exec.ProcessRan { observation: extdeps.shell.exec.process_observation(exit_code: result.exit_code, stdout: result.stdout, stderr: result.stderr) }
+          },
         intent: intent,
       )
-    }
     gunbc.host.host_effect.SshShell { ssh_host: h } =>
       reconcile_sudo_nopasswd_grant_list_outcome(
         probe: probe,
+        version_outcome: sudo_grant_list_ssh_outcome_to_run(outcome: gunbc.typed_argv_exec.typed_argv_exec_over_ssh(host: h, argv: extdeps.sudo.nopasswd_execute_probe_check_op.sudo_version_argv())),
         outcome: gunbc.typed_argv_exec.typed_argv_exec_over_ssh(host: h, argv: argv),
         intent: intent,
       )
     gunbc.host.host_effect.FleetSsh { target: t, context: c, kind: kind} =>
       reconcile_sudo_nopasswd_grant_list_outcome(
         probe: probe,
+        version_outcome: sudo_grant_list_ssh_outcome_to_run(outcome: gunbc.typed_argv_exec.typed_argv_exec_over_fleet_ssh(target: t, context: c, kind: kind, argv: extdeps.sudo.nopasswd_execute_probe_check_op.sudo_version_argv())),
         outcome: gunbc.typed_argv_exec.typed_argv_exec_over_fleet_ssh(target: t, context: c, kind: kind, argv: argv),
         intent: intent,
       )

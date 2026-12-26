@@ -10,13 +10,13 @@ fn deployment_execution_lease_path(
   join(
     [
       base_root,
-      "/.gunbc-deployment-execution.",
+      gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_path_name_infix as String,
       host_identity,
       ".",
       deployment_name,
       ".",
       instance_id,
-      ".lock",
+      gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_lock_suffix as String,
     ],
     "",
   ) as std.types.NonEmptyStr
@@ -287,7 +287,131 @@ fn deployment_execution_lease_value_walk(cs: std.types.List<std.types.Char>) -> 
 }
 
 fn deployment_execution_lease_legal_char(cp: Int) -> Bool {
-  (cp >= 48 && cp <= 57) || (cp >= 65 && cp <= 90) || (cp >= 97 && cp <= 122) || cp == 46 || cp == 95 || cp == 45 || cp == 47
+  deployment_execution_lease_char_in(cp: cp, set: gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_token_tail_chars_s()) || cp == 47
+}
+
+fn deployment_execution_lease_token_head_char(cp: Int) -> Bool {
+  deployment_execution_lease_char_in(cp: cp, set: gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_token_head_chars_s())
+}
+
+fn deployment_execution_lease_char_in(cp: Int, set: String) -> Bool {
+  deployment_execution_lease_char_walk(cs: std.host_text.chars(text: set), cp: cp)
+}
+
+fn deployment_execution_lease_char_walk(cs: std.types.List<std.types.Char>, cp: Int) -> Bool {
+  match cs {
+    std.algebra.Empty => false
+    std.algebra.Cons { head: h, tail: t } => h == cp || deployment_execution_lease_char_walk(cs: t, cp: cp)
+  }
+}
+
+fn deployment_execution_lease_token_first_char_ok(segment: String) -> Bool {
+  if segment == "" {
+    false
+  } else {
+    match std.host_text.chars(text: segment) {
+      std.algebra.Empty => false
+      std.algebra.Cons { head: c, tail: _ } => deployment_execution_lease_token_head_char(cp: c)
+    }
+  }
+}
+
+fn deployment_execution_lease_token_grammar_ok(element: String) -> Bool {
+  let name_delim = replace(s: gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_path_name_infix as String, from: "/", to: "")
+  let name_parts = split(s: element, delimiter: name_delim)
+  if length(xs: name_parts) != 2 {
+    true
+  } else {
+    match name_parts {
+      std.algebra.Empty => false
+      std.algebra.Cons { head: pre, tail: rest } =>
+        if pre != "" {
+          true
+        } else {
+          match rest {
+            std.algebra.Empty => false
+            std.algebra.Cons { head: tail_only, tail: no_more } =>
+              if length(xs: no_more) != 0 {
+                false
+              } else {
+                deployment_execution_lease_family_tail_ok(rest_value: tail_only)
+              }
+          }
+        }
+    }
+  }
+}
+
+fn deployment_execution_lease_family_tail_ok(rest_value: String) -> Bool {
+  let lock_suffix = gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_lock_suffix as String
+  let lock_stage_delim = concat(
+    gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_lock_suffix as String,
+    gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_stage_infix as String,
+  )
+  if ends_with(s: rest_value, suffix: lock_suffix) && rest_value != lock_suffix {
+    deployment_execution_lease_token_first_char_ok(segment: rest_value)
+  } else if !std.algebra.string_contains(s: rest_value, pattern: lock_stage_delim) {
+    false
+  } else {
+    let stage_splits = split(s: rest_value, delimiter: lock_stage_delim)
+    match stage_splits {
+      std.algebra.Empty => false
+      std.algebra.Cons { head: first, tail: after_first } =>
+        deployment_execution_lease_token_first_char_ok(segment: first)
+          && deployment_execution_lease_any_head_ok(cs: after_first)
+    }
+  }
+}
+
+fn deployment_execution_lease_any_head_ok(cs: std.types.List<String>) -> Bool {
+  match cs {
+    std.algebra.Empty => false
+    std.algebra.Cons { head: h, tail: t } =>
+      deployment_execution_lease_token_first_char_ok(segment: h)
+        || deployment_execution_lease_any_head_ok(cs: t)
+  }
+}
+
+fn deployment_execution_lease_operand_element_ok(element: String) -> Bool {
+  if element == "" {
+    false
+  } else if element == "." {
+    false
+  } else if element == ".." {
+    false
+  } else if starts_with(s: element, prefix: "-") {
+    false
+  } else if !deployment_execution_lease_token_grammar_ok(element: element) {
+    false
+  } else {
+    true
+  }
+}
+
+fn deployment_execution_lease_operand_element_walk(es: std.types.List<String>, first: Bool) -> Bool {
+  match es {
+    std.algebra.Empty => first == false
+    std.algebra.Cons { head: h, tail: t } =>
+      if first {
+        h == "" && deployment_execution_lease_operand_element_walk(es: t, first: false)
+      } else {
+        deployment_execution_lease_operand_element_ok(element: h) && deployment_execution_lease_operand_element_walk(es: t, first: false)
+      }
+  }
+}
+
+fn deployment_execution_lease_operand_grammar_ok(s: String) -> Bool {
+  if !deployment_execution_lease_value_legal(s: s) {
+    false
+  } else if !starts_with(s: s, prefix: "/") {
+    false
+  } else if ends_with(s: s, suffix: "/") {
+    false
+  } else if std.algebra.string_contains(s: s, pattern: "//") {
+    false
+  } else {
+    deployment_execution_lease_operand_element_walk(es: split(s: s, delimiter: "/"), first: true)
+  }
 }
 
 type DeploymentExecutionLeaseIdentityValues
@@ -323,7 +447,25 @@ data deployment_execution_lease_lock_file_mode: extdeps.access.posix.FileMode = 
 }
 
 fn deployment_execution_lease_stage_path(lock_path: std.types.NonEmptyStr, token: std.types.NonEmptyStr) -> String {
-  concat(concat(lock_path as String, ".stage."), token as String)
+  concat(concat(lock_path as String, gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_stage_infix as String), token as String)
+}
+
+type DeploymentExecutionInstallAuthority
+  = DeploymentInstallAuthority { elevated_program: extdeps.exec.program.ProgramIdentity, owner_user: std.types.NonEmptyStr, owner_group: std.types.NonEmptyStr }
+  | NoInstallAuthority {}
+
+fn deployment_execution_lease_elevated_publish_owed(
+  first: DeploymentExecutionLeaseBind,
+  authority: DeploymentExecutionInstallAuthority,
+) -> Bool {
+  match first {
+    LeaseBound {} => false
+    BindRefused { cause: _ } =>
+      match authority {
+        NoInstallAuthority {} => false
+        DeploymentInstallAuthority { elevated_program: _, owner_user: _, owner_group: _ } => true
+      }
+  }
 }
 
 type DeploymentExecutionLeasePublish
@@ -331,70 +473,230 @@ type DeploymentExecutionLeasePublish
   | PublishRaceOccupied {}
   | PublishRefused { cause: std.types.NonEmptyStr }
 
-fn deployment_execution_lease_publish_judgment(
-  write_success: Bool,
-  write_error: String,
-  write_error_kind: String,
-  link: extdeps.filesystem.filesystem_io.FilesystemLinkCreateNew,
+fn deployment_execution_lease_elevated_argv(program: extdeps.exec.program.ProgramIdentity, words: std.types.List<String>) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: program, arguments: std.algebra.list_append(left: [extdeps.sudo.elevation.sudo_non_interactive_flag as String], right: words))
+}
+
+fn deployment_execution_lease_elevated_stage_dir(lock_path: std.types.NonEmptyStr, token: std.types.NonEmptyStr) -> String {
+  concat(concat(lock_path as String, gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_stage_infix as String), token as String)
+}
+
+data deployment_execution_lease_row_src_prefix: std.types.NonEmptyStr = "/tmp/gunbc-deployment-execution-lease-row."
+
+fn deployment_execution_lease_row_stage_command(row_src: std.types.NonEmptyStr, row: std.types.NonEmptyStr) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(
+    program: lease_sh_program(),
+    arguments: [
+      "-c",
+      "umask 077; set -C; printf '%s\\n' \"$2\" > \"$1\"",
+      "sh",
+      row_src as String,
+      row as String,
+    ],
+  )
+}
+
+fn deployment_execution_lease_row_cleanup_command(row_src: std.types.NonEmptyStr) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: lease_sh_program(), arguments: ["-c", "rm -f -- \"$1\"", "sh", row_src as String])
+}
+
+fn deployment_execution_lease_elevated_publish_judgment(
+  row_stage_zero: Bool,
+  stage_made_zero: Bool,
+  install_dir_zero: Bool,
+  install_final_zero: Bool,
+  link_zero: Bool,
+  destination_present_after_link: Bool,
+  cleanup_zero: Bool,
 ) -> DeploymentExecutionLeasePublish {
-  if !write_success {
-    if write_error_kind == "already_exists" {
-      PublishRefused {
-        cause: "the private stage path is already occupied by a file this invocation did not create — a create-only writer never overwrites or unlinks a foreign stage (fail-closed; a fresh invocation derives a fresh private stage name)" as std.types.NonEmptyStr
-      }
-    } else {
-      PublishRefused {
-        cause: concat("staging the binding row was refused (host kind ", concat(write_error_kind, concat("): ", write_error))) as std.types.NonEmptyStr
-      }
-    }
+  if !row_stage_zero {
+    PublishRefused { cause: "the publishing entry could not stage the binding row create-only in its own namespace — the elevated sequence never started: nothing was installed and nothing was linked (fail-closed)" as std.types.NonEmptyStr }
+  } else if !stage_made_zero {
+    PublishRefused { cause: "the private elevated stage was not exclusively established — the rostered mkdir (no -p) refuses an existing path and a missing parent, and this route neither modifies nor recursively cleans a stage directory it did not create: the publication published nothing (fail-closed)" as std.types.NonEmptyStr }
+  } else if !install_dir_zero {
+    PublishRefused { cause: "the exclusively created private elevated stage could not be normalized to owner, group and mode 0700 by the rostered install -d — the stage this run created is refused rather than published from (fail-closed)" as std.types.NonEmptyStr }
+  } else if !install_final_zero {
+    PublishRefused { cause: "the rostered install could not publish the staged row as the identity's final candidate — with no rostered chown or chmod, that install IS the owner-and-mode act: a LEASE IDENTITY may not be published with the wrong bytes, owner or mode, and a partial publication is never adopted" as std.types.NonEmptyStr }
+  } else if link_zero {
+    PublishAdmitted {}
+  } else if destination_present_after_link {
+    PublishRaceOccupied {}
+  } else if !cleanup_zero {
+    PublishRefused { cause: "the create-only link ran but named no destination and the private stage could not be cleaned either — written down as it is: the publication published nothing and left a corpse" as std.types.NonEmptyStr }
   } else {
-    match link {
-      extdeps.filesystem.filesystem_io.FilesystemLinked { path: _ } => PublishAdmitted {}
-      extdeps.filesystem.filesystem_io.FilesystemLinkTargetOccupied { path: _ } => PublishRaceOccupied {}
-      extdeps.filesystem.filesystem_io.FilesystemLinkCrossDevice { source: _, path: _ } =>
-        PublishRefused { cause: "the stage and the lock destination are the same directory, so the host reporting a cross-device link means the ground is not what the derivation said (fail-closed)" as std.types.NonEmptyStr }
-      extdeps.filesystem.filesystem_io.FilesystemLinkRefused { path: _, kind: _, error: err } =>
-        PublishRefused { cause: concat("publishing the binding row was refused: ", err) as std.types.NonEmptyStr }
-      extdeps.filesystem.filesystem_io.FilesystemLinkKindUnrecognized { path: _, observed: observed, error: _ } =>
-        PublishRefused { cause: concat("the publication refusal carries an error kind the host authority does not recognize: ", observed) as std.types.NonEmptyStr }
-    }
+    PublishRefused { cause: "the create-only link ran but named no destination — the publication published nothing (fail-closed)" as std.types.NonEmptyStr }
   }
 }
 
-fn deployment_execution_lease_publish_lock(
-  lock_path: std.types.NonEmptyStr,
-  binding_row: std.types.NonEmptyStr,
-  stage_path: String,
-) -> DeploymentExecutionLeasePublish {
-  let wrote = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNewWithMode(
-    path: stage_path,
-    content: concat(binding_row as String, "\n"),
-    mode: extdeps.access.posix.file_mode_bits(mode: deployment_execution_lease_lock_file_mode),
+fn deployment_execution_lease_grant_list_version(program: extdeps.exec.program.ProgramIdentity) -> extdeps.sudo.nopasswd_decision.SudoVersionRead {
+  let ask = gunbc.command_runner.run_shell_command_observe_outcome(
+    command: extdeps.exec.command.argv_command(program: program, arguments: [extdeps.sudo.elevation.sudo_non_interactive_flag as String, "-V"]),
+    transport: extdeps.exec.command.LocalExec,
   )
-  let linked = extdeps.filesystem.filesystem_io.Filesystem.LinkCreateNew(source: stage_path, path: lock_path as String)
-  let judgment = deployment_execution_lease_publish_judgment(
-    write_success: wrote.success,
-    write_error: wrote.error,
-    write_error_kind: wrote.error_kind,
-    link: extdeps.filesystem.filesystem_io.filesystem_link_create_new(
-      source: stage_path,
-      path: lock_path as String,
-      success: linked.success,
-      error: linked.error,
-      error_kind: linked.error_kind,
-    ),
-  )
-  let cleanup = extdeps.filesystem.filesystem_io.Filesystem.Delete(path: stage_path)
-  match judgment {
-    PublishAdmitted {} => PublishAdmitted {}
-    PublishRaceOccupied {} => PublishRaceOccupied {}
-    PublishRefused { cause: cause } =>
-      if cleanup.success {
-        PublishRefused { cause: cause }
+  match ask {
+    ProcessRan { observation: o } =>
+      if o.exit_code == 0 {
+        extdeps.sudo.nopasswd_decision.SudoVersionObserved { banner: std.algebra.trim(s: o.stdout) as std.types.NonEmptyStr }
       } else {
-        PublishRefused { cause: concat(cause, concat("; the private stage could not be removed either: ", cleanup.error)) as std.types.NonEmptyStr }
+        extdeps.sudo.nopasswd_decision.SudoVersionUnobserved {
+          cause: "the elevated program's sudo -V read did not answer, so no listing decision can be graded (fail closed)" as std.types.NonEmptyStr,
+        }
       }
+    ProcessNotSpawned { program: _, cause: why } => extdeps.sudo.nopasswd_decision.SudoVersionUnobserved { cause: why }
   }
+}
+
+fn deployment_execution_lease_grant_list_admits(
+  program: extdeps.exec.program.ProgramIdentity,
+  version: extdeps.sudo.nopasswd_decision.SudoVersionRead,
+  command_path: std.types.NonEmptyStr,
+  list_argv: String,
+) -> std.optional.Optional<std.types.NonEmptyStr> {
+  let probe = extdeps.sudo.nopasswd_execute_probe.SudoNopasswdGrantListProbeShape { command_path: command_path, list_argv: list_argv }
+  let ask = gunbc.command_runner.run_shell_command_observe_outcome(
+    command: extdeps.exec.command.argv_command(
+      program: program,
+      arguments: std.algebra.list_append(
+        left: [extdeps.sudo.elevation.sudo_non_interactive_flag as String, "-ll", command_path as String],
+        right: if list_argv == "" { [] } else { filter(xs: split(s: list_argv, delimiter: " "), f: w => w != "") },
+      ),
+    ),
+    transport: extdeps.exec.command.LocalExec,
+  )
+  match extdeps.sudo.nopasswd_decision.sudo_decision_from_run(
+    query: extdeps.sudo.nopasswd_decision.SudoDecisionQuery {
+      runas: extdeps.sudo.nopasswd_execute_probe_check_op.sudo_nopasswd_grant_list_runas,
+      argv: extdeps.sudo.nopasswd_execute_probe_check_op.sudo_nopasswd_grant_list_query_argv(probe: probe),
+    },
+    version: version,
+    outcome: ask,
+  ) {
+    SudoDecisionAdmits => std.optional.Absent
+    SudoDecisionNeedsPassword =>
+      std.optional.Present { value: "sudo's selected entry requires authentication (NeedsPassword is never Admit)" as std.types.NonEmptyStr }
+    SudoDecisionDenied { reason: why } => std.optional.Present { value: why as std.types.NonEmptyStr }
+    SudoDecisionUnobserved { cause: why } => std.optional.Present { value: why }
+  }
+}
+
+fn deployment_execution_lease_elevated_publish_sequence(
+  program: extdeps.exec.program.ProgramIdentity,
+  stage_dir: std.types.NonEmptyStr,
+  stage_file: std.types.NonEmptyStr,
+  row_src: std.types.NonEmptyStr,
+  row: std.types.NonEmptyStr,
+  lock_path: std.types.NonEmptyStr,
+  owner_user: std.types.NonEmptyStr,
+  owner_group: std.types.NonEmptyStr,
+  mode_word: std.types.NonEmptyStr,
+) -> DeploymentExecutionLeasePublish {
+  match deployment_execution_lease_publish_operand_guard(
+    stage_dir: stage_dir as String,
+    stage_file: stage_file as String,
+    row_src: row_src as String,
+    lock_path: lock_path as String,
+  ) {
+    std.optional.Present { value: cause } => PublishRefused { cause: cause }
+    std.optional.Absent => {
+  let row_stage = gunbc.command_runner.run_shell_command_capture(command: deployment_execution_lease_row_stage_command(row_src: row_src, row: row), transport: extdeps.exec.command.LocalExec)
+  if !gunbc.command_runner.process_outcome_admitted(outcome: row_stage) {
+    deployment_execution_lease_elevated_publish_judgment(row_stage_zero: false, stage_made_zero: false, install_dir_zero: false, install_final_zero: false, link_zero: false, destination_present_after_link: false, cleanup_zero: true)
+  } else {
+  let version = deployment_execution_lease_grant_list_version(program: program)
+  let mkdir_admission = deployment_execution_lease_grant_list_admits(
+    program: program,
+    version: version,
+    command_path: "/usr/bin/mkdir" as std.types.NonEmptyStr,
+    list_argv: concat("-- ", stage_dir as String),
+  )
+  if match mkdir_admission { std.optional.Present { value: _ } => true std.optional.Absent => false } {
+    let rm_src = gunbc.command_runner.run_shell_command_capture(command: deployment_execution_lease_row_cleanup_command(row_src: row_src), transport: extdeps.exec.command.LocalExec)
+    deployment_execution_lease_elevated_publish_judgment(row_stage_zero: true, stage_made_zero: false, install_dir_zero: false, install_final_zero: false, link_zero: false, destination_present_after_link: false, cleanup_zero: gunbc.command_runner.process_outcome_admitted(outcome: rm_src))
+  } else {
+    let stage_make = gunbc.command_runner.run_shell_command_capture(command: deployment_execution_lease_elevated_argv(program: program, words: ["mkdir", "--", stage_dir as String]), transport: extdeps.exec.command.LocalExec)
+    if !gunbc.command_runner.process_outcome_admitted(outcome: stage_make) {
+      let rm_src = gunbc.command_runner.run_shell_command_capture(command: deployment_execution_lease_row_cleanup_command(row_src: row_src), transport: extdeps.exec.command.LocalExec)
+      deployment_execution_lease_elevated_publish_judgment(row_stage_zero: true, stage_made_zero: false, install_dir_zero: false, install_final_zero: false, link_zero: false, destination_present_after_link: false, cleanup_zero: gunbc.command_runner.process_outcome_admitted(outcome: rm_src))
+    } else {
+      let install_dir_admission = deployment_execution_lease_grant_list_admits(
+        program: program,
+        version: version,
+        command_path: "/usr/bin/install" as std.types.NonEmptyStr,
+        list_argv: concat(concat(concat(concat(concat("-d -m 0700 -o ", owner_user as String), " -g "), owner_group as String), " -- "), stage_dir as String),
+      )
+      if match install_dir_admission { std.optional.Present { value: _ } => true std.optional.Absent => false } {
+        let rm_stage = gunbc.command_runner.run_shell_command_capture(command: deployment_execution_lease_elevated_argv(program: program, words: ["rm", "-rf", "--", stage_dir as String]), transport: extdeps.exec.command.LocalExec)
+        let rm_src = gunbc.command_runner.run_shell_command_capture(command: deployment_execution_lease_row_cleanup_command(row_src: row_src), transport: extdeps.exec.command.LocalExec)
+        deployment_execution_lease_elevated_publish_judgment(row_stage_zero: true, stage_made_zero: true, install_dir_zero: false, install_final_zero: false, link_zero: false, destination_present_after_link: false, cleanup_zero: gunbc.command_runner.process_outcome_admitted(outcome: rm_stage) && gunbc.command_runner.process_outcome_admitted(outcome: rm_src))
+      } else {
+      let install_dir = gunbc.command_runner.run_shell_command_capture(command: deployment_execution_lease_elevated_argv(program: program, words: ["install", "-d", "-m", "0700", "-o", owner_user as String, "-g", owner_group as String, "--", stage_dir as String]), transport: extdeps.exec.command.LocalExec)
+      if !gunbc.command_runner.process_outcome_admitted(outcome: install_dir) {
+        let rm_stage = gunbc.command_runner.run_shell_command_capture(command: deployment_execution_lease_elevated_argv(program: program, words: ["rm", "-rf", "--", stage_dir as String]), transport: extdeps.exec.command.LocalExec)
+        let rm_src = gunbc.command_runner.run_shell_command_capture(command: deployment_execution_lease_row_cleanup_command(row_src: row_src), transport: extdeps.exec.command.LocalExec)
+        deployment_execution_lease_elevated_publish_judgment(row_stage_zero: true, stage_made_zero: true, install_dir_zero: false, install_final_zero: false, link_zero: false, destination_present_after_link: false, cleanup_zero: gunbc.command_runner.process_outcome_admitted(outcome: rm_stage) && gunbc.command_runner.process_outcome_admitted(outcome: rm_src))
+      } else {
+      let install_final_admission = deployment_execution_lease_grant_list_admits(
+        program: program,
+        version: version,
+        command_path: "/usr/bin/install" as std.types.NonEmptyStr,
+        list_argv: concat(concat(concat(concat(concat(concat(concat(concat(concat("-m ", mode_word as String), " -o "), owner_user as String), " -g "), owner_group as String), " -- "), row_src as String), " "), stage_file as String),
+      )
+      if match install_final_admission { std.optional.Present { value: _ } => true std.optional.Absent => false } {
+        let rm_stage = gunbc.command_runner.run_shell_command_capture(command: deployment_execution_lease_elevated_argv(program: program, words: ["rm", "-rf", "--", stage_dir as String]), transport: extdeps.exec.command.LocalExec)
+        let rm_src = gunbc.command_runner.run_shell_command_capture(command: deployment_execution_lease_row_cleanup_command(row_src: row_src), transport: extdeps.exec.command.LocalExec)
+        deployment_execution_lease_elevated_publish_judgment(row_stage_zero: true, stage_made_zero: true, install_dir_zero: true, install_final_zero: false, link_zero: false, destination_present_after_link: false, cleanup_zero: gunbc.command_runner.process_outcome_admitted(outcome: rm_stage) && gunbc.command_runner.process_outcome_admitted(outcome: rm_src))
+      } else {
+      let install_final = gunbc.command_runner.run_shell_command_capture(command: deployment_execution_lease_elevated_argv(program: program, words: ["install", "-m", mode_word as String, "-o", owner_user as String, "-g", owner_group as String, "--", row_src as String, stage_file as String]), transport: extdeps.exec.command.LocalExec)
+      if !gunbc.command_runner.process_outcome_admitted(outcome: install_final) {
+        let rm_stage = gunbc.command_runner.run_shell_command_capture(command: deployment_execution_lease_elevated_argv(program: program, words: ["rm", "-rf", "--", stage_dir as String]), transport: extdeps.exec.command.LocalExec)
+        let rm_src = gunbc.command_runner.run_shell_command_capture(command: deployment_execution_lease_row_cleanup_command(row_src: row_src), transport: extdeps.exec.command.LocalExec)
+        deployment_execution_lease_elevated_publish_judgment(row_stage_zero: true, stage_made_zero: true, install_dir_zero: true, install_final_zero: false, link_zero: false, destination_present_after_link: false, cleanup_zero: gunbc.command_runner.process_outcome_admitted(outcome: rm_stage) && gunbc.command_runner.process_outcome_admitted(outcome: rm_src))
+      } else {
+        let ln_admission = deployment_execution_lease_grant_list_admits(
+          program: program,
+          version: version,
+          command_path: "/usr/bin/ln" as std.types.NonEmptyStr,
+          list_argv: concat(concat(concat("-T -- ", stage_file as String), " "), lock_path as String),
+        )
+        let link = match ln_admission {
+          std.optional.Present { value: _ } => extdeps.shell.exec.ProcessRefused { exit_code: 1, stderr: "" }
+          std.optional.Absent => gunbc.command_runner.run_shell_command_capture(command: deployment_execution_lease_elevated_argv(program: program, words: ["ln", "-T", "--", stage_file as String, lock_path as String]), transport: extdeps.exec.command.LocalExec)
+        }
+        let probe_now = deployment_execution_lease_path_probe(
+          read: gunbc.command_runner.run_shell_command_capture(command: deployment_execution_lease_probe_command(path: lock_path), transport: extdeps.exec.command.LocalExec),
+        )
+        let rm_stage_admission = deployment_execution_lease_grant_list_admits(
+          program: program,
+          version: version,
+          command_path: "/usr/bin/rm" as std.types.NonEmptyStr,
+          list_argv: concat("-rf -- ", stage_dir as String),
+        )
+        let rm_stage = match rm_stage_admission {
+          std.optional.Present { value: _ } => extdeps.shell.exec.ProcessRefused { exit_code: 1, stderr: "" }
+          std.optional.Absent => gunbc.command_runner.run_shell_command_capture(command: deployment_execution_lease_elevated_argv(program: program, words: ["rm", "-rf", "--", stage_dir as String]), transport: extdeps.exec.command.LocalExec)
+        }
+        let rm_src = gunbc.command_runner.run_shell_command_capture(command: deployment_execution_lease_row_cleanup_command(row_src: row_src), transport: extdeps.exec.command.LocalExec)
+        deployment_execution_lease_elevated_publish_judgment(
+          row_stage_zero: true,
+          stage_made_zero: true,
+          install_dir_zero: true,
+          install_final_zero: true,
+          link_zero: gunbc.command_runner.process_outcome_admitted(outcome: link),
+          destination_present_after_link: match probe_now {
+            PathPresentObserved { inode_identity: _, kind: _ } => true,
+            _ => false
+          },
+          cleanup_zero: gunbc.command_runner.process_outcome_admitted(outcome: rm_stage) && gunbc.command_runner.process_outcome_admitted(outcome: rm_src),
+        )
+      }
+      }
+    }
+    }
+  }
+  }
+  }
+}
+}
 }
 
 fn deployment_execution_lease_probe_command(path: std.types.NonEmptyStr) -> extdeps.exec.command.ArgvCommand {
@@ -681,15 +983,35 @@ type DeploymentExecutionLeaseBind
   = LeaseBound {}
   | BindRefused { cause: std.types.NonEmptyStr }
 
+
+fn deployment_execution_lease_publish_operand_guard(
+  stage_dir: String,
+  stage_file: String,
+  row_src: String,
+  lock_path: String,
+) -> std.optional.Optional<std.types.NonEmptyStr> {
+  if any([stage_dir, stage_file, row_src, lock_path], o => !deployment_execution_lease_operand_grammar_ok(s: o)) {
+    std.optional.Present { value: "the production operand guard refused an operand: it carries a path element outside the legal grammar (relative path, dot, dot-dot, empty, option-dash-leading or trailing-slash element) or a character outside the value set — no privileged program ran (fail-closed)" as std.types.NonEmptyStr }
+  } else if !starts_with(s: stage_dir, prefix: lock_path) || !starts_with(s: stage_file, prefix: lock_path) {
+    std.optional.Present { value: "the production operand guard refused a stage operand outside the lock path's namespace — the private elevated stage must hang off the lock path itself; no privileged program ran (fail-closed)" as std.types.NonEmptyStr }
+  } else if !starts_with(s: row_src, prefix: deployment_execution_lease_row_src_prefix as String) {
+    std.optional.Present { value: "the production operand guard refused a row source outside the pinned private staging prefix — the create-only row must be staged where the gate process owns it; no privileged program ran (fail-closed)" as std.types.NonEmptyStr }
+  } else {
+    std.optional.Absent
+  }
+}
+
 fn deployment_execution_lease_bind(
   lock_path: std.types.NonEmptyStr,
   host_identity: std.types.NonEmptyStr,
   deployment_name: std.types.NonEmptyStr,
   instance_id: std.types.NonEmptyStr,
   base_root: String,
-  mint_token: std.types.NonEmptyStr,
   allowed_base_root_owners: std.types.List<std.types.NonEmptyStr>,
 ) -> DeploymentExecutionLeaseBind {
+  if any([base_root, lock_path as String], o => !deployment_execution_lease_operand_grammar_ok(s: o)) {
+    BindRefused { cause: "the production operand guard refused a bind operand: it carries a path element outside the legal grammar (relative path, dot, dot-dot, empty, option-dash-leading or trailing-slash element) or a character outside the value set — no probe, privileged program or verify read ran (fail-closed)" as std.types.NonEmptyStr }
+  } else {
   match deployment_execution_lease_identity_values(
     host_identity: host_identity,
     deployment_name: deployment_name,
@@ -718,24 +1040,83 @@ fn deployment_execution_lease_bind(
             PathPresentObserved { inode_identity: _, kind: _ } =>
               deployment_execution_lease_verify_arm(lock_path: lock_path, row: row)
             PathNameAbsent {} =>
-              if !deployment_execution_lease_fd_digits(s: mint_token as String) {
-                BindRefused {
-                  cause: concat("the mint token is outside the kernel-digit shape (it is the outer's validated pid — nothing else may name a private stage): ", mint_token as String) as std.types.NonEmptyStr
-                }
-              } else {
-                match deployment_execution_lease_publish_lock(
-                  lock_path: lock_path,
-                  binding_row: row,
-                  stage_path: deployment_execution_lease_stage_path(lock_path: lock_path, token: mint_token),
-                ) {
-                  PublishRefused { cause: cause } => BindRefused { cause: cause }
-                  PublishAdmitted {} => deployment_execution_lease_verify_arm(lock_path: lock_path, row: row)
-                  PublishRaceOccupied {} => deployment_execution_lease_verify_arm(lock_path: lock_path, row: row)
-                }
+              BindRefused {
+                cause: concat("no lease claim is published at the derived path (", concat(lock_path as String, ") — the deployment setup has not published this deployment's claim; the shared gate publishes it exactly once under the deployment's existing install privileges (sudo -n, the setup's own sudo row), and acquisition never mints (fail-closed, nothing was created)")) as std.types.NonEmptyStr
               }
           }
       }
     }
+  }
+  }
+}
+
+fn deployment_execution_lease_publish_claim_elevated(
+  lock_path: std.types.NonEmptyStr,
+  host_identity: std.types.NonEmptyStr,
+  deployment_name: std.types.NonEmptyStr,
+  instance_id: std.types.NonEmptyStr,
+  base_root: String,
+  mint_token: std.types.NonEmptyStr,
+  authority: DeploymentExecutionInstallAuthority,
+  allowed_base_root_owners: std.types.List<std.types.NonEmptyStr>,
+) -> DeploymentExecutionLeaseBind {
+  match authority {
+    NoInstallAuthority {} =>
+      BindRefused { cause: "publication is the deployment setup's act under its install privileges; this caller carries no install authority and never publishes (acquisition, not publication, is this route's business — fail-closed)" as std.types.NonEmptyStr }
+    DeploymentInstallAuthority { elevated_program: elevated_program, owner_user: owner_user, owner_group: owner_group } =>
+      match deployment_execution_lease_identity_values(
+        host_identity: host_identity,
+        deployment_name: deployment_name,
+        instance_id: instance_id,
+        base_root: base_root,
+      ) {
+        IdentityValuesRefused { cause: cause } => BindRefused { cause: cause }
+        IdentityValuesAdmitted {} => {
+          let row = deployment_execution_lease_binding_row(
+            host_identity: host_identity,
+            deployment_name: deployment_name,
+            instance_id: instance_id,
+            base_root: base_root,
+          )
+          match deployment_execution_lease_base_root_guard(
+            read: gunbc.command_runner.run_shell_command_capture(command: deployment_execution_lease_base_root_guard_command(base_root: base_root), transport: extdeps.exec.command.LocalExec),
+            base_root: base_root,
+            allowed_owners: allowed_base_root_owners,
+          ) {
+            BaseRootRefused { cause: cause } => BindRefused { cause: cause }
+            BaseRootAdmitted {} =>
+              match deployment_execution_lease_path_probe(
+                read: gunbc.command_runner.run_shell_command_capture(command: deployment_execution_lease_probe_command(path: lock_path), transport: extdeps.exec.command.LocalExec),
+              ) {
+                ProbeUnobservable { cause: cause } => BindRefused { cause: cause }
+                PathPresentObserved { inode_identity: _, kind: _ } =>
+                  deployment_execution_lease_verify_arm(lock_path: lock_path, row: row)
+                PathNameAbsent {} =>
+                  if !deployment_execution_lease_fd_digits(s: mint_token as String) {
+                    BindRefused {
+                      cause: concat("the publishing entry's pid is outside the kernel-digit shape (it is the gate's own validated self-image pid — nothing else may name the private stage): ", mint_token as String) as std.types.NonEmptyStr
+                    }
+                  } else {
+                    match deployment_execution_lease_elevated_publish_sequence(
+                      program: elevated_program,
+                      stage_dir: deployment_execution_lease_elevated_stage_dir(lock_path: lock_path, token: mint_token) as std.types.NonEmptyStr,
+                      stage_file: concat(deployment_execution_lease_elevated_stage_dir(lock_path: lock_path, token: mint_token), "/row") as std.types.NonEmptyStr,
+                      row_src: concat(deployment_execution_lease_row_src_prefix as String, mint_token) as std.types.NonEmptyStr,
+                      row: row,
+                      lock_path: lock_path,
+                      owner_user: owner_user,
+                      owner_group: owner_group,
+                      mode_word: extdeps.access.posix.file_mode_octal(mode: deployment_execution_lease_lock_file_mode) as std.types.NonEmptyStr,
+                    ) {
+                      PublishRefused { cause: cause } => BindRefused { cause: cause }
+                      PublishAdmitted {} => deployment_execution_lease_verify_arm(lock_path: lock_path, row: row)
+                      PublishRaceOccupied {} => deployment_execution_lease_verify_arm(lock_path: lock_path, row: row)
+                    }
+                  }
+              }
+          }
+        }
+      }
   }
 }
 
@@ -1299,6 +1680,7 @@ fn deployment_execution_lease_entry_gate(
   expected_entry_file: std.types.NonEmptyStr,
   expected_entry_function: std.types.NonEmptyStr,
   allowed_base_root_owners: std.types.List<std.types.NonEmptyStr>,
+  install_authority: DeploymentExecutionInstallAuthority,
   self_digest: String?,
 ) -> DeploymentExecutionEntryVerdict {
   match deployment_execution_lease_gate_decision(marker: marker, mode: mode) {
@@ -1350,15 +1732,34 @@ fn deployment_execution_lease_entry_gate(
               ) {
                 InvocationRefused { cause: cause } => EntryRefused { cause: cause }
                 InvocationCaptured { argv_tail: argv_tail } =>
-                  match deployment_execution_lease_bind(
+                  let first_bind = deployment_execution_lease_bind(
                     lock_path: lock_path,
                     host_identity: host_identity,
                     deployment_name: deployment_name,
                     instance_id: instance_id,
                     base_root: base_root as String,
-                    mint_token: pid,
                     allowed_base_root_owners: allowed_base_root_owners,
-                  ) {
+                  )
+                  let bound =
+                    match first_bind {
+                      LeaseBound {} => first_bind
+                      BindRefused { cause: _ } =>
+                        if !deployment_execution_lease_elevated_publish_owed(first: first_bind, authority: install_authority) {
+                          first_bind
+                        } else {
+                          deployment_execution_lease_publish_claim_elevated(
+                            lock_path: lock_path,
+                            host_identity: host_identity,
+                            deployment_name: deployment_name,
+                            instance_id: instance_id,
+                            base_root: base_root as String,
+                            mint_token: pid,
+                            authority: install_authority,
+                            allowed_base_root_owners: allowed_base_root_owners,
+                          )
+                        }
+                    }
+                  match bound {
                     BindRefused { cause: cause } => EntryRefused { cause: cause }
                     LeaseBound {} =>
                       match deployment_execution_under_lease_argv(

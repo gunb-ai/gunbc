@@ -36,6 +36,7 @@ fn deploy_access_apt_get_privileged_command() -> PrivilegedCommand {
     grant: gunbc.fleet.fleet_posix_accounts.PosixSudoGrant {
       command_path: deploy_access_apt_get_binary_path,
       probe: extdeps.sudo.nopasswd_execute_probe.NopasswdExecuteCheck { check_argv: "--help" },
+      sudoers_argument_shape: "",
     }
   }
 }
@@ -51,6 +52,7 @@ fn live_deploy_spent_privileged_commands() -> std.types.List<PrivilegedCommand> 
       grant: gunbc.fleet.fleet_posix_accounts.PosixSudoGrant {
         command_path: gunbc.fleet.fleet_posix_accounts.ci_runner_sudo_binary_path(b: b),
         probe: gunbc.fleet.fleet_posix_accounts.ci_runner_sudo_binary_probe(b: b),
+        sudoers_argument_shape: gunbc.fleet.fleet_posix_accounts.ci_runner_sudo_binary_sudoers_argument_shape(b: b),
       }
     }
   )
@@ -67,6 +69,7 @@ fn deploy_access_sudoers_install_scope(access: DeployAccess) -> DeployAccess {
         grant: gunbc.fleet.fleet_posix_accounts.PosixSudoGrant {
           command_path: gunbc.fleet.fleet_posix_accounts.ci_runner_sudo_binary_path(b: b),
           probe: gunbc.fleet.fleet_posix_accounts.ci_runner_sudo_binary_probe(b: b),
+          sudoers_argument_shape: gunbc.fleet.fleet_posix_accounts.ci_runner_sudo_binary_sudoers_argument_shape(b: b),
         }
       }
     ),
@@ -114,8 +117,11 @@ data ci_deploy_srv1_operator_local_access: DeployAccess = ci_deploy_srv1_operato
 
 fn deploy_access_sudoers_line(access: DeployAccess, cmd: PrivilegedCommand) -> String {
   concat(
-    concat(gunbc.fleet.fleet_posix_accounts.grounded_posix_principal_name(p: access.principal) as String, " ALL=(ALL) NOPASSWD: "),
-    cmd.grant.command_path
+    concat(
+      concat(gunbc.fleet.fleet_posix_accounts.grounded_posix_principal_name(p: access.principal) as String, " ALL=(ALL) NOPASSWD: "),
+      cmd.grant.command_path as String,
+    ),
+    cmd.grant.sudoers_argument_shape as String,
   )
 }
 
@@ -166,9 +172,12 @@ fn deploy_access_sudo_probe_effect(cmd: PrivilegedCommand) -> gunbc.host.host_ef
           check_argv: check,
         }
       }
-    extdeps.sudo.nopasswd_execute_probe.NopasswdGrantListCheck =>
+    extdeps.sudo.nopasswd_execute_probe.NopasswdGrantListCheck { list_argv: list_argv } =>
       gunbc.host.host_effect.SudoNopasswdGrantListProbe {
-        probe: cmd.grant.command_path as extdeps.sudo.nopasswd_execute_probe.SudoNopasswdGrantListProbeShape
+        probe: extdeps.sudo.nopasswd_execute_probe.SudoNopasswdGrantListProbeShape {
+          command_path: cmd.grant.command_path,
+          list_argv: list_argv as String,
+        }
       }
   }
 }

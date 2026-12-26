@@ -27,6 +27,7 @@ test fn every_root_mutation_job_hands_its_mode_to_every_step() -> Bool {
     && job_binds_its_mode_at_job_level(o: gunbc.fleet.fleet_converge_workflow.fleet_converge_approval_broker_dark_install_job())
     && job_binds_its_mode_at_job_level(o: gunbc.fleet.fleet_converge_workflow.fleet_converge_microvm_controller_install_job())
     && job_binds_its_mode_at_job_level(o: gunbc.fleet.fleet_converge_workflow.fleet_converge_approval_ntfy_retire_job())
+    && job_binds_its_mode_at_job_level(o: fleet_converge_deployment_retraction_job())
     && !job_binds_its_mode_at_job_level(o: gunbc.fleet.fleet_converge_workflow.fleet_converge_printer_job())
 }
 
@@ -59,6 +60,7 @@ test fn every_srv1_root_mutation_job_runs_the_gate_before_its_root_step() -> Boo
     && gated_before(o: gunbc.fleet.fleet_converge_workflow.fleet_converge_approval_broker_dark_install_job(), root_step: "approval_broker_dark_install")
     && gated_before(o: gunbc.fleet.fleet_converge_workflow.fleet_converge_microvm_controller_install_job(), root_step: "microvm_controller_install")
     && gated_before(o: gunbc.fleet.fleet_converge_workflow.fleet_converge_approval_ntfy_retire_job(), root_step: "approval_ntfy_retire")
+    && gated_before(o: fleet_converge_deployment_retraction_job(), root_step: "deployment_retraction")
 }
 
 fn kv_strings(kvs: std.types.List<extdeps.languages.yaml.types.YamlKeyValue>?) -> std.types.List<String> {
@@ -119,6 +121,41 @@ test fn a_non_srv1_dispatch_never_reaches_the_credential_steps() -> Bool {
     && job_admits_srv1_only(o: gunbc.fleet.fleet_converge_workflow.fleet_converge_approval_broker_dark_install_job())
     && job_admits_srv1_only(o: gunbc.fleet.fleet_converge_workflow.fleet_converge_microvm_controller_install_job())
     && job_admits_srv1_only(o: gunbc.fleet.fleet_converge_workflow.fleet_converge_approval_ntfy_retire_job())
+    && job_admits_srv1_only(o: fleet_converge_deployment_retraction_job())
+}
+
+fn has_step_id(o: Outcome<extdeps.github.actions.Job>, id: String) -> Bool {
+  match outcome_accepted_value(o) {
+    std.optional.Present { value: j } => fold(j.steps, init: false, f: fn(found, st) { found || step_id_of(st: st) == id })
+    std.optional.Absent => false
+  }
+}
+
+fn step_with_has_value(o: Outcome<extdeps.github.actions.Job>, id: String, value: String) -> Bool {
+  match outcome_accepted_value(o) {
+    std.optional.Present { value: j } => fold(j.steps, init: false, f: fn(found, st) {
+      if found { true }
+      else if step_id_of(st: st) != id { false }
+      else {
+        match st {
+          extdeps.github.actions.UsesStep { name: _, id: _, uses: _, with: w, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
+            any(kv_strings(kvs: w), s => s == value)
+          _ => false
+        }
+      }
+    })
+    std.optional.Absent => false
+  }
+}
+
+test fn receiptless_retraction_skips_the_plan_verifier_plan_modes_keep_it() -> Bool {
+  !has_step_id(o: fleet_converge_deployment_retraction_job(), id: "checkout_verify")
+    && has_step_id(o: gunbc.fleet.fleet_converge_workflow.fleet_converge_dashboard_deploy_job(), id: "checkout_verify")
+}
+
+test fn retraction_upload_tolerates_empty_success_deploy_upload_does_not() -> Bool {
+  step_with_has_value(o: fleet_converge_deployment_retraction_job(), id: "retraction_receipt_upload", value: "warn")
+    && !step_with_has_value(o: gunbc.fleet.fleet_converge_workflow.fleet_converge_dashboard_deploy_job(), id: "dashboard_receipt_upload", value: "warn")
 }
 
 fn step_name_of(st: extdeps.github.actions.Step) -> String {

@@ -1,6 +1,52 @@
 module test.claim.typed_argv_exec_realization_witness
 
 
+
+data witness_supported_sudo_banner: NonEmptyStr = "Sudo version 1.9.16p2"
+
+fn w_grant_decision(listing: String, argv: List<NonEmptyStr>) -> SudoDecision {
+  sudo_decision_from_observation(
+    query: SudoDecisionQuery { runas: "root" as NonEmptyStr, argv: argv },
+    version: SudoVersionObserved { banner: witness_supported_sudo_banner },
+    observation: process_observation(exit_code: 0, stdout: listing, stderr: ""),
+  )
+}
+
+fn w_grant_admits(listing: String, argv: List<NonEmptyStr>) -> Bool {
+  match w_grant_decision(listing: listing, argv: argv) {
+    SudoDecisionAdmits => true
+    _ => false
+  }
+}
+
+fn w_grant_unobserved_with(listing: String, argv: List<NonEmptyStr>, cause: String) -> Bool {
+  match w_grant_decision(listing: listing, argv: argv) {
+    SudoDecisionUnobserved { cause: why } => string_contains(s: why as String, pattern: cause)
+    _ => false
+  }
+}
+
+fn w_grant_needs_password(listing: String, argv: List<NonEmptyStr>) -> Bool {
+  match w_grant_decision(listing: listing, argv: argv) {
+    SudoDecisionNeedsPassword => true
+    _ => false
+  }
+}
+
+fn w_tailscale_argv() -> List<NonEmptyStr> {
+  ["/usr/bin/tailscale" as NonEmptyStr]
+}
+
+data w_grant_list_header: String = "User ghrunner may run the following commands on srv1:"
+
+fn w_grant_entry(runas: String, options: String, commands: String) -> String {
+  "\n    Sudoers entry:\n    RunAsUsers: " + runas + "\n    Options: " + options + "\n    Commands:\n    " + commands
+}
+
+fn w_grant_entry_no_options(runas: String, commands: String) -> String {
+  "\n    Sudoers entry:\n    RunAsUsers: " + runas + "\n    Commands:\n    " + commands
+}
+
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn witness_posix_effective_principal_read_typed_argv_holds() -> Bool {
@@ -23,40 +69,53 @@ test fn witness_sudo_nopasswd_probe_typed_argv_holds() -> Bool {
       )
       result.success
     }
-    extdeps.sudo.nopasswd_execute_probe.NopasswdGrantListCheck => false
+    extdeps.sudo.nopasswd_execute_probe.NopasswdGrantListCheck { list_argv: _ } => false
   }
 }
 
 test fn witness_sudo_nopasswd_grant_list_probe_typed_argv_holds() -> Bool {
-  let probe = "/usr/bin/tailscale" as extdeps.sudo.nopasswd_execute_probe.SudoNopasswdGrantListProbeShape
+  let probe = extdeps.sudo.nopasswd_execute_probe.SudoNopasswdGrantListProbeShape { command_path: "/usr/bin/tailscale" as NonEmptyStr, list_argv: "" }
   let result = extdeps.sudo.nopasswd_execute_probe_check_op.sudo.NopasswdGrantList.Read()
-  let argv = extdeps.sudo.nopasswd_execute_probe_check_op.sudo_nopasswd_grant_list_argv()
+  let argv = extdeps.sudo.nopasswd_execute_probe_check_op.sudo_nopasswd_grant_list_argv(probe: probe)
   result.success
-    && extdeps.sudo.nopasswd_execute_probe_check_op.sudo_nopasswd_grant_list_admits_probe(
-      listing: result.stdout,
-      probe: probe,
-    )
-    && argv == ["sudo", "-n", "-l"]
+    && w_grant_admits(listing: result.stdout, argv: w_tailscale_argv())
+    && argv == ["sudo", "-n", "-ll"]
 }
 
 test fn witness_sudo_grant_list_password_only_refuses() -> Bool {
-  !extdeps.sudo.nopasswd_execute_probe_check_op.sudo_nopasswd_grant_list_admits_probe(
-    listing: "User ghrunner may run the following commands:\n    (ALL) PASSWD: /usr/bin/tailscale",
-    probe: "/usr/bin/tailscale" as extdeps.sudo.nopasswd_execute_probe.SudoNopasswdGrantListProbeShape,
+  let real_shape = w_grant_needs_password(
+    listing: w_grant_list_header + w_grant_entry_no_options(runas: "root", commands: "/usr/bin/tailscale"),
+    argv: w_tailscale_argv(),
   )
+  let modeled_options_shape = w_grant_needs_password(
+    listing: w_grant_list_header + w_grant_entry(runas: "ALL", options: "authenticate", commands: "/usr/bin/tailscale"),
+    argv: w_tailscale_argv(),
+  )
+  real_shape && modeled_options_shape
 }
 
 test fn witness_sudo_grant_list_other_nopasswd_does_not_admit_target() -> Bool {
-  !extdeps.sudo.nopasswd_execute_probe_check_op.sudo_nopasswd_grant_list_admits_probe(
-    listing: "User ghrunner may run the following commands:\n    (ALL) NOPASSWD: /usr/bin/apt-get\n    (ALL) PASSWD: /usr/bin/tailscale",
-    probe: "/usr/bin/tailscale" as extdeps.sudo.nopasswd_execute_probe.SudoNopasswdGrantListProbeShape,
+  w_grant_unobserved_with(
+    listing: w_grant_list_header + w_grant_entry(runas: "ALL", options: "!authenticate", commands: "/usr/bin/apt-get")
+      + w_grant_entry(runas: "ALL", options: "authenticate", commands: "/usr/bin/tailscale"),
+    argv: w_tailscale_argv(),
+    cause: "expected exactly one listed entry",
+  )
+}
+
+test fn witness_sudo_grant_list_forged_commands_line_without_matched_refuses() -> Bool {
+  w_grant_unobserved_with(
+    listing: w_grant_list_header + w_grant_entry(runas: "ALL", options: "!authenticate", commands: "/usr/bin/tailscale") + "\n    Matched: /usr/bin/tailscale-helper",
+    argv: w_tailscale_argv(),
+    cause: "does not list the exact argv",
   )
 }
 
 test fn witness_sudo_grant_list_prefix_collision_refuses() -> Bool {
-  !extdeps.sudo.nopasswd_execute_probe_check_op.sudo_nopasswd_grant_list_admits_probe(
-    listing: "    (ALL) NOPASSWD: /usr/bin/tailscale-helper",
-    probe: "/usr/bin/tailscale" as extdeps.sudo.nopasswd_execute_probe.SudoNopasswdGrantListProbeShape,
+  w_grant_unobserved_with(
+    listing: w_grant_list_header + w_grant_entry(runas: "ALL", options: "!authenticate", commands: "/usr/bin/tailscale-helper"),
+    argv: w_tailscale_argv(),
+    cause: "does not list the exact argv",
   )
 }
 
@@ -112,7 +171,7 @@ test fn witness_tailscale_roster_selects_grant_list_not_execute_probe() -> Bool 
     Present { value: cmd } =>
       match gunbc.ci.ci_deploy_access.deploy_access_sudo_probe_effect(cmd: cmd) {
         gunbc.host.host_effect.SudoNopasswdGrantListProbe { probe: p } =>
-          (p as String) == (gunbc.fleet.fleet_posix_accounts.fleet_tailscale_binary_path as String)
+          p.command_path == gunbc.fleet.fleet_posix_accounts.fleet_tailscale_binary_path
         _ => false
       }
   }
@@ -195,14 +254,17 @@ test fn witness_ssh_sudo_probe_argv_shape_matches_local_authority() -> Bool {
         gunbc.typed_argv_exec.TypedArgvExecOverran { deadline: _ } => false
       }
     }
-    extdeps.sudo.nopasswd_execute_probe.NopasswdGrantListCheck => false
+    extdeps.sudo.nopasswd_execute_probe.NopasswdGrantListCheck { list_argv: _ } => false
   }
 }
 
 test fn witness_ssh_sudo_grant_list_argv_shape_matches_local_authority() -> Bool {
   match gunbc.typed_argv_exec.typed_argv_exec_over_ssh(
     host: gunbc.fleet.fleet_host_identity.operator_host_dc8318 as NonEmptyStr,
-    argv: extdeps.sudo.nopasswd_execute_probe_check_op.sudo_nopasswd_grant_list_argv(),
+    argv: extdeps.sudo.nopasswd_execute_probe_check_op.sudo_nopasswd_grant_list_argv(probe: extdeps.sudo.nopasswd_execute_probe.SudoNopasswdGrantListProbeShape {
+    command_path: "/usr/bin/tailscale" as NonEmptyStr,
+    list_argv: "",
+  }),
   ) {
     gunbc.typed_argv_exec.TypedArgvExecConverged { result: r } => r.success
     gunbc.typed_argv_exec.TypedArgvExecRefused { reason: _ } => false
@@ -211,22 +273,23 @@ test fn witness_ssh_sudo_grant_list_argv_shape_matches_local_authority() -> Bool
 }
 
 test fn witness_sudo_grant_list_exact_nopasswd_row_accepts() -> Bool {
-  extdeps.sudo.nopasswd_execute_probe_check_op.sudo_nopasswd_grant_list_admits_probe(
-    listing: "    (ALL) NOPASSWD: /usr/bin/tailscale",
-    probe: "/usr/bin/tailscale" as extdeps.sudo.nopasswd_execute_probe.SudoNopasswdGrantListProbeShape,
+  w_grant_admits(
+    listing: w_grant_list_header + w_grant_entry(runas: "ALL", options: "!authenticate", commands: "/usr/bin/tailscale"),
+    argv: w_tailscale_argv(),
   )
 }
 
 test fn witness_sudo_all_grant_under_all_runas_admits_any_command() -> Bool {
-  extdeps.sudo.nopasswd_execute_probe_check_op.sudo_nopasswd_grant_list_admits_probe(
-    listing: "User briansrls may run the following commands on srv1:\n    (ALL : ALL) ALL\n    (ALL) NOPASSWD: ALL",
-    probe: "/usr/bin/tailscale" as extdeps.sudo.nopasswd_execute_probe.SudoNopasswdGrantListProbeShape,
+  w_grant_admits(
+    listing: w_grant_list_header + w_grant_entry(runas: "ALL", options: "!authenticate", commands: "/usr/bin/tailscale"),
+    argv: w_tailscale_argv(),
   )
 }
 
 test fn witness_sudo_all_grant_under_a_service_runas_admits_nothing() -> Bool {
-  !extdeps.sudo.nopasswd_execute_probe_check_op.sudo_nopasswd_grant_list_admits_probe(
-    listing: "User briansrls may run the following commands on srv1:\n    (gunbc-ntfy) NOPASSWD: ALL",
-    probe: "/usr/bin/tailscale" as extdeps.sudo.nopasswd_execute_probe.SudoNopasswdGrantListProbeShape,
+  w_grant_unobserved_with(
+    listing: w_grant_list_header + w_grant_entry(runas: "gunbc-ntfy", options: "!authenticate", commands: "/usr/bin/tailscale"),
+    argv: w_tailscale_argv(),
+    cause: "run-as does not cover",
   )
 }

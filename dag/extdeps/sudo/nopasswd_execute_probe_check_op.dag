@@ -8,46 +8,36 @@ data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAutho
   }
 }
 
+data sudo_nopasswd_grant_list_runas: std.types.NonEmptyStr = "root"
+
+fn sudo_version_argv() -> std.types.List<String> {
+  ["sudo", "-V"]
+}
+
 fn sudo_nopasswd_execute_probe_argv(probe: extdeps.sudo.nopasswd_execute_probe.SudoNopasswdExecuteProbeShape) -> std.types.List<String> {
   ["sudo", "-n", probe.command_path as String, probe.check_argv as String]
 }
 
-fn sudo_nopasswd_grant_list_argv() -> std.types.List<String> {
-  ["sudo", "-n", "-l"]
-}
-
-data sudo_nopasswd_all_grant_runas: std.types.List<String> = ["(ALL)", "(ALL : ALL)", "(root)"]
-
-fn sudo_nopasswd_grant_list_line_admits_probe(
-  line: String,
-  probe: extdeps.sudo.nopasswd_execute_probe.SudoNopasswdGrantListProbeShape,
-) -> Bool {
-  let parts = split(s: line.trim(), delimiter: "NOPASSWD:")
-  if std.algebra.length(xs: parts) != 2 {
-    false
+fn sudo_nopasswd_grant_list_argv(probe: extdeps.sudo.nopasswd_execute_probe.SudoNopasswdGrantListProbeShape) -> std.types.List<String> {
+  if probe.list_argv == "" {
+    ["sudo", "-n", "-ll"]
   } else {
-    match parts.skip(n: 1).first() {
-      Present { value: second } =>
-        second.trim() == probe as String
-          || (second.trim() == "ALL" && match parts.first() {
-            Present { value: runas } => any(xs: sudo_nopasswd_all_grant_runas, predicate: r => r == runas.trim())
-            Absent => false
-          })
-      Absent => false
-    }
+    std.algebra.list_append(
+      left: ["sudo", "-n", "-ll", probe.command_path as String],
+      right: split(s: probe.list_argv, delimiter: " "),
+    )
   }
 }
 
-fn sudo_nopasswd_grant_list_admits_probe(
-  listing: String,
-  probe: extdeps.sudo.nopasswd_execute_probe.SudoNopasswdGrantListProbeShape,
-) -> Bool {
-  any(
-    xs: split(s: listing, delimiter: "\n"),
-    predicate: fn(line) {
-      sudo_nopasswd_grant_list_line_admits_probe(line: line, probe: probe)
-    }
-  )
+fn sudo_nopasswd_grant_list_query_argv(probe: extdeps.sudo.nopasswd_execute_probe.SudoNopasswdGrantListProbeShape) -> std.types.List<std.types.NonEmptyStr> {
+  if probe.list_argv == "" {
+    [probe.command_path]
+  } else {
+    std.algebra.list_append(
+      left: [probe.command_path],
+      right: map(split(s: probe.list_argv, delimiter: " "), w => w as std.types.NonEmptyStr),
+    )
+  }
 }
 
 service sudo.NopasswdExecuteProbe {
@@ -83,7 +73,7 @@ service sudo.NopasswdGrantList {
     readonly
 
     transport shell {
-      argv: ["sudo", "-n", "-l"]
+      argv: ["sudo", "-n", "-ll"]
     }
     exit {
       0 => Unit
@@ -93,9 +83,39 @@ service sudo.NopasswdGrantList {
       0 => {
         exit_code: 0,
         success: true,
-        stdout: "User ghrunner may run the following commands:\n    (ALL) NOPASSWD: /usr/bin/tailscale",
+        stdout: "User ghrunner may run the following commands on srv1:\n    Sudoers entry:\n    RunAsUsers: ALL\n    Options: !authenticate\n    Commands:\n    /usr/bin/tailscale",
         stderr: ""
       } "hermetic sudo.NopasswdGrantList.Read"
+    }
+  }
+}
+
+service sudo.Version {
+  operation Read {
+    requires none
+    input {}
+    output {
+      exit_code: Int from "exit_code"
+      success: Bool from "exit_success"
+      stdout: String from "stdout"
+      stderr: String from "stderr"
+    }
+    readonly
+
+    transport shell {
+      argv: ["sudo", "-V"]
+    }
+    exit {
+      0 => Unit
+      nonzero => String "sudo version read failed"
+    }
+    mock_response {
+      0 => {
+        exit_code: 0,
+        success: true,
+        stdout: "Sudo version 1.9.16p2",
+        stderr: ""
+      } "hermetic sudo.Version.Read"
     }
   }
 }
