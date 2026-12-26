@@ -131,7 +131,9 @@ fn reference_sites_in_children(
   }
   let steps = fold(node.children, init: SiteChildWalk { acc: acc, ordinal: 0, positional_ordinal: 0 }, f: fn(walk, edge) {
     SiteChildWalk {
-      acc: if v2.compiler.lexical_scope.child_is_declaring_occurrence(frame: frame, edge: edge, positional_ordinal: walk.positional_ordinal) {
+      acc: if v2.compiler.lexical_scope.child_is_declaring_occurrence(frame: frame, edge: edge, positional_ordinal: walk.positional_ordinal) || (walk.positional_ordinal == 0 && length(xs: node.children) == 3 && match node.kind { v2.std.node.ComputationNode { behavior: _ } => true
+        _ => false
+      }) {
         walk.acc
       } else {
       reference_sites_in_edge(
