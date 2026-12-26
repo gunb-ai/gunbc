@@ -7714,12 +7714,7 @@ pub(crate) fn declared_property_arm(
 /// reach it, by its own declaration or by any form of import, is not asked: a short arm is only
 /// short while nothing else has its name.
 fn loaded_module_declares(ctx: &InterpContext, name: &str) -> bool {
-    ctx.indexes.modules.iter().any(|module| {
-        module
-            .items
-            .iter()
-            .any(|item| authored_name_at(ctx.si(), item.clone()) == name)
-    })
+    ctx.indexes.type_items.contains_key(name)
 }
 
 /// The header a declared auth scheme puts its token in. `Bearer` and a `Header` that happens to be
