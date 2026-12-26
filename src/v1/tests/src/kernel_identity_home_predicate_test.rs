@@ -2,7 +2,7 @@
 //! `v1.compiler.emit_rust` that switched from the leaf-spelling test `is_kernel_type(<leaf>)` to the
 //! identity read `std.kernel_spelling::kernel_spelling_holds_home(module_path, decl_name)`:
 //!   - `reference_derived_use_line_plan`  (candidate filter, now `candidate_path_is_kernel_home`)
-//!   - `qualified_type_reference_rows`    (deleted in PR #18798; its read lives on as `kernel_spelling_holds_home(qualifier, leaf)` in `candidate_path_is_kernel_home`)
+//!   - `qualified_type_reference_rows`    (its read lives on as `kernel_spelling_holds_home(qualifier, leaf)` in `candidate_path_is_kernel_home`)
 //!   - `emit_specific_import_use_lines`   (now `kernel_spelling_holds_home(import_module, name)`)
 //!
 //! WHY PREDICATE-LEVEL. The observable effect of these readers (an emitted `use` line) is not
