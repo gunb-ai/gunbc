@@ -2,9 +2,6 @@ module v2.std.integer
 
 
 
-type Int = std.algebra.GroupCompletion<std.nat.Nat>
-type UInt = std.nat.Nat
-
 type Representation
   = TwosComplement
   | OnesComplement
@@ -246,112 +243,49 @@ fn integer_interval_spec_node(spec: std.integer_interval.IntegerExtent) -> v2.st
 }
 }
 }
-fn int_add(a: Int, b: Int) -> Int {
-  a + b
-}
 
-fn int_negate(a: Int) -> Int {
-  0 - a
-}
-
-fn int_mul(a: Int, b: Int) -> Int {
-  a * b
-}
-
-fn int_compare(a: Int, b: Int) -> std.algebra.Ordering {
-  if a < b {
-    std.algebra.Less
-  } else {
-    if a == b {
-      std.algebra.Equal
-    } else {
-      std.algebra.Greater
-    }
-  }
-}
-
-fn int_is_zero(a: Int) -> Bool {
+fn int_is_zero(a: std.integer.Int) -> Bool {
   a == 0
 }
 
-fn int_sub(a: Int, b: Int) -> Int {
-  int_add(a: a, b: int_negate(a: b))
-}
-
-fn int_eq(a: Int, b: Int) -> Bool {
-  match int_compare(a: a, b: b) {
-    std.algebra.Less => false
-    std.algebra.Equal => true
-    std.algebra.Greater => false
-  }
-}
-
-fn int_ne(a: Int, b: Int) -> Bool {
-  match int_compare(a: a, b: b) {
-    std.algebra.Less => true
-    std.algebra.Equal => false
-    std.algebra.Greater => true
-  }
-}
-
-fn int_lt(a: Int, b: Int) -> Bool {
-  match int_compare(a: a, b: b) {
+fn int_lt(a: std.integer.Int, b: std.integer.Int) -> Bool {
+  match std.integer.int_compare(a: a, b: b) {
     std.algebra.Less => true
     std.algebra.Equal => false
     std.algebra.Greater => false
   }
 }
 
-fn int_le(a: Int, b: Int) -> Bool {
-  match int_compare(a: a, b: b) {
+fn int_le(a: std.integer.Int, b: std.integer.Int) -> Bool {
+  match std.integer.int_compare(a: a, b: b) {
     std.algebra.Less => true
     std.algebra.Equal => true
     std.algebra.Greater => false
   }
 }
 
-fn int_gt(a: Int, b: Int) -> Bool {
-  match int_compare(a: a, b: b) {
+fn int_gt(a: std.integer.Int, b: std.integer.Int) -> Bool {
+  match std.integer.int_compare(a: a, b: b) {
     std.algebra.Less => false
     std.algebra.Equal => false
     std.algebra.Greater => true
   }
 }
 
-fn int_ge(a: Int, b: Int) -> Bool {
-  match int_compare(a: a, b: b) {
+fn int_ge(a: std.integer.Int, b: std.integer.Int) -> Bool {
+  match std.integer.int_compare(a: a, b: b) {
     std.algebra.Greater => true
     std.algebra.Equal => true
     std.algebra.Less => false
   }
 }
 
-fn int_div_result(a: Int, b: Int) -> std.error_primitives.Result<Int, std.error_primitives.DivError> {
-  if int_is_zero(a: b) {
-    std.error_primitives.Err { value: std.error_primitives.DivideByZero }
-  } else {
-    std.error_primitives.Ok { value: a / b }
-  }
-}
-
-data int_abelian_group: std.algebra.AbelianGroup<Int> = std.algebra.AbelianGroup {
-  op: int_add,
+data int_abelian_group: std.algebra.AbelianGroup<std.integer.Int> = std.algebra.AbelianGroup {
+  op: std.integer.int_add,
   identity: 0,
-  inverse: int_negate
+  inverse: std.integer.int_negate
 }
 
-data int_ordered_ring: std.algebra.OrderedRing<Int> = std.algebra.OrderedRing {
-  add: int_add,
-  sub: int_sub,
-  zero: 0,
-  negate: int_negate,
-  mul: int_mul,
-  div: int_div_result,
-  one: 1,
-  order: std.algebra.TotalOrder { compare: int_compare },
-  eq: int_eq,
-  ne: int_ne
-}
 fn integer_divide_by_zero_diagnostic(at: v2.std.diagnostic.Locus) -> v2.std.diagnostic.Diagnostic {
   v2.std.diagnostic.Diagnostic {
     reason: ^integer_div_by_zero,
@@ -367,7 +301,7 @@ fn integer_modulo_by_zero_diagnostic(at: v2.std.diagnostic.Locus) -> v2.std.diag
     correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.AmbiguousIntent }
   }
 }
-fn int_div(a: Int, b: Int, at: v2.std.diagnostic.Locus) -> v2.std.diagnostic.Outcome<Int> {
+fn int_div(a: std.integer.Int, b: std.integer.Int, at: v2.std.diagnostic.Locus) -> v2.std.diagnostic.Outcome<std.integer.Int> {
   if int_is_zero(a: b) {
     v2.std.diagnostic.Rejected {
       diagnostics: v2.std.diagnostic.diagnostics_singleton(d: integer_divide_by_zero_diagnostic(at: at))
@@ -377,7 +311,7 @@ fn int_div(a: Int, b: Int, at: v2.std.diagnostic.Locus) -> v2.std.diagnostic.Out
   }
 }
 
-fn int_mod(a: Int, b: Int, at: v2.std.diagnostic.Locus) -> v2.std.diagnostic.Outcome<Int> {
+fn int_mod(a: std.integer.Int, b: std.integer.Int, at: v2.std.diagnostic.Locus) -> v2.std.diagnostic.Outcome<std.integer.Int> {
   if int_is_zero(a: b) {
     v2.std.diagnostic.Rejected {
       diagnostics: v2.std.diagnostic.diagnostics_singleton(d: integer_modulo_by_zero_diagnostic(at: at))
@@ -450,17 +384,17 @@ fn integer_string_to_decimal_digits_optional(s: String) -> std.optional.Optional
   integer_string_to_decimal_digits_step(s: std.coercion.unicode_scalar_unfold(s: s), acc: std.algebra.Empty)
 }
 
-fn integer_decimal_nonzero_magnitude_to_int(m: std.integer_interval.DecimalNonZeroMagnitude) -> Int {
+fn integer_decimal_nonzero_magnitude_to_int(m: std.integer_interval.DecimalNonZeroMagnitude) -> std.integer.Int {
   std.algebra.fold_list(
     xs: m.tail,
     empty: std.nat.decimal_digit_value(d: std.integer_interval.integer_nonzero_decimal_digit_widen(digit: m.lead)),
     cons: fn(acc, d) {
-      int_add(a: int_mul(a: acc, b: 10), b: std.nat.decimal_digit_value(d: d))
+      std.integer.int_add(a: std.integer.int_mul(a: acc, b: 10), b: std.nat.decimal_digit_value(d: d))
     }
   )
 }
 
-fn integer_decimal_magnitude_to_int(m: std.integer_interval.DecimalMagnitude) -> Int {
+fn integer_decimal_magnitude_to_int(m: std.integer_interval.DecimalMagnitude) -> std.integer.Int {
   match m {
     std.integer_interval.DecimalZero => 0
     std.integer_interval.DecimalNonZero { magnitude } =>
@@ -468,7 +402,7 @@ fn integer_decimal_magnitude_to_int(m: std.integer_interval.DecimalMagnitude) ->
   }
 }
 
-fn integer_lexeme_to_int_optional(lexeme: String) -> std.optional.Optional<Int> {
+fn integer_lexeme_to_int_optional(lexeme: String) -> std.optional.Optional<std.integer.Int> {
   match integer_string_to_decimal_digits_optional(s: lexeme) {
     std.optional.Present { value: digits } =>
       std.optional.optional_present(
@@ -480,11 +414,11 @@ fn integer_lexeme_to_int_optional(lexeme: String) -> std.optional.Optional<Int> 
   }
 }
 
-fn integer_u8_unit_to_bit(value: Int, shift: Int) -> Bool {
+fn integer_u8_unit_to_bit(value: std.integer.Int, shift: std.integer.Int) -> Bool {
   (value / shift) % 2 == 1
 }
 
-fn integer_u8_to_byte(value: Int) -> std.bit.Byte {
+fn integer_u8_to_byte(value: std.integer.Int) -> std.bit.Byte {
   std.bit.Byte {
     bits: [
       integer_u8_unit_to_bit(value: value, shift: 1),
@@ -499,25 +433,25 @@ fn integer_u8_to_byte(value: Int) -> std.bit.Byte {
   }
 }
 
-fn integer_i32_modulus() -> Int {
-  int_mul(a: 65536, b: 65536)
+fn integer_i32_modulus() -> std.integer.Int {
+  std.integer.int_mul(a: 65536, b: 65536)
 }
 
-fn integer_int_normalize_i32_wire_unsigned(value: Int) -> Int {
+fn integer_int_normalize_i32_wire_unsigned(value: std.integer.Int) -> std.integer.Int {
   if value < 0 {
     integer_int_normalize_i32_wire_unsigned(
-      value: int_add(a: value, b: integer_i32_modulus())
+      value: std.integer.int_add(a: value, b: integer_i32_modulus())
     )
   } else if value >= integer_i32_modulus() {
     integer_int_normalize_i32_wire_unsigned(
-      value: int_add(a: value, b: int_negate(a: integer_i32_modulus()))
+      value: std.integer.int_add(a: value, b: std.integer.int_negate(a: integer_i32_modulus()))
     )
   } else {
     value
   }
 }
 
-fn integer_int_to_signed_i32_le_bytes(value: Int) -> std.types.List<std.bit.Byte> {
+fn integer_int_to_signed_i32_le_bytes(value: std.integer.Int) -> std.types.List<std.bit.Byte> {
   let wire = integer_int_normalize_i32_wire_unsigned(value: value)
   [
     integer_u8_to_byte(value: wire % 256),
@@ -527,48 +461,48 @@ fn integer_int_to_signed_i32_le_bytes(value: Int) -> std.types.List<std.bit.Byte
   ]
 }
 
-fn integer_byte_bit_at(b: std.bit.Byte, shift: Int) -> Int {
+fn integer_byte_bit_at(b: std.bit.Byte, shift: std.integer.Int) -> std.integer.Int {
   match std.algebra.list_at_optional(xs: b.bits, index: shift) {
     std.optional.Present { value: bit } => if bit { 1 } else { 0 }
     std.optional.Absent => 0
   }
 }
 
-fn integer_u8_from_byte(b: std.bit.Byte) -> Int {
-  int_add(
-    a: int_add(
-      a: int_add(
-        a: int_add(
-          a: int_add(
-            a: int_add(
-              a: int_add(
+fn integer_u8_from_byte(b: std.bit.Byte) -> std.integer.Int {
+  std.integer.int_add(
+    a: std.integer.int_add(
+      a: std.integer.int_add(
+        a: std.integer.int_add(
+          a: std.integer.int_add(
+            a: std.integer.int_add(
+              a: std.integer.int_add(
                 a: integer_byte_bit_at(b: b, shift: 0),
-                b: int_mul(a: 2, b: integer_byte_bit_at(b: b, shift: 1))
+                b: std.integer.int_mul(a: 2, b: integer_byte_bit_at(b: b, shift: 1))
               ),
-              b: int_mul(a: 4, b: integer_byte_bit_at(b: b, shift: 2))
+              b: std.integer.int_mul(a: 4, b: integer_byte_bit_at(b: b, shift: 2))
             ),
-            b: int_mul(a: 8, b: integer_byte_bit_at(b: b, shift: 3))
+            b: std.integer.int_mul(a: 8, b: integer_byte_bit_at(b: b, shift: 3))
           ),
-          b: int_mul(a: 16, b: integer_byte_bit_at(b: b, shift: 4))
+          b: std.integer.int_mul(a: 16, b: integer_byte_bit_at(b: b, shift: 4))
         ),
-        b: int_mul(a: 32, b: integer_byte_bit_at(b: b, shift: 5))
+        b: std.integer.int_mul(a: 32, b: integer_byte_bit_at(b: b, shift: 5))
       ),
-      b: int_mul(a: 64, b: integer_byte_bit_at(b: b, shift: 6))
+      b: std.integer.int_mul(a: 64, b: integer_byte_bit_at(b: b, shift: 6))
     ),
-    b: int_mul(a: 128, b: integer_byte_bit_at(b: b, shift: 7))
+    b: std.integer.int_mul(a: 128, b: integer_byte_bit_at(b: b, shift: 7))
   )
 }
 
-fn integer_signed_i32_le_bytes_to_int_value(b0: Int, b1: Int, b2: Int, b3: Int) -> Int {
-  let unsigned = int_add(
-    a: int_add(
-      a: int_add(a: b0, b: int_mul(a: 256, b: b1)),
-      b: int_mul(a: 65536, b: b2)
+fn integer_signed_i32_le_bytes_to_int_value(b0: std.integer.Int, b1: std.integer.Int, b2: std.integer.Int, b3: std.integer.Int) -> std.integer.Int {
+  let unsigned = std.integer.int_add(
+    a: std.integer.int_add(
+      a: std.integer.int_add(a: b0, b: std.integer.int_mul(a: 256, b: b1)),
+      b: std.integer.int_mul(a: 65536, b: b2)
     ),
-    b: int_mul(a: 16777216, b: b3)
+    b: std.integer.int_mul(a: 16777216, b: b3)
   )
   if b3 >= 128 {
-    int_add(a: unsigned, b: int_negate(a: integer_i32_modulus()))
+    std.integer.int_add(a: unsigned, b: std.integer.int_negate(a: integer_i32_modulus()))
   } else {
     unsigned
   }
@@ -638,7 +572,7 @@ fn integer_fold_list_node_digits_optional(node: v2.std.node.Node) -> std.optiona
   }
 }
 
-fn integer_decimal_magnitude_node_to_int(node: v2.std.node.Node) -> v2.std.diagnostic.Outcome<Int> {
+fn integer_decimal_magnitude_node_to_int(node: v2.std.node.Node) -> v2.std.diagnostic.Outcome<std.integer.Int> {
   match integer_fold_list_node_digits_optional(node: node) {
     std.optional.Present { value: digits } =>
       v2.std.diagnostic.outcome_accepted(
@@ -653,7 +587,7 @@ fn integer_decimal_magnitude_node_to_int(node: v2.std.node.Node) -> v2.std.diagn
   }
 }
 
-fn integer_signed_i32_le_bytes_to_int(bytes: std.types.List<std.bit.Byte>) -> v2.std.diagnostic.Outcome<Int> {
+fn integer_signed_i32_le_bytes_to_int(bytes: std.types.List<std.bit.Byte>) -> v2.std.diagnostic.Outcome<std.integer.Int> {
   if std.algebra.length(xs: bytes) == 4 {
     match std.algebra.list_at_optional(xs: bytes, index: 0) {
       std.optional.Present { value: b0 } =>
@@ -688,7 +622,7 @@ fn integer_signed_i32_le_bytes_to_int(bytes: std.types.List<std.bit.Byte>) -> v2
   }
 }
 
-fn integer_int_content_digest(value: Int) -> std.content_hash.Fnv1a64Structural {
+fn integer_int_content_digest(value: std.integer.Int) -> std.content_hash.Fnv1a64Structural {
   std.content_hash.content_hash_tagged_structural(
     tag: "integer-int-decimal",
     payload: std.content_hash.content_hash_atom(value: std.integer.int_to_decimal_string(value: value) as std.types.NonEmptyStr)

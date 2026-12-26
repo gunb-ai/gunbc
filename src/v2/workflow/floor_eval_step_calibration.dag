@@ -58,7 +58,7 @@ type SpecimenStepsGrounding =
 
 fn specimen_steps_grounding(calibration: EvalStepCalibration, observed_eval_steps: Int) -> SpecimenStepsGrounding {
   let declared = std.measure.eval_step_count_value(s: calibration_specimen_eval_steps(calibration: calibration))
-  if v2.std.integer.int_eq(a: declared, b: observed_eval_steps) {
+  if std.integer.int_eq(a: declared, b: observed_eval_steps) {
     SpecimenStepsMatchThePin {}
   } else {
     SpecimenStepsDiffer { declared_steps: declared, observed_steps: observed_eval_steps }
@@ -79,12 +79,12 @@ type EvalStepRateGrounding =
 
 fn eval_step_rate_grounding(calibration: EvalStepCalibration) -> EvalStepRateGrounding {
   classify_eval_step_rate(
-    rate_work: v2.std.integer.int_mul(
+    rate_work: std.integer.int_mul(
       a: calibration_rate(calibration: calibration),
       b: std.measure.millisecond_count(m: rate_sample_cpu_ms()),
     ),
-    next_rate_work: v2.std.integer.int_mul(
-      a: v2.std.integer.int_add(a: calibration_rate(calibration: calibration), b: 1),
+    next_rate_work: std.integer.int_mul(
+      a: std.integer.int_add(a: calibration_rate(calibration: calibration), b: 1),
       b: std.measure.millisecond_count(m: rate_sample_cpu_ms()),
     ),
     measured_steps: std.measure.eval_step_count_value(s: rate_sample_eval_steps()),
@@ -100,7 +100,7 @@ fn rate_sample_cpu_ms() -> std.measure.Millisecond {
 }
 
 fn classify_eval_step_rate(rate_work: Int, next_rate_work: Int, measured_steps: Int) -> EvalStepRateGrounding {
-  if v2.std.integer.int_ge(a: rate_work, b: v2.std.integer.int_add(a: measured_steps, b: 1)) {
+  if v2.std.integer.int_ge(a: rate_work, b: std.integer.int_add(a: measured_steps, b: 1)) {
     RateAboveMeasuredRatio { rate_work: rate_work, measured_steps: measured_steps }
   } else {
     if v2.std.integer.int_ge(a: measured_steps, b: next_rate_work) {

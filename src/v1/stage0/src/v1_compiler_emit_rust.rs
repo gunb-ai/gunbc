@@ -7785,22 +7785,10 @@ pub fn emit_rust_selected(
         } else {
             Rc::new(vec![])
         };
-        let v2_std_integer_stub = if closure_needs_module_filename_stub(
-            typed.clone(),
-            ctx.clone(),
-            "v2_std_integer".to_string(),
-        ) {
-            Rc::new(vec![emit_v2_std_integer_closure_stub_module()])
-        } else {
-            Rc::new(vec![])
-        };
         let all_mod_files = v1_rt::concat(
             v1_rt::concat(
                 v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(module_files.clone(), v2_std_text_stub.clone()),
-                        v2_std_integer_stub.clone(),
-                    ),
+                    v1_rt::concat(module_files.clone(), v2_std_text_stub.clone()),
                     Rc::new(vec![rt_file.clone()]),
                 ),
                 Rc::new({
@@ -7823,19 +7811,10 @@ pub fn emit_rust_selected(
             v1_rt::concat(
                 v1_rt::concat(
                     v1_rt::concat(
-                        v1_rt::concat(
-                            module_paths.clone(),
-                            Rc::new({
-                                let mut __result = Vec::new();
-                                for f in v2_std_text_stub.iter().cloned() {
-                                    __result.push(f.path.clone());
-                                }
-                                __result
-                            }),
-                        ),
+                        module_paths.clone(),
                         Rc::new({
                             let mut __result = Vec::new();
-                            for f in v2_std_integer_stub.iter().cloned() {
+                            for f in v2_std_text_stub.iter().cloned() {
                                 __result.push(f.path.clone());
                             }
                             __result
@@ -7939,11 +7918,7 @@ pub fn emit_rust_selected(
                 v1_rt::concat(
                     Rc::new({
                         let mut __result = Vec::new();
-                        for f in
-                            v1_rt::concat(v2_std_text_stub.clone(), v2_std_integer_stub.clone())
-                                .iter()
-                                .cloned()
-                        {
+                        for f in v2_std_text_stub.clone().iter().cloned() {
                             __result.push(Rc::new(GeneratedFragmentCarriage::ScanFragmentSource {
                                 file: f.clone(),
                             }));
@@ -8550,18 +8525,6 @@ pub fn closure_needs_module_filename_stub(
 ) -> bool {
     (!typed_closure_includes_module_filename(typed.modules.clone(), filename.clone())
         && closure_references_module_filename(typed.clone(), ctx, filename.clone()))
-}
-
-pub fn emit_v2_std_integer_closure_stub_module() -> Rc<TextFile> {
-    Rc::new(crate::v1_std_core::TextFile {
-        path: v1_rt::concat(
-            v1_rt::concat(rust_source_root(), "v2_std_integer".to_string()),
-            rust_source_ext(),
-        ),
-        content:
-            crate::v1_compiler_closure_stub_v2_std_integer_rust::closure_stub_v2_std_integer_source(
-            ),
-    })
 }
 
 pub fn emit_v2_std_text_closure_stub_module() -> Rc<TextFile> {

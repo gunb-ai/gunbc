@@ -3471,7 +3471,7 @@ fn population_declined_total(report: GrandfatheredPopulationReport) -> Int {
       producer: _, instrument_sha256: _, at_sha: _, source: _, reach: _,
       standing: _, sites_total: _, planned_total: _, declined_long_module: l,
       declined_fixture_member: f, declined_cost_debt: c, declined_outside_required_gate: g,
-    } => v2.std.integer.int_add(a: v2.std.integer.int_add(a: v2.std.integer.int_add(a: l, b: f), b: c), b: g)
+    } => std.integer.int_add(a: std.integer.int_add(a: std.integer.int_add(a: l, b: f), b: c), b: g)
   }
 }
 
@@ -3529,7 +3529,7 @@ fn population_prefix_total_of(rows: std.types.List<GrandfatheredPopulationPrefix
   match rows {
     std.algebra.Empty {} => 0
     std.algebra.Cons { head: row, tail: rest } =>
-      v2.std.integer.int_add(a: population_prefix_planned(row: row), b: population_prefix_total_of(rows: rest))
+      std.integer.int_add(a: population_prefix_planned(row: row), b: population_prefix_total_of(rows: rest))
   }
 }
 
@@ -3554,7 +3554,7 @@ fn roster_population_adoption_verdict(
         sites_total: population_sites_total(report: report),
         planned_total: population_planned_total(report: report),
         prefix_total: prefix_total,
-        arm_total: v2.std.integer.int_add(a: population_planned_total(report: report), b: population_declined_total(report: report)),
+        arm_total: std.integer.int_add(a: population_planned_total(report: report), b: population_declined_total(report: report)),
       }
       ReachedWholeRoutedPopulation =>
         if prefix_total != population_planned_total(report: report) {
@@ -3562,22 +3562,22 @@ fn roster_population_adoption_verdict(
             sites_total: population_sites_total(report: report),
             planned_total: population_planned_total(report: report),
             prefix_total: prefix_total,
-            arm_total: v2.std.integer.int_add(a: population_planned_total(report: report), b: population_declined_total(report: report)),
+            arm_total: std.integer.int_add(a: population_planned_total(report: report), b: population_declined_total(report: report)),
           }
         } else {
-          if v2.std.integer.int_add(a: population_planned_total(report: report), b: population_declined_total(report: report))
+          if std.integer.int_add(a: population_planned_total(report: report), b: population_declined_total(report: report))
                != population_sites_total(report: report) {
             RefusedIncompleteRun {
               sites_total: population_sites_total(report: report),
               planned_total: population_planned_total(report: report),
               prefix_total: prefix_total,
-              arm_total: v2.std.integer.int_add(a: population_planned_total(report: report), b: population_declined_total(report: report)),
+              arm_total: std.integer.int_add(a: population_planned_total(report: report), b: population_declined_total(report: report)),
             }
           } else {
             match first_missing {
               std.optional.Present { value: v } => RefusedCheckMissingFromRoster { identity: v }
               std.optional.Absent {} =>
-                if v2.std.integer.int_eq(a: roster_rows, b: population_sites_total(report: report)) {
+                if std.integer.int_eq(a: roster_rows, b: population_sites_total(report: report)) {
                   RefusedRosterCoversWholeCorpus {
                     roster_rows: roster_rows,
                     sites_total: population_sites_total(report: report),

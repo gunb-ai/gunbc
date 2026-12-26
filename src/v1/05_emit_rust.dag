@@ -2985,16 +2985,10 @@ fn emit_rust_selected(typed: v1.compiler.infer_items.ResolvedGraph, declarations
   } else {
     []
   }
-  let v2_std_integer_stub = if closure_needs_module_filename_stub(typed: typed, ctx: ctx, filename: "v2_std_integer") {
-    [emit_v2_std_integer_closure_stub_module()]
-  } else {
-    []
-  }
-  let all_mod_files = concat(module_files, v2_std_text_stub, v2_std_integer_stub, [rt_file], dry_run_file |> map(g => g.file), cli_dispatch_file |> map(g => g.file))
+  let all_mod_files = concat(module_files, v2_std_text_stub, [rt_file], dry_run_file |> map(g => g.file), cli_dispatch_file |> map(g => g.file))
   let all_mod_paths = concat(
     module_paths,
     v2_std_text_stub |> map(f => f.path),
-    v2_std_integer_stub |> map(f => f.path),
     [rt_file.path],
     dry_run_file |> map(g => g.file.path),
     cli_dispatch_file |> map(g => g.file.path)
@@ -3030,7 +3024,7 @@ fn emit_rust_selected(typed: v1.compiler.infer_items.ResolvedGraph, declarations
   let generated_fragment_carriages = concat(
     concat(
       concat(
-        concat(v2_std_text_stub, v2_std_integer_stub) |> map(f => ScanFragmentSource { file: f }),
+        v2_std_text_stub |> map(f => ScanFragmentSource { file: f }),
         [ScanFragmentSource { file: rt_file }]),
       concat(dry_run_file, cli_dispatch_file) |> map(g => CarryFragmentSource { facts: g })),
     compiler_tests_file |> map(f => ScanFragmentSource { file: f }))
@@ -3213,12 +3207,6 @@ fn closure_needs_module_filename_stub(typed: v1.compiler.infer_items.ResolvedGra
     && closure_references_module_filename(typed: typed, ctx: ctx, filename: filename)
 }
 
-fn emit_v2_std_integer_closure_stub_module() -> v1.std.core.TextFile {
-  v1.std.core.TextFile {
-    path: concat(rust_source_root(), "v2_std_integer", rust_source_ext()),
-    content: v1.compiler.closure_stub_v2_std_integer_rust.closure_stub_v2_std_integer_source()
-  }
-}
 
 fn emit_v2_std_text_closure_stub_module() -> v1.std.core.TextFile {
   v1.std.core.TextFile {

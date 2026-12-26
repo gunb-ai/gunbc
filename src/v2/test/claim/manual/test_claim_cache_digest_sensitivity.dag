@@ -159,142 +159,114 @@ data tcc_cache_int_one: Int = 1
 data tcc_cache_int_two: Int = 2
 
 fn tcc_cache_byte_offset_pow_2() -> Int {
-  v2.std.integer.int_mul(a: tcc_cache_byte_limb_base, b: tcc_cache_byte_limb_base)
+  std.integer.int_mul(a: tcc_cache_byte_limb_base, b: tcc_cache_byte_limb_base)
 }
 
 fn tcc_cache_byte_offset_pow_4() -> Int {
-  v2.std.integer.int_mul(a: tcc_cache_byte_offset_pow_2(), b: tcc_cache_byte_offset_pow_2())
+  std.integer.int_mul(a: tcc_cache_byte_offset_pow_2(), b: tcc_cache_byte_offset_pow_2())
 }
 
-fn tcc_cache_byte_offset_pow_8() -> Int {
-  v2.std.integer.int_mul(a: tcc_cache_byte_offset_pow_4(), b: tcc_cache_byte_offset_pow_4())
+fn tcc_cache_byte_offset_pow_5() -> Int {
+  std.integer.int_mul(a: tcc_cache_byte_offset_pow_4(), b: tcc_cache_byte_limb_base)
 }
 
-fn tcc_cache_byte_offset_pow_9() -> Int {
-  v2.std.integer.int_mul(a: tcc_cache_byte_offset_pow_8(), b: tcc_cache_byte_limb_base)
+fn tcc_cache_byte_offset_pow_6() -> Int {
+  std.integer.int_mul(a: tcc_cache_byte_offset_pow_5(), b: tcc_cache_byte_limb_base)
 }
 
-fn tcc_cache_byte_offset_pow_12() -> Int {
-  v2.std.integer.int_mul(
-    a: tcc_cache_byte_offset_pow_9(),
-    b: v2.std.integer.int_mul(a: tcc_cache_byte_limb_base, b: v2.std.integer.int_mul(a: tcc_cache_byte_limb_base, b: tcc_cache_byte_limb_base))
-  )
+fn tcc_cache_byte_offset_pow_7() -> Int {
+  std.integer.int_mul(a: tcc_cache_byte_offset_pow_6(), b: tcc_cache_byte_limb_base)
 }
 
-fn tcc_cache_byte_offset_pow_13() -> Int {
-  v2.std.integer.int_mul(a: tcc_cache_byte_offset_pow_12(), b: tcc_cache_byte_limb_base)
+fn tcc_cache_byte_offset_doubled_top_step() -> Int {
+  std.integer.int_mul(a: tcc_cache_byte_offset_pow_7(), b: tcc_cache_int_two)
 }
 
-fn tcc_cache_byte_offset_pow_16() -> Int {
-  v2.std.integer.int_mul(
-    a: tcc_cache_byte_offset_pow_13(),
-    b: v2.std.integer.int_mul(a: tcc_cache_byte_limb_base, b: v2.std.integer.int_mul(a: tcc_cache_byte_limb_base, b: tcc_cache_byte_limb_base))
-  )
+fn tcc_cache_byte_offset_negated_top_step() -> Int {
+  std.integer.int_negate(a: tcc_cache_byte_offset_pow_7())
 }
 
-fn tcc_cache_byte_offset_pow_19() -> Int {
-  v2.std.integer.int_mul(
-    a: tcc_cache_byte_offset_pow_16(),
-    b: v2.std.integer.int_mul(a: tcc_cache_byte_limb_base, b: v2.std.integer.int_mul(a: tcc_cache_byte_limb_base, b: tcc_cache_byte_limb_base))
-  )
+fn tcc_cache_byte_offset_adjacent_low_step() -> Int {
+  std.integer.int_add(a: tcc_cache_byte_offset_pow_2(), b: tcc_cache_int_one)
 }
 
-fn tcc_cache_byte_offset_pow_20() -> Int {
-  v2.std.integer.int_mul(a: tcc_cache_byte_offset_pow_19(), b: tcc_cache_byte_limb_base)
+fn tcc_cache_byte_offset_adjacent_mid_step() -> Int {
+  std.integer.int_add(a: tcc_cache_byte_offset_pow_5(), b: tcc_cache_int_one)
 }
 
-fn tcc_cache_byte_offset_pow_21() -> Int {
-  v2.std.integer.int_mul(a: tcc_cache_byte_offset_pow_20(), b: tcc_cache_byte_limb_base)
+fn tcc_cache_byte_offset_adjacent_top_step() -> Int {
+  std.integer.int_add(a: tcc_cache_byte_offset_pow_7(), b: tcc_cache_int_one)
 }
 
-fn tcc_cache_byte_offset_pow_22() -> Int {
-  v2.std.integer.int_mul(a: tcc_cache_byte_offset_pow_21(), b: tcc_cache_byte_limb_base)
+fn tcc_cache_byte_offset_carrier_bound() -> Int {
+  std.checked_arithmetic.int_inclusive_max()
 }
 
-fn tcc_cache_byte_offset_pow_28() -> Int {
-  v2.std.integer.int_mul(
-    a: tcc_cache_byte_offset_pow_22(),
-    b: v2.std.integer.int_mul(
-      a: tcc_cache_byte_limb_base,
-      b: v2.std.integer.int_mul(a: tcc_cache_byte_limb_base, b: v2.std.integer.int_mul(a: tcc_cache_byte_limb_base, b: tcc_cache_byte_limb_base))
-    )
-  )
+fn tcc_cache_byte_offset_predecessor_of_carrier_bound() -> Int {
+  std.integer.int_sub(a: tcc_cache_byte_offset_carrier_bound(), b: tcc_cache_int_one)
 }
 
-fn tcc_cache_byte_offset_pow_29() -> Int {
-  v2.std.integer.int_mul(a: tcc_cache_byte_offset_pow_28(), b: tcc_cache_byte_limb_base)
+fn tcc_cache_byte_offset_adjacent_low_step_digest_differs() -> Bool {
+  v2.std.node.byte_offset_cache_key_fingerprint(key: v2.std.node.byte_offset_cache_key(i: tcc_cache_byte_offset_pow_2()))
+    != v2.std.node.byte_offset_cache_key_fingerprint(key: v2.std.node.byte_offset_cache_key(i: tcc_cache_byte_offset_adjacent_low_step()))
 }
 
-fn tcc_cache_byte_offset_pow_36() -> Int {
-  v2.std.integer.int_mul(a: tcc_cache_byte_offset_pow_28(), b: tcc_cache_byte_offset_pow_8())
+fn tcc_cache_byte_offset_adjacent_mid_step_digest_differs() -> Bool {
+  v2.std.node.byte_offset_cache_key_fingerprint(key: v2.std.node.byte_offset_cache_key(i: tcc_cache_byte_offset_pow_5()))
+    != v2.std.node.byte_offset_cache_key_fingerprint(key: v2.std.node.byte_offset_cache_key(i: tcc_cache_byte_offset_adjacent_mid_step()))
 }
 
-fn tcc_cache_byte_offset_pow_37() -> Int {
-  v2.std.integer.int_mul(a: tcc_cache_byte_offset_pow_36(), b: tcc_cache_byte_limb_base)
+fn tcc_cache_byte_offset_adjacent_top_step_digest_differs() -> Bool {
+  v2.std.node.byte_offset_cache_key_fingerprint(key: v2.std.node.byte_offset_cache_key(i: tcc_cache_byte_offset_pow_7()))
+    != v2.std.node.byte_offset_cache_key_fingerprint(key: v2.std.node.byte_offset_cache_key(i: tcc_cache_byte_offset_adjacent_top_step()))
 }
 
-fn tcc_cache_byte_offset_exact_ceiling() -> Int {
-  v2.std.integer.int_add(a: tcc_cache_byte_offset_pow_9(), b: v2.std.integer.int_negate(a: tcc_cache_int_one))
+fn tcc_cache_byte_offset_doubled_top_step_digest_differs() -> Bool {
+  v2.std.node.byte_offset_cache_key_fingerprint(key: v2.std.node.byte_offset_cache_key(i: tcc_cache_byte_offset_pow_7()))
+    != v2.std.node.byte_offset_cache_key_fingerprint(key: v2.std.node.byte_offset_cache_key(i: tcc_cache_byte_offset_doubled_top_step()))
 }
 
-fn tcc_cache_byte_offset_over_ceiling() -> Int {
-  tcc_cache_byte_offset_pow_9()
+fn tcc_cache_byte_offset_negated_top_step_digest_differs() -> Bool {
+  v2.std.node.byte_offset_cache_key_fingerprint(key: v2.std.node.byte_offset_cache_key(i: tcc_cache_byte_offset_pow_7()))
+    != v2.std.node.byte_offset_cache_key_fingerprint(key: v2.std.node.byte_offset_cache_key(i: tcc_cache_byte_offset_negated_top_step()))
 }
 
-fn tcc_cache_byte_offset_same_quotient() -> Int {
-  v2.std.integer.int_add(a: tcc_cache_byte_offset_over_ceiling(), b: tcc_cache_byte_limb_base)
+fn tcc_cache_byte_offset_low_and_mid_steps_digest_differs() -> Bool {
+  v2.std.node.byte_offset_cache_key_fingerprint(key: v2.std.node.byte_offset_cache_key(i: tcc_cache_byte_offset_pow_2()))
+    != v2.std.node.byte_offset_cache_key_fingerprint(key: v2.std.node.byte_offset_cache_key(i: tcc_cache_byte_offset_pow_5()))
 }
 
-fn tcc_cache_byte_offset_exact_ceiling_digest_differs_from_over_ceiling() -> Bool {
-  v2.std.node.byte_offset_cache_key_fingerprint(key: v2.std.node.byte_offset_cache_key(i: tcc_cache_byte_offset_exact_ceiling())) !=
-    v2.std.node.byte_offset_cache_key_fingerprint(key: v2.std.node.byte_offset_cache_key(i: tcc_cache_byte_offset_over_ceiling()))
+fn tcc_cache_byte_offset_mid_and_top_steps_digest_differs() -> Bool {
+  v2.std.node.byte_offset_cache_key_fingerprint(key: v2.std.node.byte_offset_cache_key(i: tcc_cache_byte_offset_pow_5()))
+    != v2.std.node.byte_offset_cache_key_fingerprint(key: v2.std.node.byte_offset_cache_key(i: tcc_cache_byte_offset_pow_7()))
 }
 
-fn tcc_cache_byte_offset_same_quotient_low_limbs_digest_differs() -> Bool {
-  v2.std.node.byte_offset_cache_key_fingerprint(key: v2.std.node.byte_offset_cache_key(i: tcc_cache_byte_offset_over_ceiling())) !=
-    v2.std.node.byte_offset_cache_key_fingerprint(key: v2.std.node.byte_offset_cache_key(i: tcc_cache_byte_offset_same_quotient()))
+fn tcc_cache_byte_offset_carrier_bound_and_predecessor_digest_differs() -> Bool {
+  v2.std.node.byte_offset_cache_key_fingerprint(key: v2.std.node.byte_offset_cache_key(i: tcc_cache_byte_offset_carrier_bound()))
+    != v2.std.node.byte_offset_cache_key_fingerprint(key: v2.std.node.byte_offset_cache_key(i: tcc_cache_byte_offset_predecessor_of_carrier_bound()))
 }
 
-fn tcc_cache_byte_offset_sign_over_ceiling_digest_differs() -> Bool {
-  v2.std.node.byte_offset_cache_key_fingerprint(key: v2.std.node.byte_offset_cache_key(i: tcc_cache_byte_offset_over_ceiling())) !=
-    v2.std.node.byte_offset_cache_key_fingerprint(key: v2.std.node.byte_offset_cache_key(i: 0 - tcc_cache_byte_offset_over_ceiling()))
+fn tcc_cache_byte_offset_beyond_carrier_bound_refuses_with_the_named_overflow() -> Bool {
+  match std.checked_arithmetic.checked_int_multiply(a: tcc_cache_byte_offset_pow_7(), b: tcc_cache_byte_limb_base) {
+    std.checked_arithmetic.CheckedIntOverflow { cause: cause } =>
+      match cause.operation {
+        std.checked_arithmetic.IntegerMultiply =>
+          match cause.operands {
+            std.checked_arithmetic.BinaryOperands { lhs: lhs, rhs: rhs } =>
+              lhs == tcc_cache_byte_offset_pow_7() && rhs == tcc_cache_byte_limb_base
+            _ => false
+          }
+        _ => false
+      }
+    _ => false
+  }
 }
 
-fn tcc_cache_byte_offset_large_overflow_quotient_digest_differs() -> Bool {
-  let overflow_quotient = tcc_cache_byte_offset_pow_13()
-  v2.std.node.byte_offset_cache_key_fingerprint(key: v2.std.node.byte_offset_cache_key(i: overflow_quotient)) !=
-    v2.std.node.byte_offset_cache_key_fingerprint(key: v2.std.node.byte_offset_cache_key(i: v2.std.integer.int_mul(a: tcc_cache_int_two, b: overflow_quotient)))
-}
-
-fn tcc_cache_byte_offset_exhausted_residual_quotient_digest_differs() -> Bool {
-  let overflow_quotient = tcc_cache_byte_offset_pow_19()
-  v2.std.node.byte_offset_cache_key_fingerprint(key: v2.std.node.byte_offset_cache_key(i: overflow_quotient)) !=
-    v2.std.node.byte_offset_cache_key_fingerprint(key: v2.std.node.byte_offset_cache_key(i: v2.std.integer.int_mul(a: tcc_cache_int_two, b: overflow_quotient)))
-}
-
-fn tcc_cache_byte_offset_exhausted_residual_adjacent_power_digest_differs() -> Bool {
-  v2.std.node.byte_offset_cache_key_fingerprint(key: v2.std.node.byte_offset_cache_key(i: tcc_cache_byte_offset_pow_19())) !=
-    v2.std.node.byte_offset_cache_key_fingerprint(key: v2.std.node.byte_offset_cache_key(i: tcc_cache_byte_offset_pow_20()))
-}
-
-fn tcc_cache_byte_offset_exhausted_residual_adjacent_power_21_22_digest_differs() -> Bool {
-  v2.std.node.byte_offset_cache_key_fingerprint(key: v2.std.node.byte_offset_cache_key(i: tcc_cache_byte_offset_pow_21())) !=
-    v2.std.node.byte_offset_cache_key_fingerprint(key: v2.std.node.byte_offset_cache_key(i: tcc_cache_byte_offset_pow_22()))
-}
-
-fn tcc_cache_byte_offset_exhausted_residual_21_double_digest_differs() -> Bool {
-  v2.std.node.byte_offset_cache_key_fingerprint(key: v2.std.node.byte_offset_cache_key(i: tcc_cache_byte_offset_pow_21())) !=
-    v2.std.node.byte_offset_cache_key_fingerprint(key: v2.std.node.byte_offset_cache_key(i: v2.std.integer.int_mul(a: tcc_cache_int_two, b: tcc_cache_byte_offset_pow_21())))
-}
-
-fn tcc_cache_byte_offset_exhausted_residual_29_double_digest_differs() -> Bool {
-  v2.std.node.byte_offset_cache_key_fingerprint(key: v2.std.node.byte_offset_cache_key(i: tcc_cache_byte_offset_pow_29())) !=
-    v2.std.node.byte_offset_cache_key_fingerprint(key: v2.std.node.byte_offset_cache_key(i: v2.std.integer.int_mul(a: tcc_cache_int_two, b: tcc_cache_byte_offset_pow_29())))
-}
-
-fn tcc_cache_byte_offset_exhausted_residual_37_double_digest_differs() -> Bool {
-  v2.std.node.byte_offset_cache_key_fingerprint(key: v2.std.node.byte_offset_cache_key(i: tcc_cache_byte_offset_pow_37())) !=
-    v2.std.node.byte_offset_cache_key_fingerprint(key: v2.std.node.byte_offset_cache_key(i: v2.std.integer.int_mul(a: tcc_cache_int_two, b: tcc_cache_byte_offset_pow_37())))
+fn tcc_cache_byte_offset_inside_carrier_bound_is_ready_with_the_exact_product() -> Bool {
+  match std.checked_arithmetic.checked_int_multiply(a: tcc_cache_byte_offset_pow_6(), b: tcc_cache_byte_limb_base) {
+    std.checked_arithmetic.CheckedIntReady { value: value } => value == tcc_cache_byte_offset_pow_7()
+    _ => false
+  }
 }
 
 fn tcc_cache_runtime_unit() -> v2.std.runtime.RuntimeValue {
