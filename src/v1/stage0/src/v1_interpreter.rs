@@ -5062,9 +5062,29 @@ mod cross_claim_memo_tests {
         })]))
     }
 
+    // A dispatching REST fixture reads its transport method and auth scheme by the declaration
+    // each denotes (`extdeps.ietf.http_semantics` `HttpMethod`, `std.types` `AuthScheme`), so its
+    // graph must carry those declarations. It is resolved the way `gunbc run` resolves an entry:
+    // the fixture seeds an import closure over the repository's own source roots, so the owners
+    // loaded are the real ones, not stand-ins authored for the test.
+    fn compile_fixture_in_corpus(
+        path: &str,
+        content: String,
+    ) -> Rc<crate::v1_compiler_compile::ResolvedPipelineResult> {
+        let ws = std::fs::canonicalize(format!("{}/../../..", env!("CARGO_MANIFEST_DIR")))
+            .expect("the repository root anchors");
+        let roots = vec![
+            ws.join("dag").to_string_lossy().into_owned(),
+            ws.join("src/v2").to_string_lossy().into_owned(),
+        ];
+        let sources = crate::cli_run::resolve_virtual_entry_compile_closure(path, &content, &roots)
+            .expect("the fixture's import closure builds");
+        crate::v1_compiler_compile::compile_to_resolved(Rc::new(sources.into_iter().collect()))
+    }
+
     fn credential_rest_fixture(endpoint: &str, path: &str, query: &str) -> String {
         format!(
-            "module fixture.rest_credential\n\ntype Secret nominal_opaque = String\n\nservice fixture.CredentialRest {{\n  config {{\n    endpoint: \"{endpoint}\"\n    auth: Bearer\n    auth_input: access_token\n  }}\n  operation ReadKey {{\n    requires Network\n    input {{ access_token: Secret, name: String }}\n    output {{ data: String from \"data\" }}\n    readonly\n    transport rest {{ method: GET, path: \"{path}\"{query} }}\n  }}\n}}\n\nfn witness() -> Bool {{\n  let r = fixture.CredentialRest.ReadKey(access_token: \"FAKE-SECRET-MARKER\" as Secret, name: \"plain\")\n  true\n}}\n"
+            "module fixture.rest_credential\n\nimport extdeps.transports.rest {{ RestResult }}\n\ntype Secret nominal_opaque = String\n\nservice fixture.CredentialRest {{\n  config {{\n    endpoint: \"{endpoint}\"\n    auth: Bearer\n    auth_input: access_token\n  }}\n  operation ReadKey {{\n    requires Network\n    input {{ access_token: Secret, name: String }}\n    output {{ data: String from \"data\" }}\n    readonly\n    transport rest {{ method: GET, path: \"{path}\"{query} }}\n  }}\n}}\n\nfn witness() -> Bool {{\n  let r = fixture.CredentialRest.ReadKey(access_token: \"FAKE-SECRET-MARKER\" as Secret, name: \"plain\")\n  true\n}}\n"
         )
     }
 
@@ -5073,7 +5093,7 @@ mod cross_claim_memo_tests {
     #[test]
     fn record_refusal_dispatches_nothing_to_a_live_stub() {
         let stub = RestStub::bind();
-        let result = compile_fixture(
+        let result = compile_fixture_in_corpus(
             "fixture/rest_credential.dag",
             credential_rest_fixture(&stub.endpoint(), "/v1/key/{name}", ""),
         );
@@ -5127,7 +5147,7 @@ mod cross_claim_memo_tests {
         want: &str,
     ) {
         let stub = RestStub::bind();
-        let result = compile_fixture(
+        let result = compile_fixture_in_corpus(
             "fixture/rest_credential.dag",
             credential_rest_fixture(&endpoint_for(&stub.endpoint()), path, query),
         );
@@ -5185,7 +5205,7 @@ mod cross_claim_memo_tests {
         let stub = RestStub::bind();
         let endpoint = stub.endpoint();
         let server = stub.answer_once();
-        let result = compile_fixture(
+        let result = compile_fixture_in_corpus(
             "fixture/rest_credential.dag",
             credential_rest_fixture(&endpoint, "/v1/key/{name}", ", query: { q: name }"),
         );
@@ -7580,6 +7600,102 @@ pub(crate) fn wire_type_declaration(ctx: &InterpContext, written: &str) -> WireT
                 .map(|(declaring_module, _)| declaring_module.clone())
                 .collect(),
         },
+    }
+}
+
+/// The arm of the declared coproduct `owner_module` `owner_type` that a property value
+/// denotes, read by its declaration and never by its spelling. The property is evaluated like
+/// any expression, so a bare arm and a module-qualified one reach the same variant, and the
+/// variant's owning type is resolved by [`wire_type_declaration`]. A value that is not a
+/// variant, or a variant of any other declaration, refuses and names what it resolved to.
+pub(crate) fn declared_arm_of(
+    value: &Value,
+    owner_module: &str,
+    owner_type: &str,
+    ctx: &InterpContext,
+) -> Result<(String, Rc<Vec<(Symbol, Value)>>), String> {
+    let expected = format!("a variant of {owner_module}.{owner_type}");
+    let Value::Variant {
+        type_name,
+        variant_name,
+        fields,
+    } = value
+    else {
+        return Err(format!(
+            "expected {expected}, found a {}",
+            value.type_label()
+        ));
+    };
+    let written = ctx.resolve(*type_name);
+    match wire_type_declaration(ctx, &written) {
+        WireTypeDeclaration::Found { module, .. } => {
+            let leaf = written.rsplit('.').next().unwrap_or(&written);
+            if module == owner_module && leaf == owner_type {
+                Ok((ctx.resolve(*variant_name).to_string(), fields.clone()))
+            } else {
+                Err(format!(
+                    "expected {expected}, found {}, a variant of {module}.{leaf}",
+                    ctx.resolve(*variant_name)
+                ))
+            }
+        }
+        WireTypeDeclaration::Ambiguous { leaf, modules } => Err(format!(
+            "expected {expected}, found a variant of {leaf}, which {} each declare",
+            modules.join(", ")
+        )),
+        WireTypeDeclaration::NotFound { written } => Err(format!(
+            "expected {expected}, found a variant of {written}, which no loaded module declares"
+        )),
+    }
+}
+
+/// The arm of `owner_module` `owner_type` that a reserved transport property denotes. The
+/// property is evaluated, and its value judged by [`declared_arm_of`]. A bare arm written where
+/// its owner is not imported (`method: GET` in a module that names no
+/// `extdeps.ietf.http_semantics`) is an unbound name to the evaluator; the property's declared
+/// type is what resolves it, exactly as an expected type resolves a bare arm: the name is admitted
+/// only when the owner's declaration, found by [`wire_type_declaration`], declares a unit arm of
+/// that name. Any other evaluation failure is returned unchanged.
+pub(crate) fn declared_property_arm(
+    node: &Rc<Node>,
+    owner_module: &str,
+    owner_type: &str,
+    env: &Rc<Env>,
+    ctx: &InterpContext,
+) -> InterpResult<Result<(String, Rc<Vec<(Symbol, Value)>>), String>> {
+    match eval_expr(node, env, ctx) {
+        Ok(value) => Ok(declared_arm_of(&value, owner_module, owner_type, ctx)),
+        Err(InterpError::NoSuchVariable { name })
+            if matches!(*node.expr_data, ExprData::ExprVar { .. })
+                && !name.contains('.')
+                && authored_name_at(ctx.si(), node.clone()) == name =>
+        {
+            let owner = format!("{owner_module}.{owner_type}");
+            match wire_type_declaration(ctx, &owner) {
+                WireTypeDeclaration::Found { item, .. } => {
+                    let declares_unit_arm = item.connective == crate::v1_std_core::Connective::Disj
+                        && item.children.iter().any(|arm| {
+                            arm.children.is_empty()
+                                && authored_name_at(ctx.si(), arm.clone()) == name
+                        });
+                    if declares_unit_arm {
+                        Ok(Ok((name, Rc::new(vec![]))))
+                    } else {
+                        Ok(Err(format!(
+                            "expected a variant of {owner}, found '{name}', which it does not declare"
+                        )))
+                    }
+                }
+                WireTypeDeclaration::Ambiguous { modules, .. } => Ok(Err(format!(
+                    "expected a variant of {owner}, which {} each declare",
+                    modules.join(", ")
+                ))),
+                WireTypeDeclaration::NotFound { .. } => Ok(Err(format!(
+                    "expected a variant of {owner}, which no loaded module declares"
+                ))),
+            }
+        }
+        Err(e) => Err(e),
     }
 }
 
@@ -23650,15 +23766,17 @@ fn dispatch_rest(
         si.clone(),
     ) {
         Some(m_node) => {
-            if let ExprData::ExprLiteral { ref value } = *m_node.expr_data {
-                if let LiteralValue::LitStr { value: s } = value.as_ref() {
-                    s.clone().to_uppercase()
-                } else {
-                    authored_name_at(si.clone(), m_node).to_uppercase()
-                }
-            } else {
-                authored_name_at(si.clone(), m_node).to_uppercase()
-            }
+            declared_property_arm(
+                &m_node,
+                "extdeps.ietf.http_semantics",
+                "HttpMethod",
+                param_env,
+                ctx,
+            )?
+            .map_err(|reason| InterpError::TypeError {
+                msg: format!("transport rest method on {}: {}", op_node.name, reason),
+            })?
+            .0
         }
         None => "GET".to_string(),
     };
@@ -23738,10 +23856,10 @@ fn dispatch_rest(
             None => None,
         };
 
-    // THE RESPONSE FORMAT IS THE AUTHORED std.serialization WireFormat VARIANT, READ THE WAY THE
-    // EMITTER READS IT (v1.compiler.emit_rust emit_plain_response_body: transport_response_format,
-    // then authored_name_at), so the interpreter and emitted code cannot disagree on one
-    // declaration. This site used to read only a string literal and default every other spelling
+    // THE RESPONSE FORMAT IS THE std.serialization WireFormat ARM THE PROPERTY DENOTES, read by
+    // its declaration (declared_arm_of), so `Text` and `std.serialization.Text` are one arm. It
+    // was read by its spelling until the names cut qualified the corpus, after which the
+    // qualified spelling refused here. This site used to read only a string literal and default every other spelling
     // to Json, so `response_format: Text` -- the typed spelling github.Pulls.Diff writes -- was
     // silently JSON-decoded here while emitted code read it as text
     // (gunbc.recurring_failure_mode response_format_variant_silently_read_as_json). Absent is
@@ -23753,20 +23871,16 @@ fn dispatch_rest(
     ) {
         None => "Json".to_string(),
         Some(node) => {
-            let authored = crate::v1_std_core::authored_name_at(si.clone(), node.clone());
-            let format = authored
-                .strip_prefix("std.serialization.")
-                .unwrap_or(&authored);
-            if format == "Text" || format == "Json" {
-                format.to_string()
-            } else {
-                return Err(InterpError::TypeError {
-                    msg: format!(
-                        "transport rest response_format must be a std.serialization WireFormat variant (Json or Text); \
-                         found {:?} on {}",
-                        authored, op_node.name
-                    ),
-                });
+            match declared_property_arm(&node, "std.serialization", "WireFormat", param_env, ctx)? {
+                Ok((arm, _)) => arm,
+                Err(reason) => {
+                    return Err(InterpError::TypeError {
+                        msg: format!(
+                            "transport rest response_format must be a std.serialization WireFormat variant (Json or Text) on {}: {}",
+                            op_node.name, reason
+                        ),
+                    });
+                }
             }
         }
     };
@@ -23782,7 +23896,16 @@ fn dispatch_rest(
     if let Some(tls_node) =
         find_property(transport.properties.clone(), "tls".to_string(), si.clone())
     {
-        let posture = authored_name_at(si.clone(), tls_node);
+        let (posture, _) = declared_property_arm(
+            &tls_node,
+            "extdeps.transports.rest",
+            "TlsPosture",
+            param_env,
+            ctx,
+        )?
+        .map_err(|reason| InterpError::TypeError {
+            msg: format!("rest transport tls on {}: {}", op_node.name, reason),
+        })?;
         if let Err(msg) = rest_tls_posture_interp_disposition(&posture) {
             return Err(InterpError::TypeError { msg });
         }
@@ -24037,20 +24160,39 @@ pub fn resolve_auth(
         match name.as_str() {
             "svc_auth" => {
                 auth_declared = true;
-                let scheme = authored_name_at(si.clone(), val_node.clone());
-                if scheme == "Bearer" {
-                    header_name = "Authorization".to_string();
-                } else if scheme == "Header" || val_node.name == "Header" {
-                    for child in val_node.children.iter() {
-                        if let Some(s) = extract_string_value(child) {
-                            header_name = s;
-                        } else {
-                            for grandchild in child.children.iter() {
-                                if let Some(s) = extract_string_value(grandchild) {
-                                    header_name = s;
-                                }
-                            }
+                // The scheme is the std.types AuthScheme arm the config value denotes, read by
+                // its declaration: a qualified `std.types.Bearer` and a bare `Bearer` are one arm.
+                // An arm this transport does not realize refuses rather than sending a Bearer
+                // header the declaration did not ask for.
+                let scheme =
+                    declared_property_arm(&val_node, "std.types", "AuthScheme", param_env, ctx)
+                        .map_err(|e| format!("{e}"))
+                        .and_then(|arm| arm);
+                match scheme {
+                    Ok((arm, _)) if arm == "Bearer" => {
+                        header_name = "Authorization".to_string();
+                    }
+                    Ok((arm, fields)) if arm == "Header" => match ctx.field(&fields, "name") {
+                        Some(Value::Str(name)) if !name.is_empty() => {
+                            header_name = name.to_string();
                         }
+                        _ => {
+                            return AuthResolution::DeclaredButUnwired {
+                                reason: "auth scheme Header carries no header name".to_string(),
+                            };
+                        }
+                    },
+                    Ok((arm, _)) => {
+                        return AuthResolution::DeclaredButUnwired {
+                            reason: format!(
+                                "auth scheme {arm} is not realized by the rest transport"
+                            ),
+                        };
+                    }
+                    Err(reason) => {
+                        return AuthResolution::DeclaredButUnwired {
+                            reason: format!("config auth: {reason}"),
+                        };
                     }
                 }
             }

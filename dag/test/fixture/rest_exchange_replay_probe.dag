@@ -102,6 +102,30 @@ service test.RestReplay {
     transport rest { method: GET, path: "/answer" }
   }
 
+  operation QualifiedMethod {
+    output {
+      message: String from "message"
+    }
+    readonly
+    transport rest { method: extdeps.ietf.http_semantics.GET, path: "/answer" }
+  }
+
+  operation QualifiedTls {
+    output {
+      message: String from "message"
+    }
+    readonly
+    transport rest { method: GET, path: "/answer", tls: extdeps.transports.rest.VerifyPeer }
+  }
+
+  operation QualifiedInsecureTls {
+    output {
+      message: String from "message"
+    }
+    readonly
+    transport rest { method: extdeps.ietf.http_semantics.GET, path: "/answer", tls: extdeps.transports.rest.InsecureAcceptAnyCert }
+  }
+
   operation TextBody {
     output {
       text: String
