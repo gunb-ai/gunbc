@@ -10478,7 +10478,6 @@ fn format_error_nodes(
         .join("\n")
 }
 
-///
 pub fn install_output_policy_from_environment() -> Result<(), String> {
     let variable = crate::gunbc_output_policy::installed_output_policy_variable();
     let Some(value) = std::env::var_os(&variable) else {
@@ -10500,9 +10499,6 @@ pub fn install_output_policy_from_environment() -> Result<(), String> {
     Ok(())
 }
 
-///
-/// invalid value can make that binary fail. This flag can: a binary that predates it refuses the
-/// unknown argument, and a binary that carries it refuses unless a policy is installed. Either way
 pub fn output_policy_requirement(required: bool, installed: bool) -> Result<(), String> {
     if required && !installed {
         Err(crate::gunbc_output_policy::require_output_policy_refusal())
