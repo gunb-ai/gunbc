@@ -64,19 +64,23 @@ fn dag_inferred_value_eq(a: v1.std.core.InferredNode?, b: v1.std.core.InferredNo
 
 fn dag_node_value_eq(a: v1.std.core.Node, b: v1.std.core.Node) -> Bool {
   rc_ptr_eq(a, b) || (
-    a.name == b.name && a.ident == b.ident && a.span == b.span && a.ident_span == b.ident_span
+    a.span == b.span && a.name == b.name && a.ident == b.ident && a.ident_span == b.ident_span
       && a.connective == b.connective && a.return_cardinality == b.return_cardinality
       && a.is_self_recursive == b.is_self_recursive && a.has_non_tail_self_call == b.has_non_tail_self_call
-      && dag_node_lists_value_eq(a: a.children, b: b.children)
+      && (a.children |> count) == (b.children |> count) && (a.params |> count) == (b.params |> count)
+      && (a.uses |> count) == (b.uses |> count) && (a.properties |> count) == (b.properties |> count)
+      && (a.body == none) == (b.body == none) && (a.transport == none) == (b.transport == none)
+      && (a.type_annotation == none) == (b.type_annotation == none)
+      && dag_inferred_value_eq(a: a.inferred, b: b.inferred)
+      && (rc_ptr_eq(a.expr_data, b.expr_data) || a.expr_data == b.expr_data)
+      && a.match_pattern == b.match_pattern
+      && dag_optional_node_value_eq(a: a.type_annotation, b: b.type_annotation)
       && dag_node_lists_value_eq(a: a.params, b: b.params)
       && dag_node_lists_value_eq(a: a.uses, b: b.uses)
       && dag_node_lists_value_eq(a: a.properties, b: b.properties)
-      && dag_optional_node_value_eq(a: a.body, b: b.body)
       && dag_optional_node_value_eq(a: a.transport, b: b.transport)
-      && dag_optional_node_value_eq(a: a.type_annotation, b: b.type_annotation)
-      && dag_inferred_value_eq(a: a.inferred, b: b.inferred)
-      && a.match_pattern == b.match_pattern
-      && (rc_ptr_eq(a.expr_data, b.expr_data) || a.expr_data == b.expr_data))
+      && dag_optional_node_value_eq(a: a.body, b: b.body)
+      && dag_node_lists_value_eq(a: a.children, b: b.children))
 }
 
 fn json_quote(s: String) -> String {

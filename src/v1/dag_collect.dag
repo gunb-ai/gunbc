@@ -15,38 +15,13 @@ fn is_module_shell_node(n: v1.std.core.Node) -> Bool {
     && n.params |> all(p => is_import_slot_node(n: p))
 }
 
-fn dag_node_is_resolved_identity_shell(node: v1.std.core.Node) -> Bool {
-  match node.expr_data {
-    v1.std.core.NoExprData =>
-      match node.inferred {
-        Present { value: v1.std.core.Resolved { node: _ } } =>
-          node.body == none && node.transport == none
-            && (node.children |> count) == 0 && (node.params |> count) == 0
-        _ => false
-      }
-    _ => false
-  }
-}
-
-fn dag_node_collection_anchor(node: v1.std.core.Node) -> v1.std.core.Node {
-  if dag_node_is_resolved_identity_shell(node: node) {
-    match node.inferred {
-      Present { value: v1.std.core.Resolved { node: target } } => dag_node_collection_anchor(node: target)
-      _ => node
-    }
-  } else {
-    node
-  }
-}
-
 fn dag_node_key(node: v1.std.core.Node) -> String {
-  let anchor = dag_node_collection_anchor(node: node)
-  if anchor.span.start == 0 && anchor.span.end == 0 {
-    concat(":0..0:", v1.compiler.dag_collect_support.dag_node_surface_fingerprint_memo(node: anchor))
+  if node.span.start == 0 && node.span.end == 0 {
+    concat(":0..0:", v1.compiler.dag_collect_support.dag_node_surface_fingerprint_memo(node: node))
   } else {
     concat(
-      anchor.span.file, ":", to_string(value: anchor.span.start), "..", to_string(value: anchor.span.end),
-      match anchor.ident {
+      node.span.file, ":", to_string(value: node.span.start), "..", to_string(value: node.span.end),
+      match node.ident {
         Present { value: id } => concat(":", to_string(value: id))
         Absent => ""
       })
@@ -118,30 +93,42 @@ fn dag_collect_node_tree(node: v1.std.core.Node, slots: v1.compiler.dag_collect_
 }
 
 fn dag_collect_insert_slots(node: v1.std.core.Node, slots: v1.compiler.dag_collect_support.DagCollectTable) -> v1.compiler.dag_collect_support.DagCollectTable {
-  let anchor = dag_node_collection_anchor(node: node)
-  let key = dag_node_key(node: anchor)
+  let key = dag_node_key(node: node)
   let bucket = match map_get(slots.buckets, key) {
     Present { value: b } => b
     Absent => []
   }
-  if bucket |> any(slot => v1.compiler.dag_collect_support.dag_node_value_eq(a: slot.node, b: anchor)) {
+  if bucket |> any(slot => rc_ptr_eq(slot.node, node))
+    || bucket |> any(slot => v1.compiler.dag_collect_support.dag_node_value_eq(a: slot.node, b: node)) {
     slots
   } else {
-    let slot = v1.compiler.dag_collect_support.DagCollectSlot { key: key, node: anchor, seq: slots.size }
+    let slot = v1.compiler.dag_collect_support.DagCollectSlot { key: key, node: node, seq: slots.size }
     dag_collect_node_tree(
-      node: anchor,
+      node: node,
       slots: v1.compiler.dag_collect_support.DagCollectTable { buckets: map_insert(slots.buckets, key, list_push(bucket, slot)), size: slots.size + 1 }
     )
   }
 }
 
+fn dag_node_id_scan(entries: List<v1.compiler.dag_collect_support.DagNodeIdEntry>, node: v1.std.core.Node, index: Int, by_pointer: Bool) -> String? {
+  match get(xs: entries, index: index) {
+    Present { value: entry } =>
+      if (by_pointer && rc_ptr_eq(entry.node, node))
+        || (!by_pointer && v1.compiler.dag_collect_support.dag_node_value_eq(a: entry.node, b: node)) {
+        Present { value: entry.id }
+      } else {
+        dag_node_id_scan(entries: entries, node: node, index: index + 1, by_pointer: by_pointer)
+      }
+    Absent => none
+  }
+}
+
 fn dag_node_id(node: v1.std.core.Node, ids: v1.compiler.dag_collect_support.DagNodeIds) -> String? {
-  let anchor = dag_node_collection_anchor(node: node)
-  match map_get(ids.buckets, dag_node_key(node: anchor)) {
+  match map_get(ids.buckets, dag_node_key(node: node)) {
     Present { value: entries } =>
-      match entries |> filter(entry => v1.compiler.dag_collect_support.dag_node_value_eq(a: entry.node, b: anchor)) |> first {
-        Present { value: entry } => Present { value: entry.id }
-        Absent => none
+      match dag_node_id_scan(entries: entries, node: node, index: 0, by_pointer: true) {
+        Present { value: id } => Present { value: id }
+        Absent => dag_node_id_scan(entries: entries, node: node, index: 0, by_pointer: false)
       }
     Absent => none
   }

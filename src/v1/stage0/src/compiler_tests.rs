@@ -1519,9 +1519,16 @@ mod compiler_tests {
                 let field = node(&decl_module["items"][0]);
                 let named = node(&field["children"][1]);
                 let label = node(&named["children"][0]);
-                assert_eq!(label["name"], "fx.names.Name", "fx.decl's own Field item must carry its authored payload reference, not the copy fx.consumer projected and settled: {}", label);
+                assert_eq!(label["inferred"]["node"]["$ref"].as_str().map(|r| nodes[r]["name"].clone()), Some(serde_json::Value::from("fx.names.Name")), "fx.decl's own Field item must carry its authored payload reference, not the copy fx.consumer projected and settled: {}", label);
                 let field_copies = nodes.as_object().expect("node table").values().filter(|n| n["name"] == "Field" && n["span"] == field["span"]).count();
                 assert!(field_copies >= 2, "the projected copy of Field shares its declaration's span but not its value, so the table must hold both; found {}", field_copies);
+                let whole = node(&field["children"][0]);
+                assert_eq!(whole["name"], "Whole", "a nullary variant is a declaration, not a reference to its Unit payload type, so it keeps its own node: {}", whole);
+                let consumer_module = doc["modules"].as_array().expect("modules").iter().find(|m| node(&m["module"])["name"] == "fx.consumer").expect("fx.consumer module").clone();
+                let is_whole = node(&consumer_module["items"][0]);
+                let param_type = node(&is_whole["params"][0]["type_expr"]);
+                assert_eq!(param_type["name"], "Field", "the consumer's parameter type is its own projected copy of Field: {}", param_type);
+                assert_ne!(is_whole["params"][0]["type_expr"]["$ref"], decl_module["items"][0]["$ref"], "the consumer's projected copy and the declaring item are distinct values, so they hold distinct ids: {}", param_type);
             })
             .expect("failed to spawn thread")
             .join();

@@ -44,73 +44,29 @@ pub fn is_module_shell_node(n: Rc<Node>) -> bool {
         })
 }
 
-pub fn dag_node_is_resolved_identity_shell(node: Rc<Node>) -> bool {
-    match (*node.expr_data.clone()).clone() {
-        crate::v1_std_core::ExprData::NoExprData => match node.inferred.clone().as_deref().cloned()
-        {
-            Some(crate::v1_std_core::InferredNode::Resolved { node: _, .. }) => {
-                ((((node.body.clone() == std::option::Option::None)
-                    && (node.transport.clone() == std::option::Option::None))
-                    && ((node.children.clone().len() as i64) == 0))
-                    && ((node.params.clone().len() as i64) == 0))
-            }
-            _ => false,
-        },
-        _ => false,
-    }
-}
-
-pub fn dag_node_collection_anchor(mut __tco_loop_node: Rc<Node>) -> Rc<Node> {
-    {
-        loop {
-            #[allow(unused_mut)]
-            let mut node = __tco_loop_node;
-            if dag_node_is_resolved_identity_shell(node.clone()) {
-                match node.inferred.clone().as_deref().cloned() {
-                    Some(crate::v1_std_core::InferredNode::Resolved { node: target, .. }) => {
-                        let __tco_0 = target.clone();
-                        __tco_loop_node = __tco_0;
-                        continue;
-                    }
-                    _ => {
-                        break node.clone();
-                    }
-                }
-            } else {
-                break node.clone();
-            }
-        }
-    }
-}
-
 pub fn dag_node_key(node: Rc<Node>) -> String {
-    {
-        let anchor = dag_node_collection_anchor(node);
-        if ((anchor.span.start.clone() == 0) && (anchor.span.end.clone() == 0)) {
-            v1_rt::concat(
-                ":0..0:".to_string(),
-                crate::v1_compiler_dag_collect_support::dag_node_surface_fingerprint_memo(
-                    anchor.clone(),
-                ),
-            )
-        } else {
+    if ((node.span.start.clone() == 0) && (node.span.end.clone() == 0)) {
+        v1_rt::concat(
+            ":0..0:".to_string(),
+            crate::v1_compiler_dag_collect_support::dag_node_surface_fingerprint_memo(node.clone()),
+        )
+    } else {
+        v1_rt::concat(
             v1_rt::concat(
                 v1_rt::concat(
                     v1_rt::concat(
-                        v1_rt::concat(
-                            v1_rt::concat(anchor.span.file.clone(), ":".to_string()),
-                            (anchor.span.start.clone()).to_string(),
-                        ),
-                        "..".to_string(),
+                        v1_rt::concat(node.span.file.clone(), ":".to_string()),
+                        (node.span.start.clone()).to_string(),
                     ),
-                    (anchor.span.end.clone()).to_string(),
+                    "..".to_string(),
                 ),
-                match anchor.ident.clone() {
-                    Some(id) => v1_rt::concat(":".to_string(), (id.clone()).to_string()),
-                    std::option::Option::None => "".to_string(),
-                },
-            )
-        }
+                (node.span.end.clone()).to_string(),
+            ),
+            match node.ident.clone() {
+                Some(id) => v1_rt::concat(":".to_string(), (id.clone()).to_string()),
+                std::option::Option::None => "".to_string(),
+            },
+        )
     }
 }
 
@@ -225,35 +181,43 @@ pub fn dag_collect_node_tree(node: Rc<Node>, slots: Rc<DagCollectTable>) -> Rc<D
 
 pub fn dag_collect_insert_slots(node: Rc<Node>, slots: Rc<DagCollectTable>) -> Rc<DagCollectTable> {
     {
-        let anchor = dag_node_collection_anchor(node);
-        let key = dag_node_key(anchor.clone());
+        let key = dag_node_key(node.clone());
         let bucket = match v1_rt::map_get(&slots.buckets.clone(), key.clone()) {
             Some(b) => b.clone(),
             std::option::Option::None => Rc::new(vec![]),
         };
-        if {
+        if ({
+            let mut __found = false;
+            for slot in bucket.iter().cloned() {
+                if v1_rt::rc_ptr_eq(slot.node.clone(), node.clone()) {
+                    __found = true;
+                    break;
+                }
+            }
+            __found
+        } || {
             let mut __found = false;
             for slot in bucket.iter().cloned() {
                 if crate::v1_compiler_dag_collect_support::dag_node_value_eq(
                     slot.node.clone(),
-                    anchor.clone(),
+                    node.clone(),
                 ) {
                     __found = true;
                     break;
                 }
             }
             __found
-        } {
+        }) {
             slots.clone()
         } else {
             {
                 let slot = Rc::new(crate::v1_compiler_dag_collect_support::DagCollectSlot {
                     key: key.clone(),
-                    node: anchor.clone(),
+                    node: node.clone(),
                     seq: slots.size.clone(),
                 });
                 dag_collect_node_tree(
-                    anchor.clone(),
+                    node.clone(),
                     Rc::new(crate::v1_compiler_dag_collect_support::DagCollectTable {
                         buckets: v1_rt::rc_map_insert(
                             slots.buckets.clone(),
@@ -268,30 +232,61 @@ pub fn dag_collect_insert_slots(node: Rc<Node>, slots: Rc<DagCollectTable>) -> R
     }
 }
 
-pub fn dag_node_id(node: Rc<Node>, ids: Rc<DagNodeIds>) -> Option<String> {
+pub fn dag_node_id_scan(
+    mut __tco_loop_entries: Rc<Vec<Rc<DagNodeIdEntry>>>,
+    mut __tco_loop_node: Rc<Node>,
+    mut __tco_loop_index: i64,
+    mut __tco_loop_by_pointer: bool,
+) -> Option<String> {
     {
-        let anchor = dag_node_collection_anchor(node);
-        match v1_rt::map_get(&ids.buckets.clone(), dag_node_key(anchor.clone())) {
-            Some(entries) => match Rc::new({
-                let mut __result = Vec::new();
-                for entry in entries.iter().cloned() {
-                    if crate::v1_compiler_dag_collect_support::dag_node_value_eq(
-                        entry.node.clone(),
-                        anchor.clone(),
-                    ) {
-                        __result.push(entry);
+        loop {
+            #[allow(unused_mut)]
+            let mut entries = __tco_loop_entries;
+            #[allow(unused_mut)]
+            let mut node = __tco_loop_node;
+            #[allow(unused_mut)]
+            let mut index = __tco_loop_index;
+            #[allow(unused_mut)]
+            let mut by_pointer = __tco_loop_by_pointer;
+            match entries.clone().get((index.clone()) as usize).cloned() {
+                Some(entry) => {
+                    if ((by_pointer.clone() && v1_rt::rc_ptr_eq(entry.node.clone(), node.clone()))
+                        || (!by_pointer.clone()
+                            && crate::v1_compiler_dag_collect_support::dag_node_value_eq(
+                                entry.node.clone(),
+                                node.clone(),
+                            )))
+                    {
+                        break Some(entry.id.clone());
+                    } else {
+                        {
+                            let __tco_0 = entries;
+                            let __tco_1 = node;
+                            let __tco_2 = v1_rt::int_add(index, 1);
+                            let __tco_3 = by_pointer;
+                            __tco_loop_entries = __tco_0;
+                            __tco_loop_node = __tco_1;
+                            __tco_loop_index = __tco_2;
+                            __tco_loop_by_pointer = __tco_3;
+                            continue;
+                        }
                     }
                 }
-                __result
-            })
-            .first()
-            .cloned()
-            {
-                Some(entry) => Some(entry.id.clone()),
-                std::option::Option::None => std::option::Option::None,
-            },
-            std::option::Option::None => std::option::Option::None,
+                std::option::Option::None => {
+                    break std::option::Option::None;
+                }
+            }
         }
+    }
+}
+
+pub fn dag_node_id(node: Rc<Node>, ids: Rc<DagNodeIds>) -> Option<String> {
+    match v1_rt::map_get(&ids.buckets.clone(), dag_node_key(node.clone())) {
+        Some(entries) => match dag_node_id_scan(entries.clone(), node.clone(), 0, true) {
+            Some(id) => Some(id.clone()),
+            std::option::Option::None => dag_node_id_scan(entries.clone(), node.clone(), 0, false),
+        },
+        std::option::Option::None => std::option::Option::None,
     }
 }
 
