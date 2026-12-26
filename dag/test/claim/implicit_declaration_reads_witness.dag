@@ -1,0 +1,20 @@
+module test.claim.implicit_declaration_reads_witness
+
+
+test fn probe_kernel_cast_round_trip() -> std.process.ProcessExit {
+  let original = "fixture"
+  let typed = original as Secret
+  if (typed as String) == original {
+    std.process.ExitSuccess
+  } else {
+    std.process.exit_failure(reason: "The text must survive a round trip through Secret")
+  }
+}
+
+test fn probe_count_encoded_bytes() -> std.process.ProcessExit {
+  if to_string(count(std.bytes.utf8_encode_bytes(s: "abc"))) == "3" {
+    std.process.ExitSuccess
+  } else {
+    std.process.exit_failure(reason: "Counting the encoded bytes must return three")
+  }
+}
