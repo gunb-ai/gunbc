@@ -1634,12 +1634,12 @@ pub fn infer_var_binding_kind(scope: Rc<InferScope>, name: String) -> Rc<VarBind
                         if v1_rt::map_has(&scope.body_locals.clone(), name.clone()) {
                             Rc::new(VarBindingKind::LocalValueBinding)
                         } else {
-                            Rc::new(VarBindingKind::FunctionValueBinding)
+                            Rc::new(VarBindingKind::FunctionValueBinding { declared: Rc::new(crate::v1_std_core::DeclaredCallableIdentity { owner_module_path: String::new(), decl_name: String::new() }), admission: Rc::new(crate::v1_std_core::CallAdmissionEvidence::NoAdmissionEvidence) })
                         }
                     }
                 }
             }
-            std::option::Option::None => Rc::new(VarBindingKind::FunctionValueBinding),
+            std::option::Option::None => Rc::new(VarBindingKind::FunctionValueBinding { declared: Rc::new(crate::v1_std_core::DeclaredCallableIdentity { owner_module_path: String::new(), decl_name: String::new() }), admission: Rc::new(crate::v1_std_core::CallAdmissionEvidence::NoAdmissionEvidence) }),
         },
     }
 }
@@ -16804,6 +16804,7 @@ pub fn host_text_crossing_admitted(
                                     Rc::new(ExprData::ExprCall {
                                         call_semantics: Some(Rc::new(
                                             CallSemantics::PlainCallSemantics {
+                                                admission: Rc::new(crate::v1_std_core::CallAdmissionEvidence::NoAdmissionEvidence),
                                                 target: Rc::new(
                                                     CallTargetIdentity::SourceDeclarationCall {
                                                         owner_module_path: identity
@@ -17683,7 +17684,7 @@ pub fn qualified_or_service_projection(
                         Some(projected_variable(
                             texpr.clone(),
                             spine.dotted.clone(),
-                            Rc::new(VarBindingKind::FunctionValueBinding),
+                            Rc::new(VarBindingKind::FunctionValueBinding { declared: Rc::new(crate::v1_std_core::DeclaredCallableIdentity { owner_module_path: String::new(), decl_name: String::new() }), admission: Rc::new(crate::v1_std_core::CallAdmissionEvidence::NoAdmissionEvidence) }),
                             value_type,
                         ))
                     }
@@ -18752,6 +18753,7 @@ ok_infer(crate::v1_std_core::make_named_expr_node(texpr.occurrence_identity.clon
     crate::v1_compiler_infer_sigs::FuncSigLookup::FuncSigResolved { sig: fsig, declared: fsig_declared, .. } => match (((fsig.params.clone().len() as i64) == 0) && !expected_type_is_arrow(expected.clone())) {
     true => ok_infer(crate::v1_std_core::make_named_expr_node(texpr.occurrence_identity.clone(), name.clone(), Rc::new(ExprData::ExprCall {
     call_semantics: Some(Rc::new(CallSemantics::PlainCallSemantics {
+        admission: Rc::new(crate::v1_std_core::CallAdmissionEvidence::NoAdmissionEvidence),
     target: crate::v1_compiler_infer_lookup::resolved_declaration_call_target(fsig_declared.clone()),
 })),
     descent_evidence: std::option::Option::None,
@@ -18759,7 +18761,7 @@ ok_infer(crate::v1_std_core::make_named_expr_node(texpr.occurrence_identity.clon
     node: fsig.inferred.clone(),
 })), span.clone(), span.clone())),
     false => ok_infer(crate::v1_std_core::make_named_expr_node(texpr.occurrence_identity.clone(), name.clone(), Rc::new(ExprData::ExprVar {
-    binding_kind: Some(Rc::new(VarBindingKind::FunctionValueBinding)),
+    binding_kind: Some(Rc::new(VarBindingKind::FunctionValueBinding { declared: Rc::new(crate::v1_std_core::DeclaredCallableIdentity { owner_module_path: String::new(), decl_name: String::new() }), admission: Rc::new(crate::v1_std_core::CallAdmissionEvidence::NoAdmissionEvidence) })),
 }), Rc::new(vec![]), Some(Rc::new(InferredNode::Resolved {
     node: resolved_callable_type(fsig.params.clone(), fsig.inferred.clone()),
 })), span.clone(), span.clone())),
@@ -19341,6 +19343,7 @@ Rc::new(ArgGenericFoldState {
                                         Rc::new(InferResult {
     typed: crate::v1_std_core::make_named_expr_node(texpr.occurrence_identity.clone(), func_name.clone(), Rc::new(ExprData::ExprCall {
     call_semantics: Some(Rc::new(CallSemantics::ResolvedDirectCallSemantics {
+        admission: Rc::new(crate::v1_std_core::CallAdmissionEvidence::NoAdmissionEvidence),
     target: crate::v1_compiler_infer_lookup::resolved_plain_call_target_for_outcome(call_target.clone()),
     application_plan: call_application_plan.clone(),
 })),
@@ -19594,6 +19597,7 @@ let inhabit = if expected_type_is_open_variable(core.clone()) {
 Rc::new(InferResult {
     typed: crate::v1_std_core::make_named_expr_node(texpr.occurrence_identity.clone(), func_name.clone(), Rc::new(ExprData::ExprCall {
     call_semantics: Some(Rc::new(CallSemantics::PlainCallSemantics {
+        admission: Rc::new(crate::v1_std_core::CallAdmissionEvidence::NoAdmissionEvidence),
     target: Rc::new(CallTargetIdentity::RuntimePrimitiveCall {
     primitive_name: "empty_map".to_string(),
     projected_from: std::option::Option::None,
@@ -19613,6 +19617,7 @@ match bare_m.clone() {
     Some(map_t) => Rc::new(InferResult {
     typed: crate::v1_std_core::make_named_expr_node(texpr.occurrence_identity.clone(), func_name.clone(), Rc::new(ExprData::ExprCall {
     call_semantics: Some(Rc::new(CallSemantics::PlainCallSemantics {
+        admission: Rc::new(crate::v1_std_core::CallAdmissionEvidence::NoAdmissionEvidence),
     target: Rc::new(CallTargetIdentity::RuntimePrimitiveCall {
     primitive_name: "empty_map".to_string(),
     projected_from: std::option::Option::None,
@@ -19627,6 +19632,7 @@ match bare_m.clone() {
     std::option::Option::None => Rc::new(InferResult {
     typed: crate::v1_std_core::make_named_expr_node(texpr.occurrence_identity.clone(), func_name.clone(), Rc::new(ExprData::ExprCall {
     call_semantics: Some(Rc::new(CallSemantics::PlainCallSemantics {
+        admission: Rc::new(crate::v1_std_core::CallAdmissionEvidence::NoAdmissionEvidence),
     target: Rc::new(CallTargetIdentity::RuntimePrimitiveCall {
     primitive_name: "empty_map".to_string(),
     projected_from: std::option::Option::None,
@@ -19646,6 +19652,7 @@ match bare_m.clone() {
     Some(map_t) => Rc::new(InferResult {
     typed: crate::v1_std_core::make_named_expr_node(texpr.occurrence_identity.clone(), func_name.clone(), Rc::new(ExprData::ExprCall {
     call_semantics: Some(Rc::new(CallSemantics::PlainCallSemantics {
+        admission: Rc::new(crate::v1_std_core::CallAdmissionEvidence::NoAdmissionEvidence),
     target: Rc::new(CallTargetIdentity::RuntimePrimitiveCall {
     primitive_name: "empty_map".to_string(),
     projected_from: std::option::Option::None,
@@ -19660,6 +19667,7 @@ match bare_m.clone() {
     std::option::Option::None => Rc::new(InferResult {
     typed: crate::v1_std_core::make_named_expr_node(texpr.occurrence_identity.clone(), func_name.clone(), Rc::new(ExprData::ExprCall {
     call_semantics: Some(Rc::new(CallSemantics::PlainCallSemantics {
+        admission: Rc::new(crate::v1_std_core::CallAdmissionEvidence::NoAdmissionEvidence),
     target: Rc::new(CallTargetIdentity::RuntimePrimitiveCall {
     primitive_name: "empty_map".to_string(),
     projected_from: std::option::Option::None,
@@ -19697,6 +19705,7 @@ let inhabit = if expected_type_is_open_variable(core.clone()) {
 Rc::new(InferResult {
     typed: crate::v1_std_core::make_named_expr_node(texpr.occurrence_identity.clone(), func_name.clone(), Rc::new(ExprData::ExprCall {
     call_semantics: Some(Rc::new(CallSemantics::PlainCallSemantics {
+        admission: Rc::new(crate::v1_std_core::CallAdmissionEvidence::NoAdmissionEvidence),
     target: crate::v1_compiler_infer_lookup::resolved_plain_call_target_for_outcome(call_target.clone()),
 })),
     descent_evidence: std::option::Option::None,
@@ -19713,6 +19722,7 @@ match bare_s.clone() {
     Some(set_t) => Rc::new(InferResult {
     typed: crate::v1_std_core::make_named_expr_node(texpr.occurrence_identity.clone(), func_name.clone(), Rc::new(ExprData::ExprCall {
     call_semantics: Some(Rc::new(CallSemantics::PlainCallSemantics {
+        admission: Rc::new(crate::v1_std_core::CallAdmissionEvidence::NoAdmissionEvidence),
     target: crate::v1_compiler_infer_lookup::resolved_plain_call_target_for_outcome(call_target.clone()),
 })),
     descent_evidence: std::option::Option::None,
@@ -19724,6 +19734,7 @@ match bare_s.clone() {
     std::option::Option::None => Rc::new(InferResult {
     typed: crate::v1_std_core::make_named_expr_node(texpr.occurrence_identity.clone(), func_name.clone(), Rc::new(ExprData::ExprCall {
     call_semantics: Some(Rc::new(CallSemantics::PlainCallSemantics {
+        admission: Rc::new(crate::v1_std_core::CallAdmissionEvidence::NoAdmissionEvidence),
     target: crate::v1_compiler_infer_lookup::resolved_plain_call_target_for_outcome(call_target.clone()),
 })),
     descent_evidence: std::option::Option::None,
@@ -19740,6 +19751,7 @@ match bare_s.clone() {
     Some(set_t) => Rc::new(InferResult {
     typed: crate::v1_std_core::make_named_expr_node(texpr.occurrence_identity.clone(), func_name.clone(), Rc::new(ExprData::ExprCall {
     call_semantics: Some(Rc::new(CallSemantics::PlainCallSemantics {
+        admission: Rc::new(crate::v1_std_core::CallAdmissionEvidence::NoAdmissionEvidence),
     target: crate::v1_compiler_infer_lookup::resolved_plain_call_target_for_outcome(call_target.clone()),
 })),
     descent_evidence: std::option::Option::None,
@@ -19751,6 +19763,7 @@ match bare_s.clone() {
     std::option::Option::None => Rc::new(InferResult {
     typed: crate::v1_std_core::make_named_expr_node(texpr.occurrence_identity.clone(), func_name.clone(), Rc::new(ExprData::ExprCall {
     call_semantics: Some(Rc::new(CallSemantics::PlainCallSemantics {
+        admission: Rc::new(crate::v1_std_core::CallAdmissionEvidence::NoAdmissionEvidence),
     target: crate::v1_compiler_infer_lookup::resolved_plain_call_target_for_outcome(call_target.clone()),
 })),
     descent_evidence: std::option::Option::None,
@@ -19790,6 +19803,7 @@ let call_semantics = if (func_name.clone() == "lookup".to_string()) {
 }))
                                         } else {
                                             Some(Rc::new(CallSemantics::PlainCallSemantics {
+                                                admission: Rc::new(crate::v1_std_core::CallAdmissionEvidence::NoAdmissionEvidence),
     target: crate::v1_compiler_infer_lookup::resolved_plain_call_target_for_outcome(call_target.clone()),
 }))
                                         };
@@ -19834,6 +19848,7 @@ Rc::new(InferResult {
                                                     Rc::new(CallSemantics::FunctionValueCallSemantics)
                                                 } else {
                                                     Rc::new(CallSemantics::PlainCallSemantics {
+                                                        admission: Rc::new(crate::v1_std_core::CallAdmissionEvidence::NoAdmissionEvidence),
     target: crate::v1_compiler_infer_lookup::resolved_plain_call_target_for_outcome(call_target.clone()),
 })
                                                 }),
@@ -19895,6 +19910,7 @@ if ((method_blocking_diags.clone().len() as i64) > 0) {
 Rc::new(InferResult {
     typed: crate::v1_std_core::make_named_expr_node(texpr.occurrence_identity.clone(), func_name.clone(), Rc::new(ExprData::ExprCall {
     call_semantics: Some(Rc::new(CallSemantics::PlainCallSemantics {
+        admission: Rc::new(crate::v1_std_core::CallAdmissionEvidence::NoAdmissionEvidence),
     target: crate::v1_compiler_infer_lookup::resolved_plain_call_target_for_outcome(call_target.clone()),
 })),
     descent_evidence: std::option::Option::None,
@@ -19951,6 +19967,7 @@ Rc::new(InferResult {
                             candidate.dotted.clone(),
                             Rc::new(ExprData::ExprCall {
                                 call_semantics: Some(Rc::new(CallSemantics::PlainCallSemantics {
+                                    admission: Rc::new(crate::v1_std_core::CallAdmissionEvidence::NoAdmissionEvidence),
                                     target: Rc::new(CallTargetIdentity::CallableTargetUndetermined),
                                 })),
                                 descent_evidence: std::option::Option::None,
@@ -21134,6 +21151,7 @@ crate::v1_compiler_infer_types::resolve_type_variables_from_template(t.clone(), 
                         eq_fn.decl_name.clone(),
                         Rc::new(ExprData::ExprCall {
                             call_semantics: Some(Rc::new(CallSemantics::PlainCallSemantics {
+                                admission: Rc::new(crate::v1_std_core::CallAdmissionEvidence::NoAdmissionEvidence),
                                 target: Rc::new(CallTargetIdentity::SourceDeclarationCall {
                                     owner_module_path: eq_fn.module_path.clone(),
                                     decl_name: eq_fn.decl_name.clone(),
@@ -43348,6 +43366,7 @@ pub fn nullary_redirect_call(texpr: Rc<Node>, scope: Rc<InferScope>) -> Rc<Node>
                             synthesized_name.clone(),
                             Rc::new(ExprData::ExprCall {
                                 call_semantics: Some(Rc::new(CallSemantics::PlainCallSemantics {
+                                    admission: Rc::new(crate::v1_std_core::CallAdmissionEvidence::NoAdmissionEvidence),
                                     target: Rc::new(CallTargetIdentity::SourceDeclarationCall {
                                         owner_module_path: scope.module_name.clone(),
                                         decl_name: synthesized_name.clone(),
@@ -47231,3 +47250,24 @@ pub struct NotGroundedCarrier;
 pub struct GroundedCarrier;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct GroundedCarrierUnidentified;
+
+// INTERIM (pre-regeneration): the generated mirror of `call_admission_pass_modules`
+// (src/v1/04_infer.dag) is produced by the release compiler at regeneration. Until then
+// this no-op keeps the crate compiling: the shipped compiler judges with main's behavior,
+// exactly as the PR states (mirrors carried are main's bytes; rows run after regeneration).
+// Regeneration replaces this stub with the generated function of the same name.
+pub struct CallAdmissionPassResult {
+    pub modules: Rc<Vec<Rc<crate::v1_compiler_infer_items::TypedModule>>>,
+    pub diagnostics: Rc<Vec<Rc<crate::v1_std_core::ErrorNode>>>,
+}
+
+pub fn call_admission_pass_modules(
+    modules: Rc<Vec<Rc<crate::v1_compiler_infer_items::TypedModule>>>,
+    _registry: Rc<im::HashMap<String, Rc<crate::v1_compiler_infer_items::ItemInfo>>>,
+    _source_indices: Rc<im::HashMap<String, Rc<crate::v1_std_core::NewlineIndex>>>,
+) -> CallAdmissionPassResult {
+    CallAdmissionPassResult {
+        modules,
+        diagnostics: Rc::new(Vec::new()),
+    }
+}

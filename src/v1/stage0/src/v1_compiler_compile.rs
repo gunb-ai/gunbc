@@ -492,7 +492,7 @@ pub fn function_value_target(
             binding_kind: bk, ..
         } => match bk.clone() {
             Some(kind) => match (*kind.clone()).clone() {
-                crate::v1_std_core::VarBindingKind::FunctionValueBinding => {
+                crate::v1_std_core::VarBindingKind::FunctionValueBinding { .. } => {
                     visible_or_qualified_key(
                         visible.clone(),
                         crate::v1_std_core::authored_name_at(source_indices.clone(), texpr.clone()),
@@ -504,6 +504,9 @@ pub fn function_value_target(
                 }
                 crate::v1_std_core::VarBindingKind::MatchBoundBinding => std::option::Option::None,
                 crate::v1_std_core::VarBindingKind::ServiceValueBinding => {
+                    std::option::Option::None
+                }
+                crate::v1_std_core::VarBindingKind::UnresolvedValueName => {
                     std::option::Option::None
                 }
             },
@@ -1309,7 +1312,7 @@ pub fn field_value_shape_name(value: FieldValueShape) -> String {
 pub fn var_binding_kind_name(value: Rc<VarBindingKind>) -> String {
     match (*value.clone()).clone() {
         crate::v1_std_core::VarBindingKind::LocalValueBinding => "LocalValueBinding".to_string(),
-        crate::v1_std_core::VarBindingKind::FunctionValueBinding => {
+        crate::v1_std_core::VarBindingKind::FunctionValueBinding { .. } => {
             "FunctionValueBinding".to_string()
         }
         crate::v1_std_core::VarBindingKind::VariantValueBinding { .. } => {
@@ -1318,6 +1321,9 @@ pub fn var_binding_kind_name(value: Rc<VarBindingKind>) -> String {
         crate::v1_std_core::VarBindingKind::MatchBoundBinding => "MatchBoundBinding".to_string(),
         crate::v1_std_core::VarBindingKind::ServiceValueBinding => {
             "ServiceValueBinding".to_string()
+        }
+        crate::v1_std_core::VarBindingKind::UnresolvedValueName => {
+            "UnresolvedValueName".to_string()
         }
     }
 }

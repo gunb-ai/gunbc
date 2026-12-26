@@ -9513,7 +9513,7 @@ pub fn collect_value_ref_occurrences(
             crate::v1_std_core::ExprData::ExprVar {
                 binding_kind: bk, ..
             } => match bk.clone().as_deref().cloned() {
-                Some(crate::v1_std_core::VarBindingKind::FunctionValueBinding) => {
+                Some(crate::v1_std_core::VarBindingKind::FunctionValueBinding { .. }) => {
                     let nm =
                         crate::v1_std_core::authored_name_at(source_indices.clone(), n.clone());
                     if (nm.clone() != "".to_string()) {
@@ -21361,7 +21361,7 @@ pub fn v1_fn_result_fn_value_clone_forwarded_param_names(
                 let value = crate::v1_std_core::field_init_node_value(fi.clone());
 let callee_name = match (*value.expr_data.clone()).clone() {
     crate::v1_std_core::ExprData::ExprVar { binding_kind: bk, .. } => match bk.clone().as_deref().cloned() {
-    Some(crate::v1_std_core::VarBindingKind::FunctionValueBinding) => crate::v1_std_core::authored_name_at(si.clone(), value.clone()),
+    Some(crate::v1_std_core::VarBindingKind::FunctionValueBinding { .. }) => crate::v1_std_core::authored_name_at(si.clone(), value.clone()),
     _ => "".to_string(),
 },
     _ => "".to_string(),
@@ -29565,7 +29565,7 @@ pub fn emit_var_ref(
                                     } else {
                                         {
                                             let is_function_value = match binding_kind.clone().as_deref().cloned() {
-    Some(crate::v1_std_core::VarBindingKind::FunctionValueBinding) => true,
+    Some(crate::v1_std_core::VarBindingKind::FunctionValueBinding { .. }) => true,
     _ => false,
 };
                                             let ident = emit_value_ref_ident(

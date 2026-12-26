@@ -2975,7 +2975,8 @@ fn admission_evidence_check_node(
     Present { value: tr } => admission_evidence_check_node(n: tr, scope: scope, registry: registry, caller_identity: caller_identity, module_name: module_name)
     Absent => []
   }
-  let walked = concat(concat(concat(concat(concat(param_diags, prop_diags), child_diags), body_diags), annot_diags), transport_diags)
+  let default_diags = n.params |> flat_map(p => v1.compiler.infer.admission_param_default_diags(p: p, scope: scope, registry: registry, caller_identity: caller_identity, generic_names: v1.compiler.infer.admission_generic_param_names(n: n, scope: scope), source_indices: scope.type_env.source_indices))
+  let walked = concat(default_diags, concat(concat(concat(concat(concat(param_diags, prop_diags), child_diags), body_diags), annot_diags), transport_diags))
   match n.expr_data {
     v1.std.core.ExprCall { call_semantics: cs, descent_evidence: _ } =>
       let self_diag = match cs {
@@ -3022,10 +3023,14 @@ fn admission_evidence_check_node(
         }
       }
     v1.std.core.ExprVar { binding_kind: std.optional.Present { value: v1.std.core.UnresolvedValueName } } =>
+      if std.kernel_spelling.is_kernel_spelling(name: n.name) {
+        walked
+      } else {
       concat(walked, [v1.std.core.make_error_node(
         diagnostic: v1.std.core.CallerResourceEmissionInvariantBreached { caller: caller_identity, callee: n.name, reason: "a value name that resolves neither in the analyzed registry nor in the census reached emission", span: n.span },
         module_name: module_name
       )])
+      }
     _ => walked
   }
 }
@@ -3045,7 +3050,7 @@ fn admission_evidence_breach(
     v1.std.core.RuntimePrimitiveCall { primitive_name: p, projected_from: std.optional.Present { value: pid } } => concat(concat(p, " projected from ", concat(pid.owner_module_path, ".", pid.decl_name)), "")
     v1.std.core.RuntimePrimitiveCall { primitive_name: p, projected_from: std.optional.Absent } => p
     v1.std.core.LocallyBoundCall { name: bound } => bound
-    v1.std.core.CallableTargetUndetermined => ""
+    v1.std.core.CallableTargetUndetermined => "the call target is undetermined"
   }
   let stored_refused = match admission {
     v1.std.core.Refused => true

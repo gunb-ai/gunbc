@@ -705,7 +705,7 @@ fn infer_method_receiver(recv: v1.std.core.Node, scope: InferScope) -> InferResu
           Present { value: gbinding } =>
             ok_infer(texpr: v1.std.core.make_named_expr_node(occurrence_identity: recv.occurrence_identity,
               name: name,
-              expr_data: v1.std.core.ExprVar { binding_kind: Present { value: infer_var_binding_kind(scope: scope, name: name) } },
+              expr_data: v1.std.core.ExprVar { binding_kind: Present { value: infer_var_binding_kind(scope: scope, name: name, binding: std.optional.Present { value: gbinding }, reference: recv) } },
               children: [],
               inferred: Present { value: v1.std.core.Resolved { node: gbinding.resolved } },
               span: recv.span,
@@ -751,7 +751,19 @@ fn admission_identity_of_qualified(qualified: String) -> v1.std.core.DeclaredCal
   v1.std.core.DeclaredCallableIdentity { owner_module_path: owner, decl_name: decl }
 }
 
-fn admission_declared_identity_for(scope: InferScope, name: String) -> v1.std.core.DeclaredCallableIdentity? {
+fn admission_global_bare_identity(scope: InferScope, name: String) -> v1.std.core.DeclaredCallableIdentity? {
+  match v1.compiler.infer_env.global_bare_owner_module(env: scope.type_env, owner_module_path: scope.module_name, name: name) {
+    std.optional.Present { value: owner } =>
+      if owner == "" {
+        std.optional.Absent
+      } else {
+        std.optional.Present { value: admission_identity_of_qualified(concat(owner, ".", name)) }
+      }
+    std.optional.Absent => std.optional.Absent
+  }
+}
+
+fn admission_declared_identity_for(scope: InferScope, name: String, reference: v1.std.core.Node) -> v1.std.core.DeclaredCallableIdentity? {
   match v1.compiler.infer_env.symbol_index_lookup(index: scope.type_env.symbol_index, qualified_name: name) {
     std.optional.Present { value: _ } => std.optional.Present { value: admission_identity_of_qualified(name) }
     std.optional.Absent =>
@@ -759,36 +771,58 @@ fn admission_declared_identity_for(scope: InferScope, name: String) -> v1.std.co
       match v1.compiler.infer_env.symbol_index_lookup(index: scope.type_env.symbol_index, qualified_name: module_qualified) {
         std.optional.Present { value: _ } => std.optional.Present { value: admission_identity_of_qualified(module_qualified) }
         std.optional.Absent =>
-          match v1.compiler.infer_env.global_bare_owner_module(env: scope.type_env, owner_module_path: scope.module_name, name: name) {
-            std.optional.Present { value: owner } =>
-              if owner == "" {
-                std.optional.Absent
-              } else {
-                std.optional.Present { value: admission_identity_of_qualified(concat(owner, ".", name)) }
+          match v1.compiler.infer_env.bare_occurrence_binding(index: scope.type_env.symbol_index, name: name, reference: reference) {
+            v1.compiler.infer_env.BareOccurrenceDeclaredInItsFile { declaration: d } =>
+              match v1.compiler.infer_env.declaration_ref_of_declaration_node(decl: d, source_indices: scope.type_env.source_indices, env: scope.type_env) {
+                std.optional.Present { value: dref } => std.optional.Present { value: v1.std.core.DeclaredCallableIdentity { owner_module_path: dref.module_path, decl_name: dref.decl_name } }
+                std.optional.Absent => admission_global_bare_identity(scope: scope, name: name)
               }
-            std.optional.Absent => std.optional.Absent
+            v1.compiler.infer_env.BareOccurrenceImportedByName { module_path: mp, declaration: _ } =>
+              std.optional.Present { value: v1.std.core.DeclaredCallableIdentity { owner_module_path: mp, decl_name: name } }
+            v1.compiler.infer_env.BareOccurrenceIsKernelName => std.optional.Absent
+            v1.compiler.infer_env.BareOccurrenceUnbound => admission_global_bare_identity(scope: scope, name: name)
+            v1.compiler.infer_env.BareOccurrenceUndecided => admission_global_bare_identity(scope: scope, name: name)
           }
       }
   }
 }
 
-fn infer_var_binding_kind(scope: InferScope, name: String) -> v1.std.core.VarBindingKind {
+fn admission_identity_of_binding(scope: InferScope, binding: v1.compiler.infer_env.TypeBinding) -> v1.std.core.DeclaredCallableIdentity? {
+  match v1.compiler.infer_env.declaration_ref_of_declaration_node(decl: binding.resolved, source_indices: scope.type_env.source_indices, env: scope.type_env) {
+    std.optional.Present { value: dref } => std.optional.Present { value: v1.std.core.DeclaredCallableIdentity { owner_module_path: dref.module_path, decl_name: dref.decl_name } }
+    std.optional.Absent => std.optional.Absent
+  }
+}
+
+fn infer_var_binding_kind(scope: InferScope, name: String, binding: v1.compiler.infer_env.TypeBinding?, reference: v1.std.core.Node) -> v1.std.core.VarBindingKind {
   match lookup_variant_parent_enum(scope: scope, name: name) {
     Present { value: parent_enum } => v1.std.core.VariantValueBinding { parent_enum: parent_enum, parent_identity: variant_parent_identity_of(owner: variant_owner_node(scope: scope, name: name), scope: scope) }
     Absent =>
       match map_get(scope.locals, name) {
-        Present { value: binding } =>
+        Present { value: binding_entry } =>
           if map_has(scope.match_bound_names, name) { v1.std.core.MatchBoundBinding }
-          else if local_is_service_root_binding(scope: scope, name: name, binding: binding) { ServiceValueBinding }
+          else if local_is_service_root_binding(scope: scope, name: name, binding: binding_entry) { ServiceValueBinding }
           else if map_has(scope.body_locals, name) { v1.std.core.LocalValueBinding }
           else {
-            match admission_declared_identity_for(scope: scope, name: name) {
+            match admission_identity_of_binding(scope: scope, binding: binding_entry) {
               std.optional.Present { value: declared } => v1.std.core.FunctionValueBinding { declared: declared, admission: v1.std.core.NoAdmissionEvidence }
-              std.optional.Absent => v1.std.core.UnresolvedValueName
+              std.optional.Absent =>
+                match admission_declared_identity_for(scope: scope, name: name, reference: reference) {
+                  std.optional.Present { value: declared } => v1.std.core.FunctionValueBinding { declared: declared, admission: v1.std.core.NoAdmissionEvidence }
+                  std.optional.Absent => v1.std.core.UnresolvedValueName
+                }
             }
           }
         Absent =>
-          match admission_declared_identity_for(scope: scope, name: name) {
+          let from_binding = match binding {
+            std.optional.Present { value: b } => admission_identity_of_binding(scope: scope, binding: b)
+            std.optional.Absent => std.optional.Absent
+          }
+          let declared_choice = match from_binding {
+            std.optional.Present { value: from_b } => std.optional.Present { value: from_b }
+            std.optional.Absent => admission_declared_identity_for(scope: scope, name: name, reference: reference)
+          }
+          match declared_choice {
             std.optional.Present { value: declared } => v1.std.core.FunctionValueBinding { declared: declared, admission: v1.std.core.NoAdmissionEvidence }
             std.optional.Absent => v1.std.core.UnresolvedValueName
           }
@@ -1248,7 +1282,7 @@ fn call_admission_judge(
       refused: true,
       admission: v1.std.core.Refused,
       diagnostics: [v1.std.core.make_error_node(
-        diagnostic: v1.std.core.CallerResourceAdmissionRefused { caller: caller_identity, callee: "", reason: "the callable target is undetermined, so its effectfulness cannot be proven", span: span },
+        diagnostic: v1.std.core.CallerResourceAdmissionRefused { caller: caller_identity, callee: "the call target is undetermined", reason: "the callable target is undetermined, so its effectfulness cannot be proven", span: span },
         module_name: scope.module_name
       )]
     }
@@ -1347,13 +1381,38 @@ fn admission_default_scan_target(t: v1.std.core.CallTargetIdentity, registry: Ma
   }
 }
 
-fn admission_default_call_scan(n: v1.std.core.Node, registry: Map<String, v1.compiler.infer_items.ItemInfo>) -> DefaultCallScan {
+fn admission_default_call_scan(
+  n: v1.std.core.Node,
+  registry: Map<String, v1.compiler.infer_items.ItemInfo>,
+  scope: InferScope,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
+) -> DefaultCallScan {
   let sub_nodes = concat(concat(concat(n.children, n.params), n.properties), match n.body {
     std.optional.Present { value: b } => [b]
     std.optional.Absent => []
   })
-  let sub_result = sub_nodes |> fold(init: DefaultCallScan { has_call: false, effectful: [] }, f: (acc, c) => admission_default_scan_merge(left: acc, right: admission_default_call_scan(n: c, registry: registry)))
+  let sub_result = sub_nodes |> fold(init: DefaultCallScan { has_call: false, effectful: [] }, f: (acc, c) => admission_default_scan_merge(left: acc, right: admission_default_call_scan(n: c, registry: registry, scope: scope, source_indices: source_indices)))
+  let no_call = DefaultCallScan { has_call: false, effectful: [] }
   let self_result = match n.expr_data {
+    v1.std.core.NoExprData => no_call
+    v1.std.core.ExprLiteral { value: _ } => no_call
+    v1.std.core.ExprElaboratedLiteral { value: _, elaboration: _ } => no_call
+    v1.std.core.ExprError { kind: _, message: _ } => no_call
+    v1.std.core.ExprVar { binding_kind: _ } =>
+      match admission_declared_identity_for(scope: scope, name: n.name, reference: n) {
+        std.optional.Present { value: declared } =>
+          match map_get(registry, v1.std.core.callable_identity(id: declared)) {
+            std.optional.Present { value: info } =>
+              if info.kind == v1.compiler.infer_items.FnItem && (info.params |> count) == 0 {
+                admission_default_scan_target(t: v1.std.core.SourceDeclarationCall { owner_module_path: declared.owner_module_path, decl_name: declared.decl_name }, registry: registry)
+              } else {
+                no_call
+              }
+            std.optional.Absent => no_call
+          }
+        std.optional.Absent => no_call
+      }
+    v1.std.core.ExprFieldAccess { summary: _ } => no_call
     v1.std.core.ExprCall { call_semantics: cs, descent_evidence: _ } =>
       match cs {
         std.optional.Absent => DefaultCallScan { has_call: true, effectful: ["the call was not inferred"] }
@@ -1362,7 +1421,28 @@ fn admission_default_call_scan(n: v1.std.core.Node, registry: Map<String, v1.com
         std.optional.Present { value: v1.std.core.LookupCallSemantics { target: t } } => admission_default_scan_target(t: t, registry: registry)
         std.optional.Present { value: v1.std.core.FunctionValueCallSemantics } => DefaultCallScan { has_call: true, effectful: [] }
       }
-    _ => DefaultCallScan { has_call: false, effectful: [] }
+    v1.std.core.ExprMethodCall { method_semantics: ms } =>
+      match ms {
+        std.optional.Absent => DefaultCallScan { has_call: true, effectful: ["the method call was not inferred"] }
+        std.optional.Present { value: v1.std.core.PlainMethodSemantics } => DefaultCallScan { has_call: true, effectful: [] }
+        std.optional.Present { value: v1.std.core.AlgebraMethodSemantics { method_def: _, fold_accumulator_type: _, size_effect: _, cost_shape: _, algebra_template: _ } } => DefaultCallScan { has_call: true, effectful: [] }
+        std.optional.Present { value: v1.std.core.ServiceMethodSemantics { service_name: _, op_params: _ } } => DefaultCallScan { has_call: true, effectful: [] }
+      }
+    v1.std.core.ExprMatch => no_call
+    v1.std.core.ExprIf => no_call
+    v1.std.core.ExprLet => no_call
+    v1.std.core.ExprRecordLit { parent_enum: _ } => no_call
+    v1.std.core.ExprListLit => no_call
+    v1.std.core.ExprBinOp { op: _, algebra_field: _, operand: _ } => no_call
+    v1.std.core.ExprUnaryOp { op: _ } => no_call
+    v1.std.core.ExprLambda => no_call
+    v1.std.core.ExprStringInterp => no_call
+    v1.std.core.ExprBlock => no_call
+    v1.std.core.ExprCast => no_call
+    v1.std.core.ExprForEach => no_call
+    v1.std.core.ExprIndex => no_call
+    v1.std.core.ExprSlice => no_call
+    v1.std.core.ExprReturn => no_call
   }
   admission_default_scan_merge(left: self_result, right: sub_result)
 }
@@ -1389,18 +1469,15 @@ fn admission_param_default_diags(
   match v1.std.core.param_node_default_value(n: p) {
     std.optional.Absent => []
     std.optional.Present { value: dv } =>
-      let scan = admission_default_call_scan(n: dv, registry: registry)
+      let scan = admission_default_call_scan(n: dv, registry: registry, scope: scope, source_indices: source_indices)
       let pname = v1.std.core.param_node_name_at(n: p, source_indices: scope.type_env.source_indices)
       let generic_uninferred = param_is_generic_decl(p: p, source_indices: scope.type_env.source_indices)
         || ((generic_names |> count) > 0 && admission_type_node_mentions(n: v1.std.core.param_node_type_expr(n: p), names: generic_names, source_indices: source_indices))
         || direct_call_formal_has_unbound_type_variable(n: v1.std.core.param_node_type_expr(n: p))
-      let effectful_diags = match generic_uninferred {
-        true => []
-        false => scan.effectful |> map(e => v1.std.core.make_error_node(
-          diagnostic: v1.std.core.CallerResourceAdmissionRefused { caller: caller_identity, callee: e, reason: concat(concat("the parameter default of ", pname), " contains a call that requires resources or whose purity cannot be proven; a default is judged at its declaration and emitted into every caller"), span: p.span },
-          module_name: scope.module_name
-        ))
-      }
+      let effectful_diags = scan.effectful |> map(e => v1.std.core.make_error_node(
+        diagnostic: v1.std.core.CallerResourceAdmissionRefused { caller: caller_identity, callee: e, reason: concat(concat("the parameter default of ", pname), " contains a call that requires resources or whose purity cannot be proven; a default is judged at its declaration and emitted into every caller"), span: p.span },
+        module_name: scope.module_name
+      ))
       let generic_diags = if generic_uninferred && scan.has_call {
         [v1.std.core.make_error_node(
           diagnostic: v1.std.core.CallerResourceAdmissionRefused { caller: caller_identity, callee: pname, reason: "a default whose declared type carries an unbound type variable is not inferred; a call in such a default is refused", span: p.span },
@@ -1491,10 +1568,14 @@ fn call_admission_visit(
         false => AdmissionResult { node: admission_rebuild_node(n: n, children: children, params: params, properties: properties, body: visited_body.node, type_annotation: visited_annotation.node, transport: visited_transport.node, expr_data: v1.std.core.ExprVar { binding_kind: std.optional.Present { value: v1.std.core.FunctionValueBinding { declared: declared, admission: judged_admission } } }), diagnostics: concat(child_diags, judged_diagnostics), changed: true }
       }
     v1.std.core.ExprVar { binding_kind: std.optional.Present { value: v1.std.core.UnresolvedValueName } } =>
+      if std.kernel_spelling.is_kernel_spelling(name: n.name) {
+        AdmissionResult { node: rebuild_self, diagnostics: child_diags, changed: children_changed }
+      } else {
       AdmissionResult { node: rebuild_self, diagnostics: concat(child_diags, [v1.std.core.make_error_node(
         diagnostic: v1.std.core.CallerResourceAdmissionRefused { caller: caller_identity, callee: n.name, reason: "the value name carries no proven declaration identity; a function value is admitted only for the declaration inference resolved it to, never for a name the resolver could not place", span: n.span },
         module_name: scope.module_name
       )]), changed: children_changed }
+      }
     _ => AdmissionResult { node: rebuild_self, diagnostics: child_diags, changed: children_changed }
   }
 }
@@ -9220,7 +9301,7 @@ fn infer_expr_body(texpr: v1.std.core.Node, scope: InferScope, expected: v1.std.
                   emissions: infer_emissions_of_diagnostics(diagnostics: [v1.std.core.make_error_node(diagnostic: v1.std.core.TypeParameterInValuePosition { name: name, span: span }, module_name: scope.module_name)])
                 }
               } else {
-              let binding_kind = infer_var_binding_kind(scope: scope, name: name)
+              let binding_kind = infer_var_binding_kind(scope: scope, name: name, binding: std.optional.Present { value: binding }, reference: texpr)
               ok_infer(texpr: v1.std.core.make_named_expr_node(occurrence_identity: texpr.occurrence_identity,
                 name: name,
                 expr_data: v1.std.core.ExprVar { binding_kind: Present { value: binding_kind } },
@@ -9307,7 +9388,7 @@ fn infer_expr_body(texpr: v1.std.core.Node, scope: InferScope, expected: v1.std.
                           } else if !bare_type_reference_constructs_a_product(scope: scope, name: name) {
                             type_name_in_value_position_refusal(name: name, span: span, scope: scope)
                           } else {
-                          let binding_kind = infer_var_binding_kind(scope: scope, name: name)
+                          let binding_kind = infer_var_binding_kind(scope: scope, name: name, binding: std.optional.Present { value: gbinding }, reference: texpr)
                           InferResult {
                             typed: v1.std.core.make_named_expr_node(occurrence_identity: texpr.occurrence_identity,
                               name: name,

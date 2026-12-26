@@ -210,7 +210,7 @@ pub fn record_use_at(
 
 pub fn names_a_binding(kind: Option<Rc<VarBindingKind>>) -> bool {
     match kind.clone().as_deref().cloned() {
-        Some(crate::v1_std_core::VarBindingKind::FunctionValueBinding) => false,
+        Some(crate::v1_std_core::VarBindingKind::FunctionValueBinding { .. }) => false,
         Some(crate::v1_std_core::VarBindingKind::VariantValueBinding { .. }) => false,
         Some(crate::v1_std_core::VarBindingKind::ServiceValueBinding) => false,
         _ => true,
@@ -1057,7 +1057,7 @@ pub fn collect_callable_refs(
             crate::v1_std_core::ExprData::ExprVar {
                 binding_kind: bk, ..
             } => match bk.clone().as_deref().cloned() {
-                Some(crate::v1_std_core::VarBindingKind::FunctionValueBinding) => {
+                Some(crate::v1_std_core::VarBindingKind::FunctionValueBinding { .. }) => {
                     let n = crate::v1_std_core::expr_var_name_at(texpr.clone(), si.clone());
                     v1_rt::rc_set_insert(v1_rt::rc_empty_set::<_>(), n)
                 }

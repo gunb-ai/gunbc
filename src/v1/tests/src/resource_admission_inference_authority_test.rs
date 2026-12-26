@@ -48,7 +48,7 @@ const CALLEE_DECL: &str = "reads";
 const CALLER_DECL: &str = "go";
 
 fn callee_source() -> String {
-    "module probe.ra_callee\nimport std.types { String }\nimport std.resources { Filesystem }\nfn reads(path: String) -> String uses fs: Filesystem {\n  filesystem_read(path)\n}\nfn plain_reads(path: String) -> String {\n  path\n}\n"
+    "module probe.ra_callee\nimport std.types { String }\nimport std.resources { Filesystem }\nfn reads(path: String) -> String uses fs: Filesystem {\n  filesystem_read(path).content\n}\nfn plain_reads(path: String) -> String {\n  path\n}\n"
         .to_string()
 }
 
@@ -465,8 +465,12 @@ fn the_typed_cache_route_refuses_before_any_cached_run() {
     match resolved_graph_from_sources_cold_and_cached_for_test(&index, sources) {
         Ok(CachedRouteOutcome::Refused { cold_message }) => {
             assert!(
-                cold_message.contains("CallerResourceNotEstablished"),
-                "the refusal must name the blocking class: {cold_message}"
+                cold_message.contains("requires the resource binding"),
+                "the refusal must carry the not-established sentence: {cold_message}"
+            );
+            assert!(
+                cold_message.contains("does not establish it"),
+                "the refusal must say the caller does not establish the resource: {cold_message}"
             );
             assert!(
                 cold_message.contains("reads"),
@@ -1253,8 +1257,8 @@ fn emit_rust_selected_itself_refuses_a_wrong_binding_of_the_right_count() {
         handed.clone(),
         None,
         Rc::new(v1_compiler::v1_compiler_artifact::RustModuleRenderSelection::RenderEveryModule),
-        Rc::new(im::Vector::new()),
-        Rc::new(v1_compiler::v1_compiler_artifact::RustEmitOutputForm::StandaloneAssembly),
+        Rc::new(Vec::new()),
+        v1_compiler::v1_compiler_artifact::RustEmitOutputForm::StandaloneAssembly,
     );
     assert!(
         emit_refused_for(&result, "stored admission evidence disagrees with the pass's judgement"),

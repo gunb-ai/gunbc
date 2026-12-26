@@ -234,36 +234,42 @@ pub fn has_inferred(n: Rc<Node>) -> bool {
 #[serde(tag = "_variant")]
 pub enum VarBindingKind {
     LocalValueBinding,
-    FunctionValueBinding,
+    FunctionValueBinding {
+        declared: Rc<DeclaredCallableIdentity>,
+        admission: Rc<CallAdmissionEvidence>,
+    },
     VariantValueBinding {
         parent_enum: String,
         parent_identity: Rc<crate::std_target_representation::VariantParentIdentity>,
     },
     MatchBoundBinding,
     ServiceValueBinding,
+    UnresolvedValueName,
 }
 impl VarBindingKind {
     pub fn parent_enum(&self) -> String {
         match self {
             VarBindingKind::LocalValueBinding => panic!("no parent_enum on unit variant"),
-            VarBindingKind::FunctionValueBinding => panic!("no parent_enum on unit variant"),
+            VarBindingKind::FunctionValueBinding { .. } => panic!("no parent_enum on unit variant"),
             VarBindingKind::VariantValueBinding {
                 parent_enum: __val, ..
             } => __val.clone(),
             VarBindingKind::MatchBoundBinding => panic!("no parent_enum on unit variant"),
             VarBindingKind::ServiceValueBinding => panic!("no parent_enum on unit variant"),
+            VarBindingKind::UnresolvedValueName => panic!("no parent_enum on unit variant"),
         }
     }
     pub fn parent_identity(&self) -> Rc<crate::std_target_representation::VariantParentIdentity> {
         match self {
             VarBindingKind::LocalValueBinding => panic!("no parent_identity on unit variant"),
-            VarBindingKind::FunctionValueBinding => panic!("no parent_identity on unit variant"),
+            VarBindingKind::FunctionValueBinding { .. } => panic!("no parent_identity on unit variant"),
             VarBindingKind::VariantValueBinding {
                 parent_identity: __val,
                 ..
             } => __val.clone(),
             VarBindingKind::MatchBoundBinding => panic!("no parent_identity on unit variant"),
             VarBindingKind::ServiceValueBinding => panic!("no parent_identity on unit variant"),
+            VarBindingKind::UnresolvedValueName => panic!("no parent_identity on unit variant"),
         }
     }
 }
