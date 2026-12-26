@@ -27,7 +27,7 @@ Every mutating action runs under the deployment-execution lease (`gunbc.live_dep
 
 ## Actions
 
-`plan` writes one systemd drop-in per release-bound unit into `--arg output=<absolute directory>`. The units are the dashboard, the agent door, the tailnet door, and the fabric endpoint when the row holds it. Each drop-in replaces `ExecStart` with the release launcher and sets `GUNBC_PAIR_LAUNCH_BASE_ROOT` and `GUNBC_PAIR_DELIVER_SERVE_BINARY`. No drop-in names a revision. Each launch admits the selected pair before executing the selected binary in its own checkout.
+`plan` writes one systemd drop-in per release-bound unit into `--arg output=<absolute directory>`. The units are the `ReleaseBound` rows of `gunbc.live_deploy.served_ingress` `deployment_release_bound_units`: the dashboard, the agent door, the tailnet door, and the fabric endpoint when the row holds it. The approval broker has its own install route and is never restarted by a move. Each drop-in replaces `ExecStart` with the release launcher and sets `GUNBC_PAIR_LAUNCH_BASE_ROOT` and `GUNBC_PAIR_DELIVER_SERVE_BINARY`. No drop-in names a revision. Each launch admits the selected pair before executing the selected binary in its own checkout.
 
 `verify` checks the selection without changing anything:
 
