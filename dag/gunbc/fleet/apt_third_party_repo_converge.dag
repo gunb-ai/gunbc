@@ -31,16 +31,11 @@ type AptRepoInstallState {
 
 fn apt_repo_elevated_refusal(leg: gunbc.fleet.host_credential_custody_converge.ElevatedLeg, label: String) -> String? {
   match leg {
-    gunbc.fleet.host_credential_custody_converge.ElevatedLegRan { exit_code: code, stdout: _, stderr: err } =>
+    gunbc.fleet.host_credential_custody_converge.ElevatedLegRan { exit_code: code, stdout: _, stderr: _ } =>
       if code == 0 {
         std.optional.Absent
       } else {
-        std.optional.Present {
-          value: concat(
-            concat(concat(label, " exit="), to_string(code)),
-            if std.types.string_non_empty(value: std.algebra.trim(s: err)) { concat(": ", std.algebra.trim(s: err)) } else { "" },
-          )
-        }
+        std.optional.Present { value: concat(concat(label, " exit="), to_string(code)) }
       }
     gunbc.fleet.host_credential_custody_converge.ElevatedLegRefused { reason: reason } =>
       std.optional.Present { value: concat(concat(label, " not run: "), reason) }
