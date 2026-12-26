@@ -1,0 +1,38 @@
+module gunbc.observation_rollup
+
+import std.observation {
+  AnomalyExpanded,
+  BatchGrain,
+  ClassDone,
+  ClassFailed,
+  ObservationGrain,
+  RoutineCollapsible,
+  SummaryAlwaysShown,
+  observation_class_density,
+}
+import gunbc.output_policy { Verbosity, VerbosityEnv, resolve_verbosity }
+
+fn routine_rollup_grain_for(verbosity: Verbosity) -> ObservationGrain? {
+  match verbosity {
+    Quiet => Present { value: BatchGrain }
+    Normal => Present { value: BatchGrain }
+    Verbose => none
+  }
+}
+
+fn routine_rollup_folds(verbose: Bool, quiet: Bool) -> Bool {
+  match routine_rollup_grain_for(
+    verbosity: resolve_verbosity(env: VerbosityEnv { verbose: verbose, quiet: quiet })
+  ) {
+    Present { value: _ } => true
+    Absent => false
+  }
+}
+
+fn concluded_outcome_folds(passed: Bool) -> Bool {
+  match observation_class_density(c: if passed { ClassDone } else { ClassFailed }) {
+    RoutineCollapsible => true
+    SummaryAlwaysShown => false
+    AnomalyExpanded => false
+  }
+}

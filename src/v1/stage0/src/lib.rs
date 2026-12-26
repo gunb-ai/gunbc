@@ -81,6 +81,17 @@ pub mod extdeps_filesystem_rust_realization;
     suspicious_double_ref_op,
     clippy::all
 )]
+pub mod extdeps_github_log_annotations;
+#[allow(
+    unused_imports,
+    unused_variables,
+    unused_mut,
+    unused_parens,
+    dead_code,
+    non_shorthand_field_patterns,
+    suspicious_double_ref_op,
+    clippy::all
+)]
 pub mod extdeps_languages_rust_derive_contracts;
 #[allow(
     unused_imports,
@@ -225,6 +236,17 @@ pub mod gunbc_namespace_cut_namespace_reference_derived_closure_admission;
     clippy::all
 )]
 pub mod gunbc_namespace_cut_reference_derived_candidate;
+#[allow(
+    unused_imports,
+    unused_variables,
+    unused_mut,
+    unused_parens,
+    dead_code,
+    non_shorthand_field_patterns,
+    suspicious_double_ref_op,
+    clippy::all
+)]
+pub mod gunbc_output_policy;
 #[allow(
     unused_imports,
     unused_variables,
