@@ -209,14 +209,14 @@ fn roster_refusal_text(reason: RosterRefusalReason) -> String {
     RefusalCompanionUnderivable { call: c, detail: d } => "companion-underivable call=" + c + " " + d
     RefusalOccurrenceKeyUnmatched { path: p, call: c, key: k } => "occurrence-key-unmatched path=" + p + " call=" + c + " key=" + k
     RefusalQualifyBindingChanged { call: c, binder: b } => "qualify-binding-changed call=" + c + " binder=" + b
-    RefusalQualifyKernelUnlisted { spelling: s } => "qualify-kernel-unlisted spelling=" + s
-    RefusalQualifyKernelAmbiguous { spelling: s, candidate_count: n } => "qualify-kernel-ambiguous spelling=" + s + " candidates=" + std.integer.int_to_decimal_string(value: n)
-    RefusalQualifyKernelHomeMismatch { spelling: s, home: h } => "qualify-kernel-home-mismatch spelling=" + s + " home=" + h
-    RefusalQualifyTypeFreeSite { spelling: s, position: p } => "qualify-type-free-site spelling=" + s + " position=" + p
-    RefusalQualifyTypeLocallyBound { spelling: s, binder: b } => "qualify-type-locally-bound spelling=" + s + " binder=" + b
-    RefusalQualifyTypeRowContradicts { spelling: s, import_name: i } => "qualify-type-row-contradicts spelling=" + s + " import_name=" + i
-    RefusalQualifyTypeEntryUnreadable { spelling: s, kind: k } => "qualify-type-entry-unreadable spelling=" + s + " kind=" + k
-    RefusalQualifyTypeGated { call: c } => "qualify-type-gated call=" + c
+    v2.workflow.roster_import_sweep.RefusalQualifyKernelUnlisted { spelling: s } => "qualify-kernel-unlisted spelling=" + s
+    v2.workflow.roster_import_sweep.RefusalQualifyKernelAmbiguous { spelling: s, candidate_count: n } => "qualify-kernel-ambiguous spelling=" + s + " candidates=" + std.integer.int_to_decimal_string(value: n)
+    v2.workflow.roster_import_sweep.RefusalQualifyKernelHomeMismatch { spelling: s, home: h } => "qualify-kernel-home-mismatch spelling=" + s + " home=" + h
+    v2.workflow.roster_import_sweep.RefusalQualifyTypeFreeSite { spelling: s, position: p } => "qualify-type-free-site spelling=" + s + " position=" + p
+    v2.workflow.roster_import_sweep.RefusalQualifyTypeLocallyBound { spelling: s, binder: b } => "qualify-type-locally-bound spelling=" + s + " binder=" + b
+    v2.workflow.roster_import_sweep.RefusalQualifyTypeRowContradicts { spelling: s, import_name: i } => "qualify-type-row-contradicts spelling=" + s + " import_name=" + i
+    v2.workflow.roster_import_sweep.RefusalQualifyTypeEntryUnreadable { spelling: s, kind: k } => "qualify-type-entry-unreadable spelling=" + s + " kind=" + k
+    v2.workflow.roster_import_sweep.RefusalQualifyTypeGated { call: c } => "qualify-type-gated call=" + c
   }
 }
 
@@ -527,7 +527,7 @@ fn roster_appended_callee_refusal(table: std.types.List<RosterHeadRow>, selected
         match r.head {
           KeepHead => std.optional.Absent
           QualifyHead { to: _, positional: _, appended: _ } => std.optional.Absent
-          QualifyType {} => std.optional.Absent
+          v2.workflow.roster_import_sweep.QualifyType {} => std.optional.Absent
           RenameHead { to: _, positional: _, appended: args } =>
             std.algebra.fold_list(xs: args, empty: std.optional.Absent, cons: fn(a2, arg) {
               match a2 {
@@ -1223,10 +1223,10 @@ fn roster_census_text_rows(sides: std.types.List<v2.workflow.roster_home_kind.Ro
                 v2.std.diagnostic.Rejected { diagnostics: d } => roster_census_refused(reason: RefusalNormalizeRefused { diagnostic: roster_stage_diagnostic(d: d) })
                 v2.std.diagnostic.Accepted { value: scoped, diagnostics: _ } =>
                   let sites = v2.compiler.reference_site_collector.collect_scoped_module_reference_sites(root: scoped.tree.root, imported: std.algebra.list_map(xs: scoped.tree.import_bindings, f: fn(b) { b.binding })).sites
-                  let gated_type = roster_type_gated_refusal(gates: gates, candidates: candidates)
+                  let gated_type = v2.workflow.roster_import_sweep.roster_type_gated_refusal(gates: gates, candidates: candidates)
                   let unmet = match gated_type {
                     std.optional.Present { value: gated_reason } => std.optional.Present { value: gated_reason }
-                    std.optional.Absent => roster_gate_unmet(sides: sides, gates: gates, candidates: candidates, sites: sites, spans: parsed_spans, imported: scoped.tree.import_bindings)
+                    std.optional.Absent => v2.workflow.roster_import_sweep.roster_gate_unmet(sides: sides, gates: gates, candidates: candidates, sites: sites, spans: parsed_spans, imported: scoped.tree.import_bindings)
                   }
                   let outcome = match unmet {
                     std.optional.Present { value: reason } => RosterRefused { reason: reason }
@@ -1374,7 +1374,7 @@ fn roster_gate_for(gates: std.types.List<RosterSiteGate>, row: RosterHeadRow) ->
   })
 }
 
-fn roster_type_gated_refusal(gates: std.types.List<RosterSiteGate>, candidates: std.types.List<RosterHeadRow>) -> std.optional.Optional<RosterRefusalReason> {
+fn roster_type_gated_refusal(gates: std.types.List<v2.workflow.roster_import_sweep.RosterSiteGate>, candidates: std.types.List<v2.workflow.roster_import_sweep.RosterHeadRow>) -> std.optional.Optional<v2.workflow.roster_import_sweep.RosterRefusalReason> {
   std.algebra.fold_list(xs: gates, empty: std.optional.Absent, cons: fn(acc, g) {
     match acc {
       std.optional.Present { value: _ } => acc
@@ -1383,9 +1383,9 @@ fn roster_type_gated_refusal(gates: std.types.List<RosterSiteGate>, candidates: 
           match inner {
             std.optional.Present { value: _ } => inner
             std.optional.Absent =>
-              if row.key == g.row_key && roster_qn_text(qn: row.home) == g.home {
+              if row.key == g.row_key && v2.workflow.roster_import_sweep.roster_qn_text(qn: row.home) == g.home {
                 match row.head {
-                  QualifyType {} => std.optional.Present { value: RefusalQualifyTypeGated { call: row.call } }
+                  v2.workflow.roster_import_sweep.QualifyType {} => std.optional.Present { value: v2.workflow.roster_import_sweep.RefusalQualifyTypeGated { call: row.call } }
                   _ => std.optional.Absent
                 }
               } else {
@@ -1625,29 +1625,29 @@ fn roster_rows_label_plan(sites: std.algebra.FreeMonoid<v2.compiler.reference_si
                 other => other
               }
             }
-          QualifyType {} =>
-            match roster_kernel_type_target_checked(row: row) {
-              KernelTargetRefused { reason: kernel_reason } => LabelsRenameRefused { reason: kernel_reason }
-              KernelTargetOk { target: to } =>
-                match roster_type_locally_bound_refusal(normalized_root: normalized_root, parse_root: parse_root, row: row, sites: sites, sides: sides, imported: imported) {
-                  std.optional.Present { value: bound_reason } => LabelsRenameRefused { reason: bound_reason }
+          v2.workflow.roster_import_sweep.QualifyType {} =>
+            match v2.workflow.roster_import_sweep.roster_kernel_type_target_checked(row: row) {
+              v2.workflow.roster_import_sweep.KernelTargetRefused { reason: kernel_reason } => v2.workflow.roster_import_sweep.LabelsRenameRefused { reason: kernel_reason }
+              v2.workflow.roster_import_sweep.KernelTargetOk { target: to } =>
+                match v2.workflow.roster_import_sweep.roster_type_locally_bound_refusal(normalized_root: normalized_root, parse_root: parse_root, row: row, sites: sites, sides: sides, imported: imported) {
+                  std.optional.Present { value: bound_reason } => v2.workflow.roster_import_sweep.LabelsRenameRefused { reason: bound_reason }
                   std.optional.Absent =>
-                    match roster_namespace_shadow_refusal(parse_root: normalized_root, row: row, target: to) {
-                      std.optional.Present { value: shadow_reason } => LabelsRenameRefused { reason: shadow_reason }
+                    match v2.workflow.roster_import_sweep.roster_namespace_shadow_refusal(parse_root: normalized_root, row: row, target: to) {
+                      std.optional.Present { value: shadow_reason } => v2.workflow.roster_import_sweep.LabelsRenameRefused { reason: shadow_reason }
                       std.optional.Absent =>
-                        match roster_qualify_unclassified_refusal(sites: sites, sides: sides, imported: imported, row: row) {
-                          std.optional.Present { value: unclassified_reason } => LabelsRenameRefused { reason: unclassified_reason }
+                        match v2.workflow.roster_import_sweep.roster_qualify_unclassified_refusal(sites: sites, sides: sides, imported: imported, row: row) {
+                          std.optional.Present { value: unclassified_reason } => v2.workflow.roster_import_sweep.LabelsRenameRefused { reason: unclassified_reason }
                           std.optional.Absent =>
-                            match roster_type_free_other_position_refusal(sites: sites, row: row, imported: imported) {
-                              std.optional.Present { value: free_site_reason } => LabelsRenameRefused { reason: free_site_reason }
+                            match v2.workflow.roster_import_sweep.roster_type_free_other_position_refusal(sites: sites, row: row, imported: imported) {
+                              std.optional.Present { value: free_site_reason } => v2.workflow.roster_import_sweep.LabelsRenameRefused { reason: free_site_reason }
                               std.optional.Absent =>
-                                match roster_type_head_edits(sites: sites, sides: sides, row: row, to: to, imported: imported, text: text, spans: spans) {
-                                  LabelsSelected { edits: more } =>
-                                    match roster_qualify_binding_refusal(edits: more, row: row, text: text, prepared: prepared, lex: lex) {
-                                      std.optional.Present { value: reason } => LabelsRenameRefused { reason: reason }
-                                      std.optional.Absent => LabelsSelected { edits: std.algebra.list_append(left: es, right: more) }
+                                match v2.workflow.roster_import_sweep.roster_type_head_edits(sites: sites, sides: sides, row: row, to: to, imported: imported, text: text, spans: spans) {
+                                  v2.workflow.roster_import_sweep.LabelsSelected { edits: more } =>
+                                    match v2.workflow.roster_import_sweep.roster_qualify_binding_refusal(edits: more, row: row, text: text, prepared: prepared, lex: lex) {
+                                      std.optional.Present { value: reason } => v2.workflow.roster_import_sweep.LabelsRenameRefused { reason: reason }
+                                      std.optional.Absent => v2.workflow.roster_import_sweep.LabelsSelected { edits: std.algebra.list_append(left: es, right: more) }
                                     }
-                                  LabelsAmbiguous => LabelsAmbiguous
+                                  v2.workflow.roster_import_sweep.LabelsAmbiguous => v2.workflow.roster_import_sweep.LabelsAmbiguous
                                   other => other
                                 }
                             }
@@ -2092,7 +2092,7 @@ fn roster_rename_direct_call_edits(head: v2.std.node.Node, spans: v2.std.provena
 fn roster_with_appended(plan: RosterLabelPlan, row: RosterHeadRow, end: std.optional.Optional<Int>) -> RosterLabelPlan {
   let appended = match row.head {
     KeepHead => []
-    QualifyType {} => []
+    v2.workflow.roster_import_sweep.QualifyType {} => []
     RenameHead { to: _, positional: _, appended: a } => a
     QualifyHead { to: _, positional: _, appended: a } => a
   }
@@ -2818,7 +2818,7 @@ fn roster_rename_production_row() -> std.types.List<RosterHeadRow> {
     match r.head {
       KeepHead => acc
       QualifyHead { to: _, positional: _, appended: _ } => acc
-      QualifyType {} => acc
+      v2.workflow.roster_import_sweep.QualifyType {} => acc
       RenameHead { to: _, positional: _, appended: _ } => std.algebra.list_snoc_item(xs: acc, item: r)
     }
   })
@@ -4542,14 +4542,14 @@ fn roster_rename_target(r: RosterHeadRow) -> std.optional.Optional<String> {
     KeepHead => std.optional.Absent
     RenameHead { to: t, positional: _, appended: _ } => std.optional.Present { value: t }
     QualifyHead { to: _, positional: _, appended: _ } => std.optional.Absent
-    QualifyType {} => std.optional.Absent
+    v2.workflow.roster_import_sweep.QualifyType {} => std.optional.Absent
   }
 }
 
 fn roster_head_is_qualify(row: RosterHeadRow) -> Bool {
   match row.head {
     QualifyHead { to: _, positional: _, appended: _ } => true
-    QualifyType {} => true
+    v2.workflow.roster_import_sweep.QualifyType {} => true
     _ => false
   }
 }
@@ -5243,13 +5243,13 @@ fn roster_qualify_control_rows() -> std.types.List<RosterHeadRow> {
 
 fn roster_qualified_spelling(row: RosterHeadRow) -> String {
   match row.head {
-    QualifyType {} => match roster_kernel_type_target_checked(row: row) {
-      KernelTargetOk { target: t } => t
-      KernelTargetRefused { reason: _ } => ""
+    v2.workflow.roster_import_sweep.QualifyType {} => match v2.workflow.roster_import_sweep.roster_kernel_type_target_checked(row: row) {
+      v2.workflow.roster_import_sweep.KernelTargetOk { target: t } => t
+      v2.workflow.roster_import_sweep.KernelTargetRefused { reason: _ } => ""
     }
-    KeepHead => roster_qn_text(qn: row.home) + "." + row.import_name
-    RenameHead { to: t, positional: _, appended: _ } => roster_qn_text(qn: row.home) + "." + t
-    QualifyHead { to: _, positional: _, appended: _ } => roster_qn_text(qn: row.home) + "." + row.import_name
+    v2.workflow.roster_import_sweep.KeepHead => v2.workflow.roster_import_sweep.roster_qn_text(qn: row.home) + "." + row.import_name
+    v2.workflow.roster_import_sweep.RenameHead { to: t, positional: _, appended: _ } => v2.workflow.roster_import_sweep.roster_qn_text(qn: row.home) + "." + t
+    v2.workflow.roster_import_sweep.QualifyHead { to: _, positional: _, appended: _ } => v2.workflow.roster_import_sweep.roster_qn_text(qn: row.home) + "." + row.import_name
   }
 }
 
@@ -5267,8 +5267,8 @@ fn roster_qualified_appended_arg(table: std.types.List<RosterHeadRow>, arg: Rost
     std.algebra.Cons { head: callee, tail: rest } =>
       match roster_first_row_for_call(table: table, call: callee) {
         std.optional.Present { value: r } => match r.head {
-          QualifyType {} => arg
-          _ => RosterAppendedArg { label: arg.label, text: roster_qualified_spelling(row: r) + "(" + roster_join(xs: rest, sep: "(") }
+          v2.workflow.roster_import_sweep.QualifyType {} => arg
+          _ => v2.workflow.roster_import_sweep.RosterAppendedArg { label: arg.label, text: v2.workflow.roster_import_sweep.roster_qualified_spelling(row: r) + "(" + v2.workflow.roster_import_sweep.roster_join(xs: rest, sep: "(") }
         }
         std.optional.Absent => arg
       }
@@ -5279,7 +5279,7 @@ fn roster_qualified_appended_arg(table: std.types.List<RosterHeadRow>, arg: Rost
 fn roster_row_with_qualified_appended(table: std.types.List<RosterHeadRow>, row: RosterHeadRow) -> RosterHeadRow {
   match row.head {
     KeepHead => row
-    QualifyType {} => row
+    v2.workflow.roster_import_sweep.QualifyType {} => row
     RenameHead { to: t, positional: p, appended: a } =>
       RosterHeadRow { call: row.call, key: row.key, import_name: row.import_name, home: row.home, labels: row.labels, head: RenameHead { to: t, positional: p, appended: std.algebra.list_map(xs: a, f: fn(x) { roster_qualified_appended_arg(table: table, arg: x) }) } }
     QualifyHead { to: t, positional: p, appended: a } =>
@@ -5350,22 +5350,22 @@ fn roster_qualify_row_spelling_check() -> String {
       QualifyHead { to: t, positional: _, appended: _ } =>
         if t == roster_qualified_spelling(row: r) { acc } else { acc + "CONTROL-FAIL row-spelling: " + r.key + " declares " + t + ", generator derives " + roster_qualified_spelling(row: r) + "\n" }
       KeepHead => acc
-      QualifyType {} => acc
+      v2.workflow.roster_import_sweep.QualifyType {} => acc
       RenameHead { to: _, positional: _, appended: _ } => acc
     }
   })
 }
 
-fn roster_qualify_outcome_rows(rows: std.types.List<RosterHeadRow>, text: String, sides: std.types.List<v2.workflow.roster_home_kind.RosterHomeSide>, gates: std.types.List<RosterSiteGate>, prepared: v2.compiler.parse.PreparedGrammar, lex: v2.compiler.tokenize.PreparedLexRules) -> RosterOutcome {
-  roster_sweep_text_gate(sides: sides, companions: [], path: "control/qualify.dag", text: text, prepared: prepared, lex: lex, candidates: rows, closures: roster_control_closures(), gates: gates)
+fn roster_qualify_outcome_rows(rows: std.types.List<v2.workflow.roster_import_sweep.RosterHeadRow>, text: String, sides: std.types.List<v2.workflow.roster_home_kind.RosterHomeSide>, gates: std.types.List<v2.workflow.roster_import_sweep.RosterSiteGate>, prepared: v2.compiler.parse.PreparedGrammar, lex: v2.compiler.tokenize.PreparedLexRules) -> v2.workflow.roster_import_sweep.RosterOutcome {
+  v2.workflow.roster_import_sweep.roster_sweep_text_gate(sides: sides, companions: [], path: "control/qualify.dag", text: text, prepared: prepared, lex: lex, candidates: rows, closures: v2.workflow.roster_import_sweep.roster_control_closures(), gates: gates)
 }
 
-fn roster_qualify_converge_rows(rows: std.types.List<RosterHeadRow>, text: String, sides: std.types.List<v2.workflow.roster_home_kind.RosterHomeSide>, gates: std.types.List<RosterSiteGate>, prepared: v2.compiler.parse.PreparedGrammar, lex: v2.compiler.tokenize.PreparedLexRules) -> RosterConverged {
+fn roster_qualify_converge_rows(rows: std.types.List<v2.workflow.roster_import_sweep.RosterHeadRow>, text: String, sides: std.types.List<v2.workflow.roster_home_kind.RosterHomeSide>, gates: std.types.List<v2.workflow.roster_import_sweep.RosterSiteGate>, prepared: v2.compiler.parse.PreparedGrammar, lex: v2.compiler.tokenize.PreparedLexRules) -> v2.workflow.roster_import_sweep.RosterConverged {
   std.algebra.fold_list(xs: [0, 1, 2, 3], empty: ConvergedText { text: text }, cons: fn(acc, _i) {
     match acc {
       ConvergedRefused { cause: c } => ConvergedRefused { cause: c }
       ConvergedText { text: t } =>
-        match roster_qualify_outcome_rows(rows: rows, text: t, sides: sides, gates: gates, prepared: prepared, lex: lex) {
+        match v2.workflow.roster_import_sweep.roster_qualify_outcome_rows(rows: rows, text: t, sides: sides, gates: gates, prepared: prepared, lex: lex) {
           RosterClean => acc
           RosterRefused { reason: r } => ConvergedRefused { cause: roster_refusal_text(reason: r) }
           outcome =>
@@ -5379,28 +5379,28 @@ fn roster_qualify_converge_rows(rows: std.types.List<RosterHeadRow>, text: Strin
 }
 
 fn roster_qualify_expect_text_in(name: String, rows: std.types.List<RosterHeadRow>, before: String, after: String, sides: std.types.List<v2.workflow.roster_home_kind.RosterHomeSide>, prepared: v2.compiler.parse.PreparedGrammar, lex: v2.compiler.tokenize.PreparedLexRules) -> String {
-  match roster_qualify_converge_rows(rows: rows, text: before, sides: sides, gates: [], prepared: prepared, lex: lex) {
-    ConvergedRefused { cause: c } => "CONTROL-FAIL " + name + ": refused " + c + "\n"
-    ConvergedText { text: t } =>
+  match v2.workflow.roster_import_sweep.roster_qualify_converge_rows(rows: rows, text: before, sides: sides, gates: [], prepared: prepared, lex: lex) {
+    v2.workflow.roster_import_sweep.ConvergedRefused { cause: c } => "CONTROL-FAIL " + name + ": refused " + c + "\n"
+    v2.workflow.roster_import_sweep.ConvergedText { text: t } =>
       if t != after {
         "CONTROL-FAIL " + name + ": converged to unexpected text: " + t + "\n"
       } else {
-        match roster_qualify_outcome_rows(rows: rows, text: t, sides: sides, gates: [], prepared: prepared, lex: lex) {
-          RosterClean => ""
-          other => "CONTROL-FAIL " + name + ": not a fixed point: " + roster_render_outcome(path: "control/qualify.dag", outcome: other)
+        match v2.workflow.roster_import_sweep.roster_qualify_outcome_rows(rows: rows, text: t, sides: sides, gates: [], prepared: prepared, lex: lex) {
+          v2.workflow.roster_import_sweep.RosterClean => ""
+          other => "CONTROL-FAIL " + name + ": not a fixed point: " + v2.workflow.roster_import_sweep.roster_render_outcome(path: "control/qualify.dag", outcome: other)
         }
       }
   }
 }
 
-fn roster_qualify_expect_text_in_with_gates(name: String, rows: std.types.List<RosterHeadRow>, before: String, after: String, sides: std.types.List<v2.workflow.roster_home_kind.RosterHomeSide>, gates: std.types.List<RosterSiteGate>, prepared: v2.compiler.parse.PreparedGrammar, lex: v2.compiler.tokenize.PreparedLexRules) -> String {
-  match roster_qualify_converge_rows(rows: rows, text: before, sides: sides, gates: gates, prepared: prepared, lex: lex) {
+fn roster_qualify_expect_text_in_with_gates(name: String, rows: std.types.List<v2.workflow.roster_import_sweep.RosterHeadRow>, before: String, after: String, sides: std.types.List<v2.workflow.roster_home_kind.RosterHomeSide>, gates: std.types.List<v2.workflow.roster_import_sweep.RosterSiteGate>, prepared: v2.compiler.parse.PreparedGrammar, lex: v2.compiler.tokenize.PreparedLexRules) -> String {
+  match v2.workflow.roster_import_sweep.roster_qualify_converge_rows(rows: rows, text: before, sides: sides, gates: gates, prepared: prepared, lex: lex) {
     ConvergedRefused { cause: c } => "CONTROL-FAIL " + name + ": refused " + c + "\n"
     ConvergedText { text: t } =>
       if t != after {
         "CONTROL-FAIL " + name + ": converged to unexpected text: " + t + "\n"
       } else {
-        match roster_qualify_outcome_rows(rows: rows, text: t, sides: sides, gates: gates, prepared: prepared, lex: lex) {
+        match v2.workflow.roster_import_sweep.roster_qualify_outcome_rows(rows: rows, text: t, sides: sides, gates: gates, prepared: prepared, lex: lex) {
           RosterClean => ""
           other => "CONTROL-FAIL " + name + ": not a fixed point: " + roster_render_outcome(path: "control/qualify.dag", outcome: other)
         }
@@ -5409,7 +5409,7 @@ fn roster_qualify_expect_text_in_with_gates(name: String, rows: std.types.List<R
 }
 
 fn roster_qualify_expect_refusal_in_rows(name: String, rows: std.types.List<RosterHeadRow>, before: String, needle: String, sides: std.types.List<v2.workflow.roster_home_kind.RosterHomeSide>, prepared: v2.compiler.parse.PreparedGrammar, lex: v2.compiler.tokenize.PreparedLexRules) -> String {
-  match roster_qualify_converge_rows(rows: rows, text: before, sides: sides, gates: [], prepared: prepared, lex: lex) {
+  match v2.workflow.roster_import_sweep.roster_qualify_converge_rows(rows: rows, text: before, sides: sides, gates: [], prepared: prepared, lex: lex) {
     ConvergedRefused { cause: c } =>
       if std.algebra.string_contains(s: c, pattern: needle) { "" } else { "CONTROL-FAIL " + name + ": refused with " + c + ", expected " + needle + "\n" }
     ConvergedText { text: t } =>
@@ -5421,12 +5421,12 @@ fn roster_qualify_expect_refusal_in_rows(name: String, rows: std.types.List<Rost
   }
 }
 
-fn roster_qualify_expect_refusal_first_in_rows(name: String, rows: std.types.List<RosterHeadRow>, before: String, needle: String, sides: std.types.List<v2.workflow.roster_home_kind.RosterHomeSide>, gates: std.types.List<RosterSiteGate>, prepared: v2.compiler.parse.PreparedGrammar, lex: v2.compiler.tokenize.PreparedLexRules) -> String {
-  match roster_sweep_text_gate(sides: sides, companions: [], path: "control/qualify.dag", text: before, prepared: prepared, lex: lex, candidates: rows, closures: roster_control_closures(), gates: gates) {
-    RosterRefused { reason: r } =>
-      if std.algebra.string_contains(s: roster_refusal_text(reason: r), pattern: needle) { "" } else { "CONTROL-FAIL " + name + ": refused with " + roster_refusal_text(reason: r) + ", expected " + needle + "\n" }
-    RosterClean => "CONTROL-FAIL " + name + ": neither refused nor edited (silent no-op on a row that must refuse)\n"
-    other => "CONTROL-FAIL " + name + ": edited on the first pass instead of refusing: " + roster_render_outcome(path: "control/qualify.dag", outcome: other) + "\n"
+fn roster_qualify_expect_refusal_first_in_rows(name: String, rows: std.types.List<v2.workflow.roster_import_sweep.RosterHeadRow>, before: String, needle: String, sides: std.types.List<v2.workflow.roster_home_kind.RosterHomeSide>, gates: std.types.List<v2.workflow.roster_import_sweep.RosterSiteGate>, prepared: v2.compiler.parse.PreparedGrammar, lex: v2.compiler.tokenize.PreparedLexRules) -> String {
+  match v2.workflow.roster_import_sweep.roster_sweep_text_gate(sides: sides, companions: [], path: "control/qualify.dag", text: before, prepared: prepared, lex: lex, candidates: rows, closures: v2.workflow.roster_import_sweep.roster_control_closures(), gates: gates) {
+    v2.workflow.roster_import_sweep.RosterRefused { reason: r } =>
+      if std.algebra.string_contains(s: v2.workflow.roster_import_sweep.roster_refusal_text(reason: r), pattern: needle) { "" } else { "CONTROL-FAIL " + name + ": refused with " + v2.workflow.roster_import_sweep.roster_refusal_text(reason: r) + ", expected " + needle + "\n" }
+    v2.workflow.roster_import_sweep.RosterClean => "CONTROL-FAIL " + name + ": neither refused nor edited (silent no-op on a row that must refuse)\n"
+    other => "CONTROL-FAIL " + name + ": edited on the first pass instead of refusing: " + v2.workflow.roster_import_sweep.roster_render_outcome(path: "control/qualify.dag", outcome: other) + "\n"
   }
 }
 
@@ -5608,7 +5608,7 @@ fn roster_qualify_introduced_paths(row: RosterHeadRow) -> std.types.List<String>
   let qualified = roster_qualified_spelling(row: row)
   let appended = match row.head {
     QualifyHead { to: _, positional: _, appended: a } => a
-    QualifyType {} => []
+    v2.workflow.roster_import_sweep.QualifyType {} => []
     KeepHead => []
     RenameHead { to: _, positional: _, appended: a } => a
   }
@@ -5624,24 +5624,24 @@ type RosterKernelTargetCheck
   = KernelTargetOk { target: String }
   | KernelTargetRefused { reason: RosterRefusalReason }
 
-fn roster_kernel_type_target_checked(row: RosterHeadRow) -> RosterKernelTargetCheck {
+fn roster_kernel_type_target_checked(row: v2.workflow.roster_import_sweep.RosterHeadRow) -> v2.workflow.roster_import_sweep.RosterKernelTargetCheck {
   if row.call != row.import_name {
-    KernelTargetRefused { reason: RefusalQualifyTypeRowContradicts { spelling: row.call, import_name: row.import_name } }
+    v2.workflow.roster_import_sweep.KernelTargetRefused { reason: v2.workflow.roster_import_sweep.RefusalQualifyTypeRowContradicts { spelling: row.call, import_name: row.import_name } }
   } else {
     match std.kernel_spelling.kernel_spelling_admission_optional(name: row.call) {
-    std.optional.Absent => KernelTargetRefused { reason: RefusalQualifyKernelUnlisted { spelling: row.call } }
+    std.optional.Absent => v2.workflow.roster_import_sweep.KernelTargetRefused { reason: v2.workflow.roster_import_sweep.RefusalQualifyKernelUnlisted { spelling: row.call } }
     std.optional.Present { value: kernel } =>
-      let home_text = roster_qn_text(qn: row.home)
+      let home_text = v2.workflow.roster_import_sweep.roster_qn_text(qn: row.home)
       let home_seen = std.algebra.fold_list(xs: kernel.declarations, empty: false, cons: fn(acc, d) {
         acc || (d.module_path as String) == home_text
       })
       if !home_seen {
-        KernelTargetRefused { reason: RefusalQualifyKernelHomeMismatch { spelling: row.call, home: home_text } }
+        v2.workflow.roster_import_sweep.KernelTargetRefused { reason: v2.workflow.roster_import_sweep.RefusalQualifyKernelHomeMismatch { spelling: row.call, home: home_text } }
       } else {
         match std.kernel_spelling.kernel_declaration_home(kernel: kernel) {
-          std.kernel_spelling.KernelDeclarationHomeDeclared { spelling: _, declaration: d } => KernelTargetOk { target: (d.module_path as String) + "." + (d.decl_name as String) }
-          std.kernel_spelling.KernelDeclarationHomeUnlisted { spelling: sp } => KernelTargetRefused { reason: RefusalQualifyKernelUnlisted { spelling: sp } }
-          std.kernel_spelling.KernelDeclarationHomeAmbiguous { spelling: sp, candidate_count: n } => KernelTargetRefused { reason: RefusalQualifyKernelAmbiguous { spelling: sp, candidate_count: n } }
+          std.kernel_spelling.KernelDeclarationHomeDeclared { spelling: _, declaration: d } => v2.workflow.roster_import_sweep.KernelTargetOk { target: (d.module_path as String) + "." + (d.decl_name as String) }
+          std.kernel_spelling.KernelDeclarationHomeUnlisted { spelling: sp } => v2.workflow.roster_import_sweep.KernelTargetRefused { reason: v2.workflow.roster_import_sweep.RefusalQualifyKernelUnlisted { spelling: sp } }
+          std.kernel_spelling.KernelDeclarationHomeAmbiguous { spelling: sp, candidate_count: n } => v2.workflow.roster_import_sweep.KernelTargetRefused { reason: v2.workflow.roster_import_sweep.RefusalQualifyKernelAmbiguous { spelling: sp, candidate_count: n } }
         }
       }
     }
@@ -5674,15 +5674,15 @@ fn roster_type_param_binder_names(parse_root: v2.std.node.Node) -> std.types.Lis
   })
 }
 
-fn roster_namespace_shadow_refusal(parse_root: v2.std.node.Node, row: RosterHeadRow, target: String) -> std.optional.Optional<RosterRefusalReason> {
+fn roster_namespace_shadow_refusal(parse_root: v2.std.node.Node, row: v2.workflow.roster_import_sweep.RosterHeadRow, target: String) -> std.optional.Optional<v2.workflow.roster_import_sweep.RosterRefusalReason> {
   let first_segment = match std.algebra.list_head(xs: split(s: target, delimiter: ".")) {
     std.optional.Present { value: p } => p
     std.optional.Absent => target
   }
-  std.algebra.fold_list(xs: roster_type_param_binder_names(parse_root: parse_root), empty: std.optional.Absent, cons: fn(acc, name) {
+  std.algebra.fold_list(xs: v2.workflow.roster_import_sweep.roster_type_param_binder_names(parse_root: parse_root), empty: std.optional.Absent, cons: fn(acc, name) {
     match acc {
       std.optional.Present { value: _ } => acc
-      std.optional.Absent => if name == first_segment { std.optional.Present { value: RefusalQualifyBindingChanged { call: row.call, binder: "namespace" } } } else { std.optional.Absent }
+      std.optional.Absent => if name == first_segment { std.optional.Present { value: v2.workflow.roster_import_sweep.RefusalQualifyBindingChanged { call: row.call, binder: "namespace" } } } else { std.optional.Absent }
     }
   })
 }
@@ -5707,20 +5707,20 @@ fn roster_type_free_site_position(st: v2.compiler.reference_site_collector.Scope
   }
 }
 
-fn roster_type_free_other_position_refusal(sites: std.algebra.FreeMonoid<v2.compiler.reference_site_collector.ScopedReferenceSite>, row: RosterHeadRow, imported: std.types.List<v2.std.namespace_alias.AliasBindingRow>) -> std.optional.Optional<RosterRefusalReason> {
-  let imported_from_home = roster_symbol_imported(imported: imported, row: row)
+fn roster_type_free_other_position_refusal(sites: std.algebra.FreeMonoid<v2.compiler.reference_site_collector.ScopedReferenceSite>, row: v2.workflow.roster_import_sweep.RosterHeadRow, imported: std.types.List<v2.std.namespace_alias.AliasBindingRow>) -> std.optional.Optional<v2.workflow.roster_import_sweep.RosterRefusalReason> {
+  let imported_from_home = v2.workflow.roster_import_sweep.roster_symbol_imported(imported: imported, row: row)
   std.algebra.fold_list(xs: sites, empty: std.optional.Absent, cons: fn(acc, st) {
     match acc {
       std.optional.Present { value: _ } => acc
       std.optional.Absent =>
-        if !roster_spelling_is(qn: st.site.spelling, call: row.call) {
+        if !v2.workflow.roster_import_sweep.roster_spelling_is(qn: st.site.spelling, call: row.call) {
           std.optional.Absent
         } else {
-          match roster_type_free_site_position(st: st) {
+          match v2.workflow.roster_import_sweep.roster_type_free_site_position(st: st) {
             std.optional.Absent => std.optional.Absent
             std.optional.Present { value: position } =>
-              if roster_type_site_head_free(st: st, imported_from_home: imported_from_home) {
-                std.optional.Present { value: RefusalQualifyTypeFreeSite { spelling: row.call, position: position } }
+              if v2.workflow.roster_import_sweep.roster_type_site_head_free(st: st, imported_from_home: imported_from_home) {
+                std.optional.Present { value: v2.workflow.roster_import_sweep.RefusalQualifyTypeFreeSite { spelling: row.call, position: position } }
               } else {
                 std.optional.Absent
               }
@@ -5738,7 +5738,7 @@ fn roster_root_type_binder(normalized_root: v2.std.node.Node, parse_root: v2.std
         if v2.std.node.symbol_lexeme(sym: b.name) != call {
           std.optional.Absent
         } else {
-          roster_root_binder_word(declaration: b.declaration)
+          v2.workflow.roster_import_sweep.roster_root_binder_word(declaration: b.declaration)
         }
     }
   }) {
@@ -5846,24 +5846,24 @@ fn roster_type_bound_head_binder(st: v2.compiler.reference_site_collector.Scoped
   }
 }
 
-fn roster_spelling_imported(imported: std.types.List<v2.std.namespace_alias.AliasBindingRow>, row: RosterHeadRow) -> Bool {
+fn roster_spelling_imported(imported: std.types.List<v2.std.namespace_alias.AliasBindingRow>, row: v2.workflow.roster_import_sweep.RosterHeadRow) -> Bool {
   std.algebra.fold_list(xs: imported, empty: false, cons: fn(found, b) { found || v2.std.node.symbol_lexeme(sym: b.binding) == row.call })
 }
 
-fn roster_type_bound_head_refusal(sites: std.algebra.FreeMonoid<v2.compiler.reference_site_collector.ScopedReferenceSite>, sides: std.types.List<v2.workflow.roster_home_kind.RosterHomeSide>, row: RosterHeadRow, imported: std.types.List<v2.std.namespace_alias.AliasBindingRow>) -> std.optional.Optional<RosterRefusalReason> {
-  let imported_from_home = roster_symbol_imported(imported: imported, row: row)
-  let imported_named = roster_spelling_imported(imported: imported, row: row)
+fn roster_type_bound_head_refusal(sites: std.algebra.FreeMonoid<v2.compiler.reference_site_collector.ScopedReferenceSite>, sides: std.types.List<v2.workflow.roster_home_kind.RosterHomeSide>, row: v2.workflow.roster_import_sweep.RosterHeadRow, imported: std.types.List<v2.std.namespace_alias.AliasBindingRow>) -> std.optional.Optional<v2.workflow.roster_import_sweep.RosterRefusalReason> {
+  let imported_from_home = v2.workflow.roster_import_sweep.roster_symbol_imported(imported: imported, row: row)
+  let imported_named = v2.workflow.roster_import_sweep.roster_spelling_imported(imported: imported, row: row)
   std.algebra.fold_list(xs: sites, empty: std.optional.Absent, cons: fn(acc, st) {
     match acc {
       std.optional.Present { value: _ } => acc
       std.optional.Absent =>
-        if !roster_spelling_is(qn: st.site.spelling, call: row.call) || !roster_type_position_kind(p: st.position) {
+        if !v2.workflow.roster_import_sweep.roster_spelling_is(qn: st.site.spelling, call: row.call) || !v2.workflow.roster_import_sweep.roster_type_position_kind(p: st.position) {
           std.optional.Absent
-        } else if roster_site_is_free(sides: sides, site: st, row: row, imported_from_home: imported_from_home) {
+        } else if v2.workflow.roster_import_sweep.roster_site_is_free(sides: sides, site: st, row: row, imported_from_home: imported_from_home) {
           std.optional.Absent
         } else {
-          match roster_type_bound_head_binder(st: st, imported_named: imported_named) {
-            std.optional.Present { value: binder } => std.optional.Present { value: RefusalQualifyTypeLocallyBound { spelling: row.call, binder: binder } }
+          match v2.workflow.roster_import_sweep.roster_type_bound_head_binder(st: st, imported_named: imported_named) {
+            std.optional.Present { value: binder } => std.optional.Present { value: v2.workflow.roster_import_sweep.RefusalQualifyTypeLocallyBound { spelling: row.call, binder: binder } }
             std.optional.Absent => std.optional.Absent
           }
         }
@@ -5871,28 +5871,28 @@ fn roster_type_bound_head_refusal(sites: std.algebra.FreeMonoid<v2.compiler.refe
   })
 }
 
-fn roster_type_import_ambiguity(imported: std.types.List<v2.std.namespace_alias.AliasBindingRow>, row: RosterHeadRow) -> Bool {
-  let has_home = std.algebra.fold_list(xs: imported, empty: false, cons: fn(found, b) { found || (v2.std.node.symbol_lexeme(sym: b.binding) == row.import_name && roster_target_is_home(qn: b.target, row: row)) })
-  let has_other = std.algebra.fold_list(xs: imported, empty: false, cons: fn(found, b) { found || (v2.std.node.symbol_lexeme(sym: b.binding) == row.import_name && !roster_target_is_home(qn: b.target, row: row)) })
+fn roster_type_import_ambiguity(imported: std.types.List<v2.std.namespace_alias.AliasBindingRow>, row: v2.workflow.roster_import_sweep.RosterHeadRow) -> Bool {
+  let has_home = std.algebra.fold_list(xs: imported, empty: false, cons: fn(found, b) { found || (v2.std.node.symbol_lexeme(sym: b.binding) == row.import_name && v2.workflow.roster_import_sweep.roster_target_is_home(qn: b.target, row: row)) })
+  let has_other = std.algebra.fold_list(xs: imported, empty: false, cons: fn(found, b) { found || (v2.std.node.symbol_lexeme(sym: b.binding) == row.import_name && !v2.workflow.roster_import_sweep.roster_target_is_home(qn: b.target, row: row)) })
   has_home && has_other
 }
 
 fn roster_type_param_binder_hit(parse_root: v2.std.node.Node, call: String) -> Bool {
-  std.algebra.fold_list(xs: roster_type_param_binder_names(parse_root: parse_root), empty: false, cons: fn(acc, name) { acc || name == call })
+  std.algebra.fold_list(xs: v2.workflow.roster_import_sweep.roster_type_param_binder_names(parse_root: parse_root), empty: false, cons: fn(acc, name) { acc || name == call })
 }
 
-fn roster_type_locally_bound_refusal(normalized_root: v2.std.node.Node, parse_root: v2.std.node.Node, row: RosterHeadRow, sites: std.algebra.FreeMonoid<v2.compiler.reference_site_collector.ScopedReferenceSite>, sides: std.types.List<v2.workflow.roster_home_kind.RosterHomeSide>, imported: std.types.List<v2.std.namespace_alias.AliasBindingRow>) -> std.optional.Optional<RosterRefusalReason> {
+fn roster_type_locally_bound_refusal(normalized_root: v2.std.node.Node, parse_root: v2.std.node.Node, row: v2.workflow.roster_import_sweep.RosterHeadRow, sites: std.algebra.FreeMonoid<v2.compiler.reference_site_collector.ScopedReferenceSite>, sides: std.types.List<v2.workflow.roster_home_kind.RosterHomeSide>, imported: std.types.List<v2.std.namespace_alias.AliasBindingRow>) -> std.optional.Optional<v2.workflow.roster_import_sweep.RosterRefusalReason> {
   match v2.workflow.roster_import_sweep.roster_root_type_binder(normalized_root: normalized_root, parse_root: parse_root, call: row.call) {
-    v2.workflow.roster_import_sweep.BinderBound { word: binder } => std.optional.Present { value: RefusalQualifyTypeLocallyBound { spelling: row.call, binder: binder } }
-    v2.workflow.roster_import_sweep.BinderEntryUnreadable { kind: kind } => std.optional.Present { value: RefusalQualifyTypeEntryUnreadable { spelling: row.call, kind: kind } }
+    v2.workflow.roster_import_sweep.BinderBound { word: binder } => std.optional.Present { value: v2.workflow.roster_import_sweep.RefusalQualifyTypeLocallyBound { spelling: row.call, binder: binder } }
+    v2.workflow.roster_import_sweep.BinderEntryUnreadable { kind: kind } => std.optional.Present { value: v2.workflow.roster_import_sweep.RefusalQualifyTypeEntryUnreadable { spelling: row.call, kind: kind } }
     v2.workflow.roster_import_sweep.BinderFree =>
-      match roster_type_bound_head_refusal(sites: sites, sides: sides, row: row, imported: imported) {
+      match v2.workflow.roster_import_sweep.roster_type_bound_head_refusal(sites: sites, sides: sides, row: row, imported: imported) {
         std.optional.Present { value: head_reason } => std.optional.Present { value: head_reason }
         std.optional.Absent =>
-          if roster_type_param_binder_hit(parse_root: normalized_root, call: row.call) {
-            std.optional.Present { value: RefusalQualifyTypeLocallyBound { spelling: row.call, binder: "type-param" } }
-          } else if roster_type_import_ambiguity(imported: imported, row: row) {
-            std.optional.Present { value: RefusalQualifyTypeLocallyBound { spelling: row.call, binder: "import-ambiguous" } }
+          if v2.workflow.roster_import_sweep.roster_type_param_binder_hit(parse_root: normalized_root, call: row.call) {
+            std.optional.Present { value: v2.workflow.roster_import_sweep.RefusalQualifyTypeLocallyBound { spelling: row.call, binder: "type-param" } }
+          } else if v2.workflow.roster_import_sweep.roster_type_import_ambiguity(imported: imported, row: row) {
+            std.optional.Present { value: v2.workflow.roster_import_sweep.RefusalQualifyTypeLocallyBound { spelling: row.call, binder: "import-ambiguous" } }
           } else {
             std.optional.Absent
           }
@@ -5900,26 +5900,26 @@ fn roster_type_locally_bound_refusal(normalized_root: v2.std.node.Node, parse_ro
   }
 }
 
-fn roster_type_site_edit(text: std.optional.Optional<String>, row: RosterHeadRow, to: String, r: RosterByteRange) -> RosterLabelPlan {
+fn roster_type_site_edit(text: std.optional.Optional<String>, row: v2.workflow.roster_import_sweep.RosterHeadRow, to: String, r: v2.workflow.roster_import_sweep.RosterByteRange) -> v2.workflow.roster_import_sweep.RosterLabelPlan {
   let n = string_length(s: row.call)
   match text {
-    std.optional.Absent => LabelsRenameRefused { reason: RefusalQualifyBindingChanged { call: row.call, binder: "no-home-text" } }
+    std.optional.Absent => v2.workflow.roster_import_sweep.LabelsRenameRefused { reason: v2.workflow.roster_import_sweep.RefusalQualifyBindingChanged { call: row.call, binder: "no-home-text" } }
     std.optional.Present { value: t } =>
-      match roster_text_between(text: t, start: r.start, end: r.end) {
-        std.optional.Absent => LabelsAmbiguous
+      match v2.workflow.roster_import_sweep.roster_text_between(text: t, start: r.start, end: r.end) {
+        std.optional.Absent => v2.workflow.roster_import_sweep.LabelsAmbiguous
         std.optional.Present { value: got } =>
           if got == row.call {
-            LabelsSelected { edits: [RosterLabelEdit { start: r.start, end: r.end, from: row.call, to: to, relocation: std.optional.Absent }] }
+            v2.workflow.roster_import_sweep.LabelsSelected { edits: [v2.workflow.roster_import_sweep.RosterLabelEdit { start: r.start, end: r.end, from: row.call, to: to, relocation: std.optional.Absent }] }
           } else if string_length(s: got) > n && substring(s: got, start: 0, end: n) == row.call && substring(s: got, start: n, end: n + 1) == "<" {
-            LabelsSelected { edits: [RosterLabelEdit { start: r.start, end: r.start + n, from: row.call, to: to, relocation: std.optional.Absent }] }
+            v2.workflow.roster_import_sweep.LabelsSelected { edits: [v2.workflow.roster_import_sweep.RosterLabelEdit { start: r.start, end: r.start + n, from: row.call, to: to, relocation: std.optional.Absent }] }
           } else {
-            LabelsAmbiguous
+            v2.workflow.roster_import_sweep.LabelsAmbiguous
           }
       }
   }
 }
 
-fn roster_edit_starts(xs: std.types.List<RosterLabelEdit>) -> std.types.List<Int> {
+fn roster_edit_starts(xs: std.types.List<v2.workflow.roster_import_sweep.RosterLabelEdit>) -> std.types.List<Int> {
   std.algebra.list_map(xs: xs, f: fn(e) { e.start })
 }
 
@@ -5927,24 +5927,24 @@ fn roster_edit_start_present(xs: std.types.List<Int>, at: Int) -> Bool {
   std.algebra.fold_list(xs: xs, empty: false, cons: fn(hit, x) { hit || x == at })
 }
 
-fn roster_type_head_edits(sites: std.algebra.FreeMonoid<v2.compiler.reference_site_collector.ScopedReferenceSite>, sides: std.types.List<v2.workflow.roster_home_kind.RosterHomeSide>, row: RosterHeadRow, to: String, imported: std.types.List<v2.std.namespace_alias.AliasBindingRow>, text: std.optional.Optional<String>, spans: v2.std.provenance.SpanIndex) -> RosterLabelPlan {
-  let imported_from_home = roster_symbol_imported(imported: imported, row: row)
-  std.algebra.fold_list(xs: sites, empty: LabelsSelected { edits: [] }, cons: fn(acc, st) {
+fn roster_type_head_edits(sites: std.algebra.FreeMonoid<v2.compiler.reference_site_collector.ScopedReferenceSite>, sides: std.types.List<v2.workflow.roster_home_kind.RosterHomeSide>, row: v2.workflow.roster_import_sweep.RosterHeadRow, to: String, imported: std.types.List<v2.std.namespace_alias.AliasBindingRow>, text: std.optional.Optional<String>, spans: v2.std.provenance.SpanIndex) -> v2.workflow.roster_import_sweep.RosterLabelPlan {
+  let imported_from_home = v2.workflow.roster_import_sweep.roster_symbol_imported(imported: imported, row: row)
+  std.algebra.fold_list(xs: sites, empty: v2.workflow.roster_import_sweep.LabelsSelected { edits: [] }, cons: fn(acc, st) {
     match acc {
-      LabelsAmbiguous => LabelsAmbiguous
-      LabelsSelected { edits: es } =>
-        if roster_spelling_is(qn: st.site.spelling, call: row.call) && roster_type_position_kind(p: st.position) {
-          if !roster_site_is_free(sides: sides, site: st, row: row, imported_from_home: imported_from_home) {
+      v2.workflow.roster_import_sweep.LabelsAmbiguous => v2.workflow.roster_import_sweep.LabelsAmbiguous
+      v2.workflow.roster_import_sweep.LabelsSelected { edits: es } =>
+        if v2.workflow.roster_import_sweep.roster_spelling_is(qn: st.site.spelling, call: row.call) && v2.workflow.roster_import_sweep.roster_type_position_kind(p: st.position) {
+          if !v2.workflow.roster_import_sweep.roster_site_is_free(sides: sides, site: st, row: row, imported_from_home: imported_from_home) {
             acc
           } else {
-            match roster_identity_byte_range(identity: st.occurrence, spans: spans) {
-              std.optional.Absent => LabelsAmbiguous
+            match v2.workflow.roster_import_sweep.roster_identity_byte_range(identity: st.occurrence, spans: spans) {
+              std.optional.Absent => v2.workflow.roster_import_sweep.LabelsAmbiguous
               std.optional.Present { value: r } =>
-                if roster_edit_start_present(xs: roster_edit_starts(xs: es), at: r.start) {
+                if v2.workflow.roster_import_sweep.roster_edit_start_present(xs: v2.workflow.roster_import_sweep.roster_edit_starts(xs: es), at: r.start) {
                   acc
                 } else {
-                  match roster_type_site_edit(text: text, row: row, to: to, r: r) {
-                    LabelsSelected { edits: more } => LabelsSelected { edits: std.algebra.list_append(left: es, right: more) }
+                  match v2.workflow.roster_import_sweep.roster_type_site_edit(text: text, row: row, to: to, r: r) {
+                    v2.workflow.roster_import_sweep.LabelsSelected { edits: more } => v2.workflow.roster_import_sweep.LabelsSelected { edits: std.algebra.list_append(left: es, right: more) }
                     other => other
                   }
                 }
