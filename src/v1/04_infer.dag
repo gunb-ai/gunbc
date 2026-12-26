@@ -14366,27 +14366,28 @@ type RealizationEdge { reader: String, name: String, span: std.types.SourceSpan 
 type Realization {
   active: Bool,
   realized: Map<String, Bool>,
-  declared: Map<String, Bool>
+  declared: Map<String, Bool>,
+  module_paths: Map<String, Bool>
 }
 
 fn inactive_realization() -> Realization {
-  Realization { active: false, realized: empty_map(), declared: empty_map() }
+  Realization { active: false, realized: empty_map(), declared: empty_map(), module_paths: empty_map() }
 }
 
 fn realization_enforcing(realization: Realization) -> Bool { realization.active }
 
 
-fn realization_edges(n: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<RealizationEdge> {
-  let read_names = realization_read_names(n: n, source_indices: source_indices)
+fn realization_edges(n: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>, module_paths: Map<String, Bool>) -> List<RealizationEdge> {
+  let read_names = realization_read_names(n: n, source_indices: source_indices, module_paths: module_paths)
   concat(
     fold([ "spelled", "inhabitance_row", "algebra_row", "dispatch", "provider_demand", "effect_analysis", "global_bare_lookup" ], init: [], f: (acc, reader) =>
       fold(read_names, init: acc, f: (a2, nm) =>
         list_push(a2, RealizationEdge { reader: reader, name: nm, span: n.span }))),
-    concat(realization_row_edges(item: n, source_indices: source_indices),
-      realization_provider_row_edges(item: n, source_indices: source_indices)))
+    concat(realization_row_edges(item: n, source_indices: source_indices, module_paths: module_paths),
+      realization_provider_row_edges(item: n, source_indices: source_indices, module_paths: module_paths)))
 }
 
-fn realization_row_edges(item: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<RealizationEdge> {
+fn realization_row_edges(item: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>, module_paths: Map<String, Bool>) -> List<RealizationEdge> {
   let reader = match v1.compiler.infer_env.transparent_alias_rhs(pre: item) {
     Present { value: _ } => "alias_rhs_expansion"
     Absent => match v1.compiler.infer_env.parameterized_alias_rhs(pre: item, source_indices: source_indices) {
@@ -14411,7 +14412,7 @@ fn realization_row_edges(item: v1.std.core.Node, source_indices: Map<String, v1.
     if reader == "" { [] } else {
       match rhs {
         Absent => []
-        Present { value: r } => fold(realization_read_names(n: r, source_indices: source_indices), init: [], f: (acc, nm) =>
+        Present { value: r } => fold(realization_read_names(n: r, source_indices: source_indices, module_paths: module_paths), init: [], f: (acc, nm) =>
           list_push(acc: acc, item: RealizationEdge { reader: reader, name: nm, span: item.span }))
       }
     })
@@ -14721,8 +14722,8 @@ fn realization_dotted_prefix_walk(name: String, pos: Int, length: Int, acc: List
   } else { realization_dotted_prefix_walk(name: name, pos: pos + 1, length: length, acc: acc) }
 }
 
-fn realization_provider_row_edges(item: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<RealizationEdge> {
-  fold(realization_read_names(n: item, source_indices: source_indices), init: [], f: (acc, name) =>
+fn realization_provider_row_edges(item: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>, module_paths: Map<String, Bool>) -> List<RealizationEdge> {
+  fold(realization_read_names(n: item, source_indices: source_indices, module_paths: module_paths), init: [], f: (acc, name) =>
     if !contains(name, ".") { acc }
     else {
       fold(realization_dotted_prefix_walk(name: name, pos: 0, length: string_length(s: name), acc: []), init: acc, f: (a2, prefix) =>
@@ -14730,23 +14731,23 @@ fn realization_provider_row_edges(item: v1.std.core.Node, source_indices: Map<St
     })
 }
 
-fn realization_row_names(item: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<String> {
-  concat(realization_read_names(n: item, source_indices: source_indices),
+fn realization_row_names(item: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>, module_paths: Map<String, Bool>) -> List<String> {
+  concat(realization_read_names(n: item, source_indices: source_indices, module_paths: module_paths),
     concat(
-      realization_row_edges(item: item, source_indices: source_indices) |> map(e => e.name),
-      realization_provider_row_edges(item: item, source_indices: source_indices) |> map(e => e.name)))
+      realization_row_edges(item: item, source_indices: source_indices, module_paths: module_paths) |> map(e => e.name),
+      realization_provider_row_edges(item: item, source_indices: source_indices, module_paths: module_paths) |> map(e => e.name)))
 }
 
-fn realization_typed_edges(n: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<RealizationEdge> {
-  fold(realization_read_names(n: n, source_indices: source_indices), init: [], f: (acc, nm) =>
+fn realization_typed_edges(n: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>, module_paths: Map<String, Bool>) -> List<RealizationEdge> {
+  fold(realization_read_names(n: n, source_indices: source_indices, module_paths: module_paths), init: [], f: (acc, nm) =>
     list_push(acc: acc, item: RealizationEdge { reader: "desugar_or_synth", name: nm, span: n.span }))
 }
 
-fn realization_read_names(n: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<String> {
-  map_keys(spelled_names_into(n: n, source_indices: source_indices, acc: empty_map(), deep: true))
+fn realization_read_names(n: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>, module_paths: Map<String, Bool>) -> List<String> {
+  map_keys(spelled_names_into(n: n, source_indices: source_indices, acc: empty_map(), deep: true, module_paths: module_paths))
 }
 
-fn realization_names(modules: List<v1.compiler.resolve.ResolvedModule>, seeds: List<String>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Map<String, Bool> {
+fn realization_names(modules: List<v1.compiler.resolve.ResolvedModule>, seeds: List<String>, source_indices: Map<String, v1.std.core.NewlineIndex>, module_paths: Map<String, Bool>) -> Map<String, Bool> {
   let declaration_index = fold(modules, init: empty_map(), f: (idx, m) => {
     let owner = v1.std.core.authored_name_at(source_indices: source_indices, node: m.module)
     fold(v1.std.core.module_items(n: m.module), init: idx, f: (by_item, item) =>
@@ -14758,8 +14759,8 @@ fn realization_names(modules: List<v1.compiler.resolve.ResolvedModule>, seeds: L
   let seeded = fold(demand_seeds, init: empty_map(), f: (acc, name) => map_insert(acc, name, true))
   let first = fold(map_keys(seeded), init: DemandWave { demanded: seeded, fresh: map_keys(seeded) }, f: (w, nm) =>
     fold(match map_get(declaration_index, nm) { Present { value: l } => l  Absent => [] }, init: w, f: (a, item) =>
-      demand_wave_add(w: a, item: item, source_indices: source_indices)))
-  demand_wave_loop(w: first, fn_index: declaration_index, source_indices: source_indices).demanded
+      demand_wave_add(w: a, item: item, source_indices: source_indices, module_paths: module_paths)))
+  demand_wave_loop(w: first, fn_index: declaration_index, source_indices: source_indices, module_paths: module_paths).demanded
 }
 
 fn realization_declared_names(
@@ -14779,10 +14780,23 @@ fn realization_of(
   symbol_index: v1.compiler.infer_env.SymbolIndex,
   source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> Realization {
+  let module_paths = realization_module_paths(modules: modules, source_indices: source_indices)
   Realization {
     active: true,
-    realized: realization_names(modules: modules, seeds: seeds, source_indices: source_indices),
-    declared: realization_declared_names(modules: modules, symbol_index: symbol_index, source_indices: source_indices)
+    realized: realization_names(modules: modules, seeds: seeds, source_indices: source_indices, module_paths: module_paths),
+    declared: realization_declared_names(modules: modules, symbol_index: symbol_index, source_indices: source_indices),
+    module_paths: module_paths
+  }
+}
+
+fn realization_module_paths(modules: List<v1.compiler.resolve.ResolvedModule>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Map<String, Bool> {
+  fold(modules, init: empty_map(), f: (acc, m) => map_insert(acc, v1.std.core.authored_name_at(source_indices: source_indices, node: m.module), true))
+}
+
+fn realization_module_spine(spine_opt: v1.std.core.FieldAccessSpine?, module_paths: Map<String, Bool>) -> String? {
+  match spine_opt {
+    Present { value: spine } => if !contains(spine.dotted, ".") { Absent } else if map_has(m: module_paths, key: spine.dotted) { Present { value: spine.dotted } } else { Absent }
+    Absent => Absent
   }
 }
 
@@ -14849,33 +14863,40 @@ fn declaration_demanded(demand: DeclarationDemand, item: v1.std.core.Node, sourc
   }
 }
 
-fn spelled_names_into(n: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>, acc: Map<String, Bool>, deep: Bool) -> Map<String, Bool> {
-  let own = map_insert(map_insert(acc, v1.std.core.authored_name_at(source_indices: source_indices, node: n), true), n.name, true)
-  let own = match v1.std.core.field_access_spine(texpr: n, source_indices: source_indices) {
-    Present { value: spine } => if spine.dotted == "" { own } else { realization_spine_names_into(own: own, name: spine.dotted) }
-    Absent => own
-  }
-  let own = match n.declaration {
-    Present { value: d } => map_insert(own, d.decl_name, true)
-    Absent => own
-  }
-  let own = if !deep { own } else {
-    match n.inferred {
-      Present { value: v1.std.core.Resolved { node: rn } } => spelled_names_into(n: rn, source_indices: source_indices, acc: own, deep: false)
-      _ => own
+fn spelled_names_into(n: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>, acc: Map<String, Bool>, deep: Bool, module_paths: Map<String, Bool>) -> Map<String, Bool> {
+  let spine_opt = v1.std.core.field_access_spine(texpr: n, source_indices: source_indices)
+  match realization_module_spine(spine_opt: spine_opt, module_paths: module_paths) {
+    Present { value: path } => map_insert(acc, path, true)
+    Absent => {
+    let own = map_insert(map_insert(acc, v1.std.core.authored_name_at(source_indices: source_indices, node: n), true), n.name, true)
+    let own = match spine_opt {
+      Present { value: spine } => if spine.dotted == "" { own } else { realization_spine_names_into(own: own, name: spine.dotted) }
+      Absent => own
+    }
+    let own = match n.declaration {
+      Present { value: d } => map_insert(own, d.decl_name, true)
+      Absent => own
+    }
+    let own = if !deep { own } else {
+      match n.inferred {
+        Present { value: v1.std.core.Resolved { node: rn } } => spelled_names_into(n: rn, source_indices: source_indices, acc: own, deep: false, module_paths: module_paths)
+        _ => own
+      }
+    }
+    let own = fold(n.children, init: own, f: (a, c) => spelled_names_into(n: c, source_indices: source_indices, acc: a, deep: true, module_paths: module_paths))
+    let own = fold(n.params, init: own, f: (a, c) => spelled_names_into(n: c, source_indices: source_indices, acc: a, deep: true, module_paths: module_paths))
+    let own = fold(n.properties, init: own, f: (a, c) => spelled_names_into(n: c, source_indices: source_indices, acc: a, deep: true, module_paths: module_paths))
+    let own = fold(n.uses, init: own, f: (a, c) => spelled_names_into(n: c, source_indices: source_indices, acc: a, deep: true, module_paths: module_paths))
+    let own = match n.body { Present { value: b } => spelled_names_into(n: b, source_indices: source_indices, acc: own, deep: true, module_paths: module_paths)  Absent => own }
+    let own = match n.type_annotation { Present { value: b } => spelled_names_into(n: b, source_indices: source_indices, acc: own, deep: true, module_paths: module_paths)  Absent => own }
+    match n.transport { Present { value: b } => spelled_names_into(n: b, source_indices: source_indices, acc: own, deep: true, module_paths: module_paths)  Absent => own }
     }
   }
-  let own = fold(n.children, init: own, f: (a, c) => spelled_names_into(n: c, source_indices: source_indices, acc: a, deep: true))
-  let own = fold(n.params, init: own, f: (a, c) => spelled_names_into(n: c, source_indices: source_indices, acc: a, deep: true))
-  let own = fold(n.properties, init: own, f: (a, c) => spelled_names_into(n: c, source_indices: source_indices, acc: a, deep: true))
-  let own = fold(n.uses, init: own, f: (a, c) => spelled_names_into(n: c, source_indices: source_indices, acc: a, deep: true))
-  let own = match n.body { Present { value: b } => spelled_names_into(n: b, source_indices: source_indices, acc: own, deep: true)  Absent => own }
-  let own = match n.type_annotation { Present { value: b } => spelled_names_into(n: b, source_indices: source_indices, acc: own, deep: true)  Absent => own }
-  match n.transport { Present { value: b } => spelled_names_into(n: b, source_indices: source_indices, acc: own, deep: true)  Absent => own }
 }
 
 fn demanded_declaration_names(modules: List<v1.compiler.resolve.ResolvedModule>, seeds: List<String>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Map<String, Bool> {
   let items = flat_map(modules, m => v1.std.core.module_items(n: m.module))
+  let module_paths = realization_module_paths(modules: modules, source_indices: source_indices)
   let seeded = fold(seeds, init: empty_map(), f: (acc, name) => map_insert(acc, name, true))
   let fn_index = fold(items, init: empty_map(), f: (idx, item) =>
     if declares_function_body(item: item) {
@@ -14883,21 +14904,21 @@ fn demanded_declaration_names(modules: List<v1.compiler.resolve.ResolvedModule>,
       map_insert(idx, nm, list_push(match map_get(idx, nm) { Present { value: l } => l  Absent => [] }, item))
     } else { idx })
   let first = fold(items, init: DemandWave { demanded: seeded, fresh: map_keys(seeded) }, f: (w, item) =>
-    if declares_function_body(item: item) { w } else { demand_wave_add(w: w, item: item, source_indices: source_indices) })
-  demand_wave_loop(w: first, fn_index: fn_index, source_indices: source_indices).demanded
+    if declares_function_body(item: item) { w } else { demand_wave_add(w: w, item: item, source_indices: source_indices, module_paths: module_paths) })
+  demand_wave_loop(w: first, fn_index: fn_index, source_indices: source_indices, module_paths: module_paths).demanded
 }
 
-fn demand_wave_add(w: DemandWave, item: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> DemandWave {
-  fold(realization_row_names(item: item, source_indices: source_indices), init: w, f: (acc, nm) =>
+fn demand_wave_add(w: DemandWave, item: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>, module_paths: Map<String, Bool>) -> DemandWave {
+  fold(realization_row_names(item: item, source_indices: source_indices, module_paths: module_paths), init: w, f: (acc, nm) =>
     if map_has(m: acc.demanded, key: nm) { acc }
     else { DemandWave { demanded: map_insert(acc.demanded, nm, true), fresh: list_push(acc.fresh, nm) } })
 }
 
-fn demand_wave_loop(w: DemandWave, fn_index: Map<String, List<v1.std.core.Node>>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> DemandWave {
+fn demand_wave_loop(w: DemandWave, fn_index: Map<String, List<v1.std.core.Node>>, source_indices: Map<String, v1.std.core.NewlineIndex>, module_paths: Map<String, Bool>) -> DemandWave {
   if count(w.fresh) == 0 { w } else {
     let next = fold(w.fresh, init: DemandWave { demanded: w.demanded, fresh: [] }, f: (acc, nm) =>
-      fold(match map_get(fn_index, nm) { Present { value: l } => l  Absent => [] }, init: acc, f: (a2, item) => demand_wave_add(w: a2, item: item, source_indices: source_indices)))
-    demand_wave_loop(w: next, fn_index: fn_index, source_indices: source_indices)
+      fold(match map_get(fn_index, nm) { Present { value: l } => l  Absent => [] }, init: acc, f: (a2, item) => demand_wave_add(w: a2, item: item, source_indices: source_indices, module_paths: module_paths)))
+    demand_wave_loop(w: next, fn_index: fn_index, source_indices: source_indices, module_paths: module_paths)
   }
 }
 
@@ -19227,8 +19248,8 @@ fn typecheck_module_demanded(resolved: v1.compiler.resolve.ResolvedModule, paren
   }
   let typed_item_results = infer_items_demanded(items: ctx.resolved_items, scope: infer_scope, demand: demand, equality_key_census: equality_key_census)
   let typed_items = map(typed_item_results, tir => tir.item)
-  let source_edges = fold(realized_items, init: [], f: (acc, item) => concat(acc, realization_edges(n: item, source_indices: source_indices)))
-  let typed_edges = fold(typed_items, init: [], f: (acc, item) => concat(acc, realization_typed_edges(n: item, source_indices: source_indices)))
+  let source_edges = fold(realized_items, init: [], f: (acc, item) => concat(acc, realization_edges(n: item, source_indices: source_indices, module_paths: realization.module_paths)))
+  let typed_edges = fold(typed_items, init: [], f: (acc, item) => concat(acc, realization_typed_edges(n: item, source_indices: source_indices, module_paths: realization.module_paths)))
   let audit_diags = realization_audit(realization: realization, edges: concat(source_edges, typed_edges), module_name: resolved_module_name)
   let infer_emissions = infer_emissions_concat_all(chunks: map(typed_item_results, tir => tir.emissions))
   let updated_func_env = populate_output_provenance(
@@ -19744,7 +19765,7 @@ fn scoped_module_demand(demand: DeclarationDemand, module_path: String, provider
       OnlyDeclarations { names: names, realization: realization } =>
         let local_names = fold(roots, init: names, f: (acc, name) => map_insert(acc, name, true))
         OnlyDeclarations { names: local_names, realization: Realization {
-          active: realization.active, realized: local_names, declared: realization.declared
+          active: realization.active, realized: local_names, declared: realization.declared, module_paths: realization.module_paths
         } }
     }
   }
@@ -19868,7 +19889,7 @@ fn typecheck_with_provider_roots(graph: v1.compiler.resolve.ModuleGraph, source_
               v1.std.core.module_items(n: rm.module) |> filter(item => v1.std.core.authored_name_at(source_indices: source_indices, node: item) == name) |> map(item =>
                 GeneratedDeclarationRoot {
                   declaration: target,
-                  dependencies: realization_row_names(item: item, source_indices: source_indices) |> filter(n => n != name)
+                  dependencies: realization_row_names(item: item, source_indices: source_indices, module_paths: realization.module_paths) |> filter(n => n != name)
                 })
             }
         }

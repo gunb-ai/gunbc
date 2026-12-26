@@ -384,6 +384,92 @@ fn declaration_grain_realizes_only_what_a_demanded_declaration_names() {
     );
 }
 
+/// A qualified reference must demand only the declaration it denotes, never the bare last segment of
+/// the module path that heads it. The entry calls `...module_path_segment.measure.wanted()` (a method
+/// receiver that IS a module path) and names the type `...module_path_segment.measure.Wanted` as a
+/// value. Both route through `spelled_names_into`; before the fix it walked the module-path receiver
+/// and inserted its bare leaf "measure", which `declaration_demanded` matched against the decoy
+/// `fn measure` in this same entry module -- items-times-modules growth in the realization. The guard
+/// short-circuits a spine that is a declared module path, so the leaf survives, the segment does not,
+/// the decoy stays unrealized unless an entry names it bare (entry_control), and the audit agrees.
+#[test]
+fn a_qualified_reference_does_not_demand_its_module_path_segment() {
+    let (_sources, intern, si, modules, _graph) =
+        graph_from("dag/test/fixture/demanded_scope/module_path_segment/entry.dag");
+    let census = infer::build_symbol_index_census(modules.clone(), si.clone());
+    let realize = |seed: &str| {
+        let seeds: Rc<im::Vector<String>> = Rc::new(im::vector![seed.to_string()]);
+        infer::realization_of(modules.clone(), seeds, census.clone(), si.clone())
+            .realized
+            .clone()
+    };
+
+    // spelling 1: a call through a module-path method receiver keeps the leaf, drops the segment.
+    let by_call = realize("entry_call");
+    assert!(by_call.contains_key("entry_call"), "the seed is realized");
+    assert!(
+        by_call.contains_key("wanted"),
+        "the qualified call still demands its leaf `wanted`: {:?}",
+        by_call.keys().collect::<Vec<_>>()
+    );
+    assert!(
+        !by_call.contains_key("measure"),
+        "a module-path segment must not become a bare demand: {:?}",
+        by_call.keys().collect::<Vec<_>>()
+    );
+
+    // spelling 2: a qualified value (type reference through the module path) keeps the leaf, drops the segment.
+    let by_value = realize("entry_value");
+    assert!(by_value.contains_key("entry_value"), "the seed is realized");
+    assert!(
+        by_value.contains_key("Wanted"),
+        "the qualified value still demands its leaf `Wanted`: {:?}",
+        by_value.keys().collect::<Vec<_>>()
+    );
+    assert!(
+        !by_value.contains_key("measure"),
+        "a module-path segment must not become a bare demand: {:?}",
+        by_value.keys().collect::<Vec<_>>()
+    );
+
+    // spelling 3: a plain field-access VALUE read through the module path keeps the leaf, drops the segment.
+    let by_read = realize("entry_value_read");
+    assert!(
+        by_read.contains_key("entry_value_read"),
+        "the seed is realized"
+    );
+    assert!(
+        by_read.contains_key("wanted_row"),
+        "the field-access value still demands its leaf `wanted_row`: {:?}",
+        by_read.keys().collect::<Vec<_>>()
+    );
+    assert!(
+        !by_read.contains_key("measure"),
+        "a module-path segment must not become a bare demand: {:?}",
+        by_read.keys().collect::<Vec<_>>()
+    );
+
+    // control: an entry that names `measure` bare in its own module still realizes it.
+    let by_control = realize("entry_control");
+    assert!(
+        by_control.contains_key("measure"),
+        "a bare same-module call still demands `measure`: {:?}",
+        by_control.keys().collect::<Vec<_>>()
+    );
+
+    // the audit agrees: demanding only the leaf manufactures no DeclarationRealizationGap.
+    let messages = grain_typecheck(
+        &modules,
+        &intern,
+        &si,
+        grain_demand(&modules, &["entry_call"], &si),
+    );
+    assert!(
+        fixture_module_messages(&messages, "DeclarationRealizationGap").is_empty(),
+        "the guarded demand must not leave the audit asking for the dropped segment: {messages:?}"
+    );
+}
+
 /// An unreached declaration that would refuse is invisible, and the whole-closure typecheck proves
 /// it really would have: the same module, the same declaration, two very different runs.
 #[test]
