@@ -96,7 +96,7 @@ fn tab_set_converge_text(o: TabSetConvergeOutcome) -> String {
   }
 }
 
-fn perform_tab_rename(spreadsheet_id: std.types.NonEmptyStr, rename: TabRename) -> Bool uses net: Network {
+fn perform_tab_rename(spreadsheet_id: std.types.NonEmptyStr, rename: TabRename) -> Bool uses net: std.resources.Network {
   match extdeps.google.sheets.sheets.Spreadsheets.RenameSheet(
     spreadsheet_id: spreadsheet_id as String,
     sheet_id: rename.sheet_id,
@@ -107,14 +107,14 @@ fn perform_tab_rename(spreadsheet_id: std.types.NonEmptyStr, rename: TabRename) 
   }
 }
 
-fn perform_tab_add(spreadsheet_id: std.types.NonEmptyStr, title: std.types.NonEmptyStr) -> Bool uses net: Network {
+fn perform_tab_add(spreadsheet_id: std.types.NonEmptyStr, title: std.types.NonEmptyStr) -> Bool uses net: std.resources.Network {
   match extdeps.google.sheets.sheets.Spreadsheets.AddSheet(spreadsheet_id: spreadsheet_id as String, title: title as String) {
     extdeps.transports.rest.RestAnswered { answer: _ } => true
     extdeps.transports.rest.RestRefused { refusal: _ } => false
   }
 }
 
-fn verify_tab_set(spreadsheet_id: std.types.NonEmptyStr, declared: std.algebra.FreeSemigroup<std.types.NonEmptyStr>, change: std.types.NonEmptyStr) -> TabSetConvergeOutcome uses net: Network {
+fn verify_tab_set(spreadsheet_id: std.types.NonEmptyStr, declared: std.algebra.FreeSemigroup<std.types.NonEmptyStr>, change: std.types.NonEmptyStr) -> TabSetConvergeOutcome uses net: std.resources.Network {
   match gunbc.review_sheet_tab_locator.observe_review_tab_set(spreadsheet_id: spreadsheet_id) {
     gunbc.review_sheet_tab_locator.TabSetUnreadable { cause: c } => TabSetChangeUnverified { change: change, readback: c }
     gunbc.review_sheet_tab_locator.TabSetRead { candidates: cs } =>
@@ -131,7 +131,7 @@ fn converge_review_tab_set(
   spreadsheet_id: std.types.NonEmptyStr,
   declared: std.algebra.FreeSemigroup<std.types.NonEmptyStr>,
   policy: gunbc.ensure.EnsurePolicy,
-) -> TabSetConvergeOutcome uses net: Network {
+) -> TabSetConvergeOutcome uses net: std.resources.Network {
   match gunbc.review_sheet_tab_locator.observe_review_tab_set(spreadsheet_id: spreadsheet_id) {
     gunbc.review_sheet_tab_locator.TabSetUnreadable { cause: c } => TabSetConvergeRefused { cause: c }
     gunbc.review_sheet_tab_locator.TabSetRead { candidates: cs } =>
@@ -154,7 +154,7 @@ fn converge_review_tab_set(
   }
 }
 
-fn rename_guard(spreadsheet_id: std.types.NonEmptyStr, rename: TabRename?) -> std.types.NonEmptyStr? uses net: Network {
+fn rename_guard(spreadsheet_id: std.types.NonEmptyStr, rename: TabRename?) -> std.types.NonEmptyStr? uses net: std.resources.Network {
   match rename {
     std.optional.Absent => none
     std.optional.Present { value: rn } =>
@@ -174,7 +174,7 @@ fn apply_tab_set_change(
   rename: TabRename?,
   additions: std.types.List<std.types.NonEmptyStr>,
   change: std.types.NonEmptyStr,
-) -> TabSetConvergeOutcome uses net: Network {
+) -> TabSetConvergeOutcome uses net: std.resources.Network {
   let renamed = match rename {
     std.optional.Present { value: rn } => perform_tab_rename(spreadsheet_id: spreadsheet_id, rename: rn)
     std.optional.Absent => true

@@ -1313,7 +1313,7 @@ test fn the_disk_floor_is_the_tier_authority_and_the_requirement_is_a_sum() -> B
 
 test fn the_l2_anchor_refuses_a_sum_the_disk_cannot_hold() -> Bool {
   let tier = gunbc.serving.serving_host_memory.srv1_lmcache_l2_bytes
-  let replicas = std.algebra.length(gunbc.serving.srv1_serving_replica_layout.srv1_serving_replica_roster)
+  let replicas = gunbc.serving.srv1_serving_replica_layout.srv1_l2_replica_count_nat()
   let free = gunbc.serving.srv1_serving_replica_layout.srv1_l2_free_space()
   let anchor_is_a_reading = match free {
     std.optional.Present { value: f } => std.measure.byte_size_count(b: f) > 0
@@ -1395,4 +1395,9 @@ test fn the_l2_anchor_refuses_a_sum_the_disk_cannot_hold() -> Bool {
     && production_admits
     && permission_unread
     && !gunbc.serving.srv1_serving_replica_layout.srv1_l2_roster_shares_one_store()
+}
+
+test fn the_l2_capacity_sums_the_roster_in_naturals() -> Bool {
+  std.measure.byte_size_count(b: gunbc.serving.srv1_serving_replica_layout.srv1_l2_capacity_requirement())
+    == std.nat.nat_mul(a: std.measure.byte_size_count(b: gunbc.serving.srv1_serving_replica_layout.srv1_disk_guard_contract.required_free_per_replica), b: 2)
 }

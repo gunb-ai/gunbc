@@ -1,0 +1,22 @@
+module gunbc.planning.piece.fleet_incident_roster_carries_registered_labels
+
+
+data fleet_incident_roster_carries_registered_labels_witness_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "test.claim.fleet.fleet_incident_roster_labels_witness")
+
+data fleet_incident_roster_carries_registered_labels: gunbc.planning.piece.Piece = gunbc.planning.piece.Piece {
+  id: gunbc.planning.piece.pid(s: "fleet-incident-roster-carries-registered-labels"),
+  identity: gunbc.planning.piece.minted(s: "rn_WOB92J4JZELP5GOHK009CLAP86"),
+  owner: gunbc.planning.piece.FleetOwner,
+  name: "The incident roster labels each runner with its registered host name",
+  produces: [
+    gunbc.planning.piece.changes(module_path: "gunbc.fleet.fleet_runner_connectivity", decl_name: "incident_runner_labels"),
+    gunbc.planning.piece.creates(module_path: fleet_incident_roster_carries_registered_labels_witness_module),
+  ],
+  delivers: [],
+  needs: [],
+  checks: [
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.fleet.fleet_runner_connectivity_witness", anchor: "srv1_01_is_healthy_while_busy"),
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.fleet.fleet_runner_connectivity_witness", anchor: "healthy_count_is_one_and_orphaned_count_is_four"),
+    gunbc.planning.piece.owed_tests(module_path: fleet_incident_roster_carries_registered_labels_witness_module),
+  ],
+}

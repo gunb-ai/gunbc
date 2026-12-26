@@ -4,133 +4,26 @@ data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.Re
 
 data srd_alpha_path: String = "dag/test/fixture/reference_derived_single_read/srd_importer_alpha.dag"
 data srd_beta_path: String = "dag/test/fixture/reference_derived_single_read/srd_importer_beta.dag"
-data srd_x_path: String = "dag/test/fixture/reference_derived_single_read/srd_provider_x.dag"
-data srd_y_path: String = "dag/test/fixture/reference_derived_single_read/srd_provider_y.dag"
 data srd_x_module: String = "test.fixture.reference_derived_single_read.srd_provider_x"
 data srd_y_module: String = "test.fixture.reference_derived_single_read.srd_provider_y"
-data srd_pool_roots: List<String> = ["dag"]
-
-fn srd_fact(p: String) -> v2.lens.module_graph.ModuleDeclarationFact {
-  v2.lens.module_graph.ModuleDeclarationFact { module: "", path: p }
-}
-
-fn srd_located_roots(paths: List<String>) -> List<v2.lens.module_graph.LocatedModuleRoot> {
-  match v2.lens.module_graph.source_refs_from_declared(
-    declared: std.algebra.list_map(xs: paths, f: fn(p) { srd_fact(p: p) }),
-    pool_roots: srd_pool_roots
-  ) {
-    v2.std.diagnostic.Rejected { diagnostics: _ } => []
-    v2.std.diagnostic.Accepted { value: refs, diagnostics: _ } =>
-      match v2.compiler.source_authority_read.source_root_ingest_from_source_refs(refs: refs) {
-        v2.std.diagnostic.Rejected { diagnostics: _ } => []
-        v2.std.diagnostic.Accepted { value: ingest, diagnostics: _ } =>
-          match v2.lens.module_graph.located_roots_from_source_root_ingest(ingest: ingest) {
-            v2.std.diagnostic.Rejected { diagnostics: _ } => []
-            v2.std.diagnostic.Accepted { value: items, diagnostics: _ } => items
-          }
-      }
-  }
-}
-
-fn srd_find(
-  xs: List<v2.lens.module_graph.LocatedModuleRoot>,
-  path: String
-) -> Optional<v2.lens.module_graph.LocatedModuleRoot> {
-  std.algebra.fold_list_right(
-    xs: xs,
-    empty: Absent,
-    snoc: fn(acc, item) {
-      match acc {
-        Present { value: seen } => Present { value: seen }
-        Absent =>
-          if item.path == path {
-            Present { value: item }
-          } else {
-            Absent
-          }
-      }
-    }
-  )
-}
-
-fn srd_without(
-  xs: List<v2.lens.module_graph.LocatedModuleRoot>,
-  path: String
-) -> List<v2.lens.module_graph.LocatedModuleRoot> {
-  std.algebra.fold_list_right(
-    xs: xs,
-    empty: [],
-    snoc: fn(acc, item) {
-      if item.path == path {
-        acc
-      } else {
-        std.algebra.list_snoc_item(xs: acc, item: item)
-      }
-    }
-  )
-}
-
-fn srd_pop_real() -> List<v2.lens.module_graph.LocatedModuleRoot> {
-  srd_located_roots(paths: [srd_alpha_path, srd_x_path, srd_y_path])
-}
-
-fn srd_pop_planted() -> List<v2.lens.module_graph.LocatedModuleRoot> {
-  let items = srd_located_roots(paths: [srd_beta_path, srd_x_path, srd_y_path])
-  match srd_find(xs: items, path: srd_beta_path) {
-    Absent => []
-    Present { value: beta } =>
-      std.algebra.list_snoc_item(
-        xs: srd_without(xs: items, path: srd_beta_path),
-        item: v2.lens.module_graph.LocatedModuleRoot {
-          path: srd_alpha_path,
-          root: beta.root,
-          tree: beta.tree,
-          record_declarations: beta.record_declarations,
-          resource_declarations: beta.resource_declarations
-        }
-      )
-  }
-}
-
-fn srd_targets(
-  pop: List<v2.lens.module_graph.LocatedModuleRoot>,
-  importer_path: String
-) -> List<String> {
-  match v2.lens.module_graph.reference_derived_edges_for_importer_over_population(
-    population: pop,
-    importer_path: importer_path,
-    pool_roots: srd_pool_roots
-  ) {
-    v2.std.diagnostic.Accepted { value: fold_value, diagnostics: _ } =>
-      std.algebra.list_map(xs: fold_value.edges, f: fn(e) { e.target_module })
-    v2.std.diagnostic.Rejected { diagnostics: _ } => []
-  }
-}
-
-fn srd_has(xs: List<String>, item: String) -> std.types.Bool {
-  std.algebra.count_equal(xs: xs, item: item, eq: v2.std.text.string_eq) > 0
-}
-
-test fn the_disk_population_projects_the_importers_own_references() -> std.types.Bool {
-  let targets = srd_targets(pop: srd_pop_real(), importer_path: srd_alpha_path)
-  srd_has(xs: targets, item: srd_x_module) && !srd_has(xs: targets, item: srd_y_module)
-}
-
-test fn the_planted_source_reads_the_other_provider() -> std.types.Bool {
-  let targets = srd_targets(
-    pop: srd_located_roots(paths: [srd_beta_path, srd_x_path, srd_y_path]),
-    importer_path: srd_beta_path
-  )
-  srd_has(xs: targets, item: srd_y_module) && !srd_has(xs: targets, item: srd_x_module)
-}
-
-test fn the_fold_projects_the_supplied_population_not_the_disk_copy() -> std.types.Bool {
-  let targets = srd_targets(pop: srd_pop_planted(), importer_path: srd_alpha_path)
-  srd_has(xs: targets, item: srd_y_module) && !srd_has(xs: targets, item: srd_x_module)
-}
-
 data srd_alpha_module: String = "test.fixture.reference_derived_single_read.srd_importer_alpha"
 data srd_beta_module: String = "test.fixture.reference_derived_single_read.srd_importer_beta"
+data srd_pool_roots: List<String> = ["dag"]
+
+data srd_broken_module: String = "test.fixture.reference_derived_single_read.srd_broken"
+data srd_broken_text: String = "module test.fixture.reference_derived_single_read.srd_broken\n\n))))\n"
+data srd_valid_module: String = "test.fixture.reference_derived_single_read.srd_valid"
+data srd_valid_text: String = "module test.fixture.reference_derived_single_read.srd_valid\n\ndata valid_marker: Bool = true\n"
+data srd_no_header_text: String = "fn orphan() -> Bool {\n  true\n}\n"
+
+fn srd_step(module_name: String, text: String, is_importer: Bool, roots: List<String>) -> v2.lens.module_graph.ClosureStep {
+  match v2.compiler.source_authority.module_file(layout: v2.cli.repository_layout.repository_storage_layout(), name: module_name) {
+    v2.compiler.source_authority.ModuleFileDerived { file: f } =>
+      v2.lens.module_graph.closure_step_for_module_text(file: f, module_name: module_name, text: text, is_importer: is_importer, pool_roots: roots)
+    v2.compiler.source_authority.ModuleNameUnderivable { name: _, cause: _ } =>
+      v2.lens.module_graph.ClosureStep { reached: [], unresolved: [module_name], unreadable: [], facts: [], observations: [] }
+  }
+}
 
 fn srd_named_fact(m: String, p: String) -> v2.lens.module_graph.ModuleDeclarationFact {
   v2.lens.module_graph.ModuleDeclarationFact { module: m, path: p }
@@ -152,38 +45,8 @@ fn srd_e2e_edge_keys(importers: List<v2.lens.module_graph.ModuleDeclarationFact>
   }
 }
 
-fn srd_door_edge_keys(
-  pop: List<v2.lens.module_graph.LocatedModuleRoot>,
-  importer_paths: List<String>
-) -> List<String> {
-  std.algebra.fold_list_right(
-    xs: importer_paths,
-    empty: [],
-    snoc: fn(acc, importer_path) {
-      let more = match v2.lens.module_graph.reference_derived_edges_for_importer_over_population(
-        population: pop,
-        importer_path: importer_path,
-        pool_roots: srd_pool_roots
-      ) {
-        v2.std.diagnostic.Accepted { value: fold_value, diagnostics: _ } =>
-          std.algebra.list_map(xs: fold_value.edges, f: fn(e) { srd_edge_key(edge: e) })
-        v2.std.diagnostic.Rejected { diagnostics: _ } => []
-      }
-      std.algebra.list_append(left: more, right: acc)
-    }
-  )
-}
-
-fn srd_same_keys(left: List<String>, right: List<String>) -> Bool {
-  std.algebra.fold_list(
-    xs: left,
-    empty: true,
-    cons: fn(acc, k) { acc && srd_has(xs: right, item: k) }
-  ) && std.algebra.fold_list(
-    xs: right,
-    empty: true,
-    cons: fn(acc, k) { acc && srd_has(xs: left, item: k) }
-  )
+fn srd_has(xs: List<String>, item: String) -> std.types.Bool {
+  std.algebra.contains(xs: xs, item: item, eq: v2.std.text.string_eq)
 }
 
 test fn reference_derived_resolution_facts_carries_the_discovered_provider_backing() -> Bool {
@@ -194,143 +57,62 @@ test fn reference_derived_resolution_facts_carries_the_discovered_provider_backi
     && !srd_has(xs: keys, item: concat(srd_alpha_path, concat("->", srd_y_module)))
 }
 
-test fn the_real_route_projects_the_same_edges_as_the_supplied_door() -> Bool {
-  let e2e = srd_e2e_edge_keys(
+test fn reference_derived_resolution_facts_projects_each_importers_own_references() -> Bool {
+  let keys = srd_e2e_edge_keys(
     importers: [
       srd_named_fact(m: srd_alpha_module, p: srd_alpha_path),
       srd_named_fact(m: srd_beta_module, p: srd_beta_path)
     ]
   )
-  let door = srd_door_edge_keys(
-    pop: srd_located_roots(paths: [srd_alpha_path, srd_beta_path, srd_x_path, srd_y_path]),
-    importer_paths: [srd_alpha_path, srd_beta_path]
-  )
-  srd_has(xs: e2e, item: concat(srd_alpha_path, concat("->", srd_x_module)))
-    && srd_has(xs: e2e, item: concat(srd_beta_path, concat("->", srd_y_module)))
-    && srd_same_keys(left: e2e, right: door)
+  srd_has(xs: keys, item: concat(srd_alpha_path, concat("->", srd_x_module)))
+    && srd_has(xs: keys, item: concat(srd_beta_path, concat("->", srd_y_module)))
+    && !srd_has(xs: keys, item: concat(srd_alpha_path, concat("->", srd_y_module)))
+    && !srd_has(xs: keys, item: concat(srd_beta_path, concat("->", srd_x_module)))
 }
 
-data srd_broken_module: String = "test.fixture.reference_derived_single_read.srd_broken"
-data srd_broken_path: String = "dag/test/fixture/reference_derived_single_read/srd_broken.dag"
-data srd_broken_text: String = "module test.fixture.reference_derived_single_read.srd_broken\n\n))))\n"
-data srd_valid_path: String = "dag/test/fixture/reference_derived_single_read/srd_valid.dag"
-data srd_valid_module: String = "test.fixture.reference_derived_single_read.srd_valid"
-data srd_valid_text: String = "module test.fixture.reference_derived_single_read.srd_valid\n\ndata valid_marker: Bool = true\n"
-data srd_no_header_text: String = "fn orphan() -> Bool {\n  true\n}\n"
-
 test fn the_valid_header_with_unparseable_body_is_unresolved_not_unreadable() -> Bool {
-  let step = v2.lens.module_graph.closure_step_for_module_text(
-    path: srd_broken_path,
-    module_name: srd_broken_module,
-    text: srd_broken_text,
-    is_importer: false,
-    pool_roots: srd_pool_roots
-  )
+  let step = srd_step(module_name: srd_broken_module, text: srd_broken_text, is_importer: false, roots: srd_pool_roots)
   std.algebra.count_equal(xs: step.unresolved, item: srd_broken_module, eq: v2.std.text.string_eq) == 1
     && std.algebra.count_equal(xs: step.unreadable, item: srd_broken_module, eq: v2.std.text.string_eq) == 0
     && std.algebra.fold_list(xs: step.facts, empty: true, cons: fn(acc, fact) { false })
 }
 
 test fn a_valid_module_text_is_admitted_with_fact_and_observation() -> Bool {
-  let step = v2.lens.module_graph.closure_step_for_module_text(
-    path: srd_valid_path,
-    module_name: srd_valid_module,
-    text: srd_valid_text,
-    is_importer: false,
-    pool_roots: srd_pool_roots
-  )
+  let step = srd_step(module_name: srd_valid_module, text: srd_valid_text, is_importer: false, roots: srd_pool_roots)
   std.algebra.is_empty(xs: step.unresolved)
     && std.algebra.is_empty(xs: step.unreadable)
     && std.algebra.fold_list(xs: step.facts, empty: 0, cons: fn(acc, fact) { acc + 1 }) == 1
     && std.algebra.fold_list(xs: step.observations, empty: 0, cons: fn(acc, obs) { acc + 1 }) == 1
-    && std.algebra.fold_list(xs: step.located, empty: 0, cons: fn(acc, root) { acc + 1 }) == 1
 }
 
 test fn a_text_without_module_header_is_unresolved() -> Bool {
-  let step = v2.lens.module_graph.closure_step_for_module_text(
-    path: srd_broken_path,
-    module_name: srd_broken_module,
-    text: srd_no_header_text,
-    is_importer: false,
-    pool_roots: srd_pool_roots
-  )
+  let step = srd_step(module_name: srd_broken_module, text: srd_no_header_text, is_importer: false, roots: srd_pool_roots)
   std.algebra.count_equal(xs: step.unresolved, item: srd_broken_module, eq: v2.std.text.string_eq) == 1
     && std.algebra.count_equal(xs: step.unreadable, item: srd_broken_module, eq: v2.std.text.string_eq) == 0
     && std.algebra.fold_list(xs: step.facts, empty: 0, cons: fn(acc, fact) { acc + 1 }) == 0
     && std.algebra.fold_list(xs: step.observations, empty: 0, cons: fn(acc, obs) { acc + 1 }) == 0
 }
 
-fn srd_beta_at_alpha() -> Optional<v2.lens.module_graph.LocatedModuleRoot> {
-  srd_find(xs: srd_pop_planted(), path: srd_alpha_path)
+test fn the_body_broken_outside_the_roots_is_unresolved_not_unreadable() -> Bool {
+  let step = srd_step(module_name: srd_broken_module, text: srd_broken_text, is_importer: false, roots: [])
+  std.algebra.count_equal(xs: step.unresolved, item: srd_broken_module, eq: v2.std.text.string_eq) == 1
+    && std.algebra.count_equal(xs: step.unreadable, item: srd_broken_module, eq: v2.std.text.string_eq) == 0
 }
 
-fn srd_pop_dup_fwd() -> List<v2.lens.module_graph.LocatedModuleRoot> {
-  let base = srd_without(xs: srd_pop_planted(), path: srd_alpha_path)
-  match srd_find(xs: srd_pop_real(), path: srd_alpha_path) {
-    Absent => []
-    Present { value: alpha } =>
-      match srd_beta_at_alpha() {
-        Absent => []
-        Present { value: beta_at_alpha } =>
-          std.algebra.list_snoc_item(
-            xs: std.algebra.list_snoc_item(xs: base, item: alpha),
-            item: beta_at_alpha
-          )
-      }
-  }
+test fn the_valid_body_outside_the_roots_is_unreadable() -> Bool {
+  let step = srd_step(module_name: srd_valid_module, text: srd_valid_text, is_importer: false, roots: [])
+  std.algebra.count_equal(xs: step.unreadable, item: srd_valid_module, eq: v2.std.text.string_eq) == 1
+    && std.algebra.count_equal(xs: step.unresolved, item: srd_valid_module, eq: v2.std.text.string_eq) == 0
+    && std.algebra.fold_list(xs: step.facts, empty: 0, cons: fn(acc, fact) { acc + 1 }) == 1
+    && std.algebra.is_empty(xs: step.observations)
 }
 
-fn srd_pop_dup_rev() -> List<v2.lens.module_graph.LocatedModuleRoot> {
-  let base = srd_without(xs: srd_pop_planted(), path: srd_alpha_path)
-  match srd_find(xs: srd_pop_real(), path: srd_alpha_path) {
-    Absent => []
-    Present { value: alpha } =>
-      match srd_beta_at_alpha() {
-        Absent => []
-        Present { value: beta_at_alpha } =>
-          std.algebra.list_snoc_item(
-            xs: std.algebra.list_snoc_item(xs: base, item: beta_at_alpha),
-            item: alpha
-          )
-      }
-  }
-}
-
-fn srd_pop_dup_identical() -> List<v2.lens.module_graph.LocatedModuleRoot> {
-  match srd_find(xs: srd_pop_real(), path: srd_alpha_path) {
-    Absent => []
-    Present { value: alpha } =>
-      std.algebra.list_snoc_item(xs: srd_pop_real(), item: alpha)
-  }
-}
-
-fn srd_refuses_ambiguous_path(pop: List<v2.lens.module_graph.LocatedModuleRoot>) -> Bool {
-  match v2.lens.module_graph.reference_derived_edges_for_importer_over_population(
-    population: pop,
-    importer_path: srd_alpha_path,
+test fn the_absent_derived_file_is_unresolved() -> Bool {
+  let step = v2.lens.module_graph.closure_step_for_module_observed(
+    module_name: "test.fixture.reference_derived_single_read.srd_absent_no_such",
+    importer_names: [],
     pool_roots: srd_pool_roots
-  ) {
-    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
-    v2.std.diagnostic.Rejected { diagnostics: ds } =>
-      ds.head.reason == ^reference_derived_importer_path_ambiguous
-        && ds.head.at == srd_ambiguous_expected_locus()
-  }
-}
-
-fn srd_ambiguous_expected_locus() -> v2.std.diagnostic.Locus {
-  v2.std.diagnostic.textual_whole_file_locus(
-    file: v2.std.node.symbol_intern_lexeme(lexeme: srd_alpha_path)
   )
-}
-
-test fn the_duplicated_importer_path_is_refused_forward_order() -> Bool {
-  srd_refuses_ambiguous_path(pop: srd_pop_dup_fwd())
-}
-
-test fn the_duplicated_importer_path_is_refused_reversed_order() -> Bool {
-  srd_refuses_ambiguous_path(pop: srd_pop_dup_rev())
-}
-
-test fn the_byte_identical_duplicated_importer_entry_is_refused() -> Bool {
-  srd_refuses_ambiguous_path(pop: srd_pop_dup_identical())
+  std.algebra.count_equal(xs: step.unresolved, item: "test.fixture.reference_derived_single_read.srd_absent_no_such", eq: v2.std.text.string_eq) == 1
+    && std.algebra.is_empty(xs: step.observations)
 }
