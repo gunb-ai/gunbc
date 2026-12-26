@@ -20342,11 +20342,12 @@ pub fn value_to_wire_json_at(
                         Value::Str(s) => s.to_string(),
                         other => {
                             return Err(format!(
-                            "cannot serialize map with non-string key to JSON (got {other:?} key)"
-                        ))
+                                "cannot serialize map with non-string key to JSON (got {} key)",
+                                other.type_label_public()
+                            ))
                         }
                     };
-                    let _at = crate::v1_interpreter::claim_json_nesting(0, &format!(".{key}"))?;
+                    let _at = crate::v1_interpreter::claim_json_nesting(0, "[*]")?;
                     // A declared Map's keys are data. Any other map is a record a reply was decoded
                     // into, so its keys are the authored names of the place's fields.
                     let (value_place, out_key) = match place.map_value(ctx) {
