@@ -882,8 +882,8 @@ pub fn scan_token(
                 });
             }
         }
-        let ch_text = v1_rt::substring(
-            &source.text.clone(),
+        let ch_text = source_substring(
+            source.clone(),
             pos.pos.clone(),
             v1_rt::int_add(pos.pos.clone(), 1),
         );
