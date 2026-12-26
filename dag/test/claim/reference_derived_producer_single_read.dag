@@ -18,6 +18,15 @@ data srd_valid_module: String = "test.fixture.reference_derived_single_read.srd_
 data srd_valid_text: String = "module test.fixture.reference_derived_single_read.srd_valid\n\ndata valid_marker: Bool = true\n"
 data srd_no_header_text: String = "fn orphan() -> Bool {\n  true\n}\n"
 
+fn srd_step(module_name: String, text: String, is_importer: Bool, roots: List<String>) -> v2.lens.module_graph.ClosureStep {
+  match v2.compiler.source_authority.module_file(layout: v2.cli.repository_layout.repository_storage_layout(), name: module_name) {
+    v2.compiler.source_authority.ModuleFileDerived { file: f } =>
+      v2.lens.module_graph.closure_step_for_module_text(file: f, module_name: module_name, text: text, is_importer: is_importer, pool_roots: roots)
+    v2.compiler.source_authority.ModuleNameUnderivable { name: _, cause: _ } =>
+      v2.lens.module_graph.ClosureStep { reached: [], unresolved: [module_name], unreadable: [], facts: [], observations: [] }
+  }
+}
+
 fn srd_named_fact(m: String, p: String) -> v2.lens.module_graph.ModuleDeclarationFact {
   v2.lens.module_graph.ModuleDeclarationFact { module: m, path: p }
 }
@@ -64,26 +73,14 @@ test fn reference_derived_resolution_facts_projects_each_importers_own_reference
 }
 
 test fn the_valid_header_with_unparseable_body_is_unresolved_not_unreadable() -> Bool {
-  let step = v2.lens.module_graph.closure_step_for_module_text(
-    path: srd_broken_path,
-    module_name: srd_broken_module,
-    text: srd_broken_text,
-    is_importer: false,
-    pool_roots: srd_pool_roots
-  )
+  let step = srd_step(module_name: srd_broken_module, text: srd_broken_text, is_importer: false, roots: srd_pool_roots)
   std.algebra.count_equal(xs: step.unresolved, item: srd_broken_module, eq: v2.std.text.string_eq) == 1
     && std.algebra.count_equal(xs: step.unreadable, item: srd_broken_module, eq: v2.std.text.string_eq) == 0
     && std.algebra.fold_list(xs: step.facts, empty: true, cons: fn(acc, fact) { false })
 }
 
 test fn a_valid_module_text_is_admitted_with_fact_and_observation() -> Bool {
-  let step = v2.lens.module_graph.closure_step_for_module_text(
-    path: srd_valid_path,
-    module_name: srd_valid_module,
-    text: srd_valid_text,
-    is_importer: false,
-    pool_roots: srd_pool_roots
-  )
+  let step = srd_step(module_name: srd_valid_module, text: srd_valid_text, is_importer: false, roots: srd_pool_roots)
   std.algebra.is_empty(xs: step.unresolved)
     && std.algebra.is_empty(xs: step.unreadable)
     && std.algebra.fold_list(xs: step.facts, empty: 0, cons: fn(acc, fact) { acc + 1 }) == 1
@@ -91,13 +88,7 @@ test fn a_valid_module_text_is_admitted_with_fact_and_observation() -> Bool {
 }
 
 test fn a_text_without_module_header_is_unresolved() -> Bool {
-  let step = v2.lens.module_graph.closure_step_for_module_text(
-    path: srd_broken_path,
-    module_name: srd_broken_module,
-    text: srd_no_header_text,
-    is_importer: false,
-    pool_roots: srd_pool_roots
-  )
+  let step = srd_step(module_name: srd_broken_module, text: srd_no_header_text, is_importer: false, roots: srd_pool_roots)
   std.algebra.count_equal(xs: step.unresolved, item: srd_broken_module, eq: v2.std.text.string_eq) == 1
     && std.algebra.count_equal(xs: step.unreadable, item: srd_broken_module, eq: v2.std.text.string_eq) == 0
     && std.algebra.fold_list(xs: step.facts, empty: 0, cons: fn(acc, fact) { acc + 1 }) == 0
@@ -105,25 +96,13 @@ test fn a_text_without_module_header_is_unresolved() -> Bool {
 }
 
 test fn the_body_broken_outside_the_roots_is_unresolved_not_unreadable() -> Bool {
-  let step = v2.lens.module_graph.closure_step_for_module_text(
-    path: srd_broken_path,
-    module_name: srd_broken_module,
-    text: srd_broken_text,
-    is_importer: false,
-    pool_roots: []
-  )
+  let step = srd_step(module_name: srd_broken_module, text: srd_broken_text, is_importer: false, roots: [])
   std.algebra.count_equal(xs: step.unresolved, item: srd_broken_module, eq: v2.std.text.string_eq) == 1
     && std.algebra.count_equal(xs: step.unreadable, item: srd_broken_module, eq: v2.std.text.string_eq) == 0
 }
 
 test fn the_valid_body_outside_the_roots_is_unreadable() -> Bool {
-  let step = v2.lens.module_graph.closure_step_for_module_text(
-    path: srd_valid_path,
-    module_name: srd_valid_module,
-    text: srd_valid_text,
-    is_importer: false,
-    pool_roots: []
-  )
+  let step = srd_step(module_name: srd_valid_module, text: srd_valid_text, is_importer: false, roots: [])
   std.algebra.count_equal(xs: step.unreadable, item: srd_valid_module, eq: v2.std.text.string_eq) == 1
     && std.algebra.count_equal(xs: step.unresolved, item: srd_valid_module, eq: v2.std.text.string_eq) == 0
     && std.algebra.fold_list(xs: step.facts, empty: 0, cons: fn(acc, fact) { acc + 1 }) == 1

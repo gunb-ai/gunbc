@@ -1519,7 +1519,7 @@ fn closure_step_for_module_observed(
               closure_step_unresolved(module_name: module_name)
             v2.std.diagnostic.Accepted { value: read_once, diagnostics: _ } =>
               closure_step_for_module_text(
-                path: path,
+                file: f,
                 module_name: module_name,
                 text: read_once.witness.source.carried,
                 is_importer: std.algebra.contains(xs: importer_names, item: module_name, eq: v2.std.text.string_eq),
@@ -1953,23 +1953,20 @@ fn closure_step_unreadable(module_name: String, facts: std.types.List<ModuleDecl
 
 
 fn closure_step_for_module_text(
-  path: String,
+  file: v2.compiler.source_authority.ModuleFileRef,
   module_name: String,
   text: String,
   is_importer: Bool,
   pool_roots: std.types.List<String>
 ) -> ClosureStep {
+  let path = v2.cli.repository_layout.repository_path_of_module_file(file: file)
   match v2.compiler.program_assembly.dag_prepared_grammar() {
     v2.std.diagnostic.Rejected { diagnostics: _ } =>
       closure_step_unresolved(module_name: module_name)
     v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
-      match v2.compiler.source_authority.module_file(layout: v2.cli.repository_layout.repository_storage_layout(), name: module_name) {
-        v2.compiler.source_authority.ModuleNameUnderivable { name: _, cause: _ } =>
-          closure_step_unresolved(module_name: module_name)
-        v2.compiler.source_authority.ModuleFileDerived { file: f } =>
-          match v2.compiler.module_file_read.module_source_read_text(
+      match v2.compiler.module_file_read.module_source_read_text(
             module_name: module_name,
-            file: f,
+            file: file,
             text: text,
             prepared: prepared,
             lex: v2.compiler.program_assembly.dag_prepared_lex()
@@ -1992,17 +1989,27 @@ fn closure_step_for_module_text(
                       text: text
                     )
                   }
-                  match observations_located_trees(observations: [observation]) {
-                    v2.std.diagnostic.Accepted { value: located_trees, diagnostics: _ } =>
-                      ClosureStep {
-                        reached: if is_importer { located_import_demands_from_located(located: located_trees) } else { no_module_names },
-                        unresolved: no_module_names,
-                        unreadable: no_module_names,
-                        facts: facts,
-                        observations: std.algebra.list_snoc_item(xs: no_observed_reads, item: observation)
-                      }
-                    v2.std.diagnostic.Rejected { diagnostics: _ } =>
-                      closure_step_unresolved(module_name: module_name)
+                  if !is_importer {
+                    ClosureStep {
+                      reached: no_module_names,
+                      unresolved: no_module_names,
+                      unreadable: no_module_names,
+                      facts: facts,
+                      observations: std.algebra.list_snoc_item(xs: no_observed_reads, item: observation)
+                    }
+                  } else {
+                    match observations_located_trees(observations: [observation]) {
+                      v2.std.diagnostic.Accepted { value: located_trees, diagnostics: _ } =>
+                        ClosureStep {
+                          reached: located_import_demands_from_located(located: located_trees),
+                          unresolved: no_module_names,
+                          unreadable: no_module_names,
+                          facts: facts,
+                          observations: std.algebra.list_snoc_item(xs: no_observed_reads, item: observation)
+                        }
+                      v2.std.diagnostic.Rejected { diagnostics: _ } =>
+                        closure_step_unreadable(module_name: module_name, facts: facts)
+                    }
                   }
                 }
               }
@@ -2015,7 +2022,6 @@ fn closure_step_for_module_text(
             v2.compiler.module_file_read.ModuleFileUnread { path: _, cause: _ } =>
               closure_step_unresolved(module_name: module_name)
           }
-      }
   }
 }
 
