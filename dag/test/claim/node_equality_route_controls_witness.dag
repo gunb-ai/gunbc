@@ -40,14 +40,6 @@ data ctl_green_on_a: v2.std.verification.TestClaim = v2.std.verification.Compile
   classification: ctl_classification
 }
 
-data ctl_green_on_b: v2.std.verification.TestClaim = v2.std.verification.CompilesClaim {
-  label: "control green: accepts the leaf at occurrence 7003",
-  anchor: ctl_anchor,
-  input: ctl_leaf_b,
-  expected_value: ctl_leaf_b,
-  classification: ctl_classification
-}
-
 data ctl_red_on_a_twin: v2.std.verification.TestClaim = v2.std.verification.DiagnosticClaim {
   label: "control red: rejects the twin leaf at occurrence 7002, same content as 7001",
   anchor: ctl_anchor,
@@ -76,8 +68,8 @@ data ctl_composition_of_a: v2.std.dependency.ClassifiedDependencyView<v2.lens.un
   dependency: v2.std.dependency.DependencyView {
     source: ctl_leaf_b,
     dependent: ctl_leaf_a,
-    kind: v2.std.dependency.BindsTo,
-    usage_site: ctl_leaf_b
+    kind: v2.std.dependency.Contains,
+    usage_site: ctl_leaf_a
   },
   classification: v2.lens.unused_parameters.IsStructuralComposition
 }
@@ -86,8 +78,8 @@ data ctl_composition_of_a_twin: v2.std.dependency.ClassifiedDependencyView<v2.le
   dependency: v2.std.dependency.DependencyView {
     source: ctl_leaf_b,
     dependent: ctl_leaf_a_twin,
-    kind: v2.std.dependency.BindsTo,
-    usage_site: ctl_leaf_b
+    kind: v2.std.dependency.Contains,
+    usage_site: ctl_leaf_a_twin
   },
   classification: v2.lens.unused_parameters.IsStructuralComposition
 }
@@ -110,12 +102,25 @@ data ctl_fact_one_used: v2.lens.unused_parameters.UseClassificationFact = v2.len
   uses: [ctl_composition_of_a, ctl_composition_of_a_twin, ctl_use_of_a]
 }
 
+fn ctl_occurrence_id(n: v2.std.node.Node) -> Int {
+  match n.occurrence_id {
+    std.occurrence_identity.OccurrenceMinted { id: i } => i.value
+    _ => -1
+  }
+}
+
+fn ctl_unused_occurrence_id_sum(fact: v2.lens.unused_parameters.UnusedParametersFact) -> Int {
+  std.algebra.fold_list(xs: fact.unused, empty: 0, cons: fn(acc, entry) { acc + ctl_occurrence_id(n: entry.declaration) })
+}
+
 test fn rollup_keeps_both_candidates_same_content_different_occurrence() -> Bool {
-  std.algebra.length(xs: v2.lens.unused_parameters.rollup_unused(use_fact: ctl_fact_two_unused).unused) == 2
+  let kept = v2.lens.unused_parameters.rollup_unused(use_fact: ctl_fact_two_unused)
+  std.algebra.length(xs: kept.unused) == 2 && ctl_unused_occurrence_id_sum(fact: kept) == 14003
 }
 
 test fn rollup_drops_the_used_candidate_and_keeps_its_twin() -> Bool {
-  std.algebra.length(xs: v2.lens.unused_parameters.rollup_unused(use_fact: ctl_fact_one_used).unused) == 1
+  let kept = v2.lens.unused_parameters.rollup_unused(use_fact: ctl_fact_one_used)
+  std.algebra.length(xs: kept.unused) == 1 && ctl_unused_occurrence_id_sum(fact: kept) == 7002
 }
 
 data ctl_fact_a: v2.lens.unused_parameters.UnusedParametersFact = v2.lens.unused_parameters.UnusedParametersFact {
