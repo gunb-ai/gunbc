@@ -479,6 +479,128 @@ test fn a_coproduct_with_no_declared_wire_spelling_refuses_even_an_authored_matc
   }
 }
 
+fn accepted_observation() -> extdeps.transports.rest.RestExchangeObservation {
+  extdeps.transports.rest.RestResponseObserved {
+    status: 200
+    body: extdeps.transports.rest.RestBodyRead { body: "{\"message\":\"accepted\"}" }
+  }
+}
+
+test fn a_method_written_with_its_module_path_reaches_the_answered_arm() -> Bool {
+  let result = v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: replay_frame(fixtures: [fixture_for(operation: "QualifiedMethod", observation: accepted_observation())]),
+    subject: fn(_scope) {
+      match test.fixture.rest_exchange_replay_probe.test.RestReplay.QualifiedMethod() {
+        extdeps.transports.rest.RestAnswered { answer } => answer.message == "accepted"
+        extdeps.transports.rest.RestRefused { refusal: _ } => false
+      }
+    }
+  )
+  match result {
+    v2.std.witness_evaluation.WitnessReturned { value } => value
+    v2.std.witness_evaluation.WitnessRefused { diagnostic } => false
+    WitnessInterrupted { at: _, route: _, state: _ } => false
+  }
+}
+
+test fn a_tls_posture_written_with_its_module_path_reaches_the_answered_arm() -> Bool {
+  let result = v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: replay_frame(fixtures: [fixture_for(operation: "QualifiedTls", observation: accepted_observation())]),
+    subject: fn(_scope) {
+      match test.fixture.rest_exchange_replay_probe.test.RestReplay.QualifiedTls() {
+        extdeps.transports.rest.RestAnswered { answer } => answer.message == "accepted"
+        extdeps.transports.rest.RestRefused { refusal: _ } => false
+      }
+    }
+  )
+  match result {
+    v2.std.witness_evaluation.WitnessReturned { value } => value
+    v2.std.witness_evaluation.WitnessRefused { diagnostic } => false
+    WitnessInterrupted { at: _, route: _, state: _ } => false
+  }
+}
+
+fn frame_on(service: String) -> v2.std.witness_evaluation.WitnessEvaluationFrame<Unit> {
+  v2.std.witness_evaluation.WitnessEvaluationFrame {
+    envelope: std.effect_grant.Envelope {
+      frame: std.materialization_ladder.Frame { name: "rest-replay-witness", kind: std.materialization_ladder.SharedStateFrame }
+      grants: [std.effect_grant.Grant {
+        verb: std.effect_grant.Read
+        root: std.effect_grant.NamespacePosition { tree: std.effect_grant.ServiceOpTree { service: service }, path: [] }
+        binding: std.effect_grant.Replay { fixture_store: replay_store }
+        lifecycle: std.effect_grant.LifecycleByConstruction
+      }]
+    }
+    rest_fixtures: []
+    realization: none
+  }
+}
+
+fn refusal_of<A>(result: v2.std.witness_evaluation.WitnessEvaluation<A, Unit>) -> String {
+  match result {
+    v2.std.witness_evaluation.WitnessReturned { value: _, route: _, state: _ } => "returned"
+    v2.std.witness_evaluation.WitnessRefused { diagnostic } => v2.std.witness_evaluation.witness_diagnostic_rendered_reason(diagnostic: diagnostic)
+    WitnessInterrupted { at: _, route: _, state: _ } => "interrupted"
+  }
+}
+
+fn named_header_refusal() -> String {
+  refusal_of(result: v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: frame_on(service: "test.RestReplayNamedHeader"),
+    subject: fn(_scope) { test.fixture.rest_exchange_replay_probe.test.RestReplayNamedHeader.Ask(auth_token: "tok" as Secret, probe_header_name: "x-other") }
+  ))
+}
+
+fn absent_token_refusal() -> String {
+  let auth_token = "local" as Secret
+  refusal_of(result: v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: frame_on(service: "test.RestReplayNamedHeader"),
+    subject: fn(_scope) { test.fixture.rest_exchange_replay_probe.test.RestReplayNamedHeader.Ask(probe_header_name: auth_token as String) }
+  ))
+}
+
+fn own_method_refusal() -> String {
+  refusal_of(result: v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: frame_on(service: "test.RestReplayOwnMethod"),
+    subject: fn(_scope) { test.fixture.rest_exchange_replay_probe_homonym.test.RestReplayOwnMethod.Ask() }
+  ))
+}
+
+test fn a_header_called_authorization_is_not_bearer_and_no_argument_renames_it() -> Bool {
+  string_contains(s: named_header_refusal(), pattern: "https://rest-replay.invalid/answer as HeaderToken:Authorization;")
+}
+
+test fn a_token_left_out_is_not_taken_from_the_caller() -> Bool {
+  string_contains(s: absent_token_refusal(), pattern: "auth_input `auth_token` is unresolved")
+}
+
+test fn a_method_the_module_declares_itself_is_not_the_http_method() -> Bool {
+  string_contains(s: own_method_refusal(), pattern: "expected a variant of extdeps.ietf.http_semantics.HttpMethod, found 'TRACE', which names something else")
+}
+
+fn input_method_refusal() -> String {
+  refusal_of(result: v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: frame_on(service: "test.RestReplayOwnMethod"),
+    subject: fn(_scope) { test.fixture.rest_exchange_replay_probe_homonym.test.RestReplayOwnMethod.AskInput(PATCH: extdeps.ietf.http_semantics.POST) }
+  ))
+}
+
+test fn a_method_that_is_also_an_input_is_refused() -> Bool {
+  string_contains(s: input_method_refusal(), pattern: "expected a variant of extdeps.ietf.http_semantics.HttpMethod, found 'PATCH', which names something else")
+}
+
+test fn an_insecure_tls_posture_written_with_its_module_path_still_refuses_as_emit_only() -> Bool {
+  let result = v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: replay_frame(fixtures: [fixture_for(operation: "QualifiedInsecureTls", observation: accepted_observation())]),
+    subject: fn(_scope) { test.fixture.rest_exchange_replay_probe.test.RestReplay.QualifiedInsecureTls() }
+  )
+  match result {
+    v2.std.witness_evaluation.WitnessReturned { value } => false
+    v2.std.witness_evaluation.WitnessRefused { diagnostic } => contains(v2.std.witness_evaluation.witness_diagnostic_rendered_reason(diagnostic: diagnostic), "InsecureAcceptAnyCert is realized emit-only")
+    WitnessInterrupted { at: _, route: _, state: _ } => false
+  }
+}
+
 test fn a_text_response_format_reads_a_plain_body_as_text() -> Bool {
   let result = v2.std.witness_evaluation.evaluate_in_witness_frame(
     frame: replay_frame(fixtures: [fixture_for(

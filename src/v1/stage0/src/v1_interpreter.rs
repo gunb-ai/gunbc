@@ -2618,7 +2618,7 @@ pub enum AuthResolution {
     /// The service declares no auth; unauthenticated send is correct.
     NoAuthDeclared,
     /// Auth is declared and a non-empty token was resolved; attach the header.
-    Resolved { header: String, token: String },
+    Resolved { header: AuthHeader, token: String },
     /// Auth is declared (svc_auth / svc_auth_input / svc_auth_source present) but no token
     /// resolved — the caller must raise a typed error, never send unauthenticated.
     DeclaredButUnwired { reason: String },
@@ -5062,9 +5062,29 @@ mod cross_claim_memo_tests {
         })]))
     }
 
+    // A dispatching REST fixture reads its transport method and auth scheme by the declaration
+    // each denotes (`extdeps.ietf.http_semantics` `HttpMethod`, `std.types` `AuthScheme`), so its
+    // graph must carry those declarations. It is resolved the way `gunbc run` resolves an entry:
+    // the fixture seeds an import closure over the repository's own source roots, so the owners
+    // loaded are the real ones, not stand-ins authored for the test.
+    fn compile_fixture_in_corpus(
+        path: &str,
+        content: String,
+    ) -> Rc<crate::v1_compiler_compile::ResolvedPipelineResult> {
+        let ws = std::fs::canonicalize(format!("{}/../../..", env!("CARGO_MANIFEST_DIR")))
+            .expect("the repository root anchors");
+        let roots = vec![
+            ws.join("dag").to_string_lossy().into_owned(),
+            ws.join("src/v2").to_string_lossy().into_owned(),
+        ];
+        let sources = crate::cli_run::resolve_virtual_entry_compile_closure(path, &content, &roots)
+            .expect("the fixture's import closure builds");
+        crate::v1_compiler_compile::compile_to_resolved(Rc::new(sources.into_iter().collect()))
+    }
+
     fn credential_rest_fixture(endpoint: &str, path: &str, query: &str) -> String {
         format!(
-            "module fixture.rest_credential\n\ntype Secret nominal_opaque = String\n\nservice fixture.CredentialRest {{\n  config {{\n    endpoint: \"{endpoint}\"\n    auth: Bearer\n    auth_input: access_token\n  }}\n  operation ReadKey {{\n    requires Network\n    input {{ access_token: Secret, name: String }}\n    output {{ data: String from \"data\" }}\n    readonly\n    transport rest {{ method: GET, path: \"{path}\"{query} }}\n  }}\n}}\n\nfn witness() -> Bool {{\n  let r = fixture.CredentialRest.ReadKey(access_token: \"FAKE-SECRET-MARKER\" as Secret, name: \"plain\")\n  true\n}}\n"
+            "module fixture.rest_credential\n\nimport extdeps.transports.rest {{ RestResult }}\n\ntype Secret nominal_opaque = String\n\nservice fixture.CredentialRest {{\n  config {{\n    endpoint: \"{endpoint}\"\n    auth: Bearer\n    auth_input: access_token\n  }}\n  operation ReadKey {{\n    requires Network\n    input {{ access_token: Secret, name: String }}\n    output {{ data: String from \"data\" }}\n    readonly\n    transport rest {{ method: GET, path: \"{path}\"{query} }}\n  }}\n}}\n\nfn witness() -> Bool {{\n  let r = fixture.CredentialRest.ReadKey(access_token: \"FAKE-SECRET-MARKER\" as Secret, name: \"plain\")\n  true\n}}\n"
         )
     }
 
@@ -5073,7 +5093,7 @@ mod cross_claim_memo_tests {
     #[test]
     fn record_refusal_dispatches_nothing_to_a_live_stub() {
         let stub = RestStub::bind();
-        let result = compile_fixture(
+        let result = compile_fixture_in_corpus(
             "fixture/rest_credential.dag",
             credential_rest_fixture(&stub.endpoint(), "/v1/key/{name}", ""),
         );
@@ -5127,7 +5147,7 @@ mod cross_claim_memo_tests {
         want: &str,
     ) {
         let stub = RestStub::bind();
-        let result = compile_fixture(
+        let result = compile_fixture_in_corpus(
             "fixture/rest_credential.dag",
             credential_rest_fixture(&endpoint_for(&stub.endpoint()), path, query),
         );
@@ -5185,7 +5205,7 @@ mod cross_claim_memo_tests {
         let stub = RestStub::bind();
         let endpoint = stub.endpoint();
         let server = stub.answer_once();
-        let result = compile_fixture(
+        let result = compile_fixture_in_corpus(
             "fixture/rest_credential.dag",
             credential_rest_fixture(&endpoint, "/v1/key/{name}", ", query: { q: name }"),
         );
@@ -7580,6 +7600,122 @@ pub(crate) fn wire_type_declaration(ctx: &InterpContext, written: &str) -> WireT
                 .map(|(declaring_module, _)| declaring_module.clone())
                 .collect(),
         },
+    }
+}
+
+/// The arm of `owner_module` `owner_type` that a reserved transport property denotes, with the
+/// field initializers written beside it. The property is READ AS A DECLARATION, never evaluated:
+/// no parameter, local or data value can change it. A reference inference bound to an arm carries
+/// the arm's owner; a dotted name states it; a bare unit arm inference left unbound (`method: GET`
+/// in a module that names no `extdeps.ietf.http_semantics`) is resolved by the property's declared
+/// type. A bare name that is also one of the operation's `inputs`, or that a loaded module declares
+/// as something else, refuses. Anything else refuses.
+pub(crate) fn declared_property_arm(
+    node: &Rc<Node>,
+    inputs: &im::Vector<Rc<Node>>,
+    owner_module: &str,
+    owner_type: &str,
+    ctx: &InterpContext,
+) -> Result<(String, im::Vector<Rc<Node>>), String> {
+    use crate::std_target_representation::{VariantParentIdentity, VariantParentKey};
+    let owner = format!("{owner_module}.{owner_type}");
+    let written = authored_name_at(ctx.si(), node.clone());
+    let (path, arm) = match written.rsplit_once('.') {
+        Some((path, arm)) => (Some(path), arm),
+        None => (None, written.as_str()),
+    };
+    let refuse = |why: &str| {
+        Err(format!(
+            "expected a variant of {owner}, found '{written}'{why}"
+        ))
+    };
+    let declaration = match wire_type_declaration(ctx, &owner) {
+        WireTypeDeclaration::Found { item, .. } => item,
+        _ => return refuse(", and no loaded module declares that type"),
+    };
+    let declared = declaration
+        .children
+        .iter()
+        .find(|child| authored_name_at(ctx.si(), (*child).clone()) == arm);
+    let Some(declared) = declared else {
+        return refuse(", which it does not declare");
+    };
+    if path.is_none()
+        && (loaded_module_declares(ctx, arm)
+            || inputs
+                .iter()
+                .any(|input| param_node_name_at(input.clone(), ctx.si()) == arm))
+    {
+        return refuse(", which names something else");
+    }
+    match &*node.expr_data {
+        ExprData::ExprVar { binding_kind } => {
+            if !declared.children.is_empty() {
+                return refuse(" without its fields");
+            }
+            let owned = match binding_kind.as_deref() {
+                Some(VarBindingKind::VariantValueBinding {
+                    parent_identity, ..
+                }) => match &**parent_identity {
+                    VariantParentIdentity::VariantParentIdentified { key } => match &**key {
+                        VariantParentKey::VariantParentDeclaration { declaration } => {
+                            declaration.module_path == owner_module
+                                && declaration.decl_name == owner_type
+                        }
+                        VariantParentKey::VariantParentKernelType { .. } => false,
+                    },
+                    _ => path == Some(owner_module),
+                },
+                Some(_) => false,
+                None => path.is_none_or(|path| path == owner_module),
+            };
+            if owned {
+                Ok((arm.to_string(), im::Vector::new()))
+            } else {
+                refuse(", which names something else")
+            }
+        }
+        ExprData::ExprRecordLit { .. } if path == Some(owner_module) => {
+            Ok((arm.to_string(), node.children.iter().cloned().collect()))
+        }
+        ExprData::ExprRecordLit { .. } => refuse("; write it with its module"),
+        _ => refuse("; write the variant itself, a call or a computed value is not read here"),
+    }
+}
+
+/// Whether any loaded module declares `name` as a value or a type. How the writing module would
+/// reach it, by its own declaration or by any form of import, is not asked: a short arm is only
+/// short while nothing else has its name.
+fn loaded_module_declares(ctx: &InterpContext, name: &str) -> bool {
+    ctx.indexes.modules.iter().any(|module| {
+        module
+            .items
+            .iter()
+            .any(|item| authored_name_at(ctx.si(), item.clone()) == name)
+    })
+}
+
+/// The header a declared auth scheme puts its token in. `Bearer` and a `Header` that happens to be
+/// called Authorization are two schemes: only the first prefixes the token.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AuthHeader {
+    Bearer,
+    Named(String),
+}
+
+impl AuthHeader {
+    fn line(&self, token: &str) -> (String, String) {
+        match self {
+            AuthHeader::Bearer => ("Authorization".to_string(), format!("Bearer {token}")),
+            AuthHeader::Named(name) => (name.clone(), token.to_string()),
+        }
+    }
+
+    fn replay_scheme(&self) -> String {
+        match self {
+            AuthHeader::Bearer => "BearerToken".to_string(),
+            AuthHeader::Named(name) => format!("HeaderToken:{name}"),
+        }
     }
 }
 
@@ -23177,14 +23313,9 @@ fn rest_auth_identity_value(
     let secret_identity = match basic_header {
         Some(header) => Some(("BasicCredentials".to_string(), header.to_string())),
         None => match auth {
-            AuthResolution::Resolved { header, token } => Some((
-                if header == "Authorization" {
-                    "BearerToken".to_string()
-                } else {
-                    format!("HeaderToken:{}", header)
-                },
-                token.clone(),
-            )),
+            AuthResolution::Resolved { header, token } => {
+                Some((header.replay_scheme(), token.clone()))
+            }
             AuthResolution::NoAuthDeclared | AuthResolution::DeclaredButUnwired { .. } => None,
         },
     };
@@ -23427,9 +23558,18 @@ fn rest_exchange_selection(
                 .and_then(|invocation| record_field(ctx, invocation, "target"))
                 .map(|target| rest_uri_render(ctx, &target))
                 .unwrap_or_else(|| "<unbound target>".to_string());
+            let scheme = ctx
+                .field(&fields, "invocation")
+                .and_then(|invocation| record_field(ctx, invocation, "auth_identity"))
+                .and_then(|identity| match &identity {
+                    Value::Variant { fields, .. } => ctx.field(fields, "scheme").cloned(),
+                    _ => None,
+                })
+                .map(|scheme| format!(" as {scheme}"))
+                .unwrap_or_default();
             Err(InterpError::TypeError {
                 msg: format!(
-                    "missing exact REST replay fixture for bound invocation {bound_target}; real transport refused"
+                    "missing exact REST replay fixture for bound invocation {bound_target}{scheme}; real transport refused"
                 ),
             })
         }
@@ -23650,15 +23790,17 @@ fn dispatch_rest(
         si.clone(),
     ) {
         Some(m_node) => {
-            if let ExprData::ExprLiteral { ref value } = *m_node.expr_data {
-                if let LiteralValue::LitStr { value: s } = value.as_ref() {
-                    s.clone().to_uppercase()
-                } else {
-                    authored_name_at(si.clone(), m_node).to_uppercase()
-                }
-            } else {
-                authored_name_at(si.clone(), m_node).to_uppercase()
-            }
+            declared_property_arm(
+                &m_node,
+                &op_node.params,
+                "extdeps.ietf.http_semantics",
+                "HttpMethod",
+                ctx,
+            )
+            .map_err(|reason| InterpError::TypeError {
+                msg: format!("transport rest method on {}: {}", op_node.name, reason),
+            })?
+            .0
         }
         None => "GET".to_string(),
     };
@@ -23738,10 +23880,10 @@ fn dispatch_rest(
             None => None,
         };
 
-    // THE RESPONSE FORMAT IS THE AUTHORED std.serialization WireFormat VARIANT, READ THE WAY THE
-    // EMITTER READS IT (v1.compiler.emit_rust emit_plain_response_body: transport_response_format,
-    // then authored_name_at), so the interpreter and emitted code cannot disagree on one
-    // declaration. This site used to read only a string literal and default every other spelling
+    // THE RESPONSE FORMAT IS THE std.serialization WireFormat ARM THE PROPERTY DENOTES, read by
+    // its declaration (declared_property_arm), so `Text` and `std.serialization.Text` are one arm. It
+    // was read by its spelling until the names cut qualified the corpus, after which the
+    // qualified spelling refused here. This site used to read only a string literal and default every other spelling
     // to Json, so `response_format: Text` -- the typed spelling github.Pulls.Diff writes -- was
     // silently JSON-decoded here while emitted code read it as text
     // (gunbc.recurring_failure_mode response_format_variant_silently_read_as_json). Absent is
@@ -23752,23 +23894,23 @@ fn dispatch_rest(
         si.clone(),
     ) {
         None => "Json".to_string(),
-        Some(node) => {
-            let authored = crate::v1_std_core::authored_name_at(si.clone(), node.clone());
-            let format = authored
-                .strip_prefix("std.serialization.")
-                .unwrap_or(&authored);
-            if format == "Text" || format == "Json" {
-                format.to_string()
-            } else {
+        Some(node) => match declared_property_arm(
+            &node,
+            &op_node.params,
+            "std.serialization",
+            "WireFormat",
+            ctx,
+        ) {
+            Ok((arm, _)) => arm,
+            Err(reason) => {
                 return Err(InterpError::TypeError {
-                    msg: format!(
-                        "transport rest response_format must be a std.serialization WireFormat variant (Json or Text); \
-                         found {:?} on {}",
-                        authored, op_node.name
-                    ),
-                });
+                        msg: format!(
+                            "transport rest response_format must be a std.serialization WireFormat variant (Json or Text) on {}: {}",
+                            op_node.name, reason
+                        ),
+                    });
             }
-        }
+        },
     };
 
     // TLS posture (extdeps.transports.rest TlsPosture). Absent = VerifyPeer, the fail-closed
@@ -23782,7 +23924,16 @@ fn dispatch_rest(
     if let Some(tls_node) =
         find_property(transport.properties.clone(), "tls".to_string(), si.clone())
     {
-        let posture = authored_name_at(si.clone(), tls_node);
+        let (posture, _) = declared_property_arm(
+            &tls_node,
+            &op_node.params,
+            "extdeps.transports.rest",
+            "TlsPosture",
+            ctx,
+        )
+        .map_err(|reason| InterpError::TypeError {
+            msg: format!("rest transport tls on {}: {}", op_node.name, reason),
+        })?;
         if let Err(msg) = rest_tls_posture_interp_disposition(&posture) {
             return Err(InterpError::TypeError { msg });
         }
@@ -23808,12 +23959,17 @@ fn dispatch_rest(
         &format!("[rest] {} {}", method, url),
     );
 
+    // The client drops Authorization when a redirect leaves the host, but forwards any other header.
+    // A credential in a header of its own name therefore follows no redirect: a 3xx is the answer.
+    let agent = match &auth {
+        AuthResolution::Resolved {
+            header: AuthHeader::Named(_),
+            ..
+        } => ureq::AgentBuilder::new().redirects(0).build(),
+        _ => ureq::agent(),
+    };
     let mut request = match method.as_str() {
-        "GET" => ureq::get(&url),
-        "POST" => ureq::post(&url),
-        "PUT" => ureq::put(&url),
-        "DELETE" => ureq::delete(&url),
-        "PATCH" => ureq::patch(&url),
+        "GET" | "POST" | "PUT" | "DELETE" | "PATCH" => agent.request(&method, &url),
         _ => {
             return Err(InterpError::TypeError {
                 msg: format!("unsupported HTTP method: {}", method),
@@ -23827,12 +23983,8 @@ fn dispatch_rest(
     } = auth
     {
         if !token.is_empty() {
-            let header_val = if header == "Authorization" {
-                format!("Bearer {}", token)
-            } else {
-                token.clone()
-            };
-            request = request.set(header, &header_val);
+            let (name, value) = header.line(token);
+            request = request.set(&name, &value);
         }
     }
 
@@ -24022,7 +24174,7 @@ pub fn resolve_auth(
     si: &Rc<HashMap<String, Rc<NewlineIndex>>>,
     ctx: &InterpContext,
 ) -> AuthResolution {
-    let mut header_name = "Authorization".to_string();
+    let mut header = AuthHeader::Bearer;
     let mut env_var_name: Option<String> = None;
     // `auth_input: <field>` (gunbc.design_argument::single_authority): the token is an operation INPUT the caller supplies,
     // not ambient env. Resolve it from the per-call param env. A config never declares it beside
@@ -24037,20 +24189,49 @@ pub fn resolve_auth(
         match name.as_str() {
             "svc_auth" => {
                 auth_declared = true;
-                let scheme = authored_name_at(si.clone(), val_node.clone());
-                if scheme == "Bearer" {
-                    header_name = "Authorization".to_string();
-                } else if scheme == "Header" || val_node.name == "Header" {
-                    for child in val_node.children.iter() {
-                        if let Some(s) = extract_string_value(child) {
-                            header_name = s;
-                        } else {
-                            for grandchild in child.children.iter() {
-                                if let Some(s) = extract_string_value(grandchild) {
-                                    header_name = s;
-                                }
+                // The scheme is the std.types AuthScheme arm the config value denotes, read by
+                // its declaration: a qualified `std.types.Bearer` and a bare `Bearer` are one arm.
+                // An arm this transport does not realize refuses rather than sending a Bearer
+                // header the declaration did not ask for.
+                match declared_property_arm(
+                    &val_node,
+                    &im::Vector::new(),
+                    "std.types",
+                    "AuthScheme",
+                    ctx,
+                ) {
+                    Ok((arm, _)) if arm == "Bearer" => header = AuthHeader::Bearer,
+                    Ok((arm, fields)) if arm == "Header" => {
+                        // The name is part of the config: read without the operation's parameters.
+                        let name = fields
+                            .iter()
+                            .find(|f| field_init_node_name_at((*f).clone(), si.clone()) == "name")
+                            .map(|f| {
+                                eval_expr(&field_init_node_value(f.clone()), &Env::empty(), ctx)
+                            });
+                        match &name {
+                            Some(Ok(Value::Str(name))) if !name.is_empty() => {
+                                header = AuthHeader::Named(name.to_string());
+                            }
+                            _ => {
+                                return AuthResolution::DeclaredButUnwired {
+                                    reason: "auth scheme Header carries no readable header name"
+                                        .to_string(),
+                                };
                             }
                         }
+                    }
+                    Ok((arm, _)) => {
+                        return AuthResolution::DeclaredButUnwired {
+                            reason: format!(
+                                "auth scheme {arm} is not realized by the rest transport"
+                            ),
+                        };
+                    }
+                    Err(reason) => {
+                        return AuthResolution::DeclaredButUnwired {
+                            reason: format!("config auth: {reason}"),
+                        };
                     }
                 }
             }
@@ -24094,10 +24275,11 @@ pub fn resolve_auth(
     // reads it explicitly (extdeps.github.auth github_token). The String payload is extracted
     // explicitly: a non-Str Value must NOT produce a stringified-debug Bearer header.
     if let Some(ref field) = input_field_name {
-        if let Some(Value::Str(tok)) = param_env.lookup(ctx.sym(field)) {
+        // The operation's own input, never a local of the caller that happens to share its name.
+        if let Some(Value::Str(tok)) = param_env.bindings.get(&ctx.sym(field)) {
             if !tok.is_empty() {
                 return AuthResolution::Resolved {
-                    header: header_name,
+                    header,
                     token: tok.to_string(),
                 };
             }
@@ -24110,10 +24292,7 @@ pub fn resolve_auth(
     }
 
     match env_var_name.and_then(|var| resolve_env_var_token(ctx, &var)) {
-        Some(tok) if !tok.is_empty() => AuthResolution::Resolved {
-            header: header_name,
-            token: tok,
-        },
+        Some(tok) if !tok.is_empty() => AuthResolution::Resolved { header, token: tok },
         _ => AuthResolution::DeclaredButUnwired {
             reason: "auth declared but no token resolved (auth_source env var absent or empty)"
                 .to_string(),

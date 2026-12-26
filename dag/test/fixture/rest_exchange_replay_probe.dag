@@ -102,6 +102,30 @@ service test.RestReplay {
     transport rest { method: GET, path: "/answer" }
   }
 
+  operation QualifiedMethod {
+    output {
+      message: String from "message"
+    }
+    readonly
+    transport rest { method: extdeps.ietf.http_semantics.GET, path: "/answer" }
+  }
+
+  operation QualifiedTls {
+    output {
+      message: String from "message"
+    }
+    readonly
+    transport rest { method: GET, path: "/answer", tls: extdeps.transports.rest.VerifyPeer }
+  }
+
+  operation QualifiedInsecureTls {
+    output {
+      message: String from "message"
+    }
+    readonly
+    transport rest { method: extdeps.ietf.http_semantics.GET, path: "/answer", tls: extdeps.transports.rest.InsecureAcceptAnyCert }
+  }
+
   operation TextBody {
     output {
       text: String
@@ -403,4 +427,26 @@ service test.RestReplay {
     transport rest { method: GET, path: "/answer" }
   }
 
+}
+
+data probe_header_name: String = "Authorization"
+
+service test.RestReplayNamedHeader {
+  config {
+    endpoint: "https://rest-replay.invalid"
+    auth: std.types.Header { name: probe_header_name }
+    auth_input: auth_token
+  }
+
+  operation Ask {
+    input {
+      auth_token: Secret?
+      probe_header_name: String
+    }
+    output {
+      message: String from "message"
+    }
+    readonly
+    transport rest { method: extdeps.ietf.http_semantics.GET, path: "/answer" }
+  }
 }
