@@ -1,0 +1,46 @@
+module test.claim.implicit_declaration_reads_witness
+
+
+test fn probe_kernel_cast_round_trip() -> std.process.ProcessExit {
+  let original = "fixture"
+  let typed = original as Secret
+  if (typed as String) == original {
+    std.process.ExitSuccess
+  } else {
+    std.process.exit_failure(reason: "The text must survive a round trip through Secret")
+  }
+}
+
+test fn probe_count_encoded_bytes() -> std.process.ProcessExit {
+  if to_string(count(std.bytes.utf8_encode_bytes(s: "abc"))) == "3" {
+    std.process.ExitSuccess
+  } else {
+    std.process.exit_failure(reason: "Counting the encoded bytes must return three")
+  }
+}
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn returns_text(owner: String, entry: String, expected: String) -> Bool {
+  let name = join(["test.fixture.demanded_scope.", owner, ".", entry], "")
+  let result = test.claim.declaration_scope_answer_equivalence_wet_witness.scoped_check(
+    args: ["run", "--dry-run", "--function", name],
+    entry: join(["dag/test/fixture/demanded_scope/", owner, ".dag"], "")
+  )
+  result.exit_code == 2 && std.algebra.string_contains(
+    s: result.stderr,
+    pattern: join(["function `", name, "` returned `", expected, "`, not `ProcessExit`"], "")
+  )
+}
+
+test fn a_qualified_cast_has_a_carrier_without_a_process_result() -> Bool {
+  returns_text(owner: "explicit_cast", entry: "probe_declared_kernel_cast", expected: "fixture")
+}
+
+test fn a_bare_cast_has_the_same_carrier_without_a_process_result() -> Bool {
+  returns_text(owner: "implicit_cast", entry: "probe_bare_kernel_cast", expected: "fixture")
+}
+
+test fn a_builtin_result_is_available_without_a_process_result() -> Bool {
+  returns_text(owner: "implicit_count", entry: "probe_byte_count", expected: "3")
+}
