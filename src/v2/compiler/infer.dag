@@ -2000,7 +2000,7 @@ type InferBranchCondJudgment
   | CondTypeNotBool
   | CondTypeNeverDerived { diagnostic: v2.std.diagnostic.Diagnostic }
 
-fn infer_branch_cond_judgment(cond_target: v2.std.node.Node, cond_facts: v2.compiler.inferred_tree.InferredFacts) -> InferBranchCondJudgment {
+fn infer_branch_cond_judgment(cond_target: v2.std.node.Node, cond_facts: v2.compiler.inferred_tree.InferredFacts) -> v2.compiler.infer.InferBranchCondJudgment {
   match infer_branch_operand_resolved_type(node: cond_target, facts: cond_facts) {
     v2.std.witness.Holds { value: cond_type } =>
       if v2.compiler.infer.infer_branch_type_is_bool(type_node: cond_type) { v2.compiler.infer.CondTypeBool } else { v2.compiler.infer.CondTypeNotBool }
@@ -4066,7 +4066,7 @@ fn infer_unify_transform_operand_types(
   }
 }
 
-fn infer_operand_literal_judgment_at(literal_node: v2.std.node.Node, expected: v2.std.node.Node, resolved: v2.compiler.resolve.ResolvedTree) -> InferLiteralElaboration {
+fn infer_operand_literal_judgment_at(literal_node: v2.std.node.Node, expected: v2.std.node.Node, resolved: v2.compiler.resolve.ResolvedTree) -> v2.compiler.infer.InferLiteralElaboration {
   v2.compiler.infer.infer_literal_elaborates_at(literal_node: literal_node, expected: expected, declarations: resolved.resolved_declarations, bindings: resolved.symbol_index)
 }
 
@@ -4081,9 +4081,9 @@ fn infer_operand_literal_refused_diagnostic(literal_node: v2.std.node.Node, caus
 fn infer_operands_disagreement_from_judgments(
   left_node: v2.std.node.Node,
   right_node: v2.std.node.Node,
-  right_into_left: InferLiteralElaboration,
-  left_into_right: InferLiteralElaboration
-) -> InferOperandJudgment {
+  right_into_left: v2.compiler.infer.InferLiteralElaboration,
+  left_into_right: v2.compiler.infer.InferLiteralElaboration
+) -> v2.compiler.infer.InferOperandJudgment {
   match right_into_left {
     v2.compiler.infer.InferLiteralElaboratesTo { destination_type: _ } =>
       v2.compiler.infer.OperandsNotJudged { diagnostic: v2.compiler.infer.infer_transform_operand_types_not_judged_diagnostic(node: right_node) }
