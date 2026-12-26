@@ -10,7 +10,7 @@ fn group_duct_root(plan: product.printed_chassis.group_duct.GroupDuctPlan, kind:
 }
 
 data printed_assembly_roots: std.types.List<product.printed_chassis.printable_assembly.PrintedAssemblyRoot> = concat(concat(
-  [product.printed_chassis.printable_assembly.ResidentialCassette, product.printed_chassis.printable_assembly.CassetteRackReview],
+  [product.printed_chassis.printable_assembly.TrayRoot {profile:product.printed_chassis.cassette_profiles.mt_collins_profile.id}, product.printed_chassis.printable_assembly.ResidentialCassette, product.printed_chassis.printable_assembly.CassetteRackReview],
   fold(product.printed_chassis.duct_card_catalog.duct_cards, init: [], f: (acc, c) => concat(acc, map(product.printed_chassis.printable_assembly.duct_root_kinds, k => duct_card_root(card: c, kind: k))))),
   fold(product.printed_chassis.group_duct.group_duct_plans, init: [], f: (acc, p) => concat(acc, map(product.printed_chassis.printable_assembly.group_root_kinds, k => group_duct_root(plan: p, kind: k)))))
 
@@ -25,7 +25,8 @@ fn printed_assembly_root_from_wire(s: String) -> product.printed_chassis.printab
 fn cassette_root_selection(root: product.printed_chassis.printable_assembly.PrintedAssemblyRoot, seat: product.printed_chassis.board_seat.BoardSeat) -> product.printed_chassis.printable_assembly.PrintableAssemblySelection {
   match seat {
     product.printed_chassis.board_seat.BoardSeatRefused { cause: c } => product.printed_chassis.printable_assembly.PrintableAssemblyRefused { reason: concat("The board seat refused, so the cassette panels would carry no posts and no socket window: ", c as String) }
-    product.printed_chassis.board_seat.BoardSeatReady { posts: _, window: _ } => match root {
+    product.printed_chassis.board_seat.BoardSeatReady {geometry:_} => match root {
+      product.printed_chassis.printable_assembly.TrayRoot {profile:_} => product.printed_chassis.printable_assembly.PrintableAssemblyRefused {reason:"A standalone tray uses its own profile seat."}
       product.printed_chassis.printable_assembly.ResidentialCassette => match product.printed_chassis.residential_review.residential_assembly() {
         product.printed_chassis.residential_review.ResidentialAssemblyReady { parts: parts, joints: joints, connections: cs, pitch: _, cooling: _ } =>
           product.printed_chassis.printable_assembly.PrintableAssemblyReady { assembly: product.printed_chassis.cassette_review.cassette_printable(root: root, parts: parts, joints: joints, connections: cs, keepouts: map(product.printed_chassis.cassette.rear_socket_bolt_clearances(), p => p.id)) }
@@ -39,6 +40,10 @@ fn cassette_root_selection(root: product.printed_chassis.printable_assembly.Prin
 }
 fn select_printable_assembly(root: product.printed_chassis.printable_assembly.PrintedAssemblyRoot) -> product.printed_chassis.printable_assembly.PrintableAssemblySelection {
   match root {
+    product.printed_chassis.printable_assembly.TrayRoot {profile:id} => match first(filter(product.printed_chassis.cassette_profiles.cassette_profiles,p=>p.id==id)) {
+      std.optional.Absent=>product.printed_chassis.printable_assembly.PrintableAssemblyRefused {reason:"Unknown tray profile"}
+      std.optional.Present {value:p}=>product.printed_chassis.tray_review.selection(profile:p)
+    }
     product.printed_chassis.printable_assembly.ResidentialCassette => cassette_root_selection(root: root, seat: product.printed_chassis.board_seat.altra_seat())
     product.printed_chassis.printable_assembly.CassetteRackReview => cassette_root_selection(root: root, seat: product.printed_chassis.board_seat.altra_seat())
     product.printed_chassis.printable_assembly.DuctCardRoot { card: card, kind: kind } => match product.printed_chassis.duct_card_catalog.duct_card(id: card) {

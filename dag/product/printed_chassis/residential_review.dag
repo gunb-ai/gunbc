@@ -3,11 +3,11 @@ module product.printed_chassis.residential_review
 
 type ResidentialAssembly = ResidentialAssemblyReady {parts:std.types.List<product.printed_chassis.assembly_geometry.AssemblyPart>,joints:std.types.List<product.printed_chassis.assembly_geometry.MechanicalInterface>,connections:std.types.List<product.printed_chassis.puzzle_join.Connection>,pitch:Int,cooling:product.printed_chassis.rear_cooling.RearCoolingReading} | ResidentialAssemblyRefused {reason:String}
 fn residential_assembly() -> ResidentialAssembly {residential_assembly_for(seat:product.printed_chassis.board_seat.altra_seat())}
-fn residential_assembly_for(seat:product.printed_chassis.board_seat.BoardSeat) -> ResidentialAssembly {residential_assembly_with(seat:seat,tray:product.printed_chassis.tray.tray_realization())}
+fn residential_assembly_for(seat:product.printed_chassis.board_seat.BoardSeat) -> ResidentialAssembly {residential_assembly_with(seat:seat,tray:product.printed_chassis.tray.tray_for_seat(seat:seat))}
 fn residential_assembly_with(seat:product.printed_chassis.board_seat.BoardSeat,tray:product.printed_chassis.tray.TrayRealization) -> ResidentialAssembly {
  match seat {
   product.printed_chassis.board_seat.BoardSeatRefused {cause:c}=>ResidentialAssemblyRefused {reason:concat("The board seat refused, so the tray would carry no posts and no socket window: ",c as String)}
-  product.printed_chassis.board_seat.BoardSeatReady {posts:_,window:_}=>match tray {
+  product.printed_chassis.board_seat.BoardSeatReady {geometry:_}=>match tray {
    product.printed_chassis.tray.TrayRefused {reason:r}=>ResidentialAssemblyRefused {reason:concat("The tray cannot be realized for the selected printer: ",r)}
    product.printed_chassis.tray.TrayRealized {parts:pieces,connections:cs,interfaces:tray_joints,dock_holders:docks,report:_}=>residential_assembly_seated(tray:pieces,tray_joints:concat(tray_joints,[product.printed_chassis.cassette.board_support_interface_with(seat:seat,tray_ids:map(pieces,p=>p.id))]),connections:cs,dock_holders:docks)
   }
