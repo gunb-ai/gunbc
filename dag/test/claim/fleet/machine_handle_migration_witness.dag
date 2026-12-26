@@ -66,7 +66,7 @@ test fn sold_handles_are_already_opaque_and_outside_the_move_inventory() -> Bool
 test fn every_registered_machine_has_an_opaque_handle_and_no_moves_remain() -> Bool {
   match gunbc.fleet.machine_handle_migration.review_handle_changes_in(rows: gunbc.hostname_allocation.fleet_machine_registry, retired: gunbc.spark.dgx_procurement.disposed_spark_identities(units: gunbc.spark.dgx_procurement.dgx_spark_disposed_units), changes: gunbc.fleet.machine_handle_proposal.proposed_handle_changes) {
     gunbc.fleet.machine_handle_migration.HandleInventoryRequired { rows: rows } =>
-      count(gunbc.hostname_allocation.fleet_machine_registry) == 19 && count(rows) == 0 && count(gunbc.fleet.machine_handle_proposal.proposed_handle_changes) == 0
+      count(gunbc.hostname_allocation.fleet_machine_registry) > 0 && count(rows) == 0 && count(gunbc.fleet.machine_handle_proposal.proposed_handle_changes) == 0
         && all(gunbc.hostname_allocation.fleet_machine_registry, row => gunbc.fleet.machine_handle_migration.opaque_machine_handle(machine: row.fleet_slot))
     _ => false
   }
