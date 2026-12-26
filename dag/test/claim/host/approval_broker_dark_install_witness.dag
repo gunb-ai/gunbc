@@ -3,7 +3,7 @@ module test.claim.host.approval_broker_dark_install_witness
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn rev() -> ReleaseRevisionBinding {
+fn rev() -> gunbc.live_deploy.release_locus.ReleaseRevisionBinding {
   gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: "0123456789abcdef0123456789abcdef01234567" }
 }
 
@@ -37,7 +37,7 @@ test fn the_unit_legs_never_name_the_roadmap_unit() -> Bool {
     gunbc.live_deploy.emit.BrokerUnitBound{url: url} => {
       let legs = gunbc.host.host_effect_realize.dark_unit_legs(spec: gunbc.live_deploy.desired.deployment_spec_srv1(), revision: rev(), broker_base_url: url)
       let broker = gunbc.live_deploy.spec.gunbc_approval_broker_unit_name
-      let roadmap = gunbc.live_deploy.desired.deployment_spec_srv1().service.unit_name as NonEmptyStr
+      let roadmap = gunbc.live_deploy.desired.deployment_spec_srv1().service.unit_name as std.types.NonEmptyStr
       let enable_broker = gunbc.host.host_effect_realize.DarkLegArgv { step: gunbc.host.host_effect_realize.DarkStepEnable, command: extdeps.sudo.elevation.sudo_elevate_command(command: extdeps.systemd.systemctl.systemctl_enable_argv(unit: broker)) }
       let restart_broker = gunbc.host.host_effect_realize.DarkLegArgv { step: gunbc.host.host_effect_realize.DarkStepRestart, command: extdeps.sudo.elevation.sudo_elevate_command(command: extdeps.systemd.systemctl.systemctl_restart_argv(unit: broker)) }
       let enable_roadmap = gunbc.host.host_effect_realize.DarkLegArgv { step: gunbc.host.host_effect_realize.DarkStepEnable, command: extdeps.sudo.elevation.sudo_elevate_command(command: extdeps.systemd.systemctl.systemctl_enable_argv(unit: roadmap)) }
@@ -118,7 +118,7 @@ test fn the_broker_locus_enumerates_the_gunbc_and_sidecar_binaries() -> Bool {
   gunbc.live_deploy.release_locus.approval_broker_release_locus_executables == [gunbc.ci.ci_release_bins.gunbc_release_bin_name, gunbc.ci.ci_release_bins.approval_device_crypto_serve_release_bin_name]
 }
 
-fn sidecar_plan() -> List<gunbc.host.host_effect_realize.DarkLeg> {
+fn sidecar_plan() -> std.types.List<gunbc.host.host_effect_realize.DarkLeg> {
   gunbc.host.host_effect_realize.dark_sidecar_legs(spec: gunbc.live_deploy.desired.deployment_spec_srv1(), revision: rev(), digest: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
 }
 
@@ -153,12 +153,12 @@ test fn a_present_sidecar_binary_reaches_the_first_sidecar_leg() -> Bool {
 
 test fn a_non_local_transport_refuses_the_sidecar_readback() -> Bool {
   match gunbc.host.host_effect_realize.dark_sidecar_readback_not_local() {
-    gunbc.host.host_effect_realize.DarkInstallRefused { step: s, reason: _ } => s == DarkStepSidecarReadback
+    gunbc.host.host_effect_realize.DarkInstallRefused { step: s, reason: _ } => s == gunbc.host.host_effect_realize.DarkStepSidecarReadback
     gunbc.host.host_effect_realize.DarkInstallConverged { broker_tree_digest: _ } => false
   }
 }
 
-fn ancestor_readback_args(legs: List<gunbc.host.host_effect_realize.DarkLeg>) -> List<String> {
+fn ancestor_readback_args(legs: std.types.List<gunbc.host.host_effect_realize.DarkLeg>) -> std.types.List<String> {
   match legs {
     std.algebra.Empty => []
     std.algebra.Cons { head: h, tail: _ } =>
@@ -181,7 +181,7 @@ test fn the_launcher_snapshot_readback_covers_every_ancestor_and_refuses_links()
     && any(args, a => a == "/022")
 }
 
-fn counter_install_args() -> List<String> {
+fn counter_install_args() -> std.types.List<String> {
   std.algebra.list_append(
     left: ["-n"],
     right: extdeps.tools.gnu_coreutils.coreutils_install_directory_owned_argv(
@@ -193,7 +193,7 @@ fn counter_install_args() -> List<String> {
   )
 }
 
-fn counter_install_args_literal() -> List<String> {
+fn counter_install_args_literal() -> std.types.List<String> {
   ["-n", "install", "-d", "-m", "00700", "-o", "briansrls", "-g", "briansrls", "/var/lib/gunbc/approval-assertion-counters"]
 }
 
@@ -250,7 +250,7 @@ test fn a_census_row_with_an_uncovered_writer_refuses_the_install() -> Bool {
     entries: gunbc.managed_directory.EntriesUnmanaged,
   }
   match gunbc.host.host_effect_realize.dark_state_directories_admit(directories: [gunbc.auth.approval_assertion_counter.approval_assertion_counter_directory(), bad]) {
-    gunbc.host.host_effect_realize.DarkFailed { step: s, reason: r } => s == gunbc.host.host_effect_realize.DarkStepDeviceStore && string_contains(s: r, pattern: "outsider")
+    gunbc.host.host_effect_realize.DarkFailed { step: s, reason: r } => s == gunbc.host.host_effect_realize.DarkStepDeviceStore && std.algebra.string_contains(s: r, pattern: "outsider")
     gunbc.host.host_effect_realize.DarkOk => false
   }
 }

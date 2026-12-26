@@ -75,8 +75,10 @@ fn an_entry_run_reports_the_function_exit_or_its_located_failure() {
 
     assert_eq!(wrong_return.status.code(), Some(2));
     assert!(
-        String::from_utf8_lossy(&wrong_return.stderr)
-            .contains("function `claim_true` returned `true`, not `ProcessExit`"),
+        String::from_utf8_lossy(&wrong_return.stderr).contains(
+            "function `test.fixtures.scoped_run_observation.claim_true` returned `true`, \
+                 not `ProcessExit`"
+        ),
         "{wrong_return:?}"
     );
 
@@ -84,8 +86,10 @@ fn an_entry_run_reports_the_function_exit_or_its_located_failure() {
     let diagnostic = String::from_utf8_lossy(&runtime_error.stderr);
     assert!(
         diagnostic.contains(entry.to_string_lossy().as_ref())
-            && diagnostic
-                .contains("no function `missing_function` is declared in the loaded closure"),
+            && diagnostic.contains("no function `missing_function` is declared in the entry")
+            && diagnostic.contains(
+                "its module `test.fixtures.scoped_run_observation` declares no such function",
+            ),
         "{runtime_error:?}"
     );
 }

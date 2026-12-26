@@ -193,11 +193,11 @@ fn fru_capture_text() -> String {
 }
 
 test fn the_fru_fixture_is_the_committed_capture_byte_for_byte() -> Bool {
-  ipmitool_fru_print_0_mt_collins == fru_capture_text()
+  extdeps.bmc.ipmitool_observed_output.ipmitool_fru_print_0_mt_collins == fru_capture_text()
 }
 
 test fn the_fru_fixture_digest_is_the_cited_sha() -> Bool {
-  std.content_hash.sha256_digest_wire_form(digest: extdeps.crypto.sha2.sha256_computed_digest(message: std.bytes.bytes_octets(b: std.bytes.utf8_encode_bytes(s: ipmitool_fru_print_0_mt_collins))))
+  std.content_hash.sha256_digest_wire_form(digest: extdeps.crypto.sha2.sha256_computed_digest(message: std.bytes.bytes_octets(b: std.bytes.utf8_encode_bytes(s: extdeps.bmc.ipmitool_observed_output.ipmitool_fru_print_0_mt_collins))))
     == "sha256:e3db166444d26c8a1a6ec44a398adc229f3b88b50e21c016aa8f5daf80dc3031" as std.types.NonEmptyStr
 }
 
@@ -220,7 +220,7 @@ test fn a_bound_fru_print_zero_answers_the_committed_capture() -> Bool {
     subject: fn(_scope) { fru_print_0() }
   ) {
     v2.std.witness_evaluation.WitnessReturned { value, route } =>
-      value == ipmitool_fru_print_0_mt_collins
+      value == extdeps.bmc.ipmitool_observed_output.ipmitool_fru_print_0_mt_collins
         && route_operations(route: route) == ["FruPrint"]
         && match route.first() {
           std.optional.Present { value: r } => match r.outcome { v2.std.operation_realization.DispatchObserved { observation: _ } => r.realization == (realization_identity as String) _ => false }
@@ -649,7 +649,7 @@ fn lying_clear_realization(initial: gunbc.bmc_model.BmcWorld) -> v2.std.operatio
         }
       },
     ],
-    advance: bmc_advance,
+    advance: gunbc.bmc_model.bmc_advance,
   }
 }
 
@@ -701,7 +701,7 @@ fn clear_prints_no_bytes_realization(initial: gunbc.bmc_model.BmcWorld) -> v2.st
         at: gunbc.bmc_dry_realization.bmc_ipmi_operation(operation: "ChassisBootOptionsClear"),
         handler: fn(world, call) {
           match gunbc.bmc_dry_realization.bmc_boot_options_clear_reply(world: world, call: call) {
-            gunbc.bmc_dry_realization.BmcReplyFault { reason: r } => OperationHarnessFault { reason: r }
+            gunbc.bmc_dry_realization.BmcReplyFault { reason: r } => v2.std.operation_realization.OperationHarnessFault { reason: r }
             gunbc.bmc_dry_realization.BmcRefused { exit_code: code, stderr: err, world: w } => v2.std.operation_realization.OperationObserved {
               observation: v2.std.operation_realization.ShellObserved { observation: extdeps.transports.shell.ShellProcessExited { exit_code: code, stdout: "", stderr: err } },
               state: w,
@@ -714,13 +714,13 @@ fn clear_prints_no_bytes_realization(initial: gunbc.bmc_model.BmcWorld) -> v2.st
                 elapsed: std.measure.second(count: 1),
               }
             } else {
-              OperationHarnessFault { reason: "the dry clear printed bytes; a raw Set System Boot Options echoes nothing, and the verdict of a clear is the parameter-5 readback" as std.types.NonEmptyStr }
+              v2.std.operation_realization.OperationHarnessFault { reason: "the dry clear printed bytes; a raw Set System Boot Options echoes nothing, and the verdict of a clear is the parameter-5 readback" as std.types.NonEmptyStr }
             }
           }
         }
       },
     ],
-    advance: bmc_advance,
+    advance: gunbc.bmc_model.bmc_advance,
   }
 }
 

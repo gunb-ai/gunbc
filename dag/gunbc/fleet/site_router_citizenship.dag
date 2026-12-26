@@ -35,7 +35,7 @@ type SiteRouterCitizenshipRead
   = SiteRouterCitizenshipReadTaken { wire: SiteRouterCitizenshipWire }
   | SiteRouterCitizenshipReadRefused { operation: std.types.NonEmptyStr, refusal: extdeps.transports.rest.RestRefusal }
 
-fn read_site_router_citizenship(base: String, username: String, password: Secret) -> SiteRouterCitizenshipRead uses net: Network {
+fn read_site_router_citizenship(base: String, username: String, password: Secret) -> SiteRouterCitizenshipRead uses net: std.resources.Network {
   match extdeps.mikrotik.routeros.routeros.Rest.ListFirewallAddressList(base: base, username: username, password: password) {
     extdeps.transports.rest.RestRefused { refusal: r } => SiteRouterCitizenshipReadRefused { operation: "routeros.Rest.ListFirewallAddressList", refusal: r }
     extdeps.transports.rest.RestAnswered { answer: entries } =>
@@ -154,7 +154,7 @@ type SiteRouterCitizenshipApplied
   = SiteRouterCitizenshipChangeApplied
   | SiteRouterCitizenshipChangeRefused { refusal: extdeps.transports.rest.RestRefusal }
 
-fn apply_site_router_citizenship_change(base: String, username: String, password: Secret, change: SiteRouterCitizenshipChange) -> SiteRouterCitizenshipApplied uses net: Network {
+fn apply_site_router_citizenship_change(base: String, username: String, password: Secret, change: SiteRouterCitizenshipChange) -> SiteRouterCitizenshipApplied uses net: std.resources.Network {
   match change {
     AddNonInternetEntry { list: l, address: a } =>
       match extdeps.mikrotik.routeros.routeros.Rest.AddFirewallAddressListEntry(base: base, username: username, password: password, list: l as String, address: a as String) {

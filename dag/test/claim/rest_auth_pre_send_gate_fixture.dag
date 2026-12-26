@@ -1,0 +1,213 @@
+module test.claim.rest_auth_pre_send_gate_fixture
+
+
+data gate_base: String = "https://unreachable.invalid.example"
+
+data gate_base_empty: String = ""
+
+data gate_base_port: Int = 8080
+
+fn gate_refusal_exit(refusal: extdeps.transports.rest.RestRefusal) -> std.process.ProcessExit {
+  match refusal {
+    extdeps.transports.rest.RestTransportRefused { cause } =>
+      std.process.ExitFailure { code: 5, reason: concat("transport failure: ", cause as String) }
+    extdeps.transports.rest.RestStatusRefused { status, body } =>
+      std.process.ExitFailure { code: 4, reason: "" }
+    extdeps.transports.rest.RestBodyUndecodable { status, cause } =>
+      std.process.ExitFailure { code: 7, reason: "" }
+    extdeps.transports.rest.RestCredentialRefused { refusal } =>
+      std.process.ExitFailure { code: 6, reason: "" }
+  }
+}
+
+service GateAuthNoSource {
+  config {
+    endpoint: gate_base
+    auth: std.types.Bearer
+  }
+  operation GetData {
+    output { data: String from "data" }
+    transport rest { method: GET, path: "/data" }
+    response {
+      200 => Json
+    }
+  }
+}
+
+fn probe_auth_declared_without_source() -> std.process.ProcessExit {
+  match GateAuthNoSource.GetData() {
+    extdeps.transports.rest.RestAnswered { answer: _ } => std.process.ExitSuccess
+    extdeps.transports.rest.RestRefused { refusal } => gate_refusal_exit(refusal: refusal)
+  }
+}
+
+fn probe_endpoint_resolved_value_shown() -> std.process.ProcessExit {
+  match GateAuthNoSource.GetData() {
+    extdeps.transports.rest.RestAnswered { answer: _ } => std.process.ExitSuccess
+    extdeps.transports.rest.RestRefused { refusal } => gate_refusal_exit(refusal: refusal)
+  }
+}
+
+service GateAuthLiteral {
+  config {
+    endpoint: "https://unreachable.invalid.example"
+    auth: std.types.Bearer
+  }
+  operation GetData {
+    output { data: String from "data" }
+    transport rest { method: GET, path: "/data" }
+    response {
+      200 => Json
+    }
+  }
+}
+
+fn probe_auth_literal_endpoint() -> std.process.ProcessExit {
+  match GateAuthLiteral.GetData() {
+    extdeps.transports.rest.RestAnswered { answer: _ } => std.process.ExitSuccess
+    extdeps.transports.rest.RestRefused { refusal } => gate_refusal_exit(refusal: refusal)
+  }
+}
+
+service GateAuthEmptyInput {
+  config {
+    endpoint: gate_base
+    auth: std.types.Bearer
+    auth_input: token
+  }
+  operation GetData {
+    input { token: String }
+    output { data: String from "data" }
+    transport rest { method: GET, path: "/data" }
+    response {
+      200 => Json
+    }
+  }
+}
+
+fn probe_auth_empty_input() -> std.process.ProcessExit {
+  match GateAuthEmptyInput.GetData(token: "") {
+    extdeps.transports.rest.RestAnswered { answer: _ } => std.process.ExitSuccess
+    extdeps.transports.rest.RestRefused { refusal } => gate_refusal_exit(refusal: refusal)
+  }
+}
+
+fn probe_auth_empty_input_env_holds_borrowed_name() -> std.process.ProcessExit {
+  match GateAuthEmptyInput.GetData(token: "") {
+    extdeps.transports.rest.RestAnswered { answer: _ } => std.process.ExitSuccess
+    extdeps.transports.rest.RestRefused { refusal } => gate_refusal_exit(refusal: refusal)
+  }
+}
+
+fn probe_auth_resolved_input_sends() -> std.process.ProcessExit {
+  match GateAuthEmptyInput.GetData(token: "made-up-token-never-a-real-credential") {
+    extdeps.transports.rest.RestAnswered { answer: _ } => std.process.ExitSuccess
+    extdeps.transports.rest.RestRefused { refusal } => gate_refusal_exit(refusal: refusal)
+  }
+}
+
+service GateAuthSource {
+  config {
+    endpoint: gate_base
+    auth: std.types.Bearer
+    auth_source: std.credentials.EnvVar { name: "GUNBC_MADEUP_TOKEN" }
+  }
+  operation GetData {
+    output { data: String from "data" }
+    transport rest { method: GET, path: "/data" }
+    response {
+      200 => Json
+    }
+  }
+}
+
+fn probe_auth_source_env_absent() -> std.process.ProcessExit {
+  match GateAuthSource.GetData() {
+    extdeps.transports.rest.RestAnswered { answer: _ } => std.process.ExitSuccess
+    extdeps.transports.rest.RestRefused { refusal } => gate_refusal_exit(refusal: refusal)
+  }
+}
+
+fn probe_auth_source_env_set() -> std.process.ProcessExit {
+  match GateAuthSource.GetData() {
+    extdeps.transports.rest.RestAnswered { answer: _ } => std.process.ExitSuccess
+    extdeps.transports.rest.RestRefused { refusal } => gate_refusal_exit(refusal: refusal)
+  }
+}
+
+service GateEndpointEmpty {
+  config {
+    endpoint: gate_base_empty
+  }
+  operation GetData {
+    output { data: String from "data" }
+    transport rest { method: GET, path: "/data" }
+    response {
+      200 => Json
+    }
+  }
+}
+
+fn probe_endpoint_empty() -> std.process.ProcessExit {
+  match GateEndpointEmpty.GetData() {
+    extdeps.transports.rest.RestAnswered { answer: _ } => std.process.ExitSuccess
+    extdeps.transports.rest.RestRefused { refusal } => gate_refusal_exit(refusal: refusal)
+  }
+}
+
+service GateEndpointInt {
+  config {
+    endpoint: gate_base_port
+  }
+  operation GetData {
+    output { data: String from "data" }
+    transport rest { method: GET, path: "/data" }
+    response {
+      200 => Json
+    }
+  }
+}
+
+fn probe_endpoint_not_a_string() -> std.process.ProcessExit {
+  match GateEndpointInt.GetData() {
+    extdeps.transports.rest.RestAnswered { answer: _ } => std.process.ExitSuccess
+    extdeps.transports.rest.RestRefused { refusal } => gate_refusal_exit(refusal: refusal)
+  }
+}
+
+service GateEndpointAbsent {
+  operation GetData {
+    output { data: String from "data" }
+    transport rest { method: GET, path: "/data" }
+    response {
+      200 => Json
+    }
+  }
+}
+
+fn probe_endpoint_absent() -> std.process.ProcessExit {
+  match GateEndpointAbsent.GetData() {
+    extdeps.transports.rest.RestAnswered { answer: _ } => std.process.ExitSuccess
+    extdeps.transports.rest.RestRefused { refusal } => gate_refusal_exit(refusal: refusal)
+  }
+}
+
+service GateNoAuth {
+  config {
+    endpoint: gate_base
+  }
+  operation GetData {
+    output { data: String from "data" }
+    transport rest { method: GET, path: "/data" }
+    response {
+      200 => Json
+    }
+  }
+}
+
+fn probe_control_reaches_host() -> std.process.ProcessExit {
+  match GateNoAuth.GetData() {
+    extdeps.transports.rest.RestAnswered { answer: _ } => std.process.ExitSuccess
+    extdeps.transports.rest.RestRefused { refusal } => gate_refusal_exit(refusal: refusal)
+  }
+}

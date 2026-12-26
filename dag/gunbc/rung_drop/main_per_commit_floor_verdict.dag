@@ -6,18 +6,17 @@ data main_per_commit_floor_verdict: gunbc.rung_drop.RungDrop = gunbc.rung_drop.R
 
   subject: "every landed main SHA obtains its own terminal verdict for every required acceptance obligation on the workflow",
 
-  declared: "2026-09-11",
+  declared: "2026-12-24",
 
-  standing: gunbc.rung_drop.Retired {
-    trigger_fired: "2026-10-12 (gunbc#13791) -- every landed main sha obtains its terminal verdict from its own push-on-main run of the required workflow, in a run-<id> concurrency group with no other member, so no pending main sha can be superseded. The 2026-09-15 basis (the merge_group run on the composed revision) lapsed when the merge queue stopped being used, 2026-10-09" as std.types.NonEmptyStr,
-    declaration: gunbc.rung_drop.RetiredTypedDeclaration {
-    previous: gunbc.guarantee_rung.MechanicallyPreventable,
-    temporary: gunbc.guarantee_rung.Mitigatable,
-    reason: gunbc.rung_drop.ReplacementStaged {
-      replacement: "witness_floor_concurrency_group keys push events by github.ref under the 2026-09-10 occupancy ruling; cancel-in-progress stays false"
-    },
-    population_at_retirement: gunbc.rung_drop.Enumerated { members: std.algebra.FreeSemigroup { head: "push events on refs/heads/main", tail: [] } },
-    restoration_trigger: "every superseded pending refs/heads/main SHA receives a terminal adjudication, bound to that SHA, of every required acceptance obligation -- executed and passed, or coverage by a superseding execution proved. SUFFICIENT FOR: per-commit attribution and bisection grain on main, so a SHA GitHub removed while pending is not silent. Fleet cancellation safety (running_supersession_for_fleet_standing restoring pull_request-only running cancel) lives on the running-cancellation axis and does not retire this evidence-grain drop. Re-adding unique run_id to the group string is an artifact and does not discharge the row"
-  }
+  standing: gunbc.rung_drop.Standing {
+    declaration: gunbc.rung_drop.TypedDeclaration {
+      previous: gunbc.guarantee_rung.MechanicallyPreventable,
+      temporary: gunbc.guarantee_rung.Mitigatable,
+      reason: gunbc.rung_drop.ReplacementStaged {
+        replacement: "gunbc.witness.witness_floor_workflow witness_floor_group_branches joins pushes to main in one group: one main run executes and the last run queued waits; a landing whose run was replaced gets no verdict, and the run that replaced it is not shown to contain that landing or to detect its regressions"
+      },
+      population: gunbc.rung_drop.Enumerated { members: std.algebra.FreeSemigroup { head: "push events on refs/heads/main replaced while pending", tail: [] } },
+      restoration_trigger: "every landed main SHA replaced while pending receives a terminal adjudication bound to that SHA of every required acceptance obligation, by its own execution or by proof that a superseding execution covers it"
+    }
   }
 }

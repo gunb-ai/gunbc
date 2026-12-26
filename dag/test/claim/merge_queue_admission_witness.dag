@@ -191,7 +191,7 @@ fn unavailable_roster() -> extdeps.github.rulesets.BypassActorRosterObservation 
 
 fn roster_with(mode: String) -> extdeps.github.rulesets.BypassActorRosterObservation {
   extdeps.github.rulesets.BypassRosterObserved {
-    actors: [extdeps.github.rulesets.RulesetBypassActor { actor_type: "RepositoryRole", actor_id: 2, bypass_mode: mode }],
+    actors: [extdeps.github.rulesets.RulesetBypassActor { actor_type: "RepositoryRole", actor_id: std.optional.Present { value: 2 }, bypass_mode: std.optional.Present { value: mode } }],
   }
 }
 
@@ -218,7 +218,7 @@ test fn w_RED_an_always_bypass_actor_holds_the_terminal_at_operational() -> Bool
   match gunbc.merge_queue_admission.merge_queue_terminal(standing: configured_standing(), bypass_roster: roster_with(mode: "always")) {
     gunbc.merge_queue_admission.MergeQueueOperational { grouping_strategy: _, nonexclusive: cause } =>
       match cause {
-        gunbc.merge_queue_admission.AlwaysBypassActorObserved { actor_type: t, actor_id: i } => t == "RepositoryRole" && i == 2
+        gunbc.merge_queue_admission.AlwaysBypassActorObserved { actor_type: t, actor_id: i } => t == "RepositoryRole" && (match i { std.optional.Present { value: id } => id == 2  std.optional.Absent => false })
         _ => false
       }
     _ => false
