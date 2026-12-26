@@ -26,9 +26,9 @@ fn generated_provider_demand(declaration: std.decl_ref.DeclarationRef, site: Gen
 fn group_provider_demands(demands: std.types.List<GeneratedProviderDemand>) -> std.types.List<GeneratedProviderDemand> {
   let no_groups: std.types.List<GeneratedProviderDemand> = []
   reverse(demands |> fold(init: no_groups, f: fn(acc, d) {
-    if acc |> any(g => std.decl_ref.declaration_ref_eq(a: g.declaration, b: d.declaration)) {
+    if acc |> any(g => g.declaration.decl_name == d.declaration.decl_name) {
       acc |> map(g =>
-        if std.decl_ref.declaration_ref_eq(a: g.declaration, b: d.declaration) {
+        if g.declaration.decl_name == d.declaration.decl_name {
           GeneratedProviderDemand { declaration: g.declaration, sites: std.algebra.non_empty_append(left: g.sites, right: d.sites) }
         } else {
           g
