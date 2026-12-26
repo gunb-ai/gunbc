@@ -300,12 +300,13 @@ fn entry_scope(
 ) -> Option<super::resolved_program_store::ProgramScope> {
     // Admission still applies before a hit, even when a previously available
     // search root has disappeared without supplying any source files.
-    // The file checked and the spelling keyed on come from ONE derivation, so a native product is
-    // never found under one file and looked up under another.
-    let (identity, file, leaves_root) = super::entry_anchor(entry, workspace);
-    if leaves_root
-        || !file.is_file()
-        || super::repo_relative_path(&file).is_err()
+    // The file checked and the spelling keyed on come from one derivation, and a spelling the load
+    // itself would refuse is no cache hit: the cold route answers it.
+    let anchored = match super::anchored_entry_path(entry, workspace) {
+        Ok(anchored) => anchored,
+        Err(_) => return None,
+    };
+    if super::repo_relative_path(&anchored.read).is_err()
         || roots.iter().any(|r| super::admit_source_root(r).is_err())
     {
         return None;
@@ -316,7 +317,7 @@ fn entry_scope(
         workspace,
         roots,
         "native-entry-first-root-wins-v1",
-        &identity,
+        &anchored.identity,
         &[],
     )
     .ok()

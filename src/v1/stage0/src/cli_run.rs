@@ -4772,9 +4772,8 @@ fn workspace_relative_entry_path(path: &str) -> String {
     norm
 }
 
-/// The entry's one path: the file a run reads and the spelling its stored program is keyed by,
-/// derived together. `--source-root` already means "under the workspace root" (`anchor_source_root`);
-/// `--entry` now means the same, so no working folder decides which file a run reads.
+/// The entry's one path: the file the read follows, and the workspace-relative spelling every key
+/// takes. `--source-root` and `--entry` are anchored at the workspace root the same way.
 pub(crate) struct AnchoredEntry {
     /// the path the read follows
     pub read: PathBuf,
@@ -4782,14 +4781,31 @@ pub(crate) struct AnchoredEntry {
     pub identity: String,
 }
 
-/// Why a spelling names no entry. Every arm says what was asked and what was tried.
+/// How one spelling lies against the workspace root, before anyone is asked whether a file exists.
+pub(crate) enum EntryAnchor {
+    UnderRoot {
+        identity: String,
+        read: PathBuf,
+    },
+    /// a relative spelling that steps above the root
+    LeavesRoot,
+    /// an absolute spelling that lies outside the root once folded
+    Outside,
+}
+
+/// Why a spelling names no entry. Each arm says what was asked and what was tried.
 pub(crate) enum AnchoredEntryRefusal {
     LeavesRoot {
         typed: String,
         root: PathBuf,
     },
+    Outside {
+        typed: String,
+        root: PathBuf,
+    },
     Ambiguous {
         typed: String,
+        root: PathBuf,
         under_root: PathBuf,
         under_cwd: PathBuf,
     },
@@ -4797,7 +4813,7 @@ pub(crate) enum AnchoredEntryRefusal {
         typed: String,
         under_root: PathBuf,
         under_cwd: PathBuf,
-        /// whether the working folder holds a file of that spelling, which is what makes this a
+        /// the working folder holds a file of that spelling, which is what makes this a
         /// folder-decides case rather than a plain missing entry
         cwd_holds: bool,
     },
@@ -4808,23 +4824,36 @@ impl std::fmt::Display for AnchoredEntryRefusal {
         match self {
             Self::LeavesRoot { typed, root } => write!(
                 f,
-                "--entry {typed} leaves the workspace root {}.\n  cause: every module a run reads is \
-                 keyed by its path relative to that root, so a file outside it has no key.\n  \
-                 remedy: name a path under {}, or run from the folder that holds the file you mean.",
+                "--entry {typed} leaves the workspace root {}.\n  \
+                 cause: every module a run reads is keyed by its path relative to that root, so a \
+                 file outside it has no key.\n  \
+                 remedy: name a path under {}, or give the absolute path of the file you mean.",
+                root.display(),
+                root.display()
+            ),
+            Self::Outside { typed, root } => write!(
+                f,
+                "--entry {typed} is outside the workspace root {}, once the path is folded.\n  \
+                 cause: every module the run reads is keyed by its path relative to the workspace \
+                 root, and a path outside it has no such key.\n  \
+                 remedy: name a path under {}, or run from the checkout that holds the file.",
                 root.display(),
                 root.display()
             ),
             Self::Ambiguous {
                 typed,
+                root,
                 under_root,
                 under_cwd,
             } => write!(
                 f,
                 "--entry {typed} names two files, and the working folder would decide which one runs.\n  \
                  cause: the workspace root holds {}, the working folder holds {}.\n  \
-                 remedy: name one of them from the workspace root, or run from the folder that holds \
-                 the file you mean.",
+                 remedy: run from the workspace root {} for its file, or give the absolute path {} \
+                 for the other one.",
                 under_root.display(),
+                under_cwd.display(),
+                root.display(),
                 under_cwd.display()
             ),
             Self::Missing {
@@ -4844,10 +4873,10 @@ impl std::fmt::Display for AnchoredEntryRefusal {
                         f,
                         "--entry {typed} is not a file under the workspace root: {} is not a file. \
                          The working folder holds {}.\n  \
-                         cause: a relative --entry is answered under the workspace root, not under the \
-                         working folder, so this run refuses rather than reading the folder's file.\n  \
-                         remedy: put the entry at {} under the workspace root, or name a path the root \
-                         holds.",
+                         cause: a relative --entry is answered under the workspace root, not under \
+                         the working folder, so this run refuses rather than reading the folder's file.\n  \
+                         remedy: put the entry at {} under the workspace root, or give the absolute \
+                         path of the file you mean.",
                         under_root.display(),
                         under_cwd.display(),
                         under_root.display()
@@ -4865,27 +4894,18 @@ impl std::fmt::Display for AnchoredEntryRefusal {
     }
 }
 
-/// The anchoring itself, lexical and never failing: empty parts and `.` drop out, `..` is left to the
-/// caller to judge, and an absolute spelling under the root is its own anchor. Returns the identity,
-/// the path to read, and whether the spelling leaves the root.
-pub(crate) fn entry_anchor(spelling: &str, root: &Path) -> (String, PathBuf, bool) {
-    let spelled = spelling.replace('\\', "/");
-    let path = Path::new(&spelled);
-    if path.is_absolute() {
-        let identity = match path.strip_prefix(root) {
-            Ok(rel) if !rel.as_os_str().is_empty() => rel.to_string_lossy().replace('\\', "/"),
-            _ => spelled.clone(),
-        };
-        return (identity, path.to_path_buf(), false);
-    }
+/// The parts a spelling keeps when folded onto a base: empty parts and `.` drop out, `..` pops the
+/// last kept part, and a `..` that would step above the base is reported. Characters are kept as
+/// typed -- on a Unix file system a backslash is an ordinary character in a file name.
+fn fold_entry_parts(spelling: &str) -> (Vec<&str>, bool) {
     let mut kept: Vec<&str> = Vec::new();
-    let mut leaves_root = false;
-    for part in spelled.split('/') {
+    let mut stepped_out = false;
+    for part in spelling.split('/') {
         match part {
             "" | "." => {}
             ".." => {
                 if kept.is_empty() {
-                    leaves_root = true;
+                    stepped_out = true;
                 } else {
                     kept.pop();
                 }
@@ -4893,40 +4913,77 @@ pub(crate) fn entry_anchor(spelling: &str, root: &Path) -> (String, PathBuf, boo
             other => kept.push(other),
         }
     }
-    let mut read = root.to_path_buf();
-    for part in &kept {
-        read = read.join(part);
-    }
-    (kept.join("/"), read, leaves_root)
+    (kept, stepped_out)
 }
 
-/// Three answers keep a folder from choosing an entry quietly: a relative spelling may not leave the
-/// workspace root; a spelling the root does not hold is missing even when the working folder holds a
-/// file there, and that refusal names both paths; and two different files under one spelling refuse,
-/// because only the working folder would say which one runs.
+/// `spelling` joined to `base` the one way: folded, every character as typed.
+fn folded_under(spelling: &str, base: &Path) -> PathBuf {
+    let (kept, _) = fold_entry_parts(spelling);
+    let mut path = if Path::new(spelling).is_absolute() {
+        PathBuf::from("/")
+    } else {
+        base.to_path_buf()
+    };
+    for part in kept {
+        path = path.join(part);
+    }
+    path
+}
+
+/// One spelling, one place against the root: the identity is the folded path relative to it, and
+/// the path to read is that same fold joined to it.
+pub(crate) fn entry_anchor(spelling: &str, root: &Path) -> EntryAnchor {
+    if Path::new(spelling).is_absolute() {
+        let folded = folded_under(spelling, root);
+        return match folded.strip_prefix(root) {
+            Ok(rel) if !rel.as_os_str().is_empty() => EntryAnchor::UnderRoot {
+                identity: rel.to_string_lossy().replace('\\', "/"),
+                read: folded,
+            },
+            _ => EntryAnchor::Outside,
+        };
+    }
+    let (kept, stepped_out) = fold_entry_parts(spelling);
+    if stepped_out {
+        return EntryAnchor::LeavesRoot;
+    }
+    EntryAnchor::UnderRoot {
+        identity: kept.join("/").replace('\\', "/"),
+        read: folded_under(spelling, root),
+    }
+}
+
+/// The anchored entry: the read's path and the key's spelling, or why the words name no entry. A
+/// relative spelling answers under the root, never under the working folder, and the working folder
+/// may hold no other file of that spelling.
 pub(crate) fn anchored_entry_path(
     spelling: &str,
     root: &Path,
 ) -> Result<AnchoredEntry, AnchoredEntryRefusal> {
-    let (identity, read, leaves_root) = entry_anchor(spelling, root);
     let typed = spelling.to_string();
-    if leaves_root {
-        return Err(AnchoredEntryRefusal::LeavesRoot {
-            typed,
-            root: root.to_path_buf(),
-        });
-    }
+    let (identity, read) = match entry_anchor(spelling, root) {
+        EntryAnchor::UnderRoot { identity, read } => (identity, read),
+        EntryAnchor::LeavesRoot => {
+            return Err(AnchoredEntryRefusal::LeavesRoot {
+                typed,
+                root: root.to_path_buf(),
+            })
+        }
+        EntryAnchor::Outside => {
+            return Err(AnchoredEntryRefusal::Outside {
+                typed,
+                root: root.to_path_buf(),
+            })
+        }
+    };
     let cwd = std::env::current_dir().unwrap_or_else(|_| root.to_path_buf());
-    let (_, under_cwd, _) = entry_anchor(spelling, &cwd);
+    let under_cwd = folded_under(spelling, &cwd);
     let cwd_holds_it = under_cwd.is_file();
-    let root_holds_it = read.is_file();
-    if root_holds_it {
-        // The root holds the file the spelling names. The working folder may not disagree with it:
-        // a different file of the same spelling beside the working folder is two files under one
-        // name, and only the folder would say which one runs.
+    if read.is_file() {
         if cwd_holds_it && !same_file(&read, &under_cwd) {
             return Err(AnchoredEntryRefusal::Ambiguous {
                 typed,
+                root: root.to_path_buf(),
                 under_root: read,
                 under_cwd,
             });
@@ -4934,8 +4991,7 @@ pub(crate) fn anchored_entry_path(
         return Ok(AnchoredEntry { read, identity });
     }
     // Nothing lies at the spelling under the root. Whether or not the working folder holds a file
-    // there, the entry is missing: the folder's file is not read, and both paths are named so the
-    // caller can see which file the working folder would have taken.
+    // there, the entry is missing: the folder's file is not read, and both paths are named.
     Err(AnchoredEntryRefusal::Missing {
         typed,
         under_root: read,
@@ -4944,10 +5000,12 @@ pub(crate) fn anchored_entry_path(
     })
 }
 
-/// The key half of the same derivation, without the two existence rules: a route whose entry is not a
-/// working-tree file (the running binary's exported slice) still keys on one spelling.
+/// The key half of the same fold, for a route whose entry is not a working-tree file.
 pub(crate) fn entry_identity(spelling: &str, root: &Path) -> String {
-    entry_anchor(spelling, root).0
+    match entry_anchor(spelling, root) {
+        EntryAnchor::UnderRoot { identity, .. } => identity,
+        EntryAnchor::LeavesRoot | EntryAnchor::Outside => spelling.replace('\\', "/"),
+    }
 }
 
 fn same_file(a: &Path, b: &Path) -> bool {
@@ -12787,14 +12845,9 @@ pub(crate) fn load_program(
     // which initialised a second OnceLock from the process cwd -- a third proxy for the same
     // directory, and the reason a control had to arrange the cwd before loading.
     let workspace_root = workspace_root.to_path_buf();
-    // THE COMPILER AXIS IS THE CAUSAL COMPILER IDENTITY (closure_identity carried_compiler_identity):
-    // the fold of the build slice this image was compiled from and the toolchain that compiled it,
-    // the one authority every other reuse key here consumes. It is NOT `GUNBC_BUILD_IDENTITY`, the
-    // commit plus `-dirty`, under which two dirty builds of different seed code at one commit would
-    // load each other's programs.
-    // THE ENTRY IS ANCHORED HERE, once, before the store is asked and before the resolve: the read
-    // follows the anchored path, the scope keys on the anchored spelling, and neither follows the
-    // working folder. A selection's already-read source carries its own path and anchors itself.
+    // THE ENTRY IS ANCHORED ONCE, before the store is asked and before the resolve: the read
+    // follows the anchored path and every key takes the anchored spelling, so no working folder
+    // decides which file a spelling reads.
     let anchored = match &entry {
         ProgramEntry::Path(path) => Some(anchored_entry_path(path, &workspace_root).map_err(
             |refusal| {
@@ -12811,6 +12864,11 @@ pub(crate) fn load_program(
     let entry_read = anchored
         .as_ref()
         .map(|a| a.read.to_string_lossy().into_owned());
+    // THE COMPILER AXIS IS THE CAUSAL COMPILER IDENTITY (closure_identity carried_compiler_identity):
+    // the fold of the build slice this image was compiled from and the toolchain that compiled it,
+    // the one authority every other reuse key here consumes. It is NOT `GUNBC_BUILD_IDENTITY`, the
+    // commit plus `-dirty`, under which two dirty builds of different seed code at one commit would
+    // load each other's programs.
     let store_slot = match resolved_program_store_root {
         Some(root) => Some((
             root,
