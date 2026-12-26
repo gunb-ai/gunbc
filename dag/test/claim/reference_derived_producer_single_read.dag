@@ -77,12 +77,41 @@ test fn the_valid_header_with_unparseable_body_is_unresolved_not_unreadable() ->
     && std.algebra.fold_list(xs: step.facts, empty: true, cons: fn(acc, fact) { false })
 }
 
+fn srd_first_fact_reads(step: v2.lens.module_graph.ClosureStep, m: String, p: String) -> std.types.Bool {
+  match std.algebra.list_at_optional(xs: step.facts, index: 0) {
+    std.optional.Present { value: fact } => fact.module == m && fact.path == p
+    std.optional.Absent => false
+  }
+}
+
+fn srd_observation_reads(step: v2.lens.module_graph.ClosureStep, p: String, text: String) -> std.types.Bool {
+  match std.algebra.list_at_optional(xs: step.observations, index: 0) {
+    std.optional.Present { value: obs } =>
+      obs.source_ref.path == p
+        && obs.source_ref.source_root == v2.std.cross_tree.import_model.DagTree
+        && std.content_hash.compare_content_hash(
+          left: obs.source_ref.content_hash,
+          right: v2.compiler.source_authority_read.dag_source_content_hash_for_text(text: text)
+        ) == std.content_hash.ContentHashEqual
+        && obs.witness.source.carried == text
+    std.optional.Absent => false
+  }
+}
+
 test fn a_valid_module_text_is_admitted_with_fact_and_observation() -> Bool {
   let step = srd_step(module_name: srd_valid_module, text: srd_valid_text, is_importer: false, roots: srd_pool_roots)
-  std.algebra.is_empty(xs: step.unresolved)
-    && std.algebra.is_empty(xs: step.unreadable)
-    && std.algebra.fold_list(xs: step.facts, empty: 0, cons: fn(acc, fact) { acc + 1 }) == 1
-    && std.algebra.fold_list(xs: step.observations, empty: 0, cons: fn(acc, obs) { acc + 1 }) == 1
+  match v2.compiler.source_authority.module_file(layout: v2.cli.repository_layout.repository_storage_layout(), name: srd_valid_module) {
+    v2.compiler.source_authority.ModuleFileDerived { file: f } => {
+      let path = v2.cli.repository_layout.repository_path_of_module_file(file: f)
+      std.algebra.is_empty(xs: step.unresolved)
+        && std.algebra.is_empty(xs: step.unreadable)
+        && std.algebra.fold_list(xs: step.facts, empty: 0, cons: fn(acc, fact) { acc + 1 }) == 1
+        && std.algebra.fold_list(xs: step.observations, empty: 0, cons: fn(acc, obs) { acc + 1 }) == 1
+        && srd_first_fact_reads(step: step, m: srd_valid_module, p: path)
+        && srd_observation_reads(step: step, p: path, text: srd_valid_text)
+    }
+    v2.compiler.source_authority.ModuleNameUnderivable { name: _, cause: _ } => false
+  }
 }
 
 test fn a_text_without_module_header_is_unresolved() -> Bool {
