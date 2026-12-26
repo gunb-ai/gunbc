@@ -552,13 +552,14 @@ test fn the_pair_lane_refuses_a_destination_link_and_hands_a_file_destination_to
     && sh_ok(script: "chmod +x \"$1\"", arg: built2_path)
     && extdeps.filesystem.filesystem_io.Filesystem.Write(path: gunbc.live_deploy.serve_binary_build.serve_binary_staged_path(build: build2), content: script_body).success
     && sh_ok(script: "chmod +x \"$1\"", arg: gunbc.live_deploy.serve_binary_build.serve_binary_staged_path(build: build2))
-    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: receipt2, content: "the-destination-sentinel").success
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: receipt2, content: minted_body(revision: rev_a(), digest: sha256_first(path: serve2))).success
   let built2 = sha256_first(built2_path)
+  let old2 = sha256_first(path: serve2)
   let verdict2 = gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_rename_verified_serve_binary(instance: instance2, build: build2, built_sum: built2)
-  let two_ok = setup2 && built2 != ""
+  let two_ok = setup2 && built2 != "" && old2 != "" && old2 != built2
     && verdict2.success
     && extdeps.filesystem.filesystem_io.Filesystem.Read(path: receipt2).content == minted_body(revision: rev_b(), digest: built2)
-    && extdeps.filesystem.filesystem_io.Filesystem.Read(path: slot2).content == "the-destination-sentinel"
+    && extdeps.filesystem.filesystem_io.Filesystem.Read(path: slot2).content == minted_body(revision: rev_a(), digest: old2)
     && extdeps.filesystem.filesystem_io.Filesystem.Read(path: serve2).content == script_body
   let removed1 = extdeps.shell.shell.Remove.RecursiveForce(path: root1 as std.types.FilePath)
   let removed2 = extdeps.shell.shell.Remove.RecursiveForce(path: root2 as std.types.FilePath)
@@ -1612,5 +1613,34 @@ test fn the_undo_reports_a_slot_entry_that_is_not_a_valid_receipt() -> Bool {
     && sh_ok(script: "test ! -e \"$1\"", arg: gunbc.live_deploy.release_locus.release_locus_sibling_tree_receipt_path(serve_binary: serve))
   let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root as std.types.FilePath)
   setup && new_sum != "" && old_sum != "" && wrote_junk && checks && removed.success
+  }
+}
+
+test fn the_hold_refuses_a_current_receipt_that_does_not_read_as_a_receipt() -> Bool {
+  let made_root = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-bip-h7a.XXXXXX")
+  if !made_root.success || (made_root.path as String) == "" {
+    false
+  } else {
+  let root = made_root.path as String
+  let instance = isolated_instance(root: root)
+  let build = bip_fixture_build(root: root, instance: instance)
+  let serve = instance.serve_binary as String
+  let receipt = gunbc.live_deploy.release_locus.release_locus_sibling_tree_receipt_path(serve_binary: serve)
+  let slot = gunbc.live_deploy.serve_binary_build.serve_binary_previous_receipt_slot(build: build)
+  let old_bytes = "#!/bin/sh\necho the-previous-binary\n"
+  let setup = bip_prepare(instance, root, build)
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: serve, content: old_bytes).success
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: receipt, content: "the-destination-sentinel").success
+  let hold = gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_hold_previous_pair_receipt(instance: instance, build: build)
+  let refused = match hold {
+    gunbc.roadmap.roadmap_dashboard_instance_apply.HoldRefused { detail } => std.algebra.string_contains(s: detail, pattern: "was read but is not a valid receipt"),
+    _ => false,
+  }
+  let checks = refused
+    && extdeps.filesystem.filesystem_io.Filesystem.Read(path: receipt).content == "the-destination-sentinel"
+    && extdeps.filesystem.filesystem_io.Filesystem.Read(path: serve).content == old_bytes
+    && sh_ok(script: "test ! -e \"$1\"", arg: slot)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root as std.types.FilePath)
+  setup && checks && removed.success
   }
 }
