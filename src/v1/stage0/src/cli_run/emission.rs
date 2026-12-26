@@ -1,12 +1,12 @@
 //! One resolved compilation supplies both its ordered source snapshots and its render targets.
 
 use super::{
-    absolute_argument_outside_workspace, admit_source_root, compile_not_executed, demand_acquire,
-    new_multi_entry_index_shell, pre_entry_phase, primary_root_subject_closure,
-    process_workspace_root, render_target_name, repo_relative_path, try_build_module_index,
-    try_build_module_index_primary_precedence, try_process_shared_index,
-    try_process_shared_index_for_pool, CompileDisposition, CompileRequest, CompileRun,
-    CompileSubject, IndexResidency, TargetEmission,
+    absolute_argument_outside_workspace, admit_source_root, anchored_entry_path,
+    compile_not_executed, demand_acquire, new_multi_entry_index_shell, pre_entry_phase,
+    primary_root_subject_closure, process_workspace_root, render_target_name, repo_relative_path,
+    try_build_module_index, try_build_module_index_primary_precedence, try_process_shared_index,
+    try_process_shared_index_for_pool, AnchoredEntryRefusal, CompileDisposition, CompileRequest,
+    CompileRun, CompileSubject, IndexResidency, TargetEmission,
 };
 use crate::v1_compiler_compile::{self, ResolvedPipelineResult, SourceFile};
 use crate::v1_std_core::NewlineIndex;
@@ -154,14 +154,21 @@ pub(super) fn prepare(
         CompileSubject::Entry(entry_path) => {
             // The entry is a FILE, so it is anchored against the workspace root directly rather
             // than through `anchor_source_root`, which asserts a directory and panics on a path.
-            let entry_abs = process_workspace_root().join(entry_path);
-            if !entry_abs.is_file() {
-                return stopped("entry-read",
-            format!(
-                "entry file does not exist: {entry_path} (--entry names a repo path, not a module path)"
-            ),
-        );
-            }
+            // THE SAME ONE PATH THE RUN USES: the anchored file is the one compiled, and a working
+            // folder that holds another file of the same spelling refuses instead of choosing one.
+            let entry_abs = match anchored_entry_path(entry_path, &process_workspace_root()) {
+                Ok(anchored) => anchored.read,
+                // The missing entry keeps this route's own words, naming the path as it was given.
+                Err(AnchoredEntryRefusal::Missing { .. }) => {
+                    return stopped(
+                        "entry-read",
+                        format!(
+                            "entry file does not exist: {entry_path} (--entry names a repo path, not a module path)"
+                        ),
+                    )
+                }
+                Err(refusal) => return stopped("entry-read", refusal.to_string()),
+            };
             // AN ENTRY OUTSIDE THE WORKSPACE ROOT REFUSES HERE, WHERE THE PATH IS STILL A CLI
             // ARGUMENT, instead of panicking four frames down in module-graph keying.
             //

@@ -300,8 +300,11 @@ fn entry_scope(
 ) -> Option<super::resolved_program_store::ProgramScope> {
     // Admission still applies before a hit, even when a previously available
     // search root has disappeared without supplying any source files.
-    let file = workspace.join(entry);
-    if !file.is_file()
+    // The file checked and the spelling keyed on come from ONE derivation, so a native product is
+    // never found under one file and looked up under another.
+    let (identity, file, leaves_root) = super::entry_anchor(entry, workspace);
+    if leaves_root
+        || !file.is_file()
         || super::repo_relative_path(&file).is_err()
         || roots.iter().any(|r| super::admit_source_root(r).is_err())
     {
@@ -313,7 +316,7 @@ fn entry_scope(
         workspace,
         roots,
         "native-entry-first-root-wins-v1",
-        entry,
+        &identity,
         &[],
     )
     .ok()

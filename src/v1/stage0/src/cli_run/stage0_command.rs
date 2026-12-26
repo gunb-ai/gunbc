@@ -341,8 +341,10 @@ fn prepare_programs(roots: &[String], paths: &[String]) -> Status {
     }
     eprintln!("prepare-programs: readbacks after writes={recheck}");
     for (pair, slot) in paths.chunks_exact(2).zip(&mut keys).take(recheck) {
+        // The readback asks for the key the load just wrote, so it anchors the entry the same way.
+        let identity = super::entry_identity(&pair[0], &workspace);
         let scope = session
-            .program_scope(&root, &workspace, &pair[0], &pair[1..])
+            .program_scope(&root, &workspace, &identity, &pair[1..])
             .map_err(refused)?;
         match lookup(&root, &workspace, &scope) {
             Lookup::Hit { record, key, .. } => {
