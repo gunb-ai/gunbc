@@ -10,7 +10,8 @@ fn tagged(account: extdeps.cloud.gcp.gcp.ServiceAccountEmail) -> Bool {
 fn rule_denies(rule: extdeps.cloud.gcp.iam_deny.GcpDenyPolicyRule, principal: String, permission: String, account: extdeps.cloud.gcp.gcp.ServiceAccountEmail) -> Bool {
   match rule.deny_rule {
     std.optional.Absent => false
-    std.optional.Present { value: r } => any(r.denied_principals, p => p == principal) && any(r.denied_permissions, x => x == permission)
+    std.optional.Present { value: r } => (match r.denied_principals { std.optional.Absent => false  std.optional.Present { value: ps } => any(ps, p => p == principal) })
+      && (match r.denied_permissions { std.optional.Absent => false  std.optional.Present { value: xs } => any(xs, x => x == permission) })
       && match r.denial_condition {
         std.optional.Absent => true
         std.optional.Present { value: c } => c.expression == extdeps.cloud.gcp.iam.gcp_tag_condition_expression(c: gunbc.auth.gcp_iam_bootstrap_model.iam_bootstrap_trust_root_tag_condition()) && tagged(account: account)
@@ -94,7 +95,7 @@ test fn a_wall_naming_another_tag_value_is_refused() -> Bool {
   match wall_condition() {
     std.optional.Absent => false
     std.optional.Present { value: c } => !gunbc.auth.gcp_iam_bootstrap_model.iam_bootstrap_deny_rules_match(
-      observed: std.optional.Present { value: [wall_with_condition(c: std.optional.Present { value: extdeps.cloud.gcp.iam.IamCondition { title: c.title, description: c.description,
+      observed: std.optional.Present { value: [wall_with_condition(c: std.optional.Present { value: extdeps.cloud.gcp.iam.IamCondition { title: c.title, description: c.description, location: c.location,
         expression: "resource.matchTag('gunbai-secrets/gunbc-trust-root', 'other')" } })] },
       declared: [gunbc.auth.gcp_iam_bootstrap_model.iam_bootstrap_trust_root_wall_rule()])
   }
@@ -201,9 +202,9 @@ test fn a_binding_row_under_the_project_number_spelling_is_established() -> Bool
 
 test fn the_wall_as_gcp_answered_it_matches_the_declared_rule() -> Bool {
   let observed = extdeps.cloud.gcp.iam_deny.GcpDenyPolicyRule { deny_rule: std.optional.Present { value: extdeps.cloud.gcp.iam_deny.GcpDenyRule {
-    denied_principals: ["principal://iam.googleapis.com/projects/-/serviceAccounts/iam-bootstrap@gunbai-secrets.iam.gserviceaccount.com"],
-    denied_permissions: ["iam.googleapis.com/serviceAccounts.setIamPolicy", "iam.googleapis.com/serviceAccounts.update", "iam.googleapis.com/serviceAccounts.delete", "iam.googleapis.com/serviceAccounts.disable", "iam.googleapis.com/serviceAccounts.enable", "iam.googleapis.com/serviceAccounts.undelete"],
+    denied_principals: std.optional.Present { value: ["principal://iam.googleapis.com/projects/-/serviceAccounts/iam-bootstrap@gunbai-secrets.iam.gserviceaccount.com"] },
+    denied_permissions: std.optional.Present { value: ["iam.googleapis.com/serviceAccounts.setIamPolicy", "iam.googleapis.com/serviceAccounts.update", "iam.googleapis.com/serviceAccounts.delete", "iam.googleapis.com/serviceAccounts.disable", "iam.googleapis.com/serviceAccounts.enable", "iam.googleapis.com/serviceAccounts.undelete"] },
     exception_principals: none, exception_permissions: none,
-    denial_condition: std.optional.Present { value: extdeps.cloud.gcp.iam.IamCondition { title: "gunbc trust-root wall", expression: "resource.matchTag('gunbai-secrets/gunbc-trust-root', 'root')", description: std.optional.Present { value: "iam-bootstrap may not rewrite, alter or remove a gunbc trust-root account" } } } } } }
+    denial_condition: std.optional.Present { value: extdeps.cloud.gcp.iam.IamCondition { title: std.optional.Present { value: "gunbc trust-root wall" }, location: none, expression: "resource.matchTag('gunbai-secrets/gunbc-trust-root', 'root')", description: std.optional.Present { value: "iam-bootstrap may not rewrite, alter or remove a gunbc trust-root account" } } } } } }
   gunbc.auth.gcp_iam_bootstrap_model.iam_bootstrap_deny_rules_match(observed: std.optional.Present { value: [observed] }, declared: [gunbc.auth.gcp_iam_bootstrap_model.iam_bootstrap_trust_root_wall_rule()])
 }
