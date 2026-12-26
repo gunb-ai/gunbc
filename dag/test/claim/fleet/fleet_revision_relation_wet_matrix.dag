@@ -1,11 +1,6 @@
 module test.claim.fleet.fleet_revision_relation_wet_matrix
 
-
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
-
-data fixture_repository_path: String = "target/test-fixtures/fleet-revision-relation"
-
-data non_repository_path: String = "target/test-fixtures/not-a-repository"
 
 data revision_a_hex: String = "3728e5635c811256194971bcaed367914a6040e6"
 
@@ -16,6 +11,14 @@ data revision_c_hex: String = "d0d3a7f6e323428bd771a32b1a19554481e1ae7c"
 data revision_d_hex: String = "8286843fce4511d0157573ba33b48ba46e48958a"
 
 data revision_absent_hex: String = "1111111111111111111111111111111111111111"
+
+data git_author_name: String = "fixture"
+
+data git_author_email: String = "fixture@invalid"
+
+data git_commit_date: String = "2020-01-01T00:00:00+0000"
+
+data not_a_repository_needle: String = "not a git repository"
 
 fn rev(hex: String) -> extdeps.git.object_store.GitObjectId? { extdeps.git.object_store.git_sha1_object_id(hex: hex) }
 
@@ -39,6 +42,13 @@ fn relation_in(repository_path: String, current_hex: String, accepted_hex: Strin
         none => none
       }
     none => none
+  }
+}
+
+fn relation_cause(r: gunbc.live_deploy.revision.DeployRevisionRelation?) -> String {
+  match r {
+    Present { value: gunbc.live_deploy.revision.RelationUnverifiable { cause: c } } => c as String
+    _ => ""
   }
 }
 
@@ -69,49 +79,12 @@ fn is_unverifiable(r: gunbc.live_deploy.revision.DeployRevisionRelation?) -> Boo
   }
 }
 
-test fn identical_revisions_are_converged_without_dispatching_a_probe() -> Bool {
-  is_same(r: relation_in(repository_path: fixture_repository_path, current_hex: revision_b_hex, accepted_hex: revision_b_hex))
-}
-
-test fn identical_revisions_converge_even_when_the_path_is_not_a_repository() -> Bool {
-  is_same(r: relation_in(repository_path: non_repository_path, current_hex: revision_b_hex, accepted_hex: revision_b_hex))
-}
-
-test fn an_ancestor_current_is_a_forward_advance() -> Bool {
-  is_deployed_ancestor(r: relation_in(repository_path: fixture_repository_path, current_hex: revision_a_hex, accepted_hex: revision_b_hex))
-}
-
-test fn an_ancestor_accepted_is_superseded() -> Bool {
-  is_candidate_ancestor(r: relation_in(repository_path: fixture_repository_path, current_hex: revision_b_hex, accepted_hex: revision_a_hex))
-}
-
-test fn siblings_sharing_an_ancestor_are_neither_ancestor_of_the_other() -> Bool {
-  is_diverged(r: relation_in(repository_path: fixture_repository_path, current_hex: revision_b_hex, accepted_hex: revision_c_hex))
-}
-
-test fn an_orphan_root_has_no_common_ancestor() -> Bool {
-  is_unrelated(r: relation_in(repository_path: fixture_repository_path, current_hex: revision_b_hex, accepted_hex: revision_d_hex))
-}
-
-test fn an_absent_object_is_unverifiable_not_unrelated() -> Bool {
-  is_unverifiable(r: relation_in(repository_path: fixture_repository_path, current_hex: revision_b_hex, accepted_hex: revision_absent_hex))
-}
-
-test fn a_non_repository_path_is_unverifiable_rather_than_answering() -> Bool {
-  is_unverifiable(r: relation_in(repository_path: non_repository_path, current_hex: revision_b_hex, accepted_hex: revision_c_hex))
-}
-
-test fn no_merge_base_and_could_not_look_stay_distinguishable() -> Bool {
-  is_unrelated(r: relation_in(repository_path: fixture_repository_path, current_hex: revision_b_hex, accepted_hex: revision_d_hex))
-    && is_unverifiable(r: relation_in(repository_path: fixture_repository_path, current_hex: revision_b_hex, accepted_hex: revision_absent_hex))
-}
-
-fn fixture_landed_standing(local_hex: String) -> gunbc.fleet.origin_main_revision_observe.LandedOnAdmittedStanding? {
+fn landed_standing_in(repository_path: String, local_hex: String) -> gunbc.fleet.origin_main_revision_observe.LandedOnAdmittedStanding? {
   match rev(hex: local_hex) {
     Present { value: local } =>
       Present {
         value: gunbc.fleet.origin_main_revision_observe.landed_on_admitted_standing(
-          repo: fixture_repository_path as std.types.FilePath,
+          repo: repository_path as std.types.FilePath,
           remote: ".",
           ref_name: gunbc.fleet.fleet_main_revision.fleet_landed_main_ref_name as std.types.GitRef,
           local: local,
@@ -121,28 +94,313 @@ fn fixture_landed_standing(local_hex: String) -> gunbc.fleet.origin_main_revisio
   }
 }
 
-test fn landed_standing_inhabits_an_ancestor_as_landed() -> Bool {
-  match fixture_landed_standing(local_hex: revision_a_hex) {
-    Present { value: gunbc.fleet.origin_main_revision_observe.TreeLandedOnAdmitted { local: _, admitted: adm } } =>
-      match rev(hex: revision_b_hex) {
-        Present { value: main } => extdeps.git.object_store.git_object_id_eq(left: adm, right: main)
-        none => false
-      }
-    Present { value: gunbc.fleet.origin_main_revision_observe.TreeNotLandedOnAdmitted { local: _, admitted: _ } } => false
-    Present { value: gunbc.fleet.origin_main_revision_observe.TreeLandedUnobserved { cause: _ } } => false
+fn admitted_equals(expected_main_hex: String, admitted: extdeps.git.object_store.GitObjectId) -> Bool {
+  match rev(hex: expected_main_hex) {
+    Present { value: main } => extdeps.git.object_store.git_object_id_eq(left: admitted, right: main)
     none => false
   }
 }
 
-test fn landed_standing_inhabits_a_sibling_as_not_landed() -> Bool {
-  match fixture_landed_standing(local_hex: revision_c_hex) {
-    Present { value: gunbc.fleet.origin_main_revision_observe.TreeNotLandedOnAdmitted { local: _, admitted: adm } } =>
-      match rev(hex: revision_b_hex) {
-        Present { value: main } => extdeps.git.object_store.git_object_id_eq(left: adm, right: main)
-        none => false
+fn env_words(base: String) -> std.types.List<String> {
+  [
+    "-i",
+    "PATH=/usr/local/bin:/usr/bin:/bin",
+    concat("HOME=", base),
+    concat("GIT_AUTHOR_NAME=", git_author_name),
+    concat("GIT_AUTHOR_EMAIL=", git_author_email),
+    concat("GIT_COMMITTER_NAME=", git_author_name),
+    concat("GIT_COMMITTER_EMAIL=", git_author_email),
+    concat("GIT_AUTHOR_DATE=", git_commit_date),
+    concat("GIT_COMMITTER_DATE=", git_commit_date),
+    "GIT_CONFIG_GLOBAL=/dev/null",
+    "GIT_CONFIG_NOSYSTEM=1",
+    "GIT_CONFIG_COUNT=0",
+    concat("GIT_CEILING_DIRECTORIES=", base)
+  ]
+}
+
+fn env_git(base: String, repo: String, argv: std.types.List<String>) -> Bool {
+  extdeps.gunbc.gunbc.WitnessBin.Run(
+    workdir: base as std.types.FilePath,
+    bin_path: "/usr/bin/env" as std.types.FilePath,
+    args: concat(env_words(base: base), concat(["git", "-C", repo], argv))
+  ).success
+}
+
+fn env_git_stdout(base: String, repo: String, argv: std.types.List<String>) -> String {
+  std.algebra.trim(s: extdeps.gunbc.gunbc.WitnessBin.Run(
+    workdir: base as std.types.FilePath,
+    bin_path: "/usr/bin/env" as std.types.FilePath,
+    args: concat(env_words(base: base), concat(["git", "-C", repo], argv))
+  ).stdout)
+}
+
+fn with_temp_dir(scenario: fn(String) -> std.process.ProcessExit) -> std.process.ProcessExit {
+  let dir = extdeps.shell.shell.Mktemp.Dir()
+  if !dir.success || dir.path == "" {
+    std.process.exit_failure(reason: "the temporary fixture directory could not be created")
+  } else {
+    let observed = scenario(dir.path)
+    let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
+    if cleaned.success {
+      observed
+    } else {
+      match observed {
+        std.process.ExitSuccess => std.process.exit_failure(reason: join(["the temporary fixture directory could not be removed at ", dir.path], ""))
+        std.process.ExitFailure { code: _, reason: r } => std.process.exit_failure(reason: join([r, "; and the temporary fixture directory could not be removed at ", dir.path], ""))
       }
-    Present { value: gunbc.fleet.origin_main_revision_observe.TreeLandedOnAdmitted { local: _, admitted: _ } } => false
-    Present { value: gunbc.fleet.origin_main_revision_observe.TreeLandedUnobserved { cause: _ } } => false
-    none => false
+    }
   }
+}
+
+fn holds(ok: Bool, failing: String) -> std.process.ProcessExit {
+  if ok { std.process.ExitSuccess } else { std.process.exit_failure(reason: failing) }
+}
+
+fn and_then(first: std.process.ProcessExit, next: fn() -> std.process.ProcessExit) -> std.process.ProcessExit {
+  match first {
+    std.process.ExitSuccess => next()
+    std.process.ExitFailure { code: _, reason: _ } => first
+  }
+}
+
+fn git_step(base: String, repo: String, argv: std.types.List<String>, named: String) -> std.process.ProcessExit {
+  holds(ok: env_git(base: base, repo: repo, argv: argv), failing: join(["the fixture repository build step failed: ", named], ""))
+}
+
+fn write_f(base: String, content: String) -> std.process.ProcessExit {
+  holds(ok: extdeps.filesystem.filesystem_io.Filesystem.Write(path: join([base, "/repo/f"], ""), content: content).success, failing: join(["the fixture file f could not be written with content: ", content], ""))
+}
+
+fn rev_parse(base: String, repo: String, rev_name: String) -> String {
+  env_git_stdout(base: base, repo: repo, argv: ["rev-parse", rev_name])
+}
+
+fn id_matches(base: String, repo: String, rev_name: String, expected: String, label: String) -> std.process.ProcessExit {
+  holds(ok: rev_parse(base: base, repo: repo, rev_name: rev_name) == expected, failing: join(["id ", label, " differs, got ", rev_parse(base: base, repo: repo, rev_name: rev_name), " expected ", expected], ""))
+}
+
+fn commit_via(base: String, repo: String, content: String, message: String) -> std.process.ProcessExit {
+  and_then(first: write_f(base: base, content: content), next: fn() {
+    and_then(first: git_step(base: base, repo: repo, argv: ["add", "-A"], named: concat("add ", message)), next: fn() {
+      git_step(base: base, repo: repo, argv: ["commit", "-q", "-m", message], named: message)
+    })
+  })
+}
+
+fn not_in_repository(base: String) -> std.process.ProcessExit {
+  let isolated = extdeps.gunbc.gunbc.WitnessBin.Run(
+    workdir: base as std.types.FilePath,
+    bin_path: "/usr/bin/env" as std.types.FilePath,
+    args: ["-i", "PATH=/usr/local/bin:/usr/bin:/bin", "git", "-C", base, "rev-parse", "--git-dir"]
+  )
+  if isolated.exit_code == 128 && std.algebra.string_contains(s: isolated.stderr, pattern: not_a_repository_needle) {
+    let inherited = extdeps.gunbc.gunbc.WitnessBin.Run(
+      workdir: base as std.types.FilePath,
+      bin_path: "git" as std.types.FilePath,
+      args: ["-C", base, "rev-parse", "--git-dir"]
+    )
+    if inherited.exit_code == 128 && std.algebra.string_contains(s: inherited.stderr, pattern: not_a_repository_needle) {
+      std.process.ExitSuccess
+    } else {
+      std.process.exit_failure(reason: join(["the temporary folder lies in a repository in the inherited environment, git answered the git-dir call: ", std.algebra.trim(s: inherited.stdout)], ""))
+    }
+  } else if isolated.success {
+    std.process.exit_failure(reason: "the temporary folder lies in a repository")
+  } else {
+    std.process.exit_failure(reason: join(["could not confirm the temporary folder is outside a repository in the isolated environment, git did not give the expected refusal: ", std.algebra.trim(s: isolated.stderr)], ""))
+  }
+}
+
+fn make_repo_dir(base: String) -> std.process.ProcessExit {
+  holds(ok: extdeps.shell.shell.Mkdir.Parents(path: join([base, "/repo"], "")).success, failing: "the fixture repository directory could not be created")
+}
+
+fn build_repository(base: String) -> std.process.ProcessExit {
+  let repo = join([base, "/repo"], "")
+  and_then(first: make_repo_dir(base: base), next: fn() {
+    and_then(first: git_step(base: base, repo: repo, argv: ["init", "-q", "-b", "main", "--template="], named: "init"), next: fn() {
+      and_then(first: commit_via(base: base, repo: repo, content: "a\n", message: "A"), next: fn() {
+        and_then(first: git_step(base: base, repo: repo, argv: ["branch", "base-a"], named: "branch base-a"), next: fn() {
+          and_then(first: commit_via(base: base, repo: repo, content: "b\n", message: "B"), next: fn() {
+            and_then(first: git_step(base: base, repo: repo, argv: ["checkout", "-q", "-b", "sibling", "base-a"], named: "checkout sibling"), next: fn() {
+              and_then(first: commit_via(base: base, repo: repo, content: "c\n", message: "C"), next: fn() {
+                and_then(first: git_step(base: base, repo: repo, argv: ["checkout", "-q", "--orphan", "orphan"], named: "checkout orphan"), next: fn() {
+                  and_then(first: commit_via(base: base, repo: repo, content: "d\n", message: "D"), next: fn() {
+                    and_then(first: git_step(base: base, repo: repo, argv: ["checkout", "-q", "main"], named: "checkout main"), next: fn() {
+                      and_then(first: id_matches(base: base, repo: repo, rev_name: "base-a", expected: revision_a_hex, label: "A"), next: fn() {
+                        and_then(first: id_matches(base: base, repo: repo, rev_name: "main", expected: revision_b_hex, label: "B"), next: fn() {
+                          and_then(first: id_matches(base: base, repo: repo, rev_name: "sibling", expected: revision_c_hex, label: "C"), next: fn() {
+                            id_matches(base: base, repo: repo, rev_name: "orphan", expected: revision_d_hex, label: "D")
+                          })
+                        })
+                      })
+                    })
+                  })
+                })
+              })
+            })
+          })
+        })
+      })
+    })
+  })
+}
+
+fn create_non_repository(base: String) -> std.process.ProcessExit {
+  holds(ok: extdeps.shell.shell.Mkdir.Parents(path: join([base, "/not-a-repository"], "")).success, failing: "the non-repository fixture directory could not be created")
+}
+
+fn preflight_git_env() -> std.process.ProcessExit {
+  let look = extdeps.gunbc.gunbc.WitnessBin.Run(
+    workdir: "/" as std.types.FilePath,
+    bin_path: "/bin/bash" as std.types.FilePath,
+    args: ["-p", "-c", "compgen -e PATH > /dev/null || exit 9; compgen -e GIT_"]
+  )
+  if look.exit_code == 1 && std.algebra.trim(s: look.stdout) == "" {
+    std.process.ExitSuccess
+  } else if look.exit_code == 0 {
+    std.process.exit_failure(reason: join(["the claim process carries GIT_ variables, refusing before any git runs: ", std.algebra.trim(s: look.stdout)], ""))
+  } else {
+    std.process.exit_failure(reason: "could not inspect the process environment for GIT_ variables")
+  }
+}
+
+fn paths_inside_temp(base: String, repo: String) -> std.process.ProcessExit {
+  let resolved_run = extdeps.gunbc.gunbc.WitnessBin.Run(
+    workdir: "/" as std.types.FilePath,
+    bin_path: "/bin/readlink" as std.types.FilePath,
+    args: ["-f", base]
+  )
+  if resolved_run.exit_code != 0 || std.algebra.trim(s: resolved_run.stdout) == "" {
+    std.process.exit_failure(reason: "the temporary folder could not be resolved to an absolute path")
+  } else {
+    let resolved_base = std.algebra.trim(s: resolved_run.stdout)
+    let git_dir_run = extdeps.gunbc.gunbc.WitnessBin.Run(
+      workdir: "/" as std.types.FilePath,
+      bin_path: "git" as std.types.FilePath,
+      args: ["-C", repo, "rev-parse", "--absolute-git-dir"]
+    )
+    let objects_run = extdeps.gunbc.gunbc.WitnessBin.Run(
+      workdir: "/" as std.types.FilePath,
+      bin_path: "git" as std.types.FilePath,
+      args: ["-C", repo, "rev-parse", "--path-format=absolute", "--git-path", "objects"]
+    )
+    let common_run = extdeps.gunbc.gunbc.WitnessBin.Run(
+      workdir: "/" as std.types.FilePath,
+      bin_path: "git" as std.types.FilePath,
+      args: ["-C", repo, "rev-parse", "--path-format=absolute", "--git-common-dir"]
+    )
+    if git_dir_run.exit_code != 0 || objects_run.exit_code != 0 || common_run.exit_code != 0 {
+      std.process.exit_failure(reason: "a git path resolution failed in the inherited environment")
+    } else {
+      let git_dir = std.algebra.trim(s: git_dir_run.stdout)
+      let objects = std.algebra.trim(s: objects_run.stdout)
+      let common_dir = std.algebra.trim(s: common_run.stdout)
+      let prefix = join([resolved_base, "/"], "")
+      if git_dir != "" && starts_with(s: git_dir, prefix: prefix) && objects != "" && starts_with(s: objects, prefix: prefix) && common_dir != "" && starts_with(s: common_dir, prefix: prefix) {
+        std.process.ExitSuccess
+      } else {
+        std.process.exit_failure(reason: join(["the git directory or objects or common dir does not begin inside the resolved temporary folder: git_dir=", git_dir, " objects=", objects, " common=", common_dir], ""))
+      }
+    }
+  }
+}
+
+fn with_built_repository(judge: fn(String, String) -> std.process.ProcessExit) -> std.process.ProcessExit {
+  and_then(first: preflight_git_env(), next: fn() {
+    with_temp_dir(scenario: fn(base) {
+      and_then(first: not_in_repository(base: base), next: fn() {
+        and_then(first: build_repository(base: base), next: fn() {
+          and_then(first: paths_inside_temp(base: base, repo: join([base, "/repo"], "")), next: fn() {
+            and_then(first: create_non_repository(base: base), next: fn() {
+              judge(join([base, "/repo"], ""), join([base, "/not-a-repository"], ""))
+            })
+          })
+        })
+      })
+    })
+  })
+}
+
+test fn identical_revisions_converge_over_a_real_repository() -> std.process.ProcessExit {
+  with_built_repository(judge: fn(repo, non_repository) {
+    holds(ok: is_same(r: relation_in(repository_path: repo, current_hex: revision_b_hex, accepted_hex: revision_b_hex)), failing: "two identical revisions did not converge to SameRevision")
+  })
+}
+
+test fn identical_revisions_converge_even_when_the_path_is_not_a_repository() -> std.process.ProcessExit {
+  with_built_repository(judge: fn(repo, non_repository) {
+    holds(ok: is_same(r: relation_in(repository_path: non_repository, current_hex: revision_b_hex, accepted_hex: revision_b_hex)), failing: "two identical revisions did not converge over a path that is not a repository")
+  })
+}
+
+test fn an_ancestor_current_is_a_forward_advance() -> std.process.ProcessExit {
+  with_built_repository(judge: fn(repo, non_repository) {
+    holds(ok: is_deployed_ancestor(r: relation_in(repository_path: repo, current_hex: revision_a_hex, accepted_hex: revision_b_hex)), failing: "the current revision that is an ancestor of accepted was not a forward advance")
+  })
+}
+
+test fn an_ancestor_accepted_is_superseded() -> std.process.ProcessExit {
+  with_built_repository(judge: fn(repo, non_repository) {
+    holds(ok: is_candidate_ancestor(r: relation_in(repository_path: repo, current_hex: revision_b_hex, accepted_hex: revision_a_hex)), failing: "the accepted revision that is an ancestor of current was not superseded")
+  })
+}
+
+test fn siblings_sharing_an_ancestor_are_neither_ancestor_of_the_other() -> std.process.ProcessExit {
+  with_built_repository(judge: fn(repo, non_repository) {
+    holds(ok: is_diverged(r: relation_in(repository_path: repo, current_hex: revision_b_hex, accepted_hex: revision_c_hex)), failing: "two siblings sharing an ancestor were not diverged")
+  })
+}
+
+test fn an_orphan_root_has_no_common_ancestor() -> std.process.ProcessExit {
+  with_built_repository(judge: fn(repo, non_repository) {
+    holds(ok: is_unrelated(r: relation_in(repository_path: repo, current_hex: revision_b_hex, accepted_hex: revision_d_hex)), failing: "an orphan root and a main revision were not unrelated")
+  })
+}
+
+test fn an_absent_object_is_unverifiable_not_unrelated() -> std.process.ProcessExit {
+  with_built_repository(judge: fn(repo, non_repository) {
+    let observed = relation_in(repository_path: repo, current_hex: revision_b_hex, accepted_hex: revision_absent_hex)
+    holds(ok: is_unverifiable(r: observed) && std.algebra.string_contains(s: relation_cause(r: observed), pattern: revision_absent_hex), failing: "an absent object did not stay unverifiable with a cause carrying git's own answer for the missing object")
+  })
+}
+
+test fn a_non_repository_path_is_unverifiable_rather_than_answering() -> std.process.ProcessExit {
+  with_built_repository(judge: fn(repo, non_repository) {
+    let observed = relation_in(repository_path: non_repository, current_hex: revision_b_hex, accepted_hex: revision_c_hex)
+    holds(ok: is_unverifiable(r: observed) && std.algebra.string_contains(s: relation_cause(r: observed), pattern: not_a_repository_needle), failing: "a path that is not a repository did not stay unverifiable with a cause carrying git's own refusal")
+  })
+}
+
+test fn no_merge_base_and_could_not_look_stay_distinguishable() -> std.process.ProcessExit {
+  with_built_repository(judge: fn(repo, non_repository) {
+    let unrelated = relation_in(repository_path: repo, current_hex: revision_b_hex, accepted_hex: revision_d_hex)
+    let unverifiable = relation_in(repository_path: repo, current_hex: revision_b_hex, accepted_hex: revision_absent_hex)
+    holds(ok: is_unrelated(r: unrelated) && is_unverifiable(r: unverifiable) && std.algebra.string_contains(s: relation_cause(r: unverifiable), pattern: revision_absent_hex), failing: "no-merge-base and could-not-look collapsed or lost git's own answer")
+  })
+}
+
+test fn landed_standing_inhabits_an_ancestor_as_landed() -> std.process.ProcessExit {
+  with_built_repository(judge: fn(repo, non_repository) {
+    match landed_standing_in(repository_path: repo, local_hex: revision_a_hex) {
+      Present { value: gunbc.fleet.origin_main_revision_observe.TreeLandedOnAdmitted { local: _, admitted: adm } } =>
+        holds(ok: admitted_equals(expected_main_hex: revision_b_hex, admitted: adm), failing: "an ancestor of main was not landed on the admitted main revision")
+      Present { value: gunbc.fleet.origin_main_revision_observe.TreeNotLandedOnAdmitted { local: _, admitted: _ } } => std.process.exit_failure(reason: "an ancestor of main was reported as not landed")
+      Present { value: gunbc.fleet.origin_main_revision_observe.TreeLandedUnobserved { cause: c } } => std.process.exit_failure(reason: join(["a landed standing that should have been observed came back unverifiable: ", c], ""))
+      none => std.process.exit_failure(reason: "the local revision was not a valid git object id")
+    }
+  })
+}
+
+test fn landed_standing_inhabits_a_sibling_as_not_landed() -> std.process.ProcessExit {
+  with_built_repository(judge: fn(repo, non_repository) {
+    match landed_standing_in(repository_path: repo, local_hex: revision_c_hex) {
+      Present { value: gunbc.fleet.origin_main_revision_observe.TreeNotLandedOnAdmitted { local: _, admitted: adm } } =>
+        holds(ok: admitted_equals(expected_main_hex: revision_b_hex, admitted: adm), failing: "a sibling of main was not reported as not landed against the admitted main revision")
+      Present { value: gunbc.fleet.origin_main_revision_observe.TreeLandedOnAdmitted { local: _, admitted: _ } } => std.process.exit_failure(reason: "a sibling of main was wrongly reported as landed")
+      Present { value: gunbc.fleet.origin_main_revision_observe.TreeLandedUnobserved { cause: c } } => std.process.exit_failure(reason: join(["a landed standing that should have been observed came back unverifiable: ", c], ""))
+      none => std.process.exit_failure(reason: "the local revision was not a valid git object id")
+    }
+  })
 }
