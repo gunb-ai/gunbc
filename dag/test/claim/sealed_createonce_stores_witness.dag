@@ -1,13 +1,14 @@
 module test.claim.sealed_createonce_stores_witness
 
-
+fn scs_fixture(source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(source))
+}
 fn fresh_tree() -> gunbc.host_state_root.HostStateTree? {
   let dir = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_createonce.XXXXXX").path
   let tree = gunbc.host_state_root.isolated_host_state_tree(dir: dir as std.types.NonEmptyStr)
   let made = [gunbc.fleet.printer_start_evidence_store.start_evidence_path(tree: tree) as String, gunbc.runner.runner_microvm_slot_unit.microvm_receipt_store_path(tree: tree) as String]
   if all(made, d => extdeps.shell.shell.Mkdir.Parents(path: d as std.types.FilePath).success) { std.optional.Present { value: tree } } else { none }
 }
-
 test fn the_start_evidence_is_written_once_and_a_rerun_does_not_clobber() -> Bool {
   match fresh_tree() {
     std.optional.Absent => false
@@ -24,7 +25,6 @@ test fn the_start_evidence_is_written_once_and_a_rerun_does_not_clobber() -> Boo
     }
   }
 }
-
 test fn a_legacy_after_start_entry_makes_the_evidence_mint_unready() -> Bool {
   match fresh_tree() {
     std.optional.Absent => false
@@ -35,7 +35,6 @@ test fn a_legacy_after_start_entry_makes_the_evidence_mint_unready() -> Bool {
     }
   }
 }
-
 test fn a_controller_receipt_is_written_once_and_old_bytes_read_back() -> Bool {
   match fresh_tree() {
     std.optional.Absent => false
@@ -53,46 +52,26 @@ test fn a_controller_receipt_is_written_once_and_old_bytes_read_back() -> Bool {
     }
   }
 }
-
-fn seal_violations(source: String, subject: String) -> gunbc.compile_diagnostic_census.CompileDiagnosticCensus {
-  gunbc.compile_census_probe.blocking_subject_census(source: source, wanted_class: "SoleConstructorViolation", wanted_subject: subject)
-}
-
 data evidence_forged_source: String = "module probe_evidence_forged\nimport std.types { NonEmptyStr }\nimport gunbc.fleet.printer_start_evidence_store { StartEvidenceStore }\nfn forge(dir: NonEmptyStr) -> StartEvidenceStore { StartEvidenceStore { root: dir } }\n"
-
 data microvm_forged_source: String = "module probe_microvm_forged\nimport std.types { NonEmptyStr }\nimport gunbc.runner.runner_microvm_slot_unit { MicrovmReceiptStore }\nfn forge(dir: NonEmptyStr) -> MicrovmReceiptStore { MicrovmReceiptStore { root: dir } }\n"
-
 data grant_forged_source: String = "module probe_grant_forged\nimport std.types { NonEmptyStr }\nimport gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }\nimport gunbc.compute.work_provider_local { GrantExceededStore }\nfn forge(dir: NonEmptyStr, i: HostDashboardInstance) -> GrantExceededStore { GrantExceededStore { root: dir, instance: i } }\n"
-
 data evidence_twin_source: String = "module probe_evidence_twin\nimport std.types { NonEmptyStr }\nimport test.fixture.sealed_createonce_stores.unsealed_plain { StartEvidenceStore }\nfn forge(dir: NonEmptyStr) -> StartEvidenceStore { StartEvidenceStore { root: dir } }\n"
-
 data microvm_twin_source: String = "module probe_microvm_twin\nimport std.types { NonEmptyStr }\nimport test.fixture.sealed_createonce_stores.unsealed_plain { MicrovmReceiptStore }\nfn forge(dir: NonEmptyStr) -> MicrovmReceiptStore { MicrovmReceiptStore { root: dir } }\n"
-
 data grant_twin_source: String = "module probe_grant_twin\nimport std.types { NonEmptyStr }\nimport gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }\nimport test.fixture.sealed_createonce_stores.unsealed { GrantExceededStore }\nfn forge(dir: NonEmptyStr, i: HostDashboardInstance) -> GrantExceededStore { GrantExceededStore { root: dir, instance: i } }\n"
-
-test fn a_forged_start_evidence_store_is_refused_at_compile() -> std.process.ProcessExit {
-  gunbc.compile_census_probe.census_verdict_all(verdicts: [
-    gunbc.compile_census_probe.census_verdict(census: seal_violations(source: evidence_forged_source, subject: "StartEvidenceStore"), holds: fn(n) { n == 1 }),
-    gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.total_blocking_census(source: evidence_twin_source), holds: fn(n) { n == 0 }),
-    gunbc.compile_census_probe.census_verdict(census: seal_violations(source: evidence_twin_source, subject: "StartEvidenceStore"), holds: fn(n) { n == 0 }),
-  ])
+test fn a_forged_start_evidence_store_is_refused_at_compile() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(fixture: scs_fixture(evidence_forged_source), diagnostic_class: "SoleConstructorViolation", subject_name: "StartEvidenceStore", k: 1),
+   gunbc.instruments.multi_module_compile_fixture.row_count(fixture: scs_fixture(evidence_twin_source), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+   gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(fixture: scs_fixture(evidence_twin_source), diagnostic_class: "SoleConstructorViolation", subject_name: "StartEvidenceStore", k: 0)])
 }
-
-test fn a_forged_microvm_receipt_store_is_refused_at_compile() -> std.process.ProcessExit {
-  gunbc.compile_census_probe.census_verdict_all(verdicts: [
-    gunbc.compile_census_probe.census_verdict(census: seal_violations(source: microvm_forged_source, subject: "MicrovmReceiptStore"), holds: fn(n) { n == 1 }),
-    gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.total_blocking_census(source: microvm_twin_source), holds: fn(n) { n == 0 }),
-    gunbc.compile_census_probe.census_verdict(census: seal_violations(source: microvm_twin_source, subject: "MicrovmReceiptStore"), holds: fn(n) { n == 0 }),
-  ])
+test fn a_forged_microvm_receipt_store_is_refused_at_compile() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(fixture: scs_fixture(microvm_forged_source), diagnostic_class: "SoleConstructorViolation", subject_name: "MicrovmReceiptStore", k: 1),
+   gunbc.instruments.multi_module_compile_fixture.row_count(fixture: scs_fixture(microvm_twin_source), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+   gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(fixture: scs_fixture(microvm_twin_source), diagnostic_class: "SoleConstructorViolation", subject_name: "MicrovmReceiptStore", k: 0)])
 }
-
-test fn a_forged_grant_exceeded_store_is_refused_at_compile() -> std.process.ProcessExit {
-  gunbc.compile_census_probe.census_verdict_all(verdicts: [
-    gunbc.compile_census_probe.census_verdict(census: seal_violations(source: grant_forged_source, subject: "GrantExceededStore"), holds: fn(n) { n == 1 }),
-    gunbc.compile_census_probe.census_verdict(census: seal_violations(source: grant_twin_source, subject: "GrantExceededStore"), holds: fn(n) { n == 0 }),
-  ])
+test fn a_forged_grant_exceeded_store_is_refused_at_compile() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(fixture: scs_fixture(grant_forged_source), diagnostic_class: "SoleConstructorViolation", subject_name: "GrantExceededStore", k: 1),
+   gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(fixture: scs_fixture(grant_twin_source), diagnostic_class: "SoleConstructorViolation", subject_name: "GrantExceededStore", k: 0)])
 }
-
 fn grant_instance(dir: String) -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
   gunbc.roadmap.roadmap_dashboard_instance.isolated_dashboard_instance(
     deployment: gunbc.deployment_risk.deployment_id(name: "createonce-wet" as std.types.NonEmptyStr),
@@ -107,7 +86,6 @@ fn grant_instance(dir: String) -> gunbc.roadmap.roadmap_dashboard_instance.HostD
     actuator_host: gunbc.host.host_layout.srv1_host_layout().host_identity,
   )
 }
-
 test fn an_old_grant_exceeded_record_reads_through_the_sealed_store() -> Bool {
   let dir = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_grantexceeded.XXXXXX").path
   let instance = grant_instance(dir: dir)
@@ -125,7 +103,6 @@ test fn an_old_grant_exceeded_record_reads_through_the_sealed_store() -> Bool {
     }
   }
 }
-
 test fn a_foreign_grant_exceeded_record_at_the_same_reference_is_not_this_attempts() -> Bool {
   let mine = "class: compile\ngrant: g\nsample: class=compile identity=abc host=h observed_at=1 peak_upper_kib=2 operation=o\n"
   gunbc.compute.work_provider_local.grant_exceeded_record_is_this_attempts(existing: mine, class: gunbc.compute.work_class_grant.WorkClassCompile, identity: "abc")
@@ -133,7 +110,6 @@ test fn a_foreign_grant_exceeded_record_at_the_same_reference_is_not_this_attemp
     && !gunbc.compute.work_provider_local.grant_exceeded_record_is_this_attempts(existing: "", class: gunbc.compute.work_class_grant.WorkClassCompile, identity: "abc")
     && !gunbc.compute.work_provider_local.grant_exceeded_record_is_this_attempts(existing: "garbage", class: gunbc.compute.work_class_grant.WorkClassCompile, identity: "abc")
 }
-
 test fn a_grant_exceeded_retry_is_counted_only_over_its_own_record_through_the_store() -> Bool {
   let dir = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_grantexceeded.XXXXXX").path
   let instance = grant_instance(dir: dir)

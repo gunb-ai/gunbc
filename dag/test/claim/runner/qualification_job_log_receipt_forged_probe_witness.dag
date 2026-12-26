@@ -1,43 +1,39 @@
 module test.claim.runner.qualification_job_log_receipt_forged_probe_witness
 
-
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
-
-fn census_of(source: String) -> gunbc.compile_diagnostic_census.CompileDiagnosticCensus {
-  compile_dag_diagnostic_census(source)
-}
-
-fn probe() -> gunbc.compile_diagnostic_census.CompileDiagnosticCensus {
-  census_of(source: filesystem_read(path: "dag/test/probe/qualification_job_log_receipt_forged_probe.dag").content)
-}
-
-fn blocking(c: gunbc.compile_diagnostic_census.CompileDiagnosticCensus, wanted: String, subject: String) -> Int {
-  match c {
-    gunbc.compile_diagnostic_census.CensusNotRunnable { cause: _ } => -1
-    gunbc.compile_diagnostic_census.CensusObserved { rows: rows } =>
-      rows
-        |> filter(r => (r.diagnostic_class as String) == wanted && r.subject_name == subject && r.blocking)
-        |> fold(init: 0, f: (acc, r) => acc + r.count)
-  }
-}
-
 data control_source: String = "module probe_qualification_receipt_harness_control\nimport std.types { String }\nimport extdeps.github.workflow_runs { WorkflowJobRun }\nimport gunbc.runner.runner_qualification_subject_readings { SubjectReadings }\nimport gunbc.runner.runner_qualification_dispatch { decode_job_instruments }\nfn decoded(j: WorkflowJobRun, t: String) -> SubjectReadings { decode_job_instruments(job: j, log: t, slot_unit: \"x.service\") }\n"
-
-test fn a_source_that_only_names_the_module_forges_nothing() -> Bool {
-  let c = census_of(source: control_source)
-  blocking(c: c, wanted: "SoleConstructorViolation", subject: "QualificationJobLogReceipt") == 0
-    && blocking(c: c, wanted: "ConstructorCallAdmissionRefused", subject: "job_log_standing") == 0
-    && blocking(c: c, wanted: "ConstructorCallAdmissionRefused", subject: "collect_qualification_instruments_under") == 0
-}
-
-test fn a_forged_job_log_receipt_refuses_at_its_own_name() -> Bool {
-  blocking(c: probe(), wanted: "SoleConstructorViolation", subject: "QualificationJobLogReceipt") >= 1
-}
-
-test fn the_receipt_minter_refuses_a_caller_other_than_the_collect_stage() -> Bool {
-  blocking(c: probe(), wanted: "ConstructorCallAdmissionRefused", subject: "job_log_standing") >= 1
-}
-
-test fn the_reads_refuse_a_caller_other_than_the_checked_entry() -> Bool {
-  blocking(c: probe(), wanted: "ConstructorCallAdmissionRefused", subject: "collect_qualification_instruments_under") >= 1
-}
+test data a_source_that_only_names_the_module_forges_nothing: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+  gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_eq(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: control_source)),
+    classes: ["SoleConstructorViolation"],
+    k: 0),
+  gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: control_source)),
+    diagnostic_class: "ConstructorCallAdmissionRefused",
+    subject_name: "job_log_standing",
+    k: 0),
+  gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: control_source)),
+    diagnostic_class: "ConstructorCallAdmissionRefused",
+    subject_name: "collect_qualification_instruments_under",
+    k: 0),
+  ])
+test data a_forged_job_log_receipt_refuses_at_its_own_name: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.tree_file_fixture_module(read_from: "dag/test/probe/qualification_job_log_receipt_forged_probe.dag")),
+    diagnostic_class: "SoleConstructorViolation",
+    subject_name: "gunbc.runner.runner_qualification_dispatch.QualificationJobLogReceipt",
+    k: 1)
+test data the_receipt_minter_refuses_a_caller_other_than_the_collect_stage: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.tree_file_fixture_module(read_from: "dag/test/probe/qualification_job_log_receipt_forged_probe.dag")),
+    diagnostic_class: "ConstructorCallAdmissionRefused",
+    subject_name: "job_log_standing",
+    k: 1)
+test data the_reads_refuse_a_caller_other_than_the_checked_entry: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.tree_file_fixture_module(read_from: "dag/test/probe/qualification_job_log_receipt_forged_probe.dag")),
+    diagnostic_class: "ConstructorCallAdmissionRefused",
+    subject_name: "collect_qualification_instruments_under",
+    k: 1)

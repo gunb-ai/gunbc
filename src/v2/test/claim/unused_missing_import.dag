@@ -1,65 +1,38 @@
 module v2.test.claim.unused_missing_import
 
-
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
-
 data umi_peer_source: String = "module umi.peer\nfn umi_unused() -> Int { 1 }\n"
-
 data umi_entry_unused_missing: String = "module umi.entry\nimport umi.ghost { GhostUnused }\nfn umi_ok() -> Int { 1 }\n"
-
 data umi_entry_unused_missing_empty_block: String = "module umi.entry\nimport umi.ghost {}\nfn umi_ok() -> Int { 1 }\n"
-
 data umi_entry_unused_real: String = "module umi.entry\nimport umi.peer { umi_unused }\nfn umi_ok() -> Int { 1 }\n"
-
 data umi_entry_used_missing: String = "module umi.entry\nimport umi.ghost { GhostUnused }\nfn umi_ok() -> Int { GhostUnused }\n"
-
-fn umi_run(entry: String, with_peer: Bool) -> gunbc.instruments.multi_module_compile_fixture.MultiModuleCompileFixtureOutcome {
-  if with_peer {
-    gunbc.instruments.multi_module_compile_fixture.compile_fixture(gunbc.instruments.multi_module_compile_fixture.MultiModuleCompileFixture {
-      sources: [
-        gunbc.instruments.multi_module_compile_fixture.fixture_source("umi/peer.dag", umi_peer_source),
-        gunbc.instruments.multi_module_compile_fixture.fixture_source("umi/entry.dag", entry)
-      ],
-      entry: "umi/entry.dag"
-    })
-  } else {
-    gunbc.instruments.multi_module_compile_fixture.compile_fixture(gunbc.instruments.multi_module_compile_fixture.MultiModuleCompileFixture {
-      sources: [gunbc.instruments.multi_module_compile_fixture.fixture_source("umi/entry.dag", entry)],
-      entry: "umi/entry.dag"
-    })
-  }
+test fn unused_import_of_a_missing_module_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(modules: [gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "umi/entry.dag", content: umi_entry_unused_missing)], entry: "umi/entry.dag"),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["UnresolvedImport"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
+    k: 1,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_rows()
+  )
 }
-
-fn umi_refuses_unresolved(o: gunbc.instruments.multi_module_compile_fixture.MultiModuleCompileFixtureOutcome) -> Bool {
-  match o {
-    gunbc.instruments.multi_module_compile_fixture.FixtureCompileRefused { module_count: _, diagnostics: rows, source_digest: _, compiler_digest: _ } =>
-      gunbc.instruments.multi_module_compile_fixture.fixture_has_class(rows, "UnresolvedImport")
-    gunbc.instruments.multi_module_compile_fixture.FixtureCompileCompleted { module_count: _, emitted_files: _, resolved_rust_functions: _, diagnostics: _, source_digest: _, compiler_digest: _ } => false
-    gunbc.instruments.multi_module_compile_fixture.FixtureInstrumentRefused { cause: _ } => false
-  }
+test fn unused_import_of_a_real_module_accepts() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(modules: [gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "umi/peer.dag", content: umi_peer_source), gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "umi/entry.dag", content: umi_entry_unused_real)], entry: "umi/entry.dag"),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 0,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
+  )
 }
-
-fn umi_compiles_clean(o: gunbc.instruments.multi_module_compile_fixture.MultiModuleCompileFixtureOutcome) -> Bool {
-  match o {
-    gunbc.instruments.multi_module_compile_fixture.FixtureCompileCompleted { module_count: _, emitted_files: _, resolved_rust_functions: _, diagnostics: rows, source_digest: _, compiler_digest: _ } =>
-      count(gunbc.instruments.multi_module_compile_fixture.fixture_blocking_rows(rows)) == 0
-    gunbc.instruments.multi_module_compile_fixture.FixtureCompileRefused { module_count: _, diagnostics: _, source_digest: _, compiler_digest: _ } => false
-    gunbc.instruments.multi_module_compile_fixture.FixtureInstrumentRefused { cause: _ } => false
-  }
+test fn used_import_of_a_missing_module_still_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(modules: [gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "umi/entry.dag", content: umi_entry_used_missing)], entry: "umi/entry.dag"),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["UnresolvedImport"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
+    k: 1,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_rows()
+  )
 }
-
-test fn unused_import_of_a_missing_module_refuses() -> Bool {
-  umi_refuses_unresolved(umi_run(umi_entry_unused_missing, false))
-}
-
-test fn unused_import_of_a_real_module_accepts() -> Bool {
-  umi_compiles_clean(umi_run(umi_entry_unused_real, true))
-}
-
-test fn used_import_of_a_missing_module_still_refuses() -> Bool {
-  umi_refuses_unresolved(umi_run(umi_entry_used_missing, false))
-}
-
 test fn unused_missing_import_refusal_is_located_at_the_import_line() -> Bool {
   match v2.compiler.reference_conservation_admission.conserved_normalize_of_text(path: "umi/entry.dag", text: umi_entry_unused_missing_empty_block) {
     v2.std.diagnostic.Rejected { diagnostics: _ } => false

@@ -1,6 +1,4 @@
 module test.claim.runner.revision_request_worker_witness
-
-
 test fn one_durable_acceptance_allows_only_one_worker_claim() -> Bool {
   let dir = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-worker-claim.XXXXXX").path
   if dir == "" { return false }
@@ -36,9 +34,7 @@ test fn one_durable_acceptance_allows_only_one_worker_claim() -> Bool {
     && (match same { std.error_primitives.Err { value: _ } => true std.error_primitives.Ok { value: _ } => false })
     && (match other { std.error_primitives.Err { value: _ } => true std.error_primitives.Ok { value: _ } => false })
 }
-
-test fn a_foreign_literal_cannot_mint_a_worker_claim() -> std.process.ProcessExit {
+test fn a_foreign_literal_cannot_mint_a_worker_claim() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   let source = "module probe_revision_request_claim\nimport gunbc.runner.runner_revision_request_worker { RevisionRequestClaim }\nfn f(a: RevisionRequestClaim) -> RevisionRequestClaim { RevisionRequestClaim { request: a.request, worker: a.worker, key: a.key, generation: a.generation } }\n"
-  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.blocking_subject_census(source: source,
-    wanted_class: "SoleConstructorViolation", wanted_subject: "RevisionRequestClaim"), holds: fn(n) { n == 1 }))
+  gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(source)), diagnostic_class: "SoleConstructorViolation", subject_name: "RevisionRequestClaim", k: 1)
 }
