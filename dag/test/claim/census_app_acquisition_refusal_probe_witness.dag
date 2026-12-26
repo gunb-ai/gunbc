@@ -25,33 +25,36 @@ fn acquisition_diagnostic(
   )
 }
 
-fn receipt_construction(fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest, cmp: gunbc.instruments.multi_module_compile_fixture.CensusCmp, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+fn receipt_construction(fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   acquisition_diagnostic(
-    fixture: fixture, wanted: "SoleConstructorViolation", subject: "CensusAppAcquisitionReceipt", cmp: cmp, k: k,
+    fixture: fixture, wanted: "SoleConstructorViolation", subject: "gunbc.github_app_acquisition.CensusAppAcquisitionReceipt", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1,
   )
 }
 
-fn standing_arguments(fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest, cmp: gunbc.instruments.multi_module_compile_fixture.CensusCmp, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+fn standing_arguments(fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.rows_all([
-    acquisition_diagnostic(fixture: fixture, wanted: "CallArgumentNameUnknown", subject: "registration", cmp: cmp, k: k),
-    acquisition_diagnostic(fixture: fixture, wanted: "CallArgumentNameUnknown", subject: "installation", cmp: cmp, k: k),
-    acquisition_diagnostic(fixture: fixture, wanted: "CallArgumentNameUnknown", subject: "custody", cmp: cmp, k: k),
-    acquisition_diagnostic(fixture: fixture, wanted: "CallPositionalDeficit", subject: "record", cmp: cmp, k: k),
+    acquisition_diagnostic(fixture: fixture, wanted: "CallArgumentNameUnknown", subject: "registration", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1),
+    acquisition_diagnostic(fixture: fixture, wanted: "CallArgumentNameUnknown", subject: "installation", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1),
+    acquisition_diagnostic(fixture: fixture, wanted: "CallArgumentNameUnknown", subject: "custody", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1),
+    acquisition_diagnostic(fixture: fixture, wanted: "CallPositionalDeficit", subject: "record", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1),
   ])
 }
 
 test fn a_source_that_only_names_the_acquisition_module_forges_no_receipt() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  receipt_construction(fixture: acquisition_control(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0)
+  gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_eq(fixture: acquisition_control(), classes: ["SoleConstructorViolation"], k: 0)
 }
 
 test fn a_source_that_only_names_the_acquisition_module_is_not_refused_at_the_mint() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  standing_arguments(fixture: acquisition_control(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0)
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_eq(fixture: acquisition_control(), classes: ["CallArgumentNameUnknown"], k: 0),
+    gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_eq(fixture: acquisition_control(), classes: ["CallPositionalDeficit"], k: 0),
+  ])
 }
 
 test fn a_forged_acquisition_receipt_cannot_be_authored_outside_the_module() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  receipt_construction(fixture: acquisition_probe(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1)
+  receipt_construction(fixture: acquisition_probe())
 }
 
 test fn the_mint_cannot_be_called_with_authored_standings() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  standing_arguments(fixture: acquisition_probe(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1)
+  standing_arguments(fixture: acquisition_probe())
 }

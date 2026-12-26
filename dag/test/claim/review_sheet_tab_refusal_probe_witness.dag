@@ -6,32 +6,23 @@ data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.Re
 data harness_control_source: String = "module probe_review_sheet_tab_harness_control\nimport std.types { String }\nimport gunbc.review_sheet_tab_locator { review_tab_locator_field_mask }\nfn mask() -> String { review_tab_locator_field_mask }\n"
 
 test data a_source_that_only_names_the_locator_forges_no_located_tab: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(
+  gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_eq(
     fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: harness_control_source)),
-    diagnostic_class: "SoleConstructorViolation",
-    subject_name: "LocatedReviewTab",
+    classes: ["SoleConstructorViolation"],
     k: 0)
 
 test data a_source_that_only_names_the_locator_is_refused_at_neither_sealed_mint: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.rows_all([
-    gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(
-      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: harness_control_source)),
-      diagnostic_class: "ConstructorCallAdmissionRefused",
-      subject_name: "review_tab_standing_from_classification",
-      k: 0),
-    gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(
-      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: harness_control_source)),
-      diagnostic_class: "ConstructorCallAdmissionRefused",
-      subject_name: "review_tab_standing_of_outcome",
-      k: 0),
-  ])
+  gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_eq(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: harness_control_source)),
+    classes: ["ConstructorCallAdmissionRefused"],
+    k: 0)
 
 test data a_forged_located_tab_cannot_be_authored_outside_the_locator: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_count(
     fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.tree_file_fixture_module(read_from: "dag/test/probe/review_sheet_tab_forged_probe.dag")),
     selector: gunbc.instruments.multi_module_compile_fixture.selector_located(
       diagnostic_class: "SoleConstructorViolation",
-      subject_name: "LocatedReviewTab",
+      subject_name: "gunbc.review_sheet_tab_locator.LocatedReviewTab",
       severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
     cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
     k: 1,
@@ -75,7 +66,7 @@ test data a_freeze_request_cannot_be_authored_outside_the_located_builders: gunb
     fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.tree_file_fixture_module(read_from: "dag/test/probe/review_sheet_tab_forged_probe.dag")),
     selector: gunbc.instruments.multi_module_compile_fixture.selector_located(
       diagnostic_class: "SoleConstructorViolation",
-      subject_name: "FreezeRowsRequest",
+      subject_name: "gunbc.review_sheet_format_actuator.FreezeRowsRequest",
       severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
     cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
     k: 1,
@@ -86,7 +77,7 @@ test data a_header_band_request_cannot_be_authored_outside_the_located_builders:
     fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.tree_file_fixture_module(read_from: "dag/test/probe/review_sheet_tab_forged_probe.dag")),
     selector: gunbc.instruments.multi_module_compile_fixture.selector_located(
       diagnostic_class: "SoleConstructorViolation",
-      subject_name: "HeaderBandRequest",
+      subject_name: "gunbc.review_sheet_format_actuator.HeaderBandRequest",
       severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
     cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
     k: 1,
@@ -97,7 +88,7 @@ test data a_standing_rule_request_cannot_be_authored_outside_the_located_builder
     fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.tree_file_fixture_module(read_from: "dag/test/probe/review_sheet_tab_forged_probe.dag")),
     selector: gunbc.instruments.multi_module_compile_fixture.selector_located(
       diagnostic_class: "SoleConstructorViolation",
-      subject_name: "StandingRuleRequest",
+      subject_name: "gunbc.review_sheet_format_actuator.StandingRuleRequest",
       severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
     cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
     k: 1,
@@ -108,7 +99,7 @@ test data a_whole_format_plan_cannot_be_authored_outside_the_located_builders: g
     fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.tree_file_fixture_module(read_from: "dag/test/probe/review_sheet_tab_forged_probe.dag")),
     selector: gunbc.instruments.multi_module_compile_fixture.selector_located(
       diagnostic_class: "SoleConstructorViolation",
-      subject_name: "FormatRequestPlan",
+      subject_name: "gunbc.review_sheet_format_actuator.FormatRequestPlan",
       severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
     cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
     k: 1,

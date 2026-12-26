@@ -7,13 +7,13 @@ data control_source: String = "module probe_seed_artifact_fetch_harness_control\
 
 data sealed_helpers: std.types.List<String> = ["install_media_remaster_fetch_artifact", "install_media_remaster_fetch_artifacts"]
 
-data sealed_records: std.types.List<String> = ["SeedArtifactBasename", "AdmittedSeedArtifact"]
+data sealed_records: std.types.List<String> = ["extdeps.provisioning.ubuntu_seeded_install_media.SeedArtifactBasename", "extdeps.provisioning.ubuntu_seeded_install_media.AdmittedSeedArtifact"]
 
 test fn a_source_that_only_names_the_remaster_rebinds_nothing() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: std.algebra.list_append(
-    left: std.algebra.list_map(xs: sealed_helpers, f: h => gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: control_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: h, severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())),
-    right: std.algebra.list_map(xs: sealed_records, f: r => gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: control_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "SoleConstructorViolation", subject_name: r, severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())),
-  ))
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_eq(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: control_source)), classes: ["ConstructorCallAdmissionRefused"], k: 0),
+    gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_eq(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: control_source)), classes: ["SoleConstructorViolation"], k: 0),
+  ])
 }
 
 test fn each_fetch_helper_refuses_a_caller_outside_the_checked_route() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
