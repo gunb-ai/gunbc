@@ -45,6 +45,8 @@ data gate_auth_unwired_marker: String = "AuthDeclaredButUnwired"
 
 data gate_guard_source_reason_refusal: String = "AuthDeclaredButUnwired { service: \"https://unreachable.invalid.example\", reason: \"auth declared but no token resolved (auth_source env var absent or empty)\" }"
 
+data gate_guard_not_plain_url_refusal: String = "AuthDeclaredButUnwired { service: \"<not a plain HTTP(S) URL>\", reason: \"auth declared but no token resolved (auth_source env var absent or empty)\" }"
+
 data gate_guard_input_reason_refusal: String = "AuthDeclaredButUnwired { service: \"https://unreachable.invalid.example\", reason: \"auth_input `token` is unresolved, empty or not a String; there is no ambient fallback\" }"
 
 data gate_unresolved_empty_refusal: String = "ServiceConfigUnresolved { key: \"endpoint\", spelled: \"gate_base_empty\" }"
@@ -64,6 +66,12 @@ data gate_gate_host: String = "unreachable.invalid.example"
 data gate_probe_auth_no_source: String = "probe_auth_declared_without_source"
 
 data gate_probe_literal_endpoint: String = "probe_auth_literal_endpoint"
+
+data gate_probe_relative_endpoint: String = "probe_auth_relative_endpoint"
+
+data gate_probe_user_info_endpoint: String = "probe_auth_user_info_endpoint"
+
+data gate_probe_double_port_endpoint: String = "probe_auth_double_port_endpoint"
 
 data gate_probe_endpoint_shown: String = "probe_endpoint_resolved_value_shown"
 
@@ -121,6 +129,30 @@ test fn auth_declared_without_source_with_literal_endpoint_refuses_naming_the_ho
   let out = extdeps.shell.exec.shell.Exec.RunArgv(program: gate_env_program, arguments: gate_argv(function_name: gate_probe_literal_endpoint, extra_env: gate_no_extra_env))
   out.exit_code == gate_guard_exit
     && std.algebra.string_contains(s: out.stderr, pattern: gate_guard_source_reason_refusal)
+}
+
+test fn a_relative_endpoint_with_a_query_is_named_by_a_fixed_phrase() -> Bool {
+  let out = extdeps.shell.exec.shell.Exec.RunArgv(program: test.claim.rest_auth_pre_send_gate_wet_witness.gate_env_program, arguments: test.claim.rest_auth_pre_send_gate_wet_witness.gate_argv(function_name: test.claim.rest_auth_pre_send_gate_wet_witness.gate_probe_relative_endpoint, extra_env: test.claim.rest_auth_pre_send_gate_wet_witness.gate_no_extra_env))
+  out.exit_code == test.claim.rest_auth_pre_send_gate_wet_witness.gate_guard_exit
+    && std.algebra.string_contains(s: out.stderr, pattern: test.claim.rest_auth_pre_send_gate_wet_witness.gate_guard_not_plain_url_refusal)
+    && !std.algebra.string_contains(s: out.stderr, pattern: test.claim.rest_auth_pre_send_gate_wet_witness.gate_madeup_token_text)
+    && !std.algebra.string_contains(s: out.stdout, pattern: test.claim.rest_auth_pre_send_gate_wet_witness.gate_madeup_token_text)
+}
+
+test fn an_endpoint_with_user_information_is_named_by_a_fixed_phrase() -> Bool {
+  let out = extdeps.shell.exec.shell.Exec.RunArgv(program: test.claim.rest_auth_pre_send_gate_wet_witness.gate_env_program, arguments: test.claim.rest_auth_pre_send_gate_wet_witness.gate_argv(function_name: test.claim.rest_auth_pre_send_gate_wet_witness.gate_probe_user_info_endpoint, extra_env: test.claim.rest_auth_pre_send_gate_wet_witness.gate_no_extra_env))
+  out.exit_code == test.claim.rest_auth_pre_send_gate_wet_witness.gate_guard_exit
+    && std.algebra.string_contains(s: out.stderr, pattern: test.claim.rest_auth_pre_send_gate_wet_witness.gate_guard_not_plain_url_refusal)
+    && !std.algebra.string_contains(s: out.stderr, pattern: test.claim.rest_auth_pre_send_gate_wet_witness.gate_madeup_token_text)
+    && !std.algebra.string_contains(s: out.stdout, pattern: test.claim.rest_auth_pre_send_gate_wet_witness.gate_madeup_token_text)
+}
+
+test fn an_endpoint_with_text_between_host_and_port_is_named_by_a_fixed_phrase() -> Bool {
+  let out = extdeps.shell.exec.shell.Exec.RunArgv(program: test.claim.rest_auth_pre_send_gate_wet_witness.gate_env_program, arguments: test.claim.rest_auth_pre_send_gate_wet_witness.gate_argv(function_name: test.claim.rest_auth_pre_send_gate_wet_witness.gate_probe_double_port_endpoint, extra_env: test.claim.rest_auth_pre_send_gate_wet_witness.gate_no_extra_env))
+  out.exit_code == test.claim.rest_auth_pre_send_gate_wet_witness.gate_guard_exit
+    && std.algebra.string_contains(s: out.stderr, pattern: test.claim.rest_auth_pre_send_gate_wet_witness.gate_guard_not_plain_url_refusal)
+    && !std.algebra.string_contains(s: out.stderr, pattern: test.claim.rest_auth_pre_send_gate_wet_witness.gate_madeup_token_text)
+    && !std.algebra.string_contains(s: out.stdout, pattern: test.claim.rest_auth_pre_send_gate_wet_witness.gate_madeup_token_text)
 }
 
 test fn auth_input_empty_refuses_before_the_send() -> Bool {

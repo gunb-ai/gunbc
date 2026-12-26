@@ -23296,14 +23296,45 @@ fn fnv1a64_structural_value(digest: String, ctx: &InterpContext) -> Value {
     }
 }
 
-/// The `scheme://host[:port]` of a URL, without user information, path, query or fragment.
+/// The `scheme://host[:port]` of a plain HTTP(S) URL; any other text is named by a fixed phrase.
 fn rest_url_origin(url: &str) -> String {
-    let Some((scheme, rest)) = url.split_once("://") else {
-        return "<not an absolute URL>".to_string();
+    plain_http_origin(url).unwrap_or_else(|| "<not a plain HTTP(S) URL>".to_string())
+}
+
+fn plain_http_origin(url: &str) -> Option<String> {
+    let (scheme, rest) = ["https", "http"].iter().find_map(|scheme| {
+        let rest = url.strip_prefix(scheme)?.strip_prefix("://")?;
+        Some((*scheme, rest))
+    })?;
+    if rest.contains('@') {
+        return None;
+    }
+    let authority = rest.split(['/', '?', '#']).next()?;
+    let (host, after_host) = match authority.strip_prefix('[') {
+        Some(bracketed) => {
+            let (address, after_host) = bracketed.split_once(']')?;
+            let address: std::net::Ipv6Addr = address.parse().ok()?;
+            (format!("[{address}]"), after_host)
+        }
+        None => {
+            let end = authority.find(':').unwrap_or(authority.len());
+            let (name, after_host) = authority.split_at(end);
+            let is_name = !name.is_empty()
+                && name
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-');
+            (is_name.then(|| name.to_string())?, after_host)
+        }
     };
-    let authority = rest.split(['/', '?', '#', '\\']).next().unwrap_or_default();
-    let host = authority.rsplit('@').next().unwrap_or_default();
-    format!("{scheme}://{host}")
+    if after_host.is_empty() {
+        return Some(format!("{scheme}://{host}"));
+    }
+    let port = after_host.strip_prefix(':')?;
+    if !port.chars().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    let port: u16 = port.parse().ok()?;
+    Some(format!("{scheme}://{host}:{port}"))
 }
 
 fn rest_uri_value(url: &str, ctx: &InterpContext) -> InterpResult<Value> {
