@@ -121,10 +121,6 @@ fn sdaw_ingest_with_owner(owner: String, entry: String) -> std.types.List<v2.com
   }
 }
 
-fn sdaw_ingest(entry: String) -> std.types.List<v2.compiler.source_authority.DagSourceReadWitness> {
-  sdaw_ingest_with_owner(owner: sdaw_owner_source, entry: entry)
-}
-
 fn sdaw_ingest_three(own_a: String, own_b: String, entry: String) -> std.types.List<v2.compiler.source_authority.DagSourceReadWitness> {
   std.algebra.Cons {
     head: sdaw_witness(src: entry, sym: ^sdaw_entry_artifact, file_path: "src/v2/pilot/sdaw_entry_pilot.dag"),
@@ -570,6 +566,61 @@ test fn sdaw_generic_formal_wrong_argument_qualified_arm_refuses() -> std.proces
     a: sdaw_emit2(owner: sdaw_owner_gen, entry: sdaw_entry_gen_qual),
     needle: "application_argument_does_not_inhabit"
   )
+}
+
+fn sdaw_guard_translate_refuses_pending(tree: v2.compiler.resolve.ResolvedTree, inferred: v2.compiler.inferred_tree.InferredTree) -> Bool {
+  match v2.compiler.translate.translate(
+    tree: v2.compiler.inferred_tree.InferredTree { root: tree.root, facts: inferred.facts },
+    target: v2.extdeps.languages.rust.rust_target_model()
+  ) {
+    v2.std.diagnostic.Rejected { diagnostics: r } =>
+      v2.std.diagnostic.diagnostics_fatal_reason(d: r) == ^translate_reason_pending_owner_reference_pattern && std.algebra.length(xs: r.tail) == 0
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+  }
+}
+
+fn sdaw_guard_emission_refuses_pending(tree: v2.compiler.resolve.ResolvedTree, inferred: v2.compiler.inferred_tree.InferredTree) -> Bool {
+  match v2.compiler.self_host.candidate_generation.generate_rust_module_emission_candidate(
+    inferred: v2.compiler.inferred_tree.InferredTree { root: tree.root, facts: inferred.facts },
+    target: v2.extdeps.languages.rust.rust_target_model(),
+    declarations: tree.resolved_declarations
+  ) {
+    v2.std.diagnostic.Rejected { diagnostics: r } =>
+      v2.std.diagnostic.diagnostics_fatal_reason(d: r) == ^target_value_expr_reason_pending_owner_reference_pattern && std.algebra.length(xs: r.tail) == 0
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+  }
+}
+
+test fn sdaw_guard_marked_root_translate_refuses_after_accepting_infer() -> std.process.ProcessExit {
+  match sdaw_resolves_with_owner(owner: sdaw_owner_source, entry: sdaw_entry_emit_bare_field) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.process.ProcessExit { code: 1 }
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      match v2.compiler.refinement_discharge.infer_and_discharge(tree: tree) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => std.process.ProcessExit { code: 1 }
+        v2.std.diagnostic.Accepted { value: inferred, diagnostics: _ } =>
+          if sdaw_guard_translate_refuses_pending(tree: tree, inferred: inferred) {
+            std.process.ProcessExit { code: 0 }
+          } else {
+            std.process.ProcessExit { code: 1 }
+          }
+      }
+  }
+}
+
+test fn sdaw_guard_marked_root_emission_refuses_after_accepting_infer() -> std.process.ProcessExit {
+  match sdaw_resolves_with_owner(owner: sdaw_owner_source, entry: sdaw_entry_emit_bare_field) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.process.ProcessExit { code: 1 }
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      match v2.compiler.refinement_discharge.infer_and_discharge(tree: tree) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => std.process.ProcessExit { code: 1 }
+        v2.std.diagnostic.Accepted { value: inferred, diagnostics: _ } =>
+          if sdaw_guard_emission_refuses_pending(tree: tree, inferred: inferred) {
+            std.process.ProcessExit { code: 0 }
+          } else {
+            std.process.ProcessExit { code: 1 }
+          }
+      }
+  }
 }
 
 test fn sdaw_specimen_cardinality_closure_prepares() -> Bool {

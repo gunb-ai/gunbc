@@ -10965,86 +10965,66 @@ fn infer_pending_owner_admitted_row(
   }
 }
 
+fn infer_pending_owner_edge_target(
+  e: v2.std.node.Edge,
+  rows: std.optional.Optional<std.types.List<InferPendingOwnerArmDecision>>,
+  table: std.types.Map<v2.std.node.Node, std.types.List<InferPendingOwnerArmDecision>>,
+  positional: Int,
+  arms: Int
+) -> v2.std.node.Node {
+  if v2.std.node.is_positional(e: e) {
+    if v2.std.node.match_positional_slot(ordinal: positional) == v2.std.node.MatchArmSlot {
+      match rows {
+        std.optional.Present { value: rs } =>
+          match infer_pending_owner_admitted_row(rows: rs, arm_index: arms, index: 0) {
+            std.optional.Present { value: admitted_arm } =>
+              infer_pending_owner_rewrite_node(node: admitted_arm, table: table)
+            std.optional.Absent =>
+              infer_pending_owner_rewrite_node(node: e.target, table: table)
+          }
+        std.optional.Absent =>
+          infer_pending_owner_rewrite_node(node: e.target, table: table)
+      }
+    } else {
+      infer_pending_owner_rewrite_node(node: e.target, table: table)
+    }
+  } else {
+    infer_pending_owner_rewrite_node(node: e.target, table: table)
+  }
+}
+
 fn infer_pending_owner_rewritten_edges(
   children: std.types.List<v2.std.node.Edge>,
   rows: std.optional.Optional<std.types.List<InferPendingOwnerArmDecision>>,
   table: std.types.Map<v2.std.node.Node, std.types.List<InferPendingOwnerArmDecision>>,
   index: Int,
   positional: Int,
+  arms: Int,
   acc: std.types.List<v2.std.node.Edge>
 ) -> std.types.List<v2.std.node.Edge> {
   match std.algebra.list_at_optional(xs: children, index: index) {
     std.optional.Absent => acc
     std.optional.Present { value: e } =>
-      if v2.std.node.is_positional(e: e) {
-        match rows {
-          std.optional.Present { value: rs } =>
-            if v2.std.node.match_positional_slot(ordinal: positional) == v2.std.node.MatchArmSlot {
-              match infer_pending_owner_admitted_row(rows: rs, arm_index: positional - 1, index: 0) {
-                std.optional.Present { value: admitted_arm } =>
-                  infer_pending_owner_rewritten_edges(
-                    children: children,
-                    rows: rows,
-                    table: table,
-                    index: index + 1,
-                    positional: positional + 1,
-                    acc: std.algebra.list_snoc_item(
-                      xs: acc,
-                      item: v2.std.node.Edge { label: e.label, target: infer_pending_owner_rewrite_node(node: admitted_arm, table: table), declaration: e.declaration }
-                    )
-                  )
-                std.optional.Absent =>
-                  infer_pending_owner_rewritten_edges(
-                    children: children,
-                    rows: rows,
-                    table: table,
-                    index: index + 1,
-                    positional: positional + 1,
-                    acc: std.algebra.list_snoc_item(
-                      xs: acc,
-                      item: v2.std.node.Edge { label: e.label, target: infer_pending_owner_rewrite_node(node: e.target, table: table), declaration: e.declaration }
-                    )
-                  )
-              }
-            } else {
-              infer_pending_owner_rewritten_edges(
-                children: children,
-                rows: rows,
-                table: table,
-                index: index + 1,
-                positional: positional + 1,
-                acc: std.algebra.list_snoc_item(
-                  xs: acc,
-                  item: v2.std.node.Edge { label: e.label, target: infer_pending_owner_rewrite_node(node: e.target, table: table), declaration: e.declaration }
-                )
-              )
-            }
-          std.optional.Absent =>
-            infer_pending_owner_rewritten_edges(
-              children: children,
-              rows: rows,
-              table: table,
-              index: index + 1,
-              positional: positional + 1,
-              acc: std.algebra.list_snoc_item(
-                xs: acc,
-                item: v2.std.node.Edge { label: e.label, target: infer_pending_owner_rewrite_node(node: e.target, table: table), declaration: e.declaration }
-              )
-            )
+      let target = infer_pending_owner_edge_target(e: e, rows: rows, table: table, positional: positional, arms: arms)
+      let positional_next = if v2.std.node.is_positional(e: e) { positional + 1 } else { positional }
+      let arms_next =
+        if v2.std.node.is_positional(e: e) && v2.std.node.match_positional_slot(ordinal: positional) == v2.std.node.MatchArmSlot {
+          arms + 1
+        } else {
+          arms
         }
-      } else {
-        infer_pending_owner_rewritten_edges(
-          children: children,
-          rows: rows,
-          table: table,
-          index: index + 1,
-          positional: positional,
-          acc: std.algebra.list_snoc_item(
-            xs: acc,
-            item: v2.std.node.Edge { label: e.label, target: infer_pending_owner_rewrite_node(node: e.target, table: table), declaration: e.declaration }
-          )
+      infer_pending_owner_rewritten_edges(
+        children: children,
+        rows: rows,
+        table: table,
+        index: index + 1,
+        positional: positional_next,
+        arms: arms_next,
+        acc: std.algebra.list_snoc_item(
+          xs: acc,
+          item: v2.std.node.Edge { label: e.label, target: target, declaration: e.declaration }
         )
-      }
+      )
   }
 }
 
@@ -11063,6 +11043,7 @@ fn infer_pending_owner_rewrite_node(
         table: table,
         index: 0,
         positional: 0,
+        arms: 0,
         acc: std.algebra.Empty
       )
     )
