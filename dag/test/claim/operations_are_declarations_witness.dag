@@ -247,3 +247,307 @@ test fn the_emitted_operator_follows_the_token_of_the_selected_row() -> Bool {
       v2.std.diagnostic.Rejected { diagnostics: _ } => false
     }
 }
+
+fn oad_resolved_operator_wire(operation: v2.std.compilers.target_model.CanonicalOperation) -> v2.std.node.Node {
+  v2.std.compilers.target_model.target_model_canonical_operation_wire_node(operation: operation)
+}
+
+fn oad_unresolved_plus_atom() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^dag_token_plus } },
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic,
+    children: []
+  }
+}
+
+fn oad_transform_calling(operator: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Transform },
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic,
+    children: [
+      v2.std.node.Edge { label: v2.std.node.Positional, target: operator, declaration: v2.std.node.NotADeclaration }
+    ]
+  }
+}
+
+fn oad_int(value: Int) -> v2.std.runtime.RuntimeValue {
+  v2.extdeps.runtimes.v2_evaluator.v2_eval_int_runtime_value(value: value)
+}
+
+fn oad_answer_is(result: v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue>, expected: Int) -> Bool {
+  match result {
+    v2.std.diagnostic.Accepted { value: actual, diagnostics: _ } =>
+      match v2.extdeps.runtimes.v2_evaluator.v2_eval_runtime_value_as_int(value: actual) {
+        v2.std.diagnostic.Accepted { value: n, diagnostics: _ } => n == expected
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+      }
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+  }
+}
+
+fn oad_refusal_at(result: v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue>, reason: v2.std.node.Symbol, place: v2.std.node.Node) -> Bool {
+  match result {
+    v2.std.diagnostic.Rejected { diagnostics: nds } =>
+      nds.head.reason == reason
+        && v2.std.diagnostic.locus_eq(a: nds.head.at, b: v2.std.diagnostic.node_locus(node: place))
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+  }
+}
+
+test fn the_evaluator_adds_under_the_resolved_add_declaration() -> Bool {
+  oad_answer_is(
+    result: v2.extdeps.runtimes.v2_evaluator.v2_eval_call_primitive(
+      node: oad_transform_calling(operator: oad_resolved_operator_wire(operation: v2.std.compilers.target_model.canonical_operation_op_add())),
+      args: [oad_int(value: 2), oad_int(value: 3)],
+      env: v2.extdeps.runtimes.v2_evaluator.v2_eval_empty_environment()
+    ),
+    expected: 5
+  )
+}
+
+test fn the_evaluator_refuses_a_resolved_declaration_it_has_no_arm_for() -> Bool {
+  let call = oad_transform_calling(operator: oad_resolved_operator_wire(operation: v2.std.compilers.target_model.canonical_operation_op_mul()))
+  oad_refusal_at(
+    result: v2.extdeps.runtimes.v2_evaluator.v2_eval_call_primitive(
+      node: call,
+      args: [oad_int(value: 2), oad_int(value: 3)],
+      env: v2.extdeps.runtimes.v2_evaluator.v2_eval_empty_environment()
+    ),
+    reason: ^v2_eval_semantics_deferred,
+    place: call
+  )
+}
+
+test fn the_evaluator_refuses_an_add_that_is_not_Int_naming_the_operand() -> Bool {
+  let call = oad_transform_calling(operator: oad_resolved_operator_wire(operation: v2.std.compilers.target_model.canonical_operation_op_add()))
+  oad_refusal_at(
+    result: v2.extdeps.runtimes.v2_evaluator.v2_eval_call_primitive(
+      node: call,
+      args: [oad_int(value: 2), v2.extdeps.runtimes.v2_evaluator.v2_eval_bool_runtime_value(is_true: true)],
+      env: v2.extdeps.runtimes.v2_evaluator.v2_eval_empty_environment()
+    ),
+    reason: ^v2_eval_semantics_deferred,
+    place: v2.std.logic.bool_node()
+  )
+}
+
+
+test fn the_evaluator_refuses_an_unresolved_plus_token() -> Bool {
+  let call = oad_transform_calling(operator: oad_unresolved_plus_atom())
+  oad_refusal_at(
+    result: v2.extdeps.runtimes.v2_evaluator.v2_eval_call_primitive(
+      node: call,
+      args: [oad_int(value: 2), oad_int(value: 3)],
+      env: v2.extdeps.runtimes.v2_evaluator.v2_eval_empty_environment()
+    ),
+    reason: ^v2_eval_semantics_deferred,
+    place: call
+  )
+}
+
+
+fn oad_decoded(operation: v2.std.compilers.target_model.CanonicalOperation) -> std.optional.Optional<v2.std.compilers.target_model.CanonicalOperation> {
+  match v2.std.compilers.target_model.canonical_operation_from_wire_node(wire: oad_resolved_operator_wire(operation: operation)) {
+    v2.std.diagnostic.Accepted { value: decoded, diagnostics: _ } => std.optional.optional_present(value: decoded)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+  }
+}
+
+fn oad_ordering_eq(a: std.algebra.Ordering, b: std.algebra.Ordering) -> Bool {
+  match a {
+    std.algebra.Less => match b {
+      std.algebra.Less => true
+      _ => false
+    }
+    std.algebra.Equal => match b {
+      std.algebra.Equal => true
+      _ => false
+    }
+    std.algebra.Greater => match b {
+      std.algebra.Greater => true
+      _ => false
+    }
+  }
+}
+
+fn oad_positions_match(xs: std.types.List<std.algebra.Ordering>, expected: std.types.List<std.algebra.Ordering>, index: Int, stop: Int) -> Bool {
+  if index == stop {
+    true
+  } else {
+    match std.algebra.list_at_optional(xs: xs, index: index) {
+      std.optional.Present { value: x } =>
+        match std.algebra.list_at_optional(xs: expected, index: index) {
+          std.optional.Present { value: e } =>
+            oad_ordering_eq(a: x, b: e)
+              && oad_positions_match(xs: xs, expected: expected, index: index + 1, stop: stop)
+          std.optional.Absent => false
+        }
+      std.optional.Absent => false
+    }
+  }
+}
+
+fn oad_accepts_exactly(predicate: v2.std.compilers.target_model.OrderingPredicate, expected: std.types.List<std.algebra.Ordering>) -> Bool {
+  let accepted = v2.std.compilers.target_model.ordering_predicate_accepts(predicate: predicate)
+  count(accepted) == count(expected)
+    && oad_positions_match(xs: accepted, expected: expected, index: 0, stop: count(accepted))
+}
+
+fn oad_round_trip_matches(operation: v2.std.compilers.target_model.CanonicalOperation, on: fn(v2.std.compilers.target_model.CanonicalOperation) -> Bool) -> Bool {
+  match oad_decoded(operation: operation) {
+    std.optional.Present { value: decoded } =>
+      std.decl_ref.declaration_ref_eq(a: decoded.declaration, b: operation.declaration) && on(decoded)
+    std.optional.Absent => false
+  }
+}
+
+test fn the_six_ordering_operations_round_trip_in_their_own_terms() -> Bool {
+  oad_round_trip_matches(
+    operation: v2.std.compilers.target_model.canonical_operation_op_lt(),
+    on: fn(decoded) {
+      match decoded.accepted_orderings {
+        std.optional.Present { value: v2.std.compilers.target_model.IsLess } =>
+          oad_accepts_exactly(predicate: v2.std.compilers.target_model.IsLess, expected: [std.algebra.Less])
+        _ => false
+      }
+    }
+  )
+    && oad_round_trip_matches(
+      operation: v2.std.compilers.target_model.canonical_operation_op_le(),
+      on: fn(decoded) {
+        match decoded.accepted_orderings {
+          std.optional.Present { value: v2.std.compilers.target_model.IsLessOrEqual } =>
+            oad_accepts_exactly(
+              predicate: v2.std.compilers.target_model.IsLessOrEqual,
+              expected: [std.algebra.Less, std.algebra.Equal]
+            )
+          _ => false
+        }
+      }
+    )
+    && oad_round_trip_matches(
+      operation: v2.std.compilers.target_model.canonical_operation_op_gt(),
+      on: fn(decoded) {
+        match decoded.accepted_orderings {
+          std.optional.Present { value: v2.std.compilers.target_model.IsGreater } =>
+            oad_accepts_exactly(predicate: v2.std.compilers.target_model.IsGreater, expected: [std.algebra.Greater])
+          _ => false
+        }
+      }
+    )
+    && oad_round_trip_matches(
+      operation: v2.std.compilers.target_model.canonical_operation_op_ge(),
+      on: fn(decoded) {
+        match decoded.accepted_orderings {
+          std.optional.Present { value: v2.std.compilers.target_model.IsGreaterOrEqual } =>
+            oad_accepts_exactly(
+              predicate: v2.std.compilers.target_model.IsGreaterOrEqual,
+              expected: [std.algebra.Equal, std.algebra.Greater]
+            )
+          _ => false
+        }
+      }
+    )
+    && oad_round_trip_matches(
+      operation: v2.std.compilers.target_model.canonical_operation_op_eq(),
+      on: fn(decoded) {
+        match decoded.accepted_orderings {
+          std.optional.Absent => true
+          std.optional.Present { value: _ } => false
+        }
+      }
+    )
+    && oad_round_trip_matches(
+      operation: v2.std.compilers.target_model.canonical_operation_op_ne(),
+      on: fn(decoded) {
+        match decoded.accepted_orderings {
+          std.optional.Absent => true
+          std.optional.Present { value: _ } => false
+        }
+      }
+    )
+}
+
+fn oad_predicate_code(o: v2.std.compilers.target_model.CanonicalOperation) -> Int {
+  match o.accepted_orderings {
+    std.optional.Present { value: v2.std.compilers.target_model.IsLess } => 0
+    std.optional.Present { value: v2.std.compilers.target_model.IsLessOrEqual } => 1
+    std.optional.Present { value: v2.std.compilers.target_model.IsGreater } => 2
+    std.optional.Present { value: v2.std.compilers.target_model.IsGreaterOrEqual } => 3
+    std.optional.Absent => -1
+  }
+}
+
+fn oad_decoded_six() -> std.types.List<v2.std.compilers.target_model.CanonicalOperation> {
+  std.algebra.fold_list(
+    xs: [
+      v2.std.compilers.target_model.canonical_operation_op_lt(),
+      v2.std.compilers.target_model.canonical_operation_op_le(),
+      v2.std.compilers.target_model.canonical_operation_op_gt(),
+      v2.std.compilers.target_model.canonical_operation_op_ge(),
+      v2.std.compilers.target_model.canonical_operation_op_eq(),
+      v2.std.compilers.target_model.canonical_operation_op_ne()
+    ],
+    empty: [],
+    cons: fn(acc, op) {
+      match oad_decoded(operation: op) {
+        std.optional.Present { value: decoded } => std.algebra.list_snoc_item(xs: acc, item: decoded)
+        std.optional.Absent => []
+      }
+    }
+  )
+}
+
+fn oad_pair_distinguished(xs: std.types.List<v2.std.compilers.target_model.CanonicalOperation>, i: Int, j: Int) -> Bool {
+  match std.algebra.list_at_optional(xs: xs, index: i) {
+    std.optional.Present { value: a } =>
+      match std.algebra.list_at_optional(xs: xs, index: j) {
+        std.optional.Present { value: b } =>
+          !std.decl_ref.declaration_ref_eq(a: a.declaration, b: b.declaration)
+            || !(oad_predicate_code(o: a) == oad_predicate_code(o: b))
+        std.optional.Absent => false
+      }
+    std.optional.Absent => false
+  }
+}
+
+fn oad_pair_distinguished_by_code_only(xs: std.types.List<v2.std.compilers.target_model.CanonicalOperation>, i: Int, j: Int) -> Bool {
+  match std.algebra.list_at_optional(xs: xs, index: i) {
+    std.optional.Present { value: a } =>
+      match std.algebra.list_at_optional(xs: xs, index: j) {
+        std.optional.Present { value: b } =>
+          std.decl_ref.declaration_ref_eq(a: a.declaration, b: b.declaration)
+            && !(oad_predicate_code(o: a) == oad_predicate_code(o: b))
+        std.optional.Absent => false
+      }
+    std.optional.Absent => false
+  }
+}
+
+test fn the_six_ordering_operations_are_pairwise_distinguishable() -> Bool {
+  let decoded_six = oad_decoded_six()
+  count(decoded_six) == 6
+    && std.algebra.fold_list(
+      xs: [0, 1, 2, 3, 4, 5],
+      empty: true,
+      cons: fn(acc_i, i) {
+        std.algebra.fold_list(
+          xs: [0, 1, 2, 3, 4, 5],
+          empty: acc_i,
+          cons: fn(acc_j, j) {
+            if j <= i {
+              acc_j
+            } else {
+              acc_j && oad_pair_distinguished(xs: decoded_six, i: i, j: j)
+            }
+          }
+        )
+      }
+    )
+    && oad_pair_distinguished_by_code_only(xs: decoded_six, i: 0, j: 1)
+    && oad_pair_distinguished_by_code_only(xs: decoded_six, i: 0, j: 2)
+    && oad_pair_distinguished_by_code_only(xs: decoded_six, i: 0, j: 3)
+    && oad_pair_distinguished_by_code_only(xs: decoded_six, i: 1, j: 2)
+    && oad_pair_distinguished_by_code_only(xs: decoded_six, i: 1, j: 3)
+    && oad_pair_distinguished_by_code_only(xs: decoded_six, i: 2, j: 3)
+}
