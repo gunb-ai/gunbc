@@ -110,6 +110,14 @@ pub fn run_claim_measured(
     ctx: &v1_interpreter::InterpContext,
     function: &str,
 ) -> (ClaimOutcome, v1_interpreter::PerformanceReceipt) {
+    run_claim_measured_at(ctx, function, function)
+}
+
+pub(super) fn run_claim_measured_at(
+    ctx: &v1_interpreter::InterpContext,
+    function: &str,
+    designation: &str,
+) -> (ClaimOutcome, v1_interpreter::PerformanceReceipt) {
     // PER-CLAIM, NOT PER-RUN: reach is a fact about THIS claim's evaluation, so it is cleared
     // here rather than at floor start. The armed surface survives the reset -- disarming per
     // claim would make every claim report `SurfaceUnarmed`.
@@ -152,7 +160,7 @@ pub fn run_claim_measured(
     } else {
         None
     };
-    let outcome = run_claim(ctx, function);
+    let outcome = run_claim_at(ctx, function, designation);
     drop(cache_namespace);
     // CPU consumed by THIS (witness-eval) thread — the budget metric, so the completion-side
     // check matches the cooperative stride-poll and neither fires on cold-I/O or contention

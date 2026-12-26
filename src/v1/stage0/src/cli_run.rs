@@ -11357,12 +11357,20 @@ mod panic_payload_kind_tests {
 }
 
 pub fn run_claim(ctx: &v1_interpreter::InterpContext, function: &str) -> ClaimOutcome {
+    run_claim_at(ctx, function, function)
+}
+
+fn run_claim_at(
+    ctx: &v1_interpreter::InterpContext,
+    function: &str,
+    designation: &str,
+) -> ClaimOutcome {
     // ProcessExit is the wet-gate return convention (ExitSuccess => Pass, ExitFailure =>
     // ExitFailure carrying its typed reason). NotProcessExit stays NotBool — fail-closed
     // preserved for genuine type errors. Reuses pre-existing classify_exit.
     // A path left by an error some earlier evaluation absorbed must not be read as this one's.
     let _ = v1_interpreter::take_raise_path();
-    let evaluated = match run_claim_evaluation(ctx, function) {
+    let evaluated = match run_claim_evaluation(ctx, designation) {
         Ok(result) => result,
         Err((payload, payload_kind)) => {
             return ClaimOutcome::Panicked {
@@ -12367,11 +12375,9 @@ pub fn resolved_program_store_beside_running_binary(
 /// bootstrap operation row (`run_bootstrap_dag_operation`) reach evaluation through here and
 /// nowhere else, so there is one resolve for executing a function, not one per verb.
 ///
-/// `functions` are the designations the caller will execute, bare (`main`) or qualified
-/// (`a.b.entry`). The typecheck's `ReachableFrom` scope seeds on AUTHORED declaration names
-/// (`v1.compiler.infer` `realization_names`), so the scope is seeded with each designation's
-/// last segment -- the same reading `realization_includes` gives a qualified name. Seeding with
-/// the qualified spelling would match no declaration and realize nothing the function demands.
+/// Discovered claims arrive fully qualified. A bare command name is relative to the
+/// entry file in the store key. Acquisition qualifies it when it reads that module,
+/// so a store hit needs no separate source read to discover the module name.
 ///
 /// There is no fallback to the whole-tree `resolve_entry_graph`: a closure that does not settle
 /// refuses with the resolve's own located cause. The resolve already refuses every
@@ -12573,11 +12579,9 @@ pub(crate) struct LoadedProgram {
 /// `gunbc test` selection holds: the resolved-program store first, then the demand-acquired resolve
 /// SCOPED to the requested functions, which the store then holds.
 ///
-/// `functions` are the designations the caller will execute, bare (`main`) or qualified
-/// (`a.b.entry`). The typecheck's `ReachableFrom` scope seeds on AUTHORED declaration names
-/// (`v1.compiler.infer` `realization_names`), so the scope is seeded with each designation's
-/// last segment -- the same reading `realization_includes` gives a qualified name. Seeding with
-/// the qualified spelling would match no declaration and realize nothing the function demands.
+/// Discovered claims arrive fully qualified. A bare command name is relative to the
+/// entry file in the store key. Acquisition qualifies it when it reads that module,
+/// so a store hit needs no separate source read to discover the module name.
 ///
 /// There is no fallback to the whole-tree `resolve_entry_graph`: a closure that does not settle
 /// refuses with the resolve's own located cause. The resolve already refuses every
@@ -15322,13 +15326,19 @@ fn run_claims(
         // `outcome=`). A resolve finding is not a claim that evaluated and did not hold. Only a source
         // that cannot be enumerated AT ALL still refuses the whole route (above) -- never an unobserved
         // row for a claim we cannot name.
+        // Keep the public label for budgets and reporting. Loading and evaluation
+        // must agree on the declaration, including when two entries share a name.
+        let designations: Vec<_> = functions
+            .iter()
+            .map(|function| format!("{module_path}.{function}"))
+            .collect();
         let loaded = load_entry_for_functions(
             &session,
             ProgramEntry::Read {
                 module: module_path,
                 source: entry_source,
             },
-            &functions,
+            &designations,
             execution_mode,
             resolved_program_store_root,
             fixture_store.clone(),
@@ -15354,8 +15364,8 @@ fn run_claims(
                 }
             }
             Ok((_, ctx, _subject)) => {
-                for function in functions {
-                    let (outcome, receipt) = run_claim_measured(&ctx, &function);
+                for (function, designation) in functions.into_iter().zip(designations) {
+                    let (outcome, receipt) = run_claim_measured_at(&ctx, &function, &designation);
                     members.push(ClaimRouteMember {
                         module_path: module_path.clone(),
                         function,
