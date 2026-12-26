@@ -25,6 +25,28 @@ fn no_member_declaration_kinds() -> MemberKindChannel {
   MemberKindsUnavailable
 }
 
+fn declared_member_fn_names(members: std.algebra.FreeMonoid<DeclaredMember>) -> std.algebra.FreeMonoid<v2.std.node.Symbol> {
+  fold(members, init: std.algebra.Empty, f: fn(acc, m) {
+    match m.kind {
+      DeclaredFnMember => std.algebra.list_snoc_item(xs: acc, item: m.name)
+      DeclaredDataMember => acc
+    }
+  })
+}
+
+fn qualified_member_fn_names_for_module(members: std.types.List<QualifiedDeclaredMember>, module: v2.std.qualified_name.QualifiedName) -> std.algebra.FreeMonoid<v2.std.node.Symbol> {
+  fold(members, init: std.algebra.Empty, f: fn(acc, m) {
+    if m.module == module {
+      match m.kind {
+        DeclaredFnMember => std.algebra.list_snoc_item(xs: acc, item: m.name)
+        DeclaredDataMember => acc
+      }
+    } else {
+      acc
+    }
+  })
+}
+
 type MemberKindLookup
   = MemberKindProvenanceUnavailable
   | MemberKindNotDeclared

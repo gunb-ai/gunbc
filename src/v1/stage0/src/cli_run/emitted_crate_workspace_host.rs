@@ -263,6 +263,8 @@ pub struct EmittedWorkspace {
     /// The modules the top package re-exports -- the closure the binary links.
     pub modules: Vec<String>,
     pub crate_count: usize,
+    /// Each member crate's directory and the modules it carries.
+    pub members: Vec<(String, Vec<String>)>,
     /// Every file the workspace holds, by path relative to `root`, in the realization's order --
     /// the one population a completeness check or an identity over the workspace reads.
     pub files: Vec<String>,
@@ -313,6 +315,18 @@ pub fn write_emitted_workspace(
         module_dir: root.join(&*realized.module_dir),
         modules,
         crate_count: realized.build.rows.len(),
+        members: realized
+            .build
+            .rows
+            .iter()
+            .filter(|r| *r.package_name != *top_package)
+            .map(|r| {
+                (
+                    r.crate_dir.to_string(),
+                    r.modules.iter().map(|m| m.to_string()).collect(),
+                )
+            })
+            .collect(),
         files: realized
             .files
             .iter()
@@ -320,6 +334,185 @@ pub fn write_emitted_workspace(
             .chain(std::iter::once("Cargo.lock".to_string()))
             .collect(),
     })
+}
+
+/// The lines of a TOML text grouped under their section headers, blank lines dropped.
+fn toml_sections(text: &str) -> Vec<Vec<&str>> {
+    let mut sections = vec![Vec::new()];
+    for line in text.lines().filter(|l| !l.trim().is_empty()) {
+        if line.starts_with('[') {
+            sections.push(Vec::new());
+        }
+        sections.last_mut().expect("never empty").push(line);
+    }
+    sections
+}
+
+/// A manifest without what follows the module graph: the workspace's member list, a member's own
+/// name and a dependency that is nothing but a path. Every other line stays, known or not.
+fn manifest_without_module_graph(text: &str, member: bool) -> String {
+    let only_a_path = |line: &str| {
+        line.split_once(" = { path = \"")
+            .and_then(|(_, rest)| rest.strip_suffix("\" }"))
+            .is_some_and(|path| !path.contains('"'))
+    };
+    let mut kept = Vec::new();
+    for section in toml_sections(text) {
+        let mut in_members = false;
+        for line in &section {
+            let dropped = match section[0] {
+                "[workspace]" => {
+                    in_members |= *line == "members = [";
+                    let dropped = in_members;
+                    in_members &= *line != "]";
+                    dropped
+                }
+                "[package]" => member && line.starts_with("name = "),
+                "[dependencies]" => only_a_path(line),
+                _ => false,
+            };
+            if !dropped {
+                kept.push(*line);
+            }
+        }
+    }
+    kept.join("\n")
+}
+
+/// A member's crate root without what follows the module graph: the include of a module body and the
+/// re-export of another member, each only in the exact form the emitter writes.
+fn crate_root_without_module_graph(text: &str, members: &[(String, Vec<String>)]) -> String {
+    let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+    let includes_module = |at: usize| {
+        let Some([skip, path, module]) = lines.get(at..at + 3) else {
+            return false;
+        };
+        module
+            .strip_prefix("pub mod ")
+            .and_then(|m| m.strip_suffix(';'))
+            .is_some_and(|m| {
+                *skip == "#[rustfmt::skip]"
+                    && *path == format!("#[path = \"../../stage0/src/{m}.rs\"]")
+            })
+    };
+    let reexports_member = |line: &str| {
+        members.iter().any(|(dir, _)| {
+            let package = dir.rsplit('/').next().unwrap_or(dir);
+            line == format!("pub use {}::*;", package.replace('-', "_"))
+        })
+    };
+    let mut kept = Vec::new();
+    let mut at = 0;
+    while at < lines.len() {
+        if includes_module(at) {
+            at += 3;
+        } else {
+            if !reexports_member(lines[at]) {
+                kept.push(lines[at]);
+            }
+            at += 1;
+        }
+    }
+    kept.join("\n")
+}
+
+/// A lock without the workspace's own packages, which are the ones that name no source.
+fn lock_without_members(text: &str) -> String {
+    toml_sections(text)
+        .into_iter()
+        .filter(|s| {
+            s.first() != Some(&"[[package]]") || s.iter().any(|l| l.starts_with("source = "))
+        })
+        .flatten()
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// What the given modules of the emitted workspace are built with, without what follows the module
+/// graph: the runtime module, the workspace manifest, the lock, and for each module the manifest and
+/// the root of the member that carries it. Cargo unites a dependency's features over all members,
+/// so each different member manifest counts too. A file a member shouldn't have is refused, and so is a
+/// profile for one package: it would bind to a member's name, and those are left out.
+pub(super) fn emitted_build_inputs(
+    emitted: &EmittedWorkspace,
+    modules: &std::collections::BTreeSet<String>,
+) -> Result<Vec<(String, String)>, String> {
+    let read = |rel: &str| -> Result<String, String> {
+        if !emitted.files.iter().any(|f| f == rel) {
+            return Err(refusal("BuildInputAbsent", rel));
+        }
+        std::fs::read_to_string(emitted.root.join(rel))
+            .map_err(|e| refusal("BuildInputUnreadable", format!("{rel}: {e}")))
+    };
+    let runtime_module = crate::gunbc_rust_emitted_edge::rust_runtime_prelude_module();
+    let runtime_file = format!("{runtime_module}.rs");
+    let runtime_path = emitted
+        .files
+        .iter()
+        .find(|p| {
+            Path::new(p)
+                .file_name()
+                .is_some_and(|n| n == runtime_file.as_str())
+        })
+        .ok_or_else(|| refusal("BuildInputAbsent", &runtime_file))?;
+    let workspace_manifest = read("Cargo.toml")?;
+    let profiles = workspace_manifest
+        .parse::<toml::Table>()
+        .map_err(|e| refusal("BuildInputUnreadable", format!("Cargo.toml: {e}")))?
+        .remove("profile");
+    for (profile, settings) in profiles.iter().filter_map(toml::Value::as_table).flatten() {
+        if settings.get("package").is_some() {
+            return Err(refusal(
+                "BuildInputUnknown",
+                format!("profile.{profile}.package names a member"),
+            ));
+        }
+    }
+    let mut inputs = vec![
+        (runtime_path.clone(), read(runtime_path)?),
+        (
+            "workspace manifest".to_string(),
+            manifest_without_module_graph(&workspace_manifest, false),
+        ),
+        (
+            "lock".to_string(),
+            lock_without_members(&read("Cargo.lock")?),
+        ),
+    ];
+    let mut every_member = std::collections::BTreeSet::new();
+    for (dir, _) in &emitted.members {
+        let manifest = format!("{dir}/Cargo.toml");
+        let root = format!("{dir}/src/lib.rs");
+        if let Some(other) = emitted
+            .files
+            .iter()
+            .find(|f| f.starts_with(&format!("{dir}/")) && **f != manifest && **f != root)
+        {
+            return Err(refusal("BuildInputUnknown", other));
+        }
+        every_member.insert(manifest_without_module_graph(&read(&manifest)?, true));
+    }
+    inputs.extend(
+        every_member
+            .into_iter()
+            .map(|manifest| ("some member's manifest".to_string(), manifest)),
+    );
+    for module in modules.iter().chain(std::iter::once(&runtime_module)) {
+        let (dir, _) = emitted
+            .members
+            .iter()
+            .find(|(_, carried)| carried.contains(module))
+            .ok_or_else(|| refusal("BuildInputAbsent", format!("no member carries {module}")))?;
+        inputs.push((
+            format!("{module} manifest"),
+            manifest_without_module_graph(&read(&format!("{dir}/Cargo.toml"))?, true),
+        ));
+        inputs.push((
+            format!("{module} crate root"),
+            crate_root_without_module_graph(&read(&format!("{dir}/src/lib.rs"))?, &emitted.members),
+        ));
+    }
+    Ok(inputs)
 }
 
 struct EmittedManifest {
@@ -859,6 +1052,58 @@ mod tests {
             false,
         ));
         assert!(!content_of(&without, "Cargo.toml").contains("reqwest"));
+    }
+
+    /// With the module graph's lines dropped, two emissions with different modules leave the same
+    /// manifests and the same member roots, so what stays in is what every crate is built with.
+    #[test]
+    fn what_an_emitted_crate_is_built_with_is_the_same_for_other_modules() {
+        for services in [false, true] {
+            let kept = |modules: &[&str], files: Vec<Rc<TextFile>>| {
+                let outcome = realize(base_files(files), edges(modules, vec![]), services);
+                let files = realized_files(&outcome);
+                let members: Vec<(String, Vec<String>)> = files
+                    .iter()
+                    .filter_map(|(path, _)| path.strip_suffix("/Cargo.toml"))
+                    .map(|dir| (dir.to_string(), Vec::new()))
+                    .collect();
+                let mut manifests = std::collections::BTreeSet::new();
+                let mut roots = std::collections::BTreeSet::new();
+                for (path, text) in &files {
+                    if path.ends_with("Cargo.toml") {
+                        let kept = super::manifest_without_module_graph(text, path != "Cargo.toml");
+                        assert!(!kept.contains("path = "), "{path}: {kept}");
+                        assert!(kept.contains("edition = "), "{path}: {kept}");
+                        assert!(kept.contains("[dependencies]\nim = "), "{path}: {kept}");
+                        assert!(!kept.contains("members"), "{path}: {kept}");
+                        manifests.insert(kept);
+                    } else if members
+                        .iter()
+                        .any(|(dir, _)| *path == format!("{dir}/src/lib.rs"))
+                    {
+                        let kept = super::crate_root_without_module_graph(text, &members);
+                        assert!(!kept.contains("pub mod "), "{path}: {kept}");
+                        assert!(!kept.contains("::*;"), "{path}: {kept}");
+                        assert!(kept.contains("#![recursion_limit"), "{path}: {kept}");
+                        roots.insert(kept);
+                    } else {
+                        let in_a_member = members
+                            .iter()
+                            .any(|(dir, _)| path.starts_with(&format!("{dir}/")));
+                        assert!(!in_a_member, "{path}");
+                    }
+                }
+                (manifests, roots)
+            };
+            let one = kept(&["fx_a"], vec![]);
+            let two = kept(
+                &["fx_a", "fx_b"],
+                vec![text("src/fx_b.rs", "pub fn b() { crate::fx_a::a() }\n")],
+            );
+            assert_eq!(one, two);
+            assert_eq!(one.0.len(), 3, "workspace, runtime and members: {one:?}");
+            assert_eq!(one.1.len(), 2, "runtime and members: {one:?}");
+        }
     }
 
     fn inline_targets(content: &str) -> Vec<String> {

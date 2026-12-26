@@ -72,10 +72,10 @@ fn sdaw_arm(pattern: v2.std.node.Node) -> v2.std.node.Node {
   )
 }
 
-fn sdaw_is_declaration_reference(node: v2.std.node.Node) -> Bool {
+fn sdaw_is_declared_up_reference(node: v2.std.node.Node) -> Bool {
   match v2.std.qualified_name.declaration_reference_path_optional(node: node) {
     std.optional.Absent => false
-    std.optional.Present { value: _ } => true
+    std.optional.Present { value: path } => path == sdaw_variant_qn(variant: ^Up)
   }
 }
 
@@ -109,7 +109,7 @@ fn sdaw_admit_fatal_reason(arm: v2.std.node.Node) -> std.optional.Optional<v2.st
   }
 }
 
-test fn sdaw_red_bare_arms_over_annotated_call_scrutinee_admit() -> Bool {
+test fn sdaw_control_pending_arm_name_tag_admits() -> Bool {
   let arm = sdaw_arm(pattern: sdaw_ctor_pattern(tag_target: sdaw_pending(site: v2.std.node.ArmNameSite, authored: ^Up), field_name: ^code))
   match sdaw_admitted_pattern(arm: arm) {
     std.optional.Absent => false
@@ -118,7 +118,7 @@ test fn sdaw_red_bare_arms_over_annotated_call_scrutinee_admit() -> Bool {
         std.optional.Absent => false
         std.optional.Present { value: tag_target } =>
           !v2.std.node.pending_owner_reference_optional(node: tag_target)
-            && sdaw_is_declaration_reference(node: tag_target)
+            && sdaw_is_declared_up_reference(node: tag_target)
             && std.algebra.length(xs: pat.children) == 2
       }
   }
@@ -333,7 +333,7 @@ fn sdaw_match_site(arm_up: v2.std.node.Node, arm_down: v2.std.node.Node) -> v2.s
 }
 
 fn sdaw_infer_match_fielded(tag_up: v2.std.node.Node, tag_down: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.InferredFacts> {
-  v2.compiler.infer.infer_match(
+  match v2.compiler.infer.infer_match(
     node: sdaw_match_site(
       arm_up: sdaw_arm_with_body(pattern: sdaw_fielded_pattern(tag_target: tag_up, binder_n: 21), body: sdaw_body_up()),
       arm_down: sdaw_arm_with_body(pattern: sdaw_fielded_pattern(tag_target: tag_down, binder_n: 22), body: sdaw_body_down())
@@ -343,7 +343,11 @@ fn sdaw_infer_match_fielded(tag_up: v2.std.node.Node, tag_down: v2.std.node.Node
     resolved: sdaw_match_resolved(),
     expected: std.optional.optional_absent(),
     rigid_binders: std.algebra.Empty
-  )
+  ) {
+    v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+    v2.std.diagnostic.Accepted { value: outcome, diagnostics: d } =>
+      v2.std.diagnostic.Accepted { value: outcome.facts, diagnostics: d }
+  }
 }
 
 fn sdaw_reject_detail(d: v2.std.diagnostic.NonEmptyDiagnostics) -> String {
