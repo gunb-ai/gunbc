@@ -1670,3 +1670,27 @@ test fn w_the_cd_error_probes_count_their_spellings_and_window_the_render_site()
     std.algebra.string_contains(s: joined, pattern: "probe name=error_code count=2") &&
     std.algebra.string_contains(s: joined, pattern: "probe_window name=cd_error index=0 at=2 ")
 }
+
+test fn w_a_failed_login_reports_its_exit_code_and_reads_nothing() -> Bool {
+  let outcome = gunbc.machine_intake.mtcollins1_ui_status_asset_observation.megarac_ui_login_failed_outcome(exit_code: 7)
+  join(outcome.lines |> map(l => l as String), "\n")
+    == "the login request failed: curl exit 7; the answer is not shown, and whether a session was opened isn't known\nno asset was read and no CloseSession was sent"
+    && count(outcome.attempts) == 0
+    && !outcome.session_closed
+}
+
+test fn w_a_sentinel_close_that_succeeded_does_not_count_as_closed() -> Bool {
+  let outcome = gunbc.machine_intake.mtcollins1_ui_status_asset_observation.megarac_ui_token_unreadable_outcome(close_answered: true)
+  join(outcome.lines |> map(l => l as String), "\n")
+    == "the login request was answered, but no CSRFToken could be read from it; the answer is not shown, and a session may be open on the controller\nCloseSession was sent with a sentinel X-CSRFTOKEN because the token was unreadable; its answer does not prove that the session is gone\nsentinel close transport success=1"
+    && count(outcome.attempts) == 0
+    && !outcome.session_closed
+}
+
+test fn w_a_sentinel_close_that_failed_does_not_count_as_closed() -> Bool {
+  let outcome = gunbc.machine_intake.mtcollins1_ui_status_asset_observation.megarac_ui_token_unreadable_outcome(close_answered: false)
+  join(outcome.lines |> map(l => l as String), "\n")
+    == "the login request was answered, but no CSRFToken could be read from it; the answer is not shown, and a session may be open on the controller\nCloseSession was sent with a sentinel X-CSRFTOKEN because the token was unreadable; its answer does not prove that the session is gone\nsentinel close transport success=0"
+    && count(outcome.attempts) == 0
+    && !outcome.session_closed
+}
