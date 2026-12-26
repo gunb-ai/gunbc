@@ -158,7 +158,7 @@ type BmcVirtualMediaVerdict
 
 type SolConsoleContentObservation {
   bytes_captured: std.measure.ByteSize
-  duration_ms: std.measure.Millisecond
+  duration_ms: std.measure.Millisecond?
   contains_grub: Bool
   contains_subiquity: Bool
   contains_autoinstall: Bool
@@ -722,10 +722,14 @@ fn diagnose_boot_override_consumed_or_weak(
             if std.measure.measure_le(a: srv3_install_hang_no_router_lease_ms, b: observations.elapsed_since_boot_once_ms) {
               InstallerHungVerdict
             } else {
-              if std.measure.measure_le(a: srv3_install_hang_no_installer_progress_ms, b: observations.sol_console.duration_ms) {
-                InconclusiveVerdict
-              } else {
-                BootOverrideConsumedNoInstall
+              match observations.sol_console.duration_ms {
+                std.optional.Present { value: d } =>
+                  if std.measure.measure_le(a: srv3_install_hang_no_installer_progress_ms, b: d) {
+                    InconclusiveVerdict
+                  } else {
+                    BootOverrideConsumedNoInstall
+                  }
+                std.optional.Absent => InconclusiveVerdict
               }
             }
           SolGrubSeen => BootOverrideConsumedNoInstall
@@ -987,7 +991,7 @@ fn sol_console_from_optional(sol: SolConsoleContentObservation?) -> SolConsoleCo
     Absent =>
       SolConsoleContentObservation {
         bytes_captured: std.measure.byte_size(0),
-        duration_ms: std.measure.millisecond(count: 0),
+        duration_ms: std.optional.Absent,
         contains_grub: false,
         contains_subiquity: false,
         contains_autoinstall: false,
@@ -1120,8 +1124,8 @@ fn srv3_install_pre_boot_ready_to_boot(
     false
   } else {
     match observation.elapsed_since_boot_once_ms {
-      Absent => true
-      Present { value: elapsed } => std.measure.millisecond_count(m: elapsed) == 0
+      std.optional.Absent => false
+      std.optional.Present { value: elapsed } => std.measure.millisecond_count(m: elapsed) == 0
     }
   }
 }
@@ -1536,7 +1540,7 @@ fn parse_sol_console_observation(stdout: String) -> SolConsoleContentObservation
   if string_contains(s: stdout, pattern: "surface=sol status=silent") {
     SolConsoleContentObservation {
       bytes_captured: std.measure.byte_size(0),
-      duration_ms: std.measure.millisecond(count: 0),
+      duration_ms: std.optional.Absent,
       contains_grub: false,
       contains_subiquity: false,
       contains_autoinstall: false,
@@ -1547,7 +1551,7 @@ fn parse_sol_console_observation(stdout: String) -> SolConsoleContentObservation
   } else {
     SolConsoleContentObservation {
       bytes_captured: std.measure.byte_size(1),
-      duration_ms: std.measure.millisecond(count: 0),
+      duration_ms: std.optional.Absent,
       contains_grub: string_contains(s: stdout, pattern: "marker=grub"),
       contains_subiquity: string_contains(s: stdout, pattern: "marker=subiquity"),
       contains_autoinstall: string_contains(s: stdout, pattern: "marker=autoinstall"),
