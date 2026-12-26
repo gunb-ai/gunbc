@@ -50,7 +50,7 @@ fn spark_pending_specimen() -> gunbc.spark.bootstrap_provision.SparkSecretAlloca
   gunbc.spark.bootstrap_provision.spark_secret_allocation(occurrence: gunbc.spark.bootstrap_provision.spark_credential_occurrence(host: (test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticFixtureHostA)), kind: gunbc.spark.bootstrap_provision.AdministratorCredential))
 }
 
-fn spark_verdict_is_refused(v: SparkContainerVerdict) -> Bool {
+fn spark_verdict_is_refused(v: gunbc.spark.bootstrap_provision.SparkContainerVerdict) -> Bool {
   match v {
     SparkContainerRefused { cause: _ } => true
     SparkContainerCreateRequired => false
@@ -59,7 +59,7 @@ fn spark_verdict_is_refused(v: SparkContainerVerdict) -> Bool {
   }
 }
 
-fn spark_verdict_is_conflicted(v: SparkContainerVerdict) -> Bool {
+fn spark_verdict_is_conflicted(v: gunbc.spark.bootstrap_provision.SparkContainerVerdict) -> Bool {
   match v {
     SparkContainerConflicted { handle: _, cause: _ } => true
     SparkContainerRefused { cause: _ } => false
@@ -68,7 +68,7 @@ fn spark_verdict_is_conflicted(v: SparkContainerVerdict) -> Bool {
   }
 }
 
-fn spark_verdict_is_converged(v: SparkContainerVerdict) -> Bool {
+fn spark_verdict_is_converged(v: gunbc.spark.bootstrap_provision.SparkContainerVerdict) -> Bool {
   match v {
     SparkContainerConverged { handle: _ } => true
     SparkContainerConflicted { handle: _, cause: _ } => false
@@ -77,7 +77,7 @@ fn spark_verdict_is_converged(v: SparkContainerVerdict) -> Bool {
   }
 }
 
-fn spark_verdict_is_create_required(v: SparkContainerVerdict) -> Bool {
+fn spark_verdict_is_create_required(v: gunbc.spark.bootstrap_provision.SparkContainerVerdict) -> Bool {
   match v {
     SparkContainerCreateRequired => true
     SparkContainerConverged { handle: _ } => false
@@ -98,19 +98,19 @@ test fn spark_absent_creates_and_empty_container_converges() -> Bool {
     observation: SparkContainerAbsent))
     && spark_verdict_is_converged(v: gunbc.spark.bootstrap_provision.classify_spark_container(
          allocation: spark_allocated_specimen(),
-         observation: SparkContainerPresent { handle: "fixture-allocated-handle", version_count: 0 }))
+         observation: gunbc.spark.bootstrap_provision.SparkContainerPresent { handle: "fixture-allocated-handle", version_count: 0 }))
 }
 
 test fn spark_container_with_existing_version_conflicts() -> Bool {
   spark_verdict_is_conflicted(v: gunbc.spark.bootstrap_provision.classify_spark_container(
     allocation: spark_allocated_specimen(),
-    observation: SparkContainerPresent { handle: "fixture-allocated-handle", version_count: 1 }))
+    observation: gunbc.spark.bootstrap_provision.SparkContainerPresent { handle: "fixture-allocated-handle", version_count: 1 }))
 }
 
 test fn spark_unreadable_container_refuses() -> Bool {
   spark_verdict_is_refused(v: gunbc.spark.bootstrap_provision.classify_spark_container(
     allocation: spark_allocated_specimen(),
-    observation: SparkContainerUnreadable { cause: "permission denied reading the secret" }))
+    observation: gunbc.spark.bootstrap_provision.SparkContainerUnreadable { cause: "permission denied reading the secret" }))
 }
 
 fn spark_accessor_role() -> String { "roles/secretmanager.secretAccessor" }
@@ -119,11 +119,11 @@ fn spark_owned_a() -> String { "serviceAccount:owned-a@example.iam.gserviceaccou
 fn spark_owned_b() -> String { "serviceAccount:owned-b@example.iam.gserviceaccount.com" }
 fn spark_foreign() -> String { "user:someone-elses-grant@example.com" }
 
-fn spark_bcell(role: String, member: String) -> GcpIamBindingCell {
-  GcpIamBindingCell { role: role, member: member, condition: none }
+fn spark_bcell(role: String, member: String) -> extdeps.cloud.gcp.iam.GcpIamBindingCell {
+  extdeps.cloud.gcp.iam.GcpIamBindingCell { role: role, member: member, condition: none }
 }
 
-fn spark_owned_universe() -> List<GcpIamBindingCell> {
+fn spark_owned_universe() -> List<extdeps.cloud.gcp.iam.GcpIamBindingCell> {
   [
     spark_bcell(role: spark_accessor_role(), member: spark_owned_a()),
     spark_bcell(role: spark_accessor_role(), member: spark_owned_b())
@@ -185,15 +185,15 @@ test fn spark_iam_write_without_etag_refuses() -> Bool {
   }
 }
 
-fn spark_identity_specimen() -> SparkMaterializationIdentity {
-  SparkMaterializationIdentity {
+fn spark_identity_specimen() -> gunbc.spark.bootstrap_provision.SparkMaterializationIdentity {
+  gunbc.spark.bootstrap_provision.SparkMaterializationIdentity {
     occurrence: gunbc.spark.bootstrap_provision.spark_credential_occurrence(host: (test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticFixtureHostA)), kind: gunbc.spark.bootstrap_provision.AdministratorCredential),
     payload_identity: "fixture-payload-identity"
   }
 }
 
-fn spark_receipt_with(readback: SparkReadbackVerdict) -> SparkMaterializationReceipt {
-  SparkMaterializationReceipt {
+fn spark_receipt_with(readback: gunbc.spark.bootstrap_provision.SparkReadbackVerdict) -> gunbc.spark.bootstrap_provision.SparkMaterializationReceipt {
+  gunbc.spark.bootstrap_provision.SparkMaterializationReceipt {
     identity: spark_identity_specimen(),
     handle: "fixture-allocated-handle",
     exact_version: "7",
@@ -201,7 +201,7 @@ fn spark_receipt_with(readback: SparkReadbackVerdict) -> SparkMaterializationRec
   }
 }
 
-fn spark_decision_is_refused(d: SparkMaterializationDecision) -> Bool {
+fn spark_decision_is_refused(d: gunbc.spark.bootstrap_provision.SparkMaterializationDecision) -> Bool {
   match d {
     SparkMaterializeRefused { cause: _ } => true
     SparkMaterializeOnce { identity: _ } => false
@@ -210,7 +210,7 @@ fn spark_decision_is_refused(d: SparkMaterializationDecision) -> Bool {
   }
 }
 
-fn spark_decision_is_observe(d: SparkMaterializationDecision) -> Bool {
+fn spark_decision_is_observe(d: gunbc.spark.bootstrap_provision.SparkMaterializationDecision) -> Bool {
   match d {
     SparkMaterializeObserveStore { identity: _ } => true
     SparkMaterializeRefused { cause: _ } => false
@@ -219,7 +219,7 @@ fn spark_decision_is_observe(d: SparkMaterializationDecision) -> Bool {
   }
 }
 
-fn spark_decision_is_noop(d: SparkMaterializationDecision) -> Bool {
+fn spark_decision_is_noop(d: gunbc.spark.bootstrap_provision.SparkMaterializationDecision) -> Bool {
   match d {
     SparkMaterializeNoop { exact_version: _ } => true
     SparkMaterializeObserveStore { identity: _ } => false
@@ -230,19 +230,19 @@ fn spark_decision_is_noop(d: SparkMaterializationDecision) -> Bool {
 
 test fn spark_issued_unconfirmed_observes_never_rewrites() -> Bool {
   spark_decision_is_observe(d: gunbc.spark.bootstrap_provision.decide_spark_materialization(
-    record: SparkAttemptIssuedUnconfirmed { identity: spark_identity_specimen() }))
+    record: gunbc.spark.bootstrap_provision.SparkAttemptIssuedUnconfirmed { identity: spark_identity_specimen() }))
 }
 
 test fn spark_confirmed_receipt_is_noop_at_exact_version() -> Bool {
   spark_decision_is_noop(d: gunbc.spark.bootstrap_provision.decide_spark_materialization(
-    record: SparkAttemptConfirmed { receipt: spark_receipt_with(readback: SparkReadbackMatched { version: "7" }) }))
+    record: gunbc.spark.bootstrap_provision.SparkAttemptConfirmed { receipt: spark_receipt_with(readback: gunbc.spark.bootstrap_provision.SparkReadbackMatched { version: "7" }) }))
 }
 
 test fn spark_bad_readback_refuses() -> Bool {
   spark_decision_is_refused(d: gunbc.spark.bootstrap_provision.decide_spark_materialization(
-    record: SparkAttemptConfirmed { receipt: spark_receipt_with(readback: SparkReadbackMismatched { version: "7" }) }))
+    record: gunbc.spark.bootstrap_provision.SparkAttemptConfirmed { receipt: spark_receipt_with(readback: gunbc.spark.bootstrap_provision.SparkReadbackMismatched { version: "7" }) }))
     && spark_decision_is_refused(d: gunbc.spark.bootstrap_provision.decide_spark_materialization(
-         record: SparkAttemptConfirmed { receipt: spark_receipt_with(readback: SparkReadbackUnavailable { cause: "version disabled" }) }))
+         record: gunbc.spark.bootstrap_provision.SparkAttemptConfirmed { receipt: spark_receipt_with(readback: gunbc.spark.bootstrap_provision.SparkReadbackUnavailable { cause: "version disabled" }) }))
 }
 
 test fn spark_version_address_is_not_a_payload_match() -> Bool {
@@ -271,11 +271,11 @@ test fn spark_version_address_is_not_a_payload_match() -> Bool {
 
 test fn spark_receipt_version_must_match_its_readback() -> Bool {
   spark_decision_is_refused(d: gunbc.spark.bootstrap_provision.decide_spark_materialization(
-    record: SparkAttemptConfirmed { receipt: spark_receipt_with(readback: SparkReadbackMatched { version: "8" }) }))
+    record: gunbc.spark.bootstrap_provision.SparkAttemptConfirmed { receipt: spark_receipt_with(readback: gunbc.spark.bootstrap_provision.SparkReadbackMatched { version: "8" }) }))
 }
 
 test fn spark_first_write_requires_a_journaled_attempt() -> Bool {
-  let journaled = gunbc.spark.bootstrap_provision.decide_spark_materialization(record: SparkAttemptJournaled { identity: spark_identity_specimen() })
+  let journaled = gunbc.spark.bootstrap_provision.decide_spark_materialization(record: gunbc.spark.bootstrap_provision.SparkAttemptJournaled { identity: spark_identity_specimen() })
   let unjournaled = gunbc.spark.bootstrap_provision.decide_spark_materialization(record: SparkAttemptNone)
   let is_once = match journaled {
     SparkMaterializeOnce { identity: _ } => true
@@ -287,7 +287,7 @@ test fn spark_first_write_requires_a_journaled_attempt() -> Bool {
 }
 
 test fn spark_factory_hotspot_cannot_be_generated() -> Bool {
-  let gen = GeneratedInRun { recipe: "random-24-char" }
+  let gen = gunbc.spark.bootstrap_provision.GeneratedInRun { recipe: "random-24-char" }
   let refused = match gunbc.spark.bootstrap_provision.admit_spark_material_source(kind: gunbc.spark.bootstrap_provision.FactoryHotspotCredential, source: gen) {
     SparkSourceRefused { cause: _ } => true
     SparkSourceAdmitted { source: _ } => false
@@ -296,7 +296,7 @@ test fn spark_factory_hotspot_cannot_be_generated() -> Bool {
     SparkSourceAdmitted { source: _ } => true
     SparkSourceRefused { cause: _ } => false
   }
-  let observed_ok = match gunbc.spark.bootstrap_provision.admit_spark_material_source(kind: gunbc.spark.bootstrap_provision.FactoryHotspotCredential, source: ObservedFromDevice { note: "read from device label" }) {
+  let observed_ok = match gunbc.spark.bootstrap_provision.admit_spark_material_source(kind: gunbc.spark.bootstrap_provision.FactoryHotspotCredential, source: gunbc.spark.bootstrap_provision.ObservedFromDevice { note: "read from device label" }) {
     SparkSourceAdmitted { source: _ } => true
     SparkSourceRefused { cause: _ } => false
   }
@@ -340,7 +340,7 @@ fn spark_srv5_only_grant() -> gunbc.spark.bootstrap_provision.SparkCloudGrant {
   }
 }
 
-fn spark_permits(d: AccessDecision) -> Bool {
+fn spark_permits(d: std.access.AccessDecision) -> Bool {
   match d {
     Permit => true
     Deny { refusal: _ } => false
