@@ -629,7 +629,6 @@ type DashboardBinaryAside
   | BinaryMovedAside { previous: String, backup: DashboardEntryIdentity, backup_digest: String, install_before: DashboardEntryIdentity, installed: DashboardEntryIdentity, installed_content: DashboardInstalledContent }
   | BinaryRenamedNoBackup { installed: DashboardEntryIdentity, installed_content: DashboardInstalledContent }
   | BinaryUntouchedAtHold { installed: DashboardEntryIdentity, installed_content: DashboardInstalledContent }
-  | BinaryUntouchedUnestablished
   | NoBinaryAtInstall
   | ReusedSeedInPlace { seed: DashboardEntryIdentity, seed_digest: String }
 
@@ -786,17 +785,39 @@ fn dashboard_installed_binary_reading(
 fn dashboard_rename_verified_serve_binary(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, build: gunbc.live_deploy.serve_binary_build.ServeBinaryBuild, built_sum: String) -> gunbc.roadmap.roadmap_dashboard_instance_observe.DashboardExecResult {
   let pre_hold_admission = dashboard_target_entry_identity(instance: instance, path: build.install_path as std.types.FilePath)
   let pre_hold_digest = dashboard_target_digest(instance: instance, path: build.install_path as String)
+  let pre_hold_why: String = if dashboard_install_path_is_absent(instance: instance, path: build.install_path as std.types.FilePath) {
+    ""
+  } else {
+    match pre_hold_admission {
+      EntryAdmitted { identity: seen } =>
+        if !dashboard_identity_is_regular(identity: seen) {
+          concat("the install path holds an entry of an unexpected kind (", seen.kind as String, ") — this run refuses to install beside what it cannot name")
+        } else if pre_hold_digest == "" {
+          "no digest could be read for the entry standing at the install path"
+        } else {
+          ""
+        }
+      EntryIdentityUnreadable { detail: why } =>
+        concat("the entry at the install path could not be read as an entry: ", why)
+    }
+  }
+  if pre_hold_why != "" {
+    gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(
+      detail: concat(
+        gunbc.live_deploy.serve_binary_build.serve_binary_refusal_detail(
+          verdict: gunbc.live_deploy.serve_binary_build.ServeBinaryRefusedBinaryMove { detail: pre_hold_why },
+        ),
+        "; nothing was moved",
+      ),
+    )
+  } else {
   let pre_hold_binary: DashboardBinaryAside = if dashboard_install_path_is_absent(instance: instance, path: build.install_path as std.types.FilePath) {
     NoBinaryAtInstall
   } else {
     match pre_hold_admission {
       EntryAdmitted { identity: seen } =>
-        if pre_hold_digest == "" {
-          BinaryUntouchedUnestablished
-        } else {
-          BinaryUntouchedAtHold { installed: seen, installed_content: InstalledContentEstablished { digest: pre_hold_digest } }
-        }
-      EntryIdentityUnreadable { detail: _ } => BinaryUntouchedUnestablished
+        BinaryUntouchedAtHold { installed: seen, installed_content: InstalledContentEstablished { digest: pre_hold_digest } }
+      EntryIdentityUnreadable { detail: _ } => NoBinaryAtInstall
     }
   }
   match dashboard_hold_previous_pair_receipt(instance: instance, build: build) {
@@ -894,6 +915,8 @@ fn dashboard_rename_verified_serve_binary(instance: gunbc.roadmap.roadmap_dashbo
     }
     }
   }
+  }
+
 }
 
 fn dashboard_pair_slot_entry_admission(
@@ -1387,7 +1410,6 @@ fn dashboard_restore_previous_after_refused_install(
         NotOurEntry => false
         OurEntryContentChanged => false
       }
-    BinaryUntouchedUnestablished => false
     ReusedSeedInPlace { seed: _ } => reused_seed_is_in_place
     NoBinaryAtInstall => dashboard_install_path_is_absent(instance: instance, path: build.install_path as std.types.FilePath)
   }
@@ -1406,7 +1428,6 @@ fn dashboard_restore_previous_after_refused_install(
     BinaryBackupMade { previous: _ } => "the install path no longer reads as the binary this run linked its backup from"
     BinaryRenamedNoBackup { installed: _ } => "the entry this run renamed in no longer reads, by identity and digest, as the binary this run established"
     BinaryUntouchedAtHold { installed: _ } => "the installed binary no longer reads, by identity and digest, as what this run read before the hold"
-    BinaryUntouchedUnestablished => "nothing could be established about the installed binary before the hold, so this run restores no receipt beside an entry it cannot name"
     ReusedSeedInPlace { seed: _ } => "the reused seed no longer reads as the release its pair receipt declares"
     NoBinaryAtInstall => "the install path no longer reads as absent; this run restores no receipt beside it"
   }
@@ -1678,8 +1699,7 @@ fn dashboard_publish_pair_receipt(
                   && carried_seed_digest == built_sum
                 BinaryBackupMade { previous: _ } => false
                 BinaryUntouchedAtHold { installed: _, installed_content: _ } => false
-                BinaryUntouchedUnestablished => false
-                NoBinaryAtInstall => false
+                            NoBinaryAtInstall => false
               }
               let gate_destination_identity = dashboard_target_entry_identity(instance: instance, path: destination as std.types.FilePath)
               let gate_destination_bytes = gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_result_of_ran(
