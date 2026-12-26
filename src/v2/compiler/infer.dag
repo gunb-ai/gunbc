@@ -11035,18 +11035,32 @@ fn infer_pending_owner_rewrite_node(
   if v2.std.node.pending_owner_reference_optional(node: node) {
     node
   } else {
-    v2.std.node.node_rebuild(
-      n: node,
-      children: infer_pending_owner_rewritten_edges(
-        children: node.children,
-        rows: std.algebra.map_lookup(m: table, key: node),
-        table: table,
-        index: 0,
-        positional: 0,
-        arms: 0,
-        acc: std.algebra.Empty
-      )
+    let children_first = infer_pending_owner_rewritten_edges(
+      children: node.children,
+      rows: std.optional.Absent,
+      table: table,
+      index: 0,
+      positional: 0,
+      arms: 0,
+      acc: std.algebra.Empty
     )
+    let rebuilt = v2.std.node.node_rebuild(n: node, children: children_first)
+    match std.algebra.map_lookup(m: table, key: rebuilt) {
+      std.optional.Present { value: rs } =>
+        v2.std.node.node_rebuild(
+          n: node,
+          children: infer_pending_owner_rewritten_edges(
+            children: node.children,
+            rows: std.optional.Present { value: rs },
+            table: table,
+            index: 0,
+            positional: 0,
+            arms: 0,
+            acc: std.algebra.Empty
+          )
+        )
+      std.optional.Absent => rebuilt
+    }
   }
 }
 
