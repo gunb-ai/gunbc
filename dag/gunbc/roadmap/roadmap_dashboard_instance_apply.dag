@@ -606,7 +606,7 @@ fn dashboard_restore_outcome_sentence(outcome: DashboardRestoreOutcome, restored
     }
     LinkedSlotKept { why: EntryNoLongerCarried } => "; the slot entry no longer reads as the entry this run moved aside — it is kept (fail-closed); the link at the locus is reported and both entries stand for the next run"
     LinkedSlotKept { why: RemovalFailed { detail: detail } } => concat("; RESTORING the sibling receipt FAILED: the slot entry was not removed after the link: ", detail)
-    RestoredNotCredited => "; the restore is not credited: the link was made and the slot entry removed, but the readback at the receipt locus does not read as the entry this run held aside; both entries are reported as they stand and this run removes nothing further"
+    RestoredNotCredited => "; the restore is not credited: the link was made and the slot entry removed, but the readback at the receipt locus does not read as the entry this run held aside; this run removes nothing further"
     LinkRefused { detail: detail } => concat("; the held-aside receipt is left in its slot: the exclusive restore refused to displace an entry at the destination that this run does not own (", detail, ")")
     NotAttempted { reason: LocusNotOurs } => "; the receipt locus does not read as the entry this run wrote — this run removes nothing it cannot prove its own and keeps the held-aside slot entry: ownership of the locus receipt could not be established"
     NotAttempted { reason: ClearingFailed { detail: detail } } => concat("; and clearing the sibling receipt FAILED, the refused receipt is live: ", detail)
@@ -1222,11 +1222,11 @@ fn dashboard_binary_detail(fact: DashboardInstallBinaryFact) -> String {
     RenamedInStands => "; the new binary this run renamed in stands at the install path (its identity and digest read as the ones this run established), without a receipt"
     RenamedInNoLongerReads => "; the entry at the install path no longer reads, by identity and digest, as the binary this run renamed in — it is left exactly as found, and no receipt is restored beside it"
     UntouchedStillOurs => "; this run changed nothing at the install path"
-    UntouchedNotOurs => "; this run changed nothing at the install path"
+    UntouchedNotOurs => "; this run changed nothing at the install path; the installed binary no longer reads, by identity and digest, as what this run read before the hold"
     SeedInPlace => "; the reused seed stands at the install path (identity and digest read against the ones this run recorded before the hold)"
     SeedGone => "; the install path no longer holds the seed this run admitted — no receipt is restored beside it"
     AbsentAtHold => "; this run changed nothing at the install path"
-    NotAbsentAtHold => "; this run changed nothing at the install path"
+    NotAbsentAtHold => "; this run changed nothing at the install path; the install path no longer reads as absent"
   }
 }
 
@@ -1244,8 +1244,8 @@ fn dashboard_locus_write_sentence(fact: DashboardLocusWriteFact, standing: Dashb
     LocusNotProvableOurs => "the receipt locus does not read as the body this run wrote; this run removed nothing it could not prove its own"
     WrittenUnestablished => match standing {
       PathValidReceipt { revision: _, artifact_digest: _ } => "a valid receipt stands at the receipt locus; whether it is the one this run wrote could not be established"
-      PathAbsent => "what stands at the receipt locus could not be established as the receipt this run wrote; this run removed nothing from it"
-      PathNotObservable { detail: _ } => "what stands at the receipt locus could not be established as the receipt this run wrote; this run removed nothing from it"
+      PathAbsent => "this run wrote a receipt there that could not be established as its own; nothing stands there now"
+      PathNotObservable { detail: _ } => "this run wrote a receipt there that could not be established as its own; what stands there now could not be observed"
       PathOurWritten => "what stands at the receipt locus could not be established as the receipt this run wrote; this run removed nothing from it"
       PathHeldEntryOk => "what stands at the receipt locus could not be established as the receipt this run wrote; this run removed nothing from it"
       PathHeldEntryDeclChanged => "what stands at the receipt locus could not be established as the receipt this run wrote; this run removed nothing from it"
@@ -1253,17 +1253,7 @@ fn dashboard_locus_write_sentence(fact: DashboardLocusWriteFact, standing: Dashb
       PathNotAReceipt => "what stands at the receipt locus could not be established as the receipt this run wrote; this run removed nothing from it"
       PathEntryUnreadable { detail: _ } => "what stands at the receipt locus could not be established as the receipt this run wrote; this run removed nothing from it"
     }
-    NothingWrittenHere => "nothing of this run was written at the receipt locus; nothing was removed from it"
-  }
-}
-
-fn dashboard_locus_clear_clause(fact: DashboardLocusWriteFact) -> String {
-  match fact {
-    ClearedByThisRun => "; the untrusted receipt this run wrote at the locus was cleared"
-    ClearFailed { detail: _ } => ""
-    LocusNotProvableOurs => "; the receipt this run wrote at the locus no longer reads as its own; this run removed nothing it could not prove its own"
-    WrittenUnestablished => ""
-    NothingWrittenHere => ""
+    NothingWrittenHere => "nothing of this run was written at the receipt locus"
   }
 }
 
@@ -1655,7 +1645,7 @@ fn dashboard_restore_previous_after_refused_install(
   } else {
     match locus_reading {
       PathOurWritten => "; the entry at the receipt locus is the receipt this run published — its bytes read as the minted body at the entry identity this run carried"
-      PathHeldEntryOk => "; the entry at the receipt locus is the held receipt by identity and declaration, but the restore is not credited (readback or slot removal failed); both entries are left standing for the next run"
+      PathHeldEntryOk => "; the entry at the receipt locus is the held receipt by identity and declaration; the restore is not credited"
       PathHeldEntryDeclChanged => "; an entry at the receipt locus carries the identity of the held receipt, but its declaration no longer names what this run recorded when it moved the entry aside — it is reported, never removed"
       PathHeldEntryUnreadable { detail: detail } => concat("; an entry at the receipt locus carries the identity of the held receipt but could not be read — it is reported, never removed: ", detail)
       PathValidReceipt { revision: revision, artifact_digest: artifact_digest } => match locus_write_fact {
@@ -1690,8 +1680,7 @@ fn dashboard_restore_previous_after_refused_install(
     )
   } else {
     concat(
-      "; the sibling receipt was never displaced; it stands where it was",
-      dashboard_locus_clear_clause(fact: locus_write_fact),
+      "; this run moved no receipt into the previous-receipt slot",
       if slot == "" && destination != "" && gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_target_path_observe(instance: instance, flag: "-f", path: gunbc.live_deploy.serve_binary_build.serve_binary_previous_receipt_slot(build: build) as std.types.FilePath) == gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservedPresent {
         "; an entry stands in the previous-receipt slot from an EARLIER run — this run never moved it and leaves it for the next run"
       } else { "" },
