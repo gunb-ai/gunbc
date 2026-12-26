@@ -363,27 +363,27 @@ type InstalledPolicyBuild = Built { policy: ChannelPolicy } | MissingChannel { c
 
 fn decode_installed_policy(value: String) -> InstalledPolicyDecode {
   match gunbc.output_policy.installed_output_policy_refusal(value: value) {
-    Present { value: text } => Refused { text: text }
+    Present { value: text } => gunbc.output_policy.Refused { text: text }
     Absent => match gunbc.output_policy.installed_policy_channels(entries: gunbc.output_policy.installed_policy_entries(value: value)) {
       gunbc.output_policy.Built { policy: policy } => gunbc.output_policy.Accepted { policy: policy }
-      MissingChannel { channel: channel } => Refused { text: gunbc.output_policy.installed_output_policy_missing_channel_refusal(word: gunbc.output_policy.output_channel_word(channel: channel)) }
+      gunbc.output_policy.MissingChannel { channel: channel } => gunbc.output_policy.Refused { text: gunbc.output_policy.installed_output_policy_missing_channel_refusal(word: gunbc.output_policy.output_channel_word(channel: channel)) }
     }
   }
 }
 
 fn installed_policy_channels(entries: List<String>) -> InstalledPolicyBuild {
   match gunbc.output_policy.installed_entry_decision(entries: entries, channel: gunbc.output_policy.Diagnostic) {
-    Absent => MissingChannel { channel: gunbc.output_policy.Diagnostic }
+    Absent => gunbc.output_policy.MissingChannel { channel: gunbc.output_policy.Diagnostic }
     Present { value: diagnostic } => match gunbc.output_policy.installed_entry_decision(entries: entries, channel: gunbc.output_policy.AdvisoryDiagnostic) {
-      Absent => MissingChannel { channel: gunbc.output_policy.AdvisoryDiagnostic }
+      Absent => gunbc.output_policy.MissingChannel { channel: gunbc.output_policy.AdvisoryDiagnostic }
       Present { value: advisory_diagnostic } => match gunbc.output_policy.installed_entry_decision(entries: entries, channel: gunbc.output_policy.ClaimResult) {
-        Absent => MissingChannel { channel: gunbc.output_policy.ClaimResult }
+        Absent => gunbc.output_policy.MissingChannel { channel: gunbc.output_policy.ClaimResult }
         Present { value: claim_result } => match gunbc.output_policy.installed_entry_decision(entries: entries, channel: gunbc.output_policy.Progress) {
-          Absent => MissingChannel { channel: gunbc.output_policy.Progress }
+          Absent => gunbc.output_policy.MissingChannel { channel: gunbc.output_policy.Progress }
           Present { value: progress } => match gunbc.output_policy.installed_entry_decision(entries: entries, channel: gunbc.output_policy.ShellTrace) {
-            Absent => MissingChannel { channel: gunbc.output_policy.ShellTrace }
+            Absent => gunbc.output_policy.MissingChannel { channel: gunbc.output_policy.ShellTrace }
             Present { value: shell_trace } => match gunbc.output_policy.installed_entry_decision(entries: entries, channel: gunbc.output_policy.Instrumentation) {
-              Absent => MissingChannel { channel: gunbc.output_policy.Instrumentation }
+              Absent => gunbc.output_policy.MissingChannel { channel: gunbc.output_policy.Instrumentation }
               Present { value: instrumentation } => gunbc.output_policy.Built { policy: gunbc.output_policy.ChannelPolicy {
                 diagnostic: diagnostic
                 advisory_diagnostic: advisory_diagnostic
