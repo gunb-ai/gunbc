@@ -189,17 +189,26 @@ fn commit_via(base: String, repo: String, content: String, message: String) -> s
 }
 
 fn not_in_repository(base: String) -> std.process.ProcessExit {
-  let check = extdeps.gunbc.gunbc.WitnessBin.Run(
+  let isolated = extdeps.gunbc.gunbc.WitnessBin.Run(
     workdir: base as std.types.FilePath,
     bin_path: "/usr/bin/env" as std.types.FilePath,
-    args: ["-i", "git", "-C", base, "rev-parse", "--git-dir"]
+    args: ["-i", "PATH=/usr/local/bin:/usr/bin:/bin", "git", "-C", base, "rev-parse", "--git-dir"]
   )
-  if check.exit_code == 128 && std.algebra.string_contains(s: check.stderr, pattern: not_a_repository_needle) {
-    std.process.ExitSuccess
-  } else if check.success {
+  if isolated.exit_code == 128 && std.algebra.string_contains(s: isolated.stderr, pattern: not_a_repository_needle) {
+    let inherited = extdeps.gunbc.gunbc.WitnessBin.Run(
+      workdir: base as std.types.FilePath,
+      bin_path: "git" as std.types.FilePath,
+      args: ["-C", base, "rev-parse", "--git-dir"]
+    )
+    if inherited.exit_code == 128 && std.algebra.string_contains(s: inherited.stderr, pattern: not_a_repository_needle) {
+      std.process.ExitSuccess
+    } else {
+      std.process.exit_failure(reason: join(["the temporary folder lies in a repository in the inherited environment, git answered the git-dir call: ", std.algebra.trim(s: inherited.stdout)], ""))
+    }
+  } else if isolated.success {
     std.process.exit_failure(reason: "the temporary folder lies in a repository")
   } else {
-    std.process.exit_failure(reason: join(["could not confirm the temporary folder is outside a repository, git did not give the expected refusal: ", check.stderr], ""))
+    std.process.exit_failure(reason: join(["could not confirm the temporary folder is outside a repository in the isolated environment, git did not give the expected refusal: ", std.algebra.trim(s: isolated.stderr)], ""))
   }
 }
 
@@ -246,9 +255,9 @@ fn preflight_git_env() -> std.process.ProcessExit {
   let look = extdeps.gunbc.gunbc.WitnessBin.Run(
     workdir: "/" as std.types.FilePath,
     bin_path: "/bin/bash" as std.types.FilePath,
-    args: ["-c", "compgen -e | grep ^GIT_"]
+    args: ["-p", "-c", "compgen -e PATH > /dev/null || exit 9; compgen -e GIT_"]
   )
-  if look.exit_code == 1 {
+  if look.exit_code == 1 && std.algebra.trim(s: look.stdout) == "" {
     std.process.ExitSuccess
   } else if look.exit_code == 0 {
     std.process.exit_failure(reason: join(["the claim process carries GIT_ variables, refusing before any git runs: ", std.algebra.trim(s: look.stdout)], ""))
@@ -258,12 +267,44 @@ fn preflight_git_env() -> std.process.ProcessExit {
 }
 
 fn paths_inside_temp(base: String, repo: String) -> std.process.ProcessExit {
-  let git_dir = env_git_stdout(base: base, repo: repo, argv: ["rev-parse", "--absolute-git-dir"])
-  let objects = env_git_stdout(base: base, repo: repo, argv: ["rev-parse", "--git-path", "objects"])
-  let git_dir_inside = std.algebra.string_contains(s: git_dir, pattern: base)
-  let objects_absolute = std.algebra.string_contains(s: objects, pattern: "/")
-  let objects_inside = !objects_absolute || std.algebra.string_contains(s: objects, pattern: base)
-  holds(ok: git_dir != "" && git_dir_inside && objects_inside, failing: join(["the git directory or objects path does not lie inside the temporary folder: git_dir=", git_dir, " objects=", objects], ""))
+  let resolved_run = extdeps.gunbc.gunbc.WitnessBin.Run(
+    workdir: "/" as std.types.FilePath,
+    bin_path: "/bin/readlink" as std.types.FilePath,
+    args: ["-f", base]
+  )
+  if resolved_run.exit_code != 0 || std.algebra.trim(s: resolved_run.stdout) == "" {
+    std.process.exit_failure(reason: "the temporary folder could not be resolved to an absolute path")
+  } else {
+    let resolved_base = std.algebra.trim(s: resolved_run.stdout)
+    let git_dir_run = extdeps.gunbc.gunbc.WitnessBin.Run(
+      workdir: "/" as std.types.FilePath,
+      bin_path: "git" as std.types.FilePath,
+      args: ["-C", repo, "rev-parse", "--absolute-git-dir"]
+    )
+    let objects_run = extdeps.gunbc.gunbc.WitnessBin.Run(
+      workdir: "/" as std.types.FilePath,
+      bin_path: "git" as std.types.FilePath,
+      args: ["-C", repo, "rev-parse", "--path-format=absolute", "--git-path", "objects"]
+    )
+    let common_run = extdeps.gunbc.gunbc.WitnessBin.Run(
+      workdir: "/" as std.types.FilePath,
+      bin_path: "git" as std.types.FilePath,
+      args: ["-C", repo, "rev-parse", "--path-format=absolute", "--git-common-dir"]
+    )
+    if git_dir_run.exit_code != 0 || objects_run.exit_code != 0 || common_run.exit_code != 0 {
+      std.process.exit_failure(reason: "a git path resolution failed in the inherited environment")
+    } else {
+      let git_dir = std.algebra.trim(s: git_dir_run.stdout)
+      let objects = std.algebra.trim(s: objects_run.stdout)
+      let common_dir = std.algebra.trim(s: common_run.stdout)
+      let prefix = join([resolved_base, "/"], "")
+      if git_dir != "" && starts_with(s: git_dir, prefix: prefix) && objects != "" && starts_with(s: objects, prefix: prefix) && common_dir != "" && starts_with(s: common_dir, prefix: prefix) {
+        std.process.ExitSuccess
+      } else {
+        std.process.exit_failure(reason: join(["the git directory or objects or common dir does not begin inside the resolved temporary folder: git_dir=", git_dir, " objects=", objects, " common=", common_dir], ""))
+      }
+    }
+  }
 }
 
 fn with_built_repository(judge: fn(String, String) -> std.process.ProcessExit) -> std.process.ProcessExit {
@@ -282,7 +323,7 @@ fn with_built_repository(judge: fn(String, String) -> std.process.ProcessExit) -
   })
 }
 
-test fn identical_revisions_are_converged_without_dispatching_a_probe() -> std.process.ProcessExit {
+test fn identical_revisions_converge_over_a_real_repository() -> std.process.ProcessExit {
   with_built_repository(judge: fn(repo, non_repository) {
     holds(ok: is_same(r: relation_in(repository_path: repo, current_hex: revision_b_hex, accepted_hex: revision_b_hex)), failing: "two identical revisions did not converge to SameRevision")
   })
