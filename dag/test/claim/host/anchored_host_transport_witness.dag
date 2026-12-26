@@ -304,20 +304,18 @@ test fn an_anchor_for_another_machine_refuses_the_row() -> Bool {
         gunbc.host.anchored_host_transport.AnchoredBindingCurrentInstallUnestablished { why: _ } => false
       }
       let host_case_lines_are_identical = presented_by_host == gunbc.fleet.fleet_host_keys.known_hosts_line(k: anchor)
-      anchored_pairing_refused(b: by_host) && anchored_pairing_refused(b: by_address)
+      anchored_pairing_refused(b: by_host, expected: "the anchor statement names host-c7e1f9 at mtcollins1; the row is the trust record of host-4a10df; an anchor is admitted only for the machine and endpoint its row names, and pairing them is refused")
+        && anchored_pairing_refused(b: by_address, expected: "the anchor statement names host-4a10df at srv2; the row is the trust record of host-4a10df; an anchor is admitted only for the machine and endpoint its row names, and pairing them is refused")
         && host_sibling_binds && address_sibling_binds && host_case_lines_are_identical
     }
   }
 }
 
-fn anchored_pairing_refused(b: gunbc.host.anchored_host_transport.AnchoredHostBinding) -> Bool admit_callers: [
+fn anchored_pairing_refused(b: gunbc.host.anchored_host_transport.AnchoredHostBinding, expected: String) -> Bool admit_callers: [
   std.decl_ref.decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "an_anchor_for_another_machine_refuses_the_row"),
 ] {
   match b {
-    gunbc.host.anchored_host_transport.AnchoredBindingAnchorNotForRow { cause: cause } =>
-      std.algebra.string_contains(s: cause, pattern: "srv2")
-      && std.algebra.string_contains(s: cause, pattern: "mtcollins1")
-      && !std.algebra.string_contains(s: cause, pattern: "PRIVATE")
+    gunbc.host.anchored_host_transport.AnchoredBindingAnchorNotForRow { cause: cause } => cause == expected
     gunbc.host.anchored_host_transport.AnchoredBindingBound { bound: _, anchor: _ } => false
     gunbc.host.anchored_host_transport.AnchoredBindingNotTheAnchoredHost { cause: _ } => false
     gunbc.host.anchored_host_transport.AnchoredBindingAnchorAbsent { cause: _ } => false
