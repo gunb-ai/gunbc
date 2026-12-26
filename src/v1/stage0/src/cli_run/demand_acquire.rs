@@ -968,7 +968,14 @@ impl DemandAcquisition {
                 requested: Rc::new(
                     functions
                         .iter()
-                        .map(|f| f.as_ref().rsplit('.').next().unwrap_or_default().to_owned())
+                        .map(|f| {
+                            let name = f.as_ref();
+                            if name.contains('.') {
+                                name.to_owned()
+                            } else {
+                                format!("{module}.{name}")
+                            }
+                        })
                         .collect(),
                 ),
             }
