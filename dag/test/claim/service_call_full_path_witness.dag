@@ -17,7 +17,7 @@ fn sc_accepts_own(fixture: gunbc.instruments.multi_module_compile_fixture.Runner
   gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
     gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: fixture),
     gunbc.instruments.multi_module_compile_fixture.row_resolved_rust_fn_containing(fixture: fixture, owner_module: "own", declaration_name: "run", parameter_name: parameter_name),
-    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: fixture, emitted_file: "src/own.rs", includes: ["async fn run", call_needle, ".await"], excludes: ["unrealized host seam"]),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: fixture, emitted_file: "src/own.rs", includes: ["async fn run", call_needle], excludes: ["unrealized host seam"]),
   ])
 }
 
@@ -25,7 +25,7 @@ fn sc_accepts_right(fixture: gunbc.instruments.multi_module_compile_fixture.Runn
   gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
     gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: fixture),
     gunbc.instruments.multi_module_compile_fixture.row_resolved_rust_fn_containing(fixture: fixture, owner_module: "q", declaration_name: "run", parameter_name: "s_e"),
-    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: fixture, emitted_file: "src/q.rs", includes: ["async fn run", "s_e: &crate::p::S__E", "s_e.get(", ".await"], excludes: ["unrealized host seam"]),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: fixture, emitted_file: "src/q.rs", includes: ["async fn run", "s_e: &crate::p::S__E", "let r = s_e.get(\"x\".to_string()).await?;"], excludes: ["unrealized host seam"]),
   ])
 }
 
@@ -46,10 +46,10 @@ fn sc_refuses(fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixt
 }
 
 test data own_dotted_service_by_full_path_accepts: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  test.claim.service_call_full_path_witness.sc_accepts_own(test.claim.service_call_full_path_witness.sc_own_run("own.s.E.Get(name: \"x\")"), "s_e", "s_e.get(")
+  test.claim.service_call_full_path_witness.sc_accepts_own(test.claim.service_call_full_path_witness.sc_own_run("own.s.E.Get(name: \"x\")"), "s_e", "let r = s_e.get(\"x\".to_string()).await?;")
 
 test data own_dotless_service_by_full_path_accepts: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  test.claim.service_call_full_path_witness.sc_accepts_own(test.claim.service_call_full_path_witness.sc_own_run("own.F.Peek(name: \"x\")"), "f", "f.peek(")
+  test.claim.service_call_full_path_witness.sc_accepts_own(test.claim.service_call_full_path_witness.sc_own_run("own.F.Peek(name: \"x\")"), "f", "let r = f.peek(\"x\".to_string()).await?;")
 
 fn sc_foreign_provider() -> String {
   "module p\n\nservice s.E {\n  operation Get {\n    input {\n      name: String\n    }\n    output {\n      out: String from \"stdout\"\n    }\n    transport shell { argv: [\"echo\", \"ok\"] }\n  }\n}\n"
