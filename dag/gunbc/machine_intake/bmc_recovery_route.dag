@@ -421,7 +421,7 @@ type InBandChannelObservation {
   evidence: gunbc.machine_intake.receipt.EvidenceRef
   observed_at: extdeps.clock.CapturedInstant
   device_node_created_at: extdeps.clock.CapturedInstant
-  bmc_self_reported_address: Optional<extdeps.network.ipv4.Ipv4Address>
+  bmc_self_reported_address: std.optional.Optional<extdeps.network.ipv4.Ipv4Address>
 }
 
 type InBandChannelAdmission
@@ -1116,7 +1116,7 @@ type RecoveryBoundRecoveryObservation sole_constructor {
 fn recovery_bind_observation(
   route: RecoveryInBandRoute,
   readback: RecoveryFactoryCredentialReadback,
-) -> Optional<RecoveryBoundRecoveryObservation> {
+) -> std.optional.Optional<RecoveryBoundRecoveryObservation> {
   match recovery_bind_refusal(route: route) {
     std.optional.Present { value: _ } => std.optional.Absent
     std.optional.Absent =>
@@ -1164,7 +1164,7 @@ fn recovery_ipv4_parse_error_text(error: extdeps.network.ipv4.Ipv4ParseError) ->
   }
 }
 
-fn recovery_bind_refusal(route: RecoveryInBandRoute) -> Optional<RecoveryBindRefusal> {
+fn recovery_bind_refusal(route: RecoveryInBandRoute) -> std.optional.Optional<RecoveryBindRefusal> {
   if route.in_band.subject != route.subject {
     std.optional.Present {
       value: RecoveryBindSubjectsDisagree {
@@ -1213,7 +1213,7 @@ fn recovery_bind_refusal(route: RecoveryInBandRoute) -> Optional<RecoveryBindRef
   }
 }
 
-fn recovery_readback_evidence(readback: RecoveryFactoryCredentialReadback) -> Optional<gunbc.machine_intake.receipt.EvidenceRef> {
+fn recovery_readback_evidence(readback: RecoveryFactoryCredentialReadback) -> std.optional.Optional<gunbc.machine_intake.receipt.EvidenceRef> {
   match readback {
     FactoryCredentialActiveAwaitingChange { message_id: _, evidence: evidence, observed_at: _ } =>
       std.optional.Present { value: evidence }
@@ -1237,7 +1237,7 @@ type InBandRecoveryOutcome
   | RecoveryReadbackRefusedFactoryCredential { readback: RecoveryFactoryCredentialReadback }
   | RecoveryReadbackNotBoundToThisController {
       readback: RecoveryFactoryCredentialReadback
-      cause: Optional<RecoveryBindRefusal>
+      cause: std.optional.Optional<RecoveryBindRefusal>
     }
 
 type InBandRecoveryStanding sole_constructor {
@@ -2656,7 +2656,7 @@ fn recovery_test_controller_observation() -> extdeps.bmc.access_profile.BmcAcces
 
 fn recovery_test_channel_with(
   subject: gunbc.machine_intake.subject.MachineIntakeSubject,
-  reported: Optional<extdeps.network.ipv4.Ipv4Address>,
+  reported: std.optional.Optional<extdeps.network.ipv4.Ipv4Address>,
 ) -> InBandChannelObservation {
   InBandChannelObservation {
     subject: subject,

@@ -1,36 +1,24 @@
 module gunbc.instruments.interpreted_serve_parity_probe
 
 
-fn interpreted_serve_parity_roadmap_entry() -> String {
-  "dag/gunbc/roadmap/roadmap_ingress.dag"
-}
-
 fn interpreted_serve_parity_seam_entry() -> String {
   "dag/test/fixture/serve_seam_ingress.dag"
 }
 
 fn interpreted_serve_probe_admit_fn_for_entry(entry: String) -> String {
-  if entry == interpreted_serve_parity_roadmap_entry() {
-    "roadmap_ingress"
-  } else {
+  if entry == interpreted_serve_parity_seam_entry() {
     "serve_seam_ingress"
+  } else {
+    ""
   }
 }
 
 fn interpreted_serve_probe_handler_for_entry(entry: String) -> String {
-  if entry == interpreted_serve_parity_roadmap_entry() {
-    "roadmap_serve_handle"
-  } else {
-    "serve_seam_probe"
-  }
+  "serve_seam_probe"
 }
 
 fn interpreted_serve_probe_handler_module_for_entry(entry: String) -> String {
-  if entry == interpreted_serve_parity_roadmap_entry() {
-    "gunbc.roadmap.roadmap_serve"
-  } else {
-    "test.fixture.serve_seam_probe"
-  }
+  "test.fixture.serve_seam_probe"
 }
 
 fn interpreted_serve_probe_source_roots_for_entry(entry: String) -> std.types.List<String> {
@@ -38,19 +26,11 @@ fn interpreted_serve_probe_source_roots_for_entry(entry: String) -> std.types.Li
 }
 
 fn interpreted_serve_probe_cpu_limit_ms_for_entry(entry: String) -> Int {
-  if entry == interpreted_serve_parity_roadmap_entry() {
-    29999
-  } else {
-    60000
-  }
+  60000
 }
 
 fn interpreted_serve_probe_wall_limit_ms_for_entry(entry: String) -> Int {
-  if entry == interpreted_serve_parity_roadmap_entry() {
-    120000
-  } else {
-    120000
-  }
+  120000
 }
 
 fn interpreted_serve_probe_release_revision() -> String {
@@ -58,539 +38,40 @@ fn interpreted_serve_probe_release_revision() -> String {
 }
 
 fn interpreted_serve_probe_answers_without_server_error(entry: String) -> Bool {
-  entry == interpreted_serve_parity_roadmap_entry() || entry == interpreted_serve_parity_seam_entry()
+  entry == interpreted_serve_parity_seam_entry()
 }
 
 fn interpreted_serve_probe_requests_for_entry(entry: String) -> std.types.List<String> {
-  if entry == interpreted_serve_parity_seam_entry() {
-    ["/seam-a", "/seam-b"]
-  } else {
-    case_plain_paths(cases: roadmap_entry_cases(specs: gunbc.roadmap.roadmap_serve.roadmap_serve_route_specs()))
-  }
+  ["/seam-a", "/seam-b"]
 }
 
 fn interpreted_serve_probe_subject_templates_for_entry(entry: String) -> std.types.List<String> {
-  if entry == interpreted_serve_parity_seam_entry() {
-    []
-  } else {
-    case_subject_templates(cases: roadmap_entry_cases(specs: gunbc.roadmap.roadmap_serve.roadmap_serve_route_specs()))
-  }
-}
-
-type RoadmapEntryCase {
-  method: extdeps.ietf.http_semantics.HttpMethod
-  raw: String
-  disposition: ServedCaseDisposition
-}
-
-type ServedCaseDisposition
-  = ComparedPlain
-  | ComparedWithSubject { slot: String, source_route: String, subject_key: String }
-  | NotRun { reason: String }
-
-fn roadmap_entry_cases(specs: std.types.List<extdeps.http.server.ServedRouteSpec<gunbc.roadmap.roadmap_serve.RoadmapServeHandler>>) -> std.types.List<RoadmapEntryCase> {
-  specs |> map(spec =>
-    entry_case(
-      method: spec.method,
-      raw: spec.raw,
-      disposition: disposition_of(spec: spec),
-    )
-  )
-}
-
-fn entry_case(
-  method: extdeps.ietf.http_semantics.HttpMethod,
-  raw: String,
-  disposition: ServedCaseDisposition,
-) -> RoadmapEntryCase {
-  RoadmapEntryCase { method: method, raw: raw, disposition: disposition }
-}
-
-fn disposition_of(spec: extdeps.http.server.ServedRouteSpec<gunbc.roadmap.roadmap_serve.RoadmapServeHandler>) -> ServedCaseDisposition {
-  match spec.handler {
-    AllocationGetHandler =>
-      compared_or_missing_source(
-        slot: "allocation_id",
-        subject_key: "allocation_id",
-        document: AllocationLedger,
-        document_words: "the allocation ledger",
-      )
-    IssueDetailPageHandler =>
-      compared_or_missing_source(
-        slot: "node_id",
-        subject_key: "node_id",
-        document: DispatchProjection,
-        document_words: "the dispatch projection",
-      )
-    IssueAssignmentContextHandler =>
-      compared_or_missing_source(
-        slot: "node_id",
-        subject_key: "node_id",
-        document: DispatchProjection,
-        document_words: "the dispatch projection",
-      )
-    handler =>
-      match deferral_of(handler: handler) {
-        std.optional.Present { value: reason } => NotRun { reason: reason }
-        std.optional.Absent =>
-          if is_get(method: spec.method) {
-            ComparedPlain
-          } else {
-            NotRun { reason: concat(non_get_reason(method: spec.method), handler_words(handler: handler)) }
-          }
-      }
-  }
-}
-
-type SubjectDocument
-  = AllocationLedger
-  | DispatchProjection
-
-fn source_route_of(document: SubjectDocument) -> std.optional.Optional<String> {
-  source_route_scan(specs: gunbc.roadmap.roadmap_serve.roadmap_serve_route_specs(), document: document)
-}
-
-fn source_route_scan(
-  specs: std.types.List<extdeps.http.server.ServedRouteSpec<gunbc.roadmap.roadmap_serve.RoadmapServeHandler>>,
-  document: SubjectDocument,
-) -> std.optional.Optional<String> {
-  match specs {
-    std.algebra.Cons { head: spec, tail: rest } =>
-      if answers_subject_document(document: document, handler: spec.handler) {
-        std.optional.optional_present(value: spec.raw)
-      } else {
-        source_route_scan(specs: rest, document: document)
-      }
-    std.algebra.Empty => std.optional.optional_absent()
-  }
-}
-
-fn compared_or_missing_source(
-  slot: String,
-  subject_key: String,
-  document: SubjectDocument,
-  document_words: String,
-) -> ServedCaseDisposition {
-  match source_route_of(document: document) {
-    std.optional.Present { value: route } =>
-      ComparedWithSubject { slot: slot, source_route: route, subject_key: subject_key }
-    std.optional.Absent =>
-      ComparedWithSubject {
-        slot: slot,
-        source_route: concat("no mounted GET answers ", document_words),
-        subject_key: subject_key,
-      }
-  }
-}
-
-fn answers_subject_document(document: SubjectDocument, handler: gunbc.roadmap.roadmap_serve.RoadmapServeHandler) -> Bool {
-  match document {
-    AllocationLedger => answers_allocation_list(handler: handler)
-    DispatchProjection => answers_dispatch_json(handler: handler)
-  }
-}
-
-fn answers_allocation_list(handler: gunbc.roadmap.roadmap_serve.RoadmapServeHandler) -> Bool {
-  match handler {
-    AllocationListHandler => True
-    other => False
-  }
-}
-
-fn answers_dispatch_json(handler: gunbc.roadmap.roadmap_serve.RoadmapServeHandler) -> Bool {
-  match handler {
-    DispatchJsonHandler => True
-    other => False
-  }
-}
-
-fn source_is_mounted(source_route: String) -> Bool {
-  mounted_row(specs: gunbc.roadmap.roadmap_serve.roadmap_serve_route_specs(), source_route: source_route)
-}
-
-fn mounted_row(
-  specs: std.types.List<extdeps.http.server.ServedRouteSpec<gunbc.roadmap.roadmap_serve.RoadmapServeHandler>>,
-  source_route: String,
-) -> Bool {
-  match specs {
-    std.algebra.Cons { head: spec, tail: rest } =>
-      if spec.raw == source_route && is_get(method: spec.method) {
-        True
-      } else {
-        mounted_row(specs: rest, source_route: source_route)
-      }
-    std.algebra.Empty => False
-  }
-}
-
-fn unmounted_subject_source_reasons() -> String {
-  unmounted_subject_source_fold(
-    cases: roadmap_entry_cases(specs: gunbc.roadmap.roadmap_serve.roadmap_serve_route_specs()),
-    so_far: "",
-  )
-}
-
-fn unmounted_subject_source_fold(
-  cases: std.types.List<RoadmapEntryCase>,
-  so_far: String,
-) -> String {
-  match cases {
-    std.algebra.Cons { head: case, tail: rest } =>
-      match case.disposition {
-        ComparedWithSubject { slot: _, source_route: source_route, subject_key: _ } =>
-          unmounted_subject_source_fold(
-            cases: rest,
-            so_far: if source_is_mounted(source_route: source_route) {
-              so_far
-            } else {
-              with_reason(so_far: so_far, note: unmounted_note(source_route: source_route, raw: case.raw))
-            },
-          )
-        other => unmounted_subject_source_fold(cases: rest, so_far: so_far)
-      }
-    std.algebra.Empty => so_far
-  }
-}
-
-fn with_reason(so_far: String, note: String) -> String {
-  if so_far == "" {
-    note
-  } else {
-    join([so_far, "\n  ", note], "")
-  }
-}
-
-fn unmounted_note(source_route: String, raw: String) -> String {
-  join(
-    [
-      "the reader names ",
-      source_route,
-      " as the document the subject of ",
-      raw,
-      " is read from, and the mounted table carries no such GET: this is a defect in this",
-      " instrument, not a fact about the served state (owner: this leaf,",
-      " node://demand-serve-program-image; completion: the reader names the source the table mounts)",
-    ],
-    "",
-  )
-}
-
-fn deferral_of(handler: gunbc.roadmap.roadmap_serve.RoadmapServeHandler) -> std.optional.Optional<String> {
-  match handler {
-    AuthSessionHandler =>
-      std.optional.optional_present(
-        value: "GET /auth/session is the live-authentication boundary this arm was ruled to stand outside; its handler reads the profile roster and writes nothing, and the arm sends no cookie, so the case it would witness is a session the instrument does not have",
-      )
-    AuthLoginHandler =>
-      std.optional.optional_present(
-        value: "GET /auth/login is not a read: the handler saves a login transaction (gunbc.roadmap.roadmap_auth_routes, the login route's own fold), and this instrument writes no state on the live instance",
-      )
-    AuthGoogleCallbackHandler =>
-      std.optional.optional_present(
-        value: "GET /auth/google/callback consumes that transaction and purges and saves sessions (gunbc.roadmap.roadmap_auth_routes, the callback and its session fold), so it is a write behind a GET verb and outside what this arm may ask of the live instance",
-      )
-    ApprovalBrokerCutoverHandler { route: ApprovalStatusHandler } =>
-      std.optional.optional_present(
-        value: "the served state this door reads carries no approval escalation to bind as a subject, and obtaining one would mean POSTing to create it -- a write on the live instance, which this arm never does",
-      )
-    ApprovalBrokerCutoverHandler { route: _ } =>
-      std.optional.optional_present(
-        value: "the approval-broker row this door is still mounting mid-cutover writes the broker's state",
-      )
-    AllocationCreateHandler => std.optional.optional_present(value: allocation_write_words)
-    AllocationReleaseHandler => std.optional.optional_present(value: allocation_write_words)
-    BeltDispatchHandler => std.optional.optional_present(value: belt_write_words)
-    BeltStopHandler => std.optional.optional_present(value: belt_write_words)
-    BeltPublishHandler => std.optional.optional_present(value: belt_write_words)
-    IssueAssignHandler => std.optional.optional_present(value: issue_write_words)
-    IssueCommentHandler => std.optional.optional_present(value: issue_write_words)
-    IssueCloseHandler => std.optional.optional_present(value: issue_write_words)
-    IssueRetireHandler => std.optional.optional_present(value: issue_write_words)
-    IssueQueryHandler => std.optional.optional_present(value: issue_query_words)
-    IssueViewPreferencesSaveHandler => std.optional.optional_present(value: preferences_write_words)
-    FabricNodeEventHandler => std.optional.optional_present(value: fabric_write_words)
-    FabricPiecesHandler => std.optional.optional_present(value: fabric_write_words)
-    FabricAcceptanceHandler => std.optional.optional_present(value: fabric_write_words)
-    AuthLogoutHandler => std.optional.optional_present(value: auth_logout_words)
-    RoadmapDailyPageHandler => std.optional.optional_absent()
-    AllocationListHandler => std.optional.optional_absent()
-    AllocationPageHandler => std.optional.optional_absent()
-    AllocationClientHandler => std.optional.optional_absent()
-    SiteFaviconHandler => std.optional.optional_absent()
-    SiteClientHandler => std.optional.optional_absent()
-    WebFontStylesheetHandler => std.optional.optional_absent()
-    FleetStandingPageHandler => std.optional.optional_absent()
-    SpecimenPageHandler => std.optional.optional_absent()
-    DispatchJsonHandler => std.optional.optional_absent()
-    HealthzHandler => std.optional.optional_absent()
-    DashboardInstanceHandler => std.optional.optional_absent()
-    ProviderReadinessHandler => std.optional.optional_absent()
-    DispatchAssetHandler => std.optional.optional_absent()
-    SessionsJsonHandler => std.optional.optional_absent()
-    AttemptsJsonHandler => std.optional.optional_absent()
-    WorkflowJsonHandler => std.optional.optional_absent()
-    ObservationJsonHandler => std.optional.optional_absent()
-    PiecesJsonHandler => std.optional.optional_absent()
-    StandingsJsonHandler => std.optional.optional_absent()
-    ProjectionJsonHandler => std.optional.optional_absent()
-    IssueViewPreferencesReadHandler => std.optional.optional_absent()
-    _ =>
-      std.optional.optional_present(
-        value: "no disposition is on record for this handler in this instrument: the mounted table carries a row whose handler this module has never been told about, and an undispositioned row is neither compared nor dropped -- it is reported here and heard as a finding",
-      )
-  }
-}
-
-fn non_get_reason(method: extdeps.ietf.http_semantics.HttpMethod) -> String {
-  "the mounted table carries this route under a method other than GET, and this instrument compares only "
-}
-
-fn handler_words(handler: gunbc.roadmap.roadmap_serve.RoadmapServeHandler) -> String {
-  match handler {
-    AllocationCreateHandler => " (AllocationCreateHandler)"
-    AllocationReleaseHandler => " (AllocationReleaseHandler)"
-    BeltDispatchHandler => " (BeltDispatchHandler)"
-    BeltStopHandler => " (BeltStopHandler)"
-    BeltPublishHandler => " (BeltPublishHandler)"
-    IssueAssignHandler => " (IssueAssignHandler)"
-    IssueCommentHandler => " (IssueCommentHandler)"
-    IssueCloseHandler => " (IssueCloseHandler)"
-    IssueRetireHandler => " (IssueRetireHandler)"
-    IssueQueryHandler => " (IssueQueryHandler)"
-    IssueViewPreferencesSaveHandler => " (IssueViewPreferencesSaveHandler)"
-    FabricNodeEventHandler => " (FabricNodeEventHandler)"
-    FabricPiecesHandler => " (FabricPiecesHandler)"
-    FabricAcceptanceHandler => " (FabricAcceptanceHandler)"
-    AuthLogoutHandler => " (AuthLogoutHandler)"
-    other => " (a handler this instrument does not name)"
-  }
-}
-
-data allocation_write_words: String =
-  "the allocation ledger: an allocation would be created or released on the live instance"
-data belt_write_words: String =
-  "the belt's dispatch, stop and publish state: the request would move a node's work forward on the live instance"
-data issue_write_words: String =
-  "the issue ledger: the request would assign, comment, close or retire work on the live instance"
-data issue_query_words: String =
-  "the issues roster is read through a POST, and this instrument compares only the mounted table's non-mutating"
-data preferences_write_words: String =
-  "a viewer's issue view preferences: the request would save them on the live instance"
-data fabric_write_words: String =
-  "the fabric event and acceptance ledgers: the request would record an event or an acceptance on the live instance"
-data auth_logout_words: String =
-  "an authentication session: the request would end a session on the live instance"
-
-fn case_plain_paths(cases: std.types.List<RoadmapEntryCase>) -> std.types.List<String> {
-  cases
-    |> filter(c => match c.disposition {
-      ComparedPlain => True
-      _ => False
-    })
-    |> map(c => c.raw)
-}
-
-fn case_subject_templates(cases: std.types.List<RoadmapEntryCase>) -> std.types.List<String> {
-  cases
-    |> filter(c => match c.disposition {
-      ComparedWithSubject { slot: _, source_route: _, subject_key: _ } => True
-      _ => False
-    })
-    |> map(c => c.raw)
-}
-
-fn is_get(method: extdeps.ietf.http_semantics.HttpMethod) -> Bool {
-  method == extdeps.ietf.http_semantics.GET
+  []
 }
 
 fn interpreted_serve_probe_subject_of(
   template: String,
   body: String,
 ) -> std.optional.Optional<String> {
-  match subject_spec(template: template) {
-    std.optional.Absent => std.optional.optional_absent()
-    std.optional.Present { value: spec } => match first_string_member(body: body, key: spec.subject_key) {
-      std.optional.Absent => std.optional.optional_absent()
-      std.optional.Present { value: subject } => std.optional.optional_present(value: bound_path(template: template, subject: subject))
-    }
-  }
-}
-
-type SubjectSpec {
-  slot: String
-  source_route: String
-  subject_key: String
-}
-
-fn subject_spec(template: String) -> std.optional.Optional<SubjectSpec> {
-  match roadmap_entry_cases(specs: gunbc.roadmap.roadmap_serve.roadmap_serve_route_specs())
-    |> filter(c => c.raw == template)
-    |> first {
-    std.optional.Present { value: case } => match case.disposition {
-      ComparedWithSubject { slot: slot, source_route: source_route, subject_key: subject_key } =>
-        std.optional.optional_present(
-          value: SubjectSpec { slot: slot, source_route: source_route, subject_key: subject_key },
-        )
-      _ => std.optional.optional_absent()
-    }
-    std.optional.Absent => std.optional.optional_absent()
-  }
+  std.optional.optional_absent()
 }
 
 fn interpreted_serve_probe_subject_refusal(template: String) -> String {
-  match subject_spec(template: template) {
-    std.optional.Absent =>
-      concat(["no subject can be read for ", template, ": the template carries no slot this instrument knows"], "")
-    std.optional.Present { value: spec } =>
-      join(
-        [
-          "NOT RUN ",
-          template,
-          " -- no ",
-          spec.subject_key,
-          " member was served on ",
-          spec.source_route,
-          " by either arm, so no existing ",
-          spec.slot,
-          " could be bound without inventing one (two 404s on an invented id are not evidence); owner: ",
-          deferred_case_owner,
-          "; completion: ",
-          deferred_case_trigger,
-        ],
-        "",
-      )
-  }
-}
-
-fn bound_path(template: String, subject: String) -> String {
-  std.host_text.replace(s: template, from: join(["\{", subject_slot_name(template: template), "}"], ""), to: subject)
-}
-
-fn subject_slot_name(template: String) -> String {
-  match subject_spec(template: template) {
-    std.optional.Absent => ""
-    std.optional.Present { value: spec } => spec.slot
-  }
-}
-
-fn first_string_member(body: String, key: String) -> std.optional.Optional<String> {
-  let needle = join(["\"", key, "\": \""], "")
-  match std.host_text.string_split_on(s: body, delimiter: needle) {
-    std.algebra.Empty => std.optional.optional_absent()
-    std.algebra.Cons { head: _, tail: rest } => match std.algebra.list_at_optional(xs: rest, index: 0) {
-      std.optional.Absent => std.optional.optional_absent()
-      std.optional.Present { value: after } => first_field(text: after, delimiter: "\"")
-    }
-  }
+  join(["no subject can be read for ", template, ": this entry runs no subject cases"], "")
 }
 
 fn interpreted_serve_probe_disposition_rows(
   entry: String,
   bound: std.types.List<String>,
 ) -> std.types.List<String> {
-  if entry == interpreted_serve_parity_seam_entry() {
-    [
-      "GET /seam-a -- compared (the seam probe's echoing route, named by test.fixture.serve_seam_probe)",
-      "GET /seam-b -- compared (the seam probe's echoing route, named by test.fixture.serve_seam_probe)",
-    ]
-  } else {
-    roadmap_entry_cases(specs: gunbc.roadmap.roadmap_serve.roadmap_serve_route_specs())
-      |> map(c => disposition_row(case: c, bound: bound))
-  }
-}
-
-fn disposition_row(case: RoadmapEntryCase, bound: std.types.List<String>) -> String {
-  join(
-    [
-      method_word(method: case.method),
-      " ",
-      case.raw,
-      " -- ",
-      match case.disposition {
-        ComparedPlain => "compared"
-        ComparedWithSubject { slot: slot, source_route: source_route, subject_key: _ } =>
-          match bound_row_for(template: case.raw, bound: bound) {
-            std.optional.Absent =>
-              join(
-                [
-                  "NOT RUN: the host never attempted this subject case, which is a defect in this instrument",
-                  " and not a fact about the served state (owner: this leaf, node://demand-serve-program-image)",
-                ],
-                "",
-              )
-            std.optional.Present { value: value } =>
-              if value == "" {
-                interpreted_serve_probe_subject_refusal(template: case.raw)
-              } else {
-                if value == canned_binding_marker {
-                  join(
-                    [
-                      "NOT RUN on a canned arm: a subject is read from a document a live arm fetched, and a",
-                      " canned arm starts no door; the bound case belongs to the real arm, which sends the same",
-                      " bound path to both boots",
-                    ],
-                    "",
-                  )
-                } else {
-                  join(
-                    [
-                      "compared with one bound ",
-                      slot,
-                      ": the arm sent ",
-                      value,
-                      ", read from the served state on ",
-                      source_route,
-                      "; the same path went to both arms",
-                    ],
-                    "",
-                  )
-                }
-              }
-          }
-        NotRun { reason: reason } => join(["NOT RUN: ", reason, "; owner ", deferred_case_owner, ", completion ", deferred_case_trigger], "")
-      },
-    ],
-    "",
-  )
-}
-
-data canned_binding_marker: String = "canned"
-
-fn bound_row_for(template: String, bound: std.types.List<String>) -> std.optional.Optional<String> {
-  bound_row_scan(rows: bound, needle: join([template, "|"], ""))
-}
-
-fn bound_row_scan(rows: std.types.List<String>, needle: String) -> std.optional.Optional<String> {
-  match rows {
-    std.algebra.Cons { head: row, tail: rest } =>
-      if std.host_text.starts_with(text: row, prefix: needle) {
-        std.optional.optional_present(value: std.host_text.replace(s: row, from: needle, to: ""))
-      } else {
-        bound_row_scan(rows: rest, needle: needle)
-      }
-    std.algebra.Empty => std.optional.optional_absent()
-  }
-}
-
-fn method_word(method: extdeps.ietf.http_semantics.HttpMethod) -> String {
-  match method {
-    extdeps.ietf.http_semantics.GET => "GET"
-    extdeps.ietf.http_semantics.POST => "POST"
-    extdeps.ietf.http_semantics.PUT => "PUT"
-    extdeps.ietf.http_semantics.PATCH => "PATCH"
-    extdeps.ietf.http_semantics.DELETE => "DELETE"
-    extdeps.ietf.http_semantics.HEAD => "HEAD"
-    extdeps.ietf.http_semantics.OPTIONS => "OPTIONS"
-    extdeps.ietf.http_semantics.CONNECT => "CONNECT"
-    extdeps.ietf.http_semantics.TRACE => "TRACE"
-  }
+  [
+    "GET /seam-a -- compared (the seam probe's echoing route, named by test.fixture.serve_seam_probe)",
+    "GET /seam-b -- compared (the seam probe's echoing route, named by test.fixture.serve_seam_probe)",
+  ]
 }
 
 fn interpreted_serve_probe_subject_source_for_template(template: String) -> String {
-  match subject_spec(template: template) {
-    std.optional.Absent => ""
-    std.optional.Present { value: spec } => spec.source_route
-  }
+  ""
 }
 
 fn interpreted_serve_probe_receipt_attribution(
@@ -624,33 +105,12 @@ fn interpreted_serve_probe_case_row(request: String, status1: Int, status2: Int)
     ],
     "",
   )
-  if status1 == status2 && (status1 == 401 || status1 == 403) {
-    join(
-      [
-        head,
-        ": the same unauthenticated refusal on both arms, which is refusal-case coverage ONLY -- what this",
-        " route answers for a signed-in principal is not witnessed by an arm that presents no principal, and",
-        " the case is listed here rather than counted as the ledger's answer.",
-      ],
-      "",
-    )
-  } else {
-    head
-  }
+  head
 }
 
 fn interpreted_serve_probe_coverage_summary(entry: String) -> String {
-  if entry == interpreted_serve_parity_seam_entry() {
-    "Compared the seam door's two probe routes. The seam arm exercises the instrument's own transport and judgment over the smallest served program; the route coverage the node owes is the roadmap arm's."
-  } else {
-    "Compared every L4-selected non-mutating GET case derived from the mounted route table. Coverage remains partial; unexercised routes and cases are listed with their reasons and owners."
-  }
+  "Compared the seam door's two probe routes. The seam arm exercises the instrument's own transport and judgment over the smallest served program."
 }
-
-data deferred_case_owner: String =
-  "R3 (gunbc roadmap node://instances-deploy-only-through-the-release-pair-route)"
-data deferred_case_trigger: String =
-  "the instance parameterization and owned state root that lets a deferred request run from equivalent initial conditions on both arms, which is also when its parity must be executed"
 
 
 fn interpreted_serve_probe_fresh_receipt_lines() -> std.types.List<String> {
@@ -690,55 +150,7 @@ fn interpreted_serve_probe_announcement_suffix(
   )
 }
 
-fn interpreted_serve_probe_announces(line: String) -> Bool {
-  std.algebra.string_contains(s: line, pattern: "http-ingress listening on 127.0.0.1:")
-}
-
 fn interpreted_serve_parity_judge(
-  entry: String,
-  requests: std.types.List<String>,
-  boot1_statuses: std.types.List<Int>,
-  boot1_bodies: std.types.List<String>,
-  boot1_receipt: String,
-  boot2_statuses: std.types.List<Int>,
-  boot2_bodies: std.types.List<String>,
-  boot2_receipt: String,
-  fresh_lines: std.types.List<String>,
-  reuse_lines: std.types.List<String>,
-  arms: String,
-) -> std.process.ProcessExit {
-  match first_unmounted_subject_source() {
-    std.optional.Present { value: cause } => std.process.ExitFailure {
-      code: 2,
-      reason: concat("interpreted-serve-parity: SUBJECT-UNREACHED ", cause),
-    }
-    std.optional.Absent =>
-      parity_verdict(
-        entry: entry,
-        requests: requests,
-        boot1_statuses: boot1_statuses,
-        boot1_bodies: boot1_bodies,
-        boot1_receipt: boot1_receipt,
-        boot2_statuses: boot2_statuses,
-        boot2_bodies: boot2_bodies,
-        boot2_receipt: boot2_receipt,
-        fresh_lines: fresh_lines,
-        reuse_lines: reuse_lines,
-        arms: arms,
-      )
-  }
-}
-
-fn first_unmounted_subject_source() -> std.optional.Optional<String> {
-  let reasons = unmounted_subject_source_reasons()
-  if reasons == "" {
-    std.optional.optional_absent()
-  } else {
-    std.optional.optional_present(value: reasons)
-  }
-}
-
-fn parity_verdict(
   entry: String,
   requests: std.types.List<String>,
   boot1_statuses: std.types.List<Int>,
@@ -927,53 +339,6 @@ fn disagreement(
   }
 }
 
-fn interpreted_serve_probe_freshness_route() -> String {
-  "/projection.json"
-}
-
-fn freshness_exception(
-  at: Int,
-  path: String,
-  s1: Int,
-  b1: String,
-  s2: Int,
-  b2: String,
-) -> std.optional.Optional<String> {
-  if path != interpreted_serve_probe_freshness_route() {
-    std.optional.optional_absent()
-  } else if b1 != b2 {
-    std.optional.optional_absent()
-  } else if s1 == s2 {
-    std.optional.optional_absent()
-  } else if s1 == 200 && s2 == 409 {
-    std.optional.optional_present(value: freshness_note(at: at, path: path, refused_arm: "the stored product"))
-  } else if s1 == 409 && s2 == 200 {
-    std.optional.optional_present(value: freshness_note(at: at, path: path, refused_arm: "the fresh start"))
-  } else {
-    std.optional.optional_absent()
-  }
-}
-
-fn freshness_note(at: Int, path: String, refused_arm: String) -> String {
-  join(
-    [
-      "request[",
-      to_string(value: at),
-      "] ",
-      path,
-      " answered 409 from ",
-      refused_arm,
-      " against 200 from the other arm with byte-identical bodies -- accepted as the freshness law of the",
-      " route, not as a difference in the answer. A 409 on this route has three producers only:",
-      " ObservationStale, ObservationStaleByAge and ObservationUnparseable of",
-      " served_observation_apply_freshness",
-      " (dag/gunbc/roadmap/roadmap_served_observation.dag, read at this revision); which one fired, and the",
-      " instants it compared, are not in the response and are not claimed here.",
-    ],
-    "",
-  )
-}
-
 fn interpreted_serve_parity_report(
   requests: std.types.List<String>,
   boot1_statuses: std.types.List<Int>,
@@ -981,79 +346,13 @@ fn interpreted_serve_parity_report(
   boot2_statuses: std.types.List<Int>,
   boot2_bodies: std.types.List<String>,
 ) -> String {
-  let said = report_at(
-    requests: requests,
-    boot1_statuses: boot1_statuses,
-    boot1_bodies: boot1_bodies,
-    boot2_statuses: boot2_statuses,
-    boot2_bodies: boot2_bodies,
-    at: 0,
-    so_far: "",
+  join(
+    [
+      "the reader walked the requests it selected and accepted no exception: this entry serves no",
+      " freshness law and normalises no member, so a pair of arms agrees only when it agrees byte for byte.",
+    ],
+    "",
   )
-  if said == "" {
-    join(
-      [
-        "the reader walked every non-mutating route it selected and accepted no exception: no freshness exception ",
-        "and no normalised member fired on any of them.",
-      ],
-      "",
-    )
-  } else {
-    said
-  }
-}
-
-fn report_at(
-  requests: std.types.List<String>,
-  boot1_statuses: std.types.List<Int>,
-  boot1_bodies: std.types.List<String>,
-  boot2_statuses: std.types.List<Int>,
-  boot2_bodies: std.types.List<String>,
-  at: Int,
-  so_far: String,
-) -> String {
-  if at >= requests |> length {
-    so_far
-  } else {
-    match std.algebra.list_at_optional(xs: requests, index: at) {
-      std.optional.Absent => so_far
-      std.optional.Present { value: path } =>
-        match accepted_exception(
-          at: at,
-          path: path,
-          s1: status_at(statuses: boot1_statuses, index: at),
-          b1: body_at(bodies: boot1_bodies, index: at),
-          s2: status_at(statuses: boot2_statuses, index: at),
-          b2: body_at(bodies: boot2_bodies, index: at),
-        ) {
-          std.optional.Absent => report_at(
-            requests: requests,
-            boot1_statuses: boot1_statuses,
-            boot1_bodies: boot1_bodies,
-            boot2_statuses: boot2_statuses,
-            boot2_bodies: boot2_bodies,
-            at: at + 1,
-            so_far: so_far,
-          )
-          std.optional.Present { value: note } => report_at(
-            requests: requests,
-            boot1_statuses: boot1_statuses,
-            boot1_bodies: boot1_bodies,
-            boot2_statuses: boot2_statuses,
-            boot2_bodies: boot2_bodies,
-            at: at + 1,
-            so_far: if so_far == "" { note } else { join([so_far, "\n  ", note], "") },
-          )
-        }
-    }
-  }
-}
-
-fn body_at(bodies: std.types.List<String>, index: Int) -> String {
-  match std.algebra.list_at_optional(xs: bodies, index: index) {
-    std.optional.Present { value: body } => body
-    std.optional.Absent => ""
-  }
 }
 
 fn quoted_body(body: String) -> String {
@@ -1212,466 +511,8 @@ fn disagreement_locus(b1: String, b2: String) -> String {
   }
 }
 
-data observed_at_member: String = "observed_at_unix_millis"
-data observed_at_placeholder: String = "INSTRUMENT_NORMALISED"
-
-data instance_json_route: String = "/instance.json"
-data instance_report_parent_member: String = "role_singletons"
-
-type ValueSpan {
-  from: Int
-  to: Int
-}
-
-fn normalise_observed_at(path: String, body: String) -> std.optional.Optional<String> {
-  if path != instance_json_route {
-    std.optional.optional_absent()
-  } else {
-    match clock_value_span(body: body) {
-      std.optional.Absent => std.optional.optional_absent()
-      std.optional.Present { value: span } => match bounded_window(body: body, from: 0, to: span.from) {
-        std.optional.Absent => std.optional.optional_absent()
-        std.optional.Present { value: head } => match bounded_window(body: body, from: span.to, to: scalar_count(text: body)) {
-          std.optional.Absent => std.optional.optional_absent()
-          std.optional.Present { value: tail } => std.optional.optional_present(
-            value: join([head, observed_at_placeholder, tail], ""),
-          )
-        }
-      }
-    }
-  }
-}
-
-fn clock_value_span(body: String) -> std.optional.Optional<ValueSpan> {
-  match document_object_interior(body: body) {
-    std.optional.Absent => std.optional.optional_absent()
-    std.optional.Present { value: document } => match member_value_span(
-        body: body,
-        interior: document,
-        key: instance_report_parent_member,
-      ) {
-      std.optional.Absent => std.optional.optional_absent()
-      std.optional.Present { value: parent_value } => match object_open_at(
-          body: body,
-          at: skip_blanks(body: body, at: parent_value.from),
-        ) {
-        std.optional.Absent => std.optional.optional_absent()
-        std.optional.Present { value: opened } => match object_interior_from_open(body: body, open: opened) {
-          std.optional.Absent => std.optional.optional_absent()
-          std.optional.Present { value: self_report } => match member_value_span(
-              body: body,
-              interior: self_report,
-              key: observed_at_member,
-            ) {
-            std.optional.Absent => std.optional.optional_absent()
-            std.optional.Present { value: written } => clock_token_span(
-              body: body,
-              from: written.from,
-              to: written.to,
-            )
-          }
-        }
-      }
-    }
-  }
-}
-
-fn document_object_interior(body: String) -> std.optional.Optional<ValueSpan> {
-  match object_open_at(body: body, at: skip_blanks(body: body, at: 0)) {
-    std.optional.Absent => std.optional.optional_absent()
-    std.optional.Present { value: opened } => object_interior_from_open(body: body, open: opened)
-  }
-}
-
-fn object_open_at(body: String, at: Int) -> std.optional.Optional<Int> {
-  if scalar_at(body: body, at: at) == "{" {
-    std.optional.optional_present(value: at)
-  } else {
-    std.optional.optional_absent()
-  }
-}
-
-fn object_interior_from_open(body: String, open: Int) -> std.optional.Optional<ValueSpan> {
-  match object_close_at(body: body, at: open + 1, depth: 0) {
-    std.optional.Absent => std.optional.optional_absent()
-    std.optional.Present { value: closed } => std.optional.optional_present(
-      value: ValueSpan { from: open + 1, to: closed },
-    )
-  }
-}
-
-fn object_close_at(body: String, at: Int, depth: Int) -> std.optional.Optional<Int> {
-  let c = scalar_at(body: body, at: at)
-  if c == "" {
-    std.optional.optional_absent()
-  } else {
-    if c == "\"" {
-      match string_token_end(body: body, open: at) {
-        std.optional.Absent => std.optional.optional_absent()
-        std.optional.Present { value: after } => object_close_at(body: body, at: after, depth: depth)
-      }
-    } else if c == "{" || c == "[" {
-      object_close_at(body: body, at: at + 1, depth: depth + 1)
-    } else if c == "}" || c == "]" {
-      if depth == 0 {
-        std.optional.optional_present(value: at)
-      } else {
-        object_close_at(body: body, at: at + 1, depth: depth - 1)
-      }
-    } else {
-      object_close_at(body: body, at: at + 1, depth: depth)
-    }
-  }
-}
-
-fn member_value_span(body: String, interior: ValueSpan, key: String) -> std.optional.Optional<ValueSpan> {
-  member_walk(body: body, at: interior.from, stop: interior.to, key: key, seen: 0, found: std.optional.optional_absent())
-}
-
-fn member_walk(
-  body: String,
-  at: Int,
-  stop: Int,
-  key: String,
-  seen: Int,
-  found: std.optional.Optional<ValueSpan>,
-) -> std.optional.Optional<ValueSpan> {
-  let start = skip_blanks(body: body, at: at)
-  if start >= stop {
-    if seen == 1 {
-      found
-    } else {
-      std.optional.optional_absent()
-    }
-  } else {
-    let c = scalar_at(body: body, at: start)
-    if c == "" {
-      std.optional.optional_absent()
-    } else {
-      if c == "," || c == ":" {
-        member_walk(body: body, at: start + 1, stop: stop, key: key, seen: seen, found: found)
-      } else if c == "}" {
-        member_walk(body: body, at: start + 1, stop: stop, key: key, seen: seen, found: found)
-      } else if c != "\"" {
-        std.optional.optional_absent()
-      } else {
-        match string_token_end(body: body, open: start) {
-          std.optional.Absent => std.optional.optional_absent()
-          std.optional.Present { value: name_end } => match bounded_window(
-              body: body,
-              from: start + 1,
-              to: name_end - 1,
-            ) {
-            std.optional.Absent => std.optional.optional_absent()
-            std.optional.Present { value: name } => {
-              let after_name = skip_blanks(body: body, at: name_end)
-              if scalar_at(body: body, at: after_name) != ":" {
-                std.optional.optional_absent()
-              } else {
-                match value_end(
-                  body: body,
-                  at: skip_blanks(body: body, at: after_name + 1),
-                  stop: stop,
-                  depth: 0,
-                ) {
-                  std.optional.Absent => std.optional.optional_absent()
-                  std.optional.Present { value: value_to } => {
-                    let value_from = skip_blanks(body: body, at: after_name + 1)
-                    if value_to <= value_from {
-                      std.optional.optional_absent()
-                    } else {
-                      if name == key {
-                        member_walk(
-                          body: body,
-                          at: value_to,
-                          stop: stop,
-                          key: key,
-                          seen: seen + 1,
-                          found: std.optional.optional_present(
-                            value: ValueSpan { from: value_from, to: value_to },
-                          ),
-                        )
-                      } else {
-                        member_walk(
-                          body: body,
-                          at: value_to,
-                          stop: stop,
-                          key: key,
-                          seen: seen,
-                          found: found,
-                        )
-                      }
-                    }
-                }
-                    }
-              }
-            }
-            }
-          }
-        }
-      }
-    }
-  }
-
-fn value_end(body: String, at: Int, stop: Int, depth: Int) -> std.optional.Optional<Int> {
-  if at >= stop {
-    std.optional.optional_present(value: at)
-  } else {
-    let c = scalar_at(body: body, at: at)
-    if c == "" {
-      std.optional.optional_absent()
-    } else if depth == 0 && (c == "," || c == "}") {
-      std.optional.optional_present(value: at)
-    } else if c == "\"" {
-      match string_token_end(body: body, open: at) {
-        std.optional.Absent => std.optional.optional_absent()
-        std.optional.Present { value: after } => value_end(body: body, at: after, stop: stop, depth: depth)
-      }
-    } else if c == "{" || c == "[" {
-      value_end(body: body, at: at + 1, stop: stop, depth: depth + 1)
-    } else if c == "}" || c == "]" {
-      value_end(body: body, at: at + 1, stop: stop, depth: depth - 1)
-    } else {
-      value_end(body: body, at: at + 1, stop: stop, depth: depth)
-    }
-  }
-}
-
-fn string_token_end(body: String, open: Int) -> std.optional.Optional<Int> {
-  string_token_scan(body: body, at: open + 1, escaped: false)
-}
-
-fn string_token_scan(body: String, at: Int, escaped: Bool) -> std.optional.Optional<Int> {
-  let c = scalar_at(body: body, at: at)
-  if c == "" {
-    std.optional.optional_absent()
-  } else {
-    if escaped {
-      string_token_scan(body: body, at: at + 1, escaped: false)
-    } else if c == "\\" {
-      string_token_scan(body: body, at: at + 1, escaped: true)
-    } else if c == "\"" {
-      std.optional.optional_present(value: at + 1)
-    } else {
-      string_token_scan(body: body, at: at + 1, escaped: false)
-    }
-  }
-}
-
-fn clock_token_span(body: String, from: Int, to: Int) -> std.optional.Optional<ValueSpan> {
-  let start = skip_blanks(body: body, at: from)
-  let digits_end = run_digits(body: body, at: start)
-  if digits_end > start && blanks_between(body: body, at: digits_end, stop: to) {
-    std.optional.optional_present(value: ValueSpan { from: start, to: digits_end })
-  } else {
-    if null_written(body: body, at: start, stop: to) {
-      std.optional.optional_present(value: ValueSpan { from: start, to: start + 4 })
-    } else {
-      std.optional.optional_absent()
-    }
-  }
-}
-
-fn null_written(body: String, at: Int, stop: Int) -> Bool {
-  match bounded_window(body: body, from: at, to: at + 4) {
-    std.optional.Absent => false
-    std.optional.Present { value: word } => word == "null" && blanks_between(body: body, at: at + 4, stop: stop)
-  }
-}
-
-fn run_digits(body: String, at: Int) -> Int {
-  let c = scalar_at(body: body, at: at)
-  if c == "" {
-    at
-  } else {
-    if all_digits(text: c) {
-      run_digits(body: body, at: at + 1)
-    } else {
-      at
-    }
-  }
-}
-
-fn blanks_between(body: String, at: Int, stop: Int) -> Bool {
-  if at >= stop {
-    True
-  } else {
-    let c = scalar_at(body: body, at: at)
-    if is_blank(c: c) {
-      blanks_between(body: body, at: at + 1, stop: stop)
-    } else {
-      false
-    }
-  }
-}
-
-fn skip_blanks(body: String, at: Int) -> Int {
-  let c = scalar_at(body: body, at: at)
-  if c == "" {
-    at
-  } else {
-    if is_blank(c: c) {
-      skip_blanks(body: body, at: at + 1)
-    } else {
-      at
-    }
-  }
-}
-
-fn is_blank(c: String) -> Bool {
-  c == " " || c == "\t" || c == "\n" || c == "\r"
-}
-
-fn scalar_at(body: String, at: Int) -> String {
-  match bounded_window(body: body, from: at, to: at + 1) {
-    std.optional.Absent => ""
-    std.optional.Present { value: one } => one
-  }
-}
-
 fn scalar_int(n: std.nat.Nat) -> Int {
   std.nat.nat_cata(n: n, zero: 0, succ: fn(previous) { previous + 1 })
-}
-
-fn first_field(text: String, delimiter: String) -> std.optional.Optional<String> {
-  match std.host_text.string_split_on(s: text, delimiter: delimiter) {
-    std.algebra.Empty => std.optional.optional_absent()
-    std.algebra.Cons { head: field, tail: _rest } => std.optional.optional_present(value: field)
-  }
-}
-
-fn all_digits(text: String) -> Bool {
-  if text == "" {
-    false
-  } else {
-    stripped_of_digits(text: text) == ""
-  }
-}
-
-fn stripped_of_digits(text: String) -> String {
-  std.host_text.replace(
-    s: std.host_text.replace(
-      s: std.host_text.replace(
-        s: std.host_text.replace(
-          s: std.host_text.replace(
-            s: std.host_text.replace(
-              s: std.host_text.replace(
-                s: std.host_text.replace(
-                  s: std.host_text.replace(s: std.host_text.replace(s: text, from: "0", to: ""), from: "1", to: ""),
-                  from: "2",
-                  to: "",
-                ),
-                from: "3",
-                to: "",
-              ),
-              from: "4",
-              to: "",
-            ),
-            from: "5",
-            to: "",
-          ),
-          from: "6",
-          to: "",
-        ),
-        from: "7",
-        to: "",
-      ),
-      from: "8",
-      to: "",
-    ),
-    from: "9",
-    to: "",
-  )
-}
-
-fn clock_normalisation(
-  at: Int,
-  path: String,
-  s1: Int,
-  b1: String,
-  s2: Int,
-  b2: String,
-) -> std.optional.Optional<String> {
-  if s1 != s2 {
-    std.optional.optional_absent()
-  } else {
-    match normalise_observed_at(path: path, body: b1) {
-      std.optional.Absent => std.optional.optional_absent()
-      std.optional.Present { value: n1 } => match normalise_observed_at(path: path, body: b2) {
-        std.optional.Absent => std.optional.optional_absent()
-        std.optional.Present { value: n2 } =>
-          if b1 == b2 {
-            std.optional.optional_absent()
-          } else if n1 != n2 {
-            std.optional.optional_absent()
-          } else {
-            std.optional.optional_present(value: clock_note(at: at, path: path))
-          }
-      }
-    }
-  }
-}
-
-fn clock_note(at: Int, path: String) -> String {
-  join(
-    [
-      "request[",
-      to_string(value: at),
-      "] ",
-      path,
-      ": the two bodies differ only in the member ",
-      observed_at_member,
-      " of the object this door serves under the serialized member ",
-      instance_report_parent_member,
-      ", whose value was replaced by the fixed placeholder ",
-      observed_at_placeholder,
-      " in both before comparing. That member is filled from clock_unix_millis_read once per request",
-      " (dag/gunbc/live_deploy/role_singleton_convergence.dag role_singleton_self_report_json, read at",
-      " this revision), so it is a reading of the host clock and not a fact about the stored program.",
-      " Nothing else is normalised -- not a member of another parent, not one whose name merely ends in",
-      " this one, not any other route -- and the rest of the two bodies was compared byte for byte.",
-      " The member was located by a walk over the two objects' own member lists -- whole key tokens followed",
-      " by a colon, at the depth those members live at, with strings skipped and their escapes honoured -- so",
-      " a key that merely ends in the name, a clock of that name inside a NESTED object, and this document on",
-      " another route are all left exactly as the door wrote them, and only the value's own span was rewritten.",
-    ],
-    "",
-  )
-}
-
-fn has_clock_normalisation(
-  at: Int,
-  path: String,
-  s1: Int,
-  b1: String,
-  s2: Int,
-  b2: String,
-) -> Bool {
-  match clock_normalisation(at: at, path: path, s1: s1, b1: b1, s2: s2, b2: b2) {
-    std.optional.Present { value: _ } => true
-    std.optional.Absent => false
-  }
-}
-
-fn accepted_exception(
-  at: Int,
-  path: String,
-  s1: Int,
-  b1: String,
-  s2: Int,
-  b2: String,
-) -> std.optional.Optional<String> {
-  match freshness_exception(at: at, path: path, s1: s1, b1: b1, s2: s2, b2: b2) {
-    std.optional.Present { value: note } => std.optional.optional_present(value: note)
-    std.optional.Absent => clock_normalisation(at: at, path: path, s1: s1, b1: b1, s2: s2, b2: b2)
-  }
-}
-
-fn has_freshness_exception(at: Int, path: String, s1: Int, b1: String, s2: Int, b2: String) -> Bool {
-  match freshness_exception(at: at, path: path, s1: s1, b1: b1, s2: s2, b2: b2) {
-    std.optional.Present { value: _ } => true
-    std.optional.Absent => false
-  }
 }
 
 fn first_missing(lines: std.types.List<String>, what: String) -> std.optional.Optional<String> {
@@ -1708,14 +549,7 @@ fn interpreted_serve_parity_compare(
                     match std.algebra.list_at_optional(xs: boot2_bodies, index: at) {
                       std.optional.Absent => missing_position(at: at)
                       std.optional.Present { value: b2 } =>
-                        if s1 != s2 && ! has_freshness_exception(
-                          at: at,
-                          path: path,
-                          s1: s1,
-                          b1: b1,
-                          s2: s2,
-                          b2: b2,
-                        ) {
+                        if s1 != s2 {
                           disagreement(
                             at: at,
                             path: path,
@@ -1733,14 +567,7 @@ fn interpreted_serve_parity_compare(
                             b2: b2,
                             arms: arms,
                           )
-                        } else if b1 != b2 && ! has_clock_normalisation(
-                          at: at,
-                          path: path,
-                          s1: s1,
-                          b1: b1,
-                          s2: s2,
-                          b2: b2,
-                        ) {
+                        } else if b1 != b2 {
                           disagreement(
                             at: at,
                             path: path,

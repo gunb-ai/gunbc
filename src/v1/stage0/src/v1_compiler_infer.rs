@@ -31464,7 +31464,12 @@ pub fn runtime_key_reader_row_edges(
             crate::v1_compiler_infer::RuntimeKeyReader::WireContractShape { name: _, .. } => {
                 v1_rt::concat(
                     acc.clone(),
-                    realization_wire_contract_row_edges(item.clone(), source_indices.clone()),
+                    realization_wire_contract_row_edges(
+                        item.clone(),
+                        "".to_string(),
+                        crate::v1_compiler_infer_env::empty_symbol_index(),
+                        source_indices.clone(),
+                    ),
                 )
             }
             crate::v1_compiler_infer::RuntimeKeyReader::DeclaredKeyRow {
@@ -31615,43 +31620,41 @@ pub fn runtime_key_reader_designates(edge: Rc<RealizationEdge>) -> bool {
 
 pub fn realization_wire_contract_read_row(
     item: Rc<Node>,
+    owner_module_path: String,
+    census: Rc<SymbolIndex>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> bool {
-    if (item.module_item_kind.clone() != ParsedModuleItemKind::ModuleItemDataValue) {
-        false
-    } else {
-        if (item.name.clone() == "wire_contract".to_string()) {
-            true
-        } else {
-            match item.type_annotation.clone() {
-                Some(ta) => {
-                    ((realization_last_segment(
-                        crate::v1_std_core::authored_name_at(source_indices.clone(), ta.clone()),
-                        0,
-                        v1_rt::string_length(&crate::v1_std_core::authored_name_at(
-                            source_indices.clone(),
-                            ta.clone(),
-                        )),
-                    ) == "CoproductWireContract".to_string())
-                        && match item.body.clone() {
-                            Some(body) => {
-                                ((realization_record_field_value(
-                                    body.clone(),
-                                    "coproduct".to_string(),
-                                    source_indices.clone(),
-                                ) != std::option::Option::None)
-                                    && (realization_record_field_value(
-                                        body.clone(),
-                                        "encoding".to_string(),
-                                        source_indices.clone(),
-                                    ) != std::option::Option::None))
-                            }
-                            std::option::Option::None => false,
-                        })
-                }
-                std::option::Option::None => false,
-            }
-        }
+    match (*crate::v1_compiler_infer_types::declared_wire_contract_target_early(
+        item,
+        owner_module_path,
+        census,
+        source_indices,
+    ))
+    .clone()
+    {
+        crate::v1_compiler_infer_types::WireRowReading::WireRowAdmitted { target: _, .. } => true,
+        crate::v1_compiler_infer_types::WireRowReading::WireRowPossible { reason: _, .. } => true,
+        crate::v1_compiler_infer_types::WireRowReading::WireRowRejected { reason: _, .. } => false,
+    }
+}
+
+pub fn realization_module_wire_encoding_read_row(
+    item: Rc<Node>,
+    owner_module_path: String,
+    census: Rc<SymbolIndex>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> bool {
+    match (*crate::v1_compiler_infer_types::declared_module_wire_encoding_row_early(
+        item,
+        owner_module_path,
+        census,
+        source_indices,
+    ))
+    .clone()
+    {
+        crate::v1_compiler_infer_types::WireRowReading::WireRowAdmitted { target: _, .. } => true,
+        crate::v1_compiler_infer_types::WireRowReading::WireRowPossible { reason: _, .. } => true,
+        crate::v1_compiler_infer_types::WireRowReading::WireRowRejected { reason: _, .. } => false,
     }
 }
 
@@ -31659,41 +31662,52 @@ pub fn realization_wire_contract_read_names(
     modules: Rc<Vec<Rc<ResolvedModule>>>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<Vec<String>> {
-    modules.clone().iter().cloned().fold(
-        Rc::new(vec![]),
-        |acc: Rc<Vec<String>>, m: Rc<ResolvedModule>| {
-            crate::v1_std_core::module_items(m.module.clone())
-                .iter()
-                .cloned()
-                .fold(acc, |a: Rc<Vec<String>>, item: Rc<Node>| {
-                    if !realization_wire_contract_read_row(item.clone(), source_indices.clone()) {
-                        a
-                    } else {
-                        if (crate::v1_std_core::authored_name_at(
-                            source_indices.clone(),
+    {
+        let census = build_symbol_index_census(modules.clone(), source_indices.clone());
+        modules.clone().iter().cloned().fold(
+            Rc::new(vec![]),
+            |acc: Rc<Vec<String>>, m: Rc<ResolvedModule>| {
+                let owner =
+                    crate::v1_std_core::authored_name_at(source_indices.clone(), m.module.clone());
+                crate::v1_std_core::module_items(m.module.clone())
+                    .iter()
+                    .cloned()
+                    .fold(acc, |a: Rc<Vec<String>>, item: Rc<Node>| {
+                        if !realization_wire_contract_read_row(
                             item.clone(),
-                        ) == "wire_contract".to_string())
-                        {
-                            realization_wire_contract_alias_chain(
-                                modules.clone(),
-                                m.clone(),
+                            owner.clone(),
+                            census.clone(),
+                            source_indices.clone(),
+                        ) {
+                            if realization_module_wire_encoding_read_row(
                                 item.clone(),
+                                owner.clone(),
+                                census.clone(),
                                 source_indices.clone(),
-                            )
-                            .iter()
-                            .cloned()
-                            .fold(
-                                v1_rt::rc_list_push(
-                                    a,
-                                    crate::v1_std_core::authored_name_at(
-                                        source_indices.clone(),
-                                        item.clone(),
+                            ) {
+                                realization_wire_contract_alias_chain(
+                                    modules.clone(),
+                                    m.clone(),
+                                    item.clone(),
+                                    source_indices.clone(),
+                                )
+                                .iter()
+                                .cloned()
+                                .fold(
+                                    v1_rt::rc_list_push(
+                                        a,
+                                        crate::v1_std_core::authored_name_at(
+                                            source_indices.clone(),
+                                            item.clone(),
+                                        ),
                                     ),
-                                ),
-                                |acc2: Rc<Vec<String>>, nm: String| {
-                                    v1_rt::rc_list_push(acc2, nm.clone())
-                                },
-                            )
+                                    |acc2: Rc<Vec<String>>, nm: String| {
+                                        v1_rt::rc_list_push(acc2, nm.clone())
+                                    },
+                                )
+                            } else {
+                                a
+                            }
                         } else {
                             v1_rt::rc_list_push(
                                 a,
@@ -31703,10 +31717,10 @@ pub fn realization_wire_contract_read_names(
                                 ),
                             )
                         }
-                    }
-                })
-        },
-    )
+                    })
+            },
+        )
+    }
 }
 
 pub fn realization_wire_contract_alias_chain(
@@ -31931,9 +31945,16 @@ pub fn realization_import_source_module(
 
 pub fn realization_wire_contract_row_edges(
     item: Rc<Node>,
+    owner_module_path: String,
+    census: Rc<SymbolIndex>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<Vec<Rc<RealizationEdge>>> {
-    if !realization_wire_contract_read_row(item.clone(), source_indices.clone()) {
+    if !realization_wire_contract_read_row(
+        item.clone(),
+        owner_module_path,
+        census,
+        source_indices.clone(),
+    ) {
         Rc::new(vec![])
     } else {
         match realization_wire_contract_row_target(item.clone(), source_indices.clone()) {

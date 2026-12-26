@@ -353,6 +353,57 @@ fn test_claim_evaluation_nodes_digest(c: v2.std.verification.TestClaim) -> v2.st
   )
 }
 
+fn no_correction_optional_cause_digest(cause: std.optional.Optional<v2.compiler.inferred_tree.ConstructTypeAbsentCause>) -> v2.std.node.Hash {
+  match cause {
+    std.optional.Present { value: c } =>
+      match c {
+        v2.compiler.inferred_tree.InstanceMissing { binder: b } =>
+          v2.std.node.combine_hash(
+            a: v2.compiler.eval.test_claim_symbol_digest(sym: v2.compiler.infer.infer_grounding_cause_symbol(cause: c)),
+            b: v2.compiler.eval.no_correction_optional_symbol_digest(o: std.optional.optional_present(value: b))
+          )
+        v2.compiler.inferred_tree.ObligationsUndecided =>
+          v2.std.node.combine_hash(
+            a: v2.compiler.eval.test_claim_symbol_digest(sym: v2.compiler.infer.infer_grounding_cause_symbol(cause: c)),
+            b: v2.compiler.eval.no_correction_optional_symbol_digest(o: std.optional.optional_absent())
+          )
+      }
+    std.optional.Absent => v2.compiler.eval.no_correction_optional_symbol_digest(o: std.optional.optional_absent())
+  }
+}
+
+fn no_correction_optional_symbol_digest(o: std.optional.Optional<v2.std.node.Symbol>) -> v2.std.node.Hash {
+  match o {
+    std.optional.Present { value: v } =>
+      v2.std.node.combine_hash(
+        a: v2.compiler.eval.test_claim_symbol_digest(sym: ^test_claim_no_correction_symbol_present_tag),
+        b: v2.compiler.eval.test_claim_symbol_digest(sym: v)
+      )
+    std.optional.Absent =>
+      v2.std.node.combine_hash(
+        a: v2.compiler.eval.test_claim_symbol_digest(sym: ^test_claim_no_correction_symbol_absent_tag),
+        b: v2.compiler.eval.test_claim_symbol_digest(sym: ^test_claim_no_correction_absent_symbol_tag)
+      )
+  }
+}
+
+fn no_correction_grounding_site_unruled_digest(
+  site: v2.std.node.Symbol,
+  cause: std.optional.Optional<v2.std.node.Symbol>,
+  binder: std.optional.Optional<v2.std.node.Symbol>
+) -> v2.std.node.Hash {
+  v2.std.node.combine_hash(
+    a: v2.std.node.combine_hash(
+      a: v2.compiler.eval.test_claim_symbol_digest(sym: ^test_claim_no_correction_grounding_site_unruled_tag),
+      b: v2.compiler.eval.test_claim_symbol_digest(sym: site)
+    ),
+    b: v2.std.node.combine_hash(
+      a: v2.compiler.eval.no_correction_optional_symbol_digest(o: cause),
+      b: v2.compiler.eval.no_correction_optional_symbol_digest(o: binder)
+    )
+  )
+}
+
 fn no_correction_reason_digest(reason: v2.std.diagnostic.NoCorrectionReason) -> v2.std.node.Hash {
   match reason {
     v2.std.diagnostic.UserInputBoundary =>
@@ -375,6 +426,8 @@ fn no_correction_reason_digest(reason: v2.std.diagnostic.NoCorrectionReason) -> 
         empty: test_claim_symbol_digest(sym: ^test_claim_no_correction_module_root_missing_tag),
         cons: fn(acc, s) { v2.std.node.combine_hash(a: acc, b: test_claim_symbol_digest(sym: s)) }
       )
+    v2.std.diagnostic.GroundingSiteUnruled { site: s, cause: c, binder: b } =>
+      v2.compiler.eval.no_correction_grounding_site_unruled_digest(site: s, cause: c, binder: b)
   }
 }
 
@@ -617,11 +670,20 @@ fn inferred_facts_digest(facts: v2.compiler.inferred_tree.InferredFacts) -> v2.s
           b: descent_witness_digest(d: v2.compiler.infer.inferred_facts_descent(facts: facts))
         )
       )
-    v2.compiler.inferred_tree.GroundingNotDerived { node: n, site: _ } =>
+    v2.compiler.inferred_tree.GroundingNotDerived { node: n, site: s, cause: c } =>
       v2.std.node.combine_hash(
         a: v2.std.node.combine_hash(
           a: v2.std.node.content_hash(n: eval_grounding_not_derived_digest_node()),
-          b: v2.std.node.content_hash(n: n)
+          b: v2.std.node.combine_hash(
+            a: v2.std.node.content_hash(n: n),
+            b: v2.std.node.combine_hash(
+              a: v2.std.node.combine_hash(
+                a: v2.compiler.eval.test_claim_symbol_digest(sym: ^test_claim_no_correction_grounding_site_position_tag),
+                b: v2.compiler.eval.test_claim_symbol_digest(sym: v2.compiler.infer.infer_grounding_site_symbol(site: s))
+              ),
+              b: v2.compiler.eval.no_correction_optional_cause_digest(cause: c)
+            )
+          )
         ),
         b: descent_witness_digest(d: v2.compiler.infer.inferred_facts_descent(facts: facts))
       )
