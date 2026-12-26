@@ -151,7 +151,7 @@ fn refused_printer_target() -> gunbc.owned_directory.OwnedDirectoryTarget {
 data census_reads_combined_source: String = "module probe_census_reads_combined\nimport std.types { NonEmptyStr }\nimport std.algebra { length }\nimport gunbc.runner.runner_host_deploy { srv1_runner_host_spec }\nimport gunbc.runner.runner_host_grants { runner_host_provisioning_plan_refusals }\nfn f() -> Int {\n  length(xs: runner_host_provisioning_plan_refusals(spec: srv1_runner_host_spec))\n}\n"
 data census_reads_forked_source: String = "module probe_census_reads_forked\nimport std.types { NonEmptyStr }\nimport std.algebra { length }\nimport gunbc.runner.runner_host_deploy { srv1_runner_host_spec }\nimport gunbc.runner.runner_host_grants { runner_host_wide_plan_refusals }\nfn f() -> Int {\n  length(xs: runner_host_wide_plan_refusals(spec: srv1_runner_host_spec))\n}\n"
 test fn the_census_reads_the_combined_refusal_population() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.rows_all([gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(fixture: spp_fixture(census_reads_combined_source), diagnostic_class: "MissingExport", subject_name: "runner_host_provisioning_plan_refusals", k: 0),
+  gunbc.instruments.multi_module_compile_fixture.rows_all([gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_eq(fixture: spp_fixture(census_reads_combined_source), classes: ["MissingExport"], k: 0),
    gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(fixture: spp_fixture(census_reads_forked_source), diagnostic_class: "MissingExport", subject_name: "runner_host_wide_plan_refusals", k: 1)])
 }
 test fn a_refused_printer_state_target_blocks_the_apply() -> Bool {
