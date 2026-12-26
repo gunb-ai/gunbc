@@ -1,49 +1,55 @@
 module test.claim.fleet_converge_admit_running_closure_witness
 
-
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
-data plan_p: String = "1111111111111111111111111111111111111111"
-data main_m: String = "2222222222222222222222222222222222222222"
+data planned_revision: String = "1111111111111111111111111111111111111111"
 
-data witness_entry_recorded: String = v2.lens.module_graph.running_program_entry()
-data witness_entry_expected: String = "test.claim.fleet_converge_admit_running_closure_witness.admit_descending_main"
-data witness_roots_recorded: std.types.List<String> = v2.lens.module_graph.running_program_roots()
-data witness_roots_expected: std.types.List<String> = ["test.claim.fleet_converge_admit_running_closure_witness"]
+data later_revision: String = "2222222222222222222222222222222222222222"
 
-fn admit_witness_layout_path_or_empty(module_path: String) -> String {
-  match gunbc.source_layout.layout_module_storage_path(module_path: module_path) {
+data one_entry: String = "dag/test/claim/fleet_converge_admit_running_closure_witness.dag"
+
+data one_roots: std.types.List<String> = ["dag", "src/v2"]
+
+fn storage_path_or_empty(module: String) -> String {
+  match gunbc.source_layout.layout_module_storage_path(module: module) {
     std.optional.Present { value: p } => p
     std.optional.Absent => ""
   }
 }
 
-fn admit_descending_main(producer: std.types.List<String>) -> gunbc.fleet.fleet_converge_descending_main_admit.DescendingMainAdmission {
+fn admission_over_the_running_closure(changed_paths: std.types.List<String>) -> gunbc.fleet.fleet_converge_descending_main_admit.DescendingMainAdmission {
   gunbc.fleet.fleet_converge_descending_main_admit.admit_descending_main(
-    checkout: main_m,
-    plan_revision: plan_p,
-    changed_paths: ["docs/readme.md", witness_entry_recorded],
-    merge_base: plan_p,
-    pool_roots: witness_roots_recorded,
-    entry_path: witness_entry_recorded,
-    plan_source_closure: gunbc.fleet.fleet_converge_receipt.FleetConvergePlanSourceClosure {
-      paths: producer,
-      entry_path: witness_entry_recorded,
-      pool_roots: witness_roots_recorded,
+    checkout: test.claim.fleet_converge_admit_running_closure_witness.later_revision,
+    plan_revision: test.claim.fleet_converge_admit_running_closure_witness.planned_revision,
+    merge_base: test.claim.fleet_converge_admit_running_closure_witness.planned_revision,
+    changed_paths: changed_paths,
+    source_closure: std.optional.Present {
+      value: gunbc.fleet.fleet_converge_receipt.FleetConvergePlanSourceClosure {
+        paths: v2.lens.module_graph.running_program_source_closure(),
+        entry_path: test.claim.fleet_converge_admit_running_closure_witness.one_entry,
+        pool_roots: test.claim.fleet_converge_admit_running_closure_witness.one_roots,
+      },
     },
+    expected_entry_path: test.claim.fleet_converge_admit_running_closure_witness.one_entry,
+    expected_pool_roots: test.claim.fleet_converge_admit_running_closure_witness.one_roots,
   )
 }
 
-claim decision_refuses_a_change_touching_the_receipt_module_with_producer_closure:
-  match test.claim.fleet_converge_admit_running_closure_witness.admit_descending_main(producer: v2.lens.module_graph.running_program_source_closure()) {
-    gunbc.fleet.fleet_converge_descending_main_admit.DescendingMainTouchesClosure { offending_path: p } => p == test.claim.fleet_converge_admit_running_closure_witness.admit_witness_layout_path_or_empty(module_path: "gunbc.fleet.fleet_converge_receipt")
-    other => false
+test fn a_change_to_the_receipt_module_is_refused_with_its_path() -> Bool {
+  let receipt_path = test.claim.fleet_converge_admit_running_closure_witness.storage_path_or_empty(module: "gunbc.fleet.fleet_converge_receipt")
+  match test.claim.fleet_converge_admit_running_closure_witness.admission_over_the_running_closure(changed_paths: ["docs/readme.md", receipt_path]) {
+    gunbc.fleet.fleet_converge_descending_main_admit.DescendingMainTouchesClosure { checkout: _, plan_revision: _, offending_path: p } => receipt_path != "" && p == receipt_path
+    _ => false
   }
-  explain "Through the real decision: a changed path made from the receipt module's layout path -- which the producer does list -- is refused with exactly that path; this row requires the receipt module to be in the closure, that is its point."
+}
 
-claim decision_admits_a_change_outside_the_recorded_closure:
-  match test.claim.fleet_converge_admit_running_closure_witness.admit_descending_main(producer: v2.lens.module_graph.running_program_source_closure()) {
-    gunbc.fleet.fleet_converge_descending_main_admit.DescendingMainAdmitted { checkout: x, plan_revision: y } => x == main_m && y == plan_p
-    other => false
+test fn a_change_outside_the_running_closure_is_admitted() -> Bool {
+  let outside_path = test.claim.fleet_converge_admit_running_closure_witness.storage_path_or_empty(module: "test.claim.planning.piece_witness")
+  match test.claim.fleet_converge_admit_running_closure_witness.admission_over_the_running_closure(changed_paths: [outside_path]) {
+    gunbc.fleet.fleet_converge_descending_main_admit.DescendingMainAdmitted { checkout: c, plan_revision: p } =>
+      outside_path != ""
+        && c == test.claim.fleet_converge_admit_running_closure_witness.later_revision
+        && p == test.claim.fleet_converge_admit_running_closure_witness.planned_revision
+    _ => false
   }
-  explain "The change touches only docs/readme.md and the running program's entry module path, neither in the closure; entry and roots are given both as recorded (the closure rows above) and as expected (the data beside them) -- these rows do not judge them, the mismatch rows in test.claim.fleet_converge_descending_main_admit_witness do."
+}
