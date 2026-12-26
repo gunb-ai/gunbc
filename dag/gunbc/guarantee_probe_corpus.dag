@@ -331,8 +331,8 @@ fn guarantee_probe_dark_suite_dispositions() -> std.types.List<DarkSuiteWitnessD
 data applied_alias_at_matching_formal_probe: gunbc.guarantee_measurement.GuaranteeProbeId = "applied-generic-alias-at-matching-formal-counted" as gunbc.guarantee_measurement.GuaranteeProbeId
 data applied_form_spelled_directly_probe: gunbc.guarantee_measurement.GuaranteeProbeId = "applied-generic-form-spelled-directly-counted" as gunbc.guarantee_measurement.GuaranteeProbeId
 data unparameterized_alias_at_target_formal_probe: gunbc.guarantee_measurement.GuaranteeProbeId = "unparameterized-alias-at-target-formal-transparent-control" as gunbc.guarantee_measurement.GuaranteeProbeId
-data applied_alias_admits_wrong_instantiation_probe: gunbc.guarantee_measurement.GuaranteeProbeId = "applied-generic-alias-admits-wrong-instantiation-counted-hole" as gunbc.guarantee_measurement.GuaranteeProbeId
 data aliased_both_sides_different_instantiation_probe: gunbc.guarantee_measurement.GuaranteeProbeId = "applied-generic-alias-both-sides-aliased-type-mismatch-red" as gunbc.guarantee_measurement.GuaranteeProbeId
+data applied_alias_refuses_wrong_instantiation_probe: gunbc.guarantee_measurement.GuaranteeProbeId = "applied-generic-alias-refuses-wrong-instantiation" as gunbc.guarantee_measurement.GuaranteeProbeId
 
 type GuaranteeProbeRow {
   probe: gunbc.guarantee_measurement.GuaranteeProbeId
@@ -361,12 +361,6 @@ type ProbeRowResolution
 fn guarantee_probe_rows() -> std.types.List<GuaranteeProbeRow> {
   [
     GuaranteeProbeRow {
-      probe: applied_alias_admits_wrong_instantiation_probe,
-      class: applied_generic_alias_at_formal_class,
-      path: v1_compile_rust_path_id,
-      expectation: ExpectAcceptedCounted { diagnostic_class: "DeclaredTypeInhabitanceUnmodeled" as std.types.NonEmptyStr },
-    },
-    GuaranteeProbeRow {
       probe: applied_alias_at_matching_formal_probe,
       class: applied_generic_alias_at_formal_class,
       path: v1_compile_rust_path_id,
@@ -377,6 +371,12 @@ fn guarantee_probe_rows() -> std.types.List<GuaranteeProbeRow> {
       class: applied_generic_alias_at_formal_class,
       path: v1_compile_rust_path_id,
       expectation: ExpectBlockingRefusal { diagnostic_class: "TypeMismatch" as std.types.NonEmptyStr },
+    },
+    GuaranteeProbeRow {
+      probe: applied_alias_refuses_wrong_instantiation_probe,
+      class: applied_generic_alias_at_formal_class,
+      path: v1_compile_rust_path_id,
+      expectation: ExpectBlockingRefusal { diagnostic_class: "DeclaredTypeNotInhabited" as std.types.NonEmptyStr },
     },
     GuaranteeProbeRow {
       probe: applied_form_spelled_directly_probe,

@@ -1,11 +1,110 @@
 module test.claim.guarantee_probe_corpus_witness
 
+import extdeps.filesystem.filesystem_io
+import std.process { ProcessExit }
+import gunbc.compile_census_probe { census_int_text, census_verdict, census_verdict_all, census_premise, census_exit, CensusHeld, CensusDisagreed, CensusUnobserved }
+import std.materialization_ladder { string_list_contains }
+import gunbc.guarantee_probe_corpus {
+  guarantee_probe_corpus_charter_note,
+  v1_compile_rust_path_id,
+  v2_infer_eval_path_id,
+  guarantee_probe_paths,
+  guarantee_probe_rows,
+  guarantee_probe_class_ids,
+  guarantee_probe_ids,
+  bare_none_field_admission_class,
+  bare_none_scalar_red_probe,
+  bare_none_collection_red_probe,
+  bare_none_green_probe,
+  call_label_surplus_class,
+  method_established_surface_class,
+  declared_conformance_ground_class,
+  v2_self_grounding_frontier_class,
+  call_mislabel_red_probe,
+  call_surplus_red_probe,
+  call_deficit_red_probe,
+  call_shape_green_probe,
+  call_duplicate_red_probe,
+  call_duplicate_green_probe,
+  method_missing_red_probe,
+  method_green_probe,
+  conformance_scalar_red_probe,
+  conformance_green_probe,
+  direct_call_arg_type_v2_module_red_probe,
+  direct_call_arg_type_ordinary_module_red_probe,
+  direct_call_arg_type_v2_green_control_probe,
+  sole_constructor_cross_module_class,
+  sole_ctor_forged_red_probe,
+  sole_ctor_green_probe,
+  sole_ctor_mint_fn_hole_probe,
+  sole_ctor_cast_red_probe,
+  sole_ctor_unadmitted_caller_red_probe,
+  sole_ctor_admitted_caller_green_probe,
+  applied_alias_refuses_wrong_instantiation_probe,
+  applied_alias_at_matching_formal_probe,
+  aliased_both_sides_different_instantiation_probe,
+  applied_form_spelled_directly_probe,
+  unparameterized_alias_at_target_formal_probe,
+  v2_frontier_red_probe,
+  v2_frontier_green_probe,
+  ProbeExpectation,
+  ExpectBlockingRefusal,
+  ExpectZeroDiagnostics,
+  probe_expectation_holds,
+  probe_row_expectation_holds,
+  probe_observation_from_census,
+  observation_is_blocking_refusal,
+  observation_is_clean,
+  observation_refused_count,
+  build_v1_compile_receipt,
+  receipt_joins_v1_compile_path,
+  receipt_matches_probe_row,
+  receipt_matches_v1_compile_probe_row,
+  active_probe_row,
+  active_v1_compile_probe_row,
+  executed_probe_ids_for_probe,
+  resolve_canonical_probe_row,
+  canonical_probe_row_resolution_refuses_duplicate_population,
+  ProbeRowResolved,
+  ProbeRowUnknown,
+  ProbeRowDuplicate,
+  guarantee_probe_id_strings,
+  probe_ids_are_lexicographically_ordered,
+  synthetic_program_subject_revision,
+  v1_compile_harness_revision,
+  v1_compile_harness_source_paths,
+  v2_infer_eval_harness_source_paths,
+  guarantee_probe_dark_suite_dispositions,
+  DarkSuiteWitnessDisposition,
+  MigratedToEnrolledDagProbe,
+}
+import gunbc.guarantee_measurement {
+  observed_is_verdict,
+  MeasurementRevision, ContentFingerprint, GitRevision,
+  guarantee_class_ids_unique, guarantee_path_ids_unique, guarantee_probe_ids_unique,
+  probe_set_digest,
+  distinct_string_count,
+}
+import gunbc.compile_diagnostic_census {
+  CompileDiagnosticCensus,
+  CensusObserved,
+  CensusNotRunnable,
+  census_blocking_rows,
+  census_rows_of_class,
+  census_total_count,
+}
+import std.types { String, NonEmptyStr, Bool, Int, List }
+import std.algebra { fold_list }
+import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
+import std.optional { Present, Absent }
+import test.claim.guarantee_floor_class_probe_witness { floor_class_dropped_v1_compile_probe_ids }
+import test.claim.infer_record_field_completeness_zero_field_witness { record_completeness_executed_v1_compile_probe_ids }
 
-data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
+data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
 
 
-fn dag_native_here_dropped_v1_compile_probe_ids() -> std.types.List<String> {
+fn dag_native_here_dropped_v1_compile_probe_ids() -> List<String> {
   [
     gunbc.guarantee_probe_corpus.bare_none_collection_red_probe as String,
     gunbc.guarantee_probe_corpus.bare_none_green_probe as String,
@@ -25,7 +124,7 @@ fn v1_compile_arm_membership() -> std.types.List<String> {
 
 fn applied_alias_dropped_v1_compile_probe_ids() -> std.types.List<String> {
   [
-    gunbc.guarantee_probe_corpus.applied_alias_admits_wrong_instantiation_probe as String,
+    gunbc.guarantee_probe_corpus.applied_alias_refuses_wrong_instantiation_probe as String,
     gunbc.guarantee_probe_corpus.applied_alias_at_matching_formal_probe as String,
     gunbc.guarantee_probe_corpus.aliased_both_sides_different_instantiation_probe as String,
     gunbc.guarantee_probe_corpus.applied_form_spelled_directly_probe as String,

@@ -1,0 +1,53 @@
+module gunbc.integration_concern.direct_call_argument_mismatch_refused_by_two_authorities
+
+import std.algebra { FreeSemigroup }
+import std.decl_ref { decl_ref }
+import gunbc.guarantee_stall { climbs_when }
+import gunbc.integration_concern {
+  CitesDeclaration,
+  ConcernSighting,
+  DistinctAuthorities,
+  ExistingHome,
+  IntegrationConcern,
+  PreservedObligation,
+  SuspectedFork,
+  Triaged,
+}
+
+data direct_call_argument_mismatch_refused_by_two_authorities: IntegrationConcern = IntegrationConcern {
+  identity: "direct_call_argument_mismatch_refused_by_two_authorities",
+  kind: SuspectedFork {
+    authorities: DistinctAuthorities {
+      first: decl_ref(module_path: "v1.compiler.infer", decl_name: "direct_call_structured_application_mismatch_diags"),
+      second: decl_ref(module_path: "v1.compiler.infer", decl_name: "direct_call_argument_inhabitance_diags"),
+      rest: [],
+    },
+  },
+  affected: FreeSemigroup {
+    head: decl_ref(module_path: "v1.compiler.infer", decl_name: "infer_expr_body"),
+    tail: [
+      decl_ref(module_path: "test.claim.applied_generic_alias_at_formal_witness", decl_name: "both_sides_aliased_refuses_one_type_mismatch"),
+    ],
+  },
+  question: "Does one mismatched applied instantiation at a direct call argument owe one refusal, or one refusal per judgment that reaches it? At the both_sides_aliased fixture (formal IntInner = Inner<Int>, argument BoolInner = Inner<Bool>) the structured-application comparison emits TypeMismatch expected 'Node(IntInner<Primitive(Int)>)' got 'Node(BoolInner<Primitive(Bool)>)' and the declared-type inhabitance judgment emits DeclaredTypeNotInhabited naming the same declared and produced shapes at the same span: two blocking rows for one fact. Spell the same pair with one side direct and only the inhabitance judgment fires, so the row count is decided by which comparison happens to reach the pair, not by the mismatch. Neither judgment is in the generic-evidence declarations, so the fork is recorded rather than collapsed.",
+  sightings: FreeSemigroup {
+    head: ConcernSighting {
+      revision: "94cd0bd2f22",
+      evidence: FreeSemigroup {
+        head: CitesDeclaration { declaration: decl_ref(module_path: "v1.compiler.infer", decl_name: "direct_call_structured_application_mismatch_diags") },
+        tail: [CitesDeclaration { declaration: decl_ref(module_path: "v1.compiler.infer", decl_name: "direct_call_argument_inhabitance_diags") }],
+      },
+      account: "gunbc compile of the witness fixture at main 94cd0bd2f22 prints both rows at probe_aga_both_aliased.dag:8:37, and prints only the inhabitance row at the one-side-aliased fixture probe_aga_wrong_instantiation.dag:7:39. The registered expectation one_type_mismatch observes two blocking rows and stays red on that revision.",
+    },
+    tail: [],
+  },
+  disposition: Triaged {
+    home: ExistingHome { model: decl_ref(module_path: "v1.compiler.infer", decl_name: "infer_expr_body") },
+    preserve: [PreservedObligation {
+      holder: decl_ref(module_path: "test.claim.applied_generic_alias_at_formal_witness", decl_name: "both_sides_aliased_refuses_one_type_mismatch"),
+      control: decl_ref(module_path: "test.claim.applied_generic_alias_at_formal_witness", decl_name: "both_sides_aliased_refuses_one_type_mismatch"),
+      statement: "One blocking refusal for one mismatched applied instantiation at a direct call: the expectation stays at 1 and is not loosened to 2 while the fork stands.",
+    }],
+    next: climbs_when(capability: "a direct-call argument mismatch is refused once, by the judgment that owns the applied-argument relation, with the surviving row naming the formal and the produced instantiation"),
+  },
+}
