@@ -16,8 +16,79 @@ type WireVerifiedFlag {
   verified: Bool?
 }
 
+type WireIssuerState = IssuerActive | IssuerDeleted
+
+data wire_issuer_state_wire_contract: std.serialization.CoproductWireContract = {
+  coproduct: std.decl_ref.DeclarationRef { module_path: "test.fixture.rest_exchange_replay_probe", decl_name: "WireIssuerState", field: std.decl_ref.WholeDeclaration },
+  encoding: std.serialization.StringVariant { naming: std.serialization.StripPrefixAndSnakeCase { prefix: "Issuer" } }
+}
+
+type WireIssuer {
+  issuer_uri: String from "issuerUri"
+  audience: String
+  state: WireIssuerState
+}
+
 type WireUncontractedShape {
   arm: UncontractedArm
+}
+
+type WireIssuerAlias1 = test.fixture.rest_exchange_replay_probe.WireIssuer
+
+type WireIssuerAlias2 = test.fixture.rest_exchange_replay_probe.WireIssuerAlias1
+
+type WireIssuerAlias3 = test.fixture.rest_exchange_replay_probe.WireIssuerAlias2
+
+type WireIssuerAlias4 = test.fixture.rest_exchange_replay_probe.WireIssuerAlias3
+
+type WireIssuerAlias5 = test.fixture.rest_exchange_replay_probe.WireIssuerAlias4
+
+type WireMaybeText = std.optional.Optional<String>
+
+type WireMaybeTextAgain = test.fixture.rest_exchange_replay_probe.WireMaybeText
+
+type WireNamedText = String?
+
+type WireStateAgain = test.fixture.rest_exchange_replay_probe.WireIssuerState
+
+type WirePage = std.types.List<test.fixture.rest_exchange_replay_probe.WireIssuer>
+
+type WireAmount = test.fixture.rest_exchange_replay_probe_homonym.ExactDecimal
+
+type WireIssuersByKey = std.types.Map<String, test.fixture.rest_exchange_replay_probe.WireIssuer>
+
+type WireNamedCollections {
+  page: test.fixture.rest_exchange_replay_probe.WirePage
+  by_key: test.fixture.rest_exchange_replay_probe.WireIssuersByKey
+}
+
+type WireSearch {
+  finding: test.fixture.rest_exchange_replay_probe_homonym.Finding?
+  spelled: std.optional.Optional<test.fixture.rest_exchange_replay_probe_homonym.Finding>
+  each: std.types.List<test.fixture.rest_exchange_replay_probe_homonym.Finding?>
+}
+
+type WireSwitch {
+  on: test.fixture.rest_exchange_replay_probe_homonym.Bool
+}
+
+type WirePrices {
+  price: test.fixture.rest_exchange_replay_probe.WireAmount
+}
+
+type WireNotes {
+  note: test.fixture.rest_exchange_replay_probe.WireMaybeText
+  again: test.fixture.rest_exchange_replay_probe.WireMaybeTextAgain
+  named: test.fixture.rest_exchange_replay_probe.WireNamedText
+  must: String
+}
+
+type WireBox<T> {
+  item: T
+}
+
+type WireBoxedState {
+  wrapped: test.fixture.rest_exchange_replay_probe.WireBox<test.fixture.rest_exchange_replay_probe.WireIssuerState>
 }
 
 service test.RestReplay {
@@ -46,6 +117,15 @@ service test.RestReplay {
     }
     readonly
     transport rest { method: GET, path: "/answer", response_format: "Text" }
+    response { 200 => String }
+  }
+
+  operation FormatOfAnotherModule {
+    output {
+      text: String
+    }
+    readonly
+    transport rest { method: GET, path: "/answer", response_format: test.fixture.rest_exchange_replay_probe_homonym.Text }
     response { 200 => String }
   }
 
@@ -155,6 +235,146 @@ service test.RestReplay {
     readonly
     transport rest { method: GET, path: "/answer" }
     response { 200 => WireVerifiedFlag }
+  }
+
+  operation IssuerShort {
+    output { issuer: WireIssuer }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => WireIssuer }
+  }
+
+  operation IssuerFull {
+    output { issuer: test.fixture.rest_exchange_replay_probe.WireIssuer }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => test.fixture.rest_exchange_replay_probe.WireIssuer }
+  }
+
+  operation IssuerOther {
+    output { issuer: test.fixture.rest_exchange_replay_probe_homonym.WireIssuer }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => test.fixture.rest_exchange_replay_probe_homonym.WireIssuer }
+  }
+
+  operation IssuerTwoAliases {
+    output { issuer: test.fixture.rest_exchange_replay_probe.WireIssuerAlias2 }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => test.fixture.rest_exchange_replay_probe.WireIssuerAlias2 }
+  }
+
+  operation IssuerFiveAliases {
+    output { issuer: test.fixture.rest_exchange_replay_probe.WireIssuerAlias5 }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => test.fixture.rest_exchange_replay_probe.WireIssuerAlias5 }
+  }
+
+  operation IssuerNamedList {
+    output { issuer: test.fixture.rest_exchange_replay_probe_homonym.List }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => test.fixture.rest_exchange_replay_probe_homonym.List }
+  }
+
+  operation IssuersById {
+    output { by_id: std.types.Map<String, test.fixture.rest_exchange_replay_probe.WireIssuer> }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => test.fixture.rest_exchange_replay_probe.WireIssuer }
+  }
+
+  operation BoxedState {
+    output { boxed: test.fixture.rest_exchange_replay_probe.WireBoxedState }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => test.fixture.rest_exchange_replay_probe.WireBoxedState }
+  }
+
+  operation BoxedOptional {
+    output { boxed: test.fixture.rest_exchange_replay_probe.WireBox<String?> }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => test.fixture.rest_exchange_replay_probe.WireIssuer }
+  }
+
+  operation BoxedOptionalById {
+    output { boxed: std.types.Map<String, test.fixture.rest_exchange_replay_probe.WireBox<String?>> }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => test.fixture.rest_exchange_replay_probe.WireIssuer }
+  }
+
+  operation BoxedOptionalList {
+    output { boxed: std.types.List<test.fixture.rest_exchange_replay_probe.WireBox<String?>> }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => test.fixture.rest_exchange_replay_probe.WireIssuer }
+  }
+
+  operation NotesById {
+    output { boxed: std.types.Map<String, test.fixture.rest_exchange_replay_probe.WireNotes> }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => test.fixture.rest_exchange_replay_probe.WireNotes }
+  }
+
+  operation NotesDirect {
+    output { boxed: test.fixture.rest_exchange_replay_probe.WireNotes }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => test.fixture.rest_exchange_replay_probe.WireNotes }
+  }
+
+  operation Prices {
+    output { boxed: test.fixture.rest_exchange_replay_probe.WirePrices }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => test.fixture.rest_exchange_replay_probe.WireNotes }
+  }
+
+  operation Switch {
+    output { boxed: test.fixture.rest_exchange_replay_probe.WireSwitch }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => test.fixture.rest_exchange_replay_probe.WireSwitch }
+  }
+
+  operation Search {
+    output { boxed: test.fixture.rest_exchange_replay_probe.WireSearch }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => test.fixture.rest_exchange_replay_probe.WireSearch }
+  }
+
+  operation RootNote {
+    output { note: test.fixture.rest_exchange_replay_probe.WireNamedText, again: test.fixture.rest_exchange_replay_probe.WireMaybeTextAgain, must: String }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => test.fixture.rest_exchange_replay_probe.WireNotes }
+  }
+
+  operation NamedCollections {
+    output { boxed: test.fixture.rest_exchange_replay_probe.WireNamedCollections }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => test.fixture.rest_exchange_replay_probe.WireIssuer }
+  }
+
+  operation PoolOperation {
+    output { operation_name: String from "name", done: Bool?, error: extdeps.cloud.gcp.gcp.GoogleRpcStatus? }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => extdeps.cloud.gcp.gcp.GcpOperation }
+  }
+
+  operation AccountPolicy {
+    output { bindings: std.types.List<extdeps.cloud.gcp.iam.GcpBinding>?, etag: String, version: Int? }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => extdeps.cloud.gcp.iam.GcpPolicy }
   }
 
   operation RootUncontracted {

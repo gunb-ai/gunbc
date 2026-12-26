@@ -20123,7 +20123,7 @@ type WireSerializeResult<T> = Result<T, String>;
 
 /// Whether a variant is std Optional's, whose wire form is its payload. The value carries only the
 /// name, so where another loaded module declares an `Optional` with the same arm, it refuses.
-fn is_std_optional(
+pub(crate) fn is_std_optional(
     type_name: &str,
     variant_name: &str,
     ctx: &v1_interpreter::InterpContext,
@@ -20143,6 +20143,35 @@ fn is_std_optional(
         "`Optional::{variant_name}` may be std.optional's or that of {}; rename the latter's type or arm",
         foreign.join(", ")
     ))
+}
+
+/// Whether a value that encodes as null is an arm whose declared form is null: a record sends it,
+/// while an absent `T?` is left out.
+fn is_arm_sent_as_null(
+    val: &v1_interpreter::Value,
+    ctx: &v1_interpreter::InterpContext,
+) -> WireSerializeResult<bool> {
+    let v1_interpreter::Value::Variant {
+        type_name,
+        variant_name,
+        fields,
+    } = val
+    else {
+        return Ok(false);
+    };
+    let arm = wire_resolve_sym(ctx, *variant_name);
+    if !is_std_optional(&wire_resolve_sym(ctx, *type_name), &arm, ctx)? {
+        return Ok(true);
+    }
+    match fields
+        .iter()
+        .find(|(k, _)| arm == "Present" && wire_resolve_sym(ctx, *k) == "value")
+    {
+        Some((_, payload)) => {
+            crate::v1_interpreter::value_depth_guarded(|| is_arm_sent_as_null(payload, ctx))
+        }
+        None => Ok(false),
+    }
 }
 
 fn wire_candidates_with_arm(
@@ -20366,7 +20395,7 @@ pub fn value_to_wire_json_at(
                         ),
                     };
                     let encoded = value_to_wire_json_at(v, ctx, field_place)?;
-                    if encoded.is_null() {
+                    if encoded.is_null() && !is_arm_sent_as_null(v, ctx)? {
                         continue;
                     }
                     insert_wire_key(&mut obj, key, encoded, &record_type)?;
