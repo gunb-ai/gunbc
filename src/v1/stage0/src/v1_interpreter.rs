@@ -7702,10 +7702,24 @@ pub(crate) fn declared_property_arm(
                 refuse(", which names something else")
             }
         }
-        ExprData::ExprRecordLit { .. } if path == Some(owner_module) => {
-            Ok((arm.to_string(), node.children.iter().cloned().collect()))
+        ExprData::ExprRecordLit { parent_enum } => {
+            let owned = match (path, parent_enum) {
+                (Some(path), _) => path == owner_module,
+                (None, Some(parent)) => {
+                    parent.rsplit('.').next() == Some(owner_type)
+                        && matches!(
+                            wire_type_declaration(ctx, parent),
+                            WireTypeDeclaration::Found { module, .. } if module == owner_module
+                        )
+                }
+                (None, None) => false,
+            };
+            if owned {
+                Ok((arm.to_string(), node.children.iter().cloned().collect()))
+            } else {
+                refuse("; write it with its module")
+            }
         }
-        ExprData::ExprRecordLit { .. } => refuse("; write it with its module"),
         _ => refuse("; write the variant itself, a call or a computed value is not read here"),
     }
 }
