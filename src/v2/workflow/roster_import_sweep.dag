@@ -5715,7 +5715,7 @@ fn roster_root_type_binder(normalized_root: v2.std.node.Node, parse_root: v2.std
         if v2.std.node.symbol_lexeme(sym: b.name) != call {
           std.optional.Absent
         } else {
-          std.optional.Present { value: roster_root_binder_word(declaration: b.declaration) }
+          roster_root_binder_word(declaration: b.declaration)
         }
     }
   }) {
@@ -5724,13 +5724,13 @@ fn roster_root_type_binder(normalized_root: v2.std.node.Node, parse_root: v2.std
   }
 }
 
-fn roster_root_binder_word(declaration: v2.std.node.Node) -> String {
+fn roster_root_binder_word(declaration: v2.std.node.Node) -> std.optional.Optional<String> {
   match v2.std.type_binder.type_decl_view(target: declaration) {
-    v2.std.type_binder.TypeAlias { binders: _, aliased: _ } => "alias"
-    v2.std.type_binder.PlainTypeDecl { member: _ } => "root-type"
-    v2.std.type_binder.GenericTypeDecl { binders: _, member: _ } => "root-type"
-    v2.std.type_binder.OpaqueTypeDecl { binders: _ } => "root-type"
-    v2.std.type_binder.NotATypeDecl => "root-declaration"
+    v2.std.type_binder.TypeAlias { binders: _, aliased: _ } => std.optional.Present { value: "alias" }
+    v2.std.type_binder.PlainTypeDecl { member: _ } => std.optional.Present { value: "root-type" }
+    v2.std.type_binder.GenericTypeDecl { binders: _, member: _ } => std.optional.Present { value: "root-type" }
+    v2.std.type_binder.OpaqueTypeDecl { binders: _ } => std.optional.Present { value: "root-type" }
+    v2.std.type_binder.NotATypeDecl => std.optional.Absent
   }
 }
 
