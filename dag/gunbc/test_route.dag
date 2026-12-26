@@ -21,34 +21,34 @@ type TestRouteRefusal
 type TestRoute
   = TestRouteLocal
   | TestRouteRemote
-  | TestRouteRefused { cause: TestRouteRefusal }
+  | TestRouteRefused { cause: gunbc.test_route.TestRouteRefusal }
 
-fn test_route_operand_is_claim_pattern(operand: TestRouteOperand) -> Bool {
+fn test_route_operand_is_claim_pattern(operand: gunbc.test_route.TestRouteOperand) -> Bool {
   operand.text == "//test/claim"
     || operand.text.starts_with("//test/claim/")
     || operand.text.starts_with("//test/claim:")
 }
 
-fn test_route_operand_runs_remotely(operand: TestRouteOperand) -> Bool {
-  test_route_operand_is_claim_pattern(operand: operand) || operand.declared_operation_label
+fn test_route_operand_runs_remotely(operand: gunbc.test_route.TestRouteOperand) -> Bool {
+  gunbc.test_route.test_route_operand_is_claim_pattern(operand: operand) || operand.declared_operation_label
 }
 
 fn test_route(
-  operands: std.types.List<TestRouteOperand>,
+  operands: std.types.List<gunbc.test_route.TestRouteOperand>,
   local: Bool,
   wet: Bool,
   record: Bool,
   dry_run: Bool,
   fixture_store: std.optional.Optional<String>,
-  source_roots: std.types.List<TestRouteSourceRoot>,
+  source_roots: std.types.List<gunbc.test_route.TestRouteSourceRoot>,
   host: std.optional.Optional<String>,
   env_spells_local: Bool,
   env_places_here: Bool
-) -> TestRoute {
+) -> gunbc.test_route.TestRoute {
   let others = fold(
     operands,
     init: [],
-    f: (acc, operand) => if test_route_operand_runs_remotely(operand: operand) { acc } else { append(acc, operand.text) }
+    f: (acc, operand) => if gunbc.test_route.test_route_operand_runs_remotely(operand: operand) { acc } else { append(acc, operand.text) }
   )
   let unserved = fold(
     source_roots,
@@ -57,52 +57,52 @@ fn test_route(
   )
   let decided = match fixture_store {
     std.optional.Present { value: v } => if std.algebra.trim(s: v) == "" {
-      TestRouteRefused { cause: BlankFixtureStore }
+      gunbc.test_route.TestRouteRefused { cause: gunbc.test_route.BlankFixtureStore }
     } else {
-      TestRouteLocal
+      gunbc.test_route.TestRouteLocal
     }
     std.optional.Absent => if local || wet || record {
-      TestRouteLocal
+      gunbc.test_route.TestRouteLocal
     } else if env_spells_local || env_places_here {
-      TestRouteLocal
+      gunbc.test_route.TestRouteLocal
     } else if count(others) == count(operands) {
-      TestRouteLocal
+      gunbc.test_route.TestRouteLocal
     } else if count(others) > 0 {
-      TestRouteRefused { cause: MixedTargets { others: others } }
+      gunbc.test_route.TestRouteRefused { cause: gunbc.test_route.MixedTargets { others: others } }
     } else if count(unserved) > 0 {
-      TestRouteRefused { cause: UnservedSourceRoots { roots: unserved } }
+      gunbc.test_route.TestRouteRefused { cause: gunbc.test_route.UnservedSourceRoots { roots: unserved } }
     } else if dry_run {
-      TestRouteRefused { cause: DryRunDispatch }
+      gunbc.test_route.TestRouteRefused { cause: gunbc.test_route.DryRunDispatch }
     } else {
-      TestRouteRemote
+      gunbc.test_route.TestRouteRemote
     }
   }
   match host {
     std.optional.Present { value: pin } => match decided {
-      TestRouteLocal => TestRouteRefused { cause: HostPinnedWhileLocal { pin: pin } }
+      gunbc.test_route.TestRouteLocal => gunbc.test_route.TestRouteRefused { cause: gunbc.test_route.HostPinnedWhileLocal { pin: pin } }
       _ => decided
     }
     std.optional.Absent => decided
   }
 }
 
-fn test_route_refusal_rendered(cause: TestRouteRefusal) -> String {
+fn test_route_refusal_rendered(cause: gunbc.test_route.TestRouteRefusal) -> String {
   match cause {
-    BlankFixtureStore =>
+    gunbc.test_route.BlankFixtureStore =>
       "--fixture-store names no directory: a blank store is refused rather than read as \"run here\""
-    MixedTargets { others: o } =>
+    gunbc.test_route.MixedTargets { others: o } =>
       concat(
         concat("this request mixes targets that run remotely (//test/claim, declared-operation labels) with ", join(o, ", ")),
         " (which run here); run them as two commands, or pass --local to run all of them here"
       )
-    UnservedSourceRoots { roots: r } =>
+    gunbc.test_route.UnservedSourceRoots { roots: r } =>
       concat(
         concat("a remote-build serving host reads claims from --source-root dag --source-root src/v2 only, and this request names ", join(r, ", ")),
         "; drop it (the default pair is what remote reads), or pass --local and say why the claim needs it"
       )
-    DryRunDispatch =>
+    gunbc.test_route.DryRunDispatch =>
       "--dry-run mocks all service calls, and dispatching a //test/claim batch to a remote-build serving host is itself one (ssh, bundle, host walk): a mocked dispatch observes nothing and would report the mock as a verdict. Pass --local to run this hermetic batch here, or drop --dry-run to dispatch it"
-    HostPinnedWhileLocal { pin: p } =>
+    gunbc.test_route.HostPinnedWhileLocal { pin: p } =>
       concat(
         concat("--host ", p),
         " pins a remote-build host, and this request runs here (--local, --wet, --record, --fixture-store, a non-claim target, CI, a served unit or GUNBC_TEST_ROUTE=local); drop --host, or drop what routes it here"

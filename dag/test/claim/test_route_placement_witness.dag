@@ -16,7 +16,7 @@ fn root(name: String, governed: Bool) -> gunbc.test_route.TestRouteSourceRoot {
 }
 
 fn served_roots() -> std.types.List<gunbc.test_route.TestRouteSourceRoot> {
-  [root(name: "dag", governed: true), root(name: "src/v2", governed: true)]
+  [test.claim.test_route_placement_witness.root(name: "dag", governed: true), test.claim.test_route_placement_witness.root(name: "src/v2", governed: true)]
 }
 
 fn no_store() -> std.optional.Optional<String> { std.optional.Absent }
@@ -34,9 +34,9 @@ fn here(operands: std.types.List<gunbc.test_route.TestRouteOperand>) -> gunbc.te
     wet: false,
     record: false,
     dry_run: false,
-    fixture_store: no_store(),
-    source_roots: served_roots(),
-    host: no_pin(),
+    fixture_store: test.claim.test_route_placement_witness.no_store(),
+    source_roots: test.claim.test_route_placement_witness.served_roots(),
+    host: test.claim.test_route_placement_witness.no_pin(),
     env_spells_local: false,
     env_places_here: false
   )
@@ -64,7 +64,7 @@ fn cause_word(route: gunbc.test_route.TestRoute) -> String {
   match route {
     gunbc.test_route.TestRouteLocal => "none"
     gunbc.test_route.TestRouteRemote => "none"
-    gunbc.test_route.TestRouteRefused { cause: c } => cause_name(cause: c)
+    gunbc.test_route.TestRouteRefused { cause: c } => test.claim.test_route_placement_witness.cause_name(cause: c)
   }
 }
 
@@ -75,49 +75,49 @@ fn rendered(route: gunbc.test_route.TestRoute) -> String {
   }
 }
 
-fn claim_operand() -> gunbc.test_route.TestRouteOperand { claim(text: "//test/claim:w_holds") }
+fn claim_operand() -> gunbc.test_route.TestRouteOperand { test.claim.test_route_placement_witness.claim(text: "//test/claim:w_holds") }
 
-fn instrument_operand() -> gunbc.test_route.TestRouteOperand { claim(text: "//gunbc/instruments:my_instrument") }
+fn instrument_operand() -> gunbc.test_route.TestRouteOperand { test.claim.test_route_placement_witness.claim(text: "//gunbc/instruments:my_instrument") }
 
 test fn w_test_route_admits_the_bare_claim_pattern() -> Bool {
-  route_word(route: here(operands: [claim(text: "//test/claim")])) == "remote"
+  test.claim.test_route_placement_witness.route_word(route: test.claim.test_route_placement_witness.here(operands: [test.claim.test_route_placement_witness.claim(text: "//test/claim")])) == "remote"
 }
 
 test fn w_test_route_admits_a_claim_pattern_under_the_subtree() -> Bool {
-  route_word(route: here(operands: [claim(text: "//test/claim/w_holds")])) == "remote"
+  test.claim.test_route_placement_witness.route_word(route: test.claim.test_route_placement_witness.here(operands: [test.claim.test_route_placement_witness.claim(text: "//test/claim/w_holds")])) == "remote"
 }
 
 test fn w_test_route_admits_the_colon_spelling() -> Bool {
-  route_word(route: here(operands: [claim(text: "//test/claim:w_holds")])) == "remote"
+  test.claim.test_route_placement_witness.route_word(route: test.claim.test_route_placement_witness.here(operands: [test.claim.test_route_placement_witness.claim(text: "//test/claim:w_holds")])) == "remote"
 }
 
 test fn w_test_route_rejects_a_lookalike_package() -> Bool {
-  route_word(route: here(operands: [claim(text: "//test/claimfoo:x")])) == "local"
+  test.claim.test_route_placement_witness.route_word(route: test.claim.test_route_placement_witness.here(operands: [test.claim.test_route_placement_witness.claim(text: "//test/claimfoo:x")])) == "local"
 }
 
 test fn w_test_route_a_declared_operation_label_runs_remote() -> Bool {
-  route_word(route: here(operands: [declared(text: "//gunbc/instruments:my_instrument")])) == "remote"
+  test.claim.test_route_placement_witness.route_word(route: test.claim.test_route_placement_witness.here(operands: [test.claim.test_route_placement_witness.declared(text: "//gunbc/instruments:my_instrument")])) == "remote"
 }
 
 test fn w_test_route_only_non_claim_undeclared_labels_run_here() -> Bool {
-  route_word(route: here(operands: [instrument_operand(), claim(text: "//v2/...")])) == "local"
+  test.claim.test_route_placement_witness.route_word(route: test.claim.test_route_placement_witness.here(operands: [test.claim.test_route_placement_witness.instrument_operand(), test.claim.test_route_placement_witness.claim(text: "//v2/...")])) == "local"
 }
 
 test fn w_test_route_all_remote_operands_run_remote() -> Bool {
-  route_word(route: here(operands: [claim_operand(), declared(text: "//gunbc/instruments:other_instrument")])) == "remote"
+  test.claim.test_route_placement_witness.route_word(route: test.claim.test_route_placement_witness.here(operands: [test.claim.test_route_placement_witness.claim_operand(), test.claim.test_route_placement_witness.declared(text: "//gunbc/instruments:other_instrument")])) == "remote"
 }
 
 test fn w_test_route_blank_fixture_store_refuses() -> Bool {
-  cause_word(
+  test.claim.test_route_placement_witness.cause_word(
     route: gunbc.test_route.test_route(
-      operands: [claim_operand()],
+      operands: [test.claim.test_route_placement_witness.claim_operand()],
       local: false,
       wet: false,
       record: false,
       dry_run: false,
-      fixture_store: store(value: "   "),
-      source_roots: served_roots(),
-      host: no_pin(),
+      fixture_store: test.claim.test_route_placement_witness.store(value: "   "),
+      source_roots: test.claim.test_route_placement_witness.served_roots(),
+      host: test.claim.test_route_placement_witness.no_pin(),
       env_spells_local: false,
       env_places_here: false
     )
@@ -125,16 +125,16 @@ test fn w_test_route_blank_fixture_store_refuses() -> Bool {
 }
 
 test fn w_test_route_local_flag_runs_here() -> Bool {
-  route_word(
+  test.claim.test_route_placement_witness.route_word(
     route: gunbc.test_route.test_route(
-      operands: [claim_operand()],
+      operands: [test.claim.test_route_placement_witness.claim_operand()],
       local: true,
       wet: false,
       record: false,
       dry_run: false,
-      fixture_store: no_store(),
-      source_roots: served_roots(),
-      host: no_pin(),
+      fixture_store: test.claim.test_route_placement_witness.no_store(),
+      source_roots: test.claim.test_route_placement_witness.served_roots(),
+      host: test.claim.test_route_placement_witness.no_pin(),
       env_spells_local: false,
       env_places_here: false
     )
@@ -142,16 +142,16 @@ test fn w_test_route_local_flag_runs_here() -> Bool {
 }
 
 test fn w_test_route_wet_flag_runs_here() -> Bool {
-  route_word(
+  test.claim.test_route_placement_witness.route_word(
     route: gunbc.test_route.test_route(
-      operands: [claim_operand()],
+      operands: [test.claim.test_route_placement_witness.claim_operand()],
       local: false,
       wet: true,
       record: false,
       dry_run: false,
-      fixture_store: no_store(),
-      source_roots: served_roots(),
-      host: no_pin(),
+      fixture_store: test.claim.test_route_placement_witness.no_store(),
+      source_roots: test.claim.test_route_placement_witness.served_roots(),
+      host: test.claim.test_route_placement_witness.no_pin(),
       env_spells_local: false,
       env_places_here: false
     )
@@ -159,16 +159,16 @@ test fn w_test_route_wet_flag_runs_here() -> Bool {
 }
 
 test fn w_test_route_record_flag_runs_here() -> Bool {
-  route_word(
+  test.claim.test_route_placement_witness.route_word(
     route: gunbc.test_route.test_route(
-      operands: [claim_operand()],
+      operands: [test.claim.test_route_placement_witness.claim_operand()],
       local: false,
       wet: false,
       record: true,
       dry_run: false,
-      fixture_store: no_store(),
-      source_roots: served_roots(),
-      host: no_pin(),
+      fixture_store: test.claim.test_route_placement_witness.no_store(),
+      source_roots: test.claim.test_route_placement_witness.served_roots(),
+      host: test.claim.test_route_placement_witness.no_pin(),
       env_spells_local: false,
       env_places_here: false
     )
@@ -176,16 +176,16 @@ test fn w_test_route_record_flag_runs_here() -> Bool {
 }
 
 test fn w_test_route_a_named_store_runs_here() -> Bool {
-  route_word(
+  test.claim.test_route_placement_witness.route_word(
     route: gunbc.test_route.test_route(
-      operands: [claim_operand()],
+      operands: [test.claim.test_route_placement_witness.claim_operand()],
       local: false,
       wet: false,
       record: false,
       dry_run: false,
-      fixture_store: store(value: "/tmp/store"),
-      source_roots: served_roots(),
-      host: no_pin(),
+      fixture_store: test.claim.test_route_placement_witness.store(value: "/tmp/store"),
+      source_roots: test.claim.test_route_placement_witness.served_roots(),
+      host: test.claim.test_route_placement_witness.no_pin(),
       env_spells_local: false,
       env_places_here: false
     )
@@ -193,16 +193,16 @@ test fn w_test_route_a_named_store_runs_here() -> Bool {
 }
 
 test fn w_test_route_env_spelling_local_runs_here() -> Bool {
-  route_word(
+  test.claim.test_route_placement_witness.route_word(
     route: gunbc.test_route.test_route(
-      operands: [claim_operand()],
+      operands: [test.claim.test_route_placement_witness.claim_operand()],
       local: false,
       wet: false,
       record: false,
       dry_run: false,
-      fixture_store: no_store(),
-      source_roots: served_roots(),
-      host: no_pin(),
+      fixture_store: test.claim.test_route_placement_witness.no_store(),
+      source_roots: test.claim.test_route_placement_witness.served_roots(),
+      host: test.claim.test_route_placement_witness.no_pin(),
       env_spells_local: true,
       env_places_here: false
     )
@@ -210,16 +210,16 @@ test fn w_test_route_env_spelling_local_runs_here() -> Bool {
 }
 
 test fn w_test_route_a_served_unit_or_ci_runs_here() -> Bool {
-  route_word(
+  test.claim.test_route_placement_witness.route_word(
     route: gunbc.test_route.test_route(
-      operands: [claim_operand()],
+      operands: [test.claim.test_route_placement_witness.claim_operand()],
       local: false,
       wet: false,
       record: false,
       dry_run: false,
-      fixture_store: no_store(),
-      source_roots: served_roots(),
-      host: no_pin(),
+      fixture_store: test.claim.test_route_placement_witness.no_store(),
+      source_roots: test.claim.test_route_placement_witness.served_roots(),
+      host: test.claim.test_route_placement_witness.no_pin(),
       env_spells_local: false,
       env_places_here: true
     )
@@ -227,20 +227,20 @@ test fn w_test_route_a_served_unit_or_ci_runs_here() -> Bool {
 }
 
 test fn w_test_route_mixed_targets_refuses() -> Bool {
-  cause_word(route: here(operands: [claim_operand(), instrument_operand()])) == "mixed_targets"
+  test.claim.test_route_placement_witness.cause_word(route: test.claim.test_route_placement_witness.here(operands: [test.claim.test_route_placement_witness.claim_operand(), test.claim.test_route_placement_witness.instrument_operand()])) == "mixed_targets"
 }
 
 test fn w_test_route_unserved_source_root_refuses() -> Bool {
-  cause_word(
+  test.claim.test_route_placement_witness.cause_word(
     route: gunbc.test_route.test_route(
-      operands: [claim_operand()],
+      operands: [test.claim.test_route_placement_witness.claim_operand()],
       local: false,
       wet: false,
       record: false,
       dry_run: false,
-      fixture_store: no_store(),
-      source_roots: [root(name: "dag", governed: true), root(name: "src/v1", governed: false)],
-      host: no_pin(),
+      fixture_store: test.claim.test_route_placement_witness.no_store(),
+      source_roots: [test.claim.test_route_placement_witness.root(name: "dag", governed: true), test.claim.test_route_placement_witness.root(name: "src/v1", governed: false)],
+      host: test.claim.test_route_placement_witness.no_pin(),
       env_spells_local: false,
       env_places_here: false
     )
@@ -248,16 +248,16 @@ test fn w_test_route_unserved_source_root_refuses() -> Bool {
 }
 
 test fn w_test_route_dry_run_refuses() -> Bool {
-  cause_word(
+  test.claim.test_route_placement_witness.cause_word(
     route: gunbc.test_route.test_route(
-      operands: [claim_operand()],
+      operands: [test.claim.test_route_placement_witness.claim_operand()],
       local: false,
       wet: false,
       record: false,
       dry_run: true,
-      fixture_store: no_store(),
-      source_roots: served_roots(),
-      host: no_pin(),
+      fixture_store: test.claim.test_route_placement_witness.no_store(),
+      source_roots: test.claim.test_route_placement_witness.served_roots(),
+      host: test.claim.test_route_placement_witness.no_pin(),
       env_spells_local: false,
       env_places_here: false
     )
@@ -265,16 +265,16 @@ test fn w_test_route_dry_run_refuses() -> Bool {
 }
 
 test fn w_test_route_pinned_host_with_a_local_decision_refuses() -> Bool {
-  cause_word(
+  test.claim.test_route_placement_witness.cause_word(
     route: gunbc.test_route.test_route(
-      operands: [instrument_operand()],
+      operands: [test.claim.test_route_placement_witness.instrument_operand()],
       local: false,
       wet: false,
       record: false,
       dry_run: false,
-      fixture_store: no_store(),
-      source_roots: served_roots(),
-      host: pinned(host: "srv1"),
+      fixture_store: test.claim.test_route_placement_witness.no_store(),
+      source_roots: test.claim.test_route_placement_witness.served_roots(),
+      host: test.claim.test_route_placement_witness.pinned(host: "srv1"),
       env_spells_local: false,
       env_places_here: false
     )
@@ -282,16 +282,16 @@ test fn w_test_route_pinned_host_with_a_local_decision_refuses() -> Bool {
 }
 
 test fn w_test_route_pinned_host_with_a_remote_decision_stays_remote() -> Bool {
-  route_word(
+  test.claim.test_route_placement_witness.route_word(
     route: gunbc.test_route.test_route(
-      operands: [claim_operand()],
+      operands: [test.claim.test_route_placement_witness.claim_operand()],
       local: false,
       wet: false,
       record: false,
       dry_run: false,
-      fixture_store: no_store(),
-      source_roots: served_roots(),
-      host: pinned(host: "srv1"),
+      fixture_store: test.claim.test_route_placement_witness.no_store(),
+      source_roots: test.claim.test_route_placement_witness.served_roots(),
+      host: test.claim.test_route_placement_witness.pinned(host: "srv1"),
       env_spells_local: false,
       env_places_here: false
     )
@@ -299,16 +299,16 @@ test fn w_test_route_pinned_host_with_a_remote_decision_stays_remote() -> Bool {
 }
 
 test fn w_test_route_a_pinned_host_keeps_the_first_refusal() -> Bool {
-  cause_word(
+  test.claim.test_route_placement_witness.cause_word(
     route: gunbc.test_route.test_route(
-      operands: [claim_operand()],
+      operands: [test.claim.test_route_placement_witness.claim_operand()],
       local: false,
       wet: false,
       record: false,
       dry_run: true,
-      fixture_store: no_store(),
-      source_roots: served_roots(),
-      host: pinned(host: "srv1"),
+      fixture_store: test.claim.test_route_placement_witness.no_store(),
+      source_roots: test.claim.test_route_placement_witness.served_roots(),
+      host: test.claim.test_route_placement_witness.pinned(host: "srv1"),
       env_spells_local: false,
       env_places_here: false
     )
@@ -316,16 +316,16 @@ test fn w_test_route_a_pinned_host_keeps_the_first_refusal() -> Bool {
 }
 
 test fn w_test_route_blank_store_beats_the_local_flag() -> Bool {
-  cause_word(
+  test.claim.test_route_placement_witness.cause_word(
     route: gunbc.test_route.test_route(
-      operands: [claim_operand()],
+      operands: [test.claim.test_route_placement_witness.claim_operand()],
       local: true,
       wet: false,
       record: false,
       dry_run: false,
-      fixture_store: store(value: ""),
-      source_roots: served_roots(),
-      host: no_pin(),
+      fixture_store: test.claim.test_route_placement_witness.store(value: ""),
+      source_roots: test.claim.test_route_placement_witness.served_roots(),
+      host: test.claim.test_route_placement_witness.no_pin(),
       env_spells_local: false,
       env_places_here: false
     )
@@ -333,16 +333,16 @@ test fn w_test_route_blank_store_beats_the_local_flag() -> Bool {
 }
 
 test fn w_test_route_local_flag_beats_mixed_targets() -> Bool {
-  route_word(
+  test.claim.test_route_placement_witness.route_word(
     route: gunbc.test_route.test_route(
-      operands: [claim_operand(), instrument_operand()],
+      operands: [test.claim.test_route_placement_witness.claim_operand(), test.claim.test_route_placement_witness.instrument_operand()],
       local: true,
       wet: false,
       record: false,
       dry_run: false,
-      fixture_store: no_store(),
-      source_roots: served_roots(),
-      host: no_pin(),
+      fixture_store: test.claim.test_route_placement_witness.no_store(),
+      source_roots: test.claim.test_route_placement_witness.served_roots(),
+      host: test.claim.test_route_placement_witness.no_pin(),
       env_spells_local: false,
       env_places_here: false
     )
@@ -350,16 +350,16 @@ test fn w_test_route_local_flag_beats_mixed_targets() -> Bool {
 }
 
 test fn w_test_route_mixed_targets_beats_an_unserved_root() -> Bool {
-  cause_word(
+  test.claim.test_route_placement_witness.cause_word(
     route: gunbc.test_route.test_route(
-      operands: [claim_operand(), instrument_operand()],
+      operands: [test.claim.test_route_placement_witness.claim_operand(), test.claim.test_route_placement_witness.instrument_operand()],
       local: false,
       wet: false,
       record: false,
       dry_run: false,
-      fixture_store: no_store(),
-      source_roots: [root(name: "src/v1", governed: false)],
-      host: no_pin(),
+      fixture_store: test.claim.test_route_placement_witness.no_store(),
+      source_roots: [test.claim.test_route_placement_witness.root(name: "src/v1", governed: false)],
+      host: test.claim.test_route_placement_witness.no_pin(),
       env_spells_local: false,
       env_places_here: false
     )
@@ -367,16 +367,16 @@ test fn w_test_route_mixed_targets_beats_an_unserved_root() -> Bool {
 }
 
 test fn w_test_route_unserved_root_beats_dry_run() -> Bool {
-  cause_word(
+  test.claim.test_route_placement_witness.cause_word(
     route: gunbc.test_route.test_route(
-      operands: [claim_operand()],
+      operands: [test.claim.test_route_placement_witness.claim_operand()],
       local: false,
       wet: false,
       record: false,
       dry_run: true,
-      fixture_store: no_store(),
-      source_roots: [root(name: "src/v1", governed: false)],
-      host: no_pin(),
+      fixture_store: test.claim.test_route_placement_witness.no_store(),
+      source_roots: [test.claim.test_route_placement_witness.root(name: "src/v1", governed: false)],
+      host: test.claim.test_route_placement_witness.no_pin(),
       env_spells_local: false,
       env_places_here: false
     )
@@ -384,17 +384,17 @@ test fn w_test_route_unserved_root_beats_dry_run() -> Bool {
 }
 
 test fn w_test_route_an_empty_batch_runs_here_and_a_pin_on_it_refuses() -> Bool {
-  route_word(route: here(operands: [])) == "local"
-    && cause_word(
+  test.claim.test_route_placement_witness.route_word(route: test.claim.test_route_placement_witness.here(operands: [])) == "local"
+    && test.claim.test_route_placement_witness.cause_word(
       route: gunbc.test_route.test_route(
         operands: [],
         local: false,
         wet: false,
         record: false,
         dry_run: false,
-        fixture_store: no_store(),
-        source_roots: served_roots(),
-        host: pinned("srv4"),
+        fixture_store: test.claim.test_route_placement_witness.no_store(),
+        source_roots: test.claim.test_route_placement_witness.served_roots(),
+        host: test.claim.test_route_placement_witness.pinned("srv4"),
         env_spells_local: false,
         env_places_here: false
       )
@@ -402,30 +402,30 @@ test fn w_test_route_an_empty_batch_runs_here_and_a_pin_on_it_refuses() -> Bool 
 }
 
 test fn w_test_route_environment_decides_over_a_mixed_batch() -> Bool {
-  route_word(
+  test.claim.test_route_placement_witness.route_word(
     route: gunbc.test_route.test_route(
-      operands: [claim_operand(), instrument_operand()],
+      operands: [test.claim.test_route_placement_witness.claim_operand(), test.claim.test_route_placement_witness.instrument_operand()],
       local: false,
       wet: false,
       record: false,
       dry_run: false,
-      fixture_store: no_store(),
-      source_roots: served_roots(),
-      host: no_pin(),
+      fixture_store: test.claim.test_route_placement_witness.no_store(),
+      source_roots: test.claim.test_route_placement_witness.served_roots(),
+      host: test.claim.test_route_placement_witness.no_pin(),
       env_spells_local: true,
       env_places_here: false
     )
   ) == "local"
-    && route_word(
+    && test.claim.test_route_placement_witness.route_word(
       route: gunbc.test_route.test_route(
-        operands: [claim_operand(), instrument_operand()],
+        operands: [test.claim.test_route_placement_witness.claim_operand(), test.claim.test_route_placement_witness.instrument_operand()],
         local: false,
         wet: false,
         record: false,
         dry_run: false,
-        fixture_store: no_store(),
-        source_roots: served_roots(),
-        host: no_pin(),
+        fixture_store: test.claim.test_route_placement_witness.no_store(),
+        source_roots: test.claim.test_route_placement_witness.served_roots(),
+        host: test.claim.test_route_placement_witness.no_pin(),
         env_spells_local: false,
         env_places_here: true
       )
@@ -433,16 +433,16 @@ test fn w_test_route_environment_decides_over_a_mixed_batch() -> Bool {
 }
 
 test fn w_test_route_renders_the_blank_fixture_store_text() -> Bool {
-  rendered(
+  test.claim.test_route_placement_witness.rendered(
     route: gunbc.test_route.test_route(
-      operands: [claim_operand()],
+      operands: [test.claim.test_route_placement_witness.claim_operand()],
       local: false,
       wet: false,
       record: false,
       dry_run: false,
-      fixture_store: store(value: "  "),
-      source_roots: served_roots(),
-      host: no_pin(),
+      fixture_store: test.claim.test_route_placement_witness.store(value: "  "),
+      source_roots: test.claim.test_route_placement_witness.served_roots(),
+      host: test.claim.test_route_placement_witness.no_pin(),
       env_spells_local: false,
       env_places_here: false
     )
@@ -450,25 +450,25 @@ test fn w_test_route_renders_the_blank_fixture_store_text() -> Bool {
 }
 
 test fn w_test_route_renders_the_mixed_targets_text_naming_both_in_order() -> Bool {
-  rendered(route: here(operands: [claim_operand(), instrument_operand(), claim(text: "//v2/lang/form/canonical_evaluator:bound_call_deterministic")]))
+  test.claim.test_route_placement_witness.rendered(route: test.claim.test_route_placement_witness.here(operands: [test.claim.test_route_placement_witness.claim_operand(), test.claim.test_route_placement_witness.instrument_operand(), test.claim.test_route_placement_witness.claim(text: "//v2/lang/form/canonical_evaluator:bound_call_deterministic")]))
     == "this request mixes targets that run remotely (//test/claim, declared-operation labels) with //gunbc/instruments:my_instrument, //v2/lang/form/canonical_evaluator:bound_call_deterministic (which run here); run them as two commands, or pass --local to run all of them here"
 }
 
 test fn w_test_route_renders_the_unserved_source_roots_text_naming_the_unserved_pair() -> Bool {
-  rendered(
+  test.claim.test_route_placement_witness.rendered(
     route: gunbc.test_route.test_route(
-      operands: [claim_operand()],
+      operands: [test.claim.test_route_placement_witness.claim_operand()],
       local: false,
       wet: false,
       record: false,
       dry_run: false,
-      fixture_store: no_store(),
+      fixture_store: test.claim.test_route_placement_witness.no_store(),
       source_roots: [
-        root(name: "src/v1", governed: false),
-        root(name: "dag", governed: true),
-        root(name: "src/v1/tools", governed: false)
+        test.claim.test_route_placement_witness.root(name: "src/v1", governed: false),
+        test.claim.test_route_placement_witness.root(name: "dag", governed: true),
+        test.claim.test_route_placement_witness.root(name: "src/v1/tools", governed: false)
       ],
-      host: no_pin(),
+      host: test.claim.test_route_placement_witness.no_pin(),
       env_spells_local: false,
       env_places_here: false
     )
@@ -476,16 +476,16 @@ test fn w_test_route_renders_the_unserved_source_roots_text_naming_the_unserved_
 }
 
 test fn w_test_route_renders_the_dry_run_text() -> Bool {
-  rendered(
+  test.claim.test_route_placement_witness.rendered(
     route: gunbc.test_route.test_route(
-      operands: [claim_operand()],
+      operands: [test.claim.test_route_placement_witness.claim_operand()],
       local: false,
       wet: false,
       record: false,
       dry_run: true,
-      fixture_store: no_store(),
-      source_roots: served_roots(),
-      host: no_pin(),
+      fixture_store: test.claim.test_route_placement_witness.no_store(),
+      source_roots: test.claim.test_route_placement_witness.served_roots(),
+      host: test.claim.test_route_placement_witness.no_pin(),
       env_spells_local: false,
       env_places_here: false
     )
@@ -493,16 +493,16 @@ test fn w_test_route_renders_the_dry_run_text() -> Bool {
 }
 
 test fn w_test_route_renders_the_host_pinned_text_naming_the_pin() -> Bool {
-  rendered(
+  test.claim.test_route_placement_witness.rendered(
     route: gunbc.test_route.test_route(
-      operands: [instrument_operand()],
+      operands: [test.claim.test_route_placement_witness.instrument_operand()],
       local: false,
       wet: false,
       record: false,
       dry_run: false,
-      fixture_store: no_store(),
-      source_roots: served_roots(),
-      host: pinned(host: "srv-9"),
+      fixture_store: test.claim.test_route_placement_witness.no_store(),
+      source_roots: test.claim.test_route_placement_witness.served_roots(),
+      host: test.claim.test_route_placement_witness.pinned(host: "srv-9"),
       env_spells_local: false,
       env_places_here: false
     )
@@ -510,16 +510,16 @@ test fn w_test_route_renders_the_host_pinned_text_naming_the_pin() -> Bool {
 }
 
 test fn w_test_route_local_flag_beats_dry_run() -> Bool {
-  route_word(
+  test.claim.test_route_placement_witness.route_word(
     route: gunbc.test_route.test_route(
-      operands: [claim_operand()],
+      operands: [test.claim.test_route_placement_witness.claim_operand()],
       local: true,
       wet: false,
       record: false,
       dry_run: true,
-      fixture_store: no_store(),
-      source_roots: served_roots(),
-      host: no_pin(),
+      fixture_store: test.claim.test_route_placement_witness.no_store(),
+      source_roots: test.claim.test_route_placement_witness.served_roots(),
+      host: test.claim.test_route_placement_witness.no_pin(),
       env_spells_local: false,
       env_places_here: false
     )
@@ -527,16 +527,16 @@ test fn w_test_route_local_flag_beats_dry_run() -> Bool {
 }
 
 test fn w_test_route_non_claim_batch_beats_dry_run() -> Bool {
-  route_word(
+  test.claim.test_route_placement_witness.route_word(
     route: gunbc.test_route.test_route(
-      operands: [instrument_operand(), claim(text: "//v2/lang/form/canonical_evaluator:bound_call_deterministic")],
+      operands: [test.claim.test_route_placement_witness.instrument_operand(), test.claim.test_route_placement_witness.claim(text: "//v2/lang/form/canonical_evaluator:bound_call_deterministic")],
       local: false,
       wet: false,
       record: false,
       dry_run: true,
-      fixture_store: no_store(),
-      source_roots: served_roots(),
-      host: no_pin(),
+      fixture_store: test.claim.test_route_placement_witness.no_store(),
+      source_roots: test.claim.test_route_placement_witness.served_roots(),
+      host: test.claim.test_route_placement_witness.no_pin(),
       env_spells_local: false,
       env_places_here: false
     )
