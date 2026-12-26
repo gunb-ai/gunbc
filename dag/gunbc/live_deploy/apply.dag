@@ -846,7 +846,7 @@ fn microvm_slot_unit_load_readback_exit() -> std.process.ProcessExit {
 }
 
 fn microvm_unit_load_readback(unit: std.types.NonEmptyStr) -> std.process.ProcessExit {
-  let shown = systemd.Systemctl.ShowProperty(unit: unit, property: extdeps.systemd.systemd_unit_property_wire(property: extdeps.systemd.LoadState))
+  let shown = extdeps.systemd.systemctl.systemd.Systemctl.ShowProperty(unit: unit, property: extdeps.systemd.systemd_unit_property_wire(property: extdeps.systemd.LoadState))
   if !shown.success {
     std.process.exit_failure(reason: join(["microvm_controller_install: LoadState of ", unit as String, " could not be read"], ""))
   } else if std.algebra.trim(s: shown.value) != "loaded" {

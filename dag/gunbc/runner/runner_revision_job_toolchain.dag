@@ -156,7 +156,7 @@ fn verify_toolchain_index(dir: String, keyring: String) -> ToolchainIndexChain {
     ToolchainIndexRefused { step: "fetch-inrelease", detail: base }
   } else if !file_matches(path: inrelease, expected: gunbc.runner.revision_job_toolchain_pins.toolchain_inrelease_sha256) {
     ToolchainIndexRefused { step: "inrelease-pin", detail: "InRelease does not match its pinned SHA-256" }
-  } else if !shell.PosixCommandV.Check(command: "gpgv" as std.types.NonEmptyStr).exists {
+  } else if !extdeps.shell.shell.PosixCommandV.Check(command: "gpgv" as std.types.NonEmptyStr).exists {
     ToolchainIndexRefused { step: "verifier-missing", detail: "gpgv is not on this host's PATH" }
   } else { match gunbc.command_runner.run_shell_command_capture(command: extdeps.gnupg.gpgv.gpgv_verify_cleartext_command(keyring: keyring, signed_file: inrelease, output: verified_path), transport: extdeps.exec.command.LocalExec) {
     extdeps.shell.exec.ProcessRefused { exit_code: c, stderr: e } => ToolchainIndexRefused { step: "signature", detail: join(["gpgv exit ", to_string(c), ": ", e], "") }

@@ -821,7 +821,7 @@ type R2MintReceiptDirStanding
 
 fn ensure_r2_mint_receipt_dir(scope: R2MintReceiptScope) -> R2MintReceiptDirStanding {
   let dir = r2_mint_receipt_dir(scope: scope)
-  let made = shell.Mkdir.Parents(path: dir as std.types.FilePath)
+  let made = extdeps.shell.shell.Mkdir.Parents(path: dir as std.types.FilePath)
   if made.success {
     R2MintReceiptDirReady
   } else {
@@ -835,10 +835,10 @@ fn ensure_r2_mint_receipt_dir(scope: R2MintReceiptScope) -> R2MintReceiptDirStan
 }
 
 fn r2_mint_receipt_scope_for_this_run() -> R2MintReceiptScope {
-  match shell.Env.Get(name: r2_mint_receipt_run_id_env).value {
+  match extdeps.shell.shell.Env.Get(name: r2_mint_receipt_run_id_env).value {
     std.optional.Absent => R2MintReceiptUnscoped
     std.optional.Present { value: run_id } =>
-      match shell.Env.Get(name: r2_mint_receipt_run_attempt_env).value {
+      match extdeps.shell.shell.Env.Get(name: r2_mint_receipt_run_attempt_env).value {
         std.optional.Absent => R2MintReceiptUnscoped
         std.optional.Present { value: run_attempt } =>
           if std.algebra.trim(s: run_id) == "" || std.algebra.trim(s: run_attempt) == "" {
