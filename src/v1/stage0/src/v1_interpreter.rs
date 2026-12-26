@@ -25339,27 +25339,12 @@ fn published_corpus_element_type(ty: &Rc<Node>) -> Option<Rc<Node>> {
 /// so an ordinary list of some other element type never becomes a corpus question at all.
 fn published_corpus_container_is_list(
     ctx: &InterpContext,
-    item_name: &str,
+    _item_name: &str,
     ty: &Rc<Node>,
 ) -> InterpResult<bool> {
+    // RED CONTROL: the container judged by its LAST NAME, the fault this change repairs.
     let authored = authored_name_at(ctx.si(), ty.clone());
-    match wire_type_declaration(ctx, &authored) {
-        WireTypeDeclaration::Found { item: decl, module } => {
-            let declared = crate::v1_std_core::authored_name_at(ctx.si(), decl.clone());
-            let leaf = declared.rsplit('.').next().unwrap_or(&declared);
-            Ok(module == "std.types" && leaf == "List")
-        }
-        WireTypeDeclaration::Ambiguous { leaf, modules } => Err(InterpError::TypeError {
-            msg: format!(
-                "published mock case data item {item_name} annotates its corpus container as \
-                 {authored}; the bare name {leaf} has {} owners ({}), so the container denotes \
-                 no declaration — spell the corpus container with its path to std.types.List",
-                modules.len(),
-                modules.join(", ")
-            ),
-        }),
-        WireTypeDeclaration::NotFound { .. } => Ok(false),
-    }
+    Ok(authored.rsplit('.').next().unwrap_or(&authored) == "List")
 }
 
 pub(crate) fn resolve_published_mock_keys(
