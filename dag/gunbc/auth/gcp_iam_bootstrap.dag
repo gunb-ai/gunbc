@@ -1377,7 +1377,8 @@ fn iam_bootstrap_publish_initial_pool_policy(pool: std.types.NonEmptyStr, cells:
 fn iam_bootstrap_probe_cell(intent: gunbc.auth.gcp_iam_bootstrap_authority.BootstrapAuthorityIntent) -> extdeps.cloud.gcp.iam.GcpIamBindingCell {
   extdeps.cloud.gcp.iam.GcpIamBindingCell { role: gunbc.auth.gcp_iam_bootstrap_model.iam_bootstrap_role_name(role: gunbc.auth.gcp_iam_bootstrap_model.BootstrapProbeToken) as String,
     member: gunbc.auth.gcp_iam_bootstrap_authority.iam_bootstrap_operator_member, condition: Present { value: extdeps.cloud.gcp.iam.IamCondition {
-      title: concat("gunbc-bootstrap-probe-", intent.operation),
+      title: std.optional.Present { value: concat("gunbc-bootstrap-probe-", intent.operation) },
+      location: none,
       description: Present { value: "Temporary exact-account bootstrap readback; physical cleanup required after expiry." },
       expression: concat("request.time < timestamp('", intent.expires_at as String, "')"),
     } } }
