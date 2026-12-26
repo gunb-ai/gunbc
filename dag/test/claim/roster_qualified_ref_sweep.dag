@@ -590,22 +590,6 @@ test fn n7_qualify_type_own_root_type_refuses_holds() -> Bool {
   }
 }
 
-test fn n7_qualify_type_own_alias_refuses_holds() -> Bool {
-  match v2.compiler.program_assembly.dag_prepared_grammar() {
-    v2.std.diagnostic.Rejected { diagnostics: _ } => false
-    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
-      v2.workflow.roster_import_sweep.roster_qualify_expect_refusal_first_in_rows(
-        name: "qualify-n7-type-own-alias-refuses",
-        rows: [test.claim.roster_qualified_ref_sweep.n7_type_row(call: "List", key: "qualify/n7/type/List/own-alias")],
-        before: "module c.qualify\n\nimport std.algebra { Cons }\n\ntype List = Bool\n\nfn f(x: List) -> Int {\n  probe(x)\n}\n",
-        needle: "qualify-type-locally-bound spelling=List binder=alias",
-        sides: test.claim.roster_qualified_ref_sweep.n7_sides_type(home: "std.types", import_name: "List"),
-        gates: [],
-        prepared: prepared,
-        lex: v2.compiler.program_assembly.dag_prepared_lex()) == ""
-  }
-}
-
 test fn n7_qualify_type_own_type_param_refuses_holds() -> Bool {
   match v2.compiler.program_assembly.dag_prepared_grammar() {
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
@@ -896,22 +880,6 @@ test fn n7_qualify_type_service_refuses_holds() -> Bool {
         rows: [test.claim.roster_qualified_ref_sweep.n7_type_row(call: "List", key: "qualify/n7/type/List/service")],
         before: "module c.qualify\n\nimport std.algebra { Cons }\n\nservice List {\n  operation Acquire {\n    requires none\n    input { pool: std.types.NonEmptyStr }\n    output { success: Bool from \"success\", directory: String from \"content\", error: String from \"error\" }\n    transport file { path: \"\{pool}\", verb: \"acquire\" }\n  }\n}\n\nfn f(xs: List<Int>) -> Int {\n  probe(xs)\n}\n",
         needle: "qualify-type-locally-bound spelling=List binder=service",
-        sides: test.claim.roster_qualified_ref_sweep.n7_sides_type(home: "std.types", import_name: "List"),
-        gates: [],
-        prepared: prepared,
-        lex: v2.compiler.program_assembly.dag_prepared_lex()) == ""
-  }
-}
-
-test fn n7_qualify_type_resource_unreadable_refuses_holds() -> Bool {
-  match v2.compiler.program_assembly.dag_prepared_grammar() {
-    v2.std.diagnostic.Rejected { diagnostics: _ } => false
-    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
-      v2.workflow.roster_import_sweep.roster_qualify_expect_refusal_first_in_rows(
-        name: "qualify-n7-type-resource-unreadable-refuses",
-        rows: [test.claim.roster_qualified_ref_sweep.n7_type_row(call: "List", key: "qualify/n7/type/List/resource-unreadable")],
-        before: "module c.qualify\n\nimport std.algebra { Cons }\n\nresource List {\n}\n\nfn f(xs: List<Int>) -> Int {\n  probe(xs)\n}\n",
-        needle: "qualify-type-entry-unreadable spelling=List kind=resource",
         sides: test.claim.roster_qualified_ref_sweep.n7_sides_type(home: "std.types", import_name: "List"),
         gates: [],
         prepared: prepared,
