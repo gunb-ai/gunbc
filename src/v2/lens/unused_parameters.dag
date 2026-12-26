@@ -72,7 +72,7 @@ fn declaration_has_use_or_unresolved(uses: List<v2.std.dependency.ClassifiedDepe
     if acc {
       acc
     } else {
-      v2.std.node.node_same_occurrence(a: classified.dependency.source, b: declaration) && use_relation_blocks_unused(relation: classified.classification)
+      v2.std.node.node_equal_ignoring_provenance(a: classified.dependency.source, b: declaration) && use_relation_blocks_unused(relation: classified.classification)
     }
   })
 }
@@ -85,7 +85,7 @@ fn unused_parameter_for_declaration(declaration: Node) -> UnusedParameterFact {
 
 fn already_in_unused(unused: List<UnusedParameterFact>, declaration: Node) -> Bool {
   fold(unused, init: false, f: fn(acc, entry) {
-    acc || (v2.std.node.node_same_occurrence(a: entry.declaration, b: declaration))
+    acc || (v2.std.node.node_equal_ignoring_provenance(a: entry.declaration, b: declaration))
   })
 }
 
@@ -132,7 +132,7 @@ fn use_classification_fact_eq(a: UseClassificationFact, b: UseClassificationFact
 }
 
 fn unused_parameter_fact_eq(a: UnusedParameterFact, b: UnusedParameterFact) -> Bool {
-  v2.std.node.node_same_occurrence(a: a.declaration, b: b.declaration)
+  v2.std.node.node_equal_ignoring_provenance(a: a.declaration, b: b.declaration)
 }
 
 fn unused_parameters_fact_eq(a: UnusedParametersFact, b: UnusedParametersFact) -> Bool {
