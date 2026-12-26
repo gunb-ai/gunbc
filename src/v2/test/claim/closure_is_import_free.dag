@@ -1,0 +1,212 @@
+module v2.test.claim.closure_is_import_free
+
+
+import v2.compiler.source_root_eval {
+  native_test_context_from_ingest,
+  native_lane_file_refusal_index,
+  native_module_resolve_verdict,
+  native_census_binding_loci,
+  NativeTestContext,
+  NativeModuleResolveVerdict,
+  NativeModuleResolveAccepted
+}
+import v2.compiler.source_authority { DagSourceReadWitness }
+import v2.std.artifact { Artifact, SourceFile }
+import extdeps.communication.medium { Lossless, Medium }
+import v2.std.cross_tree.import_model { DagTree, SourceRootRef }
+import v2.std.diagnostic { Accepted, Outcome, Rejected }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import v2.std.node { Symbol }
+import std.types { Bool, List }
+import std.optional { Absent, Optional, Present, optional_absent }
+import v2.std.text { String, string_eq }
+import std.algebra {
+    Cons,
+    fold_list,
+    list_snoc_item,
+    contains,
+    length,
+    is_empty,
+    map_support_keys
+  }
+import v2.lens.closure_import_free {
+    ClosureModuleSource,
+    ClosureModuleResolution,
+    closure_import_free_closure,
+    closure_import_free_report_with_resolutions
+  }
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+data cif_entry_source: String = "module v2.test.cif.entry\n\nimport v2.test.cif.dep { dep_echo }\n\nfn entry_identity(x: Int) -> Int {\n  local_identity(x)\n}\n\nfn local_identity(y: Int) -> Int {\n  y\n}\n"
+
+data cif_dep_source: String = "module v2.test.cif.dep\n\nfn dep_echo(n: Int) -> Int {\n  n\n}\n"
+
+data cif_ctl_entry_source: String = "module v2.test.cif.ctl_entry\n\nfn ctl_identity(x: Int) -> Int {\n  v2.test.cif.ctl_dep.ctl_echo(x)\n}\n"
+
+data cif_ctl_dep_source: String = "module v2.test.cif.ctl_dep\n\nfn ctl_echo(n: Int) -> Int {\n  n\n}\n"
+
+fn cif_read(text: String, id: Symbol, path: String, root: SourceRootRef) -> DagSourceReadWitness {
+  DagSourceReadWitness {
+    source: Medium { carried: text, fidelity: Lossless },
+    artifact: Artifact { kind: SourceFile, id: id, file_path: path },
+    compilation_unit: id,
+    source_root: root
+  }
+}
+
+fn cif_ingest() -> List<DagSourceReadWitness> {
+  [
+    cif_read(text: cif_entry_source, id: ^cif_entry, path: "src/v2/test/fixture/cif/entry.dag", root: DagTree),
+    cif_read(text: cif_dep_source, id: ^cif_dep, path: "src/v2/test/fixture/cif/dep.dag", root: DagTree),
+    cif_read(text: cif_ctl_entry_source, id: ^cif_ctl_entry, path: "src/v2/test/fixture/cif/ctl_entry.dag", root: DagTree),
+    cif_read(text: cif_ctl_dep_source, id: ^cif_ctl_dep, path: "src/v2/test/fixture/cif/ctl_dep.dag", root: DagTree)
+  ]
+}
+
+fn cif_context() -> Outcome<NativeTestContext> {
+  native_test_context_from_ingest(ingest: cif_ingest())
+}
+
+fn cif_verdict(module: String, path: Symbol) -> Optional<NativeModuleResolveVerdict> {
+  match cif_context() {
+    Rejected { diagnostics: _ } => optional_absent()
+    Accepted { value: context, diagnostics: _ } =>
+      Present {
+        value: native_module_resolve_verdict(
+          context: context,
+          refusal_index: native_lane_file_refusal_index(refusals: context.file_refusals),
+          module: module,
+          path: path
+        ).verdict
+      }
+  }
+}
+
+fn cif_verdict_accepted(module: String, path: Symbol) -> Bool {
+  match cif_verdict(module: module, path: path) {
+    Absent => false
+    Present { value: v } =>
+      match v {
+        NativeModuleResolveAccepted { resolved: _ } => true
+        _ => false
+      }
+  }
+}
+
+fn cif_reading(module: String, path: Symbol) -> Optional<ClosureModuleResolution> {
+  match cif_verdict(module: module, path: path) {
+    Absent => optional_absent()
+    Present { value: v } =>
+      match v {
+        NativeModuleResolveAccepted { resolved: resolved } =>
+          match cif_context() {
+            Rejected { diagnostics: _ } => optional_absent()
+            Accepted { value: context, diagnostics: _ } =>
+              Present {
+                value: ClosureModuleResolution {
+                  module: module,
+                  resolved: resolved,
+                  loci: native_census_binding_loci(
+                    positions: context.positions,
+                    path: path,
+                    ids: map_support_keys(m: resolved.occurrence_resolutions)
+                  )
+                }
+              }
+          }
+        _ => optional_absent()
+      }
+  }
+}
+
+fn cif_red_sources() -> List<ClosureModuleSource> {
+  [
+    ClosureModuleSource { module: "v2.test.cif.entry", text: cif_entry_source },
+    ClosureModuleSource { module: "v2.test.cif.dep", text: cif_dep_source }
+  ]
+}
+
+fn cif_ctl_sources() -> List<ClosureModuleSource> {
+  [
+    ClosureModuleSource { module: "v2.test.cif.ctl_entry", text: cif_ctl_entry_source },
+    ClosureModuleSource { module: "v2.test.cif.ctl_dep", text: cif_ctl_dep_source }
+  ]
+}
+
+fn cif_readings(readings: List<Optional<ClosureModuleResolution>>) -> List<ClosureModuleResolution> {
+  fold_list(
+    xs: readings,
+    empty: [],
+    cons: fn(acc, reading) {
+      match reading {
+        Present { value: r } => list_snoc_item(xs: acc, item: r)
+        Absent => acc
+      }
+    }
+  )
+}
+
+fn cif_exactly_one<T>(xs: List<T>, check: fn(T) -> Bool) -> Bool {
+  match xs {
+    Cons { head: only, tail: rest } => is_empty(xs: rest) && check(only)
+    _ => false
+  }
+}
+
+test fn cif_red_closure_reports_import_line_and_bare_reference() -> Bool {
+  let report = closure_import_free_report_with_resolutions(
+    entry: "v2.test.cif.entry",
+    sources: cif_red_sources(),
+    resolutions: cif_readings([
+      cif_reading(module: "v2.test.cif.entry", path: ^cif_entry),
+      cif_reading(module: "v2.test.cif.dep", path: ^cif_dep)
+    ])
+  )
+  cif_exactly_one(
+    xs: report.import_lines,
+    check: fn(finding) {
+      finding.module == "v2.test.cif.entry"
+        && finding.line == 3
+        && finding.column == 1
+        && finding.imported == "v2.test.cif.dep"
+    }
+  )
+    && cif_exactly_one(
+         xs: report.bare_references,
+         check: fn(finding) {
+           finding.module == "v2.test.cif.entry"
+             && finding.authored == "local_identity"
+             && finding.target == "v2.test.cif.entry.local_identity"
+             && finding.line == 6
+             && finding.column == 3
+         }
+       )
+}
+
+test fn cif_control_closure_reports_nothing() -> Bool {
+  let report = closure_import_free_report_with_resolutions(
+    entry: "v2.test.cif.ctl_entry",
+    sources: cif_ctl_sources(),
+    resolutions: cif_readings([
+      cif_reading(module: "v2.test.cif.ctl_entry", path: ^cif_ctl_entry),
+      cif_reading(module: "v2.test.cif.ctl_dep", path: ^cif_ctl_dep)
+    ])
+  )
+  cif_verdict_accepted(module: "v2.test.cif.ctl_entry", path: ^cif_ctl_entry)
+    && cif_verdict_accepted(module: "v2.test.cif.ctl_dep", path: ^cif_ctl_dep)
+    && is_empty(xs: report.import_lines)
+    && is_empty(xs: report.bare_references)
+}
+
+test fn cif_red_closure_resolves_both_modules() -> Bool {
+  cif_verdict_accepted(module: "v2.test.cif.entry", path: ^cif_entry)
+    && cif_verdict_accepted(module: "v2.test.cif.dep", path: ^cif_dep)
+}
+
+test fn cif_closure_membership_is_transitive_and_deduplicated() -> Bool {
+  let closure = closure_import_free_closure(entry: "v2.test.cif.entry", sources: cif_red_sources())
+  length(xs: closure) == 2
+    && contains(xs: closure, item: "v2.test.cif.entry", eq: string_eq)
+    && contains(xs: closure, item: "v2.test.cif.dep", eq: string_eq)
+}
