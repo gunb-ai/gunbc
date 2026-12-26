@@ -16,7 +16,9 @@ data irc_a_std_optional_peer: String = "module std.optional\n\ntype Optional<T>\
 
 data irc_a_collection_peer: String = "module v2.std.collection\n\nimport std.algebra { FreeMonoid }\n\ntype List<T> = std.algebra.FreeMonoid<T>\n"
 
-data irc_a_algebra_peer: String = "module std.algebra\n\ntype FreeMonoid<T> = | Empty | Cons { head: T, tail: FreeMonoid<T> }\n\nfn collection_concat_shape() -> Int { 0 }\n\nfn collection_count_shape() -> Int { 0 }\n"
+data irc_a_algebra_peer: String = "module std.algebra\n\ntype FreeMonoid<T> = | Empty | Cons { head: T, tail: FreeMonoid<T> }\n\nfn collection_concat_shape() -> Int { 0 }\n"
+
+data irc_a_algebra_types_peer: String = "module std.algebra\n\ntype FreeMonoid<T> = | Empty | Cons { head: T, tail: FreeMonoid<T> }\n\nfn collection_concat_shape() -> Int { 0 }\n\nfn collection_count_shape() -> Int { 0 }\n"
 
 data irc_a_types_peer: String = "module std.types\n\nimport std.algebra { FreeMonoid }\n\ntype List<T> = FreeMonoid<T>\n"
 
@@ -71,7 +73,7 @@ fn irc_a_assemble_types(src: String) -> v2.std.diagnostic.Outcome<v2.compiler.re
     p_src: src,
     peers: [
       irc_a_source(src: irc_a_types_peer, artifact: irc_a_types_artifact, cu: ^irc_a_types_cu),
-      irc_a_source(src: irc_a_algebra_peer, artifact: irc_a_algebra_artifact, cu: ^irc_a_algebra_cu)
+      irc_a_source(src: irc_a_algebra_types_peer, artifact: irc_a_algebra_artifact, cu: ^irc_a_algebra_cu)
     ]
   )
 }
@@ -96,8 +98,12 @@ fn irc_a_reason(body: String) -> v2.std.node.Symbol {
 
 fn irc_a_nat_reason(body: String) -> v2.std.node.Symbol {
   match irc_a_assemble_nat(src: concat("module p\n\nimport std.nat { Nat, Zero, Succ }\n\n", body)) {
-    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => ^irc_a_accepted
     v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d)
+    v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: resolved) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => ^irc_a_accepted
+        v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d)
+      }
   }
 }
 
