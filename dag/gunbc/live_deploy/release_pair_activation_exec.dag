@@ -667,16 +667,24 @@ fn exec_switch_then_rename_at(
       match exec_prepare_pair_receipt_at(boundary: boundary, base_root: base_root, reading: reading, serve_binary: serve_binary, head: head, expected_digest: expected_digest) {
         PlacementContinuationRefused { cause } => PlacementContinuationRefused { cause: cause }
         PlacementDone {} => {
+          let recheck = boundary_selector_at_switch(boundary: boundary, base_root: base_root)
           let checked = gunbc.live_deploy.release_pair_activation.release_pair_selector_switch(
             base_root: base_root,
             decision: decision,
-            reading: boundary_selector_at_switch(boundary: boundary, base_root: base_root),
+            reading: recheck,
             staging: boundary_staging_at_switch(boundary: boundary, base_root: base_root),
           )
           if checked != switching {
             PlacementContinuationRefused { cause: "the selector or staging link changed while preparing the receipt" as std.types.NonEmptyStr }
           } else if !boundary_rename(boundary: boundary, from: from, to: to) {
-            PlacementContinuationRefused { cause: "the selector rename was refused, leaving the receipt bound to the selected release" as std.types.NonEmptyStr }
+            match recheck {
+              gunbc.live_deploy.release_pair_activation.SelectorNamesTarget { target: _ } =>
+                PlacementContinuationRefused { cause: "the selector rename was refused, the selector was not moved, leaving the receipt bound to the selected release — declared disposition of this route (gunbc.design_ruling::deploy_failure_disposition_is_policy_defaulting_to_no_rollback_2026_12_10): the subject is left refused: B's activation is refused and the previously selected release A remains selected and startable, and the next tick retries this same step forward; no rollback is performed; this site becomes a consumer of roadmap node convergence-failure-disposition-is-policy when that node lands" as std.types.NonEmptyStr }
+              gunbc.live_deploy.release_pair_activation.SelectorEstablishedAbsent { path: _ } =>
+                PlacementContinuationRefused { cause: "the selector rename was refused, the selector was not moved, and no release was selected before this activation — declared disposition of this route (gunbc.design_ruling::deploy_failure_disposition_is_policy_defaulting_to_no_rollback_2026_12_10): the subject is left refused: B's activation is refused, there was no predecessor to fall back on, so nothing is selected and nothing is startable, and the next tick retries this same step forward; no rollback is performed; this site becomes a consumer of roadmap node convergence-failure-disposition-is-policy when that node lands" as std.types.NonEmptyStr }
+              gunbc.live_deploy.release_pair_activation.SelectorUnreadable { cause: cause } =>
+                PlacementContinuationRefused { cause: concat("the selector rename was refused, the selector was not moved, and the selector could not be re-read to say whether anything was selected before this activation (fail-closed): ", cause) as std.types.NonEmptyStr }
+            }
           } else {
             PlacementDone {}
           }

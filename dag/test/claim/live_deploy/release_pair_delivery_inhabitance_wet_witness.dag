@@ -32,6 +32,33 @@ fn readlink_of(path: String) -> String {
   sh_text(script: "readlink \"$1\"", arg: path)
 }
 
+fn inh_git(repo: String, args: String) -> Bool {
+  sh_ok(script: concat("GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -C \"$1\" ", args), arg: repo)
+}
+
+fn inh_git_text(repo: String, args: String) -> String {
+  sh_text(script: concat("GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -C \"$1\" ", args), arg: repo)
+}
+
+fn inh_git_identity() -> String {
+  "-c user.name=leaf-b-fixture -c user.email=fixture@gunbc.invalid -c commit.gpgsign=false -c core.hooksPath=/dev/null"
+}
+
+fn inh_repo_ready(repo: String) -> Bool {
+  extdeps.shell.shell.Mkdir.Parents(path: repo as std.types.FilePath).success
+    && inh_git(repo: repo, args: "init -q")
+    && inh_git(repo: repo, args: concat(inh_git_identity(), " commit -q --allow-empty -m pair-a"))
+    && inh_git(repo: repo, args: concat(inh_git_identity(), " commit -q --allow-empty -m pair-b"))
+}
+
+fn inh_commit_of(repo: String, rev: String) -> String {
+  inh_git_text(repo: repo, args: concat("rev-parse --verify --quiet ", concat(rev, "^\{commit\} | sed -n '/^[0-9a-f][0-9a-f]*$/p'")))
+}
+
+fn inh_is_hex40(value: String) -> Bool {
+  sh_ok(script: "test \"$(printf '%s' \"$1\" | wc -c)\" -eq 40", arg: value)
+}
+
 fn isolated_instance(root: String) -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
   gunbc.roadmap.roadmap_dashboard_instance.isolated_dashboard_instance(
     deployment: gunbc.deployment_risk.deployment_id(name: "leaf-b-inhabitance" as std.types.NonEmptyStr),
@@ -157,4 +184,148 @@ test fn the_production_installed_leg_delivers_the_first_pair_where_the_belt_read
 
 test fn a_failed_gate_cannot_publish_a_selector_or_a_sibling_receipt() -> Bool {
   run_isolated_delivery(gate_exit: "19")
+}
+
+fn inh_exit0_pack(path: String, tag: String) -> Bool {
+  extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: "#!/bin/sh\nexit 0 # " + tag + "\n").success
+    && sh_ok(script: "chmod +x \"$1\"", arg: path)
+}
+
+fn inh_extract_plan(plan: gunbc.live_deploy.release_pair_delivery.DeliveryPlan) -> Bool {
+  match plan {
+    PlanToInstall { place_binary: _, write_source_receipt: _, restart_command: _, revision: _ } => true
+    _ => false
+  }
+}
+
+test fn the_production_installed_leg_delivers_second_pair_forward_and_the_launcher_admits() -> Bool {
+  let made = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-inh-b.XXXXXX")
+  if !made.success || (made.path as String) == "" {
+    false
+  } else {
+    let root = made.path as String
+    let serve_binary = join([root, "/bin/gunbc"], "")
+    let pack_a = join([root, "/packs/a.bin"], "")
+    let pack_b = join([root, "/packs/b.bin"], "")
+    let repo = join([root, "/repo"], "")
+    let repo_ready = inh_repo_ready(repo: repo)
+    let head_a_str = inh_commit_of(repo: repo, rev: "HEAD~1")
+    let head_b_str = inh_commit_of(repo: repo, rev: "HEAD")
+    let heads_valid = inh_is_hex40(value: head_a_str) && inh_is_hex40(value: head_b_str) && head_a_str != head_b_str
+    let head_a = head_a_str as std.types.CommitSha
+    let head_b = head_b_str as std.types.CommitSha
+    let locus_a = gunbc.live_deploy.release_locus.release_locus_dir(root: root, revision: gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: head_a })
+    let locus_b = gunbc.live_deploy.release_locus.release_locus_dir(root: root, revision: gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: head_b })
+    let seeded =
+      extdeps.shell.shell.Mkdir.Parents(path: join([root, "/bin"], "") as std.types.FilePath).success
+        && extdeps.shell.shell.Mkdir.Parents(path: join([root, "/packs"], "") as std.types.FilePath).success
+        && extdeps.shell.shell.Mkdir.Parents(path: join([root, "/serving"], "") as std.types.FilePath).success
+        && extdeps.shell.shell.Mkdir.Parents(path: gunbc.live_deploy.release_pair_delivery.release_pair_source_dir(base_root: root, revision: head_a) as std.types.FilePath).success
+        && extdeps.shell.shell.Mkdir.Parents(path: gunbc.live_deploy.release_pair_delivery.release_pair_source_dir(base_root: root, revision: head_b) as std.types.FilePath).success
+        && extdeps.filesystem.filesystem_io.Filesystem.Write(path: serve_binary, content: "fixed").success
+        && inh_exit0_pack(pack_a, tag: "pack-a") && inh_exit0_pack(pack_b, tag: "pack-b")
+    let digest_a = sha256_first(path: pack_a)
+    let digest_b = sha256_first(path: pack_b)
+    let plan_a = plan_for(base_root: root, serving: gunbc.live_deploy.release_locus.RevisionNotInstalled {}, head: head_a, pack: pack_a, digest: digest_a)
+    let leg1_reason = match gunbc.live_deploy.release_pair_deliver_cli.release_pair_deliver_installed_leg(base_root: root, serve_unit: inh_serve_unit() as String, repo_root: repo, instance: isolated_instance(root: root), plan: plan_a) {
+      ExitSuccess => "SUCCESS"
+      ExitFailure { code: _, reason: reason } => reason as String
+    }
+    let first_leg_ran = (std.algebra.string_contains(s: leg1_reason, pattern: "restart of the serve unit was refused"))
+      && readlink_of(path: gunbc.live_deploy.release_pair_delivery.release_pair_selector_path(base_root: root)) == locus_a
+      && sibling_says(serve_binary: serve_binary, revision: head_a_str, digest: digest_a)
+    let plan_b = plan_for(base_root: root, serving: gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: head_a }, head: head_b, pack: pack_b, digest: digest_b)
+    let leg2_reason = match gunbc.live_deploy.release_pair_deliver_cli.release_pair_deliver_installed_leg(base_root: root, serve_unit: inh_serve_unit() as String, repo_root: repo, instance: isolated_instance(root: root), plan: plan_b) {
+      ExitSuccess => "SUCCESS"
+      ExitFailure { code: _, reason: reason } => reason as String
+    }
+    let second_leg_ran = std.algebra.string_contains(s: leg2_reason, pattern: "restart of the serve unit was refused")
+    let receipt_names_b = sibling_says(serve_binary: serve_binary, revision: head_b_str, digest: digest_b)
+    let selector_moved_forward = readlink_of(path: gunbc.live_deploy.release_pair_delivery.release_pair_selector_path(base_root: root)) == locus_b
+    let member_b_is_pack = digest_b != "" && sha256_first(path: join([locus_b, "/gunbc"], "")) == digest_b
+    let belt_reads_b = match gunbc.roadmap.roadmap_belt_tick_cli.belt_release_record_read(instance: isolated_instance(root: root)) {
+      ReleaseRecordMatched { source_revision, artifact_digest } =>
+        source_revision == head_b_str && (artifact_digest as String) == digest_b
+      _ => false
+    }
+    let admits_b = match gunbc.live_deploy.release_pair_activation_exec.exec_launcher_admit(base_root: root, serve_binary: serve_binary) {
+      StartupAdmissionBound { plan: _, revision: r } => (r as String) == head_b_str
+      StartupAdmissionRefused { cause: _ } => false
+    }
+    let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root as std.types.FilePath)
+    repo_ready && heads_valid && seeded && digest_a != "" && digest_b != "" && first_leg_ran && second_leg_ran
+      && inh_extract_plan(plan_a) && inh_extract_plan(plan_b)
+      && receipt_names_b && selector_moved_forward && member_b_is_pack && belt_reads_b && admits_b
+      && removed.success
+  }
+}
+
+test fn a_refused_selector_rename_converges_forward_on_the_next_tick_without_rollback() -> Bool {
+  let made = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-inh-f5.XXXXXX")
+  if !made.success || (made.path as String) == "" {
+    false
+  } else {
+    let root = made.path as String
+    let serve_binary = join([root, "/bin/gunbc"], "")
+    let pack_a = join([root, "/packs/a.bin"], "")
+    let pack_b = join([root, "/packs/b.bin"], "")
+    let repo = join([root, "/repo"], "")
+    let repo_ready = inh_repo_ready(repo: repo)
+    let head_a_str = inh_commit_of(repo: repo, rev: "HEAD~1")
+    let head_b_str = inh_commit_of(repo: repo, rev: "HEAD")
+    let heads_valid = inh_is_hex40(value: head_a_str) && inh_is_hex40(value: head_b_str) && head_a_str != head_b_str
+    let head_a = head_a_str as std.types.CommitSha
+    let head_b = head_b_str as std.types.CommitSha
+    let locus_a = gunbc.live_deploy.release_locus.release_locus_dir(root: root, revision: gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: head_a })
+    let locus_b = gunbc.live_deploy.release_locus.release_locus_dir(root: root, revision: gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: head_b })
+    let seeded =
+      extdeps.shell.shell.Mkdir.Parents(path: join([root, "/bin"], "") as std.types.FilePath).success
+        && extdeps.shell.shell.Mkdir.Parents(path: join([root, "/packs"], "") as std.types.FilePath).success
+        && extdeps.shell.shell.Mkdir.Parents(path: join([root, "/serving"], "") as std.types.FilePath).success
+        && extdeps.shell.shell.Mkdir.Parents(path: gunbc.live_deploy.release_pair_delivery.release_pair_source_dir(base_root: root, revision: head_a) as std.types.FilePath).success
+        && extdeps.shell.shell.Mkdir.Parents(path: gunbc.live_deploy.release_pair_delivery.release_pair_source_dir(base_root: root, revision: head_b) as std.types.FilePath).success
+        && extdeps.filesystem.filesystem_io.Filesystem.Write(path: serve_binary, content: "fixed").success
+        && inh_exit0_pack(pack_a, tag: "pack-a") && inh_exit0_pack(pack_b, tag: "pack-b")
+    let digest_a = sha256_first(path: pack_a)
+    let digest_b = sha256_first(path: pack_b)
+    let plan_a = plan_for(base_root: root, serving: gunbc.live_deploy.release_locus.RevisionNotInstalled {}, head: head_a, pack: pack_a, digest: digest_a)
+    let f5leg1_reason = match gunbc.live_deploy.release_pair_deliver_cli.release_pair_deliver_installed_leg(base_root: root, serve_unit: inh_serve_unit() as String, repo_root: repo, instance: isolated_instance(root: root), plan: plan_a) {
+      ExitSuccess => "SUCCESS"
+      ExitFailure { code: _, reason: reason } => reason as String
+    }
+    let first_leg_ran = (std.algebra.string_contains(s: f5leg1_reason, pattern: "restart of the serve unit was refused"))
+      && readlink_of(path: gunbc.live_deploy.release_pair_delivery.release_pair_selector_path(base_root: root)) == locus_a
+    let plan_b = plan_for(base_root: root, serving: gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: head_a }, head: head_b, pack: pack_b, digest: digest_b)
+    let staging_planted = sh_ok(script: concat("ln -s \"", concat(locus_b, concat("\" \"", concat(gunbc.live_deploy.release_pair_delivery.release_pair_selector_next_path(base_root: root), "\"")))), arg: root)
+    let locked = sh_ok(script: "chmod 0555 \"$1/serving\"", arg: root)
+    let blocked_leg = gunbc.live_deploy.release_pair_deliver_cli.release_pair_deliver_installed_leg(base_root: root, serve_unit: inh_serve_unit() as String, repo_root: repo, instance: isolated_instance(root: root), plan: plan_b)
+    let refused_text = match blocked_leg {
+      ExitFailure { code: _, reason: reason } =>
+        (std.algebra.string_contains(s: reason as String, pattern: "the selector rename was refused")
+          && std.algebra.string_contains(s: reason as String, pattern: "selector was not moved")
+          && std.algebra.string_contains(s: reason as String, pattern: "no rollback"))
+      ExitSuccess => false
+    }
+    let unlocked = sh_ok(script: "chmod 0755 \"$1/serving\"", arg: root)
+    let selector_not_moved = readlink_of(path: gunbc.live_deploy.release_pair_delivery.release_pair_selector_path(base_root: root)) == locus_a
+    let launcher_still_names_a = match gunbc.live_deploy.release_pair_activation_exec.exec_launcher_admit(base_root: root, serve_binary: serve_binary) {
+      StartupAdmissionBound { plan: _, revision: r } => (r as String) == head_a_str
+      StartupAdmissionRefused { cause: _ } => false
+    }
+    let retry_leg = gunbc.live_deploy.release_pair_deliver_cli.release_pair_deliver_installed_leg(base_root: root, serve_unit: inh_serve_unit() as String, repo_root: repo, instance: isolated_instance(root: root), plan: plan_b)
+    let retry_ran_forward = match retry_leg {
+      ExitFailure { code: _, reason: reason } => std.algebra.string_contains(s: reason as String, pattern: "restart of the serve unit was refused")
+      ExitSuccess => false
+    }
+    let selector_converged = readlink_of(path: gunbc.live_deploy.release_pair_delivery.release_pair_selector_path(base_root: root)) == locus_b
+    let belt_reads_b = match gunbc.roadmap.roadmap_belt_tick_cli.belt_release_record_read(instance: isolated_instance(root: root)) {
+      ReleaseRecordMatched { source_revision, artifact_digest } =>
+        source_revision == head_b_str && (artifact_digest as String) == digest_b
+      _ => false
+    }
+    let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root as std.types.FilePath)
+    repo_ready && heads_valid && seeded && digest_a != "" && digest_b != "" && first_leg_ran && staging_planted && locked && refused_text && unlocked
+      && selector_not_moved && launcher_still_names_a && retry_ran_forward && selector_converged
+      && belt_reads_b && removed.success
+  }
 }

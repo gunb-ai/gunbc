@@ -1,0 +1,118 @@
+module test.claim.roadmap.dashboard_identity_report_witness
+
+
+fn stat_admits(line: String, inode: String, kind: String, regular: Bool) -> Bool {
+  match gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_stat_line_admission(line: line) {
+    gunbc.roadmap.roadmap_dashboard_instance_apply.EntryAdmitted { identity: identity } => match identity {
+      gunbc.roadmap.roadmap_dashboard_instance_apply.EntryIdentity { device_inode: device_inode, kind: reported_kind, regular: reported_regular } =>
+        (device_inode as String) == inode && (reported_kind as String) == kind && reported_regular == regular
+    }
+    gunbc.roadmap.roadmap_dashboard_instance_apply.EntryIdentityUnreadable { detail: _ } => false
+  }
+}
+
+fn stat_refuses(line: String) -> Bool {
+  match gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_stat_line_admission(line: line) {
+    gunbc.roadmap.roadmap_dashboard_instance_apply.EntryAdmitted { identity: _ } => false
+    gunbc.roadmap.roadmap_dashboard_instance_apply.EntryIdentityUnreadable { detail: _ } => true
+  }
+}
+
+test fn the_stat_line_reader_admits_regular_files_and_refuses_the_rest() -> Bool {
+  stat_admits(line: "2049:1234|regular file", inode: "2049:1234", kind: "regular file", regular: true)
+    && stat_admits(line: "2049:1234|regular empty file", inode: "2049:1234", kind: "regular file", regular: true)
+    && stat_admits(line: "2049:1234|fifo", inode: "2049:1234", kind: "fifo", regular: false)
+    && stat_refuses(line: "")
+    && stat_refuses(line: "2049|regular file")
+    && stat_refuses(line: "a:1|regular file")
+    && stat_refuses(line: "1:2|x|y")
+}
+
+fn outcome_sentence(outcome: gunbc.roadmap.roadmap_dashboard_instance_apply.DashboardRestoreOutcome) -> String {
+  gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_restore_outcome_sentence(outcome: outcome, restored_stale_tail: "")
+}
+
+test fn the_restore_report_names_one_sentence_per_outcome() -> Bool {
+  let restored = outcome_sentence(gunbc.roadmap.roadmap_dashboard_instance_apply.RestoredTogether)
+  let restored_stale = gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_restore_outcome_sentence(
+    outcome: gunbc.roadmap.roadmap_dashboard_instance_apply.RestoredTogether,
+    restored_stale_tail: "STALE-TAIL",
+  )
+  let kept = outcome_sentence(gunbc.roadmap.roadmap_dashboard_instance_apply.LinkedSlotKept { why: gunbc.roadmap.roadmap_dashboard_instance_apply.EntryNoLongerCarried })
+  let removal_failed = outcome_sentence(gunbc.roadmap.roadmap_dashboard_instance_apply.LinkedSlotKept { why: gunbc.roadmap.roadmap_dashboard_instance_apply.RemovalFailed { detail: "rm refused by the host" } })
+  let readback = outcome_sentence(gunbc.roadmap.roadmap_dashboard_instance_apply.RestoredNotCredited)
+  let link_refused = outcome_sentence(gunbc.roadmap.roadmap_dashboard_instance_apply.LinkRefused { detail: "ln refused by the host" })
+  let locus_lost = outcome_sentence(gunbc.roadmap.roadmap_dashboard_instance_apply.NotAttempted { reason: gunbc.roadmap.roadmap_dashboard_instance_apply.LocusNotOurs })
+  let clearing = outcome_sentence(gunbc.roadmap.roadmap_dashboard_instance_apply.NotAttempted { reason: gunbc.roadmap.roadmap_dashboard_instance_apply.ClearingFailed { detail: "rm refused the locus" } })
+  let binary_foreign = outcome_sentence(gunbc.roadmap.roadmap_dashboard_instance_apply.NotAttempted { reason: gunbc.roadmap.roadmap_dashboard_instance_apply.BinaryNotOurs })
+  let slot_unreadable = outcome_sentence(gunbc.roadmap.roadmap_dashboard_instance_apply.NotAttempted { reason: gunbc.roadmap.roadmap_dashboard_instance_apply.SlotNotReadableOrNotHeld })
+  let slot_other = outcome_sentence(gunbc.roadmap.roadmap_dashboard_instance_apply.NotAttempted { reason: gunbc.roadmap.roadmap_dashboard_instance_apply.SlotNamesOtherBinary })
+  let never_filled = outcome_sentence(gunbc.roadmap.roadmap_dashboard_instance_apply.NotAttempted { reason: gunbc.roadmap.roadmap_dashboard_instance_apply.SlotNeverFilled })
+  std.algebra.string_contains(s: restored, pattern: "the pair was restored together")
+    && std.algebra.string_contains(s: restored_stale, pattern: "— STALE-TAIL")
+    && std.algebra.string_contains(s: kept, pattern: "it is kept (fail-closed)")
+    && std.algebra.string_contains(s: removal_failed, pattern: "was not removed after the link: rm refused by the host")
+    && std.algebra.string_contains(s: readback, pattern: "the restore is not credited (the destination readback does not agree)")
+    && std.algebra.string_contains(s: link_refused, pattern: "refused to displace an entry at the destination that this run does not own (ln refused by the host)")
+    && std.algebra.string_contains(s: locus_lost, pattern: "ownership of the locus receipt could not be established")
+    && std.algebra.string_contains(s: clearing, pattern: "clearing the sibling receipt FAILED, the refused receipt is live: rm refused the locus")
+    && std.algebra.string_contains(s: binary_foreign, pattern: "the restore was never attempted")
+    && std.algebra.string_contains(s: slot_unreadable, pattern: "never restored and never removed")
+    && std.algebra.string_contains(s: slot_other, pattern: "never restored beside that binary")
+    && std.algebra.string_contains(s: never_filled, pattern: "moved no receipt into the previous-receipt slot")
+    && restored != kept
+    && locus_lost != clearing
+    && slot_unreadable != slot_other
+}
+
+fn carried_identity(inode: String) -> gunbc.roadmap.roadmap_dashboard_instance_apply.DashboardEntryIdentity {
+  gunbc.roadmap.roadmap_dashboard_instance_apply.EntryIdentity {
+    device_inode: inode as std.types.NonEmptyStr,
+    kind: "regular file" as std.types.NonEmptyStr,
+    regular: true,
+  }
+}
+
+fn admitted_same(inode: String) -> gunbc.roadmap.roadmap_dashboard_instance_apply.DashboardEntryIdentityAdmission {
+  gunbc.roadmap.roadmap_dashboard_instance_apply.EntryAdmitted { identity: carried_identity(inode: inode) }
+}
+
+fn reading_is(
+  carried_inode: String,
+  content: gunbc.roadmap.roadmap_dashboard_instance_apply.DashboardInstalledContent,
+  now: gunbc.roadmap.roadmap_dashboard_instance_apply.DashboardEntryIdentityAdmission,
+  now_digest: String,
+  expected: String,
+) -> Bool {
+  let reading = gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_installed_binary_reading(
+    carried: carried_identity(inode: carried_inode),
+    content: content,
+    now: now,
+    now_digest: now_digest,
+  )
+  match reading {
+    StillOurs => expected == "still-ours"
+    NotOurEntry => expected == "not-our-entry"
+    OurEntryContentChanged => expected == "content-changed"
+  }
+}
+
+test fn the_installed_binary_ours_reading_decides_by_identity_and_content() -> Bool {
+  let established = gunbc.roadmap.roadmap_dashboard_instance_apply.InstalledContentEstablished { digest: "aaa" }
+  let empty_digest = gunbc.roadmap.roadmap_dashboard_instance_apply.InstalledContentEstablished { digest: "" }
+  let fault = gunbc.roadmap.roadmap_dashboard_instance_apply.InstalledContentDigestFault
+  reading_is(carried_inode: "7:1001", content: established, now: admitted_same(inode: "7:1001"), now_digest: "aaa", expected: "still-ours")
+    && reading_is(carried_inode: "7:1001", content: established, now: admitted_same(inode: "7:1001"), now_digest: "bbb", expected: "content-changed")
+    && reading_is(carried_inode: "7:1001", content: established, now: admitted_same(inode: "7:1001"), now_digest: "", expected: "content-changed")
+    && reading_is(carried_inode: "7:1001", content: empty_digest, now: admitted_same(inode: "7:1001"), now_digest: "", expected: "content-changed")
+    && reading_is(carried_inode: "7:1001", content: established, now: admitted_same(inode: "7:2002"), now_digest: "aaa", expected: "not-our-entry")
+    && reading_is(
+      carried_inode: "7:1001",
+      content: established,
+      now: gunbc.roadmap.roadmap_dashboard_instance_apply.EntryIdentityUnreadable { detail: "unreadable" },
+      now_digest: "aaa",
+      expected: "not-our-entry",
+    )
+    && reading_is(carried_inode: "7:1001", content: fault, now: admitted_same(inode: "7:1001"), now_digest: "totally-other", expected: "still-ours")
+    && reading_is(carried_inode: "7:1001", content: fault, now: admitted_same(inode: "7:2002"), now_digest: "aaa", expected: "not-our-entry")
+}

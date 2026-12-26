@@ -2303,3 +2303,40 @@ test fn witness_launcher_never_read_arms_are_never_fabricated_empty_reads() -> B
     }
   absent_is_refusal && unreadable_is_refusal && locus_refused_is_refusal && empty_read_is_distinguishable
 }
+
+test fn an_absent_selector_whose_rename_is_refused_names_no_predecessor_and_nothing_startable() -> Bool {
+  let digest = hex64_a() as std.types.NonEmptyStr
+  let unit = "ws87-absent-rename-serve.unit" as std.types.NonEmptyStr
+  let must_not_run = "MUST-NOT-RUN: a refused rename never reaches the restart leg" as std.types.NonEmptyStr
+  let boundary = gunbc.live_deploy.release_pair_activation_exec.HostSupplied {
+    staging_first: gunbc.live_deploy.release_pair_activation.StagingEstablishedAbsent { path: gunbc.live_deploy.release_pair_delivery.release_pair_selector_next_path(base_root: w_base) as std.types.NonEmptyStr },
+    staging_create: extdeps.shell.exec.ProcessOutputAbsent,
+    selector_at_switch: gunbc.live_deploy.release_pair_activation.SelectorEstablishedAbsent { path: gunbc.live_deploy.release_pair_delivery.release_pair_selector_path(base_root: w_base) as std.types.NonEmptyStr },
+    staging_at_switch: gunbc.live_deploy.release_pair_activation.StagingNamesTarget { target: w_locus(head: w_head_b()) },
+    rename: extdeps.shell.exec.ProcessRefused { exit_code: 99, stderr: must_not_run },
+    receipt_stage: extdeps.shell.exec.ProcessOutputAbsent,
+    receipt_rename: extdeps.shell.exec.ProcessOutputAbsent,
+    activation: gunbc.live_deploy.release_pair_activation_exec.ActivationCrossInvocation { cause: "UNUSED on the refused-rename leg: the continuation is refused before the activation check" as std.types.NonEmptyStr },
+    restart: extdeps.shell.exec.ProcessRefused { exit_code: 99, stderr: must_not_run },
+    post_restart: gunbc.live_deploy.release_pair_activation_exec.ActivationUnobservable { cause: "UNUSED: a refused rename never restarts" as std.types.NonEmptyStr },
+  }
+  match gunbc.live_deploy.release_pair_activation_exec.exec_stage_then_switch_at(
+    boundary: boundary,
+    base_root: w_base,
+    serve_binary: concat(w_base, "/bin/gunbc"),
+    head: w_head_b(),
+    expected_digest: digest,
+    decision: w_authorized_absent(),
+    restart_script: "systemctl restart ws87-absent-rename-serve.unit",
+    serve_unit: unit,
+    port: 39831,
+  ) {
+    gunbc.live_deploy.release_pair_activation_exec.ContinuationRefused { cause } =>
+      std.algebra.string_contains(s: cause, pattern: "the selector rename was refused")
+        && std.algebra.string_contains(s: cause, pattern: "no release was selected before this activation")
+        && std.algebra.string_contains(s: cause, pattern: "nothing is selected and nothing is startable")
+        && std.algebra.string_contains(s: cause, pattern: "no rollback")
+        && !std.algebra.string_contains(s: cause, pattern: "remains selected and startable")
+    _ => false
+  }
+}
