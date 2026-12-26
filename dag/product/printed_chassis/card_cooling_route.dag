@@ -82,8 +82,8 @@ fn route_admission_display(a: RouteAdmission) -> String {
       product.printed_chassis.chassis_clearances.gap_display(g: g), "); the print is admitted as a FIT PRINT on that ruling -- the part is the instrument that tests it",
       governed_note(gov: gov)], "")
     RouteProposalOnly {home: h, needs: ns, on_estimate: g, margin: mg} => join([blower_home_display(h: h), ": PROPOSED ONLY -- ", join(map(ns, n => demand_display(n: n)), "; "), "; fits by ", to_string(value: product.printed_chassis.gpu_duct.um(m: mg) / 1000), " mm against an ESTIMATE (", product.printed_chassis.chassis_clearances.gap_display(g: g), "); re-read before printing"], "")
-    RouteRefusedByChassis {home: h, unmet: n, gap: g} => join([blower_home_display(h: h), ": REFUSED -- needs ", demand_display(n: n), " and the chassis gives ", product.printed_chassis.chassis_clearances.gap_display(g: g)], "")
-    RouteHomeUnmeasured {home: h, unmet: n, gap: g} => join([blower_home_display(h: h), ": REFUSED -- needs ", demand_display(n: n), " and that gap is UNMEASURED -- ", product.printed_chassis.chassis_clearances.gap_display(g: g)], "")
+    RouteRefusedByChassis {home: h, unmet: n, gap: g} => join([blower_home_display(h: h), ": REFUSED -- needs ", demand_display(n: n), " and the chassis gives ", product.printed_chassis.chassis_clearances.gap_display(g: g), if n.of_gap == "plug end to rear chassis fan" { behind_the_end_governing_sentence() } else { "" }], "")
+    RouteHomeUnmeasured {home: h, unmet: n, gap: g} => join([blower_home_display(h: h), ": REFUSED -- needs ", demand_display(n: n), " and that gap is UNMEASURED -- ", product.printed_chassis.chassis_clearances.gap_display(g: g), if n.of_gap == "plug end to rear chassis fan" { behind_the_end_governing_sentence() } else { "" }], "")
   }
 }
 
@@ -245,6 +245,14 @@ fn gap_bound_or_full(g: product.printed_chassis.chassis_clearances.ChassisGap) -
 
 fn governing_rear(rear: product.printed_chassis.chassis_clearances.ChassisGap) -> product.printed_chassis.chassis_clearances.GapRoom? {
   if rear == product.printed_chassis.chassis_clearances.card_end_rear_fan_clearance { std.optional.Present { value: rear_of_end_room() } } else { std.optional.Absent }
+}
+
+fn behind_the_end_governing_sentence() -> String {
+  match rear_of_end_room() {
+    product.printed_chassis.chassis_clearances.Room {room: r, from: f} => join(["; behind the end the room that governs is ", mm_text(m: r), ", the tightest reading of that span (governing_rear over rear_of_end_room: ", f as String, ")"], "")
+    product.printed_chassis.chassis_clearances.OverSubscribed {shortfall: _, from: f} => join(["; behind the end the room that governs is over-subscribed (governing_rear over rear_of_end_room: ", f as String, ")"], "")
+    product.printed_chassis.chassis_clearances.NoReading {obligation: o} => join(["; behind the end the room that governs has no reading (", o as String, ")"], "")
+  }
 }
 
 fn rear_of_end_clearance() -> product.printed_chassis.chassis_clearances.GapRoom { rear_of_end_room() }
@@ -787,9 +795,9 @@ fn rear_of_end_governing_room() -> std.measure.Micrometer {
 }
 
 fn plugged_head_admits_head(s: RouteSubject, head_gap: product.printed_chassis.chassis_clearances.ChassisGap) -> Bool {
-  match product.printed_chassis.chassis_clearances.plugged_head_reach_for_gap(head_gap: head_gap) {
-    std.optional.Present { value: reach_value } => product.printed_chassis.gpu_duct.plane_on_end_connector_protrusion_admits(head_reach: reach_value, reach: reach_value, b: s.fan, d: s.wall, rear_bound: rear_of_end_governing_room())
-    std.optional.Absent => false
+  match product.printed_chassis.gpu_duct.plane_on_end_plug_head_reach(head_gap: head_gap) {
+    product.printed_chassis.gpu_duct.HeadReach { reach: reach_value } => product.printed_chassis.gpu_duct.um(m: product.printed_chassis.gpu_duct.plane_on_end_duct_run_back(b: s.fan, head_reach: reach_value, d: s.wall)) <= product.printed_chassis.gpu_duct.um(m: rear_of_end_governing_room())
+    product.printed_chassis.gpu_duct.PlugHeadUnmeasured { head_gap: _ } => false
   }
 }
 

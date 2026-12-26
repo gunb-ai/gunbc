@@ -90,7 +90,7 @@ fn plane_on_end_selection_of(root: product.printed_chassis.printable_assembly.Pr
           assembly_members: map(filter(parts, p => match p.kind { product.printed_chassis.assembly_geometry.Clearance => false product.printed_chassis.assembly_geometry.Printed => true product.printed_chassis.assembly_geometry.Purchased => true product.printed_chassis.assembly_geometry.Metal => true }), p => p.id),
           package: product.printed_chassis.printable_assembly.printed_assembly_root_wire(root: root),
           schema: product.printed_chassis.duct_review_schema.duct_review_schema as String,
-          readme: product.printed_chassis.gpu_duct.plane_on_end_readme(),
+          readme: product.printed_chassis.gpu_duct.plane_on_end_readme(head_reach: head_reach),
           presentation: product.printed_chassis.gpu_duct.plane_on_end_presentation_members(head_reach: head_reach),
         }
       }
@@ -98,8 +98,8 @@ fn plane_on_end_selection_of(root: product.printed_chassis.printable_assembly.Pr
   }
     product.printed_chassis.card_cooling_route.RouteAdmitted {home: _, needs: _} => product.printed_chassis.printable_assembly.PrintableAssemblyRefused { reason: "flat-on-end home was admitted on a CALIPER reading; this root asks for the operator-bound verdict, and the two must not be conflated" }
     product.printed_chassis.card_cooling_route.RouteProposalOnly {home: _, needs: _, on_estimate: g, margin: _} => product.printed_chassis.printable_assembly.PrintableAssemblyRefused { reason: join(["flat-on-end home is only PROPOSED on an estimate of ", product.printed_chassis.card_cooling_route.demand_display(n: product.printed_chassis.card_cooling_route.RouteDemand { name: "rear", needed: std.measure.micrometer(count: 0), of_gap: g.name as String }), "); re-read the gap with an instrument"], "") }
-    product.printed_chassis.card_cooling_route.RouteRefusedByChassis {home: _, unmet: n, gap: g} => product.printed_chassis.printable_assembly.PrintableAssemblyRefused { reason: join(["flat-on-end home refused by the chassis: needs ", product.printed_chassis.card_cooling_route.demand_display(n: n), " and the chassis gives ", product.printed_chassis.chassis_clearances.gap_display(g: g)], "") }
-    product.printed_chassis.card_cooling_route.RouteHomeUnmeasured {home: _, unmet: n, gap: g} => product.printed_chassis.printable_assembly.PrintableAssemblyRefused { reason: join(["flat-on-end home refused: the gap it needs is unmeasured -- ", product.printed_chassis.card_cooling_route.demand_display(n: n), " -- ", product.printed_chassis.chassis_clearances.gap_display(g: g)], "") }
+    product.printed_chassis.card_cooling_route.RouteRefusedByChassis {home: _, unmet: n, gap: g} => product.printed_chassis.printable_assembly.PrintableAssemblyRefused { reason: join(["flat-on-end home refused by the chassis: needs ", product.printed_chassis.card_cooling_route.demand_display(n: n), " and the chassis gives ", product.printed_chassis.chassis_clearances.gap_display(g: g), if n.of_gap == "plug end to rear chassis fan" { product.printed_chassis.card_cooling_route.behind_the_end_governing_sentence() } else { "" }], "") }
+    product.printed_chassis.card_cooling_route.RouteHomeUnmeasured {home: _, unmet: n, gap: g} => product.printed_chassis.printable_assembly.PrintableAssemblyRefused { reason: join(["flat-on-end home refused: the gap it needs is unmeasured -- ", product.printed_chassis.card_cooling_route.demand_display(n: n), " -- ", product.printed_chassis.chassis_clearances.gap_display(g: g), if n.of_gap == "plug end to rear chassis fan" { product.printed_chassis.card_cooling_route.behind_the_end_governing_sentence() } else { "" }], "") }
   }
 }
 
