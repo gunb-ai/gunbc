@@ -1,0 +1,27 @@
+module probe_fold_nested_init
+
+fn probe_inner_fold(xs: std.types.List<Int>) -> std.types.List<Int>? {
+  xs |> fold(
+    init: Present { value: [] },
+    f: (st, item) =>
+      match st {
+        Absent => Absent
+        Present { value: acc } => Present { value: concat(acc, [item]) }
+      }
+  )
+}
+
+fn probe_outer_fold(xs: std.types.List<Int>) -> std.types.List<std.types.List<Int>>? {
+  xs |> fold(
+    init: Present { value: [] },
+    f: (st, item) =>
+      match st {
+        Absent => Absent
+        Present { value: acc } =>
+          match probe_inner_fold(xs: [item]) {
+            Present { value: row } => Present { value: concat(acc, [row]) }
+            Absent => Present { value: acc }
+          }
+      }
+  )
+}
