@@ -25,7 +25,7 @@ fn printed_assembly_root_from_wire(s: String) -> product.printed_chassis.printab
 fn cassette_root_selection(root: product.printed_chassis.printable_assembly.PrintedAssemblyRoot, seat: product.printed_chassis.board_seat.BoardSeat) -> product.printed_chassis.printable_assembly.PrintableAssemblySelection {
   match seat {
     product.printed_chassis.board_seat.BoardSeatRefused { cause: c } => product.printed_chassis.printable_assembly.PrintableAssemblyRefused { reason: concat("The board seat refused, so the cassette panels would carry no posts and no socket window: ", c as String) }
-    product.printed_chassis.board_seat.BoardSeatReady { posts: _, window: _ } => match root {
+    product.printed_chassis.board_seat.BoardSeatReady {geometry:_} => match root {
       product.printed_chassis.printable_assembly.ResidentialCassette => match product.printed_chassis.residential_review.residential_assembly() {
         product.printed_chassis.residential_review.ResidentialAssemblyReady { parts: parts, joints: joints, connections: cs, pitch: _, cooling: _ } =>
           product.printed_chassis.printable_assembly.PrintableAssemblyReady { assembly: product.printed_chassis.cassette_review.cassette_printable(root: root, parts: parts, joints: joints, connections: cs, keepouts: map(product.printed_chassis.cassette.rear_socket_bolt_clearances(), p => p.id)) }

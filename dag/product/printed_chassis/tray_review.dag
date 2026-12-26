@@ -1,0 +1,36 @@
+module product.printed_chassis.tray_review
+
+fn refused(reason:String) -> gunbc.cli_wire.CliWireResponse {
+ gunbc.cli_wire.CliWirePrintable {bytes:reason,exit:std.process.exit_failure(reason:reason)}
+}
+
+fn review(profile:product.printed_chassis.cassette_profile.CassetteProfile) -> gunbc.cli_wire.CliWireResponse {
+ let seat=product.printed_chassis.board_seat.seat_for(profile:profile)
+ match product.printed_chassis.tray.tray_for_seat(seat:seat) {
+  product.printed_chassis.tray.TrayRefused {reason:r}=>refused(reason:r)
+  product.printed_chassis.tray.TrayRealized {parts:parts,connections:cs,interfaces:js,dock_holders:ds,report:_}=>{
+   let panels=product.printed_chassis.assembly_inventory.printed_occurrences(parts:parts)
+   if !all(panels,p=>product.printed_chassis.assembly_review_checks.within_bed(p:p)) {return refused(reason:"A finished panel exceeds the build envelope.")}
+   match product.printed_chassis.cadquery_realization.realize_review_parts(parts:panels) {
+    product.printed_chassis.cadquery_realization.ReviewCadQueryRefused {reason:r}=>refused(reason:r)
+    product.printed_chassis.cadquery_realization.ReviewCadQueryEmitted {program:program}=>{
+     let report=extdeps.languages.json.emit.json_object(members:[
+      extdeps.languages.json.emit.json_kv(key:"profile",value:product.printed_chassis.printable_assembly.text(s:profile.id as String)),
+      extdeps.languages.json.emit.json_kv(key:"release",value:product.printed_chassis.printable_assembly.text(s:product.printed_chassis.printable_assembly.review_release)),
+      extdeps.languages.json.emit.json_kv(key:"program",value:product.printed_chassis.printable_assembly.text(s:product.printed_chassis.cadquery_realization.review_program_source(p:program))),
+      extdeps.languages.json.emit.json_kv(key:"parts",value:extdeps.languages.json.emit.json_array(elements:map(parts,p=>product.printed_chassis.printable_assembly.part_json(p:p)))),
+      extdeps.languages.json.emit.json_kv(key:"interfaces",value:extdeps.languages.json.emit.json_array(elements:map(js,j=>product.printed_chassis.printable_assembly.interface_json(i:j)))),
+      extdeps.languages.json.emit.json_kv(key:"dock_holders",value:extdeps.languages.json.emit.json_array(elements:map(ds,d=>product.printed_chassis.printable_assembly.text(s:d)))),
+      extdeps.languages.json.emit.json_kv(key:"assembly_steps",value:extdeps.languages.json.emit.json_array(elements:map(product.printed_chassis.tray.tray_placement_steps(cs:cs),s=>product.printed_chassis.printable_assembly.text(s:s)))),
+      extdeps.languages.json.emit.json_kv(key:"mounting",value:product.printed_chassis.board_mechanical_reference.mounting_reference_json(reference:profile.mounting))
+     ])
+     gunbc.cli_wire.CliWirePrintable {bytes:extdeps.languages.json.emit.serialize_json(v:report),exit:std.process.ExitSuccess}
+    }
+   }
+  }
+ }
+}
+
+fn main() -> gunbc.cli_wire.CliWireResponse {
+ review(profile:product.printed_chassis.cassette_profiles.mt_collins_profile)
+}
