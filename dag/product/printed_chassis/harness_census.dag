@@ -63,8 +63,9 @@ fn selected_fan_harness(bank:product.printed_chassis.rear_cooling.RearFanBank,se
  let lead=match bank.fan.cable_length {Present {value:l}=>l Absent=>return SelectedFanHarnessOpen {reason:"Selected fan lead length unread"}}
  let current=match bank.fan.rated_current {Present {value:i}=>i Absent=>return SelectedFanHarnessOpen {reason:"Selected fan current unread"}}
  let sharing=match bank.fan.sharing {Present {value:s}=>s Absent=>return SelectedFanHarnessOpen {reason:"Selected fan sharing facts unread"}}
+ let header_mm=match std.checked_arithmetic.checked_int_to_nat(n:(std.measure.micrometer_count(m: product.printed_chassis.cassette.tray_d)/2-product.printed_chassis.cassette.rear_plate_z)/1000+std.measure.millimeter_count(m:service_allowance)) {Present {value:v}=>v Absent=>return SelectedFanHarnessOpen {reason:"Selected fan header run is not a natural count"}}
  let plan=FanHarnessPlan {fans:bank.count,cable_length:lead,sharing:sharing,rated_current:current,
- header_run:std.measure.millimeter(count:(std.measure.micrometer_count(m: product.printed_chassis.cassette.tray_d)/2-product.printed_chassis.cassette.rear_plate_z)/1000+std.measure.millimeter_count(m:service_allowance)),
+ header_run:std.measure.millimeter(count:header_mm),
  pst_link_run:std.measure.millimeter(count:(std.measure.micrometer_count(m: bank.plate_edge_um)+std.measure.micrometer_count(m: product.printed_chassis.rear_cooling.rear_plate_gap_um))/1000)}
  SelectedFanHarnessReady {plan:plan,load:product.printed_chassis.node_power_feed.fan_bank_header_load(fans:plan.fans,rated_current:plan.rated_current,sharing:plan.sharing)}
 }

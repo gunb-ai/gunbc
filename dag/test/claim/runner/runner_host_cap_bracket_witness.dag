@@ -357,19 +357,19 @@ fn bracket_realization(legs: std.types.List<Leg>, roster: std.types.List<RosterA
       gunbc.process_environment_model.environment_binding(get: fn(state) { environment }),
       v2.std.operation_realization.OperationBinding { at: gunbc.filesystem_model.filesystem_operation(operation: "Read"), handler: fn(state, call) {
         match v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: "path") {
-          std.optional.Absent => OperationHarnessFault { reason: "a filesystem read was dispatched without a path" as std.types.NonEmptyStr }
+          std.optional.Absent => v2.std.operation_realization.OperationHarnessFault { reason: "a filesystem read was dispatched without a path" as std.types.NonEmptyStr }
           std.optional.Present { value: path } => gunbc.filesystem_model.file_step(state: state, observation: gunbc.filesystem_model.fs_read(fs: bracket_model_fs(), path: gunbc.filesystem_model.fs_resolved(cwd: "/", path: path)))
         }
       } },
       v2.std.operation_realization.OperationBinding { at: gunbc.filesystem_model.filesystem_operation(operation: "List"), handler: fn(state, call) {
         match v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: "path") {
-          std.optional.Absent => OperationHarnessFault { reason: "a filesystem list was dispatched without a path" as std.types.NonEmptyStr }
+          std.optional.Absent => v2.std.operation_realization.OperationHarnessFault { reason: "a filesystem list was dispatched without a path" as std.types.NonEmptyStr }
           std.optional.Present { value: path } => gunbc.filesystem_model.file_step(state: state, observation: gunbc.filesystem_model.fs_list(fs: bracket_model_fs(), path: gunbc.filesystem_model.fs_resolved(cwd: "/", path: path)))
         }
       } },
       v2.std.operation_realization.OperationBinding { at: gunbc.filesystem_model.filesystem_operation(operation: "Write"), handler: fn(state, call) {
         match v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: "path") {
-          std.optional.Absent => OperationHarnessFault { reason: "a filesystem write was dispatched without a path" as std.types.NonEmptyStr }
+          std.optional.Absent => v2.std.operation_realization.OperationHarnessFault { reason: "a filesystem write was dispatched without a path" as std.types.NonEmptyStr }
           std.optional.Present { value: path } => {
             let w = gunbc.filesystem_model.fs_write(fs: bracket_model_fs(), path: gunbc.filesystem_model.fs_resolved(cwd: "/", path: path), content: "", create_new: false)
             gunbc.filesystem_model.file_step(state: state, observation: w.observation)
@@ -378,7 +378,7 @@ fn bracket_realization(legs: std.types.List<Leg>, roster: std.types.List<RosterA
       } },
       v2.std.operation_realization.OperationBinding { at: gunbc.filesystem_model.filesystem_operation(operation: "Delete"), handler: fn(state, call) {
         match v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: "path") {
-          std.optional.Absent => OperationHarnessFault { reason: "a filesystem delete was dispatched without a path" as std.types.NonEmptyStr }
+          std.optional.Absent => v2.std.operation_realization.OperationHarnessFault { reason: "a filesystem delete was dispatched without a path" as std.types.NonEmptyStr }
           std.optional.Present { value: path } => {
             let w = gunbc.filesystem_model.fs_delete(fs: bracket_model_fs(), path: gunbc.filesystem_model.fs_resolved(cwd: "/", path: path))
             gunbc.filesystem_model.file_step(state: state, observation: w.observation)

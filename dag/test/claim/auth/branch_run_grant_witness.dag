@@ -41,7 +41,7 @@ test fn the_account_has_no_standing_way_in_and_the_pool_maps_the_attempt() -> Bo
     && !gunbc.auth.branch_dispatch_federation.branch_dispatch_attribute_condition().contains("assertion.ref")
     && !gunbc.auth.branch_dispatch_federation.branch_dispatch_attribute_condition().contains("workflow_ref")
     && gunbc.auth.branch_dispatch_federation.branch_dispatch_attribute_condition().contains("assertion.event_name == 'workflow_dispatch'")
-    && match map_lookup(gunbc.auth.branch_dispatch_federation.branch_dispatch_attribute_mapping, "attribute.run") { std.optional.Present { value: v } => v == "assertion.run_id + '-' + assertion.run_attempt"  std.optional.Absent => false }
+    && match std.algebra.map_lookup(gunbc.auth.branch_dispatch_federation.branch_dispatch_attribute_mapping, "attribute.run") { std.optional.Present { value: v } => v == "assertion.run_id + '-' + assertion.run_attempt"  std.optional.Absent => false }
     && any(gunbc.auth.gcp_iam_converge.gcp_iam_converge_targets, t => (t.service_account as String) == (f.service_account as String))
 }
 
@@ -71,7 +71,7 @@ test fn the_cell_names_one_attempt_and_expires() -> Bool {
   c.member == gunbc.auth.branch_dispatch_federation.branch_run_principal_set(run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 37879231670 }, run_attempt: 1)
     && c.member.ends_with("/workloadIdentityPools/github-fleet-converge-dispatch/attribute.run/37879231670-1")
     && c.member != gunbc.auth.branch_dispatch_federation.branch_run_principal_set(run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 37879231670 }, run_attempt: 2)
-    && match c.condition { std.optional.Present { value: k } => k.expression == "request.time < timestamp('2026-10-09T05:00:00Z')" && k.title == "gunbc-branch-run-37879231670-1"  std.optional.Absent => false }
+    && match c.condition { std.optional.Present { value: k } => k.expression == "request.time < timestamp('2026-10-09T05:00:00Z')" && (match k.title { std.optional.Present { value: t } => t == "gunbc-branch-run-37879231670-1"  std.optional.Absent => false })  std.optional.Absent => false }
 }
 
 test fn only_a_live_fleet_converge_dispatch_at_the_asked_attempt_is_admitted() -> Bool {
@@ -105,6 +105,79 @@ test fn a_rerun_attempt_needs_its_own_grant() -> Bool {
   }
 }
 
+fn synthetic_grant(pruned: std.types.List<extdeps.cloud.gcp.iam.GcpIamBindingCell>) -> gunbc.auth.branch_run_grant.BranchRunGrant {
+  gunbc.auth.branch_run_grant.BranchRunGrant {
+    run: facts(attempt: 2, created_at: "2026-10-09T04:10:00Z"),
+    account: "example@example.invalid", observed_etag: "e1", pruned: pruned,
+    cell: gunbc.auth.branch_dispatch_federation.branch_run_impersonation_cell(
+      run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 7 }, run_attempt: 2, expires_at: "2026-10-09T05:10:00Z")
+  }
+}
+
+test fn pruning_keeps_a_foreign_lapsed_entry_with_the_same_expression() -> Bool {
+  let lapsed = test.claim.gcp_iam_removal_witness.selected_removal()
+  let foreign = test.claim.gcp_iam_removal_witness.foreign_twin()
+  let permanent = test.claim.gcp_iam_removal_witness.unconditional_entry()
+  let g = synthetic_grant(pruned: [lapsed])
+  let before = policy(cells: [lapsed, foreign, permanent], etag: "e1")
+  match gunbc.auth.branch_run_grant.approved_grant_policy(g: g, reading: gunbc.auth.gcp_iam_converge.PolicyObserved { policy: before }) {
+    std.optional.Absent => false
+    std.optional.Present { value: next } => {
+      let cells = extdeps.cloud.gcp.iam.gcp_policy_cells(p: next)
+      cells.length() == 3 && extdeps.cloud.gcp.iam.gcp_cell_in(c: foreign, xs: cells)
+        && extdeps.cloud.gcp.iam.gcp_cell_in(c: permanent, xs: cells)
+        && gunbc.auth.branch_run_grant.grant_readback_matches(g: g, expected: next, observed: next)
+    }
+  }
+}
+
+test fn pruning_keeps_a_live_grant_with_the_wanted_rule_and_another_description() -> Bool {
+  let lapsed = test.claim.gcp_iam_removal_witness.selected_removal()
+  let g = synthetic_grant(pruned: [lapsed])
+  match g.cell.condition {
+    std.optional.Absent => false
+    std.optional.Present { value: k } => {
+      let live = extdeps.cloud.gcp.iam.GcpIamBindingCell {
+        role: g.cell.role, member: g.cell.member,
+        condition: std.optional.Present { value: extdeps.cloud.gcp.iam.IamCondition {
+          title: k.title, expression: k.expression, location: k.location,
+          description: std.optional.Present { value: "existing grant" }
+        } }
+      }
+      let before = policy(cells: [live, lapsed], etag: "e1")
+      match gunbc.auth.branch_run_grant.approved_grant_policy(g: g, reading: gunbc.auth.gcp_iam_converge.PolicyObserved { policy: before }) {
+        std.optional.Absent => false
+        std.optional.Present { value: next } => {
+          let cells = extdeps.cloud.gcp.iam.gcp_policy_cells(p: next)
+          cells.length() == 1 && extdeps.cloud.gcp.iam.gcp_entry_in(c: live, xs: cells)
+            && gunbc.auth.branch_run_grant.grant_readback_matches(g: g, expected: next, observed: policy(cells: [live], etag: "e2"))
+            && !gunbc.auth.branch_run_grant.grant_readback_matches(g: g, expected: next, observed: before)
+        }
+      }
+    }
+  }
+}
+
+test fn a_grant_counts_identical_entries_when_checking_the_pruned_cells() -> Bool {
+  let c = test.claim.gcp_iam_removal_witness.selected_removal()
+  let g = synthetic_grant(pruned: [c])
+  let next = policy(cells: [c, g.cell], etag: "e1")
+  gunbc.auth.branch_run_grant.grant_readback_matches(g: g, expected: next, observed: next)
+    && !gunbc.auth.branch_run_grant.grant_readback_matches(g: g, expected: next, observed: policy(cells: [c, c, g.cell], etag: "e2"))
+    && !gunbc.auth.branch_run_grant.grant_readback_matches(g: g, expected: next, observed: policy(cells: [g.cell], etag: "e2"))
+    && !gunbc.auth.branch_run_grant.grant_readback_matches(g: g, expected: next, observed: policy(cells: [c], etag: "e2"))
+}
+
+test fn pruning_refuses_to_drop_more_copies_than_the_grant_names() -> Bool {
+  let c = test.claim.gcp_iam_removal_witness.selected_removal()
+  let g = synthetic_grant(pruned: [c])
+  let reading = gunbc.auth.gcp_iam_converge.PolicyObserved { policy: policy(cells: [c, c], etag: "e1") }
+  match gunbc.auth.branch_run_grant.approved_grant_policy(g: g, reading: reading) {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
+  }
+}
+
 test fn the_grant_prunes_lapsed_cells_and_preserves_the_rest() -> Bool {
   let f = gunbc.auth.branch_dispatch_federation.hetzner_cloud_control_federation()
   let lapsed = gunbc.auth.branch_dispatch_federation.branch_run_impersonation_cell(run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 5 }, run_attempt: 1, expires_at: "2026-10-09T03:00:00Z")
@@ -130,7 +203,7 @@ test fn the_grant_prunes_lapsed_cells_and_preserves_the_rest() -> Bool {
 test fn a_present_cell_holds_and_an_unjudgeable_owned_cell_refuses() -> Bool {
   let f = gunbc.auth.branch_dispatch_federation.hetzner_cloud_control_federation()
   let mine = gunbc.auth.branch_dispatch_federation.branch_run_impersonation_cell(run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 7 }, run_attempt: 1, expires_at: "2026-10-09T05:00:00Z")
-  let odd = extdeps.cloud.gcp.iam.GcpIamBindingCell { role: mine.role, member: "principalSet://x", condition: std.optional.Present { value: extdeps.cloud.gcp.iam.IamCondition { title: "gunbc-branch-run-9-1", description: none, expression: "true" } } }
+  let odd = extdeps.cloud.gcp.iam.GcpIamBindingCell { role: mine.role, member: "principalSet://x", condition: std.optional.Present { value: extdeps.cloud.gcp.iam.IamCondition { title: std.optional.Present { value: "gunbc-branch-run-9-1" }, location: none, description: none, expression: "true" } } }
   (match gunbc.auth.branch_run_grant.plan_branch_run_grant(f: f, run: facts(attempt: 1, created_at: "2026-10-09T04:00:00Z"), expires_at: "2026-10-09T05:00:00Z", reading: (gunbc.auth.gcp_iam_converge.PolicyObserved { policy: policy(cells: [mine], etag: "e1") })) {
     gunbc.auth.branch_run_grant.BranchRunGrantHeld { run: _ } => true
     _ => false
@@ -290,4 +363,44 @@ test fn red_a_non_admitted_pattern_is_a_refused_boot_credential_source() -> Bool
     && standing_is_refused(s: gunbc.auth.branch_dispatch_federation.boot_credential_source_from_selection(on_reviewed_main: false, s: gunbc.auth.authorization_pattern_selection.PatternSelectionNeedsPolicy { survivors: [] }))
     && standing_is_refused(s: gunbc.auth.branch_dispatch_federation.boot_credential_source_from_pattern(on_reviewed_main: false, p: gunbc.auth.authorization_pattern_selection.FederatedScopedGrant))
     && standing_is_refused(s: gunbc.auth.branch_dispatch_federation.boot_credential_source_from_pattern(on_reviewed_main: true, p: gunbc.auth.authorization_pattern_selection.OperatorApprovedCapability))
+}
+
+data account_policy_reply: String = "{\"bindings\":[{\"role\":\"roles/iam.workloadIdentityUser\",\"members\":[\"live\"],\"condition\":{\"title\":\"gunbc-branch-run-7-1\",\"expression\":\"request.time < timestamp('2026-10-09T05:00:00Z')\"}},{\"role\":\"roles/iam.workloadIdentityUser\",\"members\":[\"lapsed\"],\"condition\":{\"title\":\"gunbc-branch-run-5-1\",\"expression\":\"request.time < timestamp('2026-10-09T03:00:00Z')\"}},{\"role\":\"roles/iam.workloadIdentityUser\",\"members\":[\"foreign\"],\"condition\":{\"title\":\"someone-elses\",\"expression\":\"request.time < timestamp('2026-10-09T02:00:00Z')\"}}],\"etag\":\"e1\",\"version\":3}"
+
+fn account_policy_read() -> gunbc.auth.gcp_iam_converge.PolicyReading {
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: test.claim.rest_exchange_replay.issuer_frame(operation: "AccountPolicy", body: account_policy_reply), subject: fn(_scope) {
+    match test.fixture.rest_exchange_replay_probe.test.RestReplay.AccountPolicy() {
+      extdeps.transports.rest.RestAnswered { answer: r } => gunbc.auth.gcp_iam_converge.PolicyObserved { policy: extdeps.cloud.gcp.iam.gcp_policy_from_wire(bindings: r.bindings, etag: r.etag, version: r.version) }
+      extdeps.transports.rest.RestRefused { refusal: _ } => gunbc.auth.gcp_iam_converge.PolicyResourceAbsent
+    }
+  }) {
+    v2.std.witness_evaluation.WitnessReturned { value } => value
+    v2.std.witness_evaluation.WitnessRefused { diagnostic: _ } => gunbc.auth.gcp_iam_converge.PolicyResourceAbsent
+    v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _ } => gunbc.auth.gcp_iam_converge.PolicyResourceAbsent
+  }
+}
+
+fn conditioned_member(c: extdeps.cloud.gcp.iam.GcpIamBindingCell) -> String {
+  match c.condition {
+    std.optional.Present { value: k } => join([c.member, " ", match k.title { std.optional.Present { value: t } => t  std.optional.Absent => "untitled" }, " ", k.expression], "")
+    std.optional.Absent => concat(c.member, " without a condition")
+  }
+}
+
+test fn a_policy_read_from_a_reply_keeps_live_and_foreign_conditions_and_loses_only_the_lapsed() -> Bool {
+  let f = gunbc.auth.branch_dispatch_federation.hetzner_cloud_control_federation()
+  let reading = account_policy_read()
+  match gunbc.auth.branch_run_grant.plan_branch_run_grant(f: f, run: facts(attempt: 2, created_at: "2026-10-09T04:10:00Z"), expires_at: "2026-10-09T05:10:00Z", reading: reading) {
+    gunbc.auth.branch_run_grant.BranchRunGrantPlanned { grant: g } => match gunbc.auth.branch_run_grant.approved_grant_policy(g: g, reading: reading) {
+      std.optional.Present { value: next } => {
+        let written = map(extdeps.cloud.gcp.iam.gcp_policy_cells(p: next), c => conditioned_member(c: c))
+        written.length() == 3
+          && any(written, w => w == "live gunbc-branch-run-7-1 request.time < timestamp('2026-10-09T05:00:00Z')")
+          && any(written, w => w == "foreign someone-elses request.time < timestamp('2026-10-09T02:00:00Z')")
+          && any(written, w => w == conditioned_member(c: g.cell))
+      }
+      std.optional.Absent => false
+    }
+    _ => false
+  }
 }

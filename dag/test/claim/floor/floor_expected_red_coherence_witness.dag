@@ -17,14 +17,14 @@ data wet_reds_under_test: std.types.List<String> = std.algebra.list_flat_map(
 test fn each_enrolled_wet_red_is_a_scheduled_claim_the_schedule_still_expects_to_hold() -> Bool {
   let schedule_qualified = std.algebra.list_flat_map(
     xs: v2.workflow.local_repo_wet_terminal.local_repo_wet_schedule(),
-    f: fn(row) { Cons { head: v2.workflow.floor2_prepared_subject.witness_identity_qualified_name(identity: row.identity), tail: Empty } }
+    f: fn(row) { std.algebra.Cons { head: v2.workflow.floor2_prepared_subject.witness_identity_qualified_name(identity: row.identity), tail: std.algebra.Empty } }
   )
   let scheduled_holds = std.algebra.list_flat_map(
     xs: v2.workflow.local_repo_wet_terminal.local_repo_wet_schedule(),
     f: fn(row) {
       match row.expectation {
-        v2.workflow.floor_terminal_ledger.ExpectedToHold => Cons { head: v2.workflow.floor2_prepared_subject.witness_identity_qualified_name(identity: row.identity), tail: Empty }
-        v2.workflow.floor_terminal_ledger.ExpectedRed => Empty
+        v2.workflow.floor_terminal_ledger.ExpectedToHold => std.algebra.Cons { head: v2.workflow.floor2_prepared_subject.witness_identity_qualified_name(identity: row.identity), tail: std.algebra.Empty }
+        v2.workflow.floor_terminal_ledger.ExpectedRed => std.algebra.Empty
       }
     }
   )
