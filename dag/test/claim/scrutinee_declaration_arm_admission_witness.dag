@@ -64,6 +64,36 @@ data sdaw_entry_bare_variant_read_single: String = "module sdaw_entry\n\nfn clas
 
 data sdaw_entry_bare_variant_unread: String = "module sdaw_entry\n\nfn classify(d: sdaw_owner.Direction) -> Int {\n  match d {\n    Up => 1\n    Down { code } => 0\n  }\n}\n"
 
+data sdaw_entry_qual_nullary: String = "module sdaw_entry\n\nfn classify(d: sdaw_owner.Direction) -> Int {\n  match d {\n    sdaw_owner.Up => 1\n    sdaw_owner.Down { code } => code\n  }\n}\n"
+
+data sdaw_entry_qual_three_arms: String = "module sdaw_entry\n\nfn classify(d: sdaw_owner.Direction) -> Int {\n  match d {\n    sdaw_owner.Up => 1\n    sdaw_owner.Down { code } => code\n    _ => 0\n  }\n}\n"
+
+data sdaw_owner_a: String = "module p.a\n\ntype A = Up { a: Int } | Down\n"
+
+data sdaw_owner_b: String = "module p.b\n\ntype B = Up { b: Int } | Down\n"
+
+data sdaw_entry_fg_bare: String = "module p.q\n\nfn f(x: p.a.A) -> Int {\n  match x {\n    Up { a } => a\n    Down => 0\n  }\n}\n\nfn g(x: p.b.B) -> Int {\n  match x {\n    Up { b } => b\n    Down => 0\n  }\n}\n"
+
+data sdaw_entry_fg_qual: String = "module p.q\n\nfn f(x: p.a.A) -> Int {\n  match x {\n    p.a.A.Up { a } => a\n    p.a.A.Down => 0\n  }\n}\n\nfn g(x: p.b.B) -> Int {\n  match x {\n    p.b.B.Up { b } => b\n    p.b.B.Down => 0\n  }\n}\n"
+
+data sdaw_entry_fg_gwrong: String = "module p.q\n\nfn f(x: p.a.A) -> Int {\n  match x {\n    Up { a } => a\n    Down => 0\n  }\n}\n\nfn g(x: p.b.B) -> Int {\n  match x {\n    Up { a } => a\n    Down => 0\n  }\n}\n"
+
+data sdaw_entry_refine_holds: String = "module sdaw_entry\n\nfn sdaw_p(n: Int) -> Bool { true }\n\ntype Ni = Int where sdaw_p\n\nfn sdaw_take(v: Ni) -> Int { 1 }\n\ntype Direction = Up { code: Int } | Down { code: Int }\n\nfn refine_and_classify(d: Direction) -> Int {\n  match d {\n    Up => sdaw_take(1)\n    Down { code } => code\n  }\n}\n"
+
+data sdaw_entry_refine_violated: String = "module sdaw_entry\n\nfn sdaw_p(n: Int) -> Bool { false }\n\ntype Ni = Int where sdaw_p\n\nfn sdaw_take(v: Ni) -> Int { 1 }\n\ntype Direction = Up { code: Int } | Down { code: Int }\n\nfn refine_and_classify(d: Direction) -> Int {\n  match d {\n    Up => sdaw_take(1)\n    Down { code } => code\n  }\n}\n"
+
+data sdaw_entry_refine_violated_qual: String = "module sdaw_entry\n\nfn sdaw_p(n: Int) -> Bool { false }\n\ntype Ni = Int where sdaw_p\n\nfn sdaw_take(v: Ni) -> Int { 1 }\n\ntype Direction = Up { code: Int } | Down { code: Int }\n\nfn refine_and_classify(d: Direction) -> Int {\n  match d {\n    sdaw_entry.Direction.Up => sdaw_take(1)\n    sdaw_entry.Direction.Down { code } => code\n  }\n}\n"
+
+data sdaw_owner_gen: String = "module sdaw_owner\n\nfn sdaw_id2<T>(a: T, b: T) -> Int { 0 }\n\ntype Direction = Up { code: Int } | Down { code: Int }\n"
+
+data sdaw_entry_gen_bare: String = "module sdaw_entry\n\nfn probe(d: sdaw_owner.Direction) -> Int {\n  match d {\n    Up => sdaw_owner.sdaw_id2(1, \"x\")\n    Down { code } => code\n  }\n}\n"
+
+data sdaw_entry_gen_qual: String = "module sdaw_entry\n\nfn probe(d: sdaw_owner.Direction) -> Int {\n  match d {\n    sdaw_owner.Up => sdaw_owner.sdaw_id2(1, \"x\")\n    sdaw_owner.Down { code } => code\n  }\n}\n"
+
+data sdaw_entry_match_in_arm_bare: String = "module sdaw_entry\n\nfn nest(t: sdaw_owner.T) -> Int {\n  match t {\n    Wrap { inner: w } => match w {\n      Mark { code } => code\n      Other => 0\n    }\n    Leaf { code } => code\n  }\n}\n"
+
+data sdaw_entry_match_in_arm_qual: String = "module sdaw_entry\n\nfn nest(t: sdaw_owner.T) -> Int {\n  match t {\n    sdaw_owner.Wrap { inner: w } => match w {\n      sdaw_owner.Mark { code } => code\n      sdaw_owner.Other => 0\n    }\n    sdaw_owner.Leaf { code } => code\n  }\n}\n"
+
 fn sdaw_artifact(sym: v2.std.node.Symbol, file_path: String) -> v2.std.artifact.Artifact {
   v2.std.artifact.Artifact {
     kind: v2.std.artifact.SourceFile,
@@ -93,6 +123,27 @@ fn sdaw_ingest_with_owner(owner: String, entry: String) -> std.types.List<v2.com
 
 fn sdaw_ingest(entry: String) -> std.types.List<v2.compiler.source_authority.DagSourceReadWitness> {
   sdaw_ingest_with_owner(owner: sdaw_owner_source, entry: entry)
+}
+
+fn sdaw_ingest_three(own_a: String, own_b: String, entry: String) -> std.types.List<v2.compiler.source_authority.DagSourceReadWitness> {
+  std.algebra.Cons {
+    head: sdaw_witness(src: entry, sym: ^sdaw_entry_artifact, file_path: "src/v2/pilot/sdaw_entry_pilot.dag"),
+    tail: std.algebra.Cons {
+      head: sdaw_witness(src: own_b, sym: ^sdaw_owner_b_artifact, file_path: "src/v2/pilot/sdaw_owner_b_pilot.dag"),
+      tail: std.algebra.Cons {
+        head: sdaw_witness(src: own_a, sym: ^sdaw_owner_a_artifact, file_path: "src/v2/pilot/sdaw_owner_a_pilot.dag"),
+        tail: std.algebra.Empty
+      }
+    }
+  }
+}
+
+fn sdaw_resolves_three(own_a: String, own_b: String, entry: String) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.compiler.program_assembly.assemble_program_from_ingest(
+    ingest: sdaw_ingest_three(own_a: own_a, own_b: own_b, entry: entry),
+    admission: v2.compiler.name_resolve.Admission { subject: v2.compiler.name_resolve.ResolutionSubject { name: std.algebra.Cons { head: ^p, tail: std.algebra.Cons { head: ^q, tail: std.algebra.Empty } } }, imports: std.algebra.Empty },
+    lm: v2.extdeps.languages.dag.dag_language_model()
+  )
 }
 
 fn sdaw_resolves_with_owner(owner: String, entry: String) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
@@ -274,73 +325,133 @@ test fn sdaw_red_owner_own_match_ambiguous_leaf_refuses_undecided_program() -> s
   )
 }
 
-fn sdaw_emission_exit(entry: String) -> std.process.ProcessExit {
-  match sdaw_resolves(entry: entry) {
+type SdawEmit {
+  stage: String
+  text: String
+  reasons: std.types.List<String>
+}
+
+fn sdaw_infer_of(tree: v2.compiler.resolve.ResolvedTree) -> SdawEmit {
+  match v2.compiler.infer.infer(tree: tree) {
     v2.std.diagnostic.Rejected { diagnostics: r } =>
-      std.process.exit_failure(reason: "assemble: " + sdaw_reason_text(reasons: sdaw_reasons(r: r)))
-    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
-      match v2.compiler.refinement_discharge.infer_and_discharge(tree: tree) {
+      SdawEmit { stage: "infer", text: "", reasons: sdaw_reasons(r: r) }
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } =>
+      SdawEmit { stage: "ok", text: "", reasons: std.algebra.Empty }
+  }
+}
+
+fn sdaw_emit_of(tree: v2.compiler.resolve.ResolvedTree) -> SdawEmit {
+  match v2.compiler.refinement_discharge.infer_and_discharge(tree: tree) {
+    v2.std.diagnostic.Rejected { diagnostics: r } =>
+      SdawEmit { stage: "infer", text: "", reasons: sdaw_reasons(r: r) }
+    v2.std.diagnostic.Accepted { value: inferred, diagnostics: _ } =>
+      match v2.compiler.self_host.candidate_generation.generate_rust_module_emission_candidate(
+        inferred: inferred,
+        target: v2.extdeps.languages.rust.rust_target_model(),
+        declarations: tree.resolved_declarations
+      ) {
         v2.std.diagnostic.Rejected { diagnostics: r } =>
-          std.process.exit_failure(reason: "infer: " + sdaw_reason_text(reasons: sdaw_reasons(r: r)))
-        v2.std.diagnostic.Accepted { value: inferred, diagnostics: _ } =>
-          match v2.compiler.self_host.candidate_generation.generate_rust_module_emission_candidate(
-            inferred: inferred,
-            target: v2.extdeps.languages.rust.rust_target_model(),
-            declarations: tree.resolved_declarations
-          ) {
-            v2.std.diagnostic.Accepted { value: candidate, diagnostics: _ } =>
-              std.process.exit_failure(reason: "emitted: " + candidate.source.carried)
-            v2.std.diagnostic.Rejected { diagnostics: r } =>
-              if std.list.list_member(xs: sdaw_reasons(r: r), x: "target_value_expr_reason_pending_owner_reference_pattern@", eq: fn(s, n) { std.host_text.starts_with(text: s, prefix: n) }) {
-                std.process.ExitSuccess
-              } else {
-                std.process.exit_failure(reason: "emit: " + sdaw_reason_text(reasons: sdaw_reasons(r: r)))
-              }
-          }
+          SdawEmit { stage: "emit", text: "", reasons: sdaw_reasons(r: r) }
+        v2.std.diagnostic.Accepted { value: candidate, diagnostics: _ } =>
+          SdawEmit { stage: "ok", text: candidate.source.carried, reasons: std.algebra.Empty }
       }
   }
 }
 
-test fn sdaw_red_emit_bare_arm_refuses_program() -> std.process.ProcessExit {
-  sdaw_emission_exit(entry: sdaw_entry_emit_bare)
-}
-
-test fn sdaw_red_emit_bare_field_arm_refuses_program() -> std.process.ProcessExit {
-  sdaw_emission_exit(entry: sdaw_entry_emit_bare_field)
-}
-
-fn sdaw_translate_exit(entry: String) -> std.process.ProcessExit {
-  match sdaw_resolves(entry: entry) {
+fn sdaw_emit2(owner: String, entry: String) -> SdawEmit {
+  match sdaw_resolves_with_owner(owner: owner, entry: entry) {
     v2.std.diagnostic.Rejected { diagnostics: r } =>
-      std.process.exit_failure(reason: "assemble: " + sdaw_reason_text(reasons: sdaw_reasons(r: r)))
-    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
-      match v2.compiler.refinement_discharge.infer_and_discharge(tree: tree) {
-        v2.std.diagnostic.Rejected { diagnostics: r } =>
-          std.process.exit_failure(reason: "infer: " + sdaw_reason_text(reasons: sdaw_reasons(r: r)))
-        v2.std.diagnostic.Accepted { value: inferred, diagnostics: _ } =>
-          match v2.compiler.compile.compile_inferred_translate(
-            inferred: inferred,
-            target: v2.extdeps.languages.rust.rust_target_model()
-          ) {
-            v2.std.diagnostic.Accepted { value: _, diagnostics: _ } =>
-              std.process.exit_failure(reason: "translate accepted without refusal")
-            v2.std.diagnostic.Rejected { diagnostics: r } =>
-              if std.list.list_member(xs: sdaw_reasons(r: r), x: "translate_reason_pending_owner_reference_pattern@", eq: fn(s, n) { std.host_text.starts_with(text: s, prefix: n) }) {
-                std.process.ExitSuccess
-              } else {
-                std.process.exit_failure(reason: "translate: " + sdaw_reason_text(reasons: sdaw_reasons(r: r)))
-              }
-          }
+      SdawEmit { stage: "assemble", text: "", reasons: sdaw_reasons(r: r) }
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } => sdaw_emit_of(tree: tree)
+  }
+}
+
+fn sdaw_infer2(owner: String, entry: String) -> SdawEmit {
+  match sdaw_resolves_with_owner(owner: owner, entry: entry) {
+    v2.std.diagnostic.Rejected { diagnostics: r } =>
+      SdawEmit { stage: "assemble", text: "", reasons: sdaw_reasons(r: r) }
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } => sdaw_infer_of(tree: tree)
+  }
+}
+
+fn sdaw_infer_diag_of(tree: v2.compiler.resolve.ResolvedTree) -> SdawEmit {
+  match v2.compiler.infer.infer(tree: tree) {
+    v2.std.diagnostic.Rejected { diagnostics: r } =>
+      SdawEmit { stage: "infer", text: "", reasons: sdaw_reasons(r: r) }
+    v2.std.diagnostic.Accepted { value: _, diagnostics: dd } =>
+      match dd {
+        v2.std.diagnostic.None => SdawEmit { stage: "ok", text: "", reasons: std.algebra.Empty }
+        v2.std.diagnostic.Some { diagnostics: r } => SdawEmit { stage: "ok", text: "", reasons: sdaw_reasons(r: r) }
       }
   }
 }
 
-test fn sdaw_red_translate_bare_arm_refuses_pending_owner_program() -> std.process.ProcessExit {
-  sdaw_translate_exit(entry: sdaw_entry_emit_bare)
+fn sdaw_infer_diag2(owner: String, entry: String) -> SdawEmit {
+  match sdaw_resolves_with_owner(owner: owner, entry: entry) {
+    v2.std.diagnostic.Rejected { diagnostics: r } =>
+      SdawEmit { stage: "assemble", text: "", reasons: sdaw_reasons(r: r) }
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } => sdaw_infer_diag_of(tree: tree)
+  }
 }
 
-test fn sdaw_red_emit_bare_three_arms_refuses_program() -> std.process.ProcessExit {
-  sdaw_emission_exit(entry: sdaw_entry_emit_bare_three_arms)
+fn sdaw_advisories_equal(a: SdawEmit, b: SdawEmit) -> std.process.ProcessExit {
+  if a.stage != "ok" {
+    std.process.exit_failure(reason: "bare/" + a.stage + ": " + sdaw_reason_text(reasons: a.reasons))
+  } else {
+    if b.stage != "ok" {
+      std.process.exit_failure(reason: "qualified/" + b.stage + ": " + sdaw_reason_text(reasons: b.reasons))
+    } else {
+      if sdaw_reason_text(reasons: a.reasons) == sdaw_reason_text(reasons: b.reasons) {
+        std.process.ExitSuccess
+      } else {
+        std.process.exit_failure(reason: "diagnostic lists differ: bare[" + sdaw_reason_text(reasons: a.reasons) + "] qual[" + sdaw_reason_text(reasons: b.reasons) + "]")
+      }
+    }
+  }
+}
+
+fn sdaw_infer_ok(a: SdawEmit) -> std.process.ProcessExit {
+  if a.stage == "ok" {
+    std.process.ExitSuccess
+  } else {
+    std.process.exit_failure(reason: a.stage + ": " + sdaw_reason_text(reasons: a.reasons))
+  }
+}
+
+fn sdaw_emit3(own_a: String, own_b: String, entry: String) -> SdawEmit {
+  match sdaw_resolves_three(own_a: own_a, own_b: own_b, entry: entry) {
+    v2.std.diagnostic.Rejected { diagnostics: r } =>
+      SdawEmit { stage: "assemble", text: "", reasons: sdaw_reasons(r: r) }
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } => sdaw_emit_of(tree: tree)
+  }
+}
+
+fn sdaw_pair_emit_equal(a: SdawEmit, b: SdawEmit) -> std.process.ProcessExit {
+  if a.stage != "ok" {
+    std.process.exit_failure(reason: "bare/" + a.stage + ": " + sdaw_reason_text(reasons: a.reasons))
+  } else {
+    if b.stage != "ok" {
+      std.process.exit_failure(reason: "qualified/" + b.stage + ": " + sdaw_reason_text(reasons: b.reasons))
+    } else {
+      if a.text == b.text {
+        std.process.ExitSuccess
+      } else {
+        std.process.exit_failure(reason: "emission text differs")
+      }
+    }
+  }
+}
+
+fn sdaw_refused_with(a: SdawEmit, needle: String) -> std.process.ProcessExit {
+  if a.stage == "ok" {
+    std.process.exit_failure(reason: "accepted where refusal expected")
+  } else {
+    if std.list.list_member(xs: a.reasons, x: needle, eq: fn(l, r) { std.host_text.starts_with(text: l, prefix: r) }) {
+      std.process.ExitSuccess
+    } else {
+      std.process.exit_failure(reason: a.stage + ": " + sdaw_reason_text(reasons: a.reasons))
+    }
+  }
 }
 
 fn sdaw_text_contains(text: String, needle: String) -> Bool {
@@ -376,6 +487,89 @@ fn sdaw_emission_positive_exit(entry: String) -> std.process.ProcessExit {
 
 test fn sdaw_control_qualified_arm_emits_program() -> std.process.ProcessExit {
   sdaw_emission_positive_exit(entry: sdaw_entry_qualified)
+}
+
+test fn sdaw_control_fielded_twin_emits_identical_text() -> std.process.ProcessExit {
+  sdaw_pair_emit_equal(
+    a: sdaw_emit2(owner: sdaw_owner_source, entry: sdaw_entry_emit_bare_field),
+    b: sdaw_emit2(owner: sdaw_owner_source, entry: sdaw_entry_qualified)
+  )
+}
+
+test fn sdaw_control_nullary_bare_arm_infers_program() -> std.process.ProcessExit {
+  sdaw_infer_ok(a: sdaw_infer2(owner: sdaw_owner_source, entry: sdaw_entry_emit_bare))
+}
+
+test fn sdaw_control_nullary_qualified_arm_infers_program() -> std.process.ProcessExit {
+  sdaw_infer_ok(a: sdaw_infer2(owner: sdaw_owner_source, entry: sdaw_entry_qual_nullary))
+}
+
+test fn sdaw_control_three_arms_bare_arm_infers_program() -> std.process.ProcessExit {
+  sdaw_infer_ok(a: sdaw_infer2(owner: sdaw_owner_source, entry: sdaw_entry_emit_bare_three_arms))
+}
+
+test fn sdaw_control_three_arms_qualified_arm_infers_program() -> std.process.ProcessExit {
+  sdaw_infer_ok(a: sdaw_infer2(owner: sdaw_owner_source, entry: sdaw_entry_qual_three_arms))
+}
+
+test fn sdaw_control_bare_arm_advisories_equal_qualified_twin() -> std.process.ProcessExit {
+  sdaw_advisories_equal(
+    a: sdaw_infer_diag2(owner: sdaw_owner_source, entry: sdaw_entry_emit_bare_field),
+    b: sdaw_infer_diag2(owner: sdaw_owner_source, entry: sdaw_entry_qualified)
+  )
+}
+
+test fn sdaw_control_nested_bare_arms_twin_emits_identical_text() -> std.process.ProcessExit {
+  sdaw_pair_emit_equal(
+    a: sdaw_emit2(owner: sdaw_owner_nested_source, entry: sdaw_entry_match_in_arm_bare),
+    b: sdaw_emit2(owner: sdaw_owner_nested_source, entry: sdaw_entry_match_in_arm_qual)
+  )
+}
+
+test fn sdaw_cross_type_pair_bare_arms_emit_identical_text() -> std.process.ProcessExit {
+  sdaw_pair_emit_equal(
+    a: sdaw_emit3(own_a: sdaw_owner_a, own_b: sdaw_owner_b, entry: sdaw_entry_fg_bare),
+    b: sdaw_emit3(own_a: sdaw_owner_a, own_b: sdaw_owner_b, entry: sdaw_entry_fg_qual)
+  )
+}
+
+test fn sdaw_cross_type_pair_g_body_wrong_refuses_in_g() -> std.process.ProcessExit {
+  sdaw_refused_with(
+    a: sdaw_emit3(own_a: sdaw_owner_a, own_b: sdaw_owner_b, entry: sdaw_entry_fg_gwrong),
+    needle: "infer_match_pattern_field_not_declared"
+  )
+}
+
+test fn sdaw_refinement_holds_bare_arm_infers_program() -> std.process.ProcessExit {
+  sdaw_infer_ok(a: sdaw_infer2(owner: sdaw_owner_source, entry: sdaw_entry_refine_holds))
+}
+
+test fn sdaw_refinement_violated_bare_arm_refuses_infer() -> std.process.ProcessExit {
+  sdaw_refused_with(
+    a: sdaw_infer2(owner: sdaw_owner_source, entry: sdaw_entry_refine_violated),
+    needle: "refinement_predicate_violated"
+  )
+}
+
+test fn sdaw_refinement_violated_qualified_arm_refuses_infer() -> std.process.ProcessExit {
+  sdaw_refused_with(
+    a: sdaw_infer2(owner: sdaw_owner_source, entry: sdaw_entry_refine_violated_qual),
+    needle: "refinement_predicate_violated"
+  )
+}
+
+test fn sdaw_generic_formal_wrong_argument_bare_arm_refuses() -> std.process.ProcessExit {
+  sdaw_refused_with(
+    a: sdaw_emit2(owner: sdaw_owner_gen, entry: sdaw_entry_gen_bare),
+    needle: "application_argument_does_not_inhabit"
+  )
+}
+
+test fn sdaw_generic_formal_wrong_argument_qualified_arm_refuses() -> std.process.ProcessExit {
+  sdaw_refused_with(
+    a: sdaw_emit2(owner: sdaw_owner_gen, entry: sdaw_entry_gen_qual),
+    needle: "application_argument_does_not_inhabit"
+  )
 }
 
 test fn sdaw_specimen_cardinality_closure_prepares() -> Bool {
