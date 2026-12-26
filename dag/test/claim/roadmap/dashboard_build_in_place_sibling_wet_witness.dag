@@ -1633,21 +1633,8 @@ test fn the_hold_refuses_a_current_receipt_that_does_not_read_as_a_receipt() -> 
   }
 }
 
-fn bip_count_occurrences(haystack: String, needle: String) -> Int {
-  let parts = std.algebra.string_split(s: haystack, delimiter: needle)
-  if std.algebra.list_length(list: parts) == 0 {
-    0
-  } else {
-    std.algebra.nat_to_int(std.algebra.list_length(list: parts)) - 1
-  }
-}
-
-fn refusal_witness_verdict() -> gunbc.live_deploy.serve_binary_build.ServeBinaryBuildVerdict {
-  gunbc.live_deploy.serve_binary_build.ServeBinaryRefusedReceiptSwap { detail: "witnessed disposition: the run refused after the binary lane had decided" }
-}
-
 test fn a_directory_at_the_install_path_is_refused_by_the_keep() -> Bool {
-  let made_root = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-bip-h1a.XXXXXX")
+  let made_root = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-bip-dirkeep.XXXXXX")
   if !made_root.success || (made_root.path as String) == "" {
     false
   } else {
@@ -1668,8 +1655,7 @@ test fn a_directory_at_the_install_path_is_refused_by_the_keep() -> Bool {
   let setup = extdeps.shell.shell.Mkdir.Parents(path: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_apply_workdir(instance: instance)).success
     && extdeps.shell.shell.Mkdir.Parents(path: join([target_dir, "/release"], "") as std.types.FilePath).success
     && extdeps.shell.shell.Mkdir.Parents(path: join([root, "/bin"], "") as std.types.FilePath).success
-    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: join([root, "/receipt-contents"], ""), content: minted_body(revision: rev_a(), digest: standing_sum)).success
-    && sh_ok2(script: "mv \"$1\" \"$2\"", arg: join([root, "/receipt-contents"], ""), arg2: receipt)
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: receipt, content: minted_body(revision: rev_a(), digest: standing_sum)).success
     && extdeps.shell.shell.Remove.RecursiveForce(path: serve_binary as std.types.FilePath).success
     && extdeps.shell.shell.Mkdir.Parents(path: serve_binary as std.types.FilePath).success
   let kept = gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_keep_previous_serve_binary(
@@ -1679,17 +1665,72 @@ test fn a_directory_at_the_install_path_is_refused_by_the_keep() -> Bool {
   let kept_refused = match kept {
     gunbc.roadmap.roadmap_dashboard_instance_apply.KeepRefused { detail: detail } =>
       std.algebra.string_contains(s: detail, pattern: "unexpected kind")
-    _ => false
+    _ => false,
   }
-  let nothing_moved = sh_ok(script: "test -d \"$1\"", arg: serve_binary)
+  let checks = kept_refused
+    && sh_ok(script: "test -d \"$1\"", arg: serve_binary)
     && sh_ok(script: "grep -q gunbc-release-tree \"$1\"", arg: receipt)
     && !sh_ok(script: "test -e \"$1\"", arg: gunbc.live_deploy.serve_binary_build.serve_binary_previous_path(build: build))
-  print(to_string(setup && kept_refused && nothing_moved))
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root as std.types.FilePath)
+  setup && checks && removed.success
+  }
+}
+
+test fn a_directory_at_the_install_path_refuses_the_whole_route() -> Bool {
+  let made_root = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-bip-dirroute.XXXXXX")
+  if !made_root.success || (made_root.path as String) == "" {
+    false
+  } else {
+  let root = made_root.path as String
+  let instance = isolated_instance(root: root)
+  let serve_binary = instance.serve_binary as String
+  let target_dir = gunbc.live_deploy.serve_binary_build.serve_binary_build_target_dir_under(instance_root: root)
+  let build = gunbc.live_deploy.serve_binary_build.ServeBinaryBuild {
+    repo_root: join([root, "/source"], ""),
+    revision: rev_b(),
+    target_dir: target_dir,
+    install_path: serve_binary,
+    source_identity: gunbc.live_deploy.serve_binary_build.BuildFromGitCheckout,
+    cargo_path: "/usr/bin/cargo",
+  }
+  let receipt = gunbc.live_deploy.release_locus.release_locus_sibling_tree_receipt_path(serve_binary: serve_binary)
+  let built_path = gunbc.live_deploy.serve_binary_build.serve_binary_built_path(build: build)
+  let staged_path = gunbc.live_deploy.serve_binary_build.serve_binary_staged_path(build: build)
+  let previous_path = gunbc.live_deploy.serve_binary_build.serve_binary_previous_path(build: build)
+  let slot_path = gunbc.live_deploy.serve_binary_build.serve_binary_previous_receipt_slot(build: build)
+  let script_body = join(["#!/bin/sh\necho ", rev_b(), "\n"], "")
+  let made_dirs = extdeps.shell.shell.Mkdir.Parents(path: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_apply_workdir(instance: instance)).success
+    && extdeps.shell.shell.Mkdir.Parents(path: join([target_dir, "/release"], "") as std.types.FilePath).success
+    && extdeps.shell.shell.Mkdir.Parents(path: join([root, "/bin"], "") as std.types.FilePath).success
+  let wrote_inputs = extdeps.filesystem.filesystem_io.Filesystem.Write(path: built_path, content: script_body).success
+    && sh_ok(script: "chmod +x \"$1\"", arg: built_path)
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: staged_path, content: script_body).success
+    && sh_ok(script: "chmod +x \"$1\"", arg: staged_path)
+  let built_sum = sha256_first(built_path)
+  let planted = extdeps.shell.shell.Mkdir.Parents(path: serve_binary as std.types.FilePath).success
+  let verdict = gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_rename_verified_serve_binary(
+    instance: instance,
+    build: build,
+    built_sum: built_sum,
+  )
+  let refused_saying_kind = !verdict.success
+    && (std.algebra.string_contains(s: verdict.stderr, pattern: "unexpected kind")
+      || std.algebra.string_contains(s: verdict.stdout, pattern: "unexpected kind"))
+    && !std.algebra.string_contains(s: verdict.stderr, pattern: "absent")
+    && !std.algebra.string_contains(s: verdict.stdout, pattern: "absent")
+  let checks = refused_saying_kind
+    && sh_ok(script: "test -d \"$1\"", arg: serve_binary)
+    && !sh_ok(script: "test -e \"$1\"", arg: receipt)
+    && !sh_ok(script: "test -e \"$1\"", arg: previous_path)
+    && !sh_ok(script: "test -e \"$1\"", arg: slot_path)
+    && sh_ok(script: "test -f \"$1\"", arg: staged_path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root as std.types.FilePath)
+  made_dirs && wrote_inputs && planted && built_sum != "" && checks && removed.success
   }
 }
 
 test fn a_link_that_reaches_nothing_is_not_told_absent_by_the_undo() -> Bool {
-  let made_root = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-bip-h1b.XXXXXX")
+  let made_root = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-bip-dangling-undo.XXXXXX")
   if !made_root.success || (made_root.path as String) == "" {
     false
   } else {
@@ -1712,7 +1753,6 @@ test fn a_link_that_reaches_nothing_is_not_told_absent_by_the_undo() -> Bool {
     && extdeps.shell.shell.Mkdir.Parents(path: join([target_dir, "/release"], "") as std.types.FilePath).success
     && extdeps.shell.shell.Mkdir.Parents(path: join([root, "/bin"], "") as std.types.FilePath).success
     && extdeps.shell.shell.Mkdir.Parents(path: join([target_dir, "/release/.gunbc"], "") as std.types.FilePath).success
-    && extdeps.shell.shell.Mkdir.Parents(path: join([root, "/bin/.gunbc"], "") as std.types.FilePath).success
     && extdeps.filesystem.filesystem_io.Filesystem.Write(path: join([target_dir, "/release/.gunbc/slot-body"], ""), content: minted_body(revision: rev_a(), digest: standing_sum)).success
     && sh_ok2(script: "mv \"$1\" \"$2\"", arg: join([target_dir, "/release/.gunbc/slot-body"], ""), arg2: slot)
     && sh_ok2(script: "ln -s \"$1\" \"$2\"", arg: join([root, "/nothing-here"], ""), arg2: serve_binary)
@@ -1726,175 +1766,20 @@ test fn a_link_that_reaches_nothing_is_not_told_absent_by_the_undo() -> Bool {
     },
     binary: gunbc.roadmap.roadmap_dashboard_instance_apply.NoBinaryAtInstall,
     published: gunbc.roadmap.roadmap_dashboard_instance_apply.NothingWrittenAtLocus,
-    refusal: refusal_witness_verdict(),
+    refusal: gunbc.live_deploy.serve_binary_build.ServeBinaryRefusedReceiptSwap { detail: "witnessed disposition: the keep claimed an absent install" },
   )
-  let refused = !disposition.success
+  let checks = !disposition.success
     && std.algebra.string_contains(s: disposition.stderr, pattern: "the install path no longer reads as absent")
-  let pair_untouched = sh_ok(script: "grep -q gunbc-release-tree \"$1\"", arg: slot)
+    && sh_ok(script: "grep -q gunbc-release-tree \"$1\"", arg: slot)
     && !sh_ok(script: "test -e \"$1\"", arg: receipt)
     && sh_ok(script: "test -L \"$1\"", arg: serve_binary)
-  print(to_string(setup && refused && pair_untouched))
-  }
-}
-
-test fn a_restored_pair_tells_its_outcome_once() -> Bool {
-  let made_root = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-bip-h3a.XXXXXX")
-  if !made_root.success || (made_root.path as String) == "" {
-    false
-  } else {
-  let root = made_root.path as String
-  let instance = isolated_instance(root: root)
-  let serve_binary = instance.serve_binary as String
-  let target_dir = gunbc.live_deploy.serve_binary_build.serve_binary_build_target_dir_under(instance_root: root)
-  let build = gunbc.live_deploy.serve_binary_build.ServeBinaryBuild {
-    repo_root: join([root, "/source"], ""),
-    revision: rev_b(),
-    target_dir: target_dir,
-    install_path: serve_binary,
-    source_identity: gunbc.live_deploy.serve_binary_build.BuildFromGitCheckout,
-    cargo_path: "/usr/bin/cargo",
-  }
-  let previous = gunbc.live_deploy.serve_binary_build.serve_binary_previous_path(build: build)
-  let slot = gunbc.live_deploy.serve_binary_build.serve_binary_previous_receipt_slot(build: build)
-  let receipt = gunbc.live_deploy.release_locus.release_locus_sibling_tree_receipt_path(serve_binary: serve_binary)
-  let standing_bytes = "#!/bin/sh\necho the-standing-binary\n"
-  let staged_bytes = join(["#!/bin/sh\necho ", rev_b(), "\n"], "")
-  let setup = extdeps.shell.shell.Mkdir.Parents(path: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_apply_workdir(instance: instance)).success
-    && extdeps.shell.shell.Mkdir.Parents(path: join([target_dir, "/release"], "") as std.types.FilePath).success
-    && extdeps.shell.shell.Mkdir.Parents(path: join([root, "/bin"], "") as std.types.FilePath).success
-    && extdeps.shell.shell.Mkdir.Parents(path: join([target_dir, "/release/.gunbc"], "") as std.types.FilePath).success
-    && extdeps.shell.shell.Mkdir.Parents(path: join([root, "/bin/.gunbc"], "") as std.types.FilePath).success
-    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: serve_binary, content: standing_bytes).success
-    && sh_ok(script: "chmod +x \"$1\"", arg: serve_binary)
-    && sh_ok2(script: "cp \"$1\" \"$2\"", arg: serve_binary, arg2: previous)
-    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: join([target_dir, "/release/staged"], ""), content: staged_bytes).success
-    && sh_ok(script: "chmod +x \"$1\"", arg: join([target_dir, "/release/staged"], ""))
-  let staged_sum = sha256_first(join([target_dir, "/release/staged"], ""))
-  let standing_sum = sha256_first(previous)
-  let moved_state = setup
-    && sh_ok2(script: "mv -T \"$1\" \"$2\"", arg: join([target_dir, "/release/staged"], ""), arg2: serve_binary)
-    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: join([target_dir, "/release/.gunbc/slot-body"], ""), content: minted_body(revision: rev_a(), digest: standing_sum)).success
-    && sh_ok2(script: "mv \"$1\" \"$2\"", arg: join([target_dir, "/release/.gunbc/slot-body"], ""), arg2: slot)
-  let install_identity = bip_entry_identity(instance: instance, path: serve_binary)
-  if !(moved_state && staged_sum != "" && standing_sum != "") {
-    false
-  } else {
-  let disposition = gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_restore_previous_after_refused_install(
-    instance: instance,
-    build: build,
-    held: gunbc.roadmap.roadmap_dashboard_instance_apply.ReceiptMovedAside {
-      slot: slot,
-      displaced_slot_entry: gunbc.roadmap.roadmap_dashboard_instance_apply.NoSlotEntry,
-      held: bip_held_entry(instance: instance, slot: slot, revision: rev_a(), digest: standing_sum),
-    },
-    binary: gunbc.roadmap.roadmap_dashboard_instance_apply.BinaryMovedAside {
-      previous: previous,
-      backup: bip_entry_identity(instance: instance, path: previous),
-      backup_digest: standing_sum,
-      install_before: install_identity,
-      installed: install_identity,
-      installed_content: gunbc.roadmap.roadmap_dashboard_instance_apply.InstalledContentEstablished { digest: staged_sum },
-    },
-    published: gunbc.roadmap.roadmap_dashboard_instance_apply.NothingWrittenAtLocus,
-    refusal: refusal_witness_verdict(),
-  )
-  let text = disposition.stderr
-  let restored_once = disposition.success
-    && std.algebra.string_contains(s: text, pattern: "the pair was restored together")
-    && bip_count_occurrences(haystack: text, needle: "the pair was restored together") == 1
-    && sh_ok(script: "grep -q gunbc-release-tree \"$1\"", arg: receipt)
-    && !sh_ok(script: "test -e \"$1\"", arg: slot)
-    && sh_ok(script: "grep -q the-standing-binary \"$1\"", arg: serve_binary)
-    && !sh_ok(script: "test -e \"$1\"", arg: previous)
-  print(to_string(restored_once))
-  }
-}
-
-test fn a_written_publish_says_written_not_established() -> Bool {
-  let made_root = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-bip-h4a.XXXXXX")
-  if !made_root.success || (made_root.path as String) == "" {
-    false
-  } else {
-  let root = made_root.path as String
-  let instance = isolated_instance(root: root)
-  let serve_binary = instance.serve_binary as String
-  let target_dir = gunbc.live_deploy.serve_binary_build.serve_binary_build_target_dir_under(instance_root: root)
-  let build = gunbc.live_deploy.serve_binary_build.ServeBinaryBuild {
-    repo_root: join([root, "/source"], ""),
-    revision: rev_b(),
-    target_dir: target_dir,
-    install_path: serve_binary,
-    source_identity: gunbc.live_deploy.serve_binary_build.BuildFromGitCheckout,
-    cargo_path: "/usr/bin/cargo",
-  }
-  let receipt = gunbc.live_deploy.release_locus.release_locus_sibling_tree_receipt_path(serve_binary: serve_binary)
-  let standing_bytes = "#!/bin/sh\necho the-standing-binary\n"
-  let setup = extdeps.shell.shell.Mkdir.Parents(path: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_apply_workdir(instance: instance)).success
-    && extdeps.shell.shell.Mkdir.Parents(path: join([target_dir, "/release"], "") as std.types.FilePath).success
-    && extdeps.shell.shell.Mkdir.Parents(path: join([root, "/bin"], "") as std.types.FilePath).success
-    && extdeps.shell.shell.Mkdir.Parents(path: join([root, "/bin/.gunbc"], "") as std.types.FilePath).success
-    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: serve_binary, content: standing_bytes).success
-    && sh_ok(script: "chmod +x \"$1\"", arg: serve_binary)
-  let standing_sum = sha256_first(serve_binary)
-  if !(setup && standing_sum != "") {
-    false
-  } else {
-  let disposition = gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_restore_previous_after_refused_install(
-    instance: instance,
-    build: build,
-    held: gunbc.roadmap.roadmap_dashboard_instance_apply.NoHeldEntry,
-    binary: gunbc.roadmap.roadmap_dashboard_instance_apply.BinaryUntouchedAtHold {
-      installed: bip_entry_identity(instance: instance, path: serve_binary),
-      installed_content: gunbc.roadmap.roadmap_dashboard_instance_apply.InstalledContentEstablished { digest: standing_sum },
-    },
-    published: gunbc.roadmap.roadmap_dashboard_instance_apply.WrittenUnestablishedAtLocus,
-    refusal: refusal_witness_verdict(),
-  )
-  let told_written = !disposition.success
-    && std.algebra.string_contains(s: disposition.stderr, pattern: "could not be established as the receipt this run wrote")
-    && !std.algebra.string_contains(s: disposition.stderr, pattern: "nothing of this run was written")
-    && !std.algebra.string_contains(s: disposition.stderr, pattern: "the receipt this run wrote at the locus stands there unestablished")
-  print(to_string(told_written && !sh_ok(script: "test -e \"$1\"", arg: receipt)))
-  }
-}
-
-test fn the_publish_reads_the_locus_against_the_staged_entry_only() -> Bool {
-  let made_root = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-bip-h5a.XXXXXX")
-  if !made_root.success || (made_root.path as String) == "" {
-    false
-  } else {
-  let root = made_root.path as String
-  let instance = isolated_instance(root: root)
-  let ours = join([root, "/ours"], "")
-  let theirs = join([root, "/theirs"], "")
-  let setup = extdeps.filesystem.filesystem_io.Filesystem.Write(path: ours, content: "ours\n").success
-    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: theirs, content: "theirs\n").success
-  if !setup {
-    false
-  } else {
-  let ours_identity = bip_entry_identity(instance: instance, path: ours)
-  let same_admission = gunbc.roadmap.roadmap_dashboard_target_write.dashboard_target_entry_identity(
-    instance: instance,
-    path: ours as std.types.FilePath,
-  )
-  let foreign_admission = gunbc.roadmap.roadmap_dashboard_target_write.dashboard_target_entry_identity(
-    instance: instance,
-    path: theirs as std.types.FilePath,
-  )
-  let reads = gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_destination_reads_as_written(
-    carried: ours_identity,
-    admission: same_admission,
-  )
-  let refuses = !gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_destination_reads_as_written(
-    carried: ours_identity,
-    admission: foreign_admission,
-  )
-  print(to_string(reads && refuses))
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root as std.types.FilePath)
+  setup && checks && removed.success
   }
 }
 
 test fn the_keep_of_a_first_install_claims_no_unreadable_binary() -> Bool {
-  let made_root = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-bip-h7a.XXXXXX")
+  let made_root = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-bip-firstkeep.XXXXXX")
   if !made_root.success || (made_root.path as String) == "" {
     false
   } else {
@@ -1918,13 +1803,121 @@ test fn the_keep_of_a_first_install_claims_no_unreadable_binary() -> Bool {
       }
     _ => false,
   }
+  let checks = claims_absence && undo_arm
   let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root as std.types.FilePath)
-  setup && claims_absence && undo_arm && removed.success
+  setup && checks && removed.success
+  }
+}
+
+test fn a_failed_slot_removal_tells_its_failure_once() -> Bool {
+  let made_root = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-bip-slotfail.XXXXXX")
+  if !made_root.success || (made_root.path as String) == "" {
+    false
+  } else {
+  let root = made_root.path as String
+  let instance = isolated_instance(root: root)
+  let serve = instance.serve_binary as String
+  let build = bip_fixture_build(root: root, instance: instance)
+  let slot = gunbc.live_deploy.serve_binary_build.serve_binary_previous_receipt_slot(build: build)
+  let slot_dir = join([build.target_dir, "/release/.gunbc"], "")
+  let previous = gunbc.live_deploy.serve_binary_build.serve_binary_previous_path(build: build)
+  let receipt = gunbc.live_deploy.release_locus.release_locus_sibling_tree_receipt_path(serve_binary: serve)
+  let old_bytes = "#!/bin/sh\necho the-previous-binary\n"
+  let new_bytes = join(["#!/bin/sh\necho ", rev_b(), "\n"], "")
+  let setup = bip_prepare(instance, root, build)
+    && extdeps.shell.shell.Mkdir.Parents(path: slot_dir as std.types.FilePath).success
+    && extdeps.shell.shell.Mkdir.Parents(path: join([root, "/bin/.gunbc"], "") as std.types.FilePath).success
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: serve, content: new_bytes).success
+    && sh_ok(script: "chmod +x \"$1\"", arg: serve)
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: previous, content: old_bytes).success
+    && sh_ok2(script: "chmod 755 \"$1\"", arg: previous, arg2: previous)
+  let old_sum = sha256_first(previous)
+  let new_sum = sha256_first(serve)
+  let slot_ok = extdeps.filesystem.filesystem_io.Filesystem.Write(path: slot, content: minted_body(revision: rev_a(), digest: old_sum)).success
+  let installed_id = bip_entry_identity(instance: instance, path: serve)
+  let sealed = slot_ok && old_sum != "" && new_sum != ""
+    && sh_ok2(script: "chmod 555 \"$1\" \"$1\"", arg: slot_dir, arg2: slot_dir)
+  let disposition = gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_restore_previous_after_refused_install(
+    instance: instance,
+    build: build,
+    held: gunbc.roadmap.roadmap_dashboard_instance_apply.ReceiptMovedAside {
+      slot: slot,
+      displaced_slot_entry: gunbc.roadmap.roadmap_dashboard_instance_apply.NoSlotEntry,
+      held: bip_held_entry(instance: instance, slot: slot, revision: rev_a(), digest: old_sum),
+    },
+    binary: gunbc.roadmap.roadmap_dashboard_instance_apply.BinaryMovedAside {
+      previous: previous,
+      backup: bip_entry_identity(instance: instance, path: previous),
+      backup_digest: old_sum,
+      install_before: installed_id,
+      installed: installed_id,
+      installed_content: gunbc.roadmap.roadmap_dashboard_instance_apply.InstalledContentEstablished { digest: new_sum },
+    },
+    published: gunbc.roadmap.roadmap_dashboard_instance_apply.NothingWrittenAtLocus,
+    refusal: gunbc.live_deploy.serve_binary_build.ServeBinaryRefusedReceiptSwap { detail: "witnessed disposition: the pair refused after the binary moved aside" },
+  )
+  let told_once = !disposition.success
+    && std.algebra.string_contains(s: disposition.stderr, pattern: "RESTORING the sibling receipt FAILED: the slot entry was not removed after the link")
+    && std.algebra.length(xs: split(s: disposition.stderr, delimiter: "the slot entry was not removed after the link")) == 2
+    && !std.algebra.string_contains(s: disposition.stderr, pattern: "the restored link stands at the receipt locus and the slot entry was NOT removed")
+  let state = sh_ok(script: "grep -q gunbc-release-tree \"$1\"", arg: slot)
+    && sh_ok(script: "grep -q gunbc-release-tree \"$1\"", arg: receipt)
+    && extdeps.filesystem.filesystem_io.Filesystem.Read(path: serve).content == old_bytes
+  let unsealed = sh_ok2(script: "chmod 755 \"$1\" \"$1\"", arg: slot_dir, arg2: slot_dir)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root as std.types.FilePath)
+  setup && sealed && told_once && state && unsealed && removed.success
+  }
+}
+
+test fn a_written_publish_says_written_not_established() -> Bool {
+  let made_root = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-bip-writtentold.XXXXXX")
+  if !made_root.success || (made_root.path as String) == "" {
+    false
+  } else {
+  let root = made_root.path as String
+  let instance = isolated_instance(root: root)
+  let serve_binary = instance.serve_binary as String
+  let target_dir = gunbc.live_deploy.serve_binary_build.serve_binary_build_target_dir_under(instance_root: root)
+  let build = gunbc.live_deploy.serve_binary_build.ServeBinaryBuild {
+    repo_root: join([root, "/source"], ""),
+    revision: rev_b(),
+    target_dir: target_dir,
+    install_path: serve_binary,
+    source_identity: gunbc.live_deploy.serve_binary_build.BuildFromGitCheckout,
+    cargo_path: "/usr/bin/cargo",
+  }
+  let receipt = gunbc.live_deploy.release_locus.release_locus_sibling_tree_receipt_path(serve_binary: serve_binary)
+  let standing_bytes = "#!/bin/sh\necho the-standing-binary\n"
+  let setup = extdeps.shell.shell.Mkdir.Parents(path: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_apply_workdir(instance: instance)).success
+    && extdeps.shell.shell.Mkdir.Parents(path: join([target_dir, "/release"], "") as std.types.FilePath).success
+    && extdeps.shell.shell.Mkdir.Parents(path: join([root, "/bin"], "") as std.types.FilePath).success
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: serve_binary, content: standing_bytes).success
+    && sh_ok(script: "chmod +x \"$1\"", arg: serve_binary)
+  let standing_sum = sha256_first(serve_binary)
+  let disposition = gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_restore_previous_after_refused_install(
+    instance: instance,
+    build: build,
+    held: gunbc.roadmap.roadmap_dashboard_instance_apply.NoReceiptAtDestination,
+    binary: gunbc.roadmap.roadmap_dashboard_instance_apply.BinaryUntouchedAtHold {
+      installed: bip_entry_identity(instance: instance, path: serve_binary),
+      installed_content: gunbc.roadmap.roadmap_dashboard_instance_apply.InstalledContentEstablished { digest: standing_sum },
+    },
+    published: gunbc.roadmap.roadmap_dashboard_instance_apply.WrittenUnestablishedAtLocus,
+    refusal: gunbc.live_deploy.serve_binary_build.ServeBinaryRefusedReceiptSwap { detail: "witnessed disposition: the publish could not establish its own receipt" },
+  )
+  let checks = !disposition.success
+    && standing_sum != ""
+    && std.algebra.string_contains(s: disposition.stderr, pattern: "could not be established as the receipt this run wrote")
+    && !std.algebra.string_contains(s: disposition.stderr, pattern: "nothing of this run was written")
+    && !std.algebra.string_contains(s: disposition.stderr, pattern: "the receipt this run wrote at the locus stands there unestablished")
+    && !sh_ok(script: "test -e \"$1\"", arg: receipt)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root as std.types.FilePath)
+  setup && checks && removed.success
   }
 }
 
 test fn the_hold_recognises_the_slot_and_destination_as_two_names_of_one_entry() -> Bool {
-  let made_root = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-bip-h8a.XXXXXX")
+  let made_root = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-bip-twonames.XXXXXX")
   if !made_root.success || (made_root.path as String) == "" {
     false
   } else {
@@ -1938,7 +1931,7 @@ test fn the_hold_recognises_the_slot_and_destination_as_two_names_of_one_entry()
   let setup = bip_prepare(instance, root, build)
     && extdeps.filesystem.filesystem_io.Filesystem.Write(path: serve, content: new_bytes).success
     && sh_ok(script: "chmod +x \"$1\"", arg: serve)
-  let new_sum = sha256_first(path: serve)
+  let new_sum = sha256_first(serve)
   let wrote_receipt = extdeps.filesystem.filesystem_io.Filesystem.Write(path: receipt, content: minted_body(revision: rev_a(), digest: new_sum)).success
   let first_hold = gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_hold_previous_pair_receipt(instance: instance, build: build)
   let first_is_moved = match first_hold {

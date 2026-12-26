@@ -767,13 +767,6 @@ fn dashboard_undo_binary_from_keep(kept: DashboardKeepOutcome) -> DashboardBinar
   }
 }
 
-fn dashboard_destination_reads_as_written(
-  carried: DashboardEntryIdentity,
-  admission: DashboardEntryIdentityAdmission,
-) -> Bool {
-  dashboard_identity_matches_carried(carried: carried, admission: admission)
-}
-
 fn dashboard_installed_binary_reading(
   carried: DashboardEntryIdentity,
   content: DashboardInstalledContent,
@@ -1657,7 +1650,7 @@ fn dashboard_publish_pair_receipt(
               args: ["-", destination],
               mode: gunbc.roadmap.roadmap_dashboard_instance_observe.TargetExecWithStdin { payload: body },
             )
-            if !dashboard_destination_reads_as_written(carried: written, admission: destination_now) {
+            if !dashboard_identity_matches_carried(carried: written, admission: destination_now) {
               dashboard_restore_previous_after_refused_install(
                 instance: instance, build: build, held: held, binary: binary,
                 published: WrittenUnestablishedAtLocus,
@@ -1698,7 +1691,7 @@ fn dashboard_publish_pair_receipt(
                 ),
               ).success
               if gate_install_is_ours
-                && dashboard_destination_reads_as_written(carried: written, admission: gate_destination_identity)
+                && dashboard_identity_matches_carried(carried: written, admission: gate_destination_identity)
                 && gate_destination_bytes {
                 renamed
               } else {
