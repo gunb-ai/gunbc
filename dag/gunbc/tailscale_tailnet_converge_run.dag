@@ -433,16 +433,16 @@ fn tailnet_device_tags_plan_wet() -> std.process.ProcessExit uses net: std.resou
 fn tailnet_device_tags_apply_wet() -> std.process.ProcessExit uses net: std.resources.Network {
   let path = tailnet_device_tags_apply_receipt_path
   match tailnet_apply_host() {
-    gunbc.tailscale_tailnet_converge_run.TailnetApplyHostRefused { cause: c } => gunbc.tailscale_tailnet_converge_run.tailnet_receipt(path: path, plan: [], outcome: [concat("tailnet-tags-apply=refused ", c)], succeeded: false)
+    gunbc.tailscale_tailnet_converge_run.TailnetApplyHostRefused { cause: c } => gunbc.tailscale_tailnet_converge_run.tailnet_receipt(path: path, receipt: gunbc.tailscale_tailnet_converge.tailnet_device_tags_apply_refusal_receipt(cause: c))
     TailnetApplyHostAdmitted =>
       match tailnet_run_identity() {
-        gunbc.tailscale_tailnet_converge_run.TailnetRunUnidentified { cause: c } => gunbc.tailscale_tailnet_converge_run.tailnet_receipt(path: path, plan: [], outcome: [concat("tailnet-tags-apply=refused ", c)], succeeded: false)
+        gunbc.tailscale_tailnet_converge_run.TailnetRunUnidentified { cause: c } => gunbc.tailscale_tailnet_converge_run.tailnet_receipt(path: path, receipt: gunbc.tailscale_tailnet_converge.tailnet_device_tags_apply_refusal_receipt(cause: c))
         TailnetRunIdentified { attempt: attempt, revision: revision } =>
           match tailnet_admin_api_token() {
-            gunbc.tailscale_tailnet_answer.TailnetAdminApiTokenRefused { cause: c } => gunbc.tailscale_tailnet_converge_run.tailnet_receipt(path: path, plan: [], outcome: [concat("tailnet-tags-apply=refused ", c)], succeeded: false)
+            gunbc.tailscale_tailnet_answer.TailnetAdminApiTokenRefused { cause: c } => gunbc.tailscale_tailnet_converge_run.tailnet_receipt(path: path, receipt: gunbc.tailscale_tailnet_converge.tailnet_device_tags_apply_refusal_receipt(cause: c))
             gunbc.tailscale_tailnet_answer.TailnetAdminApiTokenReady { token: token } =>
               match tailnet_devices_read(token: token) {
-                gunbc.tailscale_tailnet_converge_run.TailnetDevicesReadRefused { cause: c } => gunbc.tailscale_tailnet_converge_run.tailnet_receipt(path: path, plan: [], outcome: [concat("tailnet-tags-apply=refused ", c)], succeeded: false)
+                gunbc.tailscale_tailnet_converge_run.TailnetDevicesReadRefused { cause: c } => gunbc.tailscale_tailnet_converge_run.tailnet_receipt(path: path, receipt: gunbc.tailscale_tailnet_converge.tailnet_device_tags_apply_refusal_receipt(cause: c))
                 TailnetDevicesReadAnswered { devices: devices } =>
                   tailnet_device_tags_apply_over(
                     token: token,

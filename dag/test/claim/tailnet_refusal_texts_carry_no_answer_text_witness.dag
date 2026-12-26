@@ -339,3 +339,18 @@ test fn the_end_of_a_device_tag_write_whose_readback_differs_shows_the_tags_we_a
     step: gunbc.tailscale_tailnet_converge.TailnetDeviceTagsReadBackMismatch,
   ) == gunbc.tailscale_tailnet_converge.TailnetEffectLine { line: rtn_effect_mismatch_line, succeeded: false }
 }
+
+test fn the_four_refusal_receipts_name_their_own_step_and_their_own_cause() -> Bool {
+  gunbc.tailscale_tailnet_converge.tailnet_receipt_text(
+    receipt: gunbc.tailscale_tailnet_converge.tailnet_policy_read_refusal_receipt(cause: "policy-read-cause-3f9c"),
+  ) == concat(join(["tailnet-policy=refused policy-read-cause-3f9c"], "\n"), "\n")
+    && gunbc.tailscale_tailnet_converge.tailnet_receipt_text(
+      receipt: gunbc.tailscale_tailnet_converge.tailnet_policy_apply_refusal_receipt(cause: "policy-apply-cause-8d11"),
+    ) == concat(join(["tailnet-policy-apply=refused policy-apply-cause-8d11"], "\n"), "\n")
+    && gunbc.tailscale_tailnet_converge.tailnet_receipt_text(
+      receipt: gunbc.tailscale_tailnet_converge.tailnet_device_tags_read_refusal_receipt(cause: "tags-read-cause-5a02"),
+    ) == concat(join(["tailnet-tags=refused tags-read-cause-5a02"], "\n"), "\n")
+    && gunbc.tailscale_tailnet_converge.tailnet_receipt_text(
+      receipt: gunbc.tailscale_tailnet_converge.tailnet_device_tags_apply_refusal_receipt(cause: "tags-apply-cause-b745"),
+    ) == concat(join(["tailnet-tags-apply=refused tags-apply-cause-b745"], "\n"), "\n")
+}
