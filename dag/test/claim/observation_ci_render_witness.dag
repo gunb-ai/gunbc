@@ -253,7 +253,7 @@ fn proj_leaf_subject(entry: std.types.NonEmptyStr) -> std.observation.Observatio
   }
 }
 
-fn proj_event(subject: std.observation.ObservationSubject, transition: ObservationTransition) -> std.observation.ObservationEvent {
+fn proj_event(subject: std.observation.ObservationSubject, transition: std.observation.ObservationTransition) -> std.observation.ObservationEvent {
   std.observation.ObservationEvent {
     subject: subject,
     transition: transition,
@@ -543,7 +543,7 @@ test fn w_witness_claim_line_carries_the_runtime_cause() -> Bool {
   let text = gunbc.observation_ci_render.ci_witness_claim_result_text(
     subject: "test.claim.foo",
     function: "w_bar",
-    verdict: gunbc.observation_ci_render.WitnessRuntimeError { cause: WitnessCauseNoSuchVariable },
+    verdict: gunbc.observation_ci_render.WitnessRuntimeError { cause: gunbc.observation_ci_render.WitnessCauseNoSuchVariable },
     wall: std.measure.nanosecond(count: 230000000)
   )
   string_contains(s: text, pattern: "//test/claim/foo:w_bar")
@@ -555,13 +555,13 @@ test fn w_RED_two_causes_do_not_render_the_same_row() -> Bool {
   let missing_name = gunbc.observation_ci_render.ci_witness_claim_result_text(
     subject: "test.claim.foo",
     function: "w_bar",
-    verdict: gunbc.observation_ci_render.WitnessRuntimeError { cause: WitnessCauseNoSuchVariable },
+    verdict: gunbc.observation_ci_render.WitnessRuntimeError { cause: gunbc.observation_ci_render.WitnessCauseNoSuchVariable },
     wall: std.measure.nanosecond(count: 230000000)
   )
   let wrong_type = gunbc.observation_ci_render.ci_witness_claim_result_text(
     subject: "test.claim.foo",
     function: "w_bar",
-    verdict: gunbc.observation_ci_render.WitnessRuntimeError { cause: WitnessCauseTypeError },
+    verdict: gunbc.observation_ci_render.WitnessRuntimeError { cause: gunbc.observation_ci_render.WitnessCauseTypeError },
     wall: std.measure.nanosecond(count: 230000000)
   )
   missing_name != wrong_type
@@ -767,7 +767,7 @@ test fn w_every_verdict_arm_renders_a_distinct_token() -> Bool {
   let t0 = gunbc.observation_ci_render.ci_witness_outcome_token(verdict: gunbc.observation_ci_render.WitnessPassed)
   let t1 = gunbc.observation_ci_render.ci_witness_outcome_token(verdict: gunbc.observation_ci_render.WitnessFailed)
   let t2 = gunbc.observation_ci_render.ci_witness_outcome_token(verdict: gunbc.observation_ci_render.WitnessNotBool)
-  let t3 = gunbc.observation_ci_render.ci_witness_outcome_token(verdict: gunbc.observation_ci_render.WitnessRuntimeError { cause: WitnessCauseTypeError })
+  let t3 = gunbc.observation_ci_render.ci_witness_outcome_token(verdict: gunbc.observation_ci_render.WitnessRuntimeError { cause: gunbc.observation_ci_render.WitnessCauseTypeError })
   let t4 = gunbc.observation_ci_render.ci_witness_outcome_token(verdict: gunbc.observation_ci_render.WitnessBudgetRefused)
   let t5 = gunbc.observation_ci_render.ci_witness_outcome_token(verdict: gunbc.observation_ci_render.WitnessHostToolUnresolved)
   let t6 = gunbc.observation_ci_render.ci_witness_outcome_token(verdict: gunbc.observation_ci_render.WitnessKnownRed)
