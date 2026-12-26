@@ -59,7 +59,8 @@ fn branch_run_impersonation_cell(run_id: extdeps.github.workflow_runs.GitHubWork
     role: gunbc.gcp.gcp_estate_observation.role_iam_workload_identity_user,
     member: branch_run_principal_set(run_id: run_id, run_attempt: run_attempt),
     condition: std.optional.Present { value: extdeps.cloud.gcp.iam.IamCondition {
-      title: concat(branch_run_grant_condition_title_prefix, branch_run_key(run_id: run_id, run_attempt: run_attempt)),
+      title: std.optional.Present { value: concat(branch_run_grant_condition_title_prefix, branch_run_key(run_id: run_id, run_attempt: run_attempt)) },
+      location: none,
       description: std.optional.Present { value: "One approved fleet-converge branch run attempt; granted by gunbc.auth.branch_run_grant after operator approval." },
       expression: join([branch_run_expiry_expression_prefix, expires_at as String, branch_run_expiry_expression_suffix], ""),
     } },

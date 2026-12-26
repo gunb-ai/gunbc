@@ -63,25 +63,34 @@ fn pi_free() -> v2.std.grammar.FormalProduction {
   v2.std.grammar.grammar_formal_production(lhs: ^pi_atom_lhs, rhs: [v2.std.grammar.grammar_formal_terminal_free(identity: ^pi_tok)])
 }
 
-fn pi_refuses_as(productions: std.types.List<v2.std.grammar.FormalProduction>, subject: v2.std.node.Node, reason: v2.std.node.Symbol) -> Bool {
-  match v2.std.grammar.formal_production_unique_emitted_match(productions: productions, child: subject) {
-    v2.std.witness.Holds { value: _ } => false
-    v2.std.witness.Violates { diagnostic: d } => d.reason == reason
-  }
+fn pi_match_case(productions: std.types.List<v2.std.grammar.FormalProduction>, subject: v2.std.node.Node) -> v2.std.grammar.LhsExactProductionMatchFold {
+  v2.std.grammar.resolution_emitted_production_match(
+    resolution: v2.std.grammar.resolve_emitted_productions(productions: productions, emitted: subject)
+  )
 }
 
 test fn a_bare_atom_selects_its_singleton_exact_production() -> Bool {
-  match v2.std.grammar.formal_production_unique_emitted_match(productions: [pi_exact()], child: pi_atom(s: ^pi_atom_tag)) {
-    v2.std.witness.Holds { value: p } => p == pi_exact()
-    v2.std.witness.Violates { diagnostic: _ } => false
+  match pi_match_case(productions: [pi_exact()], subject: pi_atom(s: ^pi_atom_tag)) {
+    v2.std.grammar.LhsExactProductionMatchOne { production: p } => p == pi_exact()
+    v2.std.grammar.LhsExactProductionMatchMany => false
+    v2.std.grammar.LhsExactProductionMatchNone => false
   }
 }
 
 test fn a_bare_atom_matching_exact_and_free_refuses_as_ambiguous_in_either_order() -> Bool {
-  pi_refuses_as(productions: [pi_exact(), pi_free()], subject: pi_atom(s: ^pi_atom_tag), reason: ^grammar_relation_row_backward_selection_ambiguous)
-    && pi_refuses_as(productions: [pi_free(), pi_exact()], subject: pi_atom(s: ^pi_atom_tag), reason: ^grammar_relation_row_backward_selection_ambiguous)
+  match pi_match_case(productions: [pi_exact(), pi_free()], subject: pi_atom(s: ^pi_atom_tag)) {
+    v2.std.grammar.LhsExactProductionMatchMany =>
+      match pi_match_case(productions: [pi_free(), pi_exact()], subject: pi_atom(s: ^pi_atom_tag)) {
+        v2.std.grammar.LhsExactProductionMatchMany => true
+        _ => false
+      }
+    _ => false
+  }
 }
 
 test fn a_bare_atom_naming_no_bucket_with_no_untagged_rows_refuses_as_not_found() -> Bool {
-  pi_refuses_as(productions: [pi_exact()], subject: pi_atom(s: ^pi_other_tag), reason: ^grammar_relation_production_not_found)
+  match pi_match_case(productions: [pi_exact()], subject: pi_atom(s: ^pi_other_tag)) {
+    v2.std.grammar.LhsExactProductionMatchNone => true
+    _ => false
+  }
 }
