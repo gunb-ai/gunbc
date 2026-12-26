@@ -444,10 +444,7 @@ pub fn installed_output_policy_refusal(value: String) -> Option<String> {
             policy_unknown_channel_refusal(value.clone()),
             crate::std_optional::optional_prefer_first_present(
                 policy_decision_word_refusal(value.clone()),
-                crate::std_optional::optional_prefer_first_present(
-                    policy_missing_channel_refusal(value.clone()),
-                    policy_duplicate_channel_refusal(value.clone()),
-                ),
+                policy_duplicate_channel_refusal(value.clone()),
             ),
         ),
     )
@@ -500,24 +497,6 @@ pub fn installed_policy_entries(value: String) -> Rc<Vec<String>> {
             .map(|s| s.to_string())
             .collect::<Vec<_>>(),
     )
-}
-
-pub fn policy_missing_channel_refusal(value: String) -> Option<String> {
-    match crate::std_algebra::list_find_first(output_channels(), |c| !{
-        let mut __found = false;
-        for e in installed_policy_entries(value.clone()).iter().cloned() {
-            if (installed_policy_pair_channel(e.clone()) == output_channel_word(c.clone())) {
-                __found = true;
-                break;
-            }
-        }
-        __found
-    }) {
-        Some(c) => Some(installed_output_policy_missing_channel_refusal(
-            output_channel_word(c.clone()),
-        )),
-        std::option::Option::None => std::option::Option::None,
-    }
 }
 
 pub fn installed_output_policy_missing_channel_refusal(word: String) -> String {
