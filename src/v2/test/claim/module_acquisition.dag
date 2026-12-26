@@ -728,21 +728,12 @@ fn member_parse_text(content: String) -> String {
 }
 
 fn member_parse_at(file: v2.compiler.source_authority.ModuleFileRef, content: String) -> String {
-  match v2.compiler.parse.prepare_grammar(grammar: v2.extdeps.languages.dag.dag_language_model().grammar) {
-    v2.std.diagnostic.Rejected { diagnostics: _ } => "grammar-unprepared"
-    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
-      match v2.compiler.module_acquisition.acquisition_parse(
-        env: v2.compiler.module_acquisition.acquisition_env_over(
-          layout: v2.cli.repository_layout.repository_storage_layout(),
-          bindings: [],
-          lex: v2.compiler.tokenize.prepare_lex_rules(rules: v2.extdeps.languages.dag.dag_language_model().lex),
-          grammar: prepared
-        ),
-        file: file,
-        content: content
-      ) {
-        v2.compiler.module_acquisition.MemberParses => "parses"
-        v2.compiler.module_acquisition.MemberParseRefused { cause: cause, at: at } => concat("refused:", cause, match at { std.optional.Present { value: locus } => concat("@", locus)  std.optional.Absent => "" })
+  match v2.compiler.member_parse.prepare_member_parser() {
+    v2.compiler.member_parse.MemberParserUnprepared { diagnostics: _ } => "grammar-unprepared"
+    v2.compiler.member_parse.MemberParserReady { lex: lex, grammar: grammar } =>
+      match v2.compiler.member_parse.member_parse(lex: lex, grammar: grammar, key: v2.compiler.source_authority.module_file_key(file: file), content: content) {
+        v2.compiler.member_parse.MemberParses => "parses"
+        v2.compiler.member_parse.MemberParseRefused { cause: cause, at: at } => concat("refused:", cause, match at { std.optional.Present { value: locus } => concat("@", locus)  std.optional.Absent => "" })
       }
   }
 }
