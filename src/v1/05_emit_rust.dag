@@ -3016,14 +3016,7 @@ fn build_emit_rust_context(typed: v1.compiler.infer_items.ResolvedGraph, declara
   }
 }
 
-fn emit_rust_reference_derived_rows(typed: v1.compiler.infer_items.ResolvedGraph) -> List<gunbc.namespace_cut.reference_derived_candidate.ReferenceDerivedCandidateRow> {
-  let ctx = build_emit_rust_context(typed: typed, declarations: none)
-  typed.modules |> flat_map(tm => emit_module_full_with_dispositions(typed_module: tm, ctx: ctx, typed_modules: typed.modules).reference_rows)
-}
 
-fn emit_rust_reference_derived_census(typed: v1.compiler.infer_items.ResolvedGraph) -> ReferenceDerivedCensus {
-  reference_derived_census(rows: emit_rust_reference_derived_rows(typed: typed))
-}
 
 fn emit_rust(typed: v1.compiler.infer_items.ResolvedGraph) -> v1.compiler.emit_core_support.EmitResult {
   emit_rust_selected(typed: typed, declarations: none, selection: v1.compiler.artifact.RenderEveryModule, partition_rows: gunbc.stage0.stage0_crate_partition_generated.generated_partition_crate_rows, output_form: v1.compiler.artifact.StandaloneAssembly)
@@ -3959,7 +3952,6 @@ fn imported_names_in_use_line(line: String) -> List<String> {
   }
 }
 
-data reference_derived_use_lines_note: String = "emit_import_closure_root (gunbc.design_argument::fail_closed). emit_imports wires a per-module use-line only for names in an authored import list. Namespace-only resolution (post-PR 6848) references cross-module names WITHOUT importing them, so the ref is KNOWN but the use-line is declined (advisory UnlistedImportUse, is_error_diagnostic=false) — a gunbc.design_argument::fail_closed fail-open (⊤-as-ignorance) that emits invalid Rust (E0422/E0433/E0425 downstream). This pass derives the missing use-lines from the SAME resolver signal, split by reference kind onto its precise authority (gunbc.design_argument::minimize_redundancy Realization: one closure, two consumers): (1) TYPE refs come from the resolver's UnlistedImportUse diagnostics (04_resolve.dag resolve_node, masked && not-in-SVN at type positions) threaded through ResolvedGraph.diagnostics — zero-drift by construction, the resolver already applied its SVN mask AT RESOLVE TIME; (2) VALUE-position refs come from collect_value_ref_names, a NARROW walk that structurally excludes the type over-collection classes (container heads, field labels, deep-inferred type names): fn/data refs (FunctionValueBinding ExprVar + ExprCall callee names) AND record-literal type constructions (ExprRecordLit type name + its parent_enum) — the latter matter because a GENERIC user type constructed as `T{..}` (e.g. RealizedStep<Nano>) is grounded by resolve_node (masked flips false into the defining-module descent) so it NEVER fires UnlistedImportUse, yet its bare `T` still needs a use-line; (3) TYPE-surface refs on item signatures come from collect_item_emit_surface_names (collect_item_type_surface_names + collect_value_emit_type_surface_names over data bodies) over each item's type_annotation, param types, inferred Resolved return/signature, AND value-position record-literal / variant-parent-enum surfaces the emitter will qualify (e.g. UriScheme::Https in a data anchor) — covering masked-at-resolve TYPE positions (e.g. partial-import return type PilotWidget) that never enter UnlistedImportUse and are not ExprVar/ExprCall harvests. Registry cross-module resolve + is_known_variant fallback keep variant constructors routed through their parent's import. SUPERSEDED IN THIS CHANGE: emit_imports, emit_specific_import_block, emit_specific_import_use_lines, qualified_type_reference_rows, unlisted_type_names and already_imported_names are deleted. A use-line is written straight from the resolved reference: the plan walks every authored position, value node, record literal and pattern, asks the one predicate for the rendering, and for each row it decided is written emits pub use crate::<provider file>::{<declaration>}; grouped per provider. No route asks is_known_variant any more, no route reads an authored import list, and no route consults a name-only map: a variant (pattern, literal or bare value) owes its PARENT's line by the parent's declaration, and a reference whose declaration is not an item of its module is refused at its own token."
 
 fn expand_variant_payload_struct_imports(names: List<String>, type_summaries: v1.compiler.infer_emit_info.TypeSummaryIndex, variant_to_enum: Map<String, String>) -> List<String> {
   names |> flat_map(n =>
@@ -4043,30 +4035,6 @@ fn local_coproduct_variant_names(items: List<v1.std.core.Node>, source_indices: 
     ))
 }
 
-fn reference_derived_candidate_disposition(name: String, this_module_name: String, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo, registry: Map<String, v1.compiler.infer_items.ItemInfo>, export_sets: Map<String, Map<String, Bool>>, typed_modules: List<v1.compiler.infer_items.TypedModule>, source_indices: Map<String, v1.std.core.NewlineIndex>, module_index: ModuleIndex, type_summaries: v1.compiler.infer_emit_info.TypeSummaryIndex, variant_to_enum: Map<String, String>, in_type_position: Bool) -> gunbc.namespace_cut.reference_derived_candidate.ReferenceDerivedCandidateDisposition {
-  if v1.compiler.infer_emit_info.is_known_variant(variant_to_enum: variant_to_enum, name: name) && !in_type_position {
-    match map_get(variant_to_enum, name) {
-      Present { value: parent } =>
-        if parent == "" { gunbc.namespace_cut.reference_derived_candidate.CandidateVariantParentUnresolved }
-        else { gunbc.namespace_cut.reference_derived_candidate.CandidateVariantDelegatedToParent { parent_enum: v1.std.core.qualified_last_segment(name: parent) } }
-      Absent => gunbc.namespace_cut.reference_derived_candidate.CandidateVariantParentUnresolved
-    }
-  } else {
-  match lookup_item_by_leaf(leaf: name, registry: registry, refs: emit_info.value_refs) {
-    v1.compiler.infer_items.ItemLeafAmbiguous { leaf: _ } => gunbc.namespace_cut.reference_derived_candidate.CandidateLeafAmbiguous
-    v1.compiler.infer_items.ItemFound { info: info } =>
-      if info.module_name == this_module_name {
-        gunbc.namespace_cut.reference_derived_candidate.CandidateOwnModule
-      } else if provider_proven_exports_symbol(name: name, provider_module: info.module_name, export_sets: export_sets, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index) {
-        gunbc.namespace_cut.reference_derived_candidate.CandidateSurvived { provider_module: info.module_name }
-      } else {
-        gunbc.namespace_cut.reference_derived_candidate.CandidateExportProofFailed { provider_module: info.module_name }
-      }
-    v1.compiler.infer_items.ItemNotFound => gunbc.namespace_cut.reference_derived_candidate.CandidateRegistryAbsent
-  }
-  }
-}
-
 fn reference_derived_row_diagnostics(rows: List<gunbc.namespace_cut.reference_derived_candidate.ReferenceDerivedCandidateRow>, registry: Map<String, v1.compiler.infer_items.ItemInfo>, module_span: std.types.SourceSpan) -> List<v1.std.core.ErrorNode> {
   rows |> flat_map(r =>
     match r.disposition {
@@ -4080,11 +4048,7 @@ fn reference_derived_row_diagnostics(rows: List<gunbc.namespace_cut.reference_de
         module_name: r.module_name
       )]
       gunbc.namespace_cut.reference_derived_candidate.CandidateSurvived { provider_module: _ } => []
-      gunbc.namespace_cut.reference_derived_candidate.CandidateOwnModule => []
-      gunbc.namespace_cut.reference_derived_candidate.CandidateVariantDelegatedToParent { parent_enum: _ } => []
-      gunbc.namespace_cut.reference_derived_candidate.CandidateVariantParentUnresolved => []
-      gunbc.namespace_cut.reference_derived_candidate.CandidateRegistryAbsent => []
-      gunbc.namespace_cut.reference_derived_candidate.CandidateLeafAmbiguous =>
+                              gunbc.namespace_cut.reference_derived_candidate.CandidateLeafAmbiguous =>
         match r.occurrence {
           Present { value: at } => [v1.std.core.make_error_node(
             diagnostic: v1.std.core.AmbiguousReference {
@@ -4106,114 +4070,7 @@ fn reference_derived_row_diagnostics(rows: List<gunbc.namespace_cut.reference_de
   )
 }
 
-fn reference_derived_disposition_name(disposition: gunbc.namespace_cut.reference_derived_candidate.ReferenceDerivedCandidateDisposition) -> String {
-  match disposition {
-    gunbc.namespace_cut.reference_derived_candidate.CandidateSurvived { provider_module: _ } => "survived"
-    gunbc.namespace_cut.reference_derived_candidate.CandidateOwnModule => "own-module"
-    gunbc.namespace_cut.reference_derived_candidate.CandidateVariantDelegatedToParent { parent_enum: _ } => "variant-delegated-to-parent"
-    gunbc.namespace_cut.reference_derived_candidate.CandidateVariantParentUnresolved => "variant-parent-unresolved"
-    gunbc.namespace_cut.reference_derived_candidate.CandidateRegistryAbsent => "registry-absent"
-    gunbc.namespace_cut.reference_derived_candidate.CandidateLeafAmbiguous => "leaf-ambiguous"
-    gunbc.namespace_cut.reference_derived_candidate.CandidateExportProofFailed { provider_module: _ } => "export-proof-failed"
-  }
-}
 
-type ReferenceDerivedCensus {
-  candidates: Int
-  survived: Int
-  own_module: Int
-  variant_delegated_to_parent: Int
-  variant_parent_unresolved: Int
-  registry_absent: Int
-  leaf_ambiguous: Int
-  export_proof_failed: Int
-}
-
-fn reference_derived_census(rows: List<gunbc.namespace_cut.reference_derived_candidate.ReferenceDerivedCandidateRow>) -> ReferenceDerivedCensus {
-  rows |> fold(
-    init: ReferenceDerivedCensus { candidates: 0, survived: 0, own_module: 0, variant_delegated_to_parent: 0, variant_parent_unresolved: 0, registry_absent: 0, leaf_ambiguous: 0, export_proof_failed: 0 },
-    f: (acc, r) =>
-      match r.disposition {
-        gunbc.namespace_cut.reference_derived_candidate.CandidateSurvived { provider_module: _ } =>
-          ReferenceDerivedCensus {
-            candidates: acc.candidates + 1,
-            survived: acc.survived + 1,
-            own_module: acc.own_module,
-            variant_delegated_to_parent: acc.variant_delegated_to_parent,
-            variant_parent_unresolved: acc.variant_parent_unresolved,
-            registry_absent: acc.registry_absent,
-            leaf_ambiguous: acc.leaf_ambiguous,
-            export_proof_failed: acc.export_proof_failed
-          }
-        gunbc.namespace_cut.reference_derived_candidate.CandidateOwnModule =>
-          ReferenceDerivedCensus {
-            candidates: acc.candidates + 1,
-            survived: acc.survived,
-            own_module: acc.own_module + 1,
-            variant_delegated_to_parent: acc.variant_delegated_to_parent,
-            variant_parent_unresolved: acc.variant_parent_unresolved,
-            registry_absent: acc.registry_absent,
-            leaf_ambiguous: acc.leaf_ambiguous,
-            export_proof_failed: acc.export_proof_failed
-          }
-        gunbc.namespace_cut.reference_derived_candidate.CandidateVariantDelegatedToParent { parent_enum: _ } =>
-          ReferenceDerivedCensus {
-            candidates: acc.candidates + 1,
-            survived: acc.survived,
-            own_module: acc.own_module,
-            variant_delegated_to_parent: acc.variant_delegated_to_parent + 1,
-            variant_parent_unresolved: acc.variant_parent_unresolved,
-            registry_absent: acc.registry_absent,
-            leaf_ambiguous: acc.leaf_ambiguous,
-            export_proof_failed: acc.export_proof_failed
-          }
-        gunbc.namespace_cut.reference_derived_candidate.CandidateVariantParentUnresolved =>
-          ReferenceDerivedCensus {
-            candidates: acc.candidates + 1,
-            survived: acc.survived,
-            own_module: acc.own_module,
-            variant_delegated_to_parent: acc.variant_delegated_to_parent,
-            variant_parent_unresolved: acc.variant_parent_unresolved + 1,
-            registry_absent: acc.registry_absent,
-            leaf_ambiguous: acc.leaf_ambiguous,
-            export_proof_failed: acc.export_proof_failed
-          }
-        gunbc.namespace_cut.reference_derived_candidate.CandidateRegistryAbsent =>
-          ReferenceDerivedCensus {
-            candidates: acc.candidates + 1,
-            survived: acc.survived,
-            own_module: acc.own_module,
-            variant_delegated_to_parent: acc.variant_delegated_to_parent,
-            variant_parent_unresolved: acc.variant_parent_unresolved,
-            registry_absent: acc.registry_absent + 1,
-            leaf_ambiguous: acc.leaf_ambiguous,
-            export_proof_failed: acc.export_proof_failed
-          }
-        gunbc.namespace_cut.reference_derived_candidate.CandidateLeafAmbiguous =>
-          ReferenceDerivedCensus {
-            candidates: acc.candidates + 1,
-            survived: acc.survived,
-            own_module: acc.own_module,
-            variant_delegated_to_parent: acc.variant_delegated_to_parent,
-            variant_parent_unresolved: acc.variant_parent_unresolved,
-            registry_absent: acc.registry_absent,
-            leaf_ambiguous: acc.leaf_ambiguous + 1,
-            export_proof_failed: acc.export_proof_failed
-          }
-        gunbc.namespace_cut.reference_derived_candidate.CandidateExportProofFailed { provider_module: _ } =>
-          ReferenceDerivedCensus {
-            candidates: acc.candidates + 1,
-            survived: acc.survived,
-            own_module: acc.own_module,
-            variant_delegated_to_parent: acc.variant_delegated_to_parent,
-            variant_parent_unresolved: acc.variant_parent_unresolved,
-            registry_absent: acc.registry_absent,
-            leaf_ambiguous: acc.leaf_ambiguous,
-            export_proof_failed: acc.export_proof_failed + 1
-          }
-      }
-  )
-}
 
 type ReferenceDerivedUseLinePlan {
   lines: List<String>
@@ -4517,7 +4374,10 @@ fn variant_parent_identity_outcomes(variant_name: String, pattern_node: v1.std.c
   match parent_identity {
     std.target_representation.VariantParentIdentified { key } => match key {
       std.target_representation.VariantParentDeclaration { declaration } =>
-        [reference_derived_outcome_for_declaration(declaration: declaration, node: pattern_node, position: position, this_module_name: this_module_name, env: env, registry: registry, export_sets: export_sets, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index, prelude_names: prelude_names)]
+        match v1.compiler.coercion.rust_variant_value_realization(parent: parent_identity, variant: variant_name) {
+          std.target_representation.VariantRealizesAsTargetValue { value_spelling: _ } => []
+          _ => [reference_derived_outcome_for_declaration(declaration: declaration, node: pattern_node, position: position, this_module_name: this_module_name, env: env, registry: registry, export_sets: export_sets, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index, prelude_names: prelude_names)]
+        }
       std.target_representation.VariantParentKernelType { kernel_name: _ } => []
     }
     std.target_representation.VariantParentUnrecovered { cause } => [reference_derived_unresolvable_refusal(authored: variant_name, this_module_name: this_module_name, position: concat(position, concat(" (variant parent unrecovered: ", concat(cause as String, ")"))), span: pattern_node.span)]
@@ -4646,6 +4506,8 @@ fn value_reference_nodes(n: v1.std.core.Node, source_indices: Map<String, v1.std
       match bk {
         Present { value: v1.std.core.FunctionValueBinding } =>
           if v1.std.core.authored_name_at(source_indices: source_indices, node: n) == "" { [] } else { [n] }
+        Present { value: v1.std.core.VariantValueBinding { parent_enum: _, parent_identity: _ } } =>
+          if v1.std.core.authored_name_at(source_indices: source_indices, node: n) == "" { [] } else { [n] }
         _ => []
       }
     v1.std.core.ExprCall { call_semantics: cs, descent_evidence: _ } =>
@@ -4680,10 +4542,6 @@ fn reference_derived_row_key(r: gunbc.namespace_cut.reference_derived_candidate.
   match r.disposition {
     gunbc.namespace_cut.reference_derived_candidate.CandidateSurvived { provider_module: provider } => concat("survived::", provider, "::", r.name)
     gunbc.namespace_cut.reference_derived_candidate.CandidateExportProofFailed { provider_module: provider } => concat("export::", provider, "::", r.name)
-    gunbc.namespace_cut.reference_derived_candidate.CandidateOwnModule => concat("own::", r.name)
-    gunbc.namespace_cut.reference_derived_candidate.CandidateVariantDelegatedToParent { parent_enum: parent } => concat("variant::", parent, "::", r.name)
-    gunbc.namespace_cut.reference_derived_candidate.CandidateVariantParentUnresolved => concat("variant-unresolved::", r.name)
-    gunbc.namespace_cut.reference_derived_candidate.CandidateRegistryAbsent => concat("absent::", r.name)
     gunbc.namespace_cut.reference_derived_candidate.CandidateLeafAmbiguous => concat("ambiguous::", r.name)
   }
 }
@@ -5031,33 +4889,6 @@ fn graph_type_import_module_path(name: String, import_module: String, mod_name: 
           Present { value: src } => src
           Absent => import_module
         }
-    }
-  }
-}
-
-fn is_import_graph_type_name(name: String, import_module: String, typed_modules: List<v1.compiler.infer_items.TypedModule>, registry: Map<String, v1.compiler.infer_items.ItemInfo>, export_sets: Map<String, Map<String, Bool>>, type_summaries: v1.compiler.infer_emit_info.TypeSummaryIndex, source_indices: Map<String, v1.std.core.NewlineIndex>, module_index: ModuleIndex, variant_to_enum: Map<String, String>) -> Bool {
-  if has_physical_type_def_in_module_filename(rhs_name: name, mod_filename: gunbc.rust_emitted_edge.module_to_filename(name: import_module), typed_modules: typed_modules, source_indices: source_indices, module_index: module_index) {
-    true
-  } else if match reexport_source_module_name(name: name, import_module: import_module, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, module_index: module_index) {
-    Present { value: src } => type_name_is_rust_importable_in_module(name: name, module_name: src, typed_modules: typed_modules, registry: registry, export_sets: export_sets, source_indices: source_indices, module_index: module_index)
-    Absent => false
-  } {
-    true
-  } else if match v1.compiler.infer_emit_info.is_enum_in_summaries(type_summaries: type_summaries, type_name: name) {
-    v1.compiler.infer_emit_info.QuestionDecided { value: v } => v
-    v1.compiler.infer_emit_info.QuestionNameAmbiguous { leaf: _ } => false
-    v1.compiler.infer_emit_info.QuestionNotDeclared => false
-  } {
-    false
-  } else if v1.compiler.infer_emit_info.is_known_variant(variant_to_enum: variant_to_enum, name: name) {
-    false
-  } else {
-    match map_get(export_sets, import_module) {
-      Present { value: exported } =>
-        if map_get(exported, name) == Present { value: true } {
-          type_name_is_rust_importable_in_module(name: name, module_name: import_module, typed_modules: typed_modules, registry: registry, export_sets: export_sets, source_indices: source_indices, module_index: module_index)
-        } else { false }
-      Absent => false
     }
   }
 }
