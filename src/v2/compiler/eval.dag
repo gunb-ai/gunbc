@@ -353,10 +353,30 @@ fn test_claim_evaluation_nodes_digest(c: v2.std.verification.TestClaim) -> v2.st
   )
 }
 
+fn no_correction_cause_symbol(cause: v2.compiler.inferred_tree.ConstructTypeAbsentCause) -> v2.std.node.Symbol {
+  v2.compiler.infer.infer_grounding_cause_symbol(cause: cause)
+}
+
+fn no_correction_optional_cause_digest(cause: std.optional.Optional<v2.compiler.inferred_tree.ConstructTypeAbsentCause>) -> v2.std.node.Hash {
+  match cause {
+    std.optional.Present { value: c } =>
+      no_correction_optional_symbol_digest(o: std.optional.optional_present(value: no_correction_cause_symbol(cause: c)))
+    std.optional.Absent => no_correction_optional_symbol_digest(o: std.optional.optional_absent())
+  }
+}
+
 fn no_correction_optional_symbol_digest(o: std.optional.Optional<v2.std.node.Symbol>) -> v2.std.node.Hash {
   match o {
-    std.optional.Present { value: v } => test_claim_symbol_digest(sym: v)
-    std.optional.Absent => test_claim_symbol_digest(sym: ^test_claim_no_correction_absent_symbol_tag)
+    std.optional.Present { value: v } =>
+      v2.std.node.combine_hash(
+        a: test_claim_symbol_digest(sym: ^test_claim_no_correction_symbol_present_tag),
+        b: test_claim_symbol_digest(sym: v)
+      )
+    std.optional.Absent =>
+      v2.std.node.combine_hash(
+        a: test_claim_symbol_digest(sym: ^test_claim_no_correction_symbol_absent_tag),
+        b: test_claim_symbol_digest(sym: ^test_claim_no_correction_absent_symbol_tag)
+      )
   }
 }
 
@@ -643,11 +663,20 @@ fn inferred_facts_digest(facts: v2.compiler.inferred_tree.InferredFacts) -> v2.s
           b: descent_witness_digest(d: v2.compiler.infer.inferred_facts_descent(facts: facts))
         )
       )
-    v2.compiler.inferred_tree.GroundingNotDerived { node: n, site: _ } =>
+    v2.compiler.inferred_tree.GroundingNotDerived { node: n, site: s, cause: c } =>
       v2.std.node.combine_hash(
         a: v2.std.node.combine_hash(
           a: v2.std.node.content_hash(n: eval_grounding_not_derived_digest_node()),
-          b: v2.std.node.content_hash(n: n)
+          b: v2.std.node.combine_hash(
+            a: v2.std.node.content_hash(n: n),
+            b: v2.std.node.combine_hash(
+              a: v2.std.node.combine_hash(
+                a: test_claim_symbol_digest(sym: ^test_claim_no_correction_grounding_site_position_tag),
+                b: test_claim_symbol_digest(sym: v2.compiler.infer.infer_grounding_site_symbol(site: s))
+              ),
+              b: no_correction_optional_cause_digest(cause: c)
+            )
+          )
         ),
         b: descent_witness_digest(d: v2.compiler.infer.inferred_facts_descent(facts: facts))
       )

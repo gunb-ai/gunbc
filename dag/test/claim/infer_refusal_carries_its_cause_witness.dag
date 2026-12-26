@@ -252,6 +252,69 @@ fn irc_occurrence_count_at(d: v2.std.diagnostic.NonEmptyDiagnostics, reason: v2.
   )
 }
 
+fn irc_locus_is_a_branch(at: v2.std.diagnostic.Locus) -> Bool {
+  match at {
+    v2.std.diagnostic.NodeLocus { anchor: a } =>
+      match a.at.node.kind {
+        v2.std.node.ComputationNode { behavior: v2.std.node.Branch } => true
+        v2.std.node.ComputationNode { behavior: _ } => false
+        v2.std.node.TypeNode { connective: _ } => false
+      }
+    _ => false
+  }
+}
+
+fn irc_occurrence_count_at_branch(d: v2.std.diagnostic.NonEmptyDiagnostics, reason: v2.std.node.Symbol) -> Int {
+  std.algebra.fold_list(
+    xs: concat([d.head], d.tail),
+    empty: 0,
+    cons: fn(count, x) {
+      if x.reason == reason && irc_locus_is_a_branch(at: x.at) {
+        count + 1
+      } else {
+        count
+      }
+    }
+  )
+}
+
+fn irc_infer_count_at_branch(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>, reason: v2.std.node.Symbol) -> Int {
+  match o {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => 0
+    v2.std.diagnostic.Accepted { value: root, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: root) {
+        v2.std.diagnostic.Rejected { diagnostics: d } => irc_occurrence_count_at_branch(d: d, reason: reason)
+        v2.std.diagnostic.Accepted { value: _, diagnostics: dd } =>
+          match dd {
+            v2.std.diagnostic.None => 0
+            v2.std.diagnostic.Some { diagnostics: d } => irc_occurrence_count_at_branch(d: d, reason: reason)
+          }
+      }
+  }
+}
+
+fn irc_atom_node(name: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: name } },
+    children: [],
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
+  }
+}
+
+fn irc_facts_without_a_value(
+  node: v2.std.node.Node,
+  site: v2.compiler.inferred_tree.NotDerivedSite,
+  cause: std.optional.Optional<v2.compiler.inferred_tree.ConstructTypeAbsentCause>
+) -> v2.compiler.inferred_tree.InferredFacts {
+  v2.compiler.inferred_tree.InferredFacts {
+    grounding: v2.compiler.inferred_tree.GroundingNotDerived { node: node, site: site, cause: cause },
+    descent: v2.compiler.infer.infer_descent_witness_for_node(n: node),
+    denotation: std.optional.optional_absent(),
+    type_instances: [],
+    refinement_carrier: std.optional.optional_absent(),
+  }
+}
+
 test fn irc_branch_refusal_drops_the_copy_of_the_fatal_occurrence() -> Bool {
   let fatal_node = irc_operand_node(atom: ^irc_fatal_branch_atom)
   let other_node = irc_operand_node(atom: ^irc_other_branch_atom)
@@ -402,12 +465,14 @@ test fn irc_else_less_argument_is_filed_at_infer_not_at_assembly() -> Bool {
   irc_assembly_accepted(o: o)
     && irc_assembly_count(o: o, reason: ^infer_branch_else_less_as_value) == 0
     && irc_infer_count(o: o, reason: ^infer_branch_else_less_as_value) == 1
+    && irc_infer_count_at_branch(o: o, reason: ^infer_branch_else_less_as_value) == 1
 }
 
 test fn irc_else_less_branch_argument_says_it_once() -> Bool {
   match irc_infer_all(o: irc_assemble_with_list(body: irc_branch_argument_body)) {
     std.optional.Present { value: d } =>
       irc_occurrence_count(d: d, reason: ^infer_branch_else_less_as_value) == 1
+        && irc_occurrence_count_at_branch(d: d, reason: ^infer_branch_else_less_as_value) == 1
     std.optional.Absent => false
   }
 }
@@ -416,4 +481,55 @@ test fn irc_unary_operand_without_a_value_says_the_branch_refusal() -> Bool {
   v2.test.claim.compiler.equality_judged.eqj_reason(
     body: "fn k(a: Bool) -> Bool {\n  !(if a { true })\n}\n"
   ) == ^infer_branch_else_less_as_value
+}
+
+test fn irc_facts_digest_separates_two_sites_of_one_node() -> Bool {
+  let n = irc_atom_node(name: ^irc_one_and_the_same_node)
+  v2.compiler.eval.inferred_facts_digest(
+    facts: irc_facts_without_a_value(
+      node: n,
+      site: v2.compiler.inferred_tree.LiteralTypeUnknown,
+      cause: irc_absent_cause()
+    )
+  )
+    != v2.compiler.eval.inferred_facts_digest(
+      facts: irc_facts_without_a_value(
+        node: n,
+        site: v2.compiler.inferred_tree.ReferenceLookupMiss,
+        cause: irc_absent_cause()
+      )
+    )
+}
+
+test fn irc_facts_digest_is_one_for_one_site_of_one_node() -> Bool {
+  let n = irc_atom_node(name: ^irc_one_and_the_same_node)
+  v2.compiler.eval.inferred_facts_digest(
+    facts: irc_facts_without_a_value(
+      node: n,
+      site: v2.compiler.inferred_tree.LiteralTypeUnknown,
+      cause: irc_absent_cause()
+    )
+  )
+    == v2.compiler.eval.inferred_facts_digest(
+      facts: irc_facts_without_a_value(
+        node: n,
+        site: v2.compiler.inferred_tree.LiteralTypeUnknown,
+        cause: irc_absent_cause()
+      )
+    )
+}
+
+test fn irc_no_correction_digest_separates_absent_from_the_absence_marker() -> Bool {
+  v2.compiler.eval.no_correction_optional_symbol_digest(o: std.optional.optional_absent())
+    != v2.compiler.eval.no_correction_optional_symbol_digest(
+      o: std.optional.optional_present(value: ^test_claim_no_correction_absent_symbol_tag)
+    )
+    && v2.std.node.content_hash(
+      n: v2.compiler.lens.testgen.witness_validity_optional_symbol_node(o: std.optional.optional_absent())
+    )
+      != v2.std.node.content_hash(
+        n: v2.compiler.lens.testgen.witness_validity_optional_symbol_node(
+          o: std.optional.optional_present(value: ^test_claim_no_correction_absent_symbol_tag)
+        )
+      )
 }

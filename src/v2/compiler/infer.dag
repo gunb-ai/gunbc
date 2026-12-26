@@ -36,6 +36,13 @@ fn infer_grounding_site_symbol(site: v2.compiler.inferred_tree.NotDerivedSite) -
   }
 }
 
+fn infer_grounding_cause_symbol(cause: v2.compiler.inferred_tree.ConstructTypeAbsentCause) -> v2.std.node.Symbol {
+  match cause {
+    v2.compiler.inferred_tree.ObligationsUndecided => ^grounding_cause_obligations_undecided
+    v2.compiler.inferred_tree.InstanceMissing { binder: _ } => ^grounding_cause_instance_missing
+  }
+}
+
 fn infer_grounding_correction(
   site: std.optional.Optional<v2.compiler.inferred_tree.NotDerivedSite>,
   cause: std.optional.Optional<v2.compiler.inferred_tree.ConstructTypeAbsentCause>
@@ -47,9 +54,9 @@ fn infer_grounding_correction(
         std.optional.Absent =>
           v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.GroundingSiteUnruled { site: infer_grounding_site_symbol(site: s), cause: std.optional.optional_absent(), binder: std.optional.optional_absent() } }
         std.optional.Present { value: v2.compiler.inferred_tree.ObligationsUndecided } =>
-          v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.GroundingSiteUnruled { site: infer_grounding_site_symbol(site: s), cause: std.optional.optional_present(value: ^grounding_cause_obligations_undecided), binder: std.optional.optional_absent() } }
+          v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.GroundingSiteUnruled { site: infer_grounding_site_symbol(site: s), cause: std.optional.optional_present(value: infer_grounding_cause_symbol(cause: v2.compiler.inferred_tree.ObligationsUndecided)), binder: std.optional.optional_absent() } }
         std.optional.Present { value: v2.compiler.inferred_tree.InstanceMissing { binder: b } } =>
-          v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.GroundingSiteUnruled { site: infer_grounding_site_symbol(site: s), cause: std.optional.optional_present(value: ^grounding_cause_instance_missing), binder: std.optional.optional_present(value: b) } }
+          v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.GroundingSiteUnruled { site: infer_grounding_site_symbol(site: s), cause: std.optional.optional_present(value: infer_grounding_cause_symbol(cause: v2.compiler.inferred_tree.InstanceMissing { binder: b })), binder: std.optional.optional_present(value: b) } }
       }
   }
 }
@@ -5321,8 +5328,7 @@ fn infer_type_instantiated(t: v2.std.node.Node, instances: std.types.List<v2.std
 }
 
 type InferGenericFormalArgumentJudgment
-  = InferGenericFormalArgumentFactsAbsent
-  | InferGenericFormalArgumentProducerFiled
+  = InferGenericFormalArgumentValueTypeUnknown
   | InferGenericFormalArgumentNoValue { diagnostic: v2.std.diagnostic.Diagnostic }
   | InferGenericFormalArgumentDerived { produced: v2.std.node.Node }
 
@@ -5339,24 +5345,19 @@ fn infer_judge_generic_formal(
   rigid_binders: std.types.List<v2.std.node.Symbol>,
 ) -> v2.std.diagnostic.Outcome<std.types.List<v2.std.inhabitance.TypeVariableInstance>> {
   let argument_judgment = match lookup_inferred_facts_in_entries(entries: entries, key: arg) {
-    std.optional.Absent => InferGenericFormalArgumentFactsAbsent
+    std.optional.Absent => InferGenericFormalArgumentValueTypeUnknown
     std.optional.Present { value: facts } =>
       match facts.grounding {
-        v2.compiler.inferred_tree.GroundingNotDerived { node: _, site: _, cause: _ } => InferGenericFormalArgumentProducerFiled
+        v2.compiler.inferred_tree.GroundingNotDerived { node: _, site: _, cause: _ } => InferGenericFormalArgumentValueTypeUnknown
         v2.compiler.inferred_tree.GroundingNoValue { node: n } => InferGenericFormalArgumentNoValue { diagnostic: infer_branch_else_less_as_value_diagnostic(node: n) }
         v2.compiler.inferred_tree.DerivedGrounding { grounding: g } => InferGenericFormalArgumentDerived { produced: g.witness.structural.evidence }
       }
   }
   match argument_judgment {
-    InferGenericFormalArgumentFactsAbsent =>
+    InferGenericFormalArgumentValueTypeUnknown =>
       match infer_inhabitance_undecidable_accepted(application: application, reason: v2.std.inhabitance.undecidable_argument_type_not_derived()) {
         v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
         v2.std.diagnostic.Accepted { value: _, diagnostics: d } => v2.std.diagnostic.Accepted { value: instances, diagnostics: d }
-      }
-    InferGenericFormalArgumentProducerFiled =>
-      match infer_inhabitance_undecidable_accepted(application: application, reason: v2.std.inhabitance.undecidable_argument_type_not_derived()) {
-        v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
-        v2.std.diagnostic.Accepted { value: _, diagnostics: dd } => v2.std.diagnostic.Accepted { value: instances, diagnostics: dd }
       }
     InferGenericFormalArgumentNoValue { diagnostic: d } =>
       match infer_inhabitance_undecidable_accepted(application: application, reason: v2.std.inhabitance.undecidable_argument_type_not_derived()) {
