@@ -4809,6 +4809,13 @@ pub(crate) enum AnchoredEntryRefusal {
         under_root: PathBuf,
         under_cwd: PathBuf,
     },
+    /// A spelling that carries `\`: source files are recorded with `/`, so a file of that
+    /// name cannot be told apart from the `/` spelling.
+    Backslash {
+        typed: String,
+        slash_spelling: String,
+        root: PathBuf,
+    },
     /// a spelling carrying `..` where the lexical fold and the followed path land on two files
     AmbiguousLink {
         typed: String,
@@ -4861,6 +4868,14 @@ impl std::fmt::Display for AnchoredEntryRefusal {
                 under_cwd.display(),
                 root.display(),
                 under_cwd.display()
+            ),
+            Self::Backslash {
+                typed,
+                slash_spelling,
+                root,
+            } => write!(
+                f,
+                "--entry {typed} contains `\\`.\n  cause: source files are recorded with `/`, so a file of that name cannot be told apart from {slash_spelling} under {root:?}\n  remedy: rename the file or give the path with `/`"
             ),
             Self::AmbiguousLink {
                 typed,
@@ -4980,6 +4995,13 @@ pub(crate) fn anchored_entry_path(
     root: &Path,
 ) -> Result<AnchoredEntry, AnchoredEntryRefusal> {
     let typed = spelling.to_string();
+    if typed.contains('\\') {
+        return Err(AnchoredEntryRefusal::Backslash {
+            typed,
+            slash_spelling: typed.replace('\\', "/"),
+            root: root.to_path_buf(),
+        });
+    }
     let (identity, read) = match entry_anchor(spelling, root) {
         EntryAnchor::UnderRoot { identity, read } => (identity, read),
         EntryAnchor::LeavesRoot => {
@@ -13443,7 +13465,7 @@ pub fn command_function_designations(
     entry_file: &str,
     functions: &[String],
 ) -> Result<Vec<String>, CommandFunctionRefusal> {
-    let entry_rel = workspace_relative_entry_path(entry_file);
+    let entry_rel = entry_identity(entry_file, &process_workspace_root());
     let entry_module = entry_module_designation(ctx, &entry_rel);
     let mut designations = Vec::with_capacity(functions.len());
     for function in functions {
