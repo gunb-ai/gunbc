@@ -3290,7 +3290,10 @@ mod tests {
         for item in entry_module.items.iter() {
             nodes_with_declaration(item, 0, &mut stamped);
         }
-        let variant: Vec<_> = stamped.iter().filter(|(name, _)| name == "Color").collect();
+        let variant: Vec<_> = stamped
+            .iter()
+            .filter(|(name, _)| name == "qp.lib.Color.Red")
+            .collect();
         assert!(
             !variant.is_empty(),
             "the qualified variant reference carries a declaration: {:?}",
@@ -3303,6 +3306,8 @@ mod tests {
             .get("qp.lib.Color.Red")
             .expect("the index holds the variant key");
         for (_, d) in variant {
+            assert_eq!(d.module_path, "qp.lib");
+            assert_eq!(d.decl_name, "Color");
             assert!(
                 modules.iter().any(|m| m == &d.module_path),
                 "the stamped owner {}.{} names no module: {modules:?}",
