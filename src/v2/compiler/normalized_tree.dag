@@ -144,13 +144,7 @@ fn normalized_tree_resource_declarations(t: NormalizedTree) -> std.algebra.FreeM
 fn normalized_tree_fn_declarations(t: NormalizedTree) -> std.algebra.FreeMonoid<v2.std.node.Symbol> {
   match t.member_declarations {
     MemberDeclarationsNotRead => std.algebra.Empty
-    MemberDeclarationsRead { members: members } =>
-      fold(members, init: std.algebra.Empty, f: fn(acc, m) {
-        match m.kind {
-          v2.std.member_declaration_kind.DeclaredFnMember => std.algebra.list_snoc_item(xs: acc, item: m.name)
-          v2.std.member_declaration_kind.DeclaredDataMember => acc
-        }
-      })
+    MemberDeclarationsRead { members: members } => v2.std.member_declaration_kind.declared_member_fn_names(members: members)
   }
 }
 
@@ -164,6 +158,7 @@ type CensusTree sole_constructor {
   imported_modules: std.algebra.FreeMonoid<v2.std.namespace_alias.CapturedImportTarget>,
   record_declarations: std.algebra.FreeMonoid<v2.std.node.Symbol>,
   resource_declarations: std.algebra.FreeMonoid<v2.std.node.Symbol>,
+  fn_declarations: std.algebra.FreeMonoid<v2.std.node.Symbol>,
 }
 
 fn admit_census_tree(
@@ -172,6 +167,7 @@ fn admit_census_tree(
   imported_modules: std.algebra.FreeMonoid<v2.std.namespace_alias.CapturedImportTarget>,
   record_declarations: std.algebra.FreeMonoid<v2.std.node.Symbol>,
   resource_declarations: std.algebra.FreeMonoid<v2.std.node.Symbol>,
+  fn_declarations: std.algebra.FreeMonoid<v2.std.node.Symbol>,
   diagnostics: v2.std.diagnostic.Diagnostics
 ) -> v2.std.diagnostic.Outcome<CensusTree> {
   match occurrence_wall_refusal(root: root) {
@@ -184,7 +180,8 @@ fn admit_census_tree(
           import_bindings: import_bindings,
           imported_modules: imported_modules,
           record_declarations: record_declarations,
-          resource_declarations: resource_declarations
+          resource_declarations: resource_declarations,
+          fn_declarations: fn_declarations
         },
         diagnostics: diagnostics
       }
@@ -197,7 +194,7 @@ fn census_tree_binding_source(t: CensusTree) -> v2.std.namespace_alias.ModuleBin
     import_bindings: t.import_bindings,
     record_declarations: t.record_declarations,
     resource_declarations: t.resource_declarations,
-    fn_declarations: std.algebra.Empty
+    fn_declarations: t.fn_declarations
   }
 }
 

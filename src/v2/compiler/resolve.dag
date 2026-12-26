@@ -177,7 +177,7 @@ fn resolved_tree_of(
   ResolvedTree {
     root: root,
     symbol_index: symbol_index,
-    resolved_declarations: resolved_declarations_over(closure: closure_declarations, subject: root),
+    resolved_declarations: resolved_declarations_over(closure: closure_declarations, subject: root, fn_declarations: subject_fn_declarations_of(member_kinds: member_kinds, subject: root)),
     occurrence_resolutions: fold(bindings, init: std.algebra.empty_map(), f: fn(m, e) { std.algebra.map_insert(m, e.reference, e.record) }),
     duplicate_binding_records: occurrence_resolution_duplicates(entries: bindings),
     module_outcomes: module_outcomes,
@@ -381,14 +381,25 @@ fn occurrence_resolution_duplicates(entries: std.types.List<OccurrenceResolution
   scan.duplicates
 }
 
-fn resolved_declarations_over(closure: v2.std.symbol_index.SymbolIndex, subject: v2.std.node.Node) -> v2.std.symbol_index.SymbolIndex {
+fn resolved_declarations_over(closure: v2.std.symbol_index.SymbolIndex, subject: v2.std.node.Node, fn_declarations: std.algebra.FreeMonoid<v2.std.node.Symbol>) -> v2.std.symbol_index.SymbolIndex {
   v2.compiler.symbol_index_fill.symbol_index_fill_module_declarations(
     index: closure,
     root: subject,
     record_declarations: std.algebra.Empty,
     resource_declarations: std.algebra.Empty,
-    fn_declarations: std.algebra.Empty
+    fn_declarations: fn_declarations
   )
+}
+
+fn subject_fn_declarations_of(member_kinds: v2.std.member_declaration_kind.MemberKindChannel, subject: v2.std.node.Node) -> std.algebra.FreeMonoid<v2.std.node.Symbol> {
+  match member_kinds {
+    v2.std.member_declaration_kind.MemberKindsUnavailable => std.algebra.Empty
+    v2.std.member_declaration_kind.MemberKindsCaptured { members: members } =>
+      match v2.extdeps.languages.dag.qualified_name_from_module_node(root: subject) {
+        v2.std.diagnostic.Accepted { value: module_qn, diagnostics: _ } => v2.std.member_declaration_kind.qualified_member_fn_names_for_module(members: members, module: module_qn)
+        v2.std.diagnostic.Rejected { diagnostics: _ } => std.algebra.Empty
+      }
+  }
 }
 
 type Namespace {
@@ -4166,22 +4177,13 @@ fn resolve_labeled_child_edge(ctx: ResolveContext, e: v2.std.node.Edge) -> Resol
     match v2.std.node_query.binder_node_parts(n: e.target) {
       std.optional.Absent => resolve_node_walk(ctx: type_ctx, n: e.target)
       std.optional.Present { value: _ } =>
-        child_walk_node(
-          n: e.target,
-          w: fold(e.target.children, init: child_walk_init(), f: fn(acc, be) {
-            child_walk_step(
-              w: acc,
-              e: be,
-              r: resolve_binder_part(
-                type_ctx: type_ctx,
-                default_ctx: resolve_ctx_with_declaring(
-                  ctx: resolve_ctx_with_reference_category(ctx: child_ctx, category: std.occurrence_identity.LexicalValueOccurrence),
-                  declaring: declaring_edge
-                ),
-                part: be
-              )
-            )
-          })
+        resolve_arrow_domain_member(
+          type_ctx: type_ctx,
+          default_ctx: resolve_ctx_with_declaring(
+            ctx: resolve_ctx_with_reference_category(ctx: child_ctx, category: std.occurrence_identity.LexicalValueOccurrence),
+            declaring: declaring_edge
+          ),
+          member: e.target
         )
     }
   }
@@ -4305,7 +4307,7 @@ fn type_param_shadows_visible_name_diagnostic(binder: v2.std.node.Node) -> v2.st
 fn resolve_type_param_binder(ctx: ResolveContext, binder: v2.std.node.Node) -> ResolveNodeWalk {
   match v2.std.grammar.node_atom_identity_optional(node: binder) {
     std.optional.Present { value: id } =>
-      match resolve_atom(ctx: ctx, n: binder, identity: id) {
+      match resolve_atom(ctx: resolve_ctx_with_reference_category(ctx: ctx, category: std.occurrence_identity.TypeOccurrence), n: binder, identity: id) {
         v2.std.diagnostic.Rejected { diagnostics: d } =>
           if v2.std.diagnostic.diagnostics_fatal_reason(d: d) == ^resolve_reason_unbound_symbol {
             resolve_type_param_binder_kind(ctx: ctx, binder: binder, identity: id)
