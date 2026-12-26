@@ -25372,14 +25372,21 @@ fn published_corpus_container_is_list(
                  — the item must be refused, not passed over as no corpus"
             ),
         })?;
-    let own_list = format!("{own_module}.List");
     let declares_own_list = ctx.indexes.modules.iter().any(|module| {
         let module_path = crate::v1_std_core::authored_name_at(ctx.si(), module.module.clone());
         module_path == own_module
             && module.items.iter().any(|decl| {
                 crate::v1_compiler_infer_items::item_kind(decl.clone())
                     == crate::v1_compiler_infer_items::ItemKind::TypeItem
-                    && crate::v1_std_core::authored_name_at(ctx.si(), decl.clone()) == own_list
+                    // authored names occur bare and qualified like the type index beside this
+                    // loop, so the module is filtered by its own path and the declaration by
+                    // its last segment: a route handing the declaration on bare must still be
+                    // seen as the module's own List.
+                    && crate::v1_std_core::authored_name_at(ctx.si(), decl.clone())
+                        .rsplit('.')
+                        .next()
+                        .unwrap_or("")
+                        == "List"
             })
     });
     Ok(!declares_own_list)
@@ -25466,7 +25473,7 @@ pub(crate) fn resolve_published_mock_keys(
         let val = eval_expr(body, &Env::empty(), ctx)?;
         // A case is published by standing in a list: every element of a data item annotated
         // `List<PublishedMockCase>` is named, and any other shape is a fault — never a silent
-        // skip (the silent skips are why the governed keys stood empty since 3d0ce4f54a).
+        // skip.
         let Value::List(items) = &val else {
             return Err(InterpError::TypeError {
                 msg: format!(
