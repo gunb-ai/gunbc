@@ -1,43 +1,30 @@
 module v2.test.claim.compiler.infer_fold_member_instance
 
-import v2.compiler.resolve { ResolvedTree }
-import v2.compiler.infer { infer }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import v2.test.claim.body_let_annotation { bla_assemble_with_peers, bla_q_artifact, bla_r_artifact, bla_source }
-import v2.compiler.source_authority { DagSourceReadWitness }
-import std.types { Bool, List, String }
-import v2.std.diagnostic { Accepted, CorrectionNotModeled, Diagnostic, Outcome, Rejected, Unavailable, Some, diagnostics_has_reason, diagnostics_fatal_reason, diagnostics_singleton, node_locus }
-import v2.std.node_query { BinderTypeEdge, declared_field_from_edge, field_projection_optional }
-import v2.std.qualified_name { lexical_reference_label_optional }
-import std.algebra { list_snoc_item }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { Atom, Authored, Edge, Node, Positional, StructuralLabel, Symbol, TypeNode, edge_is_core, node_subtree_nodes, node_with_occurrence_id, NotADeclaration }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn fmi_list_peers() -> List<DagSourceReadWitness> {
+fn fmi_list_peers() -> std.types.List<v2.compiler.source_authority.DagSourceReadWitness> {
   [
-    bla_source(src: "module std.types\n\nimport std.algebra { FreeMonoid }\n\ntype List<T> = FreeMonoid<T>\n", artifact: bla_q_artifact, cu: ^body_let_annotation_q_cu),
-    bla_source(src: "module v2.std.collection\n\nimport std.algebra { FreeMonoid }\n\ntype List<T> = FreeMonoid<T>\n", artifact: bla_q_artifact, cu: ^body_let_annotation_q_cu),
-    bla_source(src: "module std.algebra\n\ntype FreeMonoid<T> = | Empty | Cons { head: T, tail: FreeMonoid<T> }\n\nfn collection_fold_shape() -> Int { 0 }\n\nfn collection_map_shape() -> Int { 0 }\n\nfn collection_all_shape() -> Int { 0 }\n\nfn collection_filter_shape() -> Int { 0 }\n\nfn collection_any_shape() -> Int { 0 }\n\nfn collection_concat_shape() -> Int { 0 }\n\nfn collection_count_shape() -> Int { 0 }\n\ndata fold_roster_signature: Int = 0\n\ndata map_roster_signature: Int = 0\n\ndata all_roster_signature: Int = 0\n\ndata filter_roster_signature: Int = 0\n\ndata any_roster_signature: Int = 0\n\ndata concat_roster_signature: Int = 0\n\ndata count_roster_signature: Int = 0\n\nfn fold<T, A>(xs: FreeMonoid<T>, init: A, f: fn(A, T) -> A) -> A { init }\n\nfn map<T, U>(xs: FreeMonoid<T>, f: fn(T) -> U) -> FreeMonoid<U> { Empty }\n\nfn all<T>(xs: FreeMonoid<T>, f: fn(T) -> Bool) -> Bool { true }\n\nfn any<T>(xs: FreeMonoid<T>, predicate: fn(T) -> Bool) -> Bool { false }\n\nfn filter<T>(xs: FreeMonoid<T>, predicate: fn(T) -> Bool) -> FreeMonoid<T> { xs }\n\nfn concat<T>(left: FreeMonoid<T>, right: FreeMonoid<T>) -> FreeMonoid<T> { left }\n\nfn count<T>(xs: FreeMonoid<T>) -> Int { 0 }", artifact: bla_r_artifact, cu: ^body_let_annotation_r_cu)
+    v2.test.claim.body_let_annotation.bla_source(src: "module std.types\n\nimport std.algebra { FreeMonoid }\n\ntype List<T> = FreeMonoid<T>\n", artifact: v2.test.claim.body_let_annotation.bla_q_artifact, cu: ^body_let_annotation_q_cu),
+    v2.test.claim.body_let_annotation.bla_source(src: "module std.algebra\n\ntype FreeMonoid<T> = | Empty | Cons { head: T, tail: FreeMonoid<T> }\n\nfn concat_roster_signature() -> Int { 0 }\n\nfn count_roster_signature() -> Int { 0 }\n", artifact: v2.test.claim.body_let_annotation.bla_r_artifact, cu: ^body_let_annotation_r_cu)
   ]
 }
 
-fn fmi_assemble(src: String) -> Outcome<ResolvedTree> {
-  bla_assemble_with_peers(p_src: src, peers: fmi_list_peers())
+fn fmi_assemble(src: String) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.test.claim.body_let_annotation.bla_assemble_with_peers(p_src: src, peers: fmi_list_peers())
 }
 
-fn fmi_infer(src: String) -> Outcome<Bool> {
+fn fmi_infer(src: String) -> v2.std.diagnostic.Outcome<Bool> {
   match fmi_assemble(src: src) {
-    Rejected { diagnostics: d } => Rejected { diagnostics: d }
-    Accepted { value: tree, diagnostics: _ } => fmi_infer_tree(tree: tree)
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } => fmi_infer_tree(tree: tree)
   }
 }
 
-fn fmi_infer_tree(tree: ResolvedTree) -> Outcome<Bool> {
-  match infer(tree: tree) {
-    Rejected { diagnostics: d } => Rejected { diagnostics: d }
-    Accepted { value: _, diagnostics: d } => Accepted { value: true, diagnostics: d }
+fn fmi_infer_tree(tree: v2.compiler.resolve.ResolvedTree) -> v2.std.diagnostic.Outcome<Bool> {
+  match v2.compiler.infer.infer(tree: tree) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+    v2.std.diagnostic.Accepted { value: _, diagnostics: d } => v2.std.diagnostic.Accepted { value: true, diagnostics: d }
   }
 }
 
@@ -45,56 +32,56 @@ data fmi_record_fold: String = "module p\n\nimport std.types { List }\n\ntype Pa
 
 data fmi_undeclared_field_fold: String = "module p\n\nimport std.types { List }\n\ntype Pair {\n  target: Int\n}\n\nfn f(xs: List<Pair>) -> Bool {\n  std.algebra.fold(xs, init: false, f: fn(found, e) { found || e.nope == 0 })\n}\n"
 
-fn fmi_reason(o: Outcome<Bool>) -> Symbol {
+fn fmi_reason(o: v2.std.diagnostic.Outcome<Bool>) -> v2.std.node.Symbol {
   match o {
-    Accepted { value: _, diagnostics: _ } => ^accepted
-    Rejected { diagnostics: d } => diagnostics_fatal_reason(d: d)
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => ^accepted
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d)
   }
 }
 
-fn fmi_record_fold_assembled() -> Outcome<ResolvedTree> {
+fn fmi_record_fold_assembled() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   fmi_assemble(src: fmi_record_fold)
 }
 
-fn fmi_record_fold_no_projection_refusal(o: Outcome<ResolvedTree>) -> Bool {
+fn fmi_record_fold_no_projection_refusal(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> Bool {
   match o {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: tree, diagnostics: _ } => fmi_no_projection_refusal(o: fmi_infer_tree(tree: tree))
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } => fmi_no_projection_refusal(o: fmi_infer_tree(tree: tree))
   }
 }
 
-fn fmi_record_fold_base_is_lexical_reference(o: Outcome<ResolvedTree>) -> Bool {
+fn fmi_record_fold_base_is_lexical_reference(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> Bool {
   match o {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: tree, diagnostics: _ } => fmi_base_is_lexical_reference(tree: tree)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } => fmi_base_is_lexical_reference(tree: tree)
   }
 }
 
-fn fmi_record_fold_authored_member_formal_reason(o: Outcome<ResolvedTree>) -> Symbol {
+fn fmi_record_fold_authored_member_formal_reason(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> v2.std.node.Symbol {
   match o {
-    Rejected { diagnostics: d } => diagnostics_fatal_reason(d: d)
-    Accepted { value: tree, diagnostics: _ } => fmi_reason(o: fmi_infer_with_member_formal_authored(tree: tree))
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d)
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } => fmi_reason(o: fmi_infer_with_member_formal_authored(tree: tree))
   }
 }
 
-fn fmi_undeclared_field_reason() -> Symbol { fmi_reason(o: fmi_infer(src: fmi_undeclared_field_fold)) }
-fn fmi_sum_fold_reason() -> Symbol { fmi_reason(o: fmi_infer(src: fmi_sum_fold)) }
-fn fmi_body_not_carrier_reason() -> Symbol { fmi_reason(o: fmi_infer(src: fmi_body_not_carrier_fold)) }
+fn fmi_undeclared_field_reason() -> v2.std.node.Symbol { fmi_reason(o: fmi_infer(src: fmi_undeclared_field_fold)) }
+fn fmi_sum_fold_reason() -> v2.std.node.Symbol { fmi_reason(o: fmi_infer(src: fmi_sum_fold)) }
+fn fmi_body_not_carrier_reason() -> v2.std.node.Symbol { fmi_reason(o: fmi_infer(src: fmi_body_not_carrier_fold)) }
 
 test fn fmi_fold_member_projects_a_declared_field() -> Bool {
   fmi_record_fold_no_projection_refusal(o: fmi_record_fold_assembled())
 }
 
-fn fmi_no_projection_refusal(o: Outcome<Bool>) -> Bool {
+fn fmi_no_projection_refusal(o: v2.std.diagnostic.Outcome<Bool>) -> Bool {
   !fmi_has_reason(o: o, reason: ^infer_reason_projection_receiver_declares_no_fields)
     && !fmi_has_reason(o: o, reason: ^infer_reason_field_not_declared_on_receiver)
     && !fmi_has_reason(o: o, reason: ^infer_reason_projection_receiver_declaration_unavailable)
 }
 
-fn fmi_has_reason(o: Outcome<Bool>, reason: Symbol) -> Bool {
+fn fmi_has_reason(o: v2.std.diagnostic.Outcome<Bool>, reason: v2.std.node.Symbol) -> Bool {
   match o {
-    Accepted { value: _, diagnostics: d } => diagnostics_has_reason(d: d, reason: reason)
-    Rejected { diagnostics: d } => diagnostics_has_reason(d: Some { diagnostics: d }, reason: reason)
+    v2.std.diagnostic.Accepted { value: _, diagnostics: d } => v2.std.diagnostic.diagnostics_has_reason(d: d, reason: reason)
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_has_reason(d: v2.std.diagnostic.Some { diagnostics: d }, reason: reason)
   }
 }
 
@@ -191,18 +178,18 @@ fn fmi_infer_with_member_formal_authored(tree: v2.compiler.resolve.ResolvedTree)
     member_kinds: tree.member_kinds,
                     type_declaration_modifiers: tree.type_declaration_modifiers,
                     constructing_module: tree.constructing_module
-                  }) {
-                    Rejected { diagnostics: d } => Rejected { diagnostics: d }
-                    Accepted { value: _, diagnostics: d } => Accepted { value: true, diagnostics: d }
+                  })) {
+                    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+                    v2.std.diagnostic.Accepted { value: _, diagnostics: d } => v2.std.diagnostic.Accepted { value: true, diagnostics: d }
                   }
-                _ => Rejected { diagnostics: diagnostics_singleton(d: fmi_fixture_shape_diagnostic(at: fresh)) }
+                _ => v2.std.diagnostic.Rejected { diagnostics: v2.std.diagnostic.diagnostics_singleton(d: fmi_fixture_shape_diagnostic(at: fresh)) }
               }
           }
       }
 }
 
-fn fmi_fixture_shape_diagnostic(at: Node) -> Diagnostic {
-  Diagnostic { reason: ^fmi_fixture_shape_unexpected, at: node_locus(node: at), correction: Unavailable { reason: CorrectionNotModeled } }
+fn fmi_fixture_shape_diagnostic(at: v2.std.node.Node) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic { reason: ^fmi_fixture_shape_unexpected, at: v2.std.diagnostic.node_locus(node: at), correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.CorrectionNotModeled } }
 }
 
 data fmi_sum_fold: String = "module p\n\nimport std.types { List }\n\ntype Pair {\n  target: Int\n}\n\nfn f(xs: List<Pair>) -> Int {\n  std.algebra.fold(xs, init: 0, f: fn(found, e) { found + e.target })\n}\n"

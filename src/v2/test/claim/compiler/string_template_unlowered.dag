@@ -11,73 +11,73 @@ data stu_eval_src: String = "module p\n\ndata k: String = \"k\"\n\nfn f() -> Str
 
 data stu_shadow_src: String = "module p\n\nfn concat(a: Int, b: Int) -> Int {\n  a\n}\n\nfn concat_roster_signature(a: Int, b: Int) -> Int {\n  a\n}\n\ndata k: String = \"k\"\n\nfn f() -> String {\n  \"a\{k\}b\"\n}\n\nfn g() -> Int {\n  concat_roster_signature(1, 2)\n}\n"
 
-fn stu_path_is(n: Node, dotted: String) -> Bool {
-  match declaration_reference_path_optional(node: n) {
-    Present { value: p } => qualified_name_to_dotted_string(qn: p) == dotted
-    Absent => false
+fn stu_path_is(n: v2.std.node.Node, dotted: String) -> Bool {
+  match v2.std.qualified_name.declaration_reference_path_optional(node: n) {
+    std.optional.Present { value: p } => v2.std.qualified_name.qualified_name_to_dotted_string(qn: p) == dotted
+    std.optional.Absent => false
   }
 }
 
-fn stu_count_paths(root: Node, dotted: String) -> Int {
-  fold(node_subtree_nodes(root: root), init: 0, f: fn(acc, n) {
+fn stu_count_paths(root: v2.std.node.Node, dotted: String) -> Int {
+  fold(v2.std.node.node_subtree_nodes(root: root), init: 0, f: fn(acc, n) {
     if stu_path_is(n: n, dotted: dotted) { acc + 1 } else { acc }
   })
 }
 
-fn stu_binds_concat_row(root: Node) -> Bool {
-  fold(node_subtree_nodes(root: root), init: false, f: fn(acc, n) {
-    acc || (match declaration_reference_path_optional(node: n) {
-      Present { value: p } => qualified_name_to_dotted_string(qn: p) == "std.algebra.concat"
-      Absent => false
+fn stu_binds_concat_row(root: v2.std.node.Node) -> Bool {
+  fold(v2.std.node.node_subtree_nodes(root: root), init: false, f: fn(acc, n) {
+    acc || (match v2.std.qualified_name.declaration_reference_path_optional(node: n) {
+      std.optional.Present { value: p } => v2.std.qualified_name.qualified_name_to_dotted_string(qn: p) == "std.algebra.concat"
+      std.optional.Absent => false
     })
   })
 }
 
-fn stu_eval_inferred() -> Outcome<InferredTree> {
-  match fmi_assemble(src: stu_eval_src) {
-    Rejected { diagnostics: d } => Rejected { diagnostics: d }
-    Accepted { value: tree, diagnostics: _ } => infer(tree: tree)
+fn stu_eval_inferred() -> v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.InferredTree> {
+  match v2.test.claim.compiler.infer_fold_member_instance.fmi_assemble(src: stu_eval_src) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } => v2.compiler.infer.infer(tree: tree)
   }
 }
 
-fn stu_eval_f_reason() -> Symbol {
+fn stu_eval_f_reason() -> v2.std.node.Symbol {
   match stu_eval_inferred() {
-    Rejected { diagnostics: d } => diagnostics_fatal_reason(d: d)
-    Accepted { value: inferred, diagnostics: _ } =>
-      match cref_the_call_to(root: inferred.root, name: ^f) {
-        Absent => ^call_absent
-        Present { value: call } =>
-          match eval(tree: inferred, interpretation: v2_evaluator_interpretation(), inputs: inputs_root_only(root: call)) {
-            Accepted { value: _, diagnostics: _ } => ^accepted
-            Rejected { diagnostics: d } => diagnostics_fatal_reason(d: d)
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d)
+    v2.std.diagnostic.Accepted { value: inferred, diagnostics: _ } =>
+      match v2.test.claim.callexec.declaration_reference_eval.cref_the_call_to(root: inferred.root, name: ^f) {
+        std.optional.Absent => ^call_absent
+        std.optional.Present { value: call } =>
+          match v2.compiler.eval.eval(tree: inferred, interpretation: v2.extdeps.runtimes.v2_evaluator.v2_evaluator_interpretation(), inputs: v2.compiler.eval.inputs_root_only(root: call)) {
+            v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => ^accepted
+            v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d)
           }
       }
   }
 }
 
-fn stu_translate_reason() -> Symbol {
+fn stu_translate_reason() -> v2.std.node.Symbol {
   match stu_eval_inferred() {
-    Rejected { diagnostics: d } => diagnostics_fatal_reason(d: d)
-    Accepted { value: inferred, diagnostics: _ } =>
-      match translate(tree: inferred, target: rust_target_model()) {
-        Accepted { value: _, diagnostics: _ } => ^accepted
-        Rejected { diagnostics: d } => diagnostics_fatal_reason(d: d)
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d)
+    v2.std.diagnostic.Accepted { value: inferred, diagnostics: _ } =>
+      match v2.compiler.translate.translate(tree: inferred, target: v2.extdeps.languages.rust.rust_target_model()) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => ^accepted
+        v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d)
       }
   }
 }
 
 test fn a_string_template_assembles_as_a_concat_chain() -> Bool {
-  match fmi_assemble(src: stu_template_src) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: tree, diagnostics: _ } =>
-      stu_binds_concat_row(root: tree.root) && (fmi_reason(o: fmi_infer_tree(tree: tree)) == ^accepted)
+  match v2.test.claim.compiler.infer_fold_member_instance.fmi_assemble(src: stu_template_src) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      stu_binds_concat_row(root: tree.root) && (v2.test.claim.compiler.infer_fold_member_instance.fmi_reason(o: v2.test.claim.compiler.infer_fold_member_instance.fmi_infer_tree(tree: tree)) == ^accepted)
   }
 }
 
 test fn a_lowered_template_binds_concat_and_infers() -> Bool {
   match stu_eval_inferred() {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: inferred, diagnostics: _ } => stu_binds_concat_row(root: inferred.root)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: inferred, diagnostics: _ } => stu_binds_concat_row(root: inferred.root)
   }
 }
 
@@ -90,25 +90,25 @@ test fn a_lowered_template_refuses_at_translate() -> Bool {
 }
 
 test fn a_plain_string_literal_assembles() -> Bool {
-  match fmi_assemble(src: stu_literal_src) {
-    Accepted { value: _, diagnostics: _ } => true
-    Rejected { diagnostics: _ } => false
+  match v2.test.claim.compiler.infer_fold_member_instance.fmi_assemble(src: stu_literal_src) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn a_template_binds_the_roster_row_beside_local_concat_spellings() -> Bool {
-  match fmi_assemble(src: stu_shadow_src) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: tree, diagnostics: _ } =>
+  match v2.test.claim.compiler.infer_fold_member_instance.fmi_assemble(src: stu_shadow_src) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
       (stu_count_paths(root: tree.root, dotted: "std.algebra.concat") >= 1)
-        && (fmi_reason(o: fmi_infer_tree(tree: tree)) == ^accepted)
+        && (v2.test.claim.compiler.infer_fold_member_instance.fmi_reason(o: v2.test.claim.compiler.infer_fold_member_instance.fmi_infer_tree(tree: tree)) == ^accepted)
   }
 }
 
-test fn an_authored_concat_roster_signature_binds_the_local_not_the_roster() -> Bool {
-  match fmi_assemble(src: stu_shadow_src) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: tree, diagnostics: _ } =>
+test fn an_authored_collection_concat_shape_binds_the_local_not_the_roster() -> Bool {
+  match v2.test.claim.compiler.infer_fold_member_instance.fmi_assemble(src: stu_shadow_src) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
       (stu_count_paths(root: tree.root, dotted: "p.concat_roster_signature") >= 1)
         && (stu_count_paths(root: tree.root, dotted: "std.algebra.concat") >= 1)
   }

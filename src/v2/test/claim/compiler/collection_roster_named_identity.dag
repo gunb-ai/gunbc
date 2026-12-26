@@ -1,10 +1,5 @@
 module v2.test.claim.compiler.collection_roster_named_identity
 
-import v2.extdeps.languages.dag { parse_production_emitted_identity_optional }
-import v2.compiler.body_lowering_fold { body_lower_body_subtree_lower }
-import v2.compiler.parse { parse_module }
-import v2.compiler.tokenize { tokenize }
-import v2.extdeps.languages.dag { dag_language_model }
 
 
 data crni_foreign_caller: String = "some.caller"
@@ -182,8 +177,7 @@ test fn crni_count_bare_lowers_with_row_parity() -> Bool {
 
 test fn crni_foreign_count_does_not_bind_the_roster_row() -> Bool {
   let foreign_count = std.decl_ref.DeclarationRef { module_path: "some.module", decl_name: "count", field: std.decl_ref.WholeDeclaration }
-  let foreign_fold_import = std.algebra.map_insert(std.algebra.empty_map(), v2.std.node.symbol_intern_lexeme(lexeme: "fold_roster_signature"), crni_qn("some.module"))
-  match v2.compiler.fold_lowering.collection_roster_row_at(path: "std.algebra.fold") {
+  let foreign_fold_  match v2.compiler.fold_lowering.collection_roster_row_at(path: "std.algebra.fold") {
     std.optional.Absent => false
     std.optional.Present { value: row } =>
       !v2.compiler.fold_lowering.collection_roster_row_is_admitted_bare(row: foreign_count)
@@ -348,7 +342,7 @@ fn crni_exit_all_thirteen() -> std.process.ProcessExit {
 }
 
 fn crni_emitted_first(root: v2.std.node.Node, production: v2.std.node.Symbol) -> std.optional.Optional<Node> {
-  match parse_production_emitted_identity_optional(node: root) {
+  match v2.extdeps.languages.dag.parse_production_emitted_identity_optional(node: root) {
     std.optional.Present { value: e } =>
       if e == production {
         std.optional.optional_present(value: root)
@@ -388,11 +382,11 @@ fn crni_lower_direct_route(src: String, head_path: String) -> Bool {
       }
     )
   }
-  let lm = dag_language_model()
-  let route_produced = match tokenize(text: src, file: ^crni_dr_file, rules: lm.lex) {
+  let lm = v2.extdeps.languages.dag.dag_language_model()
+  let route_produced = match v2.compiler.tokenize.tokenize(text: src, file: ^crni_dr_file, rules: lm.lex) {
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
     v2.std.diagnostic.Accepted { value: ts, diagnostics: _ } =>
-      match parse_module(tokens: ts, grammar: lm.grammar) {
+      match v2.compiler.parse.parse_module(tokens: ts, grammar: lm.grammar) {
         v2.std.diagnostic.Rejected { diagnostics: _ } => false
         v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } =>
           match crni_emitted_first(root: artifact.tree, production: ^dag_surface_fn_body) {
@@ -401,7 +395,7 @@ fn crni_lower_direct_route(src: String, head_path: String) -> Bool {
               match crni_emitted_first(root: body, production: ^dag_surface_expr) {
                 std.optional.Absent => false
                 std.optional.Present { value: expr } =>
-                  match body_lower_body_subtree_lower(captured: expr) {
+                  match v2.compiler.body_lowering_fold.body_lower_body_subtree_lower(captured: expr) {
                     v2.std.diagnostic.Accepted { value: std.optional.Present { value: _ }, diagnostics: _ } => true
                     _ => false
                   }
@@ -411,14 +405,10 @@ fn crni_lower_direct_route(src: String, head_path: String) -> Bool {
   }
   head_bound && route_produced
 }
-data crni_qual_fold_src: String = "module p\n\nimport std.algebra { FreeMonoid }\n\ntype Pair {\n  target: Int\n}\n\nfn use_fold(xs: FreeMonoid<Pair>) -> Int {\n  std.algebra.fold(xs: xs, init: 0, f: fn(acc, item) { acc + 1 })\n}\n"
-
-data crni_bare_fold_src: String = "module p\n\nimport std.algebra { FreeMonoid }\nimport std.algebra { fold_roster_signature }\n\ntype Pair {\n  target: Int\n}\n\nfn use_fold(xs: FreeMonoid<Pair>) -> Int {\n  fold(xs, init: 0, f: fn(acc, item) { acc + 1 })\n}\n"
-
-data crni_qual_map_src: String = "module p\n\nimport std.algebra { FreeMonoid }\n\ntype Pair {\n  target: Int\n}\n\nfn use_map(xs: FreeMonoid<Pair>) -> Int {\n  std.algebra.map(xs: xs, f: fn(x) { x.target })\n}\n"
-
-data crni_bare_map_src: String = "module p\n\nimport std.algebra { FreeMonoid }\nimport std.algebra { map_roster_signature }\n\ntype Pair {\n  target: Int\n}\n\nfn use_map(xs: FreeMonoid<Pair>) -> Int {\n  map(xs, f: fn(x) { x.target })\n}\n"
-
+data crni_qual_fold_src: String = "module p\n\n
+data crni_bare_fold_src: String = "module p\n\n
+data crni_qual_map_src: String = "module p\n\n
+data crni_bare_map_src: String = "module p\n\n
 test fn crni_fold_qualified_lowers_via_direct_route() -> Bool {
   crni_lower_direct_route(src: crni_qual_fold_src, head_path: "std.algebra.fold")
 }

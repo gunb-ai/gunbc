@@ -41,24 +41,24 @@ type AmbientReading {
   collection_roster_rows: Int
   roster_rung_rows: Int
   roster_rung_targets_off_seven: Int
-  lines: List<v2.std.text.String>
+  lines: std.types.List<v2.std.text.String>
 }
 
-fn row_source(row: OccurrenceResolutionCensusRow) -> FreeMonoid<Char> {
-  match string_split(source: occurrence_resolution_census_line(row: row), delimiter: FreeSemigroup { head: census_field_delimiter, tail: Empty }) {
-    Cons { head: _, tail: Cons { head: _, tail: Cons { head: _, tail: Cons { head: _, tail: Cons { head: source, tail: _ } } } } } => source
-    _ => Empty
+fn row_source(row: v2.compiler.occurrence_resolution_census.OccurrenceResolutionCensusRow) -> std.algebra.FreeMonoid<std.types.Char> {
+  match v2.std.text.string_split(source: v2.compiler.occurrence_resolution_census.occurrence_resolution_census_line(row: row), delimiter: (std.algebra.FreeSemigroup { head: census_field_delimiter, tail: std.algebra.Empty })) {
+    std.algebra.Cons { head: _, tail: std.algebra.Cons { head: _, tail: std.algebra.Cons { head: _, tail: std.algebra.Cons { head: _, tail: std.algebra.Cons { head: source, tail: _ } } } } } => source
+    _ => std.algebra.Empty
   }
 }
 
-fn row_target(row: OccurrenceResolutionCensusRow) -> FreeMonoid<Char> {
-  match string_split(source: occurrence_resolution_census_line(row: row), delimiter: FreeSemigroup { head: census_field_delimiter, tail: Empty }) {
-    Cons { head: _, tail: Cons { head: _, tail: Cons { head: _, tail: Cons { head: _, tail: Cons { head: _, tail: Cons { head: target, tail: _ } } } } } } => target
-    _ => Empty
+fn row_target(row: v2.compiler.occurrence_resolution_census.OccurrenceResolutionCensusRow) -> std.algebra.FreeMonoid<std.types.Char> {
+  match v2.std.text.string_split(source: v2.compiler.occurrence_resolution_census.occurrence_resolution_census_line(row: row), delimiter: (std.algebra.FreeSemigroup { head: census_field_delimiter, tail: std.algebra.Empty })) {
+    std.algebra.Cons { head: _, tail: std.algebra.Cons { head: _, tail: std.algebra.Cons { head: _, tail: std.algebra.Cons { head: _, tail: std.algebra.Cons { head: _, tail: std.algebra.Cons { head: target, tail: _ } } } } } } => target
+    _ => std.algebra.Empty
   }
 }
 
-fn roster_rung_target_is_a_row(target: FreeMonoid<Char>) -> Bool {
+fn roster_rung_target_is_a_row(target: std.algebra.FreeMonoid<std.types.Char>) -> Bool {
   target == "std.algebra.fold"
     || target == "std.algebra.map"
     || target == "std.algebra.all"

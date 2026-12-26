@@ -129,11 +129,11 @@ type CcrMapRecordsReading {
 }
 
 fn ccr_map_records_reading() -> CcrMapRecordsReading {
-  match fmi_assemble(src: ccr_map_records) {
-    Rejected { diagnostics: _ } => CcrMapRecordsReading { reads_field: false, binds_row: false, step_conses: false, iterates_right_to_left: false }
-    Accepted { value: tree, diagnostics: _ } =>
+  match v2.test.claim.compiler.infer_fold_member_instance.fmi_assemble(src: ccr_map_records) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => CcrMapRecordsReading { reads_field: false, binds_row: false, step_conses: false, iterates_right_to_left: false }
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
       CcrMapRecordsReading {
-        reads_field: fmi_no_projection_refusal(o: fmi_infer_tree(tree: tree)),
+        reads_field: v2.test.claim.compiler.infer_fold_member_instance.fmi_no_projection_refusal(o: v2.test.claim.compiler.infer_fold_member_instance.fmi_infer_tree(tree: tree)),
         binds_row: ccr_tree_realizes(tree: tree, row: "std.algebra.map"),
         step_conses: ccr_tree_map_step_conses(tree: tree),
         iterates_right_to_left: ccr_tree_iterates_right_to_left(tree: tree)
@@ -212,12 +212,12 @@ test fn ccr_filter_with_a_named_predicate_refuses() -> Bool {
 }
 
 test fn ccr_filter_and_any_directions() -> Bool {
-  ccr_direction_is(d: fold_realized_path_iteration_direction(path: "std.algebra.filter"), want_right: true)
-    && ccr_direction_is(d: fold_realized_path_iteration_direction(path: "std.algebra.any"), want_right: false)
+  ccr_direction_is(d: v2.compiler.fold_lowering.fold_realized_path_iteration_direction(path: "std.algebra.filter"), want_right: true)
+    && ccr_direction_is(d: v2.compiler.fold_lowering.fold_realized_path_iteration_direction(path: "std.algebra.any"), want_right: false)
 }
 
 test fn ccr_map_direction_is_read_from_its_step_shape() -> Bool {
-  ccr_direction_is(d: fold_realized_path_iteration_direction(path: ccr_head_path(head: ^map)), want_right: true)
+  ccr_direction_is(d: v2.compiler.fold_lowering.fold_realized_path_iteration_direction(path: ccr_head_path(head: ^map)), want_right: true)
 }
 
 test fn ccr_map_step_conses_onto_its_accumulator() -> Bool {
@@ -229,18 +229,18 @@ test fn ccr_map_loop_iterates_right_to_left() -> Bool {
 }
 
 test fn ccr_fold_and_all_iterate_left_to_right() -> Bool {
-  ccr_direction_is(d: fold_realized_path_iteration_direction(path: "std.algebra.fold"), want_right: false)
-    && ccr_direction_is(d: fold_realized_path_iteration_direction(path: "std.algebra.all"), want_right: false)
+  ccr_direction_is(d: v2.compiler.fold_lowering.fold_realized_path_iteration_direction(path: "std.algebra.fold"), want_right: false)
+    && ccr_direction_is(d: v2.compiler.fold_lowering.fold_realized_path_iteration_direction(path: "std.algebra.all"), want_right: false)
 }
 
 test fn ccr_fold_list_and_fold_list_right_are_told_apart() -> Bool {
-  ccr_direction_is(d: fold_realized_path_iteration_direction(path: ccr_head_path(head: ^fold_list)), want_right: false)
-    && ccr_direction_is(d: fold_realized_path_iteration_direction(path: ccr_head_path(head: ^fold_list_right)), want_right: true)
+  ccr_direction_is(d: v2.compiler.fold_lowering.fold_realized_path_iteration_direction(path: ccr_head_path(head: ^fold_list)), want_right: false)
+    && ccr_direction_is(d: v2.compiler.fold_lowering.fold_realized_path_iteration_direction(path: ccr_head_path(head: ^fold_list_right)), want_right: true)
 }
 
 test fn ccr_a_non_fold_path_has_no_direction() -> Bool {
-  match fold_realized_path_iteration_direction(path: "std.algebra.map_not") {
-    Absent => true
-    Present { value: _ } => false
+  match v2.compiler.fold_lowering.fold_realized_path_iteration_direction(path: "std.algebra.collection_map_shape_not") {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   }
 }
