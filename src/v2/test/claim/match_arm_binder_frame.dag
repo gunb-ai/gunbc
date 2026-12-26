@@ -46,6 +46,17 @@ fn mab_outcome_refuses_with(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.Res
   }
 }
 
+fn mab_infer_accepts(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> Bool {
+  match o {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: tree) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+      }
+  }
+}
+
 fn mab_resolved_0() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   mab_assemble(src: "module p\n\ntype C = A(Int) | B\n\ntest fn x() -> Int { 1 }\n\nfn pick(c: C) -> Int {\n  match c {\n    A(x) => x\n    B => 0\n  }\n}\n")
 }
@@ -222,11 +233,8 @@ fn mab_resolved_two_module_variant() -> v2.std.diagnostic.Outcome<v2.compiler.re
   )
 }
 
-test fn mab_binder_spelling_a_variant_declared_in_two_modules_refuses() -> Bool {
-  mab_outcome_refuses_with(
-    o: mab_resolved_two_module_variant(),
-    reason: ^resolve_reason_unbound_symbol
-  )
+test fn mab_binder_spelling_a_variant_declared_in_two_modules_accepts_at_infer() -> Bool {
+  mab_infer_accepts(o: mab_resolved_two_module_variant())
 }
 
 fn mab_record_declarations(src: String) -> v2.std.diagnostic.Outcome<std.algebra.FreeMonoid<Symbol>> {

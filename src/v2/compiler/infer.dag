@@ -106,6 +106,7 @@ type InferGatherFoldAcc {
   frame_instances: std.types.List<v2.std.inhabitance.TypeVariableInstance>
   demands: std.types.List<InferLiteralRefinementDemand>
   branch_hold: InferBranchHold
+  decisions: std.types.List<InferPendingOwnerArmDecision>
 }
 
 type InferHeldArm {
@@ -2842,16 +2843,16 @@ fn infer_match(
   resolved: v2.compiler.resolve.ResolvedTree,
   expected: std.optional.Optional<v2.std.node.Node>,
   rigid_binders: std.types.List<v2.std.node.Symbol>
-) -> v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.InferredFacts> {
+) -> v2.std.diagnostic.Outcome<InferMatchOutcome> {
   let arms = std.algebra.list_map(xs: v2.std.node.match_role_slots(n: node, role: v2.std.node.MatchArmSlot), f: fn(a) { v2.std.node.child_slot_target(slot: a) })
   if std.algebra.is_empty(xs: arms) {
     infer_match_coproduct(node: node, partials: partials, entries: entries, resolved: resolved, expected: expected, rigid_binders: rigid_binders)
   } else if arms |> any(fn(arm) { infer_match_arm_pattern_is_literal(arm: arm) }) {
-    infer_match_bool(node: node, partials: partials, entries: entries, resolved: resolved, expected: expected, rigid_binders: rigid_binders)
+    infer_match_outcome_attach(o: infer_match_bool(node: node, partials: partials, entries: entries, resolved: resolved, expected: expected, rigid_binders: rigid_binders), decisions: std.algebra.Empty)
   } else if arms |> any(fn(arm) { infer_match_arm_pattern_is_constructor(arm: arm) }) {
     infer_match_coproduct(node: node, partials: partials, entries: entries, resolved: resolved, expected: expected, rigid_binders: rigid_binders)
   } else {
-    infer_match_bool(node: node, partials: partials, entries: entries, resolved: resolved, expected: expected, rigid_binders: rigid_binders)
+    infer_match_outcome_attach(o: infer_match_bool(node: node, partials: partials, entries: entries, resolved: resolved, expected: expected, rigid_binders: rigid_binders), decisions: std.algebra.Empty)
   }
 }
 
@@ -3594,6 +3595,41 @@ fn infer_rewrite_pending_pattern_node(pat: v2.std.node.Node, coproduct: InferMat
   }
 }
 
+type InferPendingOwnerArmDecision {
+  match_node: v2.std.node.Node
+  arm_index: Int
+  admitted_arm: v2.std.node.Node
+}
+
+type InferMatchOutcome {
+  facts: v2.compiler.inferred_tree.InferredFacts
+  decisions: std.types.List<InferPendingOwnerArmDecision>
+}
+
+fn infer_match_outcome_attach(o: v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.InferredFacts>, decisions: std.types.List<InferPendingOwnerArmDecision>) -> v2.std.diagnostic.Outcome<InferMatchOutcome> {
+  match o {
+    v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+    v2.std.diagnostic.Accepted { value: facts, diagnostics: d } =>
+      v2.std.diagnostic.Accepted { value: InferMatchOutcome { facts: facts, decisions: decisions }, diagnostics: d }
+  }
+}
+
+fn infer_pending_owner_decision_rows(match_node: v2.std.node.Node, arms: std.types.List<v2.std.node.Node>, admitted: std.types.List<v2.std.node.Node>, index: Int, acc: std.types.List<InferPendingOwnerArmDecision>) -> std.types.List<InferPendingOwnerArmDecision> {
+  match std.algebra.list_at_optional(xs: arms, index: index) {
+    std.optional.Absent => acc
+    std.optional.Present { value: arm } =>
+      match std.algebra.list_at_optional(xs: admitted, index: index) {
+        std.optional.Absent => acc
+        std.optional.Present { value: admitted_arm } =>
+          if infer_pending_owner_nodes_equal(a: arm, b: admitted_arm) {
+            infer_pending_owner_decision_rows(match_node: match_node, arms: arms, admitted: admitted, index: index + 1, acc: acc)
+          } else {
+            infer_pending_owner_decision_rows(match_node: match_node, arms: arms, admitted: admitted, index: index + 1, acc: std.algebra.list_snoc_item(xs: acc, item: InferPendingOwnerArmDecision { match_node: match_node, arm_index: index, admitted_arm: admitted_arm }))
+          }
+      }
+  }
+}
+
 fn infer_admit_pending_owner_arm(arm: v2.std.node.Node, coproduct: InferMatchCoproduct) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
   match v2.std.node_query.find_core_child(root: arm, marker: v2.std.node.MatchArmPatternEdge) {
     v2.std.diagnostic.Rejected { diagnostics: _ } => v2.std.diagnostic.outcome_accepted(value: arm)
@@ -3638,10 +3674,11 @@ fn infer_match_coproduct_rows(
   cd: v2.std.diagnostic.Diagnostics,
   expected: std.optional.Optional<v2.std.node.Node>,
   rigid_binders: std.types.List<v2.std.node.Symbol>
-) -> v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.InferredFacts> {
+) -> v2.std.diagnostic.Outcome<InferMatchOutcome> {
   v2.std.diagnostic.bind_outcome(
     o: infer_admit_pending_owner_arms(arms: arms, coproduct: coproduct),
     f: fn(admitted_arms) {
+  let decisions = infer_pending_owner_decision_rows(match_node: node, arms: arms, admitted: admitted_arms, index: 0, acc: std.algebra.Empty)
   match fold(admitted_arms, init: (v2.std.diagnostic.Accepted { value: std.algebra.Empty, diagnostics: v2.std.diagnostic.None }), f: fn(acc, arm) {
     match acc {
       v2.std.diagnostic.Rejected { diagnostics: r } => (v2.std.diagnostic.Rejected { diagnostics: r })
@@ -3677,17 +3714,17 @@ fn infer_match_coproduct_rows(
               v2.std.diagnostic.outcome_rejected(infer_match_arm_type_mismatch_diagnostic(node: node))
             } else {
               match bodies.underived {
-                v2.std.diagnostic.Some { diagnostics: _ } => infer_match_frontier(node: node, cd: cd, advisories: bodies.underived)
+                v2.std.diagnostic.Some { diagnostics: _ } => infer_match_outcome_attach(o: infer_match_frontier(node: node, cd: cd, advisories: bodies.underived), decisions: decisions)
                 v2.std.diagnostic.None =>
                   match bodies.derived {
-                    std.optional.Absent => infer_match_frontier(node: node, cd: cd, advisories: v2.std.diagnostic.None)
+                    std.optional.Absent => infer_match_outcome_attach(o: infer_match_frontier(node: node, cd: cd, advisories: v2.std.diagnostic.None), decisions: decisions)
                     std.optional.Present { value: t } =>
                       match infer_descent_witness_for_node(n: node) {
                         v2.std.witness.Violates { diagnostic: d } => v2.std.diagnostic.Rejected { diagnostics: v2.std.diagnostic.diagnostics_singleton(d: d) }
                         v2.std.witness.Holds { value: descent_proof } =>
                           v2.std.diagnostic.bind_outcome(
                             o: inferred_facts_from_derived_type(node: node, derived_type: t, descent: v2.std.witness.Holds { value: descent_proof }),
-                            f: fn(facts) { v2.std.diagnostic.Accepted { value: facts, diagnostics: cd } }
+                            f: fn(facts) { v2.std.diagnostic.Accepted { value: InferMatchOutcome { facts: facts, decisions: decisions }, diagnostics: cd } }
                           )
                       }
                   }
@@ -3881,7 +3918,7 @@ fn infer_match_coproduct(
   resolved: v2.compiler.resolve.ResolvedTree,
   expected: std.optional.Optional<v2.std.node.Node>,
   rigid_binders: std.types.List<v2.std.node.Symbol>
-) -> v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.InferredFacts> {
+) -> v2.std.diagnostic.Outcome<InferMatchOutcome> {
   if !v2.std.node.all_edges_positional(children: node.children) {
     v2.std.diagnostic.outcome_rejected(infer_match_shape_invalid_diagnostic(node: node))
   } else {
@@ -3901,10 +3938,13 @@ fn infer_match_coproduct(
                           std.optional.Present { value: pending_arm } =>
                             v2.std.diagnostic.outcome_rejected(infer_pending_owner_undecided_diagnostic(arm: pending_arm))
                           std.optional.Absent =>
-                            infer_match_frontier(
-                              node: node,
-                              cd: cd,
-                              advisories: v2.std.diagnostic.Some { diagnostics: v2.std.diagnostic.diagnostics_singleton(d: infer_match_scrutinee_type_underived_diagnostic(node: scrutinee_target)) }
+                            infer_match_outcome_attach(
+                              o: infer_match_frontier(
+                                node: node,
+                                cd: cd,
+                                advisories: v2.std.diagnostic.Some { diagnostics: v2.std.diagnostic.diagnostics_singleton(d: infer_match_scrutinee_type_underived_diagnostic(node: scrutinee_target)) }
+                              ),
+                              decisions: std.algebra.Empty
                             )
                         }
                       v2.std.witness.Holds { value: scrutinee_type } =>
@@ -3916,11 +3956,14 @@ fn infer_match_coproduct(
                               match infer_descent_witness_for_node(n: node) {
                                 v2.std.witness.Violates { diagnostic: d } => v2.std.diagnostic.Rejected { diagnostics: v2.std.diagnostic.diagnostics_singleton(d: d) }
                                 v2.std.witness.Holds { value: descent_proof } =>
-                                  infer_uninhabited_match_facts(
-                                    node: node,
-                                    expected: expected,
-                                    descent_proof: descent_proof,
-                                    cd: cd
+                                  infer_match_outcome_attach(
+                                    o: infer_uninhabited_match_facts(
+                                      node: node,
+                                      expected: expected,
+                                      descent_proof: descent_proof,
+                                      cd: cd
+                                    ),
+                                    decisions: std.algebra.Empty
                                   )
                               }
                             } else {
@@ -6285,7 +6328,8 @@ fn infer_gather_fold_acc_failed(
     rigid_binders: std.algebra.Empty,
     frame_instances: infer_no_type_variable_instances(),
     demands: std.algebra.Empty,
-    branch_hold: infer_no_branch_hold()
+    branch_hold: infer_no_branch_hold(),
+    decisions: std.algebra.Empty
   }
 }
 
@@ -6298,6 +6342,7 @@ fn infer_gather_fold_acc_ok(
   await_loop_row: Bool,
   await_transform_row: Bool,
   children_remaining: Int,
+  decisions: std.types.List<InferPendingOwnerArmDecision>,
 ) -> InferGatherFoldAcc {
   InferGatherFoldAcc {
     node: node,
@@ -6313,7 +6358,8 @@ fn infer_gather_fold_acc_ok(
     rigid_binders: std.algebra.Empty,
     frame_instances: infer_no_type_variable_instances(),
     demands: std.algebra.Empty,
-    branch_hold: infer_no_branch_hold()
+    branch_hold: infer_no_branch_hold(),
+    decisions: decisions
   }
 }
 
@@ -6332,7 +6378,8 @@ fn infer_gather_stamp_declared_position_expected(acc: InferGatherFoldAcc, expect
     rigid_binders: rigid_binders,
     frame_instances: frame_instances,
     demands: acc.demands,
-    branch_hold: acc.branch_hold
+    branch_hold: acc.branch_hold,
+    decisions: acc.decisions
   }
 }
 
@@ -6397,16 +6444,18 @@ fn infer_gather_branch_row_on_entries(
   pending: v2.std.diagnostic.Diagnostics,
   partials: std.types.List<v2.std.node.Node>,
   resolved: v2.compiler.resolve.ResolvedTree,
+  decisions: std.types.List<InferPendingOwnerArmDecision>,
 ) -> InferGatherFoldAcc {
   match v2.std.node.branch_slot_target(n: node, slot: v2.std.node.BranchElseSlot) {
-    std.optional.Absent => infer_gather_branch_else_less_row(node: node, entries: entries, pending: pending)
+    std.optional.Absent => infer_gather_branch_else_less_row(node: node, entries: entries, pending: pending, decisions: decisions)
     std.optional.Present { value: _ } =>
       infer_gather_branch_value_row(
         node: node,
         entries: entries,
         pending: pending,
         partials: partials,
-        resolved: resolved
+        resolved: resolved,
+        decisions: decisions,
       )
   }
 }
@@ -6415,6 +6464,7 @@ fn infer_gather_branch_else_less_row(
   node: v2.std.node.Node,
   entries: std.types.Map<v2.std.node.Node, std.types.List<v2.compiler.inferred_tree.InferredFacts>>,
   pending: v2.std.diagnostic.Diagnostics,
+  decisions: std.types.List<InferPendingOwnerArmDecision>,
 ) -> InferGatherFoldAcc {
   match infer_branch_condition_refusal(node: node, entries: entries) {
     std.optional.Present { value: d } =>
@@ -6463,7 +6513,8 @@ fn infer_gather_branch_else_less_row(
                 await_match_row: false,
                 await_loop_row: false,
                 await_transform_row: false,
-                children_remaining: 0
+                children_remaining: 0,
+                decisions: decisions,
               )
           }
       }
@@ -6476,6 +6527,7 @@ fn infer_gather_branch_value_row(
   pending: v2.std.diagnostic.Diagnostics,
   partials: std.types.List<v2.std.node.Node>,
   resolved: v2.compiler.resolve.ResolvedTree,
+  decisions: std.types.List<InferPendingOwnerArmDecision>,
 ) -> InferGatherFoldAcc {
   match infer_branch_bool_if_else(node: node, partials: partials, entries: entries, resolved: resolved) {
     v2.std.diagnostic.Rejected { diagnostics: r } =>
@@ -6512,7 +6564,8 @@ fn infer_gather_branch_value_row(
             await_match_row: false,
             await_loop_row: false,
             await_transform_row: false,
-            children_remaining: 0
+            children_remaining: 0,
+            decisions: decisions,
           )
       }
   }
@@ -6526,6 +6579,7 @@ fn infer_gather_match_row_on_entries(
   resolved: v2.compiler.resolve.ResolvedTree,
   expected: std.optional.Optional<v2.std.node.Node>,
   rigid_binders: std.types.List<v2.std.node.Symbol>,
+  decisions: std.types.List<InferPendingOwnerArmDecision>,
 ) -> InferGatherFoldAcc {
   match infer_match(node: node, partials: partials, entries: entries, resolved: resolved, expected: expected, rigid_binders: rigid_binders) {
     v2.std.diagnostic.Rejected { diagnostics: r } =>
@@ -6538,8 +6592,8 @@ fn infer_gather_match_row_on_entries(
         await_transform_row: false,
         children_remaining: 0
       )
-    v2.std.diagnostic.Accepted { value: facts, diagnostics: d } =>
-      match admitted_inferred_facts_entry(node: node, facts: facts) {
+    v2.std.diagnostic.Accepted { value: judgment, diagnostics: d } =>
+      match admitted_inferred_facts_entry(node: node, facts: judgment.facts) {
         v2.std.diagnostic.Rejected { diagnostics: r } =>
           infer_gather_fold_acc_failed(
             node: node,
@@ -6562,7 +6616,8 @@ fn infer_gather_match_row_on_entries(
             await_match_row: false,
             await_loop_row: false,
             await_transform_row: false,
-            children_remaining: 0
+            children_remaining: 0,
+            decisions: concat(decisions, judgment.decisions)
           )
       }
   }
@@ -6573,6 +6628,7 @@ fn infer_gather_loop_row_on_entries(
   entries: std.types.Map<v2.std.node.Node, std.types.List<v2.compiler.inferred_tree.InferredFacts>>,
   pending: v2.std.diagnostic.Diagnostics,
   partials: std.types.List<v2.std.node.Node>,
+  decisions: std.types.List<InferPendingOwnerArmDecision>,
 ) -> InferGatherFoldAcc {
   match infer_loop_iteration(node: node, partials: partials, entries: entries) {
     v2.std.diagnostic.Rejected { diagnostics: r } =>
@@ -6609,7 +6665,8 @@ fn infer_gather_loop_row_on_entries(
             await_match_row: false,
             await_loop_row: false,
             await_transform_row: false,
-            children_remaining: 0
+            children_remaining: 0,
+            decisions: decisions,
           )
       }
   }
@@ -6625,6 +6682,7 @@ fn infer_gather_transform_frontier_on_entries(
   instances: std.types.List<v2.std.inhabitance.TypeVariableInstance>,
   binder_types: std.types.List<InferBinderType>,
   rigid_binders: std.types.List<v2.std.node.Symbol>,
+  decisions: std.types.List<InferPendingOwnerArmDecision>,
 ) -> InferGatherFoldAcc {
   match infer_node_facts(n: node, partials: partials, kinds: kinds, resolved: resolved, instances: instances, binder_types: binder_types, rigid_binders: rigid_binders) {
     v2.std.diagnostic.Rejected { diagnostics: r } =>
@@ -6661,7 +6719,8 @@ fn infer_gather_transform_frontier_on_entries(
             await_match_row: false,
             await_loop_row: false,
             await_transform_row: false,
-            children_remaining: 0
+            children_remaining: 0,
+            decisions: decisions,
           )
       }
   }
@@ -6764,14 +6823,15 @@ fn infer_gather_transform_row_on_entries(
   resolved: v2.compiler.resolve.ResolvedTree,
   expected: std.optional.Optional<v2.std.node.Node>,
   rigid_binders: std.types.List<v2.std.node.Symbol>,
+  decisions: std.types.List<InferPendingOwnerArmDecision>,
 ) -> InferGatherFoldAcc {
   match v2.std.list_introduction.list_introduction_elements_optional(node: node) {
     std.optional.Absent =>
-      infer_gather_application_row_on_entries(node: node, entries: entries, pending: pending, partials: partials, kinds: kinds, resolved: resolved, expected: expected, rigid_binders: rigid_binders)
+      infer_gather_application_row_on_entries(node: node, entries: entries, pending: pending, partials: partials, kinds: kinds, resolved: resolved, expected: expected, rigid_binders: rigid_binders, decisions: decisions)
     std.optional.Present { value: elements } =>
     match infer_transform_freemonoid_introduction(node: node, elements: elements, entries: entries, resolved: resolved) {
       std.optional.Absent =>
-        infer_gather_transform_frontier_on_entries(node: node, entries: entries, pending: pending, partials: partials, kinds: kinds, resolved: resolved, instances: infer_no_type_variable_instances(), binder_types: infer_no_binder_types(), rigid_binders: rigid_binders)
+        infer_gather_transform_frontier_on_entries(node: node, entries: entries, pending: pending, partials: partials, kinds: kinds, resolved: resolved, instances: infer_no_type_variable_instances(), binder_types: infer_no_binder_types(), rigid_binders: rigid_binders, decisions: decisions)
       std.optional.Present { value: introduced } =>
         match introduced {
           v2.std.diagnostic.Rejected { diagnostics: r } =>
@@ -6805,7 +6865,8 @@ fn infer_gather_transform_row_on_entries(
                   await_match_row: false,
                   await_loop_row: false,
                   await_transform_row: false,
-                  children_remaining: 0
+                  children_remaining: 0,
+                  decisions: decisions,
                 )
             }
         }
@@ -6822,6 +6883,7 @@ fn infer_gather_application_row_on_entries(
   resolved: v2.compiler.resolve.ResolvedTree,
   expected: std.optional.Optional<v2.std.node.Node>,
   rigid_binders: std.types.List<v2.std.node.Symbol>,
+  decisions: std.types.List<InferPendingOwnerArmDecision>,
 ) -> InferGatherFoldAcc {
   if infer_application_callee_is_primitive_authority(node: node, resolved: resolved) {
     match infer_primitive_without_signature_refusal(node: node) {
@@ -6835,10 +6897,10 @@ fn infer_gather_application_row_on_entries(
           await_transform_row: false,
           children_remaining: 0
         )
-      v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => infer_gather_application_row_on_arguments(node: node, entries: entries, pending: pending, partials: partials, kinds: kinds, resolved: resolved, expected: expected, rigid_binders: rigid_binders)
+      v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => infer_gather_application_row_on_arguments(node: node, entries: entries, pending: pending, partials: partials, kinds: kinds, resolved: resolved, expected: expected, rigid_binders: rigid_binders, decisions: decisions)
     }
   } else {
-    infer_gather_application_row_on_arguments(node: node, entries: entries, pending: pending, partials: partials, kinds: kinds, resolved: resolved, expected: expected, rigid_binders: rigid_binders)
+    infer_gather_application_row_on_arguments(node: node, entries: entries, pending: pending, partials: partials, kinds: kinds, resolved: resolved, expected: expected, rigid_binders: rigid_binders, decisions: decisions)
   }
 }
 
@@ -6851,6 +6913,7 @@ fn infer_gather_application_row_on_arguments(
   resolved: v2.compiler.resolve.ResolvedTree,
   expected: std.optional.Optional<v2.std.node.Node>,
   rigid_binders: std.types.List<v2.std.node.Symbol>,
+  decisions: std.types.List<InferPendingOwnerArmDecision>,
 ) -> InferGatherFoldAcc {
   match infer_application_argument_inhabitance(node: node, entries: entries, declarations: resolved.resolved_declarations, bindings: resolved.symbol_index, expected: expected, rigid_binders: rigid_binders) {
     v2.std.diagnostic.Rejected { diagnostics: r } =>
@@ -6865,7 +6928,7 @@ fn infer_gather_application_row_on_arguments(
       )
     v2.std.diagnostic.Accepted { value: judged_args, diagnostics: id } =>
       infer_gather_acc_with_demands(
-        acc: infer_gather_application_row_on_instances(node: node, entries: entries, pending: pending, partials: partials, kinds: kinds, resolved: resolved, rigid_binders: rigid_binders, instances: judged_args.instances, argument_diagnostics: id),
+        acc: infer_gather_application_row_on_instances(node: node, entries: entries, pending: pending, partials: partials, kinds: kinds, resolved: resolved, rigid_binders: rigid_binders, instances: judged_args.instances, argument_diagnostics: id, decisions: decisions),
         demands: judged_args.demands
       )
   }
@@ -6881,6 +6944,7 @@ fn infer_gather_application_row_on_instances(
   rigid_binders: std.types.List<v2.std.node.Symbol>,
   instances: std.types.List<v2.std.inhabitance.TypeVariableInstance>,
   argument_diagnostics: v2.std.diagnostic.Diagnostics,
+  decisions: std.types.List<InferPendingOwnerArmDecision>,
 ) -> InferGatherFoldAcc {
   let id = argument_diagnostics
   let merged_pending = v2.std.diagnostic.diagnostics_merge(outer: pending, inner: id)
@@ -6928,7 +6992,8 @@ fn infer_gather_application_row_on_instances(
                   await_match_row: false,
                   await_loop_row: false,
                   await_transform_row: false,
-                  children_remaining: 0
+                  children_remaining: 0,
+                  decisions: decisions,
                 )
             }
         }
@@ -6942,7 +7007,8 @@ fn infer_gather_application_row_on_instances(
           resolved: resolved,
           instances: infer_no_type_variable_instances(),
           binder_types: infer_no_binder_types(),
-          rigid_binders: rigid_binders
+          rigid_binders: rigid_binders,
+          decisions: decisions,
         )
       }
 }
@@ -7006,6 +7072,7 @@ fn infer_gather_bind_annotation_row_on_entries(
   kinds: std.types.List<v2.std.kind.RosterKindIndex>,
   resolved: v2.compiler.resolve.ResolvedTree,
   rigid_binders: std.types.List<v2.std.node.Symbol>,
+  decisions: std.types.List<InferPendingOwnerArmDecision>,
 ) -> InferGatherFoldAcc {
   match infer_bind_annotation_check(node: node, entries: entries, resolved: resolved, rigid_binders: rigid_binders) {
     v2.std.diagnostic.Rejected { diagnostics: r } =>
@@ -7019,7 +7086,7 @@ fn infer_gather_bind_annotation_row_on_entries(
         children_remaining: 0
       )
     v2.std.diagnostic.Accepted { value: next, diagnostics: d } =>
-      infer_gather_let_result_row(node: node, entries: next, pending: v2.std.diagnostic.diagnostics_merge(outer: pending, inner: d), partials: partials, kinds: kinds, resolved: resolved, rigid_binders: rigid_binders)
+      infer_gather_let_result_row(node: node, entries: next, pending: v2.std.diagnostic.diagnostics_merge(outer: pending, inner: d), partials: partials, kinds: kinds, resolved: resolved, rigid_binders: rigid_binders, decisions: decisions)
   }
 }
 
@@ -7175,7 +7242,8 @@ fn infer_gather_fold_not_derived(n: v2.std.node.Node, partials: std.types.List<v
     resolved: resolved,
     instances: instances,
     binder_types: binder_types,
-    rigid_binders: rigid_binders
+    rigid_binders: rigid_binders,
+    decisions: std.algebra.Empty,
   )
 }
 
@@ -7190,7 +7258,8 @@ fn infer_gather_fold_init(n: v2.std.node.Node, partials: std.types.List<v2.std.n
         await_match_row: false,
         await_loop_row: false,
         await_transform_row: false,
-        children_remaining: std.algebra.length(xs: n.children)
+        children_remaining: std.algebra.length(xs: n.children),
+        decisions: std.algebra.Empty,
       )
     v2.std.node.ComputationNode { behavior: v2.std.node.Match } =>
       infer_gather_fold_acc_ok(
@@ -7201,7 +7270,8 @@ fn infer_gather_fold_init(n: v2.std.node.Node, partials: std.types.List<v2.std.n
         await_match_row: true,
         await_loop_row: false,
         await_transform_row: false,
-        children_remaining: std.algebra.length(xs: n.children)
+        children_remaining: std.algebra.length(xs: n.children),
+        decisions: std.algebra.Empty,
       )
     v2.std.node.ComputationNode { behavior: v2.std.node.Loop } =>
       infer_gather_fold_acc_ok(
@@ -7212,7 +7282,8 @@ fn infer_gather_fold_init(n: v2.std.node.Node, partials: std.types.List<v2.std.n
         await_match_row: false,
         await_loop_row: true,
         await_transform_row: false,
-        children_remaining: std.algebra.length(xs: n.children)
+        children_remaining: std.algebra.length(xs: n.children),
+        decisions: std.algebra.Empty,
       )
     v2.std.node.ComputationNode { behavior: v2.std.node.Value } => infer_gather_fold_not_derived(n: n, partials: partials, kinds: kinds, resolved: resolved, instances: instances, binder_types: binder_types, rigid_binders: rigid_binders)
     v2.std.node.ComputationNode { behavior: v2.std.node.Transform } =>
@@ -7225,7 +7296,8 @@ fn infer_gather_fold_init(n: v2.std.node.Node, partials: std.types.List<v2.std.n
           kinds: kinds,
           resolved: resolved,
           expected: std.optional.Absent,
-          rigid_binders: rigid_binders
+          rigid_binders: rigid_binders,
+          decisions: std.algebra.Empty,
         )
       } else {
         infer_gather_fold_acc_ok(
@@ -7236,7 +7308,8 @@ fn infer_gather_fold_init(n: v2.std.node.Node, partials: std.types.List<v2.std.n
           await_match_row: false,
           await_loop_row: false,
           await_transform_row: true,
-          children_remaining: std.algebra.length(xs: n.children)
+          children_remaining: std.algebra.length(xs: n.children),
+          decisions: std.algebra.Empty,
         )
       }
     v2.std.node.ComputationNode { behavior: v2.std.node.Bind } =>
@@ -7249,7 +7322,8 @@ fn infer_gather_fold_init(n: v2.std.node.Node, partials: std.types.List<v2.std.n
           await_match_row: false,
           await_loop_row: false,
           await_transform_row: false,
-          children_remaining: std.algebra.length(xs: n.children)
+          children_remaining: std.algebra.length(xs: n.children),
+          decisions: std.algebra.Empty,
         )
       } else {
       match v2.std.type_binder.type_annotation_optional(n: n) {
@@ -7262,7 +7336,8 @@ fn infer_gather_fold_init(n: v2.std.node.Node, partials: std.types.List<v2.std.n
             await_match_row: false,
             await_loop_row: false,
             await_transform_row: false,
-            children_remaining: std.algebra.length(xs: n.children)
+            children_remaining: std.algebra.length(xs: n.children),
+            decisions: std.algebra.Empty,
           )
         std.optional.Absent =>
           match v2.compiler.lexical_scope.bind_binder(n: n) {
@@ -7275,7 +7350,8 @@ fn infer_gather_fold_init(n: v2.std.node.Node, partials: std.types.List<v2.std.n
                 await_match_row: false,
                 await_loop_row: false,
                 await_transform_row: false,
-                children_remaining: std.algebra.length(xs: n.children)
+                children_remaining: std.algebra.length(xs: n.children),
+                decisions: std.algebra.Empty,
               )
             std.optional.Absent => infer_gather_fold_not_derived(n: n, partials: partials, kinds: kinds, resolved: resolved, instances: instances, binder_types: binder_types, rigid_binders: rigid_binders)
           }
@@ -7301,7 +7377,8 @@ fn infer_gather_fold_init(n: v2.std.node.Node, partials: std.types.List<v2.std.n
           await_match_row: false,
           await_loop_row: false,
           await_transform_row: false,
-          children_remaining: std.algebra.length(xs: n.children)
+          children_remaining: std.algebra.length(xs: n.children),
+          decisions: std.algebra.Empty,
         )
       } else {
         infer_gather_fold_not_derived(n: n, partials: partials, kinds: kinds, resolved: resolved, instances: instances, binder_types: binder_types, rigid_binders: rigid_binders)
@@ -7319,7 +7396,8 @@ fn infer_gather_fold_init(n: v2.std.node.Node, partials: std.types.List<v2.std.n
           await_match_row: false,
           await_loop_row: false,
           await_transform_row: false,
-          children_remaining: std.algebra.length(xs: n.children)
+          children_remaining: std.algebra.length(xs: n.children),
+          decisions: std.algebra.Empty,
         )
       } else {
         infer_gather_fold_not_derived(n: n, partials: partials, kinds: kinds, resolved: resolved, instances: instances, binder_types: binder_types, rigid_binders: rigid_binders)
@@ -7334,7 +7412,8 @@ fn infer_gather_fold_init(n: v2.std.node.Node, partials: std.types.List<v2.std.n
           await_match_row: false,
           await_loop_row: false,
           await_transform_row: false,
-          children_remaining: std.algebra.length(xs: n.children)
+          children_remaining: std.algebra.length(xs: n.children),
+          decisions: std.algebra.Empty,
         )
       } else {
         infer_gather_fold_not_derived(n: n, partials: partials, kinds: kinds, resolved: resolved, instances: instances, binder_types: binder_types, rigid_binders: rigid_binders)
@@ -7526,6 +7605,7 @@ fn infer_gather_product_row_on_entries(
   pending: v2.std.diagnostic.Diagnostics,
   partials: std.types.List<v2.std.node.Node>,
   resolved: v2.compiler.resolve.ResolvedTree,
+  decisions: std.types.List<InferPendingOwnerArmDecision>,
 ) -> InferGatherFoldAcc {
   infer_gather_formed_facts_row(
     node: node,
@@ -7536,7 +7616,8 @@ fn infer_gather_product_row_on_entries(
       resolved: resolved
     ),
     entries: entries,
-    pending: pending
+    pending: pending,
+    decisions: decisions,
   )
 }
 
@@ -7545,6 +7626,7 @@ fn infer_gather_formed_facts_row(
   formed: v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.InferredFacts>,
   entries: std.types.Map<v2.std.node.Node, std.types.List<v2.compiler.inferred_tree.InferredFacts>>,
   pending: v2.std.diagnostic.Diagnostics,
+  decisions: std.types.List<InferPendingOwnerArmDecision>,
 ) -> InferGatherFoldAcc {
   match formed {
     v2.std.diagnostic.Rejected { diagnostics: r } =>
@@ -7581,7 +7663,8 @@ fn infer_gather_formed_facts_row(
             await_match_row: false,
             await_loop_row: false,
             await_transform_row: false,
-            children_remaining: 0
+            children_remaining: 0,
+            decisions: decisions,
           )
       }
   }
@@ -7655,7 +7738,8 @@ fn infer_gather_fold_step(
       merged_pending: acc.pending,
       partials: partials,
       kinds: kinds,
-      resolved: resolved
+      resolved: resolved,
+      decisions: acc.decisions,
     )
   } else if infer_where_predicate_set_edge(parent: acc.node, edge: edge) {
     infer_gather_fold_step_merged(
@@ -7665,7 +7749,8 @@ fn infer_gather_fold_step(
       merged_pending: v2.std.diagnostic.diagnostics_merge(outer: acc.pending, inner: infer_where_predicate_calls_unjudged(set: edge.target)),
       partials: partials,
       kinds: kinds,
-      resolved: resolved
+      resolved: resolved,
+      decisions: acc.decisions,
     )
   } else if child.failed {
     infer_gather_fold_acc_failed(
@@ -7701,11 +7786,12 @@ fn infer_gather_fold_step(
           merged_pending: acc.pending,
           partials: partials,
           kinds: kinds,
-          resolved: resolved
+          resolved: resolved,
+          decisions: acc.decisions,
         )
     }
   } else {
-    infer_gather_fold_step_arm(acc: acc, edge: edge, child: child, partials: partials, kinds: kinds, resolved: resolved)
+    infer_gather_fold_step_arm(acc: acc, edge: edge, child: child, partials: partials, kinds: kinds, resolved: resolved, decisions: concat(acc.decisions, child.decisions))
   }
 }
 
@@ -7716,6 +7802,7 @@ fn infer_gather_fold_step_arm(
   partials: std.types.List<v2.std.node.Node>,
   kinds: std.types.List<v2.std.kind.RosterKindIndex>,
   resolved: v2.compiler.resolve.ResolvedTree,
+  decisions: std.types.List<InferPendingOwnerArmDecision>,
 ) -> InferGatherFoldAcc {
   let open_arm = if acc.await_branch_row && infer_branch_has_arm(branch: acc.node, arm: edge.target) { infer_settled_arm_open_type(settled: child) } else { std.optional.Absent }
   match open_arm {
@@ -7730,9 +7817,10 @@ fn infer_gather_fold_step_arm(
         merged_pending: acc.pending,
         partials: partials,
         kinds: kinds,
-        resolved: resolved
+        resolved: resolved,
+        decisions: decisions,
       )
-    std.optional.Absent => infer_gather_fold_step_unheld(acc: acc, edge: edge, child: child, partials: partials, kinds: kinds, resolved: resolved)
+    std.optional.Absent => infer_gather_fold_step_unheld(acc: acc, edge: edge, child: child, partials: partials, kinds: kinds, resolved: resolved, decisions: decisions)
   }
 }
 
@@ -7743,6 +7831,7 @@ fn infer_gather_fold_step_unheld(
   partials: std.types.List<v2.std.node.Node>,
   kinds: std.types.List<v2.std.kind.RosterKindIndex>,
   resolved: v2.compiler.resolve.ResolvedTree,
+  decisions: std.types.List<InferPendingOwnerArmDecision>,
 ) -> InferGatherFoldAcc {
   if !std.algebra.is_empty(xs: child.branch_hold.held) {
     infer_gather_unresolved_hand_up_refused(acc: acc, child: child)
@@ -7757,10 +7846,11 @@ fn infer_gather_fold_step_unheld(
           merged_pending: v2.std.diagnostic.diagnostics_merge(outer: acc.pending, inner: child.pending),
           partials: partials,
           kinds: kinds,
-          resolved: resolved
+          resolved: resolved,
+          decisions: decisions,
         )
       _ =>
-        infer_gather_literal_payload_step(acc: acc, edge: edge, family: family, partials: partials, kinds: kinds, resolved: resolved)
+        infer_gather_literal_payload_step(acc: acc, edge: edge, family: family, partials: partials, kinds: kinds, resolved: resolved, decisions: decisions)
     }
   }
 }
@@ -7772,6 +7862,7 @@ fn infer_gather_literal_payload_step(
   partials: std.types.List<v2.std.node.Node>,
   kinds: std.types.List<v2.std.kind.RosterKindIndex>,
   resolved: v2.compiler.resolve.ResolvedTree,
+  decisions: std.types.List<InferPendingOwnerArmDecision>,
 ) -> InferGatherFoldAcc {
   match infer_literal_payload_entries(family: family, payload: edge.target) {
     v2.std.diagnostic.Rejected { diagnostics: r } =>
@@ -7792,7 +7883,8 @@ fn infer_gather_literal_payload_step(
         merged_pending: acc.pending,
         partials: partials,
         kinds: kinds,
-        resolved: resolved
+        resolved: resolved,
+        decisions: decisions,
       )
   }
 }
@@ -7805,6 +7897,7 @@ fn infer_gather_fold_step_merged(
   partials: std.types.List<v2.std.node.Node>,
   kinds: std.types.List<v2.std.kind.RosterKindIndex>,
   resolved: v2.compiler.resolve.ResolvedTree,
+  decisions: std.types.List<InferPendingOwnerArmDecision>,
 ) -> InferGatherFoldAcc {
   infer_gather_acc_with_demands(
     acc: infer_gather_fold_step_row(
@@ -7813,7 +7906,8 @@ fn infer_gather_fold_step_merged(
       merged_pending: merged_pending,
       partials: partials,
       kinds: kinds,
-      resolved: resolved
+      resolved: resolved,
+      decisions: decisions,
     ),
     demands: merged_demands
   )
@@ -7834,7 +7928,8 @@ fn infer_gather_acc_with_demands(acc: InferGatherFoldAcc, demands: std.types.Lis
     rigid_binders: acc.rigid_binders,
     frame_instances: acc.frame_instances,
     demands: concat(acc.demands, demands),
-    branch_hold: acc.branch_hold
+    branch_hold: acc.branch_hold,
+    decisions: acc.decisions
   }
 }
 
@@ -7845,10 +7940,11 @@ fn infer_gather_fold_step_row(
   partials: std.types.List<v2.std.node.Node>,
   kinds: std.types.List<v2.std.kind.RosterKindIndex>,
   resolved: v2.compiler.resolve.ResolvedTree,
+  decisions: std.types.List<InferPendingOwnerArmDecision>,
 ) -> InferGatherFoldAcc {
   let children_remaining = acc.children_remaining - 1
   if acc.await_branch_row && children_remaining == 0 {
-    infer_gather_branch_join(acc: acc, merged_entries: merged_entries, merged_pending: merged_pending, partials: partials, kinds: kinds, resolved: resolved)
+    infer_gather_branch_join(acc: acc, merged_entries: merged_entries, merged_pending: merged_pending, partials: partials, kinds: kinds, resolved: resolved, decisions: decisions)
   } else if acc.await_match_row && children_remaining == 0 {
     infer_gather_match_row_on_entries(
       node: acc.node,
@@ -7857,14 +7953,16 @@ fn infer_gather_fold_step_row(
       partials: partials,
       resolved: resolved,
       expected: acc.declared_position_expected,
-      rigid_binders: acc.rigid_binders
+      rigid_binders: acc.rigid_binders,
+      decisions: decisions,
     )
   } else if acc.await_loop_row && children_remaining == 0 {
     infer_gather_loop_row_on_entries(
       node: acc.node,
       entries: merged_entries,
       pending: merged_pending,
-      partials: partials
+      partials: partials,
+      decisions: decisions,
     )
   } else if acc.await_transform_row && children_remaining == 0 {
     infer_gather_transform_row_on_entries(
@@ -7875,10 +7973,11 @@ fn infer_gather_fold_step_row(
       kinds: kinds,
       resolved: resolved,
       expected: acc.declared_position_expected,
-      rigid_binders: acc.rigid_binders
+      rigid_binders: acc.rigid_binders,
+      decisions: decisions,
     )
   } else if children_remaining == 0 {
-    infer_gather_settled_row(acc: acc, merged_entries: merged_entries, merged_pending: merged_pending, partials: partials, kinds: kinds, resolved: resolved)
+    infer_gather_settled_row(acc: acc, merged_entries: merged_entries, merged_pending: merged_pending, partials: partials, kinds: kinds, resolved: resolved, decisions: decisions)
   } else {
     infer_gather_with_branch_hold(
       acc: infer_gather_stamp_declared_position_expected(
@@ -7890,7 +7989,8 @@ fn infer_gather_fold_step_row(
           await_match_row: acc.await_match_row,
           await_loop_row: acc.await_loop_row,
           await_transform_row: acc.await_transform_row,
-          children_remaining: children_remaining
+          children_remaining: children_remaining,
+          decisions: decisions,
         ),
         expected: acc.declared_position_expected,
         rigid_binders: acc.rigid_binders,
@@ -7916,7 +8016,8 @@ fn infer_gather_with_branch_hold(acc: InferGatherFoldAcc, hold: InferBranchHold)
     rigid_binders: acc.rigid_binders,
     frame_instances: acc.frame_instances,
     demands: acc.demands,
-    branch_hold: hold
+    branch_hold: hold,
+    decisions: acc.decisions
   }
 }
 
@@ -7991,14 +8092,14 @@ fn infer_branch_condition_refusal(node: v2.std.node.Node, entries: std.types.Map
   }
 }
 
-fn infer_gather_branch_hand_up(acc: InferGatherFoldAcc, start: InferHoldResolution) -> InferGatherFoldAcc {
+fn infer_gather_branch_hand_up(acc: InferGatherFoldAcc, start: InferHoldResolution, decisions: std.types.List<InferPendingOwnerArmDecision>) -> InferGatherFoldAcc {
   match infer_branch_condition_refusal(node: acc.node, entries: start.entries) {
     std.optional.Present { value: d } => infer_gather_hand_up_failed(node: acc.node, start: start, r: v2.std.diagnostic.diagnostics_singleton(d: d))
-    std.optional.Absent => infer_gather_branch_hand_up_admitted(acc: acc, start: start)
+    std.optional.Absent => infer_gather_branch_hand_up_admitted(acc: acc, start: start, decisions: decisions)
   }
 }
 
-fn infer_gather_branch_hand_up_admitted(acc: InferGatherFoldAcc, start: InferHoldResolution) -> InferGatherFoldAcc {
+fn infer_gather_branch_hand_up_admitted(acc: InferGatherFoldAcc, start: InferHoldResolution, decisions: std.types.List<InferPendingOwnerArmDecision>) -> InferGatherFoldAcc {
   match std.algebra.list_at_optional(xs: acc.branch_hold.held, index: 0) {
     std.optional.Absent => infer_gather_hand_up_failed(node: acc.node, start: start, r: v2.std.diagnostic.diagnostics_singleton(d: infer_no_arm_declares_a_type_diagnostic(node: acc.node)))
     std.optional.Present { value: first } =>
@@ -8026,7 +8127,8 @@ fn infer_gather_branch_hand_up_admitted(acc: InferGatherFoldAcc, start: InferHol
                               await_match_row: false,
                               await_loop_row: false,
                               await_transform_row: false,
-                              children_remaining: 0
+                              children_remaining: 0,
+                              decisions: decisions,
                             ),
                             hold: acc.branch_hold
                           )
@@ -8057,6 +8159,7 @@ fn infer_gather_branch_join(
   partials: std.types.List<v2.std.node.Node>,
   kinds: std.types.List<v2.std.kind.RosterKindIndex>,
   resolved: v2.compiler.resolve.ResolvedTree,
+  decisions: std.types.List<InferPendingOwnerArmDecision>,
 ) -> InferGatherFoldAcc {
   let start = InferHoldResolution { entries: merged_entries, pending: merged_pending, refused: std.optional.Absent }
   let handed_up = match acc.declared_position_expected {
@@ -8070,7 +8173,7 @@ fn infer_gather_branch_join(
       })
   }
   if handed_up {
-    infer_gather_branch_hand_up(acc: acc, start: start)
+    infer_gather_branch_hand_up(acc: acc, start: start, decisions: decisions)
   } else {
   let r = match acc.declared_position_expected {
     std.optional.Present { value: expected } =>
@@ -8098,7 +8201,7 @@ fn infer_gather_branch_join(
         children_remaining: 0
       )
     std.optional.Absent =>
-      infer_gather_branch_row_on_entries(node: acc.node, entries: r.entries, pending: r.pending, partials: partials, resolved: resolved)
+      infer_gather_branch_row_on_entries(node: acc.node, entries: r.entries, pending: r.pending, partials: partials, resolved: resolved, decisions: decisions)
   }
   }
 }
@@ -8921,6 +9024,7 @@ fn infer_gather_constructed_facts_row(
   node: v2.std.node.Node,
   formed: v2.std.diagnostic.Outcome<InferConstructedFacts>,
   pending: v2.std.diagnostic.Diagnostics,
+  decisions: std.types.List<InferPendingOwnerArmDecision>,
 ) -> InferGatherFoldAcc {
   match formed {
     v2.std.diagnostic.Rejected { diagnostics: r } =>
@@ -8958,7 +9062,8 @@ fn infer_gather_constructed_facts_row(
               await_match_row: false,
               await_loop_row: false,
               await_transform_row: false,
-              children_remaining: 0
+              children_remaining: 0,
+              decisions: decisions,
             ),
             demands: row.demands
           )
@@ -8976,11 +9081,13 @@ fn infer_gather_record_construct_row_on_entries(
   partials: std.types.List<v2.std.node.Node>,
   expected: std.optional.Optional<v2.std.node.Node>,
   rigid_binders: std.types.List<v2.std.node.Symbol>,
+  decisions: std.types.List<InferPendingOwnerArmDecision>,
 ) -> InferGatherFoldAcc {
   infer_gather_constructed_facts_row(
     node: node,
     formed: infer_record_construct_facts(node: node, construct: construct, entries: entries, declarations: declarations, bindings: bindings, partials: partials, expected: expected, rigid_binders: rigid_binders),
-    pending: pending
+    pending: pending,
+    decisions: decisions,
   )
 }
 
@@ -8994,11 +9101,13 @@ fn infer_gather_variant_construct_row_on_entries(
   partials: std.types.List<v2.std.node.Node>,
   expected: std.optional.Optional<v2.std.node.Node>,
   rigid_binders: std.types.List<v2.std.node.Symbol>,
+  decisions: std.types.List<InferPendingOwnerArmDecision>,
 ) -> InferGatherFoldAcc {
   infer_gather_constructed_facts_row(
     node: node,
     formed: infer_variant_construct_facts(node: node, construct: construct, entries: entries, declarations: declarations, bindings: bindings, partials: partials, expected: expected, rigid_binders: rigid_binders),
-    pending: pending
+    pending: pending,
+    decisions: decisions,
   )
 }
 
@@ -9009,9 +9118,10 @@ fn infer_gather_settled_row(
   partials: std.types.List<v2.std.node.Node>,
   kinds: std.types.List<v2.std.kind.RosterKindIndex>,
   resolved: v2.compiler.resolve.ResolvedTree,
+  decisions: std.types.List<InferPendingOwnerArmDecision>,
 ) -> InferGatherFoldAcc {
   if infer_bind_encodes_collection_fold(bind: acc.node) {
-    infer_gather_fold_bind_row_on_entries(node: acc.node, entries: merged_entries, pending: merged_pending, partials: partials, kinds: kinds, resolved: resolved, rigid_binders: acc.rigid_binders)
+    infer_gather_fold_bind_row_on_entries(node: acc.node, entries: merged_entries, pending: merged_pending, partials: partials, kinds: kinds, resolved: resolved, rigid_binders: acc.rigid_binders, decisions: decisions)
   } else {
   match v2.std.type_binder.type_annotation_optional(n: acc.node) {
     std.optional.Present { value: _ } =>
@@ -9022,7 +9132,8 @@ fn infer_gather_settled_row(
         partials: partials,
         kinds: kinds,
         resolved: resolved,
-        rigid_binders: acc.rigid_binders
+        rigid_binders: acc.rigid_binders,
+        decisions: decisions,
       )
     std.optional.Absent =>
       if infer_is_let_bind(bind: acc.node) {
@@ -9038,7 +9149,7 @@ fn infer_gather_settled_row(
               children_remaining: 0
             )
           v2.std.diagnostic.Accepted { value: next, diagnostics: _ } =>
-            infer_gather_let_result_row(node: acc.node, entries: next, pending: merged_pending, partials: partials, kinds: kinds, resolved: resolved, rigid_binders: acc.rigid_binders)
+            infer_gather_let_result_row(node: acc.node, entries: next, pending: merged_pending, partials: partials, kinds: kinds, resolved: resolved, rigid_binders: acc.rigid_binders, decisions: decisions)
         }
       } else {
       match infer_declared_position_check(node: acc.node, entries: merged_entries, declarations: resolved.resolved_declarations, bindings: resolved.symbol_index, rigid_binders: acc.rigid_binders, instances: acc.frame_instances) {
@@ -9058,7 +9169,8 @@ fn infer_gather_settled_row(
             merged_entries: next,
             merged_pending: v2.std.diagnostic.diagnostics_merge(outer: merged_pending, inner: rd),
             partials: partials,
-            resolved: resolved
+            resolved: resolved,
+            decisions: decisions,
           )
       }
       }
@@ -9204,6 +9316,7 @@ fn infer_gather_settled_unannotated_row(
   merged_pending: v2.std.diagnostic.Diagnostics,
   partials: std.types.List<v2.std.node.Node>,
   resolved: v2.compiler.resolve.ResolvedTree,
+  decisions: std.types.List<InferPendingOwnerArmDecision>,
 ) -> InferGatherFoldAcc {
       if infer_gather_acc_awaits_product_row(node: acc.node, entries: merged_entries) {
         match infer_record_construct_read(node: acc.node, resolved: resolved) {
@@ -9217,7 +9330,8 @@ fn infer_gather_settled_unannotated_row(
               pending: merged_pending,
               partials: partials,
               expected: acc.declared_position_expected,
-              rigid_binders: acc.rigid_binders
+              rigid_binders: acc.rigid_binders,
+              decisions: decisions,
             )
           ConstructIsVariantArm { construct: construct } =>
             infer_gather_variant_construct_row_on_entries(
@@ -9229,7 +9343,8 @@ fn infer_gather_settled_unannotated_row(
               pending: merged_pending,
               partials: partials,
               expected: acc.declared_position_expected,
-              rigid_binders: acc.rigid_binders
+              rigid_binders: acc.rigid_binders,
+              decisions: decisions,
             )
           ConstructVariantArmIdentityUnavailable =>
             infer_gather_fold_acc_failed(
@@ -9267,7 +9382,8 @@ fn infer_gather_settled_unannotated_row(
                 node: acc.node,
                 formed: infer_function_value_facts(node: acc.node, entries: merged_entries, instances: acc.frame_instances),
                 entries: merged_entries,
-                pending: merged_pending
+                pending: merged_pending,
+                decisions: decisions,
               )
             } else {
               infer_gather_product_row_on_entries(
@@ -9275,7 +9391,8 @@ fn infer_gather_settled_unannotated_row(
                 entries: merged_entries,
                 pending: merged_pending,
                 partials: partials,
-                resolved: resolved
+                resolved: resolved,
+                decisions: decisions,
               )
             }
         }
@@ -9289,7 +9406,8 @@ fn infer_gather_settled_unannotated_row(
             await_match_row: acc.await_match_row,
             await_loop_row: acc.await_loop_row,
             await_transform_row: acc.await_transform_row,
-            children_remaining: 0
+            children_remaining: 0,
+            decisions: decisions,
           ),
           expected: acc.declared_position_expected,
           rigid_binders: acc.rigid_binders,
@@ -10370,6 +10488,7 @@ fn infer_gather_let_result_row(
   kinds: std.types.List<v2.std.kind.RosterKindIndex>,
   resolved: v2.compiler.resolve.ResolvedTree,
   rigid_binders: std.types.List<v2.std.node.Symbol>,
+  decisions: std.types.List<InferPendingOwnerArmDecision>,
 ) -> InferGatherFoldAcc {
   match infer_gather_bind_value_no_value_refusal(node: node, entries: entries) {
     std.optional.Present { value: d } =>
@@ -10377,7 +10496,8 @@ fn infer_gather_let_result_row(
         node: node,
         formed: v2.std.diagnostic.Rejected { diagnostics: v2.std.diagnostic.diagnostics_singleton(d: d) },
         entries: entries,
-        pending: pending
+        pending: pending,
+        decisions: decisions,
       )
     std.optional.Absent => infer_gather_let_result_row_on_body(
       node: node,
@@ -10386,7 +10506,8 @@ fn infer_gather_let_result_row(
       partials: partials,
       kinds: kinds,
       resolved: resolved,
-      rigid_binders: rigid_binders
+      rigid_binders: rigid_binders,
+      decisions: decisions,
     )
   }
 }
@@ -10399,22 +10520,24 @@ fn infer_gather_let_result_row_on_body(
   kinds: std.types.List<v2.std.kind.RosterKindIndex>,
   resolved: v2.compiler.resolve.ResolvedTree,
   rigid_binders: std.types.List<v2.std.node.Symbol>,
+  decisions: std.types.List<InferPendingOwnerArmDecision>,
 ) -> InferGatherFoldAcc {
   match v2.std.node.bind_slot_target(n: node, slot: std.occurrence_identity.BindBodySlot) {
-    std.optional.Absent => infer_gather_transform_frontier_on_entries(node: node, entries: entries, pending: pending, partials: partials, kinds: kinds, resolved: resolved, instances: infer_no_type_variable_instances(), binder_types: infer_no_binder_types(), rigid_binders: rigid_binders)
+    std.optional.Absent => infer_gather_transform_frontier_on_entries(node: node, entries: entries, pending: pending, partials: partials, kinds: kinds, resolved: resolved, instances: infer_no_type_variable_instances(), binder_types: infer_no_binder_types(), rigid_binders: rigid_binders, decisions: decisions)
     std.optional.Present { value: body } =>
       match infer_settled_type_at(target: body, entries: entries) {
-        std.optional.Absent => infer_gather_transform_frontier_on_entries(node: node, entries: entries, pending: pending, partials: partials, kinds: kinds, resolved: resolved, instances: infer_no_type_variable_instances(), binder_types: infer_no_binder_types(), rigid_binders: rigid_binders)
+        std.optional.Absent => infer_gather_transform_frontier_on_entries(node: node, entries: entries, pending: pending, partials: partials, kinds: kinds, resolved: resolved, instances: infer_no_type_variable_instances(), binder_types: infer_no_binder_types(), rigid_binders: rigid_binders, decisions: decisions)
         std.optional.Present { value: body_type } =>
           match infer_descent_witness_for_node(n: node) {
             v2.std.witness.Violates { diagnostic: d } =>
-              infer_gather_formed_facts_row(node: node, formed: v2.std.diagnostic.Rejected { diagnostics: v2.std.diagnostic.diagnostics_singleton(d: d) }, entries: entries, pending: pending)
+              infer_gather_formed_facts_row(node: node, formed: v2.std.diagnostic.Rejected { diagnostics: v2.std.diagnostic.diagnostics_singleton(d: d) }, entries: entries, pending: pending, decisions: decisions)
             v2.std.witness.Holds { value: descent_proof } =>
               infer_gather_formed_facts_row(
                 node: node,
                 formed: inferred_facts_from_derived_type(node: node, derived_type: body_type, descent: v2.std.witness.Holds { value: descent_proof }),
                 entries: entries,
-                pending: pending
+                pending: pending,
+                decisions: decisions,
               )
           }
       }
@@ -10520,6 +10643,7 @@ fn infer_gather_fold_bind_row_on_entries(
   kinds: std.types.List<v2.std.kind.RosterKindIndex>,
   resolved: v2.compiler.resolve.ResolvedTree,
   rigid_binders: std.types.List<v2.std.node.Symbol>,
+  decisions: std.types.List<InferPendingOwnerArmDecision>,
 ) -> InferGatherFoldAcc {
   match infer_fold_bind_check(node: node, entries: entries, resolved: resolved) {
     v2.std.diagnostic.Rejected { diagnostics: r } =>
@@ -10554,7 +10678,8 @@ fn infer_gather_fold_bind_row_on_entries(
             resolved: resolved,
             instances: infer_no_type_variable_instances(),
             binder_types: infer_no_binder_types(),
-            rigid_binders: rigid_binders
+            rigid_binders: rigid_binders,
+            decisions: decisions,
           )
       }
   }
@@ -10683,7 +10808,8 @@ fn infer_gather_framed_init(acc: InferGatherFoldAcc, frame: InferFrame) -> Infer
         rigid_binders: stamped.rigid_binders,
         frame_instances: stamped.frame_instances,
         demands: stamped.demands,
-        branch_hold: stamped.branch_hold
+        branch_hold: stamped.branch_hold,
+        decisions: stamped.decisions
       }
     InferFrameEnteredRefused { refused: r } =>
       infer_gather_fold_acc_failed(
@@ -10745,7 +10871,244 @@ fn infer_malformed_tree_diagnostic(n: v2.std.node.Node) -> v2.std.diagnostic.Dia
   }
 }
 
+type InferWellFormedOnce {
+  tree: v2.compiler.inferred_tree.ObligatedInferredTree
+  decisions: std.types.List<InferPendingOwnerArmDecision>
+}
+
+fn infer_pending_owner_decision_conflict_diagnostic(node: v2.std.node.Node) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
+    reason: ^infer_reason_pending_owner_decision_conflict,
+    at: v2.std.diagnostic.node_locus(node: node),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.UserInputBoundary }
+  }
+}
+
+fn infer_pending_owner_decided_again_diagnostic(node: v2.std.node.Node) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
+    reason: ^infer_reason_pending_owner_decided_again,
+    at: v2.std.diagnostic.node_locus(node: node),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.UserInputBoundary }
+  }
+}
+
+fn infer_pending_owner_nodes_equal(a: v2.std.node.Node, b: v2.std.node.Node) -> Bool {
+  if v2.std.node.node_same_occurrence(a: a, b: b) {
+    v2.std.node.node_equal_ignoring_provenance(a: a, b: b)
+  } else {
+    false
+  }
+}
+
+fn infer_pending_owner_conflict_in_list(rows: std.types.List<InferPendingOwnerArmDecision>, candidate: InferPendingOwnerArmDecision, index: Int) -> Bool {
+  match std.algebra.list_at_optional(xs: rows, index: index) {
+    std.optional.Absent => false
+    std.optional.Present { value: row } =>
+      if row.arm_index == candidate.arm_index && !infer_pending_owner_nodes_equal(a: row.admitted_arm, b: candidate.admitted_arm) {
+        true
+      } else {
+        infer_pending_owner_conflict_in_list(rows: rows, candidate: candidate, index: index + 1)
+      }
+  }
+}
+
+fn infer_pending_owner_decision_table(
+  decisions: std.types.List<InferPendingOwnerArmDecision>,
+  index: Int,
+  table: std.types.Map<v2.std.node.Node, std.types.List<InferPendingOwnerArmDecision>>
+) -> std.types.Map<v2.std.node.Node, std.types.List<InferPendingOwnerArmDecision>> {
+  match std.algebra.list_at_optional(xs: decisions, index: index) {
+    std.optional.Absent => table
+    std.optional.Present { value: d } =>
+      match std.algebra.map_lookup(m: table, key: d.match_node) {
+        std.optional.Absent =>
+          infer_pending_owner_decision_table(decisions: decisions, index: index + 1, table: std.algebra.map_insert(m: table, key: d.match_node, value: [d]))
+        std.optional.Present { value: rows } =>
+          infer_pending_owner_decision_table(decisions: decisions, index: index + 1, table: std.algebra.map_insert(m: table, key: d.match_node, value: std.algebra.list_snoc_item(xs: rows, item: d)))
+      }
+  }
+}
+
+fn infer_pending_owner_conflict_any(
+  decisions: std.types.List<InferPendingOwnerArmDecision>,
+  table: std.types.Map<v2.std.node.Node, std.types.List<InferPendingOwnerArmDecision>>,
+  index: Int
+) -> std.optional.Optional<v2.std.node.Node> {
+  match std.algebra.list_at_optional(xs: decisions, index: index) {
+    std.optional.Absent => std.optional.optional_absent()
+    std.optional.Present { value: d } =>
+      match std.algebra.map_lookup(m: table, key: d.match_node) {
+        std.optional.Absent => infer_pending_owner_conflict_any(decisions: decisions, table: table, index: index + 1)
+        std.optional.Present { value: rows } =>
+          if infer_pending_owner_conflict_in_list(rows: rows, candidate: d, index: 0) {
+            std.optional.optional_present(value: d.match_node)
+          } else {
+            infer_pending_owner_conflict_any(decisions: decisions, table: table, index: index + 1)
+          }
+      }
+  }
+}
+
+fn infer_pending_owner_admitted_row(
+  rows: std.types.List<InferPendingOwnerArmDecision>,
+  arm_index: Int,
+  index: Int
+) -> std.optional.Optional<v2.std.node.Node> {
+  match std.algebra.list_at_optional(xs: rows, index: index) {
+    std.optional.Absent => std.optional.optional_absent()
+    std.optional.Present { value: row } =>
+      if row.arm_index == arm_index {
+        std.optional.optional_present(value: row.admitted_arm)
+      } else {
+        infer_pending_owner_admitted_row(rows: rows, arm_index: arm_index, index: index + 1)
+      }
+  }
+}
+
+fn infer_pending_owner_edge_target(
+  e: v2.std.node.Edge,
+  rows: std.optional.Optional<std.types.List<InferPendingOwnerArmDecision>>,
+  table: std.types.Map<v2.std.node.Node, std.types.List<InferPendingOwnerArmDecision>>,
+  positional: Int,
+  arms: Int
+) -> v2.std.node.Node {
+  if v2.std.node.is_positional(e: e) {
+    if v2.std.node.match_positional_slot(ordinal: positional) == v2.std.node.MatchArmSlot {
+      match rows {
+        std.optional.Present { value: rs } =>
+          match infer_pending_owner_admitted_row(rows: rs, arm_index: arms, index: 0) {
+            std.optional.Present { value: admitted_arm } =>
+              infer_pending_owner_rewrite_node(node: admitted_arm, table: table)
+            std.optional.Absent =>
+              infer_pending_owner_rewrite_node(node: e.target, table: table)
+          }
+        std.optional.Absent =>
+          infer_pending_owner_rewrite_node(node: e.target, table: table)
+      }
+    } else {
+      infer_pending_owner_rewrite_node(node: e.target, table: table)
+    }
+  } else {
+    infer_pending_owner_rewrite_node(node: e.target, table: table)
+  }
+}
+
+fn infer_pending_owner_rewritten_edges(
+  children: std.types.List<v2.std.node.Edge>,
+  rows: std.optional.Optional<std.types.List<InferPendingOwnerArmDecision>>,
+  table: std.types.Map<v2.std.node.Node, std.types.List<InferPendingOwnerArmDecision>>,
+  index: Int,
+  positional: Int,
+  arms: Int,
+  acc: std.types.List<v2.std.node.Edge>
+) -> std.types.List<v2.std.node.Edge> {
+  match std.algebra.list_at_optional(xs: children, index: index) {
+    std.optional.Absent => acc
+    std.optional.Present { value: e } =>
+      let target = infer_pending_owner_edge_target(e: e, rows: rows, table: table, positional: positional, arms: arms)
+      let positional_next = if v2.std.node.is_positional(e: e) { positional + 1 } else { positional }
+      let arms_next =
+        if v2.std.node.is_positional(e: e) && v2.std.node.match_positional_slot(ordinal: positional) == v2.std.node.MatchArmSlot {
+          arms + 1
+        } else {
+          arms
+        }
+      infer_pending_owner_rewritten_edges(
+        children: children,
+        rows: rows,
+        table: table,
+        index: index + 1,
+        positional: positional_next,
+        arms: arms_next,
+        acc: std.algebra.list_snoc_item(
+          xs: acc,
+          item: v2.std.node.Edge { label: e.label, target: target, declaration: e.declaration }
+        )
+      )
+  }
+}
+
+fn infer_pending_owner_rewrite_node(
+  node: v2.std.node.Node,
+  table: std.types.Map<v2.std.node.Node, std.types.List<InferPendingOwnerArmDecision>>
+) -> v2.std.node.Node {
+  if v2.std.node.pending_owner_reference_optional(node: node) {
+    node
+  } else {
+    v2.std.node.node_rebuild(
+      n: node,
+      children: infer_pending_owner_rewritten_edges(
+        children: node.children,
+        rows: std.algebra.map_lookup(m: table, key: node),
+        table: table,
+        index: 0,
+        positional: 0,
+        arms: 0,
+        acc: std.algebra.Empty
+      )
+    )
+  }
+}
+
+fn infer_pending_owner_ground(
+  tree: v2.compiler.resolve.ResolvedTree,
+  first: InferWellFormedOnce,
+  d1: v2.std.diagnostic.Diagnostics
+) -> v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.ObligatedInferredTree> {
+  let first_table = infer_pending_owner_decision_table(decisions: first.decisions, index: 0, table: std.algebra.empty_map())
+  match infer_pending_owner_conflict_any(decisions: first.decisions, table: first_table, index: 0) {
+    std.optional.Present { value: clash } =>
+      v2.std.diagnostic.Rejected {
+        diagnostics: v2.std.diagnostic.rejected_with_pending(
+          pending: d1,
+          rejected: v2.std.diagnostic.diagnostics_singleton(d: infer_pending_owner_decision_conflict_diagnostic(node: clash))
+        )
+      }
+    std.optional.Absent =>
+      match infer_well_formed_once(
+        tree: v2.compiler.resolve.ResolvedTree {
+          root: infer_pending_owner_rewrite_node(node: tree.root, table: first_table),
+          symbol_index: tree.symbol_index,
+          resolved_declarations: tree.resolved_declarations,
+          occurrence_resolutions: tree.occurrence_resolutions,
+          duplicate_binding_records: tree.duplicate_binding_records,
+          module_outcomes: tree.module_outcomes,
+          outcome_index: tree.outcome_index,
+          member_kinds: tree.member_kinds,
+          type_declaration_modifiers: tree.type_declaration_modifiers,
+          constructing_module: tree.constructing_module
+        }
+      ) {
+        v2.std.diagnostic.Rejected { diagnostics: r2 } =>
+          v2.std.diagnostic.Rejected { diagnostics: r2 }
+        v2.std.diagnostic.Accepted { value: second, diagnostics: d2 } =>
+          if !std.algebra.is_empty(xs: second.decisions) {
+            v2.std.diagnostic.Rejected {
+              diagnostics: v2.std.diagnostic.rejected_with_pending(
+                pending: d2,
+                rejected: v2.std.diagnostic.diagnostics_singleton(d: infer_pending_owner_decided_again_diagnostic(node: tree.root))
+              )
+            }
+          } else {
+            v2.std.diagnostic.Accepted { value: second.tree, diagnostics: d2 }
+          }
+      }
+  }
+}
+
 fn infer_well_formed(tree: v2.compiler.resolve.ResolvedTree) -> v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.ObligatedInferredTree> {
+  match infer_well_formed_once(tree: tree) {
+    v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+    v2.std.diagnostic.Accepted { value: first, diagnostics: d1 } =>
+      if std.algebra.is_empty(xs: first.decisions) {
+        v2.std.diagnostic.Accepted { value: first.tree, diagnostics: d1 }
+      } else {
+        infer_pending_owner_ground(tree: tree, first: first, d1: d1)
+      }
+  }
+}
+
+fn infer_well_formed_once(tree: v2.compiler.resolve.ResolvedTree) -> v2.std.diagnostic.Outcome<InferWellFormedOnce> {
   let sealed = infer_sole_constructor_diags(tree: tree)
   let gathered = infer_gather_for_tree(tree: tree)
   match infer_gather_acc_to_outcome(acc: gathered) {
@@ -10775,10 +11138,13 @@ fn infer_well_formed(tree: v2.compiler.resolve.ResolvedTree) -> v2.std.diagnosti
               }
             v2.std.diagnostic.Accepted { value: ready, diagnostics: dd } =>
               v2.std.diagnostic.Accepted {
-                value: v2.compiler.inferred_tree.ObligatedInferredTree {
-                  root: tree.root,
-                  facts: facts_partial_function_of_index(index: ready.entries),
-                  obligations: ready.obligations
+                value: InferWellFormedOnce {
+                  tree: v2.compiler.inferred_tree.ObligatedInferredTree {
+                    root: tree.root,
+                    facts: facts_partial_function_of_index(index: ready.entries),
+                    obligations: ready.obligations
+                  },
+                  decisions: gathered.decisions
                 },
                 diagnostics: v2.std.diagnostic.diagnostics_merge(outer: d, inner: dd)
               }
