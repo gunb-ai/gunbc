@@ -233,7 +233,7 @@ impl Default for BatchFrontend {
 
 impl BatchFrontend {
     /// Compare the admitted headers to the actual settled graph, including
-    /// omissions made after acquisition. Never open a file or recover a body here.
+    /// omissions made after acquisition. Headers never supply a missing body.
     pub(super) fn record_omissions(
         &self,
         entry: &mut super::demand_acquire::ResolvedEntry,

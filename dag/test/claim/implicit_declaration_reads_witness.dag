@@ -154,3 +154,49 @@ test fn a_computed_file_cannot_establish_absence_in_a_frame() -> Bool {
     && result.stderr.contains("shell.Move.File (unexamined operation file dag/extdeps/shell.dag,")
     && result.stderr.contains("consulted at dag/test/fixture/demanded_scope/frame_operation_reference.dag:")
 }
+
+fn check_operation_file_change(dir: String, bin: String) -> Bool {
+  let entry = concat(dir, "/consumer.dag")
+  let provider = concat(dir, "/provider.dag")
+  let consumer = concat(
+    "module probe_operation_change.consumer\n",
+    "fn probe_operation_file_appeared() -> Bool {\n",
+    "  test.fixture.demanded_scope.frame_operation_reference.admitted(bindings: [\n",
+    "    std.operation_argv.OperationRef { path: \"", provider, "\", service: \"specimen.Probe\", operation: \"Observe\" }\n",
+    "  ])\n}\n"
+  )
+  let service = concat(
+    "module probe_operation_change.provider\n",
+    "service specimen.Probe {\n  operation Observe {\n    requires none\n",
+    "    input { token: String }\n    output { success: Bool from \"exit_success\" }\n",
+    "    transport shell { argv: [\"true\", \"{", "token}\"] }\n",
+    "    exit {\n      0 => Unit\n      nonzero => String \"unused\"\n    }\n  }\n}\n"
+  )
+  let args = ["run", "--dry-run", "--source-root", dir, "--source-root", "dag", "--source-root", "src/v2",
+    "--entry", entry, "--function", "probe_operation_change.consumer.probe_operation_file_appeared"]
+  if !extdeps.filesystem.filesystem_io.Filesystem.Write(path: entry, content: consumer).success {
+    false
+  } else {
+    let before = test.claim.serving.demand_serve_program_image_wet_witness.w_run(bin: bin, args: args)
+    let hit = test.claim.serving.demand_serve_program_image_wet_witness.w_run(bin: bin, args: args)
+    if !extdeps.filesystem.filesystem_io.Filesystem.Write(path: provider, content: service).success {
+      false
+    } else {
+      let after = test.claim.serving.demand_serve_program_image_wet_witness.w_run(bin: bin, args: args)
+      before.code == 2 && before.stderr.contains("probe_operation_file_appeared` returned `false`")
+        && hit.code == 2 && hit.stderr.contains("probe_operation_file_appeared` returned `false`")
+        && test.claim.serving.demand_serve_program_image_wet_witness.w_reused(stderr: hit.stderr)
+        && after.code == 2 && after.stderr.contains("probe_operation_file_appeared` returned `true`")
+        && test.claim.serving.demand_serve_program_image_wet_witness.w_paid_resolve(stderr: after.stderr)
+    }
+  }
+}
+
+test fn a_stored_missing_operation_is_rechecked_when_its_provider_appears() -> Bool {
+  let dir = test.claim.serving.demand_serve_program_image_wet_witness.w_stage(label: "appears")
+  let store = test.claim.serving.demand_serve_program_image_wet_witness.w_bin_dir(label: "appears")
+  let bin = test.claim.serving.demand_serve_program_image_wet_witness.w_bin(dir: store, store: true)
+  let checked = bin != "" && dir != "" && check_operation_file_change(dir: dir, bin: bin)
+  let removed = test.claim.serving.demand_serve_program_image_wet_witness.w_cleanup(dirs: [dir, store])
+  checked && removed
+}

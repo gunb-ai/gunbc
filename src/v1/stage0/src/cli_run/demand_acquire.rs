@@ -560,9 +560,6 @@ type Members = BTreeMap<String, BTreeSet<String>>;
 fn selected_roots(scope: &v1_compiler_infer::DeclarationScope) -> Option<Members> {
     // The host model API also accepts an unqualified, closure-wide request.
     // Only an explicit set of declaration identities admits projection.
-    if !cfg!(feature = "selected_declarations") {
-        return None;
-    }
     let v1_compiler_infer::DeclarationScope::ReachableFrom { requested } = scope else {
         return None;
     };
@@ -821,6 +818,24 @@ impl DeclarationWork {
             let first = !self.acquired.syntax.contains_key(&source.path);
             let parsed = frontend.parse(&source);
             let tree = parsed.tree().map_err(ResolveFailure::Diagnostics)?;
+            // A named request has the same dependency obligations at either
+            // width. While whole files are retained, also acquire references
+            // from their other declarations, using the full loader's reader.
+            let mut targets = Members::new();
+            if first && !cfg!(feature = "selected_declarations") {
+                let (whole_file, _) =
+                    demanded_module_names(&parsed, &module, &known, &|name| match self
+                        .acquired
+                        .sources
+                        .get(name)
+                    {
+                        Some(seed) => Ok(Some(seed.clone())),
+                        None => self.lookup(name, read),
+                    })?;
+                for owner in whole_file {
+                    targets.entry(owner).or_default();
+                }
+            }
             let scope = self.selections.get_mut(&module).unwrap();
             if first {
                 scope.headers(&parsed, &module)?;
@@ -844,7 +859,6 @@ impl DeclarationWork {
             if first || !batch.is_empty() {
                 changed.insert(module.clone());
             }
-            let mut targets = Members::new();
             let mut visible = BTreeSet::new();
             let si = Rc::new(im::hashmap! { parsed.lines.file.clone() => parsed.lines.clone() });
             for (dot, _) in module.match_indices('.') {
@@ -1060,6 +1074,9 @@ impl DeclarationWork {
             }
         }
         self.verify_keyed_reads()?;
+        if !cfg!(feature = "selected_declarations") {
+            return Ok(self.acquired.clone());
+        }
         for module in changed {
             let source = &self.acquired.sources[&module];
             let parsed = frontend.parse(source);
@@ -1602,9 +1619,11 @@ impl DemandAcquisition {
                 let mut missing = None;
                 inferred_reads(graph, |owner, name, site| {
                     if let Some(selection) = work.selections.get(owner) {
-                        if !selection.bindings.get(name).is_some_and(|items| {
-                            items.iter().any(|i| !selection.expanded.contains(i))
-                        }) {
+                        if !cfg!(feature = "selected_declarations")
+                            || !selection.bindings.get(name).is_some_and(|items| {
+                                items.iter().any(|i| !selection.expanded.contains(i))
+                            })
+                        {
                             return;
                         }
                     }
@@ -1655,7 +1674,8 @@ impl DemandAcquisition {
                     if let Some(selection) = work.selections.get(owner) {
                         if selection.names.contains(member)
                             || selection.bindings.get(member).is_some_and(|items| {
-                                items.iter().all(|i| selection.expanded.contains(i))
+                                !cfg!(feature = "selected_declarations")
+                                    || items.iter().all(|i| selection.expanded.contains(i))
                             })
                         {
                             continue;
