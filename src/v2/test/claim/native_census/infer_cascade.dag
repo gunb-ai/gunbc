@@ -153,8 +153,8 @@ fn sv_member(module: String) -> v2.compiler.source_root_eval.NativeCensusCauseMe
     path: ^sv_root,
     module: std.optional.optional_present(value: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: module)),
     head_reason: ^sv_head,
-    at: v2.compiler.native_test_vocabulary.FileRefusalAtUnresolvedNode,
-    occurrence: std.optional.optional_absent(),
+    fatal_at: v2.compiler.native_test_vocabulary.FileRefusalAtUnresolvedNode,
+    fatal_occurrence: std.optional.optional_absent(),
     cascade: v2.compiler.source_root_eval.NativeCensusCascadeNone
   }
 }
@@ -228,7 +228,7 @@ fn sv_infer_member_occurrence(chain: v2.std.diagnostic.NonEmptyDiagnostics) -> s
   match v2.compiler.source_root_eval.native_census_cause_group_rows(groups: groups) {
     std.algebra.Cons { head: g, tail: _ } =>
       match g.members {
-        std.algebra.Cons { head: m, tail: _ } => m.occurrence
+        std.algebra.Cons { head: m, tail: _ } => m.fatal_occurrence
         std.algebra.Empty => std.optional.optional_absent()
       }
     std.algebra.Empty => std.optional.optional_absent()
@@ -256,7 +256,7 @@ test fn census_infer_member_carries_the_authored_occurrence_b_side_holds() -> Bo
             std.algebra.length(xs: rest) == 0
               && m.path == ^census_infer_b_cu
               && infer_stage_is(stage: m.stage, infer: false)
-              && occurrence_is_present(occurrence: m.occurrence)
+              && occurrence_is_present(occurrence: m.fatal_occurrence)
           std.algebra.Empty => false
         }
   }

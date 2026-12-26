@@ -241,13 +241,13 @@ service megarac.Media {
   operation OpenSession {
     requires std.resources.Network
     input { bmc_host: std.types.NonEmptyStr, username: std.types.NonEmptyStr, password_file: std.types.NonEmptyStr, cookie_jar: std.types.NonEmptyStr, max_time: std.types.NonEmptyStr }
-    output { body: String from "stdout", success: Bool from "exit_success" }
+    output { body: String from "stdout", exit_code: Int from "exit_code", success: Bool from "exit_success" }
     transport shell {
       argv: ["curl", "--fail-with-body", "-sS", "-k", "--max-time", "{max_time}", "-c", "{cookie_jar}", "-X", "POST", "--data-urlencode", "username={username}", "--data-urlencode", "password@{password_file}", "https://{bmc_host}/api/session"]
     }
     exit {
       0 => Unit
-      nonzero => String "megarac session POST failed"
+      nonzero => Unit
     }
   }
 
