@@ -594,6 +594,9 @@ struct Selection {
     pending: BTreeSet<String>,
     bindings: BTreeMap<String, Vec<usize>>,
     expanded: BTreeSet<usize>,
+    // These names are values in a declared reader table. A missing binding
+    // must be diagnosed at that table, before the host can consult it.
+    keyed_reads: BTreeMap<(String, String), Rc<crate::std_types::SourceSpan>>,
 }
 
 impl Selection {
@@ -683,6 +686,32 @@ impl DeclarationWork {
             .entry(name.to_owned())
             .or_insert_with(|| read(name))
             .clone()
+    }
+
+    fn verify_keyed_reads(&self) -> Result<(), ResolveFailure> {
+        for (module, selection) in &self.selections {
+            for ((owner, name), site) in &selection.keyed_reads {
+                let present = self.selections.get(owner).is_some_and(|target| {
+                    target
+                        .bindings
+                        .get(name)
+                        .is_some_and(|indices| indices.iter().all(|i| target.expanded.contains(i)))
+                });
+                if !present {
+                    let lines = &self.acquired.syntax[&self.acquired.sources[module].path].lines;
+                    let at = crate::v1_std_core::render_span_location(
+                        site.clone(),
+                        Rc::new(im::hashmap! {
+                            lines.file.clone() => lines.clone()
+                        }),
+                    );
+                    return Err(ResolveFailure::Diagnostics(format!(
+                        "{at}: declared runtime lookup requires '{owner}.{name}' outside the selected declarations"
+                    )));
+                }
+            }
+        }
+        Ok(())
     }
 
     fn extend(
@@ -897,7 +926,7 @@ impl DeclarationWork {
                             )
                         };
                         if let (Some(path), Some(service)) = (field("path"), field("service")) {
-                            if let Some(owner) = acquisition.operation_owner(&path) {
+                            if let Some(owner) = acquisition.operation_owner(&path)? {
                                 targets.entry(owner).or_default().insert(service);
                             }
                         }
@@ -939,6 +968,20 @@ impl DeclarationWork {
                         }
                     },
                 );
+                // A local key does not form a module edge. It still names
+                // a declaration, exactly as a handler at a full path does.
+                for key in &refs.declared_keys {
+                    let (owner, member) = key.name.rsplit_once('.').unwrap_or((&module, &key.name));
+                    targets
+                        .entry(owner.to_owned())
+                        .or_default()
+                        .insert(member.to_owned());
+                    self.selections
+                        .get_mut(&module)
+                        .unwrap()
+                        .keyed_reads
+                        .insert((owner.to_owned(), member.to_owned()), key.span.clone());
+                }
             }
             // Keep candidate discovery distinct from resolution. A wildcard can
             // itself import another wildcard. Forward even through a header with
@@ -976,6 +1019,7 @@ impl DeclarationWork {
                 }
             }
         }
+        self.verify_keyed_reads()?;
         for module in changed {
             let source = &self.acquired.sources[&module];
             let parsed = frontend.parse(source);
@@ -1122,11 +1166,61 @@ impl DemandAcquisition {
         )
     }
 
-    fn operation_owner(&self, file: &str) -> Option<String> {
-        self.custom
-            .iter()
-            .find_map(|(owner, source)| (source.path == file).then(|| owner.clone()))
-            .or_else(|| super::source_layout_lookup::module_at_path(file))
+    /// An OperationRef supplies a file, not a module. Read its declared
+    /// name and check the layout in the usual direction. Custom files
+    /// already supplied their owners when the root was admitted.
+    fn operation_owner(&self, file: &str) -> Result<Option<String>, String> {
+        if let Some((owner, _)) = self.custom.iter().find(|(_, src)| src.path == file) {
+            return Ok(Some(owner.clone()));
+        }
+        let path = Path::new(file);
+        if !file.ends_with(".dag")
+            || file.split('/').any(|part| matches!(part, "" | "." | ".."))
+            || !LAYOUT_GOVERNED_ROOTS
+                .iter()
+                .any(|root| path.starts_with(root))
+        {
+            return Ok(None);
+        }
+        let abs = workspace_root().join(path);
+        if !self.source_roots.iter().any(|root| {
+            source_root_is_governed_layout(root)
+                && under_source_roots(std::slice::from_ref(root), &abs)
+        }) {
+            return Ok(None);
+        }
+        for (owner, (answer, facts)) in self.reads.borrow().iter() {
+            if matches!(answer, Ok(Some(source)) if source.path == file) {
+                read_set_replay(facts);
+                return Ok(Some(owner.clone()));
+            }
+        }
+        let (snapshot, facts) = with_read_facts(|| read_source_snapshot(&abs, file));
+        let Some(content) =
+            snapshot.map_err(|err| format!("cannot read operation file {file}: {err}"))?
+        else {
+            return Ok(None);
+        };
+        let owner = extract_module_path(&content)
+            .ok_or_else(|| format!("operation file {file} declares no module"))?;
+        if module_storage_relative(&owner)? != file {
+            return Err(format!(
+                "operation file {file} declares a misplaced module {owner}"
+            ));
+        }
+        // Preserve custom-root precedence and duplicate checking. In the
+        // unambiguous case, share this very snapshot with normal acquisition.
+        if !self.custom.contains_key(&owner) {
+            let source = Rc::new(SourceFile {
+                path: file.into(),
+                content,
+            });
+            self.reads
+                .borrow_mut()
+                .entry(owner.clone())
+                .or_insert((Ok(Some(source)), facts));
+        }
+        Ok(Some(owner))
     }
 
     pub(crate) fn read(&self, name: &str) -> LayoutReadAnswer {

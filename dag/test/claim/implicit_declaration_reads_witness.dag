@@ -66,3 +66,41 @@ test fn an_operation_reference_must_identify_both_the_service_and_its_file() -> 
   returns_text(owner: "frame_operation_reference", entry: "a_reference_at_the_wrong_path_is_refused", expected: "true")
     && returns_text(owner: "frame_operation_reference", entry: "a_reference_naming_no_service_is_refused", expected: "true")
 }
+
+fn keyed_lookup_probe(dir: String, bin: String, declaration: String) -> Bool {
+  let entry = concat(dir, "/keyed.dag")
+  let text = concat(
+    "module gunbc.http_ingress\n\n",
+    "data http_ingress_host_read_folds: List<String> = [\"answer\"]\n",
+    "fn probe_registered_main() -> Bool { true }\n",
+    declaration, "\n"
+  )
+  if !extdeps.filesystem.filesystem_io.Filesystem.Write(path: entry, content: text).success {
+    false
+  } else {
+    let result = test.claim.serving.demand_serve_program_image_wet_witness.w_run(bin: bin, args: [
+      "run", "--dry-run", "--source-root", dir, "--entry", entry, "--function", "probe_registered_main"
+    ])
+    if declaration == "" {
+      result.code == 1 && result.stderr.contains(concat(entry, ":3:1: declared runtime lookup requires 'gunbc.http_ingress.answer'"))
+    } else if declaration.contains("wrong") {
+      result.code == 1 && result.stderr.contains(concat(entry, ":5:23: error: type mismatch"))
+    } else {
+      result.code == 2 && result.stderr.contains("function `gunbc.http_ingress.probe_registered_main` returned `true`")
+    }
+  }
+}
+
+test fn a_local_function_named_only_in_a_runtime_table_is_checked_and_required() -> Bool {
+  let dir = test.claim.serving.demand_serve_program_image_wet_witness.w_stage(label: "keyed")
+  let store = test.claim.serving.demand_serve_program_image_wet_witness.w_bin_dir(label: "keyed")
+  let bin = test.claim.serving.demand_serve_program_image_wet_witness.w_bin(dir: store, store: true)
+  let valid = "fn answer() -> Bool { true }"
+  let checked = bin != "" && dir != ""
+    && keyed_lookup_probe(dir: dir, bin: bin, declaration: valid)
+    && keyed_lookup_probe(dir: dir, bin: bin, declaration: "fn answer() -> Bool { \"wrong\" }")
+    && keyed_lookup_probe(dir: dir, bin: bin, declaration: "")
+    && keyed_lookup_probe(dir: dir, bin: bin, declaration: valid)
+  let removed = test.claim.serving.demand_serve_program_image_wet_witness.w_cleanup(dirs: [dir, store])
+  checked && removed
+}
