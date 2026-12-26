@@ -624,21 +624,46 @@ fn admit_witness_layout_path_or_empty(module: String) -> String {
   }
 }
 
-test fn recorded_closure_from_the_producer_contains_the_plan_cli_paths() -> Bool {
-  let closure = v2.lens.module_graph.running_program_source_closure()
-  std.algebra.fold_list(
-    xs: [
-      test.claim.fleet_converge_descending_main_admit_witness.admit_witness_layout_path_or_empty(module: "gunbc.fleet.fleet_converge_plan_revision"),
-      test.claim.fleet_converge_descending_main_admit_witness.admit_witness_layout_path_or_empty(module: "gunbc.fleet.fleet_converge_receipt"),
-      test.claim.fleet_converge_descending_main_admit_witness.admit_witness_layout_path_or_empty(module: "gunbc.fleet.fleet_plan_apply_ci_step"),
-    ],
-    empty: true,
-    cons: fn(acc, p) { acc && p != "" && std.algebra.contains(xs: closure, item: p, eq: fn(a, b) { a == b }) }
-  )
+test fn decision_refuses_a_change_touching_the_receipt_module() -> Bool {
+  let receipt_path = test.claim.fleet_converge_descending_main_admit_witness.admit_witness_layout_path_or_empty(module: "gunbc.fleet.fleet_converge_receipt")
+  if receipt_path == "" {
+    false
+  } else {
+    match test.claim.fleet_converge_descending_main_admit_witness.admit_with(
+      checkout: main_m,
+      plan_revision: plan_p,
+      merge_base: plan_p,
+      changed_paths: ["docs/readme.md", receipt_path],
+      recorded_closure: test.claim.fleet_converge_descending_main_admit_witness.recorded(
+        paths: v2.lens.module_graph.running_program_source_closure(),
+        entry: derived_entry,
+        roots: derived_roots,
+      ),
+    ) {
+      gunbc.fleet.fleet_converge_descending_main_admit.DescendingMainTouchesClosure { offending_path: op } => op == receipt_path
+      other => false
+    }
+  }
 }
 
-test fn recorded_closure_from_the_producer_refuses_a_module_outside_the_program() -> Bool {
-  let closure = v2.lens.module_graph.running_program_source_closure()
-  let p = test.claim.fleet_converge_descending_main_admit_witness.admit_witness_layout_path_or_empty(module: "test.claim.planning.piece_witness")
-  p != "" && !std.algebra.contains(xs: closure, item: p, eq: fn(a, b) { a == b })
+test fn decision_admits_a_change_outside_the_recorded_closure() -> Bool {
+  let outside_path = test.claim.fleet_converge_descending_main_admit_witness.admit_witness_layout_path_or_empty(module: "test.claim.planning.piece_witness")
+  if outside_path == "" {
+    false
+  } else {
+    match test.claim.fleet_converge_descending_main_admit_witness.admit_with(
+      checkout: main_m,
+      plan_revision: plan_p,
+      merge_base: plan_p,
+      changed_paths: [outside_path],
+      recorded_closure: test.claim.fleet_converge_descending_main_admit_witness.recorded(
+        paths: v2.lens.module_graph.running_program_source_closure(),
+        entry: derived_entry,
+        roots: derived_roots,
+      ),
+    ) {
+      gunbc.fleet.fleet_converge_descending_main_admit.DescendingMainAdmitted { checkout: x, plan_revision: y } => x == main_m && y == plan_p
+      other => false
+    }
+  }
 }
