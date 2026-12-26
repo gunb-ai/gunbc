@@ -587,14 +587,24 @@ fn entry_dir(root: &Path, key: &ProductKey) -> PathBuf {
     root.join(&key.digest)
 }
 
+fn regular_file(path: &Path) -> bool {
+    path.symlink_metadata().is_ok_and(|m| m.is_file())
+}
+
 pub(super) fn lookup(root: &Path, key: &ProductKey) -> Lookup {
     let dir = entry_dir(root, key);
-    if !dir.is_dir() {
-        return Lookup::Miss;
+    let dir_meta = match dir.symlink_metadata() {
+        Ok(meta) => meta,
+        Err(_) => return Lookup::Miss,
+    };
+    if !dir_meta.is_dir() {
+        return Lookup::Refused {
+            cause: "entry is present but not a real directory".into(),
+        };
     }
     let verdict = (|| -> Result<(PathBuf, Vec<u8>, Manifest), String> {
         let path = dir.join(MANIFEST);
-        if !path.symlink_metadata().is_ok_and(|m| m.is_file()) {
+        if !regular_file(&path) {
             return Err("manifest is missing or not a regular file".into());
         }
         let text =
@@ -616,6 +626,9 @@ pub(super) fn lookup(root: &Path, key: &ProductKey) -> Lookup {
         // re-reads or re-hashes the store file. So the bytes a restored run goes on to execute are exactly
         // the bytes verified against `manifest.binary_sha256` (no second hash, and no re-open of the store
         // after verification — no TOCTOU window between hashing and writing).
+        if !regular_file(&executable) {
+            return Err("executable is missing or not a regular file".into());
+        }
         let bytes = std::fs::read(&executable)
             .map_err(|e| format!("reading {}: {e}", executable.display()))?;
         let digest = hex(&bytes);
@@ -659,6 +672,29 @@ impl RestoreOutcome {
     }
 }
 
+pub(super) fn restore_command(
+    exe: &Path,
+    source_roots: &[String],
+    key: &ProductKey,
+    workspace: &Path,
+    root_override: Option<&Path>,
+) -> std::process::Command {
+    let mut cmd = std::process::Command::new(exe);
+    cmd.current_dir(workspace).arg("run");
+    for root in source_roots {
+        cmd.arg("--source-root").arg(root);
+    }
+    cmd.arg("--entry")
+        .arg(SHARED_RESTORE_ENTRY)
+        .arg("--function")
+        .arg(SHARED_RESTORE_FUNCTION)
+        .env("GUNBC_NATIVE_PRODUCT_KEY", &key.digest);
+    if let Some(root) = root_override {
+        cmd.env("GUNBC_NATIVE_CACHE_ROOT", root);
+    }
+    cmd
+}
+
 /// SHARED-STORE RESTORE on an L1 miss. The key is derived here and nowhere else, so the restore is
 /// asked for exactly this key (`GUNBC_NATIVE_PRODUCT_KEY`); the `.dag` entry only moves bytes into
 /// the store, and the caller's `lookup` then re-verifies them like any local entry. Every
@@ -696,21 +732,8 @@ pub(super) fn restore_from_shared_store(
         Ok(e) => e,
         Err(e) => return RestoreOutcome::unavailable("current_exe", e.to_string()),
     };
-    let mut cmd = std::process::Command::new(exe);
-    cmd.current_dir(workspace).arg("run");
-    for root in source_roots {
-        cmd.arg("--source-root").arg(root);
-    }
-    cmd.arg("--entry")
-        .arg(SHARED_RESTORE_ENTRY)
-        .arg("--function")
-        .arg(SHARED_RESTORE_FUNCTION)
-        .env("GUNBC_NATIVE_PRODUCT_KEY", &key.digest)
-        .stdout(std::process::Stdio::null());
-    if let Some(root) = root_override {
-        // The entry derives its install destination from this variable at spawn time.
-        cmd.env("GUNBC_NATIVE_CACHE_ROOT", root);
-    }
+    let mut cmd = restore_command(&exe, source_roots, key, workspace, root_override);
+    cmd.stdout(std::process::Stdio::null());
     match cmd.output() {
         Ok(out) if out.status.success() => RestoreOutcome::Restored,
         Ok(out) => {
