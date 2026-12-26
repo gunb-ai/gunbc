@@ -25308,8 +25308,22 @@ fn json_to_value(json: &serde_json::Value, ctx: &InterpContext) -> Value {
     })
 }
 
-/// The ELEMENT type node of a `List<...>`-shaped annotation, or None when the annotation is
-/// not a list. Used to recognise a published-mock corpus by its element DECLARATION; the
+/// The one declaration a published mock case may denote: `std.hermetic_replay.PublishedMockCase`.
+/// Both corpus sites — the annotation's element type and each list element's record type — ask
+/// the same single look-up and judge it by this same predicate: module identity AND the
+/// declaration's own authored leaf name, compared on what `Found` returned, never on the
+/// written spelling alone. A list of another type of the same module is not a corpus either.
+fn wire_decl_is_published_mock_case(ctx: &InterpContext, module: &str, decl: &Rc<Node>) -> bool {
+    if module != "std.hermetic_replay" {
+        return false;
+    }
+    let declared = crate::v1_std_core::authored_name_at(ctx.si(), decl.clone());
+    declared.rsplit('.').next().unwrap_or(&declared) == "PublishedMockCase"
+}
+
+/// The ELEMENT type node of a `List<...>`-shaped annotation — the annotation ITSELF, at the
+/// top level, or nothing: no nested container qualifies (a `Map<String, List<...>>` is not a
+/// corpus). Used to recognise a published-mock corpus by its element DECLARATION; the
 /// element's own name is what the single look-up is asked about.
 fn published_corpus_element_type(ctx: &InterpContext, ty: &Rc<Node>) -> Option<Rc<Node>> {
     let authored = authored_name_at(ctx.si(), ty.clone());
@@ -25317,10 +25331,7 @@ fn published_corpus_element_type(ctx: &InterpContext, ty: &Rc<Node>) -> Option<R
     if leaf == "List" {
         ty.children.iter().chain(ty.params.iter()).next().cloned()
     } else {
-        ty.children
-            .iter()
-            .chain(ty.params.iter())
-            .find_map(|c| published_corpus_element_type(ctx, c))
+        None
     }
 }
 
@@ -25351,8 +25362,10 @@ pub(crate) fn resolve_published_mock_keys(
         };
         let element_written = authored_name_at(ctx.si(), element.clone());
         match wire_type_declaration(ctx, &element_written) {
-            WireTypeDeclaration::Found { module, .. } => {
-                if module != "std.hermetic_replay" {
+            WireTypeDeclaration::Found { item: decl, module } => {
+                // Same predicate as the element records: module identity AND the declaration's
+                // own name. A list of another type of std.hermetic_replay is not a corpus.
+                if !wire_decl_is_published_mock_case(ctx, &module, &decl) {
                     continue;
                 }
             }
@@ -25421,11 +25434,10 @@ fn collect_published_mock_case(
         WireTypeDeclaration::Found { item: decl, module } => {
             // What Found guarantees: the written leaf matched an item declared in `module`.
             // A case stands only when that declaration IS std.hermetic_replay's
-            // PublishedMockCase — the module identity plus the declaration's own name,
-            // compared on what the look-up returned, never on the written spelling alone.
-            let declared = crate::v1_std_core::authored_name_at(ctx.si(), decl.clone());
-            let declared_leaf = declared.rsplit('.').next().unwrap_or(&declared);
-            if module != "std.hermetic_replay" || declared_leaf != "PublishedMockCase" {
+            // PublishedMockCase — one predicate with the annotation site, on what the
+            // look-up returned, never on the written spelling alone.
+            if !wire_decl_is_published_mock_case(ctx, &module, &decl) {
+                let declared = crate::v1_std_core::authored_name_at(ctx.si(), decl.clone());
                 return Err(InterpError::TypeError {
                     msg: format!(
                         "published mock case data item {item_name} carries a record spelled \
