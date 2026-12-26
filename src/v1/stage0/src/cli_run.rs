@@ -4809,6 +4809,12 @@ pub(crate) enum AnchoredEntryRefusal {
         under_root: PathBuf,
         under_cwd: PathBuf,
     },
+    /// a spelling carrying `..` where the lexical fold and the followed path land on two files
+    AmbiguousLink {
+        typed: String,
+        folded: PathBuf,
+        unfolded: PathBuf,
+    },
     Missing {
         typed: String,
         under_root: PathBuf,
@@ -4855,6 +4861,19 @@ impl std::fmt::Display for AnchoredEntryRefusal {
                 under_cwd.display(),
                 root.display(),
                 under_cwd.display()
+            ),
+            Self::AmbiguousLink {
+                typed,
+                folded,
+                unfolded,
+            } => write!(
+                f,
+                "--entry {typed} names two files, because `..` folds lexically while a link is \
+                 followed to its target.\n  \
+                 cause: the fold of the spelling reaches {}, the path as typed reaches {}.\n  \
+                 remedy: name the file you mean without `..`, or give its absolute path.",
+                folded.display(),
+                unfolded.display()
             ),
             Self::Missing {
                 typed,
@@ -4930,14 +4949,14 @@ fn folded_under(spelling: &str, base: &Path) -> PathBuf {
     path
 }
 
-/// One spelling, one place against the root: the identity is the folded path relative to it, and
-/// the path to read is that same fold joined to it.
+/// One spelling, one place against the root: the identity is the folded path relative to it and the
+/// path to read is that same fold joined to it, both keeping every character as typed.
 pub(crate) fn entry_anchor(spelling: &str, root: &Path) -> EntryAnchor {
     if Path::new(spelling).is_absolute() {
         let folded = folded_under(spelling, root);
         return match folded.strip_prefix(root) {
             Ok(rel) if !rel.as_os_str().is_empty() => EntryAnchor::UnderRoot {
-                identity: rel.to_string_lossy().replace('\\', "/"),
+                identity: rel.to_string_lossy().into_owned(),
                 read: folded,
             },
             _ => EntryAnchor::Outside,
@@ -4948,7 +4967,7 @@ pub(crate) fn entry_anchor(spelling: &str, root: &Path) -> EntryAnchor {
         return EntryAnchor::LeavesRoot;
     }
     EntryAnchor::UnderRoot {
-        identity: kept.join("/").replace('\\', "/"),
+        identity: kept.join("/"),
         read: folded_under(spelling, root),
     }
 }
@@ -4976,6 +4995,19 @@ pub(crate) fn anchored_entry_path(
             })
         }
     };
+    // `..` folds lexically while the operating system follows a link to its target, so a spelling
+    // that carries `..` can name two files: the fold's and the one the path reaches. They are
+    // compared; a disagreement refuses, naming each.
+    if spelling.split('/').any(|part| part == "..") {
+        let unfolded = root.join(spelling);
+        if unfolded.is_file() && read.is_file() && !same_file(&unfolded, &read) {
+            return Err(AnchoredEntryRefusal::AmbiguousLink {
+                typed,
+                folded: read,
+                unfolded,
+            });
+        }
+    }
     let cwd = std::env::current_dir().unwrap_or_else(|_| root.to_path_buf());
     let under_cwd = folded_under(spelling, &cwd);
     let cwd_holds_it = under_cwd.is_file();
@@ -5004,7 +5036,7 @@ pub(crate) fn anchored_entry_path(
 pub(crate) fn entry_identity(spelling: &str, root: &Path) -> String {
     match entry_anchor(spelling, root) {
         EntryAnchor::UnderRoot { identity, .. } => identity,
-        EntryAnchor::LeavesRoot | EntryAnchor::Outside => spelling.replace('\\', "/"),
+        EntryAnchor::LeavesRoot | EntryAnchor::Outside => spelling.to_string(),
     }
 }
 
