@@ -108,13 +108,22 @@ test fn w_the_starts_that_sent_text_are_one_with_sixteen_modules_and_every_one_w
     && all(gunbc.machine_intake.supermicro_h8dg6_start_observation.h8dg6_eight_module_starts, s => gunbc.machine_intake.supermicro_h8dg6_start_gap.h8dg6_start_sent_text(start: s))
 }
 
-test fn w_the_good_starts_show_the_same_codes_the_manual_does_not_explain_there() -> Bool {
+test fn w_a_good_starts_codes_after_memory_sizing_stay_unexplained() -> Bool {
   only_attempt(start: gunbc.machine_intake.supermicro_h8dg6_start_observation.eight_modules_first_start, holds: r =>
     (map(r.explained, x => x.first) == [208, 209, 211])
       && (r.unexplained == [210, 1, 10, 70, 198, 3, 2, 62, 63, 62, 63, 62, 63, 0, 56, 52, 57, 58, 120]))
-    && all(gunbc.machine_intake.supermicro_h8dg6_start_observation.h8dg6_eight_module_starts, s => only_attempt(start: s, holds: r =>
-      (map(r.explained, x => x.first) == [208, 209, 211])
-        && (filter(r.unexplained, c => c != 1).take(n: 6) == [210, 10, 70, 198, 3, 2])))
+}
+
+fn codes_through_memory_setup(start: gunbc.machine_intake.supermicro_h8dg6_start_gap.RecordedH8dg6Start) -> std.types.List<std.types.List<Int>> {
+  match start.startup_codes {
+    std.optional.Present { value: codes } => map(gunbc.machine_intake.supermicro_h8dg6_start_gap.attempts_in(codes: codes), a => filter(a, c => c != 1).take(n: 9))
+    std.optional.Absent => []
+  }
+}
+
+test fn w_all_six_eight_module_starts_show_the_same_codes_through_memory_setup() -> Bool {
+  (count(gunbc.machine_intake.supermicro_h8dg6_start_observation.h8dg6_eight_module_starts) == 6)
+    && all(gunbc.machine_intake.supermicro_h8dg6_start_observation.h8dg6_eight_module_starts, s => codes_through_memory_setup(start: s) == [[208, 209, 210, 211, 10, 70, 198, 3, 2]])
 }
 
 test fn w_text_after_a_restart_proves_nothing_about_the_pass_before_it() -> Bool {
