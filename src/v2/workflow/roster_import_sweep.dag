@@ -5730,7 +5730,7 @@ fn roster_type_free_other_position_refusal(sites: std.algebra.FreeMonoid<v2.comp
   })
 }
 
-fn roster_root_type_binder(normalized_root: v2.std.node.Node, parse_root: v2.std.node.Node, call: String) -> RosterRootTypeBinderRead {
+fn roster_root_type_binder(normalized_root: v2.std.node.Node, parse_root: v2.std.node.Node, call: String) -> v2.workflow.roster_import_sweep.RosterRootTypeBinderRead {
   match std.algebra.fold_list(xs: v2.compiler.lexical_scope.module_root_bindings(root: normalized_root), empty: std.optional.Absent, cons: fn(acc, b) {
     match acc {
       std.optional.Present { value: _ } => acc
@@ -5742,12 +5742,13 @@ fn roster_root_type_binder(normalized_root: v2.std.node.Node, parse_root: v2.std
         }
     }
   }) {
-    std.optional.Present { value: binder } => RosterRootTypeBinderRead.Bound { word: binder }
-    std.optional.Absent => match roster_root_entry_name_kind_scan(parse_root: parse_root, call: call) {
-      RosterRootEntryScan.Kind { kind: kind } => RosterRootTypeBinderRead.Bound { word: kind }
-      RosterRootEntryScan.Unreadable { kind: kind } => RosterRootTypeBinderRead.EntryUnreadable { kind: kind }
-      RosterRootEntryScan.Nothing => RosterRootTypeBinderRead.Free
-    }
+    std.optional.Present { value: binder } => v2.workflow.roster_import_sweep.BinderBound { word: binder }
+    std.optional.Absent =>
+      match v2.workflow.roster_import_sweep.roster_root_entry_name_kind_scan(parse_root: parse_root, call: call) {
+        v2.workflow.roster_import_sweep.EntryScanKind { kind: kind } => v2.workflow.roster_import_sweep.BinderBound { word: kind }
+        v2.workflow.roster_import_sweep.EntryScanUnreadable { kind: kind } => v2.workflow.roster_import_sweep.BinderEntryUnreadable { kind: kind }
+        v2.workflow.roster_import_sweep.EntryScanNothing => v2.workflow.roster_import_sweep.BinderFree
+      }
   }
 }
 
@@ -5761,75 +5762,76 @@ fn roster_root_binder_word(declaration: v2.std.node.Node) -> std.optional.Option
   }
 }
 
-type RosterRootEntryScan {
-  | Nothing
-  | Kind { kind: String }
-  | Unreadable { kind: String }
-}
+type RosterRootEntryScan
+  = EntryScanNothing
+  | EntryScanKind { kind: String }
+  | EntryScanUnreadable { kind: String }
 
-type RosterRootTypeBinderRead {
-  | Free
-  | Bound { word: String }
-  | EntryUnreadable { kind: String }
-}
+type RosterRootTypeBinderRead
+  = BinderFree
+  | BinderBound { word: String }
+  | BinderEntryUnreadable { kind: String }
 
-fn roster_root_entry_name_kind_scan(parse_root: v2.std.node.Node, call: String) -> RosterRootEntryScan {
-  std.algebra.fold_list(xs: v2.std.node.node_subtree_nodes(root: parse_root), empty: RosterRootEntryScan.Nothing, cons: fn(acc, n) {
-    match acc {
-      RosterRootEntryScan.Kind { kind: _ } => acc
-      other =>
-        match v2.workflow.roster_import_sweep.roster_root_entry_node_scan(node: n, call: call) {
-          RosterRootEntryScan.Kind { kind: kind } => RosterRootEntryScan.Kind { kind: kind }
-          RosterRootEntryScan.Unreadable { kind: kind } =>
-            if other is RosterRootEntryScan.Nothing {
-              RosterRootEntryScan.Unreadable { kind: kind }
-            } else {
-              other
-            }
-          RosterRootEntryScan.Nothing => other
-        }
+fn roster_root_entry_name_kind_scan(parse_root: v2.std.node.Node, call: String) -> v2.workflow.roster_import_sweep.RosterRootEntryScan {
+  std.algebra.fold_list(
+    xs: v2.std.node.node_subtree_nodes(root: parse_root),
+    empty: v2.workflow.roster_import_sweep.EntryScanNothing,
+    cons: fn(acc, n) {
+      match acc {
+        v2.workflow.roster_import_sweep.EntryScanKind { kind: _ } => acc
+        other_seen =>
+          match v2.workflow.roster_import_sweep.roster_root_entry_node_scan(node: n, call: call) {
+            v2.workflow.roster_import_sweep.EntryScanKind { kind: kind } => v2.workflow.roster_import_sweep.EntryScanKind { kind: kind }
+            v2.workflow.roster_import_sweep.EntryScanUnreadable { kind: kind } =>
+              match other_seen {
+                v2.workflow.roster_import_sweep.EntryScanNothing => v2.workflow.roster_import_sweep.EntryScanUnreadable { kind: kind }
+                other_found => other_found
+              }
+            v2.workflow.roster_import_sweep.EntryScanNothing => other_seen
+          }
+      }
     }
-  })
+  )
 }
 
-fn roster_root_entry_node_scan(node: v2.std.node.Node, call: String) -> RosterRootEntryScan {
+fn roster_root_entry_node_scan(node: v2.std.node.Node, call: String) -> v2.workflow.roster_import_sweep.RosterRootEntryScan {
   match v2.std.grammar.parse_production_emitted_identity_optional(node: node) {
-    std.optional.Absent => RosterRootEntryScan.Nothing
+    std.optional.Absent => v2.workflow.roster_import_sweep.EntryScanNothing
     std.optional.Present { value: emitted } =>
       if emitted == ^dag_surface_resource_decl {
         match v2.compiler.body_lowering_fold.body_lower_resource_read(shell: node) {
           v2.std.diagnostic.Accepted { value: r, diagnostics: _ } =>
             if v2.std.node.symbol_lexeme(sym: r.name) == call {
-              RosterRootEntryScan.Kind { kind: "resource" }
+              v2.workflow.roster_import_sweep.EntryScanKind { kind: "resource" }
             } else {
-              RosterRootEntryScan.Nothing
+              v2.workflow.roster_import_sweep.EntryScanNothing
             }
-          v2.std.diagnostic.Rejected { diagnostics: _ } => RosterRootEntryScan.Unreadable { kind: "resource" }
+          v2.std.diagnostic.Rejected { diagnostics: _ } => v2.workflow.roster_import_sweep.EntryScanUnreadable { kind: "resource" }
         }
       } else if emitted == ^dag_surface_service_decl {
         match v2.extdeps.languages.dag.parse_production_captured_child_optional(node: node) {
-          std.optional.Absent => RosterRootEntryScan.Unreadable { kind: "service" }
+          std.optional.Absent => v2.workflow.roster_import_sweep.EntryScanUnreadable { kind: "service" }
           std.optional.Present { value: captured } =>
             match v2.compiler.body_lowering_fold.body_lower_service_name_optional(captured: captured) {
-              std.optional.Absent => RosterRootEntryScan.Unreadable { kind: "service" }
+              std.optional.Absent => v2.workflow.roster_import_sweep.EntryScanUnreadable { kind: "service" }
               std.optional.Present { value: segments } =>
-                if std.algebra.length(xs: segments) == 1 {
-                  match std.algebra.list_head(xs: segments) {
-                    std.optional.Present { value: name } =>
-                      if v2.std.node.symbol_lexeme(sym: name) == call {
-                        RosterRootEntryScan.Kind { kind: "service" }
-                      } else {
-                        RosterRootEntryScan.Nothing
-                      }
-                    std.optional.Absent => RosterRootEntryScan.Unreadable { kind: "service" }
-                  }
-                } else {
-                  RosterRootEntryScan.Nothing
+                match std.algebra.length(xs: segments) {
+                  1 =>
+                    match std.algebra.list_head(xs: segments) {
+                      std.optional.Present { value: name } =>
+                        if v2.std.node.symbol_lexeme(sym: name) == call {
+                          v2.workflow.roster_import_sweep.EntryScanKind { kind: "service" }
+                        } else {
+                          v2.workflow.roster_import_sweep.EntryScanNothing
+                        }
+                      std.optional.Absent => v2.workflow.roster_import_sweep.EntryScanUnreadable { kind: "service" }
+                    }
+                  _ => v2.workflow.roster_import_sweep.EntryScanNothing
                 }
             }
         }
       } else {
-        RosterRootEntryScan.Nothing
+        v2.workflow.roster_import_sweep.EntryScanNothing
       }
   }
 }
@@ -5881,10 +5883,9 @@ fn roster_type_param_binder_hit(parse_root: v2.std.node.Node, call: String) -> B
 
 fn roster_type_locally_bound_refusal(normalized_root: v2.std.node.Node, parse_root: v2.std.node.Node, row: RosterHeadRow, sites: std.algebra.FreeMonoid<v2.compiler.reference_site_collector.ScopedReferenceSite>, sides: std.types.List<v2.workflow.roster_home_kind.RosterHomeSide>, imported: std.types.List<v2.std.namespace_alias.AliasBindingRow>) -> std.optional.Optional<RosterRefusalReason> {
   match v2.workflow.roster_import_sweep.roster_root_type_binder(normalized_root: normalized_root, parse_root: parse_root, call: row.call) {
-    RosterRootTypeBinderRead.Bound { word: binder } => std.optional.Present { value: RefusalQualifyTypeLocallyBound { spelling: row.call, binder: binder } }
-    RosterRootTypeBinderRead.EntryUnreadable { kind: kind } => std.optional.Present { value: RefusalQualifyTypeEntryUnreadable { spelling: row.call, kind: kind } }
-    RosterRootTypeBinderRead.Free =>
-    std.optional.Absent =>
+    v2.workflow.roster_import_sweep.BinderBound { word: binder } => std.optional.Present { value: RefusalQualifyTypeLocallyBound { spelling: row.call, binder: binder } }
+    v2.workflow.roster_import_sweep.BinderEntryUnreadable { kind: kind } => std.optional.Present { value: RefusalQualifyTypeEntryUnreadable { spelling: row.call, kind: kind } }
+    v2.workflow.roster_import_sweep.BinderFree =>
       match roster_type_bound_head_refusal(sites: sites, sides: sides, row: row, imported: imported) {
         std.optional.Present { value: head_reason } => std.optional.Present { value: head_reason }
         std.optional.Absent =>
