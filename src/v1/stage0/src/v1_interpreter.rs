@@ -5062,9 +5062,29 @@ mod cross_claim_memo_tests {
         })]))
     }
 
+    // A dispatching REST fixture reads its transport method and auth scheme by the declaration
+    // each denotes (`extdeps.ietf.http_semantics` `HttpMethod`, `std.types` `AuthScheme`), so its
+    // graph must carry those declarations. It is resolved the way `gunbc run` resolves an entry:
+    // the fixture seeds an import closure over the repository's own source roots, so the owners
+    // loaded are the real ones, not stand-ins authored for the test.
+    fn compile_fixture_in_corpus(
+        path: &str,
+        content: String,
+    ) -> Rc<crate::v1_compiler_compile::ResolvedPipelineResult> {
+        let ws = std::fs::canonicalize(format!("{}/../../..", env!("CARGO_MANIFEST_DIR")))
+            .expect("the repository root anchors");
+        let roots = vec![
+            ws.join("dag").to_string_lossy().into_owned(),
+            ws.join("src/v2").to_string_lossy().into_owned(),
+        ];
+        let sources = crate::cli_run::resolve_virtual_entry_compile_closure(path, &content, &roots)
+            .expect("the fixture's import closure builds");
+        crate::v1_compiler_compile::compile_to_resolved(Rc::new(sources.into_iter().collect()))
+    }
+
     fn credential_rest_fixture(endpoint: &str, path: &str, query: &str) -> String {
         format!(
-            "module fixture.rest_credential\n\ntype Secret nominal_opaque = String\n\nservice fixture.CredentialRest {{\n  config {{\n    endpoint: \"{endpoint}\"\n    auth: Bearer\n    auth_input: access_token\n  }}\n  operation ReadKey {{\n    requires Network\n    input {{ access_token: Secret, name: String }}\n    output {{ data: String from \"data\" }}\n    readonly\n    transport rest {{ method: GET, path: \"{path}\"{query} }}\n  }}\n}}\n\nfn witness() -> Bool {{\n  let r = fixture.CredentialRest.ReadKey(access_token: \"FAKE-SECRET-MARKER\" as Secret, name: \"plain\")\n  true\n}}\n"
+            "module fixture.rest_credential\n\nimport extdeps.transports.rest {{ RestResult }}\n\ntype Secret nominal_opaque = String\n\nservice fixture.CredentialRest {{\n  config {{\n    endpoint: \"{endpoint}\"\n    auth: Bearer\n    auth_input: access_token\n  }}\n  operation ReadKey {{\n    requires Network\n    input {{ access_token: Secret, name: String }}\n    output {{ data: String from \"data\" }}\n    readonly\n    transport rest {{ method: GET, path: \"{path}\"{query} }}\n  }}\n}}\n\nfn witness() -> Bool {{\n  let r = fixture.CredentialRest.ReadKey(access_token: \"FAKE-SECRET-MARKER\" as Secret, name: \"plain\")\n  true\n}}\n"
         )
     }
 
@@ -5073,7 +5093,7 @@ mod cross_claim_memo_tests {
     #[test]
     fn record_refusal_dispatches_nothing_to_a_live_stub() {
         let stub = RestStub::bind();
-        let result = compile_fixture(
+        let result = compile_fixture_in_corpus(
             "fixture/rest_credential.dag",
             credential_rest_fixture(&stub.endpoint(), "/v1/key/{name}", ""),
         );
@@ -5127,7 +5147,7 @@ mod cross_claim_memo_tests {
         want: &str,
     ) {
         let stub = RestStub::bind();
-        let result = compile_fixture(
+        let result = compile_fixture_in_corpus(
             "fixture/rest_credential.dag",
             credential_rest_fixture(&endpoint_for(&stub.endpoint()), path, query),
         );
@@ -5185,7 +5205,7 @@ mod cross_claim_memo_tests {
         let stub = RestStub::bind();
         let endpoint = stub.endpoint();
         let server = stub.answer_once();
-        let result = compile_fixture(
+        let result = compile_fixture_in_corpus(
             "fixture/rest_credential.dag",
             credential_rest_fixture(&endpoint, "/v1/key/{name}", ", query: { q: name }"),
         );
