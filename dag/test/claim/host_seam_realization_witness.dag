@@ -1,7 +1,5 @@
 module test.claim.host_seam_realization_witness
 
-
-
 fn seam_decl(module_path: String, decl_name: String) -> std.decl_ref.DeclarationRef {
   std.decl_ref.decl_ref(module_path: module_path, decl_name: decl_name)
 }
@@ -462,7 +460,6 @@ test fn an_unrostered_declaration_routes_the_missing_roster_row_message_through_
   }
 }
 
-
 test fn the_early_collection_dispatch_refuses_the_mixed_pair_in_either_order() -> Bool {
   let modeled_first_refusal = extdeps.languages.rust.emit.rust_host_seam_call_ambiguity_refusal_reason(
     call_shape: extdeps.languages.rust.emit.CarriesDeclaration { declaration: mixed_fidelity_declaration() },
@@ -498,37 +495,51 @@ fn string_contains_seam_row() -> std.primitive_projection.PrimitiveProjection {
   seam_row_for(primitive_name: "string_contains", declaration: mixed_fidelity_declaration())
 }
 
-fn string_override_modeled_first_rows() -> std.types.List<std.primitive_projection.PrimitiveProjection> {
+fn string_seam_modeled_first_rows() -> std.types.List<std.primitive_projection.PrimitiveProjection> {
   [modeled_row_for(primitive_name: "list_push", declaration: mixed_fidelity_declaration()),
     string_contains_seam_row()]
 }
 
-fn string_override_seam_first_rows() -> std.types.List<std.primitive_projection.PrimitiveProjection> {
+fn string_seam_first_rows() -> std.types.List<std.primitive_projection.PrimitiveProjection> {
   [string_contains_seam_row(),
     modeled_row_for(primitive_name: "list_push", declaration: mixed_fidelity_declaration())]
 }
 
-test fn the_string_op_override_refuses_an_ambiguous_declaration_in_either_order() -> Bool {
-  let modeled_first = extdeps.languages.rust.emit.rust_host_string_op_override_applies_with_rows(
+test fn the_literal_definition_refuses_an_ambiguous_declaration_in_either_order() -> Bool {
+  extdeps.languages.rust.emit.rust_seam_bridge_for_declaration_with_rows(
     declaration: mixed_fidelity_declaration(),
-    projection_rows: string_override_modeled_first_rows())
-  let seam_first = extdeps.languages.rust.emit.rust_host_string_op_override_applies_with_rows(
-    declaration: mixed_fidelity_declaration(),
-    projection_rows: string_override_seam_first_rows())
-  modeled_first == false && seam_first == false
+    projection_rows: string_seam_modeled_first_rows()) == none
+    && extdeps.languages.rust.emit.rust_seam_bridge_for_declaration_with_rows(
+      declaration: mixed_fidelity_declaration(),
+      projection_rows: string_seam_first_rows()) == none
 }
 
-test fn the_string_op_override_fires_only_for_the_single_seam_row() -> Bool {
-  let selected = extdeps.languages.rust.emit.rust_host_string_op_override_applies_with_rows(
+test fn the_literal_definition_fires_only_for_the_single_seam_row() -> Bool {
+  match extdeps.languages.rust.emit.rust_host_seam_bridge_decision(
     declaration: mixed_fidelity_declaration(),
-    projection_rows: [string_contains_seam_row()])
-  let lone_modeled = extdeps.languages.rust.emit.rust_host_string_op_override_applies_with_rows(
-    declaration: mixed_fidelity_declaration(),
-    projection_rows: only_the_modeled_row())
-  let wrong_declaration = extdeps.languages.rust.emit.rust_host_string_op_override_applies_with_rows(
-    declaration: seam_decl(module_path: "test.fixture.unrostered", decl_name: "string_contains"),
-    projection_rows: [string_contains_seam_row()])
-  selected == true && lone_modeled == false && wrong_declaration == false
+    projection_rows: [string_contains_seam_row()],
+  ) {
+    extdeps.languages.rust.emit.SeamRealized { bridge: bridge } =>
+      bridge.bridge_name == "string_contains"
+        && std.decl_ref.declaration_ref_eq(a: bridge.declaration, b: mixed_fidelity_declaration())
+    _ => false
+  }
+    && match extdeps.languages.rust.emit.rust_host_seam_bridge_decision(
+      declaration: mixed_fidelity_declaration(),
+      projection_rows: only_the_modeled_row(),
+    ) {
+      extdeps.languages.rust.emit.NotAHostSeam { declaration: unrostered } =>
+        std.decl_ref.declaration_ref_eq(a: unrostered, b: mixed_fidelity_declaration())
+      extdeps.languages.rust.emit.SeamRealized { bridge: _ } => false
+      _ => false
+    }
+    && extdeps.languages.rust.emit.rust_host_seam_bridge_by_declaration(
+      declaration: seam_decl(module_path: "test.fixture.unrostered", decl_name: "string_contains")) == none
+    && match extdeps.languages.rust.emit.rust_host_seam_bridge_by_declaration(
+      declaration: seam_decl(module_path: "std.host_text", decl_name: "chars")) {
+      Present { value: bridge } => bridge.bridge_name == "chars"
+      Absent => false
+    }
 }
 
 fn host_text_family_declaration(declaration: std.decl_ref.DeclarationRef) -> Bool {

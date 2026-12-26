@@ -1,0 +1,774 @@
+module test.claim.primitive_emitter_literal_binding_witness
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
+
+fn generated_dispatch_text() -> String {
+  match gunbc.v1.v1_interpreter_dispatch_emit.expected_v1_interpreter_dispatch_generated_rs() {
+    gunbc.v1.v1_interpreter_dispatch_emit.V1InterpreterDispatchGenerated { content } => content
+    gunbc.v1.v1_interpreter_dispatch_emit.V1InterpreterDispatchGenerationRefused { reason } => reason
+  }
+}
+
+fn generated_dispatch_names(name: String) -> std.types.Bool {
+  std.algebra.string_contains(s: generated_dispatch_text(), pattern: concat("pub fn v1_dispatch_literal_", name))
+}
+
+fn generated_dispatch_calls(name: String) -> std.types.Bool {
+  std.algebra.string_contains(s: generated_dispatch_text(), pattern: concat("v1_rt::", name))
+}
+
+fn bridge_row_agrees_with_literal(literal: extdeps.languages.rust.emit.NativeEmitterLiteral) -> std.types.Bool {
+  match extdeps.languages.rust.emit.rust_host_bridge_by_primitive(primitive: literal.primitive) {
+    std.optional.Present { value: shape } =>
+      literal.bridge == shape.bridge_name
+    std.optional.Absent => false
+  }
+}
+
+fn literal_rows_for_arm(row: gunbc.v1.v1_interpreter_primitive_surface.InterpreterPrimitiveDispatchArm) -> List<extdeps.languages.rust.emit.NativeEmitterLiteral> {
+  match row.literal_primitive {
+    std.optional.Present { value: primitive } =>
+      extdeps.languages.rust.emit.native_emitter_literals |> filter(literal =>
+        std.primitive_projection.primitive_identity_runtime_name(identity: literal.primitive) == std.primitive_projection.primitive_identity_runtime_name(identity: primitive)
+          && literal.arm_identity == row.arm.identity)
+    std.optional.Absent => []
+  }
+}
+
+fn literal_backed_arm_has_one_literal(row: gunbc.v1.v1_interpreter_primitive_surface.InterpreterPrimitiveDispatchArm) -> std.types.Bool {
+  count(literal_rows_for_arm(row: row)) == 1
+}
+
+fn generated_dispatch_operands(name: String, operands: String) -> std.types.Bool {
+  std.algebra.string_contains(s: generated_dispatch_text(),
+    pattern: concat(concat("pub fn v1_dispatch_literal_", name), concat("(", concat(operands, ")"))))
+}
+
+fn generated_dispatch_bridge_call(bridge: String, arguments: String) -> std.types.Bool {
+  std.algebra.string_contains(s: generated_dispatch_text(),
+    pattern: concat(concat("crate::v1_rt::", bridge), concat("(", concat(arguments, ");"))))
+}
+
+fn generated_dispatch_carrier_call(receiver: String, method: String, arguments: String) -> std.types.Bool {
+  std.algebra.string_contains(s: generated_dispatch_text(),
+    pattern: concat("let answer = ",
+      concat(receiver, concat(".", concat(method, concat("(", concat(arguments, ");")))))))
+}
+
+fn occurrences_in(haystack: String, needle: String) -> Int {
+  count(std.host_text.string_split_on(s: haystack, delimiter: needle)) - 1
+}
+
+data interpreter_arm_path: String = "src/v1/stage0/src/v1_interpreter.rs"
+
+data dispatch_generated_path: String = "src/v1/stage0/src/v1_interpreter_dispatch_generated.rs"
+
+data emitter_source_path: String = "src/v1/05_emit_rust.dag"
+
+data trim_emitter_definition_text: String = "pub fn trim(s: String) -> String {\n    v1_rt::trim(s)\n}\n"
+
+fn mirror_text(path: String) -> String {
+  extdeps.filesystem.filesystem_io.Filesystem.Read(path: path).content
+}
+
+fn interpreter_arm_text() -> String {
+  mirror_text(path: interpreter_arm_path)
+}
+
+fn generated_dispatch_prefix() -> String {
+  "crate::v1_interpreter_dispatch_generated::v1_dispatch_literal_"
+}
+
+fn interpreter_arms_generated_symbol_exactly_once(symbol: String) -> std.types.Bool {
+  occurrences_in(haystack: interpreter_arm_text(), needle: concat(concat(generated_dispatch_prefix(), symbol), "(")) == 1
+}
+
+fn generated_dispatch_defines_exactly_once(symbol: String) -> std.types.Bool {
+  occurrences_in(haystack: mirror_text(path: dispatch_generated_path), needle: concat("pub fn v1_dispatch_literal_", concat(symbol, "("))) == 1
+}
+
+type InterpreterAnswerSpan {
+  symbol: String
+  span: String
+}
+
+data interpreter_answer_spans: List<InterpreterAnswerSpan> = [
+  InterpreterAnswerSpan { symbol: "string_length", span: "            arm \"free_call.string_length\" \{ \"string_length\" \} => \{\n                let s = expect_value_str($positional.first().copied(), \"string_length\")?;\n                Ok(Some(crate::v1_interpreter_dispatch_generated::v1_dispatch_literal_string_length(\n                    &s,\n                )?))\n            \}," },
+  InterpreterAnswerSpan { symbol: "substring", span: "            arm \"free_call.substring\" \{ \"substring\" \} => \{\n                let s = expect_value_str($positional.first().copied(), \"substring\")?;\n                let start = expect_int($positional.get(1).copied(), \"substring start\")?;\n                let end = expect_int($positional.get(2).copied(), \"substring end\")?;\n                Ok(Some(crate::v1_interpreter_dispatch_generated::v1_dispatch_literal_substring(\n                    &s,\n                    start,\n                    end,\n                )?))\n            \}," },
+  InterpreterAnswerSpan { symbol: "char_at", span: "            arm \"free_call.char_at\" \{ \"char_at\" \} => \{\n                let s = expect_value_str($positional.first().copied(), \"char_at\")?;\n                let pos = expect_int($positional.get(1).copied(), \"char_at pos\")?;\n                Ok(Some(crate::v1_interpreter_dispatch_generated::v1_dispatch_literal_char_at(\n                    &s,\n                    pos,\n                )?))\n            \}," },
+  InterpreterAnswerSpan { symbol: "string_contains", span: "            arm \"free_call.string_contains\" \{ \"string_contains\" \} => \{\n                let s = expect_str($positional.first().copied(), \"contains\")?;\n                let sub = expect_str($positional.get(1).copied(), \"contains sub\")?;\n                Ok(Some(crate::v1_interpreter_dispatch_generated::v1_dispatch_literal_string_contains(\n                    &s,\n                    sub,\n                )?))\n            \}," },
+  InterpreterAnswerSpan { symbol: "trim", span: "            arm \"free_call.trim\" \{ \"trim\" \} => \{\n                let s = expect_str($positional.first().copied(), \"trim\")?;\n                Ok(Some(crate::v1_interpreter_dispatch_generated::v1_dispatch_literal_trim(s)?))\n            \}," },
+  InterpreterAnswerSpan { symbol: "concat_separated", span: "    let mut parts: Vec<String> = Vec::new();\n    for (index, item) in fields.iter().enumerate() \{\n        parts.push(expect_str_free_monoid(\n            Some(item),\n            &format!(\"concat_separated field at index \{index\}\"),\n        )?);\n    \}\n    Ok(\n        crate::v1_interpreter_dispatch_generated::v1_dispatch_literal_concat_separated(\n            Rc::new(parts.into()),\n            separator,\n        )?,\n    )\n\}" },
+  InterpreterAnswerSpan { symbol: "text_concat", span: "    let left = expect_str(\n        formal_binding(&facts, &bindings, args, \"left\").as_ref(),\n        \"text_concat left\",\n    )?;\n    let right = expect_str(\n        formal_binding(&facts, &bindings, args, \"right\").as_ref(),\n        \"text_concat right\",\n    )?;\n    Ok(crate::v1_interpreter_dispatch_generated::v1_dispatch_literal_text_concat(left, right)?)\n\}" },
+  InterpreterAnswerSpan { symbol: "char_at_optional", span: "    let text = expect_str_free_monoid(\n        formal_binding(&facts, &bindings, args, \"text\").as_ref(),\n        \"char_at\",\n    )?;\n    let position = expect_int(\n        formal_binding(&facts, &bindings, args, \"pos\").as_ref(),\n        \"char_at position\",\n    )?;\n    let answer = crate::v1_interpreter_dispatch_generated::v1_dispatch_literal_char_at_optional(\n        &text, position,\n    )?;\n    match answer \{\n        Some(scalar) => Ok(optional_present(str_value(scalar), ctx)),\n        None => Ok(optional_absent(ctx)),\n    \}" },
+]
+
+fn interpreter_answer_span_is_verbatim_in_dispatch(symbol: String) -> std.types.Bool {
+  count(interpreter_answer_spans |> filter(row => row.symbol == symbol
+    && std.algebra.string_contains(s: interpreter_arm_text(), pattern: row.span))) == 1
+}
+
+test fn the_literal_backed_arms_are_the_eight_text_arms() -> std.types.Bool {
+  let arms = gunbc.v1.v1_interpreter_primitive_surface.v1_interpreter_literal_backed_arms()
+  count(arms) == 8 && (arms |> all(a => literal_backed_arm_has_one_literal(row: a)))
+}
+
+data text_family_dispatch_names: List<String> = ["string_length", "substring", "char_at", "char_at_optional", "concat_separated", "text_concat", "trim", "string_contains"]
+
+fn roster_row_is_backed_as(row: gunbc.v1.v1_interpreter_primitive_surface.InterpreterPrimitiveDispatchArm, name: String) -> std.types.Bool {
+  match row.literal_primitive {
+    std.optional.Present { value: primitive } =>
+      std.primitive_projection.primitive_identity_runtime_name(identity: primitive) == name
+        && count(literal_rows_for_arm(row: row)) == 1
+    std.optional.Absent => false
+  }
+}
+
+fn roster_arm_is_literal_backed_as(name: String) -> std.types.Bool {
+  count(gunbc.v1.v1_interpreter_primitive_surface.v1_interpreter_literal_backed_arms() |> filter(row => roster_row_is_backed_as(row: row, name: name))) == 1
+}
+
+fn generated_dispatch_function_exists(name: String) -> std.types.Bool {
+  std.algebra.string_contains(s: generated_dispatch_text(), pattern: concat(concat("pub fn v1_dispatch_literal_", name), "("))
+}
+
+test fn the_roster_join_is_the_only_authority_for_a_generated_dispatch_function() -> std.types.Bool {
+  text_family_dispatch_names |> all(name => roster_arm_is_literal_backed_as(name: name) && generated_dispatch_function_exists(name: name))
+    && count(gunbc.v1.v1_interpreter_primitive_surface.v1_interpreter_literal_backed_arms()) == count(text_family_dispatch_names)
+}
+
+test fn string_length_dispatch_is_generated_from_its_literal() -> std.types.Bool {
+  generated_dispatch_operands(name: "string_length", operands: "text: &crate::v1_rt::RcStr")
+    && generated_dispatch_carrier_call(receiver: "text", method: "string_length", arguments: "")
+    && std.algebra.string_contains(s: generated_dispatch_text(), pattern: "Ok(crate::v1_interpreter::Value::Int(answer))")
+}
+
+test fn substring_dispatch_is_generated_from_its_literal() -> std.types.Bool {
+  generated_dispatch_operands(name: "substring", operands: "text: &crate::v1_rt::RcStr, start: i64, end: i64")
+    && generated_dispatch_carrier_call(receiver: "text", method: "substring", arguments: "start, end")
+    && std.algebra.string_contains(s: generated_dispatch_text(), pattern: "Ok(crate::v1_interpreter::str_value(answer))")
+}
+
+test fn char_at_adapter_dispatch_is_generated_from_its_literal() -> std.types.Bool {
+  generated_dispatch_operands(name: "char_at", operands: "text: &crate::v1_rt::RcStr, pos: i64")
+    && generated_dispatch_carrier_call(receiver: "text", method: "char_at", arguments: "pos")
+}
+
+test fn char_at_optional_dispatch_is_generated_from_its_literal() -> std.types.Bool {
+  generated_dispatch_operands(name: "char_at_optional", operands: "text: &str, pos: i64")
+    && generated_dispatch_bridge_call(bridge: "char_at_optional", arguments: "text, pos")
+    && std.algebra.string_contains(s: generated_dispatch_text(), pattern: "InterpResult<std::option::Option<String>>")
+}
+
+test fn concat_separated_dispatch_is_generated_from_its_literal() -> std.types.Bool {
+  generated_dispatch_operands(name: "concat_separated", operands: "fields: std::rc::Rc<im::Vector<String>>, separator: String")
+    && generated_dispatch_bridge_call(bridge: "concat_separated", arguments: "&fields, separator")
+}
+
+test fn text_concat_dispatch_is_generated_from_its_literal() -> std.types.Bool {
+  generated_dispatch_operands(name: "text_concat", operands: "left: String, right: String")
+    && generated_dispatch_bridge_call(bridge: "concat", arguments: "left, right")
+}
+
+test fn trim_dispatch_is_generated_from_its_literal() -> std.types.Bool {
+  generated_dispatch_operands(name: "trim", operands: "s: String")
+    && generated_dispatch_bridge_call(bridge: "trim", arguments: "s")
+}
+
+test fn string_contains_dispatch_is_generated_from_its_literal() -> std.types.Bool {
+  generated_dispatch_operands(name: "string_contains", operands: "s: &str, pattern: String")
+    && generated_dispatch_bridge_call(bridge: "string_contains", arguments: "s, pattern")
+    && std.algebra.string_contains(s: generated_dispatch_text(), pattern: "Ok(crate::v1_interpreter::Value::Bool(answer))")
+}
+
+test fn the_eight_text_arms_answer_from_generated_dispatch() -> std.types.Bool {
+  text_family_dispatch_names |> all(name => interpreter_answer_span_is_verbatim_in_dispatch(symbol: name))
+    && count(interpreter_answer_spans) == count(text_family_dispatch_names)
+}
+
+test fn free_call_string_length_arm_answers_from_its_generated_literal() -> std.types.Bool {
+  generated_dispatch_defines_exactly_once(symbol: "string_length")
+    && interpreter_arms_generated_symbol_exactly_once(symbol: "string_length")
+    && interpreter_answer_span_is_verbatim_in_dispatch(symbol: "string_length")
+}
+
+test fn free_call_substring_arm_answers_from_its_generated_literal() -> std.types.Bool {
+  generated_dispatch_defines_exactly_once(symbol: "substring")
+    && interpreter_arms_generated_symbol_exactly_once(symbol: "substring")
+    && interpreter_answer_span_is_verbatim_in_dispatch(symbol: "substring")
+}
+
+test fn free_call_char_at_arm_answers_from_its_generated_literal() -> std.types.Bool {
+  generated_dispatch_defines_exactly_once(symbol: "char_at")
+    && interpreter_arms_generated_symbol_exactly_once(symbol: "char_at")
+    && interpreter_answer_span_is_verbatim_in_dispatch(symbol: "char_at")
+}
+
+test fn free_call_string_contains_arm_answers_from_its_generated_literal() -> std.types.Bool {
+  generated_dispatch_defines_exactly_once(symbol: "string_contains")
+    && interpreter_arms_generated_symbol_exactly_once(symbol: "string_contains")
+    && interpreter_answer_span_is_verbatim_in_dispatch(symbol: "string_contains")
+}
+
+test fn free_call_trim_arm_answers_from_its_generated_literal() -> std.types.Bool {
+  generated_dispatch_defines_exactly_once(symbol: "trim")
+    && interpreter_arms_generated_symbol_exactly_once(symbol: "trim")
+    && interpreter_answer_span_is_verbatim_in_dispatch(symbol: "trim")
+}
+
+test fn bridge_concat_separated_arm_answers_from_its_generated_literal() -> std.types.Bool {
+  generated_dispatch_defines_exactly_once(symbol: "concat_separated")
+    && interpreter_arms_generated_symbol_exactly_once(symbol: "concat_separated")
+    && interpreter_answer_span_is_verbatim_in_dispatch(symbol: "concat_separated")
+}
+
+test fn bridge_text_concat_arm_answers_from_its_generated_literal() -> std.types.Bool {
+  generated_dispatch_defines_exactly_once(symbol: "text_concat")
+    && interpreter_arms_generated_symbol_exactly_once(symbol: "text_concat")
+    && interpreter_answer_span_is_verbatim_in_dispatch(symbol: "text_concat")
+}
+
+test fn char_at_on_a_multibyte_text_answers_the_scalar_at_that_position() -> std.types.Bool {
+  std.host_text.char_at(text: "héllo", pos: 1) == std.optional.Present { value: "é" }
+    && std.host_text.char_at(text: "héllo", pos: 1) == std.optional.Present { value: "é" }
+    && std.host_text.char_at(text: "éab", pos: 0) == std.optional.Present { value: "é" }
+}
+
+test fn char_at_past_the_last_scalar_of_a_multibyte_text_is_absent() -> std.types.Bool {
+  std.host_text.char_at(text: "héllo", pos: 5) == std.optional.Absent
+    && std.host_text.char_at(text: "héllo", pos: 6) == std.optional.Absent
+    && std.host_text.char_at(text: "héllo", pos: -1) == std.optional.Absent
+}
+
+test fn bridge_char_at_optional_arm_answers_from_its_generated_literal() -> std.types.Bool {
+  generated_dispatch_defines_exactly_once(symbol: "char_at_optional")
+    && interpreter_arms_generated_symbol_exactly_once(symbol: "char_at_optional")
+    && interpreter_answer_span_is_verbatim_in_dispatch(symbol: "char_at_optional")
+}
+
+
+test fn trim_emitter_definition_is_rendered_from_its_literal() -> std.types.Bool {
+  count(extdeps.languages.rust.emit.native_emitter_literals |> filter(literal =>
+    std.host_seam_realization.host_seam_primitive_eq(
+      left: literal.primitive,
+      right: std.primitive_projection.primitive_identity_slug(name: "trim")))) == 1
+    && match extdeps.languages.rust.emit.native_emitter_definition_decision(
+      declaration: std.decl_ref.decl_ref(module_path: "std.host_text", decl_name: "trim"),
+      kind: extdeps.languages.rust.emit.BareSelfCall) {
+      extdeps.languages.rust.emit.DefinitionRendered { definition } => definition == trim_emitter_definition_text
+      extdeps.languages.rust.emit.InadmissibleBodyKind { declaration: _, primitive: _, kind: _ } => false
+      extdeps.languages.rust.emit.InadmissibleLiteralRows { declaration: _, primitive: _, refusal: _ } => false
+      extdeps.languages.rust.emit.NoEmitterLiteral { declaration: _ } => false
+    }
+}
+
+
+test fn string_contains_emitter_definition_is_rendered_from_its_literal() -> std.types.Bool {
+  count(extdeps.languages.rust.emit.native_emitter_literals |> filter(literal =>
+    std.host_seam_realization.host_seam_primitive_eq(
+      left: literal.primitive,
+      right: std.primitive_projection.primitive_identity_slug(name: "string_contains")))) == 1
+    && match extdeps.languages.rust.emit.native_emitter_definition_decision(
+      declaration: std.decl_ref.decl_ref(module_path: "std.algebra", decl_name: "string_contains"),
+      kind: extdeps.languages.rust.emit.BareSelfCall) {
+      extdeps.languages.rust.emit.DefinitionRendered { definition } =>
+        definition == "pub fn string_contains(s: String, pattern: String) -> bool {\n    v1_rt::string_contains(&s, pattern)\n}\n"
+      extdeps.languages.rust.emit.InadmissibleBodyKind { declaration: _, primitive: _, kind: _ } => false
+      extdeps.languages.rust.emit.InadmissibleLiteralRows { declaration: _, primitive: _, refusal: _ } => false
+      extdeps.languages.rust.emit.NoEmitterLiteral { declaration: _ } => false
+    }
+}
+
+
+test fn a_literal_backed_declaration_whose_row_is_absent_from_the_supplied_table_answers_no_emitter_literal() -> std.types.Bool {
+  match extdeps.languages.rust.emit.native_emitter_definition_decision_with_rows(
+    declaration: std.decl_ref.decl_ref(module_path: "std.algebra", decl_name: "string_contains"),
+    kind: extdeps.languages.rust.emit.BareSelfCall,
+    projection_rows: std.primitive_projection.primitive_projection_roster(),
+    literal_rows: extdeps.languages.rust.emit.native_emitter_literals |> filter(literal =>
+      std.primitive_projection.primitive_identity_runtime_name(identity: literal.primitive) != "string_contains")) {
+    extdeps.languages.rust.emit.NoEmitterLiteral { declaration: unhosted } =>
+      unhosted.module_path == "std.algebra" && unhosted.decl_name == "string_contains"
+    extdeps.languages.rust.emit.DefinitionRendered { definition: _ } => false
+    extdeps.languages.rust.emit.InadmissibleBodyKind { declaration: _, primitive: _, kind: _ } => false
+    extdeps.languages.rust.emit.InadmissibleLiteralRows { declaration: _, primitive: _, refusal: _ } => false
+  }
+}
+
+
+test fn a_foreign_declaration_sharing_the_spelling_trim_gets_no_emitter_definition() -> std.types.Bool {
+  count(extdeps.languages.rust.emit.native_emitter_literals |> filter(literal =>
+    std.host_seam_realization.host_seam_primitive_eq(
+      left: literal.primitive,
+      right: std.primitive_projection.primitive_identity_slug(name: "trim")))) == 1
+    && match extdeps.languages.rust.emit.native_emitter_definition_decision(
+      declaration: std.decl_ref.decl_ref(module_path: "planted.not.host_text", decl_name: "trim"),
+      kind: extdeps.languages.rust.emit.BareSelfCall) {
+      extdeps.languages.rust.emit.NoEmitterLiteral { declaration: unhosted } =>
+        unhosted.module_path == "planted.not.host_text" && unhosted.decl_name == "trim"
+      extdeps.languages.rust.emit.DefinitionRendered { definition: _ } => false
+      extdeps.languages.rust.emit.InadmissibleBodyKind { declaration: _, primitive: _, kind: _ } => false
+      extdeps.languages.rust.emit.InadmissibleLiteralRows { declaration: _, primitive: _, refusal: _ } => false
+      extdeps.languages.rust.emit.NoEmitterLiteral { declaration: _ } => false
+    }
+}
+
+
+test fn a_declaration_without_a_literal_gets_no_emitter_definition() -> std.types.Bool {
+  count(extdeps.languages.rust.emit.native_emitter_literals |> filter(literal =>
+    std.host_seam_realization.host_seam_primitive_eq(
+      left: literal.primitive,
+      right: std.primitive_projection.primitive_identity_slug(name: "replace")))) == 0
+    && match extdeps.languages.rust.emit.native_emitter_definition_decision(
+      declaration: std.decl_ref.decl_ref(module_path: "std.host_text", decl_name: "replace"),
+      kind: extdeps.languages.rust.emit.BareSelfCall) {
+      extdeps.languages.rust.emit.NoEmitterLiteral { declaration: unhosted } =>
+        unhosted.module_path == "std.host_text" && unhosted.decl_name == "replace"
+      extdeps.languages.rust.emit.DefinitionRendered { definition: _ } => false
+      extdeps.languages.rust.emit.InadmissibleBodyKind { declaration: _, primitive: _, kind: _ } => false
+      extdeps.languages.rust.emit.InadmissibleLiteralRows { declaration: _, primitive: _, refusal: _ } => false
+      extdeps.languages.rust.emit.NoEmitterLiteral { declaration: _ } => false
+    }
+}
+
+test fn string_length_answers_three_for_three_characters() -> std.types.Bool {
+  std.host_text.string_length(text: "abc") == 3
+}
+
+test fn qualified_string_length_answers_two() -> std.types.Bool {
+  std.host_text.string_length(text: "ab") == 2
+}
+
+test fn qualified_string_length_through_nat_to_int_answers_two() -> std.types.Bool {
+  std.integer.nat_to_int(n: std.host_text.string_length(text: "ab")) == 2
+}
+
+test fn substring_answers_the_span() -> std.types.Bool {
+  std.host_text.substring(text: "abc", start: 1, end: 2) == "b"
+    && std.host_text.substring(text: "abc", start: 0, end: 3) == "abc"
+}
+
+test fn char_at_answers_the_scalar_at_its_position() -> std.types.Bool {
+  std.host_text.char_at(text: "ab", pos: 1) == std.optional.Present { value: "b" }
+    && std.host_text.char_at(text: "ab", pos: 0) == std.optional.Present { value: "a" }
+}
+
+test fn char_at_past_the_end_is_absent_never_an_empty_scalar() -> std.types.Bool {
+  std.host_text.char_at(text: "ab", pos: 2) == std.optional.Absent
+    && std.host_text.char_at(text: "ab", pos: 2) == std.optional.Absent
+}
+
+test fn char_at_reads_a_labels_reversed_call_by_name() -> std.types.Bool {
+  std.host_text.char_at(pos: 1, text: "ab") == std.optional.Present { value: "b" }
+}
+
+test fn concat_separated_joins_every_field_with_the_separator() -> std.types.Bool {
+  std.host_text.concat_separated(fields: ["a", "b"], separator: ",") == "a,b"
+    && std.host_text.concat_separated(fields: ["a", "b"], separator: ",") == "a,b"
+}
+
+test fn concat_separated_of_no_fields_is_the_empty_text() -> std.types.Bool {
+  std.host_text.concat_separated(fields: [], separator: ",") == ""
+}
+
+test fn text_concat_keeps_the_order_of_its_operands() -> std.types.Bool {
+  std.host_text.text_concat(left: "a", right: "b") == "ab"
+    && std.host_text.text_concat(left: "a", right: "b") == "ab"
+}
+
+test fn trim_answers_the_bare_spelling() -> std.types.Bool {
+  std.host_text.trim(s: "  x  ") == "x"
+}
+
+test fn string_contains_answers_both_verdicts() -> std.types.Bool {
+  std.algebra.string_contains(s: "abc", pattern: "b")
+    && !(std.algebra.string_contains(s: "abc", pattern: "z"))
+}
+
+
+test fn the_literal_authors_the_definition_for_a_body_that_carries_no_program() -> std.types.Bool {
+  extdeps.languages.rust.emit.native_emitter_definition_body_allowed(kind: extdeps.languages.rust.emit.BareSelfCall)
+    && extdeps.languages.rust.emit.native_emitter_definition_body_allowed(kind: extdeps.languages.rust.emit.DeclaredUnreachableMarker)
+    && !(extdeps.languages.rust.emit.native_emitter_definition_body_allowed(kind: extdeps.languages.rust.emit.CarriesProgram))
+    && match extdeps.languages.rust.emit.native_emitter_definition_decision(
+      declaration: std.decl_ref.decl_ref(module_path: "std.host_text", decl_name: "trim"),
+      kind: extdeps.languages.rust.emit.BareSelfCall) {
+      extdeps.languages.rust.emit.DefinitionRendered { definition } => definition == trim_emitter_definition_text
+      extdeps.languages.rust.emit.InadmissibleBodyKind { declaration: _, primitive: _, kind: _ } => false
+      extdeps.languages.rust.emit.InadmissibleLiteralRows { declaration: _, primitive: _, refusal: _ } => false
+      extdeps.languages.rust.emit.NoEmitterLiteral { declaration: _ } => false
+    }
+    && match extdeps.languages.rust.emit.native_emitter_definition_decision(
+      declaration: std.decl_ref.decl_ref(module_path: "planted.not.host_text", decl_name: "trim"),
+      kind: extdeps.languages.rust.emit.BareSelfCall) {
+      extdeps.languages.rust.emit.NoEmitterLiteral { declaration: unhosted } =>
+        unhosted.module_path == "planted.not.host_text" && unhosted.decl_name == "trim"
+      extdeps.languages.rust.emit.DefinitionRendered { definition: _ } => false
+      extdeps.languages.rust.emit.InadmissibleBodyKind { declaration: _, primitive: _, kind: _ } => false
+      extdeps.languages.rust.emit.InadmissibleLiteralRows { declaration: _, primitive: _, refusal: _ } => false
+      extdeps.languages.rust.emit.NoEmitterLiteral { declaration: _ } => false
+    }
+}
+
+
+test fn both_trim_declarations_are_realized_by_their_emitter_literal() -> std.types.Bool {
+  match extdeps.languages.rust.emit.native_emitter_definition_decision(
+    declaration: std.decl_ref.decl_ref(module_path: "std.algebra", decl_name: "trim"),
+    kind: extdeps.languages.rust.emit.BareSelfCall) {
+    extdeps.languages.rust.emit.DefinitionRendered { definition } => definition == trim_emitter_definition_text
+    extdeps.languages.rust.emit.InadmissibleBodyKind { declaration: _, primitive: _, kind: _ } => false
+    extdeps.languages.rust.emit.InadmissibleLiteralRows { declaration: _, primitive: _, refusal: _ } => false
+    extdeps.languages.rust.emit.NoEmitterLiteral { declaration: _ } => false
+  }
+    && match extdeps.languages.rust.emit.native_emitter_definition_decision(
+      declaration: std.decl_ref.decl_ref(module_path: "std.host_text", decl_name: "trim"),
+      kind: extdeps.languages.rust.emit.BareSelfCall) {
+      extdeps.languages.rust.emit.DefinitionRendered { definition } => definition == trim_emitter_definition_text
+      extdeps.languages.rust.emit.InadmissibleBodyKind { declaration: _, primitive: _, kind: _ } => false
+      extdeps.languages.rust.emit.InadmissibleLiteralRows { declaration: _, primitive: _, refusal: _ } => false
+      extdeps.languages.rust.emit.NoEmitterLiteral { declaration: _ } => false
+    }
+}
+
+test fn a_literal_backed_declaration_with_an_inadmissible_body_refuses() -> std.types.Bool {
+  match extdeps.languages.rust.emit.native_emitter_definition_decision(
+    declaration: std.decl_ref.decl_ref(module_path: "std.algebra", decl_name: "trim"),
+    kind: extdeps.languages.rust.emit.CarriesProgram) {
+    extdeps.languages.rust.emit.InadmissibleBodyKind { declaration: refused, primitive: refused_primitive, kind: refused_kind } =>
+      refused.module_path == "std.algebra"
+        && refused.decl_name == "trim"
+        && std.primitive_projection.primitive_identity_runtime_name(identity: refused_primitive) == "trim"
+        && extdeps.languages.rust.emit.native_emitter_body_kind_name(kind: refused_kind) == "carries_program"
+        && std.algebra.string_contains(
+          s: extdeps.languages.rust.emit.native_emitter_definition_refusal_message(
+            declaration: refused,
+            primitive: refused_primitive,
+            kind: refused_kind
+          ),
+          pattern: "This is a refusal, not a realization.")
+    extdeps.languages.rust.emit.DefinitionRendered { definition: _ } => false
+    extdeps.languages.rust.emit.InadmissibleLiteralRows { declaration: _, primitive: _, refusal: _ } => false
+    extdeps.languages.rust.emit.NoEmitterLiteral { declaration: _ } => false
+  }
+    && match extdeps.languages.rust.emit.native_emitter_definition_decision(
+      declaration: std.decl_ref.decl_ref(module_path: "std.algebra", decl_name: "trim"),
+      kind: extdeps.languages.rust.emit.DeclaredUnreachableMarker) {
+      extdeps.languages.rust.emit.DefinitionRendered { definition: rendered } => rendered == trim_emitter_definition_text
+      extdeps.languages.rust.emit.InadmissibleLiteralRows { declaration: _, primitive: _, refusal: _ } => false
+      extdeps.languages.rust.emit.NoEmitterLiteral { declaration: _ } => false
+      extdeps.languages.rust.emit.InadmissibleBodyKind { declaration: _, primitive: _, kind: _ } => false
+    }
+    && match extdeps.languages.rust.emit.native_emitter_definition_decision(
+      declaration: std.decl_ref.decl_ref(module_path: "planted.not.host_text", decl_name: "trim"),
+      kind: extdeps.languages.rust.emit.DeclaredUnreachableMarker) {
+      extdeps.languages.rust.emit.InadmissibleLiteralRows { declaration: _, primitive: _, refusal: _ } => false
+      extdeps.languages.rust.emit.NoEmitterLiteral { declaration: unbacked } =>
+        unbacked.module_path == "planted.not.host_text" && unbacked.decl_name == "trim"
+      extdeps.languages.rust.emit.DefinitionRendered { definition: _ } => false
+      extdeps.languages.rust.emit.InadmissibleBodyKind { declaration: _, primitive: _, kind: _ } => false
+    }
+}
+
+
+data emitter_probe_program_bearing_trim_source: String = "module std.host_text\n\nfn probe_authored_body_of_trim(s: String) -> String \{\n  s\n}\n\nfn trim(s: String) -> String \{\n  probe_authored_body_of_trim(s: s)\n}\n"
+
+data emitter_probe_effectful_trim_source: String = "module std.host_text\n\ntype ProbeTrimResource \{\n  id: Int\n}\n\nfn probe_text_for_trim(s: String, n: Int) -> String \{\n  s\n}\n\nfn trim(s: String) -> String\n  uses probe: ProbeTrimResource\n\{\n  probe_text_for_trim(s: s, n: probe.id)\n}\n"
+
+data emitter_probe_marker_trim_source: String = "module std.host_text\n\nfn trim(s: String) -> String \{\n  match (std.error_primitives.pure_dag_seam_unreachable()) \{\n  \}\n}\n"
+
+fn emitter_probe_fixture(source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(source)
+  )
+}
+
+test data the_emitter_refuses_a_literal_backed_declaration_that_carries_a_program: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    emitter_probe_fixture(source: emitter_probe_program_bearing_trim_source),
+    "src/std_host_text.rs",
+    [
+      "compile_error!(",
+      "EMIT REFUSED: std.host_text: literal-backed host seam 'std.host_text.trim'",
+      "carries_program",
+      "This is a refusal, not a realization.\");"
+    ],
+    ["fn trim("]
+  )
+
+test data the_effectful_emitter_route_refuses_a_literal_backed_declaration_that_carries_a_program: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    emitter_probe_fixture(source: emitter_probe_effectful_trim_source),
+    "src/std_host_text.rs",
+    [
+      "compile_error!(",
+      "EMIT REFUSED: std.host_text: literal-backed host seam 'std.host_text.trim'",
+      "carries_program",
+      "This is a refusal, not a realization.\");"
+    ],
+    ["fn trim("]
+  )
+
+test data the_emitter_authors_a_literal_backed_declaration_whose_body_is_the_declared_marker: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    emitter_probe_fixture(source: emitter_probe_marker_trim_source),
+    "src/std_host_text.rs",
+    ["pub fn trim(s: String) -> String \{", "v1_rt::trim(s)"],
+    ["EMIT REFUSED", "compile_error!("]
+  )
+
+
+test fn every_literal_row_agrees_with_the_bridge_row_of_its_primitive() -> std.types.Bool {
+  count(extdeps.languages.rust.emit.native_emitter_literals |> filter(literal => bridge_row_agrees_with_literal(literal: literal)))
+    == count(extdeps.languages.rust.emit.native_emitter_literals)
+    && count(extdeps.languages.rust.emit.native_emitter_literals) == 8
+}
+
+test fn every_literal_authors_dispatch_for_the_roster_arm_that_names_it() -> std.types.Bool {
+  gunbc.v1.v1_interpreter_primitive_surface.v1_interpreter_literal_backed_arms() |> all(row => count(literal_rows_for_arm(row: row)) == 1)
+    && count(extdeps.languages.rust.emit.native_emitter_literals |> filter(literal =>
+         count(gunbc.v1.v1_interpreter_primitive_surface.v1_interpreter_literal_backed_arms() |> filter(row => match row.literal_primitive {
+             std.optional.Present { value: primitive } =>
+               literal.arm_identity == row.arm.identity
+                 && std.primitive_projection.primitive_identity_runtime_name(identity: primitive)
+                   == std.primitive_projection.primitive_identity_runtime_name(identity: literal.primitive)
+             std.optional.Absent => false
+           })) == 1)) == count(extdeps.languages.rust.emit.native_emitter_literals)
+}
+
+test fn every_literal_backed_arm_generates_its_own_dispatch_without_refusal() -> std.types.Bool {
+  let arms = gunbc.v1.v1_interpreter_primitive_surface.v1_interpreter_literal_backed_arms()
+  match gunbc.v1.v1_interpreter_dispatch_emit.expected_v1_interpreter_dispatch_generated_rs() {
+    gunbc.v1.v1_interpreter_dispatch_emit.V1InterpreterDispatchGenerated { content } =>
+      count(arms) == 8
+        && (arms |> all(row => match row.literal_primitive {
+            std.optional.Present { value: primitive } =>
+              match extdeps.languages.rust.emit.native_emitter_literal_row_selection(
+                all_rows: extdeps.languages.rust.emit.native_emitter_literals,
+                primitive: primitive) {
+                extdeps.languages.rust.emit.RowSelected { literal: literal } =>
+                  literal.arm_identity == row.arm.identity
+                    && std.algebra.string_contains(s: content, pattern: concat("pub fn v1_dispatch_literal_",
+                         concat(std.primitive_projection.primitive_identity_runtime_name(identity: primitive), "(")))
+                extdeps.languages.rust.emit.RowAbsent { primitive: _ } => false
+                extdeps.languages.rust.emit.RowDuplicated { primitive: _, row_count: _ } => false
+                extdeps.languages.rust.emit.RowArmClaimedByTwoRows { arm_identity: _, claim_count: _ } => false
+              }
+            std.optional.Absent => false
+          }))
+    gunbc.v1.v1_interpreter_dispatch_emit.V1InterpreterDispatchGenerationRefused { reason: _ } => false
+  }
+}
+
+test fn the_arm_bound_lookup_answers_only_for_the_literal_that_names_the_arm() -> std.types.Bool {
+  let trim_named_by_its_own_arm = match extdeps.languages.rust.emit.native_emitter_literal_row_selection(
+    all_rows: extdeps.languages.rust.emit.native_emitter_literals,
+    primitive: std.primitive_projection.primitive_identity_slug(name: "trim")
+  ) {
+    extdeps.languages.rust.emit.RowSelected { literal: selected } =>
+      selected.arm_identity == "free_call.trim" as std.types.NonEmptyStr
+    extdeps.languages.rust.emit.RowAbsent { primitive: _ } => false
+    extdeps.languages.rust.emit.RowDuplicated { primitive: _, row_count: _ } => false
+    extdeps.languages.rust.emit.RowArmClaimedByTwoRows { arm_identity: _, claim_count: _ } => false
+  }
+  let another_primitive_claiming_the_trim_arm = extdeps.languages.rust.emit.native_emitter_literals
+    |> filter(row => std.host_seam_realization.host_seam_primitive_eq(
+      left: row.primitive,
+      right: std.primitive_projection.primitive_identity_slug(name: "string_contains")))
+    |> map(row => extdeps.languages.rust.emit.NativeEmitterLiteral {
+      primitive: row.primitive,
+      arm_identity: "free_call.trim" as std.types.NonEmptyStr,
+      bridge: row.bridge,
+      carrier_method: row.carrier_method,
+      arguments: row.arguments,
+      answer: row.answer
+    })
+  let trim_not_named_by_a_foreign_arm = match extdeps.languages.rust.emit.native_emitter_literal_row_selection(
+    all_rows: concat(extdeps.languages.rust.emit.native_emitter_literals, another_primitive_claiming_the_trim_arm),
+    primitive: std.primitive_projection.primitive_identity_slug(name: "trim")
+  ) {
+    extdeps.languages.rust.emit.RowSelected { literal: _ } => false
+    extdeps.languages.rust.emit.RowAbsent { primitive: _ } => false
+    extdeps.languages.rust.emit.RowDuplicated { primitive: _, row_count: _ } => false
+    extdeps.languages.rust.emit.RowArmClaimedByTwoRows { arm_identity: _, claim_count: _ } => true
+  }
+  let contains_not_named_by_the_trim_arm = match extdeps.languages.rust.emit.native_emitter_literal_row_selection(
+    all_rows: extdeps.languages.rust.emit.native_emitter_literals,
+    primitive: std.primitive_projection.primitive_identity_slug(name: "string_contains")
+  ) {
+    extdeps.languages.rust.emit.RowSelected { literal: selected } =>
+      selected.arm_identity == "free_call.string_contains" as std.types.NonEmptyStr
+    extdeps.languages.rust.emit.RowAbsent { primitive: _ } => false
+    extdeps.languages.rust.emit.RowDuplicated { primitive: _, row_count: _ } => false
+    extdeps.languages.rust.emit.RowArmClaimedByTwoRows { arm_identity: _, claim_count: _ } => false
+  }
+  trim_named_by_its_own_arm && trim_not_named_by_a_foreign_arm && contains_not_named_by_the_trim_arm
+}
+
+test fn the_positionally_indexed_literals_answer_from_the_carrier() -> std.types.Bool {
+  count(extdeps.languages.rust.emit.native_emitter_literals |> filter(literal => literal.carrier_method)) == 3
+    && count(extdeps.languages.rust.emit.native_emitter_literals |> filter(literal => !(literal.carrier_method))) == 5
+    && extdeps.languages.rust.emit.native_emitter_literals |> filter(literal => literal.carrier_method) |> all(literal =>
+         std.primitive_projection.primitive_identity_runtime_name(identity: literal.primitive) == "string_length"
+           || std.primitive_projection.primitive_identity_runtime_name(identity: literal.primitive) == "substring"
+           || std.primitive_projection.primitive_identity_runtime_name(identity: literal.primitive) == "char_at")
+}
+
+fn trim_literal_row_named(arm: std.types.NonEmptyStr) -> extdeps.languages.rust.emit.NativeEmitterLiteral {
+  extdeps.languages.rust.emit.NativeEmitterLiteral {
+    primitive: std.primitive_projection.primitive_identity_slug(name: "trim"),
+    arm_identity: arm,
+    bridge: "trim" as std.types.NonEmptyStr,
+    carrier_method: false,
+    arguments: [ extdeps.languages.rust.emit.HostTextScalarArgument { formal: "s" as std.types.NonEmptyStr, by_ref: false } ],
+    answer: extdeps.languages.rust.emit.HostTextAnswer
+  }
+}
+
+fn char_at_literal_row_named(arm: std.types.NonEmptyStr) -> extdeps.languages.rust.emit.NativeEmitterLiteral {
+  extdeps.languages.rust.emit.NativeEmitterLiteral {
+    primitive: std.primitive_projection.primitive_identity_slug(name: "char_at"),
+    arm_identity: arm,
+    bridge: "char_at" as std.types.NonEmptyStr,
+    carrier_method: true,
+    arguments: [ extdeps.languages.rust.emit.HostTextScalarArgument { formal: "text" as std.types.NonEmptyStr, by_ref: true },
+                 extdeps.languages.rust.emit.IntArgument { formal: "pos" as std.types.NonEmptyStr } ],
+    answer: extdeps.languages.rust.emit.HostTextAnswer
+  }
+}
+
+fn trim_emitter_declaration() -> std.decl_ref.DeclarationRef {
+  std.decl_ref.decl_ref(module_path: "std.algebra", decl_name: "trim")
+}
+
+test fn two_literal_rows_naming_one_primitive_refuse_at_the_boundary() -> std.types.Bool {
+  match extdeps.languages.rust.emit.native_emitter_definition_decision_with_rows(
+    declaration: trim_emitter_declaration(),
+    kind: extdeps.languages.rust.emit.DeclaredUnreachableMarker,
+    projection_rows: std.primitive_projection.primitive_projection_roster(),
+    literal_rows: [
+      trim_literal_row_named(arm: "free_call.trim" as std.types.NonEmptyStr),
+      trim_literal_row_named(arm: "free_call.char_at" as std.types.NonEmptyStr)
+    ]
+  ) {
+    extdeps.languages.rust.emit.InadmissibleLiteralRows { declaration: refused, primitive: refused_primitive, refusal: rows_refusal } =>
+      refused.module_path == "std.algebra"
+        && refused.decl_name == "trim"
+        && std.primitive_projection.primitive_identity_runtime_name(identity: refused_primitive) == "trim"
+        && std.algebra.string_contains(s: rows_refusal, pattern: "more than one row in native_emitter_literals names that primitive")
+        && std.algebra.string_contains(s: rows_refusal, pattern: "This is a refusal, not a realization.")
+    extdeps.languages.rust.emit.DefinitionRendered { definition: _ } => false
+    extdeps.languages.rust.emit.NoEmitterLiteral { declaration: _ } => false
+    extdeps.languages.rust.emit.InadmissibleBodyKind { declaration: _, primitive: _, kind: _ } => false
+  }
+}
+
+test fn one_arm_identity_claimed_by_two_literal_rows_refuses_at_the_boundary() -> std.types.Bool {
+  match extdeps.languages.rust.emit.native_emitter_definition_decision_with_rows(
+    declaration: trim_emitter_declaration(),
+    kind: extdeps.languages.rust.emit.DeclaredUnreachableMarker,
+    projection_rows: std.primitive_projection.primitive_projection_roster(),
+    literal_rows: [
+      trim_literal_row_named(arm: "free_call.trim" as std.types.NonEmptyStr),
+      char_at_literal_row_named(arm: "free_call.trim" as std.types.NonEmptyStr)
+    ]
+  ) {
+    extdeps.languages.rust.emit.InadmissibleLiteralRows { declaration: refused, primitive: refused_primitive, refusal: rows_refusal } =>
+      refused.decl_name == "trim"
+        && std.primitive_projection.primitive_identity_runtime_name(identity: refused_primitive) == "trim"
+        && std.algebra.string_contains(s: rows_refusal, pattern: "is claimed by another row too")
+        && std.algebra.string_contains(s: rows_refusal, pattern: "free_call.trim")
+    extdeps.languages.rust.emit.DefinitionRendered { definition: _ } => false
+    extdeps.languages.rust.emit.NoEmitterLiteral { declaration: _ } => false
+    extdeps.languages.rust.emit.InadmissibleBodyKind { declaration: _, primitive: _, kind: _ } => false
+  }
+}
+
+test fn the_corpus_literal_rows_select_their_own_row_through_the_boundary() -> std.types.Bool {
+  match extdeps.languages.rust.emit.native_emitter_definition_decision_with_rows(
+    declaration: trim_emitter_declaration(),
+    kind: extdeps.languages.rust.emit.DeclaredUnreachableMarker,
+    projection_rows: std.primitive_projection.primitive_projection_roster(),
+    literal_rows: extdeps.languages.rust.emit.native_emitter_literals
+  ) {
+    extdeps.languages.rust.emit.DefinitionRendered { definition: rendered } =>
+      rendered == trim_emitter_definition_text
+        && extdeps.languages.rust.emit.native_emitter_route_refusal(
+          output: extdeps.languages.rust.emit.native_emitter_route_output(
+            declaration: trim_emitter_declaration(),
+            decision: extdeps.languages.rust.emit.native_emitter_definition_decision_with_rows(
+              declaration: trim_emitter_declaration(),
+              kind: extdeps.languages.rust.emit.DeclaredUnreachableMarker,
+              projection_rows: std.primitive_projection.primitive_projection_roster(),
+              literal_rows: extdeps.languages.rust.emit.native_emitter_literals
+            )
+          )
+        ) == "" 
+    extdeps.languages.rust.emit.InadmissibleLiteralRows { declaration: _, primitive: _, refusal: rows_refusal } => false
+    extdeps.languages.rust.emit.NoEmitterLiteral { declaration: _ } => false
+    extdeps.languages.rust.emit.InadmissibleBodyKind { declaration: _, primitive: _, kind: _ } => false
+  }
+}
+
+test fn the_boundary_refusal_reaches_the_emitter_route_as_a_refusal() -> std.types.Bool {
+  let decision = extdeps.languages.rust.emit.native_emitter_definition_decision_with_rows(
+    declaration: trim_emitter_declaration(),
+    kind: extdeps.languages.rust.emit.DeclaredUnreachableMarker,
+    projection_rows: std.primitive_projection.primitive_projection_roster(),
+    literal_rows: [
+      trim_literal_row_named(arm: "free_call.trim" as std.types.NonEmptyStr),
+      trim_literal_row_named(arm: "free_call.char_at" as std.types.NonEmptyStr)
+    ]
+  )
+  let output = extdeps.languages.rust.emit.native_emitter_route_output(
+    declaration: trim_emitter_declaration(),
+    decision: decision
+  )
+  std.algebra.string_contains(s: extdeps.languages.rust.emit.native_emitter_route_refusal(output: output), pattern: "EMIT REFUSED")
+    && std.algebra.string_contains(s: extdeps.languages.rust.emit.native_emitter_route_refusal(output: output), pattern: "std.algebra.trim")
+}
+
+fn modeled_only_trim_seam_rows() -> List<std.primitive_projection.PrimitiveProjection> {
+  [ std.primitive_projection.PrimitiveProjection {
+    primitive: std.primitive_projection.primitive_identity_slug(name: "trim"),
+    declaration: trim_emitter_declaration(),
+    fidelity: std.primitive_projection.ModeledProjection
+  } ]
+}
+
+test fn a_declaration_whose_only_seam_row_is_modeled_gets_no_emitter_literal() -> std.types.Bool {
+  match extdeps.languages.rust.emit.native_emitter_definition_decision_with_rows(
+    declaration: trim_emitter_declaration(),
+    kind: extdeps.languages.rust.emit.DeclaredUnreachableMarker,
+    projection_rows: modeled_only_trim_seam_rows(),
+    literal_rows: extdeps.languages.rust.emit.native_emitter_literals
+  ) {
+    extdeps.languages.rust.emit.NoEmitterLiteral { declaration: unbacked } =>
+      unbacked.module_path == "std.algebra"
+        && unbacked.decl_name == "trim"
+        && extdeps.languages.rust.emit.native_emitter_route_refusal(
+          output: extdeps.languages.rust.emit.native_emitter_route_output(
+            declaration: trim_emitter_declaration(),
+            decision: extdeps.languages.rust.emit.native_emitter_definition_decision_with_rows(
+              declaration: trim_emitter_declaration(),
+              kind: extdeps.languages.rust.emit.DeclaredUnreachableMarker,
+              projection_rows: modeled_only_trim_seam_rows(),
+              literal_rows: extdeps.languages.rust.emit.native_emitter_literals
+            )
+          )
+        ) == ""
+        && extdeps.languages.rust.emit.native_emitter_route_literal_text(
+          output: extdeps.languages.rust.emit.native_emitter_route_output(
+            declaration: trim_emitter_declaration(),
+            decision: extdeps.languages.rust.emit.native_emitter_definition_decision_with_rows(
+              declaration: trim_emitter_declaration(),
+              kind: extdeps.languages.rust.emit.DeclaredUnreachableMarker,
+              projection_rows: modeled_only_trim_seam_rows(),
+              literal_rows: extdeps.languages.rust.emit.native_emitter_literals
+            )
+          )
+        ) == ""
+    extdeps.languages.rust.emit.DefinitionRendered { definition: _ } => false
+    extdeps.languages.rust.emit.InadmissibleLiteralRows { declaration: _, primitive: _, refusal: _ } => false
+    extdeps.languages.rust.emit.InadmissibleBodyKind { declaration: _, primitive: _, kind: _ } => false
+  }
+}

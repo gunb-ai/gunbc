@@ -1,0 +1,39 @@
+module gunbc.integration_concern.a_name_keyed_realized_seam_predicate_can_exempt_a_foreign_declaration
+
+
+data a_name_keyed_realized_seam_predicate_can_exempt_a_foreign_declaration: gunbc.integration_concern.IntegrationConcern = gunbc.integration_concern.IntegrationConcern {
+  identity: "a_name_keyed_realized_seam_predicate_can_exempt_a_foreign_declaration",
+  kind: gunbc.integration_concern.SuspectedCapabilityGap {
+    model: std.decl_ref.decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "rust_host_seam_is_realized"),
+    requirement: "Whether a declaration is a realized host seam, and so whether its body is exempt from the tail-call, stack-growth and TRMC lowerings, is decided today by the authored spelling: rust_body_is_bare_self_call compares qualified_last_segment(expr_call_func_at(body)) with the declaring name, and rust_host_seam_is_realized pairs that with a bridge row looked up by (module_path, name). Since v1.compiler.infer_lookup.resolved_declaration_call_target turns every HostRealizedSeam declaration into RuntimePrimitiveCall with projected_from Present, the same question can be asked of the resolved declaration instead, which is what v1.compiler.emit_rust.rust_host_seam_call_target_shape already does for call sites; the two could disagree for one declaration: a self-spelling that resolves to another module's declaration is a bare self call to the spelling's reader and not to the resolved one, and it would then be exempted from lowerings whose exemption is earned only by the bridge call the resolved target lowers to.",
+    standing: gunbc.integration_concern.RequirementUnestablished {
+      decided_by: "manager ruling 2026-12-24 via keen-otter-775 on the side-chat review of PR #18206 finding P1d: leave the two name-keyed predicates alone, because the change is only acceptable if the mirrors of every other emitted file stay byte-equal and that cannot be shown without a regeneration; record the gap here instead.",
+    },
+  },
+  affected: std.algebra.FreeSemigroup {
+    head: std.decl_ref.decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "rust_body_is_bare_self_call"),
+    tail: [
+      std.decl_ref.decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "rust_host_seam_is_realized"),
+      std.decl_ref.decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "rust_seam_bridge_exists_for_declaration"),
+      std.decl_ref.decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "emit_fn_def"),
+      std.decl_ref.decl_ref(module_path: "v1.compiler.infer_lookup", decl_name: "resolved_declaration_call_target"),
+      std.decl_ref.decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "rust_host_seam_call_target_shape"),
+    ],
+  },
+  question: "Which declaration decides the exemption when the spelling and the resolved target differ: the authored name, which is what the lowerings today read, or the resolved declaration, which is what the bridge call the body lowers to belongs to? TRIGGER: this row is owed action when a declaration exists whose authored self-spelling resolves to a different declaration while its own name still holds a bridge row in extdeps.languages.rust.emit rust_host_bridge_shapes -- at that moment one of the two readings exempts a body the other would lower, and the emitted Rust differs by a loop rewrite. Before that it stays open: on the current tree the eight literal-backed declarations and the rostered host seams spell themselves as themselves, so both readings answer the same, and PR #18206 changed only the classifier that asks the resolved target for a body's forwarding call.",
+  sightings: std.algebra.FreeSemigroup {
+    head: gunbc.integration_concern.ConcernSighting {
+      revision: "066cb5316518c7f25a25d9ae75e8c2eb41a85f45",
+      evidence: std.algebra.FreeSemigroup {
+        head: gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "rust_body_is_bare_self_call") },
+        tail: [
+          gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "rust_host_seam_is_realized") },
+          gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "emit_fn_def") },
+        ],
+      },
+      account: "PR #18206's side-chat review (finding P1d) asked that these two predicates, which are main's, ask the resolved declaration now that the classifier in the same file does. Kept as they are: realized_seam at emit_fn_def gates plain_tco, use_trmc and needs_stacker, so a change is a change to the lowering of every emitted function whose body is a self-spelling, and the condition for accepting it -- every other mirror byte-equal -- is a regeneration result this branch cannot produce. The consumer that makes it unsafe to guess is recorded above.",
+    },
+    tail: [],
+  },
+  disposition: Open,
+}

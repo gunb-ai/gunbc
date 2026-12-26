@@ -1,0 +1,44 @@
+module gunbc.integration_concern.interpreter_answers_a_literal_backed_declaration_from_its_native_arm_before_its_authored_body
+
+
+data interpreter_answers_a_literal_backed_declaration_from_its_native_arm_before_its_authored_body: gunbc.integration_concern.IntegrationConcern = gunbc.integration_concern.IntegrationConcern {
+  identity: "interpreter_answers_a_literal_backed_declaration_from_its_native_arm_before_its_authored_body",
+  kind: gunbc.integration_concern.SuspectedCapabilityGap {
+    model: std.decl_ref.decl_ref(module_path: "gunbc.v1.v1_interpreter_primitive_surface", decl_name: "v1_interpreter_literal_backed_arms"),
+    requirement: "One declaration decides whether a function is allowed to sit on both sides -- a .dag body and a native emitter literal -- and that decision must govern every route that can answer a call to it. The emission route consults it: a literal-backed declaration carrying a body other than its own forwarding call to itself is refused at its own declaration, located by module and name, before any bytes are written. The interpreted route does not consult it: src/v1/stage0/src/v1_interpreter.rs::call_function_inner and ::eval_call_unshared match the interpreter's native arms on module and function name, and return the host-computed result when a name matches, before the declaration's authored body is looked up or evaluated. So the same declaration can be refused by one route and answered by the other. This row records that gap: the emission-side refusal is what PR #18206 delivers, and the interpreted route is left uncovered deliberately, because the eight literal-backed declarations live in the two modules the required emission job puts in its closures -- where the emission-side refusal bites before any merge -- so what stays open is a local, unmerged tree run through the interpreter. A check on the interpreted path was considered and declined for now: it would put a new classifier in front of every interpreted program in the corpus, and add Rust to the seed for a rest the emission route already holds.",
+    standing: gunbc.integration_concern.RequirementUnestablished {
+      decided_by: "manager ruling 2026-12-24 via keen-otter-775 on the side-chat review of PR #18206 finding P1-3: the declared limit stands, no check is added in the interpreter, and the gap is recorded here instead.",
+    },
+  },
+  affected: std.algebra.FreeSemigroup {
+    head: std.decl_ref.decl_ref(module_path: "gunbc.v1.v1_interpreter_dispatch_emit", decl_name: "render_literal_dispatch_fns"),
+    tail: [
+      std.decl_ref.decl_ref(module_path: "gunbc.v1.v1_interpreter_dispatch_emit", decl_name: "literal_dispatch_fn_name"),
+      std.decl_ref.decl_ref(module_path: "std.host_text", decl_name: "string_length"),
+      std.decl_ref.decl_ref(module_path: "std.host_text", decl_name: "substring"),
+      std.decl_ref.decl_ref(module_path: "std.host_text", decl_name: "char_at"),
+      std.decl_ref.decl_ref(module_path: "std.host_text", decl_name: "concat_separated"),
+      std.decl_ref.decl_ref(module_path: "std.host_text", decl_name: "text_concat"),
+      std.decl_ref.decl_ref(module_path: "std.algebra", decl_name: "trim"),
+      std.decl_ref.decl_ref(module_path: "std.host_text", decl_name: "trim"),
+      std.decl_ref.decl_ref(module_path: "std.algebra", decl_name: "string_contains"),
+    ],
+  },
+  question: "When the interpreter's native arms for these eight declarations go away, or a ninth literal is declared outside the closures the required emission job builds, the gap becomes reachable: which route then decides, and is the answer to move the admission decision into the interpreter's arm table (so both routes read one decision) or to make the interpreter refuse a native-arm hit whose declaration carries an authored body? TRIGGER: this row is owed action exactly when either of those two happens, and not before -- while the eight are exactly the eight rows of extdeps.languages.rust.emit::native_emitter_literals and both their modules are emitted by the required job, the emission-side refusal is the boundary that bites. The three rows of dag/test/claim/function_body_or_native_literal_refusal_witness_v1_body_gap.dag that build a body from a resolved call record are the current cover on the emission side; the gap witness for this row is the interpreter, which no claim in this repository drives. The affected list is the declaration each literal-backed arm's primitive is paired with by std.primitive_projection primitive_projection_roster, HostRealizedSeam rows only, read from that file rather than retyped: one of the eight arms, gunbc.v1.v1_interpreter_primitive_surface free_call.char_at with literal primitive char_at, has no HostRealizedSeam row for that primitive at all, so its emitter row is reachable only through the arm, never through a declaration.",
+  sightings: std.algebra.FreeSemigroup {
+    head: gunbc.integration_concern.ConcernSighting {
+      revision: "f01073c520c7e69a92e704b117f297d9d19f2f1b",
+      evidence: std.algebra.FreeSemigroup {
+        head: gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "gunbc.v1.v1_interpreter_dispatch_emit", decl_name: "render_literal_dispatch_fns") },
+        tail: [
+          gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "gunbc.v1.v1_interpreter_dispatch_emit", decl_name: "literal_dispatch_fn_name") },
+          gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "gunbc.v1.v1_interpreter_primitive_surface", decl_name: "v1_interpreter_literal_backed_arms") },
+          gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "extdeps.languages.rust.emit", decl_name: "native_emitter_route_output") },
+        ],
+      },
+      account: "PR #18206's side-chat review found that the interpreter matches its native arms on (module, function) name and returns the host value before the declaration's authored body is reached, so a program body on std.algebra::trim would still answer from the native arm in an interpreted run. The emitter's own admission decision (extdeps.languages.rust.emit::native_emitter_route_output, fed by gunbc.v1.v1_interpreter_primitive_surface::v1_interpreter_literal_backed_arms and the eight rows of extdeps.languages.rust.emit::native_emitter_literals) refuses that declaration at emission instead, located in its module and name; the reviewed head's native-arm match is by name at src/v1/stage0/src/v1_interpreter.rs, which never consults that decision. Recorded as the declared limit of the piece rather than closed here: adding the check to the interpreter would make a new classifier load-bearing for every interpreted program in the corpus.",
+    },
+    tail: [],
+  },
+  disposition: Open,
+}

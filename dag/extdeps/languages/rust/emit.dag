@@ -1,7 +1,5 @@
 module extdeps.languages.rust.emit
 
-
-
 data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
   uri: extdeps.uri.Uri {
     scheme: extdeps.uri.Https
@@ -334,6 +332,433 @@ data rust_host_bridge_shapes: List<RustHostBridgeShape> = [
   { primitive: std.primitive_projection.primitive_identity_slug(name: "pure_dag_seam_unreachable"), bridge_name: "pure_dag_seam_unreachable", passes_by_ref: false, wraps_result: false },
 ]
 
+type RustHostLiteralArgument
+  = HostTextArgument { formal: std.types.NonEmptyStr, by_ref: Bool }
+  | HostTextScalarArgument { formal: std.types.NonEmptyStr, by_ref: Bool }
+  | IntArgument { formal: std.types.NonEmptyStr }
+  | BoolArgument { formal: std.types.NonEmptyStr }
+  | HostTextListArgument { formal: std.types.NonEmptyStr, by_ref: Bool }
+
+type RustHostLiteralAnswer
+  = HostTextAnswer
+  | OptionalHostTextAnswer
+  | IntAnswer
+  | BoolAnswer
+  | HostTextListAnswer
+
+type NativeEmitterLiteral {
+  primitive: std.primitive_projection.PrimitiveIdentity
+  arm_identity: std.types.NonEmptyStr
+  bridge: std.types.NonEmptyStr
+  carrier_method: Bool
+  arguments: List<RustHostLiteralArgument>
+  answer: RustHostLiteralAnswer
+}
+
+data native_emitter_literals: List<NativeEmitterLiteral> = [
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "string_length"), arm_identity: "free_call.string_length" as std.types.NonEmptyStr, carrier_method: true, bridge: "string_length" as std.types.NonEmptyStr,
+    arguments: [ HostTextScalarArgument { formal: "text" as std.types.NonEmptyStr, by_ref: true } ],
+    answer: IntAnswer },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "substring"), arm_identity: "free_call.substring" as std.types.NonEmptyStr, carrier_method: true, bridge: "substring" as std.types.NonEmptyStr,
+    arguments: [ HostTextScalarArgument { formal: "text" as std.types.NonEmptyStr, by_ref: true },
+                 IntArgument { formal: "start" as std.types.NonEmptyStr },
+                 IntArgument { formal: "end" as std.types.NonEmptyStr } ],
+    answer: HostTextAnswer },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "char_at_optional"), arm_identity: "v4_bridge.host_text_char_at" as std.types.NonEmptyStr, carrier_method: false, bridge: "char_at_optional" as std.types.NonEmptyStr,
+    arguments: [ HostTextArgument { formal: "text" as std.types.NonEmptyStr, by_ref: true },
+                 IntArgument { formal: "pos" as std.types.NonEmptyStr } ],
+    answer: OptionalHostTextAnswer },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "concat_separated"), arm_identity: "v4_bridge.host_text_concat_separated" as std.types.NonEmptyStr, carrier_method: false, bridge: "concat_separated" as std.types.NonEmptyStr,
+    arguments: [ HostTextListArgument { formal: "fields" as std.types.NonEmptyStr, by_ref: true },
+                 HostTextArgument { formal: "separator" as std.types.NonEmptyStr, by_ref: false } ],
+    answer: HostTextAnswer },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "text_concat"), arm_identity: "v4_bridge.host_text_text_concat" as std.types.NonEmptyStr, carrier_method: false, bridge: "concat" as std.types.NonEmptyStr,
+    arguments: [ HostTextScalarArgument { formal: "left" as std.types.NonEmptyStr, by_ref: false },
+                 HostTextScalarArgument { formal: "right" as std.types.NonEmptyStr, by_ref: false } ],
+    answer: HostTextAnswer },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "char_at"), arm_identity: "free_call.char_at" as std.types.NonEmptyStr, carrier_method: true, bridge: "char_at" as std.types.NonEmptyStr,
+    arguments: [ HostTextScalarArgument { formal: "text" as std.types.NonEmptyStr, by_ref: true },
+                 IntArgument { formal: "pos" as std.types.NonEmptyStr } ],
+    answer: HostTextAnswer },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "trim"), arm_identity: "free_call.trim" as std.types.NonEmptyStr, carrier_method: false, bridge: "trim" as std.types.NonEmptyStr,
+    arguments: [ HostTextScalarArgument { formal: "s" as std.types.NonEmptyStr, by_ref: false } ],
+    answer: HostTextAnswer },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "string_contains"), arm_identity: "free_call.string_contains" as std.types.NonEmptyStr, carrier_method: false, bridge: "string_contains" as std.types.NonEmptyStr,
+    arguments: [ HostTextScalarArgument { formal: "s" as std.types.NonEmptyStr, by_ref: true },
+                 HostTextScalarArgument { formal: "pattern" as std.types.NonEmptyStr, by_ref: false } ],
+    answer: BoolAnswer }
+]
+
+
+
+fn native_emitter_parameter_type(argument: RustHostLiteralArgument) -> String {
+  match argument {
+    HostTextArgument { formal: _, by_ref: _ } => "String"
+    HostTextScalarArgument { formal: _, by_ref: _ } => "String"
+    IntArgument { formal: _ } => "i64"
+    BoolArgument { formal: _ } => "bool"
+    HostTextListArgument { formal: _, by_ref: _ } => "Rc<Vec<String>>"
+  }
+}
+
+fn native_emitter_answer_type(answer: RustHostLiteralAnswer) -> String {
+  match answer {
+    HostTextAnswer => "String"
+    OptionalHostTextAnswer => "Option<String>"
+    IntAnswer => "i64"
+    BoolAnswer => "bool"
+    HostTextListAnswer => "Vec<String>"
+  }
+}
+
+fn native_emitter_bridge_call_argument(argument: RustHostLiteralArgument) -> String {
+  let name = native_emitter_argument_formal(argument: argument)
+  match argument {
+    HostTextArgument { formal: _, by_ref: flag } => if flag { concat("&", name) } else { name }
+    HostTextScalarArgument { formal: _, by_ref: flag } => if flag { concat("&", name) } else { name }
+    HostTextListArgument { formal: _, by_ref: flag } => if flag { concat("&", name) } else { name }
+    _ => name
+  }
+}
+
+fn native_emitter_argument_formal(argument: RustHostLiteralArgument) -> String {
+  match argument {
+    HostTextArgument { formal: name, by_ref: _ } => name
+    HostTextScalarArgument { formal: name, by_ref: _ } => name
+    IntArgument { formal: name } => name
+    BoolArgument { formal: name } => name
+    HostTextListArgument { formal: name, by_ref: _ } => name
+  }
+}
+
+type NativeEmitterJoinState {
+  text: String
+  is_first: Bool
+}
+
+fn native_emitter_join(items: List<String>, separator: String) -> String {
+  let state = items |> fold(init: NativeEmitterJoinState { text: "", is_first: true }, f: fn(acc, item) {
+    NativeEmitterJoinState {
+      text: if acc.is_first { item } else { concat(concat(acc.text, separator), item) },
+      is_first: false,
+    }
+  })
+  state.text
+}
+
+fn render_native_emitter_definition(name: String, literal: NativeEmitterLiteral) -> String {
+  let params = native_emitter_join(
+    items: literal.arguments |> map(a => concat(native_emitter_argument_formal(argument: a),
+      concat(": ", native_emitter_parameter_type(argument: a)))),
+    separator: ", ")
+  let call_arguments = native_emitter_join(
+    items: literal.arguments |> map(a => native_emitter_bridge_call_argument(argument: a)),
+    separator: ", ")
+  concat(concat(concat("pub fn ", name), "(", params), concat(") -> ",
+    concat(native_emitter_answer_type(answer: literal.answer), concat(" {\n    v1_rt::",
+      concat(literal.bridge, concat("(", concat(call_arguments, ")\n}\n")))))))
+}
+
+type NativeEmitterBodyKind
+  = BareSelfCall
+  | DeclaredUnreachableMarker
+  | CarriesProgram
+
+fn native_emitter_definition_body_allowed(kind: NativeEmitterBodyKind) -> Bool {
+  match kind {
+    BareSelfCall => true
+    DeclaredUnreachableMarker => true
+    CarriesProgram => false
+  }
+}
+
+fn native_emitter_literal_rows_for_primitive_in(
+  all_rows: List<NativeEmitterLiteral>,
+  primitive: std.primitive_projection.PrimitiveIdentity
+) -> List<NativeEmitterLiteral> {
+  all_rows |> filter(literal => std.host_seam_realization.host_seam_primitive_eq(left: literal.primitive, right: primitive))
+}
+
+
+fn native_emitter_literal_rows_claiming_arm_in(
+  all_rows: List<NativeEmitterLiteral>,
+  arm_identity: std.types.NonEmptyStr
+) -> List<NativeEmitterLiteral> {
+  all_rows |> filter(literal => literal.arm_identity == arm_identity)
+}
+
+type NativeEmitterLiteralRowSelection
+  = RowSelected { literal: NativeEmitterLiteral }
+  | RowAbsent { primitive: std.primitive_projection.PrimitiveIdentity }
+  | RowDuplicated { primitive: std.primitive_projection.PrimitiveIdentity, row_count: Int }
+  | RowArmClaimedByTwoRows { arm_identity: std.types.NonEmptyStr, claim_count: Int }
+
+fn native_emitter_literal_row_selection(
+  all_rows: List<NativeEmitterLiteral>,
+  primitive: std.primitive_projection.PrimitiveIdentity
+) -> NativeEmitterLiteralRowSelection {
+  let named_rows = native_emitter_literal_rows_for_primitive_in(all_rows: all_rows, primitive: primitive)
+  if (named_rows |> count) == 0 {
+    RowAbsent { primitive: primitive }
+  } else if (named_rows |> count) > 1 {
+    RowDuplicated { primitive: primitive, row_count: named_rows |> count }
+  } else {
+    match named_rows |> first {
+      std.optional.Absent => RowAbsent { primitive: primitive }
+      std.optional.Present { value: authored_row } =>
+        if (native_emitter_literal_rows_claiming_arm_in(
+          all_rows: all_rows,
+          arm_identity: authored_row.arm_identity
+        )
+          |> count) > 1 {
+          RowArmClaimedByTwoRows {
+            arm_identity: authored_row.arm_identity,
+            claim_count: native_emitter_literal_rows_claiming_arm_in(
+              all_rows: all_rows,
+              arm_identity: authored_row.arm_identity
+            )
+              |> count
+          }
+        } else {
+          RowSelected { literal: authored_row }
+        }
+    }
+  }
+}
+
+
+type NativeEmitterLiteralBoundary
+  = LiteralRowsSelected { literal: NativeEmitterLiteral }
+  | LiteralRowsForeign { declaration: std.decl_ref.DeclarationRef, primitive: std.primitive_projection.PrimitiveIdentity }
+  | LiteralRowsDuplicated { declaration: std.decl_ref.DeclarationRef, primitive: std.primitive_projection.PrimitiveIdentity, row_count: Int }
+  | LiteralArmClaimedByTwoRows { declaration: std.decl_ref.DeclarationRef, primitive: std.primitive_projection.PrimitiveIdentity, arm_identity: std.types.NonEmptyStr, claim_count: Int }
+  | LiteralBridgeAmbiguous { declaration: std.decl_ref.DeclarationRef, row_count: Int, host_row_count: Int }
+  | LiteralBridgeShapeAbsent { declaration: std.decl_ref.DeclarationRef, primitive: std.primitive_projection.PrimitiveIdentity }
+
+type NativeEmitterRouteOutput
+  = RouteRendersLiteral { definition: String }
+  | RouteRefusesLiteralBackedBody { refusal: String }
+  | RouteAuthorsBody
+
+fn native_emitter_route_output(
+  declaration: std.decl_ref.DeclarationRef,
+  decision: NativeEmitterDefinitionDecision
+) -> NativeEmitterRouteOutput {
+  match decision {
+    DefinitionRendered { definition: rendered } => RouteRendersLiteral { definition: rendered }
+    NoEmitterLiteral { declaration: _ } => RouteAuthorsBody
+    InadmissibleBodyKind {
+      declaration: refused,
+      primitive: refused_primitive,
+      kind: refused_kind
+    } =>
+      RouteRefusesLiteralBackedBody {
+        refusal: rust_host_seam_call_refusal(
+          scope_module: refused.module_path,
+          reason: native_emitter_definition_refusal_message(
+            declaration: refused,
+            primitive: refused_primitive,
+            kind: refused_kind
+          )
+        )
+      }
+    InadmissibleLiteralRows {
+      declaration: refused,
+      primitive: refused_primitive,
+      refusal: rows_refusal
+    } =>
+      RouteRefusesLiteralBackedBody {
+        refusal: rust_host_seam_call_refusal(
+          scope_module: refused.module_path,
+          reason: rows_refusal
+        )
+      }
+  }
+}
+
+fn native_emitter_route_literal_text(output: NativeEmitterRouteOutput) -> String {
+  match output {
+    RouteRendersLiteral { definition: rendered } => rendered
+    RouteAuthorsBody => ""
+    RouteRefusesLiteralBackedBody { refusal: _ } => ""
+  }
+}
+
+fn native_emitter_route_refusal(output: NativeEmitterRouteOutput) -> String {
+  match output {
+    RouteRendersLiteral { definition: _ } => ""
+    RouteAuthorsBody => ""
+    RouteRefusesLiteralBackedBody { refusal: refused } => refused
+  }
+}
+
+fn native_emitter_literal_rows_refusal_message(
+  declaration: std.decl_ref.DeclarationRef,
+  primitive: std.primitive_projection.PrimitiveIdentity,
+  observation: String
+) -> String {
+  concat(concat(concat(concat("literal-backed host seam '", declaration.module_path), "."), declaration.decl_name),
+    concat("' is rostered with the emitter literal for primitive '", std.primitive_projection.primitive_identity_runtime_name(identity: primitive)),
+    concat(concat("', but ", observation),
+      concat(". One primitive names one literal row, one arm identity is claimed by one row, and the row dispatch selects ",
+        "must be the row the emitter renders, so the emitter refuses to author its definition. This is a refusal, ",
+        "not a realization.")))
+}
+
+fn native_emitter_literal_boundary_with_rows(
+  declaration: std.decl_ref.DeclarationRef,
+  primitive: std.primitive_projection.PrimitiveIdentity,
+  literal_rows: List<NativeEmitterLiteral>
+) -> NativeEmitterLiteralBoundary {
+  match native_emitter_literal_row_selection(all_rows: literal_rows, primitive: primitive) {
+    RowSelected { literal: authored_row } => LiteralRowsSelected { literal: authored_row }
+    RowAbsent { primitive: absent_primitive } =>
+      LiteralRowsForeign { declaration: declaration, primitive: absent_primitive }
+    RowDuplicated { primitive: duplicated_primitive, row_count: duplicated_row_count } =>
+      LiteralRowsDuplicated {
+        declaration: declaration,
+        primitive: duplicated_primitive,
+        row_count: duplicated_row_count
+      }
+    RowArmClaimedByTwoRows { arm_identity: claimed_arm, claim_count: claims } =>
+      LiteralArmClaimedByTwoRows {
+        declaration: declaration,
+        primitive: primitive,
+        arm_identity: claimed_arm,
+        claim_count: claims
+      }
+  }
+}
+
+
+fn native_emitter_literal_selection_with_rows(
+  declaration: std.decl_ref.DeclarationRef,
+  projection_rows: List<std.primitive_projection.PrimitiveProjection>,
+  literal_rows: List<NativeEmitterLiteral>
+) -> NativeEmitterLiteralBoundary {
+  match rust_host_seam_bridge_decision(declaration: declaration, projection_rows: projection_rows) {
+    SeamRealized { bridge: realized } => native_emitter_literal_boundary_with_rows(
+      declaration: declaration,
+      primitive: realized.primitive,
+      literal_rows: literal_rows
+    )
+    NotAHostSeam { declaration: unrostered } => LiteralRowsForeign { declaration: unrostered, primitive: std.primitive_projection.primitive_identity_slug(name: "none") }
+    AmbiguousHostSeam { declaration: ambiguous, row_count: seam_row_count, host_row_count: seam_host_row_count } =>
+      LiteralBridgeAmbiguous {
+        declaration: ambiguous,
+        row_count: seam_row_count,
+        host_row_count: seam_host_row_count
+      }
+    HostSeamRealizationAbsent { declaration: unbridged, primitive: absent_primitive } =>
+      LiteralBridgeShapeAbsent { declaration: unbridged, primitive: absent_primitive }
+  }
+}
+
+
+
+
+type NativeEmitterDefinitionDecision
+  = DefinitionRendered { definition: String }
+  | NoEmitterLiteral { declaration: std.decl_ref.DeclarationRef }
+  | InadmissibleBodyKind { declaration: std.decl_ref.DeclarationRef, primitive: std.primitive_projection.PrimitiveIdentity, kind: NativeEmitterBodyKind }
+  | InadmissibleLiteralRows { declaration: std.decl_ref.DeclarationRef, primitive: std.primitive_projection.PrimitiveIdentity, refusal: String }
+
+fn native_emitter_body_kind_name(kind: NativeEmitterBodyKind) -> String {
+  match kind {
+    BareSelfCall => "bare_self_call"
+    DeclaredUnreachableMarker => "declared_unreachable_marker"
+    CarriesProgram => "carries_program"
+  }
+}
+
+fn native_emitter_definition_decision_with_rows(
+  declaration: std.decl_ref.DeclarationRef,
+  kind: NativeEmitterBodyKind,
+  projection_rows: List<std.primitive_projection.PrimitiveProjection>,
+  literal_rows: List<NativeEmitterLiteral>
+) -> NativeEmitterDefinitionDecision {
+  match native_emitter_literal_selection_with_rows(
+    declaration: declaration,
+    projection_rows: projection_rows,
+    literal_rows: literal_rows
+  ) {
+    LiteralRowsSelected { literal: literal } =>
+      if native_emitter_definition_body_allowed(kind: kind) {
+        DefinitionRendered { definition: render_native_emitter_definition(name: declaration.decl_name, literal: literal) }
+      } else {
+        InadmissibleBodyKind {
+          declaration: declaration,
+          primitive: literal.primitive,
+          kind: kind
+        }
+      }
+    LiteralRowsForeign { declaration: unrostered, primitive: _ } =>
+      NoEmitterLiteral { declaration: unrostered }
+    LiteralRowsDuplicated { declaration: refused, primitive: refused_primitive, row_count: _ } =>
+      InadmissibleLiteralRows {
+        declaration: refused,
+        primitive: refused_primitive,
+        refusal: native_emitter_literal_rows_refusal_message(
+          declaration: refused,
+          primitive: refused_primitive,
+          observation: "more than one row in native_emitter_literals names that primitive"
+        )
+      }
+    LiteralArmClaimedByTwoRows { declaration: refused, primitive: refused_primitive, arm_identity: claimed_arm, claim_count: _ } =>
+      InadmissibleLiteralRows {
+        declaration: refused,
+        primitive: refused_primitive,
+        refusal: native_emitter_literal_rows_refusal_message(
+          declaration: refused,
+          primitive: refused_primitive,
+          observation: concat("its arm identity ", concat(claimed_arm as String,
+            " is claimed by another row too"))
+        )
+      }
+    LiteralBridgeAmbiguous { declaration: refused, row_count: seam_row_count, host_row_count: seam_host_row_count } =>
+      InadmissibleLiteralRows {
+        declaration: refused,
+        primitive: std.primitive_projection.primitive_identity_slug(name: "ambiguous"),
+        refusal: rust_host_seam_ambiguity_refusal_message(
+          declaration: refused,
+          row_count: seam_row_count,
+          host_row_count: seam_host_row_count
+        )
+      }
+    LiteralBridgeShapeAbsent { declaration: refused, primitive: refused_primitive } =>
+      InadmissibleLiteralRows {
+        declaration: refused,
+        primitive: refused_primitive,
+        refusal: rust_host_seam_missing_realization_refusal_message(
+          declaration: refused,
+          primitive: refused_primitive
+        )
+      }
+  }
+}
+
+fn native_emitter_definition_decision(
+  declaration: std.decl_ref.DeclarationRef,
+  kind: NativeEmitterBodyKind
+) -> NativeEmitterDefinitionDecision {
+  native_emitter_definition_decision_with_rows(
+    declaration: declaration,
+    kind: kind,
+    projection_rows: std.primitive_projection.primitive_projection_roster(),
+    literal_rows: native_emitter_literals
+  )
+}
+
+fn native_emitter_definition_refusal_message(declaration: std.decl_ref.DeclarationRef, primitive: std.primitive_projection.PrimitiveIdentity, kind: NativeEmitterBodyKind) -> String {
+  concat(concat(concat(concat("literal-backed host seam '", declaration.module_path), "."), declaration.decl_name),
+    concat("' is rostered with the emitter literal for primitive '", std.primitive_projection.primitive_identity_runtime_name(identity: primitive)),
+    concat("' while its authored body classifies as '", native_emitter_body_kind_name(kind: kind)),
+    concat("', which native_emitter_definition_body_allowed does not admit, so the emitter refuses to author ",
+      "its definition rather than quietly emitting the authored body. Give the declaration one admitted body ",
+      "form (a bare self-call, or a match with no arms on std.error_primitives pure_dag_seam_unreachable), or ",
+      "drop its roster row. This is a refusal, not a realization."))
+}
+
 type RustHostSeamBridgeDecision
   = SeamRealized { bridge: RustHostSeamBridge }
   | NotAHostSeam { declaration: std.decl_ref.DeclarationRef }
@@ -543,24 +968,6 @@ fn rust_host_seam_call_ambiguity_refusal_reason(
 fn rust_host_seam_call_ambiguity_refusal_reason_for_emission(call_shape: RustHostSeamCallShape) -> String {
   rust_host_seam_call_ambiguity_refusal_reason(
     call_shape: call_shape,
-    projection_rows: std.primitive_projection.primitive_projection_roster()
-  )
-}
-
-fn rust_host_string_op_override_applies_with_rows(
-  declaration: std.decl_ref.DeclarationRef,
-  projection_rows: List<std.primitive_projection.PrimitiveProjection>,
-) -> Bool {
-  match std.host_seam_realization.host_seam_select_declaration(declaration: declaration, rows: projection_rows) {
-    std.host_seam_realization.SeamSelected { realization: selected } =>
-      std.primitive_projection.primitive_identity_runtime_name(identity: selected.primitive) == "string_contains"
-    _ => false
-  }
-}
-
-fn rust_host_string_op_override_applies(declaration: std.decl_ref.DeclarationRef) -> Bool {
-  rust_host_string_op_override_applies_with_rows(
-    declaration: declaration,
     projection_rows: std.primitive_projection.primitive_projection_roster()
   )
 }

@@ -1,11 +1,5 @@
 module v1.compiler.emit_rust
 
-
-
-
-
-
-
 fn render_rust_applied_via_emit_info(n: v1.std.core.Node, shared_types: v1.compiler.infer_emit_info.SharedTypes, source_indices: Map<String, v1.std.core.NewlineIndex>, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> String {
   render_rust_applied_type_shared(n: n, generic_param_names: emit_info.fn_generic_param_names, shared_types: shared_types, source_indices: source_indices, variant_to_enum: emit_info.value_refs.variant_to_enum, env: emit_info.fn_type_env)
 }
@@ -327,29 +321,6 @@ fn map_literal_key_is_string(map_type_node: v1.std.core.Node, source_indices: Ma
 
 fn emit_rust_dag_string_to_host_via_seam(dag_expr: String) -> String {
   dag_expr
-}
-
-fn rust_host_string_contains_bridge_applies(module_path: String, name: String) -> Bool {
-  extdeps.languages.rust.emit.rust_host_string_op_override_applies(
-    declaration: std.decl_ref.decl_ref(module_path: module_path, decl_name: name))
-}
-
-fn rust_host_string_op_fn_emit(name: String, module_path: String) -> String? {
-  if name == "trim" {
-    Present { value: concat(
-      "pub fn trim(s: String) -> String {\n",
-      "    v1_rt::trim(s)\n",
-      "}\n"
-    ) }
-  } else if rust_host_string_contains_bridge_applies(module_path: module_path, name: name) {
-    Present { value: concat(
-      "pub fn ", name, "(s: String, pattern: String) -> bool {\n",
-      "    v1_rt::string_contains(&s, pattern)\n",
-      "}\n"
-    ) }
-  } else {
-    none
-  }
 }
 
 fn rust_opaque_kernel_alias_type_eligible(name: String) -> Bool {
@@ -1610,7 +1581,6 @@ fn rust_visibility_prefix() -> String {
 fn rust_items() -> v1.compiler.languages.ItemKeywords {
   v1.compiler.emit_core_support.language_spec(target: v1.compiler.artifact.Rust).items
 }
-
 
 fn rust_nominal_ord_type_decl_ord_eligible(decl: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
   v1.compiler.trait_derive_emit.rust_nominal_identity_carrier_shape_eligible(n: decl, source_indices: source_indices)
@@ -3118,7 +3088,6 @@ fn emitted_fragment_edges(emissions: List<ModuleEmission>, generated_files: List
   let from_generated = generated_files |> flat_map(s => generated_fragment_edges(source: s, module_basenames: module_basenames))
   concat(from_published, from_generated)
 }
-
 
 fn rust_module_emit_path(module_name: String) -> String {
   concat(rust_source_root(), gunbc.rust_emitted_edge.rust_module_emit_filename(module_name: module_name), rust_source_ext())
@@ -7787,9 +7756,6 @@ fn v1_call_site_static_forwarded_param_names(
   }
 }
 
-
-
-
 fn v1_fn_call_forwarding_relation(
   fn_decl_identity_items: Map<String, v1.std.core.Node>,
   fn_decl_items: Map<String, v1.std.core.Node>,
@@ -7918,7 +7884,6 @@ fn v1_call_forwarding_bound_param_names_from_relation(generic_param_names: List<
     )
   )
 }
-
 
 fn v1_fn_map_key_bound_table(
   fn_decl_items: Map<String, v1.std.core.Node>,
@@ -8968,6 +8933,159 @@ fn v1_fn_bound_fixpoint(
   let fuel_used = if fuel > round_bound { fuel } else { round_bound }
   v1_fn_bound_sweep(callers: callers, consumers: consumers, order: order, dirty: bound_fixpoint_initial_dirty(order), table: table, visits: empty_map(), fuel: fuel_used, recomputations: 0)
 }
+data rust_declared_bottom_seam_call_names: std.types.List<String> = [
+  "pure_dag_seam_unreachable",
+  "pure_dag_seam_unreachable_int",
+  "pure_dag_seam_unreachable_float",
+  "pure_dag_seam_unreachable_string"
+]
+
+data rust_declared_bottom_seam_owner_module: String = "std.error_primitives"
+
+fn rust_call_resolves_to_declaration(
+  node: v1.std.core.Node,
+  module_path: String,
+  decl_name: String
+) -> Bool {
+  match node.expr_data {
+    v1.std.core.ExprCall { call_semantics: cs, descent_evidence: _ } =>
+      match rust_host_seam_call_target_shape(call_target: v1.std.core.call_semantics_target(cs: cs)) {
+        extdeps.languages.rust.emit.CarriesDeclaration { declaration: carried } =>
+          (carried.module_path as String) == module_path && (carried.decl_name as String) == decl_name
+        extdeps.languages.rust.emit.CarriesNoDeclaration => false
+      }
+    _ => false
+  }
+}
+
+fn rust_is_declared_bottom_seam_call(node: v1.std.core.Node) -> Bool {
+  (node.children |> count) == 0
+    && (rust_declared_bottom_seam_call_names
+      |> filter(seam_name => rust_call_resolves_to_declaration(
+        node: node,
+        module_path: rust_declared_bottom_seam_owner_module,
+        decl_name: seam_name
+      ))
+      |> count) == 1
+}
+
+fn rust_body_is_expr_match(body: v1.std.core.Node) -> Bool {
+  match body.expr_data {
+    v1.std.core.ExprMatch => true
+    _ => false
+  }
+}
+
+fn rust_match_scrutinee_is_bottom_call(body: v1.std.core.Node) -> Bool {
+  match body.children |> first {
+    Present { value: scrutinee } => rust_is_declared_bottom_seam_call(node: scrutinee)
+    Absent => false
+  }
+}
+
+fn rust_body_is_declared_unreachable_marker(body: v1.std.core.Node) -> Bool {
+  rust_body_is_expr_match(body: body)
+    && (v1.std.core.match_arm_nodes(texpr: body) |> count) == 0
+    && rust_match_scrutinee_is_bottom_call(body: body)
+}
+
+fn rust_argument_value_is_the_formal_binding(
+  arg: v1.std.core.Node,
+  formal: v1.std.core.Node,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
+) -> Bool {
+  let formal_name = v1.std.core.authored_name_at(source_indices: source_indices, node: formal)
+  let value = v1.std.core.arg_value(n: arg)
+  match value.expr_data {
+    v1.std.core.ExprVar { binding_kind: Present { value: v1.std.core.LocalValueBinding } } =>
+      v1.std.core.authored_name_at(source_indices: source_indices, node: value) == formal_name
+    _ => false
+  }
+}
+
+fn rust_formal_is_claimed_once(
+  claimants_by_formal: Map<Int, List<v1.compiler.infer.CallArgumentClaimant>>,
+  formal_index: Int
+) -> Bool {
+  match map_get(claimants_by_formal, formal_index) {
+    Present { value: claimants } => (claimants |> count) == 1
+    Absent => false
+  }
+}
+
+fn rust_arguments_are_declared_parameter_references(
+  args: List<v1.std.core.Node>,
+  params: List<v1.std.core.Node>,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
+) -> Bool {
+  let correspondence = v1.compiler.infer.build_call_argument_formal_correspondence(
+    arguments: args,
+    value_params: params,
+    source_indices: source_indices
+  )
+  (args |> count) == (params |> count)
+    && (args |> all(pair =>
+      match v1.std.core.arg_name_at(n: pair, source_indices: source_indices) {
+        Present { value: label } => map_contains_key(correspondence.by_label, label)
+        Absent => true
+      }))
+    && (args |> enumerate |> all(pair =>
+      match v1.compiler.infer.call_argument_selection_at(
+        correspondence: correspondence,
+        argument_index: pair.first
+      ) {
+        v1.compiler.infer.CallArgumentFormalSelected { formal_index: index, formal: selected_formal } =>
+          rust_formal_is_claimed_once(
+            claimants_by_formal: correspondence.claimants_by_formal,
+            formal_index: index
+          )
+            && rust_argument_value_is_the_formal_binding(
+              arg: pair.second,
+              formal: selected_formal,
+              source_indices: source_indices
+            )
+        v1.compiler.infer.CallArgumentFormalUnavailable => false
+      }))
+}
+
+fn rust_body_is_self_call_forwarding_declared_arguments(
+  declaration: std.decl_ref.DeclarationRef,
+  params: List<v1.std.core.Node>,
+  body: v1.std.core.Node,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
+) -> Bool {
+  match body.expr_data {
+    v1.std.core.ExprCall { call_semantics: _, descent_evidence: _ } =>
+      rust_call_resolves_to_declaration(
+        node: body,
+        module_path: declaration.module_path,
+        decl_name: declaration.decl_name
+      )
+        && rust_arguments_are_declared_parameter_references(
+          args: body.children,
+          params: function_value_params(params: params),
+          source_indices: source_indices
+        )
+    _ => false
+  }
+}
+
+fn rust_body_kind(
+  declaration: std.decl_ref.DeclarationRef,
+  params: List<v1.std.core.Node>,
+  body: v1.std.core.Node,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
+) -> extdeps.languages.rust.emit.NativeEmitterBodyKind {
+  if rust_body_is_self_call_forwarding_declared_arguments(
+    declaration: declaration, params: params, body: body, source_indices: source_indices
+  ) {
+    BareSelfCall
+  } else if rust_body_is_declared_unreachable_marker(body: body) {
+    DeclaredUnreachableMarker
+  } else {
+    CarriesProgram
+  }
+}
 fn rust_body_is_bare_self_call(name: String, body: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
   match body.expr_data {
     v1.std.core.ExprCall { call_semantics: _, descent_evidence: _ } =>
@@ -9051,14 +9169,36 @@ fn v1_fn_signature_bound_forwarding_rows(
   }
 }
 
+fn emitter_literal_definition_decision(
+  name: String,
+  params: List<v1.std.core.Node>,
+  body: v1.std.core.Node,
+  scope: v1.compiler.infer.InferScope
+) -> extdeps.languages.rust.emit.NativeEmitterDefinitionDecision {
+  extdeps.languages.rust.emit.native_emitter_definition_decision(
+    declaration: std.decl_ref.decl_ref(module_path: scope.module_name, decl_name: name),
+    kind: rust_body_kind(
+      declaration: std.decl_ref.decl_ref(module_path: scope.module_name, decl_name: name),
+      params: params,
+      body: body,
+      source_indices: scope.type_env.source_indices
+    )
+  )
+}
+
 fn emit_fn_def(name: String, params: List<v1.std.core.Node>, inferred: v1.std.core.Node, body: v1.std.core.Node, registry: Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer.InferScope, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> String {
   let si = scope.type_env.source_indices
-  let host_text_op = rust_host_string_op_fn_emit(name: name, module_path: scope.module_name)
-  if host_text_op != none {
-    return match host_text_op {
-      Present { value: op_fn } => op_fn
-      Absent => ""
-    }
+  let literal_route = extdeps.languages.rust.emit.native_emitter_route_output(
+    declaration: std.decl_ref.decl_ref(module_path: scope.module_name, decl_name: name),
+    decision: emitter_literal_definition_decision(name: name, params: params, body: body, scope: scope)
+  )
+  let literal_body_refusal = extdeps.languages.rust.emit.native_emitter_route_refusal(output: literal_route)
+  if literal_body_refusal != "" {
+    return concat(literal_body_refusal, ";\n")
+  }
+  let literal_definition = extdeps.languages.rust.emit.native_emitter_route_literal_text(output: literal_route)
+  if literal_definition != "" {
+    return literal_definition
   }
   let type_params = function_type_params(params: params)
   let value_params = function_value_params(params: params)
@@ -9390,8 +9530,20 @@ fn emit_func_def(
   if function_type_params(params: params) |> count > 0 {
     return concat("compile_error!(\"emit_func_def saw type params in `", name, "` — func/pattern/interface don't route through the generic-fn split today; the parser invariant at parse_block_body_from_prefix has changed. Plumb type_params through this path or dissolve via ParamKind/params-slot partition.\");\n")
   }
+  let literal_route = extdeps.languages.rust.emit.native_emitter_route_output(
+    declaration: std.decl_ref.decl_ref(module_path: scope.module_name, decl_name: name),
+    decision: emitter_literal_definition_decision(name: name, params: params, body: body, scope: scope)
+  )
+  let literal_body_refusal = extdeps.languages.rust.emit.native_emitter_route_refusal(output: literal_route)
+  if literal_body_refusal != "" {
+    return concat(literal_body_refusal, ";\n")
+  }
+  let literal_definition = extdeps.languages.rust.emit.native_emitter_route_literal_text(output: literal_route)
+  if literal_definition != "" {
+    return literal_definition
+  }
   let depth = 0
-  let service_names = match v1.compiler.emit.lookup_item_by_identity(registry: registry, id: (v1.std.core.DeclaredCallableIdentity { owner_module_path: scope.module_name, decl_name: name })) {
+  let service_names = match v1.compiler.emit.lookup_item_by_identity(registry: registry, id: v1.std.core.DeclaredCallableIdentity { owner_module_path: scope.module_name, decl_name: name }) {
     Present { value: info } => info.service_names
     Absent => []
   }
@@ -17858,7 +18010,6 @@ fn emit_gunbc_cli_dispatch_host_generated() -> v1.std.core.TextFile {
     )
   }
 }
-
 
 
 fn emit_candidate_refusal_host_method(method: String, params: String, verb: String) -> String {
