@@ -1052,7 +1052,10 @@ pub fn free_monoid_symbol_value_to_dotted_string(value: &Value) -> String {
             }
         }
         other => {
-            panic!("free_monoid_symbol_to_dotted: expected FreeMonoid variant, got {other:?}")
+            panic!(
+                "free_monoid_symbol_to_dotted: expected FreeMonoid variant, got {}",
+                other.type_and_arm()
+            )
         }
     })
 }
@@ -1432,6 +1435,20 @@ impl Value {
             Value::Closure { .. } => "Closure",
             Value::Fn { .. } => "Fn",
             Value::Unit => "Unit",
+        }
+    }
+
+    fn type_and_arm(&self) -> String {
+        match self {
+            Value::Record { type_name, .. } if !resolve_sym(*type_name).is_empty() => {
+                resolve_sym(*type_name)
+            }
+            Value::Variant {
+                type_name,
+                variant_name,
+                ..
+            } => format!("{}.{}", resolve_sym(*type_name), resolve_sym(*variant_name)),
+            other => other.type_label().to_string(),
         }
     }
 
@@ -2072,6 +2089,16 @@ impl Env {
     }
 }
 
+/// The value of a `return` on its way to its function's frame; printed by its type.
+#[derive(Clone)]
+pub struct ReturnedValue(Value);
+
+impl fmt::Debug for ReturnedValue {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0.type_and_arm())
+    }
+}
+
 #[derive(Debug, Clone)]
 pub enum InterpError {
     NoSuchFunction {
@@ -2140,7 +2167,7 @@ pub enum InterpError {
         refusal: crate::coproduct_reflection::DeclFactsKeyedRefusal,
     },
     PatternMatchFailure {
-        value: String,
+        found: String,
     },
     /// A match-arm guard evaluated to a non-`Bool`. The guard decides whether a structurally
     /// matching arm admits; a value that is neither `true` nor `false` answers neither, so the
@@ -2183,7 +2210,7 @@ pub enum InterpError {
         what: String,
     },
     EarlyReturn {
-        value: Value,
+        value: ReturnedValue,
     },
     AuthDeclaredButUnwired {
         service: String,
@@ -2496,11 +2523,11 @@ impl fmt::Display for InterpError {
                     crate::coproduct_reflection::decl_facts_keyed_refusal_sentence(refusal)
                 )
             }
-            InterpError::PatternMatchFailure { value } => {
-                write!(f, "non-exhaustive pattern match on: {}", value)
+            InterpError::PatternMatchFailure { found } => {
+                write!(f, "no arm of the match fits a value of type {}", found)
             }
             InterpError::MatchGuardNotBool { at, found } => {
-                write!(f, "match guard at {} evaluated to {}, not a Bool", at, found)
+                write!(f, "match guard at {} has a value of type {}, not a Bool", at, found)
             }
             InterpError::RestResponseUndecodable { refusal } => {
                 write!(f, "REST response undecodable: {}", refusal)
@@ -9548,7 +9575,7 @@ fn call_function_inner(
     // The fn body's final expression is a tail position (TAIL FRAME REUSE).
     let body_result = eval_tail_expr(body, &call_env, ctx);
     match body_result {
-        Err(InterpError::EarlyReturn { value }) => Ok(value),
+        Err(InterpError::EarlyReturn { value }) => Ok(value.0),
         other => other,
     }
 }
@@ -10153,7 +10180,9 @@ fn eval_expr_inner(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> Inter
 
         ExprData::ExprReturn => {
             let val = eval_expr(&return_value(node.clone()), env, ctx)?;
-            Err(InterpError::EarlyReturn { value: val })
+            Err(InterpError::EarlyReturn {
+                value: ReturnedValue(val),
+            })
         }
 
         ExprData::ExprError { message, .. } => Err(InterpError::TypeError {
@@ -10616,8 +10645,8 @@ fn fields_numeric_straddle(af: &[(Symbol, Value)], bf: &[(Symbol, Value)]) -> Op
 
 fn describe_repr(v: &Value) -> String {
     match v {
-        Value::Int(n) => format!("native Int({})", n),
-        Value::Float(f) => format!("native Float({})", f),
+        Value::Int(_) => "native Int".to_string(),
+        Value::Float(_) => "native Float".to_string(),
         Value::Variant { variant_name, .. } => {
             format!("coproduct Variant `{}`", resolve_sym(*variant_name))
         }
@@ -11123,7 +11152,7 @@ fn eval_match(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResu
                     other => {
                         return Err(InterpError::MatchGuardNotBool {
                             at: format!("{}:{}", guard.span.file, guard.span.start),
-                            found: format!("{} ({})", other, other.type_label()),
+                            found: other.type_and_arm(),
                         });
                     }
                 }
@@ -11133,7 +11162,7 @@ fn eval_match(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResu
     }
 
     Err(InterpError::PatternMatchFailure {
-        value: format!("{}", scrutinee_val),
+        found: scrutinee_val.type_and_arm(),
     })
 }
 
@@ -11179,12 +11208,18 @@ fn optional_present_payload(value: &Value, ctx: &InterpContext) -> InterpResult<
             match fields_get(fields, ctx.sym("value")) {
                 Some(payload) => Ok(Some(payload.clone())),
                 None => Err(InterpError::TypeError {
-                    msg: format!("malformed Optional.Present without a `value` field: {value}"),
+                    msg: format!(
+                        "an Optional.Present carries no `value` field: {}",
+                        value.type_and_arm()
+                    ),
                 }),
             }
         }
         other => Err(InterpError::TypeError {
-            msg: format!("matched an Optional but the value is not an Optional variant: {other}"),
+            msg: format!(
+                "matched an Optional but the value is not an Optional variant: {}",
+                other.type_and_arm()
+            ),
         }),
     }
 }
@@ -11564,7 +11599,10 @@ fn admit_modeled_realization(
             let at = ctx
                 .field(&fields, "value")
                 .and_then(|b| record_field(ctx, b, "at"))
-                .map(|at| format!("{at}"))
+                .and_then(|at| match record_field(ctx, &at, "operation") {
+                    Some(Value::Str(ref operation)) => Some(operation.to_string()),
+                    _ => None,
+                })
                 .unwrap_or_default();
             return Err(modeled_refused(
                 "(frame)",
@@ -11850,7 +11888,7 @@ fn dispatch_modeled_operation(
             .ok_or_else(|| modeled_refused(&key, "selection omitted its binding"))?,
         "OperationHandlerRefused" => {
             let cause = ctx.field(&fields, "cause").cloned().unwrap_or(Value::Unit);
-            let rendered = format!("{cause}");
+            let rendered = cause.type_and_arm();
             log(
                 variant_value(
                     ctx,
@@ -19006,7 +19044,10 @@ fn dispatch_env_get_native(
         Some(Value::Str(s)) => s.to_string(),
         Some(other) => {
             return Err(InterpError::TypeError {
-                msg: format!("shell.Env.Get name must be String, got {other}"),
+                msg: format!(
+                    "shell.Env.Get name must be String, got {}",
+                    other.type_and_arm()
+                ),
             });
         }
         None => {
@@ -19179,7 +19220,8 @@ fn push_process_argv_expansion(
         other => {
             return Err(InterpError::TypeError {
                 msg: format!(
-                    "ProcessArgvExpansion.surface must be a CliSurface record, found `{other}`"
+                    "ProcessArgvExpansion.surface must be a CliSurface record, found `{}`",
+                    other.type_and_arm()
                 ),
             })
         }
@@ -19194,7 +19236,10 @@ fn push_process_argv_expansion(
         }
         other => {
             return Err(InterpError::TypeError {
-                msg: format!("CliSurface.arguments must be a list, found `{other}`"),
+                msg: format!(
+                    "CliSurface.arguments must be a list, found `{}`",
+                    other.type_and_arm()
+                ),
             })
         }
     };
@@ -19220,7 +19265,8 @@ fn push_process_argv_expansion(
             other => {
                 return Err(InterpError::TypeError {
                     msg: format!(
-                        "CliSurface.arguments member must be a CliArgument, found `{other}`"
+                        "CliSurface.arguments member must be a CliArgument, found `{}`",
+                        other.type_and_arm()
                     ),
                 })
             }
@@ -20694,7 +20740,10 @@ fn shell_stdin_payload(val: &Value) -> InterpResult<Vec<u8>> {
     match val {
         Value::Str(s) => Ok(s.as_bytes().to_vec()),
         _ => Err(InterpError::TypeError {
-            msg: format!("shell transport stdin must be String, got {val}"),
+            msg: format!(
+                "shell transport stdin must be String, got {}",
+                val.type_and_arm()
+            ),
         }),
     }
 }
@@ -20782,7 +20831,8 @@ fn declared_shell_leg_ceiling(
         }
         other => Err(InterpError::TypeError {
             msg: format!(
-                "{intent}: shell transport wall_deadline must be Optional<Second>, found `{other}`"
+                "{intent}: shell transport wall_deadline must be Optional<Second>, found `{}`",
+                other.type_and_arm()
             ),
         }),
     }
@@ -21117,7 +21167,10 @@ fn dispatch_shell(
         }
         Some(other) => {
             return Err(InterpError::TypeError {
-                msg: format!("unknown WitnessStderrCapturePolicy value: {other}"),
+                msg: format!(
+                    "unknown WitnessStderrCapturePolicy value: {}",
+                    other.type_and_arm()
+                ),
             })
         }
         None => (
@@ -21380,14 +21433,16 @@ fn dispatch_start_detached_native(
                     Value::Str(s) => Ok(s.to_string()),
                     other => Err(InterpError::TypeError {
                         msg: format!(
-                            "posix.Process.StartDetached `{name}` must carry String words, found `{other}`"
+                            "posix.Process.StartDetached `{name}` must carry String words, found `{}`",
+                            other.type_and_arm()
                         ),
                     }),
                 })
                 .collect(),
             Some(other) => Err(InterpError::TypeError {
                 msg: format!(
-                    "posix.Process.StartDetached `{name}` must be a List of String words, found `{other}`"
+                    "posix.Process.StartDetached `{name}` must be a List of String words, found `{}`",
+                    other.type_and_arm()
                 ),
             }),
             None => Err(InterpError::TypeError {
@@ -21397,12 +21452,19 @@ fn dispatch_start_detached_native(
     };
     let program = match param_env.lookup(ctx.sym("program")) {
         Some(Value::Str(s)) if !s.is_empty() => s.to_string(),
+        Some(Value::Str(_)) => {
+            return Err(InterpError::TypeError {
+                msg: "posix.Process.StartDetached `program` must be a non-empty String, found an empty String"
+                    .to_string(),
+            })
+        }
         Some(other) => {
+            let found = other.type_and_arm();
             return Err(InterpError::TypeError {
                 msg: format!(
-                "posix.Process.StartDetached `program` must be a non-empty String, found `{other}`"
+                "posix.Process.StartDetached `program` must be a non-empty String, found `{found}`"
             ),
-            })
+            });
         }
         None => {
             return Err(InterpError::TypeError {
@@ -21482,7 +21544,8 @@ fn stdio_path_input(param_env: &Rc<Env>, ctx: &InterpContext, name: &str) -> Int
         }),
         Some(other) => Err(InterpError::TypeError {
             msg: format!(
-                "posix.Process.StartDetached `{name}` must be a String path, found `{other}`"
+                "posix.Process.StartDetached `{name}` must be a String path, found `{}`",
+                other.type_and_arm()
             ),
         }),
         None => Err(InterpError::TypeError {
@@ -21567,8 +21630,12 @@ fn dispatch_process_reap_native(
                 )),
             }
         }
+        Value::Int(n) => ReapObservation::Refused(format!(
+            "pid `{n}` is not a positive Int (waitpid: no such child)"
+        )),
         other => ReapObservation::Refused(format!(
-            "pid `{other}` is not a positive Int (waitpid: no such child)"
+            "the pid is not a positive Int, found `{}` (waitpid: no such child)",
+            other.type_and_arm()
         )),
     };
     let outcome = match observation {
@@ -22821,7 +22888,10 @@ fn dispatch_file(
                             msg: format!(
                                 "file write_create_new_with_mode for {} needs an Int `mode` within 0..=0o7777, got {:?}",
                                 path,
-                                other.map(|v| format!("{}", v))
+                                other.map(|v| match v {
+                                    Value::Int(n) => n.to_string(),
+                                    v => v.type_and_arm(),
+                                })
                             ),
                         })
                     }
@@ -22839,11 +22909,9 @@ fn dispatch_file(
                 let result = write_file_create_new(&path, content.as_bytes(), Some(mode));
                 return Ok(FileResult::mutation(path, byte_count, result));
             }
-            other => {
+            _ => {
                 return Err(InterpError::TypeError {
-                    msg: format!(
-                        "file transport verb '{other}' is not a known action (delete, list, write_owner_only, write_create_new, write_create_new_with_mode)"
-                    ),
+                    msg: "the file transport verb is not a known action (delete, list, write_owner_only, write_create_new, write_create_new_with_mode)".to_string(),
                 })
             }
         }
@@ -23228,6 +23296,47 @@ fn fnv1a64_structural_value(digest: String, ctx: &InterpContext) -> Value {
     }
 }
 
+/// The `scheme://host[:port]` of a plain HTTP(S) URL; any other text is named by a fixed phrase.
+fn rest_url_origin(url: &str) -> String {
+    plain_http_origin(url).unwrap_or_else(|| "<not a plain HTTP(S) URL>".to_string())
+}
+
+fn plain_http_origin(url: &str) -> Option<String> {
+    let (scheme, rest) = ["https", "http"].iter().find_map(|scheme| {
+        let rest = url.strip_prefix(scheme)?.strip_prefix("://")?;
+        Some((*scheme, rest))
+    })?;
+    if rest.contains('@') {
+        return None;
+    }
+    let authority = rest.split(['/', '?', '#']).next()?;
+    let (host, after_host) = match authority.strip_prefix('[') {
+        Some(bracketed) => {
+            let (address, after_host) = bracketed.split_once(']')?;
+            let address: std::net::Ipv6Addr = address.parse().ok()?;
+            (format!("[{address}]"), after_host)
+        }
+        None => {
+            let end = authority.find(':').unwrap_or(authority.len());
+            let (name, after_host) = authority.split_at(end);
+            let is_name = !name.is_empty()
+                && name
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-');
+            (is_name.then(|| name.to_string())?, after_host)
+        }
+    };
+    if after_host.is_empty() {
+        return Some(format!("{scheme}://{host}"));
+    }
+    let port = after_host.strip_prefix(':')?;
+    if !port.chars().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    let port: u16 = port.parse().ok()?;
+    Some(format!("{scheme}://{host}:{port}"))
+}
+
 fn rest_uri_value(url: &str, ctx: &InterpContext) -> InterpResult<Value> {
     let (scheme, locator) = if let Some(locator) = url.strip_prefix("https://") {
         ("Https", locator)
@@ -23235,7 +23344,7 @@ fn rest_uri_value(url: &str, ctx: &InterpContext) -> InterpResult<Value> {
         ("Http", locator)
     } else {
         return Err(InterpError::TypeError {
-            msg: format!("REST target is not an absolute HTTP(S) URI: {}", url),
+            msg: "REST target is not an absolute HTTP(S) URI".to_string(),
         });
     };
     Ok(Value::Record {
@@ -23346,16 +23455,16 @@ fn rest_observation_from_value(
 /// Renders a `Uri` record back to its canonical `scheme://locator` string, for a refusal
 /// message that must name the bound target. `rest_uri_value` split the scheme into the
 /// `UriScheme` variant and stripped it from the locator, so the two halves are recombined here
-/// rather than read off either alone. A `Uri` that is not the expected record falls back to the
-/// ordinary value rendering rather than dropping the evidence entirely.
+/// rather than read off either alone. A `Uri` that is not the expected record falls back to its
+/// type's name.
 fn rest_uri_render(ctx: &InterpContext, uri: &Value) -> String {
     let scheme = match record_field(ctx, uri, "scheme") {
         Some(Value::Variant { variant_name, .. }) => ctx.resolve(variant_name).to_lowercase(),
-        _ => return format!("{uri}"),
+        _ => return uri.type_and_arm(),
     };
     match record_field(ctx, uri, "locator") {
         Some(Value::Str(ref locator)) => format!("{scheme}://{locator}"),
-        _ => format!("{uri}"),
+        _ => uri.type_and_arm(),
     }
 }
 
@@ -23461,6 +23570,16 @@ fn rest_exchange_selection(
     }
 }
 
+fn rest_transport_cause(error: &ureq::Transport) -> String {
+    let io_kind = std::error::Error::source(error)
+        .and_then(|source| source.downcast_ref::<std::io::Error>())
+        .map(std::io::Error::kind);
+    match io_kind {
+        Some(kind) => format!("{}: {kind}", error.kind()),
+        None => error.kind().to_string(),
+    }
+}
+
 fn observe_rest_exchange(
     selection: RestExchangeSelectionHost,
     request: ureq::Request,
@@ -23492,7 +23611,9 @@ fn observe_rest_exchange(
             );
             RestExchangeObservationHost::Response { status, body }
         }
-        Err(error) => RestExchangeObservationHost::ExchangeRefused(error.to_string()),
+        Err(ureq::Error::Transport(error)) => {
+            RestExchangeObservationHost::ExchangeRefused(rest_transport_cause(&error))
+        }
     }
 }
 
@@ -23673,7 +23794,7 @@ fn dispatch_rest(
                 param_env,
                 ctx,
             ) {
-                Some(Ok(url)) => url,
+                Some(Ok(url)) => rest_url_origin(&url),
                 Some(Err(spelled)) => format!("<unresolved: {}>", spelled),
                 None => "<unknown>".to_string(),
             },
@@ -23867,7 +23988,8 @@ fn dispatch_rest(
                     return Err(InterpError::TypeError {
                         msg: format!(
                             "auth_basic.{} must resolve to a String credential, got {}",
-                            fname, fval
+                            fname,
+                            fval.type_and_arm()
                         ),
                     });
                 }
@@ -24874,54 +24996,7 @@ fn rest_response_declared_cause(refusal: &RestResponseDecodeRefusal) -> String {
 
 impl fmt::Display for RestResponseDecodeRefusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "at {} ({}): ", self.field_path, self.coproduct)?;
-        match &self.cause {
-            RestResponseDecodeCause::DeclarationUnresolved => {
-                write!(f, "the coproduct's declaration identity is unresolved")
-            }
-            RestResponseDecodeCause::NoWireContract => write!(
-                f,
-                "no CoproductWireContract row names this coproduct and its module declares no wire_contract, so its wire spelling is undeclared"
-            ),
-            RestResponseDecodeCause::ModuleWireContractUnresolved { cause } => {
-                write!(f, "the declaring module's wire_contract does not resolve: {}", cause)
-            }
-            RestResponseDecodeCause::AmbiguousWireContract { count } => {
-                write!(f, "{} CoproductWireContract rows name this coproduct", count)
-            }
-            RestResponseDecodeCause::UnsupportedEncoding { encoding } => write!(
-                f,
-                "encoding {} cannot carry a nullary coproduct as a JSON string",
-                encoding
-            ),
-            RestResponseDecodeCause::ContractUnusable { message } => {
-                write!(f, "the declared wire contract cannot be applied: {}", message)
-            }
-            RestResponseDecodeCause::UnsupportedNaming { naming } => {
-                write!(f, "naming policy {} has no interpreter realization", naming)
-            }
-            RestResponseDecodeCause::NotAString { json_kind } => {
-                write!(f, "expected a JSON string, found {}", json_kind)
-            }
-            // Delegates rather than re-wording: one owner per sentence, shared with the published
-            // declared-side cause. Two renderers wording the same cause differently is what let the
-            // published line and the claims in dag/test/claim/dedicated_federation_provision_witness.dag fall out
-            // of step without any model changing.
-            RestResponseDecodeCause::AuthoredNameIsNotTheWireKey { authored, wire } => {
-                write!(f, "{}", rest_authored_name_sentence(authored, wire))
-            }
-            RestResponseDecodeCause::AmbiguousWireSpelling { authored, wire } => {
-                write!(f, "{}", rest_ambiguous_spelling_sentence(authored, wire))
-            }
-            RestResponseDecodeCause::UnknownSpelling { spelling } => {
-                write!(f, "\"{}\" names no arm under the declared wire contract", spelling)
-            }
-            RestResponseDecodeCause::NotAnExactDecimal { json_text } => write!(
-                f,
-                "declared ExactDecimal, answered `{}`, which is not a finite decimal whose digits fit Int units",
-                json_text
-            ),
-        }
+        f.write_str(&rest_response_declared_cause(self))
     }
 }
 
@@ -26512,9 +26587,8 @@ fn observe_tool_identity(
         return Err(InterpError::TypeError {
             msg: format!(
                 "emit_host_run_transport_cached: version probe for {requested:?} \
-                 exited {}: {}",
-                output.status,
-                String::from_utf8_lossy(&output.stderr)
+                 exited {}; its error output is not shown",
+                output.status
             ),
         });
     }
@@ -28083,7 +28157,7 @@ fn apply_closure_inner(
                 eval_expr(body, &call_env, ctx)
             };
             match body_result {
-                Err(InterpError::EarlyReturn { value }) => Ok(value),
+                Err(InterpError::EarlyReturn { value }) => Ok(value.0),
                 other => other,
             }
         }
