@@ -1,0 +1,190 @@
+module gunbc.machine_intake.supermicro_h8dg6_fan_wiring_observation
+
+
+data fanmap_1: gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.HeldEvidence = gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.HeldEvidence {
+  label: "artifacts/bmc/h8dg6-fans-2026-12-26/fanmap-1.txt",
+  sha256: "bf6ea978b03a25c1b67d28b5c483edf0252a0b6bc197a3e5aa9c3a5eda16fe62" as std.content_hash.Sha256DigestHex,
+}
+
+data temps_ubuntu6: gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.HeldEvidence = gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.HeldEvidence {
+  label: "artifacts/bmc/h8dg6-fans-2026-12-26/temps-ubuntu6.csv",
+  sha256: "c8b550ee0c61755913ed194db683987a2038f03e90d83568a67bb60f410834a0" as std.content_hash.Sha256DigestHex,
+}
+
+type H8dg6FanSpeed {
+  header: std.types.NonEmptyStr
+  speed: std.measure.RevolutionsPerMinute
+}
+
+type H8dg6FanReading {
+  unit: gunbc.machine_intake.supermicro_h8dg6_start_observation.H8dg6Unit
+  read_at: std.types.NonEmptyStr
+  capture: gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.HeldEvidence
+  output: std.types.NonEmptyStr
+  duty_register: Int
+  speeds: std.types.List<H8dg6FanSpeed>
+  without_a_reading: std.types.List<std.types.NonEmptyStr>
+}
+
+data h8dg6_fans_before_output_1_was_lowered: H8dg6FanReading = H8dg6FanReading {
+  unit: gunbc.machine_intake.supermicro_h8dg6_start_observation.h8dg6_unit,
+  read_at: "2026-12-26T21:53:58Z",
+  capture: fanmap_1,
+  output: "W83795 output 1",
+  duty_register: 255,
+  speeds: [
+    H8dg6FanSpeed { header: "FAN1", speed: std.measure.rpm(2304) },
+    H8dg6FanSpeed { header: "FAN2", speed: std.measure.rpm(2304) },
+    H8dg6FanSpeed { header: "FAN3", speed: std.measure.rpm(2025) },
+    H8dg6FanSpeed { header: "FAN4", speed: std.measure.rpm(1681) },
+    H8dg6FanSpeed { header: "FAN7", speed: std.measure.rpm(10404) },
+    H8dg6FanSpeed { header: "FAN8", speed: std.measure.rpm(9216) },
+  ],
+  without_a_reading: ["FAN5", "FAN6"],
+}
+
+data h8dg6_fans_after_output_1_was_lowered: H8dg6FanReading = H8dg6FanReading {
+  unit: gunbc.machine_intake.supermicro_h8dg6_start_observation.h8dg6_unit,
+  read_at: "2026-12-26T21:54:08Z",
+  capture: fanmap_1,
+  output: "W83795 output 1",
+  duty_register: 165,
+  speeds: [
+    H8dg6FanSpeed { header: "FAN1", speed: std.measure.rpm(1764) },
+    H8dg6FanSpeed { header: "FAN2", speed: std.measure.rpm(1764) },
+    H8dg6FanSpeed { header: "FAN3", speed: std.measure.rpm(1600) },
+    H8dg6FanSpeed { header: "FAN4", speed: std.measure.rpm(1444) },
+    H8dg6FanSpeed { header: "FAN7", speed: std.measure.rpm(6889) },
+    H8dg6FanSpeed { header: "FAN8", speed: std.measure.rpm(5476) },
+  ],
+  without_a_reading: ["FAN5", "FAN6"],
+}
+
+fn output_seen_to_drive(before: H8dg6FanReading, after: H8dg6FanReading) -> gunbc.fleet.fleet_fan_wiring.FanControlOutput {
+  gunbc.fleet.fleet_fan_wiring.FanControlOutput {
+    output: before.output,
+    headers: if (before.output != after.output) || (after.duty_register >= before.duty_register) { [] } else {
+      map(filter(before.speeds, b => any(after.speeds, a => (a.header == b.header) && (std.measure.rpm_count(r: a.speed) < std.measure.rpm_count(r: b.speed)))), b => b.header)
+    },
+  }
+}
+
+fn h8dg6_fan_outputs() -> std.types.List<gunbc.fleet.fleet_fan_wiring.FanControlOutput> {
+  [output_seen_to_drive(before: h8dg6_fans_before_output_1_was_lowered, after: h8dg6_fans_after_output_1_was_lowered)]
+}
+
+fn h8dg6_driven_headers() -> std.types.List<std.types.NonEmptyStr> {
+  flat_map(h8dg6_fan_outputs(), o => o.headers)
+}
+
+type H8dg6FanGroups {
+  processor: std.types.List<std.types.NonEmptyStr>
+  chassis: std.types.List<std.types.NonEmptyStr>
+  standing: extdeps.external_authority.CitedFigureStanding
+}
+
+fn named_for_a_processor(header: std.types.NonEmptyStr) -> Bool {
+  any(extdeps.boards.supermicro_h8dg6.supermicro_h8dg6_fan_headers.processor_headers, p => p.designator == header)
+}
+
+fn h8dg6_fan_groups() -> H8dg6FanGroups {
+  H8dg6FanGroups {
+    processor: filter(h8dg6_driven_headers(), h => named_for_a_processor(header: h)),
+    chassis: filter(h8dg6_driven_headers(), h => !named_for_a_processor(header: h)),
+    standing: extdeps.external_authority.TranscribedUncited {
+      read_obligation: "the groups follow the board drawing's processor labels on FAN7 and FAN8, which are also the two fastest fans: trace each header's cable to its fan and read the fan and cooler models",
+    },
+  }
+}
+
+fn h8dg6_fan_headers_as_measured() -> std.types.List<gunbc.fleet.fleet_fan_wiring.FanHeaderWiring> {
+  map(h8dg6_driven_headers(), h => gunbc.fleet.fleet_fan_wiring.FanHeaderWiring {
+    header: h,
+    lead: gunbc.fleet.fleet_fan_wiring.LeadObservedToCarryDuty { observation: std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.supermicro_h8dg6_fan_wiring_observation", decl_name: "h8dg6_fans_after_output_1_was_lowered") },
+    driven_fan_count: gunbc.fleet.fleet_fan_wiring.DrivenFanCountUnobserved,
+    model: gunbc.fleet.fleet_fan_wiring.FanModelUnobserved,
+    tach_source: gunbc.fleet.fleet_fan_wiring.TachCarriedByDrivenFan { representation: gunbc.fleet.fleet_fan_wiring.TachRepresentationUnobserved },
+  })
+}
+
+data h8dg6_ordered_fan_adapter: gunbc.fleet.fleet_fan_wiring.FanAdapterCable = gunbc.fleet.fleet_fan_wiring.FanAdapterCable {
+  catalog: std.decl_ref.decl_ref(module_path: "extdeps.fans.gintooyun", decl_name: "gintooyun_4pin_pwm_to_3pin_cable"),
+  conductors: gunbc.fleet.fleet_fan_wiring.AdapterConductorsUnread {
+    read_obligation: "read from the cable in hand: which end takes the fan's plug and which end fits the board's header, and that ground, 12 V and tachometer pass and PWM does not",
+  },
+}
+
+type H8dg6FanAdapterStanding
+  = FanAdapterOrdered { adapter: gunbc.fleet.fleet_fan_wiring.FanAdapterCable, decision: gunbc.operator_fan_declaration.OperatorStatement }
+  | FanAdapterFitted { adapter: gunbc.fleet.fleet_fan_wiring.FanAdapterCable }
+
+data h8dg6_fan_adapter_standing: H8dg6FanAdapterStanding = FanAdapterOrdered {
+  adapter: h8dg6_ordered_fan_adapter,
+  decision: gunbc.operator_fan_declaration.OperatorStatement {
+    declarant: "repository operator",
+    declared_at: 1798243200000,
+    prompt: "how the chassis fans leave the one board-controlled fan speed (relayed by the coordinating session, which did not pass on its own question)",
+    quotation: "a bypass of the 4 pin so we can work around the modeled issue of one zone",
+  },
+}
+
+fn h8dg6_fan_headers_with_adapter(adapter: gunbc.fleet.fleet_fan_wiring.FanAdapterCable) -> std.types.List<gunbc.fleet.fleet_fan_wiring.FanHeaderWiring> {
+  let chassis = h8dg6_fan_groups().chassis
+  map(h8dg6_fan_headers_as_measured(), b => if any(chassis, h => h == b.header) {
+    gunbc.fleet.fleet_fan_wiring.FanHeaderWiring {
+      header: b.header,
+      lead: gunbc.fleet.fleet_fan_wiring.LeadThroughAdapter { adapter: adapter },
+      driven_fan_count: b.driven_fan_count,
+      model: b.model,
+      tach_source: b.tach_source,
+    }
+  } else {
+    b
+  })
+}
+
+fn h8dg6_fan_headers_under(standing: H8dg6FanAdapterStanding) -> std.types.List<gunbc.fleet.fleet_fan_wiring.FanHeaderWiring> {
+  match standing {
+    FanAdapterOrdered { adapter: _, decision: _ } => h8dg6_fan_headers_as_measured()
+    FanAdapterFitted { adapter } => h8dg6_fan_headers_with_adapter(adapter: adapter)
+  }
+}
+
+fn h8dg6_fan_group_separation(wiring: std.types.List<gunbc.fleet.fleet_fan_wiring.FanHeaderWiring>) -> gunbc.fleet.fleet_fan_tier_policy.FanGroupSeparation {
+  let groups = h8dg6_fan_groups()
+  gunbc.fleet.fleet_fan_tier_policy.fan_group_separation(wiring: wiring, outputs: h8dg6_fan_outputs(), cpu_headers: groups.processor, chassis_headers: groups.chassis)
+}
+
+type H8dg6CardPeak {
+  card: Int
+  highest: std.measure.Celsius
+  first_at: std.types.NonEmptyStr
+}
+
+type H8dg6LoadRun {
+  began: std.types.NonEmptyStr
+  capture: gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.HeldEvidence
+  header_duty: std.measure.Percent
+  header_duty_standing: extdeps.external_authority.CitedFigureStanding
+  peaks: std.types.List<H8dg6CardPeak>
+}
+
+data h8dg6_three_card_load_run: H8dg6LoadRun = H8dg6LoadRun {
+  began: "2026-12-26T22:35Z",
+  capture: temps_ubuntu6,
+  header_duty: std.measure.percent(count: 100),
+  header_duty_standing: extdeps.external_authority.TranscribedUncited { read_obligation: "full duty is from the session's notes: the capture has no fan reading, so read the BMC's fan speeds during the next load run" },
+  peaks: [
+    H8dg6CardPeak { card: 0, highest: std.measure.celsius(count: 86), first_at: "22:44:43Z" },
+    H8dg6CardPeak { card: 1, highest: std.measure.celsius(count: 86), first_at: "22:41:53Z" },
+    H8dg6CardPeak { card: 2, highest: std.measure.celsius(count: 87), first_at: "22:43:00Z" },
+  ],
+}
+
+fn fans_faster_than_in_the_run(run: H8dg6LoadRun, wiring: std.types.List<gunbc.fleet.fleet_fan_wiring.FanHeaderWiring>) -> std.types.List<std.types.NonEmptyStr> {
+  map(filter(wiring, b => match gunbc.fleet.fleet_fan_wiring.duty_at_fan(lead: b.lead, header_duty: run.header_duty) {
+    gunbc.fleet.fleet_fan_wiring.FanAtFullSpeedWithoutSignal { standing: _ } => std.measure.percent_count(p: run.header_duty) < 100
+    gunbc.fleet.fleet_fan_wiring.FanFollowsHeaderDuty { duty } => std.measure.percent_count(p: duty) > std.measure.percent_count(p: run.header_duty)
+    gunbc.fleet.fleet_fan_wiring.DutyAtFanUnread => false
+  }), b => b.header)
+}

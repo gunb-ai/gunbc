@@ -108,16 +108,30 @@ fn supermicro_h8dg6_beep_meaning(pattern: H8dg6BeepPattern) -> H8dg6BeepMeaning?
 
 type H8dg6FanSpeedSetter = FanSpeedSetByBios
 
+type H8dg6ProcessorFanHeader {
+  designator: std.types.NonEmptyStr
+  processor: std.nat.Nat
+}
+
 type H8dg6FanHeaders {
   designators: std.types.List<std.types.NonEmptyStr>
+  processor_headers: std.types.List<H8dg6ProcessorFanHeader>
+  drawing_page: Int
   speed_set_by: H8dg6FanSpeedSetter
+  pins: std.types.List<extdeps.fans.types.FanConnectorPin>
   pins_for_speed_control: std.nat.Nat
   page: Int
 }
 
 data supermicro_h8dg6_fan_headers: H8dg6FanHeaders = H8dg6FanHeaders {
-  designators: ["Fan1", "Fan2", "Fan3", "Fan4", "Fan5", "Fan6", "Fan7", "Fan8"],
+  designators: ["FAN1", "FAN2", "FAN3", "FAN4", "FAN5", "FAN6", "FAN7", "FAN8"],
+  processor_headers: [
+    H8dg6ProcessorFanHeader { designator: "FAN7", processor: 1 },
+    H8dg6ProcessorFanHeader { designator: "FAN8", processor: 2 },
+  ],
+  drawing_page: 10,
   speed_set_by: FanSpeedSetByBios,
+  pins: [extdeps.fans.types.FanGnd, extdeps.fans.types.Fan12V, extdeps.fans.types.FanTach, extdeps.fans.types.FanPwm],
   pins_for_speed_control: 4,
   page: 31,
 }
