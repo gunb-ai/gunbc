@@ -3615,7 +3615,7 @@ fn record_lit_ref_names(n: v1.std.core.Node, source_indices: Map<String, v1.std.
         Present { value: p } => if p != "" { [p] } else { [] }
         Absent => []
       }
-      let payload_structs = record_lit_variant_payload_struct_surfaces(n: n, source_indices: source_indices)
+      let payload_structs = record_lit_variant_payload_struct_surfaces(n: n, source_indices: source_indices, type_summaries: type_summaries, variant_to_enum: variant_to_enum)
       v1.compiler.emit_core_support.unique_strings(items: concat(concat(concat(tn_list, ctor_names), pe_list), payload_structs))
     _ => []
   }
@@ -3680,25 +3680,25 @@ fn collect_value_ref_occurrences(n: v1.std.core.Node, source_indices: Map<String
       let nm = v1.std.core.authored_name_at(source_indices: source_indices, node: n)
       if nm == "" || call_semantics_is_function_value(cs: cs) { [] } else { [nm] }
     v1.std.core.ExprRecordLit { parent_enum: _ } =>
-      record_lit_ref_names(n: n, source_indices: source_indices)
+      record_lit_ref_names(n: n, source_indices: source_indices, type_summaries: type_summaries, variant_to_enum: variant_to_enum)
     _ => []
   }
   let self_occurrences = self_names |> map(nm => reference_derived_name_occurrence(name: nm, span: n.span))
   let list_fields = concat(
     concat(
-      n.children |> flat_map(c => collect_value_ref_occurrences(n: c, source_indices: source_indices)),
-      n.params |> flat_map(c => collect_value_ref_occurrences(n: c, source_indices: source_indices))
+      n.children |> flat_map(c => collect_value_ref_occurrences(n: c, source_indices: source_indices, type_summaries: type_summaries, variant_to_enum: variant_to_enum)),
+      n.params |> flat_map(c => collect_value_ref_occurrences(n: c, source_indices: source_indices, type_summaries: type_summaries, variant_to_enum: variant_to_enum))
     ),
     concat(
-      n.uses |> flat_map(c => collect_value_ref_occurrences(n: c, source_indices: source_indices)),
-      n.properties |> flat_map(c => collect_value_ref_occurrences(n: c, source_indices: source_indices))
+      n.uses |> flat_map(c => collect_value_ref_occurrences(n: c, source_indices: source_indices, type_summaries: type_summaries, variant_to_enum: variant_to_enum)),
+      n.properties |> flat_map(c => collect_value_ref_occurrences(n: c, source_indices: source_indices, type_summaries: type_summaries, variant_to_enum: variant_to_enum))
     )
   )
   let opt_fields = concat(
-    match n.body { Present { value: b } => collect_value_ref_occurrences(n: b, source_indices: source_indices)  Absent => [] },
+    match n.body { Present { value: b } => collect_value_ref_occurrences(n: b, source_indices: source_indices, type_summaries: type_summaries, variant_to_enum: variant_to_enum)  Absent => [] },
     concat(
-      match n.transport { Present { value: t } => collect_value_ref_occurrences(n: t, source_indices: source_indices)  Absent => [] },
-      match n.type_annotation { Present { value: t } => collect_value_ref_occurrences(n: t, source_indices: source_indices)  Absent => [] }
+      match n.transport { Present { value: t } => collect_value_ref_occurrences(n: t, source_indices: source_indices, type_summaries: type_summaries, variant_to_enum: variant_to_enum)  Absent => [] },
+      match n.type_annotation { Present { value: t } => collect_value_ref_occurrences(n: t, source_indices: source_indices, type_summaries: type_summaries, variant_to_enum: variant_to_enum)  Absent => [] }
     )
   )
   let pattern_occurrences = match n.match_pattern {
@@ -3709,7 +3709,7 @@ fn collect_value_ref_occurrences(n: v1.std.core.Node, source_indices: Map<String
 }
 
 fn collect_value_ref_names(n: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>, type_summaries: v1.compiler.infer_emit_info.TypeSummaryIndex, variant_to_enum: Map<String, String>) -> List<String> {
-  collect_value_ref_occurrences(n: n, source_indices: source_indices) |> map(e => e.name)
+  collect_value_ref_occurrences(n: n, source_indices: source_indices, type_summaries: type_summaries, variant_to_enum: variant_to_enum) |> map(e => e.name)
 }
 
 type ItemTypeSurface {
@@ -3889,7 +3889,7 @@ fn collect_value_emit_type_surface_names(n: v1.std.core.Node, source_indices: Ma
   let type_summaries = emit_info.value_refs.type_summaries
   let self_names = match n.expr_data {
     v1.std.core.ExprRecordLit { parent_enum: _ } =>
-      record_lit_ref_names(n: n, source_indices: source_indices)
+      record_lit_ref_names(n: n, source_indices: source_indices, type_summaries: type_summaries, variant_to_enum: variant_to_enum)
     v1.std.core.ExprMatch => collect_match_pattern_parent_enums(expr: n, source_indices: source_indices, emit_info: emit_info)
     _ =>
       let from_inferred_list = match n.inferred {
@@ -3909,7 +3909,7 @@ fn collect_value_emit_type_surface_names(n: v1.std.core.Node, source_indices: Ma
   let child_names = match n.expr_data {
     v1.std.core.ExprRecordLit { parent_enum: _ } =>
       concat(
-        n.children |> flat_map(c => collect_record_lit_field_struct_surfaces(parent: n, field_init: c, source_indices: source_indices)),
+        n.children |> flat_map(c => collect_record_lit_field_struct_surfaces(parent: n, field_init: c, source_indices: source_indices, type_summaries: type_summaries, variant_to_enum: variant_to_enum)),
         n.children |> flat_map(c => collect_value_emit_type_surface_names(n: v1.std.core.field_init_node_value(n: c), source_indices: source_indices, emit_info: emit_info))
       )
     _ =>
