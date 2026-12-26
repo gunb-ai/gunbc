@@ -36,7 +36,7 @@
 use sha2::Digest;
 use std::path::{Path, PathBuf};
 
-const STORE_DIR: &str = "native-products";
+pub(super) const STORE_DIR: &str = "native-products";
 const MANIFEST: &str = "manifest.json";
 const LOCAL_EMISSION: &str = "emission.json";
 const EXECUTABLE: &str = "executable";
@@ -251,10 +251,10 @@ pub(super) struct EntryInputs {
     source_closure: String,
     checksum: String,
     #[serde(default)]
-    emission_digest: String,
+    pub(super) emission_digest: String,
     // Local to this writer. The shared transfer stays executable + manifest.
     #[serde(skip)]
-    emission: Vec<u8>,
+    pub(super) emission: Vec<u8>,
 }
 
 /// Only the three Rust emission products consumed by the ordinary crate writer.
@@ -661,16 +661,18 @@ impl RestoreOutcome {
 
 /// SHARED-STORE RESTORE on an L1 miss. The key is derived here and nowhere else, so the restore is
 /// asked for exactly this key (`GUNBC_NATIVE_PRODUCT_KEY`); the `.dag` entry only moves bytes into
-/// the job-private store, and the caller's `lookup` then re-verifies them like any local entry. Every
+/// the store, and the caller's `lookup` then re-verifies them like any local entry. Every
 /// failure is returned as a cause-bearing outcome and the caller builds cold; nothing here fails a lane.
 /// The store directory is created BEFORE the spawn: the entry installs with `mv -T <scratch>/<key>
-/// <store>/<key>`, which is ENOENT when `<store>` does not exist, and a fresh job-private root holds
+/// <store>/<key>`, which is ENOENT when `<store>` does not exist, and a fresh root holds
 /// only the directory the workflow made.
+/// `root_override`, when set, names the root the spawned entry installs under.
 pub(super) fn restore_from_shared_store(
     source_roots: &[String],
     store: &Path,
     key: &ProductKey,
     workspace: &Path,
+    root_override: Option<&Path>,
 ) -> RestoreOutcome {
     // Only the cost gate lives here: no credential means no point loading the closure for the entry,
     // whose `native_product_run_standing` and `select_access_token_source` own the event and
@@ -705,6 +707,10 @@ pub(super) fn restore_from_shared_store(
         .arg(SHARED_RESTORE_FUNCTION)
         .env("GUNBC_NATIVE_PRODUCT_KEY", &key.digest)
         .stdout(std::process::Stdio::null());
+    if let Some(root) = root_override {
+        // The entry derives its install destination from this variable at spawn time.
+        cmd.env("GUNBC_NATIVE_CACHE_ROOT", root);
+    }
     match cmd.output() {
         Ok(out) if out.status.success() => RestoreOutcome::Restored,
         Ok(out) => {
@@ -721,7 +727,7 @@ pub(super) fn restore_from_shared_store(
 }
 
 /// The structured counter: ONE JSON line per entry preparation, appended to `receipt.jsonl` in the
-/// job-private root's parent-of-store (the root itself), carrying the final outcome and, for a miss,
+/// per-host root's parent-of-store (the root itself), carrying the final outcome and, for a miss,
 /// the cause. It is the record a later reader counts; the eprintln beside it is only the live log.
 /// `seed_sha256` rides on a HIT as builder PROVENANCE (the recorded identity of the binary that
 /// built the product, per the serve contract); the reader is the hit-rate audit that reads
@@ -2157,7 +2163,7 @@ mod tests {
         assert!(!store.join("eeee").join(COMMITTED_MARKER).exists());
     }
 
-    // Defect: the workflow makes only the job-private root; the restore installs into
+    // Defect: the workflow makes only the per-host root; the restore installs into
     // `<root>/native-products/<key>`, ENOENT when that directory is missing. The restore prepares the
     // store directory first, and a no-credential attempt returns a cause-bearing outcome.
     #[test]
@@ -2168,7 +2174,7 @@ mod tests {
         std::env::set_var("WIF_ACCESS_TOKEN", "x");
         let k = key("ffff");
         // No spawnable closure here: the attempt fails at transfer, after the directory exists.
-        let out = restore_from_shared_store(&[], &store, &k, &root);
+        let out = restore_from_shared_store(&[], &store, &k, &root, None);
         std::env::remove_var("WIF_ACCESS_TOKEN");
         assert!(store.is_dir(), "outcome {out:?}");
         assert!(matches!(out, RestoreOutcome::Unavailable { .. }));
@@ -2200,7 +2206,7 @@ mod tests {
         let store = root.join(STORE_DIR);
         std::env::remove_var("WIF_ACCESS_TOKEN");
         let k = key("1111");
-        let out = restore_from_shared_store(&[], &store, &k, &root);
+        let out = restore_from_shared_store(&[], &store, &k, &root, None);
         let RestoreOutcome::Unavailable { cause, .. } = out else {
             panic!("expected a miss")
         };
