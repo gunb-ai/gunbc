@@ -328,7 +328,7 @@ type SdawEmit {
 }
 
 fn sdaw_infer_of(tree: v2.compiler.resolve.ResolvedTree) -> SdawEmit {
-  match v2.compiler.infer.infer(tree: tree) {
+  match v2.compiler.refinement_discharge.infer_and_discharge(tree: tree) {
     v2.std.diagnostic.Rejected { diagnostics: r } =>
       SdawEmit { stage: "infer", text: "", reasons: sdaw_reasons(r: r) }
     v2.std.diagnostic.Accepted { value: _, diagnostics: _ } =>
@@ -371,7 +371,7 @@ fn sdaw_infer2(owner: String, entry: String) -> SdawEmit {
 }
 
 fn sdaw_infer_diag_of(tree: v2.compiler.resolve.ResolvedTree) -> SdawEmit {
-  match v2.compiler.infer.infer(tree: tree) {
+  match v2.compiler.refinement_discharge.infer_and_discharge(tree: tree) {
     v2.std.diagnostic.Rejected { diagnostics: r } =>
       SdawEmit { stage: "infer", text: "", reasons: sdaw_reasons(r: r) }
     v2.std.diagnostic.Accepted { value: _, diagnostics: dd } =>
