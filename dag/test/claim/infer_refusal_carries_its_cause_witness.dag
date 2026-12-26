@@ -415,34 +415,12 @@ test fn irc_grounding_handed_up_condition_is_refused_once_at_the_call() -> Bool 
 
 data irc_branch_argument_body: String = "fn r<T>(a: List<T>) -> Int {\n  0\n}\n\nfn k(a: Bool) -> Int {\n  let _ = r(if a {\n    true\n  })\n  0\n}\n"
 
-fn irc_infer_accepted_diagnostics(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> std.optional.Optional<v2.std.diagnostic.NonEmptyDiagnostics> {
-  match o {
-    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
-    v2.std.diagnostic.Accepted { value: root, diagnostics: _ } =>
-      match v2.compiler.infer.infer(tree: root) {
-        v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
-        v2.std.diagnostic.Accepted { value: _, diagnostics: dd } =>
-          match dd {
-            v2.std.diagnostic.None => std.optional.optional_absent()
-            v2.std.diagnostic.Some { diagnostics: d } => std.optional.optional_present(value: d)
-          }
-      }
-  }
-}
-
-fn irc_accepted_says_it_once_at_the_branch(d: std.optional.Optional<v2.std.diagnostic.NonEmptyDiagnostics>) -> Bool {
-  match d {
-    std.optional.Absent => false
-    std.optional.Present { value: dd } => test.claim.infer_refusal_carries_its_cause_witness.irc_occurrence_count_at_branch(d: dd, reason: ^infer_branch_else_less_as_value) == 1
-  }
-}
-
-fn irc_accepted_carries_the_note_beside_the_branch_refusal(d: std.optional.Optional<v2.std.diagnostic.NonEmptyDiagnostics>) -> Bool {
+fn irc_refused_says_it_once_and_no_undecided_note(d: std.optional.Optional<v2.std.diagnostic.NonEmptyDiagnostics>) -> Bool {
   match d {
     std.optional.Absent => false
     std.optional.Present { value: dd } =>
       test.claim.infer_refusal_carries_its_cause_witness.irc_occurrence_count_at_branch(d: dd, reason: ^infer_branch_else_less_as_value) == 1
-        && test.claim.infer_refusal_carries_its_cause_witness.irc_occurrence_count(d: dd, reason: ^inhabitance_undecidable_argument_type_not_derived) >= 1
+        && test.claim.infer_refusal_carries_its_cause_witness.irc_occurrence_count(d: dd, reason: ^inhabitance_undecidable_argument_type_not_derived) == 0
   }
 }
 
@@ -450,12 +428,12 @@ test fn irc_else_less_argument_is_filed_at_infer_not_at_assembly() -> Bool {
   let o = test.claim.infer_refusal_carries_its_cause_witness.irc_assemble_with_list(body: test.claim.infer_refusal_carries_its_cause_witness.irc_branch_argument_body)
   test.claim.infer_refusal_carries_its_cause_witness.irc_assembly_accepted(o: o)
     && test.claim.infer_refusal_carries_its_cause_witness.irc_assembly_count(o: o, reason: ^infer_branch_else_less_as_value) == 0
-    && test.claim.infer_refusal_carries_its_cause_witness.irc_accepted_says_it_once_at_the_branch(d: test.claim.infer_refusal_carries_its_cause_witness.irc_infer_accepted_diagnostics(o: o))
+    && test.claim.infer_refusal_carries_its_cause_witness.irc_infer_rejected(o: o)
 }
 
 test fn irc_else_less_branch_argument_says_it_once() -> Bool {
-  test.claim.infer_refusal_carries_its_cause_witness.irc_accepted_carries_the_note_beside_the_branch_refusal(
-    d: test.claim.infer_refusal_carries_its_cause_witness.irc_infer_accepted_diagnostics(o: test.claim.infer_refusal_carries_its_cause_witness.irc_assemble_with_list(body: test.claim.infer_refusal_carries_its_cause_witness.irc_branch_argument_body))
+  test.claim.infer_refusal_carries_its_cause_witness.irc_refused_says_it_once_and_no_undecided_note(
+    d: test.claim.infer_refusal_carries_its_cause_witness.irc_infer_fatal(o: test.claim.infer_refusal_carries_its_cause_witness.irc_assemble_with_list(body: test.claim.infer_refusal_carries_its_cause_witness.irc_branch_argument_body))
   )
 }
 
