@@ -23,7 +23,7 @@ type CadenceSchedulingRow {
 
 type EvaluatedScopeFact
   = EvaluatedScopeAbsent { reason: String }
-  | EvaluatedScopePresent { roster: ScopeRoster }
+  | EvaluatedScopePresent { roster: v2.lens.enforcement.vocab.ScopeRoster }
 
 type SubjectPopulationCounts {
   discovered: Int
@@ -40,14 +40,14 @@ type LensEnforcementApplication {
   standing_intent_id: String
   support: LensEnforcementSupport
   cadence_rows: List<CadenceSchedulingRow>
-  required_scope: ScopeRoster
-  claimed_scope: ScopeRoster
+  required_scope: v2.lens.enforcement.vocab.ScopeRoster
+  claimed_scope: v2.lens.enforcement.vocab.ScopeRoster
   evaluated_scope: EvaluatedScopeFact
   subject_counts: SubjectPopulationCounts
 }
 
 type LensEnforcementInventoryRow {
-  lens_id: LensIdV0
+  lens_id: v2.lens.registry.LensIdV0
   consumer_unbound: Bool
   has_enrollment_discovery_receipt: Bool
   applications: List<LensEnforcementApplication>
@@ -55,7 +55,7 @@ type LensEnforcementInventoryRow {
 
 data evaluated_scope_absent_reason: String = "evaluated_scope awaits Phase 1 execution receipts; discovery-only name counts are not evaluation"
 
-fn subject_counts_from_receipt(receipt: EnrollmentDiscoveryReceipt) -> SubjectPopulationCounts {
+fn subject_counts_from_receipt(receipt: v2.lens.enforcement.contract.EnrollmentDiscoveryReceipt) -> SubjectPopulationCounts {
   SubjectPopulationCounts {
     discovered: length(xs: receipt.discovered_subject_names.entries),
     evaluated: 0,
@@ -75,15 +75,15 @@ fn disposition_when_bool(enrolled: Bool) -> SchedulingDisposition {
   if enrolled { SchedulingEnrolled } else { SchedulingExcluded }
 }
 
-fn primary_is_offline_local_recipe(primary: WitnessConsumerCadence) -> Bool {
+fn primary_is_offline_local_recipe(primary: std.witness_admission.WitnessConsumerCadence) -> Bool {
   match primary {
     DiscoverySelection => false
     LocalRepoWetLane => false
     FalsifierSelfHostWet => false
     FalsifierRehomedBinWet => false
-    FalsifierSubstrateLongLane => false
+    std.witness_admission.FalsifierSubstrateLongLane => false
     BinWitnessWet => false
-    QuarantineProbeExpectRed => false
+    std.witness_admission.QuarantineProbeExpectRed => false
     OfflineLocalRecipe => true
     FixtureExplicitRoster => false
     NoConsumer => false
@@ -91,7 +91,7 @@ fn primary_is_offline_local_recipe(primary: WitnessConsumerCadence) -> Bool {
 }
 
 fn pr_floor_scheduling_disposition(
-  primary: WitnessConsumerCadence,
+  primary: std.witness_admission.WitnessConsumerCadence,
   ci_enrolled: Bool
 ) -> SchedulingDisposition {
   match primary {
@@ -99,16 +99,16 @@ fn pr_floor_scheduling_disposition(
     LocalRepoWetLane => disposition_when_bool(enrolled: ci_enrolled)
     FalsifierSelfHostWet => disposition_when_bool(enrolled: ci_enrolled)
     FalsifierRehomedBinWet => disposition_when_bool(enrolled: ci_enrolled)
-    FalsifierSubstrateLongLane => disposition_when_bool(enrolled: ci_enrolled)
+    std.witness_admission.FalsifierSubstrateLongLane => disposition_when_bool(enrolled: ci_enrolled)
     BinWitnessWet => disposition_when_bool(enrolled: ci_enrolled)
-    QuarantineProbeExpectRed => disposition_when_bool(enrolled: ci_enrolled)
+    std.witness_admission.QuarantineProbeExpectRed => disposition_when_bool(enrolled: ci_enrolled)
     OfflineLocalRecipe => disposition_when_bool(enrolled: ci_enrolled)
     FixtureExplicitRoster => disposition_when_bool(enrolled: ci_enrolled)
     NoConsumer => disposition_when_bool(enrolled: ci_enrolled)
   }
 }
 
-fn wet_falsifier_scheduling_disposition(primary: WitnessConsumerCadence) -> SchedulingDisposition {
+fn wet_falsifier_scheduling_disposition(primary: std.witness_admission.WitnessConsumerCadence) -> SchedulingDisposition {
   match primary {
     FalsifierSelfHostWet => SchedulingEnrolled
     FalsifierRehomedBinWet => SchedulingEnrolled
@@ -116,20 +116,20 @@ fn wet_falsifier_scheduling_disposition(primary: WitnessConsumerCadence) -> Sche
     OfflineLocalRecipe => SchedulingDark
     LocalRepoWetLane => SchedulingExcluded
     DiscoverySelection => SchedulingExcluded
-    FalsifierSubstrateLongLane => SchedulingExcluded
-    QuarantineProbeExpectRed => SchedulingExcluded
+    std.witness_admission.FalsifierSubstrateLongLane => SchedulingExcluded
+    std.witness_admission.QuarantineProbeExpectRed => SchedulingExcluded
     FixtureExplicitRoster => SchedulingExcluded
     NoConsumer => SchedulingExcluded
   }
 }
 
-fn scheduled_falsifier_scheduling_disposition(primary: WitnessConsumerCadence) -> SchedulingDisposition {
+fn scheduled_falsifier_scheduling_disposition(primary: std.witness_admission.WitnessConsumerCadence) -> SchedulingDisposition {
   match primary {
     FalsifierSelfHostWet => SchedulingEnrolled
     FalsifierRehomedBinWet => SchedulingEnrolled
-    FalsifierSubstrateLongLane => SchedulingEnrolled
+    std.witness_admission.FalsifierSubstrateLongLane => SchedulingEnrolled
     LocalRepoWetLane => SchedulingExcluded
-    QuarantineProbeExpectRed => SchedulingEnrolled
+    std.witness_admission.QuarantineProbeExpectRed => SchedulingEnrolled
     DiscoverySelection => SchedulingExcluded
     BinWitnessWet => SchedulingExcluded
     OfflineLocalRecipe => SchedulingExcluded
@@ -140,7 +140,7 @@ fn scheduled_falsifier_scheduling_disposition(primary: WitnessConsumerCadence) -
 
 fn scheduling_disposition_for_primary_cadence(
   target: LensExecutionCadence,
-  primary: WitnessConsumerCadence,
+  primary: std.witness_admission.WitnessConsumerCadence,
   ci_enrolled: Bool,
   prepush_enrolled: Bool
 ) -> SchedulingDisposition {
@@ -154,9 +154,9 @@ fn scheduling_disposition_for_primary_cadence(
     WetFalsifier =>
       wet_falsifier_scheduling_disposition(primary: primary)
     KnownRedQuarantine =>
-      disposition_when_bool(enrolled: primary == QuarantineProbeExpectRed)
+      disposition_when_bool(enrolled: primary == std.witness_admission.QuarantineProbeExpectRed)
     SubstrateLongLane =>
-      disposition_when_bool(enrolled: primary == FalsifierSubstrateLongLane)
+      disposition_when_bool(enrolled: primary == std.witness_admission.FalsifierSubstrateLongLane)
     OfflineLocalRecipe =>
       disposition_when_bool(enrolled: primary_is_offline_local_recipe(primary: primary))
     ScheduledFalsifier =>
@@ -165,7 +165,7 @@ fn scheduling_disposition_for_primary_cadence(
 }
 
 fn cadence_scheduling_rows_for_primary(
-  primary: WitnessConsumerCadence,
+  primary: std.witness_admission.WitnessConsumerCadence,
   ci_enrolled: Bool,
   prepush_enrolled: Bool
 ) -> List<CadenceSchedulingRow> {
@@ -279,17 +279,17 @@ fn cadence_rows_unbound() -> List<CadenceSchedulingRow> {
   ]
 }
 
-fn support_from_intent_verdict(v: IntentVerdict) -> LensEnforcementSupport {
-  if intent_verdict_holds(v: v) { SupportHeld } else { SupportGap { gap: "standing intent legs do not all hold against current receipts" } }
+fn support_from_intent_verdict(v: v2.lens.enforcement.gate.IntentVerdict) -> LensEnforcementSupport {
+  if v2.lens.enforcement.gate.intent_verdict_holds(v: v) { SupportHeld } else { SupportGap { gap: "standing intent legs do not all hold against current receipts" } }
 }
 
-fn contract_consumer_application_unbound(c: LensContract) -> LensEnforcementApplication {
+fn contract_consumer_application_unbound(c: v2.lens.enforcement.contract.LensContract) -> LensEnforcementApplication {
   LensEnforcementApplication {
     application_id: "contract.consumer.unbound",
     standing_intent_id: "",
     support: SupportGap { gap: "no bound consumer witness on contract" },
     cadence_rows: cadence_rows_unbound(),
-    required_scope: whole_corpus_scope,
+    required_scope: v2.lens.enforcement.standing_intent.whole_corpus_scope,
     claimed_scope: c.claimed_scope,
     evaluated_scope: evaluated_scope_absent_fact(),
     subject_counts: subject_counts_absent()
@@ -297,7 +297,7 @@ fn contract_consumer_application_unbound(c: LensContract) -> LensEnforcementAppl
 }
 
 fn contract_consumer_application_bound_without_receipt(
-  c: LensContract,
+  c: v2.lens.enforcement.contract.LensContract,
   ci_enrolled: Bool,
   prepush_enrolled: Bool
 ) -> LensEnforcementApplication {
@@ -314,7 +314,7 @@ fn contract_consumer_application_bound_without_receipt(
           ci_enrolled: ci_enrolled,
           prepush_enrolled: prepush_enrolled
         ),
-        required_scope: whole_corpus_scope,
+        required_scope: v2.lens.enforcement.standing_intent.whole_corpus_scope,
         claimed_scope: c.claimed_scope,
         evaluated_scope: evaluated_scope_absent_fact(),
         subject_counts: subject_counts_absent()
@@ -322,14 +322,14 @@ fn contract_consumer_application_bound_without_receipt(
   }
 }
 
-fn support_from_consumer_receipt(receipt: EnrollmentDiscoveryReceipt) -> LensEnforcementSupport {
-  if red_control_passed(s: receipt.red_control_status) && consumer_is_live(k: receipt.consumer_enrolled) { SupportHeld } else { SupportGap { gap: "consumer not live or red control did not pass on enrollment receipt" } }
+fn support_from_consumer_receipt(receipt: v2.lens.enforcement.contract.EnrollmentDiscoveryReceipt) -> LensEnforcementSupport {
+  if v2.lens.enforcement.vocab.red_control_passed(s: receipt.red_control_status) && v2.lens.enforcement.vocab.consumer_is_live(k: receipt.consumer_enrolled) { SupportHeld } else { SupportGap { gap: "consumer not live or red control did not pass on enrollment receipt" } }
 }
 
 fn contract_consumer_application(
-  c: LensContract,
-  receipt: EnrollmentDiscoveryReceipt,
-  facts: List<DeclFact>,
+  c: v2.lens.enforcement.contract.LensContract,
+  receipt: v2.lens.enforcement.contract.EnrollmentDiscoveryReceipt,
+  facts: List<v2.std.decl_index.DeclFact>,
   ci_enrolled: Bool,
   prepush_enrolled: Bool
 ) -> LensEnforcementApplication {
@@ -346,7 +346,7 @@ fn contract_consumer_application(
           ci_enrolled: ci_enrolled,
           prepush_enrolled: prepush_enrolled
         ),
-        required_scope: whole_corpus_scope,
+        required_scope: v2.lens.enforcement.standing_intent.whole_corpus_scope,
         claimed_scope: c.claimed_scope,
         evaluated_scope: evaluated_scope_absent_fact(),
         subject_counts: subject_counts_from_receipt(receipt: receipt)
@@ -355,13 +355,13 @@ fn contract_consumer_application(
 }
 
 fn standing_intent_application(
-  intent: StandingIntent,
-  c: LensContract,
-  receipts: List<EnrollmentDiscoveryReceipt>,
-  facts: List<DeclFact>
+  intent: v2.lens.enforcement.standing_intent.StandingIntent,
+  c: v2.lens.enforcement.contract.LensContract,
+  receipts: List<v2.lens.enforcement.contract.EnrollmentDiscoveryReceipt>,
+  facts: List<v2.std.decl_index.DeclFact>
 ) -> LensEnforcementApplication {
-  let verdict = intent_family_verdict(intent: intent, contracts: [c], receipts: receipts)
-  let counts = match find_receipt(cid: c.entry.lens_id, receipts: receipts) {
+  let verdict = v2.lens.enforcement.gate.intent_family_verdict(intent: intent, contracts: [c], receipts: receipts)
+  let counts = match v2.lens.enforcement.gate.find_receipt(cid: c.entry.lens_id, receipts: receipts) {
     ReceiptFound { value: r } => subject_counts_from_receipt(receipt: r)
     ReceiptAbsent => subject_counts_absent()
   }
@@ -378,26 +378,26 @@ fn standing_intent_application(
 }
 
 fn standing_intent_applications_for_contract(
-  c: LensContract,
-  intents: List<StandingIntent>,
-  receipts: List<EnrollmentDiscoveryReceipt>,
-  facts: List<DeclFact>
+  c: v2.lens.enforcement.contract.LensContract,
+  intents: List<v2.lens.enforcement.standing_intent.StandingIntent>,
+  receipts: List<v2.lens.enforcement.contract.EnrollmentDiscoveryReceipt>,
+  facts: List<v2.std.decl_index.DeclFact>
 ) -> List<LensEnforcementApplication> {
   fold(intents, init: [], f: fn(acc, intent) {
-    if contract_answers(c: c, p: intent.property) { list_append(left: acc, right: [standing_intent_application(intent: intent, c: c, receipts: receipts, facts: facts)]) } else { acc }
+    if v2.lens.enforcement.gate.contract_answers(c: c, p: intent.property) { std.algebra.list_append(left: acc, right: [standing_intent_application(intent: intent, c: c, receipts: receipts, facts: facts)]) } else { acc }
   })
 }
 
 fn inventory_row_for_contract(
-  c: LensContract,
-  intents: List<StandingIntent>,
-  receipts: List<EnrollmentDiscoveryReceipt>,
-  facts: List<DeclFact>,
-  ci_entries: List<ScheduleWitnessEntry>,
-  prepush_entries: List<ScheduleWitnessEntry>
+  c: v2.lens.enforcement.contract.LensContract,
+  intents: List<v2.lens.enforcement.standing_intent.StandingIntent>,
+  receipts: List<v2.lens.enforcement.contract.EnrollmentDiscoveryReceipt>,
+  facts: List<v2.std.decl_index.DeclFact>,
+  ci_entries: List<std.realization_schedule.ScheduleWitnessEntry>,
+  prepush_entries: List<std.realization_schedule.ScheduleWitnessEntry>
 ) -> LensEnforcementInventoryRow {
-  let unbound = lens_contract_is_unbound(c: c)
-  let receipt_lookup = find_receipt(cid: c.entry.lens_id, receipts: receipts)
+  let unbound = v2.lens.enforcement.receipts.lens_contract_is_unbound(c: c)
+  let receipt_lookup = v2.lens.enforcement.gate.find_receipt(cid: c.entry.lens_id, receipts: receipts)
   let has_receipt = match receipt_lookup {
     ReceiptFound { value: _ } => true
     ReceiptAbsent => false
@@ -410,12 +410,12 @@ fn inventory_row_for_contract(
         facts: facts,
         ci_enrolled: match c.consumer_witness {
           BoundConsumerWitness { witness } =>
-            contains(xs: ci_entries, item: witness, eq: schedule_witness_entry_eq)
+            contains(xs: ci_entries, item: witness, eq: std.realization_schedule.schedule_witness_entry_eq)
           NoConsumerWitness => false
         },
         prepush_enrolled: match c.consumer_witness {
           BoundConsumerWitness { witness } =>
-            contains(xs: prepush_entries, item: witness, eq: schedule_witness_entry_eq)
+            contains(xs: prepush_entries, item: witness, eq: std.realization_schedule.schedule_witness_entry_eq)
           NoConsumerWitness => false
         }
       )
@@ -430,7 +430,7 @@ fn inventory_row_for_contract(
     lens_id: c.entry.lens_id,
     consumer_unbound: unbound,
     has_enrollment_discovery_receipt: has_receipt && !unbound,
-    applications: list_append(
+    applications: std.algebra.list_append(
       left: [consumer_app],
       right: standing_intent_applications_for_contract(
         c: c,
@@ -443,15 +443,15 @@ fn inventory_row_for_contract(
 }
 
 fn derive_lens_enforcement_inventory(
-  contracts: List<LensContract>,
-  intents: List<StandingIntent>,
-  receipts: List<EnrollmentDiscoveryReceipt>,
-  facts: List<DeclFact>,
-  ci_entries: List<ScheduleWitnessEntry>,
-  prepush_entries: List<ScheduleWitnessEntry>
+  contracts: List<v2.lens.enforcement.contract.LensContract>,
+  intents: List<v2.lens.enforcement.standing_intent.StandingIntent>,
+  receipts: List<v2.lens.enforcement.contract.EnrollmentDiscoveryReceipt>,
+  facts: List<v2.std.decl_index.DeclFact>,
+  ci_entries: List<std.realization_schedule.ScheduleWitnessEntry>,
+  prepush_entries: List<std.realization_schedule.ScheduleWitnessEntry>
 ) -> List<LensEnforcementInventoryRow> {
   fold(contracts, init: [], f: fn(acc, c) {
-    list_append(
+    std.algebra.list_append(
       left: acc,
       right: [inventory_row_for_contract(
         c: c,
@@ -465,11 +465,11 @@ fn derive_lens_enforcement_inventory(
   })
 }
 
-fn lens_id_eq_inventory_row(row: LensEnforcementInventoryRow, id: LensIdV0) -> Bool {
+fn lens_id_eq_inventory_row(row: LensEnforcementInventoryRow, id: v2.lens.registry.LensIdV0) -> Bool {
   row.lens_id == id
 }
 
-fn inventory_contains_lens_id(inventory: List<LensEnforcementInventoryRow>, id: LensIdV0) -> Bool {
+fn inventory_contains_lens_id(inventory: List<LensEnforcementInventoryRow>, id: v2.lens.registry.LensIdV0) -> Bool {
   any(xs: inventory, predicate: fn(row) { lens_id_eq_inventory_row(row: row, id: id) })
 }
 
@@ -477,12 +477,12 @@ fn inventory_row_count(inventory: List<LensEnforcementInventoryRow>) -> Int {
   length(xs: inventory)
 }
 
-fn registry_contains_lens_id(contracts: List<LensContract>, id: LensIdV0) -> Bool {
+fn registry_contains_lens_id(contracts: List<v2.lens.enforcement.contract.LensContract>, id: v2.lens.registry.LensIdV0) -> Bool {
   any(xs: contracts, predicate: fn(c) { c.entry.lens_id == id })
 }
 
 fn inventory_row_registry_member(
-  contracts: List<LensContract>,
+  contracts: List<v2.lens.enforcement.contract.LensContract>,
   row: LensEnforcementInventoryRow
 ) -> Bool {
   registry_contains_lens_id(contracts: contracts, id: row.lens_id)
@@ -490,33 +490,33 @@ fn inventory_row_registry_member(
 
 fn inventory_reconciles_registry_both_ways(
   inventory: List<LensEnforcementInventoryRow>,
-  contracts: List<LensContract>
+  contracts: List<v2.lens.enforcement.contract.LensContract>
 ) -> Bool {
   (inventory_row_count(inventory: inventory) == length(xs: contracts))
-    && for_all(xs: contracts, predicate: fn(c) {
+    && std.algebra.for_all(xs: contracts, predicate: fn(c) {
       inventory_contains_lens_id(inventory: inventory, id: c.entry.lens_id)
     })
-    && for_all(xs: inventory, predicate: fn(row) {
+    && std.algebra.for_all(xs: inventory, predicate: fn(row) {
       inventory_row_registry_member(contracts: contracts, row: row)
     })
 }
 
 fn inventory_unbound_rows_match_contract_unbound(
   inventory: List<LensEnforcementInventoryRow>,
-  contracts: List<LensContract>
+  contracts: List<v2.lens.enforcement.contract.LensContract>
 ) -> Bool {
-  for_all(xs: contracts, predicate: fn(c) {
+  std.algebra.for_all(xs: contracts, predicate: fn(c) {
     match find_inventory_row(inventory: inventory, id: c.entry.lens_id) {
       InventoryRowAbsent => false
       InventoryRowFound { value: row } =>
-        row.consumer_unbound == lens_contract_is_unbound(c: c)
+        row.consumer_unbound == v2.lens.enforcement.receipts.lens_contract_is_unbound(c: c)
     }
   })
 }
 
 type InventoryRowLookup = InventoryRowFound { value: LensEnforcementInventoryRow } | InventoryRowAbsent
 
-fn find_inventory_row(inventory: List<LensEnforcementInventoryRow>, id: LensIdV0) -> InventoryRowLookup {
+fn find_inventory_row(inventory: List<LensEnforcementInventoryRow>, id: v2.lens.registry.LensIdV0) -> InventoryRowLookup {
   match std.algebra.list_head(xs: filter(xs: inventory, predicate: fn(row) { lens_id_eq_inventory_row(row: row, id: id) })) {
     std.optional.Present { value: row } => InventoryRowFound { value: row }
     std.optional.Absent => InventoryRowAbsent
@@ -525,7 +525,7 @@ fn find_inventory_row(inventory: List<LensEnforcementInventoryRow>, id: LensIdV0
 
 fn inventory_application_count_for_lens(
   inventory: List<LensEnforcementInventoryRow>,
-  id: LensIdV0
+  id: v2.lens.registry.LensIdV0
 ) -> Int {
   match find_inventory_row(inventory: inventory, id: id) {
     InventoryRowAbsent => 0
@@ -535,13 +535,13 @@ fn inventory_application_count_for_lens(
 
 fn witness_exclusion_lookup_is_offline(lookup: WitnessExclusionLookup) -> Bool {
   match lookup {
-    ExclusionRowFound { value: row } => witness_exclusion_row_is_offline(row: row)
+    ExclusionRowFound { value: row } => gunbc.ci.ci_layer_roots.witness_exclusion_row_is_offline(row: row)
     ExclusionRowAbsent => false
   }
 }
 
 fn inventory_row_evaluated_scope_absent(row: LensEnforcementInventoryRow) -> Bool {
-  for_all(xs: row.applications, predicate: fn(app) {
+  std.algebra.for_all(xs: row.applications, predicate: fn(app) {
     match app.evaluated_scope {
       EvaluatedScopeAbsent { reason: _ } => true
       EvaluatedScopePresent { roster: _ } => false
@@ -549,23 +549,23 @@ fn inventory_row_evaluated_scope_absent(row: LensEnforcementInventoryRow) -> Boo
   })
 }
 
-type WitnessExclusionLookup = ExclusionRowFound { value: WitnessExclusionRow } | ExclusionRowAbsent
+type WitnessExclusionLookup = ExclusionRowFound { value: gunbc.ci.ci_layer_roots.WitnessExclusionRow } | ExclusionRowAbsent
 
 type WitnessAdmissionInventoryRow {
   witness_entry: String
   exclusion: WitnessExclusionLookup
-  primary_cadence: WitnessConsumerCadence
+  primary_cadence: std.witness_admission.WitnessConsumerCadence
   cadence_rows: List<CadenceSchedulingRow>
 }
 
-fn schedule_entries_cover_pattern(xs: List<ScheduleWitnessEntry>, pattern: String) -> Bool {
+fn schedule_entries_cover_pattern(xs: List<std.realization_schedule.ScheduleWitnessEntry>, pattern: String) -> Bool {
   any(xs: xs, predicate: fn(w) { string_contains(s: w.entry, pattern: pattern) })
 }
 
 fn witness_admission_inventory_row_for_exclusion_row(
-  row: WitnessExclusionRow,
-  ci_entries: List<ScheduleWitnessEntry>,
-  prepush_entries: List<ScheduleWitnessEntry>
+  row: gunbc.ci.ci_layer_roots.WitnessExclusionRow,
+  ci_entries: List<std.realization_schedule.ScheduleWitnessEntry>,
+  prepush_entries: List<std.realization_schedule.ScheduleWitnessEntry>
 ) -> WitnessAdmissionInventoryRow {
   WitnessAdmissionInventoryRow {
     witness_entry: row.pattern,
@@ -580,12 +580,12 @@ fn witness_admission_inventory_row_for_exclusion_row(
 }
 
 fn derive_witness_admission_inventory(
-  exclusion_rows: List<WitnessExclusionRow>,
-  ci_entries: List<ScheduleWitnessEntry>,
-  prepush_entries: List<ScheduleWitnessEntry>
+  exclusion_rows: List<gunbc.ci.ci_layer_roots.WitnessExclusionRow>,
+  ci_entries: List<std.realization_schedule.ScheduleWitnessEntry>,
+  prepush_entries: List<std.realization_schedule.ScheduleWitnessEntry>
 ) -> List<WitnessAdmissionInventoryRow> {
   fold(exclusion_rows, init: [], f: fn(acc, row) {
-    list_append(
+    std.algebra.list_append(
       left: acc,
       right: [witness_admission_inventory_row_for_exclusion_row(
         row: row,
