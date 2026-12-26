@@ -117,7 +117,9 @@ impl SharedCodec for ResolvedProgramRecord {
         self.graph.encode(enc);
         self.source_indices.encode(enc);
         self.subject.encode(enc);
-        self.omitted.members.encode(enc);
+        // Static answers were audited before publication. Only dynamic reads
+        // need their negative evidence on reuse.
+        self.omitted.wire.encode(enc);
         self.omitted.operations.encode(enc);
     }
     fn decode(dec: &mut Decoder<'_>) -> Result<Self, DecodeError> {
@@ -126,7 +128,7 @@ impl SharedCodec for ResolvedProgramRecord {
             source_indices: SharedCodec::decode(dec)?,
             subject: SharedCodec::decode(dec)?,
             omitted: crate::v1_interpreter::OmittedDeclarations {
-                members: SharedCodec::decode(dec)?,
+                wire: SharedCodec::decode(dec)?,
                 operations: SharedCodec::decode(dec)?,
             },
         })

@@ -7994,7 +7994,8 @@ pub(crate) type OmittedNames = std::collections::BTreeMap<
 
 #[derive(Default, Clone)]
 pub(crate) struct OmittedDeclarations {
-    pub(crate) members: OmittedNames,
+    pub(crate) wire:
+        std::collections::BTreeMap<(String, Option<String>), Rc<crate::std_types::SourceSpan>>,
     pub(crate) operations: OmittedNames,
 }
 
@@ -8189,40 +8190,28 @@ pub fn selected_module_path(
     (suffix.len() == 1).then(|| suffix.into_iter().next().expect("one suffix"))
 }
 
-impl InterpContext {
+impl OmittedDeclarations {
+    /// The only evidence of an omitted dependency is an exact identity in
+    /// the parsed headers. Neither leaf equality nor file order is evidence.
     fn check_consultation(
-        &self,
         index: &OmittedNames,
         owner: &str,
         name: &str,
         site: &Rc<Node>,
-    ) -> InterpResult<()> {
+        si: &Rc<HashMap<String, Rc<NewlineIndex>>>,
+    ) -> Result<(), String> {
         if let Some(span) = index.get(owner).and_then(|members| members.get(name)) {
-            let declared = crate::v1_std_core::render_span_location(span.clone(), self.si());
-            let used = crate::v1_std_core::render_span_location(site.span.clone(), self.si());
-            return Err(InterpError::NoSuchFunction {
-                name: format!(
-                    "{owner}::{name} (excluded declaration at {declared}, consulted at {used})"
-                ),
-            });
+            let declared = crate::v1_std_core::render_span_location(span.clone(), si.clone());
+            let used = crate::v1_std_core::render_span_location(site.span.clone(), si.clone());
+            return Err(format!(
+                "{owner}::{name} (excluded declaration at {declared}, consulted at {used})"
+            ));
         }
         Ok(())
     }
+}
 
-    fn check_declared_use(&self, node: &Rc<Node>) -> InterpResult<()> {
-        if let Some(decl) = &node.declaration {
-            if !crate::std_decl_ref::declaration_ref_is_type_parameter(decl.clone()) {
-                self.check_consultation(
-                    &self.omitted.members,
-                    &decl.module_path,
-                    &decl.decl_name,
-                    node,
-                )?;
-            }
-        }
-        Ok(())
-    }
-
+impl InterpContext {
     /// The authored-path -> `TypedModule` index behind [`InterpContext::typed_module_by_path`].
     /// First declarer wins, which is the answer the linear `find` this replaced returned.
     pub fn typed_module_for_authored_path(&self, module_path: &str) -> Option<Rc<TypedModule>> {
@@ -10226,7 +10215,6 @@ fn eval_expr(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResul
     #[cfg(feature = "interp_test_witness")]
     entry_sequence::expression(node);
     record_eval_step();
-    ctx.check_declared_use(node)?;
     // TAIL FRAME REUSE: consume the position arm for THIS node; the dispatch below (notably
     // `eval_call_unshared` and `apply_closure`) reads the consumed value from CALL_TAIL_HERE.
     // Any nested evaluation that is not an admitted tail position therefore sees the flag false.
@@ -11869,12 +11857,14 @@ fn admit_modeled_realization(
             // path, but which the run did not realize, is no observation that the binding is
             // invalid: it leaves the frame as the unloaded-declaration error, never as the
             // `WitnessRefused` value a claim can map to false.
-            ctx.check_consultation(
+            OmittedDeclarations::check_consultation(
                 &ctx.omitted.operations,
                 &path,
                 &format!("{service}.{operation}"),
                 site,
-            )?;
+                &ctx.source_indices,
+            )
+            .map_err(|name| InterpError::NoSuchFunction { name })?;
             if operation_declared_but_unloaded(ctx, &path, &service, &operation) {
                 return Err(InterpError::NoSuchFunction {
                     name: format!("{service}.{operation} (declared at {path})"),
@@ -17953,7 +17943,6 @@ fn eval_cast(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResul
     let source_name = cast_expr_inferred_type_name(ctx, inner.clone());
     let val = eval_expr(&inner, env, ctx)?;
     let target_node = cast_target(node.clone());
-    ctx.check_declared_use(&target_node)?;
     let target_name = cast_target_seed_name(ctx, target_node.clone());
 
     if let Some(v) =
@@ -25317,6 +25306,17 @@ pub(crate) fn wire_declared_coproduct_policy(
     let key = format!("{declaring_module}::{coproduct_name}");
     if let Some(found) = ctx.wire_policy_index.borrow().get(&key) {
         return found.clone();
+    }
+    // A potential row excluded from checking is not evidence that the
+    // default encoding applies. Never use the raw row to choose an encoding.
+    for name in [Some(coproduct_name.to_owned()), None] {
+        if let Some(span) = ctx.omitted.wire.get(&(declaring_module.to_owned(), name)) {
+            let at = crate::v1_std_core::render_span_location(span.clone(), ctx.si());
+            let used = crate::v1_std_core::render_span_location(coproduct.span.clone(), ctx.si());
+            return Some(crate::v1_compiler_emit_rust::rust_serde_policy_error(
+                format!("{key} needs an excluded wire candidate at {at}, consulted at {used}"),
+            ));
+        }
     }
     let si = ctx.si();
     let cached = ctx.wire_contract_rows.borrow().clone();

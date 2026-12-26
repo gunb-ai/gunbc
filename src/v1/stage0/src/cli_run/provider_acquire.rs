@@ -256,16 +256,14 @@ impl BatchFrontend {
                 if present.contains(&(item.span.file.as_str(), item.span.start)) {
                     continue;
                 }
-                let name = authored_name_at(si.clone(), item.clone());
-                if !name.is_empty() {
+                for (owner, member) in super::demand_acquire::wire_keys(&tree.name, item, si) {
                     entry
                         .omitted
-                        .members
-                        .entry(tree.name.clone())
-                        .or_default()
-                        .insert(name.clone(), item.span.clone());
+                        .wire
+                        .insert((owner, member), item.span.clone());
                 }
                 if item.module_item_kind == ParsedModuleItemKind::ModuleItemService {
+                    let name = authored_name_at(si.clone(), item.clone());
                     let operations = entry
                         .omitted
                         .operations
@@ -378,7 +376,7 @@ pub(crate) fn compile_to_provider_fixed_point(
     compile_to_provider_fixed_point_with(
         sources,
         |sources| compile::compile_to_resolved(Rc::new(sources.iter().cloned().collect())),
-        |_| Ok(None),
+        |_, _| Ok(None),
         pool,
         closure_of,
         // Emit-check and the hermetic fixture hold their whole pool, so their closure step never
@@ -410,6 +408,7 @@ pub(crate) fn compile_to_provider_fixed_point_with(
     mut resolve: impl FnMut(&[Rc<SourceFile>]) -> Rc<ResolvedPipelineResult>,
     mut extend_scoped: impl FnMut(
         &ProviderDemands,
+        &compile::ResolvedGraph,
     ) -> Result<Option<Vec<Rc<SourceFile>>>, ResolveFailure>,
     pool: &dyn Fn(&str) -> PoolAnswer,
     closure_of: &dyn Fn(
@@ -440,7 +439,7 @@ pub(crate) fn compile_to_provider_fixed_point_with(
             Some(graph) => graph,
             None => return Ok((sources, resolved)),
         };
-        if let Some(extended) = extend_scoped(&resolved.provider_demands)? {
+        if let Some(extended) = extend_scoped(&resolved.provider_demands, &graph)? {
             sources = extended;
             continue;
         }

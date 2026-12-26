@@ -133,3 +133,13 @@ test fn the_same_frame_admits_a_loaded_operation_and_can_refuse_an_unknown_one()
   returns_text(owner: "operation_consultation", entry: "probe_consult_explicit", expected: "true")
     && returns_text(owner: "operation_consultation", entry: "probe_consult_unknown", expected: "true")
 }
+
+test fn a_computed_service_key_checks_the_headers_of_its_declared_file() -> Bool {
+  let result = test.claim.declaration_scope_answer_equivalence_wet_witness.scoped_check(
+    args: ["run", "--dry-run", "--function", "test.fixture.demanded_scope.frame_operation_reference.a_computed_reference_is_admitted"],
+    entry: "dag/test/fixture/demanded_scope/frame_operation_reference.dag"
+  )
+  result.exit_code == 1
+    && result.stderr.contains("shell.Move.File (excluded declaration at dag/extdeps/shell.dag:")
+    && result.stderr.contains("consulted at dag/test/fixture/demanded_scope/frame_operation_reference.dag:")
+}

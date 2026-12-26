@@ -574,6 +574,46 @@ fn selected_roots(scope: &v1_compiler_infer::DeclarationScope) -> Option<Members
     (!roots.is_empty()).then_some(roots)
 }
 
+// A list literal, for example, can produce a declared type the author never
+// spelled. Use the checker's exact results, including synthesized calls. An
+// undetermined call, a type parameter, or a primitive is not a declaration.
+fn inferred_reads(
+    graph: &v1_compiler_compile::ResolvedGraph,
+    mut read: impl FnMut(&str, &str, &crate::v1_std_core::Node),
+) {
+    use crate::v1_std_core::{call_semantics_target, CallTargetIdentity, ExprData, InferredNode};
+    for module in graph.modules.iter() {
+        for item in module.items.iter() {
+            super::declaration_index::for_each_node(item, &mut |node| {
+                let mut declared = |reference: &crate::v1_std_core::Node| {
+                    if let Some(decl) = &reference.declaration {
+                        if !crate::std_decl_ref::declaration_ref_is_type_parameter(decl.clone()) {
+                            read(&decl.module_path, &decl.decl_name, node);
+                        }
+                    }
+                };
+                declared(node);
+                if let Some(InferredNode::Resolved { node: ty }) = node.inferred.as_deref() {
+                    declared(ty);
+                }
+                if let ExprData::ExprCall {
+                    call_semantics: Some(cs),
+                    ..
+                } = node.expr_data.as_ref()
+                {
+                    if let CallTargetIdentity::SourceDeclarationCall {
+                        owner_module_path,
+                        decl_name,
+                    } = call_semantics_target(Some(cs.clone())).as_ref()
+                    {
+                        read(owner_module_path, decl_name, node);
+                    }
+                }
+            });
+        }
+    }
+}
+
 fn request_builtin_result(names: &mut Members, result: &crate::v1_std_core::Node) {
     if result.inferred.is_some()
         || result.connective != crate::v1_std_core::Connective::NoConnective
@@ -641,6 +681,28 @@ impl Selection {
 // The key is the target declaration, or its module for a default. Only the
 // typed wire reader can decide whether a candidate actually declares a policy.
 type WireKey = (String, Option<String>);
+
+pub(super) fn wire_keys(
+    module: &str,
+    item: &Rc<crate::v1_std_core::Node>,
+    si: &Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Vec<WireKey> {
+    let mut keys = Vec::new();
+    if item.module_item_kind == crate::v1_std_core::ParsedModuleItemKind::ModuleItemDataValue {
+        if let Some(target) =
+            crate::v1_compiler_infer_types::wire_row_target(item.clone(), si.clone())
+        {
+            keys.push((target.module_path.clone(), Some(target.decl_name.clone())));
+        }
+        if item.name == "wire_contract" {
+            keys.push((module.to_owned(), None));
+            if let Some(parent) = module.strip_suffix("_contracts") {
+                keys.push((parent.to_owned(), None));
+            }
+        }
+    }
+    keys
+}
 
 #[derive(Default)]
 struct WireReads {
@@ -810,35 +872,9 @@ impl DeclarationWork {
                 }
             }
             if first {
-                for row in tree.children.iter().filter(|row| {
-                    row.module_item_kind
-                        == crate::v1_std_core::ParsedModuleItemKind::ModuleItemDataValue
-                }) {
-                    if let Some(target) =
-                        crate::v1_compiler_infer_types::wire_row_target(row.clone(), si.clone())
-                    {
-                        self.wire.candidate(
-                            (target.module_path.clone(), Some(target.decl_name.clone())),
-                            &module,
-                            &row.name,
-                            &mut targets,
-                        );
-                    }
-                    if row.name == "wire_contract" {
-                        self.wire.candidate(
-                            (module.clone(), None),
-                            &module,
-                            &row.name,
-                            &mut targets,
-                        );
-                        if let Some(parent) = module.strip_suffix("_contracts") {
-                            self.wire.candidate(
-                                (parent.to_owned(), None),
-                                &module,
-                                &row.name,
-                                &mut targets,
-                            );
-                        }
+                for row in tree.children.iter() {
+                    for key in wire_keys(&module, row, &si) {
+                        self.wire.candidate(key, &module, &row.name, &mut targets);
                     }
                 }
             }
@@ -927,9 +963,11 @@ impl DeclarationWork {
                                 si.clone(),
                             )
                         };
-                        if let (Some(path), Some(service)) = (field("path"), field("service")) {
+                        if let Some(path) = field("path") {
                             if let Some(owner) = acquisition.operation_owner(&path)? {
-                                targets.entry(owner).or_default().insert(service);
+                                // An authored file with a computed service still
+                                // supplies the headers the frame has to consult.
+                                targets.entry(owner).or_default().extend(field("service"));
                             }
                         }
                     }
@@ -1506,9 +1544,22 @@ impl DemandAcquisition {
             None => self.build_demand_acquired_index(module, source, &[])?,
         });
         let mut resolve = resolve;
+        let inferred = RefCell::new(BTreeSet::<String>::new());
         let resolve_round = |files: &[Rc<SourceFile>]| -> Rc<ResolvedPipelineResult> {
             let options = match self.admitted_program_closure(&entry_path) {
                 Ok(closure) => Rc::new(CompilePipelineOptions {
+                    declaration_scope: match &*options.declaration_scope {
+                        v1_compiler_infer::DeclarationScope::ReachableFrom { requested }
+                            if !inferred.borrow().is_empty() =>
+                        {
+                            let mut names = (**requested).clone();
+                            names.extend(inferred.borrow().iter().cloned());
+                            Rc::new(v1_compiler_infer::DeclarationScope::ReachableFrom {
+                                requested: Rc::new(names),
+                            })
+                        }
+                        _ => options.declaration_scope.clone(),
+                    },
                     program_source_closure: Rc::new(closure.into()),
                     ..(&**options).clone()
                 }),
@@ -1538,38 +1589,93 @@ impl DemandAcquisition {
         // Provider demands are already declaration references. Extend only
         // for fresh identities. The existing judge diagnoses a missing or
         // refused provider once no requested declaration can be added.
-        let extend_scoped = |demands: &super::provider_acquire::ProviderDemands| {
-            if roots.is_none() {
-                return Ok(None);
-            }
-            let mut extra = Members::new();
-            for demand in demands.iter() {
-                let owner = &demand.declaration.module_path;
-                let member = &demand.declaration.decl_name;
-                if let Some(selection) = work.selections.get(owner) {
-                    if selection.names.contains(member)
-                        || selection.bindings.get(member).is_some_and(|items| {
-                            items.iter().all(|i| selection.expanded.contains(i))
-                        })
-                    {
+        let extend_scoped =
+            |demands: &super::provider_acquire::ProviderDemands,
+             graph: &v1_compiler_compile::ResolvedGraph| {
+                if roots.is_none() {
+                    return Ok(None);
+                }
+                let mut extra = Members::new();
+                // Every retry adds an exact, previously unrequested identity.
+                // Record the site before extending. A second miss must refuse
+                // there, never widen the request or spin the provider loop.
+                let mut missing = None;
+                inferred_reads(graph, |owner, name, site| {
+                    if let Some(selection) = work.selections.get(owner) {
+                        if !selection.bindings.get(name).is_some_and(|items| {
+                            items.iter().any(|i| !selection.expanded.contains(i))
+                        }) {
+                            return;
+                        }
+                    }
+                    // A kernel-backed type can be synthesized even in a
+                    // standalone source root with no declaration provider.
+                    // Establish absence through the same recorded layout
+                    // lookup. A failed read is never evidence of absence.
+                    else {
+                        match work.lookup(owner, &|module| self.read(module)) {
+                            Ok(None) => return,
+                            Err(error) => {
+                                missing.get_or_insert(error);
+                                return;
+                            }
+                            Ok(Some(_)) => {}
+                        }
+                    }
+                    let key = format!("{owner}.{name}");
+                    if inferred.borrow().contains(&key) {
+                        missing.get_or_insert_with(|| {
+                            let si = work.acquired.syntax.get(&site.span.file)
+                                .map(|parsed| im::hashmap!{parsed.lines.file.clone() => parsed.lines.clone()})
+                                .unwrap_or_default();
+                            let location = crate::v1_std_core::render_span_location(site.span.clone(), Rc::new(si));
+                            format!("{location}: inference requires excluded declaration '{key}'")
+                        });
+                    } else {
+                        extra
+                            .entry(owner.to_owned())
+                            .or_default()
+                            .insert(name.to_owned());
+                    }
+                });
+                if let Some(cause) = missing {
+                    return Err(ResolveFailure::Diagnostics(cause));
+                }
+                for (owner, names) in &extra {
+                    for name in names {
+                        let key = format!("{owner}.{name}");
+                        #[cfg(feature = "interp_test_witness")]
+                        observe_load("inferred", &key);
+                        inferred.borrow_mut().insert(key);
+                    }
+                }
+                for demand in demands.iter() {
+                    let owner = &demand.declaration.module_path;
+                    let member = &demand.declaration.decl_name;
+                    if let Some(selection) = work.selections.get(owner) {
+                        if selection.names.contains(member)
+                            || selection.bindings.get(member).is_some_and(|items| {
+                                items.iter().all(|i| selection.expanded.contains(i))
+                            })
+                        {
+                            continue;
+                        }
+                    } else if !matches!(work.lookup(owner, &|name| self.read(name)), Ok(Some(_))) {
                         continue;
                     }
-                } else if !matches!(work.lookup(owner, &|name| self.read(name)), Ok(Some(_))) {
-                    continue;
+                    extra
+                        .entry(owner.clone())
+                        .or_default()
+                        .insert(member.clone());
                 }
-                extra
-                    .entry(owner.clone())
-                    .or_default()
-                    .insert(member.clone());
-            }
-            if extra.is_empty() {
-                return Ok(None);
-            }
-            let fresh = extend(&mut work, &extra)?;
-            let sources = entry_files(&fresh)?;
-            *index.borrow_mut() = fresh;
-            Ok(Some(sources))
-        };
+                if extra.is_empty() {
+                    return Ok(None);
+                }
+                let fresh = extend(&mut work, &extra)?;
+                let sources = entry_files(&fresh)?;
+                *index.borrow_mut() = fresh;
+                Ok(Some(sources))
+            };
         let providers = RefCell::new(Vec::new());
         let pool = |name: &str| {
             if index.borrow().source_files.contains_key(name) {
