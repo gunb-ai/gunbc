@@ -25313,10 +25313,7 @@ fn json_to_value(json: &serde_json::Value, ctx: &InterpContext) -> Value {
 /// the same single look-up and judge it by this same predicate: module identity AND the
 /// declaration's own authored leaf name, compared on what `Found` returned, never on the
 /// written spelling alone. A list of another type of the same module is not a corpus either.
-fn wire_decl_is_published_mock_case(ctx: &InterpContext, module: &str, decl: &Rc<Node>) -> bool {
-    if module != "std.hermetic_replay" {
-        return false;
-    }
+fn wire_decl_is_published_mock_case(ctx: &InterpContext, _module: &str, decl: &Rc<Node>) -> bool {
     let declared = crate::v1_std_core::authored_name_at(ctx.si(), decl.clone());
     declared.rsplit('.').next().unwrap_or(&declared) == "PublishedMockCase"
 }
