@@ -16110,7 +16110,6 @@ fn rest_value_is_unbound_bare_name(value: v1.std.core.Node, source_indices: Map<
   let unqualified = v1.compiler.infer_env.qualified_all_but_last(name: v1.std.core.authored_name_at(source_indices: source_indices, node: value)) == ""
   match value.expr_data {
     v1.std.core.ExprVar { binding_kind: Absent } => unqualified
-    v1.std.core.ExprCall { call_semantics: _, descent_evidence: _ } => unqualified
     _ => false
   }
 }
@@ -16119,22 +16118,9 @@ fn rest_bare_arm_of_owner(value: v1.std.core.Node, owner: std.decl_ref.Declarati
   let arm = v1.std.core.authored_name_at(source_indices: source_indices, node: value)
   match v1.compiler.infer_env.declaration_node_of_ref(d: owner, env: env) {
     Present { value: owner_decl } =>
-      match value.expr_data {
-        v1.std.core.ExprCall { call_semantics: _, descent_evidence: _ } =>
-          match v1.std.core.find_child_named(n: owner_decl, name: arm, source_indices: source_indices) {
-            Present { value: declared_arm } =>
-              if owner_decl.connective == v1.std.core.Disj && (declared_arm.children |> count) > 0 && (declared_arm.children |> count) == (value.children |> count) {
-                RestArmOfDeclaration { arm: arm }
-              } else {
-                RestArmRefused { reason: concat("expected ", concat(expected, concat(", found a call of '", concat(arm, "' whose arguments do not bind its declared fields one each")))) }
-              }
-            Absent => RestArmRefused { reason: concat("expected ", concat(expected, concat(", found a call of '", concat(arm, "', which it does not declare")))) }
-          }
-        _ =>
-          match v1.compiler.infer_env.variant_arm_type_projection(env: env, owner: owner_decl, name: arm) {
-            Present { value: _ } => RestArmOfDeclaration { arm: arm }
-            Absent => RestArmRefused { reason: concat("expected ", concat(expected, concat(", found '", concat(arm, "', which it does not declare as a unit arm")))) }
-          }
+      match v1.compiler.infer_env.variant_arm_type_projection(env: env, owner: owner_decl, name: arm) {
+        Present { value: _ } => RestArmOfDeclaration { arm: arm }
+        Absent => RestArmRefused { reason: concat("expected ", concat(expected, concat(", found '", concat(arm, "', which it does not declare as a unit arm")))) }
       }
     Absent => RestArmRefused { reason: concat("expected ", concat(expected, ", which no module in this closure declares")) }
   }
