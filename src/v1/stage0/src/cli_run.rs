@@ -20000,7 +20000,7 @@ type WireSerializeResult<T> = Result<T, String>;
 
 /// Whether a variant is std Optional's, whose wire form is its payload. The value carries only the
 /// name, so where another loaded module declares an `Optional` with the same arm, it refuses.
-fn is_std_optional(
+pub(crate) fn is_std_optional(
     type_name: &str,
     variant_name: &str,
     ctx: &v1_interpreter::InterpContext,

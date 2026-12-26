@@ -11144,15 +11144,18 @@ fn coalesce_present(left: &Value, ctx: &InterpContext) -> InterpResult<Option<Va
     optional_present_payload(left, ctx)
 }
 
-/// A piece of a path or a header has no form for absence: left out it names another resource, and as
-/// text it is the word `Absent`. So an optional there refuses before anything is sent.
-fn refuse_optional_as_text(value: &Value, place: &str, ctx: &InterpContext) -> InterpResult<()> {
-    if matches!(value, Value::Null) || is_optional_variant(value, ctx) {
-        return Err(InterpError::TypeError {
-            msg: format!("rest transport `{place}` takes a value, and an optional was given"),
-        });
-    }
-    Ok(())
+/// Whether a value is a std `Optional`, by the question a body asks: another type may have that name.
+fn value_is_std_optional(value: &Value, ctx: &InterpContext) -> InterpResult<bool> {
+    let Value::Variant {
+        type_name,
+        variant_name,
+        ..
+    } = value
+    else {
+        return Ok(false);
+    };
+    crate::cli_run::is_std_optional(&ctx.resolve(*type_name), &ctx.resolve(*variant_name), ctx)
+        .map_err(|msg| InterpError::TypeError { msg })
 }
 
 fn is_optional_variant(value: &Value, ctx: &InterpContext) -> bool {
@@ -23628,13 +23631,6 @@ fn dispatch_rest(
 
     let path = match find_property(transport.properties.clone(), "path".to_string(), si.clone()) {
         Some(path_node) => {
-            if matches!(path_node.expr_data.as_ref(), ExprData::ExprStringInterp) {
-                for part in extract_string_interp_parts(path_node.clone()).iter() {
-                    if let StringPart::Interpolation { expr } = part.as_ref() {
-                        refuse_optional_as_text(&eval_expr(expr, param_env, ctx)?, "path", ctx)?;
-                    }
-                }
-            }
             let path_val = eval_expr(&path_node, param_env, ctx)?;
             let path_str = format!("{}", path_val);
             substitute_template(&path_str, param_env, ctx)
@@ -23703,7 +23699,6 @@ fn dispatch_rest(
         let pname = field_init_node_name_at(prop.clone(), si.clone());
         if !reserved_props.contains(&pname.as_str()) {
             let pval = eval_expr(&field_init_node_value(prop.clone()), param_env, ctx)?;
-            refuse_optional_as_text(&pval, &pname, ctx)?;
             headers.push((pname, format!("{}", pval)));
         }
     }
@@ -23720,7 +23715,7 @@ fn dispatch_rest(
             // As in a body, an optional is its payload on the wire and an absent one is left out.
             let sent = match &qval {
                 Value::Null => None,
-                optional if is_optional_variant(optional, ctx) => {
+                optional if value_is_std_optional(optional, ctx)? => {
                     optional_present_payload(optional, ctx)?
                 }
                 _ => Some(qval),
@@ -24466,7 +24461,8 @@ fn rest_declared_type_uninhabited_members(
             let presented = mapped_member(value, &member_name, ctx).filter(|presented| {
                 !matches!(presented, Value::Null)
                     && !matches!(presented, Value::Variant { variant_name, .. }
-                        if is_optional_variant(presented, ctx) && ctx.sym_eq(*variant_name, "Absent"))
+                        if ctx.sym_eq(*variant_name, "Absent")
+                            && value_is_std_optional(presented, ctx).unwrap_or(true))
             });
             match presented {
                 None if rest_declared_member_is_nullable(member, ctx) => {}
