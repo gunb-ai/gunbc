@@ -308,6 +308,22 @@ service test.RestReplay {
     response { 200 => test.fixture.rest_exchange_replay_probe.WireSwitch }
   }
 
+  operation OptionalInPath {
+    input { x: String? }
+    output { must: String }
+    readonly
+    transport rest { method: GET, path: "/items/{x}" }
+    response { 200 => Json }
+  }
+
+  operation OptionalInHeader {
+    input { x: String? }
+    output { must: String }
+    readonly
+    transport rest { method: GET, path: "/answer", headers: { "x-tag": x } }
+    response { 200 => Json }
+  }
+
   operation RootNote {
     output { note: test.fixture.rest_exchange_replay_probe.WireNamedText, again: test.fixture.rest_exchange_replay_probe.WireMaybeTextAgain, must: String }
     readonly

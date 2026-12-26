@@ -923,6 +923,23 @@ fn account_policy(body: String) -> String {
   }
 }
 
+fn policy_descriptions(body: String) -> String {
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: issuer_frame(operation: "AccountPolicy", body: body), subject: fn(_scope) {
+    match test.fixture.rest_exchange_replay_probe.test.RestReplay.AccountPolicy() {
+      extdeps.transports.rest.RestAnswered { answer } => match answer.bindings { Present { value: bindings } => join(bindings |> map(b => match b.condition { Present { value: c } => c.description ?? "none"  Absent => "no condition" }), ",")  Absent => "no bindings" }
+      extdeps.transports.rest.RestRefused { refusal } => issuer_refusal(refusal: refusal)
+    }
+  }) {
+    v2.std.witness_evaluation.WitnessReturned { value } => value
+    v2.std.witness_evaluation.WitnessRefused { diagnostic: _ } => "FRAME REFUSED"
+    v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _ } => "INTERRUPTED"
+  }
+}
+
+test fn a_null_member_of_a_record_reached_by_its_full_path_is_absent_to_a_default() -> Bool {
+  policy_descriptions(body: "{\"bindings\":[{\"role\":\"r\",\"members\":[\"m\"],\"condition\":{\"title\":\"t\",\"expression\":\"e\",\"description\":null}}],\"etag\":\"x\",\"version\":3}") == "none"
+}
+
 test fn a_map_entry_is_read_by_its_declared_type() -> Bool {
   issuers_by_id(body: "{\"by_id\":{\"marker-in-key\":{\"issuerUri\":\"u\",\"audience\":\"a\",\"state\":\"active\"}}}") == "READ u a"
 }
@@ -959,7 +976,7 @@ test fn members_missing_in_a_map_are_named_in_one_order() -> Bool {
 
 test fn a_coproduct_named_like_bool_is_read_by_its_own_spelling() -> Bool {
   switch_state(body: "{\"boxed\":{\"on\":\"enabled\"}}") == "READ on"
-    && string_contains(s: switch_state(body: "{\"boxed\":{\"on\":true}}"), pattern: "REFUSED")
+    && string_contains(s: switch_state(body: "{\"boxed\":{\"on\":true}}"), pattern: "boxed.on")
 }
 
 test fn an_output_member_whose_type_names_an_optional_may_be_missing_or_null() -> Bool {
@@ -997,4 +1014,40 @@ test fn a_required_member_beside_named_optionals_is_still_missed() -> Bool {
 test fn a_refusal_inside_a_list_does_not_show_a_key_of_the_reply() -> Bool {
   string_contains(s: account_policy(body: "{\"bindings\":[{\"members\":[\"live\"],\"marker-in-key\":\"marker-in-value\"}],\"etag\":\"e1\"}"), pattern: "bindings[0].role")
     && !string_contains(s: account_policy(body: "{\"bindings\":[{\"members\":[\"live\"],\"marker-in-key\":\"marker-in-value\"}],\"etag\":\"e1\"}"), pattern: "marker")
+}
+
+fn optional_in_path(x: String?) -> String {
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: issuer_frame(operation: "OptionalInPath", body: "{\"must\":\"m\"}"), subject: fn(_scope) {
+    match test.fixture.rest_exchange_replay_probe.test.RestReplay.OptionalInPath(x: x) {
+      extdeps.transports.rest.RestAnswered { answer } => concat("READ ", answer.must)
+      extdeps.transports.rest.RestRefused { refusal } => issuer_refusal(refusal: refusal)
+    }
+  }) {
+    v2.std.witness_evaluation.WitnessReturned { value } => value
+    v2.std.witness_evaluation.WitnessRefused { diagnostic } => to_string(diagnostic)
+    v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _ } => "INTERRUPTED"
+  }
+}
+
+fn optional_in_header(x: String?) -> String {
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: issuer_frame(operation: "OptionalInHeader", body: "{\"must\":\"m\"}"), subject: fn(_scope) {
+    match test.fixture.rest_exchange_replay_probe.test.RestReplay.OptionalInHeader(x: x) {
+      extdeps.transports.rest.RestAnswered { answer } => concat("READ ", answer.must)
+      extdeps.transports.rest.RestRefused { refusal } => issuer_refusal(refusal: refusal)
+    }
+  }) {
+    v2.std.witness_evaluation.WitnessReturned { value } => value
+    v2.std.witness_evaluation.WitnessRefused { diagnostic } => to_string(diagnostic)
+    v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _ } => "INTERRUPTED"
+  }
+}
+
+test fn an_optional_in_a_path_is_refused_before_sending() -> Bool {
+  string_contains(s: optional_in_path(x: none), pattern: "rest transport `path` takes a value")
+    && string_contains(s: optional_in_path(x: Present { value: "n" }), pattern: "rest transport `path` takes a value")
+}
+
+test fn an_optional_in_a_header_is_refused_before_sending() -> Bool {
+  string_contains(s: optional_in_header(x: none), pattern: "takes a value, and an optional was given")
+    && string_contains(s: optional_in_header(x: Present { value: "n" }), pattern: "takes a value, and an optional was given")
 }
