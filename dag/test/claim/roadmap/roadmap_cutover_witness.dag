@@ -118,7 +118,7 @@ fn is_admitted(decision: gunbc.roadmap.roadmap_cutover_cli.RoadmapCutoverPrechec
 test fn a_log_holding_none_of_the_migrations_facts_admits_the_attempt() -> Bool {
   is_admitted(gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_precheck_decide(
     retired: precheck_retired([]),
-    history: gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { events: [] as List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent> },
+    history: gunbc.roadmap.roadmap_acceptance_history_carrier.roadmap_acceptance_event_history_loaded(events: [] as List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent>),
     retire_roster: gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_retirement_roster(),
     accept_roster: gunbc.roadmap.roadmap_event_log.roadmap_migration_acceptance_identities()))
 }
@@ -128,7 +128,7 @@ test fn a_retirement_already_live_refuses_naming_the_node_and_its_authority() ->
   let live = fold(roster, init: "", f: fn(acc, n) { if acc != "" { acc } else { n } })
   let decision = gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_precheck_decide(
     retired: precheck_retired([live]),
-    history: gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { events: [] as List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent> },
+    history: gunbc.roadmap.roadmap_acceptance_history_carrier.roadmap_acceptance_event_history_loaded(events: [] as List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent>),
     retire_roster: roster,
     accept_roster: gunbc.roadmap.roadmap_event_log.roadmap_migration_acceptance_identities())
   let refusals = refusals_of(decision)
@@ -146,7 +146,7 @@ test fn a_retirement_already_live_refuses_naming_the_node_and_its_authority() ->
 test fn an_unreadable_retired_set_is_never_an_empty_retired_set() -> Bool {
   let decision = gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_precheck_decide(
     retired: gunbc.roadmap.roadmap_event_log.RetiredIdentitiesRefused { detail: "carrier-unreadable-for-retired-claim" as std.types.NonEmptyStr },
-    history: gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { events: [] as List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent> },
+    history: gunbc.roadmap.roadmap_acceptance_history_carrier.roadmap_acceptance_event_history_loaded(events: [] as List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent>),
     retire_roster: gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_retirement_roster(),
     accept_roster: gunbc.roadmap.roadmap_event_log.roadmap_migration_acceptance_identities())
   let refusals = refusals_of(decision)
@@ -174,7 +174,7 @@ test fn an_acceptance_already_recorded_refuses_naming_its_identity() -> Bool {
   let widened = concat([identity], closed_set)
   let refused = refusals_of(gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_precheck_decide(
     retired: precheck_retired([]),
-    history: gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { events: events },
+    history: gunbc.roadmap.roadmap_acceptance_history_carrier.roadmap_acceptance_event_history_loaded(events: events),
     retire_roster: gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_retirement_roster(),
     accept_roster: widened))
   (count(widened) == count(closed_set) + 1)
@@ -190,14 +190,12 @@ test fn an_acceptance_outside_the_closed_set_does_not_stop_the_attempt() -> Bool
   let outside = count(filter(closed_set, i => i == other)) == 0
   let unrelated = is_admitted(gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_precheck_decide(
     retired: precheck_retired([]),
-    history: gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded {
-      events: precheck_events(identity: "rn_FIXTURE_PRECHECK_UNTOUCHED", digest: "fedcba9876543210") },
+    history: gunbc.roadmap.roadmap_acceptance_history_carrier.roadmap_acceptance_event_history_loaded(events: precheck_events(identity: "rn_FIXTURE_PRECHECK_UNTOUCHED", digest: "fedcba9876543210")),
     retire_roster: gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_retirement_roster(),
     accept_roster: closed_set))
   let mirrored = refusals_of(gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_precheck_decide(
     retired: precheck_retired([]),
-    history: gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded {
-      events: precheck_events(identity: "rn_FIXTURE_PRECHECK_UNTOUCHED", digest: "fedcba9876543210") },
+    history: gunbc.roadmap.roadmap_acceptance_history_carrier.roadmap_acceptance_event_history_loaded(events: precheck_events(identity: "rn_FIXTURE_PRECHECK_UNTOUCHED", digest: "fedcba9876543210")),
     retire_roster: gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_retirement_roster(),
     accept_roster: concat([other], closed_set)))
   outside
@@ -213,12 +211,12 @@ test fn an_acceptance_outside_the_closed_set_does_not_stop_the_attempt() -> Bool
 test fn an_empty_migration_roster_refuses_instead_of_skipping_the_step() -> Bool {
   let empty_retire = refusals_of(gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_precheck_decide(
     retired: precheck_retired([]),
-    history: gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { events: [] as List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent> },
+    history: gunbc.roadmap.roadmap_acceptance_history_carrier.roadmap_acceptance_event_history_loaded(events: [] as List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent>),
     retire_roster: [] as List<String>,
     accept_roster: gunbc.roadmap.roadmap_event_log.roadmap_migration_acceptance_identities()))
   let empty_accept = refusals_of(gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_precheck_decide(
     retired: precheck_retired([]),
-    history: gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { events: [] as List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent> },
+    history: gunbc.roadmap.roadmap_acceptance_history_carrier.roadmap_acceptance_event_history_loaded(events: [] as List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent>),
     retire_roster: gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_retirement_roster(),
     accept_roster: [] as List<String>))
   (count(empty_retire) == 1)
@@ -252,7 +250,7 @@ test fn the_report_counts_the_same_closed_set_the_acceptance_law_enforces() -> B
 fn admitted_report() -> String {
   gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_precheck_document(decision: gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_precheck_decide(
     retired: precheck_retired(ids: []),
-    history: gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { events: [] },
+    history: gunbc.roadmap.roadmap_acceptance_history_carrier.roadmap_acceptance_event_history_loaded(events: []),
     retire_roster: gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_retirement_roster(),
     accept_roster: gunbc.roadmap.roadmap_event_log.roadmap_migration_acceptance_identities()))
 }

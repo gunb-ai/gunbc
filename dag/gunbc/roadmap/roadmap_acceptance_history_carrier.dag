@@ -5,6 +5,45 @@ type RoadmapAcceptanceEventHistoryParse
   = RoadmapAcceptanceEventHistoryParsed { events: std.types.List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent> }
   | RoadmapAcceptanceEventHistoryParseRefused { detail: String }
 
+data acceptance_history_replay_refused_detail: String = "acceptance history replay refused: an event did not apply to the replayed state, so no live receipt set can be derived from this history"
+
+type RoadmapAcceptanceEventHistoryReplay sole_constructor {
+  events: std.types.List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent>,
+  replayed: gunbc.roadmap.roadmap_model.AcceptanceHistoryReplayState
+}
+
+type RoadmapAcceptanceEventHistoryFold
+  = RoadmapAcceptanceEventHistoryFolded { replay: RoadmapAcceptanceEventHistoryReplay }
+  | RoadmapAcceptanceEventHistoryFoldRefused {
+      event: gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent,
+      state: gunbc.roadmap.roadmap_model.AcceptanceHistoryReplayState
+    }
+
 type RoadmapAcceptanceEventHistoryLoad
-  = RoadmapAcceptanceEventHistoryLoaded { events: std.types.List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent> }
+  = RoadmapAcceptanceEventHistoryLoaded { replay: RoadmapAcceptanceEventHistoryReplay }
   | RoadmapAcceptanceEventHistoryLoadRefused { detail: String }
+
+type RoadmapAcceptanceEventHistoryScan
+  = AcceptanceHistoryScanGoing { replayed: gunbc.roadmap.roadmap_model.AcceptanceHistoryReplayState }
+  | AcceptanceHistoryScanRefused { event: gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent, replayed: gunbc.roadmap.roadmap_model.AcceptanceHistoryReplayState }
+
+fn roadmap_acceptance_event_history_fold(events: std.types.List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent>) -> RoadmapAcceptanceEventHistoryFold {
+  match fold(events, init: AcceptanceHistoryScanGoing { replayed: gunbc.roadmap.roadmap_model.AcceptanceHistoryReplayState { live: [], revoked: [], ever_recorded: [] } }, f: (scan, event) => match scan {
+    AcceptanceHistoryScanRefused { event: _, replayed: _ } => scan
+    AcceptanceHistoryScanGoing { replayed: acc } => match gunbc.roadmap.roadmap_model.replay_acceptance_event(state: acc, event: event) {
+      std.optional.Present { value: next } => AcceptanceHistoryScanGoing { replayed: next }
+      std.optional.Absent => AcceptanceHistoryScanRefused { event: event, replayed: acc }
+    }
+  }) {
+    AcceptanceHistoryScanGoing { replayed: replayed } => RoadmapAcceptanceEventHistoryFolded { replay: RoadmapAcceptanceEventHistoryReplay { events: events, replayed: replayed } }
+    AcceptanceHistoryScanRefused { event: refused, replayed: prior } => RoadmapAcceptanceEventHistoryFoldRefused { event: refused, state: prior }
+  }
+}
+
+fn roadmap_acceptance_event_history_loaded(events: std.types.List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent>) -> RoadmapAcceptanceEventHistoryLoad {
+  match roadmap_acceptance_event_history_fold(events: events) {
+    RoadmapAcceptanceEventHistoryFolded { replay: replay } => RoadmapAcceptanceEventHistoryLoaded { replay: replay }
+    RoadmapAcceptanceEventHistoryFoldRefused { event: _, state: _ } =>
+      RoadmapAcceptanceEventHistoryLoadRefused { detail: acceptance_history_replay_refused_detail }
+  }
+}

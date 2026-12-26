@@ -8,7 +8,7 @@ fn fixture_events() -> List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent> 
     text: test.claim.roadmap.roadmap_receipt_continuity_acceptance_fixture.receipt_continuity_acceptance_carrier_fixture_text,
   ) {
     gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoadRefused { detail: _ } => []
-    gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { events: events } => events
+    gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { replay: replay } => replay.events
   }
 }
 
@@ -45,7 +45,7 @@ fn no_retired_nodes() -> gunbc.roadmap.roadmap_event_log.RoadmapRetiredIdentitie
 }
 
 fn fixture_history() -> gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoad {
-  gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { events: fixture_events() }
+  gunbc.roadmap.roadmap_acceptance_history_carrier.roadmap_acceptance_event_history_loaded(events: fixture_events())
 }
 
 fn drifted_copy(receipt: gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt) -> gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt {
@@ -74,7 +74,7 @@ test fn witness_inbox_unreplayable_history_is_refused_not_empty() -> Bool {
     Absent => false
     Present { value: r } =>
       match gunbc.roadmap.roadmap_acceptance_inbox.roadmap_acceptance_inbox(
-        history: (gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { events: [revocation_of(receipt: r)] }),
+        history: (gunbc.roadmap.roadmap_acceptance_history_carrier.roadmap_acceptance_event_history_loaded(events: [revocation_of(receipt: r)])),
         retired: no_retired_nodes(),
       ) {
         gunbc.roadmap.roadmap_acceptance_inbox.AcceptanceInboxProjectionRefused { detail: _ } => true
@@ -99,9 +99,7 @@ test fn witness_inbox_revoked_receipt_reappears_with_prior() -> Bool {
     Absent => false
     Present { value: r } =>
       match gunbc.roadmap.roadmap_acceptance_inbox.roadmap_acceptance_inbox(
-        history: (gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded {
-          events: concat(fixture_events(), [revocation_of(receipt: r)]),
-        }),
+        history: (gunbc.roadmap.roadmap_acceptance_history_carrier.roadmap_acceptance_event_history_loaded(events: concat(fixture_events(), [revocation_of(receipt: r)]),)),
         retired: test.claim.roadmap.roadmap_receipt_continuity_acceptance_fixture.receipt_continuity_acceptance_carrier_retired_ids(),
       ) {
         gunbc.roadmap.roadmap_acceptance_inbox.AcceptanceInboxProjectionRefused { detail: _ } => false
@@ -122,9 +120,7 @@ test fn witness_inbox_stale_live_receipt_refuses_its_row_not_the_inbox() -> Bool
     Absent => false
     Present { value: r } =>
       match gunbc.roadmap.roadmap_acceptance_inbox.roadmap_acceptance_inbox(
-        history: (gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded {
-          events: concat(fixture_events(), [revocation_of(receipt: r), (gunbc.roadmap.roadmap_model.AcceptanceRecorded { receipt: drifted_copy(receipt: r) })]),
-        }),
+        history: (gunbc.roadmap.roadmap_acceptance_history_carrier.roadmap_acceptance_event_history_loaded(events: concat(fixture_events(), [revocation_of(receipt: r), (gunbc.roadmap.roadmap_model.AcceptanceRecorded { receipt: drifted_copy(receipt: r) })]),)),
         retired: test.claim.roadmap.roadmap_receipt_continuity_acceptance_fixture.receipt_continuity_acceptance_carrier_retired_ids(),
       ) {
         gunbc.roadmap.roadmap_acceptance_inbox.AcceptanceInboxProjectionRefused { detail: _ } => false
