@@ -430,11 +430,8 @@ pub fn kernel_name_collision_diag(
     span: Rc<SourceSpan>,
 ) -> Rc<ErrorNode> {
     crate::v1_std_core::make_error_node(
-        Rc::new(CompilerDiagnostic::ImportCollidesWithKernelName {
-            name: name.clone(),
-            module_path: import_path.clone(),
-            importing_module: importing_module.clone(),
-            kernel_declaration_module: kernel_declaration_module.clone(),
+        Rc::new(CompilerDiagnostic::TextRepresentationUnidentifiedAtBoundary {
+            position: name.clone(),
             span: span.clone(),
         }),
         importing_module.clone(),
