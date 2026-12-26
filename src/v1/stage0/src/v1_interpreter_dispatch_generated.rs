@@ -508,7 +508,7 @@ pub fn v1_dispatch_literal_string_contains(s: &str, pattern: String) -> crate::v
 }
 #[rustfmt::skip]
 pub fn v1_dispatch_literal_trim(s: String) -> crate::v1_interpreter::InterpResult<crate::v1_interpreter::Value> {
-    let answer = crate::v1_rt::trim(s);
+    let answer = crate::v1_rt::trim(s.clone());
     Ok(crate::v1_interpreter::str_value(answer))
 }
 #[rustfmt::skip]
