@@ -7608,9 +7608,11 @@ pub(crate) fn wire_type_declaration(ctx: &InterpContext, written: &str) -> WireT
 /// no parameter, local or data value can change it. A reference inference bound to an arm carries
 /// the arm's owner; a dotted name states it; a bare unit arm inference left unbound (`method: GET`
 /// in a module that names no `extdeps.ietf.http_semantics`) is resolved by the property's declared
-/// type, unless the declaring module gives that name a meaning of its own. Anything else refuses.
+/// type. A bare name that is also one of the operation's `inputs`, or that the declaring module
+/// gives a meaning of its own, refuses. Anything else refuses.
 pub(crate) fn declared_property_arm(
     node: &Rc<Node>,
+    inputs: &im::Vector<Rc<Node>>,
     owner_module: &str,
     owner_type: &str,
     ctx: &InterpContext,
@@ -7638,6 +7640,14 @@ pub(crate) fn declared_property_arm(
     let Some(declared) = declared else {
         return refuse(", which it does not declare");
     };
+    if path.is_none()
+        && (module_declares_name(ctx, node, arm)
+            || inputs
+                .iter()
+                .any(|input| param_node_name_at(input.clone(), ctx.si()) == arm))
+    {
+        return refuse(", which names something else");
+    }
     match &*node.expr_data {
         ExprData::ExprVar { binding_kind } => {
             if !declared.children.is_empty() {
@@ -7657,10 +7667,7 @@ pub(crate) fn declared_property_arm(
                     _ => path == Some(owner_module),
                 },
                 Some(_) => false,
-                None => match path {
-                    Some(path) => path == owner_module,
-                    None => !module_declares_name(ctx, node, arm),
-                },
+                None => path.is_none_or(|path| path == owner_module),
             };
             if owned {
                 Ok((arm.to_string(), im::Vector::new()))
@@ -23782,11 +23789,17 @@ fn dispatch_rest(
         si.clone(),
     ) {
         Some(m_node) => {
-            declared_property_arm(&m_node, "extdeps.ietf.http_semantics", "HttpMethod", ctx)
-                .map_err(|reason| InterpError::TypeError {
-                    msg: format!("transport rest method on {}: {}", op_node.name, reason),
-                })?
-                .0
+            declared_property_arm(
+                &m_node,
+                &op_node.params,
+                "extdeps.ietf.http_semantics",
+                "HttpMethod",
+                ctx,
+            )
+            .map_err(|reason| InterpError::TypeError {
+                msg: format!("transport rest method on {}: {}", op_node.name, reason),
+            })?
+            .0
         }
         None => "GET".to_string(),
     };
@@ -23880,7 +23893,13 @@ fn dispatch_rest(
         si.clone(),
     ) {
         None => "Json".to_string(),
-        Some(node) => match declared_property_arm(&node, "std.serialization", "WireFormat", ctx) {
+        Some(node) => match declared_property_arm(
+            &node,
+            &op_node.params,
+            "std.serialization",
+            "WireFormat",
+            ctx,
+        ) {
             Ok((arm, _)) => arm,
             Err(reason) => {
                 return Err(InterpError::TypeError {
@@ -23904,11 +23923,16 @@ fn dispatch_rest(
     if let Some(tls_node) =
         find_property(transport.properties.clone(), "tls".to_string(), si.clone())
     {
-        let (posture, _) =
-            declared_property_arm(&tls_node, "extdeps.transports.rest", "TlsPosture", ctx)
-                .map_err(|reason| InterpError::TypeError {
-                    msg: format!("rest transport tls on {}: {}", op_node.name, reason),
-                })?;
+        let (posture, _) = declared_property_arm(
+            &tls_node,
+            &op_node.params,
+            "extdeps.transports.rest",
+            "TlsPosture",
+            ctx,
+        )
+        .map_err(|reason| InterpError::TypeError {
+            msg: format!("rest transport tls on {}: {}", op_node.name, reason),
+        })?;
         if let Err(msg) = rest_tls_posture_interp_disposition(&posture) {
             return Err(InterpError::TypeError { msg });
         }
@@ -23934,12 +23958,17 @@ fn dispatch_rest(
         &format!("[rest] {} {}", method, url),
     );
 
+    // The client drops Authorization when a redirect leaves the host, but forwards any other header.
+    // A credential in a header of its own name therefore follows no redirect: a 3xx is the answer.
+    let agent = match &auth {
+        AuthResolution::Resolved {
+            header: AuthHeader::Named(_),
+            ..
+        } => ureq::AgentBuilder::new().redirects(0).build(),
+        _ => ureq::agent(),
+    };
     let mut request = match method.as_str() {
-        "GET" => ureq::get(&url),
-        "POST" => ureq::post(&url),
-        "PUT" => ureq::put(&url),
-        "DELETE" => ureq::delete(&url),
-        "PATCH" => ureq::patch(&url),
+        "GET" | "POST" | "PUT" | "DELETE" | "PATCH" => agent.request(&method, &url),
         _ => {
             return Err(InterpError::TypeError {
                 msg: format!("unsupported HTTP method: {}", method),
@@ -24163,7 +24192,13 @@ pub fn resolve_auth(
                 // its declaration: a qualified `std.types.Bearer` and a bare `Bearer` are one arm.
                 // An arm this transport does not realize refuses rather than sending a Bearer
                 // header the declaration did not ask for.
-                match declared_property_arm(&val_node, "std.types", "AuthScheme", ctx) {
+                match declared_property_arm(
+                    &val_node,
+                    &im::Vector::new(),
+                    "std.types",
+                    "AuthScheme",
+                    ctx,
+                ) {
                     Ok((arm, _)) if arm == "Bearer" => header = AuthHeader::Bearer,
                     Ok((arm, fields)) if arm == "Header" => {
                         // The name is part of the config: read without the operation's parameters.
