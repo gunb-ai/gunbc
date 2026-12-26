@@ -12,7 +12,10 @@ module test.claim.fold_init_present_empty_no_unit_element_witness
 // rust_fold_safe_acc_type (v1.compiler.emit_rust, src/v1/05_emit_rust.dag:12567;
 // its mirror src/v1/stage0/src/v1_compiler_emit_rust.rs:34211), applied to the
 // fold accumulator annotation acc_type_str computed at 05_emit_rust.dag:12654 from
-// the fold's accumulator type node. Deleting that guard makes both claims here red.
+// the fold's accumulator type node. Deleting that guard reddens the unit-accumulator
+// row generic_fold_unit_acc_payload_no_unit_erasure_witness below; the concrete-
+// annotation fixture rows and the semver row are untouched by it (their emitted
+// accumulator annotations are already concrete) -- see each row's comment.
 
 data fold_init_present_empty_source: String = "module probe_fold_empty_init\n\nfn probe_int_list_fold(xs: std.types.List<Int>) -> std.types.List<Int>? \{\n  xs |> fold(\n    init: Present \{ value: [] \},\n    f: (st, item) =>\n      match st \{\n        Absent => Absent\n        Present \{ value: acc \} => Present \{ value: concat(acc, [item]) \}\n      \}\n  )\n\}\n"
 
@@ -22,7 +25,7 @@ test fn fold_init_present_empty_no_unit_element_witness() -> gunbc.instruments.m
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
     fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(fold_init_present_empty_source)),
     emitted_file: "src/probe_fold_empty_init.rs",
-    includes: [".fold("],
+    includes: [".fold(", "|st: Option<Rc<Vec<i64>>>, item: i64|"],
     excludes: ["Vec<()>", "Option<()>"]
   )
 }
@@ -31,7 +34,44 @@ test fn nested_fold_init_present_empty_no_unit_element_witness() -> gunbc.instru
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
     fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(nested_fold_init_present_empty_source)),
     emitted_file: "src/probe_fold_nested_init.rs",
-    includes: [".fold("],
+    includes: [".fold(", "|st: Option<Rc<Vec<i64>>>, item: i64|", "|st: Option<Rc<Vec<Rc<Vec<i64>>>>>, item: i64|"],
+    excludes: ["Vec<()>", "Option<()>"]
+  )
+}
+
+// The REAL subject of the superseded lib test: the emitted module of
+// extdeps.version.semver itself, its closure loaded from the tree (the lib test
+// died on its stale 33-file corpus list before reaching its assertion: five
+// modules the list lacks -- std.host_text, std.content_hash, std.float,
+// std.integer_interval, std.integer_width_construction -- found by keen-otter-775's
+// text scan at 44fb80af34d). This row asks the test's question on the real file:
+// the module is emitted at all AND carries no "Vec<()>" unit-erased accumulator.
+test fn semver_emits_without_unit_element_from_tree_closure() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.tree_file_fixture_module(read_from: "dag/extdeps/version/semver.dag")),
+    emitted_file: "src/extdeps_version_semver.rs",
+    includes: ["semver_identifier_list_parse"],
+    excludes: ["Vec<()>"]
+  )
+}
+
+// THE ROW THE GUARD BITES. A generic fold whose accumulator payload never
+// resolves -- `fold(xs, init: none, ...)` in a parametric function, the shape of
+// std.list's `first_where` (dag/std/list.dag:16) -- reaches the emitter with
+// the unit-erased accumulator annotation Option<()>; rust_fold_safe_acc_type is
+// what keeps "Option<()>" out of the emitted lambda, mapping it to "_" (the
+// committed mirror src/v1/stage0/src/std_list.rs:62 shows `|acc: _, x: _|`).
+// Deleting the guard makes THIS row red; the concrete-annotation rows above are
+// untouched by it, and extdeps.version.semver's only fold carries a concrete
+// annotation (src/v1/stage0/src/extdeps_version_semver.rs:663), so the semver
+// row does not bite -- reported to keen-otter-775 2026-12-26.
+data generic_unit_acc_fold_source: String = "module probe_fold_unit_acc_generic\n\nfn probe_first_where<T>(xs: std.types.List<T>, keep: fn(T) -> Bool) -> T? \{\n  fold(xs, init: none, f: fn(acc, x) \{\n    match acc \{\n      Present \{ value: found \} => Present \{ value: found \}\n      Absent => if keep(x) \{ Present \{ value: x \} \} else \{ none \}\n    \}\n  \})\n\}\n"
+
+test fn generic_fold_unit_acc_payload_no_unit_erasure_witness() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(generic_unit_acc_fold_source)),
+    emitted_file: "src/probe_fold_unit_acc_generic.rs",
+    includes: ["fold("],
     excludes: ["Vec<()>", "Option<()>"]
   )
 }
