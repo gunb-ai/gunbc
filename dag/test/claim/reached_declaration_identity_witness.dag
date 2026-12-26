@@ -45,3 +45,35 @@ test fn a_local_function_does_not_reach_its_broken_library_homonym() -> Bool {
 test fn a_let_binding_does_not_reach_a_library_function() -> Bool {
   check_scope(entry: "probe_distinct_local_value").exit_code == 0
 }
+
+test fn all_claims_can_hold_while_full_checking_rejects_an_unclaimed_body() -> Bool {
+  let dir = test.claim.serving.demand_serve_program_image_wet_witness.w_stage(label: "checking")
+  let folder = concat(dir, "/test/claim")
+  let entry = concat(folder, "/probe_checking_extent.dag")
+  let made = extdeps.shell.shell.Mkdir.Parents(path: folder as std.types.FilePath).success
+  let source = concat(
+    "module test.claim.probe_checking_extent\n\n",
+    "test fn probe_checking_extent_selected() -> Bool { true }\n",
+    "fn unclaimed() -> Int { \"wrong\" }\n"
+  )
+  let wrote = made && extdeps.filesystem.filesystem_io.Filesystem.Write(path: entry, content: source).success
+  let held = if !wrote { false } else {
+    let bin = test.claim.serving.demand_serve_program_image_wet_witness.w_built_binary()
+    let roots = ["--source-root", dir, "--source-root", "dag", "--source-root", "src/v2"]
+    let claims = test.claim.serving.demand_serve_program_image_wet_witness.w_run(
+      bin: bin,
+      args: concat(["test", "--local", "--wet"], roots, ["//test/claim/probe_checking_extent:all"])
+    )
+    let full = test.claim.serving.demand_serve_program_image_wet_witness.w_run(
+      bin: bin,
+      args: concat(["compile", "--local", "--target", "dag", "--entry", entry, "--output-dir", dir], roots)
+    )
+    claims.code == 0 && std.algebra.string_contains(
+      s: claims.stdout, pattern: "//test/claim/probe_checking_extent:probe_checking_extent_selected HELD outcome=Pass"
+    ) && full.code == 1 && std.algebra.string_contains(
+      s: full.stderr, pattern: concat("error[", entry, ":4:25]: type mismatch: expected 'Primitive(Int)', got 'Primitive(String)'")
+    )
+  }
+  let removed = test.claim.serving.demand_serve_program_image_wet_witness.w_cleanup(dirs: [dir])
+  held && removed
+}
