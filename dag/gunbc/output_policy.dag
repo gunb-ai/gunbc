@@ -271,10 +271,7 @@ fn installed_output_policy_refusal(value: String) -> String? {
       left: policy_unknown_channel_refusal(value: value),
       right: std.optional.optional_prefer_first_present(
         left: policy_decision_word_refusal(value: value),
-        right: std.optional.optional_prefer_first_present(
-          left: policy_missing_channel_refusal(value: value),
-          right: policy_duplicate_channel_refusal(value: value)
-        )
+        right: policy_duplicate_channel_refusal(value: value)
       )
     )
   )
@@ -304,13 +301,6 @@ fn installed_policy_pair_parts(entry: String) -> List<String> {
 
 fn installed_policy_entries(value: String) -> List<String> {
   value.split(delimiter: ",")
-}
-
-fn policy_missing_channel_refusal(value: String) -> String? {
-  match std.algebra.list_find_first(xs: output_channels, predicate: c => !any(installed_policy_entries(value: value), e => installed_policy_pair_channel(entry: e) == output_channel_word(channel: c))) {
-    Present { value: c } => Present { value: installed_output_policy_missing_channel_refusal(word: output_channel_word(channel: c)) }
-    Absent => none
-  }
 }
 
 fn installed_output_policy_missing_channel_refusal(word: String) -> String {

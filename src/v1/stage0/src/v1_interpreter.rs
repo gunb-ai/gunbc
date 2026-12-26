@@ -20147,10 +20147,6 @@ use crate::gunbc_output_policy::{
     StreamDisposition, VerbosityEnv,
 };
 
-/// The launcher decodes `GUNBC_OUTPUT_POLICY` once, through `gunbc.output_policy`
-/// `decode_installed_policy`, and hands the six decisions over. Nothing here splits, searches or
-/// re-decodes the installed value: the policy this interpreter answers with is the value the
-/// authority accepted, and `channel_policy_decision` is total over the declared channels.
 static INSTALLED_OUTPUT_POLICY: std::sync::OnceLock<ChannelPolicy> = std::sync::OnceLock::new();
 
 pub fn set_output_policy(policy: ChannelPolicy) {
