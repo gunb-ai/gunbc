@@ -25323,43 +25323,66 @@ fn wire_decl_is_published_mock_case(ctx: &InterpContext, module: &str, decl: &Rc
 
 /// The ELEMENT type node of a parameterised annotation — the annotation ITSELF, at the
 /// top level, or nothing: no nested container qualifies (a `Map<String, List<...>>` is not a
-/// corpus). This asks nothing about the container: a second `List` is declared elsewhere in
-/// the tree, so the container is asked, and only once the element is known to be a real
-/// `PublishedMockCase`, through the same single look-up as the element — see
-/// `published_corpus_container_is_list`.
+/// corpus). This asks nothing about the container: the container is settled by spelling and
+/// the data item's own module — see `published_corpus_container_is_list`.
 fn published_corpus_element_type(ty: &Rc<Node>) -> Option<Rc<Node>> {
     ty.children.iter().chain(ty.params.iter()).next().cloned()
 }
 
-/// The container of a corpus whose element IS `std.hermetic_replay.PublishedMockCase` must be
-/// the `List` DECLARED in `std.types` — asked through `wire_type_declaration`, never matched
-/// on the container's last name: another module's `List` (such as the homonym under
-/// `gunbc.instruments`) denotes a different declaration and publishes nothing. Only a bare
-/// `List` with several owners, standing over a real case element, is a fault naming them —
-/// so an ordinary list of some other element type never becomes a corpus question at all.
+/// What a WRITTEN corpus container denotes is settled by the SPELLING and the MODULE OF THE
+/// DATA ITEM — never by which modules happen to be loaded (the loaded population once made a
+/// corpus silently vanish when `std.types` stood outside the closure):
+/// * written with a path, it is `std.types.List` exactly when the path IS `std.types` — a full
+///   path means its module whether or not it is loaded; every other path (another module's
+///   `List`, such as the homonym under `gunbc.instruments`, or a fixture's own) publishes
+///   nothing;
+/// * written bare, it is a `List` only if the module that DECLARES THE DATA ITEM declares a
+///   type `List` itself — then that is the one denoted and it publishes nothing — otherwise it
+///   is the kernel's (`std.types`) `List` and carries a corpus. Other modules' `List` are
+///   never asked about, so no loaded-population question arises; a bare cross-module type name
+///   is refused by the resolver, so no third reading exists.
+/// The question is asked only once the element is the real case (see the call site), so an
+/// ordinary list of any other element type never becomes a corpus question at all. When the
+/// item's own module cannot be determined, that is a fault naming the item — never a silent
+/// "no corpus".
 fn published_corpus_container_is_list(
     ctx: &InterpContext,
     item_name: &str,
+    item: &Rc<Node>,
     ty: &Rc<Node>,
 ) -> InterpResult<bool> {
     let authored = authored_name_at(ctx.si(), ty.clone());
-    match wire_type_declaration(ctx, &authored) {
-        WireTypeDeclaration::Found { item: decl, module } => {
-            let declared = crate::v1_std_core::authored_name_at(ctx.si(), decl.clone());
-            let leaf = declared.rsplit('.').next().unwrap_or(&declared);
-            Ok(module == "std.types" && leaf == "List")
+    if let Some((path, leaf)) = authored.rsplit_once('.') {
+        if !path.is_empty() && !leaf.is_empty() {
+            return Ok(path == "std.types" && leaf == "List");
         }
-        WireTypeDeclaration::Ambiguous { leaf, modules } => Err(InterpError::TypeError {
-            msg: format!(
-                "published mock case data item {item_name} annotates its corpus container as \
-                 {authored}; the bare name {leaf} has {} owners ({}), so the container denotes \
-                 no declaration — spell the corpus container with its path to std.types.List",
-                modules.len(),
-                modules.join(", ")
-            ),
-        }),
-        WireTypeDeclaration::NotFound { .. } => Ok(false),
     }
+    if authored != "List" {
+        return Ok(false);
+    }
+    let own_module = ctx
+        .indexes
+        .file_module_paths
+        .get(item.span.file.as_str())
+        .cloned()
+        .ok_or_else(|| InterpError::TypeError {
+            msg: format!(
+                "published mock case data item {item_name} is annotated with a bare List; its \
+                 own declaring module cannot be determined, so the List denotes no declaration \
+                 — the item must be refused, not passed over as no corpus"
+            ),
+        })?;
+    let own_list = format!("{own_module}.List");
+    let declares_own_list = ctx.indexes.modules.iter().any(|module| {
+        let module_path = crate::v1_std_core::authored_name_at(ctx.si(), module.module.clone());
+        module_path == own_module
+            && module.items.iter().any(|decl| {
+                crate::v1_compiler_infer_items::item_kind(decl.clone())
+                    == crate::v1_compiler_infer_items::ItemKind::TypeItem
+                    && crate::v1_std_core::authored_name_at(ctx.si(), decl.clone()) == own_list
+            })
+    });
+    Ok(!declares_own_list)
 }
 
 pub(crate) fn resolve_published_mock_keys(
@@ -25378,11 +25401,14 @@ pub(crate) fn resolve_published_mock_keys(
         let Some(ty) = node.type_annotation.as_ref() else {
             continue;
         };
-        // Recognition is BY DECLARATION, not by short name: the annotation must be a list
-        // whose ELEMENT type resolves (the same single look-up) to std.hermetic_replay's
-        // PublishedMockCase. A list of another module's type — even one of the same last
-        // name — is simply not a corpus and is passed over; a bare element name with
-        // several owners is a fault naming them. A bare-record data item is a case
+        // Recognition is BY DECLARATION, not by short name: the annotation's ELEMENT type must
+        // resolve through the single look-up to std.hermetic_replay's PublishedMockCase. A list
+        // of another module's type — even one of the same last name — is simply not a corpus
+        // and is passed over; a bare element name with several owners is a fault naming them; a
+        // written path to exactly the case type whose module is not loaded is a fault naming
+        // the item. The CONTAINER is settled by spelling and the item's own module (see
+        // `published_corpus_container_is_list`), never by the loaded population. A bare-record
+        // data item is a case
         // DEFINITION (authored form), not a publication: publication is the list.
         let Some(element) = published_corpus_element_type(ty) else {
             continue;
@@ -25407,15 +25433,31 @@ pub(crate) fn resolve_published_mock_keys(
                     ),
                 })
             }
-            WireTypeDeclaration::NotFound { .. } => false,
+            // A written path to EXACTLY the case type whose module stands unloaded is a fault
+            // naming the item: the author pointed at the corpus and it is not there — passing
+            // it over would be the same silent disappearance this change exists to close.
+            // Every other not-found is simply not a corpus.
+            WireTypeDeclaration::NotFound { written } => {
+                if written == "std.hermetic_replay.PublishedMockCase" {
+                    return Err(InterpError::TypeError {
+                        msg: format!(
+                            "published mock case data item {name} is annotated as a list of \
+                             {written}, which declares nothing in this closure: the corpus \
+                             element type's module is not loaded — a corpus cannot publish \
+                             from a module that is not there"
+                        ),
+                    });
+                }
+                false
+            }
         };
         if !element_is_case {
             continue;
         }
-        // The container is asked only once the element is the real case: a bare `List` with
-        // several owners over a real corpus is a fault naming them, while another module's
-        // declaration — including the other `List` in this tree — publishes nothing.
-        if !published_corpus_container_is_list(ctx, name, ty)? {
+        // The container question is answered by spelling and the item's own module, never by
+        // the loaded population: a path names its module; a bare `List` is the kernel's unless
+        // the item's own module declares a `List` of its own.
+        if !published_corpus_container_is_list(ctx, name, &node, ty)? {
             continue;
         }
         let Some(body) = node.body.as_ref() else {

@@ -1,0 +1,44 @@
+module test.fixture.published_mock_keys_probe_own_list
+
+type List<element> = std.algebra.FreeMonoid<element>
+
+service OwnListProbe {
+  operation Named {
+    input {}
+    output { ok: String from "stdout" }
+    readonly
+    transport shell { argv: ["true"] }
+    exit {
+      0 => Unit
+      nonzero => String "unreachable: hermetic never dispatches wet"
+    }
+    mock_response {
+      0 => { ok: "own-list-named-served" } "inline mock for the case the own-module corpus names"
+    }
+  }
+
+  operation Unlisted {
+    input {}
+    output { ok: String from "stdout" }
+    readonly
+    transport shell { argv: ["true"] }
+    exit {
+      0 => Unit
+      nonzero => String "unreachable: hermetic never dispatches wet"
+    }
+    mock_response {
+      0 => { ok: "own-list-unlisted-served" } "inline mock served only while the own-module corpus publishes no key"
+    }
+  }
+}
+
+data own_list_case: std.hermetic_replay.PublishedMockCase = std.hermetic_replay.PublishedMockCase {
+  operation_key: "OwnListProbe.Named",
+  service: "OwnListProbe",
+  operation: "Named",
+  case_id: 0
+}
+
+data own_list_published_mock_corpus: List<std.hermetic_replay.PublishedMockCase> = [
+  own_list_case
+]
