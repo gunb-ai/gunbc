@@ -168,10 +168,10 @@ test fn spark_iam_distinguishes_two_roles_for_one_member() -> Bool {
 }
 
 test fn spark_iam_treats_a_condition_as_part_of_identity() -> Bool {
-  let bounded = GcpIamBindingCell {
+  let bounded = extdeps.cloud.gcp.iam.GcpIamBindingCell {
     role: spark_accessor_role(),
     member: spark_owned_a(),
-    condition: IamCondition { title: "until-cutover", expression: "request.time < timestamp(\"2026-09-01T00:00:00Z\")", description: none }
+    condition: std.optional.Present { value: extdeps.cloud.gcp.iam.IamCondition { title: std.optional.Present { value: "until-cutover" }, location: none, expression: "request.time < timestamp(\"2026-09-01T00:00:00Z\")", description: none } }
   }
   !gunbc.spark.bootstrap_provision.spark_cell_eq(a: bounded, b: spark_bcell(role: spark_accessor_role(), member: spark_owned_a()))
     && gunbc.spark.bootstrap_provision.spark_cell_eq(a: bounded, b: bounded)
