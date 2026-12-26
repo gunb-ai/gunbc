@@ -218,13 +218,19 @@ fn produced_type_binding_over(target: v2.std.compilers.target_model.TargetModel,
       std.optional.Absent =>
         match type_node.kind {
           v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } } =>
-            match v2.compiler.translate.translate_target_atom_realization_for_carrier(target: target, source_carrier: type_node) {
-              v2.std.diagnostic.Accepted { value: row, diagnostics: _ } => v2.std.diagnostic.outcome_accepted(value: v2.std.compilers.target_model.target_atom_type_spelling(row: row))
-              v2.std.diagnostic.Rejected { diagnostics: _ } =>
+            match v2.compiler.translate.translate_target_atom_realization_candidates(target: target, source_carrier: type_node) {
+              v2.std.diagnostic.Accepted { value: v2.std.passing_candidate_fold.OnePassingCandidate { candidate: row }, diagnostics: _ } =>
+                v2.std.diagnostic.outcome_accepted(value: v2.std.compilers.target_model.target_atom_type_spelling(row: row))
+              v2.std.diagnostic.Accepted { value: v2.std.passing_candidate_fold.NoPassingCandidate, diagnostics: _ } =>
                 match v2.std.witness.map_get_checked(spellings, id) {
                   v2.std.diagnostic.Accepted { value: std.optional.Present { value: _ }, diagnostics: _ } => v2.std.diagnostic.outcome_accepted(value: id)
                   _ => v2.std.diagnostic.outcome_rejected(d: emit_type_reference_unrealized_diagnostic(node: type_node))
                 }
+              v2.std.diagnostic.Accepted { value: v2.std.passing_candidate_fold.ManyPassingCandidates, diagnostics: _ } =>
+                v2.std.diagnostic.outcome_rejected(
+                  v2.std.compilers.target_model.target_atom_realization_lookup_ambiguous_diagnostic(source_carrier: type_node)
+                )
+              v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
             }
           _ => v2.std.diagnostic.outcome_rejected(d: emit_type_reference_unrealized_diagnostic(node: type_node))
         }

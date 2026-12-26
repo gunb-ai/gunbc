@@ -438,9 +438,9 @@ fn population_parse_member(env: v2.compiler.module_acquisition.AcquisitionEnv, n
       match population_parse_digest_demand(tally: tally, key: key) {
         NoDigestSettled { standing: standing } => {
           let counted = population_parse_counted(tally: tally, standing: standing)
-          match v2.compiler.module_acquisition.acquisition_parse(env: env, file: member.file, content: member.content) {
-            v2.compiler.module_acquisition.MemberParses => population_parse_accepted(tally: counted, key: key, source_digest: std.optional.Absent)
-            v2.compiler.module_acquisition.MemberParseRefused { cause: cause, at: at } => population_parse_refused(tally: counted, key: key, cause: cause, at: at)
+          match v2.compiler.member_parse.member_parse(lex: env.lex, grammar: env.grammar, key: key, content: member.content) {
+            v2.compiler.member_parse.MemberParses => v2.cli.population_verbs.population_parse_accepted(tally: counted, key: key, source_digest: std.optional.Absent)
+            v2.compiler.member_parse.MemberParseRefused { cause: cause, at: at } => v2.cli.population_verbs.population_parse_refused(tally: counted, key: key, cause: cause, at: at)
           }
         }
         WalkNeedsComparison { sealed: sealed } => {
@@ -452,18 +452,18 @@ fn population_parse_member(env: v2.compiler.module_acquisition.AcquisitionEnv, n
           match standing {
             gunbc.parse_verdict_schema.Reused => population_parse_accepted(tally: counted, key: key, source_digest: std.optional.Present { value: source_digest })
             _ =>
-              match v2.compiler.module_acquisition.acquisition_parse(env: env, file: member.file, content: member.content) {
-                v2.compiler.module_acquisition.MemberParses => population_parse_accepted(tally: counted, key: key, source_digest: std.optional.Present { value: source_digest })
-                v2.compiler.module_acquisition.MemberParseRefused { cause: cause, at: at } => population_parse_refused(tally: counted, key: key, cause: cause, at: at)
+              match v2.compiler.member_parse.member_parse(lex: env.lex, grammar: env.grammar, key: key, content: member.content) {
+                v2.compiler.member_parse.MemberParses => v2.cli.population_verbs.population_parse_accepted(tally: counted, key: key, source_digest: std.optional.Present { value: source_digest })
+                v2.compiler.member_parse.MemberParseRefused { cause: cause, at: at } => v2.cli.population_verbs.population_parse_refused(tally: counted, key: key, cause: cause, at: at)
               }
           }
         }
         WalkNeedsPublication => {
           let hashed = population_parse_hash(tally: tally, content: member.content)
           let counted = hashed.tally
-          match v2.compiler.module_acquisition.acquisition_parse(env: env, file: member.file, content: member.content) {
-            v2.compiler.module_acquisition.MemberParses => population_parse_accepted(tally: counted, key: key, source_digest: std.optional.Present { value: hashed.digest })
-            v2.compiler.module_acquisition.MemberParseRefused { cause: cause, at: at } => population_parse_refused(tally: counted, key: key, cause: cause, at: at)
+          match v2.compiler.member_parse.member_parse(lex: env.lex, grammar: env.grammar, key: key, content: member.content) {
+            v2.compiler.member_parse.MemberParses => v2.cli.population_verbs.population_parse_accepted(tally: counted, key: key, source_digest: std.optional.Present { value: hashed.digest })
+            v2.compiler.member_parse.MemberParseRefused { cause: cause, at: at } => v2.cli.population_verbs.population_parse_refused(tally: counted, key: key, cause: cause, at: at)
           }
         }
       }

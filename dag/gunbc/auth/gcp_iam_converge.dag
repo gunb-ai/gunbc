@@ -616,13 +616,21 @@ fn diff_targets(d: GcpIamEstateDiff) -> std.types.List<String> {
   map(d.diffs, t => t.target)
 }
 
+fn condition_text_field(tag: String, value: String?) -> String {
+  match value {
+    std.optional.Absent => ""
+    std.optional.Present { value: text } => gunbc.auth.consent_preimage.consent_field(tag: tag, value: text)
+  }
+}
+
 fn condition_preimage(c: extdeps.cloud.gcp.iam.IamCondition?) -> String {
   match c {
     std.optional.Absent => gunbc.auth.consent_preimage.consent_field(tag: "condition", value: "none")
     std.optional.Present { value: k } => join([
-      gunbc.auth.consent_preimage.consent_field(tag: "condition-title", value: k.title),
+      condition_text_field(tag: "condition-title", value: k.title),
       gunbc.auth.consent_preimage.consent_field(tag: "condition-expression", value: k.expression),
-      gunbc.auth.consent_preimage.consent_field(tag: "condition-description", value: match k.description { std.optional.Present { value: d } => d  std.optional.Absent => "" }),
+      condition_text_field(tag: "condition-description", value: k.description),
+      condition_text_field(tag: "condition-location", value: k.location),
     ], "")
   }
 }
@@ -694,11 +702,30 @@ data gcp_iam_converge_scope: std.scoped_authorization.AuthorizationScope = std.s
   action: "gunbc.gcp-iam-converge.apply" as std.scoped_authorization.AuthorizedAction,
 }
 
+fn condition_label_field(name: String, value: String?) -> String {
+  match value {
+    std.optional.Absent => ""
+    std.optional.Present { value: text } => join([" ", name, "=", extdeps.languages.json.emit.quote_json_string(s: text)], "")
+  }
+}
+
+fn condition_label(c: extdeps.cloud.gcp.iam.IamCondition) -> String {
+  join(["expression=", extdeps.languages.json.emit.quote_json_string(s: c.expression),
+    condition_label_field(name: "title", value: c.title)], "")
+}
+
+fn condition_sentence(c: extdeps.cloud.gcp.iam.IamCondition?) -> String {
+  match c {
+    std.optional.Absent => ""
+    std.optional.Present { value: k } => concat(" when ", condition_label(c: k))
+  }
+}
+
 fn effect_sentence(e: GcpIamEffect) -> String {
   match e {
     CreateProvider { pool_id: p, provider_id: v, issuer_uri: _, attribute_mapping: _, attribute_condition: c } => join(["create provider ", v as String, " in pool ", p as String, " admitting only ", c], "")
     AddPolicyCells { subject: sj, observed_etag: _, cells: cs } =>
-      join(["on ", policy_subject_resource(s: sj), " grant ", join(map(cs, c => join([c.role, " to ", c.member, match c.condition { std.optional.Present { value: k } => concat(" when ", k.title)  std.optional.Absent => "" }], "")), "; ")], "")
+      join(["on ", policy_subject_resource(s: sj), " grant ", join(map(cs, c => join([c.role, " to ", c.member, condition_sentence(c: c.condition)], "")), "; ")], "")
   }
 }
 
