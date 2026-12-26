@@ -13,9 +13,9 @@ fn mtcollins1_bmc_cold_reset_sustain_window() -> std.measure.Second {
 
 data mtcollins1_bmc_cold_reset_poll_interval: std.measure.Second = std.measure.second(count: 15)
 
-fn mtcollins1_bmc_cold_reset_sustain_polls_at_most() -> Int {
-  let w = std.measure.second_count(s: mtcollins1_bmc_cold_reset_sustain_window()) as Int
-  let i = std.measure.second_count(s: mtcollins1_bmc_cold_reset_poll_interval) as Int
+fn mtcollins1_bmc_cold_reset_sustain_polls_at_most() -> std.nat.Nat {
+  let w = std.measure.second_count(s: mtcollins1_bmc_cold_reset_sustain_window())
+  let i = std.measure.second_count(s: mtcollins1_bmc_cold_reset_poll_interval)
   (w + i - 1) / i + 1
 }
 
@@ -32,9 +32,9 @@ fn mtcollins1_bmc_cold_reset_read_ceiling() -> std.measure.Second {
 }
 
 fn mtcollins1_bmc_cold_reset_window_allowance() -> std.measure.Second {
-  let ceiling = std.measure.second_count(s: mtcollins1_bmc_cold_reset_read_ceiling()) as Int
-  let interval = std.measure.second_count(s: mtcollins1_bmc_cold_reset_poll_interval) as Int
-  std.measure.second(count: mtcollins1_bmc_cold_reset_bounds.sustain_polls_at_most * (interval + ceiling))
+  let ceiling = std.measure.second_count(s: mtcollins1_bmc_cold_reset_read_ceiling())
+  let interval = std.measure.second_count(s: mtcollins1_bmc_cold_reset_poll_interval)
+  std.measure.second(count: gunbc.machine_intake.mtcollins1_bmc_cold_reset.mtcollins1_bmc_cold_reset_sustain_polls_at_most() * (interval + ceiling))
 }
 
 fn mtcollins1_bmc_cold_reset_allowance() -> std.measure.Second {

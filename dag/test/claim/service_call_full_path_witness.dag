@@ -1,0 +1,77 @@
+module test.claim.service_call_full_path_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn sc_own_module_body(call: String) -> String {
+  "module own\n\nservice s.E {\n  operation Get {\n    input {\n      name: String\n    }\n    output {\n      out: String from \"stdout\"\n    }\n    transport shell { argv: [\"echo\", \"ok\"] }\n  }\n}\n\nservice F {\n  operation Peek {\n    input {\n      name: String\n    }\n    output {\n      out: String from \"stdout\"\n    }\n    transport shell { argv: [\"echo\", \"peek\"] }\n  }\n}\n\nfn run() -> String {\n  let r = " + call + "\n  r.out\n}\n"
+}
+
+fn sc_own_run(call: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(modules: [
+    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "own.dag", content: test.claim.service_call_full_path_witness.sc_own_module_body(call))],
+    entry: "own.dag")
+}
+
+fn sc_accepts_own(fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest, parameter_name: String, call_needle: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: fixture),
+    gunbc.instruments.multi_module_compile_fixture.row_resolved_rust_fn_containing(fixture: fixture, owner_module: "own", declaration_name: "run", parameter_name: parameter_name),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: fixture, emitted_file: "src/own.rs", includes: ["async fn run", call_needle], excludes: ["unrealized host seam"]),
+  ])
+}
+
+fn sc_accepts_right(fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: fixture),
+    gunbc.instruments.multi_module_compile_fixture.row_resolved_rust_fn_containing(fixture: fixture, owner_module: "q", declaration_name: "run", parameter_name: "s_e"),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: fixture, emitted_file: "src/q.rs", includes: ["async fn run", "s_e: &crate::p::S__E", "let r = s_e.get(\"x\".to_string()).await?;"], excludes: ["unrealized host seam"]),
+  ])
+}
+
+fn sc_refuses(fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest, subject_substring: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+      fixture: fixture,
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(
+        class_filter: gunbc.instruments.multi_module_compile_fixture.class_is(diagnostic_class: "UnresolvedQualifiedReference"),
+        subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_contains(subject_substring: subject_substring),
+        severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+      fixture: fixture,
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+  ])
+}
+
+test data own_dotted_service_by_full_path_accepts: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  test.claim.service_call_full_path_witness.sc_accepts_own(test.claim.service_call_full_path_witness.sc_own_run("own.s.E.Get(name: \"x\")"), "s_e", "let r = s_e.get(\"x\".to_string()).await?;")
+
+test data own_dotless_service_by_full_path_accepts: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  test.claim.service_call_full_path_witness.sc_accepts_own(test.claim.service_call_full_path_witness.sc_own_run("own.F.Peek(name: \"x\")"), "f", "let r = f.peek(\"x\".to_string()).await?;")
+
+fn sc_foreign_provider() -> String {
+  "module p\n\nservice s.E {\n  operation Get {\n    input {\n      name: String\n    }\n    output {\n      out: String from \"stdout\"\n    }\n    transport shell { argv: [\"echo\", \"ok\"] }\n  }\n}\n"
+}
+
+fn sc_two_modules(consumer: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(modules: [
+    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "p.dag", content: test.claim.service_call_full_path_witness.sc_foreign_provider()),
+    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "q.dag", content: consumer)],
+    entry: "q.dag")
+}
+
+fn sc_right_body(head: String) -> String {
+  "module q\n\nfn run() -> String {\n  let r = " + head + ".Get(name: \"x\")\n  r.out\n}\n"
+}
+
+test data right_module_full_path_accepts: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  test.claim.service_call_full_path_witness.sc_accepts_right(test.claim.service_call_full_path_witness.sc_two_modules(test.claim.service_call_full_path_witness.sc_right_body("p.s.E")))
+
+fn sc_wrong_consumer() -> String {
+  test.claim.service_call_full_path_witness.sc_right_body("p.wrong.s.E")
+}
+
+test data wrong_module_full_path_refused_by_name: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  test.claim.service_call_full_path_witness.sc_refuses(test.claim.service_call_full_path_witness.sc_two_modules(test.claim.service_call_full_path_witness.sc_wrong_consumer()), "p.wrong.s.E")

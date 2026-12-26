@@ -73,7 +73,7 @@ fn grant_is_version_pinned(g: gunbc.auth.gcp_secret_access.SecretAccessGrant) ->
 
 fn grant_titled(g: gunbc.auth.gcp_secret_access.SecretAccessGrant, title: String) -> Bool {
   match g.condition {
-    std.optional.Present { value: c } => c.title == title
+    std.optional.Present { value: c } => match c.title { std.optional.Present { value: t } => t == title  std.optional.Absent => false }
     std.optional.Absent => false
   }
 }
