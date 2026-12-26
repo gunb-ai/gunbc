@@ -7868,7 +7868,7 @@ impl WitnessRuntimeCause {
             }
             E::StringRealizationStraddle { .. } => WitnessRuntimeCause::StringRealizationStraddle,
             E::VariantRealizationRefused { .. } => WitnessRuntimeCause::VariantRealizationRefused,
-            E::CoproductTypeUnresolved { .. } => WitnessRuntimeCause::TypeError,
+            E::CastTypeUnresolved { .. } | E::CoproductTypeUnresolved { .. } => WitnessRuntimeCause::TypeError,
             E::PoolRootContributesNothing { .. } => WitnessRuntimeCause::PoolRootContributesNothing,
             E::DeclFactsKeyedReadRefused { .. } => WitnessRuntimeCause::DeclFactsKeyedReadRefused,
             E::PatternMatchFailure { .. } => WitnessRuntimeCause::PatternMatchFailure,
@@ -12430,6 +12430,440 @@ pub fn load_entry_for_functions(
     let subject = loaded.subject.clone();
     let (graph, ctx) = enter_loaded_program(loaded, source_roots, execution_mode, fixture_store);
     Ok((graph, ctx, subject))
+}
+
+#[cfg(test)]
+#[test]
+fn a_transparent_alias_preserves_the_restriction_in_its_defining_scope() {
+    use crate::v1_std_core::{self as core, InferredNode};
+    let compile = |consumer: &str| {
+        let files = [
+            (
+                "pc/x.dag",
+                r#"module pc.x
+type Secret nominal_opaque = String
+type Credential = Secret
+type Hidden sole_constructor = String
+type Pass = Hidden
+type Closed sole_constructor { text: String }
+fn direct() -> String { ("abc" as Hidden) as String }
+fn indirect() -> String { ("abc" as Pass) as String }
+fn credential() -> Credential { "abc" as Credential }
+fn original() -> Secret { "abc" as Secret }
+"#,
+            ),
+            ("pc/mid.dag", "module pc.mid\ntype Next = pc.x.Credential\n"),
+            ("pc/m.dag", consumer),
+        ]
+        .into_iter()
+        .map(|(path, content)| {
+            Rc::new(v1_compiler_compile::SourceFile {
+                path: path.into(),
+                content: content.into(),
+            })
+        })
+        .collect();
+        v1_compiler_compile::compile_to_resolved(Rc::new(files))
+    };
+    let rejected = compile(
+        "module pc.m\nimport pc.x { Closed }\nfn bad() -> Closed { Closed { text: \"abc\" } }\n",
+    );
+    assert!(rejected.diagnostics.iter().any(|d| matches!(
+        &*d.diagnostic,
+        core::CompilerDiagnostic::SoleConstructorViolation { .. }
+    )));
+    let result = compile(
+        r#"module pc.m
+import pc.x { Hidden }
+type Secret nominal_opaque = Int
+fn outside() -> String { ("abc" as Hidden) as String }
+fn qualified() -> String { ("abc" as pc.x.Hidden) as String }
+fn across() -> String { ("abc" as pc.mid.Next) as String }
+"#,
+    );
+    assert!(!result
+        .diagnostics
+        .iter()
+        .any(|d| core::is_interpreter_blocking_diagnostic(d.diagnostic.clone())));
+    let graph = result.graph.as_ref().unwrap();
+    let owner = graph
+        .modules
+        .iter()
+        .find(|m| m.type_env.module_path == "pc.x")
+        .unwrap();
+    let mut failures = Vec::new();
+    for (alias, expected) in [("Credential", "Secret"), ("Pass", "Hidden")] {
+        let item = owner.items.iter().find(|it| it.name == alias).unwrap();
+        let Some(InferredNode::Resolved { node }) = item.inferred.as_deref() else {
+            panic!("{alias}")
+        };
+        if !node
+            .declaration
+            .as_ref()
+            .is_some_and(|d| d.module_path == "pc.x" && d.decl_name == expected)
+        {
+            failures.push(format!("{alias} lost pc.x.{expected}"));
+        }
+    }
+    let indices = Rc::new(
+        result
+            .source_indices
+            .iter()
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect(),
+    );
+    let ctx =
+        v1_interpreter::InterpContext::new(graph, indices, v1_interpreter::ExecutionMode::Hermetic);
+    for f in [
+        "pc.x.direct",
+        "pc.x.indirect",
+        "pc.x.credential",
+        "pc.x.original",
+        "pc.m.outside",
+        "pc.m.qualified",
+        "pc.m.across",
+    ] {
+        match run_named_function(&ctx, f, &[]) {
+            Ok(answer) => assert_eq!(value_to_wire_json(&answer, &ctx).unwrap(), "abc", "{f}"),
+            Err(e) => failures.push(format!("{f} {e:?}")),
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[cfg(test)]
+#[test]
+fn a_local_integer_fold_and_its_casts_keep_the_checked_types() {
+    use crate::v1_compiler_infer_env::{self as env, TypeReferenceDeclarationReading as Reading};
+    use crate::v1_std_core as core;
+    let files = [
+        (
+            "std/algebra.dag",
+            r#"module std.algebra
+type GroupCompletion<M> { pos: M, neg: M }
+type FreeMonoid<T> = Empty | Cons { head: T, tail: FreeMonoid<T> }
+fn fold_list<T, A>(xs: FreeMonoid<T>, empty: A, cons: fn(A, T) -> A) -> A { empty }
+"#,
+        ),
+        (
+            "std/nat.dag",
+            r#"module std.nat
+type Nat = Zero | Succ { prev: std.nat.Nat }
+type DecimalDigit = D0 | D1
+fn decimal_digit_value(d: DecimalDigit) -> Int { 0 }
+"#,
+        ),
+        (
+            "v2/std/integer.dag",
+            r#"module v2.std.integer
+type Int = std.algebra.GroupCompletion<std.nat.Nat>
+fn int_add(a: Int, b: Int) -> Int { a + b }
+fn use_add(xs: std.algebra.FreeMonoid<std.nat.DecimalDigit>, digit: std.nat.DecimalDigit) -> Int {
+  std.algebra.fold_list(xs: xs, empty: std.nat.decimal_digit_value(d: digit),
+    cons: fn(acc, d) { int_add(a: acc, b: std.nat.decimal_digit_value(d: d)) })
+}
+fn cast_local() -> Int { 7.25 as Int }
+type N = Int
+fn cast_alias() -> Int { 7.25 as N }
+"#,
+        ),
+    ]
+    .into_iter()
+    .map(|(path, content)| {
+        Rc::new(v1_compiler_compile::SourceFile {
+            path: path.into(),
+            content: content.into(),
+        })
+    })
+    .collect();
+    let result = v1_compiler_compile::compile_to_resolved(Rc::new(files));
+    let graph = result.graph.as_ref().unwrap();
+    let module = graph
+        .modules
+        .iter()
+        .find(|m| m.type_env.module_path == "v2.std.integer")
+        .unwrap();
+    let indices = Rc::new(
+        result
+            .source_indices
+            .iter()
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect(),
+    );
+    let ctx =
+        v1_interpreter::InterpContext::new(graph, indices, v1_interpreter::ExecutionMode::Hermetic);
+    let mut failures: Vec<_> = result
+        .diagnostics
+        .iter()
+        .filter(|d| core::is_interpreter_blocking_diagnostic(d.diagnostic.clone()))
+        .map(|d| core::diagnostic_to_message(d.diagnostic.clone()))
+        .collect();
+    for name in ["cast_local", "cast_alias"] {
+        let item = module.items.iter().find(|i| i.name == name).unwrap();
+        let mut work = vec![item.body.clone().unwrap()];
+        let cast = loop {
+            let n = work.pop().unwrap();
+            if matches!(&*n.expr_data, core::ExprData::ExprCast) {
+                break n;
+            }
+            work.extend(n.children.iter().cloned());
+        };
+        let checked = env::type_reference_declaration_reading(
+            core::cast_target(cast.clone()),
+            module.type_env.source_indices.clone(),
+            module.type_env.clone(),
+        );
+        let recorded = cast.type_annotation.as_ref().unwrap();
+        let agrees = match &*checked {
+            Reading::TypeReferenceNamesDeclaration { declaration } => {
+                recorded.declaration.as_ref() == Some(declaration)
+            }
+            Reading::TypeReferenceIsKernelType { name } => {
+                recorded.declaration.is_none()
+                    && core::resolved_node_is_kernel_identity_for_name(
+                        recorded.clone(),
+                        name.clone(),
+                    )
+            }
+            _ => false,
+        };
+        if !agrees {
+            failures.push(format!(
+                "{name} checked {checked:?}, recorded {:?} {:?}",
+                recorded.declaration, recorded.ident_span
+            ));
+        }
+        let answer = run_named_function(&ctx, &format!("v2.std.integer.{name}"), &[]);
+        if !matches!(answer, Ok(v1_interpreter::Value::Int(7))) {
+            failures.push(format!("{name} {answer:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[cfg(test)]
+#[test]
+fn a_kernel_cast_and_an_alias_keep_the_type_the_checker_selected() {
+    use crate::v1_std_core::{self as core, InferredNode};
+    let mut failures = Vec::new();
+    for (header, name, owner, text) in [
+        ("", "String", None, true),
+        ("import pc.x", "String", None, true),
+        ("import pc.x { String }", "String", None, true),
+        ("type String { code: Int }", "String", Some("pc.y"), false),
+        (
+            "type Secret nominal_opaque = String",
+            "Secret",
+            Some("pc.y"),
+            true,
+        ),
+        (
+            "type Visibility = Secret | Public",
+            "Secret",
+            Some("std.types"),
+            false,
+        ),
+        ("", "Secret", Some("std.types"), false),
+        ("", "Int", None, false),
+    ] {
+        let compile = |body: &str| {
+            let files = [
+                (
+                    "pc/x.dag",
+                    "module pc.x\ntype String { code: Int }\n".to_owned(),
+                ),
+                (
+                    "pc/y.dag",
+                    format!("module pc.y\n{header}\ntype N = {name}\n{body}\n"),
+                ),
+            ]
+            .into_iter()
+            .map(|(path, content)| {
+                Rc::new(v1_compiler_compile::SourceFile {
+                    path: path.into(),
+                    content,
+                })
+            })
+            .collect();
+            v1_compiler_compile::compile_to_resolved(Rc::new(files))
+        };
+        let result = compile(if text && name == "String" {
+            "fn literal() -> N { \"abc\" }\nfn main() -> String { (\"abc\" as N) as String }"
+        } else if text {
+            "fn main() -> String { (\"abc\" as N) as String }"
+        } else {
+            ""
+        });
+        let blocked = |r: &v1_compiler_compile::ResolvedPipelineResult| {
+            r.diagnostics
+                .iter()
+                .any(|d| core::is_interpreter_blocking_diagnostic(d.diagnostic.clone()))
+        };
+        assert!(!blocked(&result), "{header} {name}");
+        let graph = result.graph.as_ref().unwrap();
+        let y = graph
+            .modules
+            .iter()
+            .find(|m| m.type_env.module_path == "pc.y")
+            .unwrap();
+        let alias = y.items.iter().find(|t| t.name == "N").unwrap();
+        let Some(InferredNode::Resolved { node }) = alias.inferred.as_deref() else {
+            panic!("{header} {name}")
+        };
+        let minted = core::resolved_node_is_kernel_identity_for_name(node.clone(), name.to_owned());
+        let declaration = node
+            .declaration
+            .as_ref()
+            .map(|d| (d.module_path.as_str(), d.decl_name.as_str()));
+        if declaration != owner.map(|m| (m, name)) || minted != (owner != Some("pc.y")) {
+            failures.push(format!(
+                "{header} N={name} declaration={declaration:?} minted={minted}"
+            ));
+        }
+        if name == "String" {
+            let field = compile("fn code(a: N) -> Int { a.code }");
+            assert_eq!(blocked(&field), text, "{header} N={name}");
+        }
+        if text {
+            let indices = Rc::new(
+                result
+                    .source_indices
+                    .iter()
+                    .map(|(k, v)| (k.clone(), v.clone()))
+                    .collect(),
+            );
+            let ctx = v1_interpreter::InterpContext::new(
+                graph,
+                indices,
+                v1_interpreter::ExecutionMode::Hermetic,
+            );
+            let answer = run_named_function(&ctx, "pc.y.main", &[]);
+            if !matches!(&answer,Ok(v1_interpreter::Value::Str(s)) if s.as_str()=="abc") {
+                failures.push(format!("{header} N={name} {answer:?}"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[cfg(test)]
+#[test]
+fn a_full_load_cast_follows_its_declaration_in_either_file_order() {
+    let workspace = workspace_root();
+    let dir = workspace
+        .join("target")
+        .join(format!("cast-owner-{}", std::process::id()));
+    let mut differences = Vec::new();
+    for (owner, other) in [("a", "z"), ("z", "a")] {
+        for wide in [false, true] {
+            let root = dir.join(format!("{owner}-{wide}"));
+            let store = dir.join(format!("store-{owner}-{wide}"));
+            std::fs::create_dir_all(root.join("pc")).unwrap();
+            std::fs::create_dir(&store).unwrap();
+            let actual = format!(
+                r#"module pc.{owner}
+type Secret nominal_opaque = String
+type Credential = Secret
+type Ticket nominal_opaque = String
+type NonEmptyStr = String where brand("NonEmptyStr")
+type PathSegment = NonEmptyStr where brand("PathSegment")
+type PhysicalMachineObservationIdentity = NonEmptyStr where brand("PhysicalMachineObservationIdentity")
+type SelSnapshotReading = SelSnapshotRead {{ raw: String }} | SelSnapshotNotTaken
+type FlexOccupancySum = OccupancyComputed {{ raw: String }} | OccupancyIncomplete
+fn snapshot() -> SelSnapshotReading {{ SelSnapshotRead {{ raw: "abc" }} }}
+fn occupancy() -> FlexOccupancySum {{ OccupancyComputed {{ raw: "abc" }} }}
+fn through_alias() -> String {{ ("abc" as Credential) as String }}
+fn ticket() -> String {{ ("abc" as Ticket) as String }}
+fn read_value() -> String {{ ("abc" as Secret) as String }}
+"#
+            );
+            std::fs::write(root.join(format!("pc/{owner}.dag")), actual).unwrap();
+            let extra = if wide {
+                let decoy = format!(
+                    "module pc.{other}\ntype Secret nominal_opaque = Int\ntype Ticket nominal_opaque = Int\ntype NonEmptyStr = Int\ntype PathSegment = Int\ntype PhysicalMachineObservationIdentity = Int\ntype SelSnapshotReading = OtherSnapshot | MissingSnapshot\ntype FlexOccupancySum = OtherCount | MissingCount\n"
+                );
+                std::fs::write(root.join(format!("pc/{other}.dag")), decoy).unwrap();
+                format!("import pc.{other}\n")
+            } else {
+                String::new()
+            };
+            let entry = root.join("pc/m.dag");
+            let source = format!(
+                r#"module pc.m
+import pc.{owner}
+{extra}
+type LocalToken = pc.{owner}.Credential
+type EntryName = pc.{owner}.NonEmptyStr where brand("EntryName")
+type WalkAttempt = pc.{owner}.PathSegment where brand("WalkAttempt")
+fn name() -> String {{ ("abc" as EntryName) as String }}
+fn segment() -> String {{ ("abc" as WalkAttempt) as String }}
+fn physical() -> String {{ ("abc" as pc.{owner}.PhysicalMachineObservationIdentity) as String }}
+fn read_snapshot() -> String {{
+  match pc.{owner}.snapshot() {{
+    pc.{owner}.SelSnapshotRead {{ raw: text }} => text
+    pc.{owner}.SelSnapshotNotTaken => "missing"
+  }}
+}}
+fn read_occupancy() -> String {{
+  match pc.{owner}.occupancy() {{
+    pc.{owner}.OccupancyComputed {{ raw: text }} => text
+    pc.{owner}.OccupancyIncomplete => "missing"
+  }}
+}}
+fn external() -> String {{ ("abc" as LocalToken) as String }}
+fn explicit() -> String {{ ("abc" as pc.{owner}.Secret) as String }}
+fn main() -> String {{ pc.{owner}.read_value() }}
+"#
+            );
+            std::fs::write(&entry, source).unwrap();
+            let roots = [root.to_string_lossy().into_owned()];
+            for stored in [false, true] {
+                let loaded = load_program(
+                    &EntrySession::per_entry(&roots),
+                    ProgramEntry::Path(entry.to_str().unwrap()),
+                    &[],
+                    Some(&store),
+                    &workspace,
+                )
+                .unwrap_or_else(|e| panic!("pc.{owner} stored={stored} {e}"));
+                assert_eq!(matches!(loaded.route, LoadRoute::Stored { .. }), stored);
+                let (graph, ctx) = enter_loaded_program(
+                    loaded,
+                    &roots,
+                    v1_interpreter::ExecutionMode::Hermetic,
+                    None,
+                );
+                let owners: Vec<_> = graph
+                    .modules
+                    .iter()
+                    .filter(|m| m.items.iter().any(|item| item.name == "Secret"))
+                    .map(|m| m.type_env.module_path.as_str())
+                    .collect();
+                assert_eq!(owners.len(), if wide { 2 } else { 1 });
+                for function in [
+                    "pc.m.main".to_owned(),
+                    "pc.m.name".to_owned(),
+                    "pc.m.segment".to_owned(),
+                    "pc.m.physical".to_owned(),
+                    "pc.m.read_snapshot".to_owned(),
+                    "pc.m.read_occupancy".to_owned(),
+                    "pc.m.external".to_owned(),
+                    "pc.m.explicit".to_owned(),
+                    format!("pc.{owner}.through_alias"),
+                    format!("pc.{owner}.ticket"),
+                ] {
+                    let result = run_named_function(&ctx, &function, &[]);
+                    if !matches!(&result, Ok(v1_interpreter::Value::Str(v)) if v.as_str() == "abc")
+                    {
+                        differences
+                            .push(format!("{function} {owners:?} stored={stored} {result:?}"));
+                    }
+                }
+            }
+        }
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+    assert!(differences.is_empty(), "{}", differences.join("\n"));
 }
 
 /// Hand a loaded program to the evaluator and print its pre-entry receipt: the reuse phases for a

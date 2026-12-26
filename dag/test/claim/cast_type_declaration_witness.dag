@@ -1,0 +1,12 @@
+module test.claim.cast_type_declaration_witness
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+type CastEntryToken nominal_opaque = String
+type CastLibraryToken { text: String }
+
+test fn each_cast_uses_the_type_in_its_own_module() -> Bool {
+  let library = CastLibraryToken { text: "abc" }
+  let entry = (library.text as CastEntryToken) as String
+  test.fixture.cast_type_declaration.library_text(raw: entry) == "abc"
+}
