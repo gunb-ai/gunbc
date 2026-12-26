@@ -62,6 +62,10 @@ type WireNamedCollections {
   by_key: test.fixture.rest_exchange_replay_probe.WireIssuersByKey
 }
 
+type WireSwitch {
+  on: test.fixture.rest_exchange_replay_probe_homonym.Bool
+}
+
 type WirePrices {
   price: test.fixture.rest_exchange_replay_probe.WireAmount
 }
@@ -292,6 +296,20 @@ service test.RestReplay {
 
   operation Prices {
     output { boxed: test.fixture.rest_exchange_replay_probe.WirePrices }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => test.fixture.rest_exchange_replay_probe.WireNotes }
+  }
+
+  operation Switch {
+    output { boxed: test.fixture.rest_exchange_replay_probe.WireSwitch }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => test.fixture.rest_exchange_replay_probe.WireSwitch }
+  }
+
+  operation RootNote {
+    output { note: test.fixture.rest_exchange_replay_probe.WireNamedText, again: test.fixture.rest_exchange_replay_probe.WireMaybeTextAgain, must: String }
     readonly
     transport rest { method: GET, path: "/answer" }
     response { 200 => test.fixture.rest_exchange_replay_probe.WireNotes }

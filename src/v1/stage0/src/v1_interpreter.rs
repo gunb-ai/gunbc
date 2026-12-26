@@ -24215,7 +24215,7 @@ fn rest_optional_output_field_names(op_node: &Rc<Node>, ctx: &InterpContext) -> 
             return_type
                 .children
                 .iter()
-                .filter(|child| rest_output_child_is_optional(child))
+                .filter(|child| rest_declared_member_is_nullable(child, ctx))
                 .map(|child| authored_name_at(ctx.si(), child.clone()))
                 .collect()
         })
@@ -25103,7 +25103,10 @@ fn decode_json_by_declared_type(
             // A payload-carrying coproduct is not a JSON string and is outside this decode.
             return Ok(json_to_value(json, ctx));
         }
-        if json.is_boolean() && name.rsplit('.').next() == Some("Bool") {
+        if json.is_boolean()
+            && name.rsplit('.').next() == Some("Bool")
+            && wire_type_is_from(ty, "Bool", "std.types", ctx)
+        {
             // `Bool = True | False` is carried natively (`Value::Bool`), and a JSON boolean is
             // its wire form; every other nullary coproduct is spelled as a string.
             return Ok(json_to_value(json, ctx));

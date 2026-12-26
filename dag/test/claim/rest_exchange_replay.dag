@@ -789,6 +789,36 @@ fn boxed_state(body: String) -> String {
   }
 }
 
+fn switch_state(body: String) -> String {
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: issuer_frame(operation: "Switch", body: body), subject: fn(_scope) {
+    match test.fixture.rest_exchange_replay_probe.test.RestReplay.Switch() {
+      extdeps.transports.rest.RestAnswered { answer } => match answer.boxed.on { test.fixture.rest_exchange_replay_probe_homonym.Enabled => "READ on"  test.fixture.rest_exchange_replay_probe_homonym.Disabled => "READ off" }
+      extdeps.transports.rest.RestRefused { refusal } => issuer_refusal(refusal: refusal)
+    }
+  }) {
+    v2.std.witness_evaluation.WitnessReturned { value } => value
+    v2.std.witness_evaluation.WitnessRefused { diagnostic: _ } => "FRAME REFUSED"
+    v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _ } => "INTERRUPTED"
+  }
+}
+
+fn text_or_none(t: String?) -> String {
+  match t { Present { value: x } => x  Absent => "none" }
+}
+
+fn root_note(body: String) -> String {
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: issuer_frame(operation: "RootNote", body: body), subject: fn(_scope) {
+    match test.fixture.rest_exchange_replay_probe.test.RestReplay.RootNote() {
+      extdeps.transports.rest.RestAnswered { answer } => join(["READ ", text_or_none(t: answer.note), " ", text_or_none(t: answer.again)], "")
+      extdeps.transports.rest.RestRefused { refusal } => issuer_refusal(refusal: refusal)
+    }
+  }) {
+    v2.std.witness_evaluation.WitnessReturned { value } => value
+    v2.std.witness_evaluation.WitnessRefused { diagnostic: _ } => "FRAME REFUSED"
+    v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _ } => "INTERRUPTED"
+  }
+}
+
 fn named_collections(body: String) -> String {
   match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: issuer_frame(operation: "NamedCollections", body: body), subject: fn(_scope) {
     match test.fixture.rest_exchange_replay_probe.test.RestReplay.NamedCollections() {
@@ -925,6 +955,18 @@ test fn a_generic_record_with_an_optional_argument_may_hold_null() -> Bool {
 test fn members_missing_in_a_map_are_named_in_one_order() -> Bool {
   let read = issuers_by_id(body: "{\"by_id\":{\"a\":{\"audience\":\"a\",\"state\":\"active\"},\"b\":{\"issuerUri\":\"u\",\"state\":\"active\"},\"c\":{\"issuerUri\":\"u\",\"audience\":\"a\"}}}")
   string_contains(s: read, pattern: "by_id[*].audience, by_id[*].issuer_uri, by_id[*].state")
+}
+
+test fn a_coproduct_named_like_bool_is_read_by_its_own_spelling() -> Bool {
+  switch_state(body: "{\"boxed\":{\"on\":\"enabled\"}}") == "READ on"
+    && string_contains(s: switch_state(body: "{\"boxed\":{\"on\":true}}"), pattern: "REFUSED")
+}
+
+test fn an_output_member_whose_type_names_an_optional_may_be_missing_or_null() -> Bool {
+  root_note(body: "{\"must\":\"m\"}") == "READ none none"
+    && root_note(body: "{\"note\":null,\"again\":null,\"must\":\"m\"}") == "READ none none"
+    && root_note(body: "{\"note\":\"n\",\"again\":\"a\",\"must\":\"m\"}") == "READ n a"
+    && string_contains(s: root_note(body: "{\"note\":\"n\"}"), pattern: "1 declared member left uninhabited: must")
 }
 
 test fn a_member_that_names_a_list_or_a_map_is_read_as_one() -> Bool {
