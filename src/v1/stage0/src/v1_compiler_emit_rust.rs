@@ -33244,37 +33244,10 @@ pub fn emit_typed_call(
                         let resource_args = Rc::new({
                             let mut __result = Vec::new();
                             for rr in info.resource_requirements.clone().iter().cloned() {
-                                __result.push(
-                                    match crate::v1_compiler_infer::established_resource_binding(
-                                        scope.clone(),
-                                        rr.clone(),
-                                        established.clone(),
-                                    ) {
-                                        Some(binding_name) => v1_rt::concat(
-                                            "&".to_string(),
-                                            crate::v1_compiler_emit::emit_ident(
-                                                binding_name.clone(),
-                                                RenderTarget::Rust,
-                                            ),
-                                        ),
-                                        std::option::Option::None => {
-                                            emit_rust_compile_error_expr(v1_rt::concat(
-                                                v1_rt::concat(
-                                                    v1_rt::concat(
-                                                        v1_rt::concat(
-                                                            "call to ".to_string(),
-                                                            func.clone(),
-                                                        ),
-                                                        " requires resource ".to_string(),
-                                                    ),
-                                                    rr.binding_name.clone(),
-                                                ),
-                                                " that the calling declaration does not establish"
-                                                    .to_string(),
-                                            ))
-                                        }
-                                    },
-                                );
+                                __result.push(match crate::v1_compiler_infer::established_resource_binding(scope.clone(), rr.clone(), established.clone()) {
+    Some(binding_name) => v1_rt::concat("&".to_string(), crate::v1_compiler_emit::emit_ident(binding_name.clone(), RenderTarget::Rust)),
+    std::option::Option::None => crate::v1_compiler_emit::emit_error_expr(v1_rt::concat(v1_rt::concat(v1_rt::concat("caller resource '".to_string(), rr.binding_name.clone()), "' for call to '".to_string()), v1_rt::concat(func.clone(), "' was not established before Rust emission".to_string())), RenderTarget::Rust),
+});
                             }
                             __result
                         });

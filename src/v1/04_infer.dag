@@ -982,6 +982,36 @@ fn caller_resource_requirements(scope: InferScope) -> List<v1.compiler.infer_ite
   }
 }
 
+fn direct_call_resource_admission_diags(
+  resolved_target: v1.std.core.CallTargetIdentity,
+  span: std.types.SourceSpan,
+  scope: InferScope
+) -> List<v1.std.core.ErrorNode> {
+  match resolved_target {
+    v1.std.core.SourceDeclarationCall { owner_module_path: owner, decl_name: decl } =>
+      match map_get(scope.item_registry, v1.std.core.callable_identity(id: (v1.std.core.DeclaredCallableIdentity { owner_module_path: owner, decl_name: decl }))) {
+        Present { value: info } =>
+          if v1.compiler.infer_items.item_is_effectful_callee(info: info) {
+            let established = caller_resource_requirements(scope: scope)
+            let callee_name = concat(owner, ".", decl)
+            info.resource_requirements |> flat_map(rr =>
+              match established_resource_binding(scope: scope, required: rr, established: established) {
+                Present { value: _ } => []
+                Absent => [v1.std.core.make_error_node(
+                  diagnostic: v1.std.core.CallerResourceNotEstablished { caller: scope.caller_decl_name, callee: callee_name, binding_name: rr.binding_name, span: span },
+                  module_name: scope.module_name
+                )]
+              }
+            )
+          } else { [] }
+        Absent => []
+      }
+    v1.std.core.RuntimePrimitiveCall { primitive_name: _, projected_from: _ } => []
+    v1.std.core.LocallyBoundCall { name: _ } => []
+    v1.std.core.CallableTargetUndetermined => []
+  }
+}
+
 fn constructor_reference_admission_for_outcome(
   outcome: v1.compiler.infer_sigs.CallTargetOutcome,
   span: std.types.SourceSpan,
@@ -9007,6 +9037,11 @@ fn infer_expr_body(texpr: v1.std.core.Node, scope: InferScope, expected: v1.std.
           span: span,
           scope: scope
         )
+        let resource_admission_diags = direct_call_resource_admission_diags(
+          resolved_target: v1.compiler.infer_lookup.resolved_plain_call_target_for_outcome(outcome: call_target),
+          span: span,
+          scope: scope
+        )
         InferResult {
           typed: v1.std.core.make_named_expr_node(occurrence_identity: texpr.occurrence_identity,
             name: func_name, expr_data: v1.std.core.ExprCall { call_semantics: Present { value: v1.std.core.ResolvedDirectCallSemantics { target: v1.compiler.infer_lookup.resolved_plain_call_target_for_outcome(outcome: call_target), application_plan: call_application_plan } }, descent_evidence: none },
@@ -9015,7 +9050,7 @@ fn infer_expr_body(texpr: v1.std.core.Node, scope: InferScope, expected: v1.std.
             span: span,
             name_span: v1.std.core.node_name_span(n: texpr)
           ),
-          emissions: infer_emissions_concat_all(chunks: [infer_emissions_of_diagnostics(diagnostics: formal_authority_diags), arg_emissions, infer_emissions_of_diagnostics(diagnostics: concat(arg_shape_diags, arg_compat_diags, structured_arg_diags, inhabitance_arg_diags, generic_type_argument_inhabitance_diags, sibling_effect_order_arg_diags))])
+          emissions: infer_emissions_concat_all(chunks: [infer_emissions_of_diagnostics(diagnostics: formal_authority_diags), arg_emissions, infer_emissions_of_diagnostics(diagnostics: concat(arg_shape_diags, arg_compat_diags, structured_arg_diags, inhabitance_arg_diags, generic_type_argument_inhabitance_diags, sibling_effect_order_arg_diags, resource_admission_diags))])
         }
         }
       } else {

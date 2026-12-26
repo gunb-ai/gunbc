@@ -1927,6 +1927,61 @@ pub fn caller_resource_requirements(scope: Rc<InferScope>) -> Rc<Vec<Rc<Resource
     }
 }
 
+pub fn direct_call_resource_admission_diags(
+    resolved_target: Rc<CallTargetIdentity>,
+    span: Rc<SourceSpan>,
+    scope: Rc<InferScope>,
+) -> Rc<Vec<Rc<ErrorNode>>> {
+    match (*resolved_target.clone()).clone() {
+        crate::v1_std_core::CallTargetIdentity::SourceDeclarationCall {
+            owner_module_path: owner,
+            decl_name: decl,
+            ..
+        } => match v1_rt::map_get(
+            &scope.item_registry.clone(),
+            crate::v1_std_core::callable_identity(Rc::new(
+                crate::v1_std_core::DeclaredCallableIdentity {
+                    owner_module_path: owner.clone(),
+                    decl_name: decl.clone(),
+                },
+            )),
+        ) {
+            Some(info) => {
+                if crate::v1_compiler_infer_items::item_is_effectful_callee(info.clone()) {
+                    {
+                        let established = caller_resource_requirements(scope.clone());
+                        let callee_name = v1_rt::concat(
+                            v1_rt::concat(owner.clone(), ".".to_string()),
+                            decl.clone(),
+                        );
+                        Rc::new({
+                            let mut __result = Vec::new();
+                            for rr in info.resource_requirements.clone().iter().cloned() {
+                                __result.extend((*match established_resource_binding(scope.clone(), rr.clone(), established.clone()) {
+    Some(_) => Rc::new(vec![]),
+    std::option::Option::None => Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::CallerResourceNotEstablished {
+    caller: scope.caller_decl_name.clone(),
+    callee: callee_name.clone(),
+    binding_name: rr.binding_name.clone(),
+    span: span.clone(),
+}), scope.module_name.clone())]),
+}).iter().cloned());
+                            }
+                            __result
+                        })
+                    }
+                } else {
+                    Rc::new(vec![])
+                }
+            }
+            std::option::Option::None => Rc::new(vec![]),
+        },
+        crate::v1_std_core::CallTargetIdentity::RuntimePrimitiveCall { .. } => Rc::new(vec![]),
+        crate::v1_std_core::CallTargetIdentity::LocallyBoundCall { name: _, .. } => Rc::new(vec![]),
+        crate::v1_std_core::CallTargetIdentity::CallableTargetUndetermined => Rc::new(vec![]),
+    }
+}
+
 pub fn constructor_reference_admission_for_outcome(
     outcome: Rc<CallTargetOutcome>,
     span: Rc<SourceSpan>,
@@ -19338,6 +19393,7 @@ Rc::new(ArgGenericFoldState {
                                                 span.clone(),
                                                 scope.clone(),
                                             );
+                                        let resource_admission_diags = direct_call_resource_admission_diags(crate::v1_compiler_infer_lookup::resolved_plain_call_target_for_outcome(call_target.clone()), span.clone(), scope.clone());
                                         Rc::new(InferResult {
     typed: crate::v1_std_core::make_named_expr_node(texpr.occurrence_identity.clone(), func_name.clone(), Rc::new(ExprData::ExprCall {
     call_semantics: Some(Rc::new(CallSemantics::ResolvedDirectCallSemantics {
@@ -19348,7 +19404,7 @@ Rc::new(ArgGenericFoldState {
 }), typed_arg_nodes.clone(), Some(Rc::new(InferredNode::Resolved {
     node: resolved_type.clone(),
 })), span.clone(), crate::v1_std_core::node_name_span(texpr.clone())),
-    emissions: infer_emissions_concat_all(Rc::new(vec![infer_emissions_of_diagnostics(formal_authority_diags.clone()), arg_emissions.clone(), infer_emissions_of_diagnostics(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(arg_shape_diags.clone(), arg_compat_diags.clone()), structured_arg_diags.clone()), inhabitance_arg_diags.clone()), generic_type_argument_inhabitance_diags.clone()), sibling_effect_order_arg_diags.clone()))])),
+    emissions: infer_emissions_concat_all(Rc::new(vec![infer_emissions_of_diagnostics(formal_authority_diags.clone()), arg_emissions.clone(), infer_emissions_of_diagnostics(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(arg_shape_diags.clone(), arg_compat_diags.clone()), structured_arg_diags.clone()), inhabitance_arg_diags.clone()), generic_type_argument_inhabitance_diags.clone()), sibling_effect_order_arg_diags.clone()), resource_admission_diags.clone()))])),
 })
                                     }
                                 }
