@@ -1600,7 +1600,7 @@ fn acquire_scoped_installation_token(
   installation_id: Int,
   repositories: std.types.List<String>,
   permissions: std.types.List<GitHubAppPermission>,
-) -> GitHubInstallationAcquisition uses net: Network, clk: std.resources.Clock {
+) -> GitHubInstallationAcquisition uses net: std.resources.Network, clk: std.resources.Clock {
   match first_duplicated_permission(perms: permissions) {
     std.optional.Present { value: dup } => GitHubInstallationPermissionAxisRepeated { axis: dup.name }
     std.optional.Absent => acquire_scoped_installation_token_unambiguous(app_jwt: app_jwt, installation_id: installation_id, repositories: repositories, permissions: permissions)
@@ -1612,7 +1612,7 @@ fn acquire_scoped_installation_token_unambiguous(
   installation_id: Int,
   repositories: std.types.List<String>,
   permissions: std.types.List<GitHubAppPermission>,
-) -> GitHubInstallationAcquisition uses net: Network, clk: std.resources.Clock {
+) -> GitHubInstallationAcquisition uses net: std.resources.Network, clk: std.resources.Clock {
   match std.credentials.observe_acquisition_clock(label: "github-installation-access-token") {
     std.credentials.AcquisitionClockUnread { detail: d } => GitHubInstallationClockUnread { detail: d }
     std.credentials.AcquisitionClockObserved { reading: acq } =>

@@ -121,7 +121,7 @@ fn reached_the_store_after_the_hostname(route: std.types.List<v2.std.operation_r
 }
 
 fn store_after_take_on_the_store_host() -> gunbc.filesystem_model.ModeledFilesystem? {
-  match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: hold_host_frame(world: machine(hostname: "srv1", fs: empty_store())), subject: fn(_scope) { gunbc.host.managed_host_unit_hold.maintenance_hold_take(host: "mtcollins1") }) {
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: hold_host_frame(world: machine(hostname: "srv1", fs: empty_store())), subject: fn(_scope) { gunbc.host.managed_host_unit_hold.maintenance_hold_take(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df as String) }) {
     v2.std.witness_evaluation.WitnessReturned { value, route, state } =>
       match state {
         Present { value: w } => if succeeded(e: value) { Present { value: w.fs } } else { none }
@@ -133,7 +133,7 @@ fn store_after_take_on_the_store_host() -> gunbc.filesystem_model.ModeledFilesys
 }
 
 test fn w_take_observed_off_the_store_host_refuses_before_the_reason_lookup_or_any_store_operation() -> Bool {
-  match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: hold_host_frame(world: machine(hostname: "srv2", fs: empty_store())), subject: fn(_scope) { gunbc.host.managed_host_unit_hold.maintenance_hold_take(host: "mtcollins1") }) {
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: hold_host_frame(world: machine(hostname: "srv2", fs: empty_store())), subject: fn(_scope) { gunbc.host.managed_host_unit_hold.maintenance_hold_take(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df as String) }) {
     v2.std.witness_evaluation.WitnessReturned { value, route, state } =>
       refused_as_off_the_store_host(e: value, observed: "srv2")
         && only_the_hostname_was_read(route: route)
@@ -144,7 +144,7 @@ test fn w_take_observed_off_the_store_host_refuses_before_the_reason_lookup_or_a
 }
 
 test fn w_take_observed_on_the_store_host_reaches_the_store_effect() -> Bool {
-  match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: hold_host_frame(world: machine(hostname: "srv1", fs: empty_store())), subject: fn(_scope) { gunbc.host.managed_host_unit_hold.maintenance_hold_take(host: "mtcollins1") }) {
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: hold_host_frame(world: machine(hostname: "srv1", fs: empty_store())), subject: fn(_scope) { gunbc.host.managed_host_unit_hold.maintenance_hold_take(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df as String) }) {
     v2.std.witness_evaluation.WitnessReturned { value, route, state } =>
       succeeded(e: value)
         && reached_the_store_after_the_hostname(route: route)
@@ -159,7 +159,7 @@ test fn w_release_observed_off_the_store_host_refuses_before_any_store_operation
   match store_after_take_on_the_store_host() {
     Absent => false
     Present { value: held } =>
-      match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: hold_host_frame(world: machine(hostname: "srv2", fs: held)), subject: fn(_scope) { gunbc.host.managed_host_unit_hold.maintenance_hold_release(host: "mtcollins1") }) {
+      match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: hold_host_frame(world: machine(hostname: "srv2", fs: held)), subject: fn(_scope) { gunbc.host.managed_host_unit_hold.maintenance_hold_release(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df as String) }) {
         v2.std.witness_evaluation.WitnessReturned { value, route, state } =>
           refused_as_off_the_store_host(e: value, observed: "srv2")
             && only_the_hostname_was_read(route: route)
@@ -175,14 +175,14 @@ test fn w_release_observed_on_the_store_host_reaches_the_store_effect() -> Bool 
   match store_after_take_on_the_store_host() {
     Absent => false
     Present { value: held } =>
-      match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: hold_host_frame(world: machine(hostname: "srv1", fs: held)), subject: fn(_scope) { gunbc.host.managed_host_unit_hold.maintenance_hold_release(host: "mtcollins1") }) {
+      match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: hold_host_frame(world: machine(hostname: "srv1", fs: held)), subject: fn(_scope) { gunbc.host.managed_host_unit_hold.maintenance_hold_release(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df as String) }) {
         v2.std.witness_evaluation.WitnessReturned { value, route, state } =>
           succeeded(e: value)
             && reached_the_store_after_the_hostname(route: route)
             && (match state {
               Absent => false
               Present { value: released } =>
-                match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: hold_host_frame(world: machine(hostname: "srv1", fs: released.fs)), subject: fn(_scope) { gunbc.host.managed_host_unit_hold.maintenance_hold_take(host: "mtcollins1") }) {
+                match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: hold_host_frame(world: machine(hostname: "srv1", fs: released.fs)), subject: fn(_scope) { gunbc.host.managed_host_unit_hold.maintenance_hold_take(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df as String) }) {
                   v2.std.witness_evaluation.WitnessReturned { value: again, route: _, state: _ } => succeeded(e: again)
                   v2.std.witness_evaluation.WitnessRefused { diagnostic: _, route: _, state: _ } => false
                   v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _, now: _ } => false
@@ -198,7 +198,7 @@ test fn w_a_second_take_on_the_store_host_is_refused_as_already_held() -> Bool {
   match store_after_take_on_the_store_host() {
     Absent => false
     Present { value: held } =>
-      match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: hold_host_frame(world: machine(hostname: "srv1", fs: held)), subject: fn(_scope) { gunbc.host.managed_host_unit_hold.maintenance_hold_take(host: "mtcollins1") }) {
+      match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: hold_host_frame(world: machine(hostname: "srv1", fs: held)), subject: fn(_scope) { gunbc.host.managed_host_unit_hold.maintenance_hold_take(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df as String) }) {
         v2.std.witness_evaluation.WitnessReturned { value, route: _, state: _ } =>
           match value {
             std.process.ExitSuccess => false

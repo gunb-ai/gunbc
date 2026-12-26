@@ -177,9 +177,12 @@ fn match_path_template(template: PathTemplate, path: String) -> PathTemplateMatc
 }
 
 fn parse_path_template(raw: String) -> PathTemplateParseResult {
-  let path_only = match std.algebra.list_head(xs: std.host_text.string_split_on(s: raw, delimiter: "?")) {
-    std.optional.Present { value: p } => p
-    std.optional.Absent => raw
+  let path_only = if !std.algebra.string_contains(s: raw, pattern: "?") { raw }
+  else {
+    match std.algebra.list_head(xs: std.host_text.string_split_on(s: raw, delimiter: "?")) {
+      std.optional.Present { value: p } => p
+      std.optional.Absent => raw
+    }
   }
   let segments = std.host_text.string_split_on(s: path_only, delimiter: "/") |> filter(s => s != "")
   match std.algebra.list_head(xs: segments) {

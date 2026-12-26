@@ -294,16 +294,11 @@ type InterpStyle
   = FormatArgs { placeholder: String }
   | InlineExpr
 
-type EscapePair {
-  from: String
-  to: String
-}
-
 type StringInterpSyntax {
   style: InterpStyle
   format_template: String
   plain_template: String
-  escape_pairs: List<EscapePair>
+  escape_pairs: List<extdeps.languages.string_literal.StringEscapePair>
 }
 
 type EmojiCharEscape {
@@ -448,7 +443,7 @@ fn rust_spec() -> LanguageSpec {
       style: FormatArgs { placeholder: "{}" },
       format_template: "format!(\"{0}\", {1})",
       plain_template: "\"{0}\".to_string()",
-      escape_pairs: [EscapePair { from: "{", to: "{{" }, EscapePair { from: "}", to: "}}" }]
+      escape_pairs: extdeps.languages.rust.string_literal.rust_string_interp_escape_pairs
     },
     callable_type_template: extdeps.languages.rust.emit.rust_callable_type_template,
     callable_value_wrap_template: extdeps.languages.rust.emit.rust_callable_value_wrap_template,
@@ -598,7 +593,7 @@ fn python_spec() -> LanguageSpec {
       style: InlineExpr,
       format_template: "f\"{0}\"",
       plain_template: "f\"{0}\"",
-      escape_pairs: [EscapePair { from: "{", to: "{{" }, EscapePair { from: "}", to: "}}" }]
+      escape_pairs: extdeps.languages.python.emit.python_string_interp_escape_pairs
     },
     callable_type_template: null,
     callable_value_wrap_template: null,
@@ -748,7 +743,7 @@ fn go_spec() -> LanguageSpec {
       style: FormatArgs { placeholder: "%v" },
       format_template: "fmt.Sprintf(\"{0}\", {1})",
       plain_template: "\"{0}\"",
-      escape_pairs: [EscapePair { from: "%", to: "%%" }]
+      escape_pairs: extdeps.languages.go.emit.go_string_interp_escape_pairs
     },
     callable_type_template: null,
     callable_value_wrap_template: null,
@@ -898,7 +893,7 @@ fn dag_spec() -> LanguageSpec {
       style: InlineExpr,
       format_template: "\"\{0\}\"",
       plain_template: "\"\{0\}\"",
-      escape_pairs: [EscapePair { from: "{", to: "\\{" }, EscapePair { from: "}", to: "\\}" }]
+      escape_pairs: [extdeps.languages.string_literal.StringEscapePair { from: "{", to: "\\{" }, extdeps.languages.string_literal.StringEscapePair { from: "}", to: "\\}" }]
     },
     callable_type_template: null,
     callable_value_wrap_template: null,

@@ -33,18 +33,18 @@ fn keyring_roster() -> std.types.List<gunbc.roadmap.roadmap_dashboard_instance.H
 test fn keyring_converge_follows_the_broker_host_not_srv1() -> Bool {
   let on_srv1 = gunbc.roadmap.roadmap_dashboard_instance.prod_role_realization_in(selection: gunbc.deployment_risk.ProdRoleHeldBy { deployment: gunbc.deployment_risk.srv1_daily_workspace_deployment }, instances: keyring_roster())
   let on_srv2 = gunbc.roadmap.roadmap_dashboard_instance.prod_role_realization_in(selection: gunbc.deployment_risk.ProdRoleHeldBy { deployment: gunbc.deployment_risk.srv2_deploy_deployment }, instances: keyring_roster())
-  gunbc.auth.approval_keyring_converge.keyring_host_must_be_broker_host_under(host: gunbc.fleet.fleet_host_identity.operator_host_srv1 as String, broker_host: gunbc.auth.approval_broker_placement.approval_broker_host_under(realization: on_srv1))
-    && !gunbc.auth.approval_keyring_converge.keyring_host_must_be_broker_host_under(host: gunbc.fleet.fleet_host_identity.operator_host_srv2 as String, broker_host: gunbc.auth.approval_broker_placement.approval_broker_host_under(realization: on_srv1))
-    && gunbc.auth.approval_keyring_converge.keyring_host_must_be_broker_host_under(host: gunbc.fleet.fleet_host_identity.operator_host_srv2 as String, broker_host: gunbc.auth.approval_broker_placement.approval_broker_host_under(realization: on_srv2))
-    && !gunbc.auth.approval_keyring_converge.keyring_host_must_be_broker_host_under(host: gunbc.fleet.fleet_host_identity.operator_host_srv1 as String, broker_host: gunbc.auth.approval_broker_placement.approval_broker_host_under(realization: on_srv2))
-    && match gunbc.auth.approval_keyring_converge.approval_keyring_converge_refuses_off_broker_host_under(host: gunbc.fleet.fleet_host_identity.operator_host_srv2 as String, broker_host: gunbc.auth.approval_broker_placement.approval_broker_host_under(realization: on_srv2)) { std.process.ExitSuccess => true  _ => false }
-    && match gunbc.auth.approval_keyring_converge.approval_keyring_converge_refuses_off_broker_host_under(host: gunbc.fleet.fleet_host_identity.operator_host_srv1 as String, broker_host: gunbc.auth.approval_broker_placement.approval_broker_host_under(realization: on_srv2)) { std.process.ExitSuccess => false  _ => true }
+  gunbc.auth.approval_keyring_converge.keyring_host_must_be_broker_host_under(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String, broker_host: gunbc.auth.approval_broker_placement.approval_broker_host_under(realization: on_srv1))
+    && !gunbc.auth.approval_keyring_converge.keyring_host_must_be_broker_host_under(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 as String, broker_host: gunbc.auth.approval_broker_placement.approval_broker_host_under(realization: on_srv1))
+    && gunbc.auth.approval_keyring_converge.keyring_host_must_be_broker_host_under(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 as String, broker_host: gunbc.auth.approval_broker_placement.approval_broker_host_under(realization: on_srv2))
+    && !gunbc.auth.approval_keyring_converge.keyring_host_must_be_broker_host_under(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String, broker_host: gunbc.auth.approval_broker_placement.approval_broker_host_under(realization: on_srv2))
+    && match gunbc.auth.approval_keyring_converge.approval_keyring_converge_refuses_off_broker_host_under(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 as String, broker_host: gunbc.auth.approval_broker_placement.approval_broker_host_under(realization: on_srv2)) { std.process.ExitSuccess => true  _ => false }
+    && match gunbc.auth.approval_keyring_converge.approval_keyring_converge_refuses_off_broker_host_under(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String, broker_host: gunbc.auth.approval_broker_placement.approval_broker_host_under(realization: on_srv2)) { std.process.ExitSuccess => false  _ => true }
 }
 
 test fn keyring_converge_refuses_every_host_under_no_prod_role() -> Bool {
   let none_held = gunbc.roadmap.roadmap_dashboard_instance.prod_role_realization_in(selection: gunbc.deployment_risk.NoProdRole, instances: keyring_roster())
-  !gunbc.auth.approval_keyring_converge.keyring_host_must_be_broker_host_under(host: gunbc.fleet.fleet_host_identity.operator_host_srv1 as String, broker_host: gunbc.auth.approval_broker_placement.approval_broker_host_under(realization: none_held))
-    && match gunbc.auth.approval_keyring_converge.approval_keyring_converge_refuses_off_broker_host_under(host: gunbc.fleet.fleet_host_identity.operator_host_srv1 as String, broker_host: gunbc.auth.approval_broker_placement.approval_broker_host_under(realization: none_held)) { std.process.ExitSuccess => false  _ => true }
+  !gunbc.auth.approval_keyring_converge.keyring_host_must_be_broker_host_under(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String, broker_host: gunbc.auth.approval_broker_placement.approval_broker_host_under(realization: none_held))
+    && match gunbc.auth.approval_keyring_converge.approval_keyring_converge_refuses_off_broker_host_under(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String, broker_host: gunbc.auth.approval_broker_placement.approval_broker_host_under(realization: none_held)) { std.process.ExitSuccess => false  _ => true }
 }
 
 test fn digest_standing_admits_the_modeled_prefix_and_refuses_a_mismatch() -> Bool {
@@ -95,8 +95,8 @@ test fn roadmap_unit_restart_is_systemctl_restart() -> Bool {
 
 test fn an_unactuatable_holder_refuses_the_keyring_converge_on_every_host() -> Bool {
   let broker = gunbc.auth.approval_broker_placement.approval_broker_host_under(realization: gunbc.live_deploy.desired.prod_role_actuated_realization_in(selection: gunbc.deployment_risk.ProdRoleHeldBy { deployment: gunbc.deployment_risk.srv2_preview_codex_feedback_deployment }))
-  !gunbc.auth.approval_keyring_converge.keyring_host_must_be_broker_host_under(host: gunbc.fleet.fleet_host_identity.operator_host_srv1 as String, broker_host: broker)
-    && !gunbc.auth.approval_keyring_converge.keyring_host_must_be_broker_host_under(host: gunbc.fleet.fleet_host_identity.operator_host_srv2 as String, broker_host: broker)
-    && match gunbc.auth.approval_keyring_converge.approval_keyring_converge_refuses_off_broker_host_under(host: gunbc.fleet.fleet_host_identity.operator_host_srv1 as String, broker_host: broker) { std.process.ExitSuccess => false  _ => true }
-    && match gunbc.auth.approval_keyring_converge.approval_keyring_converge_refuses_off_broker_host_under(host: gunbc.fleet.fleet_host_identity.operator_host_srv2 as String, broker_host: broker) { std.process.ExitSuccess => false  _ => true }
+  !gunbc.auth.approval_keyring_converge.keyring_host_must_be_broker_host_under(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String, broker_host: broker)
+    && !gunbc.auth.approval_keyring_converge.keyring_host_must_be_broker_host_under(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 as String, broker_host: broker)
+    && match gunbc.auth.approval_keyring_converge.approval_keyring_converge_refuses_off_broker_host_under(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String, broker_host: broker) { std.process.ExitSuccess => false  _ => true }
+    && match gunbc.auth.approval_keyring_converge.approval_keyring_converge_refuses_off_broker_host_under(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 as String, broker_host: broker) { std.process.ExitSuccess => false  _ => true }
 }

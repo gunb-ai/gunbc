@@ -2,9 +2,9 @@ module v2.test.claim.self_host.seed_retention_frontier
 
 
 data probe_roster: std.types.List<v2.compiler.self_host.seed_retention_frontier.SeedRetentionFrontierRow> = [
-  v2.compiler.self_host.seed_retention_frontier.retained_reason_undeclared(path: "src/alpha.rs", cause: v2.compiler.self_host.seed_retention_frontier.SeedRetainedIntrinsicSource),
-  v2.compiler.self_host.seed_retention_frontier.retained_reason_undeclared(path: "src/beta.rs", cause: v2.compiler.self_host.seed_retention_frontier.SeedRetainedIntrinsicSource),
-  v2.compiler.self_host.seed_retention_frontier.retained_host_binary(path: "src/bin/gamma.rs")
+  v2.compiler.self_host.seed_retention_frontier.retained(path: "src/alpha.rs", cause: v2.compiler.self_host.seed_retention_frontier.SeedRetainedIntrinsicSource, ended_by: "probe_end"),
+  v2.compiler.self_host.seed_retention_frontier.retained(path: "src/beta.rs", cause: v2.compiler.self_host.seed_retention_frontier.SeedRetainedIntrinsicSource, ended_by: "probe_end"),
+  v2.compiler.self_host.seed_retention_frontier.retained(path: "src/bin/gamma.rs", cause: v2.compiler.self_host.seed_retention_frontier.HostBinaryEntryPointSource, ended_by: "probe_end")
 ]
 
 data probe_observed: std.types.List<String> = [
@@ -111,16 +111,6 @@ test fn witness_live_roster_paths_are_unique() -> Bool {
   v2.compiler.self_host.seed_retention_frontier.seed_retention_roster_paths_unique()
 }
 
-test fn witness_reason_split_is_total() -> Bool {
-  v2.compiler.self_host.seed_retention_frontier.seed_retention_reason_split_holds()
-}
-
-test fn witness_declared_and_undeclared_populations_are_both_nonempty() -> Bool {
-  (std.algebra.length(xs: v2.compiler.self_host.seed_retention_frontier.declared_reason_rows()) > 0)
-    && (std.algebra.length(xs: v2.compiler.self_host.seed_retention_frontier.undeclared_reason_rows()) > 0)
-    && (std.algebra.length(xs: v2.compiler.self_host.seed_retention_frontier.seed_retention_frontier_roster) > 0)
-}
-
 test fn witness_top_level_src_basenames_are_nonempty() -> Bool {
   std.algebra.length(xs: v2.compiler.self_host.seed_retention_frontier.seed_retention_frontier_top_level_src_basenames()) > 0
 }
@@ -138,8 +128,8 @@ data frontier_emitted: std.types.List<v2.compiler.self_host.seed_retention_front
 ]
 
 data frontier_roster: std.types.List<v2.compiler.self_host.seed_retention_frontier.SeedRetentionFrontierRow> = [
-  v2.compiler.self_host.seed_retention_frontier.retained_reason_undeclared(path: "src/alpha.rs", cause: v2.compiler.self_host.seed_retention_frontier.SeedRetainedIntrinsicSource),
-  v2.compiler.self_host.seed_retention_frontier.retained_host_binary(path: "src/bin/gamma.rs")
+  v2.compiler.self_host.seed_retention_frontier.retained(path: "src/alpha.rs", cause: v2.compiler.self_host.seed_retention_frontier.SeedRetainedIntrinsicSource, ended_by: "probe_end"),
+  v2.compiler.self_host.seed_retention_frontier.retained(path: "src/bin/gamma.rs", cause: v2.compiler.self_host.seed_retention_frontier.HostBinaryEntryPointSource, ended_by: "probe_end")
 ]
 
 data frontier_closure: std.types.List<String> = ["fx.in_closure"]
@@ -157,13 +147,12 @@ test fn witness_frontier_control_classifies_every_standing() -> Bool {
     && (v2.compiler.self_host.seed_retention_frontier.frontier_counts(frontier: f).emitted_unexecuted == 1)
     && (v2.compiler.self_host.seed_retention_frontier.frontier_counts(frontier: f).seed_retained == 2)
     && (v2.compiler.self_host.seed_retention_frontier.frontier_counts(frontier: f).unclassified == 0)
-    && (v2.compiler.self_host.seed_retention_frontier.frontier_undeclared_reason_count(frontier: f) == 1)
     && v2.compiler.self_host.seed_retention_frontier.self_host_frontier_holds(frontier: f)
 }
 
 test fn witness_frontier_deleted_retention_row_is_unclassified() -> Bool {
   let f = v2.compiler.self_host.seed_retention_frontier.self_host_frontier(
-    roster: [v2.compiler.self_host.seed_retention_frontier.retained_host_binary(path: "src/bin/gamma.rs")],
+    roster: [v2.compiler.self_host.seed_retention_frontier.retained(path: "src/bin/gamma.rs", cause: v2.compiler.self_host.seed_retention_frontier.HostBinaryEntryPointSource, ended_by: "probe_end")],
     observed_crate_rust_paths: frontier_observed,
     emitted: frontier_emitted,
     executed_closure_modules: frontier_closure,
@@ -222,7 +211,7 @@ test fn witness_frontier_duplicate_path_in_an_input_refuses() -> Bool {
     declared_divergent_paths: []
   )
   let duplicated_roster = v2.compiler.self_host.seed_retention_frontier.self_host_frontier(
-    roster: concat(frontier_roster, [v2.compiler.self_host.seed_retention_frontier.retained_host_binary(path: "src/bin/gamma.rs")]),
+    roster: concat(frontier_roster, [v2.compiler.self_host.seed_retention_frontier.retained(path: "src/bin/gamma.rs", cause: v2.compiler.self_host.seed_retention_frontier.HostBinaryEntryPointSource, ended_by: "probe_end")]),
     observed_crate_rust_paths: frontier_observed,
     emitted: frontier_emitted,
     executed_closure_modules: frontier_closure,
@@ -235,7 +224,7 @@ test fn witness_frontier_duplicate_path_in_an_input_refuses() -> Bool {
 
 test fn witness_frontier_roster_row_on_an_emitted_path_refuses() -> Bool {
   let f = v2.compiler.self_host.seed_retention_frontier.self_host_frontier(
-    roster: concat(frontier_roster, [v2.compiler.self_host.seed_retention_frontier.retained_reason_undeclared(path: "src/emitted_in_closure.rs", cause: v2.compiler.self_host.seed_retention_frontier.SeedRetainedIntrinsicSource)]),
+    roster: concat(frontier_roster, [v2.compiler.self_host.seed_retention_frontier.retained(path: "src/emitted_in_closure.rs", cause: v2.compiler.self_host.seed_retention_frontier.SeedRetainedIntrinsicSource, ended_by: "probe_end")]),
     observed_crate_rust_paths: frontier_observed,
     emitted: frontier_emitted,
     executed_closure_modules: frontier_closure,
@@ -251,7 +240,7 @@ test fn witness_frontier_roster_row_on_an_emitted_path_refuses() -> Bool {
 
 test fn witness_frontier_declared_divergent_emission_is_retained_not_collided() -> Bool {
   let f = v2.compiler.self_host.seed_retention_frontier.self_host_frontier(
-    roster: concat(frontier_roster, [v2.compiler.self_host.seed_retention_frontier.retained_reason_undeclared(path: "src/emitted_in_closure.rs", cause: v2.compiler.self_host.seed_retention_frontier.SeedRetainedIntrinsicSource)]),
+    roster: concat(frontier_roster, [v2.compiler.self_host.seed_retention_frontier.retained(path: "src/emitted_in_closure.rs", cause: v2.compiler.self_host.seed_retention_frontier.SeedRetainedIntrinsicSource, ended_by: "probe_end")]),
     observed_crate_rust_paths: frontier_observed,
     emitted: frontier_emitted,
     executed_closure_modules: frontier_closure,
@@ -377,7 +366,7 @@ test fn witness_report_module_removed_from_closure_moves_to_unexecuted() -> Bool
 
 test fn witness_report_deleted_row_refuses() -> Bool {
   let r = v2.compiler.self_host.seed_retention_frontier.self_host_frontier_report_over(
-    roster: [v2.compiler.self_host.seed_retention_frontier.retained_host_binary(path: "src/bin/gamma.rs")],
+    roster: [v2.compiler.self_host.seed_retention_frontier.retained(path: "src/bin/gamma.rs", cause: v2.compiler.self_host.seed_retention_frontier.HostBinaryEntryPointSource, ended_by: "probe_end")],
     declared_divergent_paths: [],
     manifest_text: report_manifest,
     verdict_text: "controls-passed\nemitted_in_closure\n",
@@ -389,7 +378,7 @@ test fn witness_report_deleted_row_refuses() -> Bool {
 
 test fn witness_report_roster_row_on_an_emitted_path_refuses() -> Bool {
   let r = v2.compiler.self_host.seed_retention_frontier.self_host_frontier_report_over(
-    roster: concat(frontier_roster, [v2.compiler.self_host.seed_retention_frontier.retained_reason_undeclared(path: "src/emitted_in_closure.rs", cause: v2.compiler.self_host.seed_retention_frontier.SeedRetainedIntrinsicSource)]),
+    roster: concat(frontier_roster, [v2.compiler.self_host.seed_retention_frontier.retained(path: "src/emitted_in_closure.rs", cause: v2.compiler.self_host.seed_retention_frontier.SeedRetainedIntrinsicSource, ended_by: "probe_end")]),
     declared_divergent_paths: [],
     manifest_text: report_manifest,
     verdict_text: "controls-passed\nemitted_in_closure\n",

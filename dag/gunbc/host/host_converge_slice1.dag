@@ -5,7 +5,7 @@ data gunbc_host_converge_slice1_scope_disposition: std.disposition.Disposition =
   reason: "Host-converge realized knob: per_slot_tasks_max from fleet_converge_policy through typed systemctl show/set-property/list-units and clock_now_probed_at (LocalShell on-host, operator principal briansrls on srv1). MemoryMax/MemoryHigh drop-in authoring and system.control residue removal belong to gunbc.runner.runner_host_file_converge (the runner-unit drop-ins' one writer) — this convergence does NOT write /etc/systemd drop-ins, daemon-reload, set-property MemoryMax, or remove system.control files on the operator principal (operator privilege hold 2026-08-13). srv1 TasksMax on probe unit; srv3 multi-unit enumerated via runner_instance_glob. Per-unit outcomes are independent (gunbc.design_argument::fail_closed per-cause refusal / siblings continue). srv2 and other knobs stay on host_converge_realize frontier."
 }
 
-data host_converge_slice1_probe_unit: std.types.NonEmptyStr = gunbc.runner.runner_unit.runner_slot_unit_name(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_srv1, slot_index: 1 })
+data host_converge_slice1_probe_unit: std.types.NonEmptyStr = gunbc.runner.runner_unit.runner_slot_unit_name(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, slot_index: 1 })
 
 data host_converge_slice1_knob_name: String = "per_slot_memory_max_bytes"
 
@@ -87,7 +87,7 @@ fn host_converge_slice1_per_slot_memory_max_knob(host: product.host_identity.Hos
 }
 
 fn host_converge_slice1_srv1_per_slot_memory_max_knob() -> gunbc.host.host_converge.ConvergeKnob? {
-  host_converge_slice1_per_slot_memory_max_knob(host: gunbc.fleet.fleet_host_identity.operator_host_srv1)
+  host_converge_slice1_per_slot_memory_max_knob(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318)
 }
 
 data host_converge_slice1_probed_at_refusal_reason: String = "host_converge_slice1: probed_at read failed (clock_now_probed_at); fail-closed"
@@ -169,7 +169,7 @@ fn host_converge_slice1_fixture_receipt() -> HostConvergeSlice1MemoryCapReceipt?
   match host_converge_slice1_srv1_per_slot_memory_max_knob() {
     Present { value: knob } =>
       host_converge_slice1_receipt_from_read(
-        host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+        host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
         read: gunbc.runner.runner_unit_live_read.runner_unit_live_read_typed(row: gunbc.runner.runner_unit_live_read.gunbc_srv1_runner_unit_live_read_fixture),
         knob: knob,
         applied: false,
@@ -506,7 +506,7 @@ fn host_converge_slice1_converge_host(host: product.host_identity.HostIdentity, 
 }
 
 fn host_converge_slice1_converge_srv3() -> HostConvergeSlice1HostResult {
-  host_converge_slice1_converge_host(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, instance_glob: gunbc.host.host_converge.runner_instance_glob(host: gunbc.fleet.fleet_host_identity.operator_host_srv3))
+  host_converge_slice1_converge_host(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, instance_glob: gunbc.host.host_converge.runner_instance_glob(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a))
 }
 
 fn host_converge_slice1_receipt_is_valid(receipt: HostConvergeSlice1MemoryCapReceipt) -> Bool {
@@ -582,10 +582,10 @@ fn host_converge_slice1_host_result_refusal_reason(result: HostConvergeSlice1Hos
 }
 
 fn host_converge_slice1_converge_loop() -> HostConvergeSlice1ConvergeResult {
-  match host_converge_slice1_tasks_knob(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+  match host_converge_slice1_tasks_knob(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
     Present { value: tasks_knob } =>
       match host_converge_slice1_unit_outcome_to_legacy_result(
-        host_converge_slice1_converge_unit_tasks(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, unit: host_converge_slice1_probe_unit, knob: tasks_knob)
+        host_converge_slice1_converge_unit_tasks(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, unit: host_converge_slice1_probe_unit, knob: tasks_knob)
       ) {
         HostConvergeSlice1TasksConverged { applied_knobs: n, receipt: r } =>
           if host_converge_slice1_tasks_receipt_is_valid(receipt: r) {

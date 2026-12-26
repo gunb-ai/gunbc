@@ -122,11 +122,13 @@ test fn host_021171_arrival_reviewers_of_an_awaiting_decision_are_none() -> Bool
     == gunbc.auth.github_deployment_environment.ReviewersNotRequired
 }
 
-test fn host_021171_arrival_accessor_gate_is_closed_until_the_renamed_secret_is_read() -> Bool {
+test fn host_021171_arrival_accessor_pin_is_cited_to_a_versions_read_run_artifact_not_the_retired_secrets_read() -> Bool {
   match gunbc.secret_provision.host_021171_bmc_gunbc_arrival_accessor_version {
-    extdeps.external_authority.CitedToAuthority { authority: _ } => false
-    extdeps.external_authority.TranscribedUncited { read_obligation: o } =>
-      std.algebra.string_contains(s: o as String, pattern: join(["gcloud secrets versions list ", gunbc.secret_provision.host_021171_bmc_gunbc_secret_ref.secret as String], ""))
+    extdeps.external_authority.CitedToAuthority { authority: a } =>
+      std.algebra.string_contains(s: a.uri.locator as String, pattern: "github.com/gunb-ai/gunbc/actions/runs/")
+        && std.algebra.string_contains(s: a.uri.locator as String, pattern: "/artifacts/")
+        && !std.algebra.string_contains(s: a.uri.locator as String, pattern: "44134741714")
+    extdeps.external_authority.TranscribedUncited { read_obligation: _ } => false
     extdeps.external_authority.ObservedByReceipt { observed: _ } => false
   }
 }

@@ -18,8 +18,8 @@ fn report_publication_subject_at(node: String, key: String, head: String) -> gun
     node_id: node,
     attempt_key: key,
     repository: gunbc.repository.gunbc_repository,
-    branch: join(["dispatch/", node, "-a", key], "") as NonEmptyStr,
-    expected_base: "main" as NonEmptyStr,
+    branch: join(["dispatch/", node, "-a", key], "") as std.types.NonEmptyStr,
+    expected_base: "main" as std.types.NonEmptyStr,
     expected_head: head,
   }
 }
@@ -45,7 +45,7 @@ fn report_bound_receipt(node: String, key: String, head: String) -> String {
     head: head,
     outcome: gunbc.roadmap.roadmap_publish.ReceiptBound {
       pr_number: report_pr_number,
-      url: report_pr_url as NonEmptyStr,
+      url: report_pr_url as std.types.NonEmptyStr,
       draft: false,
     },
   )
@@ -61,20 +61,20 @@ fn report_branch_not_published_receipt(node: String, key: String, head: String) 
 fn report_observation_refused_receipt(node: String, key: String, head: String) -> String {
   report_receipt_with_outcome(
     node: node, key: key, head: head,
-    outcome: gunbc.roadmap.roadmap_publish.ReceiptObservationRefused { detail: report_observation_refusal as NonEmptyStr },
+    outcome: gunbc.roadmap.roadmap_publish.ReceiptObservationRefused { detail: report_observation_refusal as std.types.NonEmptyStr },
   )
 }
 
 fn report_instance(root: String) -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
   gunbc.roadmap.roadmap_dashboard_instance.isolated_dashboard_instance(
-    deployment: gunbc.deployment_risk.deployment_id(name: "attempt-report-outcome" as NonEmptyStr),
+    deployment: gunbc.deployment_risk.deployment_id(name: "attempt-report-outcome" as std.types.NonEmptyStr),
     instance_id: gunbc.roadmap.roadmap_dashboard_instance.srv1_dashboard_lab_id,
     stage: gunbc.roadmap.roadmap_deployment_stage.Dev,
     layout: gunbc.host.host_layout.srv1_host_layout(),
     root: root as std.types.FilePath,
-    serve_function: "roadmap_serve_handle_srv1_lab" as NonEmptyStr,
+    serve_function: "roadmap_serve_handle_srv1_lab" as std.types.NonEmptyStr,
     listen_port: 18199,
-    source_anchor_ref: "refs/heads/main" as NonEmptyStr,
+    source_anchor_ref: "refs/heads/main" as std.types.NonEmptyStr,
     actuation: gunbc.roadmap.roadmap_dashboard_instance.DashboardActuating,
     actuator_host: gunbc.host.host_layout.srv1_host_layout().host_identity,
   )
@@ -82,8 +82,8 @@ fn report_instance(root: String) -> gunbc.roadmap.roadmap_dashboard_instance.Hos
 
 fn report_ref(key: String) -> gunbc.roadmap.roadmap_dispatch_actuator.DispatchAttemptRef {
   gunbc.roadmap.roadmap_dispatch_actuator.DispatchAttemptRef {
-    node_id: report_node as NonEmptyStr,
-    branch: join(["dispatch/", report_node, "-a", key], "") as NonEmptyStr,
+    node_id: report_node as std.types.NonEmptyStr,
+    branch: join(["dispatch/", report_node, "-a", key], "") as std.types.NonEmptyStr,
     attempt_key: key,
   }
 }

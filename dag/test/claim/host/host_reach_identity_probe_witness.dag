@@ -43,21 +43,21 @@ test fn reach_projection_covers_all_arms() -> Bool {
 
 test fn identity_projection_discriminates_match_drift_and_wrong_machine() -> Bool {
   let desired = "srv1"
-  gunbc.host.host_reach_identity_probe.identity_verdict_from_outcome(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, requested_principal: "gunbc-fleet", o: gunbc.host.host_reach_identity_probe.ProbeReachable { observed_short_hostname: desired, observed_principal: "gunbc-fleet" }) == std.upsert_decision.Converged
-    && gunbc.host.host_reach_identity_probe.identity_verdict_from_outcome(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, requested_principal: "gunbc-fleet", o: gunbc.host.host_reach_identity_probe.ProbeReachable { observed_short_hostname: "altrad8ud-1l2t-1", observed_principal: "gunbc-fleet" }) == std.upsert_decision.Drifted
-    && gunbc.host.host_reach_identity_probe.identity_verdict_from_outcome(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, requested_principal: "gunbc-fleet", o: gunbc.host.host_reach_identity_probe.ProbeReachable { observed_short_hostname: desired, observed_principal: "root" }) == std.upsert_decision.Drifted
-    && gunbc.host.host_reach_identity_probe.identity_verdict_from_outcome(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, requested_principal: "gunbc-fleet", o: gunbc.host.host_reach_identity_probe.ProbeTransportUnavailable { cause: "x" }) == std.upsert_decision.Inaccessible
-    && gunbc.host.host_reach_identity_probe.identity_verdict_from_outcome(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, requested_principal: "gunbc-fleet", o: gunbc.host.host_reach_identity_probe.ProbeAuthenticationRefused { cause: "x" }) == std.upsert_decision.Inaccessible
-    && gunbc.host.host_reach_identity_probe.identity_verdict_from_outcome(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, requested_principal: "gunbc-fleet", o: gunbc.host.host_reach_identity_probe.ProbeHostKeyMismatch { expected_fingerprint: "a", observed_fingerprint: "b" }) == std.upsert_decision.Conflict
-    && gunbc.host.host_reach_identity_probe.identity_verdict_from_outcome(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, requested_principal: "gunbc-fleet", o: gunbc.host.host_reach_identity_probe.ProbeHostKeyUnenrolled { transport_diagnostic: "x" }) == std.upsert_decision.Inaccessible
-    && gunbc.host.host_reach_identity_probe.identity_verdict_from_outcome(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, requested_principal: "gunbc-fleet", o: gunbc.host.host_reach_identity_probe.ProbeTargetUnobserved { cause: "x" }) == std.upsert_decision.Inaccessible
+  gunbc.host.host_reach_identity_probe.identity_verdict_from_outcome(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, requested_principal: "gunbc-fleet", o: gunbc.host.host_reach_identity_probe.ProbeReachable { observed_short_hostname: desired, observed_principal: "gunbc-fleet" }) == std.upsert_decision.Converged
+    && gunbc.host.host_reach_identity_probe.identity_verdict_from_outcome(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, requested_principal: "gunbc-fleet", o: gunbc.host.host_reach_identity_probe.ProbeReachable { observed_short_hostname: "altrad8ud-1l2t-1", observed_principal: "gunbc-fleet" }) == std.upsert_decision.Drifted
+    && gunbc.host.host_reach_identity_probe.identity_verdict_from_outcome(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, requested_principal: "gunbc-fleet", o: gunbc.host.host_reach_identity_probe.ProbeReachable { observed_short_hostname: desired, observed_principal: "root" }) == std.upsert_decision.Drifted
+    && gunbc.host.host_reach_identity_probe.identity_verdict_from_outcome(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, requested_principal: "gunbc-fleet", o: gunbc.host.host_reach_identity_probe.ProbeTransportUnavailable { cause: "x" }) == std.upsert_decision.Inaccessible
+    && gunbc.host.host_reach_identity_probe.identity_verdict_from_outcome(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, requested_principal: "gunbc-fleet", o: gunbc.host.host_reach_identity_probe.ProbeAuthenticationRefused { cause: "x" }) == std.upsert_decision.Inaccessible
+    && gunbc.host.host_reach_identity_probe.identity_verdict_from_outcome(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, requested_principal: "gunbc-fleet", o: gunbc.host.host_reach_identity_probe.ProbeHostKeyMismatch { expected_fingerprint: "a", observed_fingerprint: "b" }) == std.upsert_decision.Conflict
+    && gunbc.host.host_reach_identity_probe.identity_verdict_from_outcome(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, requested_principal: "gunbc-fleet", o: gunbc.host.host_reach_identity_probe.ProbeHostKeyUnenrolled { transport_diagnostic: "x" }) == std.upsert_decision.Inaccessible
+    && gunbc.host.host_reach_identity_probe.identity_verdict_from_outcome(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, requested_principal: "gunbc-fleet", o: gunbc.host.host_reach_identity_probe.ProbeTargetUnobserved { cause: "x" }) == std.upsert_decision.Inaccessible
 }
 
 test fn committed_probe_receipts_feed_producers_and_grow_coverage() -> Bool {
   match fixture_subject() {
     Absent => false
     Present { value: subject } => {
-      match gunbc.host.host_reach_identity_probe.host_reach_identity_probe_receipt_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+      match gunbc.host.host_reach_identity_probe.host_reach_identity_probe_receipt_for(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
         Present { value: r } =>
           match r.outcome {
             gunbc.host.host_reach_identity_probe.ProbeReachable { observed_short_hostname: h, observed_principal: _ } => h == "srv1"
@@ -65,11 +65,11 @@ test fn committed_probe_receipts_feed_producers_and_grow_coverage() -> Bool {
           }
         _ => false
       }
-        && match gunbc.host.host_reach_identity_probe.observe_reach_secrets_network(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+        && match gunbc.host.host_reach_identity_probe.observe_reach_secrets_network(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
           Present { value: v } => v == std.upsert_decision.Converged
           _ => false
         }
-        && match gunbc.host.host_phase_status.observe_host_phase(subject: subject, host: gunbc.fleet.fleet_host_identity.operator_host_srv1, phase_label: "P0:reach-secrets-network") {
+        && match gunbc.host.host_phase_status.observe_host_phase(subject: subject, host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, phase_label: "P0:reach-secrets-network") {
           Present { value: v } => v == std.upsert_decision.Converged
           _ => false
         }
@@ -86,19 +86,19 @@ test fn observe_host_phase_routes_by_label_and_stays_fail_closed() -> Bool {
   match fixture_subject() {
     Absent => false
     Present { value: subject } => {
-      match gunbc.host.host_phase_status.observe_host_phase(subject: subject, host: gunbc.fleet.fleet_host_identity.operator_host_srv3, phase_label: "prefix:os-install-actuated") {
+      match gunbc.host.host_phase_status.observe_host_phase(subject: subject, host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, phase_label: "prefix:os-install-actuated") {
         Present { value: _ } => true
         _ => false
       }
-        && match gunbc.host.host_phase_status.observe_host_phase(subject: subject, host: gunbc.fleet.fleet_host_identity.operator_host_srv1, phase_label: "prefix:os-install-actuated") {
+        && match gunbc.host.host_phase_status.observe_host_phase(subject: subject, host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, phase_label: "prefix:os-install-actuated") {
           Present { value: _ } => false
           _ => true
         }
-        && match gunbc.host.host_phase_status.observe_host_phase(subject: subject, host: gunbc.fleet.fleet_host_identity.operator_host_srv1, phase_label: "P1:runner-deploy-slot") {
+        && match gunbc.host.host_phase_status.observe_host_phase(subject: subject, host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, phase_label: "P1:runner-deploy-slot") {
           Present { value: _ } => false
           _ => true
         }
-        && match gunbc.host.host_phase_status.observe_host_phase(subject: subject, host: gunbc.fleet.fleet_host_identity.operator_host_srv1, phase_label: "P0:host-identity-converge") {
+        && match gunbc.host.host_phase_status.observe_host_phase(subject: subject, host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, phase_label: "P0:host-identity-converge") {
           Present { value: v } => v == std.upsert_decision.Converged
           _ => false
         }
@@ -108,7 +108,7 @@ test fn observe_host_phase_routes_by_label_and_stays_fail_closed() -> Bool {
 
 test fn one_receipt_feeds_both_cells() -> Bool {
   let r = gunbc.host.host_reach_identity_probe.HostReachIdentityProbeReceipt {
-    host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
     probed_at: "witness-fixture" as std.types.NonEmptyStr,
     requested_principal: "gunbc-fleet",
     outcome: gunbc.host.host_reach_identity_probe.ProbeReachable { observed_short_hostname: "srv1", observed_principal: "gunbc-fleet" },

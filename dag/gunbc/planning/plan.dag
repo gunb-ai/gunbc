@@ -4,3 +4,11 @@ module gunbc.planning.plan
 data results: std.types.List<gunbc.planning.result.Result> = gunbc.planning.result.roster.result_roster
 
 data plan: gunbc.planning.piece.Plan = gunbc.planning.result.plan_with_results(pieces: gunbc.planning.piece.roster.piece_roster, results: gunbc.planning.result.roster.result_roster)
+
+data active_results: std.types.List<gunbc.planning.piece.ResultId> = []
+
+data max_ahead: Int = 1
+
+fn active_roots() -> std.types.List<String> {
+  map(filter(plan.pieces, p => any(p.delivers, d => any(active_results, r => (d as String) == (r as String)))), p => p.id as String)
+}

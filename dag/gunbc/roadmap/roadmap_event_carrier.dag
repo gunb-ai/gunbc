@@ -346,8 +346,20 @@ fn roadmap_event_snapshot_close(layout: RoadmapEventCarrierLayout) -> CarrierSna
     args: ["rm", "-rf", "--", layout.worktree as String]))
 }
 
+fn piece_reserved_kind(kind: gunbc.roadmap.roadmap_event_log.RoadmapEventKind) -> Bool {
+  match kind {
+    gunbc.roadmap.roadmap_event_log.AcceptanceRecordedEvent { receipt: _, evidence: _ } => true
+    gunbc.roadmap.roadmap_event_log.Claimed { assignee: _, return_to: _, grain: _ } => true
+    gunbc.roadmap.roadmap_event_log.Released => true
+    gunbc.roadmap.roadmap_event_log.PieceTransition { action: _, payload: _ } => true
+    _ => false
+  }
+}
+
 fn roadmap_event_append(layout: RoadmapEventCarrierLayout, event: gunbc.roadmap.roadmap_event_log.RoadmapEvent, operation: String = "") -> CarrierClosed<RoadmapEventAppend> {
-  if operation != "" && !roadmap_operation_identity_valid(operation: operation) {
+  if gunbc.roadmap.piece_switch.enabled && piece_reserved_kind(kind: event.kind) {
+    CarrierClosed { result: EventAppendRefused { id: gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: event).id, step: "piece-authority", reason: "automatic acceptance owns starts and verdicts" }, close: SnapshotNotOpened }
+  } else if operation != "" && !roadmap_operation_identity_valid(operation: operation) {
     CarrierClosed { result: EventAppendRefused { id: gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: event).id, step: "operation-invalid", reason: "operation identity must be 1–128 URL-safe ASCII characters" }, close: SnapshotNotOpened }
   } else {
     match roadmap_event_private_snapshot(layout: layout) {

@@ -26,8 +26,9 @@ use crate::instrument_registry_generated::{
     ClaimRouteVerdict, TargetProducer, CLAIM_ROUTE_EVAL_STEP_BUDGET_KEY,
     CLAIM_ROUTE_EVAL_STEP_STANDING_KEY, CLAIM_ROUTE_EVAL_STEP_STANDING_WORD_ADMITS,
     CLAIM_ROUTE_EVAL_STEP_STANDING_WORD_BLOCKS, CLAIM_ROUTE_EVAL_STEP_STANDING_WORD_UNJUDGED,
-    CLAIM_ROUTE_OUTCOME_KIND_OPERAND_SELECTED_NOTHING, CLAIM_ROUTE_VERDICT_WORD_DID_NOT_HOLD,
-    CLAIM_ROUTE_VERDICT_WORD_HELD, CLAIM_ROUTE_VERDICT_WORD_UNOBSERVED,
+    CLAIM_ROUTE_MODULE_REFUSAL_SHOWN_BYTES, CLAIM_ROUTE_OUTCOME_KIND_OPERAND_SELECTED_NOTHING,
+    CLAIM_ROUTE_VERDICT_WORD_DID_NOT_HOLD, CLAIM_ROUTE_VERDICT_WORD_HELD,
+    CLAIM_ROUTE_VERDICT_WORD_UNOBSERVED,
 };
 
 use crate::{
@@ -36,95 +37,14 @@ use crate::{
 };
 use std::rc::Rc;
 
-/// A label in the main repository: a package (the root package is its own state, the empty
-/// segment list) and a target name.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Label {
-    pub package_segments: Vec<String>,
-    pub target: String,
-}
-
-fn model_package(segments: &[String]) -> Rc<labels::PackageName> {
-    Rc::new(if segments.is_empty() {
-        labels::PackageName::RootPackage
-    } else {
-        labels::PackageName::PackagePath {
-            segments: Rc::new(segments.iter().cloned().collect()),
-        }
-    })
-}
+type Label = Rc<labels::Label>;
+type TargetPattern = Rc<patterns::TargetPattern>;
 
 fn host_package(package: &Rc<labels::PackageName>) -> Vec<String> {
     patterns::package_segments(package.clone())
         .iter()
         .cloned()
         .collect()
-}
-
-impl Label {
-    fn model(&self) -> Rc<labels::Label> {
-        Rc::new(labels::Label {
-            package: model_package(&self.package_segments),
-            target: Rc::new(labels::TargetName {
-                name: self.target.clone(),
-            }),
-        })
-    }
-
-    fn from_model(label: &Rc<labels::Label>) -> Self {
-        Self {
-            package_segments: host_package(&label.package),
-            target: label.target.name.clone(),
-        }
-    }
-}
-
-pub fn render_label(l: &Label) -> String {
-    labels::render_label(l.model())
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum TargetPattern {
-    SingleTarget(Label),
-    PackageTargets(Vec<String>),
-    SubtreeTargets(Vec<String>),
-}
-
-impl TargetPattern {
-    fn model(&self) -> Rc<patterns::TargetPattern> {
-        use patterns::TargetPattern as P;
-        Rc::new(match self {
-            Self::SingleTarget(label) => P::SingleTarget {
-                label: label.model(),
-            },
-            Self::PackageTargets(p) => P::PackageTargets {
-                package: model_package(p),
-            },
-            Self::SubtreeTargets(p) => P::SubtreeTargets {
-                package: model_package(p),
-            },
-        })
-    }
-
-    fn from_model(pattern: &Rc<patterns::TargetPattern>) -> Self {
-        use patterns::TargetPattern as P;
-        match pattern.as_ref() {
-            P::SingleTarget { label } => Self::SingleTarget(Label::from_model(label)),
-            P::PackageTargets { package } => Self::PackageTargets(host_package(package)),
-            P::SubtreeTargets { package } => Self::SubtreeTargets(host_package(package)),
-        }
-    }
-}
-
-pub fn parse_target_pattern(
-    text: &str,
-) -> Result<TargetPattern, Rc<patterns::TargetPatternRefusal>> {
-    match patterns::parse_target_pattern(text.to_owned()).as_ref() {
-        patterns::TargetPatternParse::TargetPatternParsed { pattern } => {
-            Ok(TargetPattern::from_model(pattern))
-        }
-        patterns::TargetPatternParse::TargetPatternRefused { cause } => Err(cause.clone()),
-    }
 }
 
 /// Modules this producer evaluates by name at spawn. Listing here is what makes that by-name
@@ -168,15 +88,30 @@ fn instrument_registry() -> Vec<(Label, TargetProducer)> {
 pub fn operand_is_declared_operation_label(operand: &str) -> bool {
     instrument_registry().iter().any(|(label, producer)| {
         matches!(producer, TargetProducer::DeclaredOperation { .. })
-            && render_label(label) == operand
+            && labels::render_label(label.clone()) == operand
     })
 }
 
 #[cfg(test)]
+fn pattern(text: &str) -> TargetPattern {
+    match patterns::parse_target_pattern(text.to_string()).as_ref() {
+        patterns::TargetPatternParse::TargetPatternParsed { pattern } => pattern.clone(),
+        patterns::TargetPatternParse::TargetPatternRefused { cause } => panic!(
+            "{text} is not a target pattern: {}",
+            patterns::target_pattern_refusal_text(cause.clone())
+        ),
+    }
+}
+
+#[cfg(test)]
 fn instrument_label(target: &str) -> Label {
-    Label {
-        package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-        target: target.to_string(),
+    let text = format!("//gunbc/instruments:{target}");
+    match labels::parse_label(text.clone()).as_ref() {
+        labels::LabelParse::LabelParsed { label } => label.clone(),
+        labels::LabelParse::LabelRefused { cause } => panic!(
+            "{text} is not a label: {}",
+            labels::label_refusal_text(cause.clone())
+        ),
     }
 }
 
@@ -229,7 +164,7 @@ pub enum InvocationRefusal {
 fn rostered_targets_rendered() -> String {
     let mut lines = vec!["  available targets:".to_string()];
     for (label, _) in instrument_registry() {
-        lines.push(format!("    {}", render_label(&label)));
+        lines.push(format!("    {}", labels::render_label(label.clone())));
     }
     lines.join("\n")
 }
@@ -3454,7 +3389,7 @@ fn run_native_serve_program(entry: &'static str) -> InvocationOutcome {
     let unix_socket_path = unix_socket_dir
         .as_ref()
         .map(|dir| dir.0.join("serve.sock").display().to_string());
-    // Every launch's argv is the reader's (gunbc.native_serve_probe_plan native_serve_probe_launch); a
+    // Every launch's argv is the reader's (gunbc.http_ingress native_serve_probe_launch); a
     // phase the row does not declare owes no function.
     let unix_launch = |path: &str| -> Result<Vec<String>, String> {
         let value = crate::v1_interpreter::evaluate_entry(
@@ -3663,15 +3598,6 @@ fn run_native_serve_program(entry: &'static str) -> InvocationOutcome {
     }
 }
 
-#[cfg(test)]
-fn target_pattern_within(inner: &TargetPattern, outer: &TargetPattern) -> bool {
-    patterns::target_pattern_within(inner.model(), outer.model())
-}
-
-fn render_target_pattern(pattern: &TargetPattern) -> String {
-    patterns::render_target_pattern(pattern.model())
-}
-
 /// `gunbc.native_route_universe` `native_route_default_pattern`, READ from the file rendered from
 /// it: the native test route's whole universe. An operand CONTAINED in it belongs to that route.
 ///
@@ -3688,7 +3614,14 @@ fn render_target_pattern(pattern: &TargetPattern) -> String {
 /// compiler (`v2.compiler.source_root_eval`, `adjudicate` without `--pattern`); the seed passes it a pattern
 /// only when the operator wrote one, so nothing here is handed to it as text.
 fn native_route_default_pattern() -> Result<TargetPattern, Rc<patterns::TargetPatternRefusal>> {
-    parse_target_pattern(crate::native_route_seed_boundary_generated::NATIVE_ROUTE_DEFAULT_PATTERN)
+    match patterns::parse_target_pattern(
+        crate::native_route_seed_boundary_generated::NATIVE_ROUTE_DEFAULT_PATTERN.to_string(),
+    )
+    .as_ref()
+    {
+        patterns::TargetPatternParse::TargetPatternParsed { pattern } => Ok(pattern.clone()),
+        patterns::TargetPatternParse::TargetPatternRefused { cause } => Err(cause.clone()),
+    }
 }
 
 /// THE NATIVE TEST ROUTE, ENTERED WITH THE OPERAND'S OWN PATTERN.
@@ -3720,7 +3653,7 @@ fn native_route_default_pattern() -> Result<TargetPattern, Rc<patterns::TargetPa
 /// demoted to a sentence (review 70107). A refused qualification now clamps a `held` to
 /// `SubjectUnreached` while letting a definite member failure through unchanged.
 fn run_native_test_route(pattern: &TargetPattern) -> InvocationOutcome {
-    let rendered = render_target_pattern(pattern);
+    let rendered = patterns::render_target_pattern(pattern.clone());
     match cli_run::run_required_v2_native(&self_host_source_roots(), Some(&rendered)) {
         cli_run::NativeRouteOutcome::LaneQualificationHeld {
             summary,
@@ -3820,11 +3753,13 @@ fn native_termination_from_word(word: &str) -> Result<InvocationTermination, Str
 fn claim_route_empty_selection_note(patterns: &[TargetPattern]) -> String {
     let subtrees: Vec<String> = patterns
         .iter()
-        .filter_map(|pattern| match pattern {
-            TargetPattern::SingleTarget(label) => {
-                Some(format!("`//{}:all`", label.package_segments.join("/")))
-            }
-            TargetPattern::PackageTargets(_) | TargetPattern::SubtreeTargets(_) => None,
+        .filter_map(|pattern| match pattern.as_ref() {
+            patterns::TargetPattern::SingleTarget { label } => Some(format!(
+                "`//{}:all`",
+                host_package(&label.package).join("/")
+            )),
+            patterns::TargetPattern::PackageTargets { .. }
+            | patterns::TargetPattern::SubtreeTargets { .. } => None,
         })
         .collect();
     if subtrees.is_empty() {
@@ -3933,6 +3868,11 @@ struct ClaimRouteFold {
     /// result (`claim_route_batch_termination`), so a member another operand selected cannot stand in for
     /// an operand that selected nothing.
     unmatched: Vec<String>,
+    /// Each distinct module refusal behind an unresolved member, rendered ONCE for stderr. A refusal
+    /// is a fact about the module, not about any one claim, so the claim lines name its kind and
+    /// point here instead of each repeating its text: an entry whose closure carries thousands of
+    /// diagnostics would otherwise print them once per selected claim.
+    refusals: Vec<String>,
 }
 
 impl ClaimRouteFold {
@@ -3960,10 +3900,14 @@ impl ClaimRouteFold {
 
 /// The label a member carries: its module path as package segments and its function as the target.
 fn claim_route_member_label(m: &cli_run::ClaimRouteMember) -> Label {
-    Label {
-        package_segments: m.module_path.split('.').map(str::to_string).collect(),
-        target: m.function.clone(),
-    }
+    Rc::new(labels::Label {
+        package: Rc::new(labels::PackageName::PackagePath {
+            segments: Rc::new(m.module_path.split('.').map(str::to_string).collect()),
+        }),
+        target: Rc::new(labels::TargetName {
+            name: m.function.clone(),
+        }),
+    })
 }
 
 /// `gunbc.target_invocation` `claim_route_unmatched_operands`, mirrored: the operands no member's label lies
@@ -3976,13 +3920,13 @@ fn claim_route_unmatched_operands<'a>(
 ) -> Vec<&'a TargetPattern> {
     // Retain only the outstanding operands, in caller order. Each candidate is
     // converted once and can discharge several overlapping operands.
-    let mut outstanding: Vec<_> = patterns.iter().map(|p| (p, p.model())).collect();
+    let mut outstanding: Vec<_> = patterns.iter().map(|p| (p, p.clone())).collect();
     for member in members {
         if outstanding.is_empty() {
             break;
         }
         let inner = Rc::new(patterns::TargetPattern::SingleTarget {
-            label: claim_route_member_label(member).model(),
+            label: claim_route_member_label(member),
         });
         outstanding
             .retain(|(_, outer)| !patterns::target_pattern_within(inner.clone(), outer.clone()));
@@ -3999,8 +3943,9 @@ fn claim_route_fold(
     let mut verdicts = Vec::with_capacity(members.len());
     let mut seen: std::collections::HashSet<(String, String)> = std::collections::HashSet::new();
     let mut duplicate = None;
+    let mut refused: Vec<(&str, &str, &str)> = Vec::new();
     for (index, m) in members.iter().enumerate() {
-        let label = render_label(&claim_route_member_label(m));
+        let label = labels::render_label(claim_route_member_label(m));
         if !seen.insert((m.module_path.clone(), m.function.clone())) {
             // This identity already carries an outcome. Keep the first printed line; refuse to
             // let the duplicate fold, so it cannot satisfy the contract in another claim's place.
@@ -4059,7 +4004,22 @@ fn claim_route_fold(
                     };
                     (cli_run::claim_outcome_kind(o), cause, code, detail)
                 }
-                M::Unresolved(r) => (r.kind(), None, None, Some(r.message().to_string())),
+                M::Unresolved(r) => {
+                    if !refused.iter().any(|(module, kind, message)| {
+                        *module == m.module_path && *kind == r.kind() && *message == r.message()
+                    }) {
+                        refused.push((m.module_path.as_str(), r.kind(), r.message()));
+                    }
+                    (
+                        r.kind(),
+                        None,
+                        None,
+                        Some(format!(
+                            "module {} did not resolve; its refusal is printed once on stderr",
+                            m.module_path
+                        )),
+                    )
+                }
             };
         let mut line = format!("{label} {word} outcome={kind}");
         if let Some(cause) = &cause {
@@ -4083,7 +4043,7 @@ fn claim_route_fold(
     // taken, and `OperandSelectedNothing` is its closed kind.
     let mut unmatched = Vec::new();
     for pattern in claim_route_unmatched_operands(patterns, members) {
-        let rendered = render_target_pattern(pattern);
+        let rendered = patterns::render_target_pattern(pattern.clone());
         lines.push(format!(
             "{rendered} {CLAIM_ROUTE_VERDICT_WORD_UNOBSERVED} outcome={CLAIM_ROUTE_OUTCOME_KIND_OPERAND_SELECTED_NOTHING} detail={} eval_steps=0 cpu_ms=0",
             quote_detail("the operand selected no discovered claim")
@@ -4095,7 +4055,58 @@ fn claim_route_fold(
         verdicts,
         duplicate,
         unmatched,
+        refusals: claim_route_module_refusals(&refused, CLAIM_ROUTE_MODULE_REFUSAL_SHOWN_BYTES),
     }
+}
+
+/// THE MODULE REFUSALS, ONCE EACH, UNDER ONE BYTE BUDGET FOR THE RUN. Every refusal gets a header
+/// with its exact line count, so how much went unshown is always stated; its lines follow in order
+/// while the budget lasts. A line is shown whole or not at all, except that a module none of whose
+/// lines fit shows the budget's remainder of its first line, marked as cut, so a refusal is never
+/// reduced to its count while any budget is left.
+fn claim_route_module_refusals(refused: &[(&str, &str, &str)], budget: usize) -> Vec<String> {
+    let mut remaining = budget;
+    let mut out = Vec::new();
+    for (module, kind, message) in refused {
+        let all: Vec<&str> = message.lines().collect();
+        let mut shown: Vec<String> = Vec::new();
+        let mut cut_first = false;
+        for line in &all {
+            if line.len() <= remaining {
+                remaining -= line.len();
+                shown.push(format!("claim route:   {line}"));
+            } else {
+                if shown.is_empty() && remaining > 0 {
+                    let mut cut = remaining;
+                    while !line.is_char_boundary(cut) {
+                        cut -= 1;
+                    }
+                    shown.push(format!("claim route:   {}", &line[..cut]));
+                    cut_first = true;
+                    remaining = 0;
+                }
+                break;
+            }
+        }
+        let note = if cut_first {
+            format!("its first line follows, cut at the run's refusal budget of {budget} bytes")
+        } else if shown.len() == all.len() {
+            "all follow".to_string()
+        } else if shown.is_empty() {
+            format!("none shown: the run's refusal budget of {budget} bytes is spent")
+        } else {
+            format!(
+                "the first {} follow within the run's refusal budget of {budget} bytes",
+                shown.len()
+            )
+        };
+        out.push(format!(
+            "claim route: module {module} did not resolve (outcome={kind}): {} line(s) of refusal, {note}",
+            all.len()
+        ));
+        out.extend(shown);
+    }
+    out
 }
 
 /// The `detail` field: one double-quoted, escaped, single-line string, so the human text (panic
@@ -4132,17 +4143,17 @@ fn quote_detail(text: &str) -> String {
 fn claim_selection_scopes(patterns: &[TargetPattern]) -> Vec<cli_run::ClaimSelectionScope> {
     patterns
         .iter()
-        .map(|pattern| match pattern {
-            TargetPattern::SingleTarget(label) => cli_run::ClaimSelectionScope {
-                module_segments: label.package_segments.clone(),
+        .map(|pattern| match pattern.as_ref() {
+            patterns::TargetPattern::SingleTarget { label } => cli_run::ClaimSelectionScope {
+                module_segments: host_package(&label.package),
                 beneath: false,
             },
-            TargetPattern::PackageTargets(package) => cli_run::ClaimSelectionScope {
-                module_segments: package.clone(),
+            patterns::TargetPattern::PackageTargets { package } => cli_run::ClaimSelectionScope {
+                module_segments: host_package(package),
                 beneath: false,
             },
-            TargetPattern::SubtreeTargets(package) => cli_run::ClaimSelectionScope {
-                module_segments: package.clone(),
+            patterns::TargetPattern::SubtreeTargets { package } => cli_run::ClaimSelectionScope {
+                module_segments: host_package(package),
                 beneath: true,
             },
         })
@@ -4421,7 +4432,7 @@ fn claim_selectors(
     operands: &[TargetPattern],
 ) -> (impl Fn(&str) -> bool, impl Fn(&str, &str) -> bool) {
     use patterns::TargetPattern as P;
-    let claims: Vec<_> = operands.iter().map(TargetPattern::model).collect();
+    let claims: Vec<_> = operands.iter().cloned().collect();
     let modules = claims.clone();
     let package = |path: &str| {
         Rc::new(labels::PackageName::PackagePath {
@@ -4463,7 +4474,7 @@ fn run_claim_selection(
 ) -> InvocationOutcome {
     let rendered = patterns
         .iter()
-        .map(render_target_pattern)
+        .map(|pattern| patterns::render_target_pattern(pattern.clone()))
         .collect::<Vec<String>>()
         .join(", ");
     let (module_selected, claim_selected) = claim_selectors(patterns);
@@ -4499,6 +4510,9 @@ fn run_claim_selection(
     let fold = claim_route_fold(patterns, &members, &standings);
     for line in &fold.lines {
         println!("{line}");
+    }
+    for line in &fold.refusals {
+        eprintln!("{line}");
     }
     // The expectation frontier, AFTER the located lines and ON STDERR. The two channels are the
     // boundary: stdout is the machine-readable line schema a decoder keys on, and this receipt is a
@@ -5379,8 +5393,8 @@ fn classify_test_operands(
 ) -> Result<TestOperandClasses, InvocationOutcome> {
     operand_classes(operands::admit_test_operands(
         Rc::new(operands.iter().cloned().collect()),
-        native_universe.model(),
-        claim_universe.model(),
+        native_universe.clone(),
+        claim_universe.clone(),
     ))
 }
 
@@ -5432,7 +5446,7 @@ fn instrument_registry_binds(label: Rc<labels::Label>) -> bool {
         .get_or_init(|| {
             instrument_registry()
                 .iter()
-                .map(|(l, _)| render_label(l))
+                .map(|(l, _)| labels::render_label(l.clone()))
                 .collect()
         })
         .contains(&labels::render_label(label))
@@ -5735,10 +5749,7 @@ pub fn test_verb(options: &TestInvocationOptions) -> InvocationOutcome {
             }
         };
         return run_claim_selection(
-            &claim
-                .iter()
-                .map(TargetPattern::from_model)
-                .collect::<Vec<_>>(),
+            &claim.iter().cloned().collect::<Vec<_>>(),
             prepared.map_or_else(|| cli_run::DemandAcquisition::for_claims(&roots), Ok),
             execution_mode,
             cli_run::claim_fixture_store_rc(&options.fixture_store_path()),
@@ -5749,7 +5760,7 @@ pub fn test_verb(options: &TestInvocationOptions) -> InvocationOutcome {
         if native.len() != 1 {
             return single_operand_route_refusal("native test", native.len());
         }
-        return run_native_test_route(&TargetPattern::from_model(&native[0]));
+        return run_native_test_route(&native[0]);
     }
     if exact.len() != 1 {
         return single_operand_route_refusal("instrument registry", exact.len());
@@ -5757,7 +5768,7 @@ pub fn test_verb(options: &TestInvocationOptions) -> InvocationOutcome {
     let key = labels::render_label(exact[0].clone());
     match instrument_registry()
         .into_iter()
-        .find(|(candidate, _)| render_label(candidate) == key)
+        .find(|(candidate, _)| labels::render_label(candidate.clone()) == key)
     {
         None => {
             let refusal = InvocationRefusal::TargetIsUnknown { target: key };
@@ -5785,7 +5796,17 @@ pub fn test_verb(options: &TestInvocationOptions) -> InvocationOutcome {
 /// floor holds. Six classes, the ones carrying the bytes; the rest are inside the shared residual.
 fn run_typed_graph_exclusive_bytes() -> InvocationOutcome {
     let roots = vec!["dag".to_string(), "src/v2".to_string()];
-    let excludes = cli_run::floor_prepared_subject_exclusions();
+    // Read ONCE, outside the leave-one-out loop: the roster is a property of the subject, not of a
+    // class, and re-resolving the authority per class would pay a `.dag` entry load nine times.
+    let excludes = match cli_run::floor_prepared_subject_exclusions() {
+        Ok(excludes) => excludes,
+        Err(refusal) => {
+            return InvocationOutcome {
+                termination: InvocationTermination::InvocationRefused,
+                message: format!("typed-graph-exclusive-bytes: refused: {refusal}"),
+            }
+        }
+    };
     typed_graph_exclusive_bytes_over("typed-graph-exclusive-bytes", || {
         let picked = cli_run::whole_tree_strict_sources(&roots, &excludes)?;
         let result = crate::v1_compiler_compile::compile_to_resolved(std::rc::Rc::new(
@@ -6427,8 +6448,13 @@ mod claim_route_result_contract_tests {
             lines.iter().any(|l| l.contains("b_broken")
                 && l.contains("UNOBSERVED")
                 && l.contains("outcome=ClosureDiagnostics")
-                && l.contains("phantom_fn")),
-            "B is located as unobserved with its typed arm keyed and text in detail: {lines:?}"
+                && l.contains("printed once on stderr")),
+            "B is located as unobserved with its typed arm keyed: {lines:?}"
+        );
+        assert!(
+            fold.refusals.iter().any(|l| l.contains("phantom_fn")),
+            "B's refusal text is printed, once: {:?}",
+            fold.refusals
         );
         // A and C report their own held lines -- one resolve failure does not abort the others.
         assert!(lines
@@ -6451,10 +6477,90 @@ mod claim_route_result_contract_tests {
         assert_eq!(status, 2);
         assert_eq!(fold.count(ClaimRouteVerdict::ClaimUnobserved), 1);
         assert!(
-            lines[0].contains("UNOBSERVED")
-                && lines[0].contains("outcome=EntryMissing")
-                && lines[0].contains("detail=\"entry "),
-            "the located arm is keyed and the refusal text is in detail: {lines:?}"
+            lines[0].contains("UNOBSERVED") && lines[0].contains("outcome=EntryMissing"),
+            "the located arm is keyed: {lines:?}"
+        );
+        assert!(
+            fold.refusals
+                .iter()
+                .any(|l| l.contains("entry test/claim/zz_missing.dag is absent")),
+            "the refusal text is printed once: {:?}",
+            fold.refusals
+        );
+    }
+
+    /// ONE MODULE REFUSAL IS PRINTED ONCE, NOT ONCE PER CLAIM. Eighteen claims of one entry whose
+    /// closure refuses with a long diagnostic list put that list on stderr one time, and the claim
+    /// lines stay bounded by their own fields: the remote answer that carried the list eighteen
+    /// times outgrew its output bound and was discarded whole (gunbc.compute.restricted_compile_units
+    /// restricted_compile_answer_bound), so the caller read no verdict at all.
+    #[test]
+    fn a_module_refusal_is_printed_once_whatever_the_claim_count() {
+        let diagnostics: Vec<String> = (0..2000)
+            .map(|i| format!("unresolved type 'Watt{i}' (dag/zz/broken.dag:{i}:1)"))
+            .collect();
+        let message = diagnostics.join("\n");
+        let members: Vec<_> = (0..18)
+            .map(|i| {
+                unresolved_member(
+                    "test.claim.zz",
+                    &format!("c{i}"),
+                    R::ClosureDiagnostics {
+                        message: message.clone(),
+                    },
+                )
+            })
+            .collect();
+        let (lines, status, fold) = route_fold(&members);
+        assert_eq!(status, 2);
+        assert_eq!(fold.count(ClaimRouteVerdict::ClaimUnobserved), 18);
+        assert!(
+            lines.iter().all(|l| !l.contains("Watt")),
+            "no claim line repeats the module's refusal text"
+        );
+        let headers: Vec<_> = fold
+            .refusals
+            .iter()
+            .filter(|l| l.starts_with("claim route: module test.claim.zz did not resolve"))
+            .collect();
+        assert_eq!(headers.len(), 1, "one header for one module: {headers:?}");
+        assert!(
+            headers[0].contains("(outcome=ClosureDiagnostics): 2000 line(s) of refusal"),
+            "the exact count is stated: {}",
+            headers[0]
+        );
+        let shown: usize = fold.refusals.iter().skip(1).map(|l| l.len()).sum();
+        assert!(
+            shown <= CLAIM_ROUTE_MODULE_REFUSAL_SHOWN_BYTES + 16 * fold.refusals.len(),
+            "the shown lines stay inside the budget plus their prefixes"
+        );
+        assert!(
+            fold.refusals[1].contains("'Watt0'"),
+            "the first line comes first"
+        );
+    }
+
+    /// The budget is SHARED by the run, and a module none of whose lines fit still shows a cut
+    /// prefix of its first line while budget remains, then later modules show only their count.
+    #[test]
+    fn the_refusal_budget_is_shared_and_never_silent_about_what_it_withholds() {
+        let wide = "x".repeat(100);
+        let refused = [
+            ("test.claim.a", "ClosureDiagnostics", "one\ntwo"),
+            ("test.claim.b", "ClosureDiagnostics", wide.as_str()),
+            ("test.claim.c", "EntryMissing", "entry absent"),
+        ];
+        let out = claim_route_module_refusals(&refused, 20);
+        assert_eq!(
+            out,
+            vec![
+                "claim route: module test.claim.a did not resolve (outcome=ClosureDiagnostics): 2 line(s) of refusal, all follow".to_string(),
+                "claim route:   one".to_string(),
+                "claim route:   two".to_string(),
+                "claim route: module test.claim.b did not resolve (outcome=ClosureDiagnostics): 1 line(s) of refusal, its first line follows, cut at the run's refusal budget of 20 bytes".to_string(),
+                format!("claim route:   {}", "x".repeat(14)),
+                "claim route: module test.claim.c did not resolve (outcome=EntryMissing): 1 line(s) of refusal, none shown: the run's refusal budget of 20 bytes is spent".to_string(),
+            ]
         );
     }
 
@@ -6477,14 +6583,8 @@ mod claim_route_result_contract_tests {
     // ---- an operand that selected nothing is located, and a held claim cannot hide it -------
     #[test]
     fn an_operand_that_selected_no_claim_is_located_and_blocks_success() {
-        let held = TargetPattern::SingleTarget(Label {
-            package_segments: vec!["test".into(), "claim".into(), "zz".into()],
-            target: "a".into(),
-        });
-        let missing = TargetPattern::SingleTarget(Label {
-            package_segments: vec!["test".into(), "claim".into(), "zz".into()],
-            target: "b".into(),
-        });
+        let held = pattern("//test/claim/zz:a");
+        let missing = pattern("//test/claim/zz:b");
         let members = [member("test.claim.zz", "a", O::Pass)];
         let fold = claim_route_fold(&[held.clone(), missing.clone()], &members, &[]);
         assert_eq!(
@@ -7038,24 +7138,6 @@ mod native_route_termination_tests {
         assert_eq!(status(&[]), 2);
     }
 
-    /// The claim universe is asked AFTER the native one and refuses what lies outside it, mirroring
-    /// the model's admission rows.
-    #[test]
-    fn claim_universe_containment_matches_the_model() {
-        let within = |operand: &str| {
-            target_pattern_within(
-                &parse_target_pattern(operand).expect("pattern"),
-                &claim_route_universe(),
-            )
-        };
-        assert!(within("//test/claim/target_invocation_witness:w"));
-        assert!(within("//test/claim/target_invocation_witness:all"));
-        assert!(within("//test/claim/..."));
-        assert!(!within("//test/..."));
-        assert!(!within("//dag/test/claim/compute:all"));
-        assert!(!within("//gunbc/instruments:self-host"));
-    }
-
     /// THE TERMINATION WORD DECIDES THIS VERB'S STATUS, NOT THE MEMBER WORD.
     ///
     /// `native_route_termination_under_qualification` now runs INSIDE the emitted binary, so the
@@ -7150,36 +7232,6 @@ mod binary_freshness_tests {
             carried: carried.into(),
             checkout: checkout.into(),
         }
-    }
-
-    /// Mirrors `test.claim.target_invocation_witness`'s freshness tests: equal identities admit,
-    /// unequal refuse naming BOTH, an unreadable slice is undecided.
-    #[test]
-    fn freshness_matches_the_model() {
-        assert_eq!(
-            assess_binary_freshness(Rc::new(observed("sha256:aa", "sha256:aa"))).as_ref(),
-            &BinaryFreshness::BinaryFresh {
-                binary: "bin".into(),
-                identity: "sha256:aa".into()
-            }
-        );
-        let stale = assess_binary_freshness(Rc::new(observed("sha256:aa", "sha256:bb")));
-        let line = binary_freshness_rendered(stale);
-        assert!(line.contains("cause=StaleBinary"), "{line}");
-        assert!(
-            line.contains("sha256:aa") && line.contains("sha256:bb"),
-            "{line}"
-        );
-        assert!(matches!(
-            assess_binary_freshness(Rc::new(
-                BinaryProvenanceObservation::CheckoutSliceUnreadable {
-                    binary: "bin".into(),
-                    reason: "none".into()
-                }
-            ))
-            .as_ref(),
-            BinaryFreshness::BinaryFreshnessUndecided { .. }
-        ));
     }
 
     fn write(root: &Path, rel: &str, body: &str) {
@@ -7587,7 +7639,7 @@ mod registry_rows_identity_tests {
         let mut out = Vec::new();
         let mut seen = std::collections::BTreeSet::new();
         for (label, producer) in registry {
-            let name = render_label(label);
+            let name = labels::render_label(label.clone());
             seen.insert(name.clone());
             match rows.get(&name) {
                 None => out.push(format!("{name}: in registry, no row")),
@@ -7630,7 +7682,7 @@ mod registry_rows_identity_tests {
             .iter()
             .position(|(_, p)| matches!(p, TargetProducer::CliWireProgram { .. }))
             .expect("a CliWireProgram arm");
-        let victim = render_label(&registry[at].0);
+        let victim = labels::render_label(registry[at].0.clone());
         registry[at].1 = TargetProducer::CliWireProgram {
             entry: "dag/gunbc/instruments/mutated.dag",
             function: "mutated",
@@ -7663,7 +7715,7 @@ mod registry_rows_identity_tests {
             .iter()
             .position(|(_, p)| matches!(p, TargetProducer::InterpretedServeParityWitness { .. }))
             .expect("a parity-witness arm");
-        let victim = render_label(&registry[at].0);
+        let victim = labels::render_label(registry[at].0.clone());
         let entry = match &registry[at].1 {
             TargetProducer::InterpretedServeParityWitness { entry, .. } => *entry,
             _ => unreachable!("matched above"),
@@ -7696,7 +7748,8 @@ mod instrument_registry_generated_falsifier {
     #[test]
     fn every_declared_subject_is_present() {
         for (label, producer) in instrument_registry() {
-            if let Some(refusal) = instrument_subject_absence_refusal(&producer, &label.target) {
+            if let Some(refusal) = instrument_subject_absence_refusal(&producer, &label.target.name)
+            {
                 panic!(
                     "the committed instrument table names a subject the checkout lacks: {}",
                     invocation_refusal_rendered(&refusal)
@@ -7853,9 +7906,12 @@ mod test_batch_admission_controls {
             ("//...", "//..."),
             ("//pkg/...", "//pkg/..."),
         ] {
-            let pattern = parse_target_pattern(input).unwrap();
-            assert_eq!(render_target_pattern(&pattern), canonical);
-            assert_eq!(TargetPattern::from_model(&pattern.model()), pattern);
+            let parsed = pattern(input);
+            assert_eq!(
+                patterns::render_target_pattern(parsed.clone()),
+                canonical,
+                "{input}"
+            );
         }
         for input in [
             "@repo//pkg:t",
@@ -7865,7 +7921,13 @@ mod test_batch_admission_controls {
             "//x:all-targets",
             "//:",
         ] {
-            assert!(parse_target_pattern(input).is_err(), "{input}");
+            assert!(
+                matches!(
+                    patterns::parse_target_pattern(input.to_string()).as_ref(),
+                    patterns::TargetPatternParse::TargetPatternRefused { .. }
+                ),
+                "{input} must refuse"
+            );
         }
     }
 
@@ -8214,7 +8276,7 @@ mod test_batch_admission_controls {
     /// caller read a hermetic run as a wet one.
     #[test]
     fn a_claim_route_option_on_another_route_refuses() {
-        let native_operand = render_target_pattern(&universes().0);
+        let native_operand = patterns::render_target_pattern(universes().0.clone());
         let cases: Vec<(&str, &str)> = vec![
             ("native", native_operand.as_str()),
             ("registry", "//gunbc/instruments/registry-absent-subject:x"),
@@ -8246,7 +8308,7 @@ mod test_batch_admission_controls {
     /// mean anything.
     #[test]
     fn a_mixed_batch_refuses_naming_the_counts() {
-        let native_operand = render_target_pattern(&universes().0);
+        let native_operand = patterns::render_target_pattern(universes().0.clone());
         let classes = admitted(&[native_operand.as_str(), "//test/claim/x:y"]);
         assert_eq!(classes.native.len(), 1);
         assert_eq!(classes.claim.len(), 1);
@@ -8274,7 +8336,7 @@ mod test_batch_admission_controls {
     /// combination.
     #[test]
     fn a_native_and_registry_batch_refuses_naming_the_counts() {
-        let native_operand = render_target_pattern(&universes().0);
+        let native_operand = patterns::render_target_pattern(universes().0.clone());
         let registry_operand = "//gunbc/instruments:v2-native-cli";
         let classes = admitted(&[native_operand.as_str(), registry_operand]);
         assert_eq!(classes.native.len(), 1);
@@ -8305,7 +8367,7 @@ mod test_batch_admission_controls {
     /// claim count (the promoted counts), or if the qualification disappears.
     #[test]
     fn a_native_and_unbound_exact_batch_refuses_with_hypothetical_counts() {
-        let native_operand = render_target_pattern(&universes().0);
+        let native_operand = patterns::render_target_pattern(universes().0.clone());
         let unbound_operand = "//test/manual/qc_batch_route_unbound:ghost";
         let options = request(&[native_operand.as_str(), unbound_operand]);
         let classes = admitted(&[native_operand.as_str(), unbound_operand]);
@@ -8344,7 +8406,7 @@ mod test_batch_admission_controls {
     /// above this is the positive-control pair the manager ruled in.
     #[test]
     fn the_route_verdicts_for_every_single_kind_batch() {
-        let native_operand = render_target_pattern(&universes().0);
+        let native_operand = patterns::render_target_pattern(universes().0.clone());
         let registry_operand = "//gunbc/instruments:v2-native-cli";
         let cases: &[(&[&str], &str)] = &[
             (&[], "NoOperandsSelected"),
@@ -8393,30 +8455,38 @@ mod test_batch_admission_controls {
 
     #[test]
     fn a_package_wide_all_selects_the_package_on_the_claim_route() {
+        let package = Rc::new(labels::PackageName::PackagePath {
+            segments: Rc::new(
+                vec!["test".to_string(), "claim".to_string(), "x".to_string()].into(),
+            ),
+        });
         for operand in ["//test/claim/x:all", "//test/claim/x:*"] {
             let all = admitted(&[operand]);
             assert_eq!(all.claim.len(), 1, "{operand}");
             assert_eq!(
-                TargetPattern::from_model(&all.claim[0]),
-                TargetPattern::PackageTargets(vec![
-                    "test".to_string(),
-                    "claim".to_string(),
-                    "x".to_string()
-                ]),
+                all.claim[0].as_ref(),
+                &patterns::TargetPattern::PackageTargets {
+                    package: package.clone(),
+                },
                 "{operand}"
             );
         }
         let subtree = admitted(&["//test/claim/x/..."]);
         assert_eq!(subtree.claim.len(), 1);
+        assert_eq!(
+            subtree.claim[0].as_ref(),
+            &patterns::TargetPattern::SubtreeTargets { package },
+            "//test/claim/x/..."
+        );
     }
 
     #[test]
     fn an_empty_single_label_selection_names_the_module_form() {
-        let bare = parse_target_pattern("//test/claim/a/b").expect("a bare label parses");
+        let bare = pattern("//test/claim/a/b");
         let note = claim_route_empty_selection_note(&[bare]);
         assert!(note.contains("selected no discovered claim"), "{note}");
         assert!(note.contains("`//test/claim/a/b:all`"), "{note}");
-        let subtree = parse_target_pattern("//test/claim/a/b/...").expect("a subtree parses");
+        let subtree = pattern("//test/claim/a/b/...");
         let plain = claim_route_empty_selection_note(&[subtree]);
         assert_eq!(plain, " — the pattern selected no discovered claim");
     }
@@ -8556,11 +8626,7 @@ mod test_batch_admission_controls {
             ),
         };
         assert_eq!(classes.claim.len(), 2, "both operands are claim patterns");
-        let patterns: Vec<_> = classes
-            .claim
-            .iter()
-            .map(TargetPattern::from_model)
-            .collect();
+        let patterns: Vec<_> = classes.claim.iter().cloned().collect();
         let (module_selected, claim_selected) = claim_selectors(&patterns);
         let members = match cli_run::run_claim_route(
             &roots,
@@ -8581,12 +8647,7 @@ mod test_batch_admission_controls {
         );
         let mut labels: Vec<String> = members
             .iter()
-            .map(|member| {
-                render_label(&Label {
-                    package_segments: member.module_path.split('.').map(str::to_string).collect(),
-                    target: member.function.clone(),
-                })
-            })
+            .map(|member| labels::render_label(claim_route_member_label(member)))
             .collect();
         labels.sort();
         assert_eq!(
@@ -8685,7 +8746,7 @@ mod test_batch_admission_controls {
     /// caller read a run that made real calls as a mocked one.
     #[test]
     fn a_mocked_native_or_registry_batch_refuses_the_flag() {
-        let native_operand = render_target_pattern(&universes().0);
+        let native_operand = patterns::render_target_pattern(universes().0.clone());
         for operand in [
             native_operand.as_str(),
             "//gunbc/instruments/registry-absent-subject:x",

@@ -48,7 +48,7 @@ fn fx_srv4_rtx_2000_ada_device(bus: String) -> gunbc.serving.serving_layout.Serv
 }
 
 data fx_srv4_mmap_grant: gunbc.serving.serving_layout.ServingResourceGrant = gunbc.serving.serving_layout.ServingResourceGrant {
-  host: gunbc.fleet.fleet_host_identity.operator_host_srv4,
+  host: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
   usable_ram: gunbc.host.host_memory_carrier.HostUsableRamConservativeLowerBound { bytes: gunbc.serving.serving_host_memory.serving_reading_bytes_or_zero(r: fx_srv4_engine_memory.memory_cap), basis: "the MemoryHigh of the daily engine unit's cgroup (its drop-in, raised in place 2026-11-09 after the previous cap starved the expert working set); measured under it: warm decode in the mid-20s tok/s with about a gigabyte read per request and MemoryCurrent just under the limit. gunbc.serving.serving_host_memory fx_srv4_engine_memory.memory_cap is that reading" as std.types.NonEmptyStr },
   overhead: gunbc.host.host_memory_carrier.HostFixedOverheadAllowance { bytes: std.measure.byte_size(count: 0), reason: "the grant is the engine service's own cgroup cap: the TLS front, journald and the CI runners live outside it, so nothing else is reserved inside it" as std.types.NonEmptyStr },
   shared: [fx_srv4_mmap_expert_artifact],
@@ -109,7 +109,7 @@ fn fx_srv3_rtx_2000_ada_device(slot: String) -> gunbc.serving.serving_layout.Ser
 }
 
 data fx_srv3_mmap_grant: gunbc.serving.serving_layout.ServingResourceGrant = gunbc.serving.serving_layout.ServingResourceGrant {
-  host: gunbc.fleet.fleet_host_identity.operator_host_srv3,
+  host: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
   usable_ram: gunbc.host.host_memory_carrier.HostUsableRamConservativeLowerBound { bytes: gunbc.serving.serving_host_memory.serving_reading_bytes_or_zero(r: fx_srv3_engine_memory.memory_cap), basis: "the MemoryHigh of the engine service's cgroup (its drop-in 60-expert-l1-cap.conf, installed by bold-wren-111 2026-11-09 alongside --mmap-experts); above it the kernel throttles and reclaims, so it is the RAM L1 bound the expert page cache is charged under, and MemoryMax is the hard edge above it. Measured under it: MemoryCurrent ~79-81 GiB, of which memory.stat reads ~8.7 GB anon (under live --batch 8 load, not idle) and ~72.5 GB file (the cgroup's whole file-backed set -- shmem/tmpfs included, not all expert pages). gunbc.serving.serving_host_memory fx_srv3_engine_memory.memory_cap is that reading" as std.types.NonEmptyStr },
   overhead: gunbc.host.host_memory_carrier.HostFixedOverheadAllowance { bytes: std.measure.byte_size(count: 0), reason: "the grant is the engine's own cgroup limit: the pool's other processes, sshd and the CI runners live outside it, so nothing else is reserved inside it" as std.types.NonEmptyStr },
   shared: [fx_srv3_mmap_expert_artifact],

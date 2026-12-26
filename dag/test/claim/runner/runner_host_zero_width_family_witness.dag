@@ -2,14 +2,14 @@ module test.claim.runner.runner_host_zero_width_family_witness
 
 
 fn spec_row() -> gunbc.runner.runner_host_deploy.RunnerHostSpec? {
-  match gunbc.runner.runner_host_deploy.runner_host_spec_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv3) {
+  match gunbc.runner.runner_host_deploy.runner_host_spec_for(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) {
     gunbc.runner.runner_host_deploy.RunnerHostSpecFound { spec: s } => std.optional.Present { value: s }
     gunbc.runner.runner_host_deploy.RunnerHostSpecAbsent { host: _ } => std.optional.Absent
   }
 }
 
 test fn the_zero_width_family_applies_without_exit_and_counts_no_refusal() -> Bool {
-  let f = gunbc.fleet.fleet_converge_plan.SlotFamilyZeroWidth { host: gunbc.fleet.fleet_host_identity.operator_host_srv3 }
+  let f = gunbc.fleet.fleet_converge_plan.SlotFamilyZeroWidth { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a }
   gunbc.fleet.fleet_converge_plan.slot_family_refusal_count(family: f) == 0
     && !any(gunbc.fleet.fleet_converge_plan.slot_family_apply_lines(family: f), l => std.algebra.string_contains(s: l, pattern: "exit 1"))
     && !any(gunbc.fleet.fleet_converge_plan.slot_family_apply_lines(family: f), l => std.algebra.string_contains(s: l, pattern: "remove"))
@@ -18,7 +18,7 @@ test fn the_zero_width_family_applies_without_exit_and_counts_no_refusal() -> Bo
 }
 
 test fn a_refused_family_still_exits_and_counts_one_refusal() -> Bool {
-  let f = gunbc.fleet.fleet_converge_plan.SlotFamilyHostRefused { host: gunbc.fleet.fleet_host_identity.operator_host_srv3, cause: "unresolved" }
+  let f = gunbc.fleet.fleet_converge_plan.SlotFamilyHostRefused { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, cause: "unresolved" }
   gunbc.fleet.fleet_converge_plan.slot_family_refusal_count(family: f) == 1
     && any(gunbc.fleet.fleet_converge_plan.slot_family_apply_lines(family: f), l => std.algebra.string_contains(s: l, pattern: "exit 1"))
 }
@@ -44,7 +44,7 @@ test fn the_zero_width_sudoers_is_the_full_content_not_the_refused_reduction() -
     std.optional.Present { value: s } =>
       match gunbc.runner.runner_host_grants.runner_host_sudoers_body_of(resolution: (gunbc.runner.runner_host_deploy.RunnerHostDeployZeroWidth { spec: s }), artifact_path: "x") {
         gunbc.runner.runner_host_grants.RunnerHostSudoersBodyProduced { content: z } =>
-          match gunbc.runner.runner_host_grants.runner_host_sudoers_body_of(resolution: (gunbc.runner.runner_host_deploy.RunnerHostDeployRefused { host: gunbc.fleet.fleet_host_identity.operator_host_srv3, cause: "c" }), artifact_path: "x") {
+          match gunbc.runner.runner_host_grants.runner_host_sudoers_body_of(resolution: (gunbc.runner.runner_host_deploy.RunnerHostDeployRefused { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, cause: "c" }), artifact_path: "x") {
             gunbc.runner.runner_host_grants.RunnerHostSudoersBodyProduced { content: r } =>
               !std.algebra.string_contains(s: z, pattern: "WIDTH REFUSED") && std.algebra.string_contains(s: r, pattern: "WIDTH REFUSED") && z != r
             gunbc.runner.runner_host_grants.RunnerHostSudoersBodyRefused { reason: _ } => false

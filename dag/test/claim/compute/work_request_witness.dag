@@ -102,21 +102,21 @@ test fn wet_requests_execute_per_occurrence_and_hermetic_requests_share_one_exec
 
 test fn the_execution_identity_reads_the_host_triple_and_refuses_without_one() -> Bool {
   let verbose = "rustc 1.90.0 (abc 2025-01-01)\nbinary: rustc\nhost: aarch64-unknown-linux-gnu\nrelease: 1.90.0\n"
-  let ok = gunbc.compute.work_provider_local.ComputeExecOk { stdout: "x", stderr: "" }
-  let provider_ok = gunbc.compute.work_provider_local.ComputeExecOk { stdout: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n", stderr: "" }
-  (match gunbc.compute.work_provider_local.compute_toolchain_decide(rustc: (gunbc.compute.work_provider_local.ComputeExecOk { stdout: verbose, stderr: "" }), cargo: ok, cache: ok, provider: provider_ok) {
+  let ok = gunbc.compute.compute_exec.ComputeExecOk { stdout: "x", stderr: "" }
+  let provider_ok = gunbc.compute.compute_exec.ComputeExecOk { stdout: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n", stderr: "" }
+  (match gunbc.compute.work_provider_local.compute_toolchain_decide(rustc: (gunbc.compute.compute_exec.ComputeExecOk { stdout: verbose, stderr: "" }), cargo: ok, cache: ok, provider: provider_ok) {
     gunbc.compute.work_provider_local.ToolchainObserved { toolchain } => (toolchain.target_triple as String) == "aarch64-unknown-linux-gnu"
     gunbc.compute.work_provider_local.ToolchainObservationRefused { detail: _ } => false
   })
-    && (match gunbc.compute.work_provider_local.compute_toolchain_decide(rustc: (gunbc.compute.work_provider_local.ComputeExecOk { stdout: verbose, stderr: "" }), cargo: ok, cache: ok, provider: ok) {
+    && (match gunbc.compute.work_provider_local.compute_toolchain_decide(rustc: (gunbc.compute.compute_exec.ComputeExecOk { stdout: verbose, stderr: "" }), cargo: ok, cache: ok, provider: ok) {
       gunbc.compute.work_provider_local.ToolchainObserved { toolchain: _ } => false
       gunbc.compute.work_provider_local.ToolchainObservationRefused { detail } => string_contains(s: detail, pattern: "not a git object id")
     })
-    && (match gunbc.compute.work_provider_local.compute_toolchain_decide(rustc: (gunbc.compute.work_provider_local.ComputeExecOk { stdout: "rustc 1.90.0\n", stderr: "" }), cargo: ok, cache: ok, provider: provider_ok) {
+    && (match gunbc.compute.work_provider_local.compute_toolchain_decide(rustc: (gunbc.compute.compute_exec.ComputeExecOk { stdout: "rustc 1.90.0\n", stderr: "" }), cargo: ok, cache: ok, provider: provider_ok) {
       gunbc.compute.work_provider_local.ToolchainObserved { toolchain: _ } => false
       gunbc.compute.work_provider_local.ToolchainObservationRefused { detail } => string_contains(s: detail, pattern: "host")
     })
-    && (match gunbc.compute.work_provider_local.compute_toolchain_decide(rustc: (gunbc.compute.work_provider_local.ComputeExecOk { stdout: verbose, stderr: "" }), cargo: ok, cache: ok, provider: (gunbc.compute.work_provider_local.ComputeExecFailed { exit_code: 128, stdout: "", stderr: "no such path" })) {
+    && (match gunbc.compute.work_provider_local.compute_toolchain_decide(rustc: (gunbc.compute.compute_exec.ComputeExecOk { stdout: verbose, stderr: "" }), cargo: ok, cache: ok, provider: (gunbc.compute.compute_exec.ComputeExecFailed { exit_code: 128, stdout: "", stderr: "no such path" })) {
       gunbc.compute.work_provider_local.ToolchainObserved { toolchain: _ } => false
       gunbc.compute.work_provider_local.ToolchainObservationRefused { detail } => string_contains(s: detail, pattern: "provider")
     })
@@ -678,12 +678,12 @@ test fn a_compute_record_admits_binary_parts_and_refuses_any_other() -> Bool {
     && (match std.materialization_provider.artifact_from_manifest(m: stray) { std.materialization_provider.ManifestPartUndeclared { kind: _, part: p } => (p as String) == "stray"  _ => false })
 }
 
-test fn a_dependency_read_refuses_an_absent_or_refused_build() -> Bool {
+test fn a_dependency_read_answers_an_absent_build_apart_from_a_refused_one() -> Bool {
   let k = std.materialization_provider.request_key(req: req(subject: tree(hex: tree_a), op: gunbc.compute.work_request.work_default_build(), rustc: "rustc 1.90.0"))
-  (match gunbc.compute.work_provider_local.compute_dependency_decide(read: (extdeps.realization.materialization_store_local.LocalStorePartsLookup { lookup: (std.materialization_object.StoreLookupMiss { key: k }), parts: [] })) { gunbc.compute.work_provider_local.ComputeDependencyRefused { detail: _ } => true  gunbc.compute.work_provider_local.ComputeDependencyResolved { dependency: _ } => false })
+  (match gunbc.compute.work_provider_local.compute_dependency_decide(read: (extdeps.realization.materialization_store_local.LocalStorePartsLookup { lookup: (std.materialization_object.StoreLookupMiss { key: k }), parts: [] })) { gunbc.compute.work_provider_local.ComputeDependencyAbsent => true  _ => false })
     && (match gunbc.compute.work_provider_local.compute_dependency_decide(read: (extdeps.realization.materialization_store_local.LocalStorePartsLookup { lookup: (std.materialization_object.StoreLookupRefused { key: k, refusal: (std.materialization_object.StoreLookupObjectMalformed { cause: "tampered" }) }), parts: [] })) {
       gunbc.compute.work_provider_local.ComputeDependencyRefused { detail } => string_contains(s: detail, pattern: "tampered")
-      gunbc.compute.work_provider_local.ComputeDependencyResolved { dependency: _ } => false
+      _ => false
     })
 }
 
@@ -782,7 +782,7 @@ test fn a_compile_in_the_dedicated_kernel_reads_its_tree_from_the_source_drive()
   })
 }
 
-fn vm_unit(exec: gunbc.compute.work_provider_local.ComputeExec, result: extdeps.systemd.systemd_run.SystemdServiceResult) -> gunbc.compute.work_provider_local.ComputeUnitRun {
+fn vm_unit(exec: gunbc.compute.compute_exec.ComputeExec, result: extdeps.systemd.systemd_run.SystemdServiceResult) -> gunbc.compute.work_provider_local.ComputeUnitRun {
   gunbc.compute.work_provider_local.ComputeUnitRun {
     exec: exec,
     summary: extdeps.systemd.systemd_run.SystemdRunWaitSummary { result: extdeps.systemd.systemd_run.ServiceResultRead { result: result }, memory_peak: extdeps.systemd.systemd_run.MemoryPeakNotReported { absence: extdeps.systemd.systemd_run.SummaryNoInvocation } },
@@ -793,7 +793,7 @@ fn vm_unit(exec: gunbc.compute.work_provider_local.ComputeExec, result: extdeps.
 
 fn vm_unit_stopped_at_its_term(exit_code: Int) -> gunbc.compute.work_provider_local.ComputeUnitRun {
   gunbc.compute.work_provider_local.ComputeUnitRun {
-    exec: gunbc.compute.work_provider_local.ComputeExecFailed { exit_code: exit_code, stdout: "c", stderr: "" },
+    exec: gunbc.compute.compute_exec.ComputeExecFailed { exit_code: exit_code, stdout: "c", stderr: "" },
     summary: extdeps.systemd.systemd_run.SystemdRunWaitSummary { result: extdeps.systemd.systemd_run.ServiceResultRead { result: extdeps.systemd.systemd_run.ServiceResultTimeout }, memory_peak: extdeps.systemd.systemd_run.MemoryPeakNotReported { absence: extdeps.systemd.systemd_run.SummaryNoInvocation } },
     lease: gunbc.compute.unit_bounds.compute_unit_lease_bound_at(work_deadline: 1000, now: 900),
     ended_at: Present { value: 1000 },
@@ -819,18 +819,18 @@ fn ended_refused_as(v: gunbc.compute.work_provider_local.ComputeVmVerdict, readb
 
 test fn a_vm_seats_exit_is_the_realizations_and_the_guests_frame_is_the_works() -> Bool {
   let console = "c"
-  ended_refused_as(v: vm_verdict(unit: vm_unit(exec: gunbc.compute.work_provider_local.ComputeExecFailed { exit_code: 78, stdout: console, stderr: "" }, result: extdeps.systemd.systemd_run.ServiceResultExitCode), guest: gunbc.compute.vm.VmKvmAbsent { device: "/dev/kvm" as std.types.FilePath }), readback: "kvm-absent")
-    && ended_refused_as(v: vm_verdict(unit: vm_unit(exec: gunbc.compute.work_provider_local.ComputeExecFailed { exit_code: 1, stdout: console, stderr: "" }, result: extdeps.systemd.systemd_run.ServiceResultExitCode), guest: gunbc.compute.vm.VmVmmFailed { exit: 1, console: console }), readback: "vmm-failed")
-    && ended_refused_as(v: vm_verdict(unit: vm_unit(exec: gunbc.compute.work_provider_local.ComputeExecOk { stdout: console, stderr: "" }, result: extdeps.systemd.systemd_run.ServiceResultSuccess), guest: gunbc.compute.vm.VmGuestNoResult { detail: "the guest wrote no result", console: console }), readback: "no-result")
-    && match vm_verdict(unit: vm_unit(exec: (gunbc.compute.work_provider_local.ComputeExecOk { stdout: console, stderr: "" }), result: extdeps.systemd.systemd_run.ServiceResultSuccess), guest: (gunbc.compute.vm.VmCommandFailed { attempt: "a" as std.types.NonEmptyStr, exit: 3, console: console })) {
+  ended_refused_as(v: vm_verdict(unit: vm_unit(exec: gunbc.compute.compute_exec.ComputeExecFailed { exit_code: 78, stdout: console, stderr: "" }, result: extdeps.systemd.systemd_run.ServiceResultExitCode), guest: gunbc.compute.vm.VmKvmAbsent { device: "/dev/kvm" as std.types.FilePath }), readback: "kvm-absent")
+    && ended_refused_as(v: vm_verdict(unit: vm_unit(exec: gunbc.compute.compute_exec.ComputeExecFailed { exit_code: 1, stdout: console, stderr: "" }, result: extdeps.systemd.systemd_run.ServiceResultExitCode), guest: gunbc.compute.vm.VmVmmFailed { exit: 1, console: console }), readback: "vmm-failed")
+    && ended_refused_as(v: vm_verdict(unit: vm_unit(exec: gunbc.compute.compute_exec.ComputeExecOk { stdout: console, stderr: "" }, result: extdeps.systemd.systemd_run.ServiceResultSuccess), guest: gunbc.compute.vm.VmGuestNoResult { detail: "the guest wrote no result", console: console }), readback: "no-result")
+    && match vm_verdict(unit: vm_unit(exec: (gunbc.compute.compute_exec.ComputeExecOk { stdout: console, stderr: "" }), result: extdeps.systemd.systemd_run.ServiceResultSuccess), guest: (gunbc.compute.vm.VmCommandFailed { attempt: "a" as std.types.NonEmptyStr, exit: 3, console: console })) {
       gunbc.compute.work_provider_local.ComputeVmEnded { outcome } => match outcome { gunbc.compute.work_request.WorkFailed { identity: _, exit_code: e, log_path: _ } => e == 3  _ => false }
       gunbc.compute.work_provider_local.ComputeVmCommandSucceeded => false
     }
-    && match vm_verdict(unit: vm_unit(exec: (gunbc.compute.work_provider_local.ComputeExecOk { stdout: console, stderr: "" }), result: extdeps.systemd.systemd_run.ServiceResultSuccess), guest: (gunbc.compute.vm.VmCommandSucceeded { attempt: "a" as std.types.NonEmptyStr, console: console })) {
+    && match vm_verdict(unit: vm_unit(exec: (gunbc.compute.compute_exec.ComputeExecOk { stdout: console, stderr: "" }), result: extdeps.systemd.systemd_run.ServiceResultSuccess), guest: (gunbc.compute.vm.VmCommandSucceeded { attempt: "a" as std.types.NonEmptyStr, console: console })) {
       gunbc.compute.work_provider_local.ComputeVmCommandSucceeded => true
       gunbc.compute.work_provider_local.ComputeVmEnded { outcome: _ } => false
     }
-    && match vm_verdict(unit: vm_unit(exec: (gunbc.compute.work_provider_local.ComputeExecFailed { exit_code: 137, stdout: console, stderr: "" }), result: extdeps.systemd.systemd_run.ServiceResultOomKill), guest: (gunbc.compute.vm.VmVmmFailed { exit: 137, console: console })) {
+    && match vm_verdict(unit: vm_unit(exec: (gunbc.compute.compute_exec.ComputeExecFailed { exit_code: 137, stdout: console, stderr: "" }), result: extdeps.systemd.systemd_run.ServiceResultOomKill), guest: (gunbc.compute.vm.VmVmmFailed { exit: 137, console: console })) {
       gunbc.compute.work_provider_local.ComputeVmEnded { outcome } => match outcome { gunbc.compute.work_request.WorkRefusedByInfrastructure { identity: _, cause } => match cause { gunbc.compute.work_request.UnitMemoryGrantExceeded { class: _, granted: _, peak: _, grant_was_ceiling: _ } => true  _ => false }  _ => false }
       gunbc.compute.work_provider_local.ComputeVmCommandSucceeded => false
     }

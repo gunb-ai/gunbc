@@ -4,14 +4,14 @@ module test.claim.runner.runner_slot_population_census_witness
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn an_old_managed_slot_is_still_ours_after_the_width_narrows() -> Bool {
-  gunbc.runner.runner_slot_population_census.unit_is_owned_by_host(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, unit: test.fixture.runner_slot_names.fixture_srv1_unit(index: 14))
-    && gunbc.runner.runner_slot_population_census.unit_is_owned_by_host(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, unit: test.fixture.runner_slot_names.fixture_srv1_unit(index: 21))
-    && gunbc.runner.runner_slot_population_census.unit_is_owned_by_host(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, unit: test.fixture.runner_slot_names.fixture_srv1_unit(index: 1))
+  gunbc.runner.runner_slot_population_census.unit_is_owned_by_host(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, unit: test.fixture.runner_slot_names.fixture_srv1_unit(index: 14))
+    && gunbc.runner.runner_slot_population_census.unit_is_owned_by_host(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, unit: test.fixture.runner_slot_names.fixture_srv1_unit(index: 21))
+    && gunbc.runner.runner_slot_population_census.unit_is_owned_by_host(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, unit: test.fixture.runner_slot_names.fixture_srv1_unit(index: 1))
 }
 
 test fn another_hosts_slot_is_not_ours() -> Bool {
-  !gunbc.runner.runner_slot_population_census.unit_is_owned_by_host(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, unit: test.fixture.synthetic_runner_slots.synthetic_unit(index: 1))
-    && !gunbc.runner.runner_slot_population_census.unit_is_owned_by_host(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, unit: test.fixture.runner_slot_names.fixture_srv1_unit(index: 1))
+  !gunbc.runner.runner_slot_population_census.unit_is_owned_by_host(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, unit: test.fixture.synthetic_runner_slots.synthetic_unit(index: 1))
+    && !gunbc.runner.runner_slot_population_census.unit_is_owned_by_host(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, unit: test.fixture.runner_slot_names.fixture_srv1_unit(index: 1))
 }
 
 test fn a_surviving_old_slot_blocks_the_raise_through_the_census() -> Bool {
@@ -19,7 +19,7 @@ test fn a_surviving_old_slot_blocks_the_raise_through_the_census() -> Bool {
     required_retiring: [],
     observation: gunbc.runner.runner_slot_population_census.surplus_observation(
       census: gunbc.runner.runner_slot_population_census.slot_population_census(
-        host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+        host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
         observed: [
           (gunbc.runner.runner_slot_population_census.ObservedRunnerUnit { unit: test.fixture.runner_slot_names.fixture_srv1_unit(index: 1), active: true }),
           (gunbc.runner.runner_slot_population_census.ObservedRunnerUnit { unit: test.fixture.runner_slot_names.fixture_srv1_unit(index: 14), active: false }),
@@ -37,7 +37,7 @@ test fn a_surviving_old_slot_blocks_the_raise_through_the_census() -> Bool {
 test fn an_inactive_surplus_unit_is_not_retired() -> Bool {
   match gunbc.runner.runner_slot_population_census.surplus_observation(
     census: gunbc.runner.runner_slot_population_census.slot_population_census(
-      host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+      host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
       observed: [(gunbc.runner.runner_slot_population_census.ObservedRunnerUnit { unit: test.fixture.runner_slot_names.fixture_srv1_unit(index: 20), active: false })],
     )
   ) {
@@ -48,7 +48,7 @@ test fn an_inactive_surplus_unit_is_not_retired() -> Bool {
 
 test fn a_foreign_occupant_refuses_the_census() -> Bool {
   match gunbc.runner.runner_slot_population_census.slot_population_census(
-    host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
     observed: [
       (gunbc.runner.runner_slot_population_census.ObservedRunnerUnit { unit: test.fixture.runner_slot_names.fixture_srv1_unit(index: 1), active: true }),
       (gunbc.runner.runner_slot_population_census.ObservedRunnerUnit { unit: test.fixture.synthetic_runner_slots.synthetic_unit(index: 2), active: true }),
@@ -64,7 +64,7 @@ test fn a_refused_census_blocks_the_raise_as_unobserved() -> Bool {
     required_retiring: [],
     observation: gunbc.runner.runner_slot_population_census.surplus_observation(
       census: gunbc.runner.runner_slot_population_census.slot_population_census(
-        host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+        host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
         observed: [(gunbc.runner.runner_slot_population_census.ObservedRunnerUnit { unit: test.fixture.synthetic_runner_slots.synthetic_unit(index: 2), active: true })],
       )
     )
@@ -81,7 +81,7 @@ test fn equal_counts_with_wrong_identities_do_not_admit() -> Bool {
     required_retiring: [],
     observation: gunbc.runner.runner_slot_population_census.surplus_observation(
       census: gunbc.runner.runner_slot_population_census.slot_population_census(
-        host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+        host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
         observed: [(gunbc.runner.runner_slot_population_census.ObservedRunnerUnit { unit: test.fixture.runner_slot_names.fixture_srv1_unit(index: 21), active: true })],
       )
     )

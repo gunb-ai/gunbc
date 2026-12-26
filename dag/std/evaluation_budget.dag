@@ -23,7 +23,10 @@ type EvaluationLimit
   | LimitSet { limit: std.measure.PositiveMillisecond }
 
 fn evaluation_limit_nanos(limit: std.measure.PositiveMillisecond) -> std.measure.Nanosecond {
-  std.measure.nanosecond(count: std.measure.positive_millisecond_count(m: limit) * std.measure.nanoseconds_per_millisecond())
+  match limit {
+    std.measure.PositiveMillisecondValue { count: c } =>
+      std.measure.millisecond_to_nanosecond(m: std.measure.millisecond(count: std.measure.positive_measure_count_nat(count: c)))
+  }
 }
 
 type EvaluationBudgetContract

@@ -154,13 +154,13 @@ fn setup_failed(cause: String) -> WetCaptureCase {
 fn compute_ensure_dir_from(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, root: String, path: String) -> Bool {
   let install = gunbc.compute.work_provider_local.compute_program(instance: instance, cap: gunbc.roadmap.roadmap_execution_contract.AttemptStateDirectoryCapability)
   let dir_mode = gunbc.managed_directory.declared_directory_mode(m: gunbc.managed_directory.DirectoryOwnerAllEveryoneTraverse)
-  match gunbc.compute.work_provider_local.compute_exec(
+  match gunbc.compute.compute_exec.compute_exec(
     program: install,
     workdir: root,
     args: extdeps.tools.gnu_coreutils.coreutils_install_directories_arguments(mode: dir_mode, paths: [path]),
   ) {
-    gunbc.compute.work_provider_local.ComputeExecOk { stdout: _, stderr: _ } => true
-    gunbc.compute.work_provider_local.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => false
+    gunbc.compute.compute_exec.ComputeExecOk { stdout: _, stderr: _ } => true
+    gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => false
   }
 }
 
@@ -189,20 +189,20 @@ fn wet_capture_case(write_output: Bool, second_output_present: Bool) -> WetCaptu
     let absent_path = join([checkout, "/", capture_rel_absent], "")
     let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: present_path, content: capture_bytes).success
     let git_program = gunbc.compute.work_provider_local.compute_program(instance: instance, cap: gunbc.roadmap.roadmap_execution_contract.GitWorkspaceCapability)
-    let truth = gunbc.compute.work_provider_local.compute_exec(program: git_program, workdir: checkout, args: ["hash-object", absent_path])
-    let path_reading = gunbc.compute.work_provider_local.compute_exec(program: git_program, workdir: checkout, args: ["hash-object", present_path])
+    let truth = gunbc.compute.compute_exec.compute_exec(program: git_program, workdir: checkout, args: ["hash-object", absent_path])
+    let path_reading = gunbc.compute.compute_exec.compute_exec(program: git_program, workdir: checkout, args: ["hash-object", present_path])
     let stdin_reading = extdeps.git.plumbing.git.Plumbing.HashObjectStdinNoWrite(content: capture_bytes)
     let truth_exit = match truth {
-      gunbc.compute.work_provider_local.ComputeExecFailed { exit_code, stdout: _, stderr: _ } => to_string(exit_code)
-      gunbc.compute.work_provider_local.ComputeExecOk { stdout: _, stderr: _ } => "<ok>"
+      gunbc.compute.compute_exec.ComputeExecFailed { exit_code, stdout: _, stderr: _ } => to_string(exit_code)
+      gunbc.compute.compute_exec.ComputeExecOk { stdout: _, stderr: _ } => "<ok>"
     }
     let truth_stderr = match truth {
-      gunbc.compute.work_provider_local.ComputeExecFailed { exit_code: _, stdout: _, stderr } => std.algebra.trim(s: stderr)
-      gunbc.compute.work_provider_local.ComputeExecOk { stdout: _, stderr: _ } => ""
+      gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout: _, stderr } => std.algebra.trim(s: stderr)
+      gunbc.compute.compute_exec.ComputeExecOk { stdout: _, stderr: _ } => ""
     }
     let live_path_oid = match path_reading {
-      gunbc.compute.work_provider_local.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => "<path hash refused>"
-      gunbc.compute.work_provider_local.ComputeExecOk { stdout, stderr: _ } => std.algebra.trim(s: stdout)
+      gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => "<path hash refused>"
+      gunbc.compute.compute_exec.ComputeExecOk { stdout, stderr: _ } => std.algebra.trim(s: stdout)
     }
     let live_stdin_oid = std.algebra.trim(s: stdin_reading.oid)
     let declared =

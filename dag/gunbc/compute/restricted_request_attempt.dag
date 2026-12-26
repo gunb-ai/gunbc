@@ -1,20 +1,5 @@
 module gunbc.compute.restricted_request_attempt
 
-
-data restricted_request_attempt_scope: String = "restricted-compile-request-attempt"
-
-data restricted_request_attempt_source_word_index: Int = 2
-
-fn restricted_request_attempt_key(request_words: std.types.List<String>) -> std.types.NonEmptyStr? {
-  if count(request_words) <= restricted_request_attempt_source_word_index || any(request_words, w => w == "") {
-    none
-  } else {
-    let identity_words = concat(std.algebra.take_prefix(xs: request_words, n: restricted_request_attempt_source_word_index), std.algebra.skip(xs: request_words, n: restricted_request_attempt_source_word_index + 1))
-    let preimage = join(concat([std.judgment_contract.length_prefixed_encode(s: restricted_request_attempt_scope)], map(identity_words, w => std.judgment_contract.length_prefixed_encode(s: w))), "")
-    std.optional.Present { value: std.content_hash.sha256_hex_of_text(text: preimage) as std.types.NonEmptyStr }
-  }
-}
-
 data restricted_compile_reference_discriminator: String = "#restricted-compile#"
 
 fn restricted_compile_reservation_reference(identity: std.types.NonEmptyStr, ordinal: Int) -> std.types.NonEmptyStr {

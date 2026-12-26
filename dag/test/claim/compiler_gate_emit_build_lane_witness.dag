@@ -51,7 +51,7 @@ fn cg_emit_build_bound_steps() -> std.types.List<gunbc.witness.compiler_gate_wor
 }
 
 fn cg_parse_verdict_audit_bound_steps() -> std.types.List<gunbc.witness.compiler_gate_workflow.CompilerGateBoundStep> {
-  match v2.std.diagnostic.outcome_accepted_value(gunbc.witness.compiler_gate_workflow.compiler_gate_parse_verdict_audit_bound_steps()) {
+  match v2.std.diagnostic.outcome_accepted_value(gunbc.witness.compiler_gate_workflow.compiler_gate_parse_verdict_audit_bound_steps(required_job: gunbc.ci.repository_ci_profile.gunbc_required_context_name() as String)) {
     std.optional.Present { value: bs } => bs
     std.optional.Absent => []
   }
@@ -132,7 +132,11 @@ test fn the_job_binds_one_step_per_subject() -> Bool {
       == std.algebra.length(xs: subject_names)
 }
 
-test fn the_required_job_binds_both_subjects_and_the_audit_binds_only_the_v2_native_cli() -> Bool {
+fn cg_required_step_conditions(name: String) -> std.types.List<String> {
+  filter(xs: cg_required_job_steps(), predicate: fn(s) { step_name_text(step: s) == name }) |> map(step_if_condition)
+}
+
+test fn the_required_job_binds_both_subjects_and_the_audit_builds_only_the_v2_native_cli_without_a_published_compiler() -> Bool {
   let all_names = cg_emit_build_bound_steps() |> map(b => b.step_name)
   let required_names = filter(xs: all_names, predicate: fn(n) { std.algebra.string_contains(s: n, pattern: "emit and build ") })
   let job_names = cg_audit_job_steps() |> map(step_name_text)
@@ -147,9 +151,13 @@ test fn the_required_job_binds_both_subjects_and_the_audit_binds_only_the_v2_nat
     && all(self_host_names, n => std.algebra.length(xs: filter(xs: required_names, predicate: fn(m) { m == n })) == 1)
     && all(v2_cli_names, n => std.algebra.length(xs: filter(xs: required_names, predicate: fn(m) { m == n })) == 1)
     && std.algebra.length(xs: required_names) == 2
-    && all(v2_cli_names, n => std.algebra.length(xs: filter(xs: audit_names, predicate: fn(m) { m == n })) == 1)
-    && all(self_host_names, n => std.algebra.length(xs: filter(xs: audit_names, predicate: fn(m) { m == n })) == 0)
-    && std.algebra.length(xs: audit_names) == 1
+    && audit_names == v2_cli_names
+    && (filter(xs: cg_audit_job_steps(), predicate: fn(s) { step_name_text(step: s) == gunbc.witness.compiler_gate_workflow.compiler_gate_build_step_name || std.algebra.string_contains(s: step_name_text(step: s), pattern: "emit and build ") }) |> all(s => step_if_condition(step: s) == gunbc.read_set_restore.fast_lane_full_run_if()))
+    && std.algebra.length(xs: filter(xs: job_names, predicate: fn(n) { n == gunbc.witness.compiler_gate_workflow.compiler_gate_build_step_name })) == 1
+    && std.algebra.length(xs: filter(xs: job_names, predicate: fn(n) { n == gunbc.read_set_restore.fast_lane_published_unit_step_name })) == 1
+    && cg_required_step_conditions(name: gunbc.parse_verdict_publish.parse_verdict_publish_step_name) == [gunbc.parse_verdict_restore.parse_verdict_pull_request_publish_if()]
+    && cg_required_step_conditions(name: gunbc.parse_verdict_restore.parse_verdict_reuse_walk_step_name) == [gunbc.parse_verdict_restore.parse_verdict_reuse_walk_if()]
+    && test.claim.compiler_gate_emit_build_lane_witness.cg_audit_job_if_condition() == std.optional.Present { value: gunbc.parse_verdict_restore.parse_verdict_audit_job_if(required_job: gunbc.ci.repository_ci_profile.gunbc_required_context_name() as String, repository: gunbc.ci.repository_ci_profile.gunbc_repository_slug as String) }
 }
 
 test fn the_job_capability_closure_holds() -> Bool {
@@ -435,51 +443,42 @@ fn publisher_order_holds(steps: std.types.List<extdeps.github.actions.Step>) -> 
   }
 }
 
-test fn w_RED_the_required_job_binds_no_parse_verdict_publisher() -> Bool {
-  let names = cg_required_job_steps() |> map(step_name_text)
-  (std.algebra.length(xs: filter(xs: names, predicate: fn(n) { n == gunbc.parse_verdict_publish.parse_verdict_publish_step_name })) == 0)
-    && (std.algebra.length(xs: filter(xs: names, predicate: fn(n) { n == gunbc.parse_verdict_publish.parse_verdict_save_step_name() })) == 0)
-}
-
 test fn the_audit_job_binds_the_parse_verdict_publisher() -> Bool {
   publisher_order_holds(steps: cg_audit_job_steps())
 }
 
-test fn the_audit_publish_pair_is_schedule_guarded() -> Bool {
+test fn the_audit_publish_pair_is_guarded_to_main_after_a_push_or_on_schedule() -> Bool {
   let guard = gunbc.parse_verdict_publish.materialization_audit_publish_if()
   let gate = gunbc.parse_verdict_publish.parse_verdict_publish_save_guard_if(scope: gunbc.parse_verdict_publish.materialization_audit_publish_guard())
   (step_if_condition(step: gunbc.parse_verdict_publish.parse_verdict_publish_walk_step_guarded(if_value: guard)) == guard)
     && (step_if_condition(step: gunbc.parse_verdict_publish.parse_verdict_publish_save_step_guarded(scope: gunbc.parse_verdict_publish.materialization_audit_publish_guard())) == gate)
     && std.algebra.string_contains(s: guard, pattern: "refs/heads/main")
+    && std.algebra.string_contains(s: guard, pattern: "push")
     && std.algebra.string_contains(s: guard, pattern: "schedule")
     && (std.algebra.string_contains(s: guard, pattern: "pull_request") == false)
     && std.algebra.string_contains(s: gate, pattern: "refs/heads/main")
-    && std.algebra.string_contains(s: gate, pattern: "schedule")
+    && std.algebra.string_contains(s: gate, pattern: "push")
     && (std.algebra.string_contains(s: gate, pattern: "pull_request") == false)
 }
 
-test fn only_the_clock_runs_the_audit_and_the_clock_never_runs_the_gate() -> Bool {
-  (match cg_audit_job_if_condition() {
-    std.optional.Present { value: c } => c == "github.event_name == 'schedule'"
+test fn the_clock_never_runs_the_gate() -> Bool {
+  match cg_required_job_if_condition() {
+    std.optional.Present { value: c } => std.algebra.string_contains(s: c, pattern: "github.event_name != 'schedule'")
     std.optional.Absent => false
-  })
-    && (match cg_required_job_if_condition() {
-      std.optional.Present { value: c } => std.algebra.string_contains(s: c, pattern: "github.event_name != 'schedule'")
-      std.optional.Absent => false
-    })
+  }
 }
 
 test fn the_audit_notice_is_true_of_the_audit() -> Bool {
   let text = join(gunbc.witness.compiler_gate_workflow.compiler_gate_parse_verdict_audit_notice_lines(), "\n")
   std.algebra.string_contains(s: text, pattern: "blocks no merge")
-    && std.algebra.string_contains(s: text, pattern: "has no author")
-    && std.algebra.string_contains(s: text, pattern: "DAILY SCHEDULED MAIN AUDIT")
+    && std.algebra.string_contains(s: text, pattern: "no pull-request author owns this run")
+    && std.algebra.string_contains(s: text, pattern: "only when no usable receipts are published")
     && (std.algebra.string_contains(s: text, pattern: "BLOCKS your merge") == false)
     && (std.algebra.string_contains(s: text, pattern: "most likely yours") == false)
     && (match gunbc.witness.compiler_gate_workflow.compiler_gate_parse_verdict_audit_notice_step() {
       extdeps.github.actions.RunStep { name: n, id: _, run: _, shell: _, env: _, working_directory: _, if_condition: c, continue_on_error: _, timeout_minutes: _ } =>
         (match n {
-          std.optional.Present { value: nm } => nm == "Why this scheduled audit is red, and what a red here means"
+          std.optional.Present { value: nm } => nm == "Why this parse-verdict audit is red, and what a red here means"
           std.optional.Absent => false
         })
           && (match c {
@@ -488,7 +487,7 @@ test fn the_audit_notice_is_true_of_the_audit() -> Bool {
           })
       extdeps.github.actions.UsesStep { name: _, id: _, uses: _, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => false
     })
-    && (fold(cg_parse_verdict_audit_bound_steps(), init: "", f: (acc, b) => b.step_name) == "Why this scheduled audit is red, and what a red here means")
+    && (fold(cg_parse_verdict_audit_bound_steps(), init: "", f: (acc, b) => b.step_name) == "Why this parse-verdict audit is red, and what a red here means")
     && (names_include(names: map(xs: cg_parse_verdict_audit_bound_steps(), f: b => b.step_name), needle: "Why this lane is red, and what would be a real finding") == false)
 }
 
@@ -701,4 +700,77 @@ test fn the_committed_witnesses_yml_compiles_the_v1_unit_test_harness() -> Bool 
   std.algebra.string_contains(s: y, pattern: gunbc.witness.compiler_gate_workflow.compiler_gate_v1_unit_test_step_name)
     && std.algebra.string_contains(s: y, pattern: gunbc.repo.repo_self_build.repo_self_test_typecheck_command())
     && std.algebra.string_contains(s: y, pattern: gunbc.witness.compiler_gate_workflow.compiler_gate_v1_unit_test_step_id)
+}
+
+fn job_of(job: v2.std.diagnostic.Outcome<extdeps.github.actions.Job>, read: fn(extdeps.github.actions.Job) -> Bool) -> Bool {
+  match v2.std.diagnostic.outcome_accepted_value(job) {
+    std.optional.Present { value: j } => read(j)
+    std.optional.Absent => false
+  }
+}
+
+fn text_entry(name: String, value: String) -> extdeps.languages.yaml.types.YamlKeyValue {
+  extdeps.languages.yaml.types.kv(key: name, value: extdeps.languages.yaml.types.yaml_string(s: value))
+}
+
+fn step_name_and_if(step: extdeps.github.actions.Step) -> String {
+  join([step_name_text(step: step), " | ", step_if_condition(step: step)], "")
+}
+
+fn steps_naming_parse_verdict(j: extdeps.github.actions.Job) -> std.types.List<String> {
+  filter(xs: j.steps |> map(step_name_and_if), predicate: fn(s) { std.algebra.string_contains(s: s, pattern: "parse-verdict") || std.algebra.string_contains(s: s, pattern: "parse-population") })
+}
+
+test fn the_required_job_reports_the_usable_answer_and_its_compiler() -> Bool {
+  job_of(job: gunbc.witness.compiler_gate_workflow.compiler_gate_required_job(), read: fn(j) {
+    match j.outputs {
+      std.optional.Present { value: outputs } => outputs == [
+        text_entry(name: "parse_verdict_published", value: "${{ steps.parse_receipts_usable.outputs.usable }}"),
+        text_entry(name: "compiler_identity", value: "${{ steps.fast_lane.outputs.skip == 'true' && steps.fast_lane.outputs.compiler_identity || steps.emit_build_v2_native_cli.outputs.compiler_identity }}"),
+      ]
+      std.optional.Absent => false
+    }
+  })
+}
+
+test fn the_required_job_checks_reuses_walks_and_saves_in_order() -> Bool {
+  job_of(job: gunbc.witness.compiler_gate_workflow.compiler_gate_required_job(), read: fn(j) {
+    steps_naming_parse_verdict(j: j) == [
+      "Restore the newest published parse-verdict unit for this compiler | github.event_name == 'pull_request' || github.event_name == 'push' && github.ref == 'refs/heads/main'",
+      "Check that the restored parse-verdict unit matches this compiler | github.event_name == 'pull_request' || github.event_name == 'push' && github.ref == 'refs/heads/main'",
+      "Record the restored parse-verdict publication | github.event_name == 'pull_request'",
+      "Walk parse-population reusing the published receipts for this content | github.event_name == 'pull_request' && steps.parse_receipts_usable.outputs.usable == 'true'",
+      "Walk parse-population and publish its receipts | github.event_name == 'pull_request' && steps.parse_receipts_usable.outputs.usable != 'true'",
+      "Save parse-verdict receipts to Actions cache | github.event_name == 'pull_request' && steps.parse_receipts_usable.outputs.usable != 'true' && steps.parse_population_walk.outcome == 'success' && steps.parse_population_digest.outcome == 'success' && steps.parse_population_digest.outputs['digest-trusted'] == '1'",
+    ]
+  })
+}
+
+test fn the_audit_waits_for_the_required_job() -> Bool {
+  job_of(job: gunbc.witness.compiler_gate_workflow.compiler_gate_parse_verdict_audit_job(), read: fn(j) { j.needs == ["v2-bootstrap"] })
+}
+
+test fn the_audit_reads_back_what_it_saved() -> Bool {
+  job_of(job: gunbc.witness.compiler_gate_workflow.compiler_gate_parse_verdict_audit_job(), read: fn(j) {
+    steps_naming_parse_verdict(j: j) == [
+      "Walk parse-population and publish its receipts | github.event_name == 'schedule' && github.ref == 'refs/heads/main' || github.event_name == 'push' && github.ref == 'refs/heads/main'",
+      "Save parse-verdict receipts to Actions cache | (github.event_name == 'schedule' && github.ref == 'refs/heads/main' || github.event_name == 'push' && github.ref == 'refs/heads/main') && steps.parse_population_walk.outcome == 'success' && steps.parse_population_digest.outcome == 'success' && steps.parse_population_digest.outputs['digest-trusted'] == '1'",
+      "Remove the parse-verdict unit this audit wrote | github.event_name == 'schedule' && github.ref == 'refs/heads/main' || github.event_name == 'push' && github.ref == 'refs/heads/main'",
+      "Restore the parse-verdict unit this audit saved | github.event_name == 'schedule' && github.ref == 'refs/heads/main' || github.event_name == 'push' && github.ref == 'refs/heads/main'",
+      "Refuse unless the saved parse-verdict unit reads back | ",
+      "Why this parse-verdict audit is red, and what a red here means | failure()",
+    ]
+  })
+}
+
+fn script_is_rendered(script: String, pieces: std.types.List<String>) -> Bool {
+  !std.algebra.string_contains(s: script, pattern: "UNEMITTABLE") && (pieces |> all(p => std.algebra.string_contains(s: script, pattern: p)))
+}
+
+test fn the_scripts_are_rendered_and_compare_the_whole_identity_file() -> Bool {
+  let unit = ["\"$RESTORED\" '=' 'true'", "'-s' 'gunbc-parse-verdict-receipts.tsv'", "'printf' '%s' \"$COMPILER\" | 'cmp' '-s' '-' 'gunbc-parse-compiler-identity'"]
+  script_is_rendered(script: gunbc.parse_verdict_restore.parse_verdict_usable_script(), pieces: concat(unit, ["usable=true", "usable=false"]))
+    && script_is_rendered(script: gunbc.parse_verdict_restore.parse_verdict_readback_script(), pieces: unit)
+    && test.claim.compiler_gate_emit_build_lane_witness.script_is_rendered(script: gunbc.read_set_restore.fast_lane_published_unit_script(), pieces: ["\"$RESTORED\" '=' 'true'", "'-x' 'gunbc-fast-lane-native-cli'", "'echo' \"$REQUIRED_JOB_COMPILER\" | 'cmp' '-s' '-' 'gunbc-fast-lane-compiler-identity'"])
+    && test.claim.compiler_gate_emit_build_lane_witness.script_is_rendered(script: gunbc.parse_verdict_restore.parse_verdict_readback_clear_script(), pieces: ["'rm' '-f' 'gunbc-parse-compiler-identity' 'gunbc-parse-verdict-receipts.tsv'"])
 }

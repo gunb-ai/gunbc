@@ -40,7 +40,7 @@ test fn w_listening_offset_raises_the_one_metre_budget_by_the_attenuation() -> B
 
 test fn w_frozen_policy_budgets_at_its_pinned_offset_not_the_sites() -> Bool {
   let expected = extdeps.units.iec_61672.dba_tenths(level: gunbc.fleet.fleet_acoustic_intent.operator_site_tier_scale.across_room_quiet_at_most) - gunbc.fleet.fleet_fan_tier_policy.group_share_reduction_tenths()
-  let hosts = [gunbc.fleet.fleet_host_identity.operator_host_srv1, gunbc.fleet.fleet_host_identity.operator_host_srv2, gunbc.fleet.fleet_host_identity.operator_host_srv3, gunbc.fleet.fleet_host_identity.operator_host_srv4, gunbc.fleet.fleet_host_identity.operator_host_3598aa]
+  let hosts = [gunbc.fleet.fleet_host_identity.operator_host_dc8318, gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, gunbc.fleet.fleet_host_identity.operator_host_74c35a, gunbc.fleet.fleet_host_identity.operator_host_ab7230, gunbc.fleet.fleet_host_identity.operator_host_3598aa]
   gunbc.fleet.fleet_fan_tier_policy.fan_tier_policy_frozen_listening_offset.attenuation.tenths_dba == 0
     && gunbc.fleet.fleet_acoustic_intent.operator_site_listening_offset.attenuation.tenths_dba == 200
     && expected == 289
@@ -88,14 +88,14 @@ test fn w_the_w1_carries_48_watts_at_2507_rpm_and_nothing_without_a_rise() -> Bo
 
 test fn w_each_group_spends_its_equal_share_of_the_site_budget() -> Bool {
   gunbc.fleet.fleet_fan_tier_policy.group_share_reduction_tenths() == 31
-    && match gunbc.fleet.fleet_fan_tier_policy.host_fan_tier_policy(host: gunbc.fleet.fleet_host_identity.operator_host_srv3) {
+    && match gunbc.fleet.fleet_fan_tier_policy.host_fan_tier_policy(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) {
       std.optional.Present { value: p } => extdeps.units.iec_61672.dba_tenths(level: p.group_budget) == 289
       std.optional.Absent => false
     }
 }
 
 test fn w_srv3_holds_tier_two_at_22_and_46_percent_and_selects_1500_megahertz() -> Bool {
-  match gunbc.fleet.fleet_fan_tier_policy.host_fan_tier_policy(host: gunbc.fleet.fleet_host_identity.operator_host_srv3) {
+  match gunbc.fleet.fleet_fan_tier_policy.host_fan_tier_policy(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) {
     std.optional.Absent => false
     std.optional.Present { value: p } =>
       match p.cpu { gunbc.fleet.fleet_fan_tier_policy.FanGroupDutyCeiling { duty: d, level: l, budget: _ } => std.measure.percent_count(p: d) == 22 && extdeps.units.iec_61672.dba_tenths(level: l) == 280  _ => false }
@@ -112,12 +112,12 @@ test fn w_srv3_holds_tier_two_at_22_and_46_percent_and_selects_1500_megahertz() 
               && match b { gunbc.fleet.fleet_fan_tier_policy.TierTwoUnreachableUnderLaw { minimum_clock: m, power_at_minimum: w } => std.measure.hertz_count(h: m) == 1000000000 && std.measure.watt_count(w: w) == 98  _ => false }
           _ => false
         }
-  } && match gunbc.fleet.fleet_fan_tier_policy.host_selected_clock_cap(host: gunbc.fleet.fleet_host_identity.operator_host_srv3) { std.optional.Present { value: f } => std.measure.hertz_count(h: f) == 1500000000  std.optional.Absent => false }
-    && match gunbc.fleet.fleet_fan_tier_policy.host_selected_clock_cap(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) { std.optional.Absent => true  std.optional.Present { value: _ } => false }
+  } && match gunbc.fleet.fleet_fan_tier_policy.host_selected_clock_cap(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) { std.optional.Present { value: f } => std.measure.hertz_count(h: f) == 1500000000  std.optional.Absent => false }
+    && match gunbc.fleet.fleet_fan_tier_policy.host_selected_clock_cap(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) { std.optional.Absent => true  std.optional.Present { value: _ } => false }
 }
 
 test fn w_srv1_derives_its_duties_and_refuses_a_cap_on_the_unrated_cooler() -> Bool {
-  match gunbc.fleet.fleet_fan_tier_policy.host_fan_tier_policy(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+  match gunbc.fleet.fleet_fan_tier_policy.host_fan_tier_policy(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
     std.optional.Absent => false
     std.optional.Present { value: p } =>
       match p.cpu { gunbc.fleet.fleet_fan_tier_policy.FanGroupDutyCeiling { duty: d, level: _, budget: _ } => std.measure.percent_count(p: d) == 47  _ => false }
@@ -194,13 +194,13 @@ fn duties_are(d: gunbc.fleet.fleet_fan_tier_policy.FanGroupDuties?, cpu: std.nat
 }
 
 test fn w_a_hold_raises_one_group_above_its_ceiling_and_a_lower_hold_refuses() -> Bool {
-  match gunbc.fleet.fleet_fan_tier_policy.host_fan_tier_policy(host: gunbc.fleet.fleet_host_identity.operator_host_srv3) {
+  match gunbc.fleet.fleet_fan_tier_policy.host_fan_tier_policy(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) {
     std.optional.Absent => false
     std.optional.Present { value: p } =>
       duties_are(d: gunbc.fleet.fleet_fan_tier_policy.fan_group_duties_under(p: p, holds: []), cpu: 22, chassis: 46)
         && duties_are(d: gunbc.fleet.fleet_fan_tier_policy.fan_group_duties_under(p: p, holds: gunbc.fleet.fleet_fan_tier_policy.operator_interim_fan_duty_holds), cpu: 22, chassis: 100)
         && match p.chassis { gunbc.fleet.fleet_fan_tier_policy.FanGroupDutyCeiling { duty: d, level: _, budget: _ } => std.measure.percent_count(p: d) == 46  _ => false }
-        && match gunbc.fleet.fleet_fan_tier_policy.fan_group_duties_under(p: p, holds: [(gunbc.fleet.fleet_fan_tier_policy.FanGroupDutyHold { host: gunbc.fleet.fleet_host_identity.operator_host_srv3, cpu: (std.optional.Present { value: std.measure.percent(count: 10) }), chassis: std.optional.Absent })]) {
+        && match gunbc.fleet.fleet_fan_tier_policy.fan_group_duties_under(p: p, holds: [(gunbc.fleet.fleet_fan_tier_policy.FanGroupDutyHold { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, cpu: (std.optional.Present { value: std.measure.percent(count: 10) }), chassis: std.optional.Absent })]) {
           std.optional.Absent => true
           std.optional.Present { value: _ } => false
         }
@@ -208,9 +208,9 @@ test fn w_a_hold_raises_one_group_above_its_ceiling_and_a_lower_hold_refuses() -
 }
 
 test fn w_srv1_and_srv4_run_their_held_duties_and_srv2_its_derivation() -> Bool {
-  duties_are(d: gunbc.fleet.fleet_fan_tier_policy.host_fan_group_duties(host: gunbc.fleet.fleet_host_identity.operator_host_srv1), cpu: 100, chassis: 100)
-    && duties_are(d: gunbc.fleet.fleet_fan_tier_policy.host_fan_group_duties(host: gunbc.fleet.fleet_host_identity.operator_host_srv4), cpu: 22, chassis: 100)
-    && duties_are(d: gunbc.fleet.fleet_fan_tier_policy.host_fan_group_duties(host: gunbc.fleet.fleet_host_identity.operator_host_srv2), cpu: 47, chassis: 71)
+  duties_are(d: gunbc.fleet.fleet_fan_tier_policy.host_fan_group_duties(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318), cpu: 100, chassis: 100)
+    && duties_are(d: gunbc.fleet.fleet_fan_tier_policy.host_fan_group_duties(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230), cpu: 22, chassis: 100)
+    && duties_are(d: gunbc.fleet.fleet_fan_tier_policy.host_fan_group_duties(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9), cpu: 47, chassis: 71)
 }
 
 data witness_authority: product.fan_policy_standing.FanPolicyAuthority = product.fan_policy_standing.FanPolicyAuthority {
@@ -240,22 +240,22 @@ fn witness_standing_at(host: product.host_identity.HostIdentity, header: std.typ
 }
 
 test fn w_an_observed_duty_is_held_to_its_own_group_ceiling() -> Bool {
-  match gunbc.fleet.fleet_fan_tier_policy.residence_duty_verdict(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, header: "FAN1", standing: witness_standing_at(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, header: "FAN1", duty: 40)) {
+  match gunbc.fleet.fleet_fan_tier_policy.residence_duty_verdict(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, header: "FAN1", standing: witness_standing_at(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, header: "FAN1", duty: 40)) {
     gunbc.fleet.fleet_fan_tier_policy.ResidenceAgainstGroupCeiling { group: gunbc.fleet.fleet_fan_tier_policy.CpuCoolerFans, verdict: product.fan_policy_standing.FanDutySteadyCurveOverCeiling { duty: _, ceiling: c } } => std.measure.percent_count(p: c) == 22
     _ => false
-  } && match gunbc.fleet.fleet_fan_tier_policy.residence_duty_verdict(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, header: "FAN3", standing: witness_standing_at(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, header: "FAN3", duty: 40)) {
+  } && match gunbc.fleet.fleet_fan_tier_policy.residence_duty_verdict(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, header: "FAN3", standing: witness_standing_at(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, header: "FAN3", duty: 40)) {
     gunbc.fleet.fleet_fan_tier_policy.ResidenceAgainstGroupCeiling { group: gunbc.fleet.fleet_fan_tier_policy.ChassisFans, verdict: product.fan_policy_standing.FanDutyWithinCeiling { duty: _, ceiling: c } } => std.measure.percent_count(p: c) == 46
     _ => false
-  } && match gunbc.fleet.fleet_fan_tier_policy.residence_duty_verdict(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, header: "FAN9", standing: witness_standing_at(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, header: "FAN9", duty: 40)) {
+  } && match gunbc.fleet.fleet_fan_tier_policy.residence_duty_verdict(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, header: "FAN9", standing: witness_standing_at(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, header: "FAN9", duty: 40)) {
     gunbc.fleet.fleet_fan_tier_policy.ResidenceHeaderUnattributed { header: _ } => true
     _ => false
   } && match gunbc.fleet.fleet_fan_tier_policy.residence_duty_verdict(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa, header: "FAN2", standing: witness_standing_at(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa, header: "FAN2", duty: 40)) {
     gunbc.fleet.fleet_fan_tier_policy.ResidenceAgainstGroupCeiling { group: gunbc.fleet.fleet_fan_tier_policy.ChassisFans, verdict: product.fan_policy_standing.FanDutyWithinCeiling { duty: _, ceiling: c } } => std.measure.percent_count(p: c) == 79
     _ => false
-  } && match gunbc.fleet.fleet_fan_tier_policy.residence_against(group: gunbc.fleet.fleet_fan_tier_policy.ChassisFans, ceiling: (gunbc.fleet.fleet_fan_tier_policy.FanGroupMembersNotRead { read_obligation: "supplied" }), standing: witness_standing_at(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, header: "FAN3", duty: 40)) {
+  } && match gunbc.fleet.fleet_fan_tier_policy.residence_against(group: gunbc.fleet.fleet_fan_tier_policy.ChassisFans, ceiling: (gunbc.fleet.fleet_fan_tier_policy.FanGroupMembersNotRead { read_obligation: "supplied" }), standing: witness_standing_at(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, header: "FAN3", duty: 40)) {
     gunbc.fleet.fleet_fan_tier_policy.ResidenceGroupCeilingUnresolved { group: gunbc.fleet.fleet_fan_tier_policy.ChassisFans } => true
     _ => false
-  } && match gunbc.fleet.fleet_fan_tier_policy.residence_duty_verdict(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1, header: "FAN1", standing: witness_standing_at(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1, header: "FAN1", duty: 40)) {
+  } && match gunbc.fleet.fleet_fan_tier_policy.residence_duty_verdict(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df, header: "FAN1", standing: witness_standing_at(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df, header: "FAN1", duty: 40)) {
     gunbc.fleet.fleet_fan_tier_policy.ResidenceHostExcluded { reason: _ } => true
     _ => false
   }

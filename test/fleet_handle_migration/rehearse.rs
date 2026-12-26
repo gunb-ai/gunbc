@@ -48,7 +48,7 @@ fn registry(text: &str) -> Changes {
             .unwrap()
             .strip_suffix('"')
             .unwrap()
-            .split_once(": HostIdentity = \"")
+            .split_once(": product.host_identity.HostIdentity = \"")
             .unwrap();
         assert_eq!(
             symbol,
@@ -67,7 +67,7 @@ fn proposal(text: &str, rows: &Changes) -> Changes {
     let mut changes = Changes::new();
     let mut used: BTreeSet<_> = rows.values().map(String::as_str).collect();
     let body = text
-        .split_once("data proposed_handle_changes: List<MachineHandleChange> = [")
+        .split_once("data proposed_handle_changes: std.types.List<gunbc.fleet.machine_handle_migration.MachineHandleChange> = [")
         .unwrap()
         .1
         .trim()
@@ -76,9 +76,9 @@ fn proposal(text: &str, rows: &Changes) -> Changes {
     for line in body.trim().lines() {
         let (symbol, value) = line
             .trim()
-            .strip_prefix("MachineHandleChange { original: ")
+            .strip_prefix("gunbc.fleet.machine_handle_migration.MachineHandleChange { original: gunbc.fleet.fleet_host_identity.")
             .unwrap()
-            .strip_suffix("\" as HostIdentity },")
+            .strip_suffix("\" as product.host_identity.HostIdentity },")
             .unwrap()
             .split_once(", replacement: \"")
             .unwrap();
@@ -101,7 +101,7 @@ fn proposal(text: &str, rows: &Changes) -> Changes {
 // declaration link into this exact module is eligible inside a string.
 fn rewrite(path: &str, text: &str, changes: &Changes) -> String {
     if path == PROPOSAL {
-        return "module gunbc.fleet.machine_handle_proposal\n\nimport std.types { List }\nimport gunbc.fleet.machine_handle_migration { MachineHandleChange }\n\ndata proposed_handle_changes: List<MachineHandleChange> = []\n".into();
+        return "module gunbc.fleet.machine_handle_proposal\n\n\ndata proposed_handle_changes: std.types.List<gunbc.fleet.machine_handle_migration.MachineHandleChange> = []\n".into();
     }
     let mut out = String::new();
     let bytes = text.as_bytes();
@@ -140,7 +140,9 @@ fn rewrite(path: &str, text: &str, changes: &Changes) -> String {
                     out.push_str(&format!("operator_host_{}", &value[5..]));
                     if path == REGISTRY {
                         pos += text[pos..].find('\n').unwrap_or(bytes.len() - pos);
-                        out.push_str(&format!(": HostIdentity = \"{value}\""));
+                        out.push_str(&format!(
+                            ": product.host_identity.HostIdentity = \"{value}\""
+                        ));
                     }
                     start = pos;
                 }
@@ -163,6 +165,14 @@ fn main() {
     };
     let rows = registry(&read(REGISTRY));
     let changes = proposal(&read(PROPOSAL), &rows);
+    if changes.is_empty() {
+        assert!(rows.values().all(|v| opaque(v)));
+        println!(
+            "{head}: all {} handles opaque, no remaining proposals",
+            rows.len()
+        );
+        return;
+    }
     let pattern = format!(
         r"\b({})\b",
         changes.keys().cloned().collect::<Vec<_>>().join("|")
@@ -268,10 +278,15 @@ mod tests {
     }
     #[test]
     fn refuse_duplicate_missing_malformed_or_occupied_keys() {
-        let rows = registry(include_str!(
-            "../../dag/gunbc/fleet/fleet_host_identity.dag"
-        ));
-        let input = include_str!("../../dag/gunbc/fleet/machine_handle_proposal.dag");
+        let rows = Changes::from([
+            ("operator_host_a".into(), "a".into()),
+            ("operator_host_b".into(), "b".into()),
+            ("operator_host_111111".into(), "host-111111".into()),
+        ]);
+        let input = r#"data proposed_handle_changes: std.types.List<gunbc.fleet.machine_handle_migration.MachineHandleChange> = [
+  gunbc.fleet.machine_handle_migration.MachineHandleChange { original: gunbc.fleet.fleet_host_identity.operator_host_a, replacement: "host-123456" as product.host_identity.HostIdentity },
+  gunbc.fleet.machine_handle_migration.MachineHandleChange { original: gunbc.fleet.fleet_host_identity.operator_host_b, replacement: "host-654321" as product.host_identity.HostIdentity },
+]"#;
         let changes = proposal(input, &rows);
         let (first, value) = changes.first_key_value().unwrap();
         let (second, other) = changes.last_key_value().unwrap();

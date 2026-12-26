@@ -3,6 +3,7 @@ module gunbc.machine_intake.arrival_run
 
 
 
+
 fn arrival_converge_wet() -> std.process.ProcessExit uses fs: std.resources.Filesystem {
   match gunbc.machine_intake.arrival_admission.arrival_admit_executor() {
     std.process.ExitFailure { code, reason } => std.process.ExitFailure { code: code, reason: reason }
@@ -45,7 +46,7 @@ fn arrival_converge_under_archive_interlock(subject: gunbc.machine_intake.arriva
         outcome: gunbc.machine_intake.arrival_interlock.arrival_archive_slot_acquire(
           root: gunbc.host.managed_host_unit_hold.unit_hold_store_path(tree: gunbc.host_state_root.host_state_tree()),
           subject: subject,
-          owner: join(["arrival/", subject.host as String, "/", run_id], "") as std.durable_exclusive_hold.DurableHoldOwnerRef,
+          owner: join(["arrival/", gunbc.fleet.installed_machine_key.installed_machine_key(host: subject.host as String), "/", run_id], "") as std.durable_exclusive_hold.DurableHoldOwnerRef,
           self_run_id: run_id,
           live_reader: gunbc.machine_intake.arrival_interlock.arrival_holder_run_liveness,
         ),

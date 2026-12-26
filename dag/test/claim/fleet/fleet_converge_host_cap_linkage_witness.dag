@@ -179,24 +179,24 @@ fn executes(g: GateRuns) -> Bool { match g { GateExecutes => true  GateSkipped =
 fn skipped(g: GateRuns) -> Bool { match g { GateSkipped => true  GateExecutes => false  GateUnreadable => false } }
 
 test fn a_restore_with_an_empty_subject_executes_the_gate() -> Bool {
-  executes(g: gate_runs_for(mode: "runner_host_restore", host: "srv3", subject_host: ""))
-    && executes(g: gate_runs_for(mode: "runner_host_withdraw", host: "", subject_host: "srv3"))
+  executes(g: gate_runs_for(mode: "runner_host_restore", host: (gunbc.fleet.fleet_host_identity.operator_host_74c35a as String), subject_host: ""))
+    && executes(g: gate_runs_for(mode: "runner_host_withdraw", host: "", subject_host: (gunbc.fleet.fleet_host_identity.operator_host_74c35a as String)))
 }
 
 test fn distinct_hosts_execute_the_gate() -> Bool {
-  executes(g: gate_runs_for(mode: "runner_host_restore", host: "srv1", subject_host: "srv3"))
-    && executes(g: gate_runs_for(mode: "runner_host_file_converge", host: "srv1", subject_host: "srv3"))
+  executes(g: gate_runs_for(mode: "runner_host_restore", host: (gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String), subject_host: (gunbc.fleet.fleet_host_identity.operator_host_74c35a as String)))
+    && executes(g: gate_runs_for(mode: "runner_host_file_converge", host: (gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String), subject_host: (gunbc.fleet.fleet_host_identity.operator_host_74c35a as String)))
 }
 
 test fn equal_hosts_execute_the_gate() -> Bool {
-  executes(g: gate_runs_for(mode: "runner_host_withdraw", host: "srv3", subject_host: "srv3"))
-    && executes(g: gate_runs_for(mode: "runner_host_file_converge", host: "srv3", subject_host: "srv3"))
+  executes(g: gate_runs_for(mode: "runner_host_withdraw", host: (gunbc.fleet.fleet_host_identity.operator_host_74c35a as String), subject_host: (gunbc.fleet.fleet_host_identity.operator_host_74c35a as String)))
+    && executes(g: gate_runs_for(mode: "runner_host_file_converge", host: (gunbc.fleet.fleet_host_identity.operator_host_74c35a as String), subject_host: (gunbc.fleet.fleet_host_identity.operator_host_74c35a as String)))
 }
 
 test fn an_observe_only_mode_skips_the_gate() -> Bool {
-  skipped(g: gate_runs_for(mode: "runner_host_file_observe", host: "srv3", subject_host: ""))
-    && skipped(g: gate_runs_for(mode: "runner_host_file_observe", host: "srv3", subject_host: "srv3"))
-    && skipped(g: gate_runs_for(mode: "plan", host: "srv1", subject_host: "srv3"))
+  skipped(g: gate_runs_for(mode: "runner_host_file_observe", host: (gunbc.fleet.fleet_host_identity.operator_host_74c35a as String), subject_host: ""))
+    && skipped(g: gate_runs_for(mode: "runner_host_file_observe", host: (gunbc.fleet.fleet_host_identity.operator_host_74c35a as String), subject_host: (gunbc.fleet.fleet_host_identity.operator_host_74c35a as String)))
+    && skipped(g: gate_runs_for(mode: "plan", host: (gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String), subject_host: (gunbc.fleet.fleet_host_identity.operator_host_74c35a as String)))
 }
 
 fn env_value_is(e: extdeps.languages.yaml.types.YamlKeyValue, wanted: String) -> Bool {

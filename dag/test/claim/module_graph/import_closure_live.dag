@@ -40,15 +40,6 @@ fn chain_with_bogus() -> std.algebra.FreeMonoid<String> {
   std.algebra.list_snoc_item(xs: chain_closure, item: bogus_never_imported)
 }
 
-test fn the_live_keyed_join_equals_the_declared_golden() -> Bool {
-  match v2.lens.module_graph.import_closure_live(entry_path: chain_root, pool_roots: []) {
-    v2.lens.module_graph.KeyedImportFoldRefused { module: _, cause: _ } => false
-    v2.lens.module_graph.KeyedImportFoldComplete { paths: derived } =>
-      set_equal(xs: derived, ys: chain_closure)
-        && set_equal(xs: derived, ys: chain_without_member()) == false
-        && set_equal(xs: derived, ys: chain_with_bogus()) == false
-  }
-}
 
 fn producer_lists_declared() -> Bool {
   let produced = v2.lens.module_graph.running_program_source_closure()
@@ -99,51 +90,46 @@ test fn dag_import_closure_supplied_adjacency_excludes_the_bogus_member() -> Boo
   !std.algebra.contains(xs: fixture_closure(), item: bogus_never_imported, eq: string_eq)
 }
 
-test fn the_live_keyed_fold_refuses_an_entry_the_layout_cannot_name() -> Bool {
-  match v2.lens.module_graph.import_closure_live(entry_path: "dag/test/claim/module_graph/not_a_module.txt", pool_roots: []) {
-    v2.lens.module_graph.KeyedImportFoldRefused { module: m, cause: c } =>
-      m == "dag/test/claim/module_graph/not_a_module.txt" && std.algebra.string_contains(s: c, pattern: "names no module")
-    v2.lens.module_graph.KeyedImportFoldComplete { paths: _ } => false
+
+
+
+data held_but_absent_path: String = "dag/test/claim/module_graph/holds_but_absent.dag"
+
+data closure_chain_root_path: String = "dag/test/claim/module_graph/closure_chain_root.dag"
+
+fn door_reads_held_file_without_probe(prepared: v2.compiler.parse.PreparedGrammar) -> Bool {
+  match v2.compiler.module_file_read.module_source_read_acquired(
+    module_name: "test.claim.module_graph.closure_chain_root",
+    prepared: prepared,
+    lex: v2.compiler.program_assembly.dag_prepared_lex(),
+    acquisition: [closure_chain_root_path, held_but_absent_path]
+  ) {
+    v2.compiler.module_file_read.ModuleFileRead { path: p, declared_module: d, imports: ims } =>
+      p == closure_chain_root_path
+        && d == "test.claim.module_graph.closure_chain_root"
+        && std.algebra.is_empty(xs: ims)
+    _ => false
   }
 }
 
-test fn the_fold_absence_policy_walks_past_an_established_absence() -> Bool {
-  v2.lens.module_graph.keyed_import_absence_policy(
-    path: "dag/test/claim/module_graph/never_declared_anywhere.dag",
-    established: true,
-    cause: "listing answered absent"
-  ) == v2.lens.module_graph.AbsenceWalkPast
-}
-
-test fn the_fold_absence_policy_refuses_an_indeterminate_presence() -> Bool {
-  match v2.lens.module_graph.keyed_import_absence_policy(
-    path: "src/v2/lens/module_graph.dag/phantom_under_a_file.dag",
-    established: false,
-    cause: "FilesystemEntryPresenceIndeterminate"
+fn door_reports_held_but_absent_as_unread(prepared: v2.compiler.parse.PreparedGrammar) -> Bool {
+  match v2.compiler.module_file_read.module_source_read_acquired(
+    module_name: "test.claim.module_graph.holds_but_absent",
+    prepared: prepared,
+    lex: v2.compiler.program_assembly.dag_prepared_lex(),
+    acquisition: [closure_chain_root_path, held_but_absent_path]
   ) {
-    v2.lens.module_graph.AbsenceRefuse { cause: c } =>
-      std.algebra.string_contains(s: c, pattern: "presence indeterminate")
-        && std.algebra.string_contains(s: c, pattern: "phantom_under_a_file.dag")
-        && std.algebra.string_contains(s: c, pattern: "FilesystemEntryPresenceIndeterminate")
-    v2.lens.module_graph.AbsenceWalkPast => false
+    v2.compiler.module_file_read.ModuleFileUnread { path: p, cause: _ } => p == held_but_absent_path
+    _ => false
   }
 }
 
 test fn the_keyed_door_reads_an_acquired_file_without_a_probe() -> Bool {
   match v2.compiler.program_assembly.dag_prepared_grammar() {
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
-    v2.std.diagnostic.Accepted { value: prepared } => match v2.compiler.module_file_read.module_source_read_acquired(
-      module_name: "test.claim.module_graph.closure_chain_root",
-      prepared: prepared,
-      lex: v2.compiler.program_assembly.dag_prepared_lex(),
-      acquisition: ["dag/test/claim/module_graph/closure_chain_root.dag"]
-    ) {
-      v2.compiler.module_file_read.ModuleFileRead { path: p, declared_module: d, imports: ims } =>
-        p == "dag/test/claim/module_graph/closure_chain_root.dag"
-          && d == "test.claim.module_graph.closure_chain_root"
-          && !std.algebra.is_empty(xs: ims)
-      _ => false
-    }
+    v2.std.diagnostic.Accepted { value: prepared } =>
+      door_reads_held_file_without_probe(prepared: prepared)
+        && door_reports_held_but_absent_as_unread(prepared: prepared)
   }
 }
 

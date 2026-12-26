@@ -13,9 +13,9 @@ fn mtcollins1_bmc_cold_reset_sustain_window() -> std.measure.Second {
 
 data mtcollins1_bmc_cold_reset_poll_interval: std.measure.Second = std.measure.second(count: 15)
 
-fn mtcollins1_bmc_cold_reset_sustain_polls_at_most() -> Int {
-  let w = std.measure.second_count(s: mtcollins1_bmc_cold_reset_sustain_window()) as Int
-  let i = std.measure.second_count(s: mtcollins1_bmc_cold_reset_poll_interval) as Int
+fn mtcollins1_bmc_cold_reset_sustain_polls_at_most() -> std.nat.Nat {
+  let w = std.measure.second_count(s: mtcollins1_bmc_cold_reset_sustain_window())
+  let i = std.measure.second_count(s: mtcollins1_bmc_cold_reset_poll_interval)
   (w + i - 1) / i + 1
 }
 
@@ -32,9 +32,9 @@ fn mtcollins1_bmc_cold_reset_read_ceiling() -> std.measure.Second {
 }
 
 fn mtcollins1_bmc_cold_reset_window_allowance() -> std.measure.Second {
-  let ceiling = std.measure.second_count(s: mtcollins1_bmc_cold_reset_read_ceiling()) as Int
-  let interval = std.measure.second_count(s: mtcollins1_bmc_cold_reset_poll_interval) as Int
-  std.measure.second(count: mtcollins1_bmc_cold_reset_bounds.sustain_polls_at_most * (interval + ceiling))
+  let ceiling = std.measure.second_count(s: mtcollins1_bmc_cold_reset_read_ceiling())
+  let interval = std.measure.second_count(s: mtcollins1_bmc_cold_reset_poll_interval)
+  std.measure.second(count: mtcollins1_bmc_cold_reset_sustain_polls_at_most() * (interval + ceiling))
 }
 
 fn mtcollins1_bmc_cold_reset_allowance() -> std.measure.Second {
@@ -300,7 +300,7 @@ fn mtcollins1_bmc_cold_reset_wet_admitted(budget: gunbc.ci.ci_budget_raise.Budge
           match gunbc.host.bmc_control_binding.bmc_control_route_account(route: route) {
             std.optional.Absent => mtcollins1_bmc_cold_reset_refused(run_id: run_id, sha: sha, refusal: ColdResetNoManagedAccount)
             std.optional.Present { value: account } =>
-              match gunbc.host.managed_host_unit_hold.boot_run_acquire_unit_hold(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1, run_id: run_id as std.types.NonEmptyStr, tree: gunbc.host_state_root.host_state_tree()) {
+              match gunbc.host.managed_host_unit_hold.boot_run_acquire_unit_hold(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df, run_id: run_id as std.types.NonEmptyStr, tree: gunbc.host_state_root.host_state_tree()) {
                 gunbc.host.managed_host_unit_hold.UnitHoldRefused { reason: r } =>
                   mtcollins1_bmc_cold_reset_write_receipt(run_id: run_id, sha: sha, stage: ColdResetHoldRefused { reason: r as String }, released: none,
                     exit: std.process.exit_failure(reason: join([mtcollins1_bmc_cold_reset_label as String, ": unit hold refused: ", r as String], "")))

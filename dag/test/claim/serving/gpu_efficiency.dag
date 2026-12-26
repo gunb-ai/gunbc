@@ -1,0 +1,47 @@
+module test.claim.serving.gpu_efficiency
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
+
+data r9700: gunbc.serving.gpu_efficiency.Device = gunbc.serving.gpu_efficiency.Device {
+  host: "dan", pci: "0000:c3:00.0", sku: "R9700", amd: true, total_mib: 32624, used_mib: 32155,
+  power: "", thermal_hold: false
+}
+
+test fn overlapping_limits_survive_the_same_cell() -> Bool {
+  let r = gunbc.serving.gpu_efficiency.Recipe { name: "fixture", stack: "CUDA", context: 4096, slots: 1, cards: 1, cuda_only: true, weights_mib: 70000 }
+  let needed = gunbc.serving.gpu_efficiency.context_required(w: gunbc.serving.serving_benchmark.serving_benchmark_v1.workload)
+  let flags = gunbc.serving.gpu_efficiency.constraints(d: r9700, r: r, width: 2, required: needed, idle_bound: 1024)
+  needed == 204549 && any(flags, f => f == "power-unresolved") && any(flags, f => f == "occupied") &&
+  any(flags, f => f == "context-short") && any(flags, f => f == "active-slots-short") &&
+  any(flags, f => f == "CUDA-build-incompatible") && any(flags, f => f == "reference-weights-exceed-VRAM")
+}
+
+test fn power_only_trials_do_not_require_a_fictitious_clock() -> Bool {
+  let workload = gunbc.fleet.gpu_thermal.Workload { gpu_model: "R9700", workload_id: "fixture" }
+  let req = gunbc.fleet.gpu_thermal.Requirements { profile: workload, max_w: 210, max_mhz: 0, minimum_milli_tokens_per_second: 1000, minimum_margin_mc: 5000, efficiency_tolerance_permille: 0 }
+  let point = gunbc.fleet.gpu_thermal.SweepPoint { profile: workload, cap_w: 210, ceiling_mhz: 0, mean_mw: 190000, milli_tokens_per_second: 12000, worst_margin_mc: 10000, throttled: false }
+  gunbc.fleet.gpu_thermal.eligible(p: point, r: req)
+}
+
+test fn two_r9700_cards_share_a_recipe_only_when_configs_match() -> Bool {
+  let units = "dan PCI=2 units=h11-strata@83.service:?:?:/run-83.json,h11-strata@c3.service:?:?:/run-c3.json\n"
+  let rows = "run-83.json model_name=fixture,parallel=2\nrun-c3.json model_name=fixture,parallel="
+  let same = gunbc.instruments.gpu_efficiency_matrix.live_recipes(snapshot: join([units, rows, "2"], ""))
+  let different = gunbc.instruments.gpu_efficiency_matrix.live_recipes(snapshot: join([units, rows, "4"], ""))
+  count(same) == 1 && count(different) == 2 &&
+  count(gunbc.instruments.gpu_efficiency_matrix.live_recipes(snapshot: rows)) == 0
+}
+
+test fn absent_sensor_cannot_turn_into_idle_device() -> Bool {
+  let d = gunbc.instruments.gpu_efficiency_matrix.device(row: "0000:c3:00.0 host=dan.test AMD-1002:7551 vram-MiB=32624 used-MiB=unknown heat-unread")
+  d.amd && d.used_mib < 0 && d.thermal_hold && d.power == ""
+}
+
+test fn fleet_snapshot_preserves_different_kv_residencies() -> Bool {
+  let snapshot = extdeps.filesystem.filesystem_io.Filesystem.Read(path: "fixtures/gpu_bench/fleet/2026-12-24.txt").content
+  let recipes = gunbc.instruments.gpu_efficiency_matrix.live_recipes(snapshot: snapshot)
+  let iq = filter(recipes, r => r.name == "qwen3.8-flash-next-iq3_s" && r.context == 229376)
+  count(iq) == 2 &&
+  any(iq, r => r.cards == 3 && r.slots == 4 && string_contains(s: r.stack, pattern: "65536")) &&
+  any(iq, r => r.cards == 1 && r.slots < 0 && string_contains(s: r.stack, pattern: "32768"))
+}

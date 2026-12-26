@@ -39,16 +39,16 @@ fn systemd_run_of(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboa
 }
 
 fn standing_of(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, root: String) -> extdeps.systemd.systemd_run.SummaryFormatStanding {
-  extdeps.systemd.systemd_run.summary_format_standing(version_line: match gunbc.compute.work_provider_local.compute_exec(program: systemd_run_of(instance: instance), workdir: root, args: ["--version"]) {
-    gunbc.compute.work_provider_local.ComputeExecOk { stdout: v, stderr: _ } => v
-    gunbc.compute.work_provider_local.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => ""
+  extdeps.systemd.systemd_run.summary_format_standing(version_line: match gunbc.compute.compute_exec.compute_exec(program: systemd_run_of(instance: instance), workdir: root, args: ["--version"]) {
+    gunbc.compute.compute_exec.ComputeExecOk { stdout: v, stderr: _ } => v
+    gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => ""
   })
 }
 
 fn marker_exists(root: String, name: String) -> Bool {
-  match gunbc.compute.work_provider_local.compute_exec(program: "/usr/bin/test", workdir: root, args: ["-e", join([root, "/", name], "")]) {
-    gunbc.compute.work_provider_local.ComputeExecOk { stdout: _, stderr: _ } => true
-    gunbc.compute.work_provider_local.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => false
+  match gunbc.compute.compute_exec.compute_exec(program: "/usr/bin/test", workdir: root, args: ["-e", join([root, "/", name], "")]) {
+    gunbc.compute.compute_exec.ComputeExecOk { stdout: _, stderr: _ } => true
+    gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => false
   }
 }
 
@@ -77,8 +77,8 @@ fn submit_with_bound_granted(root: String, identity: String, bound: gunbc.comput
             properties: properties, setenv: setenv, lease: (std.optional.Present { value: bound }),
           ) {
             gunbc.compute.work_provider_local.ComputeUnitRunExecuted { run } => match run.exec {
-              gunbc.compute.work_provider_local.ComputeExecOk { stdout: _, stderr: _ } => LeasedRunEnded { outcome: none, ran_ok: true }
-              gunbc.compute.work_provider_local.ComputeExecFailed { exit_code, stdout: _, stderr: _ } => LeasedRunEnded {
+              gunbc.compute.compute_exec.ComputeExecOk { stdout: _, stderr: _ } => LeasedRunEnded { outcome: none, ran_ok: true }
+              gunbc.compute.compute_exec.ComputeExecFailed { exit_code, stdout: _, stderr: _ } => LeasedRunEnded {
                 outcome: std.optional.Present { value: gunbc.compute.work_provider_local.compute_failed_unit_outcome(summary: run.summary, identity: identity, exit_code: exit_code, op: lease_op, granted: granted, grant_was_ceiling: false, log_path: "", lease: run.lease, ended_at: run.ended_at) },
                 ran_ok: false,
               }
@@ -108,7 +108,7 @@ fn paused_attempt_cell(root: String) -> Bool {
       let instance = instance_at(root: root)
       let subject = gunbc.compute.host_capacity.host_capacity_subject_in(requesting: instance, host_home: gunbc.roadmap.roadmap_dashboard_instance.host_capacity_carrier_of(instance: instance), pool: gunbc.compute.host_capacity.ComputeBuildPool).subject
       let whole = std.measure.kibibyte(count: 1048576)
-      let e = now + gunbc.compute.unit_bounds.compute_unit_lease_margin_of(start_timeout: std.measure.second(count: 30), stop_timeout: std.measure.second(count: 90))
+      let e = now + gunbc.compute.unit_timeouts.compute_unit_lease_margin_of(start_timeout: std.measure.second(count: 30), stop_timeout: std.measure.second(count: 90))
       match gunbc.compute.host_capacity.compute_capacity_store(subject: subject) {
         gunbc.compute.host_capacity.ComputeCapacityStoreUnready { area: _, detail: _ } => false
         gunbc.compute.host_capacity.ComputeCapacityStoreReady { store } => {
@@ -177,7 +177,7 @@ test fn a_unit_that_ignores_sigterm_is_gone_by_the_ledger_expiry_its_timeouts_gi
       let start_timeout = std.measure.second(count: 5)
       let stop_timeout = std.measure.second(count: 2)
       let w = now + 2
-      let ledger_expiry = w + gunbc.compute.unit_bounds.compute_unit_lease_margin_of(start_timeout: start_timeout, stop_timeout: stop_timeout)
+      let ledger_expiry = w + gunbc.compute.unit_timeouts.compute_unit_lease_margin_of(start_timeout: start_timeout, stop_timeout: stop_timeout)
       match gunbc.compute.unit_bounds.compute_unit_lease_bound_with(work_deadline: w, now: now, start_timeout: start_timeout, stop_timeout: stop_timeout) {
         std.optional.Absent => false
         std.optional.Present { value: b } => {
@@ -244,9 +244,9 @@ fn cgroup_dir_empty(dir: String) -> Bool {
 fn sweep_cgroup(root: String, dir: String) -> Bool {
   let listed = extdeps.filesystem.filesystem_io.Filesystem.Read(path: join([dir, "/cgroup.procs"], ""))
   let pids = filter(split(s: std.algebra.trim(s: listed.content), delimiter: "\n"), p => p != "")
-  listed.success && match gunbc.compute.work_provider_local.compute_exec(program: "/bin/kill", workdir: root, args: concat(["-KILL"], pids)) {
-    gunbc.compute.work_provider_local.ComputeExecOk { stdout: _, stderr: _ } => true
-    gunbc.compute.work_provider_local.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => false
+  listed.success && match gunbc.compute.compute_exec.compute_exec(program: "/bin/kill", workdir: root, args: concat(["-KILL"], pids)) {
+    gunbc.compute.compute_exec.ComputeExecOk { stdout: _, stderr: _ } => true
+    gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => false
   }
 }
 
@@ -254,27 +254,27 @@ fn sleep_until(root: String, instant: std.types.EpochSecs) -> Bool {
   match gunbc.fabric.fabric_event_log_host.now_epoch_seconds() {
     std.optional.Absent => false
     std.optional.Present { value: now } => if now >= instant { true } else {
-      match gunbc.compute.work_provider_local.compute_exec(program: "/bin/sleep", workdir: root, args: [to_string(value: instant - now)]) {
-        gunbc.compute.work_provider_local.ComputeExecOk { stdout: _, stderr: _ } => true
-        gunbc.compute.work_provider_local.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => false
+      match gunbc.compute.compute_exec.compute_exec(program: "/bin/sleep", workdir: root, args: [to_string(value: instant - now)]) {
+        gunbc.compute.compute_exec.ComputeExecOk { stdout: _, stderr: _ } => true
+        gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => false
       }
     }
   }
 }
 
 fn unit_took_the_threads_only_path(root: String, identity: String) -> Bool {
-  match gunbc.compute.work_provider_local.compute_exec(program: "/usr/bin/id", workdir: root, args: ["-u"]) {
-    gunbc.compute.work_provider_local.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => false
-    gunbc.compute.work_provider_local.ComputeExecOk { stdout: uid_text, stderr: _ } => match parse_int(s: std.algebra.trim(s: uid_text)) {
+  match gunbc.compute.compute_exec.compute_exec(program: "/usr/bin/id", workdir: root, args: ["-u"]) {
+    gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => false
+    gunbc.compute.compute_exec.ComputeExecOk { stdout: uid_text, stderr: _ } => match parse_int(s: std.algebra.trim(s: uid_text)) {
       std.optional.Absent => false
       std.optional.Present { value: uid } => {
         let argv = extdeps.systemd.journalctl.journalctl_user_unit_tail_argv(unit: gunbc.systemd_unit_names.compute_unit_name(identity_hex: identity), uid: uid, lines: 200)
         match first(argv) {
           std.optional.Absent => false
-          std.optional.Present { value: program } => match gunbc.compute.work_provider_local.compute_exec(program: program, workdir: root, args: skip(xs: argv, n: 1)) {
-            gunbc.compute.work_provider_local.ComputeExecOk { stdout: log, stderr: _ } =>
+          std.optional.Present { value: program } => match gunbc.compute.compute_exec.compute_exec(program: program, workdir: root, args: skip(xs: argv, n: 1)) {
+            gunbc.compute.compute_exec.ComputeExecOk { stdout: log, stderr: _ } =>
               any(split(s: log, delimiter: "\n"), l => std.algebra.string_contains(s: l, pattern: threads_only_kill_refusal_line) && std.algebra.string_contains(s: l, pattern: threads_only_kill_refusal_errno))
-            gunbc.compute.work_provider_local.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => false
+            gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => false
           }
         }
       }
@@ -320,7 +320,7 @@ test fn a_tree_on_the_threads_only_kill_path_is_gone_from_its_cgroup_by_the_ledg
         let start_timeout = std.measure.second(count: 5)
         let stop_timeout = std.measure.second(count: 2)
         let w = now + 4
-        let ledger_expiry = w + gunbc.compute.unit_bounds.compute_unit_lease_margin_of(start_timeout: start_timeout, stop_timeout: stop_timeout)
+        let ledger_expiry = w + gunbc.compute.unit_timeouts.compute_unit_lease_margin_of(start_timeout: start_timeout, stop_timeout: stop_timeout)
         let identity = unit_identity(stem: "leasewetthreadsonly", now: now)
         match gunbc.compute.unit_bounds.compute_unit_lease_bound_with(work_deadline: w, now: now, start_timeout: start_timeout, stop_timeout: stop_timeout) {
           std.optional.Absent => threads_only_unobserved(reason: "no lease bound for the timeouts")

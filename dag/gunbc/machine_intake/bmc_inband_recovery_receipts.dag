@@ -29,14 +29,14 @@ data asrock_altrad8ud_1l2t_inband_device_identity: extdeps.bmc.ipmi.IpmiDeviceId
 fn asrock_altrad8ud_inband_mc_info_reading() -> extdeps.bmc.ipmitool_mc_info.IpmiMcInfoReading uses fs: std.resources.Filesystem {
   let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: "artifacts/bmc/altrad8ud-1l2t-6-inband-recovery-2026-10-16/02_inband_channel.txt" as String)
   match extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
-    extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: e } => extdeps.bmc.ipmitool_mc_info.McInfoUnreadable { cause: e as NonEmptyStr }
+    extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: e } => extdeps.bmc.ipmitool_mc_info.McInfoUnreadable { cause: e as std.types.NonEmptyStr }
     extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: text } => bmc_inband_checked_reading(row_text: text)
   }
 }
 
 fn bmc_inband_checked_reading(row_text: String) -> extdeps.bmc.ipmitool_mc_info.IpmiMcInfoReading {
   if std.content_hash.sha256_hex_of_text(text: row_text) != (asrock_altrad8ud_inband_recovery_capture.hex as String) {
-    extdeps.bmc.ipmitool_mc_info.McInfoUnreadable { cause: "the in-band recovery capture is not the bytes the receipt's digest names" as NonEmptyStr }
+    extdeps.bmc.ipmitool_mc_info.McInfoUnreadable { cause: "the in-band recovery capture is not the bytes the receipt's digest names" as std.types.NonEmptyStr }
   } else {
     extdeps.bmc.ipmitool_mc_info.ipmitool_mc_info_of(stdout: row_text)
   }

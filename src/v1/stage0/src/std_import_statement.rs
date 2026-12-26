@@ -157,7 +157,7 @@ pub fn import_statement_keyword() -> String {
 pub fn is_import_whitespace(c: String) -> bool {
     ((((c.clone() == " ".to_string()) || (c.clone() == "\t".to_string()))
         || (c.clone() == "\n".to_string()))
-        || (c.clone() == "\x0d".to_string()))
+        || (c.clone() == "\r".to_string()))
 }
 
 pub fn is_import_module_boundary(c: String) -> bool {

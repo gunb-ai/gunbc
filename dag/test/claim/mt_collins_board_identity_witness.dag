@@ -1,0 +1,87 @@
+module test.claim.mt_collins_board_identity_witness
+
+
+fn with_revision(revision: std.types.NonEmptyStr) -> product.printed_chassis.mt_collins_board_identity.CollinsBoardLabelReading {
+  let v = product.printed_chassis.mt_collins_board_identity.collins_board_label_2026_12_22.value
+  product.printed_chassis.mt_collins_board_identity.CollinsBoardLabelReading { assembly_part: v.assembly_part, serial: v.serial, motherboard_revision: revision, label_frame: v.label_frame, pcb_fab_revision: v.pcb_fab_revision, fab_frame: v.fab_frame }
+}
+
+fn keeps_all(os: std.types.List<product.printed_chassis.cassette_profile.DesignObligation>) -> Bool {
+  count(os) == count(product.printed_chassis.cassette_profile.transplant_obligations) && any(os, o => o == product.printed_chassis.cassette_profile.ExactAssemblyRevision)
+}
+
+test fn the_ex_label_agrees_with_the_fru_resolves_to_dvt_and_discharges_only_the_revision_obligation() -> Bool {
+  let resolved = match product.printed_chassis.mt_collins_board_identity.assembly_revision_of(reading: product.printed_chassis.mt_collins_board_identity.collins_board_label_2026_12_22.value, fru: extdeps.bmc.ipmitool_observed_output.ipmitool_fru_print_0_mt_collins) {
+    product.printed_chassis.mt_collins_board_identity.CollinsRevisionResolved { revision: r, phase: p } => (r as String) == "EX" && match p { extdeps.ampere.mt_collins_getting_started_guide.board_revisions.MtCollinsDvt => true extdeps.ampere.mt_collins_getting_started_guide.board_revisions.MtCollinsPvt => false extdeps.ampere.mt_collins_getting_started_guide.board_revisions.MtCollinsMp => false }
+    product.printed_chassis.mt_collins_board_identity.CollinsRevisionUnmapped { revision: _ } => false
+    product.printed_chassis.mt_collins_board_identity.CollinsRevisionContradictsFru { revision: _ } => false
+  }
+  let open = product.printed_chassis.mt_collins_board_identity.collins_open_obligations()
+  resolved
+    && count(open) == count(product.printed_chassis.cassette_profile.transplant_obligations) - 1
+    && !any(open, o => o == product.printed_chassis.cassette_profile.ExactAssemblyRevision)
+    && all(product.printed_chassis.cassette_profile.transplant_obligations, t => t == product.printed_chassis.cassette_profile.ExactAssemblyRevision || any(open, o => o == t))
+}
+
+fn phase_code(revision: String) -> String {
+  match extdeps.ampere.mt_collins_getting_started_guide.board_revisions.build_phase_of_revision(revision: revision) {
+    std.optional.Present { value: p } => match p { extdeps.ampere.mt_collins_getting_started_guide.board_revisions.MtCollinsDvt => "dvt" extdeps.ampere.mt_collins_getting_started_guide.board_revisions.MtCollinsPvt => "pvt" extdeps.ampere.mt_collins_getting_started_guide.board_revisions.MtCollinsMp => "mp" }
+    std.optional.Absent => "unmapped"
+  }
+}
+
+test fn the_guide_table_maps_all_six_codes_and_nothing_else() -> Bool {
+  all(["BX", "DX", "EX"], r => phase_code(revision: r) == "dvt")
+    && all(["IX", "KX"], r => phase_code(revision: r) == "pvt")
+    && phase_code(revision: "0B") == "mp"
+    && all(["ZZ", "0C", "OB", ""], r => phase_code(revision: r) == "unmapped")
+}
+
+fn fru_with(serial: String, revision_lines: std.types.List<String>) -> String {
+  join(concat([
+    " Board Mfg             : FOXCONN",
+    concat(" Board Serial          : ", serial),
+    " Board Part Number     : 02030A800-600-G",
+    " Board Extra           : 28C13C8AD64C",
+  ], revision_lines), "\n")
+}
+
+fn contradicts_ex_label(fru: String) -> Bool {
+  match product.printed_chassis.mt_collins_board_identity.assembly_revision_of(reading: product.printed_chassis.mt_collins_board_identity.collins_board_label_2026_12_22.value, fru: fru) {
+    product.printed_chassis.mt_collins_board_identity.CollinsRevisionContradictsFru { revision: _ } => true
+    product.printed_chassis.mt_collins_board_identity.CollinsRevisionResolved { revision: _, phase: _ } => false
+    product.printed_chassis.mt_collins_board_identity.CollinsRevisionUnmapped { revision: _ } => false
+  }
+}
+
+test fn a_fru_that_only_contains_the_label_values_does_not_agree_with_it() -> Bool {
+  let exact = fru_with(serial: "02030A800TEXFT02L", revision_lines: [" Board Extra           : PCBAVer:EX"])
+  !contradicts_ex_label(fru: exact)
+    && contradicts_ex_label(fru: fru_with(serial: "02030A800TEXFT02L", revision_lines: [" Board Extra           : PCBAVer:EX1"]))
+    && contradicts_ex_label(fru: fru_with(serial: "02030A800TEXFT02L7", revision_lines: [" Board Extra           : PCBAVer:EX"]))
+    && contradicts_ex_label(fru: fru_with(serial: "02030A800TEXFT02L", revision_lines: [" Board Extra           : PCBAVer:EX", " Board Extra           : PCBAVer:ZZ"]))
+    && contradicts_ex_label(fru: fru_with(serial: "02030A800TEXFT02L", revision_lines: []))
+    && contradicts_ex_label(fru: fru_with(serial: "02030A800TEXFT02L", revision_lines: [" Board Extra           : PCBAVer:EX", " Board Extra           : PCBAVer: ZZ"]))
+    && contradicts_ex_label(fru: fru_with(serial: "02030A800TEXFT02L", revision_lines: [" Board Extra           : PCBAVer:EX", " Board Extra           : Rev PCBAVer EX"]))
+    && !contradicts_ex_label(fru: fru_with(serial: "02030A800TEXFT02L", revision_lines: [" Board Extra           : PCBAVer: EX"]))
+}
+
+test fn an_unmapped_revision_or_one_the_fru_contradicts_keeps_every_obligation() -> Bool {
+  let fru_zz = fru_with(serial: "02030A800TEXFT02L", revision_lines: [" Board Extra           : PCBAVer:ZZ"])
+  let unmapped = match product.printed_chassis.mt_collins_board_identity.assembly_revision_of(reading: with_revision(revision: "ZZ"), fru: fru_zz) {
+    product.printed_chassis.mt_collins_board_identity.CollinsRevisionUnmapped { revision: r } => keeps_all(os: product.printed_chassis.mt_collins_board_identity.open_obligations_for(revision: product.printed_chassis.mt_collins_board_identity.CollinsRevisionUnmapped { revision: r }))
+    product.printed_chassis.mt_collins_board_identity.CollinsRevisionResolved { revision: _, phase: _ } => false
+    product.printed_chassis.mt_collins_board_identity.CollinsRevisionContradictsFru { revision: _ } => false
+  }
+  let contradicted = match product.printed_chassis.mt_collins_board_identity.assembly_revision_of(reading: with_revision(revision: "IX"), fru: extdeps.bmc.ipmitool_observed_output.ipmitool_fru_print_0_mt_collins) {
+    product.printed_chassis.mt_collins_board_identity.CollinsRevisionContradictsFru { revision: r } => keeps_all(os: product.printed_chassis.mt_collins_board_identity.open_obligations_for(revision: product.printed_chassis.mt_collins_board_identity.CollinsRevisionContradictsFru { revision: r }))
+    product.printed_chassis.mt_collins_board_identity.CollinsRevisionResolved { revision: _, phase: _ } => false
+    product.printed_chassis.mt_collins_board_identity.CollinsRevisionUnmapped { revision: _ } => false
+  }
+  let other_board = match product.printed_chassis.mt_collins_board_identity.assembly_revision_of(reading: product.printed_chassis.mt_collins_board_identity.collins_board_label_2026_12_22.value, fru: "Board Serial          : 02030A800TEXFT99Z") {
+    product.printed_chassis.mt_collins_board_identity.CollinsRevisionContradictsFru { revision: _ } => true
+    product.printed_chassis.mt_collins_board_identity.CollinsRevisionResolved { revision: _, phase: _ } => false
+    product.printed_chassis.mt_collins_board_identity.CollinsRevisionUnmapped { revision: _ } => false
+  }
+  unmapped && contradicted && other_board
+}

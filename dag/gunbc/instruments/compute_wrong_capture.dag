@@ -42,13 +42,13 @@ data wrong_capture_dependency_arm: WrongCaptureArm = WrongCaptureArm {
 fn wrong_capture_mark_tree(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, layout: gunbc.compute.work_provider_local.ComputeLayout, marker: String, marked_sources: std.types.List<String>) -> String {
   fold(marked_sources, init: "", f: (acc, rel) =>
     if acc != "" { acc } else {
-      match gunbc.compute.work_provider_local.compute_exec(
+      match gunbc.compute.compute_exec.compute_exec(
         program: extdeps.tools.sed.sed_program().invocation as String,
         workdir: layout.checkout,
         args: ["-i", extdeps.tools.sed.sed_script_expression_flag, join(["$a#[used] static WRONG_CAPTURE_MARKER: &str = \"", marker, "\";"], ""), join([layout.checkout, "/", rel], "")],
       ) {
-        gunbc.compute.work_provider_local.ComputeExecOk { stdout: _, stderr: _ } => ""
-        gunbc.compute.work_provider_local.ComputeExecFailed { exit_code: _, stdout: _, stderr } => join(["could not mark ", rel, ": ", stderr], "")
+        gunbc.compute.compute_exec.ComputeExecOk { stdout: _, stderr: _ } => ""
+        gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout: _, stderr } => join(["could not mark ", rel, ": ", stderr], "")
       }
     })
 }
@@ -61,9 +61,9 @@ fn wrong_capture_unit_env(runtime_dir: std.types.FilePath, homes: gunbc.roadmap.
 }
 
 fn wrong_capture_marker_count(path: String, marker: String) -> String {
-  match gunbc.compute.work_provider_local.compute_exec(program: extdeps.tools.grep.grep_program().invocation as String, workdir: ".", args: ["-a", "-c", marker, path]) {
-    gunbc.compute.work_provider_local.ComputeExecOk { stdout, stderr: _ } => std.algebra.trim(s: stdout)
-    gunbc.compute.work_provider_local.ComputeExecFailed { exit_code, stdout, stderr: _ } => if (exit_code == 1) && (std.algebra.trim(s: stdout) == "0") { "0" } else { "unreadable" }
+  match gunbc.compute.compute_exec.compute_exec(program: extdeps.tools.grep.grep_program().invocation as String, workdir: ".", args: ["-a", "-c", marker, path]) {
+    gunbc.compute.compute_exec.ComputeExecOk { stdout, stderr: _ } => std.algebra.trim(s: stdout)
+    gunbc.compute.compute_exec.ComputeExecFailed { exit_code, stdout, stderr: _ } => if (exit_code == 1) && (std.algebra.trim(s: stdout) == "0") { "0" } else { "unreadable" }
   }
 }
 
@@ -109,8 +109,8 @@ fn wrong_capture_build(
     gunbc.compute.work_provider_local.ComputeUnitLeaseSpentAtLaunch { expires_at: _, now: _ } => "unit launch refused"
     gunbc.compute.work_provider_local.ComputeUnitRunExecuted { run: unit_run } =>
       match unit_run.exec {
-        gunbc.compute.work_provider_local.ComputeExecOk { stdout: _, stderr: _ } => ""
-        gunbc.compute.work_provider_local.ComputeExecFailed { exit_code, stdout, stderr } =>
+        gunbc.compute.compute_exec.ComputeExecOk { stdout: _, stderr: _ } => ""
+        gunbc.compute.compute_exec.ComputeExecFailed { exit_code, stdout, stderr } =>
           join(["build exited ", to_string(value: exit_code), "\n", stdout, stderr], "")
       }
   }

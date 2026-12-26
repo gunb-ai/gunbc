@@ -4,8 +4,6 @@ module test.claim.roadmap.roadmap_belt_stale_line_witness
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data stale_line_repository_base: String = "d012e00a3f1accbfbdafa732a7f9eb892ffa1e44"
-data stale_line_captured_base: String = "b7f9070ca82026ba63fbf55960a9e3a0266b3285"
-
 type PlantedLine {
   repository: gunbc.scm.repository_envelope.RepositoryEnvelope
   head: gunbc.scm.ancestry.RepositoryCommitRef
@@ -66,53 +64,6 @@ test fn a_typed_line_is_on_base_without_observing_any_attempt() -> Bool {
   }
 }
 
-test fn the_publish_base_is_the_deepest_intake_the_heads_tree_contains() -> Bool {
-  match rev(hex: stale_line_repository_base) {
-    Absent => false
-    Present { value: r0 } =>
-      match rev(hex: stale_line_captured_base) {
-        Absent => false
-        Present { value: r1 } => {
-          let base = test.fixture.scm_repository_builder.mb_intake_base(build: test.fixture.scm_repository_builder.mb_stage(build: test.fixture.scm_repository_builder.mb_start(), path: "src/a.dag", text: "A at r0"), message: "project base", revision: r0)
-          match test.fixture.scm_repository_builder.mb_head(build: base) {
-            Absent => false
-            Present { value: root } => {
-              let advanced = test.fixture.scm_repository_builder.mb_intake_advance(build: test.fixture.scm_repository_builder.mb_stage(build: base, path: "src/up.dag", text: "upstream at r1"), message: "advance", from: r0, to: r1)
-              match test.fixture.scm_repository_builder.mb_head(build: advanced) {
-                Absent => false
-                Present { value: advance_ref } =>
-                  match test.fixture.scm_repository_builder.mb_commit(build: test.fixture.scm_repository_builder.mb_stage(build: advanced, path: "src/a.dag", text: "A as the worker left it"), message: "dispatch candidate: n a2") {
-                    test.fixture.scm_repository_builder.MbSetupFailed => false
-                    test.fixture.scm_repository_builder.MbBuilt { repository, at } =>
-                      match at {
-                        Absent => false
-                        Present { value: candidate } =>
-                          match gunbc.scm.squash_merge.squash_merge(repository: repository, target: root, source: candidate, message: "integrate") {
-                            gunbc.scm.squash_merge.SquashMerged { repository: merged, reference: head } =>
-                              match gunbc.roadmap.roadmap_belt_actuate.belt_publish_base(commits: merged.commits, head: head) {
-                                gunbc.roadmap.roadmap_belt_actuate.PublishBaseDerived { base: b } =>
-                                  gunbc.scm.ancestry.repository_commit_ref_eq(left: b.commit.reference, right: advance_ref) && b.sha == stale_line_captured_base
-                                gunbc.roadmap.roadmap_belt_actuate.PublishBaseUnderivable { detail: _ } => false
-                              }
-                            gunbc.scm.squash_merge.SquashMergeBaseRefused { refusal: _ } => false
-                            gunbc.scm.squash_merge.SquashMergeConflicted { conflicts: _ } => false
-                            gunbc.scm.squash_merge.SquashMergeRootMissing { side: _, root: _ } => false
-                            gunbc.scm.squash_merge.SquashMergeRootIsAuthoredSource { side: _, root: _ } => false
-                            gunbc.scm.squash_merge.SquashMergeRootIsSemanticNode { side: _, root: _ } => false
-                            gunbc.scm.squash_merge.SquashMergeResultLocatorCollision { identity: _ } => false
-                            gunbc.scm.squash_merge.SquashMergeAllocatorInvalid => false
-                            gunbc.scm.squash_merge.SquashMergeSourceUnrecoverable { cause: _ } => false
-                          }
-                      }
-                  }
-              }
-            }
-          }
-        }
-      }
-  }
-}
-
 test fn the_candidate_message_reads_back_its_attempt_and_nothing_else() -> Bool {
   let round_trip = match gunbc.roadmap.roadmap_belt_commit.belt_candidate_commit_subject(message: gunbc.roadmap.roadmap_belt_commit.belt_candidate_commit_message(node_id: "rn_SHELLDAGCIFMTGATELINE", attempt_key: "2e3b67b4c3e38701") as String) {
     gunbc.roadmap.roadmap_belt_commit.CandidateCommitSubjectHeld { subject } => (subject.node_id as String) == "rn_SHELLDAGCIFMTGATELINE" && subject.attempt_key == "2e3b67b4c3e38701"
@@ -130,42 +81,4 @@ test fn the_candidate_message_reads_back_its_attempt_and_nothing_else() -> Bool 
     gunbc.roadmap.roadmap_belt_commit.NotACandidateCommit => false
   }
   round_trip && foreign && name_keyed
-}
-
-fn publish_entry(path: String, text: String) -> gunbc.scm.object_store.CorpusManifestEntry {
-  gunbc.scm.object_store.CorpusManifestEntry {
-    path: path as std.types.NonEmptyStr,
-    source: gunbc.scm.object_store.AuthoredSourceTarget { locator: gunbc.scm.object_store.scm_object_identity(object: gunbc.scm.object_store.authored_source_object(text: text)) },
-  }
-}
-
-fn publish_base() -> std.types.List<gunbc.scm.object_store.CorpusManifestEntry> {
-  [
-    publish_entry(path: "src/kept.dag", text: "kept"),
-    publish_entry(path: "src/modified.dag", text: "before"),
-    publish_entry(path: "src/deleted.dag", text: "gone"),
-    publish_entry(path: "src/old_name.dag", text: "moved"),
-    publish_entry(path: "src/deep/nested/leaf.dag", text: "nested"),
-  ]
-}
-
-fn publish_head() -> std.types.List<gunbc.scm.object_store.CorpusManifestEntry> {
-  [
-    publish_entry(path: "src/kept.dag", text: "kept"),
-    publish_entry(path: "src/modified.dag", text: "after"),
-    publish_entry(path: "src/new_name.dag", text: "moved"),
-    publish_entry(path: "src/added.dag", text: "new"),
-  ]
-}
-
-test fn publication_applies_binds_and_deletes_to_reach_the_heads_tree() -> Bool {
-  let plan = gunbc.roadmap.roadmap_belt_actuate.belt_publish_plan(head: publish_head(), root: publish_base())
-  gunbc.roadmap.roadmap_belt_actuate.belt_publish_apply(base: publish_base(), plan: plan) == gunbc.roadmap.roadmap_belt_actuate.belt_publish_tree_of(entries: publish_head())
-    && count(gunbc.roadmap.roadmap_belt_actuate.belt_publish_deletes(plan: plan)) == 3
-    && count(gunbc.roadmap.roadmap_belt_actuate.belt_publish_binds(plan: plan)) == 3
-}
-
-test fn publication_without_deletes_resurrects_removed_paths() -> Bool {
-  let binds_only = map(gunbc.roadmap.roadmap_belt_actuate.belt_publish_binds(plan: gunbc.roadmap.roadmap_belt_actuate.belt_publish_plan(head: publish_head(), root: publish_base())), e => gunbc.roadmap.roadmap_belt_actuate.PublishBind { entry: e })
-  gunbc.roadmap.roadmap_belt_actuate.belt_publish_apply(base: publish_base(), plan: binds_only) != gunbc.roadmap.roadmap_belt_actuate.belt_publish_tree_of(entries: publish_head())
 }

@@ -145,7 +145,7 @@ fn alr_local_leg(argv: std.types.List<String>) -> gunbc.spark.host_effect_quiesc
   match get(xs: argv, index: 0) {
     std.optional.Absent => gunbc.spark.host_effect_quiescence.ArgvRan { exit_code: 2, stdout: "", stderr: "empty argv" }
     std.optional.Present { value: program } => {
-      let run = shell.Exec.RunArgv(program: program, arguments: skip(argv, n: 1))
+      let run = extdeps.shell.exec.shell.Exec.RunArgv(program: program, arguments: skip(argv, n: 1))
       gunbc.spark.host_effect_quiescence.ArgvRan { exit_code: run.exit_code, stdout: run.stdout, stderr: run.stderr }
     }
   }
@@ -268,7 +268,7 @@ test fn a_release_needs_the_host_observed_quiet_by_real_execution() -> Bool {
                 let handle = gunbc.spark.host_commitment.HostEffectHandle { host: srv, residue: spec, claim: c }
                 let held_while_effect_stands = (match gunbc.spark.host_commitment.settle_host_effect_over(handle: handle, provenance: (gunbc.spark.host_effect_quiescence.ClaimantTerminal { claim: handle.claim, claimant_executor: "executor-1" as std.types.NonEmptyStr }), run: fn(argv) { alr_local_leg(argv: argv) }, store: store, executor: "executor-1" as std.types.NonEmptyStr, at: 1002) { gunbc.spark.host_commitment.HostEffectStillHeld { cause: why } => why.contains("still carries the effect")  gunbc.spark.host_commitment.HostEffectSettled => false })
                 let reclaim_refused_on_host_effects = (match gunbc.spark.pair_serving_authority_log.pair_serving_authority_transition(store: store, group: (gunbc.spark.fabric_switch_observed.FabricGroupB {}), expected: released, next: resting, transaction: "tx-reclaim" as std.types.NonEmptyStr, lifecycle: none, grant: none, entry_state: none, actor: "witness" as std.types.NonEmptyStr, at: 1003) { gunbc.spark.pair_serving_authority_log.AuthorityTransitionRefused { group: _, step: st, reason: _ } => st == "host-effects"  _ => false })
-                let residue_killed = shell.Exec.RunArgv(program: "kill", arguments: ["-9", pid]).exit_code == 0
+                let residue_killed = extdeps.shell.exec.shell.Exec.RunArgv(program: "kill", arguments: ["-9", pid]).exit_code == 0
                 let settles_once_residue_is_gone = (match gunbc.spark.host_commitment.settle_host_effect_over(handle: handle, provenance: (gunbc.spark.host_effect_quiescence.ClaimantTerminal { claim: handle.claim, claimant_executor: "executor-1" as std.types.NonEmptyStr }), run: fn(argv) { alr_local_leg(argv: argv) }, store: store, executor: "executor-1" as std.types.NonEmptyStr, at: 1004) { gunbc.spark.host_commitment.HostEffectSettled => true  gunbc.spark.host_commitment.HostEffectStillHeld { cause: _ } => false })
                 let reclaim_appends_after_settlement = (match gunbc.spark.pair_serving_authority_log.pair_serving_authority_transition(store: store, group: (gunbc.spark.fabric_switch_observed.FabricGroupB {}), expected: released, next: resting, transaction: "tx-reclaim" as std.types.NonEmptyStr, lifecycle: none, grant: none, entry_state: none, actor: "witness" as std.types.NonEmptyStr, at: 1005) { gunbc.spark.pair_serving_authority_log.AuthorityTransitionAppended { id: _, generation: g2, next: _ } => g2 == 2  _ => false })
                 held_while_effect_stands && reclaim_refused_on_host_effects && residue_killed && settles_once_residue_is_gone && reclaim_appends_after_settlement
@@ -279,7 +279,7 @@ test fn a_release_needs_the_host_observed_quiet_by_real_execution() -> Bool {
         && remote_ready
         && released_from_resting
         && effect_lifecycle_holds
-      let cleaned = shell.Exec.RunArgv(program: "kill", arguments: ["-9", pid])
+      let cleaned = extdeps.shell.exec.shell.Exec.RunArgv(program: "kill", arguments: ["-9", pid])
       observed
     })
   })

@@ -94,7 +94,7 @@ fn physical_machine_allocation(
       physical_machine_axis3(
         unit: unit,
         subject: subject,
-        fleet: std.optional.Present {
+        fleet: std.optional.optional_present(
           value: PhysicalMachineFleetAxis {
             enrollment,
             allocation: PhysicalMachineAllocationUnobserved {
@@ -102,7 +102,7 @@ fn physical_machine_allocation(
               deferral: first(filter(gunbc.fleet.fleet_host_smbios_observation.observation_deferrals, r => product.host_identity.host_identity_eq(a: r.machine, b: enrollment.host))),
             },
           }
-        },
+        ),
         control: control,
       )
     gunbc.fleet.fleet_host_backing.HostUnitResolved { unit: allocated } =>
@@ -111,9 +111,9 @@ fn physical_machine_allocation(
           physical_machine_axis3(
             unit: unit,
             subject: subject,
-            fleet: std.optional.Present {
+            fleet: std.optional.optional_present(
               value: PhysicalMachineFleetAxis { enrollment, allocation: PhysicalMachineAllocationVerified }
-            },
+            ),
             control: control,
           )
         false =>

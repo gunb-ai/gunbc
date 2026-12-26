@@ -40,7 +40,7 @@ type MachineUnitBinding {
 fn claim_holders_in(index: std.types.Map<String, std.types.List<MachineUnitBinding>>, key: gunbc.machine_intake.subject.UnitKey) -> std.types.List<product.host_identity.HostIdentity> {
   let bucket = match map_get(index, key.value) {
     std.optional.Present { value: xs } => xs
-    std.optional.Absent => []
+    std.optional.Absent => [] as std.types.List<MachineUnitBinding>
   }
   flat_map(bucket, c => if gunbc.machine_intake.subject.unit_key_equal(a: c.unit, b: key) { [c.machine] } else { [] })
 }
@@ -183,7 +183,7 @@ fn judge_bound(b: MachineUnitAdmissionBuild, e: MachineUnitEvidence, inputs: gun
             }
           }
         std.optional.Absent =>
-          record_standing(b: b, e: e, inputs: inputs, arm: arm, judged: MachineUnitBound { machine: e.machine, unit: k }, s: noted(repeated: repeated, s: MachineUnitBound { machine: e.machine, unit: k }), u: gunbc.machine_intake.subject.UnitKeyBound { key: k }, claim: std.optional.Present { value: k })
+          record_standing(b: b, e: e, inputs: inputs, arm: arm, judged: MachineUnitBound { machine: e.machine, unit: k }, s: noted(repeated: repeated, s: MachineUnitBound { machine: e.machine, unit: k }), u: gunbc.machine_intake.subject.UnitKeyBound { key: k }, claim: std.optional.optional_present(value: k))
       }
   }
 }
@@ -257,10 +257,10 @@ fn admit_machine_units(evidence: std.types.List<MachineUnitEvidence>) -> Machine
 }
 
 data fleet_machine_unit_evidence: std.types.List<MachineUnitEvidence> = concat([
-  MachineUnitEvidence { machine: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1, inputs: gunbc.machine_intake.mtcollins1_bmc_secure_observation.mtcollins1_unit_identity_inputs, out_of_band: gunbc.fleet.fleet_host_smbios_observation.OutOfBandNeverTaken { machine: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1 } },
-  MachineUnitEvidence { machine: gunbc.fleet.fleet_host_identity.operator_host_srv4, inputs: gunbc.fleet.fleet_host_smbios_observation.srv4_host_smbios_unit_identity_inputs, out_of_band: gunbc.fleet.fleet_host_smbios_observation.srv4_out_of_band_arm },
-  MachineUnitEvidence { machine: gunbc.fleet.fleet_host_identity.operator_host_srv1, inputs: gunbc.fleet.fleet_host_smbios_observation.srv1_host_smbios_unit_identity_inputs, out_of_band: gunbc.fleet.fleet_host_smbios_observation.srv1_out_of_band_arm },
-  MachineUnitEvidence { machine: gunbc.fleet.fleet_host_identity.operator_host_srv2, inputs: gunbc.fleet.fleet_host_smbios_observation.srv2_host_smbios_unit_identity_inputs, out_of_band: gunbc.fleet.fleet_host_smbios_observation.srv2_out_of_band_arm },
+  MachineUnitEvidence { machine: gunbc.fleet.fleet_host_identity.operator_host_4a10df, inputs: gunbc.machine_intake.mtcollins1_bmc_secure_observation.mtcollins1_unit_identity_inputs, out_of_band: gunbc.fleet.fleet_host_smbios_observation.OutOfBandNeverTaken { machine: gunbc.fleet.fleet_host_identity.operator_host_4a10df } },
+  MachineUnitEvidence { machine: gunbc.fleet.fleet_host_identity.operator_host_ab7230, inputs: gunbc.fleet.fleet_host_smbios_observation.srv4_host_smbios_unit_identity_inputs, out_of_band: gunbc.fleet.fleet_host_smbios_observation.srv4_out_of_band_arm },
+  MachineUnitEvidence { machine: gunbc.fleet.fleet_host_identity.operator_host_dc8318, inputs: gunbc.fleet.fleet_host_smbios_observation.srv1_host_smbios_unit_identity_inputs, out_of_band: gunbc.fleet.fleet_host_smbios_observation.srv1_out_of_band_arm },
+  MachineUnitEvidence { machine: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, inputs: gunbc.fleet.fleet_host_smbios_observation.srv2_host_smbios_unit_identity_inputs, out_of_band: gunbc.fleet.fleet_host_smbios_observation.srv2_out_of_band_arm },
 ], map(gunbc.fleet.hetzner_cloud_acquisition.hetzner_guest_bindings, guest => MachineUnitEvidence { machine: guest.host, inputs: gunbc.fleet.fleet_host_provider_observation.hetzner_guest_unit_identity_inputs(guest: guest), out_of_band: gunbc.fleet.fleet_host_smbios_observation.OutOfBandNeverTaken { machine: guest.host } }))
 
 data fleet_machine_unit_admission: MachineUnitAdmission = admit_machine_units(evidence: fleet_machine_unit_evidence)

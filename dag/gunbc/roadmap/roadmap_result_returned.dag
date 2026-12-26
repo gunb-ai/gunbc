@@ -56,6 +56,7 @@ fn result_claim_join(node_envelopes: std.types.List<gunbc.roadmap.roadmap_event_
         gunbc.roadmap.roadmap_event_log.Blocked { reason: _ } => ResultRequestUnjoinable { reason: join(["the attempt is bound to event ", claim as String, ", which is not a claim"], "") }
         gunbc.roadmap.roadmap_event_log.HandedBack { reason: _ } => ResultRequestUnjoinable { reason: join(["the attempt is bound to event ", claim as String, ", which is not a claim"], "") }
         Retired { reason: _ } => ResultRequestUnjoinable { reason: join(["the attempt is bound to event ", claim as String, ", which is not a claim: the node is retired"], "") }
+        gunbc.roadmap.roadmap_event_log.PieceTransition { action: _, payload: _ } => ResultRequestUnjoinable { reason: join(["the attempt is bound to event ", claim as String, ", which is not a claim"], "") }
         gunbc.roadmap.roadmap_event_log.ReceiptReferenced { obligation: _, address: _, verdict: _ } => ResultRequestUnjoinable { reason: join(["the attempt is bound to event ", claim as String, ", which is not a claim"], "") }
         RedTreeRecorded { observation: _ } => ResultRequestUnjoinable { reason: join(["the attempt is bound to event ", claim as String, ", which is not a claim"], "") }
         gunbc.roadmap.roadmap_event_log.CommentCreated { comment: _, body: _, visibility: _, parent_comment: _ } => ResultRequestUnjoinable { reason: join(["the attempt is bound to event ", claim as String, ", which is not a claim"], "") }
@@ -90,6 +91,7 @@ fn result_attempt_answer(envelopes: std.types.List<gunbc.roadmap.roadmap_event_l
       gunbc.roadmap.roadmap_event_log.Blocked { reason: _ } => false
       gunbc.roadmap.roadmap_event_log.HandedBack { reason: _ } => false
       Retired { reason: _ } => false
+      gunbc.roadmap.roadmap_event_log.PieceTransition { action: _, payload: _ } => false
       gunbc.roadmap.roadmap_event_log.ReceiptReferenced { obligation: _, address: _, verdict: _ } => false
       RedTreeRecorded { observation: _ } => false
       gunbc.roadmap.roadmap_event_log.CommentCreated { comment: _, body: _, visibility: _, parent_comment: _ } => false
@@ -328,6 +330,7 @@ fn result_returned_observation_of_envelope(node: gunbc.roadmap.roadmap_model.Roa
     gunbc.roadmap.roadmap_event_log.Blocked { reason: _ } => ResultReturnedUnobserved { step: "kind", reason: "the selected event is not a result" }
     gunbc.roadmap.roadmap_event_log.HandedBack { reason: _ } => ResultReturnedUnobserved { step: "kind", reason: "the selected event is not a result" }
     Retired { reason: _ } => ResultReturnedUnobserved { step: "kind", reason: "the selected event is not a result" }
+    gunbc.roadmap.roadmap_event_log.PieceTransition { action: _, payload: _ } => ResultReturnedUnobserved { step: "kind", reason: "the selected event is not a result" }
     gunbc.roadmap.roadmap_event_log.ReceiptReferenced { obligation: _, address: _, verdict: _ } => ResultReturnedUnobserved { step: "kind", reason: "the selected event is not a result" }
     RedTreeRecorded { observation: _ } => ResultReturnedUnobserved { step: "kind", reason: "the selected event is not a result" }
     gunbc.roadmap.roadmap_event_log.CommentCreated { comment: _, body: _, visibility: _, parent_comment: _ } => ResultReturnedUnobserved { step: "kind", reason: "the selected event is not a result" }

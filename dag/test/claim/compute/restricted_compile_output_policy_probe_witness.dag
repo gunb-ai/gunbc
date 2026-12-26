@@ -33,6 +33,17 @@ fn w_index_of(lines: std.types.List<String>, matches: fn(String) -> Bool) -> Int
   ).found
 }
 
+type WBetweenScan {
+  hit: Bool
+  at: Int
+}
+
+fn w_any_between(lines: std.types.List<String>, after: Int, before: Int, matches: fn(String) -> Bool) -> Bool {
+  fold(lines, init: WBetweenScan { hit: false, at: 0 }, f: (acc, l) =>
+    WBetweenScan { hit: acc.hit || (acc.at > after && acc.at < before && matches(l)), at: acc.at + 1 }
+  ).hit
+}
+
 data w_probe_words: String = "/var/tmp/target/release/gunbc --require-output-policy build-slice-identity --checkout /tmp"
 data w_probe_line: String = "ExecStart=/usr/bin/xargs -0 -a /tmp/.remote-compile/identity -I {} /usr/bin/time -v /usr/bin/env {} /var/tmp/target/release/gunbc --require-output-policy build-slice-identity --checkout /tmp"
 
@@ -44,7 +55,9 @@ test fn the_probe_runs_right_after_the_build_and_before_the_compile_or_claims_an
   let run = w_index_of(lines: starts, matches: l => l == "ExecStart=/usr/bin/echo start-step run")
   let compile = w_index_of(lines: starts, matches: l => std.algebra.string_contains(s: l, pattern: " compile --source-root dag "))
   build >= 0
-    && label == build + 1 && probe == build + 2 && run == build + 3 && compile == build + 4
+    && label == build + 1 && probe == build + 2 && run == build + 3
+    && compile == run + 1 + count(gunbc.compute.restricted_compile_units.restricted_compile_built_binary_commands()) + count(gunbc.compute.restricted_compile_units.restricted_compile_supplied_commands())
+    && !w_any_between(lines: starts, after: run, before: compile, matches: l => std.algebra.string_contains(s: l, pattern: "/gunbc --") || std.algebra.string_contains(s: l, pattern: "/gunbc compile") || std.algebra.string_contains(s: l, pattern: "/gunbc test"))
     && count(starts |> filter(l => std.algebra.string_contains(s: l, pattern: gunbc.output_policy.require_output_policy_flag as String))) == 1
     && !any(gunbc.compute.restricted_compile_units.restricted_compile_start_step_names(), n => n == "output-policy" || n == "run")
 }

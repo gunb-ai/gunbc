@@ -1,7 +1,7 @@
 module test.claim.compute.remote_build_execution_requirements_witness
 
 
-data mixed_roster: std.types.List<product.host_identity.HostIdentity> = [gunbc.fleet.fleet_host_identity.operator_host_srv3, gunbc.fleet.fleet_host_identity.operator_host_srv4, gunbc.fleet.fleet_host_identity.operator_host_e2d4b7]
+data mixed_roster: std.types.List<product.host_identity.HostIdentity> = [gunbc.fleet.fleet_host_identity.operator_host_74c35a, gunbc.fleet.fleet_host_identity.operator_host_ab7230, gunbc.fleet.fleet_host_identity.operator_host_e2d4b7]
 
 data x86_only: product.fabric.work.ExecutionRequirements = gunbc.compute.remote_build.remote_build_execution_requirements(architecture: std.optional.Present { value: extdeps.toolchain.types.X86_64 })
 
@@ -11,7 +11,7 @@ data arch_unstated: product.fabric.work.ExecutionRequirements = gunbc.compute.re
 
 data riscv_only: product.fabric.work.ExecutionRequirements = gunbc.compute.remote_build.remote_build_execution_requirements(architecture: std.optional.Present { value: extdeps.toolchain.types.Riscv64 })
 
-data arm64_only_roster: std.types.List<product.host_identity.HostIdentity> = [gunbc.fleet.fleet_host_identity.operator_host_srv3, gunbc.fleet.fleet_host_identity.operator_host_srv4]
+data arm64_only_roster: std.types.List<product.host_identity.HostIdentity> = [gunbc.fleet.fleet_host_identity.operator_host_74c35a, gunbc.fleet.fleet_host_identity.operator_host_ab7230]
 
 data w_operation: gunbc.compute.remote_build.RemoteBuildOperation = gunbc.compute.remote_build.RemoteCompileEntry { entry: "dag/gunbc/compute/remote_build.dag" }
 
@@ -79,9 +79,9 @@ test fn the_requirements_ride_the_request_and_not_the_wire() -> Bool {
 }
 
 test fn an_x86_only_request_is_refused_by_an_arm64_host_on_the_enum() -> Bool {
-  match gunbc.fabric.fabric_executor_class.admit_execution_class(requirements: x86_only, roster: gunbc.fabric.fabric_executor_class.executor_execution_class_roster, host: gunbc.fleet.fleet_host_identity.operator_host_srv3) {
+  match gunbc.fabric.fabric_executor_class.admit_execution_class(requirements: x86_only, roster: gunbc.fabric.fabric_executor_class.executor_execution_class_roster, host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) {
     gunbc.fabric.fabric_executor_class.ExecutionClassArchitectureRefused { host: h, required: r, host_arch: a } =>
-      h == gunbc.fleet.fleet_host_identity.operator_host_srv3
+      h == gunbc.fleet.fleet_host_identity.operator_host_74c35a
         && r == extdeps.toolchain.types.X86_64
         && a == extdeps.toolchain.types.Aarch64
         && (extdeps.toolchain.types.architecture_diagnostic_name(arch: r) as String).contains("X86")
@@ -92,8 +92,8 @@ test fn an_x86_only_request_is_refused_by_an_arm64_host_on_the_enum() -> Bool {
 }
 
 test fn an_arm64_request_is_admitted_by_the_arm64_host() -> Bool {
-  match gunbc.fabric.fabric_executor_class.admit_execution_class(requirements: arm64_only, roster: gunbc.fabric.fabric_executor_class.executor_execution_class_roster, host: gunbc.fleet.fleet_host_identity.operator_host_srv3) {
-    gunbc.fabric.fabric_executor_class.ExecutionClassAdmitted { host: h, host_arch: a } => h == gunbc.fleet.fleet_host_identity.operator_host_srv3 && a == extdeps.toolchain.types.Aarch64
+  match gunbc.fabric.fabric_executor_class.admit_execution_class(requirements: arm64_only, roster: gunbc.fabric.fabric_executor_class.executor_execution_class_roster, host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) {
+    gunbc.fabric.fabric_executor_class.ExecutionClassAdmitted { host: h, host_arch: a } => h == gunbc.fleet.fleet_host_identity.operator_host_74c35a && a == extdeps.toolchain.types.Aarch64
     gunbc.fabric.fabric_executor_class.ExecutionClassArchitectureRefused { host: _, required: _, host_arch: _ } => false
     gunbc.fabric.fabric_executor_class.ExecutionClassUnclassified { host: _, required: _ } => false
   }
@@ -101,17 +101,17 @@ test fn an_arm64_request_is_admitted_by_the_arm64_host() -> Bool {
 
 test fn an_x86_only_request_walks_past_the_arm64_hosts_and_lands_only_on_ken() -> Bool {
   let placed = gunbc.compute.remote_build.remote_build_admissible_hosts(requirements: x86_only, classes: gunbc.fabric.fabric_executor_class.executor_execution_class_roster, hosts: mixed_roster)
-  let srv3_refused = gunbc.compute.remote_build.remote_build_host_placement(requirements: x86_only, classes: gunbc.fabric.fabric_executor_class.executor_execution_class_roster, host: gunbc.fleet.fleet_host_identity.operator_host_srv3)
-  let srv4_refused = gunbc.compute.remote_build.remote_build_host_placement(requirements: x86_only, classes: gunbc.fabric.fabric_executor_class.executor_execution_class_roster, host: gunbc.fleet.fleet_host_identity.operator_host_srv4)
+  let srv3_refused = gunbc.compute.remote_build.remote_build_host_placement(requirements: x86_only, classes: gunbc.fabric.fabric_executor_class.executor_execution_class_roster, host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
+  let srv4_refused = gunbc.compute.remote_build.remote_build_host_placement(requirements: x86_only, classes: gunbc.fabric.fabric_executor_class.executor_execution_class_roster, host: gunbc.fleet.fleet_host_identity.operator_host_ab7230)
   let ken_admitted = gunbc.compute.remote_build.remote_build_host_placement(requirements: x86_only, classes: gunbc.fabric.fabric_executor_class.executor_execution_class_roster, host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7)
   placed == [gunbc.fleet.fleet_host_identity.operator_host_e2d4b7]
     && gunbc.compute.remote_build.remote_build_any_host_admits(requirements: x86_only, classes: gunbc.fabric.fabric_executor_class.executor_execution_class_roster, hosts: mixed_roster)
     && match srv3_refused {
-        std.optional.Present { value: gunbc.compute.remote_build.HostExecutionClassRefused { admission: gunbc.fabric.fabric_executor_class.ExecutionClassArchitectureRefused { host: h, required: rq, host_arch: ha }, detail: _ } } => h == gunbc.fleet.fleet_host_identity.operator_host_srv3 && rq == extdeps.toolchain.types.X86_64 && ha == extdeps.toolchain.types.Aarch64
+        std.optional.Present { value: gunbc.compute.remote_build.HostExecutionClassRefused { admission: gunbc.fabric.fabric_executor_class.ExecutionClassArchitectureRefused { host: h, required: rq, host_arch: ha }, detail: _ } } => h == gunbc.fleet.fleet_host_identity.operator_host_74c35a && rq == extdeps.toolchain.types.X86_64 && ha == extdeps.toolchain.types.Aarch64
         _ => false
       }
     && match srv4_refused {
-        std.optional.Present { value: gunbc.compute.remote_build.HostExecutionClassRefused { admission: gunbc.fabric.fabric_executor_class.ExecutionClassArchitectureRefused { host: h, required: rq, host_arch: ha }, detail: _ } } => h == gunbc.fleet.fleet_host_identity.operator_host_srv4 && rq == extdeps.toolchain.types.X86_64 && ha == extdeps.toolchain.types.Aarch64
+        std.optional.Present { value: gunbc.compute.remote_build.HostExecutionClassRefused { admission: gunbc.fabric.fabric_executor_class.ExecutionClassArchitectureRefused { host: h, required: rq, host_arch: ha }, detail: _ } } => h == gunbc.fleet.fleet_host_identity.operator_host_ab7230 && rq == extdeps.toolchain.types.X86_64 && ha == extdeps.toolchain.types.Aarch64
         _ => false
       }
     && match ken_admitted { std.optional.Absent => true  std.optional.Present { value: _ } => false }
@@ -135,12 +135,12 @@ test fn a_request_no_host_can_execute_is_refused_before_anything_is_pushed() -> 
 test fn a_refused_host_is_walked_past_rather_than_settling_the_run() -> Bool {
   let roster = gunbc.compute.remote_build.remote_build_pinned_candidates(pin: none)
   let refused = gunbc.compute.remote_build.HostExecutionClassRefused {
-    admission: gunbc.fabric.fabric_executor_class.ExecutionClassArchitectureRefused { host: gunbc.fleet.fleet_host_identity.operator_host_srv3, required: extdeps.toolchain.types.X86_64, host_arch: extdeps.toolchain.types.Aarch64 },
+    admission: gunbc.fabric.fabric_executor_class.ExecutionClassArchitectureRefused { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, required: extdeps.toolchain.types.X86_64, host_arch: extdeps.toolchain.types.Aarch64 },
     detail: "refused srv3: work requires X86_64, host executes Aarch64",
   }
   gunbc.compute.remote_build.remote_build_answer_moves_on(a: refused)
-    && match gunbc.compute.remote_build.remote_build_next_step(candidates: roster, attempts: [(gunbc.compute.remote_build.RemoteBuildAttempt { host: gunbc.fleet.fleet_host_identity.operator_host_srv3, answer: refused })]) {
-        gunbc.compute.remote_build.RemoteBuildTryHost { candidate } => count(roster) > 1 && candidate.host == gunbc.fleet.fleet_host_identity.operator_host_srv4
+    && match gunbc.compute.remote_build.remote_build_next_step(candidates: roster, attempts: [(gunbc.compute.remote_build.RemoteBuildAttempt { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, answer: refused })]) {
+        gunbc.compute.remote_build.RemoteBuildTryHost { candidate } => count(roster) > 1 && candidate.host == gunbc.fleet.fleet_host_identity.operator_host_ab7230
         gunbc.compute.remote_build.RemoteBuildAnswered { host: _, answer: _ } => false
         gunbc.compute.remote_build.RemoteBuildNoHostAvailable { attempts: _ } => false
       }
@@ -149,7 +149,7 @@ test fn a_refused_host_is_walked_past_rather_than_settling_the_run() -> Bool {
 test fn an_unclassified_host_refuses_with_its_own_typed_cause() -> Bool {
   let roster_lacking_ken: std.types.List<gunbc.fabric.fabric_executor_class.ExecutorExecutionClass> = [
     gunbc.fabric.fabric_executor_class.ExecutorExecutionClass {
-      host: gunbc.fleet.fleet_host_identity.operator_host_srv3,
+      host: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
       architecture: extdeps.toolchain.types.Aarch64,
       standing: gunbc.fabric.fabric_executor_class.ExecutionClassObserved {
         evidence: std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_host_deploy", decl_name: "runner_host_gpu_container_toolchain_rows"),
@@ -164,15 +164,15 @@ test fn an_unclassified_host_refuses_with_its_own_typed_cause() -> Bool {
     gunbc.fabric.fabric_executor_class.ExecutionClassArchitectureRefused { host: _, required: _, host_arch: _ } => false
   }
     && !gunbc.compute.remote_build.remote_build_any_host_admits(requirements: arch_unstated, classes: roster_lacking_ken, hosts: [gunbc.fleet.fleet_host_identity.operator_host_e2d4b7])
-    && gunbc.compute.remote_build.remote_build_any_host_admits(requirements: arch_unstated, classes: roster_lacking_ken, hosts: [gunbc.fleet.fleet_host_identity.operator_host_srv3])
+    && gunbc.compute.remote_build.remote_build_any_host_admits(requirements: arch_unstated, classes: roster_lacking_ken, hosts: [gunbc.fleet.fleet_host_identity.operator_host_74c35a])
 }
 
 test fn the_execution_class_row_is_the_architecture_authority() -> Bool {
-  match gunbc.fabric.fabric_executor_class.executor_host_architecture(host: gunbc.fleet.fleet_host_identity.operator_host_srv3) { gunbc.fabric.fabric_executor_class.HostArchitectureKnown { host: h, arch: a } => h == gunbc.fleet.fleet_host_identity.operator_host_srv3 && a == extdeps.toolchain.types.Aarch64  _ => false }
-    && match gunbc.fabric.fabric_executor_class.executor_host_architecture(host: gunbc.fleet.fleet_host_identity.operator_host_srv4) { gunbc.fabric.fabric_executor_class.HostArchitectureKnown { host: h, arch: a } => h == gunbc.fleet.fleet_host_identity.operator_host_srv4 && a == extdeps.toolchain.types.Aarch64  _ => false }
+  match gunbc.fabric.fabric_executor_class.executor_host_architecture(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) { gunbc.fabric.fabric_executor_class.HostArchitectureKnown { host: h, arch: a } => h == gunbc.fleet.fleet_host_identity.operator_host_74c35a && a == extdeps.toolchain.types.Aarch64  _ => false }
+    && match gunbc.fabric.fabric_executor_class.executor_host_architecture(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230) { gunbc.fabric.fabric_executor_class.HostArchitectureKnown { host: h, arch: a } => h == gunbc.fleet.fleet_host_identity.operator_host_ab7230 && a == extdeps.toolchain.types.Aarch64  _ => false }
     && match gunbc.fabric.fabric_executor_class.executor_host_architecture(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7) { gunbc.fabric.fabric_executor_class.HostArchitectureKnown { host: h, arch: a } => h == gunbc.fleet.fleet_host_identity.operator_host_e2d4b7 && a == extdeps.toolchain.types.X86_64  _ => false }
-    && match gunbc.fabric.fabric_executor_class.executor_host_architecture(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) { gunbc.fabric.fabric_executor_class.HostArchitectureKnown { host: h, arch: a } => h == gunbc.fleet.fleet_host_identity.operator_host_srv1 && a == extdeps.toolchain.types.Aarch64  _ => false }
-    && match gunbc.fabric.fabric_executor_class.executor_host_architecture(host: gunbc.fleet.fleet_host_identity.operator_host_srv2) { gunbc.fabric.fabric_executor_class.HostArchitectureKnown { host: h, arch: a } => h == gunbc.fleet.fleet_host_identity.operator_host_srv2 && a == extdeps.toolchain.types.Aarch64  _ => false }
+    && match gunbc.fabric.fabric_executor_class.executor_host_architecture(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) { gunbc.fabric.fabric_executor_class.HostArchitectureKnown { host: h, arch: a } => h == gunbc.fleet.fleet_host_identity.operator_host_dc8318 && a == extdeps.toolchain.types.Aarch64  _ => false }
+    && match gunbc.fabric.fabric_executor_class.executor_host_architecture(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9) { gunbc.fabric.fabric_executor_class.HostArchitectureKnown { host: h, arch: a } => h == gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 && a == extdeps.toolchain.types.Aarch64  _ => false }
     && match gunbc.fabric.fabric_executor_class.executor_host_architecture(host: gunbc.fleet.fleet_host_identity.operator_host_5b57b9) { gunbc.fabric.fabric_executor_class.HostArchitectureUnclassified { host: h } => h == gunbc.fleet.fleet_host_identity.operator_host_5b57b9  _ => false }
     && match gunbc.fabric.fabric_executor_class.executor_host_architecture(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa) { gunbc.fabric.fabric_executor_class.HostArchitectureKnown { host: h, arch: a } => h == gunbc.fleet.fleet_host_identity.operator_host_3598aa && a == extdeps.toolchain.types.Aarch64  _ => false }
 }
@@ -190,9 +190,9 @@ test fn the_placed_upon_rows_cite_what_they_rest_on() -> Bool {
       })
     && any(placed, h => h == gunbc.fleet.fleet_host_identity.operator_host_3598aa)
     && row_is_observed(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa)
-    && !any(placed, h => h == gunbc.fleet.fleet_host_identity.operator_host_srv2)
-    && !any(candidates, h => h == gunbc.fleet.fleet_host_identity.operator_host_srv2)
-    && match gunbc.fabric.fabric_executor_class.executor_host_architecture(host: gunbc.fleet.fleet_host_identity.operator_host_srv2) { gunbc.fabric.fabric_executor_class.HostArchitectureKnown { host: h, arch: a } => h == gunbc.fleet.fleet_host_identity.operator_host_srv2 && a == extdeps.toolchain.types.Aarch64 && row_is_expected(host: gunbc.fleet.fleet_host_identity.operator_host_srv2)  _ => false }
+    && !any(placed, h => h == gunbc.fleet.fleet_host_identity.operator_host_c7e1f9)
+    && !any(candidates, h => h == gunbc.fleet.fleet_host_identity.operator_host_c7e1f9)
+    && match gunbc.fabric.fabric_executor_class.executor_host_architecture(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9) { gunbc.fabric.fabric_executor_class.HostArchitectureKnown { host: h, arch: a } => h == gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 && a == extdeps.toolchain.types.Aarch64 && row_is_expected(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9)  _ => false }
 }
 
 fn row_standing(host: product.host_identity.HostIdentity) -> std.optional.Optional<gunbc.fabric.fabric_executor_class.ExecutionClassStanding> {

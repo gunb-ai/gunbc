@@ -132,11 +132,11 @@ test fn the_ambiguous_census_refuses_without_guessing() -> Bool {
 
 fn unbound_check() -> Bool {
   let captures = host_021171_wet_captures()
-  let unknown = match gunbc.machine_intake.arrival_run.arrival_wet_prefix_record(unit: gunbc.fleet.fleet_host_identity.operator_host_srv1, run_wire: "witness-run-0003" as std.types.NonEmptyStr, captures: captures, accessor: witness_host_021171_accessor_ref) {
+  let unknown = match gunbc.machine_intake.arrival_run.arrival_wet_prefix_record(unit: gunbc.fleet.fleet_host_identity.operator_host_dc8318, run_wire: "witness-run-0003" as std.types.NonEmptyStr, captures: captures, accessor: witness_host_021171_accessor_ref) {
     gunbc.machine_intake.arrival_run.ArrivalRunRefused { reason: reason } => std.algebra.string_contains(s: reason as String, pattern: "arrival capture row")
     gunbc.machine_intake.arrival_run.ArrivalRunObserved { observation: _observation, fru_read: _fru_read, managed_user: _managed_user, published_user: _published_user, policy: _policy, verdict: _verdict, dissolution: _dissolution } => false
   }
-  let unbound = match gunbc.machine_intake.arrival_run.arrival_wet_prefix_record(unit: gunbc.fleet.fleet_host_identity.operator_host_mtjade1, run_wire: "witness-run-0004" as std.types.NonEmptyStr, captures: captures, accessor: witness_host_021171_accessor_ref) {
+  let unbound = match gunbc.machine_intake.arrival_run.arrival_wet_prefix_record(unit: gunbc.fleet.fleet_host_identity.operator_host_61f0b4, run_wire: "witness-run-0004" as std.types.NonEmptyStr, captures: captures, accessor: witness_host_021171_accessor_ref) {
     gunbc.machine_intake.arrival_run.ArrivalRunRefused { reason: reason } => std.algebra.string_contains(s: reason as String, pattern: "BMC binding")
     gunbc.machine_intake.arrival_run.ArrivalRunObserved { observation: _observation, fru_read: _fru_read, managed_user: _managed_user, published_user: _published_user, policy: _policy, verdict: _verdict, dissolution: _dissolution } => false
   }
@@ -208,14 +208,37 @@ test fn the_roster_stops_at_the_first_credential_refusal() -> Bool {
   && !gunbc.machine_intake.arrival_run.arrival_roster_probe_is_credential_refusal(output: host_021171_census_stand_in)
 }
 
-test fn the_accessor_ref_gate_is_closed_until_the_pin_is_cited() -> Bool {
+test fn the_cited_pin_opens_the_accessor_ref_on_the_renamed_secret_version_1() -> Bool {
   match gunbc.auth.arrival_federation_pair.arrival_accessor_ref(gunbc.auth.arrival_federation_pair.host_021171_arrival_federation_pair) {
-    std.optional.Absent => std.algebra.string_contains(s: gunbc.secret_provision.read_obligation_of_standing(gunbc.secret_provision.host_021171_bmc_gunbc_arrival_accessor_version) as String, pattern: join(["gcloud secrets versions list ", gunbc.secret_provision.host_021171_bmc_gunbc_secret_ref.secret as String], ""))
-    std.optional.Present { value: accessor } => accessor.secret as String == gunbc.secret_provision.host_021171_bmc_gunbc_secret_ref.secret as String && std.algebra.length(accessor.version as String) >= 1
+    std.optional.Absent => false
+    std.optional.Present { value: accessor } => accessor.secret as String == gunbc.secret_provision.host_021171_bmc_gunbc_secret_ref.secret as String && accessor.version as String == "1"
   } && match gunbc.auth.arrival_federation_pair.arrival_accessor_ref(gunbc.auth.arrival_federation_pair.mtjade1_arrival_federation_pair) {
     std.optional.Present { value: accessor } => accessor.secret as String == "bmc-mtjade1-gunbc" && accessor.version as String == "1"
     std.optional.Absent => false
   }
+}
+
+test fn the_host_021171_grant_is_derived_from_the_cited_pin_and_withheld_when_the_standing_is_uncited() -> Bool {
+  let uncited_pair = gunbc.auth.arrival_federation_pair.ArrivalFederationPair {
+    unit: gunbc.auth.arrival_federation_pair.host_021171_arrival_federation_pair.unit,
+    display_prefix: gunbc.auth.arrival_federation_pair.host_021171_arrival_federation_pair.display_prefix,
+    container_ref: gunbc.auth.arrival_federation_pair.host_021171_arrival_federation_pair.container_ref,
+    accessor_version: gunbc.auth.arrival_federation_pair.host_021171_arrival_federation_pair.accessor_version,
+    accessor_standing: extdeps.external_authority.TranscribedUncited { read_obligation: "fixture: the versions read has not been cited" },
+  }
+  let granted = match gunbc.auth.arrival_federation_pair.arrival_secret_grants(pair: gunbc.auth.arrival_federation_pair.host_021171_arrival_federation_pair) {
+    std.algebra.Cons { head: g, tail: rest } =>
+      std.algebra.length(rest) == 0
+        && g.target.secret as String == gunbc.secret_provision.host_021171_bmc_gunbc_secret_ref.secret as String
+        && g.target.version as String == "1"
+    std.algebra.Empty => false
+  }
+  let withheld = std.algebra.length(gunbc.auth.arrival_federation_pair.arrival_secret_grants(pair: uncited_pair)) == 0
+    && match gunbc.auth.arrival_federation_pair.arrival_accessor_ref(uncited_pair) {
+      std.optional.Absent => true
+      std.optional.Present { value: _ } => false
+    }
+  granted && withheld
 }
 
 fn arrival_dispatch_resolved(expr: String, unit: String) -> String {

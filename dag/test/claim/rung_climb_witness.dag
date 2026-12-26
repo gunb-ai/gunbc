@@ -9,14 +9,20 @@ data duplicate_prose_grounding_source: String = "module probe_duplicate_prose_gr
 
 data closure_baseline_source: String = "module probe_climb_closure_baseline\nimport gunbc.guarantee_rung { Mitigatable }\nimport gunbc.rung_climb { AwaitsOneGrounding }\nimport gunbc.recurring_failure_mode { RungStanding, BelowCeiling, FoundOnRung }\n"
 
-test fn a_cannot_climb_further_standing_below_its_ceiling_is_refused_at_compile() -> std.process.ProcessExit {
-  gunbc.compile_census_probe.census_exit(verdict: gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.blocking_class_census(source: cannot_climb_below_ceiling_source, wanted_class: "MissingExport"), holds: fn(n) { n == 1 }))
-}
+test data a_cannot_climb_further_standing_below_its_ceiling_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_eq(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(cannot_climb_below_ceiling_source)),
+    classes: ["MissingExport"],
+    k: 1)
 
-test fn a_can_climb_standing_below_its_ceiling_adds_no_refusal() -> std.process.ProcessExit {
-  gunbc.compile_census_probe.census_exit(verdict: gunbc.compile_census_probe.census_delta_verdict(red: gunbc.compile_census_probe.total_blocking_census(source: can_climb_below_ceiling_source), control: gunbc.compile_census_probe.total_blocking_census(source: closure_baseline_source), holds: fn(d) { d == 0 }))
-}
+test data a_can_climb_standing_below_its_ceiling_adds_no_refusal: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census_pair(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(can_climb_below_ceiling_source)),
+    source_b: closure_baseline_source,
+    relation: gunbc.instruments.multi_module_compile_fixture.census_relation_total_blocking_delta(cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_eq(), k: 0))
 
-test fn a_prose_grounding_beside_the_trigger_capability_is_unwritable() -> std.process.ProcessExit {
-  gunbc.compile_census_probe.census_exit(verdict: gunbc.compile_census_probe.census_delta_verdict(red: gunbc.compile_census_probe.total_blocking_census(source: duplicate_prose_grounding_source), control: gunbc.compile_census_probe.total_blocking_census(source: closure_baseline_source), holds: fn(d) { d > 0 }))
-}
+test data a_prose_grounding_beside_the_trigger_capability_is_unwritable: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census_pair(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(duplicate_prose_grounding_source)),
+    source_b: closure_baseline_source,
+    relation: gunbc.instruments.multi_module_compile_fixture.census_relation_total_blocking_delta(cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_least(), k: 1))

@@ -60,7 +60,7 @@ fn role_withheld_entry() -> gunbc.runner.runner_host_file_converge.RunnerHostFil
 }
 
 test fn the_role_oracle_for_srv1_is_its_one_declared_deploy_slot() -> Bool {
-  expected_role_dropin_paths(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) == ["/etc/systemd/system/actions-runner@srv1-02.service.d/slot-role.conf"]
+  expected_role_dropin_paths(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) == ["/etc/systemd/system/actions-runner@srv1-02.service.d/slot-role.conf"]
 }
 
 test fn the_role_join_refuses_a_dropped_row_an_extra_row_a_doubled_row_and_a_lost_withheld_entry() -> Bool {
@@ -93,7 +93,7 @@ test fn the_count_only_withheld_shape_records_its_residual_and_a_full_render_doe
 
 fn srv1_desired_population() -> gunbc.runner.runner_host_file_converge.RunnerHostFileDesiredPopulation {
   gunbc.runner.runner_host_file_converge.runner_host_file_desired_population_from_uid_reading(
-    host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
     reading: fixture_cited_job_user_uid(),
    receipt: gunbc.runner.runner_user_session_receipt.ReceiptAbsent)
 }
@@ -142,12 +142,12 @@ test fn the_needrestart_snippet_defers_runner_units_by_upstream_syntax() -> Bool
 }
 
 test fn an_unread_uid_withholds_depriv_and_still_delivers_teardown_and_cpu() -> Bool {
-  match gunbc.runner.runner_host_file_converge.runner_host_file_desired_population_from_uid_reading(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, reading: fixture_unread_job_user_uid(), receipt: gunbc.runner.runner_user_session_receipt.ReceiptAbsent) {
+  match gunbc.runner.runner_host_file_converge.runner_host_file_desired_population_from_uid_reading(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, reading: fixture_unread_job_user_uid(), receipt: gunbc.runner.runner_user_session_receipt.ReceiptAbsent) {
     gunbc.runner.runner_host_file_converge.RunnerHostFilesDesiredRefused { cause: _ } => false
     gunbc.runner.runner_host_file_converge.RunnerHostFilesDesired { files: fs, withheld: w } =>
       length(not_role_files(fs)) == 4
         && length(not_role_withheld(w)) == 2
-        && role_population_joins(expected: expected_role_dropin_paths(host: gunbc.fleet.fleet_host_identity.operator_host_srv1), files: fs, withheld: w)
+        && role_population_joins(expected: expected_role_dropin_paths(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318), files: fs, withheld: w)
         && !gunbc.runner.runner_host_file_converge.runner_host_files_deliver_fragment(files: fs)
         && any(fs, f => (f.subject as String) == "runner-cpu-dropin")
         && any(w, x => (x.subject as String) == "runner-depriv-dropin" && string_contains(s: x.cause as String, pattern: "was not read"))
@@ -167,7 +167,7 @@ test fn the_desired_population_is_the_two_files_and_the_dropin_is_the_rendered_o
       length(not_role_files(fs)) == 6
         && any(fs, f => (f.subject as String) == "runner-host-sudoers")
         && length(not_role_withheld(w)) == 0
-        && role_population_joins(expected: expected_role_dropin_paths(host: gunbc.fleet.fleet_host_identity.operator_host_srv1), files: fs, withheld: w)
+        && role_population_joins(expected: expected_role_dropin_paths(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318), files: fs, withheld: w)
         && desired_content(subject: "runner-teardown-dropin") == expected_teardown_dropin_text
         && desired_path(subject: "runner-cpu-dropin") == "/etc/systemd/system/actions-runner@.service.d/60-fleet-cpu.conf"
         && starts_with(s: desired_content(subject: "runner-cpu-dropin"), prefix: "[Service]\nCPUQuota=")
@@ -273,7 +273,7 @@ test fn the_wrapper_ancestors_start_at_its_own_tree_root_not_etc() -> Bool {
 }
 
 test fn a_runner_host_admits_as_the_declared_administrator_with_every_desired_slot_unit() -> Bool {
-  match gunbc.runner.runner_host_file_converge.runner_host_file_subject(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+  match gunbc.runner.runner_host_file_converge.runner_host_file_subject(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
     gunbc.runner.runner_host_file_converge.RunnerHostFileSubjectRefused { cause: _ } => false
     gunbc.runner.runner_host_file_converge.RunnerHostFileSubjectAdmitted { subject: s } =>
       (s.target.principal as String) == "ubuntu"
@@ -285,7 +285,7 @@ test fn a_runner_host_admits_as_the_declared_administrator_with_every_desired_sl
 }
 
 test fn observe_on_srv1_lists_open_transition_retirees() -> Bool {
-  match gunbc.runner.runner_host_file_converge.runner_host_file_subject(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+  match gunbc.runner.runner_host_file_converge.runner_host_file_subject(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
     gunbc.runner.runner_host_file_converge.RunnerHostFileSubjectRefused { cause: _ } => false
     gunbc.runner.runner_host_file_converge.RunnerHostFileSubjectAdmitted { subject: s } =>
       length(s.desired_units) == 6
@@ -689,7 +689,7 @@ fn teardown_desired() -> gunbc.runner.runner_host_file_converge.FleetHostFileDes
 }
 
 fn witness_subject() -> gunbc.runner.runner_host_file_converge.RunnerHostFileSubject? {
-  match gunbc.runner.runner_host_file_converge.runner_host_file_subject(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+  match gunbc.runner.runner_host_file_converge.runner_host_file_subject(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
     gunbc.runner.runner_host_file_converge.RunnerHostFileSubjectAdmitted { subject: s } => Present { value: s }
     gunbc.runner.runner_host_file_converge.RunnerHostFileSubjectRefused { cause: _ } => none
   }
@@ -773,18 +773,18 @@ test fn observe_reports_what_apply_refuses() -> Bool {
 }
 
 fn srv1_unit_names(slot: Int, limit: Int) -> std.types.List<String> {
-  gunbc.runner.runner_slot_population_census.desired_unit_names_range(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, slot: slot, limit: limit)
+  gunbc.runner.runner_slot_population_census.desired_unit_names_range(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, slot: slot, limit: limit)
 }
 
 fn srv1_width() -> Int? {
-  match gunbc.runner.runner_slot_allocation.gunbc_runner_committed_width(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+  match gunbc.runner.runner_slot_allocation.gunbc_runner_committed_width(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
     gunbc.runner.runner_slot_allocation.RunnerWidthUnresolved { cause: _ } => none
     gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: w } => Present { value: w }
   }
 }
 
 fn srv1_live_names() -> std.types.List<String> {
-  match srv1_width() { Absent => [] Present { value: w } => gunbc.runner.runner_slot_population_census.committed_unit_names_at(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, committed: w) }
+  match srv1_width() { Absent => [] Present { value: w } => gunbc.runner.runner_slot_population_census.committed_unit_names_at(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, committed: w) }
 }
 
 fn srv1_retiring_names() -> std.types.List<String> {
@@ -1055,7 +1055,7 @@ test fn the_real_srv1_retiree_roster_reaches_one_admitted_read() -> Bool {
 test fn every_desired_srv1_unit_is_outside_the_retirement_manifest() -> Bool {
   let retired = srv1_retired()
   let desired = srv1_desired()
-  match gunbc.runner.runner_width_transition.transition_population_agreement(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, observed_surplus: concat(retired, desired)) {
+  match gunbc.runner.runner_width_transition.transition_population_agreement(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, observed_surplus: concat(retired, desired)) {
     gunbc.runner.runner_width_transition.TransitionPopulationAgrees => false
     gunbc.runner.runner_width_transition.TransitionPopulationUndecidable { host: _, cause: _ } => false
     gunbc.runner.runner_width_transition.TransitionPopulationDisagrees { unexpected: u } =>
@@ -1309,7 +1309,7 @@ fn fabric_population(show: String) -> gunbc.runner.runner_host_file_converge.Run
   gunbc.runner.runner_host_file_converge.SlotPopulationObserved {
     units: gunbc.runner.runner_host_file_converge.classify_runner_slot_population_with_fabric(
       units: ["actions-runner@srv1-01.service" as std.types.NonEmptyStr, "actions-runner@srv1-13.service" as std.types.NonEmptyStr],
-      fabric: gunbc.runner.runner_host_file_converge.runner_host_fabric_member_units(host: gunbc.fleet.fleet_host_identity.operator_host_srv1),
+      fabric: gunbc.runner.runner_host_file_converge.runner_host_fabric_member_units(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318),
       retirements: [],
       show_stdout: show,
       expect: fixture_expect(),
@@ -1318,7 +1318,7 @@ fn fabric_population(show: String) -> gunbc.runner.runner_host_file_converge.Run
 }
 
 test fn a_masked_fabric_member_runner_unit_is_the_declared_state() -> Bool {
-  any(gunbc.runner.runner_host_file_converge.runner_host_fabric_member_units(host: gunbc.fleet.fleet_host_identity.operator_host_srv1), u => (u as String) == "actions-runner@srv1-13.service")
+  any(gunbc.runner.runner_host_file_converge.runner_host_fabric_member_units(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318), u => (u as String) == "actions-runner@srv1-13.service")
     && gunbc.runner.runner_host_file_converge.runner_slot_population_effective(population: fabric_population(show: srv1_fabric_show()))
     && population_holds(pop: fabric_population(show: srv1_fabric_show()), unit: test.fixture.runner_slot_names.fixture_srv1_unit(index: 13), wire: "fabric-not-runner:masked")
 }
@@ -1468,7 +1468,7 @@ test fn the_sudoers_row_is_the_rendered_body_at_the_sudoers_path_validated_and_0
   match sudoers_desired() {
     Absent => false
     Present { value: f } =>
-      match gunbc.runner.runner_host_grants.runner_host_sudoers_body(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, artifact_path: gunbc.generated_artifact.artifact_path(a: (gunbc.generated_artifact.RunnerHostSudoersArtifact { host: gunbc.fleet.fleet_host_identity.operator_host_srv1 }))) {
+      match gunbc.runner.runner_host_grants.runner_host_sudoers_body(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, artifact_path: gunbc.generated_artifact.artifact_path(a: (gunbc.generated_artifact.RunnerHostSudoersArtifact { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318 }))) {
         gunbc.runner.runner_host_grants.RunnerHostSudoersBodyProduced { content: c } =>
           f.content == c
             && (f.path as String) == "/etc/sudoers.d/gunbc-ghrunner"
@@ -1608,11 +1608,11 @@ fn role_reading(unit: String, env: String) -> gunbc.runner.runner_host_file_conv
   gunbc.runner.runner_host_file_converge.RunnerSlotUnitReading { unit: unit as std.types.NonEmptyStr, load_state: "loaded", need_daemon_reload: "no", kill_mode: "control-group", exit_type: "main", cpu_quota_per_sec: "7s", environment: env }
 }
 fn role_wire(unit: String, env: String) -> String {
-  standing_wire_of(st: gunbc.runner.runner_host_file_converge.classify_runner_slot_unit_against_retirement(retirements: [], reading: role_reading(unit: unit, env: env), expect: gunbc.runner.runner_host_file_converge.runner_slot_expectation_with_roles(expect: fixture_expect(), host: gunbc.fleet.fleet_host_identity.operator_host_srv1)))
+  standing_wire_of(st: gunbc.runner.runner_host_file_converge.classify_runner_slot_unit_against_retirement(retirements: [], reading: role_reading(unit: unit, env: env), expect: gunbc.runner.runner_host_file_converge.runner_slot_expectation_with_roles(expect: fixture_expect(), host: gunbc.fleet.fleet_host_identity.operator_host_dc8318)))
 }
 test fn a_role_slot_is_effective_only_with_its_roles_loaded_environment() -> Bool {
   let deploy = "actions-runner@srv1-02.service"
-  length(gunbc.runner.runner_host_file_converge.runner_host_role_environments(host: gunbc.fleet.fleet_host_identity.operator_host_srv1)) == 1
+  length(gunbc.runner.runner_host_file_converge.runner_host_role_environments(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318)) == 1
     && string_contains(s: role_wire(unit: deploy, env: "RUNNER_DIR=/opt/x CTRL_RUNNER_JOB_USER=ghrunner DOCKER_HOST=unix:///run/user/999/docker.sock"), pattern: "CTRL_RUNNER_JOB_USER=ghdeploy")
     && role_wire(unit: deploy, env: "RUNNER_DIR=/opt/x CTRL_RUNNER_JOB_USER=ghdeploy DOCKER_HOST=") == "effective"
     && role_wire(unit: deploy, env: "RUNNER_DIR=/opt/x CTRL_RUNNER_JOB_USER=ghdeploy") == "effective"
@@ -1621,7 +1621,7 @@ test fn a_role_slot_is_effective_only_with_its_roles_loaded_environment() -> Boo
 }
 
 test fn the_superseded_role_dropin_retires_and_only_absence_settles() -> Bool {
-  gunbc.runner.runner_host_file_converge.runner_host_superseded_dropin_paths(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) == ["/etc/systemd/system/actions-runner@srv1-02.service.d/20-slot-role.conf"]
+  gunbc.runner.runner_host_file_converge.runner_host_superseded_dropin_paths(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) == ["/etc/systemd/system/actions-runner@srv1-02.service.d/20-slot-role.conf"]
     && gunbc.runner.runner_host_file_converge.superseded_dropin_settled(r: gunbc.runner.runner_host_file_converge.SupersededDropinAbsent { path: "p" }) && gunbc.runner.runner_host_file_converge.superseded_dropin_settled(r: gunbc.runner.runner_host_file_converge.SupersededDropinRemoved { path: "p" })
     && !gunbc.runner.runner_host_file_converge.superseded_dropin_settled(r: gunbc.runner.runner_host_file_converge.SupersededDropinPresentObserved { path: "p" }) && gunbc.runner.runner_host_file_converge.superseded_dropin_observed(r: gunbc.runner.runner_host_file_converge.SupersededDropinPresentObserved { path: "p" })
     && !gunbc.runner.runner_host_file_converge.superseded_dropin_settled(r: gunbc.runner.runner_host_file_converge.SupersededDropinRefused { path: "p", reason: "x" }) && !gunbc.runner.runner_host_file_converge.superseded_dropin_observed(r: gunbc.runner.runner_host_file_converge.SupersededDropinRefused { path: "p", reason: "x" })
@@ -1629,7 +1629,7 @@ test fn the_superseded_role_dropin_retires_and_only_absence_settles() -> Bool {
 }
 
 test fn the_control_shadows_retired_are_only_set_property_files_of_the_cap_properties() -> Bool {
-  match gunbc.runner.runner_host_file_converge.runner_host_file_subject(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+  match gunbc.runner.runner_host_file_converge.runner_host_file_subject(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
     gunbc.runner.runner_host_file_converge.RunnerHostFileSubjectRefused { cause: _ } => false
     gunbc.runner.runner_host_file_converge.RunnerHostFileSubjectAdmitted { subject: subj } => {
       let paths = gunbc.runner.runner_host_file_converge.runner_host_control_shadow_paths(subject: subj)
@@ -1698,7 +1698,7 @@ test fn the_pre_join_host_refuses_the_administrator_target_srv14() -> Bool {
 }
 
 test fn hostname_anchor_yields_the_administrator_target_hostname_srv1() -> Bool {
-  match gunbc.runner.runner_host_file_converge.administrator_ssh_target(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+  match gunbc.runner.runner_host_file_converge.administrator_ssh_target(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
     gunbc.fleet.fleet_known_hosts_anchor.SshTargetResolved { target: t } =>
       gunbc.fleet.fleet_known_hosts_anchor.ssh_target_wire(target: t) as String == "srv1"
         && t.principal as String == "ubuntu"

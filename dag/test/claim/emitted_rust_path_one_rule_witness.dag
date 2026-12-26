@@ -29,7 +29,7 @@ test fn the_emitters_own_path_fn_composes_the_one_rule() -> Bool {
   std.algebra.string_contains(s: emitter, pattern: "fn rust_module_emit_path(module_name: String) -> String {")
     && std.algebra.string_contains(
       s: emitter,
-      pattern: "concat(rust_source_root(), rust_module_emit_filename(module_name: module_name), rust_source_ext())"
+      pattern: "concat(rust_source_root(), gunbc.rust_emitted_edge.rust_module_emit_filename(module_name: module_name), rust_source_ext())"
     )
 }
 
@@ -63,12 +63,12 @@ test fn the_seed_hosts_ask_the_one_rule_and_carry_no_local_fold() -> Bool {
     s: host,
     pattern: "use crate::gunbc_rust_emitted_edge::rust_module_emit_filename;"
   )
-    && std.algebra.string_contains(s: host, pattern: "rust_module_emit_filename(line.trim_start_matches(")
+    && std.algebra.string_contains(s: host, pattern: "rust_module_emit_filename(module)")
     && std.algebra.string_contains(
       s: assembly,
       pattern: "use v1_compiler::gunbc_rust_emitted_edge::rust_module_emit_filename;"
     )
-    && std.algebra.string_contains(s: assembly, pattern: "rust_module_emit_filename(qualified.to_string())")
+    && std.algebra.string_contains(s: assembly, pattern: "rust_module_emit_filename(qualified)")
     && (std.algebra.string_contains(s: host, pattern: local_dot_fold) == false)
     && (std.algebra.string_contains(s: assembly, pattern: local_dot_fold) == false)
 }

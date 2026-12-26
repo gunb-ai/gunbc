@@ -138,9 +138,9 @@ fn http_ingress_handler_name(b: HttpIngressBinding) -> String { b.handler.decl_n
 fn http_ingress_handler_module(b: HttpIngressBinding) -> String { b.handler.module_path as String }
 fn http_ingress_handler_identity(b: HttpIngressBinding) -> String { concat(http_ingress_handler_module(b: b), concat(".", http_ingress_handler_name(b: b))) }
 
-fn http_ingress_serves_declared_handler(served_handlers: std.types.List<String>, handler: String) -> Bool {
+fn http_ingress_serves_declared_handler(served_handlers: std.types.List<String>, handler_module: String, handler: String) -> Bool {
   fold(served_handlers, init: false, f: (admitted, declared) =>
-    if admitted { true } else if declared == handler { true } else { false })
+    if admitted { true } else if declared == join([handler_module, ".", handler], "") { true } else { false })
 }
 
 fn http_ingress_undeclared_handler_reason(entry: String, row: String, handler: String) -> String {
@@ -384,11 +384,11 @@ fn http_ingress_budget_refused(machine_body: String) -> extdeps.http.server.Serv
   extdeps.http.server.ServeWireResponse { status: 500, content_type_label: gunbc.native_serve.native_serve_application_json, body: machine_body, headers: [] }
 }
 
-fn http_ingress_not_a_response(rendered: String) -> extdeps.http.server.ServeWireResponse {
+fn http_ingress_not_a_response(reason: String) -> extdeps.http.server.ServeWireResponse {
   extdeps.http.server.ServeWireResponse {
     status: 500,
     content_type_label: gunbc.native_serve.native_serve_text_plain,
-    body: concat("handler returned `", concat(rendered, "`, not a ServeWireResponse\n")),
+    body: concat("the handler's answer is not a ServeWireResponse: ", concat(reason, "\n")),
     headers: [],
   }
 }
@@ -607,3 +607,11 @@ data http_ingress_host_read_folds: std.types.List<String> = [
 ]
 
 fn http_ingress_host_read_folds_reader() -> std.types.List<String> { http_ingress_host_read_folds }
+
+fn native_serve_probe_launch(handler: String, release_revision: String, cpu_limit_ms: Int, wall_limit_ms: Int) -> std.types.List<String> {
+  http_ingress_binding_arguments(handler: handler, listener: HttpIngressTcp { host: "127.0.0.1", port: 0 }, release_revision: release_revision, cpu_limit_ms: Present { value: cpu_limit_ms }, wall_limit_ms: Present { value: wall_limit_ms })
+}
+
+fn native_serve_probe_unix_launch(handler: String, socket_path: String, release_revision: String, cpu_limit_ms: Int, wall_limit_ms: Int) -> std.types.List<String> {
+  http_ingress_binding_arguments(handler: handler, listener: HttpIngressUnixSocket { path: socket_path as std.types.NonEmptyStr, mode: http_ingress_unix_socket_mode }, release_revision: release_revision, cpu_limit_ms: Present { value: cpu_limit_ms }, wall_limit_ms: Present { value: wall_limit_ms })
+}

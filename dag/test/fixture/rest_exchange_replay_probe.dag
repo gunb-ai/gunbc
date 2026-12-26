@@ -58,6 +58,34 @@ service test.RestReplay {
     response { 200 => std.types.List<Int> }
   }
 
+  operation BindingConditions {
+    output { bindings: std.types.List<extdeps.cloud.gcp.iam.GcpBinding>?, etag: String, version: Int? }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => extdeps.cloud.gcp.iam.GcpPolicy }
+  }
+
+  operation DenialConditions {
+    output { name: String, etag: String, rules: std.types.List<extdeps.cloud.gcp.iam_deny.GcpDenyPolicyRule>? }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => extdeps.cloud.gcp.iam_deny.GcpDenyPolicyWire }
+  }
+
+  operation BypassActors {
+    output { bypass_actors: std.types.List<extdeps.github.rulesets.RulesetBypassActor>? }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => extdeps.github.rulesets.RulesetWire }
+  }
+
+  operation EnvironmentReviewers {
+    output { protection_rules: std.types.List<extdeps.github.deployment_environments.EnvironmentProtectionRuleWire>? }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => extdeps.github.deployment_environments.EnvironmentWire }
+  }
+
   operation RootFile {
     output {
       file: WireFileShape

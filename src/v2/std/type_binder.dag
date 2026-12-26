@@ -175,6 +175,22 @@ fn type_decl_view(target: v2.std.node.Node) -> TypeDeclView {
   }
 }
 
+fn declared_variant_names(member: v2.std.node.Node) -> std.types.List<v2.std.node.Symbol> {
+  match member.kind {
+    v2.std.node.TypeNode { connective: v2.std.node.Disj } =>
+      std.algebra.fold_list(xs: member.children, empty: [], cons: fn(acc, edge) {
+        match edge.label {
+          v2.std.node.Authored { name: sym } => std.algebra.list_snoc_item(xs: acc, item: sym)
+          v2.std.node.StructuralLabel { label: _ } => acc
+          v2.std.node.Positional => acc
+        }
+      })
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } } =>
+      std.algebra.list_snoc_item(xs: [], item: id)
+    _ => []
+  }
+}
+
 type RefinementDeclaration {
   carrier: v2.std.node.Node
   where_clause: v2.std.node.Node

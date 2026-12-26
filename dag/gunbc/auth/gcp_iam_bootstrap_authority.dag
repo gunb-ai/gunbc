@@ -40,7 +40,8 @@ fn bootstrap_authority_may_grant(intent: BootstrapAuthorityIntent, now: std.type
 fn bootstrap_authority_cell(intent: BootstrapAuthorityIntent) -> extdeps.cloud.gcp.iam.GcpIamBindingCell {
   extdeps.cloud.gcp.iam.GcpIamBindingCell { role: "roles/iam.denyAdmin", member: iam_bootstrap_operator_member,
     condition: Present { value: extdeps.cloud.gcp.iam.IamCondition {
-      title: concat("gunbc-bootstrap-deny-", intent.operation),
+      title: std.optional.Present { value: concat("gunbc-bootstrap-deny-", intent.operation) },
+      location: none,
       description: Present { value: "Temporary dependency for gunbc IAM deny-policy installation; cleanup remains owed after expiry." },
       expression: join(["request.time < timestamp('", intent.expires_at as String, "')"], ""),
     } } }

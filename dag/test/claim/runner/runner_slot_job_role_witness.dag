@@ -5,11 +5,11 @@ module test.claim.runner.runner_slot_job_role_witness
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 fn ci_slot() -> gunbc.build_cache.build_cache_instance.RunnerSlotIdentity {
-  gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_srv1, slot_index: 1 }
+  gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, slot_index: 1 }
 }
 
 fn committed_srv1() -> Int {
-  match gunbc.runner.runner_slot_allocation.gunbc_runner_committed_width(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+  match gunbc.runner.runner_slot_allocation.gunbc_runner_committed_width(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
     gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: n } => n
     gunbc.runner.runner_slot_allocation.RunnerWidthUnresolved { cause: _ } => 0
   }
@@ -34,19 +34,19 @@ test fn witness_role_selects_the_job_user_and_only_the_deploy_slot_is_containerl
     && (gunbc.runner.runner_slot_job_role.runner_slot_job_user(role: gunbc.runner.runner_slot_job_role.CiJobSlot, ci_job_user: ci) as String) == "ghrunner"
     && !gunbc.runner.runner_slot_job_role.runner_slot_job_role_runs_containers(role: gunbc.runner.runner_slot_job_role.DeployJobSlot)
     && gunbc.runner.runner_slot_job_role.runner_slot_job_role_runs_containers(role: gunbc.runner.runner_slot_job_role.CiJobSlot)
-    && gunbc.runner.runner_slot_job_role.runner_instance_job_role(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, instance_name: test.fixture.runner_slot_names.fixture_srv1_registration(index: 2)) == gunbc.runner.runner_slot_job_role.DeployJobSlot
-    && gunbc.runner.runner_slot_job_role.runner_instance_job_role(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, instance_name: test.fixture.runner_slot_names.fixture_srv1_registration(index: 1)) == gunbc.runner.runner_slot_job_role.CiJobSlot
+    && gunbc.runner.runner_slot_job_role.runner_instance_job_role(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, instance_name: test.fixture.runner_slot_names.fixture_srv1_registration(index: 2)) == gunbc.runner.runner_slot_job_role.DeployJobSlot
+    && gunbc.runner.runner_slot_job_role.runner_instance_job_role(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, instance_name: test.fixture.runner_slot_names.fixture_srv1_registration(index: 1)) == gunbc.runner.runner_slot_job_role.CiJobSlot
 }
 
 test fn witness_srv1_population_at_committed_width_is_the_deploy_slot_charged_first_plus_the_transitional_ci_slot() -> Bool {
   let n = committed_srv1()
   n == 4
-    && count(gunbc.runner.runner_slot_job_role.host_committed_github_members(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, committed: n)) == 2
-    && gunbc.runner.runner_slot_allocation.identity_in_list(identity: ci_slot(), members: gunbc.runner.runner_slot_job_role.host_committed_github_members(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, committed: n))
-    && count(gunbc.runner.runner_slot_job_role.host_committed_deploy_members(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, committed: n)) == 1
-    && gunbc.runner.runner_slot_allocation.identity_in_list(identity: gunbc.runner.runner_slot_allocation.srv1_deploy_slot(), members: gunbc.runner.runner_slot_job_role.host_committed_deploy_members(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, committed: n))
-    && gunbc.runner.runner_slot_job_role.runner_host_has_deploy_slot(host: gunbc.fleet.fleet_host_identity.operator_host_srv1)
-    && !gunbc.runner.runner_slot_job_role.runner_host_has_deploy_slot(host: gunbc.fleet.fleet_host_identity.operator_host_srv3)
+    && count(gunbc.runner.runner_slot_job_role.host_committed_github_members(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, committed: n)) == 2
+    && gunbc.runner.runner_slot_allocation.identity_in_list(identity: ci_slot(), members: gunbc.runner.runner_slot_job_role.host_committed_github_members(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, committed: n))
+    && count(gunbc.runner.runner_slot_job_role.host_committed_deploy_members(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, committed: n)) == 1
+    && gunbc.runner.runner_slot_allocation.identity_in_list(identity: gunbc.runner.runner_slot_allocation.srv1_deploy_slot(), members: gunbc.runner.runner_slot_job_role.host_committed_deploy_members(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, committed: n))
+    && gunbc.runner.runner_slot_job_role.runner_host_has_deploy_slot(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318)
+    && !gunbc.runner.runner_slot_job_role.runner_host_has_deploy_slot(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
 }
 
 test fn witness_deploy_slot_labels_exclude_the_ci_class_and_the_ci_slot_is_unchanged() -> Bool {
@@ -64,7 +64,7 @@ test fn witness_deploy_slot_labels_exclude_the_ci_class_and_the_ci_slot_is_uncha
 }
 
 fn dropin_text(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> String? {
-  match gunbc.runner.runner_host_deploy.runner_host_deploy_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+  match gunbc.runner.runner_host_deploy.runner_host_deploy_for(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
     gunbc.runner.runner_host_deploy.RunnerHostDeployFound { deploy: d } =>
       match gunbc.runner.runner_unit_file.runner_unit_slot_role_dropin_text(spec: gunbc.runner.runner_host_deploy.runner_host_spec_of(deploy: d), slot: slot) {
         std.optional.Present { value: gunbc.runner.runner_unit_file.RunnerUnitText { text: t } } => std.optional.Present { value: t }
@@ -95,7 +95,7 @@ test fn witness_deploy_instance_dropin_sets_user_labels_and_clears_the_docker_so
 }
 
 test fn witness_deploy_account_holds_per_unit_grants_and_no_whole_binary_entry() -> Bool {
-  match gunbc.runner.runner_host_deploy.runner_host_deploy_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+  match gunbc.runner.runner_host_deploy.runner_host_deploy_for(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
     gunbc.runner.runner_host_deploy.RunnerHostDeployFound { deploy: d } => {
       let body = gunbc.runner.runner_host_grants.runner_host_sudoers_content(deploy: d, artifact_path: "x")
       let block = gunbc.executor_privileged_operation.executor_privileged_operations_sudoers_body(grantee: gunbc.ci.deploy_slot_tenancy.deploy_slot_job_user, ops: gunbc.runner.runner_host_grants.deploy_slot_privileged_operations(spec: gunbc.runner.runner_host_deploy.runner_host_spec_of(deploy: d)))
@@ -113,7 +113,7 @@ test fn witness_deploy_account_holds_per_unit_grants_and_no_whole_binary_entry()
 }
 
 test fn witness_each_slot_directory_is_granted_at_its_roles_mode() -> Bool {
-  let srv1_ok = match gunbc.runner.runner_host_deploy.runner_host_deploy_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+  let srv1_ok = match gunbc.runner.runner_host_deploy.runner_host_deploy_for(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
     gunbc.runner.runner_host_deploy.RunnerHostDeployFound { deploy: d } => {
       let body = gunbc.runner.runner_host_grants.runner_host_sudoers_content(deploy: d, artifact_path: "x")
       string_contains(s: body, pattern: "/usr/bin/install -d -m 00700 -o ghdeploy -g ghdeploy /opt/actions-runner/srv1-02\n")
@@ -121,7 +121,7 @@ test fn witness_each_slot_directory_is_granted_at_its_roles_mode() -> Bool {
     }
     _ => false
   }
-  let ci_ok = match gunbc.runner.runner_host_deploy.runner_host_deploy_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv3) {
+  let ci_ok = match gunbc.runner.runner_host_deploy.runner_host_deploy_for(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) {
     gunbc.runner.runner_host_deploy.RunnerHostDeployFound { deploy: d } => string_contains(s: gunbc.runner.runner_host_grants.runner_host_sudoers_content(deploy: d, artifact_path: "x"), pattern: "/usr/bin/install -d -m 00755 -o ghrunner -g ghrunner /opt/actions-runner/srv3-01\n")
     _ => false
   }

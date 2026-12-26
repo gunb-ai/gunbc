@@ -9,9 +9,9 @@ fn roster() -> std.types.List<gunbc.roadmap.roadmap_dashboard_instance.HostDashb
 
 test fn moving_the_role_moves_the_charge_off_srv1() -> Bool {
   let moved = gunbc.live_deploy.served_slice_charge.served_deployment_placement_of(realization: gunbc.roadmap.roadmap_dashboard_instance.prod_role_realization_in(selection: gunbc.deployment_risk.ProdRoleHeldBy { deployment: gunbc.deployment_risk.srv2_deploy_deployment }, instances: roster()))
-  match gunbc.live_deploy.served_slice_charge.host_served_deployment_claim_under(host: gunbc.fleet.fleet_host_identity.operator_host_srv2, placement: moved) {
+  match gunbc.live_deploy.served_slice_charge.host_served_deployment_claim_under(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, placement: moved) {
     gunbc.live_deploy.served_slice_charge.ServedDeploymentClaimResolved { memory: _ } =>
-      match gunbc.live_deploy.served_slice_charge.host_served_deployment_claim_under(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, placement: moved) {
+      match gunbc.live_deploy.served_slice_charge.host_served_deployment_claim_under(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, placement: moved) {
         gunbc.live_deploy.served_slice_charge.ServedDeploymentNotPlaced => true
         _ => false
       }
@@ -21,7 +21,7 @@ test fn moving_the_role_moves_the_charge_off_srv1() -> Bool {
 
 test fn no_prod_role_refuses_the_charge_and_never_falls_back_to_srv1() -> Bool {
   let none_held = gunbc.live_deploy.served_slice_charge.served_deployment_placement_of(realization: gunbc.roadmap.roadmap_dashboard_instance.prod_role_realization_in(selection: gunbc.deployment_risk.NoProdRole, instances: roster()))
-  match gunbc.live_deploy.served_slice_charge.host_served_deployment_claim_under(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, placement: none_held) {
+  match gunbc.live_deploy.served_slice_charge.host_served_deployment_claim_under(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, placement: none_held) {
     gunbc.live_deploy.served_slice_charge.ServedDeploymentClaimUnmeasured { cause: _ } => true
     _ => false
   }
@@ -45,9 +45,9 @@ test fn the_served_allowance_stacks_attempt_worker_on_user_work() -> Bool {
 
 test fn an_unactuatable_holder_is_never_charged() -> Bool {
   let p = gunbc.live_deploy.served_slice_charge.served_deployment_placement_of(realization: gunbc.live_deploy.desired.prod_role_actuated_realization_in(selection: gunbc.deployment_risk.ProdRoleHeldBy { deployment: gunbc.deployment_risk.srv2_preview_codex_feedback_deployment }))
-  match gunbc.live_deploy.served_slice_charge.host_served_deployment_claim_under(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, placement: p) {
+  match gunbc.live_deploy.served_slice_charge.host_served_deployment_claim_under(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, placement: p) {
     gunbc.live_deploy.served_slice_charge.ServedDeploymentClaimUnmeasured { cause: _ } =>
-      match gunbc.live_deploy.served_slice_charge.host_served_deployment_claim_under(host: gunbc.fleet.fleet_host_identity.operator_host_srv2, placement: p) {
+      match gunbc.live_deploy.served_slice_charge.host_served_deployment_claim_under(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, placement: p) {
         gunbc.live_deploy.served_slice_charge.ServedDeploymentClaimUnmeasured { cause: _ } => true
         _ => false
       }

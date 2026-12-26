@@ -144,11 +144,11 @@ fn cost_axis_peak_space(acc: std.realization_schedule.CostAxis<std.measure.ByteS
   }
 }
 
-fn cost_account_measured_from_time<S: Scale>(time: std.measure.Measure<std.measure.Time, S, std.nat.Nat>) -> std.realization_schedule.CostAccount<S> {
+fn cost_account_measured_from_time<S: std.measure.Scale>(time: std.measure.Measure<std.measure.Time, S, std.nat.Nat>) -> std.realization_schedule.CostAccount<S> {
   std.realization_schedule.cost_account_measured(time: time)
 }
 
-fn cost_account_measured_from_time_and_space<S: Scale>(time: std.measure.Measure<std.measure.Time, S, std.nat.Nat>, space: std.measure.ByteSize) -> std.realization_schedule.CostAccount<S> {
+fn cost_account_measured_from_time_and_space<S: std.measure.Scale>(time: std.measure.Measure<std.measure.Time, S, std.nat.Nat>, space: std.measure.ByteSize) -> std.realization_schedule.CostAccount<S> {
   std.realization_schedule.CostAccount {
     time: std.realization_schedule.CostTimeMeasured { value: time }
     space: std.realization_schedule.CostAxisMeasured { value: space }
@@ -156,7 +156,7 @@ fn cost_account_measured_from_time_and_space<S: Scale>(time: std.measure.Measure
   }
 }
 
-fn time_measure_list_total<S: Scale>(times: std.types.List<std.measure.Measure<std.measure.Time, S, std.nat.Nat>>) -> std.measure.Measure<std.measure.Time, S, std.nat.Nat> {
+fn time_measure_list_total<S: std.measure.Scale>(times: std.types.List<std.measure.Measure<std.measure.Time, S, std.nat.Nat>>) -> std.measure.Measure<std.measure.Time, S, std.nat.Nat> {
   std.measure.time_measure(
     count: fold(times, init: 0, f: (acc, t) => acc + std.measure.measure_count(m: t))
   )
@@ -182,11 +182,11 @@ fn witness_concurrent_memory_peak_per_share_divides() -> Bool {
     && std.measure.measure_count(m: concurrent_memory_peak_per_share(sample: indivisible)) == 3
 }
 
-fn time_measure_is_zero<S: Scale>(d: std.measure.Measure<std.measure.Time, S, std.nat.Nat>) -> Bool {
+fn time_measure_is_zero<S: std.measure.Scale>(d: std.measure.Measure<std.measure.Time, S, std.nat.Nat>) -> Bool {
   std.measure.measure_count(m: d) == 0
 }
 
-fn time_measure_seq<S: Scale>(a: std.measure.Measure<std.measure.Time, S, std.nat.Nat>, b: std.measure.Measure<std.measure.Time, S, std.nat.Nat>) -> std.measure.Measure<std.measure.Time, S, std.nat.Nat> {
+fn time_measure_seq<S: std.measure.Scale>(a: std.measure.Measure<std.measure.Time, S, std.nat.Nat>, b: std.measure.Measure<std.measure.Time, S, std.nat.Nat>) -> std.measure.Measure<std.measure.Time, S, std.nat.Nat> {
   if time_measure_is_zero(d: a) {
     b
   } else if time_measure_is_zero(d: b) {
@@ -198,7 +198,7 @@ fn time_measure_seq<S: Scale>(a: std.measure.Measure<std.measure.Time, S, std.na
   }
 }
 
-fn time_measure_par<S: Scale>(a: std.measure.Measure<std.measure.Time, S, std.nat.Nat>, b: std.measure.Measure<std.measure.Time, S, std.nat.Nat>) -> std.measure.Measure<std.measure.Time, S, std.nat.Nat> {
+fn time_measure_par<S: std.measure.Scale>(a: std.measure.Measure<std.measure.Time, S, std.nat.Nat>, b: std.measure.Measure<std.measure.Time, S, std.nat.Nat>) -> std.measure.Measure<std.measure.Time, S, std.nat.Nat> {
   if time_measure_is_zero(d: a) {
     b
   } else if time_measure_is_zero(d: b) {
@@ -210,7 +210,7 @@ fn time_measure_par<S: Scale>(a: std.measure.Measure<std.measure.Time, S, std.na
   }
 }
 
-fn time_measure_list_par<S: Scale>(times: std.types.List<std.measure.Measure<std.measure.Time, S, std.nat.Nat>>) -> std.measure.Measure<std.measure.Time, S, std.nat.Nat> {
+fn time_measure_list_par<S: std.measure.Scale>(times: std.types.List<std.measure.Measure<std.measure.Time, S, std.nat.Nat>>) -> std.measure.Measure<std.measure.Time, S, std.nat.Nat> {
   fold(
     times,
     init: std.measure.time_measure(count: 0),
@@ -218,11 +218,11 @@ fn time_measure_list_par<S: Scale>(times: std.types.List<std.measure.Measure<std
   )
 }
 
-fn schedule_batch_critical_path<S: Scale>(batch_times: std.types.List<std.measure.Measure<std.measure.Time, S, std.nat.Nat>>) -> std.measure.Measure<std.measure.Time, S, std.nat.Nat> {
+fn schedule_batch_critical_path<S: std.measure.Scale>(batch_times: std.types.List<std.measure.Measure<std.measure.Time, S, std.nat.Nat>>) -> std.measure.Measure<std.measure.Time, S, std.nat.Nat> {
   time_measure_list_par(times: batch_times)
 }
 
-fn schedule_critical_path_time<S: Scale>(batch_times: std.types.List<std.types.List<std.measure.Measure<std.measure.Time, S, std.nat.Nat>>>) -> std.measure.Measure<std.measure.Time, S, std.nat.Nat> {
+fn schedule_critical_path_time<S: std.measure.Scale>(batch_times: std.types.List<std.types.List<std.measure.Measure<std.measure.Time, S, std.nat.Nat>>>) -> std.measure.Measure<std.measure.Time, S, std.nat.Nat> {
   fold(
     batch_times,
     init: std.measure.time_measure(count: 0),
@@ -233,23 +233,24 @@ fn schedule_critical_path_time<S: Scale>(batch_times: std.types.List<std.types.L
   )
 }
 
-fn cost_account_measured_from_schedule_critical_path<S: Scale>(
+fn cost_account_measured_from_schedule_critical_path<S: std.measure.Scale>(
   batch_times: std.types.List<std.types.List<std.measure.Measure<std.measure.Time, S, std.nat.Nat>>>
 ) -> std.realization_schedule.CostAccount<S> {
   cost_account_measured_from_time(time: schedule_critical_path_time(batch_times: batch_times))
 }
 
-fn cost_account_measured_from_time_list<S: Scale>(times: std.types.List<std.measure.Measure<std.measure.Time, S, std.nat.Nat>>) -> std.realization_schedule.CostAccount<S> {
+fn cost_account_measured_from_time_list<S: std.measure.Scale>(times: std.types.List<std.measure.Measure<std.measure.Time, S, std.nat.Nat>>) -> std.realization_schedule.CostAccount<S> {
   cost_account_measured_from_time(time: time_measure_list_total(times: times))
 }
 
-fn witness_measured_rollup_differs_from_predicted_zero<S: Scale>(wall_time: std.measure.Measure<std.measure.Time, S, std.nat.Nat>) -> Bool {
+fn witness_measured_rollup_differs_from_predicted_zero<S: std.measure.Scale>(wall_time: std.measure.Measure<std.measure.Time, S, std.nat.Nat>) -> Bool {
   if std.measure.measure_count(m: wall_time) == 0 {
     false
   } else {
-    match std.realization_schedule.cost_account_time_count(
+    let measured: std.nat.Nat? = std.realization_schedule.cost_account_time_count(
       account: cost_account_measured_from_time(time: wall_time)
-    ) {
+    )
+    match measured {
       std.optional.Present { value: measured_count } =>
         measured_count != 0
           && measured_count == std.measure.measure_count(m: wall_time)

@@ -114,7 +114,7 @@ fn workspace_supply_from_field(field: product.fabric.candidate_field.CandidateFi
     else { match candidates.first() {
       Absent => acc
       Present { value: candidate } => match gunbc.fabric.fabric_control_plane.bind_fabric_cell_candidate(slot: slot, candidate: candidate) {
-        gunbc.fabric.fabric_control_plane.CellCandidateBound { bound } => WorkspaceSupplyProjection { supply: gunbc.workspace_allocation_reservation.WorkspaceDedicatedSupply { roster: acc.supply.roster + [bound], sanctions: acc.supply.sanctions + [gunbc.fabric.fabric_executor_class.fleet_cell_sanction(slot: slot)] }, refused: acc.refused }
+        gunbc.fabric.fabric_control_plane.CellCandidateBound { bound } => WorkspaceSupplyProjection { supply: gunbc.workspace_allocation_reservation.WorkspaceDedicatedSupply { roster: acc.supply.roster + [bound], sanctions: acc.supply.sanctions + [gunbc.runner.runner_slot_allocation.fleet_cell_sanction(slot: slot)] }, refused: acc.refused }
         gunbc.fabric.fabric_control_plane.OfferExecutorIsNotTheCell { slot_key: _, executor: _ } => WorkspaceSupplyProjection { supply: acc.supply, refused: acc.refused + [WorkspaceSupplyRefusal { slot: slot, reason: "offer executor is not the designated slot" }] }
       }
     } }

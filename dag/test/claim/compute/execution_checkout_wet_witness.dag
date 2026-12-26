@@ -2,9 +2,9 @@ module test.claim.compute.execution_checkout_wet_witness
 
 
 fn fixture_git(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, args: std.types.List<String>) -> Bool {
-  match gunbc.compute.work_provider_local.compute_exec(program: gunbc.compute.work_provider_local.compute_program(instance: instance, cap: gunbc.roadmap.roadmap_execution_contract.GitWorkspaceCapability), workdir: instance.repo_root as String, args: args) {
-    gunbc.compute.work_provider_local.ComputeExecOk { stdout: _, stderr: _ } => true
-    gunbc.compute.work_provider_local.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => false
+  match gunbc.compute.compute_exec.compute_exec(program: gunbc.compute.work_provider_local.compute_program(instance: instance, cap: gunbc.roadmap.roadmap_execution_contract.GitWorkspaceCapability), workdir: instance.repo_root as String, args: args) {
+    gunbc.compute.compute_exec.ComputeExecOk { stdout: _, stderr: _ } => true
+    gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => false
   }
 }
 
@@ -140,8 +140,8 @@ test fn a_contending_request_cleans_its_private_source_while_the_producer_uses_t
                             _ => false
                           }
                           let competing_move_refused = match gunbc.compute.work_provider_local.compute_move_prepared_checkout(instance: instance, checkout: second, parent: held.work_dir) {
-                            gunbc.compute.work_provider_local.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => extdeps.filesystem.filesystem_io.Filesystem.Read(path: concat(gunbc.compute.work_provider_local.compute_source_directory(parent: second.root), "/.git")).success
-                            gunbc.compute.work_provider_local.ComputeExecOk { stdout: _, stderr: _ } => false
+                            gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => extdeps.filesystem.filesystem_io.Filesystem.Read(path: concat(gunbc.compute.work_provider_local.compute_source_directory(parent: second.root), "/.git")).success
+                            gunbc.compute.compute_exec.ComputeExecOk { stdout: _, stderr: _ } => false
                           }
                           let released_second = match gunbc.compute.work_provider_local.compute_release_prepared_checkout(instance: instance, checkout: second) {
                             gunbc.compute.work_provider_local.HostRecordWritten => true
@@ -181,9 +181,9 @@ test fn an_admitted_request_releases_its_private_source_after_toolchain_refusal(
     let ready = fixture_repository(instance: instance, root: root, repo: repo)
     let git = gunbc.compute.work_provider_local.compute_program(instance: instance, cap: gunbc.roadmap.roadmap_execution_contract.GitWorkspaceCapability)
     let observed = if !ready { false } else {
-      match gunbc.compute.work_provider_local.compute_exec(program: git, workdir: repo, args: ["worktree", "list", "--porcelain"]) {
-        gunbc.compute.work_provider_local.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => false
-        gunbc.compute.work_provider_local.ComputeExecOk { stdout: before, stderr: _ } => {
+      match gunbc.compute.compute_exec.compute_exec(program: git, workdir: repo, args: ["worktree", "list", "--porcelain"]) {
+        gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => false
+        gunbc.compute.compute_exec.ComputeExecOk { stdout: before, stderr: _ } => {
           let result = gunbc.compute.work_provider_local.compute_provide_admitted(instance: instance, owner: gunbc.compute.attempt_lifecycle.DirectInvocation { why: "source cleanup witness" },
             commit: "HEAD", op: gunbc.compute.work_request.work_default_build(), target: gunbc.compute.work_request.TargetIsExecutingHost, isolation: gunbc.compute.work_provider_local.compute_shared_os_isolation)
           let refused = match result {
@@ -193,8 +193,8 @@ test fn an_admitted_request_releases_its_private_source_after_toolchain_refusal(
             _ => false
           }
           let remaining = extdeps.filesystem.filesystem_io.Filesystem.List(path: gunbc.compute.work_provider_local.compute_subject_parent(instance: instance))
-          refused && remaining.success && remaining.entries == "" && match gunbc.compute.work_provider_local.compute_exec(program: git, workdir: repo, args: ["worktree", "list", "--porcelain"]) {
-            gunbc.compute.work_provider_local.ComputeExecOk { stdout: after, stderr: _ } => before == after
+          refused && remaining.success && remaining.entries == "" && match gunbc.compute.compute_exec.compute_exec(program: git, workdir: repo, args: ["worktree", "list", "--porcelain"]) {
+            gunbc.compute.compute_exec.ComputeExecOk { stdout: after, stderr: _ } => before == after
             _ => false
           }
         }

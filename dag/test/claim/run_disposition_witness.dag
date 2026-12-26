@@ -375,7 +375,7 @@ test fn w_the_running_axis_crosses_into_the_queue_max_vocabulary() -> Bool {
 
 
 fn two_host_fleet() -> std.types.List<product.host_identity.HostIdentity> {
-  [gunbc.fleet.fleet_host_identity.operator_host_srv1, gunbc.fleet.fleet_host_identity.operator_host_srv2]
+  [gunbc.fleet.fleet_host_identity.operator_host_dc8318, gunbc.fleet.fleet_host_identity.operator_host_c7e1f9]
 }
 
 fn safe_host(name: String) -> gunbc.compile_permit_scope.HostCompileCancellationStanding {
@@ -443,7 +443,7 @@ test fn w_a_single_unobserved_host_holds_the_containment() -> Bool {
     standing: gunbc.compile_permit_scope.fleet_cancellation_standing(eligible_hosts: two_host_fleet(), observations: [
       safe_host(name: "srv1"),
       (gunbc.compile_permit_scope.HostCancellationUnobserved {
-        host: gunbc.fleet.fleet_host_identity.operator_host_srv2,
+        host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
         cause: "no active unit readback" as std.types.NonEmptyStr,
       }),
     ]),
@@ -458,7 +458,7 @@ test fn w_a_single_unreadable_host_holds_the_containment() -> Bool {
     standing: gunbc.compile_permit_scope.fleet_cancellation_standing(eligible_hosts: two_host_fleet(), observations: [
       safe_host(name: "srv1"),
       (gunbc.compile_permit_scope.HostCancellationUnreadable {
-        host: gunbc.fleet.fleet_host_identity.operator_host_srv2,
+        host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
         cause: "systemctl show returned no Environment property" as std.types.NonEmptyStr,
       }),
     ]),
@@ -517,10 +517,10 @@ fn reclaiming_fleet_acc() -> gunbc.compile_permit_scope.FleetCancellationFoldAcc
   gunbc.compile_permit_scope.accumulate_observed_disposition(
     acc: gunbc.compile_permit_scope.accumulate_observed_disposition(
       acc: gunbc.compile_permit_scope.FleetCancellationFoldAcc { unsafe_hosts: [], unobserved_hosts: [], safe_hosts: [] },
-      host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+      host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
       disposition: gunbc.compile_permit_scope.CapacityPreservedByServerReclamation,
     ),
-    host: gunbc.fleet.fleet_host_identity.operator_host_srv2,
+    host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
     disposition: gunbc.compile_permit_scope.CapacityPreservedByServerReclamation,
   )
 }
@@ -540,10 +540,10 @@ test fn w_one_losing_host_among_reclaiming_hosts_holds_the_containment() -> Bool
       acc: gunbc.compile_permit_scope.accumulate_observed_disposition(
         acc: gunbc.compile_permit_scope.accumulate_observed_disposition(
           acc: (gunbc.compile_permit_scope.FleetCancellationFoldAcc { unsafe_hosts: [], unobserved_hosts: [], safe_hosts: [] }),
-          host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+          host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
           disposition: gunbc.compile_permit_scope.CapacityPreservedByServerReclamation,
         ),
-        host: gunbc.fleet.fleet_host_identity.operator_host_srv2,
+        host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
         disposition: gunbc.compile_permit_scope.CapacityLostUntilPoolRestart,
       ),
       eligible_hosts: two_host_fleet(),

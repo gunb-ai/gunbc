@@ -4,7 +4,7 @@ module test.claim.runner.runner_microvm_network_witness
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 fn slot(i: std.nat.Nat) -> gunbc.build_cache.build_cache_instance.RunnerSlotIdentity {
-  gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_srv2, slot_index: i }
+  gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, slot_index: i }
 }
 
 test fn two_slots_share_no_address_and_no_tap_device() -> Bool {
@@ -167,7 +167,7 @@ fn receipt_on(host: product.host_identity.HostIdentity, slots: std.types.List<gu
 }
 
 fn srv2_receipt() -> gunbc.runner.runner_microvm_network.ConvergedSlotNetwork {
-  receipt_on(host: gunbc.fleet.fleet_host_identity.operator_host_srv2, slots: [converged_slot(i: 1), converged_slot(i: 2)], helpers: excluded_helpers())
+  receipt_on(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, slots: [converged_slot(i: 1), converged_slot(i: 2)], helpers: excluded_helpers())
 }
 
 fn admission(r: gunbc.runner.runner_microvm_network.SanitationSubjectResult) -> String {
@@ -184,20 +184,20 @@ fn admission(r: gunbc.runner.runner_microvm_network.SanitationSubjectResult) -> 
 }
 
 test fn the_sanitation_subject_is_only_the_slots_own_hosts_established_receipt() -> Bool {
-  let srv1_slot = gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_srv1, slot_index: 1 }
+  let srv1_slot = gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, slot_index: 1 }
   admission(r: gunbc.runner.runner_microvm_network.slot_network_sanitation_subject(slot: slot(i: 1), receipt: srv2_receipt())) == "admitted"
     && admission(r: gunbc.runner.runner_microvm_network.slot_network_sanitation_subject(slot: srv1_slot, receipt: srv2_receipt())) == "other-host"
     && admission(r: gunbc.runner.runner_microvm_network.slot_network_sanitation_subject(slot: slot(i: 3), receipt: srv2_receipt())) == "not-in-population"
     && admission(r: gunbc.runner.runner_microvm_network.slot_network_sanitation_subject(
       slot: slot(i: 1),
-      receipt: receipt_on(host: gunbc.fleet.fleet_host_identity.operator_host_srv2, slots: [gunbc.runner.runner_microvm_network.ConvergedSlot {
+      receipt: receipt_on(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, slots: [gunbc.runner.runner_microvm_network.ConvergedSlot {
         subject: subject(i: 1), host_address_cidr: "172.30.1.1/30" as std.types.NonEmptyStr,
         guest_route: "172.30.1.0/30 dev gunbc-tap1" as std.types.NonEmptyStr, tap_ipv6: gunbc.runner.runner_microvm_network.TapIpv6Enabled,
       }], helpers: excluded_helpers()),
     )) == "tap-ipv6"
     && admission(r: gunbc.runner.runner_microvm_network.slot_network_sanitation_subject(
       slot: slot(i: 1),
-      receipt: receipt_on(host: gunbc.fleet.fleet_host_identity.operator_host_srv2, slots: [converged_slot(i: 1)], helpers: gunbc.runner.runner_microvm_network.HelperStanding {
+      receipt: receipt_on(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, slots: [converged_slot(i: 1)], helpers: gunbc.runner.runner_microvm_network.HelperStanding {
         auto_assignment: gunbc.runner.runner_microvm_network.AutoAssignmentSysctlOff,
         nft_ct_helper_statements: gunbc.runner.runner_microvm_network.HelperSurfaceCounted { count: 1 },
         xtables_ct_helper_targets: gunbc.runner.runner_microvm_network.HelperSurfaceCounted { count: 0 },
@@ -207,7 +207,7 @@ test fn the_sanitation_subject_is_only_the_slots_own_hosts_established_receipt()
     )) == "helpers"
     && admission(r: gunbc.runner.runner_microvm_network.slot_network_sanitation_subject(
       slot: slot(i: 1),
-      receipt: receipt_on(host: gunbc.fleet.fleet_host_identity.operator_host_srv2, slots: [converged_slot(i: 1)], helpers: gunbc.runner.runner_microvm_network.HelperStanding {
+      receipt: receipt_on(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, slots: [converged_slot(i: 1)], helpers: gunbc.runner.runner_microvm_network.HelperStanding {
         auto_assignment: gunbc.runner.runner_microvm_network.AutoAssignmentOn,
         nft_ct_helper_statements: gunbc.runner.runner_microvm_network.HelperSurfaceCounted { count: 0 },
         xtables_ct_helper_targets: gunbc.runner.runner_microvm_network.HelperSurfaceCounted { count: 0 },
@@ -224,8 +224,8 @@ fn clean_readings(i: std.nat.Nat) -> gunbc.runner.runner_microvm_network.SlotNet
     guest_originated_conntrack: gunbc.runner.runner_microvm_network.SlotResidueReading { subject: subject(i: i), observation: gunbc.runner.runner_microvm_network.ResidueAbsent },
     guest_destined_conntrack: gunbc.runner.runner_microvm_network.SlotResidueReading { subject: subject(i: i), observation: gunbc.runner.runner_microvm_network.ResidueAbsent },
     guest_neighbour: gunbc.runner.runner_microvm_network.SlotResidueReading { subject: subject(i: i), observation: gunbc.runner.runner_microvm_network.ResidueAbsent },
-    expectations: gunbc.runner.runner_microvm_network.HostResidueReading { host: gunbc.fleet.fleet_host_identity.operator_host_srv2, generation: converged_generation, observation: gunbc.runner.runner_microvm_network.ResidueAbsent },
-    ruleset: gunbc.runner.runner_microvm_network.RulesetReading { host: gunbc.fleet.fleet_host_identity.operator_host_srv2, generation: converged_generation, observation: gunbc.runner.runner_microvm_network.RulesetListed { digest: converged_digest } },
+    expectations: gunbc.runner.runner_microvm_network.HostResidueReading { host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, generation: converged_generation, observation: gunbc.runner.runner_microvm_network.ResidueAbsent },
+    ruleset: gunbc.runner.runner_microvm_network.RulesetReading { host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, generation: converged_generation, observation: gunbc.runner.runner_microvm_network.RulesetListed { digest: converged_digest } },
   }
 }
 
@@ -303,8 +303,8 @@ test fn each_fact_refutes_alone_and_names_itself() -> Bool {
     && verdict(r: readback_slot_1(r: with_from(r: c, c: slot_residue(i: 1, o: gunbc.runner.runner_microvm_network.ResiduePresent { entries: 2 })))) == "refuted:conntrack-from"
     && verdict(r: readback_slot_1(r: with_to(r: c, c: slot_residue(i: 1, o: gunbc.runner.runner_microvm_network.ResiduePresent { entries: 1 })))) == "refuted:conntrack-to"
     && verdict(r: readback_slot_1(r: with_neighbour(r: c, c: slot_residue(i: 1, o: gunbc.runner.runner_microvm_network.ResiduePresent { entries: 1 })))) == "refuted:neighbour"
-    && verdict(r: readback_slot_1(r: with_expectations(r: c, e: gunbc.runner.runner_microvm_network.HostResidueReading { host: gunbc.fleet.fleet_host_identity.operator_host_srv2, generation: converged_generation, observation: gunbc.runner.runner_microvm_network.ResiduePresent { entries: 1 } }))) == "refuted:expectations"
-    && verdict(r: readback_slot_1(r: with_ruleset(r: c, l: gunbc.runner.runner_microvm_network.RulesetReading { host: gunbc.fleet.fleet_host_identity.operator_host_srv2, generation: converged_generation, observation: gunbc.runner.runner_microvm_network.RulesetListed { digest: drifted_digest } }))) == "refuted:ruleset"
+    && verdict(r: readback_slot_1(r: with_expectations(r: c, e: gunbc.runner.runner_microvm_network.HostResidueReading { host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, generation: converged_generation, observation: gunbc.runner.runner_microvm_network.ResiduePresent { entries: 1 } }))) == "refuted:expectations"
+    && verdict(r: readback_slot_1(r: with_ruleset(r: c, l: gunbc.runner.runner_microvm_network.RulesetReading { host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, generation: converged_generation, observation: gunbc.runner.runner_microvm_network.RulesetListed { digest: drifted_digest } }))) == "refuted:ruleset"
 }
 
 test fn an_unreadable_fact_is_unobservable_and_a_refutation_elsewhere_outranks_it() -> Bool {
@@ -312,7 +312,7 @@ test fn an_unreadable_fact_is_unobservable_and_a_refutation_elsewhere_outranks_i
   let unreadable_neighbour = with_neighbour(r: c, c: slot_residue(i: 1, o: gunbc.runner.runner_microvm_network.ResidueUnreadable { reason: "ip neigh show refused" as std.types.NonEmptyStr }))
   verdict(r: readback_slot_1(r: unreadable_neighbour)) == "unobservable:neighbour"
     && verdict(r: readback_slot_1(r: with_from(r: c, c: slot_residue(i: 1, o: gunbc.runner.runner_microvm_network.ResidueUnreadable { reason: "conntrack table not readable" as std.types.NonEmptyStr })))) == "unobservable:conntrack-from"
-    && verdict(r: readback_slot_1(r: with_ruleset(r: unreadable_neighbour, l: gunbc.runner.runner_microvm_network.RulesetReading { host: gunbc.fleet.fleet_host_identity.operator_host_srv2, generation: converged_generation, observation: gunbc.runner.runner_microvm_network.RulesetListed { digest: drifted_digest } }))) == "refuted:ruleset"
+    && verdict(r: readback_slot_1(r: with_ruleset(r: unreadable_neighbour, l: gunbc.runner.runner_microvm_network.RulesetReading { host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, generation: converged_generation, observation: gunbc.runner.runner_microvm_network.RulesetListed { digest: drifted_digest } }))) == "refuted:ruleset"
 }
 
 test fn readings_about_another_subject_never_sanitize_this_one() -> Bool {
@@ -322,8 +322,8 @@ test fn readings_about_another_subject_never_sanitize_this_one() -> Bool {
     && verdict(r: readback_slot_1(r: with_from(r: c, c: slot_residue(i: 2, o: gunbc.runner.runner_microvm_network.ResidueAbsent)))) == "unobservable:conntrack-from"
     && verdict(r: readback_slot_1(r: with_to(r: c, c: slot_residue(i: 2, o: gunbc.runner.runner_microvm_network.ResidueAbsent)))) == "unobservable:conntrack-to"
     && verdict(r: readback_slot_1(r: with_neighbour(r: c, c: slot_residue(i: 2, o: gunbc.runner.runner_microvm_network.ResidueAbsent)))) == "unobservable:neighbour"
-    && verdict(r: readback_slot_1(r: with_expectations(r: c, e: gunbc.runner.runner_microvm_network.HostResidueReading { host: gunbc.fleet.fleet_host_identity.operator_host_srv1, generation: converged_generation, observation: gunbc.runner.runner_microvm_network.ResidueAbsent }))) == "unobservable:expectations"
-    && verdict(r: readback_slot_1(r: with_ruleset(r: c, l: gunbc.runner.runner_microvm_network.RulesetReading { host: gunbc.fleet.fleet_host_identity.operator_host_srv2, generation: "run-6" as gunbc.runner.runner_microvm_network.ConvergeGeneration, observation: gunbc.runner.runner_microvm_network.RulesetListed { digest: converged_digest } }))) == "unobservable:ruleset"
+    && verdict(r: readback_slot_1(r: with_expectations(r: c, e: gunbc.runner.runner_microvm_network.HostResidueReading { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, generation: converged_generation, observation: gunbc.runner.runner_microvm_network.ResidueAbsent }))) == "unobservable:expectations"
+    && verdict(r: readback_slot_1(r: with_ruleset(r: c, l: gunbc.runner.runner_microvm_network.RulesetReading { host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, generation: "run-6" as gunbc.runner.runner_microvm_network.ConvergeGeneration, observation: gunbc.runner.runner_microvm_network.RulesetListed { digest: converged_digest } }))) == "unobservable:ruleset"
 }
 
 test fn teardown_commands_cover_every_slot_keyed_state_for_this_slot() -> Bool {
@@ -450,11 +450,11 @@ test fn a_subject_refuses_when_a_helper_surface_was_unread() -> Bool {
   }
   admission(r: gunbc.runner.runner_microvm_network.slot_network_sanitation_subject(
     slot: slot(i: 1),
-    receipt: receipt_on(host: gunbc.fleet.fleet_host_identity.operator_host_srv2, slots: [converged_slot(i: 1)], helpers: unread_xtables),
+    receipt: receipt_on(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, slots: [converged_slot(i: 1)], helpers: unread_xtables),
   )) == "helpers"
     && admission(r: gunbc.runner.runner_microvm_network.slot_network_sanitation_subject(
       slot: slot(i: 1),
-      receipt: receipt_on(host: gunbc.fleet.fleet_host_identity.operator_host_srv2, slots: [converged_slot(i: 1)], helpers: excluded_helpers()),
+      receipt: receipt_on(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, slots: [converged_slot(i: 1)], helpers: excluded_helpers()),
     )) == "admitted"
 }
 
