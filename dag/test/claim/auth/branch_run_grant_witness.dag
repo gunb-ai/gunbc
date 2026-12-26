@@ -41,7 +41,7 @@ test fn the_account_has_no_standing_way_in_and_the_pool_maps_the_attempt() -> Bo
     && !gunbc.auth.branch_dispatch_federation.branch_dispatch_attribute_condition().contains("assertion.ref")
     && !gunbc.auth.branch_dispatch_federation.branch_dispatch_attribute_condition().contains("workflow_ref")
     && gunbc.auth.branch_dispatch_federation.branch_dispatch_attribute_condition().contains("assertion.event_name == 'workflow_dispatch'")
-    && match map_lookup(gunbc.auth.branch_dispatch_federation.branch_dispatch_attribute_mapping, "attribute.run") { std.optional.Present { value: v } => v == "assertion.run_id + '-' + assertion.run_attempt"  std.optional.Absent => false }
+    && match std.algebra.map_lookup(gunbc.auth.branch_dispatch_federation.branch_dispatch_attribute_mapping, "attribute.run") { std.optional.Present { value: v } => v == "assertion.run_id + '-' + assertion.run_attempt"  std.optional.Absent => false }
     && any(gunbc.auth.gcp_iam_converge.gcp_iam_converge_targets, t => (t.service_account as String) == (f.service_account as String))
 }
 
