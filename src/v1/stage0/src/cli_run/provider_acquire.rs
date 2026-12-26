@@ -232,6 +232,60 @@ impl Default for BatchFrontend {
 }
 
 impl BatchFrontend {
+    /// Compare the admitted headers to the actual settled graph, including
+    /// omissions made after acquisition. Never open a file or recover a body here.
+    pub(super) fn record_omissions(
+        &self,
+        entry: &mut super::demand_acquire::ResolvedEntry,
+    ) -> Result<(), String> {
+        use crate::v1_std_core::{authored_name_at, ParsedModuleItemKind};
+        let si = &entry.source_indices;
+        let mut present = std::collections::HashSet::new();
+        for module in entry.graph.modules.iter() {
+            for item in module.items.iter() {
+                present.insert((item.span.file.as_str(), item.span.start));
+            }
+        }
+        for source in &entry.sources {
+            let parsed = self
+                .files
+                .get(&source.path)
+                .ok_or_else(|| format!("no parsed headers for {}", source.path))?;
+            let tree = parsed.tree()?;
+            for item in tree.children.iter() {
+                if present.contains(&(item.span.file.as_str(), item.span.start)) {
+                    continue;
+                }
+                let name = authored_name_at(si.clone(), item.clone());
+                if !name.is_empty() {
+                    entry
+                        .omitted
+                        .members
+                        .entry(tree.name.clone())
+                        .or_default()
+                        .insert(name.clone(), item.span.clone());
+                }
+                if item.module_item_kind == ParsedModuleItemKind::ModuleItemService {
+                    let operations = entry
+                        .omitted
+                        .operations
+                        .entry(item.span.file.clone())
+                        .or_default();
+                    for op in item.children.iter() {
+                        let operation = authored_name_at(si.clone(), op.clone());
+                        for service in [&name, &item.name] {
+                            if !service.is_empty() && !operation.is_empty() {
+                                operations
+                                    .insert(format!("{service}.{operation}"), op.span.clone());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn parse(&mut self, source: &Rc<SourceFile>) -> Rc<ParsedSource> {
         if let Some(row) = self.files.get(&source.path) {
             if Rc::ptr_eq(source, &row.source) || source.content == row.source.content {

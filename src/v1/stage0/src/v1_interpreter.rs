@@ -7985,7 +7985,21 @@ impl PreparedScopeIndexes {
     }
 }
 
+/// Negative evidence only. These headers can explain a failed consultation,
+/// never supply a binding, a body, or a verdict. Keep the two namespaces separate.
+pub(crate) type OmittedNames = std::collections::BTreeMap<
+    String,
+    std::collections::BTreeMap<String, Rc<crate::std_types::SourceSpan>>,
+>;
+
+#[derive(Default, Clone)]
+pub(crate) struct OmittedDeclarations {
+    pub(crate) members: OmittedNames,
+    pub(crate) operations: OmittedNames,
+}
+
 pub struct InterpContext {
+    pub(crate) omitted: OmittedDeclarations,
     /// The heavy maps, SHARED across every claim this scope serves. The four `Rc` handles
     /// below are cloned per frame because cloning a handle is free; these three are behind one
     /// handle because BUILDING them is not.
@@ -8176,6 +8190,39 @@ pub fn selected_module_path(
 }
 
 impl InterpContext {
+    fn check_consultation(
+        &self,
+        index: &OmittedNames,
+        owner: &str,
+        name: &str,
+        site: &Rc<Node>,
+    ) -> InterpResult<()> {
+        if let Some(span) = index.get(owner).and_then(|members| members.get(name)) {
+            let declared = crate::v1_std_core::render_span_location(span.clone(), self.si());
+            let used = crate::v1_std_core::render_span_location(site.span.clone(), self.si());
+            return Err(InterpError::NoSuchFunction {
+                name: format!(
+                    "{owner}::{name} (excluded declaration at {declared}, consulted at {used})"
+                ),
+            });
+        }
+        Ok(())
+    }
+
+    fn check_declared_use(&self, node: &Rc<Node>) -> InterpResult<()> {
+        if let Some(decl) = &node.declaration {
+            if !crate::std_decl_ref::declaration_ref_is_type_parameter(decl.clone()) {
+                self.check_consultation(
+                    &self.omitted.members,
+                    &decl.module_path,
+                    &decl.decl_name,
+                    node,
+                )?;
+            }
+        }
+        Ok(())
+    }
+
     /// The authored-path -> `TypedModule` index behind [`InterpContext::typed_module_by_path`].
     /// First declarer wins, which is the answer the linear `find` this replaced returned.
     pub fn typed_module_for_authored_path(&self, module_path: &str) -> Option<Rc<TypedModule>> {
@@ -8513,6 +8560,7 @@ impl InterpContext {
         fixture_store: Option<Rc<crate::recorded_fixture::RecordedFixtureStore>>,
     ) -> Self {
         InterpContext {
+            omitted: Default::default(),
             modules: indexes.modules.clone(),
             item_registry: indexes.item_registry.clone(),
             source_indices: indexes.source_indices.clone(),
@@ -10178,6 +10226,7 @@ fn eval_expr(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResul
     #[cfg(feature = "interp_test_witness")]
     entry_sequence::expression(node);
     record_eval_step();
+    ctx.check_declared_use(node)?;
     // TAIL FRAME REUSE: consume the position arm for THIS node; the dispatch below (notably
     // `eval_call_unshared` and `apply_closure`) reads the consumed value from CALL_TAIL_HERE.
     // Any nested evaluation that is not an admitted tail position therefore sees the flag false.
@@ -11699,6 +11748,7 @@ fn variant_value(
 /// never be answered by a model), a realization binding one identity twice, and a binding whose
 /// identity resolves to no declared operation.
 fn admit_modeled_realization(
+    site: &Rc<Node>,
     frame: &Value,
     env: &Rc<Env>,
     ctx: &InterpContext,
@@ -11819,6 +11869,12 @@ fn admit_modeled_realization(
             // path, but which the run did not realize, is no observation that the binding is
             // invalid: it leaves the frame as the unloaded-declaration error, never as the
             // `WitnessRefused` value a claim can map to false.
+            ctx.check_consultation(
+                &ctx.omitted.operations,
+                &path,
+                &format!("{service}.{operation}"),
+                site,
+            )?;
             if operation_declared_but_unloaded(ctx, &path, &service, &operation) {
                 return Err(InterpError::NoSuchFunction {
                     name: format!("{service}.{operation} (declared at {path})"),
@@ -12476,7 +12532,7 @@ fn try_witness_evaluation_dispatch(
             let absent_state = || variant_value(ctx, "Optional", "Absent", vec![]);
             // A route gap, or a declaration the run did not load, is no observation of the subject:
             // either leaves the frame as the error, never as a `WitnessRefused` verdict value.
-            let admitted = match admit_modeled_realization(&frame, env, ctx) {
+            let admitted = match admit_modeled_realization(call_node, &frame, env, ctx) {
                 Ok(slot) => slot,
                 Err(
                     error @ (InterpError::HostEffectRefused { .. }
@@ -17897,6 +17953,7 @@ fn eval_cast(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResul
     let source_name = cast_expr_inferred_type_name(ctx, inner.clone());
     let val = eval_expr(&inner, env, ctx)?;
     let target_node = cast_target(node.clone());
+    ctx.check_declared_use(&target_node)?;
     let target_name = cast_target_seed_name(ctx, target_node.clone());
 
     if let Some(v) =

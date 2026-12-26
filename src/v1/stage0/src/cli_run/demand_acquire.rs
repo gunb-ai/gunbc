@@ -341,6 +341,7 @@ fn pre_typecheck_errors<'a>(
 }
 
 pub(super) struct ResolvedEntry {
+    pub omitted: crate::v1_interpreter::OmittedDeclarations,
     pub sources: Vec<Rc<SourceFile>>,
     pub graph: Rc<v1_compiler_compile::ResolvedGraph>,
     pub source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
@@ -405,6 +406,7 @@ fn resolved_entry(
     // No blocking diagnostic (clean, or advisory-only): run may evaluate -- it re-gates on
     // `graph.diagnostics` downstream, which now carries the full typed set the interpreter enforces.
     Ok(ResolvedEntry {
+        omitted: Default::default(),
         sources,
         graph,
         source_indices,
@@ -1673,7 +1675,14 @@ impl DemandAcquisition {
                 v1_compiler_compile::run_settle_compile_options(Rc::new(scope)),
             )
             .map_err(EntryResolveRefusal::from)?;
-        resolved_entry(sources, resolved)
+        let mut entry = resolved_entry(sources, resolved)?;
+        if !roots.is_empty() {
+            self.frontend
+                .borrow()
+                .record_omissions(&mut entry)
+                .map_err(|message| EntryResolveRefusal::ClosureDiagnostics { message })?;
+        }
+        Ok(entry)
     }
 
     pub(super) fn resolve_path(

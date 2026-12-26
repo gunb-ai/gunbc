@@ -106,6 +106,7 @@ const FAMILY_BUDGET_BYTES: u64 = 4_294_967_296;
 /// would force a second read pass on every reuse and silently re-derive indices from bytes that the
 /// key already committed to.
 pub struct ResolvedProgramRecord {
+    pub(crate) omitted: crate::v1_interpreter::OmittedDeclarations,
     pub graph: Rc<ResolvedGraph>,
     pub source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     pub subject: crate::v1_rt::Hash,
@@ -116,12 +117,18 @@ impl SharedCodec for ResolvedProgramRecord {
         self.graph.encode(enc);
         self.source_indices.encode(enc);
         self.subject.encode(enc);
+        self.omitted.members.encode(enc);
+        self.omitted.operations.encode(enc);
     }
     fn decode(dec: &mut Decoder<'_>) -> Result<Self, DecodeError> {
         Ok(ResolvedProgramRecord {
             graph: SharedCodec::decode(dec)?,
             source_indices: SharedCodec::decode(dec)?,
             subject: SharedCodec::decode(dec)?,
+            omitted: crate::v1_interpreter::OmittedDeclarations {
+                members: SharedCodec::decode(dec)?,
+                operations: SharedCodec::decode(dec)?,
+            },
         })
     }
 }
@@ -1883,6 +1890,7 @@ mod binary_slice_tests {
             graph: empty_graph(),
             source_indices: Rc::new(HashMap::new()),
             subject: "subject".to_string(),
+            omitted: Default::default(),
         }
     }
 

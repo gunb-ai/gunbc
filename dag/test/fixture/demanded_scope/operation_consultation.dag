@@ -1,0 +1,34 @@
+module test.fixture.demanded_scope.operation_consultation
+
+service specimen.Probe {
+  operation Observe {
+    requires none
+    input { token: String }
+    output { success: Bool from "exit_success" }
+    transport shell { argv: ["true", "{token}"] }
+    exit {
+      0 => Unit
+      nonzero => String "unused"
+    }
+  }
+}
+
+data reader_name: String = "specimen.Probe"
+
+fn probe_consult_omitted() -> Bool {
+  test.fixture.demanded_scope.frame_operation_reference.refused_with(bindings: [
+    std.operation_argv.OperationRef { path: "dag/test/fixture/demanded_scope/operation_consultation.dag", service: reader_name, operation: "Observe" }
+  ], reason_part: "resolves to no declared operation")
+}
+
+fn probe_consult_explicit() -> Bool {
+  test.fixture.demanded_scope.frame_operation_reference.admitted(bindings: [
+    std.operation_argv.OperationRef { path: "dag/test/fixture/demanded_scope/operation_consultation.dag", service: "specimen.Probe", operation: "Observe" }
+  ])
+}
+
+fn probe_consult_unknown() -> Bool {
+  test.fixture.demanded_scope.frame_operation_reference.refused_with(bindings: [
+    std.operation_argv.OperationRef { path: "dag/test/fixture/demanded_scope/operation_consultation.dag", service: reader_name, operation: "NotDeclared" }
+  ], reason_part: "resolves to no declared operation")
+}
