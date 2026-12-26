@@ -855,12 +855,12 @@ fn openbmc_object_mapper_service_at_result(
         reason: "ObjectMapper has no service at this index",
       }
     extdeps.tools.jq.JqOutputPresent { text: text } =>
-      match std.algebra.trim(text) {
-        std.algebra.Empty =>
-          OpenBmcServiceProjectionRefused {
-            reason: "ObjectMapper service name is blank",
-          }
-        non_empty => OpenBmcServiceObserved { service: non_empty as std.types.NonEmptyStr }
+      if std.algebra.trim(text) == "" {
+        OpenBmcServiceProjectionRefused {
+          reason: "ObjectMapper service name is blank",
+        }
+      } else {
+        OpenBmcServiceObserved { service: std.algebra.trim(text) as std.types.NonEmptyStr }
       }
   }
 }
@@ -1046,9 +1046,10 @@ fn openbmc_sensor_batch_line(line: String) -> std.types.List<OpenBmcSensorBatchR
         match parse_int(s: std.algebra.trim(text_at_index(xs: cells, i: 1))) {
           Absent => []
           Present { value: v } =>
-            match std.algebra.trim(path) {
-              std.algebra.Empty => []
-              non_empty => [OpenBmcSensorBatchReading { sensor_path: non_empty as std.types.NonEmptyStr, value: v }]
+            if std.algebra.trim(path) == "" {
+              []
+            } else {
+              [OpenBmcSensorBatchReading { sensor_path: std.algebra.trim(path) as std.types.NonEmptyStr, value: v }]
             }
         }
     }
