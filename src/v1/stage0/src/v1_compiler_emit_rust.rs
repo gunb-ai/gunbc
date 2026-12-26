@@ -34209,14 +34209,7 @@ pub fn emit_typed_collection_lambda(
 }
 
 pub fn rust_fold_safe_acc_type(acc_type_str: String) -> String {
-    if (((acc_type_str.clone() == "Rc<Vec<()>>".to_string())
-        || (acc_type_str.clone() == "Vec<()>".to_string()))
-        || (acc_type_str.clone() == "Option<()>".to_string()))
-    {
-        "_".to_string()
-    } else {
-        acc_type_str.clone()
-    }
+    acc_type_str.clone()
 }
 
 pub fn emit_typed_fold_lambda(
