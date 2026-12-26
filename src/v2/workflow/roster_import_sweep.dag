@@ -123,6 +123,7 @@ type RosterRefusalReason
   | RefusalQualifyKernelHomeMismatch { spelling: String, home: String }
   | RefusalQualifyTypeFreeSite { spelling: String, position: String }
   | RefusalQualifyTypeLocallyBound { spelling: String, binder: String }
+  | RefusalQualifyTypeRowContradicts { spelling: String, import_name: String }
   | RefusalQualifyTypeGated { call: String }
   | RefusalCompanionTagUndecided { call: String, tag: String }
   | RefusalEditsOverlap { start: Int, end: Int, reach: Int }
@@ -212,6 +213,7 @@ fn roster_refusal_text(reason: RosterRefusalReason) -> String {
     RefusalQualifyKernelHomeMismatch { spelling: s, home: h } => "qualify-kernel-home-mismatch spelling=" + s + " home=" + h
     RefusalQualifyTypeFreeSite { spelling: s, position: p } => "qualify-type-free-site spelling=" + s + " position=" + p
     RefusalQualifyTypeLocallyBound { spelling: s, binder: b } => "qualify-type-locally-bound spelling=" + s + " binder=" + b
+    RefusalQualifyTypeRowContradicts { spelling: s, import_name: i } => "qualify-type-row-contradicts spelling=" + s + " import_name=" + i
     RefusalQualifyTypeGated { call: c } => "qualify-type-gated call=" + c
   }
 }
@@ -5352,16 +5354,16 @@ fn roster_qualify_row_spelling_check() -> String {
   })
 }
 
-fn roster_qualify_outcome_rows(rows: std.types.List<RosterHeadRow>, text: String, sides: std.types.List<v2.workflow.roster_home_kind.RosterHomeSide>, prepared: v2.compiler.parse.PreparedGrammar, lex: v2.compiler.tokenize.PreparedLexRules) -> RosterOutcome {
-  roster_sweep_text_rows(sides: sides, companions: [], path: "control/qualify.dag", text: text, prepared: prepared, lex: lex, candidates: rows, closures: roster_control_closures())
+fn roster_qualify_outcome_rows(rows: std.types.List<RosterHeadRow>, text: String, sides: std.types.List<v2.workflow.roster_home_kind.RosterHomeSide>, gates: std.types.List<RosterSiteGate>, prepared: v2.compiler.parse.PreparedGrammar, lex: v2.compiler.tokenize.PreparedLexRules) -> RosterOutcome {
+  roster_sweep_text_gate(sides: sides, companions: [], path: "control/qualify.dag", text: text, prepared: prepared, lex: lex, candidates: rows, closures: roster_control_closures(), gates: gates)
 }
 
-fn roster_qualify_converge_rows(rows: std.types.List<RosterHeadRow>, text: String, sides: std.types.List<v2.workflow.roster_home_kind.RosterHomeSide>, prepared: v2.compiler.parse.PreparedGrammar, lex: v2.compiler.tokenize.PreparedLexRules) -> RosterConverged {
+fn roster_qualify_converge_rows(rows: std.types.List<RosterHeadRow>, text: String, sides: std.types.List<v2.workflow.roster_home_kind.RosterHomeSide>, gates: std.types.List<RosterSiteGate>, prepared: v2.compiler.parse.PreparedGrammar, lex: v2.compiler.tokenize.PreparedLexRules) -> RosterConverged {
   std.algebra.fold_list(xs: [0, 1, 2, 3], empty: ConvergedText { text: text }, cons: fn(acc, _i) {
     match acc {
       ConvergedRefused { cause: c } => ConvergedRefused { cause: c }
       ConvergedText { text: t } =>
-        match roster_qualify_outcome_rows(rows: rows, text: t, sides: sides, prepared: prepared, lex: lex) {
+        match roster_qualify_outcome_rows(rows: rows, text: t, sides: sides, gates: gates, prepared: prepared, lex: lex) {
           RosterClean => acc
           RosterRefused { reason: r } => ConvergedRefused { cause: roster_refusal_text(reason: r) }
           outcome =>
@@ -5375,13 +5377,28 @@ fn roster_qualify_converge_rows(rows: std.types.List<RosterHeadRow>, text: Strin
 }
 
 fn roster_qualify_expect_text_in(name: String, rows: std.types.List<RosterHeadRow>, before: String, after: String, sides: std.types.List<v2.workflow.roster_home_kind.RosterHomeSide>, prepared: v2.compiler.parse.PreparedGrammar, lex: v2.compiler.tokenize.PreparedLexRules) -> String {
-  match roster_qualify_converge_rows(rows: rows, text: before, sides: sides, prepared: prepared, lex: lex) {
+  match roster_qualify_converge_rows(rows: rows, text: before, sides: sides, gates: [], prepared: prepared, lex: lex) {
     ConvergedRefused { cause: c } => "CONTROL-FAIL " + name + ": refused " + c + "\n"
     ConvergedText { text: t } =>
       if t != after {
         "CONTROL-FAIL " + name + ": converged to unexpected text: " + t + "\n"
       } else {
-        match roster_qualify_outcome_rows(rows: rows, text: t, sides: sides, prepared: prepared, lex: lex) {
+        match roster_qualify_outcome_rows(rows: rows, text: t, sides: sides, gates: [], prepared: prepared, lex: lex) {
+          RosterClean => ""
+          other => "CONTROL-FAIL " + name + ": not a fixed point: " + roster_render_outcome(path: "control/qualify.dag", outcome: other)
+        }
+      }
+  }
+}
+
+fn roster_qualify_expect_text_in_with_gates(name: String, rows: std.types.List<RosterHeadRow>, before: String, after: String, sides: std.types.List<v2.workflow.roster_home_kind.RosterHomeSide>, gates: std.types.List<RosterSiteGate>, prepared: v2.compiler.parse.PreparedGrammar, lex: v2.compiler.tokenize.PreparedLexRules) -> String {
+  match roster_qualify_converge_rows(rows: rows, text: before, sides: sides, gates: gates, prepared: prepared, lex: lex) {
+    ConvergedRefused { cause: c } => "CONTROL-FAIL " + name + ": refused " + c + "\n"
+    ConvergedText { text: t } =>
+      if t != after {
+        "CONTROL-FAIL " + name + ": converged to unexpected text: " + t + "\n"
+      } else {
+        match roster_qualify_outcome_rows(rows: rows, text: t, sides: sides, gates: gates, prepared: prepared, lex: lex) {
           RosterClean => ""
           other => "CONTROL-FAIL " + name + ": not a fixed point: " + roster_render_outcome(path: "control/qualify.dag", outcome: other)
         }
@@ -5390,7 +5407,7 @@ fn roster_qualify_expect_text_in(name: String, rows: std.types.List<RosterHeadRo
 }
 
 fn roster_qualify_expect_refusal_in_rows(name: String, rows: std.types.List<RosterHeadRow>, before: String, needle: String, sides: std.types.List<v2.workflow.roster_home_kind.RosterHomeSide>, prepared: v2.compiler.parse.PreparedGrammar, lex: v2.compiler.tokenize.PreparedLexRules) -> String {
-  match roster_qualify_converge_rows(rows: rows, text: before, sides: sides, prepared: prepared, lex: lex) {
+  match roster_qualify_converge_rows(rows: rows, text: before, sides: sides, gates: [], prepared: prepared, lex: lex) {
     ConvergedRefused { cause: c } =>
       if std.algebra.string_contains(s: c, pattern: needle) { "" } else { "CONTROL-FAIL " + name + ": refused with " + c + ", expected " + needle + "\n" }
     ConvergedText { text: t } =>
@@ -5606,7 +5623,10 @@ type RosterKernelTargetCheck
   | KernelTargetRefused { reason: RosterRefusalReason }
 
 fn roster_kernel_type_target_checked(row: RosterHeadRow) -> RosterKernelTargetCheck {
-  match std.kernel_spelling.kernel_spelling_admission_optional(name: row.call) {
+  if row.call != row.import_name {
+    KernelTargetRefused { reason: RefusalQualifyTypeRowContradicts { spelling: row.call, import_name: row.import_name } }
+  } else {
+    match std.kernel_spelling.kernel_spelling_admission_optional(name: row.call) {
     std.optional.Absent => KernelTargetRefused { reason: RefusalQualifyKernelUnlisted { spelling: row.call } }
     std.optional.Present { value: kernel } =>
       let home_text = roster_qn_text(qn: row.home)
@@ -5622,6 +5642,7 @@ fn roster_kernel_type_target_checked(row: RosterHeadRow) -> RosterKernelTargetCh
           std.kernel_spelling.KernelDeclarationHomeAmbiguous { spelling: sp, candidate_count: n } => KernelTargetRefused { reason: RefusalQualifyKernelAmbiguous { spelling: sp, candidate_count: n } }
         }
       }
+    }
   }
 }
 
@@ -5720,7 +5741,7 @@ fn roster_root_type_binder(normalized_root: v2.std.node.Node, parse_root: v2.std
     }
   }) {
     std.optional.Present { value: binder } => std.optional.Present { value: binder }
-    std.optional.Absent => if roster_parse_has_resource_decl(parse_root: parse_root, call: call) { std.optional.Present { value: "resource" } } else { std.optional.Absent }
+    std.optional.Absent => roster_root_entry_name_kind_optional(parse_root: parse_root, call: call)
   }
 }
 
@@ -5734,14 +5755,40 @@ fn roster_root_binder_word(declaration: v2.std.node.Node) -> std.optional.Option
   }
 }
 
-fn roster_parse_has_resource_decl(parse_root: v2.std.node.Node, call: String) -> Bool {
-  std.algebra.fold_list(xs: v2.std.node.node_subtree_nodes(root: parse_root), empty: false, cons: fn(acc, n) {
-    if acc {
-      acc
-    } else {
-      match v2.compiler.body_lowering_fold.body_lower_resource_read(shell: n) {
-        v2.std.diagnostic.Accepted { value: r, diagnostics: _ } => v2.std.node.symbol_lexeme(sym: r.name) == call
-        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+fn roster_root_entry_name_kind_optional(parse_root: v2.std.node.Node, call: String) -> std.optional.Optional<String> {
+  std.algebra.fold_list(xs: v2.std.node.node_subtree_nodes(root: parse_root), empty: std.optional.Absent, cons: fn(acc, n) {
+    match acc {
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent => match v2.std.grammar.parse_production_emitted_identity_optional(node: n) {
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: emitted } =>
+          if emitted == ^dag_surface_resource_decl {
+            match v2.compiler.body_lowering_fold.body_lower_resource_read(shell: n) {
+              v2.std.diagnostic.Accepted { value: r, diagnostics: _ } =>
+                if v2.std.node.symbol_lexeme(sym: r.name) == call { std.optional.Present { value: "resource" } } else { std.optional.Absent }
+              v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+            }
+          } else if emitted == ^dag_surface_service_decl {
+            match v2.extdeps.languages.dag.parse_production_captured_child_optional(node: n) {
+              std.optional.Absent => std.optional.Absent
+              std.optional.Present { value: captured } =>
+                match v2.compiler.body_lowering_fold.body_lower_service_name_optional(captured: captured) {
+                  std.optional.Absent => std.optional.Absent
+                  std.optional.Present { value: segments } =>
+                    if std.algebra.length(xs: segments) == 1 {
+                      match std.algebra.list_head(xs: segments) {
+                        std.optional.Present { value: name } =>
+                          if v2.std.node.symbol_lexeme(sym: name) == call { std.optional.Present { value: "service" } } else { std.optional.Absent }
+                        std.optional.Absent => std.optional.Absent
+                      }
+                    } else {
+                      std.optional.Absent
+                    }
+                }
+            }
+          } else {
+            std.optional.Absent
+          }
       }
     }
   })
