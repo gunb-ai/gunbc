@@ -1027,15 +1027,15 @@ fn iam_bootstrap_cell_authority_reconcile(intent: gunbc.auth.gcp_iam_bootstrap_a
     if !owned && (elected || closed || retired) { "authority intent missing beside publication history; recovery evidence unavailable" }
     else { match iam_bootstrap_authority_resource_read(resource: resource, token: token) {
       gunbc.auth.gcp_iam_converge.PolicyObserved { policy } => {
-        let cells = extdeps.cloud.gcp.iam.gcp_policy_cells(p: policy)
+        let reading = gunbc.auth.gcp_iam_bootstrap_authority.authority_policy_reading(cell: cell, policy: policy)
         let unowned_failure = if owned { "" } else {
-          gunbc.auth.gcp_iam_bootstrap_authority.unowned_authority_failure(cell: cell, cells: cells, withdrawing: withdrawing)
+          gunbc.auth.gcp_iam_bootstrap_authority.unowned_authority_failure(reading: reading, withdrawing: withdrawing)
         }
         if unowned_failure != "" || (!owned && withdrawing) { unowned_failure }
         else if !owned && !iam_authority_pin(name: intent_name, wire: wire) { "authority intent could not be durably pinned" }
         else {
           let live = match gunbc.auth.approval_gate.approval_instant_now() { Present { value: now } => gunbc.auth.gcp_iam_bootstrap_authority.bootstrap_authority_may_grant(intent: intent, now: now) Absent => false }
-          let action = gunbc.auth.gcp_iam_bootstrap_authority.bootstrap_authority_policy_action(cell: cell, cells: cells,
+          let action = gunbc.auth.gcp_iam_bootstrap_authority.bootstrap_authority_policy_action(reading: reading,
             publication_elected: elected, publication_closed: closed, retired: retired, withdrawing: withdrawing, live: live)
           match action {
             gunbc.auth.gcp_iam_bootstrap_authority.AuthorityReadbackBlocked { reason } => reason
@@ -1062,7 +1062,11 @@ fn iam_bootstrap_authority_policy_change(cell: extdeps.cloud.gcp.iam.GcpIamBindi
   match extdeps.cloud.gcp.iam.reconcile_gcp_policy(observed: before, desired_owned: if removing { [] } else { [cell] }, owned_universe: (extdeps.cloud.gcp.iam.GcpIamOwnedCellUniverse { cells: [cell] })) {
     extdeps.cloud.gcp.iam.GcpPolicyRepresentationLossy { conditional_roles: _ } => "authority policy loses conditions; authority change refused"
     extdeps.cloud.gcp.iam.GcpPolicyAlreadyConverged { policy: _ } => "authority policy moved before the intended change; reconverge"
-    extdeps.cloud.gcp.iam.GcpPolicyDeltaRequired { policy: after, added: _, removed: _, preserved: _ } => if before.etag == "" { "authority mutation requires an etag" }
+    extdeps.cloud.gcp.iam.GcpPolicyDeltaRequired { policy: after, added: _, removed, preserved: _ } =>
+    if removing && !gunbc.auth.gcp_iam_bootstrap_authority.authority_removal_matches(cell: cell, removed: removed) {
+      "authority withdrawal requires exactly one matching entry. Identical entries cannot be distinguished."
+    }
+    else if before.etag == "" { "authority mutation requires an etag" }
     else {
       let elected = if removing { true } else { extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: concat("target/", elected_name), content: wire).success }
       if !elected { "authority publication already elected or election unreadable; reread, never issue a second grant" }
@@ -1076,10 +1080,8 @@ fn iam_bootstrap_authority_policy_change(cell: extdeps.cloud.gcp.iam.GcpIamBindi
           if !removing && !iam_authority_pin(name: closed_name, wire: wire) { "acknowledged authority publication could not be recorded; recovery remains owed" }
           else { match iam_bootstrap_authority_resource_read(resource: resource, token: token) {
             gunbc.auth.gcp_iam_converge.PolicyObserved { policy: checked } => {
-              let cells = extdeps.cloud.gcp.iam.gcp_policy_cells(p: checked)
-              let failure = if removing { gunbc.auth.gcp_iam_bootstrap_authority.authority_removal_failure(cell: cell, cells: cells) }
-                else if extdeps.cloud.gcp.iam.gcp_entry_in(c: cell, xs: cells) { "" }
-                else { "authority mutation lacks the required independent readback" }
+              let reading = gunbc.auth.gcp_iam_bootstrap_authority.authority_policy_reading(cell: cell, policy: checked)
+              let failure = gunbc.auth.gcp_iam_bootstrap_authority.authority_readback_failure(reading: reading, removing: removing)
               if failure != "" { failure }
               else if !iam_authority_pin(name: if removing { retired_name } else { closed_name }, wire: wire) { "authority readback receipt failed; reconverge from journal" }
               else { "" }
