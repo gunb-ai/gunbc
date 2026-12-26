@@ -192,6 +192,51 @@ fn stage0_host_shell_module_names(declared_modules: std.types.List<String>, owne
   )
 }
 
+type Stage0LibRsOwnerAnswer {
+  module_basename: String
+  owner: Stage0PartitionModuleOwner
+}
+
+type Stage0LibRsDeclarationOwners
+  = Stage0LibRsDeclarationOwnersChecked { answers: std.types.List<Stage0LibRsOwnerAnswer> }
+  | Stage0LibRsDeclarationOwnersRefused { module_basename: String, packages: std.types.List<String> }
+
+fn stage0_lib_rs_fixed_block_module_basenames(has_compiler_tests: Bool) -> std.types.List<String> {
+  if has_compiler_tests {
+    concat(
+      gunbc.stage0.stage0_crate_layout_generated.generated_pub_mod_basenames,
+      v2.compiler.self_host.stage0_crate_layout.wet_actuator_generated_registrations
+        |> filter(registration =>
+          match registration.declaration_route {
+            v2.compiler.self_host.stage0_crate_layout.MacroUsePubModSpliced => true
+            v2.compiler.self_host.stage0_crate_layout.PlainPubMod => false
+          }
+        )
+        |> map(registration => registration.basename)
+    )
+  } else {
+    []
+  }
+}
+
+fn stage0_lib_rs_declaration_owners(declared_names: std.types.List<String>, written_names: std.types.List<String>, has_compiler_tests: Bool, owner_inputs: std.types.List<Stage0PartitionOwnerRow>) -> Stage0LibRsDeclarationOwners {
+  let names = concat(declared_names, concat(written_names, stage0_lib_rs_fixed_block_module_basenames(has_compiler_tests: has_compiler_tests)))
+    |> std.list.distinct_by_key(key: fn(name) { name })
+  let answers = names |> map(name => Stage0LibRsOwnerAnswer { module_basename: name, owner: stage0_partition_module_owner_package_name(module_basename: name, rows: owner_inputs) })
+  let refused = answers |> flat_map(answer =>
+    match answer.owner {
+      Stage0PartitionModuleOwnerOwned { package_name: _ } => []
+      Stage0PartitionModuleOwnerMissing { module_basename: _ } => []
+      Stage0PartitionModuleOwnerAmbiguous { module_basename: module_basename, packages: packages } =>
+        [Stage0LibRsDeclarationOwnersRefused { module_basename: module_basename, packages: packages }]
+    }
+  )
+  match refused |> first {
+    Present { value: refusal } => refusal
+    Absent => Stage0LibRsDeclarationOwnersChecked { answers: answers }
+  }
+}
+
 fn stage0_emitted_edge_admission(edges: std.types.List<gunbc.rust_emitted_edge.EmittedEdge>, emitted_population: std.types.List<String>, packages: Stage0EmittedTreePackages) -> Stage0EmittedEdgeAdmission {
   let owner_inputs = stage0_generated_partition_rows_to_owner_inputs(rows: packages.rows)
   let host_shell_modules = stage0_host_shell_module_names(declared_modules: emitted_population, owner_inputs: owner_inputs)

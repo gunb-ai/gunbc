@@ -334,3 +334,73 @@ test fn the_partition_owned_list_keeps_foundation_rows_and_drops_emit_core_rows(
   )
   if test.claim.stage0_partition_owner_relation_witness.has(xs: owned, wanted: "foundation_owned") { !(test.claim.stage0_partition_owner_relation_witness.has(xs: owned, wanted: "emit_core_owned")) } else { false }
 }
+
+fn lib_rs_cli_run_claimant_rows() -> List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow> {
+  [
+    test.claim.stage0_partition_owner_relation_witness.row(package: "alpha", kind: gunbc.stage0.stage0_crate_partition_generated.GeneratedFoundationCrate, modules: ["cli_run"]),
+    test.claim.stage0_partition_owner_relation_witness.row(package: "beta", kind: gunbc.stage0.stage0_crate_partition_generated.GeneratedLayeredCoreCrate, modules: ["cli_run"])
+  ]
+}
+
+fn lib_rs_macro_spliced_claimant_rows() -> List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow> {
+  [
+    test.claim.stage0_partition_owner_relation_witness.row(package: "alpha", kind: gunbc.stage0.stage0_crate_partition_generated.GeneratedFoundationCrate, modules: ["v1_interpreter_dispatch_generated"]),
+    test.claim.stage0_partition_owner_relation_witness.row(package: "beta", kind: gunbc.stage0.stage0_crate_partition_generated.GeneratedLayeredCoreCrate, modules: ["v1_interpreter_dispatch_generated"])
+  ]
+}
+
+test fn the_lib_rs_declaration_check_refuses_an_ambiguous_block_module_naming_it_and_both_packages() -> Bool {
+  match gunbc.stage0.stage0_emitted_edge_admission.stage0_lib_rs_declaration_owners(
+    declared_names: [],
+    written_names: [],
+    has_compiler_tests: true,
+    owner_inputs: gunbc.stage0.stage0_emitted_edge_admission.stage0_generated_partition_rows_to_owner_inputs(rows: test.claim.stage0_partition_owner_relation_witness.lib_rs_cli_run_claimant_rows())
+  ) {
+    gunbc.stage0.stage0_emitted_edge_admission.Stage0LibRsDeclarationOwnersRefused { module_basename: module_basename, packages: packages } =>
+      module_basename == "cli_run"
+        && std.algebra.length(xs: packages) == 2
+        && test.claim.stage0_partition_owner_relation_witness.has(xs: packages, wanted: "alpha")
+        && test.claim.stage0_partition_owner_relation_witness.has(xs: packages, wanted: "beta")
+    gunbc.stage0.stage0_emitted_edge_admission.Stage0LibRsDeclarationOwnersChecked { answers: _ } => false
+  }
+}
+
+test fn the_lib_rs_declaration_check_refuses_an_ambiguous_macro_spliced_block_module() -> Bool {
+  match gunbc.stage0.stage0_emitted_edge_admission.stage0_lib_rs_declaration_owners(
+    declared_names: [],
+    written_names: [],
+    has_compiler_tests: true,
+    owner_inputs: gunbc.stage0.stage0_emitted_edge_admission.stage0_generated_partition_rows_to_owner_inputs(rows: test.claim.stage0_partition_owner_relation_witness.lib_rs_macro_spliced_claimant_rows())
+  ) {
+    gunbc.stage0.stage0_emitted_edge_admission.Stage0LibRsDeclarationOwnersRefused { module_basename: module_basename, packages: packages } =>
+      module_basename == "v1_interpreter_dispatch_generated"
+        && std.algebra.length(xs: packages) == 2
+        && test.claim.stage0_partition_owner_relation_witness.has(xs: packages, wanted: "alpha")
+        && test.claim.stage0_partition_owner_relation_witness.has(xs: packages, wanted: "beta")
+    gunbc.stage0.stage0_emitted_edge_admission.Stage0LibRsDeclarationOwnersChecked { answers: _ } => false
+  }
+}
+
+test fn the_lib_rs_declaration_check_admits_the_live_rows() -> Bool {
+  match gunbc.stage0.stage0_emitted_edge_admission.stage0_lib_rs_declaration_owners(
+    declared_names: ["probe_module", "alpha_module"],
+    written_names: ["shared_codec"],
+    has_compiler_tests: true,
+    owner_inputs: gunbc.stage0.stage0_emitted_edge_admission.stage0_generated_partition_rows_to_owner_inputs(rows: test.claim.stage0_partition_owner_relation_witness.single_owner_rows())
+  ) {
+    gunbc.stage0.stage0_emitted_edge_admission.Stage0LibRsDeclarationOwnersChecked { answers: _ } => true
+    gunbc.stage0.stage0_emitted_edge_admission.Stage0LibRsDeclarationOwnersRefused { module_basename: _, packages: _ } => false
+  }
+}
+
+test fn the_lib_rs_declaration_check_admits_double_rows_when_the_fixed_block_is_not_rendered() -> Bool {
+  match gunbc.stage0.stage0_emitted_edge_admission.stage0_lib_rs_declaration_owners(
+    declared_names: [],
+    written_names: [],
+    has_compiler_tests: false,
+    owner_inputs: gunbc.stage0.stage0_emitted_edge_admission.stage0_generated_partition_rows_to_owner_inputs(rows: test.claim.stage0_partition_owner_relation_witness.lib_rs_cli_run_claimant_rows())
+  ) {
+    gunbc.stage0.stage0_emitted_edge_admission.Stage0LibRsDeclarationOwnersChecked { answers: _ } => true
+    gunbc.stage0.stage0_emitted_edge_admission.Stage0LibRsDeclarationOwnersRefused { module_basename: _, packages: _ } => false
+  }
+}
