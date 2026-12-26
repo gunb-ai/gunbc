@@ -649,7 +649,7 @@ fn lying_clear_realization(initial: gunbc.bmc_model.BmcWorld) -> v2.std.operatio
         }
       },
     ],
-    advance: bmc_advance,
+    advance: gunbc.bmc_model.bmc_advance,
   }
 }
 
@@ -701,7 +701,7 @@ fn clear_prints_no_bytes_realization(initial: gunbc.bmc_model.BmcWorld) -> v2.st
         at: gunbc.bmc_dry_realization.bmc_ipmi_operation(operation: "ChassisBootOptionsClear"),
         handler: fn(world, call) {
           match gunbc.bmc_dry_realization.bmc_boot_options_clear_reply(world: world, call: call) {
-            gunbc.bmc_dry_realization.BmcReplyFault { reason: r } => OperationHarnessFault { reason: r }
+            gunbc.bmc_dry_realization.BmcReplyFault { reason: r } => v2.std.operation_realization.OperationHarnessFault { reason: r }
             gunbc.bmc_dry_realization.BmcRefused { exit_code: code, stderr: err, world: w } => v2.std.operation_realization.OperationObserved {
               observation: v2.std.operation_realization.ShellObserved { observation: extdeps.transports.shell.ShellProcessExited { exit_code: code, stdout: "", stderr: err } },
               state: w,
@@ -714,13 +714,13 @@ fn clear_prints_no_bytes_realization(initial: gunbc.bmc_model.BmcWorld) -> v2.st
                 elapsed: std.measure.second(count: 1),
               }
             } else {
-              OperationHarnessFault { reason: "the dry clear printed bytes; a raw Set System Boot Options echoes nothing, and the verdict of a clear is the parameter-5 readback" as std.types.NonEmptyStr }
+              v2.std.operation_realization.OperationHarnessFault { reason: "the dry clear printed bytes; a raw Set System Boot Options echoes nothing, and the verdict of a clear is the parameter-5 readback" as std.types.NonEmptyStr }
             }
           }
         }
       },
     ],
-    advance: bmc_advance,
+    advance: gunbc.bmc_model.bmc_advance,
   }
 }
 
