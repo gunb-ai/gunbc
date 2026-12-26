@@ -80,7 +80,7 @@ fn plane_on_end_selection_of(root: product.printed_chassis.printable_assembly.Pr
     product.printed_chassis.card_cooling_route.RouteAdmittedOnOperatorBound {home: _, needs: _, on_bound: _, governed_by: _, margin: _} => match head {
     product.printed_chassis.gpu_duct.PlugHeadUnmeasured { head_gap: g } => product.printed_chassis.printable_assembly.PrintableAssemblyRefused { reason: join(["the plugged 8-pin head is unread (", product.printed_chassis.chassis_clearances.gap_name(g: g), "): the blower seat behind the end face is sized at the head's worst-case reach, and the duct geometry refuses to build it on an unread head -- never on a zero"], "") }
     product.printed_chassis.gpu_duct.HeadReach { reach: head_reach } => {
-      let parts = product.printed_chassis.gpu_duct.plane_on_end_duct_parts(head_reach: head_reach, f: dims.face, card: dims.card, d: dims.wall, b: dims.fan)
+      let parts = product.printed_chassis.gpu_duct.plane_on_end_duct_parts(head_reach: std.measure.micrometer(count: match product.printed_chassis.chassis_clearances.plugged_head_reach_for_gap(head_gap: product.printed_chassis.chassis_clearances.power_connector_head_protrusion) { std.optional.Present { value: r } => (std.measure.micrometer_count(m: r) as Int) std.optional.Absent => 0 }), f: dims.face, card: dims.card, d: dims.wall, b: dims.fan)
       product.printed_chassis.printable_assembly.PrintableAssemblyReady {
         assembly: product.printed_chassis.printable_assembly.PrintableAssembly {
           root: root,
