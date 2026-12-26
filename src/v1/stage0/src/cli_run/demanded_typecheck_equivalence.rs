@@ -124,7 +124,6 @@ fn body() {
             None,
             true,
             Rc::new(im::Vector::new()),
-            Rc::new(im::Vector::new()),
         );
         assert_eq!(f.typed.items.len(), p.typed.items.len());
         for (fi, pi) in f.typed.items.iter().zip(p.typed.items.iter()) {
@@ -274,7 +273,6 @@ fn route_messages(
         scope,
         true,
         Rc::new(im::Vector::new()),
-        Rc::new(im::Vector::new()),
     );
     pass.graph
         .diagnostics
@@ -327,7 +325,6 @@ fn grain_typecheck(
             demand.clone(),
             None,
             true,
-            Rc::new(im::Vector::new()),
             Rc::new(im::Vector::new()),
         );
         for d in r.diagnostics.iter() {
@@ -1367,7 +1364,11 @@ fn serve_entry_realizes_the_host_declared_key_row() {
 /// production roadmap deploy (T6 step 5b). The repair is the SAME declared route as the fold row above:
 /// each serve entry declares the handlers it serves as a data row beside its binding, and the registry
 /// (runtime_key_readers, the `loaded_index_runtime_named_handler_*` instances) seeds the row and every
-/// key it lists.
+/// key it lists. Seeding is not loading: each key is the handler's full path, so the file's reference
+/// reading (entry_resolve `declared_key_row_chains`) carries the key as a dependency edge and the
+/// loader acquires the handler module even when no expression in the entry names it -- the state
+/// #18431 left the fabric storage and approval broker entries in, which refused the fabric storage
+/// unit at startup.
 ///
 /// THE SETS ARE READ FROM SOURCE, NEVER TRANSCRIBED (review 93610): the rows are found by scanning the
 /// corpus for `*_served_handlers` data rows, their keys are read from the declaring file, the registry
@@ -1423,15 +1424,21 @@ fn served_handler_row_declarations() -> Vec<(String, String, String, Vec<String>
                 .display()
                 .to_string();
             let text = std::fs::read_to_string(&path).expect("a corpus .dag file must be readable");
-            // A declared row is a `data <name>: List<String> = [` line at the START of a line -- an
-            // identifier holds no whitespace -- so prose that merely mentions `data` or the shape
-            // cannot be read as one, and the row's keys are the quoted literals up to where it closes.
+            // A declared row is a `data <name>: std.types.List<String> = [` line at the START of a
+            // line -- an identifier holds no whitespace -- so prose that merely mentions `data` or the
+            // shape cannot be read as one, and the row's keys are the quoted literals up to where it
+            // closes. The type is matched in BOTH spellings: #18431 qualified `List` to
+            // `std.types.List` and a scan that knew only the bare one found no row at all, which the
+            // count floor below turns red rather than letting it pass over nothing.
             let mut lines = text.lines();
             while let Some(line) = lines.next() {
                 let Some(rest) = line.strip_prefix("data ") else {
                     continue;
                 };
-                let Some(open) = rest.find(": List<String> = [") else {
+                let Some((open, shape)) = [": std.types.List<String> = [", ": List<String> = ["]
+                    .iter()
+                    .find_map(|shape| rest.find(shape).map(|open| (open, *shape)))
+                else {
                     continue;
                 };
                 let row = rest[..open].to_string();
@@ -1440,7 +1447,7 @@ fn served_handler_row_declarations() -> Vec<(String, String, String, Vec<String>
                 {
                     continue;
                 }
-                let mut body = String::from(&rest[open + 16..]);
+                let mut body = String::from(&rest[open + shape.len()..]);
                 if !body.contains(']') {
                     for next in lines.by_ref() {
                         body.push('\n');
@@ -1617,12 +1624,20 @@ fn serve_entries_realize_the_handlers_their_rows_declare() {
                     DeclarationDemand::OnlyDeclarations { realization, .. } => realization.clone(),
                     DeclarationDemand::AllDeclarations => panic!("scoped demand expected"),
                 };
+                // A key is held only when the run both REALIZES it and has LOADED a module that
+                // DECLARES it. `realized` alone is vacuous for a row key: the registry seeds every key
+                // into it whether or not any loaded module declares the name, which is how this
+                // control stayed green while the fabric storage unit refused its handler -- the
+                // handler's module had left the closure. `declared` is what the loaded modules
+                // declare, so a key whose module the closure omits is missing here.
                 let mut missing: Vec<String> = Vec::new();
                 if !realization.realized.contains_key(row.as_str()) {
                     missing.push(row.clone());
                 }
                 for key in keys {
-                    if !realization.realized.contains_key(key.as_str()) {
+                    if !realization.realized.contains_key(key.as_str())
+                        || !realization.declared.contains_key(key.as_str())
+                    {
                         missing.push(key.clone());
                     }
                 }
@@ -1657,6 +1672,17 @@ fn serve_entries_realize_the_handlers_their_rows_declare() {
                 served.push(roster[start..end].to_string());
             }
             assert!(!served.is_empty(), "the roster must declare serve_function values");
+            let roadmap_handler_modules = handler_module_literals(
+                &std::fs::read_to_string(root.join("dag/gunbc/roadmap/roadmap_ingress.dag"))
+                    .expect("the roadmap serve entry must exist"),
+            );
+            assert_eq!(
+                roadmap_handler_modules.len(),
+                1,
+                "the roadmap serve entry must bind exactly one handler_module, the module every \
+                 roster serve_function is served from"
+            );
+            let roadmap_handler_module = &roadmap_handler_modules[0];
             let (sources, _intern, si, modules, _graph) =
                 graph_from("dag/gunbc/roadmap/roadmap_ingress.dag");
             let _ = sources;
@@ -1667,8 +1693,11 @@ fn serve_entries_realize_the_handlers_their_rows_declare() {
             };
             let unserverable: Vec<String> = served
                 .iter()
-                .filter(|h| !realization.realized.contains_key(h.as_str()))
-                .cloned()
+                .map(|h| format!("{roadmap_handler_module}.{h}"))
+                .filter(|h| {
+                    !realization.realized.contains_key(h.as_str())
+                        || !realization.declared.contains_key(h.as_str())
+                })
                 .collect();
             eprintln!(
                 "SERVE_ENTRY_SERVES_ROSTER roster={:?} unserverable={:?}",
@@ -1722,17 +1751,27 @@ fn serve_entries_realize_the_handlers_their_rows_declare() {
                      its handlers live in (the handler_module it passes http_ingress_binding), or the \
                      row's names have no module to be checked against"
                 );
+                // Each key is the handler's FULL PATH: `<handler_module>.<fn>`, where handler_module
+                // is a literal this entry passes http_ingress_binding. A key is held when it splits
+                // into such a module and a function that module's own file declares; the bare
+                // function name the deployment launches with is the key with that prefix stripped.
+                let bare_of = |key: &str| -> Option<(String, String)> {
+                    handler_modules.iter().find_map(|m| {
+                        key.strip_prefix(m.as_str())
+                            .and_then(|rest| rest.strip_prefix('.'))
+                            .filter(|f| !f.is_empty() && !f.contains('.'))
+                            .map(|f| (m.clone(), f.to_string()))
+                    })
+                };
                 let mut undeclared: Vec<String> = Vec::new();
                 for key in keys {
-                    let declared = handler_modules.iter().any(|m| {
-                        module_source_path(&root, m)
+                    let declared = bare_of(key).is_some_and(|(m, f)| {
+                        module_source_path(&root, &m)
                             .and_then(|p| std::fs::read_to_string(p).ok())
                             .map(|t| {
                                 t.lines().any(|line| {
                                     line.strip_prefix("fn ")
-                                        .map(|rest| {
-                                            rest.split('(').next().unwrap_or("") == key.as_str()
-                                        })
+                                        .map(|rest| rest.split('(').next().unwrap_or("") == f)
                                         .unwrap_or(false)
                                 })
                             })
@@ -1746,14 +1785,15 @@ fn serve_entries_realize_the_handlers_their_rows_declare() {
                     .contains("public_builtin_dashboard_instances")
                 {
                     keys.iter()
-                        .filter(|k| {
-                            !served.iter().any(|b| b == *k)
+                        .filter(|key| {
+                            let Some((_, k)) = bare_of(key) else {
+                                return true;
+                            };
+                            !served.contains(&k)
                                 && !door_suffixes.iter().any(|s| {
                                     k.len() > s.len()
                                         && k.ends_with(s.as_str())
-                                        && served
-                                            .iter()
-                                            .any(|b| &k[..k.len() - s.len()] == b)
+                                        && served.iter().any(|b| k[..k.len() - s.len()] == *b)
                                 })
                         })
                         .cloned()
@@ -1771,8 +1811,8 @@ fn serve_entries_realize_the_handlers_their_rows_declare() {
                 );
                 assert!(
                     undeclared.is_empty() && outside_authority.is_empty(),
-                    "every element of {module} {row} must be a function its own handler_module declares, \
-                     and where an instance roster decides the handlers, either a roster serve_function or \
+                    "every element of {module} {row} must be the full path <handler_module>.<fn> of a \
+                     function its own handler_module declares, and where an instance roster decides the handlers, either a roster serve_function or \
                      a roster serve_function with a door suffix gunbc.live_deploy.spec declares \
                      (gunbc.design_argument::single_authority: a written row may restate an authority, \
                      it may not add to one); undeclared={undeclared:?} outside_authority={outside_authority:?}"
@@ -1924,7 +1964,6 @@ fn wire_contract_read_seed_body() {
             None,
             true,
             Rc::new(im::Vector::new()),
-            Rc::new(im::Vector::new()),
         );
         let path = authored_name_at(si.clone(), r.typed.module.clone());
         let vs = infer::build_variant_export_surface(r.typed.clone(), surfaces.clone(), si.clone());
@@ -1944,22 +1983,30 @@ fn wire_contract_read_seed_body() {
         si.clone(),
         crate::v1_interpreter::ExecutionMode::Hermetic,
     );
-    let index = crate::v1_interpreter::build_coproduct_wire_contract_index(&ctx);
+    // The same resolution the REST decode now performs: find the coproduct's DECLARATION, then the
+    // contract row that names it. A resolution that cannot see the row answers with the default
+    // tagged form, which is exactly the silent miss this assertion guards.
+    use crate::v1_compiler_emit_rust::policy_is_string_variant;
+    let string_variant_policy = |written: &str| -> bool {
+        match crate::v1_interpreter::wire_type_candidates(&ctx, written).as_slice() {
+            [(module, item)] => {
+                let leaf = written.rsplit('.').next().unwrap_or(written);
+                policy_is_string_variant(crate::v1_interpreter::wire_coproduct_policy(
+                    &ctx, module, leaf, item,
+                ))
+            }
+            [] => false,
+            more => panic!("{written} names {} declarations", more.len()),
+        }
+    };
     assert!(
-        index
-            .encodings
-            .contains_key(&("extdeps.github.github".to_string(), "UserType".to_string())),
-        "the decode reads the UserType spelling; an index that cannot see the row is a silent miss"
+        string_variant_policy("extdeps.github.github.UserType"),
+        "the decode reads the UserType spelling; a resolution that cannot see its CoproductWireContract row is a silent miss"
     );
     assert!(
-        index.encodings.contains_key(&(
-            "extdeps.github.workflow_runs".to_string(),
-            "WorkflowRunStatus".to_string()
-        )) || index.encodings.contains_key(&(
-            "extdeps.github.github".to_string(),
-            "WorkflowRunStatus".to_string()
-        )),
-        "the list decode reads the WorkflowRunStatus spelling; its row must be indexed too"
+        string_variant_policy("extdeps.github.workflow_runs.WorkflowRunStatus")
+            || string_variant_policy("extdeps.github.github.WorkflowRunStatus"),
+        "the list decode reads the WorkflowRunStatus spelling; its row must resolve too"
     );
 }
 

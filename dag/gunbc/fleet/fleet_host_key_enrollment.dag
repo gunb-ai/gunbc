@@ -82,7 +82,7 @@ data fleet_host_key_enroll_receipt_path: String = "target/fleet-host-key-enroll-
 
 fn fleet_host_key_enroll_apply(home: String) -> String
 {
-  if length(gunbc.fleet.fleet_host_keys.fleet_host_key_enrollments) == 0 {
+  if std.algebra.length(gunbc.fleet.fleet_host_keys.fleet_host_key_enrollments) == 0 {
     "enroll outcome=refused cause=registry-empty\n"
   } else {
     let fragment = join(map(gunbc.fleet.fleet_host_keys.fleet_host_key_enrollments, k => concat(gunbc.fleet.fleet_host_keys.known_hosts_line(k: k), "\n")), "")
@@ -171,7 +171,7 @@ type PinnedConfigDecision
   | PinConfigNextContent { payload: String }
 
 fn pinned_config_content(existing: String, endpoints: String, fragment_path: String) -> PinnedConfigDecision {
-  if string_contains(s: existing, pattern: "gunbc-fleet-pin") {
+  if std.algebra.string_contains(s: existing, pattern: "gunbc-fleet-pin") {
     PinConfigAlreadyPinned
   } else {
     PinConfigNextContent {
@@ -211,14 +211,14 @@ fn pin_readback_block(staged: String) -> String {
 
 fn fleet_host_key_enroll_wet() -> std.process.ProcessExit
 {
-  let home = match shell.Env.Get(name: "HOME" as std.types.NonEmptyStr).value {
+  let home = match extdeps.shell.shell.Env.Get(name: "HOME" as std.types.NonEmptyStr).value {
     Absent => ""
     Present { value: raw } => std.algebra.trim(s: raw)
   }
   let receipt = fleet_host_key_enroll_apply(home: home)
   let wr = extdeps.filesystem.filesystem_io.Filesystem.Write(path: fleet_host_key_enroll_receipt_path, content: receipt)
   if wr.success {
-    if string_contains(s: receipt, pattern: "outcome=refused") {
+    if std.algebra.string_contains(s: receipt, pattern: "outcome=refused") {
       std.process.exit_failure(reason: concat("fleet_host_key_enroll: apply refused — ", receipt))
     } else {
       std.process.ExitSuccess
@@ -333,7 +333,7 @@ fn fleet_authorized_key_self_enroll_wet() -> std.process.ProcessExit
   ], "")
   let wr = extdeps.filesystem.filesystem_io.Filesystem.Write(path: fleet_authorized_key_enroll_receipt_path, content: body)
   if wr.success {
-    if string_contains(s: outcome, pattern: "refused") || string_contains(s: outcome, pattern: "ABSENT-after-apply") {
+    if std.algebra.string_contains(s: outcome, pattern: "refused") || std.algebra.string_contains(s: outcome, pattern: "ABSENT-after-apply") {
       std.process.exit_failure(reason: concat("fleet_authorized_key_self_enroll: ", body))
     } else {
       std.process.ExitSuccess

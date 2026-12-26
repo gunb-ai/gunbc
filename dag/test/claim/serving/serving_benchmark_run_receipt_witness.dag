@@ -170,6 +170,7 @@ test fn complete_run_is_admitted_with_three_separate_quantities() -> Bool {
           std.optional.Absent => false
           std.optional.Present { value: l } =>
             std.measure.milli_tokens_per_second_count(r: l.aggregate_end_to_end) == 47716
+              && string_contains(s: gunbc.instruments.serving_benchmark_run.level_line(telemetry: r.telemetry, l: l), pattern: "gpu_group_mean_mW=104000 gpu_estimated_mJ_per_generated_token=2179")
               && std.measure.milli_tokens_per_second_count(r: l.decode_median) == 50000
               && std.measure.events_per_hour_count(r: l.completed_turns_per_hour) == 167
               && std.measure.microsecond_count(m: l.window) == 21460000
@@ -378,4 +379,11 @@ test fn micros_of_seconds_truncates_a_scale_above_six_decimal_to_whole_microseco
       }
     std.decimal.ExactDecimalScaleRefused { observed_fraction_digits: _ } => false
   }
+}
+
+test fn group_energy_uses_both_boards_and_only_the_selected_level() -> Bool {
+  let t = fx_level_telemetry(active: 2)
+  gunbc.serving.serving_benchmark_run_receipt.group_energy_text(telemetry: [t, fx_level_telemetry(active: 4)], active: 2, window_us: 2000000, tokens: 100) == " gpu_group_mean_mW=104000 gpu_estimated_mJ_per_generated_token=2080" &&
+  gunbc.serving.serving_benchmark_run_receipt.group_milliwatts(telemetry: [t, t], active: 2) == 0 &&
+  gunbc.serving.serving_benchmark_run_receipt.group_milliwatts(telemetry: [t], active: 4) == 0
 }

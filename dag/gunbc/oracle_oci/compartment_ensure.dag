@@ -58,7 +58,7 @@ fn oci_compartment_list_path() -> std.types.NonEmptyStr {
   join(["/20160918/compartments?compartmentId=", gunbc.oracle_oci.api.oci_tenancy_ocid as String, "&name=", oci_free_compartment_name as String], "") as std.types.NonEmptyStr
 }
 
-fn read_oci_free_compartment() -> OciCompartmentRead uses net: Network {
+fn read_oci_free_compartment() -> OciCompartmentRead uses net: std.resources.Network {
   classify_oci_compartment_list(exchange: gunbc.oracle_oci.api.oci_signed_exchange(shape: extdeps.cloud.oracle_oci_request_signing.OciGetRequest, host: gunbc.oracle_oci.api.oci_identity_host, path_and_query: oci_compartment_list_path()))
 }
 
@@ -167,7 +167,7 @@ fn oci_compartment_stopped(line: String) -> OciCompartmentEnsureOutcome {
   OciCompartmentEnsureOutcome { line: line, standing: CompartmentNotReady { cause: line as std.types.NonEmptyStr } }
 }
 
-fn apply_oci_compartment_create(plan: OciCompartmentCreatePlan) -> OciCompartmentEnsureOutcome uses net: Network {
+fn apply_oci_compartment_create(plan: OciCompartmentCreatePlan) -> OciCompartmentEnsureOutcome uses net: std.resources.Network {
   match gunbc.oracle_oci.api.oci_signed_exchange(shape: (extdeps.cloud.oracle_oci_request_signing.OciPostJson { text: plan.body }), host: gunbc.oracle_oci.api.oci_identity_host, path_and_query: "/20160918/compartments") {
     gunbc.oracle_oci.api.OciExchangeRefused { cause } => oci_compartment_stopped(line: concat("oci compartment create refused before an answer: ", cause as String))
     gunbc.oracle_oci.api.OciAnswered { status, body, next_page } =>
@@ -179,7 +179,7 @@ fn apply_oci_compartment_create(plan: OciCompartmentCreatePlan) -> OciCompartmen
   }
 }
 
-fn ensure_oci_free_compartment() -> OciCompartmentEnsureOutcome uses net: Network {
+fn ensure_oci_free_compartment() -> OciCompartmentEnsureOutcome uses net: std.resources.Network {
   let read = read_oci_free_compartment()
   match classify_oci_compartment_ensure(read: read).decision {
     std.upsert_decision.Apply { plan } => apply_oci_compartment_create(plan: plan)
@@ -197,7 +197,7 @@ fn oci_compartment_held(outcome: OciCompartmentEnsureOutcome) -> Bool {
 
 data oci_compartment_ensure_receipt_path: String = "target/oci-compartment-ensure-receipt.txt"
 
-fn ensure() -> std.process.ProcessExit uses net: Network {
+fn ensure() -> std.process.ProcessExit uses net: std.resources.Network {
   let outcome = ensure_oci_free_compartment()
   let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: oci_compartment_ensure_receipt_path, content: outcome.line)
   if !written.success {

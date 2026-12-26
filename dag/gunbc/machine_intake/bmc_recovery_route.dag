@@ -622,11 +622,11 @@ type LedgerRefusalCause
   | NoPatternAdmissible { causes: std.types.List<std.types.NonEmptyStr>, scope: std.decision.DecisionScope }
   | PatternIsNotOperatorApproved { selected: gunbc.auth.authorization_pattern_selection.AuthorizationPattern }
   | RealizedFieldDisagreesWithSelection {
-      divergence: SiteConformance,
+      divergence: gunbc.auth.privileged_effect_registry.SiteConformance,
       selected: gunbc.auth.authorization_pattern_selection.AuthorizationPattern,
       realized: gunbc.auth.privileged_effect_registry.RealizedAuthorization,
     }
-  | RowNotDecidable { standing: AuthorizationPatternSelection }
+  | RowNotDecidable { standing: gunbc.auth.authorization_pattern_selection.AuthorizationPatternSelection }
 
 fn recovery_ledger_admits_password_write(site_ref: std.decl_ref.DeclarationRef) -> LedgerAdmission {
   match recovery_census_row_at(site_ref: site_ref) {
@@ -755,7 +755,7 @@ fn realized_authorization_text(r: gunbc.auth.privileged_effect_registry.Realized
   }
 }
 
-fn conformance_text(c: SiteConformance) -> std.types.NonEmptyStr {
+fn conformance_text(c: gunbc.auth.privileged_effect_registry.SiteConformance) -> std.types.NonEmptyStr {
   match c {
     gunbc.auth.privileged_effect_registry.Conforms => "conforms" as std.types.NonEmptyStr
     gunbc.auth.privileged_effect_registry.Diverges => "diverges, with no reason attached" as std.types.NonEmptyStr
@@ -984,7 +984,7 @@ fn recovery_reset_warrant_refusal_text(warrant: RecoveryResetWarrant) -> std.typ
 }
 
 type RecoveryHoldAdmission
-  = HoldHeldForThisUnit { proof: UnitHoldProof }
+  = HoldHeldForThisUnit { proof: gunbc.host.managed_host_unit_hold.UnitHoldProof }
   | HoldNeverTaken
   | HoldRefusedByStore { reason: std.types.NonEmptyStr }
   | HoldHeldForAnotherUnit { held_for: std.types.NonEmptyStr, this_unit: std.types.NonEmptyStr }

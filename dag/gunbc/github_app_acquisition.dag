@@ -1006,7 +1006,7 @@ type CensusAppInstallationReading
   | InstallationsUndecodable { decode: extdeps.github.app.InstallationRecordDecode }
   | InstallationsUnreadable { reason: std.types.NonEmptyStr }
 
-fn read_census_app_installations() -> CensusAppInstallationReading uses net: Network {
+fn read_census_app_installations() -> CensusAppInstallationReading uses net: std.resources.Network {
   match extdeps.github.app.github.AppInstallations.ListInstallations() {
     extdeps.transports.rest.RestAnswered { answer } => decode_installation_records(records: answer.result)
     extdeps.transports.rest.RestRefused { refusal } =>
@@ -1046,7 +1046,7 @@ fn decode_installation_records(records: std.types.List<extdeps.github.app.GitHub
   })
 }
 
-fn live_installation_population() -> InstallationPopulation uses net: Network {
+fn live_installation_population() -> InstallationPopulation uses net: std.resources.Network {
   match read_census_app_installations() {
     InstallationsUnreadable { reason: r } => PopulationUnreadable { reason: r }
     InstallationsUndecodable { decode: _ } =>
@@ -1141,7 +1141,7 @@ fn census_app_acquisition_judgment(
   }
 }
 
-fn observe_census_app_live(address: CensusAppReadAddress) -> CensusAppObservation uses net: Network {
+fn observe_census_app_live(address: CensusAppReadAddress) -> CensusAppObservation uses net: std.resources.Network {
   match address {
     ReadNotAddressable => AppNotYetAddressable
     ReadAddressedAt { slug: slug } =>

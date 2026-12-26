@@ -513,16 +513,7 @@ pub fn is_declared_nominal_opaque(env: Rc<TypeEnv>, name: String) -> bool {
         env,
         crate::v1_std_core::qualified_last_segment(name),
     ) {
-        Some(decl) => {
-            let mut __found = false;
-            for p in decl.properties.clone().iter().cloned() {
-                if (p.name.clone() == "nominal_opaque".to_string()) {
-                    __found = true;
-                    break;
-                }
-            }
-            __found
-        }
+        Some(decl) => crate::v1_compiler_infer_env::declaration_is_nominal_opaque(decl.clone()),
         std::option::Option::None => false,
     }
 }

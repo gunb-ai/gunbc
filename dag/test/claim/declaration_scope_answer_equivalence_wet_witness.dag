@@ -1,0 +1,45 @@
+module test.claim.declaration_scope_answer_equivalence_wet_witness
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
+
+data cross_module_entry: String = "dag/test/fixture/demanded_scope/cross_module_entry.dag"
+
+data reached_site: String = "dag/test/fixture/demanded_scope/cross_module_lib.dag:8:3"
+
+data skipped_site: String = "dag/test/fixture/demanded_scope/cross_module_lib.dag:12:3"
+
+type ScopeCheck { exit_code: Int, stderr: String }
+
+fn scoped_check(args: std.types.List<String>, entry: String) -> ScopeCheck {
+  let root = extdeps.git.inspect.git.Inspect.Toplevel().path
+  let result = extdeps.gunbc.gunbc.WitnessBin.Run(
+    workdir: root,
+    bin_path: concat(extdeps.rust.cargo.cargo_default_release_dir(build_root: root as String), "/gunbc") as std.types.FilePath,
+    args: concat(args, ["--source-root", "dag", "--source-root", "src/v2", "--entry", entry]),
+    stderr_capture: std.shell_stream_capture.Complete
+  )
+  ScopeCheck { exit_code: result.exit_code, stderr: result.stderr }
+}
+
+test fn the_reached_library_error_agrees_with_full_checking() -> Bool {
+  let full = scoped_check(args: ["compile", "--local", "--target", "dag"], entry: cross_module_entry)
+  let reached = scoped_check(args: ["run", "--function", "refuses"], entry: cross_module_entry)
+  let diagnostic = "type mismatch: expected 'Primitive(Int)', got 'Primitive(String)'"
+  full.exit_code == 1 && reached.exit_code == 1 &&
+    std.algebra.string_contains(s: full.stderr, pattern: concat("error[", reached_site, "]: ", diagnostic)) &&
+    std.algebra.string_contains(s: full.stderr, pattern: concat("error[", skipped_site, "]: ", diagnostic)) &&
+    std.algebra.string_contains(s: reached.stderr, pattern: concat(reached_site, ": error: ", diagnostic)) &&
+    !std.algebra.string_contains(s: reached.stderr, pattern: skipped_site)
+}
+
+test fn selecting_the_valid_library_call_computes_seven() -> Bool {
+  scoped_check(args: ["run", "--function", "passes"], entry: cross_module_entry).exit_code == 0
+}
+
+test fn a_fully_valid_program_preserves_the_selected_failure_value() -> Bool {
+  let entry = "dag/test/claim/run_verdict_exit_status_fixture.dag"
+  let full = scoped_check(args: ["compile", "--local", "--target", "dag"], entry: entry)
+  let selected = scoped_check(args: ["run", "--function", "verdict_failure"], entry: entry)
+  full.exit_code == 0 && selected.exit_code == 3 &&
+    std.algebra.string_contains(s: selected.stderr, pattern: "run_verdict_exit_status_fixture: deliberate failure verdict")
+}

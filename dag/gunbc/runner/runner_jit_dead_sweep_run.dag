@@ -60,7 +60,7 @@ fn jit_dead_sweep_deregister(
   host: product.host_identity.HostIdentity,
   token: gunbc.github_effect_perform.ControllerInstallationToken,
   control_plane: gunbc.auth.github_apps.GitHubAppControlPlaneState,
-) -> std.types.List<gunbc.runner.runner_jit_deregistration.JitDeregistration> uses net: Network admit_callers: [
+) -> std.types.List<gunbc.runner.runner_jit_deregistration.JitDeregistration> uses net: std.resources.Network admit_callers: [
   std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_jit_dead_sweep_run", decl_name: "jit_dead_sweep_apply"),
 ] {
   map(subjects, subject => gunbc.runner.runner_jit_deregistration.ensure_jit_runner_deregistered(
@@ -94,7 +94,7 @@ fn jit_dead_sweep_dry_run_write(
   current: std.types.List<gunbc.runner.runner_jit_dead_sweep.JitCurrentIncarnation>,
   retired_prefixes: std.types.List<std.types.NonEmptyStr>,
   token: gunbc.github_effect_perform.ControllerInstallationToken,
-) -> std.process.ProcessExit uses net: Network admit_callers: [
+) -> std.process.ProcessExit uses net: std.resources.Network admit_callers: [
   std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_jit_dead_sweep_run", decl_name: "jit_dead_sweep_dry_run_under_staged_key"),
 ] {
   let sweep = jit_dead_sweep_plan(host: host, current: current, retired_prefixes: retired_prefixes, token: token)
@@ -121,7 +121,7 @@ fn jit_dead_sweep_apply(
   retired_prefixes: std.types.List<std.types.NonEmptyStr>,
   token: gunbc.github_effect_perform.ControllerInstallationToken,
   control_plane: gunbc.auth.github_apps.GitHubAppControlPlaneState,
-) -> std.process.ProcessExit uses net: Network admit_callers: [
+) -> std.process.ProcessExit uses net: std.resources.Network admit_callers: [
   std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_jit_dead_sweep_run", decl_name: "jit_dead_sweep_wet_under_staged_key"),
 ] {
   let organization = gunbc.fleet.fleet_runner_connectivity.github_organization_ref()
@@ -153,7 +153,7 @@ fn jit_dead_sweep_dry_run_under_staged_key(
   retired_prefixes: std.types.List<std.types.NonEmptyStr>,
   wif: Secret,
   key_path: std.types.NonEmptyStr,
-) -> std.process.ProcessExit uses net: Network admit_callers: [
+) -> std.process.ProcessExit uses net: std.resources.Network admit_callers: [
   std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_jit_dead_sweep_run", decl_name: "jit_dead_sweep_dry_run_wet"),
 ] {
   match gunbc.github_effect_perform.stage_controller_app_key(wif_access_token: wif, key_path: key_path) {
@@ -178,7 +178,7 @@ fn jit_dead_sweep_wet_under_staged_key(
   retired_prefixes: std.types.List<std.types.NonEmptyStr>,
   wif: Secret,
   key_path: std.types.NonEmptyStr,
-) -> std.process.ProcessExit uses net: Network admit_callers: [
+) -> std.process.ProcessExit uses net: std.resources.Network admit_callers: [
   std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_jit_dead_sweep_run", decl_name: "jit_dead_sweep_wet"),
 ] {
   match gunbc.github_effect_perform.stage_controller_app_key(wif_access_token: wif, key_path: key_path) {
@@ -237,7 +237,7 @@ fn jit_dead_sweep_read_dispatch() -> JitDeadSweepReadResult {
   }
 }
 
-fn jit_dead_sweep_dry_run_wet() -> std.process.ProcessExit uses net: Network {
+fn jit_dead_sweep_dry_run_wet() -> std.process.ProcessExit uses net: std.resources.Network {
   match jit_dead_sweep_read_dispatch() {
     Refused { reason: reason } => std.process.exit_failure(reason: concat("jit-dead-sweep dry run refused a malformed dispatch input: ", reason as String))
     Provided { dispatch: dispatch } =>
@@ -251,7 +251,7 @@ fn jit_dead_sweep_dry_run_wet() -> std.process.ProcessExit uses net: Network {
   }
 }
 
-fn jit_dead_sweep_wet() -> std.process.ProcessExit uses net: Network {
+fn jit_dead_sweep_wet() -> std.process.ProcessExit uses net: std.resources.Network {
   match jit_dead_sweep_apply_standing {
     JitDeadSweepApplyGated { reason: reason } => std.process.exit_failure(reason: reason)
     JitDeadSweepApplyAdmitted => match jit_dead_sweep_read_dispatch() {

@@ -1,0 +1,53 @@
+module test.claim.serving.muse_glimmer_t10
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
+
+fn calibration() -> String {
+  filesystem_read(path: "fixtures/gpu_bench/v4_muse_t10/calibrate.jsonl").content
+}
+
+fn scored(text: String, full: Bool) -> Bool {
+  match gunbc.instruments.muse_glimmer_t10.score(text: text, full: full) {
+    gunbc.instruments.muse_glimmer_t10.Completed { output: _ } => true
+    gunbc.instruments.muse_glimmer_t10.Failed { command: _, reason: _ } => false
+  }
+}
+
+test fn calibration_cannot_stand_for_longctx() -> Bool {
+  let rows = calibration()
+  scored(text: rows, full: false) && !scored(text: rows, full: true)
+}
+
+test fn malformed_and_repeated_rows_refuse() -> Bool {
+  let rows = calibration()
+  !scored(text: "", full: false) && !scored(text: "{}", full: false)
+    && !scored(text: concat(rows, rows), full: false)
+}
+
+test fn gpu_check_requires_all_layers_and_both_caches() -> Bool {
+  let log = join([gunbc.instruments.muse_glimmer_t10.model.file, "n_ctx_slot = 262144", "CUDA0 model buffer size", "CUDA0 KV buffer size"], "\n")
+  let all_layers = concat(log, "\noffloaded 53/53 layers to GPU")
+  let complete = concat(all_layers, "\nCUDA0 KV buffer size")
+  gunbc.instruments.muse_glimmer_t10.gpu_resident(log: complete)
+    && !gunbc.instruments.muse_glimmer_t10.gpu_resident(log: concat(log, "\noffloaded 36/53 layers to GPU\nCUDA0 KV buffer size"))
+    && !gunbc.instruments.muse_glimmer_t10.gpu_resident(log: all_layers)
+    && !gunbc.instruments.muse_glimmer_t10.gpu_resident(log: concat(complete, "\nCPU model buffer size"))
+}
+
+test fn launch_and_completion_checks() -> Bool {
+  gunbc.instruments.muse_glimmer_t10.checks_pass()
+}
+
+test fn measured_longctx_has_two_warm_turns_and_reuses_history() -> Bool {
+  let rows = filesystem_read(path: "fixtures/gpu_bench/v4_muse_t10/longctx.jsonl").content
+  scored(text: rows, full: true) && !scored(text: rows, full: false)
+}
+
+test fn decode_counts_overlap_once_and_excludes_idle_time() -> Bool {
+  let rows = [
+    gunbc.serving.aggregate_decode.Window { first_us: 6000000, end_us: 7000000, generated: 3 },
+    gunbc.serving.aggregate_decode.Window { first_us: 1000000, end_us: 3000000, generated: 5 },
+    gunbc.serving.aggregate_decode.Window { first_us: 0, end_us: 2000000, generated: 3 },
+  ]
+  gunbc.serving.aggregate_decode.rate(windows: rows) == 2000
+}

@@ -161,7 +161,7 @@ fn printer_start_claim_version(claims:PrinterStartClaims,key:std.types.NonEmptyS
 }
 
 type ClaimedPrinterStart sole_constructor {
- printer:product.placement_supply.PhysicalAssetIdentity, path:String,digest:String,version:std.types.NonEmptyStr,credential_source:PrinterCredentialSource,session:gunbc.fleet.fleet_printer_access.PrinterCredentialSession,authorization:std.scoped_authorization.ScopedAuthorization<String>,request:std.scoped_authorization.AuthorizationRequest<String>,claims:PrinterStartClaims,evidence:gunbc.fleet.printer_start_evidence_store.StartEvidenceStore,ams_tray:extdeps.printing.bambu_lab_lan_protocol.BambuAmsTray,
+ printer:product.placement_supply.PhysicalAssetIdentity, path:String,digest:String,version:std.types.NonEmptyStr,credential_source:gunbc.fleet.printer_credential_source.PrinterCredentialSource,session:gunbc.fleet.fleet_printer_access.PrinterCredentialSession,authorization:std.scoped_authorization.ScopedAuthorization<String>,request:std.scoped_authorization.AuthorizationRequest<String>,claims:PrinterStartClaims,evidence:gunbc.fleet.printer_start_evidence_store.StartEvidenceStore,ams_tray:extdeps.printing.bambu_lab_lan_protocol.BambuAmsTray,
 }
 fn print_claimed_project(claim:ClaimedPrinterStart) -> std.process.ProcessExit {
   let printer=claim.printer
@@ -208,7 +208,7 @@ fn print_claimed_project(claim:ClaimedPrinterStart) -> std.process.ProcessExit {
   }
 }
 
-fn start_authorized(claims:PrinterStartClaims,evidence:gunbc.fleet.printer_start_evidence_store.StartEvidenceStore,printer:product.placement_supply.PhysicalAssetIdentity,path:String,digest:String,version:std.types.NonEmptyStr,credential_source:PrinterCredentialSource,authorization:std.scoped_authorization.ScopedAuthorization<String>,request:std.scoped_authorization.AuthorizationRequest<String>,ams_tray:extdeps.printing.bambu_lab_lan_protocol.BambuAmsTray) -> std.process.ProcessExit {
+fn start_authorized(claims:PrinterStartClaims,evidence:gunbc.fleet.printer_start_evidence_store.StartEvidenceStore,printer:product.placement_supply.PhysicalAssetIdentity,path:String,digest:String,version:std.types.NonEmptyStr,credential_source:gunbc.fleet.printer_credential_source.PrinterCredentialSource,authorization:std.scoped_authorization.ScopedAuthorization<String>,request:std.scoped_authorization.AuthorizationRequest<String>,ams_tray:extdeps.printing.bambu_lab_lan_protocol.BambuAmsTray) -> std.process.ProcessExit {
 
  let host=extdeps.tools.hostname.os.Hostname.ReadShort()
  if !host.success || std.algebra.trim(s:host.value)!=(gunbc.fleet.printer_federation.printer_lan_host_identity() as String) {return std.process.exit_failure(reason:"Printer start host mismatch")}
