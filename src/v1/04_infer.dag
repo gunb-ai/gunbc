@@ -4604,11 +4604,15 @@ fn nominal_coproduct_applied_argument_conflict(
   } else if nominal_product_heads_agree(
       declared: declared, produced: produced, declared_name: declared_head, produced_name: produced_head, scope: scope) == false {
     false
-  } else if (declared.children |> count) == 0 || (declared.children |> count) != (produced.children |> count) {
-    false
   } else {
-    coproduct_applied_type_arguments_conflict_scan(
-      declared_args: declared.children, produced_args: produced.children, scope: scope)
+    let declared_args = applied_type_arguments_of_side(n: declared, scope: scope)
+    let produced_args = applied_type_arguments_of_side(n: produced, scope: scope)
+    if (declared_args |> count) == 0 || (declared_args |> count) != (produced_args |> count) {
+      false
+    } else {
+      coproduct_applied_type_arguments_conflict_scan(
+        declared_args: declared_args, produced_args: produced_args, scope: scope)
+    }
   }
 }
 

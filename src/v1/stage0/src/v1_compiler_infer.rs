@@ -9954,17 +9954,23 @@ pub fn nominal_coproduct_applied_argument_conflict(
             {
                 false
             } else {
-                if (((declared.children.clone().len() as i64) == 0)
-                    || ((declared.children.clone().len() as i64)
-                        != (produced.children.clone().len() as i64)))
                 {
-                    false
-                } else {
-                    coproduct_applied_type_arguments_conflict_scan(
-                        declared.children.clone(),
-                        produced.children.clone(),
-                        scope.clone(),
-                    )
+                    let declared_args =
+                        applied_type_arguments_of_side(declared.clone(), scope.clone());
+                    let produced_args =
+                        applied_type_arguments_of_side(produced.clone(), scope.clone());
+                    if (((declared_args.clone().len() as i64) == 0)
+                        || ((declared_args.clone().len() as i64)
+                            != (produced_args.clone().len() as i64)))
+                    {
+                        false
+                    } else {
+                        coproduct_applied_type_arguments_conflict_scan(
+                            declared_args.clone(),
+                            produced_args.clone(),
+                            scope.clone(),
+                        )
+                    }
                 }
             }
         }
