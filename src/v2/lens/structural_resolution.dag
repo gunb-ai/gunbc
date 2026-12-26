@@ -16,11 +16,11 @@ type StructuralResolutionFact {
   dependencies: List<v2.std.dependency.ClassifiedDependencyView<StructuralResolutionStatus>>
 }
 
-fn inferred_facts_for_node(tree: InferredTree, node: Node) -> Witness<InferredFacts> {
-  witness_from_optional(opt: tree.facts.lookup(node), absent: infer_facts_lookup_miss_diagnostic(key: node))
+fn inferred_facts_for_node(tree: v2.compiler.inferred_tree.InferredTree, node: Node) -> Witness<v2.compiler.inferred_tree.InferredFacts> {
+  v2.std.witness.witness_from_optional(opt: tree.facts.lookup(node), absent: v2.compiler.infer.infer_facts_lookup_miss_diagnostic(key: node))
 }
 
-fn status_for_binding_facts(usage_site_facts: Witness<InferredFacts>) -> StructuralResolutionStatus {
+fn status_for_binding_facts(usage_site_facts: Witness<v2.compiler.inferred_tree.InferredFacts>) -> StructuralResolutionStatus {
   match usage_site_facts {
     Violates { diagnostic: d } =>
       if d.reason == ^resolve_reason_unbound_symbol {
@@ -30,12 +30,12 @@ fn status_for_binding_facts(usage_site_facts: Witness<InferredFacts>) -> Structu
       } else {
         UnresolvedInferWitness
       }
-    Holds { value: _ } => BindingResolved
+    v2.std.witness.Holds { value: _ } => BindingResolved
   }
 }
 
-fn structural_resolution_dependency_kind_classifier() -> DependencyKindClassifier<StructuralResolutionKindPolicy> {
-  DependencyKindClassifier {
+fn structural_resolution_dependency_kind_classifier() -> v2.std.dependency.DependencyKindClassifier<StructuralResolutionKindPolicy> {
+  v2.std.dependency.DependencyKindClassifier {
     contains: OutOfScopeForStructuralResolution,
     binds_to: ReadsBindingFacts,
     type_depends_on: OutOfScopeForStructuralResolution,
@@ -56,7 +56,7 @@ fn structural_resolution_dependency_kind_classifier() -> DependencyKindClassifie
 
 fn structural_resolution_status_for_policy(
   policy: StructuralResolutionKindPolicy,
-  usage_site_facts: Witness<InferredFacts>
+  usage_site_facts: Witness<v2.compiler.inferred_tree.InferredFacts>
 ) -> StructuralResolutionStatus {
   match policy {
     ReadsBindingFacts => status_for_binding_facts(usage_site_facts: usage_site_facts)
@@ -65,11 +65,11 @@ fn structural_resolution_status_for_policy(
 }
 
 fn structural_resolution_status_for_view(
-  tree: InferredTree,
-  view: DependencyView
+  tree: v2.compiler.inferred_tree.InferredTree,
+  view: v2.std.dependency.DependencyView
 ) -> StructuralResolutionStatus {
   structural_resolution_status_for_policy(
-    policy: classify_dependency_kind(
+    policy: v2.std.dependency.classify_dependency_kind(
       classifier: structural_resolution_dependency_kind_classifier(),
       kind: view.kind
     ),
@@ -78,8 +78,8 @@ fn structural_resolution_status_for_view(
 }
 
 fn structural_resolution_classify(
-  tree: InferredTree,
-  view: DependencyView
+  tree: v2.compiler.inferred_tree.InferredTree,
+  view: v2.std.dependency.DependencyView
 ) -> v2.std.dependency.ClassifiedDependencyView<StructuralResolutionStatus> {
   v2.std.dependency.ClassifiedDependencyView {
     dependency: view,
@@ -88,28 +88,28 @@ fn structural_resolution_classify(
 }
 
 fn structural_resolution_fact(
-  tree: InferredTree,
-  dependencies: List<DependencyView>
+  tree: v2.compiler.inferred_tree.InferredTree,
+  dependencies: List<v2.std.dependency.DependencyView>
 ) -> StructuralResolutionFact {
   StructuralResolutionFact {
     dependencies: fold(dependencies, init: [], f: fn(acc, view) {
-      list_snoc_item(xs: acc, item: structural_resolution_classify(tree: tree, view: view))
+      std.algebra.list_snoc_item(xs: acc, item: structural_resolution_classify(tree: tree, view: view))
     })
   }
 }
 
-fn fact(tree: InferredTree, dependencies: List<DependencyView>) -> StructuralResolutionFact {
+fn fact(tree: v2.compiler.inferred_tree.InferredTree, dependencies: List<v2.std.dependency.DependencyView>) -> StructuralResolutionFact {
   structural_resolution_fact(tree: tree, dependencies: dependencies)
 }
 
-fn witness(tree: InferredTree, dependencies: List<DependencyView>) -> Witness<StructuralResolutionFact> {
-  Holds {
+fn witness(tree: v2.compiler.inferred_tree.InferredTree, dependencies: List<v2.std.dependency.DependencyView>) -> Witness<StructuralResolutionFact> {
+  v2.std.witness.Holds {
     value: fact(tree: tree, dependencies: dependencies)
   }
 }
 
-fn at(tree: InferredTree) -> Witness<StructuralResolutionFact> {
-  witness(tree: tree, dependencies: dependency_lens(root: tree.root))
+fn at(tree: v2.compiler.inferred_tree.InferredTree) -> Witness<StructuralResolutionFact> {
+  witness(tree: tree, dependencies: v2.std.dependency.dependency_lens(root: tree.root))
 }
 
 fn fact_projects_status(fact: StructuralResolutionFact, expected: StructuralResolutionStatus) -> Bool {
@@ -142,7 +142,7 @@ fn structural_resolution_classified_eq(
   a: v2.std.dependency.ClassifiedDependencyView<StructuralResolutionStatus>,
   b: v2.std.dependency.ClassifiedDependencyView<StructuralResolutionStatus>
 ) -> Bool {
-  classified_dependency_view_eq(
+  v2.std.dependency.classified_dependency_view_eq(
     a: a,
     b: b,
     classification_eq: structural_resolution_status_eq
@@ -150,9 +150,9 @@ fn structural_resolution_classified_eq(
 }
 
 fn fact_eq(a: StructuralResolutionFact, b: StructuralResolutionFact) -> Bool {
-  bag_eq(xs: a.dependencies, ys: b.dependencies, eq: structural_resolution_classified_eq)
+  std.algebra.bag_eq(xs: a.dependencies, ys: b.dependencies, eq: structural_resolution_classified_eq)
 }
 
-data construction_justification: ConstructionJustification = ConstructionJustification {
-  class: WallAfterGrounding { dissolves_to: SingleAuthority }
+data construction_justification: v2.lens.common.construction_justification.ConstructionJustification = v2.lens.common.construction_justification.ConstructionJustification {
+  class: v2.lens.common.construction_justification.WallAfterGrounding { dissolves_to: std.disposition.SingleAuthority }
 }
