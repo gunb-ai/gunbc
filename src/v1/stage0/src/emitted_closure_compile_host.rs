@@ -4503,7 +4503,9 @@ mod tests {
         let cause = probe_build_configuration_for_key_with_roots(&root, None)
             .expect_err("a decoded key segment equal to `paths` must refuse");
         assert!(
-            cause.contains("CargoConfigLocalSourceUnsupported") && cause.contains("`paths`"),
+            cause.contains("CargoConfigLocalSourceUnsupported")
+                && cause.contains("`paths`")
+                && cause.contains("ancestor-0/.cargo/config.toml"),
             "{cause}"
         );
     }
