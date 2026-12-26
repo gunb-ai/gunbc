@@ -54,13 +54,13 @@ fn check_expectation(check: &CompileFixtureCheck) -> &CompileExpectation {
 }
 
 fn decode_fixture_row(ctx: &InterpContext, value: &Value) -> Result<CompileFixtureRow, String> {
-    if let Some(place) = json_document_text_place(ctx, value, "row") {
-        return Err(format!(
-            "`{place}` is a text that is itself a JSON document: the wire encoder would send the document in its place"
-        ));
-    }
     let wire = super::value_to_wire_json(value, ctx)
         .map_err(|cause| format!("the row could not be encoded to wire JSON: {}", cause))?;
+    if let Some(place) = wire_departure(ctx, value, &wire, "row") {
+        return Err(format!(
+            "`{place}` does not reach the wire as the row writes it, so the decoder would read another value in its place"
+        ));
+    }
     serde_json::from_value::<CompileFixtureRow>(wire).map_err(|cause| {
         format!(
             "the row does not match CompileFixtureRow as the .dag declares it: {}",
@@ -69,30 +69,61 @@ fn decode_fixture_row(ctx: &InterpContext, value: &Value) -> Result<CompileFixtu
     })
 }
 
-fn json_document_text_place(ctx: &InterpContext, value: &Value, place: &str) -> Option<String> {
-    crate::v1_interpreter::value_depth_guarded(|| match value {
-        Value::Str(text) => ((text.starts_with('[') || text.starts_with('{'))
-            && serde_json::from_str::<serde_json::Value>(text).is_ok())
-        .then(|| place.to_string()),
-        Value::List(items) => items.iter().enumerate().find_map(|(index, item)| {
-            json_document_text_place(ctx, item, &format!("{place}[{index}]"))
-        }),
-        Value::Map(entries) => entries
-            .iter()
-            .find_map(|(_, item)| json_document_text_place(ctx, item, &format!("{place}{{}}"))),
-        Value::Record { fields, .. } | Value::Variant { fields, .. } => {
-            fields.iter().find_map(|(name, item)| {
-                json_document_text_place(ctx, item, &format!("{place}.{}", ctx.resolve(*name)))
-            })
+fn wire_departure(
+    ctx: &InterpContext,
+    value: &Value,
+    wire: &serde_json::Value,
+    place: &str,
+) -> Option<String> {
+    crate::v1_interpreter::value_depth_guarded(|| {
+        let in_fields =
+            |fields: &[(_, Value)], sent: &serde_json::Map<String, serde_json::Value>| {
+                fields.iter().find_map(|(name, item)| {
+                    let name = ctx.resolve(*name);
+                    let at = format!("{place}.{name}");
+                    match sent.get(&name) {
+                        Some(sent) => wire_departure(ctx, item, sent, &at),
+                        None => Some(at),
+                    }
+                })
+            };
+        match (value, wire) {
+            (Value::Str(text), serde_json::Value::String(sent)) if **text == **sent => None,
+            (Value::Int(number), serde_json::Value::Number(sent))
+                if sent.as_i64() == Some(*number) =>
+            {
+                None
+            }
+            (Value::Bool(flag), serde_json::Value::Bool(sent)) if flag == sent => None,
+            (Value::List(items), serde_json::Value::Array(sent)) if items.len() == sent.len() => {
+                items
+                    .iter()
+                    .zip(sent)
+                    .enumerate()
+                    .find_map(|(index, (item, sent))| {
+                        wire_departure(ctx, item, sent, &format!("{place}[{index}]"))
+                    })
+            }
+            (Value::Record { fields, .. }, serde_json::Value::Object(sent))
+                if fields.len() == sent.len() && !sent.contains_key("_variant") =>
+            {
+                in_fields(fields, sent)
+            }
+            (
+                Value::Variant {
+                    variant_name,
+                    fields,
+                    ..
+                },
+                serde_json::Value::Object(sent),
+            ) if fields.len() + 1 == sent.len()
+                && sent.get("_variant").and_then(|tag| tag.as_str())
+                    == Some(ctx.resolve(*variant_name).as_str()) =>
+            {
+                in_fields(fields, sent)
+            }
+            _ => Some(place.to_string()),
         }
-        Value::Null
-        | Value::Bool(_)
-        | Value::Int(_)
-        | Value::Float(_)
-        | Value::Set(_)
-        | Value::Closure { .. }
-        | Value::Fn { .. }
-        | Value::Unit => None,
     })
 }
 
