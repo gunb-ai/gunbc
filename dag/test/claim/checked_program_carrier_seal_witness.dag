@@ -17,84 +17,68 @@ data cps_grounded_consumed_source: String = "module cps_grounded_consumed\nimpor
 data cps_checked_consumed_source: String = "module cps_checked_consumed\nimport v2.compiler.checked_program { CheckedProgram, checked_program_root }\nimport v2.std.node { Node }\nfn cps_use(program: CheckedProgram) -> Node = checked_program_root(program: program)\n"
 data cps_discharge_consumed_source: String = "module cps_discharge_consumed\nimport std.types { List }\nimport v2.compiler.checked_program { DischargeComplete, discharge_complete_obligations }\nimport v2.compiler.inferred_tree { RefinementObligation }\nfn cps_use(complete: DischargeComplete) -> List<RefinementObligation> = discharge_complete_obligations(complete: complete)\n"
 
-fn cps_manifest(source: String, path: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
-  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
-    modules: [gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: path, content: source)],
-    entry: path)
+
+fn cps_fixture(source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+    source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source))
 }
 
 test data a_forged_grounded_record_refuses_at_its_sealed_type: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_census(
-    fixture: cps_manifest(source: cps_forged_grounded_source, path: "cpa_forged_grounded.dag"),
+    fixture: cps_fixture(source: cps_forged_grounded_source),
     rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "SoleConstructorViolation", subject_name: "GroundedProgram", count: 1)])
 
 test data a_forged_checked_record_refuses_at_its_sealed_type: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_census(
-    fixture: cps_manifest(source: cps_forged_checked_source, path: "cpa_forged_checked.dag"),
+    fixture: cps_fixture(source: cps_forged_checked_source),
     rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "SoleConstructorViolation", subject_name: "CheckedProgram", count: 1)])
 
 test data a_forged_discharge_record_refuses_at_its_sealed_type: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_census(
-    fixture: cps_manifest(source: cps_forged_discharge_source, path: "cpa_forged_discharge.dag"),
+    fixture: cps_fixture(source: cps_forged_discharge_source),
     rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "SoleConstructorViolation", subject_name: "DischargeComplete", count: 1)])
 
 test data an_outside_admit_grounded_program_call_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_census(
-    fixture: cps_manifest(source: cps_forged_grounded_mint_source, path: "cpa_forged_grounded_mint.dag"),
+    fixture: cps_fixture(source: cps_forged_grounded_mint_source),
     rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "admit_grounded_program", count: 1)])
 
 test data an_outside_admit_checked_program_call_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_census(
-    fixture: cps_manifest(source: cps_forged_checked_mint_source, path: "cpa_forged_checked_mint.dag"),
+    fixture: cps_fixture(source: cps_forged_checked_mint_source),
     rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "admit_checked_program", count: 1)])
 
 test data an_outside_discharge_complete_mint_call_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_census(
-    fixture: cps_manifest(source: cps_forged_discharge_mint_source, path: "cpa_forged_discharge_mint.dag"),
+    fixture: cps_fixture(source: cps_forged_discharge_mint_source),
     rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "discharge_complete_mint", count: 1)])
 
 test data an_outside_checked_program_enriched_call_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_census(
-    fixture: cps_manifest(source: cps_forged_enrichment_source, path: "cpa_forged_enrichment.dag"),
+    fixture: cps_fixture(source: cps_forged_enrichment_source),
     rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "checked_program_enriched", count: 1)])
 
 test data an_outside_call_of_the_admitted_grounded_helper_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_census(
-    fixture: cps_manifest(source: cps_forged_door_helper_source, path: "cpa_forged_door_helper.dag"),
+    fixture: cps_fixture(source: cps_forged_door_helper_source),
     rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "cpa_grounded_from", count: 1)])
 
 test data the_production_door_is_open_to_an_ordinary_module: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
-    gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: cps_manifest(source: cps_door_source, path: "cps_door.dag")),
-    gunbc.instruments.multi_module_compile_fixture.row_count(
-      fixture: cps_manifest(source: cps_door_source, path: "cps_door.dag"),
-      selector: gunbc.instruments.multi_module_compile_fixture.selector_all_rows(),
-      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
-  ])
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: cps_fixture(source: cps_door_source),
+    rows: [])
 
 test data an_ordinary_module_consumes_a_grounded_program: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
-    gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: cps_manifest(source: cps_grounded_consumed_source, path: "cps_grounded_consumed.dag")),
-    gunbc.instruments.multi_module_compile_fixture.row_count(
-      fixture: cps_manifest(source: cps_grounded_consumed_source, path: "cps_grounded_consumed.dag"),
-      selector: gunbc.instruments.multi_module_compile_fixture.selector_all_rows(),
-      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
-  ])
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: cps_fixture(source: cps_grounded_consumed_source),
+    rows: [])
 
 test data an_ordinary_module_consumes_a_checked_program: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
-    gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: cps_manifest(source: cps_checked_consumed_source, path: "cps_checked_consumed.dag")),
-    gunbc.instruments.multi_module_compile_fixture.row_count(
-      fixture: cps_manifest(source: cps_checked_consumed_source, path: "cps_checked_consumed.dag"),
-      selector: gunbc.instruments.multi_module_compile_fixture.selector_all_rows(),
-      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
-  ])
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: cps_fixture(source: cps_checked_consumed_source),
+    rows: [])
 
 test data an_ordinary_module_consumes_a_discharge_complete: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
-    gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: cps_manifest(source: cps_discharge_consumed_source, path: "cps_discharge_consumed.dag")),
-    gunbc.instruments.multi_module_compile_fixture.row_count(
-      fixture: cps_manifest(source: cps_discharge_consumed_source, path: "cps_discharge_consumed.dag"),
-      selector: gunbc.instruments.multi_module_compile_fixture.selector_all_rows(),
-      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
-  ])
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: cps_fixture(source: cps_discharge_consumed_source),
+    rows: [])
