@@ -2285,31 +2285,193 @@ fn roadmap_page_launch(
   roadmap_page_impl(doc: doc, merged: merged, main_prefix: [], launch: launch, accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched)
 }
 
-fn goal_standing_markup(row: gunbc.planning.ledger.GoalStanding) -> std.markup.Fragment {
-  let summary = join([
-    row.name, " · ", to_string(value: row.accepted), " of ", to_string(value: row.total),
-    " accepted · ", to_string(value: count(row.ready)), " unblocked · ", to_string(value: row.owed),
-    " awaiting tests · ", to_string(value: row.approvals), " awaiting approval",
-  ], "")
-  gunbc.site.markup.el_class("details", "goal", [
-    gunbc.site.markup.el("summary", [gunbc.site.markup.txt(summary)]),
-    gunbc.site.markup.el("ul", map(row.ready, p => gunbc.site.markup.el("li", [
-      gunbc.site.markup.el("strong", [gunbc.site.markup.txt(p.name)]), gunbc.site.markup.txt(" · "), gunbc.site.markup.el("code", [gunbc.site.markup.txt(p.id as String)]),
-      gunbc.site.markup.txt(" · "), gunbc.site.markup.txt(gunbc.roadmap.roadmap_status.ticket_checks(t: gunbc.roadmap.roadmap_status.piece_ticket(p: p))),
+fn goals_counted(n: Int, one: String, many: String) -> String {
+  join([to_string(value: n), " ", if n == 1 { one } else { many }], "")
+}
+
+fn goal_num(n: Int, title: String) -> std.markup.Fragment {
+  gunbc.site.markup.el_attrs("span", [
+    std.markup.attr(name: "class", value: if n == 0 { join([gunbc.roadmap.roadmap_component.goal_num_class, " ", gunbc.roadmap.roadmap_component.goal_zero_class], "") } else { gunbc.roadmap.roadmap_component.goal_num_class }),
+    std.markup.attr(name: "title", value: title),
+  ], [gunbc.site.markup.txt(to_string(value: n))])
+}
+
+fn goal_bar_segment(key: String, n: Int, title: String) -> List<std.markup.Fragment> {
+  if n == 0 { [] } else {
+    [gunbc.site.markup.el_attrs("span", [
+      std.markup.attr(name: "class", value: join([gunbc.roadmap.roadmap_component.goal_bar_segment_prefix, key], "")),
+      std.markup.attr(name: "style", value: join(["flex-grow: ", to_string(value: n)], "")),
+      std.markup.attr(name: "title", value: join([to_string(value: n), " ", title], "")),
+    ], [])]
+  }
+}
+
+fn goal_bar(row: gunbc.planning.ledger.GoalStanding) -> std.markup.Fragment {
+  let ready = count(row.ready)
+  let rest = row.total - row.accepted - row.working - ready
+  gunbc.site.markup.el_class("span", gunbc.roadmap.roadmap_component.goal_bar_class, concat(goal_bar_segment(key: "accepted", n: row.accepted, title: "accepted"),
+    concat(goal_bar_segment(key: "working", n: row.working, title: "working now"),
+    concat(goal_bar_segment(key: "ready", n: ready, title: "unblocked"),
+      goal_bar_segment(key: "rest", n: if rest > 0 { rest } else { 0 }, title: "waiting, awaiting approval or held")))))
+}
+
+fn goal_day_number(text: String) -> Int? {
+  if string_length(s: text) < 10 { Absent } else {
+    match gunbc.roadmap.roadmap_event_log.roadmap_acceptance_day(text: substring(s: text, start: 0, end: 10)) {
+      Present { value: d } => Present { value: extdeps.units.iso8601_calendar.iso8601_days_from_civil(y: d.year, m: d.month, d: d.day) }
+      Absent => none
+    }
+  }
+}
+
+fn goal_day_text(day: Int) -> String {
+  let d = extdeps.units.iso8601_calendar.iso8601_civil_from_days(days: day)
+  join([to_string(value: d.year), "-", extdeps.units.iso8601_calendar.iso8601_two_digits(n: d.month), "-", extdeps.units.iso8601_calendar.iso8601_two_digits(n: d.day)], "")
+}
+
+fn goal_pace_cells(row: gunbc.planning.ledger.GoalStanding, today: Int?) -> List<std.markup.Fragment> {
+  match today {
+    Absent => [gunbc.site.markup.el_class("span", gunbc.roadmap.roadmap_component.goal_num_class, []), gunbc.site.markup.el_class("span", gunbc.roadmap.roadmap_component.goal_weeks_class, [])]
+    Present { value: t } => {
+      let pace = gunbc.planning.ledger.goal_pace(days: row.accepted_days, today: t)
+      let peak = fold(pace.weeks, init: 1, f: (m, n) => if n > m { n } else { m })
+      let last = match pace.last { Present { value: d } => join(["; last accepted ", goal_day_text(day: d)], "")  Absent => "" }
+      [
+        gunbc.site.markup.el_attrs("span", [
+          std.markup.attr(name: "class", value: if pace.last_30 == 0 { join([gunbc.roadmap.roadmap_component.goal_num_class, " ", gunbc.roadmap.roadmap_component.goal_zero_class], "") } else { gunbc.roadmap.roadmap_component.goal_num_class }),
+          std.markup.attr(name: "title", value: join(["accepted in the last 30 days", last], "")),
+        ], [gunbc.site.markup.txt(if pace.last_30 == 0 { "0" } else { join(["+", to_string(value: pace.last_30)], "") })]),
+        gunbc.site.markup.el_attrs("span", [std.markup.attr(name: "class", value: gunbc.roadmap.roadmap_component.goal_weeks_class), std.markup.attr(name: "title", value: join(["accepted per week, oldest first: ", join(map(pace.weeks, n => to_string(value: n)), " ")], ""))],
+          map(pace.weeks, n => gunbc.site.markup.el_attrs("i", [std.markup.attr(name: "style", value: join(["height: ", to_string(value: if n == 0 { 8 } else { 20 + n * 80 / peak }), "%"], ""))], []))),
+      ]
+    }
+  }
+}
+
+fn goal_row_cells(name: String, row: gunbc.planning.ledger.GoalStanding, today: Int?) -> List<std.markup.Fragment> {
+  concat([
+    gunbc.site.markup.el_class("span", gunbc.roadmap.roadmap_component.goal_name_class, [gunbc.site.markup.txt(name)]),
+    goal_bar(row: row),
+    gunbc.site.markup.el_attrs("span", [std.markup.attr(name: "class", value: gunbc.roadmap.roadmap_component.goal_num_class), std.markup.attr(name: "title", value: "pieces accepted of pieces with a check")],
+      [gunbc.site.markup.txt(join([to_string(value: row.accepted), " of ", to_string(value: row.total), " accepted"], ""))]),
+    goal_num(n: row.working, title: "working now"),
+    goal_num(n: count(row.ready), title: "unblocked"),
+    goal_num(n: row.waiting, title: "waiting on another piece"),
+    goal_num(n: row.owed, title: "awaiting tests"),
+    goal_num(n: row.approvals, title: "awaiting approval"),
+  ], goal_pace_cells(row: row, today: today))
+}
+
+fn piece_state_chip(state: gunbc.planning.ledger.PieceState) -> std.markup.Fragment {
+  match state {
+    gunbc.planning.ledger.PieceAccepted => gunbc.site.element.status_chip.status_chip_of(subject: gunbc.site.element.status_chip.StatusChipAccepted)
+    gunbc.planning.ledger.PieceWithheld => gunbc.site.element.status_chip.status_chip_of(subject: gunbc.site.element.status_chip.StatusChipWithheld)
+    gunbc.planning.ledger.PieceWorking => gunbc.site.element.status_chip.status_chip_of(subject: gunbc.site.element.status_chip.StatusChipPlanned { status: gunbc.roadmap.roadmap_issue_status.DisplayActive })
+    gunbc.planning.ledger.PieceReady => gunbc.site.element.status_chip.status_chip_of(subject: gunbc.site.element.status_chip.StatusChipPlanned { status: gunbc.roadmap.roadmap_issue_status.DisplayReady })
+    gunbc.planning.ledger.PieceWaiting { on: _ } => gunbc.site.element.status_chip.status_chip_of(subject: gunbc.site.element.status_chip.StatusChipPlanned { status: gunbc.roadmap.roadmap_issue_status.DisplayBlocked })
+    gunbc.planning.ledger.PieceAwaitingApproval => gunbc.site.element.status_chip.status_chip_of(subject: gunbc.site.element.status_chip.StatusChipPlanned { status: gunbc.roadmap.roadmap_issue_status.DisplayReview })
+    gunbc.planning.ledger.PieceReceiptMismatched => gunbc.site.element.status_chip.status_chip_of(subject: gunbc.site.element.status_chip.StatusChipPlanned { status: gunbc.roadmap.roadmap_issue_status.DisplayReturned })
+  }
+}
+
+fn piece_name_of(index: std.types.Map<String, gunbc.planning.piece.Piece>, id: gunbc.planning.piece.PieceId) -> String {
+  match std.algebra.map_lookup(m: index, key: id as String) {
+    Present { value: p } => p.name
+    Absent => id as String
+  }
+}
+
+fn piece_waiting_text(index: std.types.Map<String, gunbc.planning.piece.Piece>, state: gunbc.planning.ledger.PieceState) -> String {
+  match state {
+    gunbc.planning.ledger.PieceWaiting { on } => join(map(on, id => piece_name_of(index: index, id: id)), "; ")
+    gunbc.planning.ledger.PieceAccepted => ""
+    gunbc.planning.ledger.PieceWorking => ""
+    gunbc.planning.ledger.PieceReady => ""
+    gunbc.planning.ledger.PieceAwaitingApproval => "an operator approval"
+    gunbc.planning.ledger.PieceReceiptMismatched => "its receipt no longer matches its criteria"
+    gunbc.planning.ledger.PieceWithheld => ""
+  }
+}
+
+fn goal_pieces_table(index: std.types.Map<String, gunbc.planning.piece.Piece>, pieces: List<gunbc.planning.ledger.PieceStanding>) -> std.markup.Fragment {
+  gunbc.site.markup.el_class("table", gunbc.roadmap.roadmap_component.goal_pieces_class, [
+    gunbc.site.markup.el("thead", [gunbc.site.markup.el("tr", [gunbc.site.markup.el("th", [gunbc.site.markup.txt("Piece")]), gunbc.site.markup.el("th", [gunbc.site.markup.txt("State")]), gunbc.site.markup.el("th", [gunbc.site.markup.txt("Waiting on")]), gunbc.site.markup.el("th", [gunbc.site.markup.txt("Holds")]), gunbc.site.markup.el("th", [gunbc.site.markup.txt("Accepted")]), gunbc.site.markup.el("th", [gunbc.site.markup.txt("Checks")])])]),
+    gunbc.site.markup.el("tbody", map(pieces, s => gunbc.site.markup.el("tr", [
+      gunbc.site.markup.el("td", [gunbc.site.markup.el_attrs("a", [std.markup.attr(name: "href", value: join(["/issue/", s.piece.id as String], ""))], [gunbc.site.markup.txt(s.piece.name)])]),
+      gunbc.site.markup.el("td", [piece_state_chip(state: s.state)]),
+      gunbc.site.markup.el("td", [gunbc.site.markup.txt(piece_waiting_text(index: index, state: s.state))]),
+      gunbc.site.markup.el("td", [gunbc.site.markup.txt(if s.holds == 0 { "" } else { to_string(value: s.holds) })]),
+      gunbc.site.markup.el("td", [gunbc.site.markup.txt(match s.accepted_day { Present { value: d } => goal_day_text(day: d)  Absent => "" })]),
+      gunbc.site.markup.el("td", [gunbc.site.markup.txt(gunbc.roadmap.roadmap_status.ticket_checks(t: gunbc.roadmap.roadmap_status.piece_ticket(p: s.piece)))]),
     ]))),
   ])
+}
+
+fn goal_standing_markup(index: std.types.Map<String, gunbc.planning.piece.Piece>, row: gunbc.planning.ledger.GoalStanding, today: Int?) -> std.markup.Fragment {
+  gunbc.site.markup.el_class("details", gunbc.roadmap.roadmap_component.goal_class, [
+    gunbc.site.markup.el_class("summary", gunbc.roadmap.roadmap_component.goal_row_class, goal_row_cells(name: row.name, row: row, today: today)),
+    goal_pieces_table(index: index, pieces: row.pieces),
+  ])
+}
+
+fn goal_is_declared(row: gunbc.planning.ledger.GoalStanding) -> Bool {
+  match row.kind {
+    gunbc.planning.ledger.GoalDeclaredResult => true
+    gunbc.planning.ledger.GoalLoosePiece => false
+  }
+}
+
+fn goal_order_key(row: gunbc.planning.ledger.GoalStanding) -> Int {
+  let complete = if row.total > 0 && row.accepted == row.total { 1 } else { 0 }
+  let share = if row.total > 0 { row.accepted * 1000 / row.total } else { 0 }
+  complete * 1000000000 - row.working * 1000000 - share
+}
+
+fn goals_lead(given: gunbc.planning.piece.Plan, rows: List<gunbc.planning.ledger.GoalStanding>, done: std.types.Set<String>, working: std.types.Set<String>) -> std.markup.Fragment {
+  let checked = filter(given.pieces, p => count(p.checks) > 0)
+  gunbc.site.markup.el_class("p", gunbc.roadmap.roadmap_component.goals_lead_class, [gunbc.site.markup.txt(join([
+    goals_counted(n: count(filter(rows, r => goal_is_declared(row: r))), one: "goal", many: "goals"), " · ",
+    to_string(value: count(filter(checked, p => set_contains(done, p.id as String)))), " of ", goals_counted(n: count(checked), one: "piece", many: "pieces"), " accepted · ",
+    to_string(value: count(filter(checked, p => set_contains(working, p.id as String)))), " working now",
+  ], ""))])
+}
+
+fn goals_head() -> std.markup.Fragment {
+  gunbc.site.markup.el_class("div", gunbc.roadmap.roadmap_component.goals_head_class, map(["Goal", "Progress", "Accepted", "Working", "Unblocked", "Waiting", "Tests owed", "Approval", "30 days", "8 weeks"], h => gunbc.site.markup.el("span", [gunbc.site.markup.txt(h)])))
 }
 
 fn goals_ledger_markup_over(goals: DailyGoals) -> std.markup.Fragment {
   let done = fold(goals.accepted, init: empty_set(), f: (acc, id) => set_insert(acc, id as String))
   let held = fold(goals.withheld, init: empty_set(), f: (acc, id) => set_insert(acc, id as String))
   let mismatched = fold(goals.receipt_mismatched, init: empty_set(), f: (acc, id) => set_insert(acc, id as String))
-  let rows = gunbc.planning.ledger.goal_ledger(given: goals.given, results: goals.results, done: done, withheld: held, mismatched: mismatched)
-  gunbc.site.markup.el_class("section", "goals-ledger", concat([gunbc.site.markup.el("h2", [gunbc.site.markup.txt("Goals")])], map(rows, row => goal_standing_markup(row: row))))
+  let working = fold(goals.working, init: empty_set(), f: (acc, id) => set_insert(acc, id))
+  let accepted_day = fold(goals.given.pieces, init: std.algebra.empty_map(), f: (acc, p) =>
+    match std.algebra.map_lookup(m: goals.accepted_on, key: p.identity as String) {
+      Present { value: text } => match goal_day_number(text: text) {
+        Present { value: d } => std.algebra.map_insert(m: acc, key: p.id as String, value: d)
+        Absent => acc
+      }
+      Absent => acc
+    })
+  let today = goal_day_number(text: goals.today)
+  let rows = gunbc.planning.ledger.goal_ledger(given: goals.given, results: goals.results, done: done, withheld: held, mismatched: mismatched, working: working, accepted_day: accepted_day)
+  let index = gunbc.planning.piece.plan_index(given: goals.given)
+  let declared = sort_by(filter(rows, r => goal_is_declared(row: r)), r => goal_order_key(row: r))
+  let loose = sort_by(filter(rows, r => !goal_is_declared(row: r)), r => goal_order_key(row: r))
+  let loose_group = if count(loose) == 0 { [] } else {
+    [gunbc.site.markup.el_attrs("details", [std.markup.attr(name: "class", value: join([gunbc.roadmap.roadmap_component.goal_class, " ", gunbc.roadmap.roadmap_component.goal_loose_class], ""))], concat([
+      gunbc.site.markup.el("summary", [gunbc.site.markup.txt(join(["Not under a declared result · ", goals_counted(n: count(loose), one: "piece", many: "pieces")], ""))]),
+    ], map(loose, row => goal_standing_markup(index: index, row: row, today: today))))]
+  }
+  gunbc.site.markup.el_class("section", gunbc.roadmap.roadmap_component.goals_ledger_class, concat([
+    gunbc.site.markup.el("h2", [gunbc.site.markup.txt("Goals")]),
+    goals_lead(given: goals.given, rows: rows, done: done, working: working),
+    goals_head(),
+  ], concat(map(declared, row => goal_standing_markup(index: index, row: row, today: today)), loose_group)))
 }
 
 fn goals_ledger_markup(accepted: List<gunbc.roadmap.roadmap_model.RoadmapNodeId>, withheld: List<gunbc.roadmap.roadmap_model.RoadmapNodeId>, receipt_mismatched: List<gunbc.roadmap.roadmap_model.RoadmapNodeId>) -> std.markup.Fragment {
-  goals_ledger_markup_over(goals: DailyGoals { given: gunbc.planning.plan.plan, results: gunbc.planning.plan.results, accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched })
+  goals_ledger_markup_over(goals: DailyGoals { given: gunbc.planning.plan.plan, results: gunbc.planning.plan.results, accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched, working: [], accepted_on: std.algebra.empty_map(), today: "" })
 }
 
 fn roadmap_page_for_doc(
@@ -2461,6 +2623,9 @@ type DailyGoals {
   accepted: List<gunbc.roadmap.roadmap_model.RoadmapNodeId>
   withheld: List<gunbc.roadmap.roadmap_model.RoadmapNodeId>
   receipt_mismatched: List<gunbc.roadmap.roadmap_model.RoadmapNodeId>
+  working: List<String>
+  accepted_on: std.types.Map<String, String>
+  today: String
 }
 
 type DailyWorkspaceProjection {
@@ -2468,6 +2633,13 @@ type DailyWorkspaceProjection {
   edges: List<gunbc.roadmap.roadmap_model.RoadmapEdge>
   goals: DailyGoals
   refusal: String?
+}
+
+fn workspace_active_ids(ws: gunbc.roadmap.roadmap_presentation.DailyWorkspaceView) -> List<String> {
+  flat_map(ws.active, e => match e {
+    gunbc.roadmap.roadmap_presentation.BandRow { row } => [row.node_id]
+    gunbc.roadmap.roadmap_presentation.BandFamily { family } => map(family.rows, r => r.node_id)
+  })
 }
 
 fn daily_workspace_projection(
@@ -2478,6 +2650,8 @@ fn daily_workspace_projection(
   launch: gunbc.roadmap.roadmap_launch_admission.LaunchHostStanding,
   stale_nodes: List<String>,
   profiles: List<gunbc.auth.profile_projection.PrincipalProfile>,
+  accepted_on: std.types.Map<String, String> = std.algebra.empty_map(),
+  today: String = "",
 ) -> DailyWorkspaceProjection {
   match proj {
     gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjectionRefused { detail } => DailyWorkspaceProjection {
@@ -2487,18 +2661,21 @@ fn daily_workspace_projection(
         attempts: attempts, attempts_refused: attempts_refused, standings: standings,
         launch: launch, stale_nodes: stale_nodes, profiles: profiles, include_all: true,
       ),
-      edges: [], goals: DailyGoals { given: gunbc.planning.plan.plan, results: gunbc.planning.plan.results, accepted: [], withheld: [], receipt_mismatched: [] }, refusal: Present { value: detail },
+      edges: [], goals: DailyGoals { given: gunbc.planning.plan.plan, results: gunbc.planning.plan.results, accepted: [], withheld: [], receipt_mismatched: [], working: [], accepted_on: accepted_on, today: today }, refusal: Present { value: detail },
     }
-    gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjected { doc, accepted, withheld, receipt_mismatched } => DailyWorkspaceProjection {
-      workspace: daily_workspace_view_of_for_accepted(
+    gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjected { doc, accepted, withheld, receipt_mismatched } => {
+      let ws = daily_workspace_view_of_for_accepted(
         doc: doc, merged: gunbc.roadmap.roadmap_authority.authored_merged_prs(), accepted_ids: accepted,
         withheld: withheld, receipt_mismatched: receipt_mismatched,
         attempts: attempts, attempts_refused: attempts_refused, standings: standings,
         launch: launch, stale_nodes: stale_nodes, profiles: profiles, include_all: true,
-      ),
-      edges: gunbc.roadmap.roadmap_spawner.doc_all_edges(doc: doc),
-      goals: DailyGoals { given: gunbc.planning.plan.plan, results: gunbc.planning.plan.results, accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched },
-      refusal: none,
+      )
+      DailyWorkspaceProjection {
+        workspace: ws,
+        edges: gunbc.roadmap.roadmap_spawner.doc_all_edges(doc: doc),
+        goals: DailyGoals { given: gunbc.planning.plan.plan, results: gunbc.planning.plan.results, accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched, working: workspace_active_ids(ws: ws), accepted_on: accepted_on, today: today },
+        refusal: none,
+      }
     }
   }
 }

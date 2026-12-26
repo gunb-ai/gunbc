@@ -20,11 +20,11 @@ fn debug_led_is(number: std.nat.Nat, net: String) -> Bool {
   }
 }
 
-test fn w_every_cpld_net_and_ball_is_listed_once() -> Bool {
+test fn w_each_listed_cpld_signal_is_listed_once_and_105_pins_are_not_listed() -> Bool {
   let rows = extdeps.boards.jwipc_p10dre_n4i_cpld.jwipc_p10dre_n4i_cpld_signals
-  (count(rows) > 0)
-    && (count(std.list.distinct_by_key(xs: rows, key: r => r.net as String)) == count(rows))
+  (count(std.list.distinct_by_key(xs: rows, key: r => r.net as String)) == count(rows))
     && (count(std.list.distinct_by_key(xs: rows, key: r => r.ball as String)) == count(rows))
+    && (count(rows) + 105 == extdeps.boards.jwipc_p10dre_n4i_cpld.jwipc_p10dre_n4i_cpld_v10.pin_assignments as Int)
 }
 
 test fn w_eight_debug_leds_are_driven_by_the_cpld() -> Bool {
@@ -99,6 +99,7 @@ test fn w_the_two_filmed_starts_agree() -> Bool {
   let b = gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.p10dre_unit1_second_filmed_start
   let late = gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.FilmedStart {
     video: b.video,
+    installed: b.installed,
     lamp_turns_green: b.lamp_turns_green,
     debug_led_eight_lights: gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.frame_bracket(last_without: 23100, first_with: 23133),
     lamp_returns_to_amber: gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.frame_bracket(last_without: 31000, first_with: 31033),
@@ -124,86 +125,11 @@ test fn w_the_lamp_is_green_for_about_six_and_a_half_seconds() -> Bool {
     && duration_is(bounds: gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.green_duration(start: gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.p10dre_unit1_second_filmed_start), least: 6600, most: 6666)
 }
 
-fn one_code_table(image: std.types.NonEmptyStr, coded_positions: std.types.List<std.nat.Nat>) -> extdeps.boards.jwipc_p10dre_n4i_cpld.DebugLedCodeTable {
-  extdeps.boards.jwipc_p10dre_n4i_cpld.DebugLedCodeTable {
-    image: image,
-    coded_positions: coded_positions,
-    codes: [extdeps.boards.jwipc_p10dre_n4i_cpld.DebugLedCode { lit: [2, 4, 6], step: extdeps.boards.jwipc_p10dre_n4i_cpld.PowerFaultRecorded }],
-    authority: extdeps.boards.jwipc_p10dre_n4i_cpld.extdeps_external_authority_anchor,
-  }
-}
-
-fn patterns_left(tables: std.types.List<extdeps.boards.jwipc_p10dre_n4i_cpld.DebugLedCodeTable>) -> Int {
-  count(gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.patterns_without_a_step(
-    start: gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.p10dre_unit1_first_filmed_start,
-    image: gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.p10dre_unit1_installed_cpld.version,
-    tables: tables,
-  ))
-}
-
-test fn w_filmed_patterns_wait_for_a_table_of_the_installed_image() -> Bool {
-  (patterns_left(tables: extdeps.boards.jwipc_p10dre_n4i_cpld.jwipc_p10dre_n4i_debug_led_code_tables) == 7)
-    && (patterns_left(tables: [one_code_table(image: extdeps.boards.jwipc_p10dre_n4i_cpld.jwipc_p10dre_n4i_cpld_v10.image, coded_positions: [1, 2, 3, 4, 5, 6])]) == 7)
-    && (patterns_left(tables: [one_code_table(image: "P10DRE08", coded_positions: [1, 2, 3, 4, 5, 6, 7])]) == 7)
-    && (patterns_left(tables: [one_code_table(image: "P10DRE08", coded_positions: [1, 2, 3, 4, 5, 6])]) == 6)
-}
-
-fn led_reading_has_a_step(lit: std.types.List<std.nat.Nat>) -> Bool {
-  match extdeps.boards.jwipc_p10dre_n4i_cpld.debug_led_step(
-    tables: [one_code_table(image: "P10DRE08", coded_positions: [1, 2, 3, 4, 5, 6])],
-    reading: extdeps.boards.jwipc_p10dre_n4i_cpld.DebugLedReading { image: "P10DRE08", observed_positions: [1, 2, 3, 4, 5, 6], lit: lit },
-  ) {
-    std.optional.Present { value: _ } => true
-    std.optional.Absent => false
-  }
-}
-
-test fn w_a_malformed_led_reading_gets_no_step() -> Bool {
-  led_reading_has_a_step(lit: [6, 2, 4])
-    && !led_reading_has_a_step(lit: [2, 4, 4])
-    && !led_reading_has_a_step(lit: [2, 4, 6, 9])
-}
-
 fn filmed_starts() -> std.types.List<gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.FilmedStart> {
   [gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.p10dre_unit1_first_filmed_start, gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.p10dre_unit1_second_filmed_start]
 }
 
-test fn w_every_filmed_pattern_has_a_code_in_the_v10_image() -> Bool {
-  all(filmed_starts(), s => count(gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.patterns_without_a_step(
-    start: s,
-    image: extdeps.boards.jwipc_p10dre_n4i_cpld.jwipc_p10dre_n4i_cpld_v10.image,
-    tables: extdeps.boards.jwipc_p10dre_n4i_cpld.jwipc_p10dre_n4i_debug_led_code_tables,
-  )) == 0)
-}
-
-fn fault_supply_is(start: gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.FilmedStart, supply: extdeps.boards.jwipc_p10dre_n4i_cpld.P10dreSequencedSupply) -> Bool {
-  match gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.supply_starting_at_the_fault(start: start, table: extdeps.boards.jwipc_p10dre_n4i_cpld.jwipc_p10dre_n4i_cpld_v10_debug_led_codes) {
-    std.optional.Present { value: s } => s == supply
-    std.optional.Absent => false
-  }
-}
-
-fn start_showing(patterns: std.types.List<std.types.List<std.nat.Nat>>) -> gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.FilmedStart {
-  let filmed = gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.p10dre_unit1_first_filmed_start
-  gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.FilmedStart {
-    video: filmed.video,
-    lamp_turns_green: filmed.lamp_turns_green,
-    debug_led_eight_lights: filmed.debug_led_eight_lights,
-    lamp_returns_to_amber: filmed.lamp_returns_to_amber,
-    lit_before_green: filmed.lit_before_green,
-    changes: map(patterns, p => gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.FilmedPatternChange { lit: p, seen: filmed.lamp_turns_green }),
-  }
-}
-
-test fn w_both_filmed_starts_fault_while_vccin_is_starting() -> Bool {
-  let vccin = extdeps.boards.jwipc_p10dre_n4i_cpld.EveryFittedProcessor { supply: extdeps.cpu.intel_xeon_sp_gen2_datasheet.Vccin }
-  let vddq = extdeps.boards.jwipc_p10dre_n4i_cpld.EveryMemoryBank { rail: extdeps.boards.jwipc_p10dre_n4i_cpld.Vddq }
-  all(filmed_starts(), s => fault_supply_is(start: s, supply: vccin))
-    && fault_supply_is(start: start_showing(patterns: [[2, 3, 4], [1, 6], [1, 3, 5], [2, 4, 6]]), supply: vddq)
-    && !fault_supply_is(start: start_showing(patterns: [[2, 3, 4], [1, 6], [1, 3, 5], [1, 2, 3, 4, 5], [2, 3, 5], [1, 2, 3, 6]]), supply: vccin)
-}
-
-test fn w_the_vccin_step_lasted_as_long_as_the_steps_that_passed() -> Bool {
+test fn w_the_vccin_dwell_fits_the_other_supply_dwells_and_not_the_twelve_volt_one() -> Bool {
   all(filmed_starts(), s => {
     let vccin = gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.filmed_dwell(start: s, lit: [2, 3, 5], next: [2, 4, 6])
     gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.elapsed_bounds_overlap(a: vccin, b: gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.filmed_dwell(start: s, lit: [1, 6], next: [1, 3, 5]))
@@ -219,13 +145,6 @@ test fn w_lamp_colors_mean_nothing_until_the_lamp_is_identified() -> Bool {
   (count(gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.lamp_phases_without_a_state(lamp: gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.p10dre_unit1_status_lamp, phases: phases)) == 3)
     && (count(as_power) == 1)
     && all(as_power, p => (p.color == extdeps.boards.jwipc_p10dre_n4i_cpld.Amber) && !(p.blink == extdeps.boards.jwipc_p10dre_n4i_cpld.LedSteady))
-}
-
-test fn w_both_v10_changes_are_absent_from_the_installed_image() -> Bool {
-  let v10 = extdeps.boards.jwipc_p10dre_n4i_cpld.jwipc_p10dre_n4i_cpld_v10
-  let same = gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.InstalledCpldImage { version: v10.image, built: "designed" }
-  (gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.image_changes_not_installed(installed: gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.p10dre_unit1_installed_cpld, image: v10) == [extdeps.boards.jwipc_p10dre_n4i_cpld.FastPowerCyclingRepaired, extdeps.boards.jwipc_p10dre_n4i_cpld.PowerFaultNoLongerHoldsOffTheNextStart])
-    && (count(gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.image_changes_not_installed(installed: same, image: v10)) == 0)
 }
 
 test fn w_the_bmc_certificate_names_the_catalog_family() -> Bool {
@@ -304,5 +223,5 @@ test fn w_an_ethernet_port_this_board_never_stated_has_no_switch() -> Bool {
 
 test fn w_owed_readings_carry_the_led_code_request() -> Bool {
   let owed = gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.p10dre_unit1_owed_readings()
-  (count(owed) == 8) && any(owed, o => std.algebra.string_contains(s: o as String, pattern: "ask JWIPC support for the power sequence state"))
+  (count(owed) == 10) && any(owed, o => std.algebra.string_contains(s: o as String, pattern: "which sequence and final LED pattern a healthy board shows")) && any(owed, o => std.algebra.string_contains(s: o as String, pattern: "ask JWIPC support for the power sequence state"))
 }

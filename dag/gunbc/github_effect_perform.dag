@@ -96,7 +96,7 @@ type ControllerTokenMint
   = ControllerTokenMinted { token: ControllerInstallationToken }
   | ControllerTokenNotMinted { performance: JitMintPerformance }
 
-fn mint_controller_installation_token(installation: extdeps.github.app.GitHubAppInstallationId, key: extdeps.auth.jws.JwsSigningKeyRef) -> ControllerTokenMint uses net: Network {
+fn mint_controller_installation_token(installation: extdeps.github.app.GitHubAppInstallationId, key: extdeps.auth.jws.JwsSigningKeyRef) -> ControllerTokenMint uses net: std.resources.Network {
   match extdeps.clock.clock_unix_millis_read() {
     extdeps.clock.ClockUnixMillisRefused { detail: d } => ControllerTokenNotMinted { performance: JitMintClockUnread { detail: d } }
     extdeps.clock.ClockUnixMillisObserved { millis: ms } =>
@@ -143,7 +143,7 @@ fn jit_mint_generate_gate(dispatch: gunbc.runner.runner_jit_perform.JitMintDispa
   }
 }
 
-fn perform_organization_jit_mint(dispatch: gunbc.runner.runner_jit_perform.JitMintDispatch, token: ControllerInstallationToken) -> JitMintPerformance uses net: Network {
+fn perform_organization_jit_mint(dispatch: gunbc.runner.runner_jit_perform.JitMintDispatch, token: ControllerInstallationToken) -> JitMintPerformance uses net: std.resources.Network {
   match jit_mint_generate_gate(dispatch: dispatch) {
     JitMintDecidedBeforeGenerate { performance: p } => p
     JitMintProceedsToGenerate { app: app, installation: installation, organization: organization, request: request } =>
@@ -168,7 +168,7 @@ fn perform_organization_jit_mint(dispatch: gunbc.runner.runner_jit_perform.JitMi
   }
 }
 
-fn read_runner_groups_with(token: ControllerInstallationToken, organization: std.types.NonEmptyStr) -> gunbc.fleet.org_actions_inspection.RunnerGroupListDecode uses net: Network {
+fn read_runner_groups_with(token: ControllerInstallationToken, organization: std.types.NonEmptyStr) -> gunbc.fleet.org_actions_inspection.RunnerGroupListDecode uses net: std.resources.Network {
   gunbc.fleet.org_actions_inspection.read_runner_groups(token: token.token, organization: organization)
 }
 
@@ -181,7 +181,7 @@ type OrganizationRunnerListRead sole_constructor {
 }
 
 fn list_runners_by_name_with(token: ControllerInstallationToken, organization: std.types.NonEmptyStr, name: std.types.NonEmptyStr) -> OrganizationRunnerListRead
-  uses net: Network
+  uses net: std.resources.Network
 {
   let listed = extdeps.github.actions_self_hosted_runners.github.ActionsSelfHostedRunners.ListOrganizationRunnersByName(installation_token: token.token, org: organization, name: name)
   OrganizationRunnerListRead {
@@ -197,7 +197,7 @@ fn list_runners_by_name_with(token: ControllerInstallationToken, organization: s
 }
 
 fn delete_runner_with(token: ControllerInstallationToken, organization: std.types.NonEmptyStr, runner_id: Int) -> extdeps.transports.rest.RestResult<extdeps.github.actions_self_hosted_runners.OrganizationRunnerDeletedBody>
-  uses net: Network
+  uses net: std.resources.Network
 {
   let deleted = extdeps.github.actions_self_hosted_runners.github.ActionsSelfHostedRunners.DeleteOrganizationRunner(installation_token: token.token, org: organization, runner_id: runner_id)
   match deleted {
@@ -217,7 +217,7 @@ fn dispatch_workflow_with(
   workflow_id: std.types.NonEmptyStr,
   git_ref: std.types.NonEmptyStr,
   inputs: Map<String, String>,
-) -> WorkflowDispatchAnswer uses net: Network {
+) -> WorkflowDispatchAnswer uses net: std.resources.Network {
   let answered = extdeps.github.workflows.github.Workflows.CreateDispatch(
     auth_token: token.token,
     owner: owner as String,
@@ -238,7 +238,7 @@ type WorkflowRunRead sole_constructor {
   run: extdeps.transports.rest.RestResult<extdeps.github.workflow_runs.WorkflowRun>
 }
 
-fn read_run_with(token: ControllerInstallationToken, owner: std.types.NonEmptyStr, repo: std.types.NonEmptyStr, run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId) -> WorkflowRunRead uses net: Network {
+fn read_run_with(token: ControllerInstallationToken, owner: std.types.NonEmptyStr, repo: std.types.NonEmptyStr, run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId) -> WorkflowRunRead uses net: std.resources.Network {
   let read = extdeps.github.workflow_runs.github.WorkflowRuns.GetRun(auth_token: token.token, owner: owner as String, repo: repo as String, run_id: extdeps.github.workflow_runs.github_workflow_run_id_wire_text(id: run_id))
   WorkflowRunRead {
     run: match read {
@@ -252,7 +252,7 @@ type MergeGroupRunsRead sole_constructor {
   runs: extdeps.transports.rest.RestResult<extdeps.github.workflow_runs.WorkflowRunList>
 }
 
-fn read_merge_group_runs_with(token: ControllerInstallationToken, owner: std.types.NonEmptyStr, repo: std.types.NonEmptyStr, revision: std.types.CommitSha) -> MergeGroupRunsRead uses net: Network {
+fn read_merge_group_runs_with(token: ControllerInstallationToken, owner: std.types.NonEmptyStr, repo: std.types.NonEmptyStr, revision: std.types.CommitSha) -> MergeGroupRunsRead uses net: std.resources.Network {
   let read = extdeps.github.workflow_runs.github.WorkflowRuns.ListForRef(auth_token: token.token, owner: owner as String, repo: repo as String, head_sha: revision, event: extdeps.github.actions.github_event_name_merge_group)
   MergeGroupRunsRead {
     runs: match read {
@@ -266,7 +266,7 @@ type WorkflowAttemptJobsRead sole_constructor {
   jobs: extdeps.transports.rest.RestResult<extdeps.github.workflow_runs.WorkflowJobRunList>
 }
 
-fn read_attempt_jobs_with(token: ControllerInstallationToken, owner: std.types.NonEmptyStr, repo: std.types.NonEmptyStr, run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId, attempt: Int) -> WorkflowAttemptJobsRead uses net: Network {
+fn read_attempt_jobs_with(token: ControllerInstallationToken, owner: std.types.NonEmptyStr, repo: std.types.NonEmptyStr, run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId, attempt: Int) -> WorkflowAttemptJobsRead uses net: std.resources.Network {
   let read = extdeps.github.workflow_runs.github.WorkflowRuns.ListAttemptJobs(auth_token: token.token, owner: owner as String, repo: repo as String, run_id: extdeps.github.workflow_runs.github_workflow_run_id_wire_text(id: run_id), attempt_number: attempt)
   WorkflowAttemptJobsRead {
     jobs: match read {
@@ -281,7 +281,7 @@ type WorkflowJobLogRead sole_constructor {
   log: extdeps.transports.rest.RestResult<String>
 }
 
-fn read_job_log_with(token: ControllerInstallationToken, owner: std.types.NonEmptyStr, repo: std.types.NonEmptyStr, job_id: Int) -> WorkflowJobLogRead uses net: Network {
+fn read_job_log_with(token: ControllerInstallationToken, owner: std.types.NonEmptyStr, repo: std.types.NonEmptyStr, job_id: Int) -> WorkflowJobLogRead uses net: std.resources.Network {
   let read = extdeps.github.workflow_runs.github.WorkflowRuns.DownloadJobLogsForWorkflowRun(auth_token: token.token, owner: owner as String, repo: repo as String, job_id: std.integer.int_to_decimal_string(value: job_id))
   WorkflowJobLogRead {
     job_id: job_id,
@@ -296,7 +296,7 @@ type GitRefRead sole_constructor {
   reference: extdeps.transports.rest.RestResult<extdeps.github.git_database.GitRefWire>
 }
 
-fn read_git_ref_with(token: ControllerInstallationToken, owner: std.types.NonEmptyStr, repo: std.types.NonEmptyStr, ref: std.types.NonEmptyStr) -> GitRefRead uses net: Network {
+fn read_git_ref_with(token: ControllerInstallationToken, owner: std.types.NonEmptyStr, repo: std.types.NonEmptyStr, ref: std.types.NonEmptyStr) -> GitRefRead uses net: std.resources.Network {
   let read = extdeps.github.git_database.github.GitDatabase.GetRef(auth_token: token.token, owner: owner as String, repo: repo as String, ref: ref as String)
   GitRefRead {
     reference: match read {
@@ -306,21 +306,21 @@ fn read_git_ref_with(token: ControllerInstallationToken, owner: std.types.NonEmp
   }
 }
 
-fn create_git_ref_with(token: ControllerInstallationToken, owner: std.types.NonEmptyStr, repo: std.types.NonEmptyStr, full_ref: std.types.NonEmptyStr, sha: String) -> extdeps.transports.rest.RestResult<extdeps.github.git_database.GitRefWire> uses net: Network {
+fn create_git_ref_with(token: ControllerInstallationToken, owner: std.types.NonEmptyStr, repo: std.types.NonEmptyStr, full_ref: std.types.NonEmptyStr, sha: String) -> extdeps.transports.rest.RestResult<extdeps.github.git_database.GitRefWire> uses net: std.resources.Network {
   match extdeps.github.git_database.github.GitDatabase.CreateRef(auth_token: token.token, owner: owner as String, repo: repo as String, full_ref: full_ref as String, sha: sha) {
     extdeps.transports.rest.RestAnswered { answer } => extdeps.transports.rest.RestAnswered { answer: answer.reference }
     extdeps.transports.rest.RestRefused { refusal } => extdeps.transports.rest.RestRefused { refusal: refusal }
   }
 }
 
-fn delete_git_ref_with(token: ControllerInstallationToken, owner: std.types.NonEmptyStr, repo: std.types.NonEmptyStr, ref: std.types.NonEmptyStr) -> extdeps.transports.rest.RestResult<extdeps.github.git_database.GitRefDeletedBody> uses net: Network {
+fn delete_git_ref_with(token: ControllerInstallationToken, owner: std.types.NonEmptyStr, repo: std.types.NonEmptyStr, ref: std.types.NonEmptyStr) -> extdeps.transports.rest.RestResult<extdeps.github.git_database.GitRefDeletedBody> uses net: std.resources.Network {
   match extdeps.github.git_database.github.GitDatabase.DeleteRef(auth_token: token.token, owner: owner as String, repo: repo as String, ref: ref as String) {
     extdeps.transports.rest.RestAnswered { answer } => extdeps.transports.rest.RestAnswered { answer: answer.result }
     extdeps.transports.rest.RestRefused { refusal } => extdeps.transports.rest.RestRefused { refusal: refusal }
   }
 }
 
-fn update_runner_group_workflows_with(token: ControllerInstallationToken, organization: std.types.NonEmptyStr, runner_group_id: Int, selected_workflows: std.types.List<String>) -> extdeps.transports.rest.RestResult<extdeps.github.org_actions.OrgRunnerGroupWire> uses net: Network {
+fn update_runner_group_workflows_with(token: ControllerInstallationToken, organization: std.types.NonEmptyStr, runner_group_id: Int, selected_workflows: std.types.List<String>) -> extdeps.transports.rest.RestResult<extdeps.github.org_actions.OrgRunnerGroupWire> uses net: std.resources.Network {
   match extdeps.github.org_actions.github.OrgRunnerGroupsRest.UpdateOrganizationRunnerGroupWorkflows(
     installation_token: token.token, org: organization, runner_group_id: runner_group_id, selected_workflows: selected_workflows,
   ) {
@@ -375,7 +375,7 @@ fn stage_key_file(key: Secret, key_path: std.types.NonEmptyStr) -> ControllerKey
     }
 }
 
-fn stage_controller_app_key(wif_access_token: Secret, key_path: std.types.NonEmptyStr) -> ControllerKeyStaging uses net: Network admit_callers: [
+fn stage_controller_app_key(wif_access_token: Secret, key_path: std.types.NonEmptyStr) -> ControllerKeyStaging uses net: std.resources.Network admit_callers: [
   std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_lost_boot_sweep_run", decl_name: "sweep_under_staged_key"),
   std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_lost_boot_sweep_run", decl_name: "dry_run_under_staged_key"),
   std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_qualification_attempt_run", decl_name: "qualification_attempt_keyed"),
@@ -469,7 +469,7 @@ fn publisher_app_jwt_from_source(source: PublisherJwtSigningSource) -> Publisher
   }
 }
 
-fn mint_publisher_installation_token_from_source(source: PublisherJwtSigningSource, repository_name: String, permissions: extdeps.github.app.GitHubInstallationTokenPermissions) -> PublisherTokenMint uses net: Network {
+fn mint_publisher_installation_token_from_source(source: PublisherJwtSigningSource, repository_name: String, permissions: extdeps.github.app.GitHubInstallationTokenPermissions) -> PublisherTokenMint uses net: std.resources.Network {
   match publisher_app_jwt_from_source(source: source) {
     PublisherJwtNotReady { cause: c } => PublisherTokenNotMinted { cause: c }
     PublisherJwtReady { jwt: jwt } =>
@@ -485,7 +485,7 @@ fn mint_publisher_installation_token_from_source(source: PublisherJwtSigningSour
   }
 }
 
-fn mint_publication_helper_installation_token() -> PublisherTokenMint uses net: Network {
+fn mint_publication_helper_installation_token() -> PublisherTokenMint uses net: std.resources.Network {
   mint_publisher_installation_token_from_source(
     source: HostCustodiedPublisherKey { key: gunbc.auth.github_apps.gunbai_bot_host_signing_key },
     repository_name: gunbc.repository.gunbc_repository.name,

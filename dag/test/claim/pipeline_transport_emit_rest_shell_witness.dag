@@ -112,29 +112,16 @@ fn w_shell_single_unkeyed_field_keeps_whole_stdout() -> gunbc.instruments.multi_
   gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module re4c\n\nservice test.Shell {\n  config {}\n  operation Run {\n    input { cmd: String }\n    output { result: String }\n    transport shell { argv: [\"sh\", \"-c\", \"\{cmd\}\"] }\n  }\n}\n"))
 }
 
-fn w_shell_unmodeled_output_key_refuses() -> std.process.ProcessExit {
-  gunbc.compile_census_probe.census_exit(shell_blocking_verdict(
-    source: "module re4d\n\nservice test.Shell {\n  config {}\n  operation Run {\n    input { cmd: String }\n    output { first: String from \"not_a_channel\", out: String from \"stdout\" }\n    transport shell { argv: [\"sh\", \"-c\", \"\{cmd\}\"] }\n  }\n}\n",
-    holds: fn(n) { n == 1 }
-  ))
+fn w_shell_unmodeled_output_key_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_eq(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module re4d\n\nservice test.Shell {\n  config {}\n  operation Run {\n    input { cmd: String }\n    output { first: String from \"not_a_channel\", out: String from \"stdout\" }\n    transport shell { argv: [\"sh\", \"-c\", \"\{cmd\}\"] }\n  }\n}\n")), classes: ["TransportEmissionNotModeled"], k: 1)
 }
 
-fn shell_blocking_verdict(source: String, holds: fn(Int) -> Bool) -> gunbc.compile_census_probe.CensusVerdict {
-  gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.blocking_class_census(source: source, wanted_class: "TransportEmissionNotModeled"), holds: holds)
+fn w_shell_single_field_authored_unknown_key_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_eq(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module re4f\n\nservice test.Shell {\n  config {}\n  operation Run {\n    input { cmd: String }\n    output { first: String from \"not_a_channel\" }\n    transport shell { argv: [\"sh\", \"-c\", \"\{cmd\}\"] }\n  }\n}\n")), classes: ["TransportEmissionNotModeled"], k: 1)
 }
 
-fn w_shell_single_field_authored_unknown_key_refuses() -> std.process.ProcessExit {
-  gunbc.compile_census_probe.census_exit(shell_blocking_verdict(
-    source: "module re4f\n\nservice test.Shell {\n  config {}\n  operation Run {\n    input { cmd: String }\n    output { first: String from \"not_a_channel\" }\n    transport shell { argv: [\"sh\", \"-c\", \"\{cmd\}\"] }\n  }\n}\n",
-    holds: fn(n) { n == 1 }
-  ))
-}
-
-fn w_shell_unkeyed_field_emits_no_diagnostic() -> std.process.ProcessExit {
-  gunbc.compile_census_probe.census_exit(shell_blocking_verdict(
-    source: "module re4h\n\nservice test.Shell {\n  config {}\n  operation Run {\n    input { cmd: String }\n    output { result: String }\n    transport shell { argv: [\"sh\", \"-c\", \"\{cmd\}\"] }\n  }\n}\n",
-    holds: fn(n) { n == 0 }
-  ))
+fn w_shell_unkeyed_field_emits_no_diagnostic() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_eq(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module re4h\n\nservice test.Shell {\n  config {}\n  operation Run {\n    input { cmd: String }\n    output { result: String }\n    transport shell { argv: [\"sh\", \"-c\", \"\{cmd\}\"] }\n  }\n}\n")), classes: ["TransportEmissionNotModeled"], k: 0)
 }
 
 fn w_shell_single_field_authored_known_key_binds() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
@@ -155,11 +142,11 @@ test data shell_emit_single_named_field_answers_its_channel: gunbc.instruments.m
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_shell_single_named_field_answers_its_channel(), "src/re4b.rs", ["output.status.success()"], ["stdout.clone()"])
 test data shell_emit_single_unkeyed_field_keeps_whole_stdout: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_shell_single_unkeyed_field_keeps_whole_stdout(), "src/re4c.rs", ["stdout.clone()"], [])
-test fn shell_emit_single_field_authored_unknown_key_refuses() -> std.process.ProcessExit { w_shell_single_field_authored_unknown_key_refuses() }
+test fn shell_emit_single_field_authored_unknown_key_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { w_shell_single_field_authored_unknown_key_refuses() }
 test data shell_emit_single_field_authored_known_key_binds: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_shell_single_field_authored_known_key_binds(), "src/re4g.rs", ["output.status.code().unwrap_or(-1) as i64"], ["transport binding refused"])
-test fn shell_emit_unkeyed_field_emits_no_diagnostic() -> std.process.ProcessExit { w_shell_unkeyed_field_emits_no_diagnostic() }
-test fn shell_emit_unmodeled_output_key_refuses() -> std.process.ProcessExit { w_shell_unmodeled_output_key_refuses() }
+test fn shell_emit_unkeyed_field_emits_no_diagnostic() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { w_shell_unkeyed_field_emits_no_diagnostic() }
+test fn shell_emit_unmodeled_output_key_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { w_shell_unmodeled_output_key_refuses() }
 test data shell_emit_exit_error_arm_is_boxed: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_shell_exit_error_arm_is_boxed(), "src/re4e.rs", ["Err(stderr.into())"], ["Err(stderr)"])
 test data rest_emit_result_is_the_declared_coproduct: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =

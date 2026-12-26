@@ -1,0 +1,125 @@
+module test.claim.gcp_iam_removal_witness
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn removal_policy() -> extdeps.cloud.gcp.iam.GcpPolicy {
+  extdeps.cloud.gcp.iam.GcpPolicy { etag: "e1", version: 3, bindings: [
+    test.claim.gcp_iam_condition_witness.titled_binding(members: ["same", "kept"], description: "one", location: none),
+    test.claim.gcp_iam_condition_witness.titled_binding(members: ["same"], description: "two", location: none),
+    test.claim.gcp_iam_condition_witness.titled_binding(members: ["same"], description: "one", location: std.optional.Present { value: "here" })
+  ] }
+}
+
+fn selected_removal() -> extdeps.cloud.gcp.iam.GcpIamBindingCell {
+  let b = test.claim.gcp_iam_condition_witness.titled_binding(members: ["same"], description: "one", location: none)
+  extdeps.cloud.gcp.iam.GcpIamBindingCell { role: b.role, member: "same", condition: b.condition }
+}
+
+test fn removing_one_cell_keeps_the_same_member_under_the_other_conditions() -> Bool {
+  let before = removal_policy()
+  match extdeps.cloud.gcp.iam.reconcile_gcp_policy(observed: before, desired_owned: [],
+    owned_universe: extdeps.cloud.gcp.iam.GcpIamOwnedCellUniverse { cells: [selected_removal()] }) {
+    extdeps.cloud.gcp.iam.GcpPolicyDeltaRequired { policy, added: _, removed, preserved } =>
+      removed.length() == 1 && preserved.length() == 3
+        && test.claim.gcp_iam_condition_witness.binding_order(bs: policy.bindings) == "kept|same|same"
+        && std.algebra.zip_eq(a: before.bindings, b: policy.bindings, eq: (old, kept) =>
+          old.role == kept.role && extdeps.cloud.gcp.iam.gcp_binding_condition_eq(a: old.condition, b: kept.condition))
+    _ => false
+  }
+}
+
+fn foreign_entry(title: String, expression: String) -> extdeps.cloud.gcp.iam.GcpIamBindingCell {
+  extdeps.cloud.gcp.iam.GcpIamBindingCell {
+    role: "roles/viewer", member: "same",
+    condition: std.optional.Present { value: extdeps.cloud.gcp.iam.IamCondition {
+      title: std.optional.Present { value: title }, expression: expression,
+      description: std.optional.Present { value: "foreign" }, location: std.optional.Present { value: "there" }
+    } }
+  }
+}
+
+fn foreign_twin() -> extdeps.cloud.gcp.iam.GcpIamBindingCell {
+  foreign_entry(title: "unrelated", expression: "request.time < timestamp('2026-10-09T03:00:00Z')")
+}
+
+fn unconditional_entry() -> extdeps.cloud.gcp.iam.GcpIamBindingCell {
+  extdeps.cloud.gcp.iam.GcpIamBindingCell { role: "roles/viewer", member: "same", condition: none }
+}
+
+test fn a_different_title_cannot_hide_the_same_rule() -> Bool {
+  !extdeps.cloud.gcp.iam.gcp_cell_eq(a: selected_removal(), b: foreign_twin())
+    && match extdeps.cloud.gcp.iam.gcp_removal_readback(c: selected_removal(), xs: [foreign_twin()]) {
+      extdeps.cloud.gcp.iam.SameRuleRemains => true
+      _ => false
+    }
+}
+
+test fn an_unconditional_entry_is_visible_after_a_conditional_removal() -> Bool {
+  match extdeps.cloud.gcp.iam.gcp_removal_readback(c: selected_removal(), xs: [unconditional_entry()]) {
+    extdeps.cloud.gcp.iam.UnconditionalEntryRemains => true
+    _ => false
+  }
+}
+
+test fn a_different_expression_is_visible_separately() -> Bool {
+  let other = foreign_entry(title: "other", expression: "resource.name == 'other'")
+  match extdeps.cloud.gcp.iam.gcp_removal_readback(c: selected_removal(), xs: [other]) {
+    extdeps.cloud.gcp.iam.OtherExpressionRemains => true
+    _ => false
+  }
+}
+
+test fn another_role_or_another_member_is_outside_the_readback() -> Bool {
+  let a = extdeps.cloud.gcp.iam.GcpIamBindingCell { role: "roles/viewer", member: "other", condition: none }
+  let b = extdeps.cloud.gcp.iam.GcpIamBindingCell { role: "roles/editor", member: "same", condition: none }
+  match extdeps.cloud.gcp.iam.gcp_removal_readback(c: selected_removal(), xs: [a, b]) {
+    extdeps.cloud.gcp.iam.NoOtherEntry => true
+    _ => false
+  }
+}
+
+test fn a_spark_removal_keeps_the_other_conditions() -> Bool {
+  let delta = gunbc.spark.bootstrap_provision.spark_iam_delta(
+    observed: extdeps.cloud.gcp.iam.gcp_policy_cells(p: removal_policy()),
+    desired_owned: [], owned_universe: [selected_removal()])
+  delta.remove.length() == 1 && delta.preserve.length() == 3
+}
+
+test fn missing_and_empty_titles_are_distinct_entries_with_the_same_rule() -> Bool {
+  let a = extdeps.cloud.gcp.iam.GcpIamBindingCell {
+    role: "roles/viewer", member: "same",
+    condition: std.optional.Present { value: test.claim.gcp_iam_condition_witness.foreign_expression(title: none, location: none) }
+  }
+  let b = extdeps.cloud.gcp.iam.GcpIamBindingCell {
+    role: a.role, member: a.member,
+    condition: std.optional.Present { value: test.claim.gcp_iam_condition_witness.foreign_expression(title: std.optional.Present { value: "" }, location: none) }
+  }
+  !extdeps.cloud.gcp.iam.gcp_cell_eq(a: a, b: b)
+    && match extdeps.cloud.gcp.iam.gcp_removal_readback(c: a, xs: [b]) {
+      extdeps.cloud.gcp.iam.SameRuleRemains => true
+      _ => false
+    }
+}
+
+test fn a_wanted_rule_already_present_with_another_description_is_not_added_again() -> Bool {
+  let current = test.claim.gcp_iam_condition_witness.titled_binding(members: ["same"], description: "observed", location: none)
+  let before = extdeps.cloud.gcp.iam.GcpPolicy { etag: "e1", version: 3, bindings: [current] }
+  let wanted = extdeps.cloud.gcp.iam.GcpIamBindingCell {
+    role: current.role, member: "same",
+    condition: std.optional.Present { value: extdeps.cloud.gcp.iam.IamCondition {
+      title: std.optional.Present { value: "gunbc-branch-run-7-1" },
+      expression: "request.time < timestamp('2026-10-09T03:00:00Z')",
+      description: none, location: none
+    } }
+  }
+  let seen = extdeps.cloud.gcp.iam.gcp_policy_cells(p: before)
+  let delta = gunbc.spark.bootstrap_provision.spark_iam_delta(observed: seen, desired_owned: [wanted], owned_universe: [wanted])
+  extdeps.cloud.gcp.iam.gcp_cell_in(c: wanted, xs: seen)
+    && delta.add.length() == 0 && delta.remove.length() == 0
+    && match extdeps.cloud.gcp.iam.reconcile_gcp_policy(observed: before, desired_owned: [wanted],
+      owned_universe: extdeps.cloud.gcp.iam.GcpIamOwnedCellUniverse { cells: [wanted] }) {
+      extdeps.cloud.gcp.iam.GcpPolicyAlreadyConverged { policy } =>
+        policy.bindings.length() == 1 && all(policy.bindings, b => extdeps.cloud.gcp.iam.gcp_binding_condition_eq(a: b.condition, b: current.condition))
+      _ => false
+    }
+}

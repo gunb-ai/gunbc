@@ -1105,3 +1105,38 @@ test fn witness_serve_held_open_response_waits_on_the_fabric_worker_event_log() 
     && (declared_dependency_blockers(id: "fabric-worker-event-log") |> any(b => b == "factory-attempt-execution-on-fabric-lease"))
     && (declared_dependency_blockers(id: "fabric-worker-event-log") |> any(b => b == "factory-dogfood-route"))
 }
+
+test fn the_acceptance_dates_name_each_recorded_identity_with_its_latest_day() -> Bool {
+  let first = gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt {
+    identity: "rnfx_dated" as gunbc.planning.piece.MintedIdentity,
+    criteria_digest: tchash(s: "0000000000000000"),
+    red_control: gunbc.roadmap.roadmap_status.RedControlNotRun,
+    handback: gunbc.roadmap.roadmap_status.HandbackDelivered { first_artifact: "fixture-handback", further_artifacts: [] },
+    accepted_by: "operator",
+    accepted_on: "2026-07-28",
+  }
+  let later = gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt {
+    identity: first.identity, criteria_digest: first.criteria_digest, red_control: first.red_control,
+    handback: first.handback, accepted_by: first.accepted_by, accepted_on: "2026-12-20",
+  }
+  let dates = gunbc.roadmap.roadmap_operator_acceptance.roadmap_acceptance_dates_of(events: [
+    gunbc.roadmap.roadmap_model.AcceptanceRecorded { receipt: first },
+    gunbc.roadmap.roadmap_model.AcceptanceRevoked { exact_prior_receipt: first, disposition: gunbc.roadmap.roadmap_model.AcceptanceNodeReopensActiveFrontier, reason: "witness" as std.types.NonEmptyStr, revoked_by: "operator" as std.types.NonEmptyStr, revoked_on: "2026-12-01" as std.types.NonEmptyStr },
+    gunbc.roadmap.roadmap_model.AcceptanceRecorded { receipt: later },
+  ])
+  match std.algebra.map_lookup(m: dates, key: first.identity as String) {
+    Present { value: day } => day == "2026-12-20"
+    Absent => false
+  }
+    && match std.algebra.map_lookup(m: dates, key: "rnfx_not_recorded") {
+      Present { value: _ } => false
+      Absent => true
+    }
+}
+
+test fn a_refused_event_read_carries_no_acceptance_dates() -> Bool {
+  match std.algebra.map_lookup(m: gunbc.roadmap.roadmap_operator_acceptance.roadmap_acceptance_dates_of_read(read: gunbc.roadmap.roadmap_event_carrier.AllEventsReadRefused { step: "read", reason: "the witness refused the read" }), key: "rnfx_dated-node") {
+    Present { value: _ } => false
+    Absent => true
+  }
+}

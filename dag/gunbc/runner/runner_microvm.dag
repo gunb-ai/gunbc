@@ -71,36 +71,48 @@ type GuestResources
   | GuestResourcesInvalid { cause: String }
 
 fn guest_resources_of_machine_config(mc: extdeps.virtualization.firecracker.FirecrackerMachineConfig) -> GuestResources {
-  if mc.mem_size_mib <= 0 {
-    GuestResourcesInvalid {
+  match std.checked_arithmetic.checked_int_to_nat(n: mc.mem_size_mib) {
+    std.optional.Absent => GuestResourcesInvalid {
       cause: "the guest machine configuration declares a memory size that is zero or negative, which is not a magnitude; a guest cannot be provisioned with it and no fit judgment against the cell is meaningful",
     }
-  } else {
-    if mc.mem_size_mib > guest_memory_mib_representable_max {
-      GuestResourcesInvalid {
-        cause: "the guest machine configuration declares a memory size whose conversion to bytes is not representable, so the fit comparison cannot be performed rather than being performed on a wrapped value",
-      }
-    } else {
-      if mc.vcpu_count <= 0 {
+    std.optional.Present { value: mib } =>
+      if mib == 0 {
         GuestResourcesInvalid {
-          cause: "the guest machine configuration declares a vCPU count that is zero or negative, which is not a cardinality; the guest could not be started with it",
+          cause: "the guest machine configuration declares a memory size that is zero or negative, which is not a magnitude; a guest cannot be provisioned with it and no fit judgment against the cell is meaningful",
         }
       } else {
-        match extdeps.virtualization.firecracker.firecracker_vcpu_count_admission(range: extdeps.virtualization.firecracker.firecracker_vcpu_range_v1_16_1, count: std.measure.hardware_thread_count(count: mc.vcpu_count)) {
-          extdeps.virtualization.firecracker.VcpuCountUnsupported { requested: r, minimum: lo, maximum: hi } =>
-            GuestResourcesInvalid {
-              cause: join(["the guest machine configuration declares ", to_string(std.measure.hardware_thread_count_value(t: r)), " vCPUs, outside the ", to_string(std.measure.hardware_thread_count_value(t: lo)), "..", to_string(std.measure.hardware_thread_count_value(t: hi)), " range the pinned Firecracker release accepts; the VMM would refuse the configuration before any boot"], ""),
+      if mc.mem_size_mib > guest_memory_mib_representable_max {
+        GuestResourcesInvalid {
+          cause: "the guest machine configuration declares a memory size whose conversion to bytes is not representable, so the fit comparison cannot be performed rather than being performed on a wrapped value",
+        }
+      } else {
+        match std.checked_arithmetic.checked_int_to_nat(n: mc.vcpu_count) {
+          std.optional.Absent => GuestResourcesInvalid {
+            cause: "the guest machine configuration declares a vCPU count that is zero or negative, which is not a cardinality; the guest could not be started with it",
+          }
+          std.optional.Present { value: vcpu } =>
+            if vcpu == 0 {
+              GuestResourcesInvalid {
+                cause: "the guest machine configuration declares a vCPU count that is zero or negative, which is not a cardinality; the guest could not be started with it",
+              }
+            } else {
+            match extdeps.virtualization.firecracker.firecracker_vcpu_count_admission(range: extdeps.virtualization.firecracker.firecracker_vcpu_range_v1_16_1, count: std.measure.hardware_thread_count(count: vcpu)) {
+              extdeps.virtualization.firecracker.VcpuCountUnsupported { requested: r, minimum: lo, maximum: hi } =>
+                GuestResourcesInvalid {
+                  cause: join(["the guest machine configuration declares ", to_string(std.measure.hardware_thread_count_value(t: r)), " vCPUs, outside the ", to_string(std.measure.hardware_thread_count_value(t: lo)), "..", to_string(std.measure.hardware_thread_count_value(t: hi)), " range the pinned Firecracker release accepts; the VMM would refuse the configuration before any boot"], ""),
+                }
+              extdeps.virtualization.firecracker.VcpuCountAdmitted { count: _ } =>
+                GuestResourcesValidated {
+                  memory: GuestMemoryRequest {
+                    bytes: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: mib)),
+                  },
+                  vcpus: std.measure.hardware_thread_count(count: vcpu),
+                }
             }
-          extdeps.virtualization.firecracker.VcpuCountAdmitted { count: _ } =>
-            GuestResourcesValidated {
-              memory: GuestMemoryRequest {
-                bytes: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: mc.mem_size_mib)),
-              },
-              vcpus: std.measure.hardware_thread_count(count: mc.vcpu_count),
             }
         }
       }
-    }
+      }
   }
 }
 

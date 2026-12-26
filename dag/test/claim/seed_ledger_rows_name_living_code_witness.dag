@@ -1,0 +1,72 @@
+module test.claim.seed_ledger_rows_name_living_code_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+
+fn seed_growth_row_holds(row: gunbc.seed_growth.SeedGrowthJustification, pattern: String) -> Bool {
+  std.algebra.string_contains(s: row.reason, pattern: pattern)
+    || std.algebra.string_contains(s: row.trigger, pattern: pattern)
+    || std.algebra.string_contains(s: row.current_boundary, pattern: pattern)
+}
+
+
+fn declared_frontier_names_the_deleted_note(membership: gunbc.roster_registry.GroupMembership) -> Bool {
+  match membership {
+    gunbc.roster_registry.DeclaredFrontier { reason: why, dissolution: dc } =>
+      std.algebra.string_contains(s: why, pattern: "witness_exclusion_single_authority_reconciliation_note")
+        || std.algebra.string_contains(s: std.dissolution.dissolution_description(condition: dc), pattern: "witness_exclusion_single_authority_reconciliation_note")
+    _ => false
+  }
+}
+
+
+test fn w_http_ingress_row_does_not_name_a_deleted_json_helper() -> Bool {
+  let row = gunbc.http_ingress_host_seed_growth.http_ingress_host_seed_growth_justification
+  !seed_growth_row_holds(row: row, pattern: "json_string")
+    && !seed_growth_row_holds(row: row, pattern: "gunbc.plans.")
+    && !std.decl_ref.declaration_ref_in_list(
+      target: std.decl_ref.DeclarationRef {
+        module_path: "v1_compiler.cli_run.serve_budget_refusal",
+        decl_name: "json_string",
+        field: std.decl_ref.WholeDeclaration,
+      },
+      refs: row.hand_authored_declarations,
+    )
+}
+
+
+test fn w_file_effect_row_does_not_name_deleted_checks() -> Bool {
+  let row = gunbc.observation_file_effect_seed_growth.observation_file_effect_seed_growth_justification
+  !seed_growth_row_holds(row: row, pattern: "file_effect_begin_mirror_matches_seed_oracle")
+    && !seed_growth_row_holds(row: row, pattern: "file_mode_octal_agrees_with_the_posix_authority_over_the_admitted_range")
+    && !seed_growth_row_holds(row: row, pattern: "cargo clippy")
+    && !seed_growth_row_holds(row: row, pattern: "fixtures that hold them against the authority")
+    && !seed_growth_row_holds(row: row, pattern: "held byte-equal")
+    && !seed_growth_row_holds(row: row, pattern: "then echo it")
+}
+
+
+test fn w_roster_frontier_does_not_name_a_deleted_note() -> Bool {
+  !any(gunbc.roster_registry.roster_registry, r => declared_frontier_names_the_deleted_note(membership: r.membership))
+}
+
+
+test fn w_executed_conjunct_row_does_not_claim_a_preventive_check() -> Bool {
+  !std.algebra.string_contains(
+    s: gunbc.recurring_failure_mode.authored(
+      r: gunbc.recurring_failure_mode.executed_conjunct_discriminates_nothing.executed_conjunct_discriminates_nothing,
+    ),
+    pattern: "**RUNG: mechanically preventable",
+  )
+}
+
+
+test fn w_ambient_state_row_does_not_name_a_deleted_gate() -> Bool {
+  !std.algebra.string_contains(
+    s: gunbc.recurring_failure_mode.authored(
+      r: gunbc.recurring_failure_mode.ambient_process_state_read_by_a_concurrent_reader.ambient_process_state_read_by_a_concurrent_reader,
+    ),
+    pattern: "The intermediate rung is a reachability gate",
+  )
+}

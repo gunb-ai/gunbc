@@ -692,6 +692,14 @@ fn lookup_binding_after_global_bare(env: TypeEnv, name: String) -> TypeBinding? 
 }
 
 fn qualified_projection_decl_node(n: v1.std.core.Node, module_path: String, census: SymbolIndex, source_indices: Map<String, v1.std.core.NewlineIndex>) -> v1.std.core.Node {
+  qualified_projection_decl_node_within(n: n, module_path: module_path, census: census, source_indices: source_indices, fuel: projected_reference_settle_fuel())
+}
+
+fn projected_reference_settle_fuel() -> Int {
+  8
+}
+
+fn qualified_projection_decl_node_within(n: v1.std.core.Node, module_path: String, census: SymbolIndex, source_indices: Map<String, v1.std.core.NewlineIndex>, fuel: Int) -> v1.std.core.Node {
   let param_names = n.params |> map(p => v1.std.core.authored_name_at(source_indices: source_indices, node: p))
   let excluded = fold(
     param_names,
@@ -699,7 +707,8 @@ fn qualified_projection_decl_node(n: v1.std.core.Node, module_path: String, cens
     f: (acc, nm) => map_insert(acc, nm, true)
   )
   let env = census_declaration_type_env(census: census, module_path: module_path, tp_names: param_names, source_indices: source_indices)
-  let walked = qualify_decl_reference_positions(n: n, owner_module_path: module_path, env: env, excluded: excluded, keep_existing_occurrence: true)
+  let qualified = qualify_decl_reference_positions(n: n, owner_module_path: module_path, env: env, excluded: excluded, keep_existing_occurrence: true)
+  let walked = settle_projected_reference_positions(n: qualified, owner_module_path: module_path, env: env, excluded: excluded, fuel: fuel)
   match walked.declaration {
     Present { value: _ } => walked
     Absent =>
@@ -707,6 +716,109 @@ fn qualified_projection_decl_node(n: v1.std.core.Node, module_path: String, cens
         Present { value: d } => projection_node_with_declaration(n: walked, declaration: d)
         Absent => walked
       }
+  }
+}
+
+fn settle_projected_reference_positions(n: v1.std.core.Node, owner_module_path: String, env: TypeEnv, excluded: Map<String, Bool>, fuel: Int) -> v1.std.core.Node {
+  let settled_inferred = match n.inferred {
+    Present { value: v1.std.core.Resolved { node: t } } =>
+      Present { value: v1.std.core.Resolved { node: settle_projected_reference(t: t, env: env, excluded: excluded, fuel: fuel) } }
+    _ => n.inferred
+  }
+  let refinement_base = is_where_refinement_node(n: n)
+  let settled_children = n.children |> map(c =>
+    if refinement_base {
+      let base = qualify_borrowed_type_names(n: c, owner_module_path: owner_module_path, env: env, excluded: excluded, keep_existing_occurrence: true)
+      settle_projected_reference(t: base, env: env, excluded: excluded, fuel: fuel)
+    } else {
+      settle_projected_reference_positions(n: c, owner_module_path: owner_module_path, env: env, excluded: excluded, fuel: fuel)
+    }
+  )
+  node_with_children_carried(n: node_with_inferred_carried(n: n, inferred: settled_inferred), children: settled_children)
+}
+
+fn projected_reference_is_unsettled(t: v1.std.core.Node, name: String, excluded: Map<String, Bool>) -> Bool {
+  t.connective == v1.std.core.NoConnective
+    && (t.children |> count) == 0
+    && (t.params |> count) == 0
+    && t.inferred == none
+    && contains(name, ".")
+    && !std.types.is_kernel_type(name: name)
+    && !map_has(excluded, name)
+}
+
+fn projected_reference_is_kernel_leaf(n: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
+  n.connective == v1.std.core.NoConnective
+    && (n.children |> count) == 0
+    && std.types.is_kernel_type(name: v1.std.core.authored_name_at(source_indices: source_indices, node: n))
+}
+
+fn projected_reference_with_cardinality(settled: v1.std.core.Node, reference: v1.std.core.Node) -> v1.std.core.Node {
+  if reference.return_cardinality == v1.std.core.CardOptional { v1.std.core.with_optional_cardinality(n: settled) } else { settled }
+}
+
+fn settle_projected_reference(t: v1.std.core.Node, env: TypeEnv, excluded: Map<String, Bool>, fuel: Int) -> v1.std.core.Node {
+  let name = v1.std.core.authored_name_at(source_indices: env.source_indices, node: t)
+  if fuel <= 0 || !projected_reference_is_unsettled(t: t, name: name, excluded: excluded) {
+    t
+  } else {
+    let owner = qualified_all_but_last(name: name)
+    match symbol_index_lookup(index: env.symbol_index, qualified_name: name) {
+      Absent => t
+      Present { value: decl } =>
+        match transparent_alias_rhs(pre: decl) {
+          Present { value: rhs } =>
+            if declaration_is_nominal_opaque(decl: decl) { t } else {
+              let owner_env = census_declaration_type_env(census: env.symbol_index, module_path: owner, tp_names: [], source_indices: env.source_indices)
+              let rhs_qualified = qualify_borrowed_type_names(n: rhs, owner_module_path: owner, env: owner_env, excluded: empty_map(), keep_existing_occurrence: true)
+              let through = settle_projected_reference(t: rhs_qualified, env: owner_env, excluded: empty_map(), fuel: fuel - 1)
+              if projected_reference_is_kernel_leaf(n: through, source_indices: env.source_indices) {
+                projected_reference_with_cardinality(settled: through, reference: t)
+              } else { t }
+            }
+          Absent =>
+            match census_refinement_rhs(decl: decl) {
+              Present { value: rhs } =>
+                let owner_env = census_declaration_type_env(census: env.symbol_index, module_path: owner, tp_names: [], source_indices: env.source_indices)
+                let settled = projection_with_declaring_identity(identity: decl, structural: settle_projected_reference_positions(n: rhs, owner_module_path: owner, env: owner_env, excluded: empty_map(), fuel: fuel - 1))
+                let identified = match declaration_ref_of_declaration_node(decl: decl, source_indices: env.source_indices, env: owner_env) {
+                  Present { value: d } => projection_node_with_declaration(n: settled, declaration: d)
+                  Absent => settled
+                }
+                projected_reference_with_cardinality(settled: identified, reference: t)
+              Absent => t
+            }
+        }
+    }
+  }
+}
+
+fn projection_with_declaring_identity(identity: v1.std.core.Node, structural: v1.std.core.Node) -> v1.std.core.Node {
+  if identity.ident_span == none {
+    structural
+  } else {
+    v1.std.core.Node {
+      occurrence_identity: structural.occurrence_identity, name: structural.name, ident: structural.ident, span: structural.span, ident_span: identity.ident_span,
+      children: structural.children, connective: structural.connective, params: structural.params,
+      inferred: structural.inferred, return_cardinality: structural.return_cardinality, uses: structural.uses,
+      body: structural.body, transport: structural.transport, properties: structural.properties,
+      type_annotation: structural.type_annotation, is_self_recursive: structural.is_self_recursive,
+      has_non_tail_self_call: structural.has_non_tail_self_call, match_pattern: structural.match_pattern,
+      module_item_kind: structural.module_item_kind, declaration_marker: structural.declaration_marker, declaration: structural.declaration, expr_data: structural.expr_data
+    }
+  }
+}
+
+fn census_refinement_rhs(decl: v1.std.core.Node) -> v1.std.core.Node? {
+  if is_where_refinement_node(n: decl) {
+    Present { value: decl }
+  } else if decl.connective != v1.std.core.NoConnective || (decl.params |> count) > 0 || (decl.children |> count) > 0 || decl.type_annotation != none {
+    none
+  } else {
+    match decl.inferred {
+      Present { value: v1.std.core.Resolved { node: rhs } } => if is_where_refinement_node(n: rhs) { Present { value: rhs } } else { none }
+      _ => none
+    }
   }
 }
 
@@ -2097,9 +2209,14 @@ fn settled_rhs(rhs: v1.std.core.Node, head: std.decl_ref.DeclarationRef, source_
   }
 }
 
+fn declaration_is_nominal_opaque(decl: v1.std.core.Node) -> Bool {
+  decl.properties |> any(p => p.name == "nominal_opaque")
+}
+
 fn transparent_alias_rhs(pre: v1.std.core.Node) -> v1.std.core.Node? {
   if pre.connective != v1.std.core.NoConnective || (pre.params |> count) > 0 || pre.type_annotation != none
-    || (pre.children |> count) > 0 || pre.return_cardinality != v1.std.core.Required {
+    || (pre.children |> count) > 0 || pre.return_cardinality != v1.std.core.Required
+    || type_declaration_has_implicit_self_leaf(decl: pre) {
     none
   } else {
     match pre.inferred {

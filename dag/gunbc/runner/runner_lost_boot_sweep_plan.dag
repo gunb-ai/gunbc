@@ -1,7 +1,7 @@
 module gunbc.runner.runner_lost_boot_sweep_plan
 
 
-data lost_boot_sweep_registration_ceiling: Int = 40
+data lost_boot_sweep_registration_ceiling: std.nat.Nat = 40
 
 fn sweep_exceeds_ceiling(selected: Int) -> Bool {
   selected > lost_boot_sweep_registration_ceiling
@@ -84,7 +84,7 @@ fn sweep_plan(organization: extdeps.github.effect.GitHubOrganizationRef, populat
   }
 }
 
-fn deregister_selection(selection: SweepSelection, token: gunbc.github_effect_perform.ControllerInstallationToken, control_plane: gunbc.auth.github_apps.GitHubAppControlPlaneState, current: gunbc.host.host_boot_id.HostBootId) -> std.types.List<gunbc.runner.runner_jit_deregistration.JitDeregistration> uses net: Network admit_callers: [
+fn deregister_selection(selection: SweepSelection, token: gunbc.github_effect_perform.ControllerInstallationToken, control_plane: gunbc.auth.github_apps.GitHubAppControlPlaneState, current: gunbc.host.host_boot_id.HostBootId) -> std.types.List<gunbc.runner.runner_jit_deregistration.JitDeregistration> uses net: std.resources.Network admit_callers: [
   std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_lost_boot_sweep_run", decl_name: "sweep_and_deregister"),
 ] {
   selection.subjects |> map(subject => gunbc.runner.runner_jit_deregistration.ensure_jit_runner_deregistered(

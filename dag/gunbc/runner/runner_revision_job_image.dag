@@ -45,7 +45,7 @@ fn revision_job_write_toolchain_receipt(root: String, closure: gunbc.runner.runn
     extdeps.shell.exec.ProcessOutputPresent { text: t } => {
       let words: std.types.List<String> = std.algebra.trim(s: t).split(delimiter: " ")
       match skip(words, 1).first() {
-        std.optional.Present { value: version } => std.resources.Filesystem.Write(path: revision_job_toolchain_receipt_path(root: root), content: concat(concat(version, "\n"), gunbc.runner.runner_revision_job_toolchain.toolchain_receipt_lines(closure: closure))).success
+        std.optional.Present { value: version } => extdeps.filesystem.filesystem_io.Filesystem.Write(path: revision_job_toolchain_receipt_path(root: root), content: concat(concat(version, "\n"), gunbc.runner.runner_revision_job_toolchain.toolchain_receipt_lines(closure: closure))).success
         std.optional.Absent => false
       }
     }
@@ -91,9 +91,9 @@ fn revision_job_image_build(root: String, rust_dist_dir: String, closure: gunbc.
   } else { match gunbc.runner.runner_revision_job_guest.revision_job_guest_unit() {
     gunbc.runner.runner_revision_job_guest.RevisionJobGuestUnitRefused { reason: r } => RevisionJobImageRefused { reason: concat("the guest unit refused to render: ", r as String) }
     gunbc.runner.runner_revision_job_guest.RevisionJobGuestUnitRendered { unit: u } =>
-      if !std.resources.Filesystem.Write(path: concat(tree, "/etc/fstab"), content: revision_job_fstab()).success
-        || !std.resources.Filesystem.Write(path: join([tree, "/etc/systemd/system/", revision_job_unit_name], ""), content: extdeps.systemd.unit_file.serialize_systemd_unit_file(file: u)).success
-        || !std.resources.Filesystem.Write(path: concat(tree, gunbc.runner.runner_revision_job_guest.revision_job_image_cargo_config), content: revision_job_cargo_config()).success
+      if !extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(tree, "/etc/fstab"), content: revision_job_fstab()).success
+        || !extdeps.filesystem.filesystem_io.Filesystem.Write(path: join([tree, "/etc/systemd/system/", revision_job_unit_name], ""), content: extdeps.systemd.unit_file.serialize_systemd_unit_file(file: u)).success
+        || !extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(tree, gunbc.runner.runner_revision_job_guest.revision_job_image_cargo_config), content: revision_job_cargo_config()).success
         || !revision_job_write_toolchain_receipt(root: root, closure: c) {
         RevisionJobImageRefused { reason: "writing the image's files failed" }
       } else if !revision_job_run_commands(commands: [extdeps.tools.gnu_coreutils.rm_force_command(path: revision_job_image_path(root: root)),
@@ -114,7 +114,7 @@ fn revision_job_image_build_core(root: String, rust_dist_dir: String, store: Str
     gunbc.runner.runner_revision_job_toolchain.ToolchainClosureRefused { reasons: rs } => std.process.exit_failure(reason: concat("revision_job_image: the toolchain closure refused:\n", join(rs, "\n")))
     gunbc.runner.runner_revision_job_toolchain.ToolchainClosurePrepared { closure: c } => match revision_job_image_build(root: root, rust_dist_dir: rust_dist_dir, closure: (std.optional.Present { value: c })) {
       RevisionJobImageBuilt { image: i, sha256: d } =>
-        if std.resources.Filesystem.Write(path: concat(i, ".sha256"), content: concat(d as String, "\n")).success { std.process.ExitSuccess }
+        if extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(i, ".sha256"), content: concat(d as String, "\n")).success { std.process.ExitSuccess }
         else { std.process.exit_failure(reason: concat("revision_job_image: built, but the digest could not be written beside ", i)) }
       RevisionJobImageRefused { reason: r } => std.process.exit_failure(reason: concat("revision_job_image: ", r))
       RevisionJobImageToolchainClosureMissing { missing: m } => std.process.exit_failure(reason: concat("revision_job_image: closure missing ", join(m, ",")))
@@ -144,7 +144,7 @@ fn verify_revision_job_image(image_dir: String, expected_sha256: std.types.NonEm
     extdeps.tools.sha256sum.Sha256FileDigest { digest: d } =>
       if (d.hex as String) != (expected_sha256 as String) { RevisionJobImageNotAdmitted { reason: "the installed rootfs contradicts the admitted image identity" } }
       else {
-        let t = std.algebra.trim(s: std.resources.Filesystem.Read(path: toolchain_path).content)
+        let t = std.algebra.trim(s: extdeps.filesystem.filesystem_io.Filesystem.Read(path: toolchain_path).content)
         if t == "" { RevisionJobImageNotAdmitted { reason: "the image's toolchain receipt is empty" } }
         else { RevisionJobImageVerified { image: VerifiedRevisionJobImage { identity: expected_sha256, kernel: kernel, rootfs: rootfs, toolchain: t as std.types.NonEmptyStr } } }
       }
