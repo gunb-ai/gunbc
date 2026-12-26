@@ -1,0 +1,14 @@
+module test.claim.r5l3_caller_demand_p3
+
+data local_ignored_case: std.hermetic_replay.PublishedMockCase = std.hermetic_replay.PublishedMockCase {
+  operation_key: "git.Inspect.IgnoredAgainstIndex",
+  service: "git.Inspect",
+  operation: "IgnoredAgainstIndex",
+  case_id: 0
+}
+
+test fn head_commit_in_refused_with_local_case() -> Bool {
+  let case_loaded = string_length(local_ignored_case.operation_key) > 0
+  let head = extdeps.git.inspect.git.Inspect.HeadCommitIn(repository_path: ".")
+  case_loaded && head.success && string_length(head.sha) > 0
+}
