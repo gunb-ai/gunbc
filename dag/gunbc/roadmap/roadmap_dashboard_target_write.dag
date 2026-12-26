@@ -116,7 +116,8 @@ fn dashboard_target_run_command(instance: gunbc.roadmap.roadmap_dashboard_instan
 }
 
 type DashboardStagingRemoval
-  = StagingRemoved { exit_code: Int, stderr: String }
+  = StagingRemoved
+  | StagingRemovalFailed { detail: String }
   | StagingLeftStanding { detail: String }
 
 fn dashboard_staging_removed(
@@ -136,8 +137,13 @@ fn dashboard_staging_removed(
         }
       } else {
         match dashboard_target_run_command(instance: instance, command: extdeps.tools.gnu_coreutils.rm_force_command(path: stage), mode: gunbc.roadmap.roadmap_dashboard_instance_observe.TargetExec) {
-          gunbc.roadmap.roadmap_dashboard_instance_observe.TargetNotRun { reason } => StagingRemoved { exit_code: -1, stderr: reason }
-          gunbc.roadmap.roadmap_dashboard_instance_observe.TargetRan { exit_code: removed, success: _, stdout: _, stderr: removed_err } => StagingRemoved { exit_code: removed, stderr: removed_err }
+          gunbc.roadmap.roadmap_dashboard_instance_observe.TargetNotRun { reason } => StagingRemovalFailed { detail: reason }
+          gunbc.roadmap.roadmap_dashboard_instance_observe.TargetRan { exit_code: removed, success: _, stdout: _, stderr: removed_err } =>
+            if removed == 0 {
+              StagingRemoved
+            } else {
+              StagingRemovalFailed { detail: removed_err }
+            }
         }
       }
   }
@@ -179,18 +185,22 @@ fn dashboard_target_write_create_new(
               } else {
                 match dashboard_target_entry_identity(instance: instance, path: stage as std.types.FilePath) {
                   EntryAdmitted { identity: staged_identity } =>
-                    match dashboard_target_run_command(
-                      instance: instance,
-                      command: extdeps.tools.gnu_coreutils.ln_hard_command(source: stage, destination: path as String),
-                      mode: gunbc.roadmap.roadmap_dashboard_instance_observe.TargetExec,
-                    ) {
-                      gunbc.roadmap.roadmap_dashboard_instance_observe.TargetNotRun { reason } => CreateNewNotDispatched { reason: reason }
-                      gunbc.roadmap.roadmap_dashboard_instance_observe.TargetRan { exit_code: linked, success: _, stdout: _, stderr: linked_err } =>
-                        if linked == 0 {
-                          CreateNewWritten { written: staged_identity }
-                        } else {
-                          CreateNewRefused { exit_code: linked, stderr: linked_err }
-                        }
+                    if !(dashboard_identity_is_carried(carried: carried, now: staged_identity)) {
+                      CreateNewRefused { exit_code: 1, stderr: "the staging file is no longer the entry this run allocated, so nothing was linked" }
+                    } else {
+                      match dashboard_target_run_command(
+                        instance: instance,
+                        command: extdeps.tools.gnu_coreutils.ln_hard_command(source: stage, destination: path as String),
+                        mode: gunbc.roadmap.roadmap_dashboard_instance_observe.TargetExec,
+                      ) {
+                        gunbc.roadmap.roadmap_dashboard_instance_observe.TargetNotRun { reason } => CreateNewNotDispatched { reason: reason }
+                        gunbc.roadmap.roadmap_dashboard_instance_observe.TargetRan { exit_code: linked, success: _, stdout: _, stderr: linked_err } =>
+                          if linked == 0 {
+                            CreateNewWritten { written: carried }
+                          } else {
+                            CreateNewRefused { exit_code: linked, stderr: linked_err }
+                          }
+                      }
                     }
                   EntryIdentityUnreadable { detail: why } =>
                     CreateNewRefused { exit_code: 1, stderr: concat("the staged entry could not be established at its identity, so nothing was linked to the target: ", why) }
@@ -200,33 +210,21 @@ fn dashboard_target_write_create_new(
           match staged {
             CreateNewWritten { written: staged_written } =>
               match dashboard_staging_removed(instance: instance, stage: stage, carried: carried) {
+                StagingRemoved => CreateNewWritten { written: staged_written }
+                StagingRemovalFailed { detail } => CreateNewStagingResidue { stage: stage, landed: std.optional.Present { value: staged_written }, stderr: detail }
                 StagingLeftStanding { detail } => CreateNewStagingResidue { stage: stage, landed: std.optional.Present { value: staged_written }, stderr: detail }
-                StagingRemoved { exit_code: removed, stderr: removed_err } =>
-                  if removed == 0 {
-                    CreateNewWritten { written: staged_written }
-                  } else {
-                    CreateNewStagingResidue { stage: stage, landed: std.optional.Present { value: staged_written }, stderr: removed_err }
-                  }
               }
             CreateNewRefused { exit_code: refused_code, stderr: refused_err } =>
               match dashboard_staging_removed(instance: instance, stage: stage, carried: carried) {
+                StagingRemoved => CreateNewRefused { exit_code: refused_code, stderr: refused_err }
+                StagingRemovalFailed { detail } => CreateNewStagingResidue { stage: stage, landed: std.optional.Absent, stderr: join([refused_err, "; ", detail], "") }
                 StagingLeftStanding { detail } => CreateNewStagingResidue { stage: stage, landed: std.optional.Absent, stderr: join([refused_err, "; ", detail], "") }
-                StagingRemoved { exit_code: removed, stderr: removed_err } =>
-                  if removed == 0 {
-                    CreateNewRefused { exit_code: refused_code, stderr: refused_err }
-                  } else {
-                    CreateNewStagingResidue { stage: stage, landed: std.optional.Absent, stderr: join([refused_err, "; ", removed_err], "") }
-                  }
               }
             CreateNewNotDispatched { reason: not_run_reason } =>
               match dashboard_staging_removed(instance: instance, stage: stage, carried: carried) {
+                StagingRemoved => CreateNewNotDispatched { reason: not_run_reason }
+                StagingRemovalFailed { detail } => CreateNewStagingResidue { stage: stage, landed: std.optional.Absent, stderr: join([not_run_reason, "; ", detail], "") }
                 StagingLeftStanding { detail } => CreateNewStagingResidue { stage: stage, landed: std.optional.Absent, stderr: join([not_run_reason, "; ", detail], "") }
-                StagingRemoved { exit_code: removed, stderr: removed_err } =>
-                  if removed == 0 {
-                    CreateNewNotDispatched { reason: not_run_reason }
-                  } else {
-                    CreateNewStagingResidue { stage: stage, landed: std.optional.Absent, stderr: join([not_run_reason, "; ", removed_err], "") }
-                  }
               }
             CreateNewStagingResidue { stage: residue_stage, landed: residue_landed, stderr: residue_err } =>
               CreateNewStagingResidue { stage: residue_stage, landed: residue_landed, stderr: residue_err }
