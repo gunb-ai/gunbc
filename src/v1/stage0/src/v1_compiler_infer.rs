@@ -4757,6 +4757,243 @@ pub fn is_minted_caret_symbol(n: Rc<Node>) -> bool {
     (n.clone() == crate::v1_std_core::symbol_type())
 }
 
+pub fn kernel_spelling_naming_declaration(declaration: Rc<DeclarationRef>) -> Option<String> {
+    match Rc::new({
+        let mut __result = Vec::new();
+        for row in crate::std_kernel_spelling::kernel_spelling_rows()
+            .iter()
+            .cloned()
+        {
+            if ((Rc::new({
+                let mut __result = Vec::new();
+                for x in row.declarations.clone().iter().cloned() {
+                    if ((x.module_path.clone() == declaration.module_path.clone())
+                        && (x.decl_name.clone() == declaration.decl_name.clone()))
+                    {
+                        __result.push(x);
+                    }
+                }
+                __result
+            })
+            .len() as i64)
+                > 0)
+            {
+                __result.push(row);
+            }
+        }
+        __result
+    })
+    .first()
+    .cloned()
+    {
+        Some(row) => Some(row.spelling.clone()),
+        std::option::Option::None => std::option::Option::None,
+    }
+}
+
+pub fn container_head_kernel_carrier(
+    n: Rc<Node>,
+    type_env: Rc<TypeEnv>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Option<String> {
+    match (*crate::v1_compiler_infer_env::type_reference_declaration_reading(n.clone(), source_indices.clone(), type_env)).clone() {
+    crate::v1_compiler_infer_env::TypeReferenceDeclarationReading::TypeReferenceNamesDeclaration { declaration: d, .. } => if crate::std_decl_ref::declaration_ref_is_type_parameter(d.clone()) {
+        std::option::Option::None
+    } else {
+        kernel_spelling_naming_declaration(d.clone())
+    },
+    crate::v1_compiler_infer_env::TypeReferenceDeclarationReading::TypeReferenceIsKernelType { name: kernel_formal, .. } => {
+        let spelling = crate::v1_std_core::qualified_last_segment(kernel_formal.clone());
+if crate::std_kernel_spelling::is_kernel_spelling(spelling.clone()) {
+            Some(spelling.clone())
+        } else {
+            std::option::Option::None
+        }
+},
+    crate::v1_compiler_infer_env::TypeReferenceDeclarationReading::TypeReferenceIsTypeVariable { id: _, .. } => std::option::Option::None,
+    crate::v1_compiler_infer_env::TypeReferenceDeclarationReading::TypeReferenceUnidentified { .. } => {
+        let written = crate::v1_std_core::authored_name_at(source_indices.clone(), n.clone());
+let spelling = crate::v1_std_core::qualified_last_segment(written.clone());
+if ((written.clone() == spelling.clone()) && crate::std_kernel_spelling::is_kernel_spelling(spelling.clone())) {
+            Some(spelling.clone())
+        } else {
+            std::option::Option::None
+        }
+},
+}
+}
+
+pub fn kernel_spelling_of_node(n: Rc<Node>, env: Rc<TypeEnv>) -> Option<String> {
+    match n.declaration.clone() {
+        Some(d) => {
+            if crate::std_decl_ref::declaration_ref_is_type_parameter(d.clone()) {
+                std::option::Option::None
+            } else {
+                kernel_spelling_naming_declaration(d.clone())
+            }
+        }
+        std::option::Option::None => {
+            container_head_kernel_carrier(n.clone(), env.clone(), env.source_indices.clone())
+        }
+    }
+}
+
+pub fn foreign_formal_declaration(
+    node: Rc<Node>,
+    env: Rc<TypeEnv>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Option<Rc<DeclarationRef>> {
+    match node.declaration.clone() {
+        Some(d) => Some(d.clone()),
+        std::option::Option::None => crate::v1_compiler_infer_env::type_reference_declaration_ref(
+            node.clone(),
+            source_indices,
+            env,
+        ),
+    }
+}
+
+pub fn formal_declaration_is_a_type_of_its_own(
+    mut __tco_loop_node: Rc<Node>,
+    mut __tco_loop_env: Rc<TypeEnv>,
+    mut __tco_loop_source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    mut __tco_loop_fuel: i64,
+) -> bool {
+    {
+        loop {
+            #[allow(unused_mut)]
+            let mut node = __tco_loop_node;
+            #[allow(unused_mut)]
+            let mut env = __tco_loop_env;
+            #[allow(unused_mut)]
+            let mut source_indices = __tco_loop_source_indices;
+            #[allow(unused_mut)]
+            let mut fuel = __tco_loop_fuel;
+            if (fuel.clone() <= 0) {
+                break false;
+            } else {
+                if crate::v1_compiler_infer_env::is_where_refinement_node(node.clone()) {
+                    match node.children.clone().first().cloned() {
+                        Some(base) => {
+                            let __tco_0 = base.clone();
+                            let __tco_1 = env;
+                            let __tco_2 = source_indices;
+                            let __tco_3 = v1_rt::int_sub(fuel, 1);
+                            __tco_loop_node = __tco_0;
+                            __tco_loop_env = __tco_1;
+                            __tco_loop_source_indices = __tco_2;
+                            __tco_loop_fuel = __tco_3;
+                            continue;
+                        }
+                        std::option::Option::None => {
+                            break false;
+                        }
+                    }
+                } else {
+                    if ((node.children.clone().len() as i64) > 0) {
+                        break false;
+                    } else {
+                        match foreign_formal_declaration(
+                            node.clone(),
+                            env.clone(),
+                            source_indices.clone(),
+                        ) {
+                            std::option::Option::None => {
+                                break false;
+                            }
+                            Some(d) => {
+                                if crate::std_decl_ref::declaration_ref_is_type_parameter(d.clone())
+                                {
+                                    break false;
+                                } else {
+                                    if (kernel_spelling_naming_declaration(d.clone())
+                                        != std::option::Option::None)
+                                    {
+                                        break false;
+                                    } else {
+                                        if ((d.module_path.clone() == "std.nat".to_string())
+                                            && (d.decl_name.clone() == "Nat".to_string()))
+                                        {
+                                            break false;
+                                        } else {
+                                            match crate::v1_compiler_infer_env::alias_rhs_of_declaration(d.clone(), env.clone()) {
+    Some(rhs) => { if ((rhs.children.clone().len() as i64) > 0) {
+                                    break false;
+} else {
+                                    {
+                                        let __tco_0 = rhs.clone();
+let __tco_1 = env;
+let __tco_2 = source_indices;
+let __tco_3 = v1_rt::int_sub(fuel, 1);
+__tco_loop_node = __tco_0;
+__tco_loop_env = __tco_1;
+__tco_loop_source_indices = __tco_2;
+__tco_loop_fuel = __tco_3;
+continue;
+}
+} },
+    std::option::Option::None => { match crate::v1_compiler_infer_env::parameterized_alias_of_declaration(d.clone(), source_indices.clone(), env.clone()) {
+    Some(_) => { break false; },
+    std::option::Option::None => { match crate::v1_compiler_infer_env::refinement_rhs_of_declaration(d.clone(), env.clone()) {
+    Some(refined) => { {
+                                    let __tco_0 = refined.clone();
+let __tco_1 = env;
+let __tco_2 = source_indices;
+let __tco_3 = v1_rt::int_sub(fuel, 1);
+__tco_loop_node = __tco_0;
+__tco_loop_env = __tco_1;
+__tco_loop_source_indices = __tco_2;
+__tco_loop_fuel = __tco_3;
+continue;
+} },
+    std::option::Option::None => { break true; },
+} },
+} },
+}
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn kernel_value_at_foreign_declared_type(
+    formal_base: Rc<Node>,
+    formal_name: String,
+    actual_base: Rc<Node>,
+    actual_name: String,
+    type_env: Rc<TypeEnv>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    fuel: i64,
+) -> bool {
+    if (formal_name.clone() == "".to_string()) {
+        false
+    } else {
+        if crate::std_coercion::dag_can_cast(actual_name, formal_name.clone()) {
+            false
+        } else {
+            if ((kernel_spelling_of_node(actual_base.clone(), type_env.clone())
+                == std::option::Option::None)
+                && (is_minted_caret_symbol(actual_base.clone()) == false))
+            {
+                false
+            } else {
+                formal_declaration_is_a_type_of_its_own(
+                    formal_base,
+                    type_env.clone(),
+                    source_indices,
+                    fuel,
+                )
+            }
+        }
+    }
+}
+
 pub fn kernel_value_declared_type_mismatch_bounded(
     mut __tco_loop_formal: Rc<Node>,
     mut __tco_loop_actual: Rc<Node>,
@@ -4817,36 +5054,53 @@ pub fn kernel_value_declared_type_mismatch_bounded(
                         || is_minted_caret_symbol(actual_base.clone()))
                         && (crate::v1_std_core::qualified_last_segment(formal_name.clone())
                             == "String".to_string()));
-                    if ((((formal_name.clone() == "".to_string()) || symbol_at_text.clone())
-                        || (crate::v1_std_core::qualified_last_segment(formal_name.clone())
-                            == crate::v1_std_core::qualified_last_segment(actual_name.clone())))
-                        || crate::std_coercion::dag_can_cast(
-                            actual_name.clone(),
-                            formal_name.clone(),
-                        ))
-                    {
-                        break false;
+                    if kernel_value_at_foreign_declared_type(
+                        formal_base.clone(),
+                        formal_name.clone(),
+                        actual_base.clone(),
+                        actual_name.clone(),
+                        type_env.clone(),
+                        source_indices.clone(),
+                        16,
+                    ) {
+                        break true;
                     } else {
-                        if (crate::v1_compiler_infer_types::structural_carrier_template_name(
-                            formal_base.clone(),
-                            source_indices.clone(),
-                        ) == crate::v1_compiler_infer_types::structural_carrier_template_name(
-                            actual_base.clone(),
-                            source_indices.clone(),
-                        )) {
+                        if ((((formal_name.clone() == "".to_string()) || symbol_at_text.clone())
+                            || (crate::v1_std_core::qualified_last_segment(formal_name.clone())
+                                == crate::v1_std_core::qualified_last_segment(
+                                    actual_name.clone(),
+                                )))
+                            || crate::std_coercion::dag_can_cast(
+                                actual_name.clone(),
+                                formal_name.clone(),
+                            ))
+                        {
                             break false;
                         } else {
-                            if crate::std_types::is_kernel_type(formal_name.clone()) {
-                                break true;
+                            if (crate::v1_compiler_infer_types::structural_carrier_template_name(
+                                formal_base.clone(),
+                                source_indices.clone(),
+                            )
+                                == crate::v1_compiler_infer_types::structural_carrier_template_name(
+                                    actual_base.clone(),
+                                    source_indices.clone(),
+                                ))
+                            {
+                                break false;
                             } else {
-                                match formal_declared_structure(
-                                    formal_base.clone(),
-                                    formal_name.clone(),
-                                    type_env.clone(),
-                                ) {
-                                    Some(decl) => {
-                                        let decl_is_refinement_over_actual =
-                                            (((decl.connective.clone() == Connective::Conj)
+                                if crate::std_types::is_kernel_type(formal_name.clone()) {
+                                    break true;
+                                } else {
+                                    match formal_declared_structure(
+                                        formal_base.clone(),
+                                        formal_name.clone(),
+                                        type_env.clone(),
+                                    ) {
+                                        Some(decl) => {
+                                            let decl_is_refinement_over_actual = (((decl
+                                                .connective
+                                                .clone()
+                                                == Connective::Conj)
                                                 && ((decl.children.clone().len() as i64) == 1))
                                                 && ((decl.type_annotation.clone()
                                                     != std::option::Option::None)
@@ -4860,44 +5114,37 @@ pub fn kernel_value_declared_type_mismatch_bounded(
                                                         }
                                                         std::option::Option::None => false,
                                                     }));
-                                        if (((decl.connective.clone() == Connective::Conj)
-                                            || (decl.connective.clone() == Connective::Disj))
-                                            && ((decl.children.clone().len() as i64) > 0))
-                                        {
-                                            break (decl_is_refinement_over_actual.clone()
-                                                == false);
-                                        } else {
-                                            if (((depth.clone() >= 16)
-                                                || (decl.name.clone() == "".to_string()))
-                                                || (crate::v1_std_core::qualified_last_segment(
-                                                    decl.name.clone(),
-                                                )
-                                                    == crate::v1_std_core::qualified_last_segment(
-                                                        formal_name.clone(),
-                                                    )))
+                                            if (((decl.connective.clone() == Connective::Conj)
+                                                || (decl.connective.clone() == Connective::Disj))
+                                                && ((decl.children.clone().len() as i64) > 0))
                                             {
-                                                break false;
+                                                break (decl_is_refinement_over_actual.clone()
+                                                    == false);
                                             } else {
-                                                {
-                                                    let __tco_0 = decl.clone();
-                                                    let __tco_1 = actual;
-                                                    let __tco_2 = type_env;
-                                                    let __tco_3 = source_indices;
-                                                    let __tco_4 = decl.name.clone();
-                                                    let __tco_5 = v1_rt::int_add(depth, 1);
-                                                    __tco_loop_formal = __tco_0;
-                                                    __tco_loop_actual = __tco_1;
-                                                    __tco_loop_type_env = __tco_2;
-                                                    __tco_loop_source_indices = __tco_3;
-                                                    __tco_loop_formal_name_override = __tco_4;
-                                                    __tco_loop_depth = __tco_5;
-                                                    continue;
-                                                }
+                                                if (((depth.clone() >= 16) || (decl.name.clone() == "".to_string())) || (crate::v1_std_core::qualified_last_segment(decl.name.clone()) == crate::v1_std_core::qualified_last_segment(formal_name.clone()))) {
+                                        break false;
+} else {
+                                        {
+                                            let __tco_0 = decl.clone();
+let __tco_1 = actual;
+let __tco_2 = type_env;
+let __tco_3 = source_indices;
+let __tco_4 = decl.name.clone();
+let __tco_5 = v1_rt::int_add(depth, 1);
+__tco_loop_formal = __tco_0;
+__tco_loop_actual = __tco_1;
+__tco_loop_type_env = __tco_2;
+__tco_loop_source_indices = __tco_3;
+__tco_loop_formal_name_override = __tco_4;
+__tco_loop_depth = __tco_5;
+continue;
+}
+}
                                             }
                                         }
-                                    }
-                                    std::option::Option::None => {
-                                        break false;
+                                        std::option::Option::None => {
+                                            break false;
+                                        }
                                     }
                                 }
                             }
