@@ -1670,9 +1670,22 @@ fn run_verb(
         status: 0,
         message: None,
     };
+    // A bare name is looked up in the entry's module; a dotted name is used as written.
     let mut failures: Vec<String> = Vec::new();
-    for function in &to_run {
-        let one = run_one_function(&ctx, function, entry_file, &run_args);
+    let designations: Vec<String> =
+        match cli_run::command_function_designations(&ctx, entry_file, &to_run) {
+            Ok(designations) => designations,
+            Err(cause) => {
+                verdict.status = 1;
+                failures.push(format!(
+                    "error: running `{}` in {entry_file}\n  cause: {cause}",
+                    cause.function()
+                ));
+                Vec::new()
+            }
+        };
+    for designation in &designations {
+        let one = run_one_function(&ctx, designation, entry_file, &run_args);
         if one.status != 0 {
             if let Some(m) = &one.message {
                 failures.push(m.clone());

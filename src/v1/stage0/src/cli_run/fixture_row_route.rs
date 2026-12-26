@@ -32,7 +32,100 @@
 //! row, and the fixture compile's harness refusals.
 
 use super::*;
+use crate::gunbc_instruments_multi_module_compile_fixture::{
+    CensusCmp, CensusDeltaCmp, CensusMeasure, CensusPairRelation, CensusPredicate,
+    CensusRelationKey, CensusSelector, ClassFilter, CompileExpectation, CompileFixtureCheck,
+    CompileFixtureRow, ExpectedBlockingDiagnostic, ExpectedCensusRow, FixtureAcquisition,
+    RunnerFixtureBody, RunnerFixtureManifest, RunnerFixtureModule, Severity, SubjectFilter,
+};
 use crate::v1_interpreter::{InterpContext, Value};
+
+/// THE ROW, DECODED BY ITS OWN TYPE. The row's shape is declared once, in
+/// `dag/gunbc/instruments/multi_module_compile_fixture.dag`; the emitter renders that declaration into
+/// a Rust record that refuses undeclared fields, and the interpreter value reaches it through the ONE
+/// host route that turns a `.dag` value into wire JSON. So there is no second schema here to drift: a
+/// producer that gains a field and a decoder that has not caught up cannot both be believed, and a
+/// stale mirror is caught by `gunbc.heal_check` rather than by a reviewer's eye.
+/// THE EXPECTATION, AS A PLAIN REFERENCE. The emitted record keeps each expectation behind the
+/// shared `Rc` the emitter renders for a nested `.dag` value; every decision site matches through
+/// this binding rather than on the field, so one place owns the deref.
+fn check_expectation(check: &CompileFixtureCheck) -> &CompileExpectation {
+    &check.expectation
+}
+
+fn decode_fixture_row(ctx: &InterpContext, value: &Value) -> Result<CompileFixtureRow, String> {
+    let wire = super::value_to_wire_json(value, ctx)
+        .map_err(|cause| format!("the row could not be encoded to wire JSON: {}", cause))?;
+    if let Some(place) = wire_departure(ctx, value, &wire, "row") {
+        return Err(format!(
+            "`{place}` does not reach the wire as the row writes it, so the decoder would read another value in its place"
+        ));
+    }
+    serde_json::from_value::<CompileFixtureRow>(wire).map_err(|cause| {
+        format!(
+            "the row does not match CompileFixtureRow as the .dag declares it: {}",
+            cause
+        )
+    })
+}
+
+fn wire_departure(
+    ctx: &InterpContext,
+    value: &Value,
+    wire: &serde_json::Value,
+    place: &str,
+) -> Option<String> {
+    crate::v1_interpreter::value_depth_guarded(|| {
+        let in_fields =
+            |fields: &[(_, Value)], sent: &serde_json::Map<String, serde_json::Value>| {
+                fields.iter().find_map(|(name, item)| {
+                    let name = ctx.resolve(*name);
+                    let at = format!("{place}.{name}");
+                    match sent.get(&name) {
+                        Some(sent) => wire_departure(ctx, item, sent, &at),
+                        None => Some(at),
+                    }
+                })
+            };
+        match (value, wire) {
+            (Value::Str(text), serde_json::Value::String(sent)) if **text == **sent => None,
+            (Value::Int(number), serde_json::Value::Number(sent))
+                if sent.as_i64() == Some(*number) =>
+            {
+                None
+            }
+            (Value::Bool(flag), serde_json::Value::Bool(sent)) if flag == sent => None,
+            (Value::List(items), serde_json::Value::Array(sent)) if items.len() == sent.len() => {
+                items
+                    .iter()
+                    .zip(sent)
+                    .enumerate()
+                    .find_map(|(index, (item, sent))| {
+                        wire_departure(ctx, item, sent, &format!("{place}[{index}]"))
+                    })
+            }
+            (Value::Record { fields, .. }, serde_json::Value::Object(sent))
+                if fields.len() == sent.len() && !sent.contains_key("_variant") =>
+            {
+                in_fields(fields, sent)
+            }
+            (
+                Value::Variant {
+                    variant_name,
+                    fields,
+                    ..
+                },
+                serde_json::Value::Object(sent),
+            ) if fields.len() + 1 == sent.len()
+                && sent.get("_variant").and_then(|tag| tag.as_str())
+                    == Some(ctx.resolve(*variant_name).as_str()) =>
+            {
+                in_fields(fields, sent)
+            }
+            _ => Some(place.to_string()),
+        }
+    })
+}
 
 /// THE ONE ARM NAME THIS ROUTE RECOGNIZES. A `test data` declaration of this coproduct is a
 /// fixture row and the route owns its verdict; any other value is left to the ordinary
@@ -47,946 +140,6 @@ pub(crate) fn is_compile_fixture_row(ctx: &InterpContext, value: &Value) -> bool
         Value::Record { type_name, .. } => ctx.sym_eq(*type_name, COMPILE_FIXTURE_ROW_TYPE),
         _ => false,
     }
-}
-
-/// A parsed row. Kept local and closed: every field the comparison reads is here, and a field that
-/// is not here is not read (a decoy field on the `.dag` row would otherwise look like a fact).
-struct ParsedModule {
-    /// Where the module's bytes enter the compile.
-    path: String,
-    /// Where they come from.
-    body: ParsedBody,
-}
-
-enum ParsedBody {
-    Inline(String),
-    /// A tree file, relative to the workspace root; the runner reads it, so the file stays the
-    /// authority and the row keeps only the path.
-    TreeFile(String),
-}
-
-enum ParsedExpectation {
-    /// Zero blocking diagnostics, and the named emitted file carries every `includes` and none of
-    /// `excludes`.
-    Text {
-        emitted_file: String,
-        includes: Vec<String>,
-        excludes: Vec<String>,
-    },
-    /// THE PRESENCE CONTROL. A clean compile that did NOT emit every named path is a `DidNotHold`
-    /// (the compile answered and the row is wrong), NOT the harness's `ReadPathNotEmitted` refusal
-    /// that `Text` raises on the same absence. This is the arm a claim whose WHOLE obligation is
-    /// "the route renders this body" writes: an unobserved leg counts on neither side and so can
-    /// never be the discriminating red, whereas a dropped render must be a disagreement. The
-    /// emitted-file list is read from the SAME single route compile `Text` uses (no second compile).
-    Paths { paths: Vec<String> },
-    /// The compile's blocking diagnostic set is EXACTLY these `(class, subject)` pairs, over the
-    /// compile that renders `rendered_path`.
-    Refusal {
-        rendered_path: String,
-        rows: Vec<(String, String)>,
-    },
-    /// The compile must be refused and the row names no diagnostic -- the shape
-    /// the deleted untyped compile check had when a claim negated it, which could only answer "was it
-    /// refused". Not a wildcard: a clean compile is a DID-NOT-HOLD here. `rendered_path` is the
-    /// path the deleted builtin passed into the compile, which decides what the compile renders and
-    /// therefore which diagnostics it raises; dropping it is a different compile.
-    UnnamedRefusal { rendered_path: String },
-    /// THE WHOLE BLOCKING HISTOGRAM, pinned. The moved `compile_dag_diagnostic_census` corpus: each
-    /// `(class, subject)` and how many times the compiler reported it. The compile is the CENSUS
-    /// fold (`emit_host::compile_dag_diagnostic_census`), measure-armed and rendering nothing -- the
-    /// same fold the deleted seed call drove -- so the row's verdict is equal to the claim's before
-    /// the move BY CONSTRUCTION, not by an author re-pinning a count. The comparison is a multiset
-    /// over `(class, subject, count)`: severity is not authorable (the compiler owns the partition),
-    /// and an observed census that cannot be taken is the runner's `CensusNotRunnable`, reported as a
-    /// typed refusal -- never a held histogram (the red control of this work item).
-    Census { predicate: CensusPredicate },
-    /// TWO COMPILES COMPARED, one claim = one row. The `compile_dag_diagnostic_census` corpus that
-    /// did not assert one histogram but a RELATION between two compiles (the deleted accessors
-    /// `census_histograms_equal`, `census_blocking_histograms_equal`,
-    /// `censuses_differ_by_exactly_the_target_key`). `source_a` is the row's single module (compiled by
-    /// the census fold, as `Census`); `source_b` is the second source carried in the expectation.
-    /// Both compiles reuse the SAME fold inside the SAME panic boundary; if either is not runnable the
-    /// result is the typed `CensusPairNotRunnable` naming which side -- never a clean or equal verdict
-    /// (the pair arm's own red control). It is deliberately NOT two `Census` rows with pinned
-    /// histograms: pinning both sides' counts freezes today's numbers and turns a relation into a
-    /// change detector, and a relation needs an independent referent, not two snapshots
-    /// (gunbc.design_argument::fail_closed).
-    CensusPair {
-        source_b: String,
-        relation: CensusPairRelation,
-    },
-    /// THE POSITIVE EMISSION CONTROL over the hermetic host fold: compile completed, zero blocking
-    /// diagnostics, at least one emitted file, positive module count. Realized only on a
-    /// `HermeticRenderedManifest` operand, whose fold the runner already reads once in `observe`; the
-    /// facts come from that SAME host outcome (no second compile, no re-derived digest — the digests
-    /// are plain `String` in the outcome and nonempty by their fixed-width-hex producers). A `Single`
-    /// (measure-armed, render-nothing) operand asked for this is refused by name: rendering nothing
-    /// cannot evidence an emission.
-    CompletedEmission,
-    /// THE MODULE COUNT, PINNED, over the hermetic host fold: the host's `module_count` compared with
-    /// `k` by `cmp` (`Eq` pins "== k" — that the compile processed exactly k modules; `AtLeast` pins
-    /// ">= k"). Read from the SAME hermetic host outcome `CompletedEmission` reads, never a second
-    /// compile. A `Single` (measure-armed) operand reports no module count and is refused by name.
-    ModuleCount { cmp: CensusCmp, k: i64 },
-    /// THE STRUCTURED REGISTRY PROJECTION over the hermetic host fold: the resolved-registry
-    /// signature for `(owner_module, declaration_name)`, compared by `compare`. The exact form pins
-    /// `ordered_parameter_names` for ORDERED EQUALITY; the containment forms pin only whether one
-    /// named parameter is a MEMBER (present / absent) of that list — the faithful port of a witness
-    /// that asserted `resolved_rust_fn_has_parameter` / its negation, which tests membership of one
-    /// parameter and must NOT flip on an incidental parameter added or reordered by an unrelated
-    /// emitter change. This is the one check inexpressible as emitted text: the emitted Rust folds
-    /// params into a rendering (emit_ident/resource transforms), so a text `includes` on the emitted
-    /// file cannot pin the ORDER and MEMBERSHIP of the authored parameter names at registry grain —
-    /// only the registry projection can. It reads `resolved_rust_functions` from the SAME hermetic
-    /// host outcome `CompletedEmission` reads (no second compile). A `Single` (measure-armed) operand
-    /// builds no such projection and is refused by name. When the named `(owner, declaration)` is
-    /// absent that is the harness's, not the subject's: a typed refusal (`ProjectionDeclarationAbsent`),
-    /// never a did-not-hold that would let a mistyped name pass as discriminating — including for the
-    /// `Lacks` form, where an absent row must not green a "lacks parameter" red. A present signature
-    /// whose comparison fails is `DidNotHold` (the subject differs).
-    Projection {
-        owner_module: String,
-        declaration_name: String,
-        compare: ProjectionCompare,
-    },
-}
-
-/// HOW the resolved-registry signature's ordered parameter names are compared, as a CLOSED set: the
-/// exact whole list, or containment of one named parameter (present / absent). Exact is the whole-list
-/// obligation; Contains/Lacks are the faithful `has_parameter` / `!has_parameter` oracles, which pin
-/// only membership of the named parameter so an incidental parameter change cannot flip them.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ProjectionCompare {
-    Exact(Vec<String>),
-    Contains(String),
-    Lacks(String),
-}
-
-/// THE CLOSED RELATION between two censuses. Exactly the three the deleted accessors spelled -- no
-/// per-relation arm types, so adding a fourth relation is a new variant here plus a new runner branch,
-/// never a silently accepted shape. Compared on the histogram key `(class, subject, blocking)` with the
-/// SUMMED count at each key, over the UNION of the two sides' key sets, so a key present on one side
-/// only is as visible as one present on both. `DifferByExactlyKey` is directional: `red` (the row's own
-/// module, source_a) carries EXACTLY one more occurrence than `green` (source_b) at the named key, and
-/// every other key agrees -- a comparator that also passed on two identical censuses would witness
-/// nothing, so the target's `+1` is asserted separately from the all-other-keys walk.
-#[derive(Clone, Debug, PartialEq)]
-enum CensusPairRelation {
-    HistogramsEqual,
-    BlockingHistogramsEqual,
-    DifferByExactlyKey {
-        class: String,
-        subject: String,
-    },
-    /// THE DELTA of a SELECTED population between two compiles, the shape `census_delta_verdict(red,
-    /// control, holds)` spelled. `red` is the row's own module (source_a), `control` the baseline source
-    /// (source_b); BOTH operands are the SAME `selector` summed via `census_count_sum`, and the relation
-    /// holds when `sum(selector, red) - sum(selector, control)` satisfies `cmp` against `k`. A delta can be
-    /// negative, so `cmp` is `Eq | AtLeast | AtMost` (the `<= 0` not-positive use is genuinely `AtMost`).
-    /// `total_blocking_census`'s delta is the `AllBlocking` selector (constructor sugar). Subtracting the
-    /// WRONG population inverts the sign (e.g. firmware_network_boot_standing_witness subtracts
-    /// blocking-SoleConstructorViolation, not all blocking), so the selector is explicit, not fixed.
-    CountDelta {
-        selector: CensusSelector,
-        cmp: CensusDeltaCmp,
-        k: i64,
-        measure: CensusMeasure,
-    },
-}
-
-/// THE COMPARATORS the red-minus-baseline delta actually uses in the corpus (`== 0`, `== 1`, `>= 1`,
-/// `> 0`, `<= 0`). `AtMost` is present solely for the `<= 0` not-positive use; a delta may be negative,
-/// so it is not reducible to `Eq`. No comparator the corpus does not use is added.
-#[derive(Clone, Debug, PartialEq)]
-enum CensusDeltaCmp {
-    Eq,
-    AtLeast,
-    AtMost,
-}
-
-/// WHAT THE SINGLE-CENSUS ARM ASSERTS OVER THE OBSERVED HISTOGRAM. Exactly two closed forms: the
-/// whole-histogram multiset pin `#17579`/`#17651` shipped, and one counted form `Count` whose selector
-/// + comparator subsume every projection-and-predicate the `census_verdict` corpus used. A located
-/// `== k` at one `(class, subject)` is `Count { Located, Eq, k }`, not a separate arm; a sum over a
-/// class at any subject is `Count { Classes, .. }`; `total_blocking_census` is `Count { AllBlocking, .. }`.
-#[derive(Clone, Debug, PartialEq)]
-enum CensusPredicate {
-    /// The whole blocking histogram equals exactly these `(class, subject, count)` triples.
-    ExactBlocking { rows: Vec<(String, String, i64)> },
-    /// Sum the counts the selector selects, then compare to `k` with `cmp`. `census_ran` is
-    /// `Count { AllRows, AtLeast, 0 }` and asserts only that the census ran (the fold produced rows).
-    Count {
-        selector: CensusSelector,
-        cmp: CensusCmp,
-        k: i64,
-        measure: CensusMeasure,
-    },
-    /// `count(sel_a)` compared to `count(sel_b)` over ONE fixture, both selectors summed over the SAME
-    /// observed rows (never a second compile, unlike `row_census_pair`'s double fold). Reuses
-    /// `census_count_sum` and the existing `CensusCmp` (`Eq | AtLeast`); no new comparator. A census
-    /// that could not be taken is the runner's typed `CensusNotRunnable` (gated at the top of
-    /// `run_census_check`), so the row is never satisfied at `0 == 0` when the compile was unrunnable.
-    SelectorCountsEq {
-        sel_a: CensusSelector,
-        cmp: CensusCmp,
-        sel_b: CensusSelector,
-    },
-    /// THE PRIMARY-BLOCKING-CLASS test. The runner's selectors only SUM counts and have no notion of
-    /// row ORDER, so this is the one predicate that reads the census's FIRST blocking row: it holds iff
-    /// the first blocking row (in census order) has `diagnostic_class == expected_class`. It mirrors
-    /// `guarantee_probe_corpus::observation_is_blocking_refusal`, which is `census_primary_observation`
-    /// (first blocking row -> `RefusedTyped`) compared by class -- count is ignored and any number of
-    /// other classes may follow the primary. No blocking row at all -> `DidNotHold` (the seed reads that
-    /// as `AcceptedClean`, which is not a blocking refusal); an unrunnable census is the typed
-    /// `CensusNotRunnable` refused at the top of `run_census_check`.
-    PrimaryBlockingClass { expected_class: String },
-}
-
-/// THE SEVERITY filter a `Count` selector applies, closed: blocking rows only, advisory rows only, or
-/// either. `any_class_census` selects by class with NO severity filter -> `Either`.
-#[derive(Clone, Debug, PartialEq)]
-enum Severity {
-    Blocking,
-    Advisory,
-    Either,
-}
-
-/// THE SELECTION over observed `(class, subject, blocking, count)` rows that `Count` sums.
-#[derive(Clone, Debug, PartialEq)]
-enum CensusSelector {
-    /// Every blocking row, any class or subject (`total_blocking_census`).
-    AllBlocking,
-    /// Every row, blocking or not (`total_rows_census`).
-    AllRows,
-    /// Rows whose class is in `classes` at the given `severity`; an empty `classes` selects every class
-    /// (`blocking_class_census` is `Classes { classes: [c], severity: Blocking }`; `any_class_census` is
-    /// `Classes { classes: [c], severity: Either }`).
-    Classes {
-        classes: Vec<String>,
-        severity: Severity,
-    },
-    /// A single `(class, subject)` key at the given severity.
-    Located {
-        class: String,
-        subject: String,
-        severity: Severity,
-    },
-    /// COMPLEMENT of `Located`: every row at `severity` whose `(class, subject)` is NOT the given key.
-    /// Combined with `Located { class, subject, severity } >= 1` this expresses "exactly the blocking
-    /// rows are at this key", which needs no cross-selector equality and no literal count.
-    NotLocated {
-        class: String,
-        subject: String,
-        severity: Severity,
-    },
-    /// THE ONE GENERALIZED SELECTION: an independent class filter x an independent subject filter, at a
-    /// severity. Every "count rows by class and/or subject" question the corpus asks is one setting of
-    /// these two axes, so they are not separate variants: `Located` is `Is(c) x Is(s)`, the class-scoped
-    /// complement is `Is(c) x IsNot(s)`, a subject-only blocking wall is `Any x Is(s)`, and a class
-    /// counted anywhere is `Is(c) x Any`. `NotLocated` stays its own variant because it excludes a
-    /// `(class, subject)` PAIR, which is not a conjunction of per-axis filters.
-    Filtered {
-        class_filter: ClassFilter,
-        subject_filter: SubjectFilter,
-        severity: Severity,
-    },
-}
-
-/// THE CLASS AXIS of `CensusSelector::Filtered`: no class filter, or rows of one class.
-#[derive(Clone, Debug, PartialEq)]
-enum ClassFilter {
-    Any,
-    Is(String),
-}
-
-/// THE SUBJECT AXIS of `CensusSelector::Filtered`: no subject filter, rows at one subject, rows at
-/// any subject OTHER than one (the complement form, which is what makes "a row of this class sits
-/// somewhere else" expressible without a second selector or a literal count), or rows whose subject
-/// CONTAINS a phrase. `Contains` matches the census row's SUBJECT field only and never cause text —
-/// the row type carries no cause field, so a phrase cannot leak from a diagnostic message here.
-#[derive(Clone, Debug, PartialEq)]
-enum SubjectFilter {
-    Any,
-    Is(String),
-    IsNot(String),
-    Contains(String),
-}
-
-/// THE COMPARATORS the single-census `Count` uses. Observed sums are non-negative, so the corpus's
-/// `<= 0` bodies are `Eq { 0 }`; no `AtMost` is admitted because none is used.
-#[derive(Clone, Debug, PartialEq)]
-enum CensusCmp {
-    Eq,
-    AtLeast,
-}
-
-/// WHAT A COUNT IS TAKEN OVER: the sum of the selected rows' OCCURRENCE counts (`Occurrences`, the
-/// census fold's `count` field, which groups occurrences per `(class, subject)` row), or the NUMBER OF
-/// SELECTED ROWS (`Rows`). The seed route counted both: a fold summing row counts and a filtered-row
-/// cardinality `count(census_blocking_rows(...))`. The two measures agree at `Eq 0` and `AtLeast 1` but
-/// diverge at `Eq k` (k >= 1), at deltas and at cross-fixture row equality, so the axis is spelled
-/// explicitly at every `row_count`/`CountDelta` call site in the corpus -- there is no silent default,
-/// and a missing measure is a parse refusal, never a widening.
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum CensusMeasure {
-    Occurrences,
-    Rows,
-}
-
-struct ParsedCheck {
-    modules: Vec<ParsedModule>,
-    entry: String,
-    acquisition: Acquisition,
-    expectation: ParsedExpectation,
-}
-
-/// HOW THE FIXTURE'S BYTES REACH A COMPILER, declared by the manifest's constructor (the `.dag`
-/// `FixtureAcquisition`). Dispatching on this rather than on `modules.len()` is what keeps a
-/// one-module HERMETIC fixture on the render-everything host fold (so its emission controls survive)
-/// and a one-module MEASURE-ARMED census fixture on the render-nothing fold (so its pinned histogram
-/// is the one the compiler actually raises under the armed bracket). The two folds share the
-/// diagnostic representation but not their semantics; module count does not decide between them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Acquisition {
-    Single,
-    Manifest,
-}
-
-fn str_field(
-    ctx: &InterpContext,
-    fields: &[(crate::v1_interpreter::Symbol, Value)],
-    name: &str,
-) -> Result<String, String> {
-    match ctx.field(fields, name) {
-        Some(Value::Str(s)) => Ok(s.to_string()),
-        Some(other) => Err(format!(
-            "field `{name}` is `{}`, expected String",
-            ctx.format_value(other)
-        )),
-        None => Err(format!("field `{name}` is absent")),
-    }
-}
-
-fn str_list_field(
-    ctx: &InterpContext,
-    fields: &[(crate::v1_interpreter::Symbol, Value)],
-    name: &str,
-) -> Result<Vec<String>, String> {
-    match ctx.field(fields, name) {
-        Some(Value::List(items)) => {
-            let mut out = Vec::with_capacity(items.len());
-            for item in items.iter() {
-                match item {
-                    Value::Str(s) => out.push(s.to_string()),
-                    other => {
-                        return Err(format!(
-                            "list field `{name}` carries `{}`, expected String",
-                            ctx.format_value(other)
-                        ))
-                    }
-                }
-            }
-            Ok(out)
-        }
-        Some(other) => Err(format!(
-            "field `{name}` is `{}`, expected List<String>",
-            ctx.format_value(other)
-        )),
-        None => Err(format!("field `{name}` is absent")),
-    }
-}
-
-fn record_fields<'a>(
-    ctx: &InterpContext,
-    value: &'a Value,
-    expected_type: &str,
-) -> Result<&'a [(crate::v1_interpreter::Symbol, Value)], String> {
-    match value {
-        Value::Record { type_name, fields } if ctx.sym_eq(*type_name, expected_type) => {
-            Ok(fields.as_slice())
-        }
-        other => Err(format!(
-            "expected a `{expected_type}` record, got `{}`",
-            ctx.format_value(other)
-        )),
-    }
-}
-
-fn parse_census_pair_relation(
-    ctx: &InterpContext,
-    expectation_fields: &[(crate::v1_interpreter::Symbol, Value)],
-) -> Result<CensusPairRelation, String> {
-    let relation = ctx
-        .field(expectation_fields, "relation")
-        .ok_or_else(|| "`relation` is absent".to_string())?;
-    match relation {
-        Value::Variant {
-            variant_name,
-            fields: relation_fields,
-            ..
-        } => match ctx.resolve(*variant_name).as_str() {
-            "HistogramsEqual" => Ok(CensusPairRelation::HistogramsEqual),
-            "BlockingHistogramsEqual" => Ok(CensusPairRelation::BlockingHistogramsEqual),
-            "DifferByExactlyKey" => {
-                let key = ctx
-                    .field(relation_fields, "key")
-                    .ok_or_else(|| "`key` is absent".to_string())?;
-                let key_fields = record_fields(ctx, key, "CensusRelationKey")?;
-                Ok(CensusPairRelation::DifferByExactlyKey {
-                    class: str_field(ctx, key_fields, "diagnostic_class")?,
-                    subject: str_field(ctx, key_fields, "subject_name")?,
-                })
-            }
-            "CountDelta" => {
-                let selector_value = ctx
-                    .field(relation_fields, "selector")
-                    .ok_or_else(|| "`selector` is absent".to_string())?;
-                let selector = parse_census_selector(ctx, selector_value)?;
-                let cmp = parse_census_delta_cmp(ctx, relation_fields)?;
-                let k = match ctx.field(relation_fields, "k") {
-                    Some(Value::Int(n)) => *n,
-                    Some(other) => {
-                        return Err(format!(
-                            "field `k` is `{}`, expected Int",
-                            ctx.format_value(other)
-                        ))
-                    }
-                    None => return Err("field `k` is absent".to_string()),
-                };
-                Ok(CensusPairRelation::CountDelta {
-                    selector,
-                    cmp,
-                    k,
-                    measure: parse_census_measure(ctx, relation_fields)?,
-                })
-            }
-            other => Err(format!(
-                "`CensusPairRelation` variant `{other}` is not one the runner realizes"
-            )),
-        },
-        other => Err(format!(
-            "`relation` is `{}`, expected a CensusPairRelation",
-            ctx.format_value(other)
-        )),
-    }
-}
-
-/// THE SINGLE-CENSUS PREDICATE, a closed two-variant coproduct: the whole-histogram pin
-/// `ExactBlocking { rows }`, or one counted form `Count { selector, cmp, k }`. Every `census_verdict`
-/// projection-and-predicate the corpus used reduces to one of these two; nothing else parses.
-fn parse_census_predicate(
-    ctx: &InterpContext,
-    expectation_fields: &[(crate::v1_interpreter::Symbol, Value)],
-) -> Result<CensusPredicate, String> {
-    let predicate = ctx
-        .field(expectation_fields, "predicate")
-        .ok_or_else(|| "`predicate` is absent".to_string())?;
-    match predicate {
-        Value::Variant {
-            variant_name,
-            fields,
-            ..
-        } => match ctx.resolve(*variant_name).as_str() {
-            "ExactBlocking" => {
-                let rows_value = ctx
-                    .field(fields, "rows")
-                    .ok_or_else(|| "`rows` is absent".to_string())?;
-                let rows_list = match rows_value {
-                    Value::List(items) => items.clone(),
-                    other => {
-                        return Err(format!(
-                            "`rows` is `{}`, expected List<ExpectedCensusRow>",
-                            ctx.format_value(other)
-                        ))
-                    }
-                };
-                let mut rows = Vec::with_capacity(rows_list.len());
-                for row in rows_list.iter() {
-                    let row_fields = record_fields(ctx, row, "ExpectedCensusRow")?;
-                    let count = match ctx.field(row_fields, "count") {
-                        Some(Value::Int(n)) => *n,
-                        Some(other) => {
-                            return Err(format!(
-                                "field `count` is `{}`, expected Int",
-                                ctx.format_value(other)
-                            ))
-                        }
-                        None => return Err("field `count` is absent".to_string()),
-                    };
-                    rows.push((
-                        str_field(ctx, row_fields, "diagnostic_class")?,
-                        str_field(ctx, row_fields, "subject_name")?,
-                        count,
-                    ));
-                }
-                Ok(CensusPredicate::ExactBlocking { rows })
-            }
-            "Count" => {
-                let selector_value = ctx
-                    .field(fields, "selector")
-                    .ok_or_else(|| "`selector` is absent".to_string())?;
-                let selector = parse_census_selector(ctx, selector_value)?;
-                let cmp = parse_census_cmp(ctx, fields)?;
-                let k = match ctx.field(fields, "k") {
-                    Some(Value::Int(n)) => *n,
-                    Some(other) => {
-                        return Err(format!(
-                            "field `k` is `{}`, expected Int",
-                            ctx.format_value(other)
-                        ))
-                    }
-                    None => return Err("field `k` is absent".to_string()),
-                };
-                Ok(CensusPredicate::Count {
-                    selector,
-                    cmp,
-                    k,
-                    measure: parse_census_measure(ctx, fields)?,
-                })
-            }
-            "SelectorCountsEq" => {
-                let sel_a_value = ctx
-                    .field(fields, "selector_a")
-                    .ok_or_else(|| "`selector_a` is absent".to_string())?;
-                let sel_a = parse_census_selector(ctx, sel_a_value)?;
-                let cmp = parse_census_cmp(ctx, fields)?;
-                let sel_b_value = ctx
-                    .field(fields, "selector_b")
-                    .ok_or_else(|| "`selector_b` is absent".to_string())?;
-                let sel_b = parse_census_selector(ctx, sel_b_value)?;
-                Ok(CensusPredicate::SelectorCountsEq { sel_a, cmp, sel_b })
-            }
-            "PrimaryBlockingClass" => {
-                let expected_class = str_field(ctx, fields, "expected_class")?;
-                Ok(CensusPredicate::PrimaryBlockingClass { expected_class })
-            }
-            other => Err(format!(
-                "`CensusPredicate` variant `{other}` is not one the runner realizes"
-            )),
-        },
-        other => Err(format!(
-            "`predicate` is `{}`, expected a CensusPredicate",
-            ctx.format_value(other)
-        )),
-    }
-}
-
-fn parse_census_selector(ctx: &InterpContext, selector: &Value) -> Result<CensusSelector, String> {
-    match selector {
-        Value::Variant {
-            variant_name,
-            fields,
-            ..
-        } => match ctx.resolve(*variant_name).as_str() {
-            "AllBlocking" => Ok(CensusSelector::AllBlocking),
-            "AllRows" => Ok(CensusSelector::AllRows),
-            "Classes" => Ok(CensusSelector::Classes {
-                classes: str_list_field(ctx, fields, "classes")?,
-                severity: parse_census_severity(ctx, fields)?,
-            }),
-            "Located" => Ok(CensusSelector::Located {
-                class: str_field(ctx, fields, "diagnostic_class")?,
-                subject: str_field(ctx, fields, "subject_name")?,
-                severity: parse_census_severity(ctx, fields)?,
-            }),
-            "NotLocated" => Ok(CensusSelector::NotLocated {
-                class: str_field(ctx, fields, "diagnostic_class")?,
-                subject: str_field(ctx, fields, "subject_name")?,
-                severity: parse_census_severity(ctx, fields)?,
-            }),
-            "Filtered" => Ok(CensusSelector::Filtered {
-                class_filter: parse_class_filter(ctx, fields)?,
-                subject_filter: parse_subject_filter(ctx, fields)?,
-                severity: parse_census_severity(ctx, fields)?,
-            }),
-            other => Err(format!(
-                "`CensusSelector` variant `{other}` is not one the runner realizes"
-            )),
-        },
-        other => Err(format!(
-            "`selector` is `{}`, expected a CensusSelector",
-            ctx.format_value(other)
-        )),
-    }
-}
-
-fn parse_census_severity(
-    ctx: &InterpContext,
-    fields: &[(crate::v1_interpreter::Symbol, Value)],
-) -> Result<Severity, String> {
-    match ctx.field(fields, "severity") {
-        Some(Value::Variant { variant_name, .. }) => match ctx.resolve(*variant_name).as_str() {
-            "SeverityBlocking" => Ok(Severity::Blocking),
-            "SeverityAdvisory" => Ok(Severity::Advisory),
-            "SeverityEither" => Ok(Severity::Either),
-            other => Err(format!(
-                "`Severity` variant `{other}` is not one the runner realizes"
-            )),
-        },
-        Some(other) => Err(format!(
-            "`severity` is `{}`, expected a Severity",
-            ctx.format_value(other)
-        )),
-        None => Err("`severity` is absent".to_string()),
-    }
-}
-
-/// THE CLASS AXIS of `CensusSelector::Filtered`, read from a `ClassFilter` value: `ClassAny`, or
-/// `ClassIs { diagnostic_class }`. An axis that cannot be parsed is a REFUSAL naming the axis -- never
-/// a silent `Any`, because a filter that quietly vanished would report a WIDER census than the claim
-/// asked for and could turn a did-not-hold into a held.
-fn parse_class_filter(
-    ctx: &InterpContext,
-    fields: &[(crate::v1_interpreter::Symbol, Value)],
-) -> Result<ClassFilter, String> {
-    match ctx.field(fields, "class_filter") {
-        Some(Value::Variant {
-            variant_name,
-            fields: inner,
-            ..
-        }) => match ctx.resolve(*variant_name).as_str() {
-            "ClassAny" => Ok(ClassFilter::Any),
-            "ClassIs" => Ok(ClassFilter::Is(str_field(ctx, inner, "diagnostic_class")?)),
-            other => Err(format!(
-                "`ClassFilter` variant `{other}` is not one the runner realizes"
-            )),
-        },
-        Some(other) => Err(format!(
-            "`class_filter` is `{}`, expected a ClassFilter",
-            ctx.format_value(other)
-        )),
-        None => Err("`class_filter` is absent".to_string()),
-    }
-}
-
-/// THE SUBJECT AXIS of `CensusSelector::Filtered`, read from a `SubjectFilter` value: `SubjectAny`,
-/// `SubjectContains { subject_substring }`, `SubjectIs { subject_name }`, or
-/// `SubjectIsNot { subject_name }`. Refuses rather than defaulting,
-/// for the same reason as the class axis.
-fn parse_subject_filter(
-    ctx: &InterpContext,
-    fields: &[(crate::v1_interpreter::Symbol, Value)],
-) -> Result<SubjectFilter, String> {
-    match ctx.field(fields, "subject_filter") {
-        Some(Value::Variant {
-            variant_name,
-            fields: inner,
-            ..
-        }) => match ctx.resolve(*variant_name).as_str() {
-            "SubjectAny" => Ok(SubjectFilter::Any),
-            "SubjectContains" => {
-                let needle = str_field(ctx, inner, "subject_substring")?;
-                if needle.is_empty() {
-                    return Err(
-                        "`SubjectContains` requires a non-empty `subject_substring`: an empty needle matches every subject and silently behaves like `SubjectAny`"
-                            .to_string(),
-                    );
-                }
-                Ok(SubjectFilter::Contains(needle))
-            }
-            "SubjectIs" => Ok(SubjectFilter::Is(str_field(ctx, inner, "subject_name")?)),
-            "SubjectIsNot" => Ok(SubjectFilter::IsNot(str_field(ctx, inner, "subject_name")?)),
-            other => Err(format!(
-                "`SubjectFilter` variant `{other}` is not one the runner realizes"
-            )),
-        },
-        Some(other) => Err(format!(
-            "`subject_filter` is `{}`, expected a SubjectFilter",
-            ctx.format_value(other)
-        )),
-        None => Err("`subject_filter` is absent".to_string()),
-    }
-}
-
-/// THE MEASURE AXIS, required at every `Count`/`CountDelta` parse. There is no default: a row that
-/// omits the measure is refused at the parse boundary, because silently choosing `Occurrences` would
-/// let a rows-counting original port as an occurrence sum and read HELD on a fixture where the two
-/// measures differ.
-fn parse_census_measure(
-    ctx: &InterpContext,
-    fields: &[(crate::v1_interpreter::Symbol, Value)],
-) -> Result<CensusMeasure, String> {
-    match ctx.field(fields, "measure") {
-        Some(Value::Variant { variant_name, .. }) => match ctx.resolve(*variant_name).as_str() {
-            "MeasureOccurrences" => Ok(CensusMeasure::Occurrences),
-            "MeasureRows" => Ok(CensusMeasure::Rows),
-            other => Err(format!(
-                "`CensusMeasure` variant `{other}` is not one the runner realizes"
-            )),
-        },
-        Some(other) => Err(format!(
-            "`measure` is `{}`, expected a CensusMeasure",
-            ctx.format_value(other)
-        )),
-        None => Err("`measure` is absent: the measure is spelled at every call (MeasureOccurrences or MeasureRows), never defaulted".to_string()),
-    }
-}
-
-fn parse_census_cmp(
-    ctx: &InterpContext,
-    fields: &[(crate::v1_interpreter::Symbol, Value)],
-) -> Result<CensusCmp, String> {
-    match ctx.field(fields, "cmp") {
-        Some(Value::Variant { variant_name, .. }) => match ctx.resolve(*variant_name).as_str() {
-            "CountEq" => Ok(CensusCmp::Eq),
-            "CountAtLeast" => Ok(CensusCmp::AtLeast),
-            other => Err(format!(
-                "`CensusCmp` variant `{other}` is not one the runner realizes"
-            )),
-        },
-        Some(other) => Err(format!(
-            "`cmp` is `{}`, expected a CensusCmp",
-            ctx.format_value(other)
-        )),
-        None => Err("`cmp` is absent".to_string()),
-    }
-}
-
-fn parse_census_delta_cmp(
-    ctx: &InterpContext,
-    fields: &[(crate::v1_interpreter::Symbol, Value)],
-) -> Result<CensusDeltaCmp, String> {
-    match ctx.field(fields, "cmp") {
-        Some(Value::Variant { variant_name, .. }) => match ctx.resolve(*variant_name).as_str() {
-            "DeltaEq" => Ok(CensusDeltaCmp::Eq),
-            "DeltaAtLeast" => Ok(CensusDeltaCmp::AtLeast),
-            "DeltaAtMost" => Ok(CensusDeltaCmp::AtMost),
-            other => Err(format!(
-                "`CensusDeltaCmp` variant `{other}` is not one the runner realizes"
-            )),
-        },
-        Some(other) => Err(format!(
-            "`cmp` is `{}`, expected a CensusDeltaCmp",
-            ctx.format_value(other)
-        )),
-        None => Err("`cmp` is absent".to_string()),
-    }
-}
-
-fn parse_row(ctx: &InterpContext, value: &Value) -> Result<Vec<ParsedCheck>, String> {
-    let fields = record_fields(ctx, value, COMPILE_FIXTURE_ROW_TYPE)?;
-    let checks = match ctx.field(fields, "checks") {
-        Some(Value::List(items)) => items.clone(),
-        Some(other) => {
-            return Err(format!(
-                "`checks` is `{}`, expected List<CompileFixtureCheck>",
-                ctx.format_value(other)
-            ))
-        }
-        None => return Err("`checks` is absent".to_string()),
-    };
-    let mut parsed = Vec::with_capacity(checks.len());
-    for check in checks.iter() {
-        let check_fields = record_fields(ctx, check, "CompileFixtureCheck")?;
-        let fixture = ctx
-            .field(check_fields, "fixture")
-            .ok_or_else(|| "`fixture` is absent".to_string())?;
-        let fixture_fields = record_fields(ctx, fixture, "RunnerFixtureManifest")?;
-        let entry = str_field(ctx, fixture_fields, "entry")?;
-        // THE DECLARED ACQUISITION CONTRACT, read from the manifest the constructor built. Not derived
-        // from the module count.
-        let acquisition_value = ctx
-            .field(fixture_fields, "acquisition")
-            .ok_or_else(|| "`acquisition` is absent".to_string())?;
-        let acquisition = match acquisition_value {
-            Value::Variant { variant_name, .. } => match ctx.resolve(*variant_name).as_str() {
-                "MeasureArmedSingleSource" => Acquisition::Single,
-                "HermeticRenderedManifest" => Acquisition::Manifest,
-                other => {
-                    return Err(format!(
-                        "`FixtureAcquisition` variant `{other}` is not one the runner realizes"
-                    ))
-                }
-            },
-            other => {
-                return Err(format!(
-                    "`acquisition` is `{}`, expected a FixtureAcquisition",
-                    ctx.format_value(other)
-                ))
-            }
-        };
-        let modules_value = ctx
-            .field(fixture_fields, "modules")
-            .ok_or_else(|| "`modules` is absent".to_string())?;
-        let modules_list = match modules_value {
-            Value::List(items) => items.clone(),
-            other => {
-                return Err(format!(
-                    "`modules` is `{}`, expected List<RunnerFixtureModule>",
-                    ctx.format_value(other)
-                ))
-            }
-        };
-        let mut modules = Vec::with_capacity(modules_list.len());
-        for module in modules_list.iter() {
-            let module_fields = record_fields(ctx, module, "RunnerFixtureModule")?;
-            let path = str_field(ctx, module_fields, "path")?;
-            let body = ctx
-                .field(module_fields, "body")
-                .ok_or_else(|| "`body` is absent".to_string())?;
-            let parsed_body = match body {
-                Value::Variant {
-                    variant_name,
-                    fields: body_fields,
-                    ..
-                } => match ctx.resolve(*variant_name).as_str() {
-                    "InlineFixtureContent" => {
-                        ParsedBody::Inline(str_field(ctx, body_fields, "content")?)
-                    }
-                    "TreeFileFixtureContent" => {
-                        ParsedBody::TreeFile(str_field(ctx, body_fields, "read_from")?)
-                    }
-                    other => {
-                        return Err(format!(
-                            "`RunnerFixtureBody` variant `{other}` is not one the runner realizes"
-                        ))
-                    }
-                },
-                other => {
-                    return Err(format!(
-                        "`body` is `{}`, expected a RunnerFixtureBody",
-                        ctx.format_value(other)
-                    ))
-                }
-            };
-            modules.push(ParsedModule {
-                path,
-                body: parsed_body,
-            });
-        }
-        let expectation_value = ctx
-            .field(check_fields, "expectation")
-            .ok_or_else(|| "`expectation` is absent".to_string())?;
-        let expectation = match expectation_value {
-            Value::Variant {
-                variant_name,
-                fields: expectation_fields,
-                ..
-            } => match ctx.resolve(*variant_name).as_str() {
-                "EmittedTextExpected" => ParsedExpectation::Text {
-                    emitted_file: str_field(ctx, expectation_fields, "emitted_file")?,
-                    includes: str_list_field(ctx, expectation_fields, "includes")?,
-                    excludes: str_list_field(ctx, expectation_fields, "excludes")?,
-                },
-                "EmittedPathsPresentExpected" => {
-                    let paths = str_list_field(ctx, expectation_fields, "paths")?;
-                    // AN EMPTY PRESENCE SET REFUSES AT PARSE, IT DOES NOT HOLD. `EmittedPathsPresentExpected
-                    // { paths: [] }` asserts "every one of nothing was emitted": it is vacuously `Held` on
-                    // ANY clean compile, so a fixture author who drops the last path (or leaves the list
-                    // empty) gets a green row that observes nothing.
-                    if paths.is_empty() {
-                        return Err(
-                            "`EmittedPathsPresentExpected.paths` is empty: a presence obligation that \
-                             names no path holds on any clean compile and observes nothing; name at least \
-                             one emitted path"
-                                .to_string(),
-                        );
-                    }
-                    ParsedExpectation::Paths { paths }
-                }
-                "RefusalExpected" => {
-                    let rendered_path = str_field(ctx, expectation_fields, "rendered_path")?;
-                    let rows_value = ctx
-                        .field(expectation_fields, "diagnostics")
-                        .ok_or_else(|| "`diagnostics` is absent".to_string())?;
-                    let rows_list = match rows_value {
-                        Value::List(items) => items.clone(),
-                        other => {
-                            return Err(format!(
-                                "`diagnostics` is `{}`, expected List<ExpectedBlockingDiagnostic>",
-                                ctx.format_value(other)
-                            ))
-                        }
-                    };
-                    let mut rows = Vec::with_capacity(rows_list.len());
-                    for row in rows_list.iter() {
-                        let row_fields = record_fields(ctx, row, "ExpectedBlockingDiagnostic")?;
-                        rows.push((
-                            str_field(ctx, row_fields, "diagnostic_class")?,
-                            str_field(ctx, row_fields, "subject_name")?,
-                        ));
-                    }
-                    ParsedExpectation::Refusal {
-                        rendered_path,
-                        rows,
-                    }
-                }
-                "UnnamedRefusalExpected" => ParsedExpectation::UnnamedRefusal {
-                    rendered_path: str_field(ctx, expectation_fields, "rendered_path")?,
-                },
-                "CensusExpected" => {
-                    let predicate = parse_census_predicate(ctx, expectation_fields)?;
-                    ParsedExpectation::Census { predicate }
-                }
-                "CensusPairExpected" => {
-                    let source_b = str_field(ctx, expectation_fields, "source_b")?;
-                    let relation = parse_census_pair_relation(ctx, expectation_fields)?;
-                    ParsedExpectation::CensusPair { source_b, relation }
-                }
-                "CompletedEmissionExpected" => ParsedExpectation::CompletedEmission,
-                "ResolvedRustFnsExpected" => ParsedExpectation::Projection {
-                    owner_module: str_field(ctx, expectation_fields, "owner_module")?,
-                    declaration_name: str_field(ctx, expectation_fields, "declaration_name")?,
-                    compare: ProjectionCompare::Exact(str_list_field(
-                        ctx,
-                        expectation_fields,
-                        "ordered_parameter_names",
-                    )?),
-                },
-                "ResolvedRustFnContainsExpected" => ParsedExpectation::Projection {
-                    owner_module: str_field(ctx, expectation_fields, "owner_module")?,
-                    declaration_name: str_field(ctx, expectation_fields, "declaration_name")?,
-                    compare: ProjectionCompare::Contains(str_field(
-                        ctx,
-                        expectation_fields,
-                        "parameter_name",
-                    )?),
-                },
-                "ResolvedRustFnLacksExpected" => ParsedExpectation::Projection {
-                    owner_module: str_field(ctx, expectation_fields, "owner_module")?,
-                    declaration_name: str_field(ctx, expectation_fields, "declaration_name")?,
-                    compare: ProjectionCompare::Lacks(str_field(
-                        ctx,
-                        expectation_fields,
-                        "parameter_name",
-                    )?),
-                },
-                "ModuleCountExpected" => {
-                    let cmp = parse_census_cmp(ctx, expectation_fields)?;
-                    let k = match ctx.field(expectation_fields, "k") {
-                        Some(Value::Int(n)) => *n,
-                        Some(other) => {
-                            return Err(format!(
-                                "field `k` is `{}`, expected Int",
-                                ctx.format_value(other)
-                            ))
-                        }
-                        None => return Err("field `k` is absent".to_string()),
-                    };
-                    ParsedExpectation::ModuleCount { cmp, k }
-                }
-                other => {
-                    return Err(format!(
-                        "`CompileExpectation` variant `{other}` is not one the runner realizes"
-                    ))
-                }
-            },
-            other => {
-                return Err(format!(
-                    "`expectation` is `{}`, expected a CompileExpectation",
-                    ctx.format_value(other)
-                ))
-            }
-        };
-        parsed.push(ParsedCheck {
-            modules,
-            entry,
-            acquisition,
-            expectation,
-        });
-    }
-    Ok(parsed)
 }
 
 /// THE VERDICT FOR ONE FIXTURE-ROW CLAIM. Every check must hold; the first failure names itself, so
@@ -1037,11 +190,89 @@ pub(crate) fn run_fixture_row_claim(
     }
 }
 
+/// Main's two refusals of a vacuous row, kept here because the declared types admit both:
+/// `NonEmptyStr` is emitted as `String`, and a sequence of length zero is a valid `Vec<String>`.
+fn row_refusal(row: &CompileFixtureRow) -> Option<String> {
+    for check in row.checks.iter() {
+        if let Some(detail) = expectation_refusal(check_expectation(check)) {
+            return Some(detail);
+        }
+    }
+    None
+}
+
+fn expectation_refusal(expectation: &CompileExpectation) -> Option<String> {
+    match expectation {
+        CompileExpectation::EmittedPathsPresentExpected { paths } if paths.is_empty() => Some(
+            "`EmittedPathsPresentExpected.paths` is empty: a presence obligation that names no path holds on any clean compile and observes nothing; name at least one emitted path".to_string(),
+        ),
+        CompileExpectation::CensusExpected { predicate } => predicate_refusal(predicate),
+        CompileExpectation::CensusPairExpected { relation, .. } => relation_refusal(relation),
+        CompileExpectation::EmittedTextExpected { .. }
+        | CompileExpectation::EmittedPathsPresentExpected { .. }
+        | CompileExpectation::RefusalExpected { .. }
+        | CompileExpectation::UnnamedRefusalExpected { .. }
+        | CompileExpectation::CompletedEmissionExpected
+        | CompileExpectation::ModuleCountExpected { .. }
+        | CompileExpectation::ResolvedRustFnsExpected { .. }
+        | CompileExpectation::ResolvedRustFnContainsExpected { .. }
+        | CompileExpectation::ResolvedRustFnLacksExpected { .. } => None,
+    }
+}
+
+fn predicate_refusal(predicate: &CensusPredicate) -> Option<String> {
+    match predicate {
+        CensusPredicate::Count { selector, .. } => selector_refusal(selector),
+        CensusPredicate::SelectorCountsEq {
+            selector_a,
+            selector_b,
+            ..
+        } => selector_refusal(selector_a).or_else(|| selector_refusal(selector_b)),
+        CensusPredicate::ExactBlocking { .. } | CensusPredicate::PrimaryBlockingClass { .. } => {
+            None
+        }
+    }
+}
+
+fn relation_refusal(relation: &CensusPairRelation) -> Option<String> {
+    match relation {
+        CensusPairRelation::CountDelta { selector, .. } => selector_refusal(selector),
+        CensusPairRelation::HistogramsEqual
+        | CensusPairRelation::BlockingHistogramsEqual
+        | CensusPairRelation::DifferByExactlyKey { .. } => None,
+    }
+}
+
+fn selector_refusal(selector: &CensusSelector) -> Option<String> {
+    match selector {
+        CensusSelector::Filtered { subject_filter, .. } => subject_needle_refusal(subject_filter),
+        CensusSelector::AllBlocking
+        | CensusSelector::AllRows
+        | CensusSelector::Classes { .. }
+        | CensusSelector::Located { .. }
+        | CensusSelector::NotLocated { .. } => None,
+    }
+}
+
+fn subject_needle_refusal(filter: &SubjectFilter) -> Option<String> {
+    match filter {
+        SubjectFilter::SubjectContains { subject_substring } if subject_substring.is_empty() => {
+            Some(
+                "`SubjectContains` requires a non-empty `subject_substring`: an empty needle matches every subject and silently behaves like `SubjectAny`".to_string(),
+            )
+        }
+        SubjectFilter::SubjectAny
+        | SubjectFilter::SubjectContains { .. }
+        | SubjectFilter::SubjectIs { .. }
+        | SubjectFilter::SubjectIsNot { .. } => None,
+    }
+}
+
 /// THE ROW'S CHECKS, RUN. Split out only so the catch above sits around the whole of it: the row is
 /// read, every check is compiled with the compiler under test, and the first failure answers.
 fn run_row_checks(ctx: &InterpContext, function: &str, value: &Value) -> ClaimOutcome {
-    let checks = match parse_row(ctx, value) {
-        Ok(checks) => checks,
+    let row = match decode_fixture_row(ctx, value) {
+        Ok(row) => row,
         Err(cause) => {
             return ClaimOutcome::FixtureCheckRefused {
                 cause: FixtureCheckRefusal::RowMalformed {
@@ -1051,6 +282,15 @@ fn run_row_checks(ctx: &InterpContext, function: &str, value: &Value) -> ClaimOu
             }
         }
     };
+    if let Some(detail) = row_refusal(&row) {
+        return ClaimOutcome::FixtureCheckRefused {
+            cause: FixtureCheckRefusal::RowMalformed {
+                decl: function.to_string(),
+                detail,
+            },
+        };
+    }
+    let checks = row.checks;
     if checks.is_empty() {
         // A row with no check is a claim with no subject. Reporting it as held would be the
         // vacuous green this corpus has already been burned by; reporting it as refused says the
@@ -1417,13 +657,13 @@ fn fold_operand(operand: &FixtureOperand) -> super::CompileDiagnosticCensus {
 /// Decide one check's plan: validate it, read its fixture bytes, and register its census operand(s)
 /// so each distinct operand is folded exactly once by the caller. A harness refusal is recorded in the
 /// plan (never a compile); a readout carries its own source.
-fn plan_check(check: &ParsedCheck, operands: &mut Vec<FixtureOperand>) -> CheckPlan {
+fn plan_check(check: &CompileFixtureCheck, operands: &mut Vec<FixtureOperand>) -> CheckPlan {
     // AN EMPTY MANIFEST NAMES NO SUBJECT. Refuse it before any `modules[0]` access (which would panic)
     // and before the multi-module branch (whose guard is `len > 1`, so an empty list fell through it).
     // This is the same typed refusal the wider-than-single case carries, with `module_count: 0` — no
     // new variant; the runner says plainly it got no subject rather than compiling nothing and reporting
     // a verdict.
-    if check.modules.is_empty() {
+    if check.fixture.modules.is_empty() {
         return CheckPlan::Refused {
             refusal: FixtureCheckRefusal::ManifestNotSingleModule { module_count: 0 },
         };
@@ -1438,17 +678,17 @@ fn plan_check(check: &ParsedCheck, operands: &mut Vec<FixtureOperand>) -> CheckP
     // manifest reaches its fold through its CONSTRUCTOR, which is the whole point: routing by count would
     // send a one-module hermetic fixture to the render-nothing fold and silently drop its emission
     // controls (#17713 review), and would arm the measure bracket for a hermetic subject that never had it.
-    match check.acquisition {
-        Acquisition::Manifest => {
-            let mut paths = Vec::with_capacity(check.modules.len());
-            let mut contents = Vec::with_capacity(check.modules.len());
-            for module in &check.modules {
-                match &module.body {
-                    ParsedBody::Inline(content) => {
+    match check.fixture.acquisition {
+        FixtureAcquisition::HermeticRenderedManifest => {
+            let mut paths = Vec::with_capacity(check.fixture.modules.len());
+            let mut contents = Vec::with_capacity(check.fixture.modules.len());
+            for module in check.fixture.modules.iter() {
+                match &*module.body {
+                    RunnerFixtureBody::InlineFixtureContent { content } => {
                         paths.push(module.path.clone());
                         contents.push(content.clone());
                     }
-                    ParsedBody::TreeFile(read_from) => {
+                    RunnerFixtureBody::TreeFileFixtureContent { read_from } => {
                         return CheckPlan::Refused {
                             refusal: FixtureCheckRefusal::MultiModuleTreeFileUnsupported {
                                 read_from: read_from.clone(),
@@ -1457,45 +697,47 @@ fn plan_check(check: &ParsedCheck, operands: &mut Vec<FixtureOperand>) -> CheckP
                     }
                 }
             }
-            match &check.expectation {
-                ParsedExpectation::Census { .. } => CheckPlan::Census {
-                    slot: intern_manifest(operands, &paths, &contents, &check.entry),
+            match check_expectation(check) {
+                CompileExpectation::CensusExpected { .. } => CheckPlan::Census {
+                    slot: intern_manifest(operands, &paths, &contents, &check.fixture.entry),
                 },
-                ParsedExpectation::CompletedEmission => CheckPlan::CompletedEmission {
-                    slot: intern_manifest(operands, &paths, &contents, &check.entry),
+                CompileExpectation::CompletedEmissionExpected => CheckPlan::CompletedEmission {
+                    slot: intern_manifest(operands, &paths, &contents, &check.fixture.entry),
                 },
                 // HERMETIC MODULE COUNT: the host's module_count read from the SAME hermetic host
                 // outcome as CompletedEmission — no second compile.
-                ParsedExpectation::ModuleCount { .. } => CheckPlan::ModuleCount {
-                    slot: intern_manifest(operands, &paths, &contents, &check.entry),
+                CompileExpectation::ModuleCountExpected { .. } => CheckPlan::ModuleCount {
+                    slot: intern_manifest(operands, &paths, &contents, &check.fixture.entry),
                 },
                 // HERMETIC TEXT: read the emitted (path, content) from the SAME host outcome the census
                 // and positive control read — the fold rendered every module, so this is the layer-1
                 // `Text` arm's comparison applied to the manifest's already-rendered bytes. A byte-
                 // identical manifest shares its interned operand with the census/emission arms.
-                ParsedExpectation::Text { .. } => CheckPlan::ReadoutHermetic {
-                    slot: intern_manifest(operands, &paths, &contents, &check.entry),
+                CompileExpectation::EmittedTextExpected { .. } => CheckPlan::ReadoutHermetic {
+                    slot: intern_manifest(operands, &paths, &contents, &check.fixture.entry),
                 },
                 // HERMETIC PROJECTION: read resolved_rust_functions from the SAME host outcome. Ordered
                 // parameter names are inexpressible as emitted text, which is why this arm exists.
-                ParsedExpectation::Projection { .. } => CheckPlan::Projection {
-                    slot: intern_manifest(operands, &paths, &contents, &check.entry),
+                CompileExpectation::ResolvedRustFnsExpected { .. }
+                | CompileExpectation::ResolvedRustFnContainsExpected { .. }
+                | CompileExpectation::ResolvedRustFnLacksExpected { .. } => CheckPlan::Projection {
+                    slot: intern_manifest(operands, &paths, &contents, &check.fixture.entry),
                 },
-                ParsedExpectation::Refusal { .. } => CheckPlan::Refused {
+                CompileExpectation::RefusalExpected { .. } => CheckPlan::Refused {
                     refusal: FixtureCheckRefusal::ManifestArmUnsupported {
-                        module_count: check.modules.len(),
+                        module_count: check.fixture.modules.len(),
                         arm: "refusal".to_string(),
                     },
                 },
-                ParsedExpectation::UnnamedRefusal { .. } => CheckPlan::Refused {
+                CompileExpectation::UnnamedRefusalExpected { .. } => CheckPlan::Refused {
                     refusal: FixtureCheckRefusal::ManifestArmUnsupported {
-                        module_count: check.modules.len(),
+                        module_count: check.fixture.modules.len(),
                         arm: "unnamed_refusal".to_string(),
                     },
                 },
-                ParsedExpectation::CensusPair { .. } => CheckPlan::Refused {
+                CompileExpectation::CensusPairExpected { .. } => CheckPlan::Refused {
                     refusal: FixtureCheckRefusal::ManifestArmUnsupported {
-                        module_count: check.modules.len(),
+                        module_count: check.fixture.modules.len(),
                         arm: "census_pair".to_string(),
                     },
                 },
@@ -1504,38 +746,38 @@ fn plan_check(check: &ParsedCheck, operands: &mut Vec<FixtureOperand>) -> CheckP
                 // its emission through the projection/completed-emission arms, each of which names
                 // its own obligation; presence is the measure-armed `Text` arm's sibling and is
                 // refused here by name rather than silently rerouted.
-                ParsedExpectation::Paths { .. } => CheckPlan::Refused {
+                CompileExpectation::EmittedPathsPresentExpected { .. } => CheckPlan::Refused {
                     refusal: FixtureCheckRefusal::ManifestArmUnsupported {
-                        module_count: check.modules.len(),
+                        module_count: check.fixture.modules.len(),
                         arm: "paths".to_string(),
                     },
                 },
             }
         }
-        Acquisition::Single => {
+        FixtureAcquisition::MeasureArmedSingleSource => {
             // THE MEASURE-ARMED SINGLE FOLD takes exactly one module pinned to the emit-check entry
             // path — the shape `single_module_fixture` builds structurally. A wider list under this
             // acquisition is a hand-built manifest the constructor forbids; refuse by name, do not fold.
-            if check.modules.len() != 1 {
+            if check.fixture.modules.len() != 1 {
                 return CheckPlan::Refused {
                     refusal: FixtureCheckRefusal::ManifestNotSingleModule {
-                        module_count: check.modules.len(),
+                        module_count: check.fixture.modules.len(),
                     },
                 };
             }
-            let module = &check.modules[0];
-            if module.path != FIXTURE_SOURCE_PATH || check.entry != FIXTURE_SOURCE_PATH {
+            let module = &check.fixture.modules[0];
+            if module.path != FIXTURE_SOURCE_PATH || check.fixture.entry != FIXTURE_SOURCE_PATH {
                 return CheckPlan::Refused {
                     refusal: FixtureCheckRefusal::EntryPathNotTheFixturePath {
-                        entry: check.entry.clone(),
+                        entry: check.fixture.entry.clone(),
                         module_path: module.path.clone(),
                         fixture_path: FIXTURE_SOURCE_PATH.to_string(),
                     },
                 };
             }
-            let source = match &module.body {
-                ParsedBody::Inline(content) => content.clone(),
-                ParsedBody::TreeFile(read_from) => {
+            let source = match &*module.body {
+                RunnerFixtureBody::InlineFixtureContent { content } => content.clone(),
+                RunnerFixtureBody::TreeFileFixtureContent { read_from } => {
                     let path = process_workspace_root().join(read_from);
                     match std::fs::read_to_string(&path) {
                         Ok(content) => content,
@@ -1550,11 +792,11 @@ fn plan_check(check: &ParsedCheck, operands: &mut Vec<FixtureOperand>) -> CheckP
                     }
                 }
             };
-            match &check.expectation {
-                ParsedExpectation::Census { .. } => CheckPlan::Census {
+            match check_expectation(check) {
+                CompileExpectation::CensusExpected { .. } => CheckPlan::Census {
                     slot: intern_single(operands, &source),
                 },
-                ParsedExpectation::CensusPair { source_b, .. } => CheckPlan::CensusPair {
+                CompileExpectation::CensusPairExpected { source_b, .. } => CheckPlan::CensusPair {
                     slot_a: intern_single(operands, &source),
                     slot_b: intern_single(operands, source_b),
                 },
@@ -1563,13 +805,15 @@ fn plan_check(check: &ParsedCheck, operands: &mut Vec<FixtureOperand>) -> CheckP
                 // resolved-registry projection is built by the SAME rendering fold, so a projection over
                 // the non-rendering fold has no subject either — the same hermetic-only reason, named by
                 // the same refusal rather than a near-duplicate variant.
-                ParsedExpectation::CompletedEmission => CheckPlan::Refused {
+                CompileExpectation::CompletedEmissionExpected => CheckPlan::Refused {
                     refusal: FixtureCheckRefusal::PositiveControlNotHermetic,
                 },
-                ParsedExpectation::Projection { .. } => CheckPlan::Refused {
+                CompileExpectation::ResolvedRustFnsExpected { .. }
+                | CompileExpectation::ResolvedRustFnContainsExpected { .. }
+                | CompileExpectation::ResolvedRustFnLacksExpected { .. } => CheckPlan::Refused {
                     refusal: FixtureCheckRefusal::PositiveControlNotHermetic,
                 },
-                ParsedExpectation::ModuleCount { .. } => CheckPlan::Refused {
+                CompileExpectation::ModuleCountExpected { .. } => CheckPlan::Refused {
                     refusal: FixtureCheckRefusal::PositiveControlNotHermetic,
                 },
                 _ => CheckPlan::Readout { source },
@@ -1578,7 +822,11 @@ fn plan_check(check: &ParsedCheck, operands: &mut Vec<FixtureOperand>) -> CheckP
     }
 }
 
-fn run_check(check: &ParsedCheck, plan: &CheckPlan, observations: &[Observation]) -> CheckVerdict {
+fn run_check(
+    check: &CompileFixtureCheck,
+    plan: &CheckPlan,
+    observations: &[Observation],
+) -> CheckVerdict {
     // THE PLAN WAS DECIDED ONCE PER CLAIM (see `plan_check`): each distinct census operand was folded
     // EXACTLY ONCE into `observations` by `run_row_checks`, and this check names its operand by SLOT.
     // THE CENSUS ARMS TAKE THE CENSUS FOLD, NOT THE READOUT BELOW. Both drive the SAME fold the deleted
@@ -1590,71 +838,70 @@ fn run_check(check: &ParsedCheck, plan: &CheckPlan, observations: &[Observation]
     // folds ran inside `run_fixture_row_claim`'s single `catch_unwind` (handoff note #1).
     match plan {
         CheckPlan::Refused { refusal } => CheckVerdict::Refused(refusal.clone()),
-        CheckPlan::Census { slot } => match &check.expectation {
-            ParsedExpectation::Census { predicate } => {
-                run_census_check(predicate, &observations[*slot].census)
+        CheckPlan::Census { slot } => match check_expectation(check) {
+            CompileExpectation::CensusExpected { predicate } => {
+                run_census_check(&**predicate, &observations[*slot].census)
             }
             _ => unreachable!("a census plan pairs with a census expectation"),
         },
-        CheckPlan::CompletedEmission { slot } => match &check.expectation {
-            ParsedExpectation::CompletedEmission => {
+        CheckPlan::CompletedEmission { slot } => match check_expectation(check) {
+            CompileExpectation::CompletedEmissionExpected => {
                 run_completed_emission_check(&observations[*slot])
             }
             _ => unreachable!(
                 "a completed-emission plan pairs with a completed-emission expectation"
             ),
         },
-        CheckPlan::ReadoutHermetic { slot } => match &check.expectation {
-            ParsedExpectation::Text {
+        CheckPlan::ReadoutHermetic { slot } => match check_expectation(check) {
+            CompileExpectation::EmittedTextExpected {
                 emitted_file,
                 includes,
                 excludes,
-            } => run_readout_hermetic_check(emitted_file, includes, excludes, &observations[*slot]),
-            _ => unreachable!("a hermetic-readout plan pairs with a text expectation"),
-        },
-        CheckPlan::Projection { slot } => match &check.expectation {
-            ParsedExpectation::Projection {
-                owner_module,
-                declaration_name,
-                compare,
-            } => run_projection_check(
-                owner_module,
-                declaration_name,
-                compare,
+            } => run_readout_hermetic_check(
+                emitted_file,
+                &includes.iter().cloned().collect::<Vec<String>>(),
+                &excludes.iter().cloned().collect::<Vec<String>>(),
                 &observations[*slot],
             ),
-            _ => unreachable!("a projection plan pairs with a projection expectation"),
+            _ => unreachable!("a hermetic-readout plan pairs with a text expectation"),
         },
-        CheckPlan::ModuleCount { slot } => match &check.expectation {
-            ParsedExpectation::ModuleCount { cmp, k } => {
+        CheckPlan::Projection { slot } => {
+            run_projection_check(check_expectation(check), &observations[*slot])
+        }
+        CheckPlan::ModuleCount { slot } => match check_expectation(check) {
+            CompileExpectation::ModuleCountExpected { cmp, k } => {
                 run_module_count_check(cmp, *k, &observations[*slot])
             }
             _ => unreachable!("a module-count plan pairs with a module-count expectation"),
         },
-        CheckPlan::CensusPair { slot_a, slot_b } => match &check.expectation {
-            ParsedExpectation::CensusPair { relation, .. } => run_census_pair_check(
+        CheckPlan::CensusPair { slot_a, slot_b } => match check_expectation(check) {
+            CompileExpectation::CensusPairExpected { relation, .. } => run_census_pair_check(
                 &observations[*slot_a].census,
                 &observations[*slot_b].census,
-                relation,
+                &**relation,
             ),
             _ => unreachable!("a census-pair plan pairs with a census-pair expectation"),
         },
         CheckPlan::Readout { source } => {
-            let read_path = match &check.expectation {
-                ParsedExpectation::Text { emitted_file, .. } => Some(emitted_file.as_str()),
-                ParsedExpectation::Refusal { rendered_path, .. }
-                | ParsedExpectation::UnnamedRefusal { rendered_path } => {
+            let read_path = match check_expectation(check) {
+                CompileExpectation::EmittedTextExpected { emitted_file, .. } => {
+                    Some(emitted_file.as_str())
+                }
+                CompileExpectation::RefusalExpected { rendered_path, .. }
+                | CompileExpectation::UnnamedRefusalExpected { rendered_path } => {
                     Some(rendered_path.as_str())
                 }
                 // UNREACHABLE: the census arm returned above via `run_census_check`, which takes the census
                 // fold and reads no emitted file. Named only to keep this match total, so a future arm of
-                // `ParsedExpectation` is a compile error here rather than a silently dropped path.
-                ParsedExpectation::Census { .. }
-                | ParsedExpectation::CensusPair { .. }
-                | ParsedExpectation::CompletedEmission
-                | ParsedExpectation::ModuleCount { .. }
-                | ParsedExpectation::Projection { .. }
-                | ParsedExpectation::Paths { .. } => None,
+                // `CompileExpectation` is a compile error here rather than a silently dropped path.
+                CompileExpectation::CensusExpected { .. }
+                | CompileExpectation::CensusPairExpected { .. }
+                | CompileExpectation::CompletedEmissionExpected
+                | CompileExpectation::ModuleCountExpected { .. }
+                | CompileExpectation::ResolvedRustFnsExpected { .. }
+                | CompileExpectation::ResolvedRustFnContainsExpected { .. }
+                | CompileExpectation::ResolvedRustFnLacksExpected { .. }
+                | CompileExpectation::EmittedPathsPresentExpected { .. } => None,
             };
             // THE TEST-ONLY PANIC SEAM. The boundary above is worth nothing if nothing can make this
             // compile unwind, and there is no honest way to manufacture a compiler panic from a fixture -- a
@@ -1674,51 +921,61 @@ fn run_check(check: &ParsedCheck, plan: &CheckPlan, observations: &[Observation]
                         })
                     }
                 };
-            match (&check.expectation, readout) {
+            match (check_expectation(check), readout) {
         (
-            ParsedExpectation::Text {
+            CompileExpectation::EmittedTextExpected {
                 emitted_file,
                 includes,
                 excludes,
             },
             FixtureCheckReadout::Compiled { files },
         ) => {
-            check_emitted_text("emitted_text", &files, emitted_file, includes, excludes)
+            check_emitted_text(
+                "emitted_text",
+                &files,
+                emitted_file,
+                &includes.iter().cloned().collect::<Vec<String>>(),
+                &excludes.iter().cloned().collect::<Vec<String>>(),
+            )
         }
-        (ParsedExpectation::Refusal { rows, .. }, FixtureCheckReadout::Refused { rows: observed }) => {
+        (CompileExpectation::RefusalExpected { diagnostics, .. }, FixtureCheckReadout::Refused { rows: observed }) => {
             let observed_full = observed.clone();
             let observed: Vec<(String, String)> = observed
                 .iter()
                 .map(|r| (r.diagnostic_class.clone(), r.subject_name.clone()))
                 .collect();
             let located = located_rows(&observed_full);
-            if blocking_sets_match(rows, &observed) {
+            let expected_pairs: Vec<(String, String)> = diagnostics
+                .iter()
+                .map(|d| (d.diagnostic_class.clone(), d.subject_name.clone()))
+                .collect();
+            if blocking_sets_match(&expected_pairs, &observed) {
                 CheckVerdict::Held {
-                    detail: format!("arm=refusal expected={rows:?} observed={located:?}"),
+                    detail: format!("arm=refusal expected={expected_pairs:?} observed={located:?}"),
                 }
             } else {
                 CheckVerdict::DidNotHold {
-                    detail: format!("arm=refusal expected={rows:?} observed={located:?}"),
+                    detail: format!("arm=refusal expected={expected_pairs:?} observed={located:?}"),
                 }
             }
         }
         // The compile decided the opposite of what the row states: a refusal that did not fire, or
         // text expected from a compile that refused. Both are observations, and both did not hold.
-        (ParsedExpectation::Text { emitted_file, .. }, FixtureCheckReadout::Refused { rows }) => {
+        (CompileExpectation::EmittedTextExpected { emitted_file, .. }, FixtureCheckReadout::Refused { rows }) => {
             CheckVerdict::DidNotHold {
                 detail: format!(
                     "arm=emitted_text expected=accepted refused={:?} emitted_file={emitted_file}",                     located_rows(&rows)
                 ),
             }
         }
-        (ParsedExpectation::UnnamedRefusal { .. }, FixtureCheckReadout::Refused { rows }) => {
+        (CompileExpectation::UnnamedRefusalExpected { .. }, FixtureCheckReadout::Refused { rows }) => {
             // The row asserted only that the compile is refused, and it was. The rows that refused
             // it are printed, because they are what the author of the located expectation reads.
             CheckVerdict::Held {
                 detail: format!("arm=unnamed_refusal observed={:?}", located_rows(&rows)),
             }
         }
-        (ParsedExpectation::UnnamedRefusal { .. }, FixtureCheckReadout::Compiled { files }) => {
+        (CompileExpectation::UnnamedRefusalExpected { .. }, FixtureCheckReadout::Compiled { files }) => {
             CheckVerdict::DidNotHold {
                 detail: format!(
                     "arm=unnamed_refusal expected=refused observed=clean_compile emitted={} file(s)",
@@ -1726,11 +983,15 @@ fn run_check(check: &ParsedCheck, plan: &CheckPlan, observations: &[Observation]
                 ),
             }
         }
-        (ParsedExpectation::Refusal { rows, .. }, FixtureCheckReadout::Compiled { files }) => {
+        (CompileExpectation::RefusalExpected { diagnostics, .. }, FixtureCheckReadout::Compiled { files }) => {
+            let expected_blocking: Vec<(String, String)> = diagnostics
+                .iter()
+                .map(|d| (d.diagnostic_class.clone(), d.subject_name.clone()))
+                .collect();
             CheckVerdict::DidNotHold {
                 detail: format!(
                     "arm=refusal expected=refused observed=clean_compile emitted={} file(s) \
-                     expected_blocking={rows:?}",
+                     expected_blocking={expected_blocking:?}",
                     files.len()
                 ),
             }
@@ -1742,7 +1003,7 @@ fn run_check(check: &ParsedCheck, plan: &CheckPlan, observations: &[Observation]
         // refused is also `DidNotHold`: it rendered no body, so the obligation "the route renders
         // this body" is not met; failing closed toward red is correct for a claim whose subject IS the
         // render, and keeps an unobserved leg from counting on neither side.
-        (ParsedExpectation::Paths { paths }, FixtureCheckReadout::Compiled { files }) => {
+        (CompileExpectation::EmittedPathsPresentExpected { paths }, FixtureCheckReadout::Compiled { files }) => {
             let missing: Vec<&String> = paths
                 .iter()
                 .filter(|wanted| !files.iter().any(|(path, _)| path == *wanted))
@@ -1764,7 +1025,7 @@ fn run_check(check: &ParsedCheck, plan: &CheckPlan, observations: &[Observation]
                 }
             }
         }
-        (ParsedExpectation::Paths { paths }, FixtureCheckReadout::Refused { rows }) => {
+        (CompileExpectation::EmittedPathsPresentExpected { paths }, FixtureCheckReadout::Refused { rows }) => {
             CheckVerdict::DidNotHold {
                 detail: format!(
                     "arm=paths_present expected=clean_compile_emitting={paths:?} refused={:?}",
@@ -1775,13 +1036,15 @@ fn run_check(check: &ParsedCheck, plan: &CheckPlan, observations: &[Observation]
         // UNREACHABLE: the census and completed-emission arms returned via `run_census_check` /
         // `run_completed_emission_check` before the readout was taken (neither calls
         // `compile_fixture_check_readout`), so no `(Census|CensusPair|CompletedEmission, _)` pair reaches
-        // this match. Named so a future arm of `ParsedExpectation` is a compile error here rather than a
+        // this match. Named so a future arm of `CompileExpectation` is a compile error here rather than a
         // silently dropped expectation -- the same reason the `read_path` match names the census arm.
-        (ParsedExpectation::Census { .. }, _)
-        | (ParsedExpectation::CensusPair { .. }, _)
-        | (ParsedExpectation::CompletedEmission, _)
-        | (ParsedExpectation::ModuleCount { .. }, _)
-        | (ParsedExpectation::Projection { .. }, _) => {
+        (CompileExpectation::CensusExpected { .. }, _)
+        | (CompileExpectation::CensusPairExpected { .. }, _)
+        | (CompileExpectation::CompletedEmissionExpected, _)
+        | (CompileExpectation::ModuleCountExpected { .. }, _)
+        | (CompileExpectation::ResolvedRustFnsExpected { .. }, _)
+        | (CompileExpectation::ResolvedRustFnContainsExpected { .. }, _)
+        | (CompileExpectation::ResolvedRustFnLacksExpected { .. }, _) => {
             unreachable!("a census or completed-emission check takes its fold, never the fixture readout")
         }
     }
@@ -1816,12 +1079,22 @@ fn run_census_check(
     };
     match predicate {
         CensusPredicate::ExactBlocking { rows } => {
+            let expected: Vec<(String, String, i64)> = rows
+                .iter()
+                .map(|row| {
+                    (
+                        row.diagnostic_class.clone(),
+                        row.subject_name.clone(),
+                        row.count,
+                    )
+                })
+                .collect();
             let observed: Vec<(String, String, i64)> = observed_all
                 .iter()
                 .filter(|r| r.blocking)
                 .map(|r| (r.diagnostic_class.clone(), r.subject_name.clone(), r.count))
                 .collect();
-            if census_histograms_match(rows, &observed) {
+            if census_histograms_match(&expected, &observed) {
                 CheckVerdict::Held {
                     detail: format!("arm=census exact_blocking blocking_histogram={observed:?}"),
                 }
@@ -1831,7 +1104,7 @@ fn run_census_check(
                 // written off a run and read back off one, never guessed class by class.
                 CheckVerdict::DidNotHold {
                     detail: format!(
-                        "arm=census exact_blocking expected_blocking_histogram={rows:?} observed_blocking_histogram={observed:?}"
+                        "arm=census exact_blocking expected_blocking_histogram={expected:?} observed_blocking_histogram={observed:?}"
                     ),
                 }
             }
@@ -1849,16 +1122,20 @@ fn run_census_check(
             );
             observed_verdict(census_count_holds(sum, cmp, *k), detail)
         }
-        CensusPredicate::SelectorCountsEq { sel_a, cmp, sel_b } => {
+        CensusPredicate::SelectorCountsEq {
+            selector_a,
+            cmp,
+            selector_b,
+        } => {
             // Both sums come off the SAME observed rows: one fold, one fixture, two selectors. The
             // comparator is the existing CensusCmp applied to (sum_a, sum_b) -- Eq means the two
-            // selector counts are equal, AtLeast means sel_a is at least sel_b. A NotRunnable census
+            // selector counts are equal, AtLeast means selector_a is at least selector_b. A NotRunnable census
             // was already refused at the top of this fn, so this arm never sees an empty histogram.
             let triples = census_triples(observed_all);
-            let sum_a = census_count_sum(sel_a, &triples);
-            let sum_b = census_count_sum(sel_b, &triples);
+            let sum_a = census_count_sum(&**selector_a, &triples);
+            let sum_b = census_count_sum(&**selector_b, &triples);
             let detail = format!(
-                "arm=census selector_counts_eq sum_a={sum_a} sel_a={sel_a:?} cmp={cmp:?} sum_b={sum_b} sel_b={sel_b:?}"
+                "arm=census selector_counts_eq sum_a={sum_a} selector_a={selector_a:?} cmp={cmp:?} sum_b={sum_b} selector_b={selector_b:?}"
             );
             observed_verdict(census_count_holds(sum_a, cmp, sum_b), detail)
         }
@@ -2026,57 +1303,122 @@ fn check_emitted_text(
 /// discriminating red, the same rule as `ReadPathNotEmitted`); a present signature with different
 /// parameter names is `DidNotHold` (the subject differs from the claim). A measure-armed operand
 /// reaching here (`plan_check` refuses it by name) is `PositiveControlNotHermetic`.
-fn run_projection_check(
-    owner_module: &str,
-    declaration_name: &str,
-    compare: &ProjectionCompare,
-    observed: &Observation,
-) -> CheckVerdict {
+fn run_projection_check(expectation: &CompileExpectation, observed: &Observation) -> CheckVerdict {
+    let (arm, owner_module, declaration_name) = match expectation {
+        CompileExpectation::ResolvedRustFnsExpected {
+            owner_module,
+            declaration_name,
+            ordered_parameter_names: _,
+        } => (
+            "resolved_rust_fn_fns_expected",
+            owner_module,
+            declaration_name,
+        ),
+        CompileExpectation::ResolvedRustFnContainsExpected {
+            owner_module,
+            declaration_name,
+            parameter_name: _,
+        } => (
+            "resolved_rust_fn_contains_expected",
+            owner_module,
+            declaration_name,
+        ),
+        CompileExpectation::ResolvedRustFnLacksExpected {
+            owner_module,
+            declaration_name,
+            parameter_name: _,
+        } => (
+            "resolved_rust_fn_lacks_expected",
+            owner_module,
+            declaration_name,
+        ),
+        _ => unreachable!("a projection plan pairs with a resolved-rust-fn expectation"),
+    };
     let facts = match hermetic_facts_or_refusal(observed) {
         Ok(facts) => facts,
         Err(verdict) => return verdict,
     };
-    let Some(sig) = facts
-        .resolved_rust_functions
-        .iter()
-        .find(|s| s.owner_module == owner_module && s.declaration_name == declaration_name)
-    else {
-        return CheckVerdict::Refused(FixtureCheckRefusal::ProjectionDeclarationAbsent {
-            owner_module: owner_module.to_string(),
-            declaration_name: declaration_name.to_string(),
-        });
+    let signatures: Rc<im::Vector<Rc<crate::gunbc_instruments_multi_module_compile_fixture::ResolvedRustFnSignature>>> = Rc::new(
+        facts
+            .resolved_rust_functions
+            .iter()
+            .map(|observed| {
+                Rc::new(crate::gunbc_instruments_multi_module_compile_fixture::ResolvedRustFnSignature {
+                    owner_module: observed.owner_module.clone(),
+                    declaration_name: observed.declaration_name.clone(),
+                    ordered_parameter_names: Rc::new(
+                        observed
+                            .ordered_parameter_names
+                            .iter()
+                            .cloned()
+                            .collect::<im::Vector<String>>(),
+                    ),
+                })
+            })
+            .collect::<im::Vector<Rc<crate::gunbc_instruments_multi_module_compile_fixture::ResolvedRustFnSignature>>>(),
+    );
+    let signature = match crate::gunbc_instruments_multi_module_compile_fixture::resolved_rust_fn_lookup(
+        signatures,
+        owner_module.clone(),
+        declaration_name.clone(),
+    )
+    .as_ref()
+    {
+        crate::gunbc_instruments_multi_module_compile_fixture::ResolvedRustFnLookup::ResolvedRustFnFound {
+            signature,
+        } => signature.clone(),
+        crate::gunbc_instruments_multi_module_compile_fixture::ResolvedRustFnLookup::ResolvedRustFnAbsent => {
+            return CheckVerdict::Refused(FixtureCheckRefusal::ProjectionDeclarationAbsent {
+                owner_module: owner_module.to_string(),
+                declaration_name: declaration_name.to_string(),
+            });
+        }
     };
     // Fail-closed for ALL three forms is already discharged above: an absent (owner, declaration) is
-    // the typed ProjectionDeclarationAbsent, so `Lacks` never greens on a missing row. Only a PRESENT
-    // signature proceeds to the comparison, where the exact form demands the whole ordered list and
-    // the containment forms demand only membership of the one named parameter.
-    let (detail, holds) = match compare {
-        ProjectionCompare::Exact(expected) => (
+    // the typed ProjectionDeclarationAbsent, so the lacks form never greens on a missing row. Only a
+    // PRESENT signature proceeds to the comparison, where the exact form demands the whole ordered
+    // list and the containment forms ask the emitted membership fold for the one named parameter.
+    let (detail, holds) = match expectation {
+        CompileExpectation::ResolvedRustFnsExpected {
+            ordered_parameter_names,
+            ..
+        } => (
             format!(
-                "arm=projection exact owner={owner_module} declaration={declaration_name} \
+                "arm={arm} owner={owner_module} declaration={declaration_name} \
                  observed_params={:?} expected_params={:?}",
-                sig.ordered_parameter_names, expected
+                signature.ordered_parameter_names, ordered_parameter_names
             ),
-            &sig.ordered_parameter_names == expected,
+            &*signature.ordered_parameter_names == &**ordered_parameter_names,
         ),
-        ProjectionCompare::Contains(parameter) => (
-            format!(
-                "arm=projection contains owner={owner_module} declaration={declaration_name} \
-                 parameter={parameter:?} observed_params={:?} observed_contains={}",
-                sig.ordered_parameter_names,
-                sig.ordered_parameter_names.contains(parameter)
-            ),
-            sig.ordered_parameter_names.contains(parameter),
-        ),
-        ProjectionCompare::Lacks(parameter) => (
-            format!(
-                "arm=projection lacks owner={owner_module} declaration={declaration_name} \
-                 parameter={parameter:?} observed_params={:?} observed_contains={}",
-                sig.ordered_parameter_names,
-                sig.ordered_parameter_names.contains(parameter)
-            ),
-            !sig.ordered_parameter_names.contains(parameter),
-        ),
+        CompileExpectation::ResolvedRustFnContainsExpected { parameter_name, .. } => {
+            let contains = crate::gunbc_instruments_multi_module_compile_fixture::resolved_rust_fn_has_parameter(
+                signature.clone(),
+                parameter_name.clone(),
+            );
+            (
+                format!(
+                    "arm={arm} owner={owner_module} declaration={declaration_name} \
+                     parameter={parameter_name:?} observed_params={:?} observed_contains={contains}",
+                    signature.ordered_parameter_names
+                ),
+                contains,
+            )
+        }
+        CompileExpectation::ResolvedRustFnLacksExpected { parameter_name, .. } => {
+            let contains = crate::gunbc_instruments_multi_module_compile_fixture::resolved_rust_fn_has_parameter(
+                signature.clone(),
+                parameter_name.clone(),
+            );
+            (
+                format!(
+                    "arm={arm} owner={owner_module} declaration={declaration_name} \
+                     parameter={parameter_name:?} observed_params={:?} observed_contains={contains}",
+                    signature.ordered_parameter_names
+                ),
+                !contains,
+            )
+        }
+        _ => unreachable!("a projection plan pairs with a resolved-rust-fn expectation"),
     };
     observed_verdict(holds, detail)
 }
@@ -2130,8 +1472,8 @@ fn census_count(
     measure: CensusMeasure,
 ) -> i64 {
     match measure {
-        CensusMeasure::Occurrences => census_count_sum(selector, rows),
-        CensusMeasure::Rows => rows
+        CensusMeasure::MeasureOccurrences => census_count_sum(selector, rows),
+        CensusMeasure::MeasureRows => rows
             .iter()
             .filter(|row| census_row_selected(selector, row))
             .count() as i64,
@@ -2151,15 +1493,15 @@ fn census_row_selected(selector: &CensusSelector, row: &CensusRowTriple) -> bool
                 && (classes.is_empty() || classes.iter().any(|c| c == class))
         }
         CensusSelector::Located {
-            class: want_class,
-            subject: want_subject,
+            diagnostic_class: want_class,
+            subject_name: want_subject,
             severity,
         } => {
             severity_matches(severity, *blocking) && class == want_class && subject == want_subject
         }
         CensusSelector::NotLocated {
-            class: want_class,
-            subject: want_subject,
+            diagnostic_class: want_class,
+            subject_name: want_subject,
             severity,
         } => {
             severity_matches(severity, *blocking)
@@ -2170,15 +1512,23 @@ fn census_row_selected(selector: &CensusSelector, row: &CensusRowTriple) -> bool
             subject_filter,
             severity,
         } => {
-            let class_ok = match class_filter {
-                ClassFilter::Any => true,
-                ClassFilter::Is(want_class) => class == want_class,
+            let class_ok = match &**class_filter {
+                ClassFilter::ClassAny => true,
+                ClassFilter::ClassIs {
+                    diagnostic_class: want_class,
+                } => class == want_class,
             };
-            let subject_ok = match subject_filter {
-                SubjectFilter::Any => true,
-                SubjectFilter::Contains(needle) => subject.contains(needle.as_str()),
-                SubjectFilter::Is(want_subject) => subject == want_subject,
-                SubjectFilter::IsNot(want_subject) => subject != want_subject,
+            let subject_ok = match &**subject_filter {
+                SubjectFilter::SubjectAny => true,
+                SubjectFilter::SubjectContains {
+                    subject_substring: needle,
+                } => subject.contains(needle.as_str()),
+                SubjectFilter::SubjectIs {
+                    subject_name: want_subject,
+                } => subject == want_subject,
+                SubjectFilter::SubjectIsNot {
+                    subject_name: want_subject,
+                } => subject != want_subject,
             };
             severity_matches(severity, *blocking) && class_ok && subject_ok
         }
@@ -2189,9 +1539,9 @@ fn census_row_selected(selector: &CensusSelector, row: &CensusRowTriple) -> bool
 /// rows, Advisory only advisory, Either counts both (the `any_class_census` severity-independent case).
 fn severity_matches(severity: &Severity, blocking: bool) -> bool {
     match severity {
-        Severity::Blocking => blocking,
-        Severity::Advisory => !blocking,
-        Severity::Either => true,
+        Severity::SeverityBlocking => blocking,
+        Severity::SeverityAdvisory => !blocking,
+        Severity::SeverityEither => true,
     }
 }
 
@@ -2200,8 +1550,8 @@ fn severity_matches(severity: &Severity, blocking: bool) -> bool {
 /// drops a class changes the sum a `Classes` predicate is decided on.
 fn census_count_holds(sum: i64, cmp: &CensusCmp, k: i64) -> bool {
     match cmp {
-        CensusCmp::Eq => sum == k,
-        CensusCmp::AtLeast => sum >= k,
+        CensusCmp::CountEq => sum == k,
+        CensusCmp::CountAtLeast => sum >= k,
     }
 }
 
@@ -2260,9 +1610,10 @@ fn run_census_pair_check(
     let relation_label = match relation {
         CensusPairRelation::HistogramsEqual => "histograms_equal".to_string(),
         CensusPairRelation::BlockingHistogramsEqual => "blocking_histograms_equal".to_string(),
-        CensusPairRelation::DifferByExactlyKey { class, subject } => {
-            format!("differ_by_exactly_key(class={class}, subject={subject})")
-        }
+        CensusPairRelation::DifferByExactlyKey { key } => format!(
+            "differ_by_exactly_key(class={}, subject={})",
+            key.diagnostic_class, key.subject_name
+        ),
         CensusPairRelation::CountDelta {
             selector,
             cmp,
@@ -2276,11 +1627,15 @@ fn run_census_pair_check(
     let hb = census_histogram_map(&triples_b);
     // blocking / advisory per side, from the same `census_count` rule (all minus blocking is advisory).
     let side_totals = |rows: &[CensusRowTriple]| -> (i64, i64) {
-        let all = census_count(&CensusSelector::AllRows, rows, CensusMeasure::Occurrences);
+        let all = census_count(
+            &CensusSelector::AllRows,
+            rows,
+            CensusMeasure::MeasureOccurrences,
+        );
         let blocking = census_count(
             &CensusSelector::AllBlocking,
             rows,
-            CensusMeasure::Occurrences,
+            CensusMeasure::MeasureOccurrences,
         );
         (blocking, all - blocking)
     };
@@ -2297,8 +1652,8 @@ fn run_census_pair_check(
     };
     // differ_by_exactly_key's target (forced blocking) is ALWAYS printed, equal or not, so a red shows a=0 b=0.
     let target: Option<CensusKey> = match relation {
-        CensusPairRelation::DifferByExactlyKey { class, subject } => {
-            Some((class.clone(), subject.clone(), true))
+        CensusPairRelation::DifferByExactlyKey { key } => {
+            Some((key.diagnostic_class.clone(), key.subject_name.clone(), true))
         }
         _ => None,
     };
@@ -2439,10 +1794,10 @@ fn census_pair_relation_holds(
                 &census_histogram_map(&blocking_only(b)),
             )
         }
-        CensusPairRelation::DifferByExactlyKey { class, subject } => {
+        CensusPairRelation::DifferByExactlyKey { key } => {
             let ha = census_histogram_map(a);
             let hb = census_histogram_map(b);
-            let target = (class.clone(), subject.clone(), true);
+            let target = (key.diagnostic_class.clone(), key.subject_name.clone(), true);
             // The target is asserted FIRST and separately: a comparator that passed on two identical
             // censuses (target count 0 on both) would witness nothing.
             if census_key_count(&ha, &target) - census_key_count(&hb, &target) != 1 {
@@ -2471,9 +1826,9 @@ fn census_pair_relation_holds(
             let (selected_a, selected_b) = census_selected_counts(selector, *measure, a, b);
             let delta = selected_a - selected_b;
             match cmp {
-                CensusDeltaCmp::Eq => delta == *k,
-                CensusDeltaCmp::AtLeast => delta >= *k,
-                CensusDeltaCmp::AtMost => delta <= *k,
+                CensusDeltaCmp::DeltaEq => delta == *k,
+                CensusDeltaCmp::DeltaAtLeast => delta >= *k,
+                CensusDeltaCmp::DeltaAtMost => delta <= *k,
             }
         }
     }
@@ -2504,10 +1859,10 @@ fn located_rows(rows: &[super::emit_host::FixtureBlockingRow]) -> Vec<String> {
 
 fn blocking_sets_match(expected: &[(String, String)], observed: &[(String, String)]) -> bool {
     let normalized = |rows: &[(String, String)]| {
-        let mut rows: Vec<(String, String)> = rows.to_vec();
-        rows.sort();
-        rows.dedup();
-        rows
+        let mut normalized_rows: Vec<(String, String)> = rows.to_vec();
+        normalized_rows.sort();
+        normalized_rows.dedup();
+        normalized_rows
     };
     normalized(expected) == normalized(observed)
 }
@@ -2549,15 +1904,20 @@ mod unwind_boundary_tests {
     use crate::v1_rt::RcStr;
     use std::rc::Rc;
 
-    /// A context over the smallest program that normalizes, so the route has the interner it needs
-    /// to read a row. The row itself is handed in as data; the boundary is about the compile the
-    /// route runs, not about how the row was authored.
+    /// A context over the smallest program that declares the sum types the row names, because the
+    /// route encodes each variant by its loaded declaration. The row itself is handed in as data;
+    /// the boundary is about the compile the route runs, not about how the row was authored.
     fn probe_ctx() -> InterpContext {
         let result =
             crate::v1_compiler_compile::compile_to_resolved(Rc::new(im::vector![Rc::new(
                 SourceFile {
                     path: "fixture/row_boundary.dag".to_string(),
-                    content: "module fixture.row_boundary\n\nfn probe() -> Int { 1 }\n".to_string(),
+                    content: "module fixture.row_boundary\n\n\
+                              type RunnerFixtureBody = InlineFixtureContent { content: String }\n\n\
+                              type FixtureAcquisition = MeasureArmedSingleSource | HermeticRenderedManifest\n\n\
+                              type CompileExpectation = UnnamedRefusalExpected { rendered_path: String }\n\n\
+                              fn probe() -> Int { 1 }\n"
+                        .to_string(),
                 }
             )]));
         let graph = result.graph.as_ref().expect("fixture graph");
@@ -2968,8 +2328,10 @@ mod tests {
 
         // ---- DifferByExactlyKey: red(a) - green(b) == +1 at target, every other key equal ----
         let diff = CensusPairRelation::DifferByExactlyKey {
-            class: "TypeMismatch".to_string(),
-            subject: "text_len".to_string(),
+            key: Rc::new(CensusRelationKey {
+                diagnostic_class: "TypeMismatch".to_string(),
+                subject_name: "text_len".to_string(),
+            }),
         };
         let red = vec![
             row("TypeMismatch", "text_len", true, 2),
@@ -3007,8 +2369,10 @@ mod tests {
         ));
         // A key present on only the red side is a differential at that key (the union is the domain).
         let diff_newwall = CensusPairRelation::DifferByExactlyKey {
-            class: "NewWall".to_string(),
-            subject: "y".to_string(),
+            key: Rc::new(CensusRelationKey {
+                diagnostic_class: "NewWall".to_string(),
+                subject_name: "y".to_string(),
+            }),
         };
         assert!(census_pair_relation_holds(
             &vec![
@@ -3129,10 +2493,10 @@ mod tests {
     fn the_census_pair_count_delta_prints_the_deciding_counts() {
         use super::CompileDiagnosticCensus::Observed;
         let rel = CensusPairRelation::CountDelta {
-            selector: CensusSelector::AllBlocking,
-            cmp: CensusDeltaCmp::AtMost,
+            selector: Rc::new(CensusSelector::AllBlocking),
+            cmp: CensusDeltaCmp::DeltaAtMost,
             k: 0,
-            measure: CensusMeasure::Occurrences,
+            measure: CensusMeasure::MeasureOccurrences,
         };
         let a = vec![pp_row("A", "x", true, 1), pp_row("B", "y", true, 1)];
         let b = a.clone();
@@ -3166,8 +2530,10 @@ mod tests {
             a.push(pp_triple("Filler", &format!("f{i}"), true, 1));
         }
         let rel = CensusPairRelation::DifferByExactlyKey {
-            class: "T".to_string(),
-            subject: "k".to_string(),
+            key: Rc::new(CensusRelationKey {
+                diagnostic_class: "T".to_string(),
+                subject_name: "k".to_string(),
+            }),
         };
         assert!(!census_pair_relation_holds(&a, &b, &rel));
         let target = ("T".to_string(), "k".to_string(), true);
@@ -3202,8 +2568,10 @@ mod tests {
             b.push(pp_row("Eq", &format!("e{i}"), true, 1));
         }
         let rel = CensusPairRelation::DifferByExactlyKey {
-            class: "T".to_string(),
-            subject: "k".to_string(),
+            key: Rc::new(CensusRelationKey {
+                diagnostic_class: "T".to_string(),
+                subject_name: "k".to_string(),
+            }),
         };
         let detail = match run_census_pair_check(&Observed(a), &Observed(b), &rel) {
             CheckVerdict::DidNotHold { detail } => detail,
@@ -3247,10 +2615,10 @@ mod tests {
             pp_row("C", "z", true, 1),
         ];
         let delta_eq = CensusPairRelation::CountDelta {
-            selector: CensusSelector::AllBlocking,
-            cmp: CensusDeltaCmp::Eq,
+            selector: Rc::new(CensusSelector::AllBlocking),
+            cmp: CensusDeltaCmp::DeltaEq,
             k: -1,
-            measure: CensusMeasure::Rows,
+            measure: CensusMeasure::MeasureRows,
         };
         let detail =
             match run_census_pair_check(&Observed(a.clone()), &Observed(b.clone()), &delta_eq) {
@@ -3262,10 +2630,10 @@ mod tests {
             "{detail}"
         );
         let delta_floor = CensusPairRelation::CountDelta {
-            selector: CensusSelector::AllBlocking,
-            cmp: CensusDeltaCmp::AtLeast,
+            selector: Rc::new(CensusSelector::AllBlocking),
+            cmp: CensusDeltaCmp::DeltaAtLeast,
             k: 0,
-            measure: CensusMeasure::Rows,
+            measure: CensusMeasure::MeasureRows,
         };
         let detail = match run_census_pair_check(&Observed(a), &Observed(b), &delta_floor) {
             CheckVerdict::DidNotHold { detail } => detail,
@@ -3299,9 +2667,9 @@ mod tests {
         assert_eq!(
             census_count_sum(
                 &CensusSelector::Located {
-                    class: "EqualityOnFunctionMember".to_string(),
-                    subject: "Broken".to_string(),
-                    severity: Severity::Blocking,
+                    diagnostic_class: "EqualityOnFunctionMember".to_string(),
+                    subject_name: "Broken".to_string(),
+                    severity: Severity::SeverityBlocking,
                 },
                 &rows
             ),
@@ -3312,9 +2680,9 @@ mod tests {
         assert_eq!(
             census_count_sum(
                 &CensusSelector::NotLocated {
-                    class: "EqualityOnFunctionMember".to_string(),
-                    subject: "Broken".to_string(),
-                    severity: Severity::Blocking,
+                    diagnostic_class: "EqualityOnFunctionMember".to_string(),
+                    subject_name: "Broken".to_string(),
+                    severity: Severity::SeverityBlocking,
                 },
                 &rows
             ),
@@ -3325,9 +2693,9 @@ mod tests {
         assert_ne!(
             census_count_sum(
                 &CensusSelector::NotLocated {
-                    class: "EqualityOnFunctionMember".to_string(),
-                    subject: "Broken".to_string(),
-                    severity: Severity::Blocking,
+                    diagnostic_class: "EqualityOnFunctionMember".to_string(),
+                    subject_name: "Broken".to_string(),
+                    severity: Severity::SeverityBlocking,
                 },
                 &rows
             ),
@@ -3355,8 +2723,8 @@ mod tests {
         let filtered = |cf: ClassFilter, sf: SubjectFilter, sev: Severity| -> i64 {
             census_count_sum(
                 &CensusSelector::Filtered {
-                    class_filter: cf,
-                    subject_filter: sf,
+                    class_filter: Rc::new(cf),
+                    subject_filter: Rc::new(sf),
                     severity: sev,
                 },
                 &rows,
@@ -3368,9 +2736,13 @@ mod tests {
         // row joins); drop the subject conjunct and it reports 2 as well.
         assert_eq!(
             filtered(
-                ClassFilter::Is("EqualityOnFunctionMember".to_string()),
-                SubjectFilter::IsNot("Broken".to_string()),
-                Severity::Blocking,
+                ClassFilter::ClassIs {
+                    diagnostic_class: "EqualityOnFunctionMember".to_string()
+                },
+                SubjectFilter::SubjectIsNot {
+                    subject_name: "Broken".to_string()
+                },
+                Severity::SeverityBlocking,
             ),
             1
         );
@@ -3378,9 +2750,9 @@ mod tests {
         assert_eq!(
             census_count_sum(
                 &CensusSelector::NotLocated {
-                    class: "EqualityOnFunctionMember".to_string(),
-                    subject: "Broken".to_string(),
-                    severity: Severity::Blocking,
+                    diagnostic_class: "EqualityOnFunctionMember".to_string(),
+                    subject_name: "Broken".to_string(),
+                    severity: Severity::SeverityBlocking,
                 },
                 &rows
             ),
@@ -3393,18 +2765,20 @@ mod tests {
         // this line would be the one that stayed green while shape 1 went wrong -- the pair is the guard.
         assert_eq!(
             filtered(
-                ClassFilter::Any,
-                SubjectFilter::Is("Broken".to_string()),
-                Severity::Blocking,
+                ClassFilter::ClassAny,
+                SubjectFilter::SubjectIs {
+                    subject_name: "Broken".to_string()
+                },
+                Severity::SeverityBlocking,
             ),
             2
         );
         assert_eq!(
             census_count_sum(
                 &CensusSelector::Located {
-                    class: "EqualityOnFunctionMember".to_string(),
-                    subject: "Broken".to_string(),
-                    severity: Severity::Blocking,
+                    diagnostic_class: "EqualityOnFunctionMember".to_string(),
+                    subject_name: "Broken".to_string(),
+                    severity: Severity::SeverityBlocking,
                 },
                 &rows
             ),
@@ -3416,17 +2790,21 @@ mod tests {
         // this reports 3 instead of 1.
         assert_eq!(
             filtered(
-                ClassFilter::Is("OtherClass".to_string()),
-                SubjectFilter::Any,
-                Severity::Blocking,
+                ClassFilter::ClassIs {
+                    diagnostic_class: "OtherClass".to_string()
+                },
+                SubjectFilter::SubjectAny,
+                Severity::SeverityBlocking,
             ),
             1
         );
         assert_eq!(
             filtered(
-                ClassFilter::Is("OtherClass".to_string()),
-                SubjectFilter::Any,
-                Severity::Either,
+                ClassFilter::ClassIs {
+                    diagnostic_class: "OtherClass".to_string()
+                },
+                SubjectFilter::SubjectAny,
+                Severity::SeverityEither,
             ),
             2
         );
@@ -3438,44 +2816,64 @@ mod tests {
         // 3 instead of 0 -- the witness guard row flips the same way in the executed control.
         assert_eq!(
             filtered(
-                ClassFilter::Any,
-                SubjectFilter::Contains("Broken".to_string()),
-                Severity::Blocking,
+                ClassFilter::ClassAny,
+                SubjectFilter::SubjectContains {
+                    subject_substring: "Broken".to_string()
+                },
+                Severity::SeverityBlocking,
             ),
             2
         );
         assert_eq!(
             filtered(
-                ClassFilter::Is("OtherClass".to_string()),
-                SubjectFilter::Contains("Broken".to_string()),
-                Severity::Blocking,
+                ClassFilter::ClassIs {
+                    diagnostic_class: "OtherClass".to_string()
+                },
+                SubjectFilter::SubjectContains {
+                    subject_substring: "Broken".to_string()
+                },
+                Severity::SeverityBlocking,
             ),
             1
         );
         assert_eq!(
             filtered(
-                ClassFilter::Is("EqualityOnFunctionMember".to_string()),
-                SubjectFilter::Contains("ther".to_string()),
-                Severity::Blocking,
+                ClassFilter::ClassIs {
+                    diagnostic_class: "EqualityOnFunctionMember".to_string()
+                },
+                SubjectFilter::SubjectContains {
+                    subject_substring: "ther".to_string()
+                },
+                Severity::SeverityBlocking,
             ),
             1
         );
         assert_eq!(
             filtered(
-                ClassFilter::Any,
-                SubjectFilter::Contains("zz_absent_phrase".to_string()),
-                Severity::Blocking,
+                ClassFilter::ClassAny,
+                SubjectFilter::SubjectContains {
+                    subject_substring: "zz_absent_phrase".to_string()
+                },
+                Severity::SeverityBlocking,
             ),
             0
         );
 
         // BOTH axes open is the whole census at that severity: Any x Any == AllRows.
         assert_eq!(
-            filtered(ClassFilter::Any, SubjectFilter::Any, Severity::Either),
+            filtered(
+                ClassFilter::ClassAny,
+                SubjectFilter::SubjectAny,
+                Severity::SeverityEither
+            ),
             census_count_sum(&CensusSelector::AllRows, &rows)
         );
         assert_eq!(
-            filtered(ClassFilter::Any, SubjectFilter::Any, Severity::Blocking),
+            filtered(
+                ClassFilter::ClassAny,
+                SubjectFilter::SubjectAny,
+                Severity::SeverityBlocking
+            ),
             census_count_sum(&CensusSelector::AllBlocking, &rows)
         );
 
@@ -3488,9 +2886,13 @@ mod tests {
         assert_eq!(
             census_count_sum(
                 &CensusSelector::Filtered {
-                    class_filter: ClassFilter::Is("EqualityOnFunctionMember".to_string()),
-                    subject_filter: SubjectFilter::IsNot("Broken".to_string()),
-                    severity: Severity::Blocking,
+                    class_filter: Rc::new(ClassFilter::ClassIs {
+                        diagnostic_class: "EqualityOnFunctionMember".to_string()
+                    }),
+                    subject_filter: Rc::new(SubjectFilter::SubjectIsNot {
+                        subject_name: "Broken".to_string()
+                    }),
+                    severity: Severity::SeverityBlocking,
                 },
                 &only_at_key
             ),
@@ -3516,8 +2918,8 @@ mod tests {
         assert_eq!(
             census_count_sum(
                 &CensusSelector::Classes {
-                    classes: vec![],
-                    severity: Severity::Blocking
+                    classes: rc_vec(vec![]),
+                    severity: Severity::SeverityBlocking
                 },
                 &rows
             ),
@@ -3526,8 +2928,8 @@ mod tests {
         assert_eq!(
             census_count_sum(
                 &CensusSelector::Classes {
-                    classes: vec!["TypeMismatch".to_string()],
-                    severity: Severity::Blocking
+                    classes: rc_vec(vec!["TypeMismatch".to_string()]),
+                    severity: Severity::SeverityBlocking
                 },
                 &rows
             ),
@@ -3540,8 +2942,8 @@ mod tests {
             census_count_sum(&CensusSelector::AllBlocking, &rows),
             census_count_sum(
                 &CensusSelector::Classes {
-                    classes: vec!["TypeMismatch".to_string()],
-                    severity: Severity::Blocking
+                    classes: rc_vec(vec!["TypeMismatch".to_string()]),
+                    severity: Severity::SeverityBlocking
                 },
                 &rows
             )
@@ -3551,8 +2953,8 @@ mod tests {
         assert_eq!(
             census_count_sum(
                 &CensusSelector::Classes {
-                    classes: vec![],
-                    severity: Severity::Either
+                    classes: rc_vec(vec![]),
+                    severity: Severity::SeverityEither
                 },
                 &rows
             ),
@@ -3561,8 +2963,8 @@ mod tests {
         assert_eq!(
             census_count_sum(
                 &CensusSelector::Classes {
-                    classes: vec![],
-                    severity: Severity::Advisory
+                    classes: rc_vec(vec![]),
+                    severity: Severity::SeverityAdvisory
                 },
                 &rows
             ),
@@ -3572,9 +2974,9 @@ mod tests {
         assert_eq!(
             census_count_sum(
                 &CensusSelector::Located {
-                    class: "UnresolvedType".to_string(),
-                    subject: "b".to_string(),
-                    severity: Severity::Blocking
+                    diagnostic_class: "UnresolvedType".to_string(),
+                    subject_name: "b".to_string(),
+                    severity: Severity::SeverityBlocking
                 },
                 &rows
             ),
@@ -3582,11 +2984,11 @@ mod tests {
         );
         // THE COMPARATOR RED: `AtLeast` must accept a strictly-greater sum. If the comparator were
         // weakened to equality, the first assertion below would fail.
-        assert!(census_count_holds(3, &CensusCmp::AtLeast, 1));
-        assert!(census_count_holds(1, &CensusCmp::AtLeast, 1));
-        assert!(!census_count_holds(0, &CensusCmp::AtLeast, 1));
-        assert!(census_count_holds(1, &CensusCmp::Eq, 1));
-        assert!(!census_count_holds(2, &CensusCmp::Eq, 1));
+        assert!(census_count_holds(3, &CensusCmp::CountAtLeast, 1));
+        assert!(census_count_holds(1, &CensusCmp::CountAtLeast, 1));
+        assert!(!census_count_holds(0, &CensusCmp::CountAtLeast, 1));
+        assert!(census_count_holds(1, &CensusCmp::CountEq, 1));
+        assert!(!census_count_holds(2, &CensusCmp::CountEq, 1));
     }
 
     #[test]
@@ -3605,29 +3007,32 @@ mod tests {
         ];
         let sel = CensusSelector::AllBlocking;
         assert_eq!(
-            census_count(&sel, &one_row_count_two, CensusMeasure::Occurrences),
+            census_count(&sel, &one_row_count_two, CensusMeasure::MeasureOccurrences),
             2
         );
         assert_eq!(
-            census_count(&sel, &two_rows_count_one, CensusMeasure::Occurrences),
+            census_count(&sel, &two_rows_count_one, CensusMeasure::MeasureOccurrences),
             2
         );
         assert_eq!(
-            census_count(&sel, &one_row_count_two, CensusMeasure::Rows),
+            census_count(&sel, &one_row_count_two, CensusMeasure::MeasureRows),
             1
         );
         assert_eq!(
-            census_count(&sel, &two_rows_count_one, CensusMeasure::Rows),
+            census_count(&sel, &two_rows_count_one, CensusMeasure::MeasureRows),
             2
         );
         // The measures agree where the corpus agreed before the axis: Eq 0 and AtLeast 1 see the same
         // population either way.
         let none = Vec::new();
-        assert_eq!(census_count(&sel, &none, CensusMeasure::Occurrences), 0);
-        assert_eq!(census_count(&sel, &none, CensusMeasure::Rows), 0);
+        assert_eq!(
+            census_count(&sel, &none, CensusMeasure::MeasureOccurrences),
+            0
+        );
+        assert_eq!(census_count(&sel, &none, CensusMeasure::MeasureRows), 0);
         assert!(census_count_holds(
-            census_count(&sel, &one_row_count_two, CensusMeasure::Rows),
-            &CensusCmp::AtLeast,
+            census_count(&sel, &one_row_count_two, CensusMeasure::MeasureRows),
+            &CensusCmp::CountAtLeast,
             1
         ));
     }
@@ -3639,10 +3044,10 @@ mod tests {
         };
         let delta = |selector: CensusSelector, cmp: CensusDeltaCmp, k: i64| {
             CensusPairRelation::CountDelta {
-                selector,
+                selector: Rc::new(selector),
                 cmp,
                 k,
-                measure: CensusMeasure::Occurrences,
+                measure: CensusMeasure::MeasureOccurrences,
             }
         };
         let all_blocking = CensusSelector::AllBlocking;
@@ -3661,41 +3066,41 @@ mod tests {
         assert!(census_pair_relation_holds(
             &red_plus1,
             &baseline,
-            &delta(all_blocking.clone(), CensusDeltaCmp::AtLeast, 1)
+            &delta(all_blocking.clone(), CensusDeltaCmp::DeltaAtLeast, 1)
         ));
         assert!(census_pair_relation_holds(
             &red_plus2,
             &baseline,
-            &delta(all_blocking.clone(), CensusDeltaCmp::AtLeast, 1)
+            &delta(all_blocking.clone(), CensusDeltaCmp::DeltaAtLeast, 1)
         ));
         // EQ is a distinct comparator: a delta of exactly 1 holds, a delta of 2 does not.
         assert!(census_pair_relation_holds(
             &red_plus1,
             &baseline,
-            &delta(all_blocking.clone(), CensusDeltaCmp::Eq, 1)
+            &delta(all_blocking.clone(), CensusDeltaCmp::DeltaEq, 1)
         ));
         assert!(!census_pair_relation_holds(
             &red_plus2,
             &baseline,
-            &delta(all_blocking.clone(), CensusDeltaCmp::Eq, 1)
+            &delta(all_blocking.clone(), CensusDeltaCmp::DeltaEq, 1)
         ));
         // equal censuses: AtLeast { 1 } does not hold.
         assert!(!census_pair_relation_holds(
             &baseline,
             &baseline.clone(),
-            &delta(all_blocking.clone(), CensusDeltaCmp::AtLeast, 1)
+            &delta(all_blocking.clone(), CensusDeltaCmp::DeltaAtLeast, 1)
         ));
         // THE not-positive (`AtMost { 0 }`) COMPARATOR. A delta may be NEGATIVE, so AtMost is not equality.
         let red_fewer = vec![row("TypeMismatch", "a", true, 1)];
         assert!(census_pair_relation_holds(
             &red_fewer,
             &baseline,
-            &delta(all_blocking.clone(), CensusDeltaCmp::AtMost, 0)
+            &delta(all_blocking.clone(), CensusDeltaCmp::DeltaAtMost, 0)
         ));
         assert!(!census_pair_relation_holds(
             &red_plus1,
             &baseline,
-            &delta(all_blocking.clone(), CensusDeltaCmp::AtMost, 0)
+            &delta(all_blocking.clone(), CensusDeltaCmp::DeltaAtMost, 0)
         ));
 
         // THE SELECTOR CASE (firmware_network_boot_standing_witness): subtract a SELECTED population, not
@@ -3703,8 +3108,8 @@ mod tests {
         // Under the SCV selector the delta is +1; under AllBlocking it is +3 -- so the selector, not total
         // blocking, is what is subtracted (TotalBlockingDelta would have inverted this claim).
         let scv = CensusSelector::Classes {
-            classes: vec!["SoleConstructorViolation".to_string()],
-            severity: Severity::Blocking,
+            classes: rc_vec(vec!["SoleConstructorViolation".to_string()]),
+            severity: Severity::SeverityBlocking,
         };
         let control = vec![row("SoleConstructorViolation", "f", true, 1)];
         let scv_red = vec![
@@ -3715,19 +3120,19 @@ mod tests {
         assert!(census_pair_relation_holds(
             &scv_red,
             &control,
-            &delta(scv.clone(), CensusDeltaCmp::AtLeast, 1)
+            &delta(scv.clone(), CensusDeltaCmp::DeltaAtLeast, 1)
         ));
         // AllBlocking on the SAME two censuses is +3, so AtLeast { 4 } is FALSE while the SCV AtLeast { 1 }
         // is TRUE -- the only way these two differ is the selector.
         assert!(!census_pair_relation_holds(
             &scv_red,
             &control,
-            &delta(all_blocking.clone(), CensusDeltaCmp::AtLeast, 4)
+            &delta(all_blocking.clone(), CensusDeltaCmp::DeltaAtLeast, 4)
         ));
         assert!(census_pair_relation_holds(
             &scv_red,
             &control,
-            &delta(all_blocking.clone(), CensusDeltaCmp::AtLeast, 1)
+            &delta(all_blocking.clone(), CensusDeltaCmp::DeltaAtLeast, 1)
         ));
 
         // OPPOSITE SIGN -- the sharp isolation: the SELECTED population RISES (+1 at SoleConstructorViolation)
@@ -3744,12 +3149,12 @@ mod tests {
         assert!(census_pair_relation_holds(
             &opp_red,
             &opp_control,
-            &delta(scv.clone(), CensusDeltaCmp::AtLeast, 1)
+            &delta(scv.clone(), CensusDeltaCmp::DeltaAtLeast, 1)
         ));
         assert!(!census_pair_relation_holds(
             &opp_red,
             &opp_control,
-            &delta(all_blocking.clone(), CensusDeltaCmp::AtLeast, 1)
+            &delta(all_blocking.clone(), CensusDeltaCmp::DeltaAtLeast, 1)
         ));
 
         // THE EITHER-SEVERITY CASE: an ADVISORY-only difference is invisible to a Blocking selector and
@@ -3760,22 +3165,22 @@ mod tests {
             row("Deprecation", "note", false, 3),
         ];
         let dep_blocking = CensusSelector::Classes {
-            classes: vec!["Deprecation".to_string()],
-            severity: Severity::Blocking,
+            classes: rc_vec(vec!["Deprecation".to_string()]),
+            severity: Severity::SeverityBlocking,
         };
         let dep_either = CensusSelector::Classes {
-            classes: vec!["Deprecation".to_string()],
-            severity: Severity::Either,
+            classes: rc_vec(vec!["Deprecation".to_string()]),
+            severity: Severity::SeverityEither,
         };
         assert!(!census_pair_relation_holds(
             &adv_red,
             &adv_control,
-            &delta(dep_blocking, CensusDeltaCmp::AtLeast, 1)
+            &delta(dep_blocking, CensusDeltaCmp::DeltaAtLeast, 1)
         ));
         assert!(census_pair_relation_holds(
             &adv_red,
             &adv_control,
-            &delta(dep_either, CensusDeltaCmp::AtLeast, 1)
+            &delta(dep_either, CensusDeltaCmp::DeltaAtLeast, 1)
         ));
     }
 
@@ -3830,16 +3235,22 @@ mod tests {
     /// it (dedup by content in `plan_check`/`intern_single`), without compiling.
     #[test]
     fn a_census_operand_is_acquired_once_per_distinct_source() {
-        let census_check = |src: &str| ParsedCheck {
-            modules: vec![ParsedModule {
-                path: FIXTURE_SOURCE_PATH.to_string(),
-                body: ParsedBody::Inline(src.to_string()),
-            }],
-            entry: FIXTURE_SOURCE_PATH.to_string(),
-            acquisition: Acquisition::Single,
-            expectation: ParsedExpectation::Census {
-                predicate: CensusPredicate::ExactBlocking { rows: Vec::new() },
-            },
+        let census_check = |src: &str| {
+            fixture_check(
+                vec![RunnerFixtureModule {
+                    path: FIXTURE_SOURCE_PATH.to_string(),
+                    body: Rc::new(RunnerFixtureBody::InlineFixtureContent {
+                        content: src.to_string(),
+                    }),
+                }],
+                FIXTURE_SOURCE_PATH,
+                FixtureAcquisition::MeasureArmedSingleSource,
+                CompileExpectation::CensusExpected {
+                    predicate: Rc::new(CensusPredicate::ExactBlocking {
+                        rows: rc_rows(Vec::new()),
+                    }),
+                },
+            )
         };
         // CONTROL (1): two predicates over BYTE-IDENTICAL operands plan to the SAME slot, so the caller
         // folds that operand exactly once and both read the same acquired observation.
@@ -3872,17 +3283,19 @@ mod tests {
         // A readout check carries its own source and registers NO census operand (it drives the readout,
         // not the fold), so it is never mistaken for a duplicate census compile.
         let mut operands: Vec<FixtureOperand> = Vec::new();
-        let readout = ParsedCheck {
-            modules: vec![ParsedModule {
+        let readout = fixture_check(
+            vec![RunnerFixtureModule {
                 path: FIXTURE_SOURCE_PATH.to_string(),
-                body: ParsedBody::Inline("module std.x;".to_string()),
+                body: Rc::new(RunnerFixtureBody::InlineFixtureContent {
+                    content: "module std.x;".to_string(),
+                }),
             }],
-            entry: FIXTURE_SOURCE_PATH.to_string(),
-            acquisition: Acquisition::Single,
-            expectation: ParsedExpectation::UnnamedRefusal {
+            FIXTURE_SOURCE_PATH,
+            FixtureAcquisition::MeasureArmedSingleSource,
+            CompileExpectation::UnnamedRefusalExpected {
                 rendered_path: "src/x.rs".to_string(),
             },
-        };
+        );
         assert!(matches!(
             plan_check(&readout, &mut operands),
             CheckPlan::Readout { .. }
@@ -4002,14 +3415,16 @@ mod tests {
     /// empty list would have unwrapped. plan_check now refuses it before either.
     #[test]
     fn an_empty_manifest_gets_a_typed_refusal_not_a_panic() {
-        let empty = ParsedCheck {
-            modules: Vec::new(),
-            entry: "m/entry.dag".to_string(),
-            acquisition: Acquisition::Manifest,
-            expectation: ParsedExpectation::Census {
-                predicate: CensusPredicate::ExactBlocking { rows: Vec::new() },
+        let empty = fixture_check(
+            Vec::new(),
+            "m/entry.dag",
+            FixtureAcquisition::HermeticRenderedManifest,
+            CompileExpectation::CensusExpected {
+                predicate: Rc::new(CensusPredicate::ExactBlocking {
+                    rows: rc_rows(Vec::new()),
+                }),
             },
-        };
+        );
         let mut ops: Vec<FixtureOperand> = Vec::new();
         let plan = plan_check(&empty, &mut ops);
         assert!(
@@ -4033,15 +3448,19 @@ mod tests {
     /// refused by name with the operand list left empty, so a half-built subject is never folded.
     #[test]
     fn unsupported_multi_module_arms_refuse_without_registering_a_partial_operand() {
-        let two_inline = || -> Vec<ParsedModule> {
+        let two_inline = || -> Vec<RunnerFixtureModule> {
             vec![
-                ParsedModule {
+                RunnerFixtureModule {
                     path: "m/peer.dag".to_string(),
-                    body: ParsedBody::Inline("module m.peer\n".to_string()),
+                    body: Rc::new(RunnerFixtureBody::InlineFixtureContent {
+                        content: "module m.peer\n".to_string(),
+                    }),
                 },
-                ParsedModule {
+                RunnerFixtureModule {
                     path: "m/entry.dag".to_string(),
-                    body: ParsedBody::Inline("module m.entry\n".to_string()),
+                    body: Rc::new(RunnerFixtureBody::InlineFixtureContent {
+                        content: "module m.entry\n".to_string(),
+                    }),
                 },
             ]
         };
@@ -4050,16 +3469,16 @@ mod tests {
         // fold the emission/census/projection arms share) — never a refused arm and never a partial
         // half-built subject. The emitted bytes come from the same host outcome, no second compile.
         let mut ops: Vec<FixtureOperand> = Vec::new();
-        let text = ParsedCheck {
-            modules: two_inline(),
-            entry: "m/entry.dag".to_string(),
-            acquisition: Acquisition::Manifest,
-            expectation: ParsedExpectation::Text {
+        let text = fixture_check(
+            two_inline(),
+            "m/entry.dag",
+            FixtureAcquisition::HermeticRenderedManifest,
+            CompileExpectation::EmittedTextExpected {
                 emitted_file: "src/m_entry.rs".to_string(),
-                includes: Vec::new(),
-                excludes: Vec::new(),
+                includes: rc_vec(Vec::new()),
+                excludes: rc_vec(Vec::new()),
             },
-        };
+        );
         assert!(
             matches!(
                 plan_check(&text, &mut ops),
@@ -4076,16 +3495,12 @@ mod tests {
         // HERMETIC PROJECTION arm over a manifest is REALIZED: it plans a Projection over the interned
         // operand and registers exactly one operand.
         let mut ops: Vec<FixtureOperand> = Vec::new();
-        let proj = ParsedCheck {
-            modules: two_inline(),
-            entry: "m/entry.dag".to_string(),
-            acquisition: Acquisition::Manifest,
-            expectation: ParsedExpectation::Projection {
-                owner_module: "m.peer".to_string(),
-                declaration_name: "f".to_string(),
-                compare: ProjectionCompare::Exact(Vec::new()),
-            },
-        };
+        let proj = fixture_check(
+            two_inline(),
+            "m/entry.dag",
+            FixtureAcquisition::HermeticRenderedManifest,
+            projection_fns("m.peer", "f", Vec::new()),
+        );
         assert!(
             matches!(
                 plan_check(&proj, &mut ops),
@@ -4102,14 +3517,14 @@ mod tests {
         // REFUSAL arm over a manifest is STILL refused by name (it needs the single-module render
         // selection the host fold does not provide).
         let mut ops: Vec<FixtureOperand> = Vec::new();
-        let refusal = ParsedCheck {
-            modules: two_inline(),
-            entry: "m/entry.dag".to_string(),
-            acquisition: Acquisition::Manifest,
-            expectation: ParsedExpectation::UnnamedRefusal {
+        let refusal = fixture_check(
+            two_inline(),
+            "m/entry.dag",
+            FixtureAcquisition::HermeticRenderedManifest,
+            CompileExpectation::UnnamedRefusalExpected {
                 rendered_path: "m/entry.dag".to_string(),
             },
-        };
+        );
         assert!(
             matches!(
                 plan_check(&refusal, &mut ops),
@@ -4129,15 +3544,15 @@ mod tests {
 
         // Census-pair arm over a manifest.
         let mut ops: Vec<FixtureOperand> = Vec::new();
-        let pair = ParsedCheck {
-            modules: two_inline(),
-            entry: "m/entry.dag".to_string(),
-            acquisition: Acquisition::Manifest,
-            expectation: ParsedExpectation::CensusPair {
+        let pair = fixture_check(
+            two_inline(),
+            "m/entry.dag",
+            FixtureAcquisition::HermeticRenderedManifest,
+            CompileExpectation::CensusPairExpected {
                 source_b: "module other\n".to_string(),
-                relation: CensusPairRelation::BlockingHistogramsEqual,
+                relation: Rc::new(CensusPairRelation::BlockingHistogramsEqual),
             },
-        };
+        );
         assert!(
             matches!(
                 plan_check(&pair, &mut ops),
@@ -4154,23 +3569,29 @@ mod tests {
 
         // Tree-file member of a census manifest.
         let mut ops: Vec<FixtureOperand> = Vec::new();
-        let tree = ParsedCheck {
-            modules: vec![
-                ParsedModule {
+        let tree = fixture_check(
+            vec![
+                RunnerFixtureModule {
                     path: "m/peer.dag".to_string(),
-                    body: ParsedBody::TreeFile("fixtures/peer.dag".to_string()),
+                    body: Rc::new(RunnerFixtureBody::TreeFileFixtureContent {
+                        read_from: "fixtures/peer.dag".to_string(),
+                    }),
                 },
-                ParsedModule {
+                RunnerFixtureModule {
                     path: "m/entry.dag".to_string(),
-                    body: ParsedBody::Inline("module m.entry\n".to_string()),
+                    body: Rc::new(RunnerFixtureBody::InlineFixtureContent {
+                        content: "module m.entry\n".to_string(),
+                    }),
                 },
             ],
-            entry: "m/entry.dag".to_string(),
-            acquisition: Acquisition::Manifest,
-            expectation: ParsedExpectation::Census {
-                predicate: CensusPredicate::ExactBlocking { rows: Vec::new() },
+            "m/entry.dag",
+            FixtureAcquisition::HermeticRenderedManifest,
+            CompileExpectation::CensusExpected {
+                predicate: Rc::new(CensusPredicate::ExactBlocking {
+                    rows: rc_rows(Vec::new()),
+                }),
             },
-        };
+        );
         assert!(
             matches!(
                 plan_check(&tree, &mut ops),
@@ -4193,23 +3614,29 @@ mod tests {
     /// `AllRows Eq 0` over it is never held. Missing-entry is the same projection.
     #[test]
     fn a_manifest_the_host_refuses_projects_to_not_runnable() {
-        let dup = ParsedCheck {
-            modules: vec![
-                ParsedModule {
+        let dup = fixture_check(
+            vec![
+                RunnerFixtureModule {
                     path: "m/dup.dag".to_string(),
-                    body: ParsedBody::Inline("module m.a\n".to_string()),
+                    body: Rc::new(RunnerFixtureBody::InlineFixtureContent {
+                        content: "module m.a\n".to_string(),
+                    }),
                 },
-                ParsedModule {
+                RunnerFixtureModule {
                     path: "m/dup.dag".to_string(),
-                    body: ParsedBody::Inline("module m.b\n".to_string()),
+                    body: Rc::new(RunnerFixtureBody::InlineFixtureContent {
+                        content: "module m.b\n".to_string(),
+                    }),
                 },
             ],
-            entry: "m/dup.dag".to_string(),
-            acquisition: Acquisition::Manifest,
-            expectation: ParsedExpectation::Census {
-                predicate: CensusPredicate::ExactBlocking { rows: Vec::new() },
+            "m/dup.dag",
+            FixtureAcquisition::HermeticRenderedManifest,
+            CompileExpectation::CensusExpected {
+                predicate: Rc::new(CensusPredicate::ExactBlocking {
+                    rows: rc_rows(Vec::new()),
+                }),
             },
-        };
+        );
         let mut ops: Vec<FixtureOperand> = Vec::new();
         let plan = plan_check(&dup, &mut ops);
         let slot = match plan {
@@ -4225,23 +3652,29 @@ mod tests {
         );
 
         // Missing entry: the entry names no supplied source.
-        let missing = ParsedCheck {
-            modules: vec![
-                ParsedModule {
+        let missing = fixture_check(
+            vec![
+                RunnerFixtureModule {
                     path: "m/a.dag".to_string(),
-                    body: ParsedBody::Inline("module m.a\n".to_string()),
+                    body: Rc::new(RunnerFixtureBody::InlineFixtureContent {
+                        content: "module m.a\n".to_string(),
+                    }),
                 },
-                ParsedModule {
+                RunnerFixtureModule {
                     path: "m/b.dag".to_string(),
-                    body: ParsedBody::Inline("module m.b\n".to_string()),
+                    body: Rc::new(RunnerFixtureBody::InlineFixtureContent {
+                        content: "module m.b\n".to_string(),
+                    }),
                 },
             ],
-            entry: "m/absent.dag".to_string(),
-            acquisition: Acquisition::Manifest,
-            expectation: ParsedExpectation::Census {
-                predicate: CensusPredicate::ExactBlocking { rows: Vec::new() },
+            "m/absent.dag",
+            FixtureAcquisition::HermeticRenderedManifest,
+            CompileExpectation::CensusExpected {
+                predicate: Rc::new(CensusPredicate::ExactBlocking {
+                    rows: rc_rows(Vec::new()),
+                }),
             },
-        };
+        );
         let mut ops: Vec<FixtureOperand> = Vec::new();
         let slot = match plan_check(&missing, &mut ops) {
             CheckPlan::Census { slot } => slot,
@@ -4265,23 +3698,25 @@ mod tests {
         let not_runnable = super::CompileDiagnosticCensus::NotRunnable(
             "compile_dag_diagnostic_census: the compile panicked".to_string(),
         );
-        let pin = CensusPredicate::ExactBlocking { rows: Vec::new() };
+        let pin = CensusPredicate::ExactBlocking {
+            rows: rc_rows(Vec::new()),
+        };
         let sum = CensusPredicate::Count {
-            selector: CensusSelector::AllBlocking,
-            cmp: CensusCmp::AtLeast,
+            selector: Rc::new(CensusSelector::AllBlocking),
+            cmp: CensusCmp::CountAtLeast,
             k: 0,
-            measure: CensusMeasure::Occurrences,
+            measure: CensusMeasure::MeasureOccurrences,
         };
         // The two order-agnostic new predicates must obey the SAME gate: a compile that never produced
         // a histogram is the typed refusal, never a SelectorCountsEq read as `0 == 0` (Held) and never a
         // PrimaryBlockingClass read as "no blocking rows" (DidNotHold) -- both must REFUSE.
         let counts_eq = CensusPredicate::SelectorCountsEq {
-            sel_a: CensusSelector::AllBlocking,
-            cmp: CensusCmp::Eq,
-            sel_b: CensusSelector::Classes {
-                classes: vec!["MissingField".to_string()],
-                severity: Severity::Blocking,
-            },
+            selector_a: Rc::new(CensusSelector::AllBlocking),
+            cmp: CensusCmp::CountEq,
+            selector_b: Rc::new(CensusSelector::Classes {
+                classes: rc_vec(vec!["MissingField".to_string()]),
+                severity: Severity::SeverityBlocking,
+            }),
         };
         let primary = CensusPredicate::PrimaryBlockingClass {
             expected_class: "MissingField".to_string(),
@@ -4449,12 +3884,7 @@ mod tests {
             }
             other => panic!("a refused hermetic compile must be CompileRefused, got {other:?}"),
         }
-        match run_projection_check(
-            "m",
-            "f",
-            &ProjectionCompare::Contains("x".to_string()),
-            &refused_obs(),
-        ) {
+        match run_projection_check(&projection_contains("m", "f", "x"), &refused_obs()) {
             CheckVerdict::Refused(refusal @ FixtureCheckRefusal::CompileRefused { .. }) => {
                 let text = refusal.to_string();
                 assert!(
@@ -4498,9 +3928,7 @@ mod tests {
             ),
         }
         match run_projection_check(
-            "m",
-            "missing_fn",
-            &ProjectionCompare::Contains("x".to_string()),
+            &projection_contains("m", "missing_fn", "x"),
             &completed_obs,
         ) {
             CheckVerdict::Refused(FixtureCheckRefusal::ProjectionDeclarationAbsent { .. }) => {}
@@ -4516,6 +3944,69 @@ mod tests {
     /// DID-NOT-HOLD (ordered equality is real, not set membership); a named `(owner, declaration)` the
     /// projection never produced is the TYPED `ProjectionDeclarationAbsent` refusal — a mistyped name
     /// must not pass as a discriminating red, the same rule as an unemitted read path.
+    /// THE CHECK BUILDER FOR TESTS. The emitted `CompileFixtureCheck` pairs a manifest with one
+    /// expectation, each behind the shared `Rc` the emitter renders; this states the four facts a
+    /// claim carries flat, in the order the `.dag` declares them, and does the nesting. It builds only
+    /// the emitted records - it decides nothing the route decides.
+    fn fixture_check(
+        modules: Vec<RunnerFixtureModule>,
+        entry: &str,
+        acquisition: FixtureAcquisition,
+        expectation: CompileExpectation,
+    ) -> CompileFixtureCheck {
+        CompileFixtureCheck {
+            fixture: Rc::new(RunnerFixtureManifest {
+                modules: Rc::new(im::Vector::from(
+                    modules.into_iter().map(Rc::new).collect::<Vec<_>>(),
+                )),
+                entry: entry.to_string(),
+                acquisition,
+            }),
+            expectation: Rc::new(expectation),
+        }
+    }
+
+    /// THE SHARED-VECTOR WRAPPERS for the emitted records' `Rc<Vec<..>>` fields: the emitter renders a
+    /// `.dag` `List` that way, so a test states a plain `Vec` and hands it over.
+    fn rc_vec<T: Clone>(xs: Vec<T>) -> Rc<im::Vector<T>> {
+        Rc::new(im::Vector::from(xs))
+    }
+
+    fn rc_rows(xs: Vec<ExpectedCensusRow>) -> Rc<im::Vector<Rc<ExpectedCensusRow>>> {
+        Rc::new(im::Vector::from(
+            xs.into_iter()
+                .map(Rc::new)
+                .collect::<Vec<Rc<ExpectedCensusRow>>>(),
+        ))
+    }
+
+    /// THE ROW CONSTRUCTORS for the three resolved-rust-fn arms: each builds ONE arm of the emitted
+    /// `CompileExpectation` coproduct directly (`gunbc.instruments.multi_module_compile_fixture`), so a
+    /// test states the claim in the `.dag`'s own vocabulary and the route's checker is the only reader.
+    fn projection_fns(owner: &str, declaration: &str, params: Vec<String>) -> CompileExpectation {
+        CompileExpectation::ResolvedRustFnsExpected {
+            owner_module: owner.to_string(),
+            declaration_name: declaration.to_string(),
+            ordered_parameter_names: Rc::new(im::Vector::from(params)),
+        }
+    }
+
+    fn projection_contains(owner: &str, declaration: &str, parameter: &str) -> CompileExpectation {
+        CompileExpectation::ResolvedRustFnContainsExpected {
+            owner_module: owner.to_string(),
+            declaration_name: declaration.to_string(),
+            parameter_name: parameter.to_string(),
+        }
+    }
+
+    fn projection_lacks(owner: &str, declaration: &str, parameter: &str) -> CompileExpectation {
+        CompileExpectation::ResolvedRustFnLacksExpected {
+            owner_module: owner.to_string(),
+            declaration_name: declaration.to_string(),
+            parameter_name: parameter.to_string(),
+        }
+    }
+
     #[test]
     fn projection_pins_ordered_parameter_names_and_refuses_an_absent_declaration() {
         let sig = super::ResolvedRustFnSignature {
@@ -4535,17 +4026,13 @@ mod tests {
         };
         assert!(matches!(
             run_projection_check(
-                "m",
-                "f",
-                &ProjectionCompare::Exact(vec!["x".to_string(), "y".to_string()]),
+                &projection_fns("m", "f", vec!["x".to_string(), "y".to_string()]),
                 &obs
             ),
             CheckVerdict::Held { .. }
         ));
         match run_projection_check(
-            "m",
-            "f",
-            &ProjectionCompare::Exact(vec!["y".to_string(), "x".to_string()]),
+            &projection_fns("m", "f", vec!["y".to_string(), "x".to_string()]),
             &obs,
         ) {
             CheckVerdict::DidNotHold { detail } => {
@@ -4556,7 +4043,7 @@ mod tests {
             }
             other => panic!("a wrong parameter ORDER must be did-not-hold, got {other:?}"),
         }
-        match run_projection_check("m", "absent", &ProjectionCompare::Exact(Vec::new()), &obs) {
+        match run_projection_check(&projection_fns("m", "absent", Vec::new()), &obs) {
             CheckVerdict::Refused(FixtureCheckRefusal::ProjectionDeclarationAbsent { .. }) => {}
             other => {
                 panic!("an absent (owner, declaration) must be the typed refusal, got {other:?}")
@@ -4567,9 +4054,7 @@ mod tests {
         // projection keyed only on the name would green this, letting a name collision across modules
         // pass as the signature of the named owner. Only `(m, f)` exists, so `(not_m, f)` is absent.
         match run_projection_check(
-            "not_m",
-            "f",
-            &ProjectionCompare::Exact(vec!["x".to_string(), "y".to_string()]),
+            &projection_fns("not_m", "f", vec!["x".to_string(), "y".to_string()]),
             &obs,
         ) {
             CheckVerdict::Refused(FixtureCheckRefusal::ProjectionDeclarationAbsent { .. }) => {}
@@ -4581,20 +4066,10 @@ mod tests {
         // `Contains("x")` HELD (x is present) while `Contains("z")` is DID-NOT-HOLD (z is absent), and
         // an incidental extra parameter would not flip `Contains("x")`. The `Lacks` form is its dual.
         assert!(matches!(
-            run_projection_check(
-                "m",
-                "f",
-                &ProjectionCompare::Contains("x".to_string()),
-                &obs
-            ),
+            run_projection_check(&projection_contains("m", "f", "x"), &obs),
             CheckVerdict::Held { .. }
         ));
-        match run_projection_check(
-            "m",
-            "f",
-            &ProjectionCompare::Contains("z".to_string()),
-            &obs,
-        ) {
+        match run_projection_check(&projection_contains("m", "f", "z"), &obs) {
             CheckVerdict::DidNotHold { detail } => {
                 assert!(
                     detail.contains("observed_contains=false"),
@@ -4604,10 +4079,10 @@ mod tests {
             other => panic!("a contained-absent parameter must be did-not-hold, got {other:?}"),
         }
         assert!(matches!(
-            run_projection_check("m", "f", &ProjectionCompare::Lacks("z".to_string()), &obs),
+            run_projection_check(&projection_lacks("m", "f", "z"), &obs),
             CheckVerdict::Held { .. }
         ));
-        match run_projection_check("m", "f", &ProjectionCompare::Lacks("x".to_string()), &obs) {
+        match run_projection_check(&projection_lacks("m", "f", "x"), &obs) {
             CheckVerdict::DidNotHold { .. } => {}
             other => {
                 panic!("a parameter that is present must make lacks did-not-hold, got {other:?}")
@@ -4615,21 +4090,11 @@ mod tests {
         }
         // FAIL-CLOSED: the `Lacks` form on an ABSENT row is the typed refusal, never a did-not-hold and
         // never held — a missing row must not green a "lacks parameter" red (the collision fail-open).
-        match run_projection_check(
-            "m",
-            "absent",
-            &ProjectionCompare::Lacks("anything".to_string()),
-            &obs,
-        ) {
+        match run_projection_check(&projection_lacks("m", "absent", "anything"), &obs) {
             CheckVerdict::Refused(FixtureCheckRefusal::ProjectionDeclarationAbsent { .. }) => {}
             other => panic!("lacks on an absent row must be the typed refusal, got {other:?}"),
         }
-        match run_projection_check(
-            "m",
-            "absent",
-            &ProjectionCompare::Contains("anything".to_string()),
-            &obs,
-        ) {
+        match run_projection_check(&projection_contains("m", "absent", "anything"), &obs) {
             CheckVerdict::Refused(FixtureCheckRefusal::ProjectionDeclarationAbsent { .. }) => {}
             other => panic!("contains on an absent row must be the typed refusal, got {other:?}"),
         }
@@ -4658,11 +4123,11 @@ mod tests {
         };
         // The honest pin: 3 modules compiled, expected 3 -> HELD.
         assert!(matches!(
-            run_module_count_check(&CensusCmp::Eq, 3, &obs(3)),
+            run_module_count_check(&CensusCmp::CountEq, 3, &obs(3)),
             CheckVerdict::Held { .. }
         ));
         // A DROPPED MODULE: 2 compiled, expected 3 -> DID-NOT-HOLD (the compile answered; it dropped one).
-        match run_module_count_check(&CensusCmp::Eq, 3, &obs(2)) {
+        match run_module_count_check(&CensusCmp::CountEq, 3, &obs(2)) {
             CheckVerdict::DidNotHold { detail } => {
                 assert!(
                     detail.contains("module_count=2") && detail.contains("k=3"),
@@ -4676,7 +4141,7 @@ mod tests {
         // The SAME dropped count SATISFIES a lower bound (a `> 0`-style pin would green here — which is
         // why an exact obligation pins `Eq`, not `AtLeast`).
         assert!(matches!(
-            run_module_count_check(&CensusCmp::AtLeast, 1, &obs(2)),
+            run_module_count_check(&CensusCmp::CountAtLeast, 1, &obs(2)),
             CheckVerdict::Held { .. }
         ));
         // A compile that could not run is the typed refusal, never a zero count read as did-not-hold.
@@ -4684,7 +4149,7 @@ mod tests {
             census: super::CompileDiagnosticCensus::NotRunnable("the compile panicked".to_string()),
             emission: None,
         };
-        match run_module_count_check(&CensusCmp::Eq, 3, &could_not_run) {
+        match run_module_count_check(&CensusCmp::CountEq, 3, &could_not_run) {
             CheckVerdict::Refused(FixtureCheckRefusal::CensusNotRunnable { .. }) => {}
             other => panic!("a not-runnable compile must be the typed refusal, got {other:?}"),
         }
@@ -4699,15 +4164,17 @@ mod tests {
     #[test]
     fn acquisition_not_module_count_decides_the_positive_control_fold() {
         // One-module HERMETIC manifest with a positive control: folds through the host realization.
-        let hermetic = ParsedCheck {
-            modules: vec![ParsedModule {
+        let hermetic = fixture_check(
+            vec![RunnerFixtureModule {
                 path: "e/single.dag".to_string(),
-                body: ParsedBody::Inline("module e.single\n".to_string()),
+                body: Rc::new(RunnerFixtureBody::InlineFixtureContent {
+                    content: "module e.single\n".to_string(),
+                }),
             }],
-            entry: "e/single.dag".to_string(),
-            acquisition: Acquisition::Manifest,
-            expectation: ParsedExpectation::CompletedEmission,
-        };
+            "e/single.dag",
+            FixtureAcquisition::HermeticRenderedManifest,
+            CompileExpectation::CompletedEmissionExpected,
+        );
         let mut ops: Vec<FixtureOperand> = Vec::new();
         match plan_check(&hermetic, &mut ops) {
             CheckPlan::CompletedEmission { slot } => assert_eq!(slot, 0),
@@ -4718,15 +4185,17 @@ mod tests {
 
         // One-module MEASURE-ARMED single source with the SAME positive control: the render-nothing fold
         // has no emission to report, so the check is refused by name, never answered from the empty render.
-        let measure_armed = ParsedCheck {
-            modules: vec![ParsedModule {
+        let measure_armed = fixture_check(
+            vec![RunnerFixtureModule {
                 path: FIXTURE_SOURCE_PATH.to_string(),
-                body: ParsedBody::Inline("module e.single\n".to_string()),
+                body: Rc::new(RunnerFixtureBody::InlineFixtureContent {
+                    content: "module e.single\n".to_string(),
+                }),
             }],
-            entry: FIXTURE_SOURCE_PATH.to_string(),
-            acquisition: Acquisition::Single,
-            expectation: ParsedExpectation::CompletedEmission,
-        };
+            FIXTURE_SOURCE_PATH,
+            FixtureAcquisition::MeasureArmedSingleSource,
+            CompileExpectation::CompletedEmissionExpected,
+        );
         let mut ops: Vec<FixtureOperand> = Vec::new();
         match plan_check(&measure_armed, &mut ops) {
             CheckPlan::Refused {
