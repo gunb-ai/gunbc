@@ -389,3 +389,37 @@ test fn a_goals_pace_counts_the_last_30_days_and_eight_weeks_ending_today() -> B
   let pace = gunbc.planning.ledger.goal_pace(days: [999, 990, 960, 900], today: 1000)
   pace.last_30 == 2 && pace.weeks == [0, 0, 1, 0, 0, 0, 1, 1] && match pace.last { Present { value: d } => d == 999  Absent => false }
 }
+
+fn factory_stages() -> std.types.List<gunbc.planning.piece.Piece> {
+  [gunbc.planning.piece.automatic_dispatch_admitted_by_a_lab_rehearsal.automatic_dispatch_admitted_by_a_lab_rehearsal, gunbc.planning.piece.factory_places_a_worker_on_any_machine_with_a_free_seat.factory_places_a_worker_on_any_machine_with_a_free_seat, gunbc.planning.piece.every_machine_admits_workers_under_one_declared_shape.every_machine_admits_workers_under_one_declared_shape, gunbc.planning.piece.ci_runners_are_a_declared_reservation_until_ci_is_removed.ci_runners_are_a_declared_reservation_until_ci_is_removed, gunbc.planning.piece.factory_merges_a_pull_request_once_its_criteria_pass.factory_merges_a_pull_request_once_its_criteria_pass, gunbc.planning.piece.legacy_starts_are_frozen_before_the_factory_owns_starts.legacy_starts_are_frozen_before_the_factory_owns_starts, gunbc.planning.piece.roadmap_belt_chooses_the_leaf.roadmap_belt_chooses_the_leaf, gunbc.planning.piece.attempt_workspace_keyed_and_fenced.attempt_workspace_keyed_and_fenced, gunbc.planning.piece.lab_workers_validate_on_the_remote_compile_route.lab_workers_validate_on_the_remote_compile_route, gunbc.planning.piece.lab_belt_redelivers_request_pending_attempts_on_a_timer.lab_belt_redelivers_request_pending_attempts_on_a_timer, gunbc.planning.piece.the_belt_refuses_an_unknown_outcome_word.the_belt_refuses_an_unknown_outcome_word, gunbc.planning.piece.fabric_worker_event_log.fabric_worker_event_log]
+}
+
+fn missing_factory_stages(given: gunbc.planning.piece.Plan) -> std.types.List<gunbc.planning.piece.Piece> {
+  let index = gunbc.planning.piece.plan_index(given: given)
+  fold(gunbc.planning.result.deliverers(plan: given, result: gunbc.planning.result.factory_takes_a_ranked_piece_to_accepted.factory_takes_a_ranked_piece_to_accepted.id), init: factory_stages(), f: (left, deliverer) => {
+    let reached = gunbc.planning.piece.reached_from(index: index, piece: deliverer.id)
+    filter(left, s => !set_contains(reached, s.id))
+  })
+}
+
+test fn the_factory_result_reaches_every_stage_from_start_to_accepted() -> Bool {
+  count(missing_factory_stages(given: gunbc.planning.plan.plan)) == 0
+}
+
+test fn a_factory_stage_dropped_from_the_result_is_named() -> Bool {
+  let dropped = without_need(given: without_need(given: gunbc.planning.plan.plan, piece: gunbc.planning.piece.factory_runs_a_piece_end_to_end.factory_runs_a_piece_end_to_end, need: gunbc.planning.piece.factory_merges_a_pull_request_once_its_criteria_pass.factory_merges_a_pull_request_once_its_criteria_pass), piece: gunbc.planning.piece.legacy_starts_are_frozen_before_the_factory_owns_starts.legacy_starts_are_frozen_before_the_factory_owns_starts, need: gunbc.planning.piece.factory_merges_a_pull_request_once_its_criteria_pass.factory_merges_a_pull_request_once_its_criteria_pass)
+  map(missing_factory_stages(given: dropped), s => s.id as String) == [gunbc.planning.piece.factory_merges_a_pull_request_once_its_criteria_pass.factory_merges_a_pull_request_once_its_criteria_pass.id as String]
+}
+
+test fn the_active_results_are_three_declared_results_with_the_factory_first() -> Bool {
+  map(gunbc.planning.plan.active_results, r => r as String) == [gunbc.planning.result.factory_takes_a_ranked_piece_to_accepted.factory_takes_a_ranked_piece_to_accepted.id as String, gunbc.planning.result.converted_repository_rebuilds_with_v1.converted_repository_rebuilds_with_v1.id as String, gunbc.planning.result.native_seven_typed.native_seven_typed.id as String]
+    && count(gunbc.planning.plan.active_roots()) == 3 && any(gunbc.planning.plan.active_roots(), root => root == (gunbc.planning.piece.factory_runs_a_piece_end_to_end.factory_runs_a_piece_end_to_end.id as String)) && any(gunbc.planning.plan.active_roots(), root => root == (gunbc.planning.piece.native_seven.native_seven.id as String)) && any(gunbc.planning.plan.active_roots(), root => root == (gunbc.planning.piece.repository_source_cutover.repository_source_cutover.id as String))
+}
+
+test fn the_full_path_rewrite_waits_for_kernel_types_and_serves_the_names_result() -> Bool {
+  let index = gunbc.planning.piece.plan_index(given: gunbc.planning.plan.plan)
+  let rewrite = gunbc.planning.piece.every_declaration_reference_is_written_by_full_path.every_declaration_reference_is_written_by_full_path
+  set_contains(gunbc.planning.piece.reached_from(index: index, piece: gunbc.planning.piece.namespace_unique_on_chain.namespace_unique_on_chain.id), rewrite.id)
+    && set_contains(gunbc.planning.piece.reached_from(index: index, piece: rewrite.id), gunbc.planning.piece.kernel_types_resolve_by_declaration.kernel_types_resolve_by_declaration.id)
+    && !any(gunbc.planning.piece.pieces_ready(plan: gunbc.planning.plan.plan, piece: rewrite.id, done: []), id => (id as String) == (rewrite.id as String))
+}
