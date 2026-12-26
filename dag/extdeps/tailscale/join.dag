@@ -384,7 +384,7 @@ type TailscalePingVerdict
   | PingNoAnswer { exit_code: Int }
   | PingUnreadable { cause: String }
 
-fn tailscale_ping_verdict(exit_code: Int, stdout: String) -> TailscalePingVerdict {
+fn tailscale_ping_verdict(exit_code: Int, stdout: String) -> extdeps.tailscale.join.TailscalePingVerdict {
   if exit_code == 0 && string_contains(s: stdout, pattern: tailscale_ping_pong_prefix) {
     match tailscale_ping_answer_name(stdout: stdout) {
       std.optional.Present { value: pair } => PingAnswered { node_name: pair, line: tailscale_first_line(text: stdout) }
