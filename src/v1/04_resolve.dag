@@ -281,14 +281,15 @@ fn ground_ungrounded_alias_leaf(resolved: v1.std.core.Node, brand: String, env: 
   let ground = resolve_node_bounded(n: resolved, env: env, module_name: module_name, depth: 0, masked: false, binders: []).resolved
   if ground.connective != v1.std.core.NoConnective { ground }
   else {
-    match v1.compiler.infer_env.lookup_binding_by_name(env: env, name: brand) {
-      Present { value: b } => match b.alias_rhs {
-        Present { value: rhs } =>
-          let expanded = resolve_node_bounded(n: rhs, env: env, module_name: module_name, depth: 0, masked: false, binders: []).resolved
-          if expanded.connective != v1.std.core.NoConnective { expanded } else { ground }
-        _ => ground
-      }
-      _ => ground
+    match v1.compiler.infer_env.declaration_named_in_module(name: brand, module_path: module_name, env: env) {
+      Present { value: d } =>
+        match v1.compiler.infer_env.alias_body_of_reference(item_ref: d, env: env) {
+          Present { value: rhs } =>
+            let expanded = resolve_node_bounded(n: rhs, env: env, module_name: module_name, depth: 0, masked: false, binders: []).resolved
+            if expanded.connective != v1.std.core.NoConnective { expanded } else { ground }
+          _ => ground
+        }
+      Absent => ground
     }
   }
 }
@@ -1288,13 +1289,17 @@ fn qualified_reference_with_declaration(n: v1.std.core.Node, type_name: String, 
   if n.declaration != none || v1.std.core.qualified_last_segment(name: type_name) == type_name {
     n
   } else {
-    match v1.compiler.infer_env.symbol_index_lookup(index: env.symbol_index, qualified_name: type_name) {
-      Present { value: selected } =>
-        match v1.compiler.infer_env.declaration_ref_of_declaration_node(decl: selected, source_indices: env.source_indices, env: env) {
-          Present { value: d } => node_with_declaration(n: n, declaration: d)
+    match v1.compiler.infer_env.owner_own_declaration_of_name(name: v1.std.core.qualified_last_segment(name: type_name), module_path: v1.compiler.infer_env.qualified_all_but_last(name: type_name), env: env) {
+      Present { value: d } => node_with_declaration(n: n, declaration: d)
+      Absent =>
+        match v1.compiler.infer_env.symbol_index_lookup(index: env.symbol_index, qualified_name: type_name) {
+          Present { value: selected } =>
+            match v1.compiler.infer_env.declaration_ref_of_declaration_node(decl: selected, source_indices: env.source_indices, env: env) {
+              Present { value: d } => node_with_declaration(n: n, declaration: d)
+              Absent => n
+            }
           Absent => n
         }
-      Absent => n
     }
   }
 }

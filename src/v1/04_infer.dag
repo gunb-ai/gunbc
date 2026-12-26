@@ -235,7 +235,7 @@ fn merge_scope_from_imports(remaining: List<v1.compiler.resolve.ResolvedImport>,
             else if titem.body != none && (titem.params |> count == 0) && titem.transport == none && titem.connective == v1.std.core.NoConnective && titem.inferred != none {
               InferScopeComponents {
                 svc_registry: acc.svc_registry,
-                svc_locals: map_insert(acc.svc_locals, v1.std.core.authored_name_at(source_indices: env.source_indices, node: titem), v1.compiler.infer_env.TypeBinding { name: v1.std.core.authored_name_at(source_indices: env.source_indices, node: titem), resolved: v1.compiler.infer_types.resolved_type(n: titem), provenance: std.induction.SubValueUnknown, alias_rhs: none })
+                svc_locals: map_insert(acc.svc_locals, v1.std.core.authored_name_at(source_indices: env.source_indices, node: titem), v1.compiler.infer_env.TypeBinding { name: v1.std.core.authored_name_at(source_indices: env.source_indices, node: titem), resolved: v1.compiler.infer_types.resolved_type(n: titem), provenance: std.induction.SubValueUnknown })
               }
             }
             else {
@@ -257,7 +257,7 @@ fn nominal_leaf_type(name: String) -> v1.std.core.Node {
 }
 
 fn nominal_type_binding(name: String) -> v1.compiler.infer_env.TypeBinding {
-  v1.compiler.infer_env.TypeBinding { name: name, resolved: nominal_leaf_type(name: name), provenance: std.induction.SubValueUnknown, alias_rhs: none }
+  v1.compiler.infer_env.TypeBinding { name: name, resolved: nominal_leaf_type(name: name), provenance: std.induction.SubValueUnknown }
 }
 
 type FieldRecursionResult {
@@ -394,7 +394,7 @@ fn namespace_alias_binding_for_target(
   v1.compiler.infer_env.TypeBinding {
     name: v1.std.core.authored_name_at(source_indices: source_indices, node: item),
     resolved: target_node,
-    provenance: std.induction.SubValueUnknown, alias_rhs: none
+    provenance: std.induction.SubValueUnknown
   }
 }
 
@@ -2278,15 +2278,17 @@ fn match_arm_types_are_disjoint_coproducts(unified_arm_type: v1.std.core.Node, a
 }
 
 fn match_arm_types_are_proven_disjoint(unified_arm_type: v1.std.core.Node, arm_type: v1.std.core.Node, scope: InferScope) -> Bool {
+  let unified_settled = settled_kernel_side_reference(n: unified_arm_type, type_env: scope.type_env, source_indices: scope.type_env.source_indices)
+  let arm_settled = settled_kernel_side_reference(n: arm_type, type_env: scope.type_env, source_indices: scope.type_env.source_indices)
   if match_arm_types_are_disjoint_coproducts(
-      unified_arm_type: unified_arm_type, arm_type: arm_type, scope: scope) {
+      unified_arm_type: unified_settled, arm_type: arm_settled, scope: scope) {
     true
   } else {
     let source_indices = scope.type_env.source_indices
-    conformance_ground_type(n: unified_arm_type, source_indices: source_indices)
-      && conformance_ground_type(n: arm_type, source_indices: source_indices)
+    conformance_ground_type(n: unified_settled, source_indices: source_indices)
+      && conformance_ground_type(n: arm_settled, source_indices: source_indices)
       && v1.compiler.infer_types.node_type_compatible(
-        left: unified_arm_type, right: arm_type, source_indices: source_indices, text: v1.compiler.infer_types.TextJudgedIn { env: scope.type_env }) == false
+        left: unified_settled, right: arm_settled, source_indices: source_indices, text: v1.compiler.infer_types.TextJudgedIn { env: scope.type_env }) == false
   }
 }
 
@@ -2513,9 +2515,38 @@ fn infer_list_literal_element(element: v1.std.core.Node, expected: v1.std.core.N
   }
 }
 
+fn settled_kernel_side_reference(n: v1.std.core.Node, type_env: v1.compiler.infer_env.TypeEnv, source_indices: Map<String, v1.std.core.NewlineIndex>) -> v1.std.core.Node {
+  match n.connective {
+    v1.std.core.NoConnective =>
+      if n.return_cardinality != v1.std.core.Required || (n.children |> count) != 0 {
+        n
+      } else {
+        match n.declaration {
+          Present { value: d } =>
+            match v1.compiler.infer_env.kernel_settled_name_of_declaration(d: d, source_indices: source_indices, env: type_env, fuel: 16) {
+              Absent => n
+              Present { value: kernel } => v1.compiler.infer_types.nominal_type_ref(name: kernel)
+            }
+          Absent =>
+            if std.types.is_kernel_type(name: v1.std.core.authored_name_at(source_indices: source_indices, node: n)) {
+              n
+            } else {
+              match v1.compiler.infer_env.kernel_settled_name(n: n, source_indices: source_indices, env: type_env, fuel: 16) {
+                Absent => n
+                Present { value: kernel } => v1.compiler.infer_types.nominal_type_ref(name: kernel)
+              }
+            }
+        }
+      }
+    _ => n
+  }
+}
+
 fn kernel_value_declared_type_mismatch(formal: v1.std.core.Node, actual: v1.std.core.Node, type_env: v1.compiler.infer_env.TypeEnv, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
   kernel_value_declared_type_mismatch_bounded(
-    formal: formal, actual: actual, type_env: type_env, source_indices: source_indices,
+    formal: settled_kernel_side_reference(n: formal, type_env: type_env, source_indices: source_indices),
+    actual: settled_kernel_side_reference(n: actual, type_env: type_env, source_indices: source_indices),
+    type_env: type_env, source_indices: source_indices,
     formal_name_override: "", depth: 0)
 }
 
@@ -7307,7 +7338,7 @@ fn present_arms_over_unresolved_scrutinee(arms: List<v1.std.core.Node>, span: st
 
 fn build_params_scope(scope: InferScope, params: List<v1.std.core.Node>) -> InferScope {
   let new_locals = fold(params, init: scope.locals, f: (acc, p) =>
-    map_insert(acc, v1.std.core.param_node_name_at(n: p, source_indices: scope.type_env.source_indices), v1.compiler.infer_env.TypeBinding { name: v1.std.core.param_node_name_at(n: p, source_indices: scope.type_env.source_indices), resolved: v1.std.core.param_node_type_expr(n: p), provenance: std.induction.PreservedValue, alias_rhs: none })
+    map_insert(acc, v1.std.core.param_node_name_at(n: p, source_indices: scope.type_env.source_indices), v1.compiler.infer_env.TypeBinding { name: v1.std.core.param_node_name_at(n: p, source_indices: scope.type_env.source_indices), resolved: v1.std.core.param_node_type_expr(n: p), provenance: std.induction.PreservedValue })
   )
   let new_body_locals = fold(params, init: scope.body_locals, f: (acc, p) =>
     map_insert(acc, v1.std.core.param_node_name_at(n: p, source_indices: scope.type_env.source_indices), true)
@@ -7414,7 +7445,7 @@ fn extend_scope(scope: InferScope, name: String, resolved: v1.std.core.Node, pro
   InferScope {
     type_env: scope.type_env,
     func_env: scope.func_env,
-    locals: map_insert(scope.locals, name, v1.compiler.infer_env.TypeBinding { name: name, resolved: resolved, provenance: provenance, alias_rhs: none }),
+    locals: map_insert(scope.locals, name, v1.compiler.infer_env.TypeBinding { name: name, resolved: resolved, provenance: provenance }),
     body_locals: map_insert(scope.body_locals, name, true),
     match_bound_names: scope.match_bound_names,
     module_name: scope.module_name,
@@ -7431,7 +7462,7 @@ fn extend_scope_match_bound(scope: InferScope, name: String, resolved: v1.std.co
   InferScope {
     type_env: scope.type_env,
     func_env: scope.func_env,
-    locals: map_insert(scope.locals, name, v1.compiler.infer_env.TypeBinding { name: name, resolved: resolved, provenance: provenance, alias_rhs: none }),
+    locals: map_insert(scope.locals, name, v1.compiler.infer_env.TypeBinding { name: name, resolved: resolved, provenance: provenance }),
     body_locals: map_insert(scope.body_locals, name, true),
     match_bound_names: map_insert(scope.match_bound_names, name, true),
     module_name: scope.module_name,
@@ -7446,7 +7477,7 @@ fn extend_scope_match_bound(scope: InferScope, name: String, resolved: v1.std.co
 
 fn extend_scope_with_params(scope: InferScope, params: List<String>) -> InferScope {
   let new_locals = fold(params, init: scope.locals, f: (acc, p) =>
-    map_insert(acc, p, v1.compiler.infer_env.TypeBinding { name: p, resolved: type_variable_node(id: "lambda_param"), provenance: std.induction.SubValueUnknown, alias_rhs: none })
+    map_insert(acc, p, v1.compiler.infer_env.TypeBinding { name: p, resolved: type_variable_node(id: "lambda_param"), provenance: std.induction.SubValueUnknown })
   )
   let new_body_locals = fold(params, init: scope.body_locals, f: (acc, p) =>
     map_insert(acc, p, true)
@@ -13067,7 +13098,7 @@ fn annotate_descent(body: v1.std.core.Node, ctx: DescentContext) -> v1.std.core.
             param_order: ctx.param_order, type_env: ctx.type_env,
             sub_value_vars: map_insert(ctx.sub_value_vars, binding_name, rel),
             size_aliases: inner_size_aliases,
-            scope_locals: map_insert(ctx.scope_locals, binding_name, v1.compiler.infer_env.TypeBinding { name: binding_name, resolved: v1.compiler.infer_types.resolved_type(n: val), provenance: rel, alias_rhs: none }),
+            scope_locals: map_insert(ctx.scope_locals, binding_name, v1.compiler.infer_env.TypeBinding { name: binding_name, resolved: v1.compiler.infer_types.resolved_type(n: val), provenance: rel }),
             func_env: ctx.func_env,
             per_field_vars: inner_per_field,
             body_locals: map_insert(ctx.body_locals, binding_name, true)
@@ -13077,7 +13108,7 @@ fn annotate_descent(body: v1.std.core.Node, ctx: DescentContext) -> v1.std.core.
             fn_name: ctx.fn_name, param_names: ctx.param_names, param_order: ctx.param_order, type_env: ctx.type_env,
             sub_value_vars: ctx.sub_value_vars,
             size_aliases: inner_size_aliases,
-            scope_locals: map_insert(ctx.scope_locals, binding_name, v1.compiler.infer_env.TypeBinding { name: binding_name, resolved: v1.compiler.infer_types.resolved_type(n: val), provenance: std.induction.SubValueUnknown, alias_rhs: none }),
+            scope_locals: map_insert(ctx.scope_locals, binding_name, v1.compiler.infer_env.TypeBinding { name: binding_name, resolved: v1.compiler.infer_types.resolved_type(n: val), provenance: std.induction.SubValueUnknown }),
             func_env: ctx.func_env,
             per_field_vars: inner_per_field,
             body_locals: map_insert(ctx.body_locals, binding_name, true)
@@ -13125,7 +13156,7 @@ fn annotate_descent(body: v1.std.core.Node, ctx: DescentContext) -> v1.std.core.
                   param_order: acc.ctx.param_order, type_env: acc.ctx.type_env,
                   sub_value_vars: map_insert(acc.ctx.sub_value_vars, bname, rel),
                   size_aliases: new_sa,
-                  scope_locals: map_insert(acc.ctx.scope_locals, bname, v1.compiler.infer_env.TypeBinding { name: bname, resolved: v1.compiler.infer_types.resolved_type(n: val), provenance: rel, alias_rhs: none }),
+                  scope_locals: map_insert(acc.ctx.scope_locals, bname, v1.compiler.infer_env.TypeBinding { name: bname, resolved: v1.compiler.infer_types.resolved_type(n: val), provenance: rel }),
                   func_env: acc.ctx.func_env,
                   per_field_vars: acc.ctx.per_field_vars,
                   body_locals: map_insert(acc.ctx.body_locals, bname, true)
@@ -13135,7 +13166,7 @@ fn annotate_descent(body: v1.std.core.Node, ctx: DescentContext) -> v1.std.core.
                   fn_name: acc.ctx.fn_name, param_names: acc.ctx.param_names, param_order: acc.ctx.param_order, type_env: acc.ctx.type_env,
                   sub_value_vars: acc.ctx.sub_value_vars,
                   size_aliases: new_sa,
-                  scope_locals: map_insert(acc.ctx.scope_locals, bname, v1.compiler.infer_env.TypeBinding { name: bname, resolved: v1.compiler.infer_types.resolved_type(n: val), provenance: std.induction.SubValueUnknown, alias_rhs: none }),
+                  scope_locals: map_insert(acc.ctx.scope_locals, bname, v1.compiler.infer_env.TypeBinding { name: bname, resolved: v1.compiler.infer_types.resolved_type(n: val), provenance: std.induction.SubValueUnknown }),
                   func_env: acc.ctx.func_env,
                   per_field_vars: acc.ctx.per_field_vars,
                   body_locals: map_insert(acc.ctx.body_locals, bname, true)
@@ -14389,7 +14420,7 @@ fn realization_edges(n: v1.std.core.Node, source_indices: Map<String, v1.std.cor
 fn realization_row_edges(item: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<RealizationEdge> {
   let reader = match v1.compiler.infer_env.transparent_alias_rhs(pre: item) {
     Present { value: _ } => "alias_rhs_expansion"
-    Absent => match v1.compiler.infer_env.parameterized_alias_rhs(pre: item, source_indices: source_indices) {
+    Absent => match v1.compiler.infer_env.parameterized_alias_rhs_as_written(pre: item, source_indices: source_indices) {
       Present { value: _ } => "alias_rhs_expansion"
       Absent => match item.inferred {
         Present { value: v1.std.core.Resolved { node: rhs } } => if v1.compiler.infer_env.is_where_refinement_node(n: rhs) { "where_refinement_chain" } else { "" }
@@ -14399,7 +14430,7 @@ fn realization_row_edges(item: v1.std.core.Node, source_indices: Map<String, v1.
   }
   let rhs = match v1.compiler.infer_env.transparent_alias_rhs(pre: item) {
     Present { value: r } => Present { value: r }
-    Absent => match v1.compiler.infer_env.parameterized_alias_rhs(pre: item, source_indices: source_indices) {
+    Absent => match v1.compiler.infer_env.parameterized_alias_rhs_as_written(pre: item, source_indices: source_indices) {
       Present { value: pa } => Present { value: pa.rhs }
       Absent => match item.inferred {
         Present { value: v1.std.core.Resolved { node: r } } => if v1.compiler.infer_env.is_where_refinement_node(n: r) { Present { value: r } } else { none }
@@ -15430,7 +15461,7 @@ fn kernel_coproduct_variant_locals(env: v1.compiler.infer_env.TypeEnv) -> Map<St
           Present { value: bindings } =>
             if (bindings |> count) == 1 {
               match bindings |> first {
-                Present { value: b } => map_insert(acc, arm, v1.compiler.infer_env.TypeBinding { name: arm, resolved: b.resolved, provenance: std.induction.SubValueUnknown, alias_rhs: none })
+                Present { value: b } => map_insert(acc, arm, v1.compiler.infer_env.TypeBinding { name: arm, resolved: b.resolved, provenance: std.induction.SubValueUnknown })
                 Absent => acc
               }
             } else { acc }
@@ -15735,7 +15766,7 @@ fn local_binding_for_item(item: v1.std.core.Node, module_path: String, source_in
       uses: [], body: none, transport: none, properties: item.properties,
       type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: item.module_item_kind, declaration_marker: item.declaration_marker, declaration: item.declaration, expr_data: v1.std.core.NoExprData
     }
-    Present { value: v1.compiler.infer_env.TypeBinding { name: v1.std.core.authored_name_at(source_indices: source_indices, node: item), resolved: type_node, provenance: std.induction.SubValueUnknown, alias_rhs: none } }
+    Present { value: v1.compiler.infer_env.TypeBinding { name: v1.std.core.authored_name_at(source_indices: source_indices, node: item), resolved: type_node, provenance: std.induction.SubValueUnknown } }
   } else if item.body != none && item.transport == none {
     let fn_node = v1.std.core.Node {
       ident: Absent,
@@ -15745,7 +15776,7 @@ fn local_binding_for_item(item: v1.std.core.Node, module_path: String, source_in
       uses: item.uses, body: none, transport: none, properties: item.properties,
       type_annotation: item.type_annotation, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: item.module_item_kind, declaration_marker: item.declaration_marker, declaration: item.declaration, expr_data: v1.std.core.NoExprData
     }
-    Present { value: v1.compiler.infer_env.TypeBinding { name: v1.std.core.authored_name_at(source_indices: source_indices, node: item), resolved: fn_node, provenance: std.induction.SubValueUnknown, alias_rhs: none } }
+    Present { value: v1.compiler.infer_env.TypeBinding { name: v1.std.core.authored_name_at(source_indices: source_indices, node: item), resolved: fn_node, provenance: std.induction.SubValueUnknown } }
   } else if item.inferred != none && item.params |> count == 0 && item.body == none {
     let alias_node = v1.std.core.Node {
       ident: Absent,
@@ -15755,20 +15786,20 @@ fn local_binding_for_item(item: v1.std.core.Node, module_path: String, source_in
       uses: [], body: none, transport: none, properties: item.properties,
       type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: item.module_item_kind, declaration_marker: item.declaration_marker, declaration: item.declaration, expr_data: v1.std.core.NoExprData
     }
-    Present { value: v1.compiler.infer_env.TypeBinding { name: v1.std.core.authored_name_at(source_indices: source_indices, node: item), resolved: alias_node, provenance: std.induction.SubValueUnknown, alias_rhs: none } }
+    Present { value: v1.compiler.infer_env.TypeBinding { name: v1.std.core.authored_name_at(source_indices: source_indices, node: item), resolved: alias_node, provenance: std.induction.SubValueUnknown } }
   } else if item.transport == none && item.children |> count > 0 {
     let ref_node = nominal_ref_node(name: v1.std.core.authored_name_at(source_indices: source_indices, node: item), span: item.span, ident_span: item.ident_span, module_item_kind: item.module_item_kind)
-    Present { value: v1.compiler.infer_env.TypeBinding { name: v1.std.core.authored_name_at(source_indices: source_indices, node: item), resolved: ref_node, provenance: std.induction.SubValueUnknown, alias_rhs: none } }
+    Present { value: v1.compiler.infer_env.TypeBinding { name: v1.std.core.authored_name_at(source_indices: source_indices, node: item), resolved: ref_node, provenance: std.induction.SubValueUnknown } }
   } else if item.params |> count > 0 && item.connective == v1.std.core.NoConnective && item.body == none && item.transport == none {
     let bare_node = v1.std.core.Node {
       ident: Absent,
       occurrence_identity: item.occurrence_identity, name: item.name, span: item.span, ident_span: item.ident_span, children: [],
       connective: v1.std.core.NoConnective, params: item.params, inferred: item.inferred,
       return_cardinality: item.return_cardinality,
-      uses: [], body: none, transport: none, properties: [],
+      uses: [], body: none, transport: none, properties: item.properties,
       type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: item.module_item_kind, declaration_marker: item.declaration_marker, declaration: item.declaration, expr_data: v1.std.core.NoExprData
     }
-    Present { value: v1.compiler.infer_env.TypeBinding { name: v1.std.core.authored_name_at(source_indices: source_indices, node: item), resolved: bare_node, provenance: std.induction.SubValueUnknown, alias_rhs: none } }
+    Present { value: v1.compiler.infer_env.TypeBinding { name: v1.std.core.authored_name_at(source_indices: source_indices, node: item), resolved: bare_node, provenance: std.induction.SubValueUnknown } }
   } else if item.properties |> count > 0 && item.connective == v1.std.core.NoConnective && item.transport == none && item.inferred == none && item.params |> count == 0 {
     Present { value: nominal_type_binding(name: v1.std.core.authored_name_at(source_indices: source_indices, node: item)) }
   } else if item.module_item_kind == v1.std.core.ModuleItemTypeDeclaration && item.connective == v1.std.core.NoConnective && item.body == none && item.params |> count == 0 && item.children |> count == 0 && item.transport == none {
@@ -15780,7 +15811,7 @@ fn local_binding_for_item(item: v1.std.core.Node, module_path: String, source_in
       uses: [], body: none, transport: none, properties: item.properties,
       type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: item.module_item_kind, declaration_marker: item.declaration_marker, declaration: item.declaration, expr_data: v1.std.core.NoExprData
     }
-    Present { value: v1.compiler.infer_env.TypeBinding { name: v1.std.core.authored_name_at(source_indices: source_indices, node: item), resolved: type_node, provenance: std.induction.SubValueUnknown, alias_rhs: none } }
+    Present { value: v1.compiler.infer_env.TypeBinding { name: v1.std.core.authored_name_at(source_indices: source_indices, node: item), resolved: type_node, provenance: std.induction.SubValueUnknown } }
   } else {
     none
   }
@@ -15895,7 +15926,7 @@ fn symbol_index_insert_unique_disj_variant_aliases(
               } else {
                 v1.compiler.infer_env.symbol_index_insert_decl(
                   index: a2_qualified, module_path: module_path,
-                  binding: v1.compiler.infer_env.TypeBinding { name: vname, resolved: item, provenance: std.induction.SubValueUnknown, alias_rhs: none }
+                  binding: v1.compiler.infer_env.TypeBinding { name: vname, resolved: item, provenance: std.induction.SubValueUnknown }
                 )
               }
             _ => a2_qualified
@@ -16252,7 +16283,7 @@ fn census_qualify_sig_return_binding(binding: v1.compiler.infer_env.TypeBinding,
   v1.compiler.infer_env.TypeBinding {
     name: binding.name,
     resolved: v1.compiler.infer_env.node_with_inferred(n: node, inferred: branded),
-    provenance: binding.provenance, alias_rhs: binding.alias_rhs
+    provenance: binding.provenance
   }
 }
 
@@ -16276,7 +16307,7 @@ fn census_upgrade_sig_binding(binding: v1.compiler.infer_env.TypeBinding, module
           v1.compiler.infer_env.TypeBinding {
             name: binding.name,
             resolved: v1.compiler.infer_env.node_with_inferred(n: node, inferred: Present { value: v1.std.core.Resolved { node: branded } }),
-            provenance: binding.provenance, alias_rhs: binding.alias_rhs
+            provenance: binding.provenance
           }
         } else { binding }
       _ => binding
@@ -16328,7 +16359,7 @@ fn census_upgrade_type_decl_binding(binding: v1.compiler.infer_env.TypeBinding, 
   v1.compiler.infer_env.TypeBinding {
     name: binding.name,
     resolved: v1.compiler.infer_env.qualify_decl_reference_positions(n: node, owner_module_path: module_path, env: env, excluded: excluded, keep_existing_occurrence: false),
-    provenance: binding.provenance, alias_rhs: binding.alias_rhs
+    provenance: binding.provenance
   }
 }
 
@@ -16356,7 +16387,7 @@ fn census_qualify_leaf_binding(binding: v1.compiler.infer_env.TypeBinding, modul
   v1.compiler.infer_env.TypeBinding {
     name: binding.name,
     resolved: v1.compiler.infer_env.node_with_inferred(n: node, inferred: branded),
-    provenance: binding.provenance, alias_rhs: binding.alias_rhs
+    provenance: binding.provenance
   }
 }
 
@@ -16439,7 +16470,7 @@ fn census_with_resolved_fn_sigs(index: v1.compiler.infer_env.SymbolIndex, source
     match map_get(index.entries, k) {
       Present { value: node } =>
         let upgraded = census_upgrade_binding(
-          binding: v1.compiler.infer_env.TypeBinding { name: v1.std.core.qualified_last_segment(name: k), resolved: node, provenance: std.induction.SubValueUnknown, alias_rhs: none },
+          binding: v1.compiler.infer_env.TypeBinding { name: v1.std.core.qualified_last_segment(name: k), resolved: node, provenance: std.induction.SubValueUnknown },
           module_path: v1.compiler.infer_env.qualified_all_but_last(name: k),
           census: index,
           source_indices: source_indices
@@ -16602,18 +16633,18 @@ fn build_type_env(module: v1.compiler.resolve.ResolvedModule, items: List<v1.std
     f: (acc, name) => map_insert(acc, v1.std.core.intern(table: intern_table, s: name).id, v1.compiler.infer_env.TypeBinding {
       name: name,
       resolved: v1.std.core.Node { ident: Absent, occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: name, span: kernel_span(name: name), ident_span: Present { value: kernel_span(name: name) }, children: [], connective: v1.std.core.NoConnective, params: [], inferred: none, return_cardinality: v1.std.core.Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: v1.std.core.NotAModuleItem, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: v1.std.core.NoExprData },
-      provenance: std.induction.SubValueUnknown, alias_rhs: none
+      provenance: std.induction.SubValueUnknown
     })
   )
   let unit_span = kernel_span(name: "Unit")
   let kernel_bindings = map_insert(kernel_bindings_base, v1.std.core.intern(table: intern_table, s: "Unit").id, v1.compiler.infer_env.TypeBinding {
     name: "Unit",
     resolved: v1.std.core.Node { ident: Absent, occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: "Unit", span: unit_span, ident_span: Present { value: unit_span }, children: [], connective: v1.std.core.Conj, params: [], inferred: none, return_cardinality: v1.std.core.Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: v1.std.core.NotAModuleItem, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: v1.std.core.NoExprData },
-    provenance: std.induction.SubValueUnknown, alias_rhs: none
+    provenance: std.induction.SubValueUnknown
   })
   let kernel_optional = kernel_optional_type_node()
-  let kernel_bindings = map_insert(kernel_bindings, v1.std.core.intern(table: intern_table, s: "Optional").id, v1.compiler.infer_env.TypeBinding { name: "Optional", resolved: kernel_optional, provenance: std.induction.SubValueUnknown, alias_rhs: none })
-  let kernel_bindings = map_insert(kernel_bindings, v1.std.core.intern(table: intern_table, s: "Bool").id, v1.compiler.infer_env.TypeBinding { name: "Bool", resolved: kernel_bool_type_node(), provenance: std.induction.SubValueUnknown, alias_rhs: none })
+  let kernel_bindings = map_insert(kernel_bindings, v1.std.core.intern(table: intern_table, s: "Optional").id, v1.compiler.infer_env.TypeBinding { name: "Optional", resolved: kernel_optional, provenance: std.induction.SubValueUnknown })
+  let kernel_bindings = map_insert(kernel_bindings, v1.std.core.intern(table: intern_table, s: "Bool").id, v1.compiler.infer_env.TypeBinding { name: "Bool", resolved: kernel_bool_type_node(), provenance: std.induction.SubValueUnknown })
 
   let node_fields = v1.compiler.infer_env.inductive_fields_list_to_map(fields: std.node.compiler_inductive_fields)
   let kernel_recursive_types = map_keys(std.node.compiler_recursive_types) |> map(name => v1.std.core.intern(table: intern_table, s: name).id)
@@ -16786,11 +16817,11 @@ fn build_type_env_unresolved(module: v1.compiler.resolve.ResolvedModule, parent_
   let kernel_bindings = fold(
     map_keys(std.types.kernel_type_set),
     init: empty_map(),
-    f: (acc, name) => map_insert(acc, v1.std.core.intern(table: intern_table, s: name).id, v1.compiler.infer_env.TypeBinding { name: name, resolved: v1.std.core.Node { ident: Absent, occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: name, span: kernel_span(name: name), ident_span: Present { value: kernel_span(name: name) }, children: [], connective: v1.std.core.NoConnective, params: [], inferred: none, return_cardinality: v1.std.core.Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: v1.std.core.NotAModuleItem, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: v1.std.core.NoExprData }, provenance: std.induction.SubValueUnknown, alias_rhs: none })
+    f: (acc, name) => map_insert(acc, v1.std.core.intern(table: intern_table, s: name).id, v1.compiler.infer_env.TypeBinding { name: name, resolved: v1.std.core.Node { ident: Absent, occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: name, span: kernel_span(name: name), ident_span: Present { value: kernel_span(name: name) }, children: [], connective: v1.std.core.NoConnective, params: [], inferred: none, return_cardinality: v1.std.core.Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: v1.std.core.NotAModuleItem, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: v1.std.core.NoExprData }, provenance: std.induction.SubValueUnknown })
   )
   let kernel_optional = kernel_optional_type_node()
-  let kernel_bindings = map_insert(kernel_bindings, v1.std.core.intern(table: intern_table, s: "Optional").id, v1.compiler.infer_env.TypeBinding { name: "Optional", resolved: kernel_optional, provenance: std.induction.SubValueUnknown, alias_rhs: none })
-  let kernel_bindings = map_insert(kernel_bindings, v1.std.core.intern(table: intern_table, s: "Bool").id, v1.compiler.infer_env.TypeBinding { name: "Bool", resolved: kernel_bool_type_node(), provenance: std.induction.SubValueUnknown, alias_rhs: none })
+  let kernel_bindings = map_insert(kernel_bindings, v1.std.core.intern(table: intern_table, s: "Optional").id, v1.compiler.infer_env.TypeBinding { name: "Optional", resolved: kernel_optional, provenance: std.induction.SubValueUnknown })
+  let kernel_bindings = map_insert(kernel_bindings, v1.std.core.intern(table: intern_table, s: "Bool").id, v1.compiler.infer_env.TypeBinding { name: "Bool", resolved: kernel_bool_type_node(), provenance: std.induction.SubValueUnknown })
   let kernel_str_bindings = v1.compiler.infer_env.str_bindings_from_bindings(bindings: kernel_bindings)
   let kernel = v1.compiler.infer_env.TypeEnv { module_path: "", bindings: kernel_bindings, str_bindings: kernel_str_bindings, ancestry_str_bindings: empty_map(), parents: [], recursive_types: [], recursive_type_set: empty_map(), inductive_fields: empty_map(), source_indices: source_indices, intern_table: intern_table, source_visible_names: empty_map(), authored_import_names: empty_map(), symbol_index: v1.compiler.infer_env.empty_symbol_index(), unit_variant_index: v1.compiler.infer_env.build_unit_variant_index(str_bindings: kernel_str_bindings, parents: [], source_indices: source_indices), unit_variant_index_observed: true, equality_by_target: empty_map() }
 
@@ -16811,18 +16842,18 @@ fn build_type_env_unresolved(module: v1.compiler.resolve.ResolvedModule, parent_
     let has_structure = item.connective != v1.std.core.NoConnective
     if has_structure {
       let type_node = v1.std.core.Node { ident: Absent, occurrence_identity: item.occurrence_identity, name: item.name, span: item.span, ident_span: item.ident_span, children: item.children, connective: item.connective, params: [], inferred: none, return_cardinality: item.return_cardinality, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: item.module_item_kind, declaration_marker: item.declaration_marker, declaration: item.declaration, expr_data: v1.std.core.NoExprData }
-      map_insert(acc, item_ident, v1.compiler.infer_env.TypeBinding { name: v1.std.core.authored_name_at(source_indices: source_indices, node: item), resolved: type_node, provenance: std.induction.SubValueUnknown, alias_rhs: none })
+      map_insert(acc, item_ident, v1.compiler.infer_env.TypeBinding { name: v1.std.core.authored_name_at(source_indices: source_indices, node: item), resolved: type_node, provenance: std.induction.SubValueUnknown })
     } else if item.inferred != none && item.params |> count == 0 && item.body == none {
       let alias_node = v1.std.core.Node { ident: Absent, occurrence_identity: item.occurrence_identity, name: item.name, span: item.span, ident_span: item.ident_span, children: [], connective: v1.std.core.NoConnective, params: [], inferred: item.inferred, return_cardinality: item.return_cardinality, uses: [], body: none, transport: none, properties: item.properties, type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: item.module_item_kind, declaration_marker: item.declaration_marker, declaration: item.declaration, expr_data: v1.std.core.NoExprData }
-      map_insert(acc, item_ident, v1.compiler.infer_env.TypeBinding { name: v1.std.core.authored_name_at(source_indices: source_indices, node: item), resolved: alias_node, provenance: std.induction.SubValueUnknown, alias_rhs: none })
+      map_insert(acc, item_ident, v1.compiler.infer_env.TypeBinding { name: v1.std.core.authored_name_at(source_indices: source_indices, node: item), resolved: alias_node, provenance: std.induction.SubValueUnknown })
     } else if item.transport == none && item.children |> count > 0 {
       let ref_node = nominal_ref_node(name: v1.std.core.authored_name_at(source_indices: source_indices, node: item), span: item.span, ident_span: item.ident_span, module_item_kind: item.module_item_kind)
-      map_insert(acc, item_ident, v1.compiler.infer_env.TypeBinding { name: v1.std.core.authored_name_at(source_indices: source_indices, node: item), resolved: ref_node, provenance: std.induction.SubValueUnknown, alias_rhs: none })
+      map_insert(acc, item_ident, v1.compiler.infer_env.TypeBinding { name: v1.std.core.authored_name_at(source_indices: source_indices, node: item), resolved: ref_node, provenance: std.induction.SubValueUnknown })
     } else if item.properties |> count > 0 && item.connective == v1.std.core.NoConnective && item.transport == none && item.inferred == none && item.params |> count == 0 {
       map_insert(acc, item_ident, nominal_type_binding(name: v1.std.core.authored_name_at(source_indices: source_indices, node: item)))
     } else if item.module_item_kind == v1.std.core.ModuleItemTypeDeclaration && item.connective == v1.std.core.NoConnective && item.body == none && item.params |> count == 0 && item.children |> count == 0 && item.transport == none {
       let type_node = v1.std.core.Node { ident: Absent, occurrence_identity: item.occurrence_identity, name: item.name, span: item.span, ident_span: item.ident_span, children: [], connective: v1.std.core.NoConnective, params: [], inferred: none, return_cardinality: item.return_cardinality, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: item.module_item_kind, declaration_marker: item.declaration_marker, declaration: item.declaration, expr_data: v1.std.core.NoExprData }
-      map_insert(acc, item_ident, v1.compiler.infer_env.TypeBinding { name: v1.std.core.authored_name_at(source_indices: source_indices, node: item), resolved: type_node, provenance: std.induction.SubValueUnknown, alias_rhs: none })
+      map_insert(acc, item_ident, v1.compiler.infer_env.TypeBinding { name: v1.std.core.authored_name_at(source_indices: source_indices, node: item), resolved: type_node, provenance: std.induction.SubValueUnknown })
     } else {
       acc
     }
@@ -17055,7 +17086,7 @@ fn insert_variant_owner_checked(state: VariantFoldState, arm_name: String, owner
       }
     Absent =>
       VariantFoldState {
-        locals: map_insert(state.locals, arm_name, v1.compiler.infer_env.TypeBinding { name: arm_name, resolved: owner, provenance: std.induction.SubValueUnknown, alias_rhs: none }),
+        locals: map_insert(state.locals, arm_name, v1.compiler.infer_env.TypeBinding { name: arm_name, resolved: owner, provenance: std.induction.SubValueUnknown }),
         collision_errors: state.collision_errors
       }
   }
@@ -19185,7 +19216,7 @@ fn typecheck_module_demanded(resolved: v1.compiler.resolve.ResolvedModule, paren
     v1.compiler.infer_env.symbol_index_insert_decl(
       index: index,
       module_path: resolved_module_name,
-      binding: v1.compiler.infer_env.TypeBinding { name: item.name, resolved: item, provenance: std.induction.SubValueUnknown, alias_rhs: none }
+      binding: v1.compiler.infer_env.TypeBinding { name: item.name, resolved: item, provenance: std.induction.SubValueUnknown }
     )
   )
   let realized_env = type_env_over_symbol_index(env: env, symbol_index: realized_index)
@@ -19206,7 +19237,7 @@ fn typecheck_module_demanded(resolved: v1.compiler.resolve.ResolvedModule, paren
 
   let data_locals = fold(ctx.resolved_items, init: ctx.locals, f: (acc, item) =>
     if item.body != none && item.params |> count == 0 && item.inferred == none && item.type_annotation != none {
-      map_insert(acc, v1.std.core.authored_name_at(source_indices: source_indices, node: item), v1.compiler.infer_env.TypeBinding { name: v1.std.core.authored_name_at(source_indices: source_indices, node: item), resolved: item.type_annotation.value, provenance: std.induction.SubValueUnknown, alias_rhs: none })
+      map_insert(acc, v1.std.core.authored_name_at(source_indices: source_indices, node: item), v1.compiler.infer_env.TypeBinding { name: v1.std.core.authored_name_at(source_indices: source_indices, node: item), resolved: item.type_annotation.value, provenance: std.induction.SubValueUnknown })
     } else {
       acc
     }
@@ -19321,13 +19352,6 @@ fn bindings_accum_insert(acc: BindingsAccum, ident: Int, updated_binding: v1.com
   }
 }
 
-fn alias_rhs_reference(pre: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv) -> v1.std.core.Node? {
-  match v1.compiler.infer_env.transparent_alias_rhs(pre: pre) {
-    Present { value: rhs } => Present { value: v1.compiler.infer_resolve.reference_with_declaration(n: rhs, env: env) }
-    Absent => none
-  }
-}
-
 fn resolve_env_bindings(env: v1.compiler.infer_env.TypeEnv, module_name: String, local_names: Map<Int, Bool>, deps_map: Map<String, List<String>>) -> EnvResolveResult {
   let remaining = map(
     filter(env.bindings |> map_values, b => map_contains_key(local_names, v1.std.core.intern(table: env.intern_table, s: b.name).id)),
@@ -19367,7 +19391,7 @@ fn topo_resolve_types(
           let result = v1.compiler.infer_resolve.resolve_node_bounded(n: pre, env: env, module_name: module_name, depth: 0, masked: true, binders: pre.params)
           let resolved = v1.compiler.infer_resolve.preserve_nominal_brand_on_resolve(
             identity: pre, structural: result.resolved, brand_name: binding.name, source_indices: env.source_indices, env: env)
-          let updated_binding = v1.compiler.infer_env.TypeBinding { name: name, resolved: resolved, provenance: std.induction.SubValueUnknown, alias_rhs: alias_rhs_reference(pre: pre, env: env) }
+          let updated_binding = v1.compiler.infer_env.TypeBinding { name: name, resolved: resolved, provenance: std.induction.SubValueUnknown }
           bindings_accum_insert(acc: acc, ident: ident, updated_binding: updated_binding, parents: env.parents, source_indices: env.source_indices, result_diagnostics: result.diagnostics)
         Absent => acc
       }
@@ -19386,7 +19410,7 @@ fn topo_resolve_types(
         let result = v1.compiler.infer_resolve.resolve_node_bounded(n: pre, env: env, module_name: module_name, depth: 0, masked: true, binders: pre.params)
         let resolved = v1.compiler.infer_resolve.preserve_nominal_brand_on_resolve(
           identity: pre, structural: result.resolved, brand_name: binding.name, source_indices: env.source_indices, env: env)
-        let updated_binding = v1.compiler.infer_env.TypeBinding { name: name, resolved: resolved, provenance: std.induction.SubValueUnknown, alias_rhs: alias_rhs_reference(pre: pre, env: env) }
+        let updated_binding = v1.compiler.infer_env.TypeBinding { name: name, resolved: resolved, provenance: std.induction.SubValueUnknown }
         bindings_accum_insert(acc: acc, ident: ident, updated_binding: updated_binding, parents: env.parents, source_indices: env.source_indices, result_diagnostics: result.diagnostics)
       Absent => acc
     }
@@ -20146,18 +20170,18 @@ fn compiler_kernel_type_env(source_indices: Map<String, v1.std.core.NewlineIndex
     f: (acc, name) => map_insert(acc, v1.std.core.intern(table: intern_table, s: name).id, v1.compiler.infer_env.TypeBinding {
       name: name,
       resolved: v1.std.core.Node { ident: Absent, occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: name, span: kernel_span(name: name), ident_span: Present { value: kernel_span(name: name) }, children: [], connective: v1.std.core.NoConnective, params: [], inferred: none, return_cardinality: v1.std.core.Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: v1.std.core.NotAModuleItem, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: v1.std.core.NoExprData },
-      provenance: std.induction.SubValueUnknown, alias_rhs: none
+      provenance: std.induction.SubValueUnknown
     })
   )
   let unit_span = kernel_span(name: "Unit")
   let kernel_bindings = map_insert(kernel_bindings_base, v1.std.core.intern(table: intern_table, s: "Unit").id, v1.compiler.infer_env.TypeBinding {
     name: "Unit",
     resolved: v1.std.core.Node { ident: Absent, occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: "Unit", span: unit_span, ident_span: Present { value: unit_span }, children: [], connective: v1.std.core.Conj, params: [], inferred: none, return_cardinality: v1.std.core.Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: v1.std.core.NotAModuleItem, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: v1.std.core.NoExprData },
-    provenance: std.induction.SubValueUnknown, alias_rhs: none
+    provenance: std.induction.SubValueUnknown
   })
   let kernel_optional = kernel_optional_type_node()
-  let kernel_bindings = map_insert(kernel_bindings, v1.std.core.intern(table: intern_table, s: "Optional").id, v1.compiler.infer_env.TypeBinding { name: "Optional", resolved: kernel_optional, provenance: std.induction.SubValueUnknown, alias_rhs: none })
-  let kernel_bindings = map_insert(kernel_bindings, v1.std.core.intern(table: intern_table, s: "Bool").id, v1.compiler.infer_env.TypeBinding { name: "Bool", resolved: kernel_bool_type_node(), provenance: std.induction.SubValueUnknown, alias_rhs: none })
+  let kernel_bindings = map_insert(kernel_bindings, v1.std.core.intern(table: intern_table, s: "Optional").id, v1.compiler.infer_env.TypeBinding { name: "Optional", resolved: kernel_optional, provenance: std.induction.SubValueUnknown })
+  let kernel_bindings = map_insert(kernel_bindings, v1.std.core.intern(table: intern_table, s: "Bool").id, v1.compiler.infer_env.TypeBinding { name: "Bool", resolved: kernel_bool_type_node(), provenance: std.induction.SubValueUnknown })
   let node_fields = v1.compiler.infer_env.inductive_fields_list_to_map(fields: std.node.compiler_inductive_fields)
   let kernel_recursive_types = map_keys(std.node.compiler_recursive_types) |> map(name => v1.std.core.intern(table: intern_table, s: name).id)
   let kernel_recursive_type_set = fold(map_keys(std.node.compiler_recursive_types), init: empty_map(), f: (acc, name) => map_insert(acc, v1.std.core.intern(table: intern_table, s: name).id, true))
