@@ -388,10 +388,6 @@ fn irc_node_mentions_atom(n: v2.std.node.Node, atom: v2.std.node.Symbol) -> Bool
   }
 }
 
-fn irc_fatal_grounding(body: String) -> std.optional.Optional<v2.std.diagnostic.NonEmptyDiagnostics> {
-  irc_infer_fatal(o: v2.test.claim.compiler.infer_arm_close_witness.ers_assemble(body: body))
-}
-
 test fn irc_grounding_let_bound_condition_is_refused_at_infer_not_at_assembly() -> Bool {
   let o = v2.test.claim.compiler.infer_arm_close_witness.ers_assemble(body: irc_grounding_let_condition_body)
   irc_assembly_accepted(o: o)
@@ -549,16 +545,16 @@ test fn irc_facts_digest_separates_undecided_from_instance_missing() -> Bool {
     )
 }
 
-test fn irc_no_correction_digest_separates_absent_from_testgen_s_own_absence_marker() -> Bool {
+test fn irc_no_correction_digest_separates_absent_from_each_producer_s_own_absence_marker() -> Bool {
   v2.compiler.eval.no_correction_optional_symbol_digest(o: std.optional.optional_absent())
     != v2.compiler.eval.no_correction_optional_symbol_digest(
-      o: std.optional.optional_present(value: ^witness_validity_no_correction_tag_absent_symbol)
+      o: std.optional.optional_present(value: ^test_claim_no_correction_absent_symbol_tag)
     )
     && v2.std.node.content_hash(
-      n: v2.compiler.lens.testgen.witness_validity_optional_symbol_node(o: std.optional.optional_absent())
+      n: v2.lens.testgen.witness_validity_optional_symbol_node(o: std.optional.optional_absent())
     )
       != v2.std.node.content_hash(
-        n: v2.compiler.lens.testgen.witness_validity_optional_symbol_node(
+        n: v2.lens.testgen.witness_validity_optional_symbol_node(
           o: std.optional.optional_present(value: ^witness_validity_no_correction_tag_absent_symbol)
         )
       )
@@ -605,6 +601,11 @@ fn irc_branch_condition_mentioning(n: v2.std.node.Node, atom: v2.std.node.Symbol
   }
 }
 
+fn irc_fatal_is_at(d: v2.std.diagnostic.NonEmptyDiagnostics, reason: v2.std.node.Symbol, n: v2.std.node.Node) -> Bool {
+  let f = v2.std.diagnostic.diagnostics_fatal(d: d)
+  f.reason == reason && v2.std.diagnostic.locus_eq(a: f.at, b: v2.std.diagnostic.node_locus(node: n))
+}
+
 fn irc_grounding_said_once_at_the_condition(body: String) -> Bool {
   let o = v2.test.claim.compiler.infer_arm_close_witness.ers_assemble(body: body)
   match irc_assembly_root(o: o) {
@@ -617,6 +618,7 @@ fn irc_grounding_said_once_at_the_condition(body: String) -> Bool {
             std.optional.Absent => false
             std.optional.Present { value: d } =>
               irc_occurrence_count_at(d: d, reason: ^infer_grounding_not_derived, n: condition) == 1
+                && irc_fatal_is_at(d: d, reason: ^infer_grounding_not_derived, n: condition)
           }
       }
   }
@@ -651,6 +653,34 @@ fn irc_grounding_diagnostic_with_cause(
   }
 }
 
+fn irc_correction_binder(c: v2.std.diagnostic.Correction) -> std.optional.Optional<v2.std.node.Symbol> {
+  match c {
+    v2.std.diagnostic.Suggested { node: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Unavailable { reason: r } =>
+      match r {
+        v2.std.diagnostic.GroundingSiteUnruled { site: _, cause: _, binder: b } => b
+        _ => std.optional.optional_absent()
+      }
+  }
+}
+
+fn irc_occurrence_count_with_binder(d: v2.std.diagnostic.NonEmptyDiagnostics, reason: v2.std.node.Symbol, binder: v2.std.node.Symbol) -> Int {
+  std.algebra.fold_list(
+    xs: concat([d.head], d.tail),
+    empty: 0,
+    cons: fn(count, x) {
+      if x.reason != reason {
+        count
+      } else {
+        match irc_correction_binder(c: x.correction) {
+          std.optional.Present { value: b } => if b == binder { count + 1 } else { count }
+          std.optional.Absent => count
+        }
+      }
+    }
+  )
+}
+
 fn irc_join_kept(pending_head: v2.std.diagnostic.Diagnostic, refused_head: v2.std.diagnostic.Diagnostic) -> v2.std.diagnostic.NonEmptyDiagnostics {
   v2.compiler.infer.infer_refusal_joined_over_pending(
     pending: v2.std.diagnostic.Some {
@@ -667,6 +697,8 @@ test fn irc_join_keeps_two_instance_missing_binders_apart() -> Bool {
     refused_head: irc_grounding_diagnostic_with_cause(n: n, binder: std.optional.optional_present(value: ^irc_binder_u_symbol))
   )
   irc_occurrence_count(d: reported, reason: ^infer_grounding_not_derived) == 2
+    && irc_occurrence_count_with_binder(d: reported, reason: ^infer_grounding_not_derived, binder: ^irc_binder_t_symbol) == 1
+    && irc_occurrence_count_with_binder(d: reported, reason: ^infer_grounding_not_derived, binder: ^irc_binder_u_symbol) == 1
 }
 
 test fn irc_join_collapses_one_fully_equal_occurrence() -> Bool {
