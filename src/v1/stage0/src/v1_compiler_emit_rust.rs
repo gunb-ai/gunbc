@@ -26,6 +26,7 @@ use self::PhantomZstMarker::*;
 use self::RecordLiteralPhantom::*;
 use self::RestRefusalArm::*;
 use self::RustCallablePosition::*;
+use self::RustWireForm::*;
 use self::SealReading::*;
 use self::TypeLeafVariantOwnership::*;
 use self::TypeNodeUnitVariantOwnership::*;
@@ -114,7 +115,11 @@ pub use crate::v1_compiler_infer_items::{
 };
 pub use crate::v1_compiler_infer_service::ServiceEndpointSupply;
 use crate::v1_compiler_infer_service::ServiceEndpointSupply::*;
-pub use crate::v1_compiler_infer_types::resolved_type;
+use crate::v1_compiler_infer_types::WireEncodingDecision::*;
+use crate::v1_compiler_infer_types::WireNamingDecision::*;
+pub use crate::v1_compiler_infer_types::{
+    resolved_type, DeclaredWireContractRow, WireEncodingDecision, WireNamingDecision,
+};
 pub use crate::v1_compiler_languages::ItemKeywords;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
@@ -132,10 +137,10 @@ use crate::v1_std_core::ParsedModuleItemKind::*;
 use crate::v1_std_core::StringPart::*;
 use crate::v1_std_core::VarBindingKind::*;
 pub use crate::v1_std_core::{
-    CallSemantics, CallTargetIdentity, CompilerDiagnostic, Connective, DeclarationMarker,
-    DeclaredCallableIdentity, ErrorNode, ExprData, FieldSummary, InferredNode, LeafOwner,
-    MatchPattern, MethodSemantics, NewlineIndex, Node, ParsedModuleItemKind, ResolvedCallFormal,
-    StringPart, TextFile, VarBindingKind,
+    module_items, CallSemantics, CallTargetIdentity, CompilerDiagnostic, Connective,
+    DeclarationMarker, DeclaredCallableIdentity, ErrorNode, ExprData, FieldSummary, InferredNode,
+    LeafOwner, MatchPattern, MethodSemantics, NewlineIndex, Node, ParsedModuleItemKind,
+    ResolvedCallFormal, StringPart, TextFile, VarBindingKind,
 };
 use crate::NonEmptyBTreeSet;
 use crate::NonEmptyVec;
@@ -4356,12 +4361,49 @@ pub fn rust_serde_tag_attr() -> String {
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "_variant")]
+pub enum RustWireForm {
+    WireFormBareString,
+    WireFormTaggedObject { tag_field: String },
+    WireFormUntaggedObject,
+}
+impl RustWireForm {
+    pub fn tag_field(&self) -> String {
+        match self {
+            RustWireForm::WireFormBareString => panic!("no tag_field on unit variant"),
+            RustWireForm::WireFormTaggedObject {
+                tag_field: __val, ..
+            } => __val.clone(),
+            RustWireForm::WireFormUntaggedObject => panic!("no tag_field on unit variant"),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct RustEnumWireSerde {
     pub enum_attr: String,
     pub rename_prefix: Option<String>,
     pub rename_suffix: Option<String>,
     pub rename_style: Option<String>,
     pub error_message: Option<String>,
+    pub wire_form: Option<Rc<RustWireForm>>,
+}
+
+pub fn rust_serde_policy_with_form(
+    enum_attr: String,
+    rename_prefix: Option<String>,
+    rename_suffix: Option<String>,
+    rename_style: Option<String>,
+    wire_form: Option<Rc<RustWireForm>>,
+) -> Rc<RustEnumWireSerde> {
+    Rc::new(RustEnumWireSerde {
+        enum_attr: enum_attr.clone(),
+        rename_prefix: rename_prefix.clone(),
+        rename_suffix: rename_suffix.clone(),
+        rename_style: rename_style.clone(),
+        error_message: std::option::Option::None,
+        wire_form: wire_form.clone(),
+    })
 }
 
 pub fn rust_serde_policy(
@@ -4370,13 +4412,13 @@ pub fn rust_serde_policy(
     rename_suffix: Option<String>,
     rename_style: Option<String>,
 ) -> Rc<RustEnumWireSerde> {
-    Rc::new(RustEnumWireSerde {
-        enum_attr: enum_attr.clone(),
-        rename_prefix: rename_prefix.clone(),
-        rename_suffix: rename_suffix.clone(),
-        rename_style: rename_style.clone(),
-        error_message: std::option::Option::None,
-    })
+    rust_serde_policy_with_form(
+        enum_attr,
+        rename_prefix,
+        rename_suffix,
+        rename_style,
+        std::option::Option::None,
+    )
 }
 
 pub fn rust_serde_policy_error(message: String) -> Rc<RustEnumWireSerde> {
@@ -4386,24 +4428,46 @@ pub fn rust_serde_policy_error(message: String) -> Rc<RustEnumWireSerde> {
         rename_suffix: std::option::Option::None,
         rename_style: std::option::Option::None,
         error_message: Some(message.clone()),
+        wire_form: std::option::Option::None,
     })
 }
 
+pub fn rust_serde_default_tag_field() -> String {
+    {
+        let attr = rust_serde_tag_attr();
+        let needle = "tag = \"".to_string();
+        match string_index_of(attr.clone(), needle.clone()) {
+            std::option::Option::None => "_variant".to_string(),
+            Some(start) => {
+                let after = v1_rt::int_add(start.clone(), v1_rt::string_length(&needle));
+                match string_index_of_from(attr.clone(), "\"".to_string(), after.clone()) {
+                    std::option::Option::None => "_variant".to_string(),
+                    Some(end) => v1_rt::substring(&attr, after.clone(), end.clone()),
+                }
+            }
+        }
+    }
+}
+
 pub fn rust_tagged_object_policy() -> Rc<RustEnumWireSerde> {
-    rust_serde_policy(
+    rust_serde_policy_with_form(
         rust_serde_tag_attr(),
         std::option::Option::None,
         std::option::Option::None,
         std::option::Option::None,
+        Some(Rc::new(RustWireForm::WireFormTaggedObject {
+            tag_field: rust_serde_default_tag_field(),
+        })),
     )
 }
 
 pub fn rust_untagged_policy() -> Rc<RustEnumWireSerde> {
-    rust_serde_policy(
+    rust_serde_policy_with_form(
         "#[serde(untagged)]".to_string(),
         std::option::Option::None,
         std::option::Option::None,
         std::option::Option::None,
+        Some(Rc::new(RustWireForm::WireFormUntaggedObject)),
     )
 }
 
@@ -4412,29 +4476,32 @@ pub fn rust_serde_error_policy(message: String) -> Rc<RustEnumWireSerde> {
 }
 
 pub fn rust_string_as_authored_policy() -> Rc<RustEnumWireSerde> {
-    rust_serde_policy(
+    rust_serde_policy_with_form(
         "".to_string(),
         std::option::Option::None,
         std::option::Option::None,
         std::option::Option::None,
+        Some(Rc::new(RustWireForm::WireFormBareString)),
     )
 }
 
 pub fn rust_snake_string_policy() -> Rc<RustEnumWireSerde> {
-    rust_serde_policy(
+    rust_serde_policy_with_form(
         crate::extdeps_languages_rust_emit::rust_serde_rename_all_snake_case(),
         std::option::Option::None,
         std::option::Option::None,
         std::option::Option::None,
+        Some(Rc::new(RustWireForm::WireFormBareString)),
     )
 }
 
 pub fn rust_screaming_snake_string_policy() -> Rc<RustEnumWireSerde> {
-    rust_serde_policy(
+    rust_serde_policy_with_form(
         crate::extdeps_languages_rust_emit::rust_serde_rename_all_screaming_snake_case(),
         std::option::Option::None,
         std::option::Option::None,
         std::option::Option::None,
+        Some(Rc::new(RustWireForm::WireFormBareString)),
     )
 }
 
@@ -4476,38 +4543,6 @@ pub fn record_string_field(
     }
 }
 
-pub fn naming_policy_node(
-    encoding: Rc<Node>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> Option<Rc<Node>> {
-    field_value_by_name(encoding, "naming".to_string(), source_indices)
-}
-
-pub fn coproduct_decl_ref_decl_name(
-    body: Rc<Node>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> Option<String> {
-    match field_value_by_name(body, "coproduct".to_string(), source_indices.clone()) {
-        Some(decl_ref_node) => record_string_field(
-            decl_ref_node.clone(),
-            "decl_name".to_string(),
-            source_indices.clone(),
-        ),
-        std::option::Option::None => std::option::Option::None,
-    }
-}
-
-pub fn optional_string_record_field(
-    record: Rc<Node>,
-    field_name: String,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> Option<String> {
-    match field_value_by_name(record, field_name, source_indices) {
-        Some(n) => literal_string_value(n.clone()),
-        std::option::Option::None => std::option::Option::None,
-    }
-}
-
 pub fn required_literal_string_policy_field(
     record: Rc<Node>,
     field_name: String,
@@ -4519,503 +4554,521 @@ pub fn required_literal_string_policy_field(
     }
 }
 
-pub fn rust_string_policy_for_naming(
-    naming: Rc<Node>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> Rc<RustEnumWireSerde> {
-    {
-        let naming_name =
-            crate::v1_std_core::authored_name_at(source_indices.clone(), naming.clone());
-        if (naming_name.clone() == "AsAuthored".to_string()) {
-            rust_string_as_authored_policy()
-        } else {
-            if (naming_name.clone() == "SnakeCase".to_string()) {
-                rust_snake_string_policy()
-            } else {
-                if (naming_name.clone() == "ScreamingSnakeCase".to_string()) {
-                    rust_screaming_snake_string_policy()
-                } else {
-                    if (naming_name.clone() == "StripPrefixAndSnakeCase".to_string()) {
-                        match required_literal_string_policy_field(
-                            naming.clone(),
-                            "prefix".to_string(),
-                            source_indices.clone(),
-                        ) {
-                            Some(prefix) => rust_serde_policy(
-                                "".to_string(),
-                                Some(prefix.clone()),
-                                std::option::Option::None,
-                                Some("StripAffixAndSnakeCase".to_string()),
-                            ),
-                            std::option::Option::None => rust_serde_error_policy(
-                                "StripPrefixAndSnakeCase requires a literal prefix".to_string(),
-                            ),
-                        }
-                    } else {
-                        if (naming_name.clone() == "StripSuffixAndSnakeCase".to_string()) {
-                            match required_literal_string_policy_field(
-                                naming.clone(),
-                                "suffix".to_string(),
-                                source_indices.clone(),
-                            ) {
-                                Some(suffix) => rust_serde_policy(
-                                    "".to_string(),
-                                    std::option::Option::None,
-                                    Some(suffix.clone()),
-                                    Some("StripAffixAndSnakeCase".to_string()),
-                                ),
-                                std::option::Option::None => rust_serde_error_policy(
-                                    "StripSuffixAndSnakeCase requires a literal suffix".to_string(),
-                                ),
-                            }
-                        } else {
-                            if (naming_name.clone() == "StripPrefixSuffixAndSnakeCase".to_string())
-                            {
-                                match required_literal_string_policy_field(naming.clone(), "prefix".to_string(), source_indices.clone()) {
-    Some(prefix) => match required_literal_string_policy_field(naming.clone(), "suffix".to_string(), source_indices.clone()) {
-    Some(suffix) => rust_serde_policy("".to_string(), Some(prefix.clone()), Some(suffix.clone()), Some("StripAffixAndSnakeCase".to_string())),
-    std::option::Option::None => rust_serde_error_policy("StripPrefixSuffixAndSnakeCase requires a literal suffix".to_string()),
-},
-    std::option::Option::None => rust_serde_error_policy("StripPrefixSuffixAndSnakeCase requires a literal prefix".to_string()),
-}
-                            } else {
-                                rust_serde_error_policy(v1_rt::concat(
-                                    "unsupported VariantNaming: ".to_string(),
-                                    naming_name.clone(),
-                                ))
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct EmissionWireContext {
+    pub declaring_module: String,
+    pub rows: Rc<Vec<Rc<crate::v1_compiler_infer_types::DeclaredWireContractRow>>>,
+    pub module_encoding: Option<Rc<crate::v1_compiler_infer_types::WireEncodingDecision>>,
 }
 
-pub fn rust_internal_policy_for_naming(
-    tag_field: String,
-    naming: Rc<Node>,
+pub fn declared_coproduct_wire_rows(
+    items: Rc<Vec<Rc<Node>>>,
+    current_module: Rc<Node>,
+    modules: Rc<Vec<Rc<Node>>>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> Rc<RustEnumWireSerde> {
-    {
-        let naming_name =
-            crate::v1_std_core::authored_name_at(source_indices.clone(), naming.clone());
-        if (naming_name.clone() == "AsAuthored".to_string()) {
-            rust_serde_policy(
-                v1_rt::concat(
-                    v1_rt::concat("#[serde(tag = \"".to_string(), tag_field.clone()),
-                    "\")]".to_string(),
+) -> Rc<Vec<Rc<DeclaredWireContractRow>>> {
+    Rc::new({
+        let mut __result = Vec::new();
+        for item in items.iter().cloned() {
+            __result.extend(
+                (*match crate::v1_compiler_infer_types::declared_wire_contract_row(
+                    item.clone(),
+                    current_module.clone(),
+                    modules.clone(),
+                    source_indices.clone(),
+                ) {
+                    std::option::Option::None => Rc::new(vec![]),
+                    Some(row) => Rc::new(vec![row.clone()]),
+                })
+                .iter()
+                .cloned(),
+            );
+        }
+        __result
+    })
+}
+
+pub fn typed_module_node(tm: Rc<TypedModule>) -> Rc<Node> {
+    Rc::new(Node {
+        children: tm.items.clone(),
+        ..(*tm.module.clone()).clone()
+    })
+}
+
+pub fn typed_module_nodes(modules: Rc<Vec<Rc<TypedModule>>>) -> Rc<Vec<Rc<Node>>> {
+    Rc::new({
+        let mut __result = Vec::new();
+        for m in modules.iter().cloned() {
+            __result.push(typed_module_node(m.clone()));
+        }
+        __result
+    })
+}
+
+pub fn closure_wire_contract_rows(
+    modules: Rc<Vec<Rc<TypedModule>>>,
+    module_nodes: Rc<Vec<Rc<Node>>>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<Vec<Rc<DeclaredWireContractRow>>> {
+    Rc::new({
+        let mut __result = Vec::new();
+        for row in Rc::new({
+            let mut __result = Vec::new();
+            for tm in modules.iter().cloned() {
+                __result.extend(
+                    (*declared_coproduct_wire_rows(
+                        tm.items.clone(),
+                        typed_module_node(tm.clone()),
+                        module_nodes.clone(),
+                        source_indices.clone(),
+                    ))
+                    .iter()
+                    .cloned(),
+                );
+            }
+            __result
+        })
+        .iter()
+        .cloned()
+        {
+            __result.push(
+                crate::v1_compiler_infer_types::wire_row_with_target_checked(
+                    row.clone(),
+                    module_nodes.clone(),
+                    source_indices.clone(),
                 ),
-                std::option::Option::None,
-                std::option::Option::None,
-                std::option::Option::None,
-            )
-        } else {
-            if (naming_name.clone() == "SnakeCase".to_string()) {
-                rust_serde_policy(
-                    v1_rt::concat(
-                        v1_rt::concat("#[serde(tag = \"".to_string(), tag_field.clone()),
-                        "\", rename_all = \"snake_case\")]".to_string(),
-                    ),
-                    std::option::Option::None,
-                    std::option::Option::None,
-                    std::option::Option::None,
-                )
-            } else {
-                if (naming_name.clone() == "ScreamingSnakeCase".to_string()) {
-                    rust_serde_policy(
-                        v1_rt::concat(
-                            v1_rt::concat("#[serde(tag = \"".to_string(), tag_field.clone()),
-                            "\", rename_all = \"SCREAMING_SNAKE_CASE\")]".to_string(),
-                        ),
-                        std::option::Option::None,
-                        std::option::Option::None,
-                        std::option::Option::None,
-                    )
-                } else {
-                    if (naming_name.clone() == "StripPrefixAndSnakeCase".to_string()) {
-                        match required_literal_string_policy_field(
-                            naming.clone(),
-                            "prefix".to_string(),
-                            source_indices.clone(),
-                        ) {
-                            Some(prefix) => rust_serde_policy(
-                                v1_rt::concat(
-                                    v1_rt::concat(
-                                        "#[serde(tag = \"".to_string(),
-                                        tag_field.clone(),
-                                    ),
-                                    "\")]".to_string(),
-                                ),
-                                Some(prefix.clone()),
-                                std::option::Option::None,
-                                Some("StripAffixAndSnakeCase".to_string()),
-                            ),
-                            std::option::Option::None => rust_serde_error_policy(
-                                "StripPrefixAndSnakeCase requires a literal prefix".to_string(),
-                            ),
-                        }
-                    } else {
-                        if (naming_name.clone() == "StripSuffixAndSnakeCase".to_string()) {
-                            match required_literal_string_policy_field(
-                                naming.clone(),
-                                "suffix".to_string(),
-                                source_indices.clone(),
-                            ) {
-                                Some(suffix) => rust_serde_policy(
-                                    v1_rt::concat(
-                                        v1_rt::concat(
-                                            "#[serde(tag = \"".to_string(),
-                                            tag_field.clone(),
-                                        ),
-                                        "\")]".to_string(),
-                                    ),
-                                    std::option::Option::None,
-                                    Some(suffix.clone()),
-                                    Some("StripAffixAndSnakeCase".to_string()),
-                                ),
-                                std::option::Option::None => rust_serde_error_policy(
-                                    "StripSuffixAndSnakeCase requires a literal suffix".to_string(),
-                                ),
-                            }
-                        } else {
-                            if (naming_name.clone() == "StripPrefixSuffixAndSnakeCase".to_string())
-                            {
-                                match required_literal_string_policy_field(naming.clone(), "prefix".to_string(), source_indices.clone()) {
-    Some(prefix) => match required_literal_string_policy_field(naming.clone(), "suffix".to_string(), source_indices.clone()) {
-    Some(suffix) => rust_serde_policy(v1_rt::concat(v1_rt::concat("#[serde(tag = \"".to_string(), tag_field.clone()), "\")]".to_string()), Some(prefix.clone()), Some(suffix.clone()), Some("StripAffixAndSnakeCase".to_string())),
-    std::option::Option::None => rust_serde_error_policy("StripPrefixSuffixAndSnakeCase requires a literal suffix".to_string()),
-},
-    std::option::Option::None => rust_serde_error_policy("StripPrefixSuffixAndSnakeCase requires a literal prefix".to_string()),
-}
-                            } else {
-                                rust_serde_error_policy(v1_rt::concat(
-                                    "unsupported VariantNaming: ".to_string(),
-                                    naming_name.clone(),
-                                ))
-                            }
-                        }
-                    }
-                }
-            }
+            );
         }
-    }
+        __result
+    })
 }
 
-pub fn rust_internal_policy_for_encoding(
-    encoding: Rc<Node>,
+pub fn typed_module_wire_encoding(
+    tm: Option<Rc<TypedModule>>,
+    module_nodes: Rc<Vec<Rc<Node>>>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> Rc<RustEnumWireSerde> {
-    match record_string_field(
-        encoding.clone(),
-        "tag_field".to_string(),
-        source_indices.clone(),
-    ) {
-        Some(tag_field) => match naming_policy_node(encoding.clone(), source_indices.clone()) {
-            Some(naming) => rust_internal_policy_for_naming(
-                tag_field.clone(),
-                naming.clone(),
-                source_indices.clone(),
-            ),
-            std::option::Option::None => rust_serde_error_policy(
-                "InternallyTaggedObject requires a naming policy".to_string(),
-            ),
-        },
-        std::option::Option::None => rust_serde_error_policy(
-            "InternallyTaggedObject requires a literal tag_field".to_string(),
+) -> Option<Rc<WireEncodingDecision>> {
+    match tm.clone() {
+        std::option::Option::None => std::option::Option::None,
+        Some(m) => crate::v1_compiler_infer_types::declared_module_wire_encoding_in_items(
+            m.items.clone(),
+            typed_module_node(m.clone()),
+            module_nodes,
+            source_indices,
         ),
     }
 }
 
-pub fn resolve_wire_serde_policy_from_encoding_node(
-    ve: Rc<Node>,
+pub fn wire_context_for_module(
+    declaring_module: String,
+    own: Option<Rc<TypedModule>>,
+    sidecar: Option<Rc<TypedModule>>,
+    rows: Rc<Vec<Rc<DeclaredWireContractRow>>>,
+    module_nodes: Rc<Vec<Rc<Node>>>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<EmissionWireContext> {
+    Rc::new(EmissionWireContext {
+        declaring_module: declaring_module.clone(),
+        rows: rows.clone(),
+        module_encoding: crate::v1_compiler_infer_types::one_module_wire_encoding(
+            declaring_module.clone(),
+            typed_module_wire_encoding(own, module_nodes.clone(), source_indices.clone()),
+            typed_module_wire_encoding(sidecar, module_nodes.clone(), source_indices.clone()),
+        ),
+    })
+}
+
+pub fn emission_wire_context(
+    tm: Rc<TypedModule>,
+    module_index: Rc<ModuleIndex>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<EmissionWireContext> {
+    {
+        let module_name =
+            crate::v1_std_core::authored_name_at(source_indices.clone(), tm.module.clone());
+        wire_context_for_module(
+            module_name.clone(),
+            Some(tm.clone()),
+            v1_rt::map_get(
+                &module_index.by_name.clone(),
+                v1_rt::concat(module_name.clone(), "_contracts".to_string()),
+            ),
+            module_index.wire_rows.clone(),
+            module_index.module_nodes.clone(),
+            source_indices.clone(),
+        )
+    }
+}
+
+pub fn rust_serde_policy_for_naming_decision(
+    naming: Rc<WireNamingDecision>,
+) -> Rc<RustEnumWireSerde> {
+    match (*naming.clone()).clone() {
+    crate::v1_compiler_infer_types::WireNamingDecision::NamingAsAuthored => rust_string_as_authored_policy(),
+    crate::v1_compiler_infer_types::WireNamingDecision::NamingSnakeCase => rust_snake_string_policy(),
+    crate::v1_compiler_infer_types::WireNamingDecision::NamingScreamingSnakeCase => rust_screaming_snake_string_policy(),
+    crate::v1_compiler_infer_types::WireNamingDecision::NamingStripPrefixAndSnakeCase { prefix: prefix, .. } => rust_serde_policy_with_form("".to_string(), Some(prefix.clone()), std::option::Option::None, Some("StripAffixAndSnakeCase".to_string()), Some(Rc::new(RustWireForm::WireFormBareString))),
+    crate::v1_compiler_infer_types::WireNamingDecision::NamingStripSuffixAndSnakeCase { suffix: suffix, .. } => rust_serde_policy_with_form("".to_string(), std::option::Option::None, Some(suffix.clone()), Some("StripAffixAndSnakeCase".to_string()), Some(Rc::new(RustWireForm::WireFormBareString))),
+    crate::v1_compiler_infer_types::WireNamingDecision::NamingStripPrefixSuffixAndSnakeCase { prefix, suffix, .. } => rust_serde_policy_with_form("".to_string(), Some(prefix.clone()), Some(suffix.clone()), Some("StripAffixAndSnakeCase".to_string()), Some(Rc::new(RustWireForm::WireFormBareString))),
+    crate::v1_compiler_infer_types::WireNamingDecision::NamingRefused { message: message, .. } => rust_serde_error_policy(message.clone()),
+}
+}
+
+pub fn wire_policy_for_naming(
+    coproduct_name: String,
+    arm_names: Rc<Vec<String>>,
+    naming: Rc<WireNamingDecision>,
 ) -> Rc<RustEnumWireSerde> {
     {
-        let encoding_name =
-            crate::v1_std_core::authored_name_at(source_indices.clone(), ve.clone());
-        if (encoding_name.clone() == "InternallyTaggedObject".to_string()) {
-            rust_internal_policy_for_encoding(ve.clone(), source_indices.clone())
+        let policy = rust_serde_policy_for_naming_decision(naming);
+        if (policy.error_message.clone() != std::option::Option::None) {
+            policy.clone()
         } else {
-            if (encoding_name.clone() == "StringVariant".to_string()) {
-                match naming_policy_node(ve.clone(), source_indices.clone()) {
-                    Some(nv) => rust_string_policy_for_naming(nv.clone(), source_indices.clone()),
-                    std::option::Option::None => rust_serde_error_policy(
-                        "StringVariant requires a naming policy".to_string(),
-                    ),
+            wire_policy_arms_refusal(coproduct_name, arm_names, policy.clone())
+        }
+    }
+}
+
+pub fn wire_policy_internally_tagged(
+    coproduct_name: String,
+    arm_names: Rc<Vec<String>>,
+    tag_field: String,
+    naming: Rc<WireNamingDecision>,
+) -> Rc<RustEnumWireSerde> {
+    {
+        let naming_policy = rust_serde_policy_for_naming_decision(naming);
+        if (naming_policy.error_message.clone() != std::option::Option::None) {
+            naming_policy.clone()
+        } else {
+            {
+                let tag_attr = v1_rt::concat(
+                    "#[serde(tag = \"".to_string(),
+                    v1_rt::concat(tag_field.clone(), "\")]".to_string()),
+                );
+                let enum_attr = if (naming_policy.enum_attr.clone() == "".to_string()) {
+                    tag_attr.clone()
+                } else {
+                    v1_rt::concat(
+                        tag_attr.clone(),
+                        v1_rt::concat(" ".to_string(), naming_policy.enum_attr.clone()),
+                    )
+                };
+                let policy = rust_serde_policy_with_form(
+                    enum_attr,
+                    naming_policy.rename_prefix.clone(),
+                    naming_policy.rename_suffix.clone(),
+                    naming_policy.rename_style.clone(),
+                    Some(Rc::new(RustWireForm::WireFormTaggedObject {
+                        tag_field: tag_field.clone(),
+                    })),
+                );
+                wire_policy_arms_refusal(coproduct_name, arm_names, policy)
+            }
+        }
+    }
+}
+
+pub fn wire_policy_arms_refusal(
+    coproduct_name: String,
+    arm_names: Rc<Vec<String>>,
+    policy: Rc<RustEnumWireSerde>,
+) -> Rc<RustEnumWireSerde> {
+    match Rc::new({
+        let mut __result = Vec::new();
+        for arm in arm_names.iter().cloned() {
+            if match data_path_wire_variant_tag(arm.clone(), policy.clone()) {
+                Some(tag) => (tag.clone() == "".to_string()),
+                std::option::Option::None => true,
+            } {
+                __result.push(arm);
+            }
+        }
+        __result
+    })
+    .first()
+    .cloned()
+    {
+        std::option::Option::None => policy.clone(),
+        Some(arm) => rust_serde_error_policy(v1_rt::concat(
+            "the declared naming leaves no wire tag for arm ".to_string(),
+            v1_rt::concat(
+                arm.clone(),
+                v1_rt::concat(" of coproduct ".to_string(), coproduct_name.clone()),
+            ),
+        )),
+    }
+}
+
+pub fn wire_policy_for_declared_encoding(
+    coproduct_name: String,
+    arm_names: Rc<Vec<String>>,
+    payload_arm_names: Rc<Vec<String>>,
+    encoding: Rc<WireEncodingDecision>,
+) -> Rc<RustEnumWireSerde> {
+    match (*encoding.clone()).clone() {
+        crate::v1_compiler_infer_types::WireEncodingDecision::EncodingStringVariant {
+            naming: naming,
+            ..
+        } => {
+            if ((payload_arm_names.clone().len() as i64) == 0) {
+                wire_policy_for_naming(coproduct_name.clone(), arm_names.clone(), naming.clone())
+            } else {
+                match payload_arm_names.clone().first().cloned() {
+                    std::option::Option::None => rust_serde_error_policy(v1_rt::concat(
+                        "CoproductWireContract StringVariant requires a nullary-only coproduct: "
+                            .to_string(),
+                        coproduct_name.clone(),
+                    )),
+                    Some(arm) => rust_serde_error_policy(v1_rt::concat(
+                        "CoproductWireContract StringVariant cannot carry the payload of arm "
+                            .to_string(),
+                        v1_rt::concat(
+                            arm.clone(),
+                            v1_rt::concat(" of coproduct ".to_string(), coproduct_name.clone()),
+                        ),
+                    )),
+                }
+            }
+        }
+        crate::v1_compiler_infer_types::WireEncodingDecision::EncodingInternallyTagged {
+            tag_field,
+            naming,
+            ..
+        } => {
+            if ((payload_arm_names.clone().len() as i64) == 0) {
+                rust_serde_error_policy(v1_rt::concat("CoproductWireContract InternallyTaggedObject carries no payload for the nullary coproduct: ".to_string(), coproduct_name.clone()))
+            } else {
+                wire_policy_internally_tagged(
+                    coproduct_name.clone(),
+                    arm_names.clone(),
+                    tag_field.clone(),
+                    naming.clone(),
+                )
+            }
+        }
+        crate::v1_compiler_infer_types::WireEncodingDecision::EncodingUntagged => {
+            rust_untagged_policy()
+        }
+        crate::v1_compiler_infer_types::WireEncodingDecision::EncodingTaggedObject => {
+            rust_tagged_object_policy()
+        }
+        crate::v1_compiler_infer_types::WireEncodingDecision::EncodingRefused {
+            message: message,
+            ..
+        } => rust_serde_error_policy(message.clone()),
+    }
+}
+
+pub fn resolve_local_coproduct_wire_policy(
+    coproduct_name: String,
+    arm_names: Rc<Vec<String>>,
+    payload_arm_names: Rc<Vec<String>>,
+    wire: Rc<EmissionWireContext>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Option<Rc<RustEnumWireSerde>> {
+    {
+        let rows = Rc::new({
+            let mut __result = Vec::new();
+            for row in wire.rows.clone().iter().cloned() {
+                if ((row.target.module_path.clone() == wire.declaring_module.clone())
+                    && (row.target.decl_name.clone() == coproduct_name.clone()))
+                {
+                    __result.push(row);
+                }
+            }
+            __result
+        });
+        if ((rows.clone().len() as i64) == 0) {
+            std::option::Option::None
+        } else {
+            if ((rows.clone().len() as i64) == 1) {
+                match rows.clone().first().cloned() {
+                    std::option::Option::None => std::option::Option::None,
+                    Some(row) => Some(wire_policy_for_declared_encoding(
+                        coproduct_name.clone(),
+                        arm_names,
+                        payload_arm_names,
+                        row.encoding.clone(),
+                    )),
                 }
             } else {
-                if (encoding_name.clone() == "UntaggedVariant".to_string()) {
-                    rust_untagged_policy()
-                } else {
-                    if (encoding_name.clone() == "TaggedVariant".to_string()) {
-                        rust_tagged_object_policy()
-                    } else {
-                        rust_serde_error_policy(v1_rt::concat(
-                            "unsupported VariantEncoding: ".to_string(),
-                            encoding_name.clone(),
-                        ))
-                    }
+                {
+                    let owners = Rc::new({
+                        let mut __result = Vec::new();
+                        for row in rows.iter().cloned() {
+                            __result.push(v1_rt::concat(
+                                row.declared_in.clone(),
+                                v1_rt::concat(
+                                    " (data ".to_string(),
+                                    v1_rt::concat(row.target.decl_name.clone(), ")".to_string()),
+                                ),
+                            ));
+                        }
+                        __result
+                    })
+                    .join(&" and ".to_string());
+                    Some(rust_serde_error_policy(v1_rt::concat(
+                        "two CoproductWireContract rows name ".to_string(),
+                        v1_rt::concat(
+                            wire.declaring_module.clone(),
+                            v1_rt::concat(
+                                "::".to_string(),
+                                v1_rt::concat(
+                                    coproduct_name.clone(),
+                                    v1_rt::concat(
+                                        " — in ".to_string(),
+                                        v1_rt::concat(
+                                            owners.clone(),
+                                            "; the type cannot pick one".to_string(),
+                                        ),
+                                    ),
+                                ),
+                            ),
+                        ),
+                    )))
                 }
             }
         }
     }
 }
 
-pub fn resolve_wire_serde_policy(
-    wire_item: Rc<Node>,
+pub fn declared_coproduct_wire_policy(
+    coproduct_name: String,
+    item: Rc<Node>,
+    wire: Rc<EmissionWireContext>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Option<Rc<RustEnumWireSerde>> {
+    {
+        let arm_names = Rc::new({
+            let mut __result = Vec::new();
+            for child in item.children.clone().iter().cloned() {
+                __result.push(crate::v1_std_core::authored_name_at(
+                    source_indices.clone(),
+                    child.clone(),
+                ));
+            }
+            __result
+        });
+        let payload_arm_names = Rc::new({
+            let mut __result = Vec::new();
+            for child in Rc::new({
+                let mut __result = Vec::new();
+                for child in item.children.clone().iter().cloned() {
+                    if ((child.children.clone().len() as i64) != 0) {
+                        __result.push(child);
+                    }
+                }
+                __result
+            })
+            .iter()
+            .cloned()
+            {
+                __result.push(crate::v1_std_core::authored_name_at(
+                    source_indices.clone(),
+                    child.clone(),
+                ));
+            }
+            __result
+        });
+        match resolve_local_coproduct_wire_policy(
+            coproduct_name.clone(),
+            arm_names.clone(),
+            payload_arm_names.clone(),
+            wire.clone(),
+            source_indices.clone(),
+        ) {
+            Some(local_policy) => Some(local_policy.clone()),
+            std::option::Option::None => match unreadable_wire_row_problem(wire.clone()) {
+                Some(why) => Some(rust_serde_error_policy(why.clone())),
+                std::option::Option::None => {
+                    if ((payload_arm_names.clone().len() as i64) == 0) {
+                        match wire.module_encoding.clone() {
+                            Some(encoding) => Some(wire_policy_for_declared_encoding(
+                                coproduct_name.clone(),
+                                arm_names.clone(),
+                                payload_arm_names.clone(),
+                                encoding.clone(),
+                            )),
+                            std::option::Option::None => std::option::Option::None,
+                        }
+                    } else {
+                        std::option::Option::None
+                    }
+                }
+            },
+        }
+    }
+}
+
+pub fn resolve_emission_coproduct_wire_policy(
+    coproduct_name: String,
+    item: Rc<Node>,
+    wire: Rc<EmissionWireContext>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<RustEnumWireSerde> {
-    match wire_item.body.clone() {
-    Some(ve) => resolve_wire_serde_policy_from_encoding_node(ve.clone(), source_indices.clone()),
-    std::option::Option::None => match (*wire_item.expr_data.clone()).clone() {
-    crate::v1_std_core::ExprData::ExprRecordLit { parent_enum: _, .. } => resolve_wire_serde_policy_from_encoding_node(wire_item.clone(), source_indices.clone()),
-    _ => rust_serde_error_policy("wire_contract: VariantEncoding could not be resolved (no initializer body and not a record literal)".to_string()),
-},
+    match declared_coproduct_wire_policy(coproduct_name, item, wire, source_indices) {
+        Some(declared_policy) => declared_policy.clone(),
+        std::option::Option::None => rust_tagged_object_policy(),
+    }
 }
+
+pub fn unreadable_wire_row_problem(wire: Rc<EmissionWireContext>) -> Option<String> {
+    Rc::new({
+        let mut __result = Vec::new();
+        for row in wire.rows.clone().iter().cloned() {
+            __result.extend(
+                (*match row.problem.clone() {
+                    std::option::Option::None => Rc::new(vec![]),
+                    Some(why) => {
+                        if (row.target.decl_name.clone() == "".to_string()) {
+                            Rc::new(vec![why.clone()])
+                        } else {
+                            Rc::new(vec![])
+                        }
+                    }
+                })
+                .iter()
+                .cloned(),
+            );
+        }
+        __result
+    })
+    .first()
+    .cloned()
+}
+
+pub fn emit_coproduct_wire_contract_validations(wire: Rc<EmissionWireContext>) -> String {
+    Rc::new({
+        let mut __result = Vec::new();
+        for row in Rc::new({
+            let mut __result = Vec::new();
+            for row in wire.rows.clone().iter().cloned() {
+                if (row.declared_in.clone() == wire.declaring_module.clone()) {
+                    __result.push(row);
+                }
+            }
+            __result
+        })
+        .iter()
+        .cloned()
+        {
+            __result.extend(
+                (*match row.problem.clone() {
+                    std::option::Option::None => Rc::new(vec![]),
+                    Some(why) => Rc::new(vec![emit_rust_compile_error_item(why.clone())]),
+                })
+                .iter()
+                .cloned(),
+            );
+        }
+        __result
+    })
+    .join(&"\n".to_string())
 }
 
 pub fn item_binding_is_named(env: Rc<TypeEnv>, node: Rc<Node>, name: String) -> bool {
     ((crate::v1_compiler_infer_env::authored_name(env, node.clone()) == name.clone())
         || (node.name.clone() == name.clone()))
-}
-
-pub fn resolve_wire_serde_policy_for_coproduct(
-    wire_contract_item: Option<Rc<Node>>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-    data_items: Rc<HashMap<String, Rc<Vec<Rc<Node>>>>>,
-) -> Rc<RustEnumWireSerde> {
-    resolve_wire_serde_policy_for_coproduct_seen(
-        wire_contract_item,
-        source_indices,
-        data_items,
-        v1_rt::rc_empty_map::<String, bool>(),
-        32,
-    )
-}
-
-pub fn resolve_wire_serde_policy_for_coproduct_seen(
-    mut __tco_loop_wire_contract_item: Option<Rc<Node>>,
-    mut __tco_loop_source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-    mut __tco_loop_data_items: Rc<HashMap<String, Rc<Vec<Rc<Node>>>>>,
-    mut __tco_loop_seen_aliases: Rc<HashMap<String, bool>>,
-    mut __tco_loop_fuel: i64,
-) -> Rc<RustEnumWireSerde> {
-    {
-        loop {
-            #[allow(unused_mut)]
-            let mut wire_contract_item = __tco_loop_wire_contract_item;
-            #[allow(unused_mut)]
-            let mut source_indices = __tco_loop_source_indices;
-            #[allow(unused_mut)]
-            let mut data_items = __tco_loop_data_items;
-            #[allow(unused_mut)]
-            let mut seen_aliases = __tco_loop_seen_aliases;
-            #[allow(unused_mut)]
-            let mut fuel = __tco_loop_fuel;
-            if (fuel.clone() <= 0) {
-                break rust_serde_error_policy(
-                    "wire_contract: VariantEncoding alias chain exceeded recursion limit"
-                        .to_string(),
-                );
-            } else {
-                match wire_contract_item.clone() {
-                    std::option::Option::None => {
-                        break rust_tagged_object_policy();
-                    }
-                    Some(wc) => {
-                        if (wc.module_item_kind.clone()
-                            == ParsedModuleItemKind::ModuleItemDataValue)
-                        {
-                            match wc.body.clone() {
-                                std::option::Option::None => {
-                                    break rust_serde_error_policy(
-                                        "wire_contract: data item has no initializer body"
-                                            .to_string(),
-                                    );
-                                }
-                                Some(init) => match (*init.expr_data.clone()).clone() {
-                                    crate::v1_std_core::ExprData::ExprRecordLit {
-                                        parent_enum: _,
-                                        ..
-                                    } => {
-                                        break resolve_wire_serde_policy(
-                                            init.clone(),
-                                            source_indices.clone(),
-                                        );
-                                    }
-                                    crate::v1_std_core::ExprData::ExprVar {
-                                        binding_kind: _,
-                                        ..
-                                    } => {
-                                        let alias_name = crate::v1_std_core::expr_var_name_at(
-                                            init.clone(),
-                                            source_indices.clone(),
-                                        );
-                                        if (v1_rt::map_get(&seen_aliases, alias_name.clone())
-                                            != std::option::Option::None)
-                                        {
-                                            break rust_serde_error_policy(v1_rt::concat(
-                                                "wire_contract: cyclic VariantEncoding alias: "
-                                                    .to_string(),
-                                                alias_name.clone(),
-                                            ));
-                                        } else {
-                                            match v1_rt::map_get(&data_items, alias_name.clone()) {
-                                                Some(candidates) => {
-                                                    if ((candidates.clone().len() as i64) == 1) {
-                                                        match candidates.clone().first().cloned() {
-                                                            Some(aliased_data) => {
-                                                                let __tco_0 =
-                                                                    Some(aliased_data.clone());
-                                                                let __tco_1 = source_indices;
-                                                                let __tco_2 = data_items;
-                                                                let __tco_3 = v1_rt::rc_map_insert(
-                                                                    seen_aliases,
-                                                                    alias_name.clone(),
-                                                                    true,
-                                                                );
-                                                                let __tco_4 =
-                                                                    v1_rt::int_sub(fuel, 1);
-                                                                __tco_loop_wire_contract_item =
-                                                                    __tco_0;
-                                                                __tco_loop_source_indices = __tco_1;
-                                                                __tco_loop_data_items = __tco_2;
-                                                                __tco_loop_seen_aliases = __tco_3;
-                                                                __tco_loop_fuel = __tco_4;
-                                                                continue;
-                                                            }
-                                                            std::option::Option::None => {
-                                                                break rust_serde_error_policy(v1_rt::concat("wire_contract: missing VariantEncoding data alias: ".to_string(), alias_name.clone()));
-                                                            }
-                                                        }
-                                                    } else {
-                                                        break rust_serde_error_policy(v1_rt::concat("wire_contract: ambiguous VariantEncoding data alias: ".to_string(), alias_name.clone()));
-                                                    }
-                                                }
-                                                std::option::Option::None => {
-                                                    match init.inferred.clone() {
-    std::option::Option::None => { break rust_serde_error_policy("wire_contract: missing type inference on initializer (cannot resolve VariantEncoding alias)".to_string()); },
-    Some(inf) => { match (*inf.clone()).clone() {
-    crate::v1_std_core::InferredNode::Divergent => { break rust_serde_error_policy("wire_contract: initializer diverges, so it names no VariantEncoding alias".to_string()); },
-    crate::v1_std_core::InferredNode::Resolved { node: node, .. } => { if (node.module_item_kind.clone() == ParsedModuleItemKind::ModuleItemDataValue) {
-                        {
-                            let __tco_0 = Some(node.clone());
-let __tco_1 = source_indices;
-let __tco_2 = data_items;
-let __tco_3 = v1_rt::rc_map_insert(seen_aliases, alias_name.clone(), true);
-let __tco_4 = v1_rt::int_sub(fuel, 1);
-__tco_loop_wire_contract_item = __tco_0;
-__tco_loop_source_indices = __tco_1;
-__tco_loop_data_items = __tco_2;
-__tco_loop_seen_aliases = __tco_3;
-__tco_loop_fuel = __tco_4;
-continue;
-}
-} else {
-                        break resolve_wire_serde_policy(node.clone(), source_indices.clone());
-} },
-    crate::v1_std_core::InferredNode::CompilerError { message, .. } => { break rust_serde_error_policy(v1_rt::concat("wire_contract: ".to_string(), message.clone())); },
-    crate::v1_std_core::InferredNode::TypeVariable { id: _, .. } => { break rust_serde_error_policy("wire_contract: unresolved type variable in wire_contract initializer".to_string()); },
-} },
-}
-                                                }
-                                            }
-                                        }
-                                    }
-                                    _ => match init.inferred.clone() {
-                                        std::option::Option::None => {
-                                            break rust_serde_error_policy("wire_contract: missing type inference on initializer (cannot resolve VariantEncoding alias)".to_string());
-                                        }
-                                        Some(inf) => match (*inf.clone()).clone() {
-                                            crate::v1_std_core::InferredNode::Divergent => {
-                                                break rust_serde_error_policy("wire_contract: initializer diverges, so it names no VariantEncoding alias".to_string());
-                                            }
-                                            crate::v1_std_core::InferredNode::Resolved {
-                                                node: node,
-                                                ..
-                                            } => {
-                                                if (node.module_item_kind.clone()
-                                                    == ParsedModuleItemKind::ModuleItemDataValue)
-                                                {
-                                                    {
-                                                        let __tco_0 = Some(node.clone());
-                                                        let __tco_1 = source_indices;
-                                                        let __tco_2 = data_items;
-                                                        let __tco_3 = seen_aliases;
-                                                        let __tco_4 = v1_rt::int_sub(fuel, 1);
-                                                        __tco_loop_wire_contract_item = __tco_0;
-                                                        __tco_loop_source_indices = __tco_1;
-                                                        __tco_loop_data_items = __tco_2;
-                                                        __tco_loop_seen_aliases = __tco_3;
-                                                        __tco_loop_fuel = __tco_4;
-                                                        continue;
-                                                    }
-                                                } else {
-                                                    break resolve_wire_serde_policy(
-                                                        node.clone(),
-                                                        source_indices.clone(),
-                                                    );
-                                                }
-                                            }
-                                            crate::v1_std_core::InferredNode::CompilerError {
-                                                message,
-                                                ..
-                                            } => {
-                                                break rust_serde_error_policy(v1_rt::concat(
-                                                    "wire_contract: ".to_string(),
-                                                    message.clone(),
-                                                ));
-                                            }
-                                            crate::v1_std_core::InferredNode::TypeVariable {
-                                                id: _,
-                                                ..
-                                            } => {
-                                                break rust_serde_error_policy("wire_contract: unresolved type variable in wire_contract initializer".to_string());
-                                            }
-                                        },
-                                    },
-                                },
-                            }
-                        } else {
-                            break resolve_wire_serde_policy(wc.clone(), source_indices.clone());
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-pub fn coproduct_wire_contract_encoding(
-    contract_item: Rc<Node>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> Option<Rc<Node>> {
-    match contract_item.body.clone() {
-        Some(body) => field_value_by_name(body.clone(), "encoding".to_string(), source_indices),
-        std::option::Option::None => std::option::Option::None,
-    }
-}
-
-pub fn variant_encoding_is_string_variant(
-    encoding: Rc<Node>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> bool {
-    (crate::v1_std_core::authored_name_at(source_indices, encoding) == "StringVariant".to_string())
-}
-
-pub fn coproduct_wire_contract_targets(
-    contract_item: Rc<Node>,
-    coproduct_name: String,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> bool {
-    match contract_item.body.clone() {
-        Some(body) => match coproduct_decl_ref_decl_name(body.clone(), source_indices) {
-            Some(target_name) => (target_name.clone() == coproduct_name.clone()),
-            std::option::Option::None => false,
-        },
-        std::option::Option::None => false,
-    }
 }
 
 pub fn emit_rust_compile_error_item(message: String) -> String {
@@ -5030,325 +5083,6 @@ pub fn emit_rust_compile_error_expr(message: String) -> String {
         v1_rt::concat("compile_error!(\"".to_string(), message.clone()),
         "\")".to_string(),
     )
-}
-
-pub fn module_imports_std_serialization_coproduct_wire_contract(
-    imports: Rc<Vec<Rc<Node>>>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> bool {
-    {
-        let mut __found = false;
-        for imp in imports.iter().cloned() {
-            if ((crate::v1_std_core::authored_name_at(source_indices.clone(), imp.clone())
-                == "std.serialization".to_string())
-                && (crate::v1_std_core::import_is_all(imp.clone()) || {
-                    let mut __found = false;
-                    for name in crate::v1_std_core::import_specific_names_at(
-                        imp.clone(),
-                        source_indices.clone(),
-                    )
-                    .iter()
-                    .cloned()
-                    {
-                        if (name.clone() == "CoproductWireContract".to_string()) {
-                            __found = true;
-                            break;
-                        }
-                    }
-                    __found
-                }))
-            {
-                __found = true;
-                break;
-            }
-        }
-        __found
-    }
-}
-
-pub fn data_item_type_is_coproduct_wire_contract(
-    item: Rc<Node>,
-    imports: Rc<Vec<Rc<Node>>>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> bool {
-    match item.type_annotation.clone() {
-        Some(type_node) => {
-            ((crate::v1_std_core::authored_name_at(source_indices.clone(), type_node.clone())
-                == "CoproductWireContract".to_string())
-                && module_imports_std_serialization_coproduct_wire_contract(
-                    imports,
-                    source_indices.clone(),
-                ))
-        }
-        std::option::Option::None => false,
-    }
-}
-
-pub fn module_defines_local_coproduct_wire_contract_type(
-    module_items: Rc<Vec<Rc<Node>>>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> bool {
-    {
-        let mut __found = false;
-        for item in module_items.iter().cloned() {
-            if (((crate::v1_compiler_emit_core_support::is_type_def_item(item.clone())
-                || crate::v1_compiler_emit_core_support::is_type_alias_item(
-                    item.clone(),
-                    source_indices.clone(),
-                ))
-                || crate::v1_compiler_emit_core_support::is_type_decl_item(
-                    item.clone(),
-                    source_indices.clone(),
-                ))
-                && (crate::v1_std_core::authored_name_at(source_indices.clone(), item.clone())
-                    == "CoproductWireContract".to_string()))
-            {
-                __found = true;
-                break;
-            }
-        }
-        __found
-    }
-}
-
-pub fn is_coproduct_wire_contract_row(
-    item: Rc<Node>,
-    module_items: Rc<Vec<Rc<Node>>>,
-    imports: Rc<Vec<Rc<Node>>>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> bool {
-    if (item.module_item_kind.clone() != ParsedModuleItemKind::ModuleItemDataValue) {
-        false
-    } else {
-        if module_defines_local_coproduct_wire_contract_type(module_items, source_indices.clone()) {
-            false
-        } else {
-            if !data_item_type_is_coproduct_wire_contract(
-                item.clone(),
-                imports,
-                source_indices.clone(),
-            ) {
-                false
-            } else {
-                match item.body.clone() {
-                    Some(body) => {
-                        ((field_value_by_name(
-                            body.clone(),
-                            "coproduct".to_string(),
-                            source_indices.clone(),
-                        ) != std::option::Option::None)
-                            && (field_value_by_name(
-                                body.clone(),
-                                "encoding".to_string(),
-                                source_indices.clone(),
-                            ) != std::option::Option::None))
-                    }
-                    std::option::Option::None => false,
-                }
-            }
-        }
-    }
-}
-
-pub fn emit_coproduct_wire_contract_target_validation(
-    contract_item: Rc<Node>,
-    local_coproduct_names: Rc<Vec<String>>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> String {
-    match contract_item.body.clone() {
-        Some(body) => match coproduct_decl_ref_decl_name(body.clone(), source_indices) {
-            Some(target_name) => {
-                if {
-                    let mut __found = false;
-                    for name in local_coproduct_names.iter().cloned() {
-                        if (name.clone() == target_name.clone()) {
-                            __found = true;
-                            break;
-                        }
-                    }
-                    __found
-                } {
-                    "".to_string()
-                } else {
-                    emit_rust_compile_error_item(v1_rt::concat(
-                        "CoproductWireContract target does not name a local coproduct: "
-                            .to_string(),
-                        target_name.clone(),
-                    ))
-                }
-            }
-            std::option::Option::None => emit_rust_compile_error_item(
-                "CoproductWireContract.coproduct must be a DeclarationRef with a string decl_name"
-                    .to_string(),
-            ),
-        },
-        std::option::Option::None => emit_rust_compile_error_item(
-            "CoproductWireContract row missing initializer body".to_string(),
-        ),
-    }
-}
-
-pub fn emit_coproduct_wire_contract_validations(
-    module_items: Rc<Vec<Rc<Node>>>,
-    imports: Rc<Vec<Rc<Node>>>,
-    local_coproduct_names: Rc<Vec<String>>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> String {
-    if ((local_coproduct_names.clone().len() as i64) == 0) {
-        "".to_string()
-    } else {
-        Rc::new({
-            let mut __result = Vec::new();
-            for text in Rc::new({
-                let mut __result = Vec::new();
-                for item in Rc::new({
-                    let mut __result = Vec::new();
-                    for item in module_items.clone().iter().cloned() {
-                        if is_coproduct_wire_contract_row(
-                            item.clone(),
-                            module_items.clone(),
-                            imports.clone(),
-                            source_indices.clone(),
-                        ) {
-                            __result.push(item);
-                        }
-                    }
-                    __result
-                })
-                .iter()
-                .cloned()
-                {
-                    __result.push(emit_coproduct_wire_contract_target_validation(
-                        item.clone(),
-                        local_coproduct_names.clone(),
-                        source_indices.clone(),
-                    ));
-                }
-                __result
-            })
-            .iter()
-            .cloned()
-            {
-                if (text.clone() != "".to_string()) {
-                    __result.push(text);
-                }
-            }
-            __result
-        })
-        .join(&"\n".to_string())
-    }
-}
-
-pub fn resolve_local_coproduct_wire_policy(
-    coproduct_name: String,
-    all_unit_variants: bool,
-    module_items: Rc<Vec<Rc<Node>>>,
-    imports: Rc<Vec<Rc<Node>>>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> Option<Rc<RustEnumWireSerde>> {
-    {
-        let contracts = Rc::new({
-            let mut __result = Vec::new();
-            for item in module_items.clone().iter().cloned() {
-                if (is_coproduct_wire_contract_row(
-                    item.clone(),
-                    module_items.clone(),
-                    imports.clone(),
-                    source_indices.clone(),
-                ) && coproduct_wire_contract_targets(
-                    item.clone(),
-                    coproduct_name.clone(),
-                    source_indices.clone(),
-                )) {
-                    __result.push(item);
-                }
-            }
-            __result
-        });
-        if ((contracts.clone().len() as i64) == 0) {
-            std::option::Option::None
-        } else {
-            if ((contracts.clone().len() as i64) == 1) {
-                match contracts.clone().first().cloned() {
-                    Some(contract) => match coproduct_wire_contract_encoding(
-                        contract.clone(),
-                        source_indices.clone(),
-                    ) {
-                        Some(encoding) => {
-                            if (variant_encoding_is_string_variant(
-                                encoding.clone(),
-                                source_indices.clone(),
-                            ) && !all_unit_variants.clone())
-                            {
-                                Some(rust_serde_error_policy(v1_rt::concat("CoproductWireContract StringVariant requires a nullary-only coproduct: ".to_string(), coproduct_name.clone())))
-                            } else {
-                                Some(resolve_wire_serde_policy_from_encoding_node(
-                                    encoding.clone(),
-                                    source_indices.clone(),
-                                ))
-                            }
-                        }
-                        std::option::Option::None => Some(rust_serde_error_policy(v1_rt::concat(
-                            "CoproductWireContract missing encoding for ".to_string(),
-                            coproduct_name.clone(),
-                        ))),
-                    },
-                    std::option::Option::None => std::option::Option::None,
-                }
-            } else {
-                Some(rust_serde_error_policy(v1_rt::concat(
-                    "ambiguous CoproductWireContract rows for ".to_string(),
-                    coproduct_name.clone(),
-                )))
-            }
-        }
-    }
-}
-
-pub fn resolve_emission_coproduct_wire_policy(
-    coproduct_name: String,
-    item: Rc<Node>,
-    wire_items: Rc<Vec<Rc<Node>>>,
-    wire_imports: Rc<Vec<Rc<Node>>>,
-    wire_contract_item: Option<Rc<Node>>,
-    scoped_data_items: Rc<HashMap<String, Rc<Vec<Rc<Node>>>>>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> Rc<RustEnumWireSerde> {
-    {
-        let all_unit_variants = {
-            let mut __all = true;
-            for child in item.children.clone().iter().cloned() {
-                if !((child.children.clone().len() as i64) == 0) {
-                    __all = false;
-                    break;
-                }
-            }
-            __all
-        };
-        match resolve_local_coproduct_wire_policy(
-            coproduct_name,
-            all_unit_variants.clone(),
-            wire_items,
-            wire_imports,
-            source_indices.clone(),
-        ) {
-            Some(local_policy) => local_policy.clone(),
-            std::option::Option::None => {
-                if all_unit_variants.clone() {
-                    match wire_contract_item.clone() {
-                        Some(_) => resolve_wire_serde_policy_for_coproduct(
-                            wire_contract_item.clone(),
-                            source_indices.clone(),
-                            scoped_data_items,
-                        ),
-                        std::option::Option::None => rust_tagged_object_policy(),
-                    }
-                } else {
-                    rust_tagged_object_policy()
-                }
-            }
-        }
-    }
 }
 
 pub fn data_path_wire_variant_tag(
@@ -5494,39 +5228,13 @@ pub fn build_data_variant_wire_spellings(
                 si.clone(),
                 module_index.clone(),
             );
-            let wire_items = v1_rt::concat(
-                tm.items.clone(),
-                contracts_items_for_module(
-                    module_name.clone(),
-                    modules.clone(),
-                    si.clone(),
-                    module_index.clone(),
-                ),
-            );
-            let wire_imports = v1_rt::concat(
-                crate::v1_std_core::module_imports(tm.module.clone()),
-                contracts_imports.clone(),
-            );
             let scoped_data = augment_scoped_data_item_index_with_imports(
                 build_scoped_data_item_index(tm.clone(), data_items.clone()),
                 contracts_imports.clone(),
                 si.clone(),
                 data_items.clone(),
             );
-            let wire_contract_item = Rc::new({
-                let mut __result = Vec::new();
-                for i in wire_items.iter().cloned() {
-                    if ((i.module_item_kind.clone() == ParsedModuleItemKind::ModuleItemDataValue)
-                        && (crate::v1_std_core::authored_name_at(si.clone(), i.clone())
-                            == "wire_contract".to_string()))
-                    {
-                        __result.push(i);
-                    }
-                }
-                __result
-            })
-            .first()
-            .cloned();
+            let wire = emission_wire_context(tm.clone(), module_index.clone(), si.clone());
             Rc::new({
                 let mut __result = Vec::new();
                 for item in tm.items.clone().iter().cloned() {
@@ -5549,10 +5257,7 @@ pub fn build_data_variant_wire_spellings(
                     let policy = resolve_emission_coproduct_wire_policy(
                         coproduct_name.clone(),
                         item.clone(),
-                        wire_items.clone(),
-                        wire_imports.clone(),
-                        wire_contract_item.clone(),
-                        scoped_data.clone(),
+                        wire.clone(),
                         si.clone(),
                     );
                     item.children.clone().iter().cloned().fold(
@@ -12205,7 +11910,6 @@ pub fn emit_module_full(
             }),
             phantom_zst_marker_owed_names(phantom_zst_marker_list.clone()),
         );
-        let module_import_items = crate::v1_std_core::module_imports(m.clone());
         let this_module_name =
             crate::v1_compiler_infer_env::authored_name(scope.type_env.clone(), m.clone());
         let item_type_surface_rows = Rc::new({
@@ -12286,33 +11990,11 @@ pub fn emit_module_full(
                 }
                 __result
             }));
-        let wire_context_items = v1_rt::concat(
-            typed_module.items.clone(),
-            contracts_items_for_module(
-                this_module_name.clone(),
-                typed_modules.clone(),
-                scope.type_env.source_indices.clone(),
-                module_index.clone(),
-            ),
+        let wire = emission_wire_context(
+            typed_module.clone(),
+            module_index.clone(),
+            scope.type_env.source_indices.clone(),
         );
-        let wire_context_imports =
-            v1_rt::concat(module_import_items.clone(), module_contract_imports.clone());
-        let wire_contract_item = Rc::new({
-            let mut __result = Vec::new();
-            for i in wire_context_items.iter().cloned() {
-                if ((i.module_item_kind.clone() == ParsedModuleItemKind::ModuleItemDataValue)
-                    && (crate::v1_std_core::authored_name_at(
-                        scope.type_env.source_indices.clone(),
-                        i.clone(),
-                    ) == "wire_contract".to_string()))
-                {
-                    __result.push(i);
-                }
-            }
-            __result
-        })
-        .first()
-        .cloned();
         let item_fragments = Rc::new({
             let mut __result = Vec::new();
             for item in typed_module.items.clone().iter().cloned() {
@@ -12323,10 +12005,10 @@ pub fn emit_module_full(
                     scope.clone(),
                     shared_types.clone(),
                     emit_info.clone(),
-                    wire_contract_item.clone(),
+                    wire.clone(),
                     scoped_data_items.clone(),
-                    wire_context_items.clone(),
-                    wire_context_imports.clone(),
+                    crate::v1_std_core::module_items(m.clone()),
+                    module_contract_imports.clone(),
                     export_sets.clone(),
                     typed_modules.clone(),
                     module_index.clone(),
@@ -12553,35 +12235,8 @@ pub fn emit_module_full(
             }
             __result
         });
-        let local_coproduct_names = Rc::new({
-            let mut __result = Vec::new();
-            for item in Rc::new({
-                let mut __result = Vec::new();
-                for item in typed_module.items.clone().iter().cloned() {
-                    if (crate::v1_compiler_emit_core_support::is_type_def_item(item.clone())
-                        && crate::v1_compiler_infer_types::is_coproduct_type(item.clone()))
-                    {
-                        __result.push(item);
-                    }
-                }
-                __result
-            })
-            .iter()
-            .cloned()
-            {
-                __result.push(crate::v1_compiler_infer_env::authored_name(
-                    scope.type_env.clone(),
-                    item.clone(),
-                ));
-            }
-            __result
-        });
-        let coproduct_wire_contract_validations = emit_coproduct_wire_contract_validations(
-            wire_context_items.clone(),
-            wire_context_imports.clone(),
-            local_coproduct_names,
-            scope.type_env.source_indices.clone(),
-        );
+        let coproduct_wire_contract_validations =
+            emit_coproduct_wire_contract_validations(wire.clone());
         let coproduct_wire_contract_validation_section =
             if (coproduct_wire_contract_validations.clone() == "".to_string()) {
                 "".to_string()
@@ -13013,6 +12668,8 @@ pub struct ModuleIndex {
     pub by_name: Rc<HashMap<String, Rc<crate::v1_compiler_infer_items::TypedModule>>>,
     pub by_filename: Rc<HashMap<String, Rc<Vec<Rc<crate::v1_compiler_infer_items::TypedModule>>>>>,
     pub leaf_owner_modules: Rc<HashMap<String, Rc<crate::v1_std_core::LeafOwner>>>,
+    pub module_nodes: Rc<Vec<Rc<crate::v1_std_core::Node>>>,
+    pub wire_rows: Rc<Vec<Rc<crate::v1_compiler_infer_types::DeclaredWireContractRow>>>,
 }
 
 pub fn build_module_index(
@@ -13058,10 +12715,21 @@ pub fn build_module_index(
                 }
             },
         );
+        let module_nodes = typed_module_nodes(modules.clone());
+        let wire_rows = match modules.clone().first().cloned() {
+            std::option::Option::None => Rc::new(vec![]),
+            Some(tm) => closure_wire_contract_rows(
+                modules.clone(),
+                module_nodes.clone(),
+                tm.type_env.source_indices.clone(),
+            ),
+        };
         Rc::new(ModuleIndex {
             by_name: by_name.clone(),
             by_filename: by_filename.clone(),
             leaf_owner_modules: leaf_owner_modules.clone(),
+            module_nodes: module_nodes.clone(),
+            wire_rows: wire_rows.clone(),
         })
     }
 }
@@ -17648,7 +17316,7 @@ pub fn emit_typed_item(
     scope: Rc<InferScope>,
     shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
-    wire_contract_item: Option<Rc<Node>>,
+    wire: Rc<EmissionWireContext>,
     data_items: Rc<HashMap<String, Rc<Vec<Rc<Node>>>>>,
     module_items: Rc<Vec<Rc<Node>>>,
     imports: Rc<Vec<Rc<Node>>>,
@@ -17713,10 +17381,8 @@ pub fn emit_typed_item(
                                 shared_types.clone(),
                                 env.clone(),
                                 emit_info.clone(),
-                                wire_contract_item,
+                                wire,
                                 data_items,
-                                module_items.clone(),
-                                imports.clone(),
                             ),
                         }
                     } else {
@@ -18132,7 +17798,7 @@ pub fn emit_typed_item(
                         shared_types.clone(),
                         env.clone(),
                         emit_info.clone(),
-                        crate::v1_compiler_infer_service::service_data_values(module_items.clone()),
+                        crate::v1_compiler_infer_service::service_data_values(module_items),
                         service_imported_data_values(
                             module_name.clone(),
                             module_index.clone(),
@@ -18493,10 +18159,8 @@ pub fn emit_type_def_from_connective(
     shared_types: Rc<SharedTypes>,
     env: Rc<TypeEnv>,
     emit_info: Rc<EmitGraphInfo>,
-    wire_contract_item: Option<Rc<Node>>,
+    wire: Rc<EmissionWireContext>,
     data_items: Rc<HashMap<String, Rc<Vec<Rc<Node>>>>>,
-    module_items: Rc<Vec<Rc<Node>>>,
-    imports: Rc<Vec<Rc<Node>>>,
 ) -> String {
     {
         let item_text = crate::v1_compiler_infer_env::authored_name(env.clone(), item.clone());
@@ -18696,10 +18360,7 @@ pub fn emit_type_def_from_connective(
                             let serde_policy = resolve_emission_coproduct_wire_policy(
                                 item_text.clone(),
                                 item.clone(),
-                                module_items,
-                                imports,
-                                wire_contract_item,
-                                data_items,
+                                wire,
                                 env.source_indices.clone(),
                             );
                             let rename_validations = variant_rename_validations_for_policy(
@@ -19387,6 +19048,42 @@ pub fn rust_field_carrier_final_type(
     }
 }
 
+pub fn declared_field_rename_attr(
+    field: Rc<Node>,
+    indent: String,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> String {
+    match crate::v1_std_core::find_field_init_named(
+        field.properties.clone(),
+        crate::v1_std_core::field_from_key_property_name(),
+        source_indices,
+    ) {
+        Some(prop) => match (*crate::v1_std_core::field_init_node_value(prop.clone())
+            .expr_data
+            .clone())
+        .clone()
+        {
+            crate::v1_std_core::ExprData::ExprLiteral { value: lv, .. } => {
+                match (*lv.clone()).clone() {
+                    crate::std_syntax::LiteralValue::LitStr { value: key, .. } => v1_rt::concat(
+                        v1_rt::concat(
+                            indent.clone(),
+                            crate::v1_compiler_emit_core_support::apply_type_template1(
+                                rust_serde_rename_template_text(),
+                                key.clone(),
+                            ),
+                        ),
+                        "\n".to_string(),
+                    ),
+                    _ => "".to_string(),
+                }
+            }
+            _ => "".to_string(),
+        },
+        std::option::Option::None => "".to_string(),
+    }
+}
+
 pub fn emit_struct_field_from_child(
     struct_name: String,
     child: Rc<Node>,
@@ -19499,40 +19196,14 @@ pub fn emit_struct_field_from_child(
             env.clone(),
         );
         let needs_serde = struct_needs_serde(struct_name, emit_info.clone());
-        let rename_attr = if !needs_serde.clone() {
-            "".to_string()
-        } else {
-            match crate::v1_std_core::find_field_init_named(
-                child.properties.clone(),
-                crate::v1_std_core::field_from_key_property_name(),
+        let rename_attr = if needs_serde.clone() {
+            declared_field_rename_attr(
+                child.clone(),
+                "    ".to_string(),
                 env.source_indices.clone(),
-            ) {
-                Some(prop) => match (*crate::v1_std_core::field_init_node_value(prop.clone())
-                    .expr_data
-                    .clone())
-                .clone()
-                {
-                    crate::v1_std_core::ExprData::ExprLiteral { value: lv, .. } => {
-                        match (*lv.clone()).clone() {
-                            crate::std_syntax::LiteralValue::LitStr { value: key, .. } => {
-                                v1_rt::concat(
-                                    v1_rt::concat(
-                                        "    ".to_string(),
-                                        crate::v1_compiler_emit_core_support::apply_type_template1(
-                                            rust_serde_rename_template_text(),
-                                            key.clone(),
-                                        ),
-                                    ),
-                                    "\n".to_string(),
-                                )
-                            }
-                            _ => "".to_string(),
-                        }
-                    }
-                    _ => "".to_string(),
-                },
-                std::option::Option::None => "".to_string(),
-            }
+            )
+        } else {
+            "".to_string()
         };
         let field_visibility = if sealed.clone() {
             "".to_string()
@@ -20130,38 +19801,49 @@ pub fn wire_variant_tag_for_policy(
 }
 
 pub fn policy_serde_tag_field(policy: Rc<RustEnumWireSerde>) -> Option<String> {
-    {
-        let needle = "tag = \"".to_string();
-        match string_index_of(policy.enum_attr.clone(), needle.clone()) {
-            Some(start) => {
-                let after = v1_rt::int_add(start.clone(), v1_rt::string_length(&needle));
-                match string_index_of_from(
-                    policy.enum_attr.clone(),
-                    "\"".to_string(),
-                    after.clone(),
-                ) {
-                    Some(end) => Some(v1_rt::substring(
-                        &policy.enum_attr.clone(),
-                        after.clone(),
-                        end.clone(),
-                    )),
-                    std::option::Option::None => std::option::Option::None,
-                }
+    match policy.wire_form.clone() {
+        std::option::Option::None => std::option::Option::None,
+        Some(form) => match (*form.clone()).clone() {
+            crate::v1_compiler_emit_rust::RustWireForm::WireFormTaggedObject {
+                tag_field: tag_field,
+                ..
+            } => Some(tag_field.clone()),
+            crate::v1_compiler_emit_rust::RustWireForm::WireFormBareString => {
+                std::option::Option::None
             }
-            std::option::Option::None => std::option::Option::None,
-        }
+            crate::v1_compiler_emit_rust::RustWireForm::WireFormUntaggedObject => {
+                std::option::Option::None
+            }
+        },
     }
 }
 
 pub fn policy_is_untagged(policy: Rc<RustEnumWireSerde>) -> bool {
-    v1_rt::contains(policy.enum_attr.clone(), "untagged".to_string())
+    match policy.wire_form.clone() {
+        std::option::Option::None => false,
+        Some(form) => match (*form.clone()).clone() {
+            crate::v1_compiler_emit_rust::RustWireForm::WireFormUntaggedObject => true,
+            crate::v1_compiler_emit_rust::RustWireForm::WireFormBareString => false,
+            crate::v1_compiler_emit_rust::RustWireForm::WireFormTaggedObject {
+                tag_field: tag_field,
+                ..
+            } => false,
+        },
+    }
 }
 
 pub fn policy_is_string_variant(policy: Rc<RustEnumWireSerde>) -> bool {
-    (((!v1_rt::contains(policy.enum_attr.clone(), "tag =".to_string())
-        && (policy.rename_prefix.clone() == std::option::Option::None))
-        && (policy.rename_suffix.clone() == std::option::Option::None))
-        && (policy.rename_style.clone() == std::option::Option::None))
+    match policy.wire_form.clone() {
+        std::option::Option::None => false,
+        Some(form) => match (*form.clone()).clone() {
+            crate::v1_compiler_emit_rust::RustWireForm::WireFormBareString => true,
+            crate::v1_compiler_emit_rust::RustWireForm::WireFormUntaggedObject => false,
+            crate::v1_compiler_emit_rust::RustWireForm::WireFormTaggedObject {
+                tag_field: tag_field,
+                ..
+            } => false,
+        },
+    }
 }
 
 pub fn wire_variant_rename_attr_for_policy(
@@ -20369,6 +20051,51 @@ pub fn variant_is_synthetic_positional_payload(
     }
 }
 
+pub fn bare_payload_bounds(generic_param_names: Rc<Vec<String>>) -> String {
+    if ((generic_param_names.clone().len() as i64) == 0) {
+        "".to_string()
+    } else {
+        {
+            let names = Rc::new({
+                let mut __result = Vec::new();
+                for p in generic_param_names.iter().cloned() {
+                    __result.push(crate::v1_compiler_emit_core_support::to_pascal(p.clone()));
+                }
+                __result
+            });
+            let serialize = Rc::new({
+                let mut __result = Vec::new();
+                for p in names.iter().cloned() {
+                    __result.push(v1_rt::concat(p.clone(), ": serde::Serialize".to_string()));
+                }
+                __result
+            })
+            .join(&", ".to_string());
+            let deserialize = Rc::new({
+                let mut __result = Vec::new();
+                for p in names.iter().cloned() {
+                    __result.push(v1_rt::concat(
+                        p.clone(),
+                        ": serde::Deserialize<'de>".to_string(),
+                    ));
+                }
+                __result
+            })
+            .join(&", ".to_string());
+            v1_rt::concat(
+                v1_rt::concat(
+                    v1_rt::concat(
+                        v1_rt::concat(", bound(serialize = \"".to_string(), serialize.clone()),
+                        "\", deserialize = \"".to_string(),
+                    ),
+                    deserialize.clone(),
+                ),
+                "\")".to_string(),
+            )
+        }
+    }
+}
+
 pub fn emit_variant_from_child(
     child: Rc<Node>,
     enum_name: String,
@@ -20392,139 +20119,60 @@ pub fn emit_variant_from_child(
                 ",".to_string(),
             )
         } else {
-            if ((child.children.clone().len() as i64) == 1) {
-                {
-                    let positional_payload = variant_is_synthetic_positional_payload(
-                        child.children.clone(),
-                        env.source_indices.clone(),
-                    );
-                    let tuple_style = (positional_payload.clone()
-                        || (serde_policy.enum_attr.clone() == "#[serde(untagged)]".to_string()));
-                    if tuple_style.clone() {
-                        match child.children.clone().first().cloned() {
-                            Some(f) => {
-                                let fallback =
-                                    crate::v1_compiler_infer_types::resolved_type(f.clone());
-                                let type_node = if positional_payload.clone() {
-                                    enum_variant_field_type_node(
-                                        env.clone(),
-                                        enum_name,
-                                        child_text.clone(),
-                                        "0".to_string(),
-                                        fallback.clone(),
-                                        env.source_indices.clone(),
-                                    )
-                                } else {
-                                    fallback.clone()
-                                };
-                                let ty = if positional_payload.clone() {
-                                    render_variant_payload_type(
-                                        type_node.clone(),
-                                        shared_types.clone(),
-                                        env.source_indices.clone(),
-                                    )
-                                } else {
-                                    render_rust_type(
-                                        type_node.clone(),
-                                        shared_types.clone(),
-                                        env.source_indices.clone(),
-                                        emit_info.clone(),
-                                    )
-                                };
-                                let final_ty = if needs_box_wrapping(
-                                    type_node.clone(),
-                                    recursive_types.clone(),
-                                    shared_types.clone(),
-                                    env.source_indices.clone(),
-                                ) {
-                                    crate::v1_compiler_emit_core_support::apply_type_template1(
-                                        crate::extdeps_languages_rust_types::box_template(),
-                                        ty.clone(),
-                                    )
-                                } else {
-                                    ty.clone()
-                                };
-                                v1_rt::concat(
-                                    v1_rt::concat(
-                                        v1_rt::concat(
-                                            v1_rt::concat(
-                                                v1_rt::concat(
-                                                    rename_attr.clone(),
-                                                    "    ".to_string(),
-                                                ),
-                                                child_text.clone(),
-                                            ),
-                                            "(".to_string(),
-                                        ),
-                                        final_ty.clone(),
-                                    ),
-                                    "),".to_string(),
-                                )
-                            }
-                            std::option::Option::None => v1_rt::concat(
-                                v1_rt::concat(
-                                    v1_rt::concat(rename_attr.clone(), "    ".to_string()),
-                                    child_text.clone(),
-                                ),
-                                ",".to_string(),
-                            ),
-                        }
-                    } else {
-                        {
-                            let field_lines = Rc::new({
-                                let mut __result = Vec::new();
-                                for f in child.children.clone().iter().cloned() {
-                                    __result.push({
-                                        let rt_f = crate::v1_compiler_infer_types::resolved_type(
-                                            f.clone(),
-                                        );
-                                        let ty = render_rust_field_type_with_applied_binding(
-                                            f.clone(),
-                                            generic_param_names.clone(),
-                                            shared_types.clone(),
-                                            env.source_indices.clone(),
-                                            emit_info.value_refs.variant_to_enum.clone(),
-                                            env.clone(),
-                                        );
-                                        let final_ty = rust_field_carrier_final_type(
-                                            rt_f.clone(),
-                                            ty.clone(),
-                                            recursive_types.clone(),
-                                            shared_types.clone(),
-                                            env.source_indices.clone(),
-                                            env.clone(),
-                                        );
-                                        emit_rust_field_definition(
-                                            crate::v1_compiler_infer_env::authored_name(
-                                                env.clone(),
-                                                f.clone(),
-                                            ),
-                                            final_ty.clone(),
-                                            "".to_string(),
-                                            "        ".to_string(),
-                                            "".to_string(),
-                                            true,
-                                        )
-                                    });
-                                }
-                                __result
-                            });
-                            let fields_str = field_lines.clone().join(&"\n".to_string());
+            if variant_is_synthetic_positional_payload(
+                child.children.clone(),
+                env.source_indices.clone(),
+            ) {
+                match child.children.clone().first().cloned() {
+                    Some(f) => {
+                        let fallback = crate::v1_compiler_infer_types::resolved_type(f.clone());
+                        let type_node = enum_variant_field_type_node(
+                            env.clone(),
+                            enum_name,
+                            child_text.clone(),
+                            "0".to_string(),
+                            fallback,
+                            env.source_indices.clone(),
+                        );
+                        let ty = render_variant_payload_type(
+                            type_node.clone(),
+                            shared_types.clone(),
+                            env.source_indices.clone(),
+                        );
+                        let final_ty = if needs_box_wrapping(
+                            type_node.clone(),
+                            recursive_types.clone(),
+                            shared_types.clone(),
+                            env.source_indices.clone(),
+                        ) {
+                            crate::v1_compiler_emit_core_support::apply_type_template1(
+                                crate::extdeps_languages_rust_types::box_template(),
+                                ty.clone(),
+                            )
+                        } else {
+                            ty.clone()
+                        };
+                        v1_rt::concat(
                             v1_rt::concat(
                                 v1_rt::concat(
                                     v1_rt::concat(
-                                        v1_rt::concat(
-                                            v1_rt::concat(rename_attr.clone(), "    ".to_string()),
-                                            child_text.clone(),
-                                        ),
-                                        " {\n".to_string(),
+                                        v1_rt::concat(rename_attr.clone(), "    ".to_string()),
+                                        child_text.clone(),
                                     ),
-                                    fields_str.clone(),
+                                    "(".to_string(),
                                 ),
-                                "\n    },".to_string(),
-                            )
-                        }
+                                final_ty.clone(),
+                            ),
+                            "),".to_string(),
+                        )
                     }
+                    std::option::Option::None => v1_rt::concat(
+                        v1_rt::concat(
+                            v1_rt::concat(rename_attr.clone(), "    ".to_string()),
+                            child_text.clone(),
+                        ),
+                        ",".to_string(),
+                    ),
                 }
             } else {
                 {
@@ -20555,7 +20203,11 @@ pub fn emit_variant_from_child(
                                         f.clone(),
                                     ),
                                     final_ty.clone(),
-                                    "".to_string(),
+                                    declared_field_rename_attr(
+                                        f.clone(),
+                                        "        ".to_string(),
+                                        env.source_indices.clone(),
+                                    ),
                                     "        ".to_string(),
                                     "".to_string(),
                                     true,
@@ -20565,11 +20217,24 @@ pub fn emit_variant_from_child(
                         __result
                     });
                     let fields_str = field_lines.clone().join(&"\n".to_string());
+                    let bare_payload_attr = if (policy_is_untagged(serde_policy.clone())
+                        && ((child.children.clone().len() as i64) == 1))
+                    {
+                        v1_rt::concat(v1_rt::concat("    #[serde(serialize_with = \"serde::Serialize::serialize\", deserialize_with = \"serde::Deserialize::deserialize\"".to_string(), bare_payload_bounds(generic_param_names.clone())), ")]\n".to_string())
+                    } else {
+                        "".to_string()
+                    };
                     v1_rt::concat(
                         v1_rt::concat(
                             v1_rt::concat(
                                 v1_rt::concat(
-                                    v1_rt::concat(rename_attr.clone(), "    ".to_string()),
+                                    v1_rt::concat(
+                                        v1_rt::concat(
+                                            bare_payload_attr.clone(),
+                                            rename_attr.clone(),
+                                        ),
+                                        "    ".to_string(),
+                                    ),
                                     child_text.clone(),
                                 ),
                                 " {\n".to_string(),

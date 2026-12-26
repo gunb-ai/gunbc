@@ -82,7 +82,12 @@ fn rule_reviewer_ids(rule: extdeps.github.deployment_environments.EnvironmentPro
   } else {
     match rule.reviewers {
       std.optional.Absent => []
-      std.optional.Present { value: entries } => map(filter(entries, e => e.type == extdeps.github.deployment_environments.environment_reviewer_type_user), e => e.reviewer.id)
+      std.optional.Present { value: entries } => flat_map(entries, e => match e.type {
+        std.optional.Absent => []
+        std.optional.Present { value: t } => if t == extdeps.github.deployment_environments.environment_reviewer_type_user {
+          match e.reviewer { std.optional.Absent => []  std.optional.Present { value: user } => [user.id] }
+        } else { [] }
+      })
     }
   }
 }
@@ -93,7 +98,14 @@ fn rule_unmodeled_reviewer_types(rule: extdeps.github.deployment_environments.En
   } else {
     match rule.reviewers {
       std.optional.Absent => []
-      std.optional.Present { value: entries } => map(filter(entries, e => e.type != extdeps.github.deployment_environments.environment_reviewer_type_user), e => e.type)
+      std.optional.Present { value: entries } => flat_map(entries, e => match e.type {
+        std.optional.Absent => ["missing type"]
+        std.optional.Present { value: t } => if t != extdeps.github.deployment_environments.environment_reviewer_type_user {
+          [t]
+        } else {
+          match e.reviewer { std.optional.Absent => ["User without reviewer"]  std.optional.Present { value: _ } => [] }
+        }
+      })
     }
   }
 }
