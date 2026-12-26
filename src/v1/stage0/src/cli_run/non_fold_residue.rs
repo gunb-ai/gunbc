@@ -80,31 +80,18 @@ fn nfr_expr_ident(
         ExprData::ExprVar { .. } | ExprData::ExprCall { .. } => {
             Ok(crate::v1_std_core::authored_name_at(source_indices, value))
         }
-        // A QUALIFIED REFERENCE (`a.b.c`) parses to a field-access chain, not an ExprVar:
-        // since the authority's rows carry the full spelling, the chain's authored text IS
-        // the ident the row states. Rebuild it whole; a chain that will not unfold refuses.
-        ExprData::ExprFieldAccess { .. } => match super::ref_field_chain(&value) {
+        // A QUALIFIED REFERENCE (`a.b.c`) parses to a field-access chain, not an ExprVar, and a
+        // dotted CALL (`a.b.c(args)`) to a method call whose name is the last segment with the
+        // receiver chain as children[0]: `ref_field_chain` on the node itself rebuilds the whole
+        // spelling for both shapes (the reference walk in cli_run.rs does the same). A chain that
+        // will not unfold refuses.
+        ExprData::ExprFieldAccess { .. } | ExprData::ExprMethodCall { .. } => match super::ref_field_chain(&value) {
             Some(segs) => Ok(segs.join(".")),
             None => Err(format!(
                 "nfr frontier reader: `{field}` in a `{NON_FOLD_RESIDUE_FRONTIER_DATA_NAME}` row of \
                  {module_rel_path} is not an ident"
             )),
         },
-        // A dotted CALL (`a.b.c(args)`) parses to a method call whose receiver children[0] is
-        // the callee's field-access chain: unfold the receiver, which carries the whole path.
-        ExprData::ExprMethodCall { .. } => {
-            let receiver = value.children.get(0).cloned().ok_or_else(|| format!(
-                "nfr frontier reader: `{field}` in a `{NON_FOLD_RESIDUE_FRONTIER_DATA_NAME}` row of \
-                 {module_rel_path} is not an ident"
-            ))?;
-            match super::ref_field_chain(&receiver) {
-                Some(segs) => Ok(segs.join(".")),
-                None => Err(format!(
-                    "nfr frontier reader: `{field}` in a `{NON_FOLD_RESIDUE_FRONTIER_DATA_NAME}` row of \
-                     {module_rel_path} is not an ident"
-                )),
-            }
-        }
         ExprData::ExprLiteral { value: lit } => match lit.as_ref() {
             LiteralValue::LitStr { value: s } => Ok(s.clone()),
             _ => Err(format!(
@@ -513,7 +500,7 @@ pub(crate) fn nfr_carrier_completeness(entries: &[String], root: &Path) -> Resul
 
     let dag_files = nfr_head_dag_files(root)?;
 
-    let prefix_needle = "subject: PathSubject { path: \"";
+    let prefix_needle = "subject: std.roster_frontier.PathSubject { path: \"";
     for carrier_rel in dag_files {
         let content = std::fs::read_to_string(root.join(&carrier_rel)).map_err(|e| {
             format!(

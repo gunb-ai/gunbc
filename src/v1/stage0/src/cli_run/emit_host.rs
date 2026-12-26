@@ -1371,17 +1371,8 @@ mod fixture_closure_union_tests {
             before.len() + 2,
             "scratches are countable constructions"
         );
-        // THE SUBJECT IS ONE NAME SET, not the whole process. The sharing control groups by
-        // name_set_digest and refuses any digest recorded as a `NameSetIndex` more than once
-        // (cli_run.rs:8655), so the judgement set here is what THIS test put on that record: the
-        // two builds it added, plus the shared index they cache over -- the one `NameSetIndex`
-        // record of that digest. Handing the control the process-wide vec asked a different
-        // question -- is ANY name set indexed twice anywhere in this run -- and whoever ran
-        // earlier in this process answers that one: in one process beside
-        // fixture_closure_extension_via_shared_index_grows_both_closure_edges it refused here,
-        // over builds this test never made (measured: emit_host.rs:1375:13 alone ok, module
-        // FAILED). The countability assert above still reads the process-wide record, so nothing
-        // is hidden from it; the control only stops being asked about name sets other tests built.
+        // THE SUBJECT IS ONE NAME SET, not the whole process: `multi_entry_index_sharing_control`
+        // groups by name_set_digest and refuses a digest recorded as a `NameSetIndex` twice.
         let added = &after[before.len()..];
         let subject_digest = added[0].name_set_digest;
         let shared_build = after[..before.len()].iter().rev().find(|b| {
