@@ -616,3 +616,29 @@ fn route_apply_leg_wet(
     }
   }
 }
+
+fn admit_witness_layout_path_or_empty(module: String) -> String {
+  match gunbc.source_layout.layout_module_storage_path(module: module) {
+    std.optional.Present { value: p } => p
+    std.optional.Absent => ""
+  }
+}
+
+test fn recorded_closure_from_the_producer_contains_the_plan_cli_paths() -> Bool {
+  let closure = v2.lens.module_graph.running_program_source_closure()
+  std.algebra.fold_list(
+    xs: [
+      test.claim.fleet_converge_descending_main_admit_witness.admit_witness_layout_path_or_empty(module: "gunbc.fleet.fleet_converge_plan_revision"),
+      test.claim.fleet_converge_descending_main_admit_witness.admit_witness_layout_path_or_empty(module: "gunbc.fleet.fleet_converge_receipt"),
+      test.claim.fleet_converge_descending_main_admit_witness.admit_witness_layout_path_or_empty(module: "gunbc.fleet.fleet_plan_apply_ci_step"),
+    ],
+    empty: true,
+    cons: fn(acc, p) { acc && p != "" && std.algebra.contains(xs: closure, item: p, eq: fn(a, b) { a == b }) }
+  )
+}
+
+test fn recorded_closure_from_the_producer_refuses_a_module_outside_the_program() -> Bool {
+  let closure = v2.lens.module_graph.running_program_source_closure()
+  let p = test.claim.fleet_converge_descending_main_admit_witness.admit_witness_layout_path_or_empty(module: "test.claim.planning.piece_witness")
+  p != "" && !std.algebra.contains(xs: closure, item: p, eq: fn(a, b) { a == b })
+}
