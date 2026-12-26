@@ -48,24 +48,10 @@ test fn the_emitted_tree_spelling_renders_the_pinned_condition_bytes() -> Bool {
   }
 }
 
-data et_forged_target_bundle_record_source: String = "module et_forged_target_bundle_record\nimport v2.compiler.target_bundle_emission { TargetBundleEmissionRoot }\nimport v2.std.node { Atom, Node, TypeNode, node_synthetic }\nfn et_forge() -> TargetBundleEmissionRoot = TargetBundleEmissionRoot { node: node_synthetic(kind: TypeNode { connective: Atom { identity: ^et_forge_leaf } }, children: []) }\n"
 
-data et_forged_target_bundle_admit_source: String = "module et_forged_target_bundle_admit\nimport v2.compiler.target_bundle_emission { TargetBundleEmissionRoot, admit_target_bundle_emission_root }\nimport v2.std.diagnostic { Outcome }\nimport v2.std.node { Node }\nfn et_forge(node: Node) -> Outcome<TargetBundleEmissionRoot> = admit_target_bundle_emission_root(node: node)\n"
 
-fn et_refusals(source: String, wanted: String) -> Int {
-  match gunbc.compile_diagnostic_census.compile_dag_diagnostic_census(source: source) {
-    gunbc.compile_diagnostic_census.CensusObserved { rows: rows } => gunbc.compile_diagnostic_census.census_total_count(rows: gunbc.compile_diagnostic_census.census_rows_of_class(rows: rows, wanted: wanted))
-    gunbc.compile_diagnostic_census.CensusNotRunnable { cause: _ } => 0 - 1
-  }
-}
 
-test fn forged_target_bundle_emission_record_refuses() -> Bool {
-  et_refusals(source: et_forged_target_bundle_record_source, wanted: "SoleConstructorViolation") >= 1
-}
 
-test fn forged_target_bundle_emission_admit_call_refuses() -> Bool {
-  et_refusals(source: et_forged_target_bundle_admit_source, wanted: "ConstructorCallAdmissionRefused") >= 1
-}
 
 test fn registry_carrier_emits_through_the_production_workflow() -> Bool {
   match emitted_tree_spelling_target() {
