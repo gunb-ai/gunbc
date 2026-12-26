@@ -427,7 +427,7 @@ test fn a_drifted_previous_receipt_is_never_restored_beside_a_binary_it_does_not
       displaced_slot_entry: gunbc.roadmap.roadmap_dashboard_instance_apply.NoSlotEntry,
       held: bip_held_entry(instance: instance, slot: receipt_slot, revision: rev_a(), digest: standing_sum),
     },
-    binary: gunbc.roadmap.roadmap_dashboard_instance_apply.NoBinaryAtInstall,
+    binary: gunbc.roadmap.roadmap_dashboard_instance_apply.BinaryUntouchedAtHold { installed: bip_entry_identity(instance: instance, path: serve_binary), installed_content: gunbc.roadmap.roadmap_dashboard_instance_apply.InstalledContentEstablished { digest: standing_sum } },
     published: gunbc.roadmap.roadmap_dashboard_instance_apply.NothingWrittenAtLocus,
     refusal: gunbc.live_deploy.serve_binary_build.ServeBinaryRefusedReceiptSwap { detail: "witnessed disposition: the cross-run drifted pair" },
   )
@@ -448,7 +448,7 @@ test fn a_drifted_previous_receipt_is_never_restored_beside_a_binary_it_does_not
       displaced_slot_entry: gunbc.roadmap.roadmap_dashboard_instance_apply.NoSlotEntry,
       held: bip_held_entry(instance: instance, slot: receipt_slot, revision: rev_a(), digest: standing_sum),
     },
-    binary: gunbc.roadmap.roadmap_dashboard_instance_apply.NoBinaryAtInstall,
+    binary: gunbc.roadmap.roadmap_dashboard_instance_apply.BinaryUntouchedAtHold { installed: bip_entry_identity(instance: instance, path: serve_binary), installed_content: gunbc.roadmap.roadmap_dashboard_instance_apply.InstalledContentEstablished { digest: standing_sum } },
     published: gunbc.roadmap.roadmap_dashboard_instance_apply.NothingWrittenAtLocus,
     refusal: gunbc.live_deploy.serve_binary_build.ServeBinaryRefusedReceiptSwap { detail: "witnessed disposition: the matched twin" },
   )
@@ -464,7 +464,7 @@ test fn a_drifted_previous_receipt_is_never_restored_beside_a_binary_it_does_not
     instance: instance,
     build: build,
     held: gunbc.roadmap.roadmap_dashboard_instance_apply.NoReceiptAtDestination,
-    binary: gunbc.roadmap.roadmap_dashboard_instance_apply.NoBinaryAtInstall,
+    binary: gunbc.roadmap.roadmap_dashboard_instance_apply.BinaryUntouchedAtHold { installed: bip_entry_identity(instance: instance, path: serve_binary), installed_content: gunbc.roadmap.roadmap_dashboard_instance_apply.InstalledContentEstablished { digest: standing_sum } },
     published: gunbc.roadmap.roadmap_dashboard_instance_apply.NothingWrittenAtLocus,
     refusal: gunbc.live_deploy.serve_binary_build.ServeBinaryRefusedReceiptSwap { detail: "witnessed disposition: the empty locus and the stale slot" },
   )
@@ -981,15 +981,11 @@ test fn the_locus_write_reports_a_landed_publish_as_written() -> Bool {
       body: "the-minted-body" as std.types.NonEmptyStr,
     ) == gunbc.roadmap.roadmap_dashboard_instance_apply.NothingWrittenAtLocus
     && gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_locus_write_established(
-      outcome: gunbc.roadmap.roadmap_dashboard_target_write.CreateNewStagingResidue { stage: "/tmp/stage", landed: true, written: std.optional.Present { value: entry_identity }, stderr: "the stage leg refused" },
+      outcome: gunbc.roadmap.roadmap_dashboard_target_write.CreateNewStagingResidue { stage: "/tmp/stage", landed: std.optional.Present { value: entry_identity }, stderr: "the stage leg refused" },
       body: "the-minted-body" as std.types.NonEmptyStr,
     ) == gunbc.roadmap.roadmap_dashboard_instance_apply.WroteReceiptAtLocus { body: "the-minted-body" as std.types.NonEmptyStr, written: entry_identity }
     && gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_locus_write_established(
-      outcome: gunbc.roadmap.roadmap_dashboard_target_write.CreateNewStagingResidue { stage: "/tmp/stage", landed: true, written: std.optional.Absent, stderr: "the staging entry could not be stat-ed" },
-      body: "the-minted-body" as std.types.NonEmptyStr,
-    ) == gunbc.roadmap.roadmap_dashboard_instance_apply.WrittenUnestablishedAtLocus { detail: "the receipt write landed at the locus but its entry identity was never read — this run claims nothing there and removes nothing there" }
-    && gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_locus_write_established(
-      outcome: gunbc.roadmap.roadmap_dashboard_target_write.CreateNewStagingResidue { stage: "/tmp/stage", landed: false, written: std.optional.Absent, stderr: "the stage leg refused" },
+      outcome: gunbc.roadmap.roadmap_dashboard_target_write.CreateNewStagingResidue { stage: "/tmp/stage", landed: std.optional.Absent, stderr: "the staged entry could not be established at its identity, so nothing was linked" },
       body: "the-minted-body" as std.types.NonEmptyStr,
     ) == gunbc.roadmap.roadmap_dashboard_instance_apply.NothingWrittenAtLocus
 }

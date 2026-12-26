@@ -621,6 +621,9 @@ fn host_held_state_effect(
             match class {
               gunbc.persistent_instance_roots.ExitSpoolDoneStage => host_held_state_remove_entry(entry_path: entry_path)
               RoadmapEventSnapshotWorktree => host_held_state_remove_entry(entry_path: entry_path)
+              gunbc.persistent_instance_roots.PairPreviousReceiptSlot => HostStateEffectRefused {
+                cause: "the previous-receipt slot belongs to the install that holds the receipt; this collector neither owns its retention nor drains it, so nothing here is removed",
+              }
               gunbc.persistent_instance_roots.FailedAttemptUnit =>
                 match gunbc.roadmap.roadmap_attempt_exit_spool.attempt_exit_entry_decode(entry_name: entry) {
                   gunbc.roadmap.roadmap_attempt_exit_spool.AttemptExitEntryMalformed { reason } => HostStateEffectRefused {
@@ -740,6 +743,7 @@ fn host_held_state_failed_unit_pass(run: HostHeldStateRun) -> HostHeldStatePass?
       HostHeldStatePassRan { class: gunbc.persistent_instance_roots.FailedAttemptUnit, mode: _, actions: _ } => true
       HostHeldStatePassRan { class: gunbc.persistent_instance_roots.ExitSpoolDoneStage, mode: _, actions: _ } => false
       HostHeldStatePassRan { class: RoadmapEventSnapshotWorktree, mode: _, actions: _ } => false
+      HostHeldStatePassRan { class: gunbc.persistent_instance_roots.PairPreviousReceiptSlot, mode: _, actions: _ } => false
       HostHeldStatePassRefused { class: gunbc.persistent_instance_roots.FailedAttemptUnit, detail: _ } => true
       HostHeldStatePassRefused { class: _, detail: _ } => false
     }).first()
