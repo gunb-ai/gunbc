@@ -1015,3 +1015,30 @@ test fn a_refusal_inside_a_list_does_not_show_a_key_of_the_reply() -> Bool {
   string_contains(s: account_policy(body: "{\"bindings\":[{\"members\":[\"live\"],\"marker-in-key\":\"marker-in-value\"}],\"etag\":\"e1\"}"), pattern: "bindings[0].role")
     && !string_contains(s: account_policy(body: "{\"bindings\":[{\"members\":[\"live\"],\"marker-in-key\":\"marker-in-value\"}],\"etag\":\"e1\"}"), pattern: "marker")
 }
+
+fn finding_text(f: test.fixture.rest_exchange_replay_probe_homonym.Finding?) -> String {
+  match f {
+    std.optional.Present { value: x } => match x { test.fixture.rest_exchange_replay_probe_homonym.Found => "found"  test.fixture.rest_exchange_replay_probe_homonym.Absent => "arm absent"  test.fixture.rest_exchange_replay_probe_homonym.Present => "arm present" }
+    std.optional.Absent => "none"
+  }
+}
+
+fn search_state(body: String) -> String {
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: issuer_frame(operation: "Search", body: body), subject: fn(_scope) {
+    match test.fixture.rest_exchange_replay_probe.test.RestReplay.Search() {
+      extdeps.transports.rest.RestAnswered { answer } => join(["READ ", finding_text(f: answer.boxed.finding), " | ", join(answer.boxed.each |> map(f => finding_text(f: f)), ",")], "")
+      extdeps.transports.rest.RestRefused { refusal } => issuer_refusal(refusal: refusal)
+    }
+  }) {
+    v2.std.witness_evaluation.WitnessReturned { value } => value
+    v2.std.witness_evaluation.WitnessRefused { diagnostic: _ } => "FRAME REFUSED"
+    v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _ } => "INTERRUPTED"
+  }
+}
+
+test fn an_arm_named_like_an_optional_one_is_a_given_value() -> Bool {
+  search_state(body: "{\"boxed\":{\"finding\":\"absent\",\"each\":[\"found\",\"absent\",\"present\",null]}}") == "READ arm absent | found,arm absent,arm present,none"
+    && search_state(body: "{\"boxed\":{\"finding\":\"present\",\"each\":[]}}") == "READ arm present | "
+    && search_state(body: "{\"boxed\":{\"finding\":\"found\",\"each\":[]}}") == "READ found | "
+    && search_state(body: "{\"boxed\":{\"each\":[]}}") == "READ none | "
+}

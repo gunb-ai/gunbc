@@ -62,6 +62,11 @@ type WireNamedCollections {
   by_key: test.fixture.rest_exchange_replay_probe.WireIssuersByKey
 }
 
+type WireSearch {
+  finding: test.fixture.rest_exchange_replay_probe_homonym.Finding?
+  each: std.types.List<test.fixture.rest_exchange_replay_probe_homonym.Finding?>
+}
+
 type WireSwitch {
   on: test.fixture.rest_exchange_replay_probe_homonym.Bool
 }
@@ -334,6 +339,13 @@ service test.RestReplay {
     readonly
     transport rest { method: GET, path: "/answer" }
     response { 200 => test.fixture.rest_exchange_replay_probe.WireSwitch }
+  }
+
+  operation Search {
+    output { boxed: test.fixture.rest_exchange_replay_probe.WireSearch }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => test.fixture.rest_exchange_replay_probe.WireSearch }
   }
 
   operation RootNote {

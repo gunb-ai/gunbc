@@ -25043,9 +25043,30 @@ fn decode_json_by_declared_field_at(
 ) -> Result<Value, RestResponseDecodeRefusal> {
     match field.inferred.as_deref() {
         Some(InferredNode::Resolved { node }) => {
-            decode_json_by_declared_type(json, node, path, ctx)
+            let value = decode_json_by_declared_type(json, node, path, ctx)?;
+            Ok(present_arm(value, ctx, || {
+                rest_output_child_is_optional(field)
+            }))
         }
         _ => Ok(json_to_value(json, ctx)),
+    }
+}
+
+/// A present optional is carried bare here, and its `match` goes by the arm's name: an arm of the
+/// payload's own type called `Absent` or `Present` would answer for it, so that one is wrapped.
+fn present_arm(value: Value, ctx: &InterpContext, optional: impl Fn() -> bool) -> Value {
+    match &value {
+        Value::Variant {
+            type_name,
+            variant_name,
+            ..
+        } if matches!(ctx.resolve(*variant_name).as_str(), "Absent" | "Present")
+            && !ctx.sym_eq(*type_name, "Optional")
+            && optional() =>
+        {
+            optional_present(value, ctx)
+        }
+        _ => value,
     }
 }
 
@@ -25058,6 +25079,7 @@ fn decode_json_by_declared_type(
     if json.is_null() {
         return Ok(json_to_value(json, ctx));
     }
+    let written = ty;
     let ty = &wire_declared_shape(ty, ctx);
     let container = wire_container(ty, ctx);
     let name = authored_name_at(ctx.si(), ty.clone());
@@ -25148,7 +25170,10 @@ fn decode_json_by_declared_type(
             // its wire form; every other nullary coproduct is spelled as a string.
             return Ok(json_to_value(json, ctx));
         }
-        return decode_nullary_coproduct(json, ty, &name, path, ctx);
+        let value = decode_nullary_coproduct(json, ty, &name, path, ctx)?;
+        return Ok(present_arm(value, ctx, || {
+            wire_declared_reading(written, ctx).optional
+        }));
     }
     if let serde_json::Value::Object(obj) = json {
         if ty.connective == Connective::Conj && !ty.children.is_empty() {
