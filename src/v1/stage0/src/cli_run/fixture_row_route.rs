@@ -54,6 +54,11 @@ fn check_expectation(check: &CompileFixtureCheck) -> &CompileExpectation {
 }
 
 fn decode_fixture_row(ctx: &InterpContext, value: &Value) -> Result<CompileFixtureRow, String> {
+    if let Some(place) = json_document_text_place(ctx, value, "row") {
+        return Err(format!(
+            "`{place}` is a text that is itself a JSON document: the wire encoder would send the document in its place"
+        ));
+    }
     let wire = super::value_to_wire_json(value, ctx)
         .map_err(|cause| format!("the row could not be encoded to wire JSON: {}", cause))?;
     serde_json::from_value::<CompileFixtureRow>(wire).map_err(|cause| {
@@ -61,6 +66,33 @@ fn decode_fixture_row(ctx: &InterpContext, value: &Value) -> Result<CompileFixtu
             "the row does not match CompileFixtureRow as the .dag declares it: {}",
             cause
         )
+    })
+}
+
+fn json_document_text_place(ctx: &InterpContext, value: &Value, place: &str) -> Option<String> {
+    crate::v1_interpreter::value_depth_guarded(|| match value {
+        Value::Str(text) => ((text.starts_with('[') || text.starts_with('{'))
+            && serde_json::from_str::<serde_json::Value>(text).is_ok())
+        .then(|| place.to_string()),
+        Value::List(items) => items.iter().enumerate().find_map(|(index, item)| {
+            json_document_text_place(ctx, item, &format!("{place}[{index}]"))
+        }),
+        Value::Map(entries) => entries
+            .iter()
+            .find_map(|(_, item)| json_document_text_place(ctx, item, &format!("{place}{{}}"))),
+        Value::Record { fields, .. } | Value::Variant { fields, .. } => {
+            fields.iter().find_map(|(name, item)| {
+                json_document_text_place(ctx, item, &format!("{place}.{}", ctx.resolve(*name)))
+            })
+        }
+        Value::Null
+        | Value::Bool(_)
+        | Value::Int(_)
+        | Value::Float(_)
+        | Value::Set(_)
+        | Value::Closure { .. }
+        | Value::Fn { .. }
+        | Value::Unit => None,
     })
 }
 
