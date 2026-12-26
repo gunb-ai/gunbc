@@ -1052,7 +1052,10 @@ pub fn free_monoid_symbol_value_to_dotted_string(value: &Value) -> String {
             }
         }
         other => {
-            panic!("free_monoid_symbol_to_dotted: expected FreeMonoid variant, got {other:?}")
+            panic!(
+                "free_monoid_symbol_to_dotted: expected FreeMonoid variant, got {}",
+                other.type_and_arm()
+            )
         }
     })
 }
@@ -1432,6 +1435,18 @@ impl Value {
             Value::Closure { .. } => "Closure",
             Value::Fn { .. } => "Fn",
             Value::Unit => "Unit",
+        }
+    }
+
+    fn type_and_arm(&self) -> String {
+        match self {
+            Value::Record { type_name, .. } => resolve_sym(*type_name),
+            Value::Variant {
+                type_name,
+                variant_name,
+                ..
+            } => format!("{}.{}", resolve_sym(*type_name), resolve_sym(*variant_name)),
+            other => other.type_label().to_string(),
         }
     }
 
@@ -2140,7 +2155,7 @@ pub enum InterpError {
         refusal: crate::coproduct_reflection::DeclFactsKeyedRefusal,
     },
     PatternMatchFailure {
-        value: String,
+        found: String,
     },
     /// A match-arm guard evaluated to a non-`Bool`. The guard decides whether a structurally
     /// matching arm admits; a value that is neither `true` nor `false` answers neither, so the
@@ -2496,11 +2511,11 @@ impl fmt::Display for InterpError {
                     crate::coproduct_reflection::decl_facts_keyed_refusal_sentence(refusal)
                 )
             }
-            InterpError::PatternMatchFailure { value } => {
-                write!(f, "non-exhaustive pattern match on: {}", value)
+            InterpError::PatternMatchFailure { found } => {
+                write!(f, "no arm of the match fits a value of type {}", found)
             }
             InterpError::MatchGuardNotBool { at, found } => {
-                write!(f, "match guard at {} evaluated to {}, not a Bool", at, found)
+                write!(f, "match guard at {} has a value of type {}, not a Bool", at, found)
             }
             InterpError::RestResponseUndecodable { refusal } => {
                 write!(f, "REST response undecodable: {}", refusal)
@@ -11123,7 +11138,7 @@ fn eval_match(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResu
                     other => {
                         return Err(InterpError::MatchGuardNotBool {
                             at: format!("{}:{}", guard.span.file, guard.span.start),
-                            found: format!("{} ({})", other, other.type_label()),
+                            found: other.type_and_arm(),
                         });
                     }
                 }
@@ -11133,7 +11148,7 @@ fn eval_match(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResu
     }
 
     Err(InterpError::PatternMatchFailure {
-        value: format!("{}", scrutinee_val),
+        found: scrutinee_val.type_and_arm(),
     })
 }
 
@@ -11179,12 +11194,18 @@ fn optional_present_payload(value: &Value, ctx: &InterpContext) -> InterpResult<
             match fields_get(fields, ctx.sym("value")) {
                 Some(payload) => Ok(Some(payload.clone())),
                 None => Err(InterpError::TypeError {
-                    msg: format!("malformed Optional.Present without a `value` field: {value}"),
+                    msg: format!(
+                        "an Optional.Present carries no `value` field: {}",
+                        value.type_and_arm()
+                    ),
                 }),
             }
         }
         other => Err(InterpError::TypeError {
-            msg: format!("matched an Optional but the value is not an Optional variant: {other}"),
+            msg: format!(
+                "matched an Optional but the value is not an Optional variant: {}",
+                other.type_and_arm()
+            ),
         }),
     }
 }
@@ -19006,7 +19027,10 @@ fn dispatch_env_get_native(
         Some(Value::Str(s)) => s.to_string(),
         Some(other) => {
             return Err(InterpError::TypeError {
-                msg: format!("shell.Env.Get name must be String, got {other}"),
+                msg: format!(
+                    "shell.Env.Get name must be String, got {}",
+                    other.type_and_arm()
+                ),
             });
         }
         None => {
@@ -19179,7 +19203,8 @@ fn push_process_argv_expansion(
         other => {
             return Err(InterpError::TypeError {
                 msg: format!(
-                    "ProcessArgvExpansion.surface must be a CliSurface record, found `{other}`"
+                    "ProcessArgvExpansion.surface must be a CliSurface record, found `{}`",
+                    other.type_and_arm()
                 ),
             })
         }
@@ -19194,7 +19219,10 @@ fn push_process_argv_expansion(
         }
         other => {
             return Err(InterpError::TypeError {
-                msg: format!("CliSurface.arguments must be a list, found `{other}`"),
+                msg: format!(
+                    "CliSurface.arguments must be a list, found `{}`",
+                    other.type_and_arm()
+                ),
             })
         }
     };
@@ -19220,7 +19248,8 @@ fn push_process_argv_expansion(
             other => {
                 return Err(InterpError::TypeError {
                     msg: format!(
-                        "CliSurface.arguments member must be a CliArgument, found `{other}`"
+                        "CliSurface.arguments member must be a CliArgument, found `{}`",
+                        other.type_and_arm()
                     ),
                 })
             }
@@ -20694,7 +20723,10 @@ fn shell_stdin_payload(val: &Value) -> InterpResult<Vec<u8>> {
     match val {
         Value::Str(s) => Ok(s.as_bytes().to_vec()),
         _ => Err(InterpError::TypeError {
-            msg: format!("shell transport stdin must be String, got {val}"),
+            msg: format!(
+                "shell transport stdin must be String, got {}",
+                val.type_and_arm()
+            ),
         }),
     }
 }
@@ -20782,7 +20814,8 @@ fn declared_shell_leg_ceiling(
         }
         other => Err(InterpError::TypeError {
             msg: format!(
-                "{intent}: shell transport wall_deadline must be Optional<Second>, found `{other}`"
+                "{intent}: shell transport wall_deadline must be Optional<Second>, found `{}`",
+                other.type_and_arm()
             ),
         }),
     }
@@ -21117,7 +21150,10 @@ fn dispatch_shell(
         }
         Some(other) => {
             return Err(InterpError::TypeError {
-                msg: format!("unknown WitnessStderrCapturePolicy value: {other}"),
+                msg: format!(
+                    "unknown WitnessStderrCapturePolicy value: {}",
+                    other.type_and_arm()
+                ),
             })
         }
         None => (
@@ -21380,14 +21416,16 @@ fn dispatch_start_detached_native(
                     Value::Str(s) => Ok(s.to_string()),
                     other => Err(InterpError::TypeError {
                         msg: format!(
-                            "posix.Process.StartDetached `{name}` must carry String words, found `{other}`"
+                            "posix.Process.StartDetached `{name}` must carry String words, found `{}`",
+                            other.type_and_arm()
                         ),
                     }),
                 })
                 .collect(),
             Some(other) => Err(InterpError::TypeError {
                 msg: format!(
-                    "posix.Process.StartDetached `{name}` must be a List of String words, found `{other}`"
+                    "posix.Process.StartDetached `{name}` must be a List of String words, found `{}`",
+                    other.type_and_arm()
                 ),
             }),
             None => Err(InterpError::TypeError {
@@ -21397,12 +21435,19 @@ fn dispatch_start_detached_native(
     };
     let program = match param_env.lookup(ctx.sym("program")) {
         Some(Value::Str(s)) if !s.is_empty() => s.to_string(),
+        Some(Value::Str(_)) => {
+            return Err(InterpError::TypeError {
+                msg: "posix.Process.StartDetached `program` must be a non-empty String, found an empty String"
+                    .to_string(),
+            })
+        }
         Some(other) => {
+            let found = other.type_and_arm();
             return Err(InterpError::TypeError {
                 msg: format!(
-                "posix.Process.StartDetached `program` must be a non-empty String, found `{other}`"
+                "posix.Process.StartDetached `program` must be a non-empty String, found `{found}`"
             ),
-            })
+            });
         }
         None => {
             return Err(InterpError::TypeError {
@@ -21482,7 +21527,8 @@ fn stdio_path_input(param_env: &Rc<Env>, ctx: &InterpContext, name: &str) -> Int
         }),
         Some(other) => Err(InterpError::TypeError {
             msg: format!(
-                "posix.Process.StartDetached `{name}` must be a String path, found `{other}`"
+                "posix.Process.StartDetached `{name}` must be a String path, found `{}`",
+                other.type_and_arm()
             ),
         }),
         None => Err(InterpError::TypeError {
@@ -21567,8 +21613,12 @@ fn dispatch_process_reap_native(
                 )),
             }
         }
+        Value::Int(n) => ReapObservation::Refused(format!(
+            "pid `{n}` is not a positive Int (waitpid: no such child)"
+        )),
         other => ReapObservation::Refused(format!(
-            "pid `{other}` is not a positive Int (waitpid: no such child)"
+            "the pid is not a positive Int, found `{}` (waitpid: no such child)",
+            other.type_and_arm()
         )),
     };
     let outcome = match observation {
@@ -22821,7 +22871,10 @@ fn dispatch_file(
                             msg: format!(
                                 "file write_create_new_with_mode for {} needs an Int `mode` within 0..=0o7777, got {:?}",
                                 path,
-                                other.map(|v| format!("{}", v))
+                                other.map(|v| match v {
+                                    Value::Int(n) => n.to_string(),
+                                    v => v.type_and_arm(),
+                                })
                             ),
                         })
                     }
@@ -23461,6 +23514,16 @@ fn rest_exchange_selection(
     }
 }
 
+fn rest_transport_cause(error: &ureq::Transport) -> String {
+    let io_kind = std::error::Error::source(error)
+        .and_then(|source| source.downcast_ref::<std::io::Error>())
+        .map(std::io::Error::kind);
+    match io_kind {
+        Some(kind) => format!("{}: {kind}", error.kind()),
+        None => error.kind().to_string(),
+    }
+}
+
 fn observe_rest_exchange(
     selection: RestExchangeSelectionHost,
     request: ureq::Request,
@@ -23492,7 +23555,9 @@ fn observe_rest_exchange(
             );
             RestExchangeObservationHost::Response { status, body }
         }
-        Err(error) => RestExchangeObservationHost::ExchangeRefused(error.to_string()),
+        Err(ureq::Error::Transport(error)) => {
+            RestExchangeObservationHost::ExchangeRefused(rest_transport_cause(&error))
+        }
     }
 }
 
@@ -23867,7 +23932,8 @@ fn dispatch_rest(
                     return Err(InterpError::TypeError {
                         msg: format!(
                             "auth_basic.{} must resolve to a String credential, got {}",
-                            fname, fval
+                            fname,
+                            fval.type_and_arm()
                         ),
                     });
                 }
