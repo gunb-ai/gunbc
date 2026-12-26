@@ -1,0 +1,52 @@
+module test.claim.ci_parse_results_are_published_on_demand_witness
+
+
+test fn a_pull_request_publishes_unless_it_restored_a_usable_unit() -> Bool {
+  gunbc.parse_verdict_restore.parse_verdict_pull_request_publish_if()
+    == "github.event_name == 'pull_request' && steps.parse_receipts_usable.outputs.usable != 'true'"
+}
+
+test fn a_pull_request_reuses_only_a_usable_unit() -> Bool {
+  gunbc.parse_verdict_restore.parse_verdict_reuse_walk_if()
+    == "github.event_name == 'pull_request' && steps.parse_receipts_usable.outputs.usable == 'true'"
+}
+
+test fn the_audit_runs_daily_and_after_an_own_main_push_that_found_no_usable_unit() -> Bool {
+  gunbc.parse_verdict_restore.parse_verdict_audit_job_if(required_job: "v2-bootstrap", repository: "gunb-ai/gunbc")
+    == "!cancelled() && (github.event_name == 'schedule' && github.ref == 'refs/heads/main' || github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'gunb-ai/gunbc' && needs['v2-bootstrap'].result == 'success' && needs['v2-bootstrap'].outputs.parse_verdict_published != 'true')"
+}
+
+fn step_inputs(step: extdeps.github.actions.Step) -> std.types.List<extdeps.languages.yaml.types.YamlKeyValue> {
+  match step {
+    extdeps.github.actions.UsesStep { name: _, id: _, uses: _, with: std.optional.Present { value: w }, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => w
+    _ => []
+  }
+}
+
+fn restore_refuses_a_miss(step: extdeps.github.actions.Step) -> Bool {
+  step_inputs(step: step) |> any(k => k == extdeps.languages.yaml.types.kv(key: "fail-on-cache-miss", value: extdeps.languages.yaml.types.yaml_bool(b: true)))
+}
+
+test fn only_the_audits_own_restores_refuse_a_miss() -> Bool {
+  restore_refuses_a_miss(step: gunbc.read_set_restore.fast_lane_published_unit_restore_step())
+    && restore_refuses_a_miss(step: gunbc.parse_verdict_restore.parse_verdict_readback_restore_step())
+    && !restore_refuses_a_miss(step: gunbc.parse_verdict_restore.parse_verdict_receipts_restore_step())
+}
+
+fn restore_failure_is_fatal(step: extdeps.github.actions.Step) -> Bool {
+  match step {
+    extdeps.github.actions.UsesStep { name: _, id: _, uses: _, with: _, env: _, if_condition: _, continue_on_error: std.optional.Present { value: continues }, timeout_minutes: _ } => !continues
+    _ => true
+  }
+}
+
+test fn only_the_lookup_survives_a_failed_restore_and_then_counts_as_not_usable() -> Bool {
+  !test.claim.ci_parse_results_are_published_on_demand_witness.restore_failure_is_fatal(step: gunbc.parse_verdict_restore.parse_verdict_receipts_restore_step())
+    && test.claim.ci_parse_results_are_published_on_demand_witness.restore_failure_is_fatal(step: gunbc.parse_verdict_restore.parse_verdict_readback_restore_step())
+    && test.claim.ci_parse_results_are_published_on_demand_witness.restore_failure_is_fatal(step: gunbc.read_set_restore.fast_lane_published_unit_restore_step())
+    && (match gunbc.parse_verdict_restore.parse_verdict_usable_step() {
+      extdeps.github.actions.RunStep { name: _, id: _, run: _, shell: _, env: std.optional.Present { value: env }, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
+        env |> any(k => k == extdeps.languages.yaml.types.kv(key: "RESTORED", value: extdeps.languages.yaml.types.yaml_string(s: "${{ steps.parse_receipts_.outcome == 'success' && steps.parse_receipts_.outputs['cache-matched-key'] != '' }}")))
+      _ => false
+    })
+}

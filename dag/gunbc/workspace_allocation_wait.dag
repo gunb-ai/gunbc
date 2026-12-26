@@ -11,7 +11,7 @@ fn workspace_await_allocation(
 ) -> gunbc.runner.runner_microvm_lifecycle.TerminalTrigger {
   match launch {
     gunbc.runner.runner_microvm_lifecycle_realize.VmmStarted { unit: unit, receipt: _ } =>
-      if !systemd.Systemctl.IsActive(unit: unit).active {
+      if !extdeps.systemd.systemctl.systemd.Systemctl.IsActive(unit: unit).active {
         workspace_stop_desired(store: store, owner: owner, idempotency_key: idempotency_key, identity: identity,
           reason: "Workspace VMM exited; cleanup required", trigger: gunbc.runner.runner_microvm_lifecycle.VmmExited { status: gunbc.runner.runner_microvm_lifecycle_realize.observe_unit_exit_status(unit: unit) })
       } else {
