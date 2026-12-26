@@ -2558,16 +2558,19 @@ fn kernel_spelling_of_node(n: v1.std.core.Node, env: v1.compiler.infer_env.TypeE
 fn foreign_formal_declaration(node: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv, source_indices: Map<String, v1.std.core.NewlineIndex>) -> std.decl_ref.DeclarationRef? {
   match node.declaration {
     std.optional.Present { value: d } => std.optional.Present { value: d }
-    std.optional.Absent =>
-      match v1.compiler.infer_env.type_reference_declaration_ref(n: node, source_indices: source_indices, env: env) {
-        std.optional.Present { value: d } => std.optional.Present { value: d }
-        std.optional.Absent => v1.compiler.infer_env.declaration_named_in_module(name: v1.std.core.authored_name_at(source_indices: source_indices, node: node), module_path: env.module_path, env: env)
-      }
+    std.optional.Absent => v1.compiler.infer_env.type_reference_declaration_ref(n: node, source_indices: source_indices, env: env)
   }
 }
 
 fn formal_declaration_is_a_type_of_its_own(node: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv, source_indices: Map<String, v1.std.core.NewlineIndex>, fuel: Int) -> Bool {
   if fuel <= 0 {
+    false
+  } else if v1.compiler.infer_env.is_where_refinement_node(n: node) {
+    match node.children |> first {
+      std.optional.Present { value: base } => formal_declaration_is_a_type_of_its_own(node: base, env: env, source_indices: source_indices, fuel: fuel - 1)
+      std.optional.Absent => false
+    }
+  } else if (node.children |> count) > 0 {
     false
   } else {
     match foreign_formal_declaration(node: node, env: env, source_indices: source_indices) {
@@ -2580,13 +2583,17 @@ fn formal_declaration_is_a_type_of_its_own(node: v1.std.core.Node, env: v1.compi
         } else if (d.module_path as String) == "std.nat" && (d.decl_name as String) == "Nat" {
           false
         } else {
-          match alias_rhs_of_declaration(item_ref: d, env: env) {
+          match v1.compiler.infer_env.alias_rhs_of_declaration(item_ref: d, env: env) {
             std.optional.Present { value: rhs } =>
               if (rhs.children |> count) > 0 { false } else { formal_declaration_is_a_type_of_its_own(node: rhs, env: env, source_indices: source_indices, fuel: fuel - 1) }
             std.optional.Absent =>
-              match parameterized_alias_of_declaration(item_ref: d, source_indices: source_indices, env: env) {
+              match v1.compiler.infer_env.parameterized_alias_of_declaration(item_ref: d, source_indices: source_indices, env: env) {
                 std.optional.Present { value: _ } => false
-                std.optional.Absent => true
+                std.optional.Absent =>
+                  match v1.compiler.infer_env.refinement_rhs_of_declaration(item_ref: d, env: env) {
+                    std.optional.Present { value: refined } => formal_declaration_is_a_type_of_its_own(node: refined, env: env, source_indices: source_indices, fuel: fuel - 1)
+                    std.optional.Absent => true
+                  }
               }
           }
         }

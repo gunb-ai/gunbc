@@ -767,3 +767,19 @@ test data string_at_foreign_pair_field_is_refused: gunbc.instruments.multi_modul
 test data string_at_kernel_int_argument_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m3_list(entry: "module k.z\nfn w(r: Int) -> Int { 1 }\nfn b(s: String) -> Int { w(r: s) }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "Primitive(String)", count: 1), gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "direct call argument for parameter 'r'", count: 1)])
 
+fn owner_alias_label_with_taker() -> String {
+  "module k.a\n\nimport std.types { String }\n\ntype Label = String\nfn take(x: Label) -> Int { 1 }\n"
+}
+
+fn owner_record_label_with_taker() -> String {
+  "module k.a\n\ntype Label { code: Int }\nfn take(x: Label) -> Int { 1 }\n"
+}
+
+test data caller_own_record_label_does_not_answer_for_callee_alias_label: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: m2(owner: owner_alias_label_with_taker(), use: "module k.z\nimport k.a { take }\nimport std.types { String }\n\ntype Label { code: Int }\nfn probe(s: String) -> Int { take(x: s) }\n"))
+
+test data caller_own_alias_label_does_not_answer_for_callee_record_label: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m2(owner: owner_record_label_with_taker(), use: "module k.z\nimport k.a { take }\nimport std.types { String }\n\ntype Label = String\nfn probe(s: String) -> Int { take(x: s) }\n"), rows: refusal_arg_named(kind: "String", param: "x"))
+
+test data string_at_nominal_opaque_alias_of_non_empty_str_is_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: m2(owner: owner_row1(), use: "module k.z\nimport extdeps.access.posix_effective_principal { EffectivePosixPrincipalName }\nimport std.types { String }\nfn w(r: EffectivePosixPrincipalName) -> Int { 1 }\nfn b(s: String) -> Int { w(r: s) }\n"))
