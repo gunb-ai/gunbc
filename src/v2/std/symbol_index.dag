@@ -214,9 +214,11 @@ fn symbol_index_insert(index: SymbolIndex, qualified_path: v2.std.qualified_name
     primitive_contracts: index.primitive_contracts,
     realization_entries: index.realization_entries,
     service_payloads: index.service_payloads,
-    direct_module_fns: std.algebra.map_contains_key(m: index.direct_module_fns, key: qualified_path) ?
-      std.algebra.map_insert(m: index.direct_module_fns, key: qualified_path, value: DirectModuleFnReplacedByLaterInsert) :
+    direct_module_fns: if std.algebra.map_contains_key(m: index.direct_module_fns, key: qualified_path) {
+      std.algebra.map_insert(m: index.direct_module_fns, key: qualified_path, value: DirectModuleFnReplacedByLaterInsert)
+    } else {
       index.direct_module_fns
+    }
   }
   symbol_index_track_global_bare(
     index: with_entry,
