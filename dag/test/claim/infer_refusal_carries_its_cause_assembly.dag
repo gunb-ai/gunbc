@@ -45,48 +45,48 @@ fn irc_a_admission() -> v2.compiler.name_resolve.Admission {
 fn irc_a_ingest(p_src: String, peers: std.types.List<v2.compiler.source_authority.DagSourceReadWitness>) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   v2.compiler.program_assembly.assemble_program_from_ingest(
     ingest: std.algebra.Cons {
-      head: irc_a_source(src: p_src, artifact: irc_a_p_artifact, cu: ^irc_a_p_cu),
+      head: test.claim.infer_refusal_carries_its_cause_assembly.irc_a_source(src: p_src, artifact: test.claim.infer_refusal_carries_its_cause_assembly.irc_a_p_artifact, cu: ^irc_a_p_cu),
       tail: peers
     },
-    admission: irc_a_admission(),
+    admission: test.claim.infer_refusal_carries_its_cause_assembly.irc_a_admission(),
     lm: v2.extdeps.languages.dag.dag_language_model()
   )
 }
 
 fn irc_a_assemble(body: String) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
-  irc_a_ingest(
+  test.claim.infer_refusal_carries_its_cause_assembly.irc_a_ingest(
     p_src: concat("module p\n\nimport std.optional { Absent, Optional, Present }\nimport v2.std.collection { List }\nimport std.algebra { collection_concat_shape }\n\n", body),
     peers: [
-      irc_a_source(src: irc_a_std_optional_peer, artifact: irc_a_std_artifact, cu: ^irc_a_std_cu),
-      irc_a_source(src: irc_a_collection_peer, artifact: irc_a_collection_artifact, cu: ^irc_a_collection_cu),
-      irc_a_source(src: irc_a_algebra_peer, artifact: irc_a_algebra_artifact, cu: ^irc_a_algebra_cu)
+      test.claim.infer_refusal_carries_its_cause_assembly.irc_a_source(src: test.claim.infer_refusal_carries_its_cause_assembly.irc_a_std_optional_peer, artifact: test.claim.infer_refusal_carries_its_cause_assembly.irc_a_std_artifact, cu: ^irc_a_std_cu),
+      test.claim.infer_refusal_carries_its_cause_assembly.irc_a_source(src: test.claim.infer_refusal_carries_its_cause_assembly.irc_a_collection_peer, artifact: test.claim.infer_refusal_carries_its_cause_assembly.irc_a_collection_artifact, cu: ^irc_a_collection_cu),
+      test.claim.infer_refusal_carries_its_cause_assembly.irc_a_source(src: test.claim.infer_refusal_carries_its_cause_assembly.irc_a_algebra_peer, artifact: test.claim.infer_refusal_carries_its_cause_assembly.irc_a_algebra_artifact, cu: ^irc_a_algebra_cu)
     ]
   )
 }
 
 fn irc_a_assemble_plain(body: String) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
-  irc_a_ingest(p_src: concat("module p\n\n", body), peers: [])
+  test.claim.infer_refusal_carries_its_cause_assembly.irc_a_ingest(p_src: concat("module p\n\n", body), peers: [])
 }
 
 fn irc_a_assemble_types(src: String) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
-  irc_a_ingest(
+  test.claim.infer_refusal_carries_its_cause_assembly.irc_a_ingest(
     p_src: src,
     peers: [
-      irc_a_source(src: irc_a_types_peer, artifact: irc_a_types_artifact, cu: ^irc_a_types_cu),
-      irc_a_source(src: irc_a_algebra_types_peer, artifact: irc_a_algebra_artifact, cu: ^irc_a_algebra_cu)
+      test.claim.infer_refusal_carries_its_cause_assembly.irc_a_source(src: test.claim.infer_refusal_carries_its_cause_assembly.irc_a_types_peer, artifact: test.claim.infer_refusal_carries_its_cause_assembly.irc_a_types_artifact, cu: ^irc_a_types_cu),
+      test.claim.infer_refusal_carries_its_cause_assembly.irc_a_source(src: test.claim.infer_refusal_carries_its_cause_assembly.irc_a_algebra_types_peer, artifact: test.claim.infer_refusal_carries_its_cause_assembly.irc_a_algebra_artifact, cu: ^irc_a_algebra_cu)
     ]
   )
 }
 
 fn irc_a_assemble_nat(src: String) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
-  irc_a_ingest(
+  test.claim.infer_refusal_carries_its_cause_assembly.irc_a_ingest(
     p_src: src,
-    peers: [irc_a_source(src: irc_a_nat_peer, artifact: irc_a_nat_artifact, cu: ^irc_a_nat_cu)]
+    peers: [test.claim.infer_refusal_carries_its_cause_assembly.irc_a_source(src: test.claim.infer_refusal_carries_its_cause_assembly.irc_a_nat_peer, artifact: test.claim.infer_refusal_carries_its_cause_assembly.irc_a_nat_artifact, cu: ^irc_a_nat_cu)]
   )
 }
 
 fn irc_a_reason(body: String) -> v2.std.node.Symbol {
-  match irc_a_assemble_plain(body: body) {
+  match test.claim.infer_refusal_carries_its_cause_assembly.irc_a_assemble_plain(body: body) {
     v2.std.diagnostic.Rejected { diagnostics: _ } => ^irc_a_assembly_refused
     v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
       match v2.compiler.infer.infer(tree: tree) {
@@ -97,7 +97,7 @@ fn irc_a_reason(body: String) -> v2.std.node.Symbol {
 }
 
 fn irc_a_nat_reason(body: String) -> v2.std.node.Symbol {
-  match irc_a_assemble_nat(src: concat("module p\n\nimport std.nat { Nat, Zero, Succ }\n\n", body)) {
+  match test.claim.infer_refusal_carries_its_cause_assembly.irc_a_assemble_nat(src: concat("module p\n\nimport std.nat { Nat, Zero, Succ }\n\n", body)) {
     v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d)
     v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } =>
       match v2.compiler.infer.infer(tree: resolved) {
