@@ -1,0 +1,112 @@
+module test.claim.demand_lookup_wet_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+type ProbeResult { answered: Bool, steps: std.types.List<String> }
+
+fn probe(bin: String, claim: Bool, name: String) -> ProbeResult {
+  let path = concat("test.claim.demand_probe.", name)
+  let label = concat("//test/claim/demand_probe:", name)
+  let args = if claim {
+    ["test", "--local", "--wet", "--source-root", "dag", "--source-root", "src/v2", label]
+  } else {
+    ["run", "--dry-run", "--entry", "dag/test/claim/demand_probe.dag", "--source-root", "dag", "--source-root", "src/v2", "--function", path]
+  }
+  let result = extdeps.gunbc.gunbc.WitnessBin.Run(
+    workdir: extdeps.git.inspect.git.Inspect.Toplevel().path,
+    bin_path: "env" as std.types.FilePath,
+    args: std.algebra.list_append(left: ["GUNBC_LOAD_SEQUENCE=1", bin], right: args),
+    stderr_capture: std.shell_stream_capture.Complete
+  )
+  let answered = if claim {
+    result.exit_code == 0 && std.algebra.string_contains(s: result.stdout, pattern: concat(label, " HELD outcome=Pass"))
+  } else {
+    result.exit_code == 2 && std.algebra.string_contains(s: result.stderr, pattern: concat("function `", path, "` returned `true`, not `ProcessExit`"))
+  }
+  ProbeResult {
+    answered: answered && !result.stderr_truncated,
+    steps: filter(xs: std.host_text.string_split_on(s: result.stderr, delimiter: "\n"), predicate: fn(line) {
+      starts_with(s: line, prefix: "[load-sequence] ")
+    })
+  }
+}
+
+fn probe_scope(result: ProbeResult) -> std.types.List<String> {
+  filter(xs: result.steps, predicate: fn(step) {
+    starts_with(s: step, prefix: "[load-sequence] root ") ||
+      step == "[load-sequence] validate src/v2/workflow/floor_discovery_source_authority.dag"
+  })
+}
+
+test fn discovery_is_reused_for_a_different_label_and_both_programs_are_reused_on_repeat() -> Bool {
+  let dir = test.claim.serving.demand_serve_program_image_wet_witness.w_bin_dir(label: "discovery")
+  let bin = test.claim.serving.demand_serve_program_image_wet_witness.w_bin(dir: dir, store: true)
+  let held = if bin == "" { false } else {
+    let first = probe(bin: bin, claim: true, name: "probe_independent")
+    let other = probe(bin: bin, claim: true, name: "probe_dependent")
+    let again = probe(bin: bin, claim: true, name: "probe_independent")
+    let validated = "[load-sequence] validate src/v2/workflow/floor_discovery_source_authority.dag"
+    first.answered && other.answered && again.answered &&
+      probe_scope(result: first) == [
+        "[load-sequence] root v2.workflow.floor_discovery_source_authority.discover_floor_rows_for_source",
+        "[load-sequence] root v2.workflow.floor_discovery_source_authority.floor_discovery_finalize_source_outcomes",
+        "[load-sequence] root test.claim.demand_probe.probe_independent",
+      ] &&
+      probe_scope(result: other) == [validated, "[load-sequence] root test.claim.demand_probe.probe_dependent"] &&
+      probe_scope(result: again) == [validated] &&
+      any(again.steps, step => step == "[load-sequence] validate dag/test/claim/demand_probe.dag")
+  }
+  let removed = test.claim.serving.demand_serve_program_image_wet_witness.w_cleanup(dirs: [dir])
+  held && removed
+}
+
+fn fixture_reads(result: ProbeResult) -> std.types.List<String> {
+  filter(xs: result.steps, predicate: fn(step) {
+    starts_with(s: step, prefix: "[load-sequence] snapshot dag/test/") ||
+      starts_with(s: step, prefix: "[load-sequence] validate dag/test/")
+  })
+}
+
+fn check_independent(claim: Bool) -> std.process.ProcessExit {
+  let dir = test.claim.serving.demand_serve_program_image_wet_witness.w_bin_dir(label: "lookup")
+  let bin = test.claim.serving.demand_serve_program_image_wet_witness.w_bin(dir: dir, store: true)
+  let verdict = if bin == "" {
+    std.process.exit_failure(reason: "Cannot stage the child program")
+  } else {
+    let first = probe(bin: bin, claim: claim, name: "probe_independent")
+    let again = probe(bin: bin, claim: claim, name: "probe_independent")
+    let entry = "[load-sequence] snapshot dag/test/claim/demand_probe.dag"
+    let expected_first = [
+      entry,
+      "[load-sequence] snapshot dag/test/claim/demand_shared/selected.dag",
+      "[load-sequence] snapshot dag/test/claim/demand_shared.dag",
+      "[load-sequence] snapshot dag/test/claim.dag",
+    ]
+    let expected_again = std.algebra.list_append(left: if claim { [entry] } else { [] }, right: [
+      "[load-sequence] validate dag/test/claim/demand_probe.dag",
+      "[load-sequence] validate dag/test/claim/demand_shared.dag",
+      "[load-sequence] validate dag/test/claim.dag",
+      "[load-sequence] validate dag/test/claim/demand_shared/selected.dag",
+    ])
+    if !first.answered || !again.answered {
+      std.process.exit_failure(reason: "The selected function must return true on both loads")
+    } else {
+      test.claim.entry_sequence_wet_witness.compare_visits(
+        expected: std.algebra.list_append(left: expected_first, right: expected_again),
+        observed: std.algebra.list_append(left: fixture_reads(result: first), right: fixture_reads(result: again)),
+        step: 1
+      )
+    }
+  }
+  let removed = test.claim.serving.demand_serve_program_image_wet_witness.w_cleanup(dirs: [dir])
+  if removed { verdict } else { std.process.exit_failure(reason: "Cannot remove the fixture store") }
+}
+
+test fn run_observes_only_the_selected_fixture_paths() -> std.process.ProcessExit {
+  check_independent(claim: false)
+}
+
+test fn test_observes_only_the_selected_fixture_paths() -> std.process.ProcessExit {
+  check_independent(claim: true)
+}

@@ -432,9 +432,21 @@ pub(crate) fn demand_acquired_entry_resolved(
         .map_err(ResolveFailure::into_message)
 }
 
+/// Observe attempts at their call sites, including repeats and failed probes.
+/// The manifest records distinct facts and cannot reconstruct their order.
+#[cfg(feature = "interp_test_witness")]
+pub(super) fn observe_load(action: &str, subject: &str) {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if *ENABLED.get_or_init(|| std::env::var("GUNBC_LOAD_SEQUENCE").as_deref() == Ok("1")) {
+        eprintln!("[load-sequence] {action} {subject}");
+    }
+}
+
 /// A missing path can acquire a binding later. A located, unreadable source refuses.
 pub(super) fn read_source_snapshot(path: &Path, rel: &str) -> std::io::Result<Option<String>> {
     use std::io::{Error, ErrorKind};
+    #[cfg(feature = "interp_test_witness")]
+    observe_load("snapshot", rel);
     let link = match path.symlink_metadata() {
         Ok(metadata) => metadata,
         Err(error) => {
@@ -635,6 +647,8 @@ impl DemandAcquisition {
     }
 
     pub(crate) fn read(&self, name: &str) -> LayoutReadAnswer {
+        #[cfg(feature = "interp_test_witness")]
+        observe_load("lookup", name);
         let cached = self.reads.borrow().get(name).cloned();
         if let Some((answer, facts)) = cached {
             read_set_replay(&facts);
@@ -980,6 +994,15 @@ impl DemandAcquisition {
                 ),
             }
         };
+        #[cfg(feature = "interp_test_witness")]
+        match &scope {
+            v1_compiler_infer::DeclarationScope::EveryDeclaration => observe_load("all", module),
+            v1_compiler_infer::DeclarationScope::ReachableFrom { requested } => {
+                for name in requested.iter() {
+                    observe_load("root", name);
+                }
+            }
+        }
         // THE COMPILER HANDS IN THE RUNNING-PROGRAM SOURCE CLOSURE on every settle
         // route (manager ruling 2026-12-07, P1-1 of the node): `settle_with` derives
         // it from this acquisition's admitted layout edges per round -- the claim

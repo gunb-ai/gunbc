@@ -660,6 +660,8 @@ pub(super) fn manifest_holds(
     facts: &[ObservedFact],
 ) -> Result<bool, String> {
     for f in facts {
+        #[cfg(feature = "interp_test_witness")]
+        super::demand_acquire::observe_load("validate", &f.path);
         if observe(workspace_root, &f.kind, &f.path)? != f.observation {
             return Ok(false);
         }

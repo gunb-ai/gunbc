@@ -4614,12 +4614,19 @@ pub(crate) fn qualified_reference_module_paths(
     refs: &entry_resolve::ParsedFileReferences,
     holds: impl Fn(&str) -> bool,
 ) -> BTreeSet<String> {
-    let dotted_names = refs
+    // `holds` may read the source layout. Order the set-derived names before
+    // the first probe, since collecting the answers in order is too late.
+    let mut dotted_names: Vec<_> = refs
         .bare
         .iter()
         .chain(refs.authored_types.iter())
         .chain(refs.positions.undotted.iter())
         .filter(|name| name.contains('.'))
+        .collect();
+    dotted_names.sort_unstable();
+    dotted_names.dedup();
+    let dotted_names = dotted_names
+        .into_iter()
         .map(|name| name.split('.').map(str::to_string).collect::<Vec<_>>());
     // The walk records only maximal field chains (`collect_node_refs_inner`), so no recorded
     // chain is a receiver prefix naming a parent module the file never referenced.
@@ -15271,7 +15278,9 @@ fn run_claims(
             ProgramEntry::Path(&anchored),
             &FLOOR_DISCOVERY_FUNCTIONS,
             v1_interpreter::ExecutionMode::Wet,
-            None,
+            // Reuse the discovery program under its own entry and roots.
+            // The fold below still judges the current selected sources.
+            resolved_program_store_root,
             None,
         )
         .map_err(|refusal| {
