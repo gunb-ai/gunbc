@@ -12,12 +12,6 @@ data instance_move_worker_report_name: String = ".gunbc-move-workers"
 
 data instance_move_mid_work_restart_frontier: String = "TRIGGER: S1 of gunbc.plans.factory_dogfood (factory_attempt_execution_on_fabric_lease) runs an attempt worker on a fabric lease whose capture obligation a test harness can drive across a dashboard restart. Until it lands, instance_move_worker_safety is witnessed at its decision (a pinned worker admits the switch, an unpinned one defers it), and the first live lab move with a pinned worker active is the acceptance receipt that the worker's capture completes after the restart."
 
-type ReleaseBoundUnit {
-  unit: std.types.NonEmptyStr
-  file: extdeps.systemd.unit_file.SystemdUnitFile
-  serves_port: Bool
-}
-
 type InstanceMove {
   row: gunbc.live_deploy.desired.DesiredDeployment
   current: gunbc.live_deploy.release_pair_delivery.PairInvocationSelection
@@ -51,54 +45,29 @@ fn instance_move_row_for_base_root(base_root: String) -> gunbc.live_deploy.desir
   first(filter(gunbc.live_deploy.desired.desired_deployment_roster(), row => instance_move_pair_root(row: row) == (std.optional.Present { value: base_root })))
 }
 
-fn instance_move_release_units(row: gunbc.live_deploy.desired.DesiredDeployment, revision: std.types.CommitSha) -> std.types.List<ReleaseBoundUnit> {
-  let spec = gunbc.live_deploy.desired.selected_deployment_spec(row: row)
-  let binding = gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: revision }
-  let names = row.names
-  let serve = [ReleaseBoundUnit { unit: names.unit_name, file: gunbc.live_deploy.emit.live_deploy_serve_unit_file_over(spec: spec, revision: binding, oidc_env: []), serves_port: true }]
-  let agent = match gunbc.live_deploy.emit.live_deploy_agent_door_unit_file_for_closure(spec: spec, revision: binding) {
-    std.optional.Present { value: f } => [ReleaseBoundUnit { unit: gunbc.live_deploy.spec.deployment_agent_door_unit_name(names: names), file: f, serves_port: false }]
-    std.optional.Absent => []
-  }
-  let tailnet = match gunbc.live_deploy.emit.live_deploy_tailnet_door_unit_file_for_closure(spec: spec, revision: binding) {
-    std.optional.Present { value: f } => [ReleaseBoundUnit { unit: gunbc.live_deploy.spec.deployment_tailnet_door_unit_name(names: names), file: f, serves_port: false }]
-    std.optional.Absent => []
-  }
-  let fabric = match gunbc.live_deploy.spec.deployment_fabric_storage_door_socket(spec: spec) {
-    std.optional.Present { value: socket } => [ReleaseBoundUnit {
-      unit: gunbc.live_deploy.spec.deployment_fabric_storage_unit_name(names: names),
-      file: gunbc.live_deploy.emit.live_deploy_fabric_storage_unit_file(spec: spec, revision: binding, door_socket: socket),
-      serves_port: false,
-    }]
-    std.optional.Absent => []
-  }
-  concat(serve, concat(agent, concat(tailnet, fabric)))
+fn instance_move_spec(row: gunbc.live_deploy.desired.DesiredDeployment) -> gunbc.live_deploy.spec.DeploymentSpec {
+  gunbc.live_deploy.desired.selected_deployment_spec(row: row)
 }
 
-fn instance_move_release_unit_names(row: gunbc.live_deploy.desired.DesiredDeployment, revision: std.types.CommitSha) -> std.types.List<String> {
-  map(instance_move_release_units(row: row, revision: revision), u => u.unit as String)
+fn instance_move_release_units(row: gunbc.live_deploy.desired.DesiredDeployment) -> std.types.List<gunbc.live_deploy.served_ingress.ServedIngress> {
+  gunbc.live_deploy.served_ingress.deployment_release_bound_units(spec: instance_move_spec(row: row))
 }
 
-fn instance_move_drop_in(row: gunbc.live_deploy.desired.DesiredDeployment, unit: ReleaseBoundUnit) -> String {
-  let spec = gunbc.live_deploy.desired.selected_deployment_spec(row: row)
-  match unit.file {
-    extdeps.systemd.unit_file.ServiceUnitFile { unit: _, service, install: _ } => {
-      let commands = flat_map(service, d => match d { extdeps.systemd.unit_file.ExecStart { command } => [command]  _ => [] })
-      let working = filter(service, d => match d { extdeps.systemd.unit_file.WorkingDirectory { path } => path == spec.service.repo_root  _ => false })
-      let environment = gunbc.live_deploy.emit.pair_launch_environment_directives(
-        start_path: gunbc.live_deploy.emit.pair_delivery_serve_start_path(mode: row.pair_delivery), binary: row.instance.serve_binary as String,
-      )
-      match first(l: commands) {
-        std.optional.Present { value: cmd } =>
-          if count(commands) != 1 || count(working) != 1 || count(environment) == 0 || cmd == gunbc.live_deploy.emit.live_deploy_launcher_execstart_refusal_poison {
-            ""
-          } else {
-            extdeps.systemd.unit_file.systemd_execstart_replacement_drop_in(environment: concat(working, environment), command: cmd)
-          }
-        std.optional.Absent => ""
-      }
-    }
-    _ => ""
+fn instance_move_release_unit_names(row: gunbc.live_deploy.desired.DesiredDeployment) -> std.types.List<String> {
+  map(instance_move_release_units(row: row), u => u.unit as String)
+}
+
+fn instance_move_unit_port(unit: gunbc.live_deploy.served_ingress.ServedIngress) -> std.optional.Optional<Int> {
+  match unit.listener {
+    gunbc.http_ingress.HttpIngressTcp { host: _, port } => std.optional.Present { value: port }
+    gunbc.http_ingress.HttpIngressUnixSocket { path: _, mode: _ } => std.optional.Absent
+  }
+}
+
+fn instance_move_drop_in_text(row: gunbc.live_deploy.desired.DesiredDeployment, unit: gunbc.live_deploy.served_ingress.ServedIngress) -> String {
+  match gunbc.live_deploy.emit.pair_drop_in(spec: instance_move_spec(row: row), unit: unit) {
+    std.optional.Present { value } => value
+    std.optional.Absent => ""
   }
 }
 
@@ -107,8 +76,8 @@ fn instance_move_drop_in_path(unit: std.types.NonEmptyStr) -> String {
 }
 
 fn instance_move_launcher_legs(row: gunbc.live_deploy.desired.DesiredDeployment, revision: std.types.CommitSha) -> std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg>? {
-  let units = instance_move_release_units(row: row, revision: revision)
-  let rendered = map(units, u => instance_move_drop_in(row: row, unit: u))
+  let units = instance_move_release_units(row: row)
+  let rendered = map(units, u => instance_move_drop_in_text(row: row, unit: u))
   if any(rendered, text => text == "") {
     std.optional.Absent
   } else {
@@ -117,7 +86,7 @@ fn instance_move_launcher_legs(row: gunbc.live_deploy.desired.DesiredDeployment,
         step: join([u.unit as String, "-launcher-dir"], ""),
         argv: extdeps.tools.gnu_coreutils.coreutils_install_directory_argv(mode: gunbc.live_deploy.emit.install_d_shared_mode, path: gunbc.live_deploy.emit.path_parent_dir(path: instance_move_drop_in_path(unit: u.unit))),
       ),
-      gunbc.live_deploy.apply_legs.apply_staged_leg(step: join([u.unit as String, "-launcher"], ""), dest: instance_move_drop_in_path(unit: u.unit), payload: instance_move_drop_in(row: row, unit: u)),
+      gunbc.live_deploy.apply_legs.apply_staged_leg(step: join([u.unit as String, "-launcher"], ""), dest: instance_move_drop_in_path(unit: u.unit), payload: instance_move_drop_in_text(row: row, unit: u)),
     ]) }
   }
 }
@@ -165,7 +134,7 @@ fn instance_move_daemon_reload_leg() -> gunbc.live_deploy.apply_legs.DeployApply
 }
 
 fn instance_move_restart_legs(row: gunbc.live_deploy.desired.DesiredDeployment, revision: std.types.CommitSha) -> std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg> {
-  map(instance_move_release_units(row: row, revision: revision), u => gunbc.live_deploy.apply_legs.apply_systemctl_leg(step: join([u.unit as String, "-restart"], ""), action: gunbc.live_deploy.apply_legs.Restart, unit: u.unit))
+  map(instance_move_release_units(row: row), u => gunbc.live_deploy.apply_legs.apply_systemctl_leg(step: join([u.unit as String, "-restart"], ""), action: gunbc.live_deploy.apply_legs.Restart, unit: u.unit))
 }
 
 fn instance_move_trigger_units(row: gunbc.live_deploy.desired.DesiredDeployment) -> std.types.List<std.types.NonEmptyStr> {
@@ -580,14 +549,10 @@ fn instance_move_busy_patterns(row: gunbc.live_deploy.desired.DesiredDeployment)
 }
 
 fn instance_move_excluded_units(row: gunbc.live_deploy.desired.DesiredDeployment) -> std.types.List<String> {
-  let names = row.names
-  map([
-    names.unit_name,
-    gunbc.live_deploy.spec.deployment_agent_door_unit_name(names: names),
-    gunbc.live_deploy.spec.deployment_tailnet_door_unit_name(names: names),
-    gunbc.live_deploy.spec.deployment_fabric_storage_unit_name(names: names),
-    gunbc.live_deploy.spec.deployment_pair_delivery_unit_name(names: names),
-  ], u => u as String)
+  concat(
+    map(gunbc.live_deploy.served_ingress.deployment_served_ingresses(spec: instance_move_spec(row: row)), u => u.unit as String),
+    [gunbc.live_deploy.spec.deployment_pair_delivery_unit_name(names: row.names) as String],
+  )
 }
 
 fn instance_move_busy_rows(text: String) -> std.types.List<std.types.List<String>> {
@@ -951,17 +916,17 @@ fn instance_move_resume_triggers(move: InstanceMove, source_root: String) -> std
 }
 
 fn instance_move_restart_script(move: InstanceMove) -> String {
-  join(map(instance_move_release_unit_names(row: move.row, revision: move.target.head), u => gunbc.live_deploy.operations.systemctl_restart_command(unit: u as std.types.NonEmptyStr, privileged: true)), " && ")
+  join(map(instance_move_release_unit_names(row: move.row), u => gunbc.live_deploy.operations.systemctl_restart_command(unit: u as std.types.NonEmptyStr, privileged: true)), " && ")
 }
 
-fn instance_move_unit_verified(move: InstanceMove, unit: ReleaseBoundUnit) -> std.optional.Optional<String> {
+fn instance_move_unit_verified(move: InstanceMove, unit: gunbc.live_deploy.served_ingress.ServedIngress) -> std.optional.Optional<String> {
   match gunbc.live_deploy.release_pair_activation_exec.exec_observe_instance_activation_reporting(
     unit: unit.unit, expected: gunbc.live_deploy.release_pair_activation.pair_activation_target(selection: move.target),
-    port: if unit.serves_port { std.optional.Present { value: move.row.instance.listen_port as Int } } else { std.optional.Absent },
+    port: instance_move_unit_port(unit: unit),
   ) {
     gunbc.live_deploy.release_pair_activation_exec.ActivationVerdictRun { verdict: gunbc.live_deploy.release_pair_activation.ActivatedWithRevision { revision: _ } } => std.optional.Absent
     gunbc.live_deploy.release_pair_activation_exec.ActivationVerdictRun { verdict: gunbc.live_deploy.release_pair_activation.ActivationPendingReadiness { reason } } =>
-      if unit.serves_port { std.optional.Present { value: join([unit.unit as String, " is not yet serving the selected release: ", reason as String], "") } } else { std.optional.Absent }
+      if instance_move_unit_port(unit: unit) != std.optional.Absent { std.optional.Present { value: join([unit.unit as String, " is not yet serving the selected release: ", reason as String], "") } } else { std.optional.Absent }
     gunbc.live_deploy.release_pair_activation_exec.ActivationVerdictRun { verdict: gunbc.live_deploy.release_pair_activation.ActivationUndetermined { reason } } =>
       std.optional.Present { value: join([unit.unit as String, ": ", reason as String], "") }
     gunbc.live_deploy.release_pair_activation_exec.ActivationVerdictRun { verdict: gunbc.live_deploy.release_pair_activation.Refused { cause } } =>
@@ -978,7 +943,7 @@ fn instance_move_verify(move: InstanceMove) -> std.process.ProcessExit {
   } else if !instance_move_fixed_matches(row: move.row, target: move.target) {
     std.process.exit_failure(reason: "the fixed executable, clean checkout and admitted ref do not match the selected release")
   } else {
-    let failures = flat_map(instance_move_release_units(row: move.row, revision: move.target.head), u => match instance_move_unit_verified(move: move, unit: u) {
+    let failures = flat_map(instance_move_release_units(row: move.row), u => match instance_move_unit_verified(move: move, unit: u) {
       std.optional.Present { value } => [value]
       std.optional.Absent => []
     })
@@ -1076,14 +1041,14 @@ fn instance_move_rollback(move: InstanceMove) -> std.process.ProcessExit {
 }
 
 fn instance_move_write_plan(move: InstanceMove, output: String) -> std.process.ProcessExit {
-  let units = instance_move_release_units(row: move.row, revision: move.target.head)
+  let units = instance_move_release_units(row: move.row)
   if !starts_with(s: output, prefix: "/") {
     std.process.exit_failure(reason: "plan requires an absolute output directory")
   } else {
     fold(units, init: std.process.ExitSuccess, f: (prior, u) => match prior {
       std.process.ExitFailure { code: _, reason: _ } => prior
       std.process.ExitSuccess => {
-        let body = instance_move_drop_in(row: move.row, unit: u)
+        let body = instance_move_drop_in_text(row: move.row, unit: u)
         let written = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: join([output, "/", u.unit as String, ".conf"], ""), content: body)
         if body == "" { std.process.exit_failure(reason: concat("no launcher renders for ", u.unit as String)) }
         else if written.success { std.process.ExitSuccess }

@@ -231,6 +231,31 @@ fn live_deploy_serve_unit_execstart(
   }
 }
 
+fn pair_drop_in(spec: gunbc.live_deploy.spec.DeploymentSpec, unit: gunbc.live_deploy.served_ingress.ServedIngress) -> std.optional.Optional<String> {
+  let svc = spec.service
+  let start_path = pair_delivery_serve_start_path(mode: svc.pair_delivery)
+  match start_path {
+    StartPathIngress => std.optional.Absent
+    StartPathLauncher { base_root: _ } =>
+      if !gunbc.live_deploy.served_ingress.served_ingress_release_bound(ingress: unit) {
+        std.optional.Absent
+      } else {
+        let command = live_deploy_serve_unit_execstart(svc: svc, ingress: unit, revision: gunbc.live_deploy.release_locus.RevisionNotInstalled, start_path: start_path)
+        if command == live_deploy_launcher_execstart_refusal_poison {
+          std.optional.Absent
+        } else {
+          std.optional.Present { value: extdeps.systemd.unit_file.systemd_execstart_replacement_drop_in(
+            environment: concat(
+              [extdeps.systemd.unit_file.WorkingDirectory { path: svc.repo_root }],
+              pair_launch_environment_directives(start_path: start_path, binary: gunbc.live_deploy.serve_binary.fixed_serve_binary_path(binary: svc.serve_binary)),
+            ),
+            command: command,
+          ) }
+        }
+      }
+  }
+}
+
 fn launcher_unit_expansion_escape(text: String) -> String {
   replace(s: replace(s: text, from: "%", to: "%%"), from: "$", to: "$$")
 }

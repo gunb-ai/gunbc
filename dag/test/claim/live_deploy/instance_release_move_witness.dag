@@ -101,8 +101,8 @@ test fn a_failed_move_restores_only_where_the_disposition_row_names_restore() ->
 }
 
 fn drop_in_named(row: gunbc.live_deploy.desired.DesiredDeployment, name: String) -> String {
-  match first(filter(gunbc.live_deploy.instance_release_move.instance_move_release_units(row: row, revision: next as std.types.CommitSha), u => (u.unit as String) == name)) {
-    std.optional.Present { value: u } => gunbc.live_deploy.instance_release_move.instance_move_drop_in(row: row, unit: u)
+  match first(filter(gunbc.live_deploy.instance_release_move.instance_move_release_units(row: row), u => (u.unit as String) == name)) {
+    std.optional.Present { value: u } => gunbc.live_deploy.instance_release_move.instance_move_drop_in_text(row: row, unit: u)
     std.optional.Absent => ""
   }
 }
@@ -118,13 +118,13 @@ fn launcher_shape(row: gunbc.live_deploy.desired.DesiredDeployment, t: String) -
 
 test fn every_release_bound_unit_gets_a_launcher_without_a_revision() -> Bool {
   let row = lab()
-  let units = gunbc.live_deploy.instance_release_move.instance_move_release_units(row: row, revision: next as std.types.CommitSha)
+  let units = gunbc.live_deploy.instance_release_move.instance_move_release_units(row: row)
   let dashboard = drop_in_named(row: row, name: row.names.unit_name as String)
   let agent = drop_in_named(row: row, name: gunbc.live_deploy.spec.deployment_agent_door_unit_name(names: row.names) as String)
   let socket = gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_agent_door_socket(instance: row.instance)
   count(units) >= 2
-    && count(filter(units, u => u.serves_port)) == 1
-    && all(units, u => launcher_shape(row: row, t: gunbc.live_deploy.instance_release_move.instance_move_drop_in(row: row, unit: u)))
+    && count(filter(units, u => gunbc.live_deploy.instance_release_move.instance_move_unit_port(unit: u) != std.optional.Absent)) == 1
+    && all(units, u => launcher_shape(row: row, t: gunbc.live_deploy.instance_release_move.instance_move_drop_in_text(row: row, unit: u)))
     && std.algebra.string_contains(s: dashboard, pattern: "\"handler=roadmap_serve_handle_srv1_lab\"")
     && std.algebra.string_contains(s: dashboard, pattern: "\"listener=tcp:0.0.0.0:18081\"")
     && std.algebra.string_contains(s: agent, pattern: "\"handler=roadmap_serve_handle_srv1_lab_agent_door\"")
@@ -139,7 +139,7 @@ test fn the_move_pauses_every_trigger_and_never_its_own_release_units() -> Bool 
   let row = lab()
   let triggers = map(gunbc.live_deploy.instance_release_move.instance_move_trigger_units(row: row), u => u as String)
   let excluded = gunbc.live_deploy.instance_release_move.instance_move_excluded_units(row: row)
-  let released = gunbc.live_deploy.instance_release_move.instance_move_release_unit_names(row: row, revision: next as std.types.CommitSha)
+  let released = gunbc.live_deploy.instance_release_move.instance_move_release_unit_names(row: row)
   count(triggers) == 8
     && any(triggers, t => t == (gunbc.live_deploy.spec.deployment_pair_delivery_timer_unit_name(names: row.names) as String))
     && !any(triggers, t => any(excluded, e => e == t))
@@ -158,4 +158,26 @@ test fn the_operator_admitted_pair_is_found_by_its_base_root_and_nothing_else() 
   gunbc.live_deploy.instance_release_move.instance_move_row_for_base_root(base_root: lab().instance.instance_root as String) != none
     && gunbc.live_deploy.instance_release_move.instance_move_row_for_base_root(base_root: gunbc.live_deploy.desired.srv1_production_desired_deployment().instance.instance_root as String) == none
     && gunbc.live_deploy.instance_release_move.instance_move_row_for_base_root(base_root: "/nowhere") == none
+}
+
+fn broker_spec() -> gunbc.live_deploy.spec.DeploymentSpec {
+  gunbc.live_deploy.desired.selected_deployment_spec(row: gunbc.live_deploy.desired.srv1_production_desired_deployment())
+}
+
+test fn a_service_with_its_own_install_route_is_served_but_never_moved() -> Bool {
+  let spec = broker_spec()
+  let served = gunbc.live_deploy.served_ingress.deployment_served_ingresses(spec: spec)
+  let bound = gunbc.live_deploy.served_ingress.deployment_release_bound_units(spec: spec)
+  let broker = filter(served, i => i.role == gunbc.live_deploy.served_ingress.ApprovalBroker)
+  count(broker) == 1
+    && all(broker, i => i.delivery == (gunbc.live_deploy.served_ingress.OwnInstallRoute { route: std.decl_ref.decl_ref(module_path: "gunbc.live_deploy.apply", decl_name: "approval_broker_dark_install_wet") }))
+    && !any(bound, i => i.role == gunbc.live_deploy.served_ingress.ApprovalBroker)
+    && count(bound) == count(served) - 1
+    && all(broker, i => gunbc.live_deploy.emit.pair_drop_in(spec: gunbc.live_deploy.desired.selected_deployment_spec(row: lab()), unit: i) == std.optional.Absent)
+}
+
+test fn a_row_that_is_not_pair_delivered_renders_no_launcher() -> Bool {
+  let spec = broker_spec()
+  all(gunbc.live_deploy.served_ingress.deployment_release_bound_units(spec: spec), i => gunbc.live_deploy.emit.pair_drop_in(spec: spec, unit: i) == std.optional.Absent)
+    && all(gunbc.live_deploy.instance_release_move.instance_move_release_units(row: lab()), i => gunbc.live_deploy.emit.pair_drop_in(spec: gunbc.live_deploy.desired.selected_deployment_spec(row: lab()), unit: i) != std.optional.Absent)
 }
