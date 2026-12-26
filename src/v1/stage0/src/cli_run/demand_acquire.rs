@@ -320,8 +320,11 @@ pub fn resolve_entry_graph_demand_acquired_scoped(
     String,
 > {
     let acquisition = DemandAcquisition::for_entry(source_roots, CustomRootDuplicate::Refuse)?;
+    // Model callers can request data from several modules in this closure.
+    // Only a command selection gives a bare name the entry file as owner.
+    let (module, source) = read_entry(entry_file).map_err(|e| e.message().to_string())?;
     let entry = acquisition
-        .resolve_path(entry_file, requested)
+        .resolve_roots(&module, &source, requested)
         .map_err(|e| e.message().to_string())?;
     Ok((entry.graph, entry.source_indices))
 }
@@ -975,23 +978,31 @@ impl DemandAcquisition {
         source: &Rc<SourceFile>,
         functions: &[impl AsRef<str>],
     ) -> Result<ResolvedEntry, EntryResolveRefusal> {
-        let scope = if functions.is_empty() {
+        let roots: Vec<_> = functions
+            .iter()
+            .map(|f| {
+                let name = f.as_ref();
+                if name.contains('.') {
+                    name.to_owned()
+                } else {
+                    format!("{module}.{name}")
+                }
+            })
+            .collect();
+        self.resolve_roots(module, source, &roots)
+    }
+
+    fn resolve_roots(
+        &self,
+        module: &str,
+        source: &Rc<SourceFile>,
+        roots: &[String],
+    ) -> Result<ResolvedEntry, EntryResolveRefusal> {
+        let scope = if roots.is_empty() {
             v1_compiler_infer::DeclarationScope::EveryDeclaration
         } else {
             v1_compiler_infer::DeclarationScope::ReachableFrom {
-                requested: Rc::new(
-                    functions
-                        .iter()
-                        .map(|f| {
-                            let name = f.as_ref();
-                            if name.contains('.') {
-                                name.to_owned()
-                            } else {
-                                format!("{module}.{name}")
-                            }
-                        })
-                        .collect(),
-                ),
+                requested: Rc::new(roots.iter().cloned().collect()),
             }
         };
         #[cfg(feature = "interp_test_witness")]
