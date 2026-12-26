@@ -1636,45 +1636,6 @@ fn translate_use_site_ownership_source_carrier(source: v2.std.node.Node, coerced
     v2.std.node.ComputationNode { behavior: _ } => coerced
   }
 }
-fn target_atom_realizations_catalog_from_model(
-  target: v2.std.compilers.target_model.TargetModel,
-  source_carrier: v2.std.node.Node
-) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
-  match v2.compiler.target_serialize.target_bundle_optional_child(
-    target: target,
-    edge_name: ^target_model_edge_atom_realizations
-  ) {
-    v2.std.diagnostic.Accepted { value: optional_catalog, diagnostics: d } =>
-      match optional_catalog {
-        std.optional.Absent =>
-          v2.std.diagnostic.outcome_rejected(
-            v2.std.compilers.target_model.target_atom_realization_lookup_miss_diagnostic(source_carrier: source_carrier)
-          )
-        std.optional.Present { value: catalog } =>
-          v2.std.diagnostic.Accepted { value: catalog, diagnostics: d }
-      }
-    v2.std.diagnostic.Rejected { diagnostics: r } =>
-      v2.std.diagnostic.Rejected { diagnostics: r }
-  }
-}
-fn translate_target_atom_realization_for_carrier(
-  target: v2.std.compilers.target_model.TargetModel,
-  source_carrier: v2.std.node.Node
-) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetAtomRealization> {
-  v2.std.diagnostic.bind_outcome(
-    o: target_atom_realizations_catalog_from_model(
-      target: target,
-      source_carrier: source_carrier
-    ),
-    f: fn(catalog) {
-      v2.std.compilers.target_model.target_atom_realization_lookup_in_catalog_node(
-        catalog: catalog,
-        source_carrier: source_carrier,
-        host_target_model: target
-      )
-    }
-  )
-}
 fn translate_shell_attach_value_expression(shell: v2.std.node.Node, value: v2.std.node.Node) -> v2.std.node.Node {
   match shell.kind {
     v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
