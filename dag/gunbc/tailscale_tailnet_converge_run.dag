@@ -379,9 +379,9 @@ fn tailnet_policy_write_under(token: Secret, approved: gunbc.tailscale_tailnet_c
                   let after = tailnet_policy_read_back_after(token: token, emitted: emitted, fault: fault, written: false)
                   gunbc.tailscale_tailnet_converge.tailnet_effect_refused(line: join([gunbc.tailscale_tailnet_converge.tailnet_policy_write_verdict_line(v: v), "; ", after.line], ""))
                 }
-                std.delivery.Answered { answer: gunbc.tailscale_tailnet_converge.TailnetPolicyWriteSubjectChanged, running: _ } => gunbc.tailscale_tailnet_converge.tailnet_effect_refused(line: join([gunbc.tailscale_tailnet_converge.tailnet_policy_write_verdict_line(v: v), " ", fault], ""))
-                std.delivery.Answered { answer: gunbc.tailscale_tailnet_converge.TailnetPolicyWriteRejected { cause: _ }, running: _ } => gunbc.tailscale_tailnet_converge.tailnet_effect_refused(line: join([gunbc.tailscale_tailnet_converge.tailnet_policy_write_verdict_line(v: v), " ", fault], ""))
-                std.delivery.ProvenNotSent { cause: _ } => gunbc.tailscale_tailnet_converge.tailnet_effect_refused(line: join([gunbc.tailscale_tailnet_converge.tailnet_policy_write_verdict_line(v: v), " ", fault], ""))
+                std.delivery.Answered { answer: gunbc.tailscale_tailnet_converge.TailnetPolicyWriteSubjectChanged, running: _ } => gunbc.tailscale_tailnet_converge.tailnet_effect_refused(line: gunbc.tailscale_tailnet_converge.tailnet_line_with_fault(line: gunbc.tailscale_tailnet_converge.tailnet_policy_write_verdict_line(v: v), fault: fault))
+                std.delivery.Answered { answer: gunbc.tailscale_tailnet_converge.TailnetPolicyWriteRejected { cause: _ }, running: _ } => gunbc.tailscale_tailnet_converge.tailnet_effect_refused(line: gunbc.tailscale_tailnet_converge.tailnet_line_with_fault(line: gunbc.tailscale_tailnet_converge.tailnet_policy_write_verdict_line(v: v), fault: fault))
+                std.delivery.ProvenNotSent { cause: _ } => gunbc.tailscale_tailnet_converge.tailnet_effect_refused(line: gunbc.tailscale_tailnet_converge.tailnet_line_with_fault(line: gunbc.tailscale_tailnet_converge.tailnet_policy_write_verdict_line(v: v), fault: fault))
               }
           }
       }
@@ -394,19 +394,19 @@ fn tailnet_policy_read_back_after(token: Secret, emitted: String, fault: String,
   let prefix = if written { "tailnet-policy-apply=written" } else { "tailnet-policy-apply=outcome-unknown" }
   match tailnet_policy_read(token: token) {
     gunbc.tailscale_tailnet_answer.TailnetPolicyReadRefused { cause: c } =>
-      gunbc.tailscale_tailnet_converge.tailnet_effect_refused(line: join([prefix, " readback=unread: ", c, " ", fault], ""))
+      gunbc.tailscale_tailnet_converge.tailnet_effect_refused(line: gunbc.tailscale_tailnet_converge.tailnet_line_with_fault(line: join([prefix, " readback=unread: ", c], ""), fault: fault))
     gunbc.tailscale_tailnet_answer.TailnetPolicyReadAnswered { policy: read_back, etag: _ } =>
       match gunbc.tailscale_tailnet_converge.tailnet_policy_readback(emitted: emitted, read_back: read_back) {
         gunbc.tailscale_tailnet_converge.TailnetPolicyReadBackMatches { digest: d } =>
           if (fault == "") && written {
             gunbc.tailscale_tailnet_converge.TailnetEffectLine { line: join([prefix, " readback=matches digest=", d as String], ""), succeeded: true }
           } else {
-            gunbc.tailscale_tailnet_converge.tailnet_effect_refused(line: join([prefix, " readback=matches digest=", d as String, " ", fault], ""))
+            gunbc.tailscale_tailnet_converge.tailnet_effect_refused(line: gunbc.tailscale_tailnet_converge.tailnet_line_with_fault(line: join([prefix, " readback=matches digest=", d as String], ""), fault: fault))
           }
         gunbc.tailscale_tailnet_converge.TailnetPolicyReadBackMismatch { changes: cs } =>
-          gunbc.tailscale_tailnet_converge.tailnet_effect_refused(line: join([prefix, " readback=MISMATCH members=", to_string(count(cs)), " ", fault], ""))
+          gunbc.tailscale_tailnet_converge.tailnet_effect_refused(line: gunbc.tailscale_tailnet_converge.tailnet_line_with_fault(line: join([prefix, " readback=MISMATCH members=", to_string(count(cs))], ""), fault: fault))
         gunbc.tailscale_tailnet_converge.TailnetPolicyReadBackUnreadable { cause: c } =>
-          gunbc.tailscale_tailnet_converge.tailnet_effect_refused(line: join([prefix, " readback=unreadable: ", c as String, " ", fault], ""))
+          gunbc.tailscale_tailnet_converge.tailnet_effect_refused(line: gunbc.tailscale_tailnet_converge.tailnet_line_with_fault(line: join([prefix, " readback=unreadable: ", c as String], ""), fault: fault))
       }
   }
 }

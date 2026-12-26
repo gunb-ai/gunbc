@@ -1,14 +1,25 @@
 module test.claim.tailnet_refusal_texts_carry_no_answer_text_witness
 
 
-data ambiguous_device_refusal_line: String = "tailnet-tags host=host-ab7230 refused: 2 devices are named srv7.example.ts.net; their device ids are not shown"
+data ambiguous_device_refusal_line: String = "tailnet-tags host=host-ab7230 refused: 2 devices are named srv4.tailecbe08.ts.net; their device ids are not shown"
+
+fn rtn_ambiguous_plan() -> gunbc.tailscale_tailnet_converge.TailnetHostTagsPlan {
+  match gunbc.fleet.fleet_tailnet.tailnet_host_from(machine: gunbc.fleet.fleet_host_identity.operator_host_ab7230) {
+    std.optional.Present { value: n } => gunbc.tailscale_tailnet_converge.TailnetHostAmbiguousDevice {
+      host: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
+      name: n,
+      node_ids: ["NID-MARKER-4f11", "NID-MARKER-8ac2"],
+    }
+    std.optional.Absent => gunbc.tailscale_tailnet_converge.TailnetHostAmbiguousDevice {
+      host: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
+      name: "the host has no allocated name, so no device of the tailnet can be named for it" as std.types.NonEmptyStr,
+      node_ids: ["NID-MARKER-4f11", "NID-MARKER-8ac2"],
+    }
+  }
+}
 
 test fn the_ambiguous_device_refusal_names_the_count_and_not_the_device_ids() -> Bool {
-  let line = gunbc.tailscale_tailnet_converge.tailnet_host_tags_plan_line(gunbc.tailscale_tailnet_converge.TailnetHostAmbiguousDevice {
-    host: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
-    name: "srv7.example.ts.net" as std.types.NonEmptyStr,
-    node_ids: ["NID-MARKER-4f11", "NID-MARKER-8ac2"],
-  })
+  let line = gunbc.tailscale_tailnet_converge.tailnet_host_tags_plan_line(test.claim.tailnet_refusal_texts_carry_no_answer_text_witness.rtn_ambiguous_plan())
   line == ambiguous_device_refusal_line
 }
 
@@ -62,11 +73,27 @@ test fn the_change_text_and_the_write_intent_text_keep_todays_spelling() -> Bool
 
 data rtn_emitted_policy: String = "{\"a\": \"ours-7c31\"}"
 data rtn_live_policy: String = "{\"a\": \"ours-7c31\", \"live_only\": \"LIVE-POLICY-MARKER-9d42\"}"
+data rtn_cleanup_fault: String = "staged files could not be removed: /runner-temp/tailnet-policy-body.json"
+
 data rtn_policy_refusal_line: String = "tailnet-policy-apply=refused not written: the operator denied the request; the reason is not shown"
 data rtn_changed_host_line: String = "tailnet-tags host=host-ab7230 name=srv4.tailecbe08.ts.net node_id=NODE-ID-MARKER-3e88 change current=[tag:CI-TAG-MARKER-5a1f] desired=[tag:ci,tag:serving]"
-data rtn_refused_host_line: String = "tailnet-tags host=host-c7e1f9 refused: no device on the tailnet is named srv9.example.ts.net"
+data rtn_refused_host_line: String = "tailnet-tags host=host-c7e1f9 refused: no device on the tailnet is named srv2.tailecbe08.ts.net"
 data rtn_two_host_count_line: String = "tailnet-tags hosts=2 changes=1 refused=1"
 data rtn_one_host_count_line: String = "tailnet-tags hosts=1 changes=1 refused=0"
+
+fn rtn_readback_digest() -> String {
+  match gunbc.tailscale_tailnet_converge.tailnet_policy_readback(
+    emitted: test.claim.tailnet_refusal_texts_carry_no_answer_text_witness.rtn_emitted_policy,
+    read_back: test.claim.tailnet_refusal_texts_carry_no_answer_text_witness.rtn_emitted_policy,
+  ) {
+    gunbc.tailscale_tailnet_converge.TailnetPolicyReadBackMatches { digest: d } => d as String
+    _ => "the row's own policy does not read back in sync"
+  }
+}
+
+fn rtn_written_line() -> String {
+  join(["tailnet-policy-apply=written readback=matches digest=", test.claim.tailnet_refusal_texts_carry_no_answer_text_witness.rtn_readback_digest()], "")
+}
 
 fn rtn_policy_plan() -> gunbc.tailscale_tailnet_converge.TailnetPolicyPlan {
   gunbc.tailscale_tailnet_converge.tailnet_policy_plan(emitted: test.claim.tailnet_refusal_texts_carry_no_answer_text_witness.rtn_emitted_policy, live: test.claim.tailnet_refusal_texts_carry_no_answer_text_witness.rtn_live_policy)
@@ -87,9 +114,15 @@ fn rtn_changed_plan() -> gunbc.tailscale_tailnet_converge.TailnetHostTagsPlan {
 }
 
 fn rtn_refused_plan() -> gunbc.tailscale_tailnet_converge.TailnetHostTagsPlan {
-  gunbc.tailscale_tailnet_converge.TailnetHostNoDevice {
-    host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
-    name: "srv9.example.ts.net" as std.types.NonEmptyStr,
+  match gunbc.fleet.fleet_tailnet.tailnet_host_from(machine: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9) {
+    std.optional.Present { value: n } => gunbc.tailscale_tailnet_converge.TailnetHostNoDevice {
+      host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
+      name: n,
+    }
+    std.optional.Absent => gunbc.tailscale_tailnet_converge.TailnetHostNoDevice {
+      host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
+      name: "the host has no allocated name, so no device of the tailnet can be named for it" as std.types.NonEmptyStr,
+    }
   }
 }
 
@@ -123,10 +156,13 @@ test fn a_policy_write_that_failed_holds_the_written_line_and_never_the_plan() -
     shape: gunbc.tailscale_tailnet_converge.TailnetPolicyApplyApproved {
       escalation_id: "ESC-7f2a" as std.types.NonEmptyStr,
       decided_by: "OPERATOR-MARKER-7c55" as std.types.NonEmptyStr,
-      written_line: gunbc.tailscale_tailnet_converge.tailnet_policy_write_verdict_line(
-        v: gunbc.tailscale_tailnet_converge.tailnet_policy_write_verdict(
-          answer: extdeps.tailscale.acl_api.TailscalePolicyFileOtherStatus { status: 403 },
+      written_line: gunbc.tailscale_tailnet_converge.tailnet_line_with_fault(
+        line: gunbc.tailscale_tailnet_converge.tailnet_policy_write_verdict_line(
+          v: gunbc.tailscale_tailnet_converge.tailnet_policy_write_verdict(
+            answer: extdeps.tailscale.acl_api.TailscalePolicyFileOtherStatus { status: 403 },
+          ),
         ),
+        fault: test.claim.tailnet_refusal_texts_carry_no_answer_text_witness.rtn_cleanup_fault,
       ),
       written_succeeded: false,
     },
@@ -134,9 +170,48 @@ test fn a_policy_write_that_failed_holds_the_written_line_and_never_the_plan() -
   failed.succeeded == false
     && gunbc.tailscale_tailnet_converge.tailnet_receipt_text(receipt: failed)
       == concat(
-        "tailnet-policy-apply=refused the tailnet answered 403; its answer is not shown escalation_id=ESC-7f2a",
+        "tailnet-policy-apply=refused the tailnet answered 403; its answer is not shown staged files could not be removed: /runner-temp/tailnet-policy-body.json escalation_id=ESC-7f2a",
         "\n",
       )
+}
+
+test fn the_line_of_a_policy_write_without_a_cleanup_fault_is_the_verdict_alone() -> Bool {
+  gunbc.tailscale_tailnet_converge.tailnet_line_with_fault(
+    line: gunbc.tailscale_tailnet_converge.tailnet_policy_write_verdict_line(
+      v: gunbc.tailscale_tailnet_converge.tailnet_policy_write_verdict(
+        answer: extdeps.tailscale.acl_api.TailscalePolicyFileOtherStatus { status: 403 },
+      ),
+    ),
+    fault: "",
+  )
+    == "tailnet-policy-apply=refused the tailnet answered 403; its answer is not shown"
+}
+
+test fn the_line_of_a_policy_write_carries_the_cleanup_fault_once() -> Bool {
+  gunbc.tailscale_tailnet_converge.tailnet_line_with_fault(
+    line: test.claim.tailnet_refusal_texts_carry_no_answer_text_witness.rtn_written_line(),
+    fault: test.claim.tailnet_refusal_texts_carry_no_answer_text_witness.rtn_cleanup_fault,
+  )
+    == join(
+      [
+        "tailnet-policy-apply=written readback=matches digest=",
+        test.claim.tailnet_refusal_texts_carry_no_answer_text_witness.rtn_readback_digest(),
+        " staged files could not be removed: /runner-temp/tailnet-policy-body.json",
+      ],
+      "",
+    )
+}
+
+test fn the_whole_line_of_a_refused_policy_write_holds_the_verdict_and_the_fault_once() -> Bool {
+  gunbc.tailscale_tailnet_converge.tailnet_line_with_fault(
+    line: gunbc.tailscale_tailnet_converge.tailnet_policy_write_verdict_line(
+      v: gunbc.tailscale_tailnet_converge.tailnet_policy_write_verdict(
+        answer: extdeps.tailscale.acl_api.TailscalePolicyFileOtherStatus { status: 403 },
+      ),
+    ),
+    fault: test.claim.tailnet_refusal_texts_carry_no_answer_text_witness.rtn_cleanup_fault,
+  )
+    == "tailnet-policy-apply=refused the tailnet answered 403; its answer is not shown staged files could not be removed: /runner-temp/tailnet-policy-body.json"
 }
 
 test fn a_successful_policy_receipt_keeps_the_plan_lines_then_the_outcome_line() -> Bool {
@@ -298,11 +373,18 @@ test fn a_run_that_succeeded_whose_receipt_could_not_be_written_prints_only_the_
       shape: gunbc.tailscale_tailnet_converge.TailnetPolicyApplyApproved {
         escalation_id: "ESC-7f2a" as std.types.NonEmptyStr,
         decided_by: "OPERATOR-MARKER-7c55" as std.types.NonEmptyStr,
-        written_line: "tailnet-policy-apply=written",
+        written_line: test.claim.tailnet_refusal_texts_carry_no_answer_text_witness.rtn_written_line(),
         written_succeeded: true,
       },
     ),
-  ) == "tailnet converge: the receipt could not be written at /run/receipts/tailnet-policy-apply; outcome: tailnet-policy-apply=written escalation_id=ESC-7f2a"
+  ) == join(
+    [
+      "tailnet converge: the receipt could not be written at /run/receipts/tailnet-policy-apply; outcome: tailnet-policy-apply=written readback=matches digest=",
+      test.claim.tailnet_refusal_texts_carry_no_answer_text_witness.rtn_readback_digest(),
+      " escalation_id=ESC-7f2a",
+    ],
+    "",
+  )
 }
 
 test fn the_approved_policy_apply_receipt_holds_the_approval_line_in_the_plan_only() -> Bool {
@@ -314,7 +396,7 @@ test fn the_approved_policy_apply_receipt_holds_the_approval_line_in_the_plan_on
           shape: gunbc.tailscale_tailnet_converge.TailnetPolicyApplyApproved {
             escalation_id: "ESC-7f2a" as std.types.NonEmptyStr,
             decided_by: "OPERATOR-MARKER-7c55" as std.types.NonEmptyStr,
-            written_line: "tailnet-policy-apply=written",
+            written_line: test.claim.tailnet_refusal_texts_carry_no_answer_text_witness.rtn_written_line(),
             written_succeeded: true,
           },
         ),
@@ -322,7 +404,7 @@ test fn the_approved_policy_apply_receipt_holds_the_approval_line_in_the_plan_on
         join(["tailnet-policy=differs emitted_digest=", e as String, " live_digest=", l as String], ""),
         "- live_only (not in the emitted policy): \"LIVE-POLICY-MARKER-9d42\"",
         "tailnet policy write approved: escalation_id=ESC-7f2a decided_by=OPERATOR-MARKER-7c55",
-        "tailnet-policy-apply=written escalation_id=ESC-7f2a",
+        join(["tailnet-policy-apply=written readback=matches digest=", test.claim.tailnet_refusal_texts_carry_no_answer_text_witness.rtn_readback_digest(), " escalation_id=ESC-7f2a"], ""),
       ], "\n"), "\n")
     _ => false
   }
@@ -367,9 +449,9 @@ test fn the_approval_refusals_that_are_ours_keep_their_sentence() -> Bool {
 
 data rtn_effect_matches_line: String = "tailnet-tags-apply host=host-ab7230 written readback=matches"
 data rtn_effect_moved_line: String = "tailnet-tags-apply host=host-ab7230 refused not written: the device's tags moved since the plan"
-data rtn_effect_read_refused_line: String = "tailnet-tags-apply host=host-ab7230 refused not written: the read of the device tags was refused (status 403)"
-data rtn_effect_post_unconfirmed_line: String = "tailnet-tags-apply host=host-ab7230 the POST of the device tags was not confirmed: the POST of the device tags was refused (status 503)"
-data rtn_effect_readback_refused_line: String = "tailnet-tags-apply host=host-ab7230 written-unverified the readback GET refused: the read of the device tags was refused (status 500)"
+data rtn_effect_read_refused_line: String = "tailnet-tags-apply host=host-ab7230 refused not written: GET the device refused: status 403"
+data rtn_effect_post_unconfirmed_line: String = "tailnet-tags-apply host=host-ab7230 the POST of the device tags was not confirmed: status 503"
+data rtn_effect_readback_refused_line: String = "tailnet-tags-apply host=host-ab7230 written-unverified the readback GET refused: GET the device refused: status 500"
 data rtn_effect_mismatch_line: String = "tailnet-tags-apply host=host-ab7230 written readback=MISMATCH desired=[tag:ci,tag:serving]; the tags read back are not shown"
 
 fn rtn_effect_change() -> gunbc.tailscale_tailnet_converge.TailnetTagChange {
@@ -402,6 +484,28 @@ fn rtn_moved_effect() -> gunbc.tailscale_tailnet_converge.TailnetEffectLine {
   )
 }
 
+data rtn_device_answer_marker: String = "BODY-MARKER-6b02-the-tailnets-answer-is-not-shown"
+
+fn rtn_device_read_refusal() -> extdeps.transports.rest.RestRefusal {
+  extdeps.transports.rest.RestStatusRefused { status: 403, body: test.claim.tailnet_refusal_texts_carry_no_answer_text_witness.rtn_device_answer_marker }
+}
+
+fn rtn_device_post_refusal() -> extdeps.transports.rest.RestRefusal {
+  extdeps.transports.rest.RestStatusRefused { status: 503, body: test.claim.tailnet_refusal_texts_carry_no_answer_text_witness.rtn_device_answer_marker }
+}
+
+fn rtn_device_readback_refusal() -> extdeps.transports.rest.RestRefusal {
+  extdeps.transports.rest.RestStatusRefused { status: 500, body: test.claim.tailnet_refusal_texts_carry_no_answer_text_witness.rtn_device_answer_marker }
+}
+
+fn rtn_device_get_cause(refusal: extdeps.transports.rest.RestRefusal) -> String {
+  concat("GET the device refused: ", extdeps.transports.rest.rest_refusal_text(o: refusal))
+}
+
+fn rtn_device_post_cause(refusal: extdeps.transports.rest.RestRefusal) -> String {
+  extdeps.transports.rest.rest_refusal_text(o: refusal)
+}
+
 fn rtn_succeeded_effect() -> gunbc.tailscale_tailnet_converge.TailnetEffectLine {
   gunbc.tailscale_tailnet_converge.tailnet_device_tag_effect(
     change: test.claim.tailnet_refusal_texts_carry_no_answer_text_witness.rtn_effect_change(),
@@ -412,7 +516,7 @@ fn rtn_succeeded_effect() -> gunbc.tailscale_tailnet_converge.TailnetEffectLine 
 test fn the_end_of_a_device_tag_write_whose_read_was_refused_names_the_host_and_our_own_cause() -> Bool {
   gunbc.tailscale_tailnet_converge.tailnet_device_tag_effect(
     change: test.claim.tailnet_refusal_texts_carry_no_answer_text_witness.rtn_effect_change(),
-    step: gunbc.tailscale_tailnet_converge.TailnetDeviceTagsReadBeforeWriteRefused { cause: "the read of the device tags was refused (status 403)" },
+    step: gunbc.tailscale_tailnet_converge.TailnetDeviceTagsReadBeforeWriteRefused { cause: test.claim.tailnet_refusal_texts_carry_no_answer_text_witness.rtn_device_get_cause(refusal: test.claim.tailnet_refusal_texts_carry_no_answer_text_witness.rtn_device_read_refusal()) },
   ) == gunbc.tailscale_tailnet_converge.TailnetEffectLine { line: test.claim.tailnet_refusal_texts_carry_no_answer_text_witness.rtn_effect_read_refused_line, succeeded: false }
 }
 
@@ -426,14 +530,14 @@ test fn the_end_of_a_device_tag_write_whose_tags_moved_names_the_host_and_one_fi
 test fn the_end_of_a_device_tag_write_whose_POST_was_unconfirmed_names_the_host_and_our_own_cause() -> Bool {
   gunbc.tailscale_tailnet_converge.tailnet_device_tag_effect(
     change: test.claim.tailnet_refusal_texts_carry_no_answer_text_witness.rtn_effect_change(),
-    step: gunbc.tailscale_tailnet_converge.TailnetDeviceTagsPostUnconfirmed { cause: "the POST of the device tags was refused (status 503)" },
+    step: gunbc.tailscale_tailnet_converge.TailnetDeviceTagsPostUnconfirmed { cause: test.claim.tailnet_refusal_texts_carry_no_answer_text_witness.rtn_device_post_cause(refusal: test.claim.tailnet_refusal_texts_carry_no_answer_text_witness.rtn_device_post_refusal()) },
   ) == gunbc.tailscale_tailnet_converge.TailnetEffectLine { line: test.claim.tailnet_refusal_texts_carry_no_answer_text_witness.rtn_effect_post_unconfirmed_line, succeeded: false }
 }
 
 test fn the_end_of_a_device_tag_write_whose_readback_read_was_refused_says_written_unverified() -> Bool {
   gunbc.tailscale_tailnet_converge.tailnet_device_tag_effect(
     change: test.claim.tailnet_refusal_texts_carry_no_answer_text_witness.rtn_effect_change(),
-    step: gunbc.tailscale_tailnet_converge.TailnetDeviceTagsReadBackRefused { cause: "the read of the device tags was refused (status 500)" },
+    step: gunbc.tailscale_tailnet_converge.TailnetDeviceTagsReadBackRefused { cause: test.claim.tailnet_refusal_texts_carry_no_answer_text_witness.rtn_device_get_cause(refusal: test.claim.tailnet_refusal_texts_carry_no_answer_text_witness.rtn_device_readback_refusal()) },
   ) == gunbc.tailscale_tailnet_converge.TailnetEffectLine { line: test.claim.tailnet_refusal_texts_carry_no_answer_text_witness.rtn_effect_readback_refused_line, succeeded: false }
 }
 
