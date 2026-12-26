@@ -21,6 +21,14 @@ data standings_over_snapshot_call: std.types.NonEmptyStr = "roadmap_event_standi
 
 data standings_per_node_call: std.types.NonEmptyStr = "roadmap_event_standing_report_of(repo_root: repo_root, node: std.algebra.trim(n)"
 
+data carrier_render_call_in_read_back: std.types.NonEmptyStr = "roadmap_authority_carrier_render_of_read("
+
+data snapshot_retired_use: std.types.NonEmptyStr = "let retired = snapshot.retired"
+
+data snapshot_history_use: std.types.NonEmptyStr = "let history = snapshot.history"
+
+data snapshot_cleanup_line: std.types.NonEmptyStr = "SNAPSHOT CLEANUP: "
+
 data carrier_read_call: std.types.NonEmptyStr = "roadmap_events_read_all("
 
 data history_load_call: std.types.NonEmptyStr = "roadmap_acceptance_event_history_load("
@@ -444,6 +452,28 @@ test data witness_forging_the_sealed_replay_from_another_module_is_refused: gunb
     k: 1,
     measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 
+test data witness_forging_the_sealed_replay_by_an_unnamed_record_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: unnamed_forge_from_outside_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_located(
+      diagnostic_class: "SoleConstructorViolation",
+      subject_name: "RoadmapAcceptanceEventHistoryReplay",
+      severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
+    k: 1,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+
+test data witness_an_unnamed_record_forge_of_the_sealed_replay_is_minted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: unnamed_forge_from_outside_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_located(
+      diagnostic_class: "SoleConstructorViolation",
+      subject_name: "RoadmapAcceptanceEventHistoryReplay",
+      severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 0,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+
 test data witness_the_carrier_fold_still_resolves_from_another_module: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_count(
     fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: carrier_fold_from_outside_source)),
@@ -460,6 +490,8 @@ data sealed_replay_baseline_source: String = "module probe_single_read_sealed_re
 data carrier_fold_from_outside_source: String = "module probe_single_read_carrier_fold\nimport gunbc.roadmap.roadmap_acceptance_history_carrier { RoadmapAcceptanceEventHistoryFold, roadmap_acceptance_event_history_fold }\nfn honest_fold() -> RoadmapAcceptanceEventHistoryFold {\n  roadmap_acceptance_event_history_fold(events: [])\n}\n"
 
 data carrier_fold_baseline_source: String = "module probe_single_read_carrier_fold_baseline\nimport gunbc.roadmap.roadmap_acceptance_history_carrier { RoadmapAcceptanceEventHistoryFold }\nfn honest_fold() -> Bool {\n  true\n}\n"
+
+data unnamed_forge_from_outside_source: String = "module probe_single_read_unnamed_forge\nimport gunbc.roadmap.roadmap_acceptance_history_carrier { RoadmapAcceptanceEventHistoryFold, RoadmapAcceptanceEventHistoryReplay, roadmap_acceptance_event_history_fold }\nfn forged_fold() -> RoadmapAcceptanceEventHistoryFold {\n  let first = roadmap_acceptance_event_history_fold(events: [])\n  let second = roadmap_acceptance_event_history_fold(events: [])\n  match first {\n    gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryFolded { replay: a } =>\n      match second {\n        gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryFolded { replay: b } => {\n          let mixed: RoadmapAcceptanceEventHistoryReplay = { events: a.events, replayed: b.replayed }\n          RoadmapAcceptanceEventHistoryFolded { replay: mixed }\n        }\n        gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryFoldRefused { event: _, state: _ } => second\n      }\n    gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryFoldRefused { event: _, state: _ } => first\n  }\n}\n"
 
 data carrier_walk_from_outside_source: String = "module probe_single_read_carrier_walk\nimport gunbc.roadmap.roadmap_acceptance_history_carrier { RoadmapAcceptanceEventHistoryFold, roadmap_acceptance_event_history_walk }\nfn forged_fold() -> RoadmapAcceptanceEventHistoryFold {\n  roadmap_acceptance_event_history_walk(\n    events: [],\n    remaining: [],\n    acc: gunbc.roadmap.roadmap_model.AcceptanceHistoryReplayState { live: [], revoked: [], ever_recorded: [] })\n}\n"
 
@@ -502,4 +534,12 @@ test fn witness_the_read_back_standings_take_the_snapshot_read() -> Bool {
   let read_back = source_text(path: event_cli_module_source)
   occurrences(haystack: read_back, needle: standings_over_snapshot_call) == 1
     && occurrences(haystack: read_back, needle: standings_per_node_call) == 0
+}
+
+test fn witness_the_read_back_carries_the_derived_history_and_retired_set() -> Bool {
+  let read_back = source_text(path: event_cli_module_source)
+  occurrences(haystack: read_back, needle: carrier_render_call_in_read_back) == 0
+    && occurrences(haystack: read_back, needle: snapshot_retired_use) == 1
+    && occurrences(haystack: read_back, needle: snapshot_history_use) == 1
+    && occurrences(haystack: read_back, needle: snapshot_cleanup_line) == 1
 }

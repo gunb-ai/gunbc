@@ -588,7 +588,17 @@ type RoadmapAcceptanceMigrationOutcome
 
 type RoadmapAcceptanceMigrationSnapshot {
   outcome: RoadmapAcceptanceMigrationOutcome,
-  read: gunbc.roadmap.roadmap_event_carrier.RoadmapAllEventsRead
+  read: gunbc.roadmap.roadmap_event_carrier.RoadmapAllEventsRead,
+  history: gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoad,
+  retired: gunbc.roadmap.roadmap_event_log.RoadmapRetiredIdentities,
+  close: gunbc.roadmap.roadmap_event_carrier.CarrierSnapshotClose
+}
+
+fn roadmap_retired_identities_of_carrier_read(read: gunbc.roadmap.roadmap_event_carrier.RoadmapAllEventsRead) -> gunbc.roadmap.roadmap_event_log.RoadmapRetiredIdentities {
+  match read {
+    gunbc.roadmap.roadmap_event_carrier.AllEventsReadRefused { step, reason } => gunbc.roadmap.roadmap_event_log.RetiredIdentitiesRefused { detail: join(["event log read refused at ", step, ": ", reason], "") as std.types.NonEmptyStr }
+    gunbc.roadmap.roadmap_event_carrier.AllEventsRead { envelopes } => gunbc.roadmap.roadmap_event_log.roadmap_retired_identities_of(envs: envelopes)
+  }
 }
 
 fn roadmap_acceptance_migration_carrier_read(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> gunbc.roadmap.roadmap_event_carrier.RoadmapAllEventsRead {
@@ -600,22 +610,38 @@ fn roadmap_acceptance_migration_snapshot(
   repo_root: String, expected_manifest: String, retired_roster: String
 ) -> RoadmapAcceptanceMigrationSnapshot {
   match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_for_repo_root(repo_root: repo_root) {
-    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceRootUnknown { repo_root: r } => RoadmapAcceptanceMigrationSnapshot {
-      outcome: MigrationRefused { cause: InstanceUnregistered { repo_root: r } },
-      read: gunbc.roadmap.roadmap_event_carrier.AllEventsReadRefused { step: "dashboard instance", reason: join(["no dashboard instance is rooted at ", r], "") }
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceRootUnknown { repo_root: r } => {
+      let refused = gunbc.roadmap.roadmap_event_carrier.AllEventsReadRefused { step: "dashboard instance", reason: join(["no dashboard instance is rooted at ", r], "") }
+      RoadmapAcceptanceMigrationSnapshot {
+        outcome: MigrationRefused { cause: InstanceUnregistered { repo_root: r } },
+        read: refused,
+        history: roadmap_operator_acceptance_history_of_read(read: refused),
+        retired: roadmap_retired_identities_of_carrier_read(read: refused),
+        close: gunbc.roadmap.roadmap_event_carrier.SnapshotNotOpened
+      }
     }
-    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceResolved { instance } => roadmap_acceptance_migration_snapshot_of_read(
-      read: roadmap_acceptance_migration_carrier_read(instance: instance),
-      expected_manifest: expected_manifest, retired_roster: retired_roster)
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceResolved { instance } => {
+      let closed = gunbc.roadmap.roadmap_event_carrier.roadmap_events_read_all(
+        layout: gunbc.roadmap.roadmap_event_carrier.roadmap_event_carrier_layout_for_instance(instance: instance))
+      roadmap_acceptance_migration_snapshot_of_read(
+        read: roadmap_all_events_after_snapshot_close(read: closed),
+        close: closed.close,
+        expected_manifest: expected_manifest, retired_roster: retired_roster)
+    }
   }
 }
 
 fn roadmap_acceptance_migration_snapshot_of_read(
-  read: gunbc.roadmap.roadmap_event_carrier.RoadmapAllEventsRead, expected_manifest: String, retired_roster: String
+  read: gunbc.roadmap.roadmap_event_carrier.RoadmapAllEventsRead, close: gunbc.roadmap.roadmap_event_carrier.CarrierSnapshotClose,
+  expected_manifest: String, retired_roster: String
 ) -> RoadmapAcceptanceMigrationSnapshot {
+  let history = roadmap_operator_acceptance_history_of_read(read: read)
+  let retired = roadmap_retired_identities_of_carrier_read(read: read)
   RoadmapAcceptanceMigrationSnapshot {
-    outcome: roadmap_acceptance_migration_verify_read(read: read, expected_manifest: expected_manifest, retired_roster: retired_roster),
-    read: read
+    outcome: roadmap_acceptance_migration_verify_values(
+      read: read, history: history, retired: retired,
+      expected_manifest: expected_manifest, retired_roster: retired_roster),
+    read: read, history: history, retired: retired, close: close
   }
 }
 
@@ -637,26 +663,37 @@ fn roadmap_acceptance_migration_verify_instance(
 fn roadmap_acceptance_migration_verify_read(
   read: gunbc.roadmap.roadmap_event_carrier.RoadmapAllEventsRead, expected_manifest: String, retired_roster: String
 ) -> RoadmapAcceptanceMigrationOutcome {
+  roadmap_acceptance_migration_snapshot_of_read(
+    read: read, close: gunbc.roadmap.roadmap_event_carrier.SnapshotNotOpened,
+    expected_manifest: expected_manifest, retired_roster: retired_roster).outcome
+}
+
+fn roadmap_acceptance_migration_verify_values(
+  read: gunbc.roadmap.roadmap_event_carrier.RoadmapAllEventsRead,
+  history: gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoad,
+  retired: gunbc.roadmap.roadmap_event_log.RoadmapRetiredIdentities,
+  expected_manifest: String, retired_roster: String
+) -> RoadmapAcceptanceMigrationOutcome {
   match read {
     gunbc.roadmap.roadmap_event_carrier.AllEventsReadRefused { step, reason } =>
       MigrationRefused { cause: LogReadRefused { step: step, reason: reason } }
     gunbc.roadmap.roadmap_event_carrier.AllEventsRead { envelopes } =>
-      match roadmap_operator_acceptance_history_of(envelopes: envelopes) {
-        OperatorAcceptanceHistoryRefused { detail: d } =>
-          MigrationRefused { cause: LogDoesNotReplay { detail: d } }
-        OperatorAcceptanceHistoryLoaded { replay: replay, rows: _ } =>
+      match history {
+        gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoadRefused { detail: d } =>
+          MigrationRefused { cause: LogDoesNotReplay { detail: d as std.types.NonEmptyStr } }
+        gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { replay: replay } =>
           match roadmap_operator_acceptance_parse_tail(
             lines: filter(split(s: expected_manifest, delimiter: "\n"), l => count(l) > 0)) {
             RoadmapAcceptanceTailBad { line_index: i, detail: d } =>
               MigrationRefused { cause: ManifestLineInvalid { line_index: i, detail: d } }
             RoadmapAcceptanceTailOk { events: wanted } =>
-              match gunbc.roadmap.roadmap_event_log.roadmap_retired_identities_of(envs: envelopes) {
+              match retired {
                 gunbc.roadmap.roadmap_event_log.RetiredIdentitiesRefused { detail: d } =>
                   MigrationRefused { cause: RetiredLaneUnorderable { detail: d } }
-                gunbc.roadmap.roadmap_event_log.RetiredIdentitiesLoaded { identities: retired } =>
+                gunbc.roadmap.roadmap_event_log.RetiredIdentitiesLoaded { identities: retired_identities } =>
                   roadmap_acceptance_migration_verdict(
                     wanted: wanted, replay: replay, envelopes: envelopes,
-                    retired: retired, retired_roster: retired_roster)
+                    retired: retired_identities, retired_roster: retired_roster)
               }
           }
       }
