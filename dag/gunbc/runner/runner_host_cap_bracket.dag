@@ -855,7 +855,7 @@ fn bracket_holder_unit_of_leaf(leaf: String) -> BracketHolder
 
 fn bracket_holder_identify(target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, units: std.types.List<std.types.NonEmptyStr>) -> BracketHolder
 {
-  let self_read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: extdeps.linux.procfs.procfs_path_literal(p: extdeps.linux.procfs.ProcSelfCgroup) as String)
+  let self_read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: extdeps.linux.procfs_path.procfs_path_literal(p: extdeps.linux.procfs_path.ProcSelfCgroup) as String)
   if self_read.success {
     match extdeps.linux.proc_self_cgroup.read_unified_cgroup_membership(content: self_read.content) {
       extdeps.linux.proc_self_cgroup.CurrentCgroupObserved { relative_path: rel } =>
@@ -889,7 +889,7 @@ fn bracket_holder_identify(target: gunbc.fleet.fleet_known_hosts_anchor.SshTarge
       extdeps.linux.proc_self_cgroup.MembershipMalformed { cause: extdeps.linux.proc_self_cgroup.ProcSelfCgroupLineEmptyPath } => HolderUnidentified { cause: "the job's own /proc/self/cgroup carries a line with an empty path field" }
     }
   } else {
-    HolderUnidentified { cause: join(["Filesystem.Read of ", extdeps.linux.procfs.procfs_path_literal(p: extdeps.linux.procfs.ProcSelfCgroup) as String, " failed: ", self_read.error, ": the job cannot say which unit it runs on"], "") }
+    HolderUnidentified { cause: join(["Filesystem.Read of ", extdeps.linux.procfs_path.procfs_path_literal(p: extdeps.linux.procfs_path.ProcSelfCgroup) as String, " failed: ", self_read.error, ": the job cannot say which unit it runs on"], "") }
   }
 }
 

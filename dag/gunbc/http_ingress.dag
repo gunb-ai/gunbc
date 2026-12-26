@@ -138,9 +138,9 @@ fn http_ingress_handler_name(b: HttpIngressBinding) -> String { b.handler.decl_n
 fn http_ingress_handler_module(b: HttpIngressBinding) -> String { b.handler.module_path as String }
 fn http_ingress_handler_identity(b: HttpIngressBinding) -> String { concat(http_ingress_handler_module(b: b), concat(".", http_ingress_handler_name(b: b))) }
 
-fn http_ingress_serves_declared_handler(served_handlers: std.types.List<String>, handler: String) -> Bool {
+fn http_ingress_serves_declared_handler(served_handlers: std.types.List<String>, handler_module: String, handler: String) -> Bool {
   fold(served_handlers, init: false, f: (admitted, declared) =>
-    if admitted { true } else if declared == handler { true } else { false })
+    if admitted { true } else if declared == join([handler_module, ".", handler], "") { true } else { false })
 }
 
 fn http_ingress_undeclared_handler_reason(entry: String, row: String, handler: String) -> String {
@@ -384,11 +384,11 @@ fn http_ingress_budget_refused(machine_body: String) -> extdeps.http.server.Serv
   extdeps.http.server.ServeWireResponse { status: 500, content_type_label: gunbc.native_serve.native_serve_application_json, body: machine_body, headers: [] }
 }
 
-fn http_ingress_not_a_response(rendered: String) -> extdeps.http.server.ServeWireResponse {
+fn http_ingress_not_a_response(reason: String) -> extdeps.http.server.ServeWireResponse {
   extdeps.http.server.ServeWireResponse {
     status: 500,
     content_type_label: gunbc.native_serve.native_serve_text_plain,
-    body: concat("handler returned `", concat(rendered, "`, not a ServeWireResponse\n")),
+    body: concat("the handler's answer is not a ServeWireResponse: ", concat(reason, "\n")),
     headers: [],
   }
 }

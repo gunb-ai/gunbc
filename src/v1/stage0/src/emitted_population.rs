@@ -43,6 +43,7 @@
 // src/gunbc_crate_partition.rs
 // src/gunbc_emitted_crate_workspace.rs
 // src/gunbc_host_memory_policy.rs
+// src/gunbc_instruments_multi_module_compile_fixture.rs
 // src/gunbc_invocation_termination.rs
 // src/gunbc_namespace_cut_namespace_reference_derived_closure_admission.rs
 // src/gunbc_namespace_cut_reference_derived_candidate.rs

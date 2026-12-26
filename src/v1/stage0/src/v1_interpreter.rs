@@ -47,7 +47,7 @@ use im::HashMap as HamtMap;
 use im::OrdSet;
 use im::Vector as RrbVector;
 
-use crate::cli_run::value_to_wire_json;
+use crate::cli_run::{value_to_wire_json, value_to_wire_json_at};
 pub use crate::std_execution_mode::{
     execution_mode_is_hermetic, execution_mode_is_record, execution_mode_is_wet_dispatch,
     ExecutionMode,
@@ -3438,6 +3438,8 @@ struct CrossClaimPureMemo {
     bytes: usize,
     /// Derived-share fills declined below the declared cost floor (recomputed, not retained).
     below_cost_floor: u64,
+    #[cfg(test)]
+    serves: u64,
 }
 
 /// One retained call: its argument row in portable form, each composite argument's content digest
@@ -3749,8 +3751,8 @@ pub fn clear_cross_claim_pure_memos() {
 #[cfg(test)]
 /// Install the declared producer roster as RESOLVED fn nodes (the caller resolves each
 /// qualified spelling in a frame over the prepared subject). Replaces any previous roster and
-/// keeps the nodes alive for the tier's lifetime; the built-in `prepare_grammar` arm stays
-/// admitted, so roster-less surfaces (`gunbc run`) are unchanged.
+/// keeps the nodes alive for the tier's lifetime; the grammar-preparation declaration of the
+/// caller's index stays admitted, so roster-less surfaces (`gunbc run`) are unchanged.
 pub fn install_cross_claim_pure_share_roster<I: IntoIterator<Item = Rc<Node>>>(nodes: I) {
     let nodes: Vec<Rc<Node>> = nodes.into_iter().collect();
     CROSS_CLAIM_PURE_ROSTER.with(|r| {
@@ -3767,8 +3769,14 @@ pub fn install_cross_claim_pure_share_roster<I: IntoIterator<Item = Rc<Node>>>(n
 pub fn install_cross_claim_derived_share<I: IntoIterator<Item = Rc<Node>>>(
     nodes: I,
     sites: std::collections::HashSet<(String, i64, i64)>,
+    ctx: &InterpContext,
 ) {
-    install_cross_claim_derived_share_with_net_only(nodes, sites, std::collections::HashSet::new())
+    install_cross_claim_derived_share_with_net_only(
+        nodes,
+        sites,
+        std::collections::HashSet::new(),
+        ctx,
+    )
 }
 
 #[cfg(test)]
@@ -3778,7 +3786,9 @@ pub fn install_cross_claim_derived_share_with_net_only<I: IntoIterator<Item = Rc
     nodes: I,
     sites: std::collections::HashSet<(String, i64, i64)>,
     net_only_sites: std::collections::HashSet<(String, i64, i64)>,
+    ctx: &InterpContext,
 ) {
+    let prepared_grammar = ctx.indexes.prepare_grammar_declaration.as_ref();
     CROSS_CLAIM_NET_ONLY_SITES
         .with(|n| *n.borrow_mut() = CrossClaimSiteSet::from_sites(net_only_sites));
     let nodes: Vec<Rc<Node>> = nodes.into_iter().collect();
@@ -3788,10 +3798,10 @@ pub fn install_cross_claim_derived_share_with_net_only<I: IntoIterator<Item = Rc
     let previous: Vec<usize> =
         CROSS_CLAIM_SITE_GATED.with(|g| g.borrow().iter().copied().collect());
     // A SITE GATE MAY ONLY NARROW WHAT THE DERIVATION ALONE ADMITS. A producer already admitted
-    // without a gate -- a producer on the roster, or the built-in `prepare_grammar`
-    // arm admitted by name -- keeps every call site: gating it would withdraw an admission the
-    // derivation never granted, which is how floor probe 37114012751 made 59 claims each
-    // re-prepare the grammar.
+    // without a gate -- a producer on the roster, or the grammar-preparation declaration of the
+    // caller's index (`prepared_grammar`, compared by node identity) -- keeps every call site:
+    // gating it would withdraw an admission the derivation never granted, which is how floor
+    // probe 37114012751 made 59 claims each re-prepare the grammar.
     let gated: Vec<usize> = CROSS_CLAIM_PURE_ROSTER.with(|r| {
         let mut r = r.borrow_mut();
         for ptr in &previous {
@@ -3800,7 +3810,7 @@ pub fn install_cross_claim_derived_share_with_net_only<I: IntoIterator<Item = Rc
         let mut gated = Vec::new();
         for node in &nodes {
             let ptr = Rc::as_ptr(node) as usize;
-            if node.name == "prepare_grammar" || r.contains(&ptr) {
+            if prepared_grammar.is_some_and(|decl| Rc::ptr_eq(decl, node)) || r.contains(&ptr) {
                 continue;
             }
             r.insert(ptr);
@@ -3880,7 +3890,6 @@ fn publish_cross_claim_fill(
     ctx: &InterpContext,
     call_node: &Node,
     fn_node: &Rc<Node>,
-    func_name: &str,
     args: &[(Option<String>, Value)],
     value: &Value,
     fill_guard: Option<&CrossClaimFillGuard>,
@@ -3897,7 +3906,7 @@ fn publish_cross_claim_fill(
         }
         return;
     }
-    let outcome = store_cross_claim_pure_memo(ctx, fn_node, func_name, args, value, fill_guard);
+    let outcome = store_cross_claim_pure_memo(ctx, fn_node, args, value, fill_guard);
     if outcome == CrossClaimStoreOutcome::RefusedBelowCostFloor {
         retire_cross_claim_site_below_cost_floor(fn_node, call_node);
     }
@@ -3907,6 +3916,11 @@ fn publish_cross_claim_fill(
 /// Derived-share fills declined below the cost floor on this thread — receipt fodder only.
 pub fn cross_claim_below_cost_floor_count() -> u64 {
     CROSS_CLAIM_PURE_MEMO.with(|m| m.borrow().below_cost_floor)
+}
+
+#[cfg(test)]
+pub fn cross_claim_pure_memo_serves() -> u64 {
+    CROSS_CLAIM_PURE_MEMO.with(|m| m.borrow().serves)
 }
 
 #[cfg(test)]
@@ -3929,8 +3943,21 @@ fn cross_claim_portable_args_match(
             .all(|((sn, sv), (an, av))| sn == an && portable_value_eq(sv, av))
 }
 
-fn cross_claim_pure_admitted(fn_node: &Rc<Node>, func_name: &str) -> bool {
-    func_name == "prepare_grammar"
+const CROSS_CLAIM_PREPARED_GRAMMAR_MODULE: &str = "v2.compiler.parse";
+const CROSS_CLAIM_PREPARED_GRAMMAR_DECL: &str = "prepare_grammar";
+
+fn cross_claim_prepared_grammar_key() -> String {
+    format!(
+        "{CROSS_CLAIM_PREPARED_GRAMMAR_MODULE}.{}",
+        CROSS_CLAIM_PREPARED_GRAMMAR_DECL
+    )
+}
+
+fn cross_claim_pure_admitted(ctx: &InterpContext, fn_node: &Rc<Node>) -> bool {
+    ctx.indexes
+        .prepare_grammar_declaration
+        .as_ref()
+        .is_some_and(|decl| Rc::ptr_eq(decl, fn_node))
         || CROSS_CLAIM_PURE_ROSTER.with(|r| r.borrow().contains(&(Rc::as_ptr(fn_node) as usize)))
 }
 
@@ -4071,16 +4098,15 @@ fn cross_claim_args_hash(ctx: &InterpContext, args: &[(Option<String>, Value)]) 
 
 // This tier is the generic cross-claim pure memo, keyed on fn-node identity +
 // content-hashed args, admission held to a DECLARED
-// roster (`v2.workflow.floor_pure_producer_share`) plus the built-in `prepare_grammar` arm,
-// not every pure call: cross-claim retention is byte-unbounded by construction (the
+// roster (`v2.workflow.floor_pure_producer_share`) plus the caller's index grammar-preparation
+// declaration, not every pure call: cross-claim retention is byte-unbounded by construction (the
 // 2026-07-10 20GiB ctx-lifetime regression), so admission stays a bounded row.
 fn try_cross_claim_pure_memo(
     ctx: &InterpContext,
     fn_node: &Rc<Node>,
-    func_name: &str,
     args: &[(Option<String>, Value)],
 ) -> Option<Value> {
-    if !cross_claim_pure_admitted(fn_node, func_name) {
+    if !cross_claim_pure_admitted(ctx, fn_node) {
         return None;
     }
     let args_hash = cross_claim_args_hash(ctx, args)?;
@@ -4094,20 +4120,35 @@ fn try_cross_claim_pure_memo(
     // machinery it obsoletes.
     let mut fallback: Vec<Option<PortableValue>> = vec![None; args.len()];
     let mut reifies = 0u64;
+    #[cfg(test)]
+    let mut hit = false;
     let value = CROSS_CLAIM_PURE_MEMO.with(|m| {
         let m = m.borrow();
         let bucket = m.map.get(&memo_key)?;
         for entry in bucket {
             match cross_claim_entry_matches(ctx, entry, args, &probes, &mut fallback, &mut reifies)
             {
-                Some(true) => return Some(Some(entry.served.clone())),
+                Some(true) => {
+                    #[cfg(test)]
+                    {
+                        hit = true;
+                    }
+                    return Some(Some(entry.served.clone()));
+                }
                 Some(false) => {}
                 None => return None,
             }
         }
         Some(None)
     });
-    CROSS_CLAIM_PURE_MEMO.with(|m| m.borrow_mut().lookup_arg_reifies += reifies);
+    CROSS_CLAIM_PURE_MEMO.with(|m| {
+        let mut m = m.borrow_mut();
+        m.lookup_arg_reifies += reifies;
+        #[cfg(test)]
+        if hit {
+            m.serves += 1;
+        }
+    });
     value.flatten()
 }
 
@@ -4187,12 +4228,11 @@ impl CrossClaimStoreOutcome {
 fn store_cross_claim_pure_memo(
     ctx: &InterpContext,
     fn_node: &Rc<Node>,
-    func_name: &str,
     args: &[(Option<String>, Value)],
     result: &Value,
     fill_guard: Option<&CrossClaimFillGuard>,
 ) -> CrossClaimStoreOutcome {
-    if !cross_claim_pure_admitted(fn_node, func_name) {
+    if !cross_claim_pure_admitted(ctx, fn_node) {
         return CrossClaimStoreOutcome::NotAdmitted;
     }
     // THE COST FLOOR, applied to a derived producer's fill at the moment it would be retained: the
@@ -4728,6 +4768,25 @@ mod cross_claim_memo_tests {
         try_cross_claim_pure_memo, ExecutionMode, InterpContext, InterpError, Value,
     };
 
+    fn ctx_admitting(declaration: &Rc<crate::v1_std_core::Node>) -> InterpContext {
+        let graph = crate::v1_compiler_infer_items::ResolvedGraph {
+            modules: Rc::new(im_vec![]),
+            item_registry: Rc::new(HashMap::new()),
+            item_leaf_owner_modules: Rc::new(HashMap::new()),
+            diagnostics: Rc::new(im_vec![]),
+        };
+        let mut indexes = InterpContext::build_scope_indexes(&graph, Rc::new(HashMap::new()));
+        {
+            let ix = Rc::get_mut(&mut indexes).expect("sole owner: fresh indexes");
+            ix.fn_nodes.insert(
+                super::cross_claim_prepared_grammar_key(),
+                declaration.clone(),
+            );
+            ix.prepare_grammar_declaration = Some(declaration.clone());
+        }
+        InterpContext::over_scope_indexes(indexes, ExecutionMode::Hermetic, None)
+    }
+
     // Discriminating RED for the required-floor failure in
     // `english_emit_add_ingest_round_trip_holds`: three source spellings resolve to one declared
     // arm and are evaluated in three fresh frames, while a fourth frame evaluates a distinct
@@ -5243,7 +5302,6 @@ mod cross_claim_memo_tests {
     fn the_same_args_under_a_different_fn_identity_miss() {
         use super::{store_cross_claim_pure_memo, try_cross_claim_pure_memo};
         super::clear_cross_claim_pure_memos();
-        let ctx = fresh_ctx();
         let mk = || {
             make_expr_node(
                 Rc::new(
@@ -5258,14 +5316,15 @@ mod cross_claim_memo_tests {
         let fn_a = mk();
         let fn_b = mk();
         let args = [(None, list_value(vec![Value::Int(7)]))];
-        store_cross_claim_pure_memo(&ctx, &fn_a, "prepare_grammar", &args, &Value::Int(1), None);
+        let ctx = ctx_admitting(&fn_a);
+        store_cross_claim_pure_memo(&ctx, &fn_a, &args, &Value::Int(1), None);
         assert!(
-            try_cross_claim_pure_memo(&ctx, &fn_a, "prepare_grammar", &args).is_some(),
+            try_cross_claim_pure_memo(&ctx, &fn_a, &args).is_some(),
             "control: the storing identity serves"
         );
-        let ctx_fresh = fresh_ctx();
+        let ctx_fresh = ctx_admitting(&fn_b);
         assert!(
-            try_cross_claim_pure_memo(&ctx_fresh, &fn_b, "prepare_grammar", &args).is_none(),
+            try_cross_claim_pure_memo(&ctx_fresh, &fn_b, &args).is_none(),
             "a different fn identity must miss"
         );
         super::clear_cross_claim_pure_memos();
@@ -5338,7 +5397,7 @@ mod cross_claim_memo_tests {
         install_cross_claim_pure_share_roster([carried.clone()]);
         let mut sites = std::collections::HashSet::new();
         sites.insert(("workspace/src/g.dag".to_string(), 10, 20));
-        install_cross_claim_derived_share([carried.clone()], sites);
+        install_cross_claim_derived_share([carried.clone()], sites, &fresh_ctx());
         assert!(
             cross_claim_site_admitted(&carried, &node_at(50, 60)),
             "an already-admitted producer keeps a site the derivation did not list"
@@ -5364,13 +5423,16 @@ mod cross_claim_memo_tests {
             None,
             no_span(),
         );
-        install_cross_claim_derived_share([derived.clone()], std::collections::HashSet::new());
+        install_cross_claim_derived_share(
+            [derived.clone()],
+            std::collections::HashSet::new(),
+            &ctx,
+        );
         let guard = CrossClaimFillGuard::enter("tm_debt");
         publish_cross_claim_fill(
             &ctx,
             &derived,
             &derived,
-            "tm_debt",
             &[],
             &Value::Int(1),
             Some(&guard),
@@ -5391,7 +5453,6 @@ mod cross_claim_memo_tests {
             &ctx,
             &derived,
             &derived,
-            "tm_debt",
             &[],
             &Value::Int(1),
             Some(&guard),
@@ -5423,30 +5484,20 @@ mod cross_claim_memo_tests {
             None,
             no_span(),
         );
-        install_cross_claim_derived_share([derived.clone()], std::collections::HashSet::new());
+        install_cross_claim_derived_share(
+            [derived.clone()],
+            std::collections::HashSet::new(),
+            &ctx,
+        );
         install_cross_claim_cost_floor_steps(u64::MAX);
         let guard = CrossClaimFillGuard::enter("tm_cheap");
-        let below = store_cross_claim_pure_memo(
-            &ctx,
-            &derived,
-            "tm_cheap",
-            &[],
-            &Value::Int(1),
-            Some(&guard),
-        );
+        let below = store_cross_claim_pure_memo(&ctx, &derived, &[], &Value::Int(1), Some(&guard));
         drop(guard);
         assert_eq!(below, CrossClaimStoreOutcome::RefusedBelowCostFloor);
         assert_eq!(super::cross_claim_below_cost_floor_count(), 1);
         install_cross_claim_cost_floor_steps(0);
         let guard = CrossClaimFillGuard::enter("tm_cheap");
-        let stored = store_cross_claim_pure_memo(
-            &ctx,
-            &derived,
-            "tm_cheap",
-            &[],
-            &Value::Int(1),
-            Some(&guard),
-        );
+        let stored = store_cross_claim_pure_memo(&ctx, &derived, &[], &Value::Int(1), Some(&guard));
         drop(guard);
         assert_eq!(stored, CrossClaimStoreOutcome::Stored);
         super::clear_cross_claim_pure_memos();
@@ -5480,30 +5531,23 @@ mod cross_claim_memo_tests {
         install_cross_claim_pure_share_roster([a.clone(), b.clone()]);
         let built = || list_value(vec![Value::Int(1), Value::Int(2), Value::Int(3)]);
         assert_eq!(
-            store_cross_claim_pure_memo(&ctx, &a, "tm_a", &[], &built(), None),
+            store_cross_claim_pure_memo(&ctx, &a, &[], &built(), None),
             CrossClaimStoreOutcome::Stored
         );
-        let served = try_cross_claim_pure_memo(&ctx, &a, "tm_a", &[]).expect("A is served");
+        let served = try_cross_claim_pure_memo(&ctx, &a, &[]).expect("A is served");
         let over = |v: Value| vec![(Some("x".to_string()), v)];
         assert_eq!(
-            store_cross_claim_pure_memo(
-                &ctx,
-                &b,
-                "tm_b",
-                &over(served.clone()),
-                &Value::Int(7),
-                None
-            ),
+            store_cross_claim_pure_memo(&ctx, &b, &over(served.clone()), &Value::Int(7), None),
             CrossClaimStoreOutcome::Stored
         );
         let before = cross_claim_lookup_arg_reify_count();
-        assert!(try_cross_claim_pure_memo(&ctx, &b, "tm_b", &over(served.clone())).is_some());
+        assert!(try_cross_claim_pure_memo(&ctx, &b, &over(served.clone())).is_some());
         assert_eq!(
             cross_claim_lookup_arg_reify_count(),
             before,
             "a served instance is named by its instance: no reify"
         );
-        assert!(try_cross_claim_pure_memo(&ctx, &b, "tm_b", &over(built())).is_some());
+        assert!(try_cross_claim_pure_memo(&ctx, &b, &over(built())).is_some());
         assert_eq!(
             cross_claim_lookup_arg_reify_count(),
             before + 1,
@@ -5511,7 +5555,7 @@ mod cross_claim_memo_tests {
         );
         let other = list_value(vec![Value::Int(1), Value::Int(2), Value::Int(4)]);
         assert!(
-            try_cross_claim_pure_memo(&ctx, &b, "tm_b", &over(other)).is_none(),
+            try_cross_claim_pure_memo(&ctx, &b, &over(other)).is_none(),
             "a different argument is not served another call's value"
         );
         super::clear_cross_claim_pure_memos();
@@ -5553,7 +5597,7 @@ mod cross_claim_memo_tests {
         };
         let publisher = fresh_ctx();
         assert_eq!(
-            store_cross_claim_pure_memo(&publisher, &a, "tm_a", &[], &built(), None),
+            store_cross_claim_pure_memo(&publisher, &a, &[], &built(), None),
             CrossClaimStoreOutcome::Stored
         );
         assert_eq!(
@@ -5562,7 +5606,7 @@ mod cross_claim_memo_tests {
             "the root and both inner lists"
         );
         let claim = fresh_ctx();
-        let served = try_cross_claim_pure_memo(&claim, &a, "tm_a", &[]).expect("A is served");
+        let served = try_cross_claim_pure_memo(&claim, &a, &[]).expect("A is served");
         let Value::List(items) = &served else {
             panic!("A serves a list")
         };
@@ -5690,19 +5734,17 @@ mod cross_claim_memo_tests {
                 None,
                 no_span(),
             );
-            install_cross_claim_derived_share([derived.clone()], std::collections::HashSet::new());
+            install_cross_claim_derived_share(
+                [derived.clone()],
+                std::collections::HashSet::new(),
+                &ctx,
+            );
             install_cross_claim_cost_floor_steps(1_000);
             install_cross_claim_cost_floor_cpu_ms(cpu_floor_ms);
             let guard = CrossClaimFillGuard::enter("tm_native");
             burn_two_milliseconds_of_cpu();
-            let outcome = store_cross_claim_pure_memo(
-                &ctx,
-                &derived,
-                "tm_native",
-                &[],
-                &Value::Int(1),
-                Some(&guard),
-            );
+            let outcome =
+                store_cross_claim_pure_memo(&ctx, &derived, &[], &Value::Int(1), Some(&guard));
             drop(guard);
             assert_eq!(outcome, expected, "cpu floor {cpu_floor_ms} ms");
         }
@@ -5788,7 +5830,7 @@ mod cross_claim_memo_tests {
         install_cross_claim_pure_share_roster([ungated.clone()]);
         let mut sites = std::collections::HashSet::new();
         sites.insert(("workspace/src/n7.dag".to_string(), 100, 140));
-        install_cross_claim_derived_share([derived.clone()], sites);
+        install_cross_claim_derived_share([derived.clone()], sites, &fresh_ctx());
         assert!(
             cross_claim_site_admitted(&derived, &node_at(100, 140)),
             "the admitted site uses the tier"
@@ -5808,7 +5850,7 @@ mod cross_claim_memo_tests {
         two.insert(("workspace/src/n7.dag".to_string(), 100, 140));
         two.insert(("workspace/src/n7.dag".to_string(), 300, 340));
         two.insert(("workspace/src/other.dag".to_string(), 100, 140));
-        install_cross_claim_derived_share([derived.clone()], two);
+        install_cross_claim_derived_share([derived.clone()], two, &fresh_ctx());
         super::retire_cross_claim_site_below_cost_floor(&derived, &node_at(100, 140));
         assert!(!cross_claim_site_admitted(&derived, &node_at(100, 140)));
         assert!(cross_claim_site_admitted(&derived, &node_at(300, 340)));
@@ -5860,28 +5902,14 @@ mod cross_claim_memo_tests {
         let homonym = mk(); // same bare name, different declaration — a different module's fn
         install_cross_claim_pure_share_roster([rostered.clone()]);
         let args = [(None, list_value(vec![Value::Int(3)]))];
-        store_cross_claim_pure_memo(
-            &ctx,
-            &homonym,
-            "tm_shared_name",
-            &args,
-            &Value::Int(9),
-            None,
-        );
+        store_cross_claim_pure_memo(&ctx, &homonym, &args, &Value::Int(9), None);
         assert!(
-            try_cross_claim_pure_memo(&ctx, &homonym, "tm_shared_name", &args).is_none(),
+            try_cross_claim_pure_memo(&ctx, &homonym, &args).is_none(),
             "a homonym outside the rostered identity must never be cached"
         );
-        store_cross_claim_pure_memo(
-            &ctx,
-            &rostered,
-            "tm_shared_name",
-            &args,
-            &Value::Int(9),
-            None,
-        );
+        store_cross_claim_pure_memo(&ctx, &rostered, &args, &Value::Int(9), None);
         assert!(
-            try_cross_claim_pure_memo(&ctx, &rostered, "tm_shared_name", &args).is_some(),
+            try_cross_claim_pure_memo(&ctx, &rostered, &args).is_some(),
             "control: the resolved roster identity stores and serves"
         );
         super::clear_cross_claim_pure_memos();
@@ -5901,7 +5929,6 @@ mod cross_claim_memo_tests {
             store_cross_claim_pure_memo, try_cross_claim_pure_memo, CrossClaimStoreOutcome,
         };
         super::clear_cross_claim_pure_memos();
-        let filling = fresh_ctx();
         let fn_node = make_expr_node(
             Rc::new(crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic),
             Rc::new(ExprData::NoExprData),
@@ -5915,17 +5942,18 @@ mod cross_claim_memo_tests {
             Value::Str(RcStr::from("alpha")),
             list_value(vec![Value::Int(1), Value::Int(2)]),
         ]);
+        let filling = ctx_admitting(&fn_node);
         assert_eq!(
-            store_cross_claim_pure_memo(&filling, &fn_node, "prepare_grammar", &args, &value, None),
+            store_cross_claim_pure_memo(&filling, &fn_node, &args, &value, None),
             CrossClaimStoreOutcome::Stored
         );
 
-        let consumer_a = fresh_ctx();
-        let consumer_b = fresh_ctx();
-        let served_a = try_cross_claim_pure_memo(&consumer_a, &fn_node, "prepare_grammar", &args)
-            .expect("frame A is served");
-        let served_b = try_cross_claim_pure_memo(&consumer_b, &fn_node, "prepare_grammar", &args)
-            .expect("frame B is served");
+        let consumer_a = ctx_admitting(&fn_node);
+        let consumer_b = ctx_admitting(&fn_node);
+        let served_a =
+            try_cross_claim_pure_memo(&consumer_a, &fn_node, &args).expect("frame A is served");
+        let served_b =
+            try_cross_claim_pure_memo(&consumer_b, &fn_node, &args).expect("frame B is served");
 
         let (Value::List(a), Value::List(b)) = (&served_a, &served_b) else {
             panic!("expected two served lists, got {served_a:?} and {served_b:?}");
@@ -5955,7 +5983,6 @@ mod cross_claim_memo_tests {
     fn an_already_present_entry_is_servable_while_a_declined_one_is_not() {
         use super::{store_cross_claim_pure_memo, CrossClaimStoreOutcome};
         super::clear_cross_claim_pure_memos();
-        let ctx = fresh_ctx();
         let fn_node = make_expr_node(
             Rc::new(crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic),
             Rc::new(ExprData::NoExprData),
@@ -5966,14 +5993,13 @@ mod cross_claim_memo_tests {
         let args = [(None, list_value(vec![Value::Int(7)]))];
         let value = Value::Str(RcStr::from("shared"));
 
-        let first =
-            store_cross_claim_pure_memo(&ctx, &fn_node, "prepare_grammar", &args, &value, None);
+        let ctx = ctx_admitting(&fn_node);
+        let first = store_cross_claim_pure_memo(&ctx, &fn_node, &args, &value, None);
         assert_eq!(first, CrossClaimStoreOutcome::Stored);
         assert!(first.is_servable());
 
         // The SECOND publication of the same key with a structurally equal argument row.
-        let second =
-            store_cross_claim_pure_memo(&ctx, &fn_node, "prepare_grammar", &args, &value, None);
+        let second = store_cross_claim_pure_memo(&ctx, &fn_node, &args, &value, None);
         assert_eq!(
             second,
             CrossClaimStoreOutcome::AlreadyPresent,
@@ -5990,8 +6016,7 @@ mod cross_claim_memo_tests {
         super::CROSS_CLAIM_BYTE_BUDGET_TEST_OVERRIDE.with(|c| c.set(Some(512)));
         let big_args = [(None, list_value(vec![Value::Int(8)]))];
         let big = Value::Str(RcStr::from("x".repeat(4096)));
-        let refused =
-            store_cross_claim_pure_memo(&ctx, &fn_node, "prepare_grammar", &big_args, &big, None);
+        let refused = store_cross_claim_pure_memo(&ctx, &fn_node, &big_args, &big, None);
         assert_eq!(refused, CrossClaimStoreOutcome::RefusedByteBudget);
         assert!(
             !refused.is_servable(),
@@ -6014,7 +6039,6 @@ mod cross_claim_memo_tests {
     fn a_budget_refusal_after_an_unportable_one_carries_no_borrowed_detail() {
         use super::{store_cross_claim_pure_memo, CrossClaimStoreOutcome};
         super::clear_cross_claim_pure_memos();
-        let ctx = fresh_ctx();
         let fn_node = make_expr_node(
             Rc::new(crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic),
             Rc::new(ExprData::NoExprData),
@@ -6022,6 +6046,7 @@ mod cross_claim_memo_tests {
             None,
             no_span(),
         );
+        let ctx = ctx_admitting(&fn_node);
 
         // A fn-carrying record refuses reification and populates the retained slot.
         let unportable = Value::Record {
@@ -6034,14 +6059,8 @@ mod cross_claim_memo_tests {
             )]),
         };
         let first_args = [(None, list_value(vec![Value::Int(1)]))];
-        let first = store_cross_claim_pure_memo(
-            &ctx,
-            &fn_node,
-            "prepare_grammar",
-            &first_args,
-            &unportable,
-            None,
-        );
+        let ctx = ctx_admitting(&fn_node);
+        let first = store_cross_claim_pure_memo(&ctx, &fn_node, &first_args, &unportable, None);
         assert_eq!(first.cause(), "ServeCacheValueNotPortable");
         let carried = first
             .not_portable_detail()
@@ -6053,8 +6072,7 @@ mod cross_claim_memo_tests {
         super::CROSS_CLAIM_BYTE_BUDGET_TEST_OVERRIDE.with(|c| c.set(Some(512)));
         let big_args = [(None, list_value(vec![Value::Int(2)]))];
         let big = Value::Str(RcStr::from("x".repeat(4096)));
-        let second =
-            store_cross_claim_pure_memo(&ctx, &fn_node, "prepare_grammar", &big_args, &big, None);
+        let second = store_cross_claim_pure_memo(&ctx, &fn_node, &big_args, &big, None);
         assert_eq!(second, CrossClaimStoreOutcome::RefusedByteBudget);
         assert_eq!(second.cause(), "ByteBudgetExceeded");
         assert!(
@@ -6072,7 +6090,6 @@ mod cross_claim_memo_tests {
     fn an_already_present_publication_bills_no_second_fill() {
         use super::{store_cross_claim_pure_memo, CrossClaimFillGuard, CrossClaimStoreOutcome};
         super::clear_cross_claim_pure_memos();
-        let ctx = fresh_ctx();
         let fn_node = make_expr_node(
             Rc::new(crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic),
             Rc::new(ExprData::NoExprData),
@@ -6083,28 +6100,16 @@ mod cross_claim_memo_tests {
         let args = [(None, list_value(vec![Value::Int(9)]))];
         let value = Value::Str(RcStr::from("once"));
 
+        let ctx = ctx_admitting(&fn_node);
         let first_guard = CrossClaimFillGuard::enter("prepare_grammar");
-        let first = store_cross_claim_pure_memo(
-            &ctx,
-            &fn_node,
-            "prepare_grammar",
-            &args,
-            &value,
-            Some(&first_guard),
-        );
+        let first = store_cross_claim_pure_memo(&ctx, &fn_node, &args, &value, Some(&first_guard));
         assert_eq!(first, CrossClaimStoreOutcome::Stored);
         assert!(first_guard.stored.get(), "the fresh store bills its fill");
         drop(first_guard);
 
         let second_guard = CrossClaimFillGuard::enter("prepare_grammar");
-        let second = store_cross_claim_pure_memo(
-            &ctx,
-            &fn_node,
-            "prepare_grammar",
-            &args,
-            &value,
-            Some(&second_guard),
-        );
+        let second =
+            store_cross_claim_pure_memo(&ctx, &fn_node, &args, &value, Some(&second_guard));
         assert_eq!(second, CrossClaimStoreOutcome::AlreadyPresent);
         assert!(
             !second_guard.stored.get(),
@@ -6124,7 +6129,6 @@ mod cross_claim_memo_tests {
         };
         super::clear_cross_claim_pure_memos();
         super::CROSS_CLAIM_BYTE_BUDGET_TEST_OVERRIDE.with(|c| c.set(Some(512)));
-        let ctx = fresh_ctx();
         let mk = || {
             make_expr_node(
                 Rc::new(
@@ -6139,18 +6143,19 @@ mod cross_claim_memo_tests {
         let fn_node = mk();
         let big_args = [(None, list_value(vec![Value::Int(1)]))];
         let big = Value::Str(RcStr::from("x".repeat(4096)));
-        store_cross_claim_pure_memo(&ctx, &fn_node, "prepare_grammar", &big_args, &big, None);
+        let ctx = ctx_admitting(&fn_node);
+        store_cross_claim_pure_memo(&ctx, &fn_node, &big_args, &big, None);
         assert!(
-            try_cross_claim_pure_memo(&ctx, &fn_node, "prepare_grammar", &big_args).is_none(),
+            try_cross_claim_pure_memo(&ctx, &fn_node, &big_args).is_none(),
             "an over-budget value must refuse to store"
         );
         let (_, overflow) = cross_claim_pure_memo_counts();
         assert_eq!(overflow, 1, "the refusal is counted, never silent");
         let small_args = [(None, list_value(vec![Value::Int(2)]))];
         let small = Value::Str(RcStr::from("ok"));
-        store_cross_claim_pure_memo(&ctx, &fn_node, "prepare_grammar", &small_args, &small, None);
+        store_cross_claim_pure_memo(&ctx, &fn_node, &small_args, &small, None);
         assert!(
-            try_cross_claim_pure_memo(&ctx, &fn_node, "prepare_grammar", &small_args).is_some(),
+            try_cross_claim_pure_memo(&ctx, &fn_node, &small_args).is_some(),
             "control: a within-budget value still stores"
         );
         super::CROSS_CLAIM_BYTE_BUDGET_TEST_OVERRIDE.with(|c| c.set(None));
@@ -6166,20 +6171,6 @@ mod cross_claim_memo_tests {
     // rather than happening to work.
     #[test]
     fn cross_claim_memo_survives_a_fresh_consuming_context() {
-        let ctx_a = fresh_ctx();
-        // Decoy vocabulary interned into ctx_a BEFORE the memoized value's symbols, so
-        // "PreparedModeledGrammar"/"GrammarFirstAnalysis"/"stage" do not land at index 0.
-        let _ = ctx_a.sym("alpha_decoy_a");
-        let _ = ctx_a.sym("beta_decoy_a");
-
-        let ctx_b = fresh_ctx();
-        // A DIFFERENT decoy vocabulary, interned in a different order, so any symbol
-        // index that leaked unresolved from ctx_a would resolve to a different (or
-        // out-of-bounds) name under ctx_b rather than accidentally lining up.
-        let _ = ctx_b.sym("zzz_decoy_b_one");
-        let _ = ctx_b.sym("zzz_decoy_b_two");
-        let _ = ctx_b.sym("zzz_decoy_b_three");
-
         let fn_node = make_expr_node(
             Rc::new(crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic),
             Rc::new(ExprData::NoExprData),
@@ -6187,6 +6178,19 @@ mod cross_claim_memo_tests {
             None,
             no_span(),
         );
+        let ctx_a = ctx_admitting(&fn_node);
+        // Decoy vocabulary interned into ctx_a BEFORE the memoized value's symbols, so
+        // "PreparedModeledGrammar"/"GrammarFirstAnalysis"/"stage" do not land at index 0.
+        let _ = ctx_a.sym("alpha_decoy_a");
+        let _ = ctx_a.sym("beta_decoy_a");
+
+        let ctx_b = ctx_admitting(&fn_node);
+        // A DIFFERENT decoy vocabulary, interned in a different order, so any symbol
+        // index that leaked unresolved from ctx_a would resolve to a different (or
+        // out-of-bounds) name under ctx_b rather than accidentally lining up.
+        let _ = ctx_b.sym("zzz_decoy_b_one");
+        let _ = ctx_b.sym("zzz_decoy_b_two");
+        let _ = ctx_b.sym("zzz_decoy_b_three");
 
         // A non-empty List argument routes through `EvalRecomputeArgKey::ContentHash`
         // (a bare `Value::Str` would take the `StrHash` arm instead and never reach the
@@ -6200,9 +6204,9 @@ mod cross_claim_memo_tests {
             fields: Rc::new(vec![(ctx_a.sym("stage"), Value::Str(RcStr::from("first")))]),
         };
 
-        store_cross_claim_pure_memo(&ctx_a, &fn_node, "prepare_grammar", &args, &result, None);
+        store_cross_claim_pure_memo(&ctx_a, &fn_node, &args, &result, None);
 
-        let loaded = try_cross_claim_pure_memo(&ctx_b, &fn_node, "prepare_grammar", &args)
+        let loaded = try_cross_claim_pure_memo(&ctx_b, &fn_node, &args)
             .expect("cross-claim memo hit for the same fn identity + content hash");
 
         match loaded {
@@ -6237,14 +6241,6 @@ mod cross_claim_memo_tests {
     // `UnitVariant(u32, u32)` key was identical for two types.
     #[test]
     fn cross_claim_memo_key_is_content_addressed_not_ordinal_addressed() {
-        let ctx_a = fresh_ctx();
-        let type_a = ctx_a.sym("TypeFoo"); // ctx_a's first non-well-known symbol
-        let variant_a = ctx_a.sym("VariantX"); // ctx_a's second non-well-known symbol
-
-        let ctx_c = fresh_ctx();
-        let type_c = ctx_c.sym("TypeBar"); // same ordinal as type_a -- collides
-        let variant_c = ctx_c.sym("VariantY"); // same ordinal as variant_a -- collides
-
         let fn_node = make_expr_node(
             Rc::new(crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic),
             Rc::new(ExprData::NoExprData),
@@ -6252,6 +6248,13 @@ mod cross_claim_memo_tests {
             None,
             no_span(),
         );
+        let ctx_c = ctx_admitting(&fn_node);
+        let ctx_a = ctx_admitting(&fn_node);
+        let type_a = ctx_a.sym("TypeFoo"); // ctx_a's first non-well-known symbol
+        let variant_a = ctx_a.sym("VariantX"); // ctx_a's second non-well-known symbol
+
+        let type_c = ctx_c.sym("TypeBar"); // same ordinal as type_a -- collides
+        let variant_c = ctx_c.sym("VariantY"); // same ordinal as variant_a -- collides
 
         let args_a = [(
             None,
@@ -6262,14 +6265,7 @@ mod cross_claim_memo_tests {
             },
         )];
         let result_a = Value::Str(RcStr::from("result-for-TypeFoo"));
-        store_cross_claim_pure_memo(
-            &ctx_a,
-            &fn_node,
-            "prepare_grammar",
-            &args_a,
-            &result_a,
-            None,
-        );
+        store_cross_claim_pure_memo(&ctx_a, &fn_node, &args_a, &result_a, None);
 
         let args_c = [(
             None,
@@ -6282,7 +6278,7 @@ mod cross_claim_memo_tests {
         // A genuinely different argument (TypeBar/VariantY, not TypeFoo/VariantX)
         // must NOT hit the entry stored for ctx_a's argument, even though both
         // interners assigned the identical ordinal pattern (0, 1) to their symbols.
-        let loaded = try_cross_claim_pure_memo(&ctx_c, &fn_node, "prepare_grammar", &args_c);
+        let loaded = try_cross_claim_pure_memo(&ctx_c, &fn_node, &args_c);
         assert!(
             loaded.is_none(),
             "ordinal-collision aliased TypeBar/VariantY onto TypeFoo/VariantX's memo entry"
@@ -6294,14 +6290,6 @@ mod cross_claim_memo_tests {
     // collision must not alias two records of one type with different field identity.
     #[test]
     fn cross_claim_memo_key_distinguishes_field_names_across_ordinal_collisions() {
-        let ctx_a = fresh_ctx();
-        let type_a = ctx_a.sym("Wrapper"); // ctx_a's first non-well-known symbol
-        let field_a = ctx_a.sym("alpha"); // ctx_a's second non-well-known symbol
-
-        let ctx_c = fresh_ctx();
-        let type_c = ctx_c.sym("Wrapper"); // same ordinal as type_a, same string
-        let field_c = ctx_c.sym("beta"); // same ordinal as field_a, DIFFERENT string
-
         let fn_node = make_expr_node(
             Rc::new(crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic),
             Rc::new(ExprData::NoExprData),
@@ -6309,6 +6297,13 @@ mod cross_claim_memo_tests {
             None,
             no_span(),
         );
+        let ctx_c = ctx_admitting(&fn_node);
+        let ctx_a = ctx_admitting(&fn_node);
+        let type_a = ctx_a.sym("Wrapper"); // ctx_a's first non-well-known symbol
+        let field_a = ctx_a.sym("alpha"); // ctx_a's second non-well-known symbol
+
+        let type_c = ctx_c.sym("Wrapper"); // same ordinal as type_a, same string
+        let field_c = ctx_c.sym("beta"); // same ordinal as field_a, DIFFERENT string
 
         let args_a = [(
             None,
@@ -6318,14 +6313,7 @@ mod cross_claim_memo_tests {
             },
         )];
         let result_a = Value::Str(RcStr::from("result-for-alpha"));
-        store_cross_claim_pure_memo(
-            &ctx_a,
-            &fn_node,
-            "prepare_grammar",
-            &args_a,
-            &result_a,
-            None,
-        );
+        store_cross_claim_pure_memo(&ctx_a, &fn_node, &args_a, &result_a, None);
 
         let args_c = [(
             None,
@@ -6334,7 +6322,7 @@ mod cross_claim_memo_tests {
                 fields: Rc::new(vec![(field_c, Value::Int(1))]),
             },
         )];
-        let loaded = try_cross_claim_pure_memo(&ctx_c, &fn_node, "prepare_grammar", &args_c);
+        let loaded = try_cross_claim_pure_memo(&ctx_c, &fn_node, &args_c);
         assert!(
             loaded.is_none(),
             "field-name ordinal collision (alpha vs beta at the same ordinal) aliased across contexts"
@@ -6351,7 +6339,6 @@ mod cross_claim_memo_tests {
     // evaluation always is).
     #[test]
     fn cross_claim_memo_key_hashes_a_map_arg_with_string_keys_without_panicking() {
-        let ctx = fresh_ctx();
         let fn_node = make_expr_node(
             Rc::new(crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic),
             Rc::new(ExprData::NoExprData),
@@ -6359,6 +6346,7 @@ mod cross_claim_memo_tests {
             None,
             no_span(),
         );
+        let ctx = ctx_admitting(&fn_node);
         let result = Value::Str(RcStr::from("ok"));
 
         super::with_active_context(&ctx, || {
@@ -6368,8 +6356,8 @@ mod cross_claim_memo_tests {
             entries.insert(key, Value::Int(1));
             let args = [(None, super::map_value(entries))];
 
-            store_cross_claim_pure_memo(&ctx, &fn_node, "prepare_grammar", &args, &result, None);
-            let loaded = try_cross_claim_pure_memo(&ctx, &fn_node, "prepare_grammar", &args)
+            store_cross_claim_pure_memo(&ctx, &fn_node, &args, &result, None);
+            let loaded = try_cross_claim_pure_memo(&ctx, &fn_node, &args)
                 .expect("cross-claim memo hit for the same fn identity + content hash");
             match loaded {
                 Value::Str(ref s) => assert_eq!(s.as_ref(), "ok"),
@@ -6389,7 +6377,6 @@ mod cross_claim_memo_tests {
     // if Cons/head/tail resolved.
     #[test]
     fn cross_claim_memo_key_hashes_a_map_arg_with_a_free_monoid_list_key_under_held_borrow() {
-        let ctx = fresh_ctx();
         let fn_node = make_expr_node(
             Rc::new(crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic),
             Rc::new(ExprData::NoExprData),
@@ -6397,6 +6384,7 @@ mod cross_claim_memo_tests {
             None,
             no_span(),
         );
+        let ctx = ctx_admitting(&fn_node);
         let result = Value::Str(RcStr::from("ok"));
 
         super::with_active_context(&ctx, || {
@@ -6428,8 +6416,8 @@ mod cross_claim_memo_tests {
             entries.insert(key, Value::Int(1));
             let args = [(None, super::map_value(entries))];
 
-            store_cross_claim_pure_memo(&ctx, &fn_node, "prepare_grammar", &args, &result, None);
-            let loaded = try_cross_claim_pure_memo(&ctx, &fn_node, "prepare_grammar", &args)
+            store_cross_claim_pure_memo(&ctx, &fn_node, &args, &result, None);
+            let loaded = try_cross_claim_pure_memo(&ctx, &fn_node, &args)
                 .expect("cross-claim memo hit for the same fn identity + content hash");
             match loaded {
                 Value::Str(ref s) => assert_eq!(s.as_ref(), "ok"),
@@ -6475,6 +6463,246 @@ mod cross_claim_memo_tests {
                 .expect("Cons/Empty chain must resolve under a held immutable interner borrow");
             assert_eq!(items, vec![Value::Int(7)]);
         });
+    }
+
+    fn share_fixture_sources() -> Rc<im::Vector<Rc<crate::v1_compiler_compile::SourceFile>>> {
+        use crate::v1_compiler_compile::SourceFile;
+        Rc::new(im_vec![
+            Rc::new(SourceFile {
+                path: "fixture/parse_share.dag".to_string(),
+                content: "module v2.compiler.parse\nfn share_add(left: Int, right: Int) -> Int { left + right }\nfn prepare_grammar(depth: Int) -> Int { share_add(depth, 1) }\nfn bare_share(depth: Int) -> Int { prepare_grammar(depth: depth) }\n"
+                    .to_string(),
+            }),
+            Rc::new(SourceFile {
+                path: "fixture/share_caller.dag".to_string(),
+                content: "module fixture.caller\nfn call_share(depth: Int) -> Int { v2.compiler.parse.prepare_grammar(depth: depth) }\n"
+                    .to_string(),
+            }),
+            Rc::new(SourceFile {
+                path: "fixture/share_homonym.dag".to_string(),
+                content: "module other.mod\nfn share_add(left: Int, right: Int) -> Int { left + right }\nfn prepare_grammar(depth: Int) -> Int { share_add(depth, 1) }\nfn call_homonym(depth: Int) -> Int { other.mod.prepare_grammar(depth: depth) }\n"
+                    .to_string(),
+            }),
+            Rc::new(SourceFile {
+                path: "fixture/share_claims.dag".to_string(),
+                content: "module fixture.claims\nfn claim_first() -> Bool { v2.compiler.parse.prepare_grammar(depth: 400) == 401 }\nfn claim_second() -> Bool { v2.compiler.parse.prepare_grammar(depth: 400) == 401 }\n"
+                    .to_string(),
+            }),
+        ])
+    }
+
+    fn share_fixture_ctx() -> (
+        Rc<crate::v1_compiler_infer_items::ResolvedGraph>,
+        InterpContext,
+    ) {
+        let result = crate::v1_compiler_compile::compile_to_resolved(share_fixture_sources());
+        let graph = result.graph.as_ref().expect("share fixture graph").clone();
+        let ctx = InterpContext::new(
+            &graph,
+            result.source_indices.clone(),
+            ExecutionMode::Hermetic,
+        );
+        (graph, ctx)
+    }
+
+    #[test]
+    fn the_qualified_call_serves_from_the_tier_the_bare_call_of_the_same_declaration_is_admitted_and_a_homonym_is_not(
+    ) {
+        use super::evaluate_entry;
+        super::clear_cross_claim_pure_memos();
+        let (_graph, ctx) = share_fixture_ctx();
+        let depth = [(None, Value::Int(7))];
+        let (stores0, _) = super::cross_claim_pure_memo_counts();
+        let serves0 = super::cross_claim_pure_memo_serves();
+        let v = evaluate_entry(&ctx, "fixture.caller.call_share", &depth).expect("qualified call");
+        assert!(matches!(v, Value::Int(8)), "qualified call answered {v:?}");
+        let (stores1, _) = super::cross_claim_pure_memo_counts();
+        assert_eq!(
+            stores1,
+            stores0 + 1,
+            "the qualified call's fill is retained"
+        );
+        let v =
+            evaluate_entry(&ctx, "fixture.caller.call_share", &depth).expect("qualified repeat");
+        assert!(matches!(v, Value::Int(8)));
+        let (stores2, _) = super::cross_claim_pure_memo_counts();
+        let serves1 = super::cross_claim_pure_memo_serves();
+        assert_eq!(stores2, stores1, "the repeat stored nothing");
+        assert_eq!(serves1, serves0 + 1, "the repeat was served by the tier");
+        let bare = [(None, Value::Int(9))];
+        let v = evaluate_entry(&ctx, "v2.compiler.parse.bare_share", &bare).expect("bare call");
+        assert!(matches!(v, Value::Int(10)), "bare call answered {v:?}");
+        let (stores3, _) = super::cross_claim_pure_memo_counts();
+        let serves2 = super::cross_claim_pure_memo_serves();
+        assert_eq!(
+            stores3,
+            stores2 + 1,
+            "the bare call filled: same declaration, admitted"
+        );
+        assert_eq!(serves2, serves1);
+        let hom = [(None, Value::Int(5))];
+        let v = evaluate_entry(&ctx, "other.mod.call_homonym", &hom).expect("homonym call");
+        assert!(matches!(v, Value::Int(6)), "homonym call answered {v:?}");
+        let (stores4, _) = super::cross_claim_pure_memo_counts();
+        let serves3 = super::cross_claim_pure_memo_serves();
+        assert_eq!(
+            stores4, stores3,
+            "a same-named fn in another module is never retained"
+        );
+        assert_eq!(serves3, serves2);
+        super::clear_cross_claim_pure_memos();
+    }
+
+    #[test]
+    fn two_claims_on_one_loaded_context_share_the_fill_and_neither_receipt_carries_it() {
+        use super::{
+            cross_claim_pure_memo_counts, cross_claim_pure_memo_serves, evaluator_steps,
+            shared_artifact_fill_eval_steps,
+        };
+        use crate::cli_run::{run_claim_measured, ClaimOutcome};
+        super::clear_cross_claim_pure_memos();
+        let (_graph, ctx) = share_fixture_ctx();
+        let (stores0, _) = cross_claim_pure_memo_counts();
+        let serves0 = cross_claim_pure_memo_serves();
+        let steps0 = evaluator_steps();
+        let fill0 = shared_artifact_fill_eval_steps();
+        let (outcome_first, receipt_first) = run_claim_measured(&ctx, "fixture.claims.claim_first");
+        let steps1 = evaluator_steps();
+        let fill1 = shared_artifact_fill_eval_steps();
+        let (stores1, _) = cross_claim_pure_memo_counts();
+        let serves1 = cross_claim_pure_memo_serves();
+        assert!(
+            matches!(outcome_first, ClaimOutcome::Pass),
+            "{outcome_first:?}"
+        );
+        assert_eq!(stores1, stores0 + 1, "the first claim filled the tier");
+        assert_eq!(serves1, serves0);
+        assert!(fill1 > fill0, "the fill performed steps");
+        assert!(
+            receipt_first.eval_steps < (steps1 - steps0),
+            "the filling claim's receipt is net of the fill: receipt {} measured {}",
+            receipt_first.eval_steps,
+            steps1 - steps0
+        );
+        let (outcome_second, receipt_second) =
+            run_claim_measured(&ctx, "fixture.claims.claim_second");
+        let steps2 = evaluator_steps();
+        let fill2 = shared_artifact_fill_eval_steps();
+        let (stores2, _) = cross_claim_pure_memo_counts();
+        let serves2 = cross_claim_pure_memo_serves();
+        assert!(
+            matches!(outcome_second, ClaimOutcome::Pass),
+            "{outcome_second:?}"
+        );
+        assert_eq!(stores2, stores1, "the second claim stored nothing");
+        assert_eq!(serves2, serves1 + 1, "the tier served the second claim");
+        assert_eq!(
+            fill2, fill1,
+            "the second claim's steps carry no preparation"
+        );
+        assert_eq!(
+            receipt_second.eval_steps,
+            steps2 - steps1,
+            "with no fill the receipt equals the claim's own steps"
+        );
+        super::clear_cross_claim_pure_memos();
+    }
+
+    #[test]
+    fn a_second_graph_admits_its_own_grammar_declaration_and_nets_its_fill_there() {
+        use super::{
+            cross_claim_pure_memo_counts, cross_claim_pure_memo_serves, evaluator_steps,
+            shared_artifact_fill_eval_steps,
+        };
+        use crate::cli_run::{run_claim_measured, ClaimOutcome};
+        super::clear_cross_claim_pure_memos();
+        let (_graph_a, ctx_a) = share_fixture_ctx();
+        let (_graph_b, ctx_b) = share_fixture_ctx();
+        let (stores_a, _) = cross_claim_pure_memo_counts();
+        let (outcome_a, _) = run_claim_measured(&ctx_a, "fixture.claims.claim_first");
+        assert!(matches!(outcome_a, ClaimOutcome::Pass), "{outcome_a:?}");
+        let (stores_b, _) = cross_claim_pure_memo_counts();
+        assert_eq!(stores_b, stores_a + 1);
+        let steps0 = evaluator_steps();
+        let fill0 = shared_artifact_fill_eval_steps();
+        let serves0 = cross_claim_pure_memo_serves();
+        let (outcome_b, receipt_b) = run_claim_measured(&ctx_b, "fixture.claims.claim_first");
+        let steps1 = evaluator_steps();
+        let fill1 = shared_artifact_fill_eval_steps();
+        let (stores_c, _) = cross_claim_pure_memo_counts();
+        let serves1 = cross_claim_pure_memo_serves();
+        assert!(matches!(outcome_b, ClaimOutcome::Pass), "{outcome_b:?}");
+        assert_eq!(
+            stores_c,
+            stores_b + 1,
+            "the second index's own declaration filled its own entry"
+        );
+        assert_eq!(
+            serves1, serves0,
+            "and nothing crossed over from the first graph"
+        );
+        assert!(fill1 > fill0, "its fill was paid");
+        assert!(
+            receipt_b.eval_steps < (steps1 - steps0),
+            "and netted from its paying claim: receipt {} measured {}",
+            receipt_b.eval_steps,
+            steps1 - steps0
+        );
+        super::clear_cross_claim_pure_memos();
+    }
+
+    #[test]
+    fn an_installed_derivation_spares_the_resolved_producer_and_gates_the_homonym() {
+        use super::{
+            clear_cross_claim_pure_memos, cross_claim_pure_memo_counts, cross_claim_site_admitted,
+            evaluate_entry, install_cross_claim_derived_share,
+        };
+        clear_cross_claim_pure_memos();
+        let (_graph, ctx) = share_fixture_ctx();
+        let producer = ctx
+            .indexes
+            .fn_nodes
+            .get("v2.compiler.parse.prepare_grammar")
+            .cloned()
+            .expect("the resolved producer is in the index");
+        let homonym = ctx
+            .indexes
+            .fn_nodes
+            .get("other.mod.prepare_grammar")
+            .cloned()
+            .expect("the homonym is in the index");
+        install_cross_claim_derived_share(
+            [producer.clone(), homonym.clone()],
+            std::collections::HashSet::new(),
+            &ctx,
+        );
+        let (stores0, _) = cross_claim_pure_memo_counts();
+        let depth = [(None, Value::Int(7))];
+        let v = evaluate_entry(&ctx, "fixture.caller.call_share", &depth).expect("qualified call");
+        assert!(matches!(v, Value::Int(8)), "qualified call answered {v:?}");
+        let (stores1, _) = cross_claim_pure_memo_counts();
+        assert_eq!(
+            stores1,
+            stores0 + 1,
+            "the resolved producer stays ungated: its fill is stored"
+        );
+        assert!(
+            cross_claim_site_admitted(&producer, &homonym),
+            "the resolved producer keeps every call site"
+        );
+        assert!(
+            !cross_claim_site_admitted(&homonym, &homonym),
+            "the installed homonym is gated at an unlisted site"
+        );
+        let hom = [(None, Value::Int(5))];
+        let v = evaluate_entry(&ctx, "other.mod.call_homonym", &hom).expect("homonym call");
+        assert!(matches!(v, Value::Int(6)), "homonym call answered {v:?}");
+        let (stores2, _) = cross_claim_pure_memo_counts();
+        assert_eq!(
+            stores2, stores1,
+            "the installed homonym is gated at an unlisted site: no store"
+        );
+        clear_cross_claim_pure_memos();
     }
 }
 
@@ -7280,6 +7508,81 @@ pub struct MutationCounters {
     pub map_insert_calls: u64,
 }
 
+/// Which declaration a written type name denotes ([`wire_type_declaration`]).
+pub(crate) enum WireTypeDeclaration {
+    Found { module: String, item: Rc<Node> },
+    Ambiguous { leaf: String, modules: Vec<String> },
+    NotFound { written: String },
+}
+
+fn wire_type_index(
+    ctx: &InterpContext,
+) -> Rc<std::collections::BTreeMap<String, Vec<(String, Rc<Node>)>>> {
+    if let Some(index) = ctx.wire_type_index.borrow().as_ref() {
+        return index.clone();
+    }
+    let mut index = std::collections::BTreeMap::new();
+    for module in ctx.indexes.modules.iter() {
+        let module_path =
+            crate::v1_std_core::authored_name_at(ctx.source_indices.clone(), module.module.clone());
+        for item in module.items.iter() {
+            let name =
+                crate::v1_std_core::authored_name_at(ctx.source_indices.clone(), item.clone());
+            if name.is_empty()
+                || crate::v1_compiler_infer_items::item_kind(item.clone())
+                    != crate::v1_compiler_infer_items::ItemKind::TypeItem
+            {
+                continue;
+            }
+            let leaf = name.rsplit('.').next().unwrap_or(&name).to_string();
+            index
+                .entry(leaf)
+                .or_insert_with(Vec::new)
+                .push((module_path.clone(), item.clone()));
+        }
+    }
+    let index = Rc::new(index);
+    *ctx.wire_type_index.borrow_mut() = Some(index.clone());
+    index
+}
+
+/// The declaration a written type name denotes. A record value carries only the spelling its
+/// literal used: with a module path it denotes a declaration in that module, without one it
+/// denotes a declaration only if exactly one loaded module declares the name.
+pub(crate) fn wire_type_declaration(ctx: &InterpContext, written: &str) -> WireTypeDeclaration {
+    let index = wire_type_index(ctx);
+    let (module, leaf) = match written.rsplit_once('.') {
+        Some((path, leaf)) if !path.is_empty() && !leaf.is_empty() => {
+            (Some(path.to_string()), leaf.to_string())
+        }
+        _ => (None, written.to_string()),
+    };
+    let candidates = index.get(&leaf).cloned().unwrap_or_default();
+    let matched: Vec<(String, Rc<Node>)> = candidates
+        .into_iter()
+        .filter(|(declaring_module, _)| match &module {
+            Some(wanted) => declaring_module == wanted,
+            None => true,
+        })
+        .collect();
+    match matched.as_slice() {
+        [] => WireTypeDeclaration::NotFound {
+            written: written.to_string(),
+        },
+        [(declaring_module, item)] => WireTypeDeclaration::Found {
+            module: declaring_module.clone(),
+            item: item.clone(),
+        },
+        many => WireTypeDeclaration::Ambiguous {
+            leaf: leaf.clone(),
+            modules: many
+                .iter()
+                .map(|(declaring_module, _)| declaring_module.clone())
+                .collect(),
+        },
+    }
+}
+
 /// THE IMMUTABLE HALF OF AN EVALUATION CONTEXT — built once per distinct scope, shared by
 /// every claim that scope serves.
 ///
@@ -7301,6 +7604,7 @@ pub struct PreparedScopeIndexes {
     pub declaration_item_registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     pub source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     fn_nodes: HashMap<String, Rc<Node>>,
+    pub prepare_grammar_declaration: Option<Rc<Node>>,
     // Target selection belongs to scope preparation, once per declaration, not to each call.
     // Alias slots share the node and therefore share this decision; no per-call roster rebuild.
     fn_call_targets: HashMap<usize, Rc<crate::v1_std_core::CallTargetIdentity>>,
@@ -7567,10 +7871,19 @@ pub struct InterpContext {
     // Resolve a type declaration to its owning module without rescanning the closure.
     type_decl_index:
         std::cell::RefCell<Option<Rc<crate::data_initializer_identity::TypeDeclIndex>>>,
-    // Every `CoproductWireContract` row in the loaded closure, keyed by the declaration identity
-    // its `coproduct` field names. Built once per ctx on the first REST response that reaches a
-    // coproduct-typed field; see `decode_json_by_declared_type`.
-    coproduct_wire_contract_index: std::cell::RefCell<Option<Rc<CoproductWireContractIndex>>>,
+    // The loaded record types that rename a field, each with its fields and whether it renames them.
+    wire_renaming_types:
+        std::cell::RefCell<Option<Rc<Vec<(String, std::collections::BTreeMap<String, bool>)>>>>,
+    // The closure's typed module nodes and every wire contract row they declare, read once per ctx.
+    wire_contract_rows: std::cell::RefCell<Option<WireContractRows>>,
+    // The wire policy of a coproduct declaration, once per type, keyed by
+    // "declaring.module::Coproduct". `None`: the declaration names no wire spelling at all.
+    wire_policy_index: std::cell::RefCell<
+        std::collections::HashMap<
+            String,
+            Option<Rc<crate::v1_compiler_emit_rust::RustEnumWireSerde>>,
+        >,
+    >,
     // Parameter-name derivation is invariant per fn_node but was re-sliced from source spans
     // per call (authored_name_at). Memoized per fn_node pointer. The pointer alone is unsound:
     // the ctx does not own fn_nodes (borrowed `Rc<Node>`s droppable while the ctx lives), so a
@@ -7635,6 +7948,10 @@ pub struct InterpContext {
     symbols: RefCell<SymbolInterner>,
     published_mock_keys: RefCell<Option<Rc<std::collections::HashSet<String>>>>,
     governed_services: RefCell<Option<Rc<std::collections::HashSet<String>>>>,
+    // Last segment of a type name -> the (module, declaration) pairs that declare it, built once
+    // per context, on first use.
+    wire_type_index:
+        RefCell<Option<Rc<std::collections::BTreeMap<String, Vec<(String, Rc<Node>)>>>>>,
     // Cooperative per-witness eval deadline (operator ruling 2026-08-17). THE REQUIRED FLOOR NO
     // LONGER SUPPLIES ONE: since 2026-09-12 its claim loop passes `None` here for every claim and
     // gates on `v2.workflow.required_floor` `claim_eval_step_budget_for_identity` instead, so the
@@ -7761,19 +8078,6 @@ impl InterpContext {
                     &self.source_indices,
                 ));
                 *self.type_decl_index.borrow_mut() = Some(Rc::clone(&built));
-                built
-            }
-        }
-    }
-
-    /// The coproduct wire-contract index, built once per ctx on first ask.
-    fn coproduct_wire_contract_index(&self) -> Rc<CoproductWireContractIndex> {
-        let cached = self.coproduct_wire_contract_index.borrow().clone();
-        match cached {
-            Some(index) => index,
-            None => {
-                let built = Rc::new(build_coproduct_wire_contract_index(self));
-                *self.coproduct_wire_contract_index.borrow_mut() = Some(Rc::clone(&built));
                 built
             }
         }
@@ -8042,6 +8346,7 @@ impl InterpContext {
             item_registry: bare_item_registry,
             declaration_item_registry: graph.item_registry.clone(),
             source_indices,
+            prepare_grammar_declaration: fn_nodes.get(&cross_claim_prepared_grammar_key()).cloned(),
             fn_nodes,
             fn_call_targets,
             type_items,
@@ -8075,7 +8380,9 @@ impl InterpContext {
             typed_module_by_path: std::cell::RefCell::new(None),
             typed_module_by_path_fills: std::cell::Cell::new(0),
             type_decl_index: std::cell::RefCell::new(None),
-            coproduct_wire_contract_index: std::cell::RefCell::new(None),
+            wire_renaming_types: std::cell::RefCell::new(None),
+            wire_contract_rows: std::cell::RefCell::new(None),
+            wire_policy_index: std::cell::RefCell::new(std::collections::HashMap::new()),
             param_name_cache: std::cell::RefCell::new(HashMap::new()),
             param_name_cache_keepalive: std::cell::RefCell::new(Vec::new()),
             match_arm_facts: std::cell::RefCell::new(HashMap::new()),
@@ -8108,6 +8415,7 @@ impl InterpContext {
             }),
             published_mock_keys: RefCell::new(None),
             governed_services: RefCell::new(None),
+            wire_type_index: RefCell::new(None),
             eval_deadline: std::cell::Cell::new(None),
             eval_deadline_stride: std::cell::Cell::new(0),
             budget_entry: std::cell::RefCell::new(None),
@@ -8323,7 +8631,7 @@ impl InterpContext {
         Ok(services)
     }
 
-    fn si(&self) -> Rc<HashMap<String, Rc<NewlineIndex>>> {
+    pub(crate) fn si(&self) -> Rc<HashMap<String, Rc<NewlineIndex>>> {
         self.source_indices.clone()
     }
 
@@ -10834,6 +11142,20 @@ fn eval_match(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResu
 /// refuses rather than passing through.
 fn coalesce_present(left: &Value, ctx: &InterpContext) -> InterpResult<Option<Value>> {
     optional_present_payload(left, ctx)
+}
+
+/// Whether a value is a std `Optional`, by the question a body asks: another type may have that name.
+fn value_is_std_optional(value: &Value, ctx: &InterpContext) -> InterpResult<bool> {
+    let Value::Variant {
+        type_name,
+        variant_name,
+        ..
+    } = value
+    else {
+        return Ok(false);
+    };
+    crate::cli_run::is_std_optional(&ctx.resolve(*type_name), &ctx.resolve(*variant_name), ctx)
+        .map_err(|msg| InterpError::TypeError { msg })
 }
 
 fn is_optional_variant(value: &Value, ctx: &InterpContext) -> bool {
@@ -13714,14 +14036,14 @@ fn eval_pure_named_call(
     let share_site = cross_claim_site_admitted(fn_node, call_node);
     let net_only = share_site && cross_claim_site_is_net_only(call_node);
     if share_site && !net_only {
-        if let Some(v) = try_cross_claim_pure_memo(ctx, fn_node, func_name, args) {
+        if let Some(v) = try_cross_claim_pure_memo(ctx, fn_node, args) {
             return Ok(v);
         }
     }
     // Guard runs only for admitted calls: a store that lands must carry what it cost, so the
     // paying claim's receipt can net it and the shared-fill ledger can attribute it. Its
     // `Drop` closes the fill on every path out of this function.
-    let fill_guard = if share_site && cross_claim_pure_admitted(fn_node, func_name) {
+    let fill_guard = if share_site && cross_claim_pure_admitted(ctx, fn_node) {
         Some(CrossClaimFillGuard::enter(func_name))
     } else {
         None
@@ -13740,7 +14062,6 @@ fn eval_pure_named_call(
                     ctx,
                     call_node,
                     fn_node,
-                    func_name,
                     args,
                     v,
                     fill_guard.as_ref(),
@@ -13775,7 +14096,6 @@ fn eval_pure_named_call(
                             ctx,
                             call_node,
                             fn_node,
-                            func_name,
                             args,
                             v,
                             fill_guard.as_ref(),
@@ -13817,7 +14137,6 @@ fn eval_pure_named_call(
                 ctx,
                 call_node,
                 fn_node,
-                func_name,
                 args,
                 v,
                 fill_guard.as_ref(),
@@ -16465,6 +16784,14 @@ fn eval_record_lit(
     }
     fields.sort_unstable_by_key(|(k, _)| k.0);
 
+    // NO LABEL IS INVENTED HERE. The label a record literal carries is the name the program wrote
+    // (empty for a context-typed brace literal), exactly as on main: a value's printed form, its
+    // portable digest and `__type` in recorded fixtures are main's. What the WIRE form of a value
+    // is stays the business of the DECLARED TYPE at the place it is encoded, which the encoder
+    // threads down from the operation's declared parameter or response type
+    // (cli_run::value_to_wire_json_at); the root piece
+    // "a-value-carries-the-declaration-it-was-built-from" (#18761) is what would give the VALUE its
+    // declaration, and that is not this piece's call to make.
     if let Some(pe) = parent_enum {
         Ok(Value::Variant {
             type_name: ctx.sym(pe),
@@ -16498,18 +16825,411 @@ fn eval_string_interp(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> In
     Ok(str_value(result))
 }
 
-/// The wire key a record field is encoded under: its declared `from` key when the record's type
-/// declares one for that field, else the authored name. The encode-side twin of the lookup
-/// `decode_json_by_declared_type` performs, so one declaration governs both directions.
-pub(crate) fn record_field_wire_key(ctx: &InterpContext, type_name: &str, field: &str) -> String {
-    lookup_type_item_across_modules(ctx, type_name)
-        .and_then(|ty| {
-            ty.children
-                .iter()
-                .find(|f| authored_name_at(ctx.si(), (*f).clone()) == field)
-                .and_then(|f| extract_from_key(f, ctx))
+/// The wire key of a record field at a place that declares no type: the value's label may decide.
+/// A label naming one declaration gives that declaration's key. A label several modules declare
+/// decides only when all of them that have the field agree; otherwise it refuses, naming them. No
+/// label, or a label naming no loaded type (an answer carries its operation's name), keeps the
+/// authored name unless a loaded type could own this record and renames the field.
+pub(crate) fn record_field_wire_key(
+    ctx: &InterpContext,
+    type_name: &str,
+    field: &str,
+    fields: &[String],
+) -> Result<String, String> {
+    let si = ctx.si();
+    let candidates = wire_type_candidates(ctx, type_name);
+    if candidates.is_empty() {
+        return unowned_field_wire_key(ctx, field, fields);
+    }
+    let mut keys: Vec<(String, String)> = Vec::new();
+    for (module, item) in candidates {
+        if let Some(f) = item
+            .children
+            .iter()
+            .find(|f| authored_name_at(si.clone(), Rc::clone(f)) == field)
+        {
+            keys.push((
+                module,
+                extract_from_key(f, ctx).unwrap_or_else(|| field.to_string()),
+            ));
+        }
+    }
+    match keys.split_first() {
+        None => Ok(field.to_string()),
+        Some(((_, key), rest)) if rest.iter().all(|(_, other)| other == key) => Ok(key.clone()),
+        Some(_) => Err(format!(
+            "the record type `{type_name}` is declared by more than one module in this closure ({}), and they give field `{field}` different wire keys",
+            keys.iter()
+                .map(|(module, key)| format!("{module}: {key}"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        )),
+    }
+}
+
+/// The key of a field whose record has no known type. If a loaded type has all these fields and
+/// renames this one, the authored name may be the wrong key, so it refuses instead of sending it.
+pub(crate) fn unowned_field_wire_key(
+    ctx: &InterpContext,
+    field: &str,
+    fields: &[String],
+) -> Result<String, String> {
+    let cached = ctx.wire_renaming_types.borrow().clone();
+    let renaming = match cached {
+        Some(renaming) => renaming,
+        None => {
+            let si = ctx.si();
+            let mut built = Vec::new();
+            for (leaf, entries) in wire_type_index(ctx).iter() {
+                for (module, item) in entries {
+                    if item.connective == Connective::Disj {
+                        continue;
+                    }
+                    let members: std::collections::BTreeMap<String, bool> = item
+                        .children
+                        .iter()
+                        .map(|f| {
+                            let name = authored_name_at(si.clone(), f.clone());
+                            let renamed = extract_from_key(f, ctx).is_some_and(|key| key != name);
+                            (name, renamed)
+                        })
+                        .collect();
+                    if members.values().any(|renamed| *renamed) {
+                        built.push((format!("{module}.{leaf}"), members));
+                    }
+                }
+            }
+            built.sort();
+            let built = Rc::new(built);
+            *ctx.wire_renaming_types.borrow_mut() = Some(Rc::clone(&built));
+            built
+        }
+    };
+    let owners: Vec<&str> = renaming
+        .iter()
+        .filter(|(_, members)| {
+            members.get(field) == Some(&true) && fields.iter().all(|f| members.contains_key(f))
         })
-        .unwrap_or_else(|| field.to_string())
+        .map(|(name, _)| name.as_str())
+        .collect();
+    if owners.is_empty() {
+        return Ok(field.to_string());
+    }
+    Err(format!(
+        "nothing at this place declares the type of this record, and {} would send field `{field}` under another key; give the place a type",
+        owners.join(", ")
+    ))
+}
+
+/// The declared type at the place a value is encoded. It decides each field's key and each
+/// coproduct's encoding; the value's own label is consulted only where the place declares nothing.
+/// Values gain no label for this, so their printed form and portable digest do not change.
+#[derive(Clone)]
+pub enum WirePlace {
+    /// `shape` writes the fields, arms or type arguments; `reference` is the type as written there.
+    Declared {
+        shape: Rc<Node>,
+        reference: Rc<Node>,
+    },
+    Undeclared,
+}
+
+fn wire_type_leaf(ty: &Rc<Node>, ctx: &InterpContext) -> String {
+    authored_name_at(ctx.si(), ty.clone())
+        .rsplit('.')
+        .next()
+        .unwrap_or("")
+        .to_string()
+}
+
+/// The std container a type node applies, whose children are its arguments. A loaded type of the
+/// same name from another module is no container.
+fn wire_container(ty: &Rc<Node>, ctx: &InterpContext) -> Option<&'static str> {
+    let (container, home) = match wire_type_leaf(ty, ctx).as_str() {
+        "List" => ("List", "std.types"),
+        "Set" => ("Set", "std.types"),
+        "Map" => ("Map", "std.types"),
+        "Optional" => ("Optional", "std.optional"),
+        _ => return None,
+    };
+    wire_type_is_from(ty, container, home, ctx).then_some(container)
+}
+
+/// Whether a type node named `leaf` is `home`'s, not a loaded type of that name from elsewhere.
+fn wire_type_is_from(ty: &Rc<Node>, leaf: &str, home: &str, ctx: &InterpContext) -> bool {
+    crate::v1_compiler_infer_types::declaration_carried_through_resolution(ty.clone(), 3)
+        .map(|d| d.module_path.to_string())
+        .or_else(|| {
+            crate::data_initializer_identity::module_path_for_type_decl_node(ctx, ty, &ctx.si())
+        })
+        .is_none_or(|module| {
+            module == home || wire_type_candidates(ctx, &format!("{module}.{leaf}")).is_empty()
+        })
+}
+
+fn wire_is_exact_decimal(ty: &Rc<Node>, ctx: &InterpContext) -> bool {
+    wire_type_leaf(ty, ctx) == "ExactDecimal"
+        && wire_type_is_from(ty, "ExactDecimal", "std.decimal", ctx)
+}
+
+/// The node that writes a type's fields, arms or arguments: a reference is followed to the type it
+/// resolved to. An applied generic carries its arguments as children and its substituted fields
+/// there; a container that has its arguments is the shape already.
+fn wire_type_shape(ty: &Rc<Node>, ctx: &InterpContext) -> Rc<Node> {
+    let mut shape = ty.clone();
+    for _ in 0..4 {
+        if !shape.children.is_empty() && wire_container(&shape, ctx).is_some() {
+            break;
+        }
+        let next = match shape.inferred.as_deref() {
+            Some(InferredNode::Resolved { node }) if !Rc::ptr_eq(node, &shape) => node.clone(),
+            _ => break,
+        };
+        shape = next;
+    }
+    shape
+}
+
+/// The node a value is read or sent against. A type written by its full path is a reference without
+/// fields or arms, so they are its declaration's, through any names it has.
+fn wire_declared_shape(ty: &Rc<Node>, ctx: &InterpContext) -> Rc<Node> {
+    wire_declared_reading(ty, ctx).node
+}
+
+/// That node, with what the way to it says: `optional`, the type or one it is another name for is
+/// written `T?` or `Optional<T>`; `generic`, a generic declaration is on the way. Its arguments are
+/// not followed: the node is then the one the type resolved to.
+struct WireReading {
+    node: Rc<Node>,
+    generic: bool,
+    optional: bool,
+}
+
+fn wire_declared_reading(ty: &Rc<Node>, ctx: &InterpContext) -> WireReading {
+    let marked = |n: &Rc<Node>| n.return_cardinality == Cardinality::CardOptional;
+    let mut optional = marked(ty);
+    let mut generic = false;
+    let mut place = WirePlace::as_written(ty, ctx);
+    let mut followed: Vec<Rc<Node>> = Vec::new();
+    while let Some(owner) = place.owner(ctx) {
+        let container = wire_container(&owner, ctx);
+        generic = place
+            .named(ctx)
+            .or_else(|| place.declaration(ctx))
+            .is_some_and(|(_, _, item)| !item.params.is_empty());
+        if generic || followed.iter().any(|seen| Rc::ptr_eq(seen, &owner)) {
+            break;
+        }
+        if owner.connective != Connective::NoConnective || container.is_some() {
+            return WireReading {
+                node: owner,
+                generic,
+                optional: optional || container == Some("Optional"),
+            };
+        }
+        let Some(named) = type_declaration_rhs(&owner) else {
+            break;
+        };
+        optional = optional || marked(&named);
+        place = WirePlace::as_written(&named, ctx);
+        followed.push(owner);
+    }
+    WireReading {
+        node: wire_type_shape(ty, ctx),
+        generic,
+        optional,
+    }
+}
+
+impl WirePlace {
+    pub(crate) fn at_declaration(item: &Rc<Node>) -> Self {
+        WirePlace::Declared {
+            shape: item.clone(),
+            reference: item.clone(),
+        }
+    }
+
+    /// The place an expression occupies: the type checking gave it.
+    pub(crate) fn at_expr(node: &Rc<Node>, ctx: &InterpContext) -> Self {
+        match node.inferred.as_deref() {
+            Some(InferredNode::Resolved { node: ty }) => WirePlace::at_type(ty, ctx),
+            _ => WirePlace::Undeclared,
+        }
+    }
+
+    fn at_type(ty: &Rc<Node>, ctx: &InterpContext) -> Self {
+        WirePlace::Declared {
+            shape: wire_declared_shape(ty, ctx),
+            reference: ty.clone(),
+        }
+    }
+
+    fn as_written(ty: &Rc<Node>, ctx: &InterpContext) -> Self {
+        WirePlace::Declared {
+            shape: wire_type_shape(ty, ctx),
+            reference: ty.clone(),
+        }
+    }
+
+    fn container(&self, ctx: &InterpContext) -> Option<&'static str> {
+        match self {
+            WirePlace::Declared { shape, .. } => wire_container(shape, ctx),
+            WirePlace::Undeclared => None,
+        }
+    }
+
+    fn argument(&self, last: bool, ctx: &InterpContext) -> WirePlace {
+        match self {
+            WirePlace::Declared { shape, .. } => {
+                let child = if last {
+                    shape.children.last()
+                } else {
+                    shape.children.front()
+                };
+                child.map_or(WirePlace::Undeclared, |ty| WirePlace::at_type(ty, ctx))
+            }
+            WirePlace::Undeclared => WirePlace::Undeclared,
+        }
+    }
+
+    /// The payload's place when this place declares `T?`.
+    pub(crate) fn optional_payload(&self, ctx: &InterpContext) -> Option<WirePlace> {
+        (self.container(ctx) == Some("Optional")).then(|| self.argument(false, ctx))
+    }
+
+    /// The place of each element of a declared `List<T>` or `Set<T>`.
+    pub(crate) fn element(&self, ctx: &InterpContext) -> WirePlace {
+        match self.container(ctx) {
+            Some("List" | "Set") => self.argument(false, ctx),
+            _ => WirePlace::Undeclared,
+        }
+    }
+
+    /// The place of each value of a declared `Map<K, V>`, whose keys are data, not field names.
+    pub(crate) fn map_value(&self, ctx: &InterpContext) -> Option<WirePlace> {
+        (self.container(ctx) == Some("Map")).then(|| self.argument(true, ctx))
+    }
+
+    /// The declaration this place denotes, by module and name.
+    pub(crate) fn declaration(&self, ctx: &InterpContext) -> Option<(String, String, Rc<Node>)> {
+        let WirePlace::Declared {
+            shape, reference, ..
+        } = self
+        else {
+            return None;
+        };
+        [shape, reference].into_iter().find_map(|ty| {
+            if wire_type_leaf(ty, ctx).is_empty() || wire_container(ty, ctx).is_some() {
+                return None;
+            }
+            let carried = crate::v1_compiler_infer_types::declaration_carried_through_resolution(
+                ty.clone(),
+                3,
+            );
+            let written = match carried {
+                Some(d) => format!("{}.{}", d.module_path, d.decl_name),
+                None => declared_type_wire_name(ctx, ty),
+            };
+            match wire_type_candidates(ctx, &written).as_slice() {
+                [(module, item)] => Some((
+                    module.clone(),
+                    authored_name_at(ctx.si(), item.clone()),
+                    item.clone(),
+                )),
+                _ => None,
+            }
+        })
+    }
+
+    /// The declaration of the name written here, where what it resolved to is already another one's:
+    /// a name for a list resolves to `List`.
+    fn named(&self, ctx: &InterpContext) -> Option<(String, String, Rc<Node>)> {
+        let WirePlace::Declared { reference, .. } = self else {
+            return None;
+        };
+        WirePlace::at_declaration(&Rc::new(Node {
+            inferred: None,
+            ..(**reference).clone()
+        }))
+        .declaration(ctx)
+    }
+
+    /// The node whose children are this place's fields or arms: its own, when it writes them (an
+    /// `output { }` block is named after its operation, and a type of that name must not supply
+    /// the keys), else its declaration's.
+    fn owner(&self, ctx: &InterpContext) -> Option<Rc<Node>> {
+        match self {
+            WirePlace::Declared { shape, .. } if !shape.children.is_empty() => Some(shape.clone()),
+            _ => self.declaration(ctx).map(|(_, _, item)| item),
+        }
+    }
+
+    fn member(
+        children: &im::Vector<Rc<Node>>,
+        field: &str,
+        ctx: &InterpContext,
+    ) -> Option<(WirePlace, String)> {
+        let f = children
+            .iter()
+            .find(|f| authored_name_at(ctx.si(), (*f).clone()) == field)?;
+        Some((
+            WirePlace::at_expr(f, ctx),
+            extract_from_key(f, ctx).unwrap_or_else(|| field.to_string()),
+        ))
+    }
+
+    /// The place and wire key of a field this place declares. A coproduct declares arms, not
+    /// fields.
+    pub(crate) fn field(&self, field: &str, ctx: &InterpContext) -> Option<(WirePlace, String)> {
+        if self.map_value(ctx).is_some() || self.optional_payload(ctx).is_some() {
+            return None;
+        }
+        let owner = self.owner(ctx)?;
+        if owner.connective == Connective::Disj {
+            return None;
+        }
+        Self::member(&owner.children, field, ctx)
+    }
+
+    /// The place and wire key of a payload field of `arm`; the authored name where the place
+    /// declares no such arm.
+    pub(crate) fn arm_field(
+        &self,
+        arm: &str,
+        field: &str,
+        ctx: &InterpContext,
+    ) -> (WirePlace, String) {
+        self.owner(ctx)
+            .filter(|owner| owner.connective == Connective::Disj)
+            .and_then(|owner| {
+                owner
+                    .children
+                    .iter()
+                    .find(|a| authored_name_at(ctx.si(), (*a).clone()) == arm)
+                    .and_then(|a| Self::member(&a.children, field, ctx))
+            })
+            .unwrap_or_else(|| (WirePlace::Undeclared, field.to_string()))
+    }
+
+    /// How many fields the declaration of this place's coproduct gives an arm.
+    pub(crate) fn arm_arity(&self, arm: &str, ctx: &InterpContext) -> Option<usize> {
+        self.owner(ctx)
+            .filter(|owner| owner.connective == Connective::Disj)?
+            .children
+            .iter()
+            .find(|a| authored_name_at(ctx.si(), (*a).clone()) == arm)
+            .map(|a| a.children.len())
+    }
+}
+
+/// The module-qualified authored name of a type declaration, when its module is known.
+pub(crate) fn declared_type_wire_name(ctx: &InterpContext, ty: &Rc<Node>) -> String {
+    let si = ctx.si();
+    let leaf = authored_name_at(si.clone(), ty.clone());
+    match crate::data_initializer_identity::module_path_for_type_decl_node(ctx, ty, &si) {
+        Some(module) => format!("{module}.{leaf}"),
+        std::option::Option::None => leaf,
+    }
 }
 
 fn lookup_type_item_across_modules(ctx: &InterpContext, type_name: &str) -> Option<Rc<Node>> {
@@ -22877,9 +23597,16 @@ fn dispatch_rest(
         for child in query_record.children.iter() {
             let qname = field_init_node_name_at(child.clone(), si.clone());
             let qval = eval_expr(&field_init_node_value(child.clone()), param_env, ctx)?;
-            match &qval {
-                Value::Null => {}
-                _ => query_params.push((qname, format!("{}", qval))),
+            // As in a body, an optional is its payload on the wire and an absent one is left out.
+            let sent = match &qval {
+                Value::Null => None,
+                optional if value_is_std_optional(optional, ctx)? => {
+                    optional_present_payload(optional, ctx)?
+                }
+                _ => Some(qval),
+            };
+            if let Some(sent) = sent {
+                query_params.push((qname, format!("{}", sent)));
             }
         }
     }
@@ -22889,7 +23616,7 @@ fn dispatch_rest(
             Some(body_node) => {
                 let body_val = eval_expr(&body_node, param_env, ctx)?;
                 Some(
-                    value_to_wire_json(&body_val, ctx)
+                    value_to_wire_json_at(&body_val, ctx, WirePlace::at_expr(&body_node, ctx))
                         .map_err(|msg| InterpError::TypeError { msg })?,
                 )
             }
@@ -22912,8 +23639,11 @@ fn dispatch_rest(
         None => "Json".to_string(),
         Some(node) => {
             let authored = crate::v1_std_core::authored_name_at(si.clone(), node.clone());
-            if authored == "Text" || authored == "Json" {
-                authored
+            let format = authored
+                .strip_prefix("std.serialization.")
+                .unwrap_or(&authored);
+            if format == "Text" || format == "Json" {
+                format.to_string()
             } else {
                 return Err(InterpError::TypeError {
                     msg: format!(
@@ -23372,7 +24102,7 @@ fn rest_output_child_is_list(child: &Rc<Node>, ctx: &InterpContext) -> bool {
     else {
         return false;
     };
-    authored_name_at(ctx.si(), node.clone()).rsplit('.').next() == Some("List")
+    wire_container(node, ctx) == Some("List")
 }
 
 fn rest_output_child_is_optional(child: &Rc<Node>) -> bool {
@@ -23391,7 +24121,7 @@ fn rest_optional_output_field_names(op_node: &Rc<Node>, ctx: &InterpContext) -> 
             return_type
                 .children
                 .iter()
-                .filter(|child| rest_output_child_is_optional(child))
+                .filter(|child| rest_declared_member_is_nullable(child, ctx))
                 .map(|child| authored_name_at(ctx.si(), child.clone()))
                 .collect()
         })
@@ -23469,13 +24199,13 @@ fn mapped_member<'a>(mapped: &'a Value, authored: &str, ctx: &InterpContext) -> 
 }
 
 /// Whether the declaration lets this member be absent or null: by cardinality (`field?`) or by the
-/// `Optional` spelling the decoder itself dispatches on.
+/// `Optional` spelling the decoder itself dispatches on, also through another name for it.
 fn rest_declared_member_is_nullable(field: &Rc<Node>, ctx: &InterpContext) -> bool {
     rest_output_child_is_optional(field)
         || matches!(
             field.inferred.as_deref(),
             Some(InferredNode::Resolved { node })
-                if authored_name_at(ctx.si(), node.clone()).rsplit('.').next() == Some("Optional")
+                if wire_declared_reading(node, ctx).optional
         )
 }
 
@@ -23490,7 +24220,21 @@ fn rest_declared_field_uninhabited_members(
 ) {
     match field.inferred.as_deref() {
         Some(InferredNode::Resolved { node }) => {
-            rest_declared_type_uninhabited_members(node, value, path, ctx, out)
+            // A field declared `T?` holds its value wrapped once decoded; the T is what is judged.
+            let presented = match value {
+                Value::Variant {
+                    type_name,
+                    variant_name,
+                    fields,
+                } if rest_output_child_is_optional(field)
+                    && ctx.sym_eq(*type_name, "Optional")
+                    && ctx.sym_eq(*variant_name, "Present") =>
+                {
+                    fields.first().map_or(value, |(_, inner)| inner)
+                }
+                _ => value,
+            };
+            rest_declared_type_uninhabited_members(node, presented, path, ctx, out)
         }
         // Unresolved: the decoder itself decodes it body-shaped, so nothing is declared about its
         // members and this authority has nothing to hold the body to.
@@ -23505,90 +24249,119 @@ fn rest_declared_type_uninhabited_members(
     ctx: &InterpContext,
     out: &mut Vec<RestMemberPath>,
 ) {
-    // Dispatch in the order `decode_json_by_declared_type` dispatches, so this walk can only judge a
-    // shape that decoder actually read.
-    let name = authored_name_at(ctx.si(), ty.clone());
-    let last = name.rsplit('.').next().unwrap_or(name.as_str());
-    if last == "ExactDecimal" || ty.connective == Connective::Disj {
-        // a number carried on the wire, or a spelling: neither is a member shape this authority reads
-        // (the coproduct leg is the wire contract's own authority, settled separately).
-        return;
-    }
-    if last == "Optional" {
-        // `T?` declares null and absence as its OWN inhabitants; a value that is presented still has
-        // to inhabit the T declared under the optional layer.
-        let presented = match value {
-            Value::Null => None,
-            Value::Variant {
-                type_name,
-                variant_name,
-                fields,
-            } if ctx.resolve(*type_name) == "Optional"
-                && ctx.resolve(*variant_name) == "Absent" =>
-            {
-                None
-            }
-            Value::Variant {
-                type_name,
-                variant_name,
-                fields,
-            } if ctx.resolve(*type_name) == "Optional"
-                && ctx.resolve(*variant_name) == "Present" =>
-            {
-                fields.first().map(|(_, inner)| inner)
-            }
-            other => Some(other),
-        };
-        if let (Some(presented), Some(inner)) = (presented, ty.children.first()) {
-            rest_declared_field_uninhabited_members(inner, presented, path, ctx, out);
+    value_depth_guarded(|| {
+        // Dispatch in the order `decode_json_by_declared_type` dispatches, so this walk can only judge a
+        // shape that decoder actually read.
+        let reading = wire_declared_reading(ty, ctx);
+        if reading.generic {
+            // An applied generic's fields keep the cardinality they were declared with, whatever the
+            // argument says, so none is judged missing here.
+            return;
         }
-        return;
-    }
-    if last == "List" {
-        if let (Value::List(items), Some(element)) = (value, ty.children.first()) {
-            for (index, item) in items.iter().enumerate() {
-                rest_declared_field_uninhabited_members(
-                    element,
-                    item,
-                    &format!("{path}[{index}]"),
+        let ty = &reading.node;
+        if wire_is_exact_decimal(ty, ctx) || ty.connective == Connective::Disj {
+            // a number carried on the wire, or a spelling: neither is a member shape this authority reads
+            // (the coproduct leg is the wire contract's own authority, settled separately).
+            return;
+        }
+        let container = wire_container(ty, ctx);
+        if container == Some("Optional") {
+            // `T?` declares null and absence as its OWN inhabitants; a value that is presented still has
+            // to inhabit the T declared under the optional layer.
+            let presented = match value {
+                Value::Null => None,
+                Value::Variant {
+                    type_name,
+                    variant_name,
+                    fields,
+                } if ctx.resolve(*type_name) == "Optional"
+                    && ctx.resolve(*variant_name) == "Absent" =>
+                {
+                    None
+                }
+                Value::Variant {
+                    type_name,
+                    variant_name,
+                    fields,
+                } if ctx.resolve(*type_name) == "Optional"
+                    && ctx.resolve(*variant_name) == "Present" =>
+                {
+                    fields.first().map(|(_, inner)| inner)
+                }
+                other => Some(other),
+            };
+            if let (Some(presented), Some(inner)) = (presented, ty.children.first()) {
+                rest_declared_type_uninhabited_members(inner, presented, path, ctx, out);
+            }
+            return;
+        }
+        if container == Some("List") {
+            if let (Value::List(items), Some(element)) = (value, ty.children.first()) {
+                for (index, item) in items.iter().enumerate() {
+                    rest_declared_type_uninhabited_members(
+                        element,
+                        item,
+                        &format!("{path}[{index}]"),
+                        ctx,
+                        out,
+                    );
+                }
+            }
+            return;
+        }
+        if container == Some("Map") {
+            // The key is the reply's own text, so the path does not carry it.
+            if let (Value::Map(entries), Some(entry)) = (value, ty.children.last()) {
+                let at = format!("{path}[*]");
+                let mut found = Vec::new();
+                for (_, item) in entries.iter() {
+                    rest_declared_type_uninhabited_members(entry, item, &at, ctx, &mut found);
+                }
+                // The entries come in no fixed order; the refusal names their members in one.
+                found.sort_by(|a, b| a.name().cmp(b.name()));
+                out.append(&mut found);
+            }
+            return;
+        }
+        if container.is_some() || ty.connective != Connective::Conj || ty.children.is_empty() {
+            // Set, scalar, opaque type: no members are declared, so none can be missing.
+            return;
+        }
+        if !(matches!(value, Value::Map(_) | Value::Record { .. })) {
+            // The body presented something that is not a record where one is declared. That is the wrong
+            // SHAPE rather than an uninhabited MEMBER, and it is the population the row keeps outside this
+            // wall ("a 200 whose JSON is the wrong shape but not Null at those fields"); a constrained
+            // alias over a string reaches here too, its declaration carrying children the wire never
+            // presents as members. Guessing a member out of a string would refuse a shape the walk was
+            // not given, so the walk stops at the shape it can actually read.
+            return;
+        }
+        for member in ty.children.iter() {
+            let member_name = authored_name_at(ctx.si(), member.clone());
+            let member_path = if path.is_empty() {
+                member_name.clone()
+            } else {
+                format!("{path}.{member_name}")
+            };
+            let presented = mapped_member(value, &member_name, ctx).filter(|presented| {
+                !matches!(presented, Value::Null)
+                    && !matches!(presented, Value::Variant { variant_name, .. }
+                        if ctx.sym_eq(*variant_name, "Absent")
+                            && value_is_std_optional(presented, ctx).unwrap_or(true))
+            });
+            match presented {
+                None if rest_declared_member_is_nullable(member, ctx) => {}
+                None => out.push(RestMemberPath::Declared(member_path)),
+                Some(presented) => rest_declared_field_uninhabited_members(
+                    member,
+                    presented,
+                    &member_path,
                     ctx,
                     out,
-                );
+                ),
             }
         }
-        return;
-    }
-    if ty.connective != Connective::Conj || ty.children.is_empty() {
-        // Map, Set, scalar, opaque type: no members are declared, so none can be missing.
-        return;
-    }
-    if !(matches!(value, Value::Map(_) | Value::Record { .. })) {
-        // The body presented something that is not a record where one is declared. That is the wrong
-        // SHAPE rather than an uninhabited MEMBER, and it is the population the row keeps outside this
-        // wall ("a 200 whose JSON is the wrong shape but not Null at those fields"); a constrained
-        // alias over a string reaches here too, its declaration carrying children the wire never
-        // presents as members. Guessing a member out of a string would refuse a shape the walk was
-        // not given, so the walk stops at the shape it can actually read.
-        return;
-    }
-    for member in ty.children.iter() {
-        let member_name = authored_name_at(ctx.si(), member.clone());
-        let member_path = if path.is_empty() {
-            member_name.clone()
-        } else {
-            format!("{path}.{member_name}")
-        };
-        let nullable = rest_declared_member_is_nullable(member, ctx);
-        match mapped_member(value, &member_name, ctx) {
-            None if nullable => {}
-            None => out.push(RestMemberPath::Declared(member_path)),
-            Some(Value::Null) if nullable => {}
-            Some(Value::Null) => out.push(RestMemberPath::Declared(member_path)),
-            Some(presented) => {
-                rest_declared_field_uninhabited_members(member, presented, &member_path, ctx, out)
-            }
-        }
-    }
+    })
 }
 
 /// THE SAME ADMISSION AT EVERY DEPTH THE DECLARATION REACHES.
@@ -23608,7 +24381,7 @@ fn rest_declared_type_uninhabited_members(
 /// The walk reads the DECLARATION and never the body, so every name it emits is a declared member's
 /// authored name -- which is what lets the refusal publish it on a credential path. Where the
 /// declaration stops being a shape this authority can read -- an unresolved type, a coproduct, a
-/// `Map`, an `ExactDecimal`, an opaque scalar -- the walk STOPS rather than guesses, so it cannot
+/// `Set`, an `ExactDecimal`, an opaque scalar -- the walk STOPS rather than guesses, so it cannot
 /// refuse a shape it has not been told about.
 fn rest_declared_uninhabited_member_paths(
     mapped: &Value,
@@ -23760,10 +24533,11 @@ fn map_response_to_value_json(
                 None => Value::Null,
             },
         };
-        fields.push((
-            ctx.sym(&field_name),
-            declared_optional_field(child, val, ctx),
-        ));
+        let val = match val {
+            Value::Null if rest_declared_member_is_nullable(child, ctx) => optional_absent(ctx),
+            val => declared_optional_field(child, val, ctx),
+        };
+        fields.push((ctx.sym(&field_name), val));
     }
     fields.sort_unstable_by_key(|(k, _)| k.0);
 
@@ -23814,6 +24588,11 @@ pub enum RestResponseDecodeCause {
     /// The contract's encoding is not `StringVariant`, the only encoding a nullary JSON string
     /// can inhabit.
     UnsupportedEncoding { encoding: String },
+    /// A contract row was found for this coproduct but cannot be applied — it declares an encoding
+    /// this build gives no behaviour to, it names an arm shape the encoding cannot carry, or more
+    /// than one row names the coproduct. Refused AT THE CONTRACT: the default form is never
+    /// substituted for a declaration that says otherwise (gunbc.design_argument::fail_closed).
+    ContractUnusable { message: String },
     /// The contract's naming policy has no realization here.
     UnsupportedNaming { naming: String },
     /// The JSON value is not a string.
@@ -23949,6 +24728,9 @@ fn rest_response_declared_cause(refusal: &RestResponseDecodeRefusal) -> String {
         RestResponseDecodeCause::ModuleWireContractUnresolved { .. } => "the declaring module's wire_contract does not resolve to an encoding".to_string(),
         RestResponseDecodeCause::AmbiguousWireContract { count } => format!("{} CoproductWireContract rows name this coproduct", count),
         RestResponseDecodeCause::UnsupportedEncoding { encoding } => format!("the contract's encoding {} is not a nullary JSON string encoding", encoding),
+        // DECLARED, not presented: the message is minted from the contract row and the coproduct's
+        // own arms, never from the body.
+        RestResponseDecodeCause::ContractUnusable { message } => message.clone(),
         RestResponseDecodeCause::UnsupportedNaming { naming } => format!("the contract's naming policy {} has no realization here", naming),
         RestResponseDecodeCause::NotAString { json_kind } => format!("the member is a {} where a string was declared", json_kind),
         RestResponseDecodeCause::UnknownSpelling { .. } => "the presented string names no arm of the declared coproduct".to_string(),
@@ -23997,6 +24779,9 @@ impl fmt::Display for RestResponseDecodeRefusal {
                 "encoding {} cannot carry a nullary coproduct as a JSON string",
                 encoding
             ),
+            RestResponseDecodeCause::ContractUnusable { message } => {
+                write!(f, "the declared wire contract cannot be applied: {}", message)
+            }
             RestResponseDecodeCause::UnsupportedNaming { naming } => {
                 write!(f, "naming policy {} has no interpreter realization", naming)
             }
@@ -24025,163 +24810,85 @@ impl fmt::Display for RestResponseDecodeRefusal {
     }
 }
 
-/// The two declared forms of a coproduct's wire encoding, in the precedence the Rust emitter
-/// applies them: a `CoproductWireContract` row naming the declaration, else the declaring
-/// module's `wire_contract: VariantEncoding` (declared there or imported, alias chains followed).
-/// (declaring module path, coproduct name) -> every contract row's encoding node naming it.
-pub(crate) struct CoproductWireContractIndex {
-    pub(crate) encodings: std::collections::HashMap<(String, String), Vec<Rc<Node>>>,
-    pub(crate) module_defaults: std::collections::HashMap<String, Result<Rc<Node>, String>>,
+/// The declarations a written type name can denote: `mod.path.Type` only the one in that module, a
+/// bare name every module's that declares it.
+pub(crate) fn wire_type_candidates(ctx: &InterpContext, written: &str) -> Vec<(String, Rc<Node>)> {
+    let spelled = written.replace("::", ".");
+    let (owner, leaf) = spelled.rsplit_once('.').unwrap_or(("", spelled.as_str()));
+    wire_type_index(ctx)
+        .get(leaf)
+        .into_iter()
+        .flatten()
+        .filter(|(module, _)| owner.is_empty() || module == owner)
+        .cloned()
+        .collect()
 }
 
-const MODULE_WIRE_CONTRACT_NAME: &str = "wire_contract";
-
-/// The `VariantEncoding` node a module's data item `name` denotes: declared in the module, or
-/// imported by name, following `data x: VariantEncoding = other` aliases. `None` when the module
-/// neither declares nor imports the name; `Err` on a chain that does not end in an encoding.
-fn resolve_module_encoding(
-    modules: &std::collections::HashMap<String, Rc<TypedModule>>,
-    module_path: &str,
-    name: &str,
-    fuel: usize,
+/// The wire policy a coproduct declaration is SENT and READ under: the emitter's own resolution
+/// of that declaration's `CoproductWireContract` row, else its declaring module's
+/// `wire_contract` — one contract row decides the emitted crate's serde attributes and the
+/// interpreter's bytes in both directions.
+pub(crate) fn wire_coproduct_policy(
     ctx: &InterpContext,
-) -> Option<Result<Rc<Node>, String>> {
-    if fuel == 0 {
-        return Some(Err(format!(
-            "alias chain through {}.{} exceeds its bound",
-            module_path, name
-        )));
+    declaring_module: &str,
+    coproduct_name: &str,
+    coproduct: &Rc<Node>,
+) -> Rc<crate::v1_compiler_emit_rust::RustEnumWireSerde> {
+    match wire_declared_coproduct_policy(ctx, declaring_module, coproduct_name, coproduct) {
+        Some(policy) => policy,
+        std::option::Option::None => crate::v1_compiler_emit_rust::rust_tagged_object_policy(),
     }
-    let tm = modules.get(module_path)?;
-    let si = ctx.si();
-    for item in tm.items.iter() {
-        if item_kind(Rc::clone(item)) != ItemKind::DataItem
-            || authored_name_at(si.clone(), Rc::clone(item)) != name
-        {
-            continue;
-        }
-        let Some(body) = item.body.clone() else {
-            return Some(Err(format!("{}.{} has no initializer", module_path, name)));
-        };
-        if let ExprData::ExprVar { .. } = &*body.expr_data {
-            let alias = crate::v1_std_core::expr_var_name_at(body.clone(), si.clone());
-            return Some(
-                resolve_module_encoding(modules, module_path, &alias, fuel - 1, ctx)
-                    .unwrap_or_else(|| {
-                        Err(format!(
-                            "{}.{} aliases {}, which resolves nowhere",
-                            module_path, name, alias
-                        ))
-                    }),
-            );
-        }
-        return Some(Ok(body));
-    }
-    for imp in crate::v1_std_core::module_imports(tm.module.clone()).iter() {
-        if import_is_all(imp.clone()) {
-            continue;
-        }
-        if import_specific_names_at(imp.clone(), si.clone())
-            .iter()
-            .any(|imported| imported == name)
-        {
-            let source = authored_name_at(si.clone(), imp.clone());
-            return Some(
-                resolve_module_encoding(modules, &source, name, fuel - 1, ctx).unwrap_or_else(
-                    || {
-                        Err(format!(
-                            "{} imports {} from {}, which does not declare it",
-                            module_path, name, source
-                        ))
-                    },
-                ),
-            );
-        }
-    }
-    None
 }
 
-pub(crate) fn build_coproduct_wire_contract_index(
+type WireContractRows = (
+    Rc<im::Vector<Rc<Node>>>,
+    Rc<im::Vector<Rc<crate::v1_compiler_infer_types::DeclaredWireContractRow>>>,
+);
+
+/// The policy ONLY when a contract declares one — the row naming this coproduct, or its declaring
+/// module's `wire_contract`. `None` means the coproduct declares no wire spelling at all, which the
+/// reader refuses rather than guessing: no service answers with the default `{"_variant": ...}`
+/// object, so accepting it would hide a missing row (the rule `rest_exchange_replay` pins).
+pub(crate) fn wire_declared_coproduct_policy(
     ctx: &InterpContext,
-) -> CoproductWireContractIndex {
-    // Row admission and target reading are the emitter's predicates, not a second copy:
-    // `is_coproduct_wire_contract_row` (typed CoproductWireContract imported from
-    // std.serialization, not a local homonym, both fields present) and
-    // `coproduct_decl_ref_decl_name`. The DeclarationRef's module_path is the one field the
-    // emitter has no reader for, because it only ever matches rows in the declaring module.
+    declaring_module: &str,
+    coproduct_name: &str,
+    coproduct: &Rc<Node>,
+) -> Option<Rc<crate::v1_compiler_emit_rust::RustEnumWireSerde>> {
     use crate::v1_compiler_emit_rust::{
-        coproduct_decl_ref_decl_name, coproduct_wire_contract_encoding, field_value_by_name,
-        is_coproduct_wire_contract_row, record_string_field,
+        closure_wire_contract_rows, declared_coproduct_wire_policy, typed_module_nodes,
+        wire_context_for_module,
     };
+    let key = format!("{declaring_module}::{coproduct_name}");
+    if let Some(found) = ctx.wire_policy_index.borrow().get(&key) {
+        return found.clone();
+    }
     let si = ctx.si();
-    let mut encodings: std::collections::HashMap<(String, String), Vec<Rc<Node>>> =
-        std::collections::HashMap::new();
-    for tm in ctx.modules.iter() {
-        let imports = crate::v1_std_core::module_imports(tm.module.clone());
-        for item in tm.items.iter() {
-            if !is_coproduct_wire_contract_row(
-                Rc::clone(item),
-                tm.items.clone(),
-                imports.clone(),
-                si.clone(),
-            ) {
-                continue;
-            }
-            let Some(body) = item.body.clone() else {
-                continue;
-            };
-            let Some(decl_name) = coproduct_decl_ref_decl_name(body.clone(), si.clone()) else {
-                continue;
-            };
-            let Some(module_path) = field_value_by_name(body, "coproduct".to_string(), si.clone())
-                .and_then(|r| record_string_field(r, "module_path".to_string(), si.clone()))
-            else {
-                continue;
-            };
-            let Some(encoding) = coproduct_wire_contract_encoding(Rc::clone(item), si.clone())
-            else {
-                continue;
-            };
-            encodings
-                .entry((module_path, decl_name))
-                .or_default()
-                .push(encoding);
+    let cached = ctx.wire_contract_rows.borrow().clone();
+    let (module_nodes, rows) = match cached {
+        Some(read) => read,
+        None => {
+            let nodes = typed_module_nodes(ctx.modules.clone());
+            let rows = closure_wire_contract_rows(ctx.modules.clone(), nodes.clone(), si.clone());
+            let read = (nodes, rows);
+            *ctx.wire_contract_rows.borrow_mut() = Some(read.clone());
+            read
         }
-    }
-    let modules: std::collections::HashMap<String, Rc<TypedModule>> = ctx
-        .modules
-        .iter()
-        .map(|tm| {
-            (
-                authored_name_at(si.clone(), tm.module.clone()),
-                Rc::clone(tm),
-            )
-        })
-        .collect();
-    let module_defaults = modules
-        .keys()
-        .filter_map(|path| {
-            resolve_module_encoding(&modules, path, MODULE_WIRE_CONTRACT_NAME, 32, ctx)
-                .map(|resolved| (path.clone(), resolved))
-        })
-        .collect();
-    CoproductWireContractIndex {
-        encodings,
-        module_defaults,
-    }
-}
-
-/// The wire spelling of `arm` under a `VariantNaming`, through the emitter's own spelling
-/// authority (`v1.compiler.emit_core_support` `to_snake` / `to_screaming_snake`), so the
-/// interpreter and the emitted crate read one contract row to one spelling.
-fn variant_wire_spelling(naming: &str, arm: &str) -> Option<String> {
-    use crate::v1_compiler_emit_core_support::{to_screaming_snake, to_snake};
-    match naming {
-        "AsAuthored" => Some(arm.to_string()),
-        "SnakeCase" => Some(to_snake(arm.to_string())),
-        "ScreamingSnakeCase" => Some(to_screaming_snake(arm.to_string())),
-        _ => None,
-    }
+    };
+    let wire = wire_context_for_module(
+        declaring_module.to_string(),
+        ctx.typed_module_for_authored_path(declaring_module),
+        ctx.typed_module_for_authored_path(&format!("{declaring_module}_contracts")),
+        rows,
+        module_nodes,
+        si.clone(),
+    );
+    let policy =
+        declared_coproduct_wire_policy(coproduct_name.to_string(), Rc::clone(coproduct), wire, si);
+    ctx.wire_policy_index
+        .borrow_mut()
+        .insert(key, policy.clone());
+    policy
 }
 
 fn json_kind(json: &serde_json::Value) -> &'static str {
@@ -24200,6 +24907,15 @@ fn decode_json_by_declared_field(
     field: &Rc<Node>,
     ctx: &InterpContext,
 ) -> Result<Value, RestResponseDecodeRefusal> {
+    if json.is_null()
+        && matches!(
+            field.inferred.as_deref(),
+            Some(InferredNode::Resolved { .. })
+        )
+    {
+        // `map_response_to_value_json` decides by the declaration whether this is absence.
+        return Ok(Value::Null);
+    }
     let path = authored_name_at(ctx.si(), field.clone());
     decode_json_by_declared_field_at(json, field, &path, ctx)
 }
@@ -24212,9 +24928,30 @@ fn decode_json_by_declared_field_at(
 ) -> Result<Value, RestResponseDecodeRefusal> {
     match field.inferred.as_deref() {
         Some(InferredNode::Resolved { node }) => {
-            decode_json_by_declared_type(json, node, path, ctx)
+            let value = decode_json_by_declared_type(json, node, path, ctx)?;
+            Ok(present_arm(value, ctx, || {
+                rest_output_child_is_optional(field)
+            }))
         }
         _ => Ok(json_to_value(json, ctx)),
+    }
+}
+
+/// A present optional is carried bare here, and its `match` goes by the arm's name: an arm of the
+/// payload's own type called `Absent` or `Present` would answer for it, so that one is wrapped.
+fn present_arm(value: Value, ctx: &InterpContext, optional: impl Fn() -> bool) -> Value {
+    match &value {
+        Value::Variant {
+            type_name,
+            variant_name,
+            ..
+        } if matches!(ctx.resolve(*variant_name).as_str(), "Absent" | "Present")
+            && !ctx.sym_eq(*type_name, "Optional")
+            && optional() =>
+        {
+            optional_present(value, ctx)
+        }
+        _ => value,
     }
 }
 
@@ -24225,18 +24962,37 @@ fn decode_json_by_declared_type(
     ctx: &InterpContext,
 ) -> Result<Value, RestResponseDecodeRefusal> {
     if json.is_null() {
-        return Ok(Value::Null);
+        return Ok(json_to_value(json, ctx));
     }
+    let written = ty;
+    let ty = &wire_declared_shape(ty, ctx);
+    let container = wire_container(ty, ctx);
     let name = authored_name_at(ctx.si(), ty.clone());
-    if name.rsplit('.').next() == Some("List") {
+    if container == Some("List") {
         return match (json, ty.children.first()) {
             (serde_json::Value::Array(items), Some(element)) => {
                 let mut out = Vec::with_capacity(items.len());
                 for (i, item) in items.iter().enumerate() {
                     let at = format!("{}[{}]", path, i);
-                    out.push(decode_json_by_declared_field_at(item, element, &at, ctx)?);
+                    out.push(decode_json_by_declared_type(item, element, &at, ctx)?);
                 }
                 Ok(list_value(out))
+            }
+            _ => Ok(json_to_value(json, ctx)),
+        };
+    }
+    if container == Some("Map") {
+        return match (json, ty.children.last()) {
+            (serde_json::Value::Object(members), Some(value_type)) if ty.children.len() == 2 => {
+                let mut entries: HamtMap<CanonKey, Value> = HamtMap::new();
+                for (key, member) in members {
+                    let at = format!("{path}[*]");
+                    let decoded = decode_json_by_declared_type(member, value_type, &at, ctx)?;
+                    if let Some(key) = CanonKey::new(str_value(key)) {
+                        entries.insert(key, decoded);
+                    }
+                }
+                Ok(map_value(entries))
             }
             _ => Ok(json_to_value(json, ctx)),
         };
@@ -24250,12 +25006,13 @@ fn decode_json_by_declared_type(
     // `T?` on the wire is T or null; null returned above, so a present value decodes as the declared T
     // (a present value is carried raw, as `json_to_value` carries it). Without this the declared type
     // under the optional layer was never consulted.
-    if name.rsplit('.').next() == Some("Optional") {
+    if container == Some("Optional") {
         if let Some(inner) = ty.children.first() {
-            return decode_json_by_declared_type(json, inner, path, ctx);
+            return decode_json_by_declared_type(json, inner, path, ctx)
+                .map(|value| present_arm(value, ctx, || true));
         }
     }
-    if name.rsplit('.').next() == Some("ExactDecimal") {
+    if wire_is_exact_decimal(ty, ctx) {
         if let serde_json::Value::Number(n) = json {
             let text = n.to_string();
             return match exact_decimal_from_json_number_text(&text) {
@@ -24291,12 +25048,18 @@ fn decode_json_by_declared_type(
             // A payload-carrying coproduct is not a JSON string and is outside this decode.
             return Ok(json_to_value(json, ctx));
         }
-        if json.is_boolean() && name.rsplit('.').next() == Some("Bool") {
+        if json.is_boolean()
+            && name.rsplit('.').next() == Some("Bool")
+            && wire_type_is_from(ty, "Bool", "std.types", ctx)
+        {
             // `Bool = True | False` is carried natively (`Value::Bool`), and a JSON boolean is
             // its wire form; every other nullary coproduct is spelled as a string.
             return Ok(json_to_value(json, ctx));
         }
-        return decode_nullary_coproduct(json, ty, &name, path, ctx);
+        let value = decode_nullary_coproduct(json, ty, &name, path, ctx)?;
+        return Ok(present_arm(value, ctx, || {
+            wire_declared_reading(written, ctx).optional
+        }));
     }
     if let serde_json::Value::Object(obj) = json {
         if ty.connective == Connective::Conj && !ty.children.is_empty() {
@@ -24358,12 +25121,26 @@ fn decode_json_by_declared_type(
                     fields.insert(ck, decoded);
                 }
             }
+            // A nested record of a declared reply stays an anonymous MAP, as on main. The encoder,
+            // not the value, owns the wire form: a program that reads an answer and sends it on gets
+            // its keys from the DECLARED TYPE at the place it sends (cli_run::value_to_wire_json_at),
+            // so `issuer_uri` in the map comes out as `issuerUri` without the value gaining a label
+            // it never had.
             return Ok(map_value(fields));
         }
     }
     Ok(json_to_value(json, ctx))
 }
 
+/// READ a nullary coproduct member under the encoding its DECLARATION declares — the same
+/// `RustEnumWireSerde` the emitter writes into the generated enum's serde attributes, so a declared
+/// `StringVariant` answers as a JSON string spelled by the declared naming. Before this the reader
+/// compared the encoding and naming nodes by their SHORT names, so a row written the way main
+/// authors them (`std.serialization.StringVariant`, which is every row in this repository) matched
+/// nothing and every declared coproduct refused. A coproduct that declares no wire spelling at all
+/// still refuses, whatever the shape of the answer: no service answers with the default
+/// `{"_variant": ...}` object, so accepting it would hide a missing row. A contract that cannot be
+/// applied refuses AT THE CONTRACT (gunbc.design_argument::fail_closed).
 fn decode_nullary_coproduct(
     json: &serde_json::Value,
     ty: &Rc<Node>,
@@ -24371,62 +25148,38 @@ fn decode_nullary_coproduct(
     path: &str,
     ctx: &InterpContext,
 ) -> Result<Value, RestResponseDecodeRefusal> {
-    use crate::v1_compiler_emit_rust::naming_policy_node;
+    use crate::v1_compiler_emit_rust::{data_path_wire_variant_tag, policy_is_string_variant};
     let refuse = |cause| RestResponseDecodeRefusal {
         field_path: path.to_string(),
         coproduct: name.to_string(),
         cause,
-    };
-    let serde_json::Value::String(spelling) = json else {
-        return Err(refuse(RestResponseDecodeCause::NotAString {
-            json_kind: json_kind(json),
-        }));
     };
     let Some(module_path) =
         crate::data_initializer_identity::module_path_for_type_decl_node(ctx, ty, &ctx.si())
     else {
         return Err(refuse(RestResponseDecodeCause::DeclarationUnresolved));
     };
-    let index = ctx.coproduct_wire_contract_index();
-    let encoding = match index
-        .encodings
-        .get(&(module_path.clone(), name.to_string()))
-    {
-        None => match index.module_defaults.get(&module_path) {
-            Some(Ok(encoding)) => Rc::clone(encoding),
-            Some(Err(cause)) => {
-                return Err(refuse(
-                    RestResponseDecodeCause::ModuleWireContractUnresolved {
-                        cause: cause.clone(),
-                    },
-                ))
-            }
-            None => return Err(refuse(RestResponseDecodeCause::NoWireContract)),
-        },
-        Some(rows) if rows.len() == 1 => Rc::clone(&rows[0]),
-        Some(rows) => {
-            return Err(refuse(RestResponseDecodeCause::AmbiguousWireContract {
-                count: rows.len(),
-            }))
-        }
+    let Some(policy) = wire_declared_coproduct_policy(ctx, &module_path, name, ty) else {
+        return Err(refuse(RestResponseDecodeCause::NoWireContract));
     };
-    let encoding_name = authored_name_at(ctx.si(), encoding.clone());
-    if encoding_name != "StringVariant" {
-        return Err(refuse(RestResponseDecodeCause::UnsupportedEncoding {
-            encoding: encoding_name,
+    if let Some(message) = policy.error_message.clone() {
+        return Err(refuse(RestResponseDecodeCause::ContractUnusable {
+            message,
         }));
     }
-    let naming = naming_policy_node(encoding, ctx.si())
-        .map(|n| authored_name_at(ctx.si(), n))
-        .unwrap_or_default();
+    if !policy_is_string_variant(policy.clone()) {
+        return Err(refuse(RestResponseDecodeCause::UnsupportedEncoding {
+            encoding: policy.enum_attr.clone(),
+        }));
+    }
+    let serde_json::Value::String(spelling) = json else {
+        return Err(refuse(RestResponseDecodeCause::NotAString {
+            json_kind: json_kind(json),
+        }));
+    };
     for arm in ty.children.iter() {
         let arm_name = authored_name_at(ctx.si(), arm.clone());
-        let Some(wire) = variant_wire_spelling(&naming, &arm_name) else {
-            return Err(refuse(RestResponseDecodeCause::UnsupportedNaming {
-                naming,
-            }));
-        };
-        if wire == *spelling {
+        if data_path_wire_variant_tag(arm_name.clone(), policy.clone()) == Some(spelling.clone()) {
             return Ok(Value::Variant {
                 type_name: ctx.sym(name),
                 variant_name: ctx.sym(&arm_name),

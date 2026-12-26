@@ -82,7 +82,12 @@ fn rule_reviewer_ids(rule: extdeps.github.deployment_environments.EnvironmentPro
   } else {
     match rule.reviewers {
       std.optional.Absent => []
-      std.optional.Present { value: entries } => map(filter(entries, e => e.type == extdeps.github.deployment_environments.environment_reviewer_type_user), e => e.reviewer.id)
+      std.optional.Present { value: entries } => flat_map(entries, e => match e.type {
+        std.optional.Absent => []
+        std.optional.Present { value: t } => if t == extdeps.github.deployment_environments.environment_reviewer_type_user {
+          match e.reviewer { std.optional.Absent => []  std.optional.Present { value: user } => [user.id] }
+        } else { [] }
+      })
     }
   }
 }
@@ -93,7 +98,14 @@ fn rule_unmodeled_reviewer_types(rule: extdeps.github.deployment_environments.En
   } else {
     match rule.reviewers {
       std.optional.Absent => []
-      std.optional.Present { value: entries } => map(filter(entries, e => e.type != extdeps.github.deployment_environments.environment_reviewer_type_user), e => e.type)
+      std.optional.Present { value: entries } => flat_map(entries, e => match e.type {
+        std.optional.Absent => ["missing type"]
+        std.optional.Present { value: t } => if t != extdeps.github.deployment_environments.environment_reviewer_type_user {
+          [t]
+        } else {
+          match e.reviewer { std.optional.Absent => ["User without reviewer"]  std.optional.Present { value: _ } => [] }
+        }
+      })
     }
   }
 }
@@ -269,7 +281,7 @@ fn environment_receipt_path(protection: gunbc.auth.github_deployment_environment
   concat(concat("target/github-environment-", protection.environment as String), "-receipt.json")
 }
 
-fn provision_arrival_environment_wet(protection: gunbc.auth.github_deployment_environment.ArrivalEnvironmentProtection, decision: gunbc.auth.github_deployment_environment.ArrivalReviewerDecision) -> std.process.ProcessExit uses net: Network {
+fn provision_arrival_environment_wet(protection: gunbc.auth.github_deployment_environment.ArrivalEnvironmentProtection, decision: gunbc.auth.github_deployment_environment.ArrivalReviewerDecision) -> std.process.ProcessExit uses net: std.resources.Network {
   match arrival_environment_admission(protection: protection, decision: decision) {
     std.optional.Present { value: refusal } => std.process.exit_failure(reason: environment_provision_line(outcome: EnvironmentProvisionRefused { refusal: refusal }))
     std.optional.Absent =>
@@ -295,6 +307,6 @@ fn provision_arrival_environment_wet(protection: gunbc.auth.github_deployment_en
   }
 }
 
-fn provision_host_021171_arrival_environment() -> std.process.ProcessExit uses net: Network {
+fn provision_host_021171_arrival_environment() -> std.process.ProcessExit uses net: std.resources.Network {
   provision_arrival_environment_wet(protection: gunbc.auth.github_deployment_environment.host_021171_arrival_environment_protection, decision: gunbc.auth.github_deployment_environment.host_021171_arrival_reviewer_decision)
 }
