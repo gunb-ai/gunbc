@@ -4,7 +4,7 @@ module test.claim.checked_program_carrier_seal_witness
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data cps_forged_grounded_source: String = "module cpa_forged_grounded\nimport std.algebra { PartialFunction }\nimport std.optional { Absent, Optional }\nimport v2.compiler.checked_program { GroundedProgram }\nimport v2.compiler.inferred_tree { InferredFacts }\nimport v2.std.node { Atom, Node, TypeNode, node_synthetic }\nfn cpa_forge() -> GroundedProgram = GroundedProgram { root: node_synthetic(kind: TypeNode { connective: Atom { identity: ^cpa_forge_leaf } }, children: []), facts: PartialFunction { lookup: fn(n) { Absent } } }\n"
-data cps_forged_checked_source: String = "module cpa_forged_checked\nimport std.algebra { PartialFunction }\nimport std.optional { Absent }\nimport v2.compiler.checked_program { CheckedProgram, DischargeComplete, GroundedProgram }\nimport v2.compiler.inferred_tree { InferredFacts }\nimport v2.std.node { Atom, Node, TypeNode, node_synthetic }\nfn cpa_forge(root: Node, facts: PartialFunction<Node, InferredFacts>, complete: DischargeComplete) -> CheckedProgram = CheckedProgram { grounded: GroundedProgram { root: root, facts: facts }, discharged: complete }\n"
+data cps_forged_checked_source: String = "module cpa_forged_checked_only\nimport std.algebra { PartialFunction }\nimport v2.compiler.checked_program { CheckedProgram, DischargeComplete, GroundedProgram }\nimport v2.compiler.inferred_tree { InferredFacts }\nimport v2.std.node { Node }\nfn cpa_forge(grounded: GroundedProgram, discharged: DischargeComplete) -> CheckedProgram = CheckedProgram { grounded: grounded, discharged: discharged }\n"
 data cps_forged_discharge_source: String = "module cpa_forged_discharge\nimport v2.compiler.checked_program { DischargeComplete }\nimport v2.compiler.inferred_tree { RefinementObligation }\nimport std.types { List }\nfn cpa_forge(obligations: List<RefinementObligation>) -> DischargeComplete = DischargeComplete { discharged: obligations }\n"
 data cps_forged_grounded_mint_source: String = "module cpa_forged_grounded_mint\nimport std.algebra { PartialFunction }\nimport std.optional { Absent }\nimport v2.compiler.checked_program { GroundedProgram, admit_grounded_program }\nimport v2.compiler.inferred_tree { InferredFacts }\nimport v2.std.diagnostic { Outcome }\nimport v2.std.node { Node }\nfn cpa_forge(root: Node, facts: PartialFunction<Node, InferredFacts>) -> Outcome<GroundedProgram> = admit_grounded_program(root: root, facts: facts)\n"
 data cps_forged_checked_mint_source: String = "module cpa_forged_checked_mint\nimport std.algebra { PartialFunction }\nimport v2.compiler.checked_program { CheckedProgram, DischargeComplete, GroundedProgram, admit_checked_program }\nimport v2.compiler.inferred_tree { InferredFacts }\nimport v2.std.diagnostic { Outcome }\nimport v2.std.node { Node }\nfn cpa_forge(grounded: GroundedProgram, complete: DischargeComplete) -> Outcome<CheckedProgram> = admit_checked_program(grounded: grounded, discharged: complete)\n"
@@ -82,3 +82,38 @@ test data an_ordinary_module_consumes_a_discharge_complete: gunbc.instruments.mu
   gunbc.instruments.multi_module_compile_fixture.row_census(
     fixture: cps_fixture(source: cps_discharge_consumed_source),
     rows: [])
+
+data cps_forged_mint_over_grounded_source: String = "module cpa_forged_mint_over_grounded\nimport std.algebra { PartialFunction }\nimport v2.compiler.checked_program { CheckedProgram, DischargeComplete, mint_checked_over_grounded }\nimport v2.compiler.inferred_tree { InferredFacts }\nimport v2.std.diagnostic { Outcome }\nimport v2.std.node { Node }\nfn cpa_forge(root: Node, facts: PartialFunction<Node, InferredFacts>, complete: DischargeComplete) -> Outcome<CheckedProgram> = mint_checked_over_grounded(root: root, facts: facts, discharged: complete)\n"
+
+data cps_forged_rescope_source: String = "module cpa_forged_rescope\nimport std.algebra { PartialFunction }\nimport v2.compiler.checked_program { CheckedProgram, checked_program_rescoped_to_partition }\nimport v2.compiler.inferred_tree { InferredFacts }\nimport v2.std.diagnostic { Outcome }\nimport v2.std.node { Node }\nfn cpa_forge(program: CheckedProgram, root: Node, facts: PartialFunction<Node, InferredFacts>) -> Outcome<CheckedProgram> = checked_program_rescoped_to_partition(program: program, root: root, facts: facts)\n"
+
+data cps_forged_reproject_source: String = "module cpa_forged_reproject\nimport v2.compiler.checked_program { CheckedProgram, checked_program_subtree_of_admitted }\nimport v2.std.node { Node }\nfn cpa_forge(program: CheckedProgram, root: Node) -> CheckedProgram = checked_program_subtree_of_admitted(program: program, root: root)\n"
+
+data cps_forged_evaluated_program_record_source: String = "module cpa_forged_evaluated_program\nimport std.algebra { PartialFunction }\nimport v2.compiler.evaluated_program { EvaluatedProgram }\nimport v2.compiler.inferred_tree { InferredFacts, InferredTree }\nimport v2.std.node { Node }\nfn cpa_forge_evaluated(root: Node, facts: PartialFunction<Node, InferredFacts>) -> EvaluatedProgram = EvaluatedProgram { tree: InferredTree { root: root, facts: facts } }\n"
+
+data cps_forged_evaluated_program_mint_source: String = "module cpa_forged_evaluated_program_mint\nimport std.algebra { PartialFunction }\nimport v2.compiler.evaluated_program { EvaluatedProgram, admit_evaluated_program }\nimport v2.compiler.inferred_tree { InferredFacts, InferredTree }\nimport v2.std.diagnostic { Outcome }\nimport v2.std.node { Node }\nfn cpa_forge_evaluated_mint(root: Node, facts: PartialFunction<Node, InferredFacts>) -> Outcome<EvaluatedProgram> = admit_evaluated_program(tree: InferredTree { root: root, facts: facts })\n"
+
+test data forged_mint_over_grounded_call_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: cps_fixture(source: cps_forged_mint_over_grounded_source),
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "mint_checked_over_grounded", count: 1)])
+
+test data forged_rescope_call_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: cps_fixture(source: cps_forged_rescope_source),
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "checked_program_rescoped_to_partition", count: 1)])
+
+test data forged_reproject_call_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: cps_fixture(source: cps_forged_reproject_source),
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "checked_program_subtree_of_admitted", count: 1)])
+
+test data forged_evaluated_program_record_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: cps_fixture(source: cps_forged_evaluated_program_record_source),
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "SoleConstructorViolation", subject_name: "EvaluatedProgram", count: 1)])
+
+test data forged_evaluated_program_mint_call_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: cps_fixture(source: cps_forged_evaluated_program_mint_source),
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "admit_evaluated_program", count: 1)])
