@@ -25340,37 +25340,129 @@ pub(crate) fn resolve_published_mock_keys(
         if !type_annotation_names(ctx, ty, "PublishedMockCase") {
             continue;
         }
+        // Only a LIST annotation publishes: a bare-record data item is a case DEFINITION
+        // (authored form), and its publication is the corpus list that names it. A defined
+        // case standing in no list is a finding for a claim row, not a key source here.
+        if !type_annotation_names(ctx, ty, "List") {
+            continue;
+        }
         let Some(body) = node.body.as_ref() else {
             continue;
         };
         let val = eval_expr(body, &Env::empty(), ctx)?;
+        // A case is published by standing in a list: every element of a data item annotated
+        // `List<PublishedMockCase>` is named, and any other shape is a fault — never a silent
+        // skip (the silent skips are why the governed keys stood empty since 3d0ce4f54a).
         let Value::List(items) = &val else {
-            continue;
+            return Err(InterpError::TypeError {
+                msg: format!(
+                    "published mock case data item {name} is annotated with PublishedMockCase \
+                     but evaluates to {}; a case is published by standing in a list of \
+                     PublishedMockCase records, and nothing may be skipped silently",
+                    ctx.format_value(&val)
+                ),
+            });
         };
         for item in items.iter() {
-            if let Value::Record { type_name, fields } = item {
-                if ctx.sym_eq(*type_name, "PublishedMockCase") {
-                    if let Some(op_key) = published_case_operation_key(ctx, fields) {
-                        keys.insert(op_key);
-                    }
-                }
-            }
+            collect_published_mock_case(ctx, name, item, &mut keys)?;
         }
     }
     Ok(keys)
 }
 
-fn published_case_operation_key(ctx: &InterpContext, fields: &[(Symbol, Value)]) -> Option<String> {
+/// One element of a published-corpus data item, recognised BY DECLARATION through the single
+/// look-up `wire_type_declaration` (no second look-up beside it): the element is a case only
+/// when its written type name resolves to the one declaration
+/// `std.hermetic_replay.PublishedMockCase`. A bare name owned by several modules is refused
+/// naming its owners; a path-spelled namesake of another module is refused naming it; a name
+/// that declares nothing is refused. Every case that is recognised must also carry a usable
+/// key, or the item faults.
+fn collect_published_mock_case(
+    ctx: &InterpContext,
+    item_name: &str,
+    item: &Value,
+    keys: &mut std::collections::HashSet<String>,
+) -> InterpResult<()> {
+    let Value::Record { type_name, fields } = item else {
+        return Err(InterpError::TypeError {
+            msg: format!(
+                "published mock case data item {item_name} carries {} where a \
+                 PublishedMockCase record must stand",
+                ctx.format_value(item)
+            ),
+        });
+    };
+    let written = ctx.resolve(*type_name);
+    match wire_type_declaration(ctx, &written) {
+        WireTypeDeclaration::Found { item: decl, module } => {
+            let declared = crate::v1_std_core::authored_name_at(ctx.si(), decl.clone());
+            if declared != "std.hermetic_replay.PublishedMockCase" {
+                return Err(InterpError::TypeError {
+                    msg: format!(
+                        "published mock case data item {item_name} carries a record spelled \
+                         {written}, which denotes the declaration {declared} (module {module}); \
+                         a case is std.hermetic_replay.PublishedMockCase by declaration, not by \
+                         its last name",
+                    ),
+                });
+            }
+            if let Some(op_key) = published_case_operation_key(ctx, item_name, fields)? {
+                keys.insert(op_key);
+            }
+            Ok(())
+        }
+        WireTypeDeclaration::Ambiguous { leaf, modules } => Err(InterpError::TypeError {
+            msg: format!(
+                "published mock case data item {item_name} carries a record spelled {written}; \
+                 the bare name {leaf} has {} owners ({}), so it denotes no declaration — spell \
+                 the case with its path",
+                modules.len(),
+                modules.join(", ")
+            ),
+        }),
+        WireTypeDeclaration::NotFound { written } => Err(InterpError::TypeError {
+            msg: format!(
+                "published mock case data item {item_name} carries a record spelled {written}, \
+                 which declares nothing in this closure"
+            ),
+        }),
+    }
+}
+
+/// The key of a recognised case: service and operation, or operation_key. A recognised case
+/// with neither is a fault that names the item — counted silently is exactly what left the
+/// governed-service check without keys.
+fn published_case_operation_key(
+    ctx: &InterpContext,
+    item_name: &str,
+    fields: &[(Symbol, Value)],
+) -> InterpResult<Option<String>> {
     if let (Some(Value::Str(svc)), Some(Value::Str(op))) =
         (ctx.field(fields, "service"), ctx.field(fields, "operation"))
     {
         if !svc.is_empty() && !op.is_empty() {
-            return Some(format!("{svc}.{op}"));
+            return Ok(Some(format!("{svc}.{op}")));
         }
     }
-    ctx.field(fields, "operation_key").and_then(|v| match v {
-        Value::Str(s) if !s.is_empty() => Some(s.to_string()),
-        _ => None,
+    if let Some(Value::Str(s)) = ctx.field(fields, "operation_key") {
+        if !s.is_empty() {
+            return Ok(Some(s.to_string()));
+        }
+    }
+    let note = |v: Option<&Value>| match v {
+        None => "absent".to_string(),
+        Some(Value::Str(s)) if s.is_empty() => "an empty string".to_string(),
+        Some(_) => "not a usable string".to_string(),
+    };
+    Err(InterpError::TypeError {
+        msg: format!(
+            "published mock case {item_name}: service and operation must both be non-empty \
+             strings, or operation_key must be a non-empty string — a recognised case with \
+             neither is refused, not skipped (service {}, operation {}, operation_key {})",
+            note(ctx.field(fields, "service")),
+            note(ctx.field(fields, "operation")),
+            note(ctx.field(fields, "operation_key"))
+        ),
     })
 }
 
