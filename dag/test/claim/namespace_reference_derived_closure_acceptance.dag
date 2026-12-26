@@ -13,6 +13,7 @@ data acceptance_subject_path: String = "dag/test/fixture/reference_derived_graph
 
 data acceptance_repeated_subject_path: String = "dag/test/fixture/reference_derived_graph/consumer_repeated_mention.dag"
 data acceptance_bare_subject_path: String = "dag/test/fixture/reference_derived_graph/consumer_bare_head.dag"
+data acceptance_binop_operand_subject_path: String = "dag/test/fixture/reference_derived_graph/consumer_binop_operand.dag"
 
 data acceptance_provider_path: String = "dag/test/fixture/reference_derived_graph/provider.dag"
 
@@ -198,6 +199,25 @@ test fn bare_head_supplied_clean_twin() -> Bool {
     projection: [acceptance_unrelated_module as std.types.FilePath],
     provider: acceptance_provider_module
   )
+}
+
+test fn binop_operand_qualified_call_reaches_provider_through_the_fold() -> Bool {
+  match acceptance_fold(
+    population_paths: acceptance_population_paths(subject_path: acceptance_binop_operand_subject_path),
+    importer_path: acceptance_binop_operand_subject_path
+  ) {
+    v2.std.diagnostic.Accepted { value: fold, diagnostics: _ } =>
+      v2.lens.module_graph.reference_derived_edge_fold_is_total(fold: fold)
+        && any(
+          xs: fold.edges,
+          predicate: fn(e) {
+            std.algebra.string_contains(s: e.path, pattern: "consumer_binop_operand.dag")
+              && e.target_module == acceptance_provider_module
+              && e.target_declared
+          }
+        )
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+  }
 }
 
 fn acceptance_is_established(
