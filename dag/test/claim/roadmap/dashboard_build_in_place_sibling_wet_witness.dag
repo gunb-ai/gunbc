@@ -1651,8 +1651,11 @@ test fn a_directory_at_the_install_path_is_refused_by_the_keep() -> Bool {
     cargo_path: "/usr/bin/cargo",
   }
   let receipt = gunbc.live_deploy.release_locus.release_locus_sibling_tree_receipt_path(serve_binary: serve_binary)
-  let standing_sum = sha256_first(serve_binary)
-  let setup = extdeps.shell.shell.Mkdir.Parents(path: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_apply_workdir(instance: instance)).success
+  let digest_source = join([root, "/digest-source"], "")
+  let seeded = extdeps.filesystem.filesystem_io.Filesystem.Write(path: digest_source, content: "KEEP-DIGEST-SOURCE").success
+  let standing_sum = sha256_first(digest_source)
+  let setup = seeded
+    && extdeps.shell.shell.Mkdir.Parents(path: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_apply_workdir(instance: instance)).success
     && extdeps.shell.shell.Mkdir.Parents(path: join([target_dir, "/release"], "") as std.types.FilePath).success
     && extdeps.shell.shell.Mkdir.Parents(path: join([root, "/bin"], "") as std.types.FilePath).success
     && extdeps.filesystem.filesystem_io.Filesystem.Write(path: receipt, content: minted_body(revision: rev_a(), digest: standing_sum)).success
@@ -1669,7 +1672,7 @@ test fn a_directory_at_the_install_path_is_refused_by_the_keep() -> Bool {
   }
   let checks = kept_refused
     && sh_ok(script: "test -d \"$1\"", arg: serve_binary)
-    && sh_ok(script: "grep -q gunbc-release-tree \"$1\"", arg: receipt)
+    && extdeps.filesystem.filesystem_io.Filesystem.Read(path: receipt).content == minted_body(revision: rev_a(), digest: standing_sum)
     && !sh_ok(script: "test -e \"$1\"", arg: gunbc.live_deploy.serve_binary_build.serve_binary_previous_path(build: build))
   let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root as std.types.FilePath)
   setup && checks && removed.success
@@ -1752,8 +1755,11 @@ test fn a_link_that_reaches_nothing_is_not_told_absent_by_the_undo() -> Bool {
   }
   let receipt = gunbc.live_deploy.release_locus.release_locus_sibling_tree_receipt_path(serve_binary: serve_binary)
   let slot = gunbc.live_deploy.serve_binary_build.serve_binary_previous_receipt_slot(build: build)
-  let standing_sum = sha256_first(serve_binary)
-  let setup = extdeps.shell.shell.Mkdir.Parents(path: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_apply_workdir(instance: instance)).success
+  let digest_source = join([root, "/digest-source"], "")
+  let seeded = extdeps.filesystem.filesystem_io.Filesystem.Write(path: digest_source, content: "DANGLING-DIGEST-SOURCE").success
+  let standing_sum = sha256_first(digest_source)
+  let setup = seeded
+    && extdeps.shell.shell.Mkdir.Parents(path: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_apply_workdir(instance: instance)).success
     && extdeps.shell.shell.Mkdir.Parents(path: join([target_dir, "/release"], "") as std.types.FilePath).success
     && extdeps.shell.shell.Mkdir.Parents(path: join([root, "/bin"], "") as std.types.FilePath).success
     && extdeps.shell.shell.Mkdir.Parents(path: join([target_dir, "/release/.gunbc"], "") as std.types.FilePath).success
@@ -1774,7 +1780,7 @@ test fn a_link_that_reaches_nothing_is_not_told_absent_by_the_undo() -> Bool {
   )
   let checks = !disposition.success
     && std.algebra.string_contains(s: disposition.stderr, pattern: "the install path no longer reads as absent")
-    && sh_ok(script: "grep -q gunbc-release-tree \"$1\"", arg: slot)
+    && extdeps.filesystem.filesystem_io.Filesystem.Read(path: slot).content == minted_body(revision: rev_a(), digest: standing_sum)
     && !sh_ok(script: "test -e \"$1\"", arg: receipt)
     && sh_ok(script: "test -L \"$1\"", arg: serve_binary)
   let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root as std.types.FilePath)
@@ -1891,7 +1897,7 @@ test fn the_hold_recognises_the_slot_and_destination_as_two_names_of_one_entry()
   }
   let checks = first_is_moved && second_recognised
     && !sh_ok(script: "test -e \"$1\"", arg: receipt)
-    && sh_ok(script: "grep -q gunbc-release-tree \"$1\"", arg: slot)
+    && extdeps.filesystem.filesystem_io.Filesystem.Read(path: slot).content == minted_body(revision: rev_a(), digest: new_sum)
   let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root as std.types.FilePath)
   setup && new_sum != "" && two_names && checks && removed.success
   }
