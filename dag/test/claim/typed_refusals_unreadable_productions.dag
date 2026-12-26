@@ -281,13 +281,17 @@ test fn an_undecodable_formal_side_is_refused() -> Bool {
     std.optional.Present { value: e } => e.target
     std.optional.Absent => test.claim.typed_refusals_unreadable_productions.atom_node(^typed_refusals_unreadable_nothing)
   }
+  let identity_node = match std.algebra.list_head(xs: lhs_node.children) {
+    std.optional.Present { value: e } => e.target
+    std.optional.Absent => test.claim.typed_refusals_unreadable_productions.atom_node(^typed_refusals_unreadable_nothing)
+  }
   match v2.compiler.target_serialize.grammar_relation_row_for_emitted(
     rules: test.claim.typed_refusals_unreadable_productions.rules_node([test.claim.typed_refusals_unreadable_productions.row_edge(test.claim.typed_refusals_unreadable_productions.row_with_production(broken))]),
     emitted: test.claim.typed_refusals_unreadable_productions.shape_emitted()
   ) {
     v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
     v2.std.diagnostic.Rejected { diagnostics: d } =>
-      test.claim.typed_refusals_unreadable_productions.refusal_at(diagnostics: d, node: lhs_node)
+      (test.claim.typed_refusals_unreadable_productions.refusal_reason(diagnostics: d) == ^grammar_relation_production_not_found) && test.claim.typed_refusals_unreadable_productions.refusal_at(diagnostics: d, node: identity_node)
   }
 }
 
@@ -481,7 +485,7 @@ fn spine_content_refused(rules: v2.std.node.Node) -> Bool {
   ) {
     v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
     v2.std.diagnostic.Rejected { diagnostics: d } =>
-      (test.claim.typed_refusals_unreadable_productions.refusal_reason(diagnostics: d) == ^concrete_syntax_token_wire_malformed) && test.claim.typed_refusals_unreadable_productions.refusal_at(diagnostics: d, node: test.claim.typed_refusals_unreadable_productions.bad_tokens_node())
+      (test.claim.typed_refusals_unreadable_productions.refusal_reason(diagnostics: d) == ^target_bodied_arrow_scaffold_bundle_malformed) && test.claim.typed_refusals_unreadable_productions.refusal_at(diagnostics: d, node: test.claim.typed_refusals_unreadable_productions.bad_tokens_node())
   }
 }
 
@@ -523,5 +527,28 @@ test fn a_catalogue_member_that_is_no_production_answers_not_found() -> Bool {
     v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
     v2.std.diagnostic.Rejected { diagnostics: d } =>
       (test.claim.typed_refusals_unreadable_productions.refusal_reason(diagnostics: d) == ^grammar_relation_production_not_found) && test.claim.typed_refusals_unreadable_productions.refusal_at(diagnostics: d, node: member)
+  }
+}
+
+fn row_with_production_and_doubled_emitted(production: v2.std.node.Node, emitted: v2.std.node.Node) -> v2.std.node.Node {
+  test.claim.typed_refusals_unreadable_productions.conj_node([
+    test.claim.typed_refusals_unreadable_productions.authored_edge(^grammar_relation_field_production, production),
+    test.claim.typed_refusals_unreadable_productions.authored_edge(^grammar_relation_field_emitted, emitted),
+    test.claim.typed_refusals_unreadable_productions.authored_edge(^grammar_relation_field_emitted, emitted)
+  ])
+}
+
+test fn a_doubled_emitted_child_is_refused_although_the_row_reads_by_its_production() -> Bool {
+  let row = test.claim.typed_refusals_unreadable_productions.row_with_production_and_doubled_emitted(
+    test.claim.typed_refusals_unreadable_productions.full_production_node(),
+    test.claim.typed_refusals_unreadable_productions.shape_emitted()
+  )
+  match v2.std.grammar.grammar_relation_row_reverse_parse_answer(
+    rules: test.claim.typed_refusals_unreadable_productions.rules_node([test.claim.typed_refusals_unreadable_productions.row_edge(row)]),
+    emitted: test.claim.typed_refusals_unreadable_productions.shape_emitted()
+  ) {
+    v2.std.grammar.GrammarRelationRowBackwardRulesUnreadable { diagnostics: d } =>
+      (test.claim.typed_refusals_unreadable_productions.refusal_reason(diagnostics: d) == ^named_child_ambiguous) && test.claim.typed_refusals_unreadable_productions.refusal_at(diagnostics: d, node: row)
+    _ => false
   }
 }
