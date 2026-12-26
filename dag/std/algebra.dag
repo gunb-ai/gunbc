@@ -299,6 +299,7 @@ data concat_roster_signature: AlgebraFieldTemplate = {
 
 data count_roster_signature: AlgebraFieldTemplate = {
   { name: "count", param_types: [ReceiverSelf], return_type: NamedTemplate { name: "Int" }, size_effect: none, cost_shape: std.optional.Present { value: ShapeLinearScan }, callback_element_position: none }
+}
 
 fn fold<T, A>(xs: FreeMonoid<T>, init: A, f: fn(A, T) -> A) -> A {
   fold_list(xs: xs, empty: init, cons: f)
@@ -332,7 +333,6 @@ fn concat<T>(left: FreeMonoid<T>, right: FreeMonoid<T>) -> FreeMonoid<T> {
     Empty => right
     Cons { head: first, tail: rest } => Cons { head: first, tail: concat(left: rest, right: right) }
   }
-}
 }
 
 fn collection_first_shape() -> AlgebraFieldTemplate {
