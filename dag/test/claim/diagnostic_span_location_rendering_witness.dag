@@ -3,7 +3,6 @@ module test.claim.diagnostic_span_location_rendering_witness
 
 data claim_subject: String = "a refusal's location is rendered by one authority in the units the author reads (line:col), and the EOF span ends at the last lexeme rather than at the consumed position"
 
-data real_execution_home_doc: String = "LocalRepoWetLane: every row runs the checkout's own built binary (target/release/gunbc, target/release/v1_src_dag_parse) over fixtures this claim WRITES at run time under the gitignored target/, and the text a row asserts on exists only on that process's output stream. No job runs it; it is covered by v1_required_lanes_withdrawn."
 
 data eof_after_comment_source: String = "module probe.eof.after.comment\n\nfn bad() -> Int {\n  if true {\n    1\n  }\n  // trailing note"
 
@@ -17,8 +16,6 @@ data valid_dag_module_source: String = "module scratch.clean.dag.module\n\nfn ok
 data valid_v1_module_source: String = "module scratch.clean.v1.module\n\nfn ok() -> Int { 1 }\n"
 data valid_v2_module_source: String = "module scratch.clean.v2.module\n\nfn ok() -> Int { 1 }\n"
 data valid_body_module_source: String = "module scratch.clean.body.module\n\nfn ok() -> Int { 1 }\n"
-
-data unlocated_marker: String = v1.std.core.unlocated_position_phrase
 
 data digits: std.types.List<String> = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"]
 
@@ -73,14 +70,21 @@ fn refusal_text(result: WitnessOutcome) -> String {
   join(refusal_lines(result: result), separator: "\n")
 }
 
+fn digit_runs(text: String, lead: String, terminator: String) -> Bool {
+  any(digits, d1 =>
+    contains(text, concat(concat(lead, d1), terminator))
+      || any(digits, d2 =>
+        contains(text, concat(concat(lead, concat(d1, d2)), terminator))
+          || any(digits, d3 =>
+            contains(text, concat(concat(lead, concat(concat(d1, d2), d3)), terminator)))))
+}
+
 fn names_a_position(text: String, file: String) -> Bool {
-  let lead = concat(file, ":")
-  any(digits, d => contains(text, concat(concat(lead, d), ":")))
+  digit_runs(text: text, lead: concat(file, ":"), terminator: ":")
 }
 
 fn shows_an_offset_run(text: String, file: String) -> Bool {
-  let lead = concat(file, ":")
-  any(digits, d => contains(text, concat(concat(lead, d), "-")))
+  digit_runs(text: text, lead: concat(file, ":"), terminator: "-")
 }
 
 fn shows_a_named_offset_shape(text: String) -> Bool {
@@ -114,8 +118,6 @@ type WitnessOutcome {
 
 data gunbc_instrument: String = "target/release/gunbc"
 data gunbc_instrument_entry: String = "gunbc"
-data parse_instrument: String = "target/release/v1_src_dag_parse"
-data parse_instrument_entry: String = "v1_src_dag_parse"
 
 data absent_instrument: String = "target/release/gunbc-no-such-instrument"
 data absent_instrument_entry: String = "gunbc-no-such-instrument"
@@ -260,14 +262,6 @@ fn compiled_gated(root: String, name: String, content: String) -> InstrumentRun 
   )
 }
 
-fn swept_gated(root: String, with_no_lexemes_file: Bool) -> InstrumentRun {
-  instrument_gate(
-    instrument: parse_instrument,
-    entry: parse_instrument_entry,
-    result: swept(root: root, with_no_lexemes_file: with_no_lexemes_file)
-  )
-}
-
 fn compiled(root: String, name: String, content: String) -> WitnessOutcome {
   let path = write_fixture(root: root, name: name, file: "m.dag", content: content)
   let toplevel = extdeps.git.inspect.git.Inspect.Toplevel()
@@ -286,32 +280,48 @@ fn compiled(root: String, name: String, content: String) -> WitnessOutcome {
   result
 }
 
-fn swept(root: String, with_no_lexemes_file: Bool) -> WitnessOutcome {
+fn compile_probe(root: String, source_root: String, entry_path: String) -> WitnessOutcome {
   let toplevel = extdeps.git.inspect.git.Inspect.Toplevel()
-  let made_dag = extdeps.shell.shell.Mkdir.Parents(path: concat(root, "/dag") as std.types.FilePath)
-  let made_v1 = extdeps.shell.shell.Mkdir.Parents(path: concat(root, "/src/v1") as std.types.FilePath)
-  let made_v2 = extdeps.shell.shell.Mkdir.Parents(path: concat(root, "/src/v2") as std.types.FilePath)
-  let made_body = extdeps.shell.shell.Mkdir.Parents(path: concat(root, "/test/primitive_runtime_body") as std.types.FilePath)
-  let good_dag = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(root, "/dag/dag_module.dag"), content: valid_dag_module_source)
-  let good_v1 = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(root, "/src/v1/v1_module.dag"), content: valid_v1_module_source)
-  let good_v2 = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(root, "/src/v2/v2_module.dag"), content: valid_v2_module_source)
-  let good_body = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(root, "/test/primitive_runtime_body/body_module.dag"), content: valid_body_module_source)
-  let bad = if with_no_lexemes_file {
-    extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(root, "/dag/no_lexemes.dag"), content: comments_only_source)
-  } else { made_dag }
   extdeps.gunbc.gunbc.WitnessBin.Run(
-    workdir: root as std.types.FilePath,
-    bin_path: concat(toplevel.path, "/target/release/v1_src_dag_parse"),
-    stderr_capture: std.shell_stream_capture.BoundedTail { bytes: std.measure.byte_size(count: 262144) }
+    workdir: toplevel.path,
+    bin_path: concat(toplevel.path, "/target/release/gunbc"),
+    args: [
+      "compile",
+      "--source-root", source_root,
+      "--entry", entry_path,
+      "--output-dir", concat(root, "/out"),
+      "--target", "dag"
+    ]
   )
 }
 
-fn is_sweep_finding_line(l: String) -> Bool {
-  starts_with(s: l, prefix: "v1_src_dag_parse: ") && contains(l, ".dag:") && !contains(l, "parse-clean")
+fn compile_probe_gated(root: String, source_root: String, entry_path: String) -> InstrumentRun {
+  instrument_gate(
+    instrument: gunbc_instrument,
+    entry: gunbc_instrument_entry,
+    result: compile_probe(root: root, source_root: source_root, entry_path: entry_path)
+  )
 }
 
-fn sweep_finding_lines(result: WitnessOutcome) -> std.types.List<String> {
-  filter(refusal_lines(result: result), is_sweep_finding_line)
+fn ran_clean(g: InstrumentRun) -> Bool {
+  match g {
+    Ran { instrument: _, result: r } => r.success && r.exit_code == 0
+    NoVerdict { instrument: _, cause: _ } => false
+  }
+}
+
+fn is_no_verdict(g: InstrumentRun) -> Bool {
+  match g {
+    Ran { instrument: _, result: _ } => false
+    NoVerdict { instrument: _, cause: _ } => true
+  }
+}
+
+fn no_verdict_reason(g: InstrumentRun) -> String {
+  match g {
+    Ran { instrument: _, result: _ } => ""
+    NoVerdict { instrument: i, cause: c } => join([i, ": ", c], separator: "")
+  }
 }
 
 test fn an_end_of_input_refusal_after_a_comment_is_located_at_the_last_lexeme_in_line_col() -> std.process.ProcessExit {
@@ -403,26 +413,25 @@ test fn the_compile_lane_line_and_the_cli_line_render_the_same_position_for_the_
 test fn a_file_with_no_lexemes_is_refused_as_unlocated_rather_than_at_a_fabricated_position() -> std.process.ProcessExit {
   let root = scratch_root()
   if !scratch_is_usable(root: root) {
-    return instrument_refusal(instrument: parse_instrument, cause: "no scratch root could be created, so no fixture exists to judge")
+    return instrument_refusal(instrument: gunbc_instrument, cause: "no scratch root could be created, so no fixture exists to judge")
   }
-  match swept_gated(root: root, with_no_lexemes_file: true) {
+  let path = write_fixture(root: root, name: "no_lexemes", file: "no_lexemes.dag", content: comments_only_source)
+  match compile_probe_gated(root: root, source_root: case_dir(root: root, name: "no_lexemes"), entry_path: path) {
     NoVerdict { instrument: i, cause: c } => instrument_refusal(instrument: i, cause: c)
     Ran { instrument: i, result: result } => {
-      let findings = sweep_finding_lines(result: result)
-      let text = join(findings, separator: "\n")
+      let text = refusal_text(result: result)
       let usable = discard_scratch(root: root)
       let refused_our_file = result.exit_code != 0 && contains(text, "no_lexemes.dag")
-      let is_our_refusal = contains(text, "expected keyword 'module'")
+      let prints_the_unlocated_form =
+        contains(text, "no_lexemes.dag has no `module` declaration, so a layout closure cannot start")
+      let is_our_refusal = contains(text, "has no `module` declaration")
       verdict(
         usable && (
-          refused_our_file && is_our_refusal
-            && contains(text, unlocated_marker)
-            && !contains(text, "no_lexemes.dag:3:1")
-            && !contains(text, "byte 0")
-            && !contains(text, ":0:1:")
+          refused_our_file && is_our_refusal && prints_the_unlocated_form
+            && !names_a_position(text: text, file: "no_lexemes.dag")
         ),
         i,
-        "the no-lexemes file being refused as unlocated rather than at a fabricated position"
+        "the no-lexemes file being refused by the compile lane as unlocated rather than at a fabricated position"
       )
     }
   }
@@ -456,41 +465,63 @@ test fn an_ordinary_code_span_is_located_in_line_col_with_the_caret_on_the_lexem
   }
 }
 
-test fn the_sweep_refuses_the_no_lexemes_file_while_reporting_the_valid_modules_clean() -> std.process.ProcessExit {
+test fn the_compile_lane_refuses_the_no_lexemes_file_while_reporting_the_valid_modules_clean() -> std.process.ProcessExit {
   let root = scratch_root()
   if !scratch_is_usable(root: root) {
-    return instrument_refusal(instrument: parse_instrument, cause: "no scratch root could be created, so no fixture exists to judge")
+    return instrument_refusal(instrument: gunbc_instrument, cause: "no scratch root could be created, so no fixture exists to judge")
   }
-  match swept_gated(root: concat(root, "/clean"), with_no_lexemes_file: false) {
+  let made_dag = extdeps.shell.shell.Mkdir.Parents(path: concat(root, "/dag") as std.types.FilePath)
+  let made_v1 = extdeps.shell.shell.Mkdir.Parents(path: concat(root, "/src/v1") as std.types.FilePath)
+  let made_v2 = extdeps.shell.shell.Mkdir.Parents(path: concat(root, "/src/v2") as std.types.FilePath)
+  let made_body = extdeps.shell.shell.Mkdir.Parents(path: concat(root, "/test/primitive_runtime_body") as std.types.FilePath)
+  let good_dag = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(root, "/dag/dag_module.dag"), content: valid_dag_module_source)
+  let good_v1 = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(root, "/src/v1/v1_module.dag"), content: valid_v1_module_source)
+  let good_v2 = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(root, "/src/v2/v2_module.dag"), content: valid_v2_module_source)
+  let good_body = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(root, "/test/primitive_runtime_body/body_module.dag"), content: valid_body_module_source)
+  let bad_write = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(root, "/dag/no_lexemes.dag"), content: comments_only_source)
+  let clean_gates = [
+    compile_probe_gated(root: root, source_root: concat(root, "/dag"), entry_path: concat(root, "/dag/dag_module.dag")),
+    compile_probe_gated(root: root, source_root: concat(root, "/src/v1"), entry_path: concat(root, "/src/v1/v1_module.dag")),
+    compile_probe_gated(root: root, source_root: concat(root, "/src/v2"), entry_path: concat(root, "/src/v2/v2_module.dag")),
+    compile_probe_gated(root: root, source_root: concat(root, "/test/primitive_runtime_body"), entry_path: concat(root, "/test/primitive_runtime_body/body_module.dag")),
+  ]
+  let refusals = map(filter(clean_gates, is_no_verdict), no_verdict_reason)
+  if count(refusals) > 0 {
+    return instrument_refusal(instrument: gunbc_instrument, cause: join(refusals, separator: "; "))
+  }
+  let clean_ok = all(clean_gates, ran_clean)
+  match compile_probe_gated(root: root, source_root: concat(root, "/dag"), entry_path: concat(root, "/dag/no_lexemes.dag")) {
     NoVerdict { instrument: i, cause: c } => instrument_refusal(instrument: i, cause: c)
-    Ran { instrument: i, result: clean } => {
-      let clean_findings = sweep_finding_lines(result: clean)
-      let clean_census = any_line_with(refusal_lines(result: clean), "parse-clean")
-      let list_is_empty_clean = count(clean_findings) == 0
-      match swept_gated(root: concat(root, "/bad"), with_no_lexemes_file: true) {
-        NoVerdict { instrument: j, cause: d } => instrument_refusal(instrument: j, cause: d)
-        Ran { instrument: _, result: bad } => {
-          let bad_findings = sweep_finding_lines(result: bad)
-          let bad_text = join(bad_findings, separator: "\n")
-          let bad_refused_our_file = count(bad_findings) > 0 && contains(bad_text, "no_lexemes.dag")
-          let usable = discard_scratch(root: root)
-          let names_only_the_bad_file = contains(bad_text, "no_lexemes.dag")
-            && !any_line_with(refusal_lines(result: bad), "dag_module.dag")
-            && !any_line_with(refusal_lines(result: bad), "v1_module.dag")
-            && !any_line_with(refusal_lines(result: bad), "v2_module.dag")
-            && !any_line_with(refusal_lines(result: bad), "body_module.dag")
-          verdict(
-            usable && (
-              clean_census
-                && list_is_empty_clean
-                && bad_refused_our_file
-                && names_only_the_bad_file
-            ),
-            i,
-            "the sweep refusing the no-lexemes file while reporting the valid modules clean"
-          )
-        }
-      }
+    Ran { instrument: i, result: bad_run } => {
+      let bad_lines = refusal_lines(result: bad_run)
+      let bad_text = join(bad_lines, separator: "\n")
+      let usable = discard_scratch(root: root)
+      let bad_refused_our_file = bad_run.exit_code != 0 && contains(bad_text, "no_lexemes.dag")
+      let all_writes_ok =
+        made_dag.success && made_v1.success && made_v2.success && made_body.success
+          && good_dag.success && good_v1.success && good_v2.success && good_body.success
+          && bad_write.success
+      let bad_cause_is_missing_module = contains(bad_text, "has no `module` declaration")
+      let bad_prints_the_unlocated_form =
+        contains(bad_text, "no_lexemes.dag has no `module` declaration, so a layout closure cannot start")
+      let names_only_the_bad_file = contains(bad_text, "no_lexemes.dag")
+        && !any_line_with(bad_lines, "dag_module.dag")
+        && !any_line_with(bad_lines, "v1_module.dag")
+        && !any_line_with(bad_lines, "v2_module.dag")
+        && !any_line_with(bad_lines, "body_module.dag")
+      verdict(
+        usable && (
+          all_writes_ok
+            && clean_ok
+            && bad_refused_our_file
+            && bad_cause_is_missing_module
+            && bad_prints_the_unlocated_form
+            && !names_a_position(text: bad_text, file: "no_lexemes.dag")
+            && names_only_the_bad_file
+        ),
+        i,
+        "the compile lane refusing the no-lexemes file while reporting the valid modules clean"
+      )
     }
   }
 }
