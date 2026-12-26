@@ -343,6 +343,22 @@ test fn nhc_function_root_head_is_root_value_not_constructor() -> Bool {
 
 data nhc_default_value_field_source: String = "module probe.n7\ntype Box {\n  value: Depth = List\n}\n"
 
+fn fold_site_position(sites: std.algebra.FreeMonoid<v2.compiler.reference_site_collector.ScopedReferenceSite>, name: String, found: std.optional.Optional<std.occurrence_identity.ReferencePosition>) -> std.optional.Optional<std.occurrence_identity.ReferencePosition> {
+  match sites {
+    std.algebra.Empty => found
+    std.algebra.Cons { head: st, tail: rest } =>
+      match found {
+        std.optional.Present { value: _ } => found
+        std.optional.Absent =>
+          if test.claim.n7_collector_head_class.site_spelling_matches(site: st.site, name: name) {
+            std.optional.Present { value: st.position }
+          } else {
+            test.claim.n7_collector_head_class.fold_site_position(sites: rest, name: name, found: std.optional.Absent)
+          }
+      }
+  }
+}
+
 fn nhc_site_position(text: String, name: String) -> std.optional.Optional<std.occurrence_identity.ReferencePosition> {
   match v2.compiler.tokenize.tokenize_prepared(text: text, file: ^nhc_probe_file, prepared: v2.compiler.program_assembly.dag_prepared_lex()) {
     v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
