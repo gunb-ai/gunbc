@@ -9177,8 +9177,12 @@ fn rust_argument_value_is_the_formal_binding(
   let formal_name = v1.std.core.authored_name_at(source_indices: source_indices, node: formal)
   let value = v1.std.core.arg_value(n: arg)
   match value.expr_data {
-    v1.std.core.ExprVar { binding_kind: _ } =>
-      v1.std.core.authored_name_at(source_indices: source_indices, node: value) == formal_name
+    v1.std.core.ExprVar { binding_kind: Present { value: kind } } =>
+      match kind {
+        v1.std.core.LocalValueBinding =>
+          v1.std.core.authored_name_at(source_indices: source_indices, node: value) == formal_name
+        _ => false
+      }
     _ => false
   }
 }
@@ -9266,16 +9270,34 @@ fn rust_body_kind(
     CarriesProgram
   }
 }
-fn rust_body_is_bare_self_call(name: String, body: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
+fn rust_body_calls_this_declaration(
+  module_path: String,
+  name: String,
+  body: v1.std.core.Node,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
+) -> Bool {
+  rust_call_resolves_to_declaration(node: body, module_path: module_path, decl_name: name)
+    || rust_body_is_an_unresolved_call_of_this_name(name: name, body: body, source_indices: source_indices)
+}
+
+fn rust_body_is_an_unresolved_call_of_this_name(
+  name: String,
+  body: v1.std.core.Node,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
+) -> Bool {
   match body.expr_data {
-    v1.std.core.ExprCall { call_semantics: _, descent_evidence: _ } =>
-      v1.std.core.qualified_last_segment(name: v1.std.core.expr_call_func_at(texpr: body, source_indices: source_indices)) == name
+    v1.std.core.ExprCall { call_semantics: cs, descent_evidence: _ } =>
+      match rust_host_seam_call_target_shape(call_target: v1.std.core.call_semantics_target(cs: cs)) {
+        extdeps.languages.rust.emit.CarriesDeclaration { declaration: _ } => false
+        extdeps.languages.rust.emit.CarriesNoDeclaration =>
+          v1.std.core.qualified_last_segment(name: v1.std.core.expr_call_func_at(texpr: body, source_indices: source_indices)) == name
+      }
     _ => false
   }
 }
 
 fn rust_host_seam_is_realized(module_path: String, name: String, body: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
-  rust_body_is_bare_self_call(name: name, body: body, source_indices: source_indices)
+  rust_body_calls_this_declaration(module_path: module_path, name: name, body: body, source_indices: source_indices)
     && rust_seam_bridge_exists_for_declaration(module_path: module_path, name: name)
 }
 
@@ -9525,7 +9547,7 @@ fn emit_fn_def(name: String, params: List<v1.std.core.Node>, inferred: v1.std.co
   let needs_stacker = !realized_seam && v1.compiler.emit.is_self_recursive(id: v1.std.core.DeclaredCallableIdentity { owner_module_path: scope.module_name, decl_name: name }, body: body, registry: registry, source_indices: si) && use_tco == false
   let seam_definition_refusal_reason = extdeps.languages.rust.emit.rust_host_seam_definition_refusal_reason(
     declaration: std.decl_ref.decl_ref(module_path: scope.module_name, decl_name: name))
-  if seam_definition_refusal_reason != "" && rust_body_is_bare_self_call(name: name, body: body, source_indices: si) {
+  if seam_definition_refusal_reason != "" && rust_body_calls_this_declaration(module_path: scope.module_name, name: name, body: body, source_indices: si) {
     let kw = rust_items().func_keyword
     return concat(rust_visibility_prefix(), kw, " ", v1.compiler.emit.emit_ident(name: name, target: v1.compiler.artifact.Rust), type_params_str, "(", params_str, ")", ret_str, " {\n",
       v1.compiler.emit_core_support.make_indent(level: 1),

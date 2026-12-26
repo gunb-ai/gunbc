@@ -565,3 +565,32 @@ test fn every_host_text_family_seam_realizes_its_bridge_by_identity() -> Bool {
   let total = fold(seams, init: 0, f: fn(n, d) { n + 1 })
   total > 0 && family_realized_count(declarations: seams) == total
 }
+
+test fn the_literal_definition_decision_refuses_the_mixed_pair_in_either_order() -> Bool {
+  match extdeps.languages.rust.emit.native_emitter_definition_decision_with_rows(
+    declaration: mixed_fidelity_declaration(),
+    kind: extdeps.languages.rust.emit.BareSelfCall,
+    projection_rows: string_seam_modeled_first_rows(),
+    literal_rows: extdeps.languages.rust.emit.native_emitter_literals
+  ) {
+    extdeps.languages.rust.emit.InadmissibleLiteralRows { declaration: refused, primitive: _, refusal: reason } =>
+      std.decl_ref.declaration_ref_eq(a: refused, b: mixed_fidelity_declaration())
+        && std.algebra.string_contains(s: reason, pattern: "ambiguous host seam '")
+    extdeps.languages.rust.emit.DefinitionRendered { definition: _ } => false
+    extdeps.languages.rust.emit.InadmissibleBodyKind { declaration: _, primitive: _, kind: _ } => false
+    extdeps.languages.rust.emit.NoEmitterLiteral { declaration: _ } => false
+  }
+    && match extdeps.languages.rust.emit.native_emitter_definition_decision_with_rows(
+      declaration: mixed_fidelity_declaration(),
+      kind: extdeps.languages.rust.emit.BareSelfCall,
+      projection_rows: string_seam_first_rows(),
+      literal_rows: extdeps.languages.rust.emit.native_emitter_literals
+    ) {
+      extdeps.languages.rust.emit.InadmissibleLiteralRows { declaration: refused, primitive: _, refusal: reason } =>
+        std.decl_ref.declaration_ref_eq(a: refused, b: mixed_fidelity_declaration())
+          && std.algebra.string_contains(s: reason, pattern: "delete the extra row")
+      extdeps.languages.rust.emit.DefinitionRendered { definition: _ } => false
+      extdeps.languages.rust.emit.InadmissibleBodyKind { declaration: _, primitive: _, kind: _ } => false
+      extdeps.languages.rust.emit.NoEmitterLiteral { declaration: _ } => false
+    }
+}
