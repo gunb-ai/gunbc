@@ -1,0 +1,44 @@
+module test.fixture.published_mock_keys_probe_foreign_list
+
+type List<element> = std.algebra.FreeMonoid<element>
+
+service ForeignContainerProbe {
+  operation Probed {
+    input {}
+    output { ok: String from "stdout" }
+    readonly
+    transport shell { argv: ["true"] }
+    exit {
+      0 => Unit
+      nonzero => String "unreachable: hermetic never dispatches wet"
+    }
+    mock_response {
+      0 => { ok: "foreign-container-probed" } "inline mock for the case the foreign corpus names"
+    }
+  }
+
+  operation Unlisted {
+    input {}
+    output { ok: String from "stdout" }
+    readonly
+    transport shell { argv: ["true"] }
+    exit {
+      0 => Unit
+      nonzero => String "unreachable: hermetic never dispatches wet"
+    }
+    mock_response {
+      0 => { ok: "foreign-unlisted-served" } "inline mock served only while the foreign corpus publishes no key"
+    }
+  }
+}
+
+data foreign_list_case: std.hermetic_replay.PublishedMockCase = std.hermetic_replay.PublishedMockCase {
+  operation_key: "ForeignContainerProbe.Probed",
+  service: "ForeignContainerProbe",
+  operation: "Probed",
+  case_id: 0
+}
+
+data foreign_list_published_mock_corpus: test.fixture.published_mock_keys_probe_foreign_list.List<std.hermetic_replay.PublishedMockCase> = [
+  foreign_list_case
+]

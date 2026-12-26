@@ -25321,17 +25321,44 @@ fn wire_decl_is_published_mock_case(ctx: &InterpContext, module: &str, decl: &Rc
     declared.rsplit('.').next().unwrap_or(&declared) == "PublishedMockCase"
 }
 
-/// The ELEMENT type node of a `List<...>`-shaped annotation — the annotation ITSELF, at the
+/// The ELEMENT type node of a parameterised annotation — the annotation ITSELF, at the
 /// top level, or nothing: no nested container qualifies (a `Map<String, List<...>>` is not a
-/// corpus). Used to recognise a published-mock corpus by its element DECLARATION; the
-/// element's own name is what the single look-up is asked about.
-fn published_corpus_element_type(ctx: &InterpContext, ty: &Rc<Node>) -> Option<Rc<Node>> {
+/// corpus). This asks nothing about the container: a second `List` is declared elsewhere in
+/// the tree, so the container is asked, and only once the element is known to be a real
+/// `PublishedMockCase`, through the same single look-up as the element — see
+/// `published_corpus_container_is_list`.
+fn published_corpus_element_type(ty: &Rc<Node>) -> Option<Rc<Node>> {
+    ty.children.iter().chain(ty.params.iter()).next().cloned()
+}
+
+/// The container of a corpus whose element IS `std.hermetic_replay.PublishedMockCase` must be
+/// the `List` DECLARED in `std.types` — asked through `wire_type_declaration`, never matched
+/// on the container's last name: another module's `List` (such as the homonym under
+/// `gunbc.instruments`) denotes a different declaration and publishes nothing. Only a bare
+/// `List` with several owners, standing over a real case element, is a fault naming them —
+/// so an ordinary list of some other element type never becomes a corpus question at all.
+fn published_corpus_container_is_list(
+    ctx: &InterpContext,
+    item_name: &str,
+    ty: &Rc<Node>,
+) -> InterpResult<bool> {
     let authored = authored_name_at(ctx.si(), ty.clone());
-    let leaf = authored.rsplit('.').next().unwrap_or(&authored);
-    if leaf == "List" {
-        ty.children.iter().chain(ty.params.iter()).next().cloned()
-    } else {
-        None
+    match wire_type_declaration(ctx, &authored) {
+        WireTypeDeclaration::Found { item: decl, module } => {
+            let declared = crate::v1_std_core::authored_name_at(ctx.si(), decl.clone());
+            let leaf = declared.rsplit('.').next().unwrap_or(&declared);
+            Ok(module == "std.types" && leaf == "List")
+        }
+        WireTypeDeclaration::Ambiguous { leaf, modules } => Err(InterpError::TypeError {
+            msg: format!(
+                "published mock case data item {item_name} annotates its corpus container as \
+                 {authored}; the bare name {leaf} has {} owners ({}), so the container denotes \
+                 no declaration — spell the corpus container with its path to std.types.List",
+                modules.len(),
+                modules.join(", ")
+            ),
+        }),
+        WireTypeDeclaration::NotFound { .. } => Ok(false),
     }
 }
 
@@ -25357,17 +25384,16 @@ pub(crate) fn resolve_published_mock_keys(
         // name — is simply not a corpus and is passed over; a bare element name with
         // several owners is a fault naming them. A bare-record data item is a case
         // DEFINITION (authored form), not a publication: publication is the list.
-        let Some(element) = published_corpus_element_type(ctx, ty) else {
+        let Some(element) = published_corpus_element_type(ty) else {
             continue;
         };
         let element_written = authored_name_at(ctx.si(), element.clone());
-        match wire_type_declaration(ctx, &element_written) {
+        let element_is_case = match wire_type_declaration(ctx, &element_written) {
+            // Same predicate as the element records: module identity AND the declaration's
+            // own name. A list of another type — of std.hermetic_replay or of any other
+            // module — is not a corpus and is passed over without a container question.
             WireTypeDeclaration::Found { item: decl, module } => {
-                // Same predicate as the element records: module identity AND the declaration's
-                // own name. A list of another type of std.hermetic_replay is not a corpus.
-                if !wire_decl_is_published_mock_case(ctx, &module, &decl) {
-                    continue;
-                }
+                wire_decl_is_published_mock_case(ctx, &module, &decl)
             }
             WireTypeDeclaration::Ambiguous { leaf, modules } => {
                 return Err(InterpError::TypeError {
@@ -25381,7 +25407,16 @@ pub(crate) fn resolve_published_mock_keys(
                     ),
                 })
             }
-            WireTypeDeclaration::NotFound { .. } => continue,
+            WireTypeDeclaration::NotFound { .. } => false,
+        };
+        if !element_is_case {
+            continue;
+        }
+        // The container is asked only once the element is the real case: a bare `List` with
+        // several owners over a real corpus is a fault naming them, while another module's
+        // declaration — including the other `List` in this tree — publishes nothing.
+        if !published_corpus_container_is_list(ctx, name, ty)? {
+            continue;
         }
         let Some(body) = node.body.as_ref() else {
             continue;
