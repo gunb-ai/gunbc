@@ -13056,6 +13056,129 @@ pub enum NamedFunctionRefusal {
     EvaluationFailed(v1_interpreter::InterpError),
 }
 
+/// How a name given with `--function` fails to name a function the loaded closure declares.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CommandFunctionRefusal {
+    EntryModuleNotInClosure {
+        function: String,
+        entry_file: String,
+        looked_up_as: String,
+    },
+    NotDeclaredInEntryModule {
+        module: String,
+        function: String,
+        entry_file: String,
+    },
+    DottedNameNotLoaded {
+        function: String,
+    },
+}
+
+impl CommandFunctionRefusal {
+    /// The name as it was given on the command line.
+    pub fn function(&self) -> &str {
+        match self {
+            Self::EntryModuleNotInClosure { function, .. }
+            | Self::NotDeclaredInEntryModule { function, .. }
+            | Self::DottedNameNotLoaded { function } => function,
+        }
+    }
+}
+
+impl std::fmt::Display for CommandFunctionRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::EntryModuleNotInClosure {
+                function,
+                entry_file,
+                looked_up_as,
+            } => write!(
+                f,
+                "no function `{function}` is declared in the entry `{entry_file}`: the loaded \
+closure holds no module for that file (looked up as `{looked_up_as}`)"
+            ),
+            Self::NotDeclaredInEntryModule {
+                module,
+                function,
+                entry_file,
+            } => write!(
+                f,
+                "no function `{function}` is declared in the entry `{entry_file}`: its module \
+`{module}` declares no such function"
+            ),
+            Self::DottedNameNotLoaded { function } => {
+                write!(f, "the loaded closure declares no function `{function}`")
+            }
+        }
+    }
+}
+
+/// `fn_nodes` holds every named item, a type or a data row included; only an item whose loaded
+/// kind is a function can be a run's entry, whether it takes parameters or declares effects.
+fn designation_is_declared_function(
+    ctx: &v1_interpreter::InterpContext,
+    designation: &str,
+) -> bool {
+    matches!(
+        ctx.lookup_fn_node(designation),
+        Some(node) if node.module_item_kind == crate::v1_std_core::ParsedModuleItemKind::ModuleItemFunction
+    )
+}
+
+/// The module that authored `entry_file`, from the loaded modules by their source file: a module
+/// the closure holds without a kept item still answers here.
+fn entry_module_designation(
+    ctx: &v1_interpreter::InterpContext,
+    entry_file: &str,
+) -> Option<String> {
+    ctx.modules
+        .iter()
+        .find(|module| module.module.span.file == entry_file)
+        .map(|module| crate::v1_std_core::authored_name_at(ctx.si(), module.module.clone()))
+}
+
+/// One designation per name given with `--function`, each checked against the loaded graph before
+/// any function runs: a bare name is looked up in the entry's module, a dotted name is used as
+/// written.
+pub fn command_function_designations(
+    ctx: &v1_interpreter::InterpContext,
+    entry_file: &str,
+    functions: &[String],
+) -> Result<Vec<String>, CommandFunctionRefusal> {
+    let entry_rel = workspace_relative_entry_path(entry_file);
+    let entry_module = entry_module_designation(ctx, &entry_rel);
+    let mut designations = Vec::with_capacity(functions.len());
+    for function in functions {
+        if function.contains('.') {
+            if designation_is_declared_function(ctx, function) {
+                designations.push(function.clone());
+                continue;
+            }
+            return Err(CommandFunctionRefusal::DottedNameNotLoaded {
+                function: function.clone(),
+            });
+        }
+        let Some(module) = entry_module.as_deref() else {
+            return Err(CommandFunctionRefusal::EntryModuleNotInClosure {
+                function: function.clone(),
+                entry_file: entry_file.to_string(),
+                looked_up_as: entry_rel.clone(),
+            });
+        };
+        let designation = format!("{module}.{function}");
+        if designation_is_declared_function(ctx, &designation) {
+            designations.push(designation);
+        } else {
+            return Err(CommandFunctionRefusal::NotDeclaredInEntryModule {
+                module: module.to_string(),
+                function: function.clone(),
+                entry_file: entry_file.to_string(),
+            });
+        }
+    }
+    Ok(designations)
+}
+
 /// Execute one named function over a loaded entry, binding named text arguments against the
 /// function's DECLARED parameter types (`bind_run_args_for_entry`, the one binder for argv text).
 pub fn run_named_function(
