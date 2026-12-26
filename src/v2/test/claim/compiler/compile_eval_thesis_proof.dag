@@ -8,7 +8,7 @@ data cep_bool_source: String = "module cep_bool\n\nimport std.types { Bool }\n\n
 
 fn cep_bool_fixture() -> v2.test.lens_common.checked_program_fixture.ClaimSourceFixture {
   v2.test.lens_common.checked_program_fixture.claim_source_fixture(
-    source_text: cep_bool_source,
+    source_text: v2.test.claim.compiler.compile_eval_thesis_proof.cep_bool_source,
     file_path: "src/v2/test/claim/compiler/compile_eval_thesis_proof.dag",
     compilation_unit: ^cep_bool_cu,
     subject_name: ^cep_flag
@@ -24,7 +24,7 @@ fn cep_expected_bool_node() -> v2.std.node.Node {
 
 fn cep_medium_matches_expected_bool(medium: extdeps.communication.medium.Medium<v2.std.node.Node>) -> Bool {
   match medium.fidelity {
-    extdeps.communication.medium.Lossless => v2.std.node.node_same_occurrence(a: medium.carried, b: cep_expected_bool_node())
+    extdeps.communication.medium.Lossless => v2.std.node.node_same_occurrence(a: medium.carried, b: v2.test.claim.compiler.compile_eval_thesis_proof.cep_expected_bool_node())
     extdeps.communication.medium.Lossy => false
   }
 }
@@ -57,11 +57,11 @@ test fn compile_eval_unit_unrepresentable_red_holds() -> Bool {
 }
 
 test fn compile_eval_bool_reaches_node_value_holds() -> Bool {
-  match v2.test.lens_common.checked_program_fixture.claim_checked_program(fixture: cep_bool_fixture()) {
+  match v2.test.lens_common.checked_program_fixture.claim_checked_program(fixture: v2.test.claim.compiler.compile_eval_thesis_proof.cep_bool_fixture()) {
     v2.std.diagnostic.Accepted { value: program, diagnostics: _ } =>
       match v2.compiler.compile.compile_inferred(program: program, mode: (v2.compiler.compile.Eval { runtime: v2.extdeps.runtimes.v2_evaluator.v2_eval_bool_literal_pin })) {
         v2.std.diagnostic.Accepted { value: v2.compiler.compile.EvalResult { value: actual }, diagnostics: _ } =>
-          cep_medium_matches_expected_bool(medium: actual)
+          v2.test.claim.compiler.compile_eval_thesis_proof.cep_medium_matches_expected_bool(medium: actual)
         v2.std.diagnostic.Accepted { value: v2.compiler.compile.TranslateResult { source: _ }, diagnostics: _ } => false
         v2.std.diagnostic.Rejected { diagnostics: _ } => false
       }

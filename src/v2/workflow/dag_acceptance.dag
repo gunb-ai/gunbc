@@ -556,7 +556,7 @@ fn infer_execution(state: AcceptanceRunState) -> AcceptanceRunState {
               state: state,
               row: passed_row(
                 obligation: InferStage,
-                receipt: InferReceiptRow {
+                receipt: v2.workflow.dag_acceptance.InferReceiptRow {
                   node_count: v2.std.node.node_subtree_count(n: v2.compiler.checked_program.checked_program_root(program: checked))
                 },
                 diagnostics: d
@@ -569,9 +569,9 @@ fn infer_execution(state: AcceptanceRunState) -> AcceptanceRunState {
 }
 
 fn state_with_inferred(
-  state: AcceptanceRunState,
+  state: v2.workflow.dag_acceptance.AcceptanceRunState,
   inferred: v2.compiler.checked_program.CheckedProgram
-) -> AcceptanceRunState {
+) -> v2.workflow.dag_acceptance.AcceptanceRunState {
   AcceptanceRunState {
     rows: state.rows,
     resolved: state.resolved,
@@ -656,7 +656,7 @@ fn eval_execution(state: AcceptanceRunState, claim: EvalClaim) -> AcceptanceRunS
             state: state,
             row: StageNotRun {
               obligation: EvalStage { claim: claim },
-              reason: ExecutorUnavailable { cause: "infer passed but no checked program was carried" }
+              reason: v2.workflow.dag_acceptance.ExecutorUnavailable { cause: "infer passed but no checked program was carried" }
             }
           )
         std.optional.Present { value: checked } =>
@@ -706,7 +706,7 @@ fn translate_execution(state: AcceptanceRunState, claim: TranslationClaim) -> Ac
         state: state,
         row: StageNotRun {
           obligation: TranslateStage { claim: claim },
-          reason: ExecutorUnavailable { cause: "infer passed but no checked program was carried" }
+          reason: v2.workflow.dag_acceptance.ExecutorUnavailable { cause: "infer passed but no checked program was carried" }
         }
       )
     std.optional.Present { value: checked } =>

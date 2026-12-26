@@ -8,7 +8,7 @@ fn cpa_atom(identity: v2.std.node.Symbol) -> v2.std.node.Node {
 }
 
 fn cpa_leaf() -> v2.std.node.Node {
-  cpa_atom(identity: ^cpa_probe_leaf)
+  v2.test.claim.checked_program_admission.cpa_atom(identity: ^cpa_probe_leaf)
 }
 
 fn cpa_middle() -> v2.std.node.Node {
@@ -17,7 +17,7 @@ fn cpa_middle() -> v2.std.node.Node {
     children: [
       v2.std.node.Edge {
         label: v2.std.node.Authored { name: ^cpa_probe_edge },
-        target: cpa_leaf(),
+        target: v2.test.claim.checked_program_admission.cpa_leaf(),
         declaration: v2.std.node.NotADeclaration
       }
     ]
@@ -30,7 +30,7 @@ fn cpa_root() -> v2.std.node.Node {
     children: [
       v2.std.node.Edge {
         label: v2.std.node.Authored { name: ^cpa_probe_edge },
-        target: cpa_middle(),
+        target: v2.test.claim.checked_program_admission.cpa_middle(),
         declaration: v2.std.node.NotADeclaration
       }
     ]
@@ -46,26 +46,26 @@ fn cpa_is_leaf(n: v2.std.node.Node) -> Bool {
 
 fn cpa_derived_facts(n: v2.std.node.Node) -> v2.compiler.inferred_tree.InferredFacts {
   v2.test.lens_common.infer_fixture.claim_inferred_facts_from_nodes(
-    resolved: cpa_atom(identity: ^cpa_probe_type),
-    algebra: cpa_atom(identity: ^cpa_probe_algebra),
+    resolved: v2.test.claim.checked_program_admission.cpa_atom(identity: ^cpa_probe_type),
+    algebra: v2.test.claim.checked_program_admission.cpa_atom(identity: ^cpa_probe_algebra),
     descent: v2.std.cardinality.termination_proof_witness_for_node(n: n)
   )
 }
 
 fn cpa_facts_covering_all(n: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
-  std.optional.Present { value: cpa_derived_facts(n: n) }
+  std.optional.Present { value: v2.test.claim.checked_program_admission.cpa_derived_facts(n: n) }
 }
 
 fn cpa_facts_missing_leaf(n: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
-  if cpa_is_leaf(n: n) {
+  if v2.test.claim.checked_program_admission.cpa_is_leaf(n: n) {
     std.optional.Absent
   } else {
-    std.optional.Present { value: cpa_derived_facts(n: n) }
+    std.optional.Present { value: v2.test.claim.checked_program_admission.cpa_derived_facts(n: n) }
   }
 }
 
 fn cpa_facts_leaf_not_derived(n: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
-  if cpa_is_leaf(n: n) {
+  if v2.test.claim.checked_program_admission.cpa_is_leaf(n: n) {
     std.optional.Present {
       value: v2.compiler.inferred_tree.InferredFacts {
         grounding: v2.compiler.inferred_tree.GroundingNotDerived {
@@ -80,12 +80,12 @@ fn cpa_facts_leaf_not_derived(n: v2.std.node.Node) -> std.optional.Optional<v2.c
       }
     }
   } else {
-    std.optional.Present { value: cpa_derived_facts(n: n) }
+    std.optional.Present { value: v2.test.claim.checked_program_admission.cpa_derived_facts(n: n) }
   }
 }
 
 fn cpa_facts_leaf_no_value(n: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
-  if cpa_is_leaf(n: n) {
+  if v2.test.claim.checked_program_admission.cpa_is_leaf(n: n) {
     std.optional.Present {
       value: v2.compiler.inferred_tree.InferredFacts {
         grounding: v2.compiler.inferred_tree.GroundingNoValue { node: n },
@@ -96,7 +96,7 @@ fn cpa_facts_leaf_no_value(n: v2.std.node.Node) -> std.optional.Optional<v2.comp
       }
     }
   } else {
-    std.optional.Present { value: cpa_derived_facts(n: n) }
+    std.optional.Present { value: v2.test.claim.checked_program_admission.cpa_derived_facts(n: n) }
   }
 }
 
@@ -127,7 +127,7 @@ fn cpa_program_source() -> String {
 
 fn cpa_fixture() -> v2.test.lens_common.checked_program_fixture.ClaimSourceFixture {
   v2.test.lens_common.checked_program_fixture.claim_source_fixture(
-    source_text: cpa_program_source(),
+    source_text: v2.test.claim.checked_program_admission.cpa_program_source(),
     file_path: "src/v2/test/claim/checked_program_admission.dag",
     compilation_unit: ^cpa_program_cu,
     subject_name: ^probe
@@ -135,25 +135,25 @@ fn cpa_fixture() -> v2.test.lens_common.checked_program_fixture.ClaimSourceFixtu
 }
 
 fn cpa_door_program() -> v2.std.diagnostic.Outcome<v2.compiler.checked_program.CheckedProgram> {
-  v2.test.lens_common.checked_program_fixture.claim_checked_program(fixture: cpa_fixture())
+  v2.test.lens_common.checked_program_fixture.claim_checked_program(fixture: v2.test.claim.checked_program_admission.cpa_fixture())
 }
 
 fn cpa_door_value() -> std.optional.Optional<v2.compiler.checked_program.CheckedProgram> {
-  match cpa_door_program() {
+  match v2.test.claim.checked_program_admission.cpa_door_program() {
     v2.std.diagnostic.Accepted { value: program, diagnostics: _ } => std.optional.Present { value: program }
     v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
   }
 }
 
 fn cpa_obligation_hashes(complete: v2.compiler.checked_program.DischargeComplete) -> std.types.List<v2.std.node.Hash> {
-  cpa_site_hashes(v2.compiler.checked_program.discharge_complete_obligations(complete: complete))
+  v2.test.claim.checked_program_admission.cpa_site_hashes(v2.compiler.checked_program.discharge_complete_obligations(complete: complete))
 }
 
 fn cpa_site_hashes(obligations: std.types.List<v2.compiler.inferred_tree.RefinementObligation>) -> std.types.List<v2.std.node.Hash> {
   match obligations {
     std.algebra.Empty => std.algebra.Empty
     std.algebra.Cons { head: obligation, tail: rest } =>
-      std.algebra.Cons { head: v2.std.node.content_hash(n: obligation.site), tail: cpa_site_hashes(obligations: rest) }
+      std.algebra.Cons { head: v2.std.node.content_hash(n: obligation.site), tail: v2.test.claim.checked_program_admission.cpa_site_hashes(obligations: rest) }
   }
 }
 
@@ -165,15 +165,15 @@ fn cpa_present_edge_target(edge: v2.std.node.Edge) -> std.optional.Optional<v2.s
 fn cpa_first_child(program: v2.compiler.checked_program.CheckedProgram) -> std.optional.Optional<v2.std.node.Node> {
   match v2.compiler.checked_program.checked_program_root(program: program).children {
     std.algebra.Empty => std.optional.Absent
-    std.algebra.Cons { head: edge, tail: _ } => cpa_present_edge_target(edge: edge)
+    std.algebra.Cons { head: edge, tail: _ } => v2.test.claim.checked_program_admission.cpa_present_edge_target(edge: edge)
   }
 }
 
 test fn partition_releases_a_descendant_scope_preserving_discharge() -> Bool {
-  match cpa_door_value() {
+  match v2.test.claim.checked_program_admission.cpa_door_value() {
     std.optional.Absent => false
     std.optional.Present { value: program } =>
-      match cpa_first_child(program: program) {
+      match v2.test.claim.checked_program_admission.cpa_first_child(program: program) {
         std.optional.Absent => false
         std.optional.Present { value: child } =>
           match v2.std.diagnostic.bind_outcome(
@@ -186,8 +186,8 @@ test fn partition_releases_a_descendant_scope_preserving_discharge() -> Bool {
           ) {
             v2.std.diagnostic.Accepted { value: rescoped, diagnostics: _ } =>
               v2.std.node.content_hash(n: v2.compiler.checked_program.checked_program_root(program: rescoped)) == v2.std.node.content_hash(n: child)
-                && cpa_obligation_hashes(complete: v2.compiler.checked_program.checked_program_discharge(program: rescoped))
-                  == cpa_obligation_hashes(complete: v2.compiler.checked_program.checked_program_discharge(program: program))
+                && v2.test.claim.checked_program_admission.cpa_obligation_hashes(complete: v2.compiler.checked_program.checked_program_discharge(program: rescoped))
+                  == v2.test.claim.checked_program_admission.cpa_obligation_hashes(complete: v2.compiler.checked_program.checked_program_discharge(program: program))
             v2.std.diagnostic.Rejected { diagnostics: _ } => false
           }
       }
@@ -195,13 +195,13 @@ test fn partition_releases_a_descendant_scope_preserving_discharge() -> Bool {
 }
 
 test fn partition_refuses_a_segment_root_outside_the_program() -> Bool {
-  match cpa_door_value() {
+  match v2.test.claim.checked_program_admission.cpa_door_value() {
     std.optional.Absent => false
     std.optional.Present { value: program } =>
-      cpa_refused_with(
+      v2.test.claim.checked_program_admission.cpa_refused_with(
         o: v2.compiler.program_partition.resolve_program_partition(
           program: program,
-          segment: v2.std.program_segment.program_segment_subtree_root(root: cpa_atom(identity: ^cpa_foreign_segment)),
+          segment: v2.std.program_segment.program_segment_subtree_root(root: v2.test.claim.checked_program_admission.cpa_atom(identity: ^cpa_foreign_segment)),
           boundary: v2.std.program_segment.partition_boundary_ambient_context()
         ),
         reason: ^partition_root_not_in_ambient
@@ -210,51 +210,51 @@ test fn partition_refuses_a_segment_root_outside_the_program() -> Bool {
 }
 
 test fn grounded_mint_admits_facts_covered_tree() -> Bool {
-  cpa_accepted(o: cpa_grounded_from(
-    root: cpa_root(),
-    facts: std.algebra.PartialFunction { lookup: cpa_facts_covering_all }
+  v2.test.claim.checked_program_admission.cpa_accepted(o: v2.test.claim.checked_program_admission.cpa_grounded_from(
+    root: v2.test.claim.checked_program_admission.cpa_root(),
+    facts: std.algebra.PartialFunction { lookup: v2.test.claim.checked_program_admission.cpa_facts_covering_all }
   ))
 }
 
 test fn grounded_mint_refuses_facts_absent() -> Bool {
-  cpa_refused_with(
-    o: cpa_grounded_from(
-      root: cpa_root(),
-      facts: std.algebra.PartialFunction { lookup: cpa_facts_missing_leaf }
+  v2.test.claim.checked_program_admission.cpa_refused_with(
+    o: v2.test.claim.checked_program_admission.cpa_grounded_from(
+      root: v2.test.claim.checked_program_admission.cpa_root(),
+      facts: std.algebra.PartialFunction { lookup: v2.test.claim.checked_program_admission.cpa_facts_missing_leaf }
     ),
     reason: ^grounded_program_facts_absent
   )
 }
 
 test fn grounded_mint_refuses_grounding_not_derived() -> Bool {
-  cpa_refused_with(
-    o: cpa_grounded_from(
-      root: cpa_root(),
-      facts: std.algebra.PartialFunction { lookup: cpa_facts_leaf_not_derived }
+  v2.test.claim.checked_program_admission.cpa_refused_with(
+    o: v2.test.claim.checked_program_admission.cpa_grounded_from(
+      root: v2.test.claim.checked_program_admission.cpa_root(),
+      facts: std.algebra.PartialFunction { lookup: v2.test.claim.checked_program_admission.cpa_facts_leaf_not_derived }
     ),
     reason: ^grounded_program_grounding_not_derived
   )
 }
 
 test fn grounded_mint_refuses_grounding_no_value() -> Bool {
-  cpa_refused_with(
-    o: cpa_grounded_from(
-      root: cpa_root(),
-      facts: std.algebra.PartialFunction { lookup: cpa_facts_leaf_no_value }
+  v2.test.claim.checked_program_admission.cpa_refused_with(
+    o: v2.test.claim.checked_program_admission.cpa_grounded_from(
+      root: v2.test.claim.checked_program_admission.cpa_root(),
+      facts: std.algebra.PartialFunction { lookup: v2.test.claim.checked_program_admission.cpa_facts_leaf_no_value }
     ),
     reason: ^grounded_program_grounding_no_value
   )
 }
 
 test fn door_admits_a_discharging_program() -> Bool {
-  cpa_accepted(o: cpa_door_program())
+  v2.test.claim.checked_program_admission.cpa_accepted(o: v2.test.claim.checked_program_admission.cpa_door_program())
 }
 
 test fn admitted_carrier_evaluates() -> Bool {
-  match cpa_door_value() {
+  match v2.test.claim.checked_program_admission.cpa_door_value() {
     std.optional.Absent => false
     std.optional.Present { value: program } =>
-      cpa_accepted(
+      v2.test.claim.checked_program_admission.cpa_accepted(
         o: v2.compiler.eval.eval(
           program: program,
           interpretation: v2.extdeps.runtimes.v2_evaluator.v2_evaluator_interpretation(),
@@ -270,7 +270,7 @@ fn cpa_refined_predicate_source(predicate_body: String) -> String {
 
 fn cpa_refined_fixture(predicate_body: String) -> v2.test.lens_common.checked_program_fixture.ClaimSourceFixture {
   v2.test.lens_common.checked_program_fixture.claim_source_fixture(
-    source_text: cpa_refined_predicate_source(predicate_body: predicate_body),
+    source_text: v2.test.claim.checked_program_admission.cpa_refined_predicate_source(predicate_body: predicate_body),
     file_path: "src/v2/test/claim/checked_program_admission.dag",
     compilation_unit: ^cpa_refined_cu,
     subject_name: ^probe_arg
@@ -278,14 +278,14 @@ fn cpa_refined_fixture(predicate_body: String) -> v2.test.lens_common.checked_pr
 }
 
 test fn door_refuses_a_violated_refinement_predicate() -> Bool {
-  cpa_refused_with(
-    o: v2.test.lens_common.checked_program_fixture.claim_checked_program(fixture: cpa_refined_fixture(predicate_body: "false")),
+  v2.test.claim.checked_program_admission.cpa_refused_with(
+    o: v2.test.lens_common.checked_program_fixture.claim_checked_program(fixture: v2.test.claim.checked_program_admission.cpa_refined_fixture(predicate_body: "false")),
     reason: ^refinement_predicate_violated
   )
 }
 
 test fn door_admits_a_satisfied_refinement_predicate() -> Bool {
-  cpa_accepted(o: v2.test.lens_common.checked_program_fixture.claim_checked_program(fixture: cpa_refined_fixture(predicate_body: "true")))
+  v2.test.claim.checked_program_admission.cpa_accepted(o: v2.test.lens_common.checked_program_fixture.claim_checked_program(fixture: v2.test.claim.checked_program_admission.cpa_refined_fixture(predicate_body: "true")))
 }
 
 data cpa_planted_underived_specimen: v2.std.node.Node = v2.std.node.Node {
@@ -311,7 +311,7 @@ fn cpa_planted_disj_root() -> v2.std.node.Node {
 }
 
 fn cpa_planted_value_root() -> v2.std.node.Node {
-  cpa_planted_underived_specimen
+  v2.test.claim.checked_program_admission.cpa_planted_underived_specimen
 }
 
 fn cpa_planted_grammar_match_root() -> v2.std.node.Node {
@@ -322,7 +322,7 @@ data cpa_planted_bodied_arrow: v2.std.diagnostic.Outcome<v2.std.node.Node> = v2.
 
 data cpa_planted_bodied_arrow_with_poison: v2.std.diagnostic.Outcome<v2.std.node.Node> =
   v2.std.diagnostic.bind_outcome(
-    o: cpa_planted_bodied_arrow,
+    o: v2.test.claim.checked_program_admission.cpa_planted_bodied_arrow,
     f: fn(arrow) {
       v2.std.diagnostic.outcome_accepted(
         value: v2.std.node.node_rebuild(
@@ -331,7 +331,7 @@ data cpa_planted_bodied_arrow_with_poison: v2.std.diagnostic.Outcome<v2.std.node
             xs: arrow.children,
             item: v2.std.node.Edge {
               label: v2.std.node.Positional,
-              target: cpa_planted_underived_specimen,
+              target: v2.test.claim.checked_program_admission.cpa_planted_underived_specimen,
               declaration: v2.std.node.NotADeclaration
             }
           )
@@ -342,7 +342,7 @@ data cpa_planted_bodied_arrow_with_poison: v2.std.diagnostic.Outcome<v2.std.node
 
 data cpa_planted_projection_absent_root: v2.std.diagnostic.Outcome<v2.std.node.Node> =
   v2.std.diagnostic.bind_outcome(
-    o: cpa_planted_bodied_arrow_with_poison,
+    o: v2.test.claim.checked_program_admission.cpa_planted_bodied_arrow_with_poison,
     f: fn(arrow) {
       v2.std.diagnostic.outcome_accepted(
         value: v2.std.node.Node {
@@ -357,12 +357,12 @@ data cpa_planted_projection_absent_root: v2.std.diagnostic.Outcome<v2.std.node.N
   )
 
 data cpa_planted_mixed_root: v2.std.node.Node = v2.std.node.node_rebuild(
-  n: cpa_root(),
+  n: v2.test.claim.checked_program_admission.cpa_root(),
   children: std.algebra.list_snoc_item(
-    xs: cpa_root().children,
+    xs: v2.test.claim.checked_program_admission.cpa_root().children,
     item: v2.std.node.Edge {
       label: v2.std.node.Positional,
-      target: cpa_planted_underived_specimen,
+      target: v2.test.claim.checked_program_admission.cpa_planted_underived_specimen,
       declaration: v2.std.node.NotADeclaration
     }
   )
@@ -374,7 +374,7 @@ data cpa_planted_bodyless_root: v2.std.node.Node = v2.std.node.node_rebuild(
     xs: v2.extdeps.languages.python.python_emitted_add_fn_node().children,
     item: v2.std.node.Edge {
       label: v2.std.node.Positional,
-      target: cpa_planted_underived_specimen,
+      target: v2.test.claim.checked_program_admission.cpa_planted_underived_specimen,
       declaration: v2.std.node.NotADeclaration
     }
   )
@@ -384,12 +384,12 @@ fn cpa_planted_last_edge_walk(xs: std.types.List<v2.std.node.Edge>, acc: std.opt
   match xs {
     std.algebra.Empty => acc
     std.algebra.Cons { head: e, tail: rest } =>
-      cpa_planted_last_edge_walk(xs: rest, acc: cpa_present_edge_target(edge: e))
+      v2.test.claim.checked_program_admission.cpa_planted_last_edge_walk(xs: rest, acc: v2.test.claim.checked_program_admission.cpa_present_edge_target(edge: e))
   }
 }
 
 fn cpa_planted_bodied_arrow_body(arrow: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
-  cpa_planted_last_edge_walk(xs: arrow.children, acc: std.optional.Absent)
+  v2.test.claim.checked_program_admission.cpa_planted_last_edge_walk(xs: arrow.children, acc: std.optional.Absent)
 }
 
 fn cpa_planted_not_derived_facts(n: v2.std.node.Node) -> v2.compiler.inferred_tree.InferredFacts {
@@ -403,14 +403,14 @@ fn cpa_planted_not_derived_facts(n: v2.std.node.Node) -> v2.compiler.inferred_tr
 }
 
 fn cpa_planted_is_specimen(n: v2.std.node.Node) -> Bool {
-  v2.std.node.content_hash(n: n) == v2.std.node.content_hash(n: cpa_planted_underived_specimen)
+  v2.std.node.content_hash(n: n) == v2.std.node.content_hash(n: v2.test.claim.checked_program_admission.cpa_planted_underived_specimen)
 }
 
 fn cpa_planted_facts_except_specimen(n: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
-  if cpa_planted_is_specimen(n: n) {
-    std.optional.Present { value: cpa_planted_not_derived_facts(n: n) }
+  if v2.test.claim.checked_program_admission.cpa_planted_is_specimen(n: n) {
+    std.optional.Present { value: v2.test.claim.checked_program_admission.cpa_planted_not_derived_facts(n: n) }
   } else {
-    std.optional.Present { value: cpa_derived_facts(n: n) }
+    std.optional.Present { value: v2.test.claim.checked_program_admission.cpa_derived_facts(n: n) }
   }
 }
 
@@ -419,26 +419,26 @@ fn cpa_planted_no_facts(_n: v2.std.node.Node) -> std.optional.Optional<v2.compil
 }
 
 fn cpa_planted_root_absent_else_specimen_gap(n: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
-  if v2.std.node.content_hash(n: n) == v2.std.node.content_hash(n: cpa_planted_mixed_root) {
+  if v2.std.node.content_hash(n: n) == v2.std.node.content_hash(n: v2.test.claim.checked_program_admission.cpa_planted_mixed_root) {
     std.optional.Absent
   } else {
-    cpa_planted_facts_except_specimen(n: n)
+    v2.test.claim.checked_program_admission.cpa_planted_facts_except_specimen(n: n)
   }
 }
 
 fn cpa_planted_bodied_arrow_body_gap(n: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
-  match cpa_planted_bodied_arrow {
+  match v2.test.claim.checked_program_admission.cpa_planted_bodied_arrow {
     v2.std.diagnostic.Accepted { value: arrow, diagnostics: _ } =>
-      match cpa_planted_bodied_arrow_body(arrow: arrow) {
+      match v2.test.claim.checked_program_admission.cpa_planted_bodied_arrow_body(arrow: arrow) {
         std.optional.Present { value: body } =>
           if v2.std.node.content_hash(n: n) == v2.std.node.content_hash(n: body) {
-            std.optional.Present { value: cpa_planted_not_derived_facts(n: n) }
+            std.optional.Present { value: v2.test.claim.checked_program_admission.cpa_planted_not_derived_facts(n: n) }
           } else {
-            std.optional.Present { value: cpa_derived_facts(n: n) }
+            std.optional.Present { value: v2.test.claim.checked_program_admission.cpa_derived_facts(n: n) }
           }
-        std.optional.Absent => std.optional.Present { value: cpa_derived_facts(n: n) }
+        std.optional.Absent => std.optional.Present { value: v2.test.claim.checked_program_admission.cpa_derived_facts(n: n) }
       }
-    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Present { value: cpa_derived_facts(n: n) }
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Present { value: v2.test.claim.checked_program_admission.cpa_derived_facts(n: n) }
   }
 }
 
@@ -457,10 +457,10 @@ fn cpa_planted_former_not_derived_facts(n: v2.std.node.Node) -> v2.compiler.infe
 }
 
 fn cpa_planted_facts_former_gap(n: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
-  if cpa_planted_is_specimen(n: n) {
-    std.optional.Present { value: cpa_planted_former_not_derived_facts(n: n) }
+  if v2.test.claim.checked_program_admission.cpa_planted_is_specimen(n: n) {
+    std.optional.Present { value: v2.test.claim.checked_program_admission.cpa_planted_former_not_derived_facts(n: n) }
   } else {
-    std.optional.Present { value: cpa_derived_facts(n: n) }
+    std.optional.Present { value: v2.test.claim.checked_program_admission.cpa_derived_facts(n: n) }
   }
 }
 
@@ -486,19 +486,19 @@ fn cpa_empty_record_source() -> String {
 }
 
 test fn grounded_mint_admits_a_former_site_withholding_grounding() -> Bool {
-  cpa_accepted(
-    o: cpa_grounded_from(
-      root: cpa_planted_conj_root(),
-      facts: std.algebra.PartialFunction { lookup: cpa_planted_facts_former_gap }
+  v2.test.claim.checked_program_admission.cpa_accepted(
+    o: v2.test.claim.checked_program_admission.cpa_grounded_from(
+      root: v2.test.claim.checked_program_admission.cpa_planted_conj_root(),
+      facts: std.algebra.PartialFunction { lookup: v2.test.claim.checked_program_admission.cpa_planted_facts_former_gap }
     )
   )
 }
 
 test fn grounded_mint_admits_the_door_probe_program() -> Bool {
-  cpa_accepted(
+  v2.test.claim.checked_program_admission.cpa_accepted(
     o: v2.test.lens_common.checked_program_fixture.claim_checked_program(
-      fixture: cpa_source_of(
-        source: cpa_door_probe_source(),
+      fixture: v2.test.claim.checked_program_admission.cpa_source_of(
+        source: v2.test.claim.checked_program_admission.cpa_door_probe_source(),
         unit: ^cpa_door_probe_cu,
         subject: ^native_cli_door_probe_value
       )
@@ -507,10 +507,10 @@ test fn grounded_mint_admits_the_door_probe_program() -> Bool {
 }
 
 test fn grounded_mint_admits_a_generic_alias_over_its_own_binder() -> Bool {
-  cpa_accepted(
+  v2.test.claim.checked_program_admission.cpa_accepted(
     o: v2.test.lens_common.checked_program_fixture.claim_checked_program(
-      fixture: cpa_source_of(
-        source: cpa_generic_binder_alias_source(),
+      fixture: v2.test.claim.checked_program_admission.cpa_source_of(
+        source: v2.test.claim.checked_program_admission.cpa_generic_binder_alias_source(),
         unit: ^cpa_generic_binder_alias_cu,
         subject: ^Same
       )
@@ -523,33 +523,33 @@ fn cpa_binder_alias_match_source() -> String {
 }
 
 fn cpa_binder_alias_match_fixture() -> v2.test.lens_common.checked_program_fixture.ClaimSourceFixture {
-  cpa_source_of(
-    source: cpa_binder_alias_match_source(),
+  v2.test.claim.checked_program_admission.cpa_source_of(
+    source: v2.test.claim.checked_program_admission.cpa_binder_alias_match_source(),
     unit: ^cpa_match_over_binder_alias_scrutinee_cu,
     subject: ^pick
   )
 }
 
 test fn grounded_mint_resolves_a_match_over_a_binder_alias_scrutinee() -> Bool {
-  cpa_accepted(o: v2.test.lens_common.checked_program_fixture.claim_resolved(fixture: cpa_binder_alias_match_fixture()))
+  v2.test.claim.checked_program_admission.cpa_accepted(o: v2.test.lens_common.checked_program_fixture.claim_resolved(fixture: v2.test.claim.checked_program_admission.cpa_binder_alias_match_fixture()))
 }
 
 test fn grounded_mint_refuses_a_match_over_a_binder_alias_scrutinee() -> Bool {
-  cpa_refused_with(
-    o: v2.test.lens_common.checked_program_fixture.claim_checked_program(fixture: cpa_binder_alias_match_fixture()),
+  v2.test.claim.checked_program_admission.cpa_refused_with(
+    o: v2.test.lens_common.checked_program_fixture.claim_checked_program(fixture: v2.test.claim.checked_program_admission.cpa_binder_alias_match_fixture()),
     reason: ^grounded_program_grounding_not_derived
   )
 }
 
 test fn grounded_mint_admits_a_match_over_a_binder_alias_scrutinee() -> Bool {
-  cpa_accepted(o: v2.test.lens_common.checked_program_fixture.claim_checked_program(fixture: cpa_binder_alias_match_fixture()))
+  v2.test.claim.checked_program_admission.cpa_accepted(o: v2.test.lens_common.checked_program_fixture.claim_checked_program(fixture: v2.test.claim.checked_program_admission.cpa_binder_alias_match_fixture()))
 }
 
 test fn grounded_mint_admits_an_authored_empty_record() -> Bool {
-  cpa_accepted(
+  v2.test.claim.checked_program_admission.cpa_accepted(
     o: v2.test.lens_common.checked_program_fixture.claim_checked_program(
-      fixture: cpa_source_of(
-        source: cpa_empty_record_source(),
+      fixture: v2.test.claim.checked_program_admission.cpa_source_of(
+        source: v2.test.claim.checked_program_admission.cpa_empty_record_source(),
         unit: ^cpa_empty_record_cu,
         subject: ^Empty
       )
@@ -558,52 +558,52 @@ test fn grounded_mint_admits_an_authored_empty_record() -> Bool {
 }
 
 test fn grounded_mint_refuses_underived_conj() -> Bool {
-  cpa_refused_with(
-    o: cpa_grounded_from(
-      root: cpa_planted_conj_root(),
-      facts: std.algebra.PartialFunction { lookup: cpa_planted_facts_except_specimen }
+  v2.test.claim.checked_program_admission.cpa_refused_with(
+    o: v2.test.claim.checked_program_admission.cpa_grounded_from(
+      root: v2.test.claim.checked_program_admission.cpa_planted_conj_root(),
+      facts: std.algebra.PartialFunction { lookup: v2.test.claim.checked_program_admission.cpa_planted_facts_except_specimen }
     ),
     reason: ^grounded_program_grounding_not_derived
   )
 }
 
 test fn grounded_mint_refuses_underived_disj() -> Bool {
-  cpa_refused_with(
-    o: cpa_grounded_from(
-      root: cpa_planted_disj_root(),
-      facts: std.algebra.PartialFunction { lookup: cpa_planted_facts_except_specimen }
+  v2.test.claim.checked_program_admission.cpa_refused_with(
+    o: v2.test.claim.checked_program_admission.cpa_grounded_from(
+      root: v2.test.claim.checked_program_admission.cpa_planted_disj_root(),
+      facts: std.algebra.PartialFunction { lookup: v2.test.claim.checked_program_admission.cpa_planted_facts_except_specimen }
     ),
     reason: ^grounded_program_grounding_not_derived
   )
 }
 
 test fn grounded_mint_refuses_underived_value() -> Bool {
-  cpa_refused_with(
-    o: cpa_grounded_from(
-      root: cpa_planted_value_root(),
-      facts: std.algebra.PartialFunction { lookup: cpa_planted_facts_except_specimen }
+  v2.test.claim.checked_program_admission.cpa_refused_with(
+    o: v2.test.claim.checked_program_admission.cpa_grounded_from(
+      root: v2.test.claim.checked_program_admission.cpa_planted_value_root(),
+      facts: std.algebra.PartialFunction { lookup: v2.test.claim.checked_program_admission.cpa_planted_facts_except_specimen }
     ),
     reason: ^grounded_program_grounding_not_derived
   )
 }
 
 test fn grounded_mint_refuses_underived_grammar_match_atom() -> Bool {
-  cpa_refused_with(
-    o: cpa_grounded_from(
-      root: cpa_planted_grammar_match_root(),
-      facts: std.algebra.PartialFunction { lookup: cpa_planted_facts_except_specimen }
+  v2.test.claim.checked_program_admission.cpa_refused_with(
+    o: v2.test.claim.checked_program_admission.cpa_grounded_from(
+      root: v2.test.claim.checked_program_admission.cpa_planted_grammar_match_root(),
+      facts: std.algebra.PartialFunction { lookup: v2.test.claim.checked_program_admission.cpa_planted_facts_except_specimen }
     ),
     reason: ^grounded_program_grounding_not_derived
   )
 }
 
 test fn grounded_mint_refuses_bodied_arrow_body() -> Bool {
-  match cpa_planted_bodied_arrow {
+  match v2.test.claim.checked_program_admission.cpa_planted_bodied_arrow {
     v2.std.diagnostic.Accepted { value: root, diagnostics: _ } =>
-      cpa_refused_with(
-        o: cpa_grounded_from(
+      v2.test.claim.checked_program_admission.cpa_refused_with(
+        o: v2.test.claim.checked_program_admission.cpa_grounded_from(
           root: root,
-          facts: std.algebra.PartialFunction { lookup: cpa_planted_bodied_arrow_body_gap }
+          facts: std.algebra.PartialFunction { lookup: v2.test.claim.checked_program_admission.cpa_planted_bodied_arrow_body_gap }
         ),
         reason: ^grounded_program_grounding_not_derived
       )
@@ -612,42 +612,42 @@ test fn grounded_mint_refuses_bodied_arrow_body() -> Bool {
 }
 
 test fn grounded_mint_refuses_mixed_derived_root_underived_child() -> Bool {
-  cpa_refused_with(
-    o: cpa_grounded_from(
-      root: cpa_planted_mixed_root,
-      facts: std.algebra.PartialFunction { lookup: cpa_planted_facts_except_specimen }
+  v2.test.claim.checked_program_admission.cpa_refused_with(
+    o: v2.test.claim.checked_program_admission.cpa_grounded_from(
+      root: v2.test.claim.checked_program_admission.cpa_planted_mixed_root,
+      facts: std.algebra.PartialFunction { lookup: v2.test.claim.checked_program_admission.cpa_planted_facts_except_specimen }
     ),
     reason: ^grounded_program_grounding_not_derived
   )
 }
 
 test fn grounded_mint_refuses_absent_parent_underived_child() -> Bool {
-  cpa_refused_with(
-    o: cpa_grounded_from(
-      root: cpa_planted_mixed_root,
-      facts: std.algebra.PartialFunction { lookup: cpa_planted_root_absent_else_specimen_gap }
+  v2.test.claim.checked_program_admission.cpa_refused_with(
+    o: v2.test.claim.checked_program_admission.cpa_grounded_from(
+      root: v2.test.claim.checked_program_admission.cpa_planted_mixed_root,
+      facts: std.algebra.PartialFunction { lookup: v2.test.claim.checked_program_admission.cpa_planted_root_absent_else_specimen_gap }
     ),
     reason: ^grounded_program_facts_absent
   )
 }
 
 test fn grounded_mint_refuses_bodyless_emission_root_with_poison_child() -> Bool {
-  cpa_refused_with(
-    o: cpa_grounded_from(
-      root: cpa_planted_bodyless_root,
-      facts: std.algebra.PartialFunction { lookup: cpa_planted_facts_except_specimen }
+  v2.test.claim.checked_program_admission.cpa_refused_with(
+    o: v2.test.claim.checked_program_admission.cpa_grounded_from(
+      root: v2.test.claim.checked_program_admission.cpa_planted_bodyless_root,
+      facts: std.algebra.PartialFunction { lookup: v2.test.claim.checked_program_admission.cpa_planted_facts_except_specimen }
     ),
     reason: ^grounded_program_grounding_not_derived
   )
 }
 
 test fn grounded_mint_refuses_bodied_arrow_shortcut_underived_descendant() -> Bool {
-  match cpa_planted_bodied_arrow_with_poison {
+  match v2.test.claim.checked_program_admission.cpa_planted_bodied_arrow_with_poison {
     v2.std.diagnostic.Accepted { value: root, diagnostics: _ } =>
-      cpa_refused_with(
-        o: cpa_grounded_from(
+      v2.test.claim.checked_program_admission.cpa_refused_with(
+        o: v2.test.claim.checked_program_admission.cpa_grounded_from(
           root: root,
-          facts: std.algebra.PartialFunction { lookup: cpa_planted_facts_except_specimen }
+          facts: std.algebra.PartialFunction { lookup: v2.test.claim.checked_program_admission.cpa_planted_facts_except_specimen }
         ),
         reason: ^grounded_program_grounding_not_derived
       )
@@ -656,12 +656,12 @@ test fn grounded_mint_refuses_bodied_arrow_shortcut_underived_descendant() -> Bo
 }
 
 test fn grounded_mint_refuses_projection_absent_fold_underived_descendant() -> Bool {
-  match cpa_planted_projection_absent_root {
+  match v2.test.claim.checked_program_admission.cpa_planted_projection_absent_root {
     v2.std.diagnostic.Accepted { value: root, diagnostics: _ } =>
-      cpa_refused_with(
-        o: cpa_grounded_from(
+      v2.test.claim.checked_program_admission.cpa_refused_with(
+        o: v2.test.claim.checked_program_admission.cpa_grounded_from(
           root: root,
-          facts: std.algebra.PartialFunction { lookup: cpa_planted_facts_except_specimen }
+          facts: std.algebra.PartialFunction { lookup: v2.test.claim.checked_program_admission.cpa_planted_facts_except_specimen }
         ),
         reason: ^grounded_program_grounding_not_derived
       )
@@ -670,10 +670,10 @@ test fn grounded_mint_refuses_projection_absent_fold_underived_descendant() -> B
 }
 
 test fn grounded_mint_refuses_all_facts_absent() -> Bool {
-  cpa_refused_with(
-    o: cpa_grounded_from(
-      root: cpa_root(),
-      facts: std.algebra.PartialFunction { lookup: cpa_planted_no_facts }
+  v2.test.claim.checked_program_admission.cpa_refused_with(
+    o: v2.test.claim.checked_program_admission.cpa_grounded_from(
+      root: v2.test.claim.checked_program_admission.cpa_root(),
+      facts: std.algebra.PartialFunction { lookup: v2.test.claim.checked_program_admission.cpa_planted_no_facts }
     ),
     reason: ^grounded_program_facts_absent
   )
@@ -701,10 +701,10 @@ fn cpa_drops_an_entry_under_an_owed_nothing_edge(
       if acc {
         true
       } else if !v2.compiler.infer.infer_subtree_owes_facts_entries(parent: node, edge: edge)
-        && cpa_facts_absent_at(n: edge.target, facts: facts) {
+        && v2.test.claim.checked_program_admission.cpa_facts_absent_at(n: edge.target, facts: facts) {
         true
       } else {
-        cpa_drops_an_entry_under_an_owed_nothing_edge(node: edge.target, facts: facts)
+        v2.test.claim.checked_program_admission.cpa_drops_an_entry_under_an_owed_nothing_edge(node: edge.target, facts: facts)
       }
     }
   )
@@ -730,8 +730,8 @@ fn cpa_first_owed_edge(node: v2.std.node.Node) -> std.optional.Optional<v2.std.n
 
 fn cpa_admission_refuses_a_masked_entry(program: v2.compiler.checked_program.CheckedProgram, victim: v2.std.node.Node) -> Bool {
   let kept = program.grounded.facts
-  cpa_refused_with(
-    o: cpa_grounded_from(
+  v2.test.claim.checked_program_admission.cpa_refused_with(
+    o: v2.test.claim.checked_program_admission.cpa_grounded_from(
       root: v2.compiler.checked_program.checked_program_root(program: program),
       facts: std.algebra.PartialFunction {
         lookup: fn(n) {
@@ -749,14 +749,14 @@ fn cpa_admission_refuses_a_masked_entry(program: v2.compiler.checked_program.Che
 
 test fn admit_grounded_program_admits_a_bind_key_child_holding_no_entry() -> Bool {
   match v2.test.lens_common.checked_program_fixture.claim_checked_program(
-    fixture: cpa_source_of(
-      source: cpa_bind_key_probe_source(),
+    fixture: v2.test.claim.checked_program_admission.cpa_source_of(
+      source: v2.test.claim.checked_program_admission.cpa_bind_key_probe_source(),
       unit: ^cpa_bind_key_probe_cu,
       subject: ^cpa_bind_key_probe
     )
   ) {
     v2.std.diagnostic.Accepted { value: program, diagnostics: _ } =>
-      cpa_drops_an_entry_under_an_owed_nothing_edge(
+      v2.test.claim.checked_program_admission.cpa_drops_an_entry_under_an_owed_nothing_edge(
         node: v2.compiler.checked_program.checked_program_root(program: program),
         facts: program.grounded.facts
       )
@@ -766,14 +766,14 @@ test fn admit_grounded_program_admits_a_bind_key_child_holding_no_entry() -> Boo
 
 test fn admit_grounded_program_admits_a_declaration_binder_child_holding_no_entry() -> Bool {
   match v2.test.lens_common.checked_program_fixture.claim_checked_program(
-    fixture: cpa_source_of(
-      source: cpa_generic_binder_alias_source(),
+    fixture: v2.test.claim.checked_program_admission.cpa_source_of(
+      source: v2.test.claim.checked_program_admission.cpa_generic_binder_alias_source(),
       unit: ^cpa_generic_binder_alias_cu,
       subject: ^Same
     )
   ) {
     v2.std.diagnostic.Accepted { value: program, diagnostics: _ } =>
-      cpa_drops_an_entry_under_an_owed_nothing_edge(
+      v2.test.claim.checked_program_admission.cpa_drops_an_entry_under_an_owed_nothing_edge(
         node: v2.compiler.checked_program.checked_program_root(program: program),
         facts: program.grounded.facts
       )
@@ -783,19 +783,19 @@ test fn admit_grounded_program_admits_a_declaration_binder_child_holding_no_entr
 
 test fn admit_grounded_program_refuses_a_masked_entry_under_an_owed_edge() -> Bool {
   match v2.test.lens_common.checked_program_fixture.claim_checked_program(
-    fixture: cpa_source_of(
-      source: cpa_door_probe_source(),
+    fixture: v2.test.claim.checked_program_admission.cpa_source_of(
+      source: v2.test.claim.checked_program_admission.cpa_door_probe_source(),
       unit: ^native_cli_door_cu,
       subject: ^native_cli_door_probe_value
     )
   ) {
     v2.std.diagnostic.Accepted { value: program, diagnostics: _ } =>
-      match cpa_first_owed_edge(node: v2.compiler.checked_program.checked_program_root(program: program)) {
+      match v2.test.claim.checked_program_admission.cpa_first_owed_edge(node: v2.compiler.checked_program.checked_program_root(program: program)) {
         std.optional.Present { value: owed } =>
-          if cpa_facts_absent_at(n: owed.target, facts: program.grounded.facts) {
+          if v2.test.claim.checked_program_admission.cpa_facts_absent_at(n: owed.target, facts: program.grounded.facts) {
             false
           } else {
-            cpa_admission_refuses_a_masked_entry(program: program, victim: owed.target)
+            v2.test.claim.checked_program_admission.cpa_admission_refuses_a_masked_entry(program: program, victim: owed.target)
           }
         std.optional.Absent => false
       }

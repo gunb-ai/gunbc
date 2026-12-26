@@ -62,7 +62,7 @@ fn kernel_native_key_for(program: v2.compiler.checked_program.CheckedProgram) ->
 fn kernel_native_key() -> v2.std.diagnostic.Outcome<std.content_hash.ContentHash> {
   match v2.test.claim.execution.emit_host_add_equals_eval.emit_eval_subject_program() {
     v2.std.diagnostic.Accepted { value: checked_emit_eval_subject, diagnostics: _ } =>
-      v2.std.diagnostic.outcome_accepted(value: kernel_native_key_for(program: checked_emit_eval_subject))
+      v2.std.diagnostic.outcome_accepted(value: test.claim.native_cache_measurement_preconditions_witness.kernel_native_key_for(program: checked_emit_eval_subject))
     v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
   }
 }
@@ -97,7 +97,7 @@ test fn emit_on_demand_grain_keys_differ_holds() -> Bool {
 }
 
 test fn emit_on_demand_materialize_share_on_hit_holds() -> Bool {
-  match kernel_native_key() {
+  match test.claim.native_cache_measurement_preconditions_witness.kernel_native_key() {
     v2.std.diagnostic.Accepted { value: key, diagnostics: _ } => std.artifact_store.store_put_fold(
     outcome: std.artifact_store.store_put(store: kernel_test_store(), key: key, artifact_bytes: std.measure.byte_size(count: 64)),
     admitted: fn(put_store, evicted) {
@@ -118,9 +118,9 @@ test fn emit_on_demand_materialize_share_on_hit_holds() -> Bool {
 }
 
 test fn emit_on_demand_materialize_recompute_on_miss_holds() -> Bool {
-  match kernel_native_key() {
+  match test.claim.native_cache_measurement_preconditions_witness.kernel_native_key() {
     v2.std.diagnostic.Accepted { value: key, diagnostics: _ } =>
-      let lookup = std.emit_on_demand.emit_on_demand_lookup(store: kernel_test_store(), key: key)
+      let lookup = std.emit_on_demand.emit_on_demand_lookup(store: test.claim.native_cache_measurement_preconditions_witness.kernel_test_store(), key: key)
       match lookup {
         std.emit_on_demand.EmitOnDemandMiss => std.emit_on_demand.materialization_for_lookup(lookup: lookup) == std.realization.Recompute
         std.emit_on_demand.EmitOnDemandHit { receipt: _ } => false
@@ -225,7 +225,7 @@ fn kernel_cached_run_checks_for_program(
 ) -> Bool {
   match v2.compiler.emit.emit(program: program, target: v2.extdeps.languages.rust.rust_target_model_staging()) {
     v2.std.diagnostic.Accepted { value: source, diagnostics: _ } =>
-      kernel_cached_run_with_source_for_program(
+      test.claim.native_cache_measurement_preconditions_witness.kernel_cached_run_with_source_for_program(
         workspace: workspace,
         program: program,
         source: source,
@@ -238,13 +238,13 @@ fn kernel_cached_run_checks_for_program(
 fn kernel_cached_cold_then_warm_for_program(workspace: String, program: v2.compiler.checked_program.CheckedProgram) -> Bool {
   match v2.compiler.emit.emit(program: program, target: v2.extdeps.languages.rust.rust_target_model_staging()) {
     v2.std.diagnostic.Accepted { value: source, diagnostics: _ } =>
-      kernel_cached_run_with_source_for_program(
+      test.claim.native_cache_measurement_preconditions_witness.kernel_cached_run_with_source_for_program(
         workspace: workspace,
         program: program,
         source: source,
         expect_compile_skipped: false
       )
-        && kernel_cached_run_with_source_for_program(
+        && test.claim.native_cache_measurement_preconditions_witness.kernel_cached_run_with_source_for_program(
           workspace: workspace,
           program: program,
           source: source,
@@ -295,9 +295,9 @@ fn kernel_cached_wrong_oracle_mismatch(workspace: String) -> Bool {
 test fn emit_on_demand_closure_keys_differ_for_distinct_trees_holds() -> Bool {
   match v2.test.claim.execution.emit_host_add_equals_eval.emit_eval_subject_program() {
     v2.std.diagnostic.Accepted { value: checked_add, diagnostics: _ } =>
-      match kernel_alt_subject_program() {
+      match test.claim.native_cache_measurement_preconditions_witness.kernel_alt_subject_program() {
         v2.std.diagnostic.Accepted { value: checked_alt, diagnostics: _ } =>
-          kernel_native_key_for(program: checked_add) != kernel_native_key_for(program: checked_alt)
+          test.claim.native_cache_measurement_preconditions_witness.kernel_native_key_for(program: checked_add) != test.claim.native_cache_measurement_preconditions_witness.kernel_native_key_for(program: checked_alt)
         v2.std.diagnostic.Rejected { diagnostics: _ } => false
       }
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
@@ -308,12 +308,12 @@ test fn emit_on_demand_kernel_native_one_build_holds() -> Bool {
   match v2.test.claim.execution.emit_host_add_equals_eval.emit_eval_subject_program() {
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
     v2.std.diagnostic.Accepted { value: program_primary, diagnostics: _ } =>
-      match kernel_alt_subject_program() {
+      match test.claim.native_cache_measurement_preconditions_witness.kernel_alt_subject_program() {
         v2.std.diagnostic.Rejected { diagnostics: _ } => false
         v2.std.diagnostic.Accepted { value: program_alt, diagnostics: _ } =>
   let shared_parent = kernel_cache_root_for(test_id: "native_one_build")
-  let key_primary = kernel_native_key_for(program: program_primary)
-  let key_alt = kernel_native_key_for(program: program_alt)
+  let key_primary = test.claim.native_cache_measurement_preconditions_witness.kernel_native_key_for(program: program_primary)
+  let key_alt = test.claim.native_cache_measurement_preconditions_witness.kernel_native_key_for(program: program_alt)
   if key_primary == key_alt {
     false
   } else {
@@ -321,7 +321,7 @@ test fn emit_on_demand_kernel_native_one_build_holds() -> Bool {
       cache_root: shared_parent,
       key: key_primary
     )
-    let warmed = kernel_cached_cold_then_warm_for_program(
+    let warmed = test.claim.native_cache_measurement_preconditions_witness.kernel_cached_cold_then_warm_for_program(
       workspace: workspace_primary,
       program: program_primary
     )
@@ -332,7 +332,7 @@ test fn emit_on_demand_kernel_native_one_build_holds() -> Bool {
     warmed
       && kernel_cached_agreement_pass(workspace: workspace_primary)
       && kernel_cached_wrong_oracle_mismatch(workspace: workspace_primary)
-      && kernel_cached_run_checks_for_program(
+      && test.claim.native_cache_measurement_preconditions_witness.kernel_cached_run_checks_for_program(
         workspace: workspace_alt,
         program: program_alt,
         expect_compile_skipped: false
@@ -460,11 +460,11 @@ fn classical_not_family_cached_cold_then_warm(
 }
 
 fn classical_not_family_agreement_pass(workspace: String) -> Bool {
-  match classical_not_family_program() {
+  match test.claim.native_cache_measurement_preconditions_witness.classical_not_family_program() {
     v2.std.diagnostic.Accepted { value: checked_classical_not_family, diagnostics: _ } =>
   v2.test.claim.execution.emit_host_complement_equals_eval.emit_complement_eval_verdict_is_pass(
     run: v2.compiler.emit_host.run_test_claim_from_source_emit_vs_eval_cached(
-      subject: v2.test.claim.execution.emit_host_complement_equals_eval.emit_complement_eval_subject(admitted: classical_not_family_program()),
+      subject: v2.test.claim.execution.emit_host_complement_equals_eval.emit_complement_eval_subject(admitted: test.claim.native_cache_measurement_preconditions_witness.classical_not_family_program()),
       source_outcome: v2.compiler.emit.emit(program: checked_classical_not_family, target: v2.extdeps.languages.rust_fixtures.rust_logic_complement_target_model_staging()),
       target: v2.extdeps.languages.rust_fixtures.rust_logic_complement_target_model_staging(),
       workspace_dir: workspace,
@@ -476,11 +476,11 @@ fn classical_not_family_agreement_pass(workspace: String) -> Bool {
 }
 
 fn classical_not_family_wrong_fixture_mismatch(workspace: String) -> Bool {
-  match classical_not_family_alt_program() {
+  match test.claim.native_cache_measurement_preconditions_witness.classical_not_family_alt_program() {
     v2.std.diagnostic.Accepted { value: checked_classical_not_family_alt, diagnostics: _ } =>
   v2.test.claim.execution.emit_host_complement_equals_eval.emit_complement_eval_verdict_is_semantic_mismatch(
     run: v2.compiler.emit_host.run_test_claim_from_source_emit_vs_eval_cached(
-      subject: v2.test.claim.execution.emit_host_complement_equals_eval.emit_complement_eval_subject(admitted: classical_not_family_program()),
+      subject: v2.test.claim.execution.emit_host_complement_equals_eval.emit_complement_eval_subject(admitted: test.claim.native_cache_measurement_preconditions_witness.classical_not_family_program()),
       source_outcome: v2.compiler.emit.emit(program: checked_classical_not_family_alt, target: v2.extdeps.languages.rust_fixtures.rust_logic_complement_target_model_staging()),
       target: v2.extdeps.languages.rust_fixtures.rust_logic_complement_target_model_staging(),
       workspace_dir: workspace,
@@ -492,9 +492,9 @@ fn classical_not_family_wrong_fixture_mismatch(workspace: String) -> Bool {
 }
 
 test fn emit_on_demand_classical_not_grain_keys_differ_holds() -> Bool {
-  match classical_not_family_program() {
+  match test.claim.native_cache_measurement_preconditions_witness.classical_not_family_program() {
     v2.std.diagnostic.Accepted { value: checked_classical_not_family, diagnostics: _ } =>
-  let digest = admitted_subject_digest(program: v2.std.diagnostic.outcome_accepted(value: checked_classical_not_family))
+  let digest = test.claim.native_cache_measurement_preconditions_witness.admitted_subject_digest(program: v2.std.diagnostic.outcome_accepted(value: checked_classical_not_family))
   let source = std.emit_on_demand.emit_on_demand_key(
     closure_digest: digest,
     emitter_identity: classical_not_family_emitter,
@@ -513,9 +513,9 @@ test fn emit_on_demand_classical_not_grain_keys_differ_holds() -> Bool {
 }
 
 test fn emit_on_demand_classical_not_materialize_share_on_hit_holds() -> Bool {
-  match classical_not_family_program() {
+  match test.claim.native_cache_measurement_preconditions_witness.classical_not_family_program() {
     v2.std.diagnostic.Accepted { value: checked_classical_not_family, diagnostics: _ } =>
-  let key = classical_not_family_native_key_for(program: checked_classical_not_family)
+  let key = test.claim.native_cache_measurement_preconditions_witness.classical_not_family_native_key_for(program: checked_classical_not_family)
   std.artifact_store.store_put_fold(
     outcome: std.artifact_store.store_put(store: classical_not_family_test_store(), key: key, artifact_bytes: std.measure.byte_size(count: 64)),
     admitted: fn(put_store, evicted) {
@@ -536,11 +536,11 @@ test fn emit_on_demand_classical_not_materialize_share_on_hit_holds() -> Bool {
 }
 
 test fn emit_on_demand_classical_not_materialize_recompute_on_miss_holds() -> Bool {
-  match classical_not_family_program() {
+  match test.claim.native_cache_measurement_preconditions_witness.classical_not_family_program() {
     v2.std.diagnostic.Accepted { value: checked_classical_not_family, diagnostics: _ } =>
   let lookup = std.emit_on_demand.emit_on_demand_lookup(
     store: classical_not_family_test_store(),
-    key: classical_not_family_native_key_for(program: checked_classical_not_family)
+    key: test.claim.native_cache_measurement_preconditions_witness.classical_not_family_native_key_for(program: checked_classical_not_family)
   )
   match lookup {
     std.emit_on_demand.EmitOnDemandMiss => std.emit_on_demand.materialization_for_lookup(lookup: lookup) == std.realization.Recompute
@@ -555,7 +555,7 @@ test fn emit_on_demand_classical_not_interpreter_roles_bounded_holds() -> Bool {
 }
 
 test fn emit_on_demand_classical_not_schedule_refuses_unreadable_budget_holds() -> Bool {
-  match classical_not_family_program() {
+  match test.claim.native_cache_measurement_preconditions_witness.classical_not_family_program() {
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
     v2.std.diagnostic.Accepted { value: admitted_subject, diagnostics: _ } =>
   match v2.std.emit_on_demand.witness_family_realize_width(
@@ -572,11 +572,11 @@ test fn emit_on_demand_classical_not_schedule_refuses_unreadable_budget_holds() 
 }
 
 test fn emit_on_demand_classical_not_closure_keys_differ_for_distinct_trees_holds() -> Bool {
-  match classical_not_family_program() {
+  match test.claim.native_cache_measurement_preconditions_witness.classical_not_family_program() {
     v2.std.diagnostic.Accepted { value: checked_cn, diagnostics: _ } =>
-      match classical_not_family_alt_program() {
+      match test.claim.native_cache_measurement_preconditions_witness.classical_not_family_alt_program() {
         v2.std.diagnostic.Accepted { value: checked_cn_alt, diagnostics: _ } =>
-          classical_not_family_native_key_for(program: checked_cn) != classical_not_family_native_key_for(program: checked_cn_alt)
+          test.claim.native_cache_measurement_preconditions_witness.classical_not_family_native_key_for(program: checked_cn) != test.claim.native_cache_measurement_preconditions_witness.classical_not_family_native_key_for(program: checked_cn_alt)
         v2.std.diagnostic.Rejected { diagnostics: _ } => false
       }
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
@@ -584,15 +584,15 @@ test fn emit_on_demand_classical_not_closure_keys_differ_for_distinct_trees_hold
 }
 
 test fn emit_on_demand_classical_not_native_one_build_holds() -> Bool {
-  match classical_not_family_program() {
+  match test.claim.native_cache_measurement_preconditions_witness.classical_not_family_program() {
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
     v2.std.diagnostic.Accepted { value: program_primary, diagnostics: _ } =>
-      match classical_not_family_alt_program() {
+      match test.claim.native_cache_measurement_preconditions_witness.classical_not_family_alt_program() {
         v2.std.diagnostic.Rejected { diagnostics: _ } => false
         v2.std.diagnostic.Accepted { value: program_alt, diagnostics: _ } =>
   let shared_parent = classical_not_family_cache_root_for(test_id: "native_one_build")
-  let key_primary = classical_not_family_native_key_for(program: program_primary)
-  let key_alt = classical_not_family_native_key_for(program: program_alt)
+  let key_primary = test.claim.native_cache_measurement_preconditions_witness.classical_not_family_native_key_for(program: program_primary)
+  let key_alt = test.claim.native_cache_measurement_preconditions_witness.classical_not_family_native_key_for(program: program_alt)
   if key_primary == key_alt {
     false
   } else {
@@ -733,7 +733,7 @@ fn variant_construct_family_cached_cold_then_warm(
 test fn emit_on_demand_variant_construct_grain_keys_differ_holds() -> Bool {
   match v2.test.claim.execution.emit_host_variant_construct_equals_eval.emit_variant_construct_eval_program() {
     v2.std.diagnostic.Accepted { value: checked_emit_variant_construct_eval, diagnostics: _ } =>
-  let digest = admitted_subject_digest(program: v2.std.diagnostic.outcome_accepted(value: checked_emit_variant_construct_eval))
+  let digest = test.claim.native_cache_measurement_preconditions_witness.admitted_subject_digest(program: v2.std.diagnostic.outcome_accepted(value: checked_emit_variant_construct_eval))
   let source = std.emit_on_demand.emit_on_demand_key(
     closure_digest: digest,
     emitter_identity: variant_construct_family_emitter,
@@ -754,7 +754,7 @@ test fn emit_on_demand_variant_construct_grain_keys_differ_holds() -> Bool {
 test fn emit_on_demand_variant_construct_materialize_share_on_hit_holds() -> Bool {
   match v2.test.claim.execution.emit_host_variant_construct_equals_eval.emit_variant_construct_eval_program() {
     v2.std.diagnostic.Accepted { value: checked_emit_variant_construct_eval, diagnostics: _ } =>
-  let key = variant_construct_family_native_key_for(program: checked_emit_variant_construct_eval)
+  let key = test.claim.native_cache_measurement_preconditions_witness.variant_construct_family_native_key_for(program: checked_emit_variant_construct_eval)
   std.artifact_store.store_put_fold(
     outcome: std.artifact_store.store_put(store: variant_construct_family_test_store(), key: key, artifact_bytes: std.measure.byte_size(count: 64)),
     admitted: fn(put_store, evicted) {
@@ -779,7 +779,7 @@ test fn emit_on_demand_variant_construct_materialize_recompute_on_miss_holds() -
     v2.std.diagnostic.Accepted { value: checked_emit_variant_construct_eval, diagnostics: _ } =>
   let lookup = std.emit_on_demand.emit_on_demand_lookup(
     store: variant_construct_family_test_store(),
-    key: variant_construct_family_native_key_for(program: checked_emit_variant_construct_eval)
+    key: test.claim.native_cache_measurement_preconditions_witness.variant_construct_family_native_key_for(program: checked_emit_variant_construct_eval)
   )
   match lookup {
     std.emit_on_demand.EmitOnDemandMiss => std.emit_on_demand.materialization_for_lookup(lookup: lookup) == std.realization.Recompute
@@ -815,7 +815,7 @@ test fn emit_on_demand_variant_construct_closure_keys_differ_for_distinct_trees_
     v2.std.diagnostic.Accepted { value: checked_vc, diagnostics: _ } =>
       match v2.test.claim.execution.emit_host_variant_construct_equals_eval.emit_variant_construct_eval_wrong_value_program() {
         v2.std.diagnostic.Accepted { value: checked_vc_alt, diagnostics: _ } =>
-          variant_construct_family_native_key_for(program: checked_vc) != variant_construct_family_native_key_for(program: checked_vc_alt)
+          test.claim.native_cache_measurement_preconditions_witness.variant_construct_family_native_key_for(program: checked_vc) != test.claim.native_cache_measurement_preconditions_witness.variant_construct_family_native_key_for(program: checked_vc_alt)
         v2.std.diagnostic.Rejected { diagnostics: _ } => false
       }
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
@@ -830,8 +830,8 @@ test fn emit_on_demand_variant_construct_native_one_build_holds() -> Bool {
         v2.std.diagnostic.Rejected { diagnostics: _ } => false
         v2.std.diagnostic.Accepted { value: program_alt, diagnostics: _ } =>
   let shared_parent = variant_construct_family_cache_root_for(test_id: "native_one_build")
-  let key_primary = variant_construct_family_native_key_for(program: program_primary)
-  let key_alt = variant_construct_family_native_key_for(program: program_alt)
+  let key_primary = test.claim.native_cache_measurement_preconditions_witness.variant_construct_family_native_key_for(program: program_primary)
+  let key_alt = test.claim.native_cache_measurement_preconditions_witness.variant_construct_family_native_key_for(program: program_alt)
   if key_primary == key_alt {
     false
   } else {
@@ -973,11 +973,11 @@ fn mlf_family_native_key(members: std.types.List<v2.compiler.emit_module.EmitFam
 }
 
 fn mlf_family_primary_emitted() -> v2.std.diagnostic.Outcome<v2.compiler.emit_module.EmittedFamilyCrate> {
-  match fold_primary_program() {
+  match test.claim.native_cache_measurement_preconditions_witness.fold_primary_program() {
     v2.std.diagnostic.Accepted { value: checked_fold_primary, diagnostics: _ } =>
-  match match_primary_program() {
+  match test.claim.native_cache_measurement_preconditions_witness.match_primary_program() {
     v2.std.diagnostic.Accepted { value: match_program, diagnostics: _ } =>
-      match loop_primary_program() {
+      match test.claim.native_cache_measurement_preconditions_witness.loop_primary_program() {
         v2.std.diagnostic.Accepted { value: loop_program, diagnostics: _ } =>
           let members = mlf_family_members(
             match_program: match_program,
@@ -1194,34 +1194,34 @@ fn mlf_family_one_build_with_sources(
 }
 
 test fn emit_on_demand_match_loop_fold_family_one_build_holds() -> Bool {
-  match match_primary_program() {
+  match test.claim.native_cache_measurement_preconditions_witness.match_primary_program() {
     v2.std.diagnostic.Accepted { value: match_program, diagnostics: _ } =>
-      match loop_primary_program() {
+      match test.claim.native_cache_measurement_preconditions_witness.loop_primary_program() {
         v2.std.diagnostic.Accepted { value: loop_program, diagnostics: _ } =>
-          match match_alt_program() {
+          match test.claim.native_cache_measurement_preconditions_witness.match_alt_program() {
             v2.std.diagnostic.Accepted { value: match_alt, diagnostics: _ } =>
-              match loop_alt_program() {
+              match test.claim.native_cache_measurement_preconditions_witness.loop_alt_program() {
                 v2.std.diagnostic.Accepted { value: loop_alt, diagnostics: _ } =>
-                  match fold_primary_program() {
+                  match test.claim.native_cache_measurement_preconditions_witness.fold_primary_program() {
                     v2.std.diagnostic.Accepted { value: fold_primary, diagnostics: _ } =>
-                      match fold_alt_program() {
+                      match test.claim.native_cache_measurement_preconditions_witness.fold_alt_program() {
                         v2.std.diagnostic.Accepted { value: fold_alt, diagnostics: _ } =>
-                          let members = mlf_family_members(
+                          let members = test.claim.native_cache_measurement_preconditions_witness.mlf_family_members(
                             match_program: match_program,
                             loop_program: loop_program,
                             fold_program: fold_primary
                           )
-                          let alt_members = mlf_family_members(
+                          let alt_members = test.claim.native_cache_measurement_preconditions_witness.mlf_family_members(
                             match_program: match_alt,
                             loop_program: loop_alt,
                             fold_program: fold_alt
                           )
-                          let key_primary = mlf_family_native_key(members: members)
-                          let key_alt = mlf_family_native_key(members: alt_members)
+                          let key_primary = test.claim.native_cache_measurement_preconditions_witness.mlf_family_native_key(members: members)
+                          let key_alt = test.claim.native_cache_measurement_preconditions_witness.mlf_family_native_key(members: alt_members)
                           if key_primary == key_alt {
                             false
                           } else {
-                            let root = family_cache_root_for(test_id: "family_one_build")
+                            let root = test.claim.native_cache_measurement_preconditions_witness.family_cache_root_for(test_id: "family_one_build")
                             let workspace_primary = extdeps.realization.emit_on_demand_host.native_cache_workspace_root(
                               cache_root: root,
                               key: key_primary
@@ -1240,7 +1240,7 @@ test fn emit_on_demand_match_loop_fold_family_one_build_holds() -> Bool {
                                   transport_target: v2.extdeps.languages.rust_fixtures.rust_match_loop_fold_family_target_model_staging()
                                 ) {
                                   v2.std.diagnostic.Accepted { value: alt_source, diagnostics: _ } =>
-                                    mlf_family_one_build_with_sources(
+                                    test.claim.native_cache_measurement_preconditions_witness.mlf_family_one_build_with_sources(
                                       workspace_primary: workspace_primary,
                                       workspace_alt: workspace_alt,
                                       source: source,
@@ -1269,7 +1269,7 @@ test fn emit_on_demand_match_loop_fold_family_one_build_holds() -> Bool {
 }
 
 test fn emit_on_demand_match_loop_fold_grain_keys_differ_holds() -> Bool {
-  match match_primary_program() {
+  match test.claim.native_cache_measurement_preconditions_witness.match_primary_program() {
     v2.std.diagnostic.Accepted { value: program, diagnostics: _ } =>
       let digest = v2.compiler.eval.inferred_tree_digest(tree: v2.compiler.checked_program.checked_program_carrier(program: program))
       let source = std.emit_on_demand.emit_on_demand_key(
@@ -1290,11 +1290,11 @@ test fn emit_on_demand_match_loop_fold_grain_keys_differ_holds() -> Bool {
 }
 
 test fn emit_on_demand_match_loop_fold_materialize_share_on_hit_holds() -> Bool {
-  match match_primary_program() {
+  match test.claim.native_cache_measurement_preconditions_witness.match_primary_program() {
     v2.std.diagnostic.Accepted { value: program, diagnostics: _ } =>
       match family_open_test_store() {
         std.optional.Present { value: store } =>
-          let key = family_native_key_for(program: program)
+          let key = test.claim.native_cache_measurement_preconditions_witness.family_native_key_for(program: program)
           std.artifact_store.store_put_fold(
             outcome: std.artifact_store.store_put(store: store, key: key, artifact_bytes: std.measure.byte_size(count: 64)),
             admitted: fn(put_store, evicted) {
@@ -1317,13 +1317,13 @@ test fn emit_on_demand_match_loop_fold_materialize_share_on_hit_holds() -> Bool 
 }
 
 test fn emit_on_demand_match_loop_fold_materialize_recompute_on_miss_holds() -> Bool {
-  match match_primary_program() {
+  match test.claim.native_cache_measurement_preconditions_witness.match_primary_program() {
     v2.std.diagnostic.Accepted { value: program, diagnostics: _ } =>
       match family_open_test_store() {
         std.optional.Present { value: store } =>
           let lookup = std.emit_on_demand.emit_on_demand_lookup(
             store: store,
-            key: family_native_key_for(program: program)
+            key: test.claim.native_cache_measurement_preconditions_witness.family_native_key_for(program: program)
           )
           match lookup {
             std.emit_on_demand.EmitOnDemandMiss => std.emit_on_demand.materialization_for_lookup(lookup: lookup) == std.realization.Recompute
@@ -1340,7 +1340,7 @@ test fn emit_on_demand_match_loop_fold_interpreter_roles_bounded_holds() -> Bool
 }
 
 test fn emit_on_demand_match_loop_fold_schedule_refuses_unreadable_budget_holds() -> Bool {
-  match match_primary_program() {
+  match test.claim.native_cache_measurement_preconditions_witness.match_primary_program() {
     v2.std.diagnostic.Accepted { value: program, diagnostics: _ } =>
       match v2.std.emit_on_demand.witness_family_realize_width(
         bound_bytes: std.measure.byte_size(count: 25),
@@ -1391,7 +1391,7 @@ fn field_access_family_test_store() -> std.artifact_store.ArtifactStore {
 }
 
 test fn emit_on_demand_field_access_grain_keys_differ_holds() -> Bool {
-  match field_access_family_primary_program() {
+  match test.claim.native_cache_measurement_preconditions_witness.field_access_family_primary_program() {
     v2.std.diagnostic.Accepted { value: program, diagnostics: _ } =>
       let digest = v2.compiler.eval.inferred_tree_digest(tree: v2.compiler.checked_program.checked_program_carrier(program: program))
       let source = std.emit_on_demand.emit_on_demand_key(
@@ -1412,11 +1412,11 @@ test fn emit_on_demand_field_access_grain_keys_differ_holds() -> Bool {
 }
 
 test fn emit_on_demand_field_access_materialize_recompute_on_miss_holds() -> Bool {
-  match field_access_family_primary_program() {
+  match test.claim.native_cache_measurement_preconditions_witness.field_access_family_primary_program() {
     v2.std.diagnostic.Accepted { value: program, diagnostics: _ } =>
       let lookup = std.emit_on_demand.emit_on_demand_lookup(
         store: field_access_family_test_store(),
-        key: field_access_family_native_key_for(program: program)
+        key: test.claim.native_cache_measurement_preconditions_witness.field_access_family_native_key_for(program: program)
       )
       match lookup {
         std.emit_on_demand.EmitOnDemandMiss => std.emit_on_demand.materialization_for_lookup(lookup: lookup) == std.realization.Recompute
@@ -1431,7 +1431,7 @@ test fn emit_on_demand_field_access_interpreter_roles_bounded_holds() -> Bool {
 }
 
 test fn emit_on_demand_field_access_schedule_refuses_unreadable_budget_holds() -> Bool {
-  match field_access_family_primary_program() {
+  match test.claim.native_cache_measurement_preconditions_witness.field_access_family_primary_program() {
     v2.std.diagnostic.Accepted { value: program, diagnostics: _ } =>
       match v2.std.emit_on_demand.witness_family_realize_width(
         bound_bytes: std.measure.byte_size(count: 25),
@@ -1554,10 +1554,10 @@ fn field_access_family_cached_cold_then_warm(
   }
 }
 test fn emit_on_demand_field_access_native_one_build_holds() -> Bool {
-  match field_access_family_primary_program() {
+  match test.claim.native_cache_measurement_preconditions_witness.field_access_family_primary_program() {
     v2.std.diagnostic.Accepted { value: program_primary, diagnostics: _ } =>
       let shared_parent = field_access_family_cache_root_for(test_id: "native_one_build")
-      let key_primary = field_access_family_native_key_for(program: program_primary)
+      let key_primary = test.claim.native_cache_measurement_preconditions_witness.field_access_family_native_key_for(program: program_primary)
       let workspace_primary = extdeps.realization.emit_on_demand_host.native_cache_workspace_root(
         cache_root: shared_parent,
         key: key_primary
@@ -1580,9 +1580,9 @@ test fn emit_on_demand_field_access_native_one_build_holds() -> Bool {
 }
 
 test fn emit_on_demand_field_access_materialize_share_on_hit_holds() -> Bool {
-  match field_access_family_primary_program() {
+  match test.claim.native_cache_measurement_preconditions_witness.field_access_family_primary_program() {
     v2.std.diagnostic.Accepted { value: program, diagnostics: _ } =>
-      let key = field_access_family_native_key_for(program: program)
+      let key = test.claim.native_cache_measurement_preconditions_witness.field_access_family_native_key_for(program: program)
       std.artifact_store.store_put_fold(
         outcome: std.artifact_store.store_put(store: field_access_family_test_store(), key: key, artifact_bytes: std.measure.byte_size(count: 64)),
         admitted: fn(put_store, evicted) {
@@ -1626,13 +1626,13 @@ fn family_crate_complement_program() -> v2.std.diagnostic.Outcome<v2.compiler.ch
 
 fn family_crate_members() -> v2.std.diagnostic.Outcome<std.types.List<v2.compiler.emit_module.EmitFamilyMember>> {
   v2.std.diagnostic.bind_outcome(
-    o: family_crate_meet_program(),
+    o: test.claim.native_cache_measurement_preconditions_witness.family_crate_meet_program(),
     f: fn(meet) {
       v2.std.diagnostic.bind_outcome(
-        o: family_crate_join_program(),
+        o: test.claim.native_cache_measurement_preconditions_witness.family_crate_join_program(),
         f: fn(join) {
           v2.std.diagnostic.bind_outcome(
-            o: family_crate_complement_program(),
+            o: test.claim.native_cache_measurement_preconditions_witness.family_crate_complement_program(),
             f: fn(complement) {
               v2.std.diagnostic.outcome_accepted(
                 value: [
@@ -1659,13 +1659,13 @@ fn family_crate_complement_alt_program() -> v2.std.diagnostic.Outcome<v2.compile
 
 fn family_crate_alt_members() -> v2.std.diagnostic.Outcome<std.types.List<v2.compiler.emit_module.EmitFamilyMember>> {
   v2.std.diagnostic.bind_outcome(
-    o: family_crate_meet_alt_program(),
+    o: test.claim.native_cache_measurement_preconditions_witness.family_crate_meet_alt_program(),
     f: fn(meet) {
       v2.std.diagnostic.bind_outcome(
-        o: family_crate_join_alt_program(),
+        o: test.claim.native_cache_measurement_preconditions_witness.family_crate_join_alt_program(),
         f: fn(join) {
           v2.std.diagnostic.bind_outcome(
-            o: family_crate_complement_alt_program(),
+            o: test.claim.native_cache_measurement_preconditions_witness.family_crate_complement_alt_program(),
             f: fn(complement) {
               v2.std.diagnostic.outcome_accepted(
                 value: [
@@ -1711,7 +1711,7 @@ fn family_crate_native_key(members: std.types.List<v2.compiler.emit_module.EmitF
 }
 
 fn logic_family_primary_emitted() -> v2.std.diagnostic.Outcome<v2.compiler.emit_module.EmittedFamilyCrate> {
-match family_crate_members() {
+match test.claim.native_cache_measurement_preconditions_witness.family_crate_members() {
     v2.std.diagnostic.Accepted { value: members, diagnostics: _ } =>
   match v2.compiler.emit_module.emit_family(
     members: members,
@@ -1854,7 +1854,7 @@ fn family_crate_complement_member_agreement_divergence(
   v2.compiler.self_host.native_agreement_support.native_agreement_divergence_from_run(
     member_id: "complement",
     run: v2.compiler.emit_host.run_test_claim_from_source_emit_vs_eval_cached(
-      subject: v2.test.claim.execution.emit_host_complement_equals_eval.emit_complement_eval_subject(admitted: family_crate_complement_program()),
+      subject: v2.test.claim.execution.emit_host_complement_equals_eval.emit_complement_eval_subject(admitted: test.claim.native_cache_measurement_preconditions_witness.family_crate_complement_program()),
       source_outcome: v2.std.diagnostic.Accepted { value: source, diagnostics: v2.std.diagnostic.None },
       target: v2.extdeps.languages.rust_fixtures.rust_logic_family_target_model_staging(),
       workspace_dir: workspace,
@@ -1894,7 +1894,7 @@ fn family_crate_emit_family_rejected_divergence() -> v2.std.native_agreement.Nat
 }
 
 fn family_crate_pr_native_agreement_divergences() -> std.types.List<v2.std.native_agreement.NativeAgreementDivergence> {
-match family_crate_members() {
+match test.claim.native_cache_measurement_preconditions_witness.family_crate_members() {
     v2.std.diagnostic.Accepted { value: members, diagnostics: _ } =>
   let workspace = extdeps.realization.emit_on_demand_host.native_cache_workspace_root(
     cache_root: family_crate_cache_root_for(test_id: "pr_native"),
@@ -1910,7 +1910,7 @@ match family_crate_members() {
           opt: family_crate_meet_join_member_agreement_divergence(
             workspace: workspace,
             source: source,
-            admitted: family_crate_meet_program(),
+            admitted: test.claim.native_cache_measurement_preconditions_witness.family_crate_meet_program(),
             subgraph: v2.extdeps.languages.dag.dag_meet_eval_subgraph_fixture,
             member_id: "meet"
           )
@@ -1920,7 +1920,7 @@ match family_crate_members() {
             opt: family_crate_meet_join_member_agreement_divergence(
               workspace: workspace,
               source: source,
-              admitted: family_crate_join_program(),
+              admitted: test.claim.native_cache_measurement_preconditions_witness.family_crate_join_program(),
               subgraph: v2.extdeps.languages.dag.dag_join_eval_subgraph_fixture,
               member_id: "join"
             )
@@ -1935,7 +1935,7 @@ match family_crate_members() {
       )
     v2.std.diagnostic.Rejected { diagnostics: _ } => [family_crate_emit_family_rejected_divergence()]
   }
-    v2.std.diagnostic.Rejected { diagnostics: _ } => [family_crate_emit_family_rejected_divergence()]
+    v2.std.diagnostic.Rejected { diagnostics: _ } => [test.claim.native_cache_measurement_preconditions_witness.family_crate_emit_family_rejected_divergence()]
   }
 }
 
@@ -1961,9 +1961,9 @@ fn family_crate_member_run_refused(
 }
 
 test fn family_crate_digest_differs_from_member_digests_holds() -> Bool {
-  let d_meet = admitted_subject_digest(program: family_crate_meet_program())
-  let d_join = admitted_subject_digest(program: family_crate_join_program())
-  let d_complement = admitted_subject_digest(program: family_crate_complement_program())
+  let d_meet = test.claim.native_cache_measurement_preconditions_witness.admitted_subject_digest(program: test.claim.native_cache_measurement_preconditions_witness.family_crate_meet_program())
+  let d_join = test.claim.native_cache_measurement_preconditions_witness.admitted_subject_digest(program: test.claim.native_cache_measurement_preconditions_witness.family_crate_join_program())
+  let d_complement = test.claim.native_cache_measurement_preconditions_witness.admitted_subject_digest(program: test.claim.native_cache_measurement_preconditions_witness.family_crate_complement_program())
   let fam = std.emit_on_demand.family_closure_digest(members: [d_meet, d_join, d_complement])
   fam != d_meet
     && fam != d_join
@@ -1972,11 +1972,11 @@ test fn family_crate_digest_differs_from_member_digests_holds() -> Bool {
 }
 
 test fn family_crate_member_change_key_sensitivity_holds() -> Bool {
-  match family_crate_members() {
+  match test.claim.native_cache_measurement_preconditions_witness.family_crate_members() {
     v2.std.diagnostic.Accepted { value: members, diagnostics: _ } =>
-      match family_crate_alt_members() {
+      match test.claim.native_cache_measurement_preconditions_witness.family_crate_alt_members() {
         v2.std.diagnostic.Accepted { value: alt_members, diagnostics: _ } =>
-          family_crate_native_key(members: members) != family_crate_native_key(members: alt_members)
+          test.claim.native_cache_measurement_preconditions_witness.family_crate_native_key(members: members) != test.claim.native_cache_measurement_preconditions_witness.family_crate_native_key(members: alt_members)
         v2.std.diagnostic.Rejected { diagnostics: _ } => false
       }
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
@@ -1984,15 +1984,15 @@ test fn family_crate_member_change_key_sensitivity_holds() -> Bool {
 }
 
 test fn family_crate_member_order_key_sensitivity_holds() -> Bool {
-  let d_meet = admitted_subject_digest(program: family_crate_meet_program())
-  let d_join = admitted_subject_digest(program: family_crate_join_program())
+  let d_meet = test.claim.native_cache_measurement_preconditions_witness.admitted_subject_digest(program: test.claim.native_cache_measurement_preconditions_witness.family_crate_meet_program())
+  let d_join = test.claim.native_cache_measurement_preconditions_witness.admitted_subject_digest(program: test.claim.native_cache_measurement_preconditions_witness.family_crate_join_program())
   let forward = std.emit_on_demand.family_closure_digest(members: [d_meet, d_join])
   let reversed = std.emit_on_demand.family_closure_digest(members: [d_join, d_meet])
   forward != reversed
 }
 
 test fn family_crate_one_build_members_warm_holds() -> Bool {
-match family_crate_members() {
+match test.claim.native_cache_measurement_preconditions_witness.family_crate_members() {
     v2.std.diagnostic.Accepted { value: members, diagnostics: _ } =>
   let workspace = family_crate_evict_and_workspace(
     test_id: "one_build_members_warm",
@@ -2034,14 +2034,14 @@ match family_crate_members() {
         && family_crate_meet_join_member_agreement(
           workspace: workspace,
           source: source,
-          admitted: family_crate_meet_program(),
+          admitted: test.claim.native_cache_measurement_preconditions_witness.family_crate_meet_program(),
           subgraph: v2.extdeps.languages.dag.dag_meet_eval_subgraph_fixture,
           member_id: "meet"
         )
         && family_crate_meet_join_member_agreement(
           workspace: workspace,
           source: source,
-          admitted: family_crate_join_program(),
+          admitted: test.claim.native_cache_measurement_preconditions_witness.family_crate_join_program(),
           subgraph: v2.extdeps.languages.dag.dag_join_eval_subgraph_fixture,
           member_id: "join"
         )
@@ -2061,9 +2061,9 @@ match family_crate_members() {
 }
 
 test fn family_crate_member_change_cold_rebuild_holds() -> Bool {
-match family_crate_members() {
+match test.claim.native_cache_measurement_preconditions_witness.family_crate_members() {
     v2.std.diagnostic.Accepted { value: members, diagnostics: _ } =>
-  match family_crate_alt_members() {
+  match test.claim.native_cache_measurement_preconditions_witness.family_crate_alt_members() {
     v2.std.diagnostic.Accepted { value: alt_members, diagnostics: _ } =>
   if family_crate_native_key(members: members) == family_crate_native_key(members: alt_members) {
     false
@@ -2109,7 +2109,7 @@ match family_crate_members() {
 
 
 test fn family_crate_dispatch_change_cold_rebuild_holds() -> Bool {
-match family_crate_members() {
+match test.claim.native_cache_measurement_preconditions_witness.family_crate_members() {
     v2.std.diagnostic.Accepted { value: members, diagnostics: _ } =>
   let workspace = family_crate_evict_and_workspace(
     test_id: "dispatch_change_cold_rebuild",
@@ -2176,7 +2176,7 @@ fn admitted_subject_digest(program: v2.std.diagnostic.Outcome<v2.compiler.checke
   match program {
     v2.std.diagnostic.Accepted { value: checked, diagnostics: _ } =>
       v2.compiler.eval.inferred_tree_digest(tree: v2.compiler.checked_program.checked_program_carrier(program: checked))
-    v2.std.diagnostic.Rejected { diagnostics: _ } => selected_logic_admission_refused_digest
+    v2.std.diagnostic.Rejected { diagnostics: _ } => test.claim.native_cache_measurement_preconditions_witness.selected_logic_admission_refused_digest
   }
 }
 
@@ -2187,7 +2187,7 @@ fn selected_logic_identity(
   std.selected_witness_bundle.SelectedWitnessIdentity {
     entry: "dag/test/claim/native_cache_measurement_preconditions_witness.dag",
     function: function_name,
-    subject_digest: admitted_subject_digest(program: program)
+    subject_digest: test.claim.native_cache_measurement_preconditions_witness.admitted_subject_digest(program: program)
   }
 }
 
@@ -2196,10 +2196,10 @@ fn selected_logic_native_member(
   program: v2.std.diagnostic.Outcome<v2.compiler.checked_program.CheckedProgram>
 ) -> std.selected_witness_bundle.SelectedWitnessMember {
   std.selected_witness_bundle.NativeSelected {
-    witness: selected_logic_identity(function_name: function_name, program: program),
+    witness: test.claim.native_cache_measurement_preconditions_witness.selected_logic_identity(function_name: function_name, program: program),
     realization: std.selected_witness_bundle.NativeRealizationIdentity {
       family: "logic",
-      realization_digest: admitted_subject_digest(program: program)
+      realization_digest: test.claim.native_cache_measurement_preconditions_witness.admitted_subject_digest(program: program)
     }
   }
 }
@@ -2215,26 +2215,26 @@ fn selected_logic_plan_for(
       reason: "Three sub-millisecond members share one Rust runtime; sharding would add process and artifact overhead without a capability boundary."
     },
     members: [
-      selected_logic_native_member(function_name: "meet", program: meet_program),
-      selected_logic_native_member(function_name: "join", program: join_program),
-      selected_logic_native_member(function_name: "complement", program: complement_program)
+      test.claim.native_cache_measurement_preconditions_witness.selected_logic_native_member(function_name: "meet", program: meet_program),
+      test.claim.native_cache_measurement_preconditions_witness.selected_logic_native_member(function_name: "join", program: join_program),
+      test.claim.native_cache_measurement_preconditions_witness.selected_logic_native_member(function_name: "complement", program: complement_program)
     ]
   }
 }
 
 fn selected_logic_primary_plan() -> std.selected_witness_bundle.SelectedWitnessPlan {
   selected_logic_plan_for(
-    meet_program: family_crate_meet_program(),
-    join_program: family_crate_join_program(),
-    complement_program: family_crate_complement_program()
+    meet_program: test.claim.native_cache_measurement_preconditions_witness.family_crate_meet_program(),
+    join_program: test.claim.native_cache_measurement_preconditions_witness.family_crate_join_program(),
+    complement_program: test.claim.native_cache_measurement_preconditions_witness.family_crate_complement_program()
   )
 }
 
 fn selected_logic_alt_plan() -> std.selected_witness_bundle.SelectedWitnessPlan {
   selected_logic_plan_for(
-    meet_program: family_crate_meet_alt_program(),
-    join_program: family_crate_join_alt_program(),
-    complement_program: family_crate_complement_alt_program()
+    meet_program: test.claim.native_cache_measurement_preconditions_witness.family_crate_meet_alt_program(),
+    join_program: test.claim.native_cache_measurement_preconditions_witness.family_crate_join_alt_program(),
+    complement_program: test.claim.native_cache_measurement_preconditions_witness.family_crate_complement_alt_program()
   )
 }
 
@@ -2278,7 +2278,7 @@ fn interpreted_meet_join_verdict(
 ) -> std.selected_witness_bundle.SelectedWitnessVerdict {
   match admitted {
     v2.std.diagnostic.Accepted { value: program, diagnostics: _ } =>
-      match interpreted_value(program: program, context: v2.test.claim.execution.emit_host_meet_join_equals_eval.meet_join_eval_context(), root: root) {
+      match test.claim.native_cache_measurement_preconditions_witness.interpreted_value(program: program, context: v2.test.claim.execution.emit_host_meet_join_equals_eval.meet_join_eval_context(), root: root) {
         v2.std.diagnostic.Accepted { value: value, diagnostics: _ } =>
           if (expected_true && v2.test.claim.execution.emit_host_meet_join_equals_eval.meet_join_eval_bool_true(value: value))
             || (!expected_true && v2.test.claim.execution.emit_host_meet_join_equals_eval.meet_join_eval_bool_false(value: value)) {
@@ -2300,7 +2300,7 @@ fn interpreted_complement_verdict(
 ) -> std.selected_witness_bundle.SelectedWitnessVerdict {
   match admitted {
     v2.std.diagnostic.Accepted { value: program, diagnostics: _ } =>
-      match interpreted_value(
+      match test.claim.native_cache_measurement_preconditions_witness.interpreted_value(
         program: program,
         context: v2.test.claim.execution.emit_host_complement_equals_eval.emit_complement_eval_context(),
         root: v2.extdeps.languages.dag.dag_complement_eval_subgraph_fixture
@@ -2325,7 +2325,7 @@ fn interpreted_value_meet_join_equals(
 ) -> Bool {
   match admitted {
     v2.std.diagnostic.Accepted { value: program, diagnostics: _ } =>
-      match interpreted_value(program: program, context: v2.test.claim.execution.emit_host_meet_join_equals_eval.meet_join_eval_context(), root: root) {
+      match test.claim.native_cache_measurement_preconditions_witness.interpreted_value(program: program, context: v2.test.claim.execution.emit_host_meet_join_equals_eval.meet_join_eval_context(), root: root) {
         v2.std.diagnostic.Accepted { value: value, diagnostics: _ } =>
           if expected_true {
             v2.test.claim.execution.emit_host_meet_join_equals_eval.meet_join_eval_bool_true(value: value)
@@ -2344,7 +2344,7 @@ fn interpreted_value_complement_equals(
 ) -> Bool {
   match admitted {
     v2.std.diagnostic.Accepted { value: program, diagnostics: _ } =>
-      match interpreted_value(
+      match test.claim.native_cache_measurement_preconditions_witness.interpreted_value(
         program: program,
         context: v2.test.claim.execution.emit_host_complement_equals_eval.emit_complement_eval_context(),
         root: v2.extdeps.languages.dag.dag_complement_eval_subgraph_fixture
@@ -2363,7 +2363,7 @@ fn interpreted_value_complement_equals(
 
 test fn native_selected_witness_bundle_interpreter_meet_green_holds() -> Bool {
   interpreted_value_meet_join_equals(
-    admitted: family_crate_meet_program(),
+    admitted: test.claim.native_cache_measurement_preconditions_witness.family_crate_meet_program(),
     root: v2.extdeps.languages.dag.dag_meet_eval_subgraph_fixture,
     expected_true: true
   )
@@ -2371,7 +2371,7 @@ test fn native_selected_witness_bundle_interpreter_meet_green_holds() -> Bool {
 
 test fn native_selected_witness_bundle_interpreter_join_green_holds() -> Bool {
   interpreted_value_meet_join_equals(
-    admitted: family_crate_join_program(),
+    admitted: test.claim.native_cache_measurement_preconditions_witness.family_crate_join_program(),
     root: v2.extdeps.languages.dag.dag_join_eval_subgraph_fixture,
     expected_true: true
   )
@@ -2379,14 +2379,14 @@ test fn native_selected_witness_bundle_interpreter_join_green_holds() -> Bool {
 
 test fn native_selected_witness_bundle_interpreter_complement_green_holds() -> Bool {
   interpreted_value_complement_equals(
-    admitted: family_crate_complement_program(),
+    admitted: test.claim.native_cache_measurement_preconditions_witness.family_crate_complement_program(),
     expected_true: false
   )
 }
 
 test fn native_selected_witness_bundle_interpreter_meet_wrong_body_oracle_holds() -> Bool {
   interpreted_value_meet_join_equals(
-    admitted: family_crate_meet_alt_program(),
+    admitted: test.claim.native_cache_measurement_preconditions_witness.family_crate_meet_alt_program(),
     root: v2.extdeps.languages.dag.dag_meet_eval_subgraph_fixture,
     expected_true: true
   )
@@ -2394,7 +2394,7 @@ test fn native_selected_witness_bundle_interpreter_meet_wrong_body_oracle_holds(
 
 test fn native_selected_witness_bundle_interpreter_join_wrong_body_oracle_holds() -> Bool {
   interpreted_value_meet_join_equals(
-    admitted: family_crate_join_alt_program(),
+    admitted: test.claim.native_cache_measurement_preconditions_witness.family_crate_join_alt_program(),
     root: v2.extdeps.languages.dag.dag_join_eval_subgraph_fixture,
     expected_true: true
   )
@@ -2402,7 +2402,7 @@ test fn native_selected_witness_bundle_interpreter_join_wrong_body_oracle_holds(
 
 test fn native_selected_witness_bundle_interpreter_complement_wrong_body_oracle_holds() -> Bool {
   interpreted_value_complement_equals(
-    admitted: family_crate_complement_alt_program(),
+    admitted: test.claim.native_cache_measurement_preconditions_witness.family_crate_complement_alt_program(),
     expected_true: false
   )
 }
@@ -2454,15 +2454,15 @@ fn selected_logic_equivalence_rows(
 ) -> std.types.List<std.selected_witness_bundle.NativeBundleMemberEquivalence> {
   let meet_witness = match plan.members {
     std.algebra.Cons { head: std.selected_witness_bundle.NativeSelected { witness: witness, realization: _ }, tail: _ } => witness
-    _ => selected_logic_identity(function_name: "meet", program: family_crate_meet_program())
+    _ => test.claim.native_cache_measurement_preconditions_witness.selected_logic_identity(function_name: "meet", program: test.claim.native_cache_measurement_preconditions_witness.family_crate_meet_program())
   }
   let join_witness = match plan.members {
     std.algebra.Cons { head: _, tail: std.algebra.Cons { head: std.selected_witness_bundle.NativeSelected { witness: witness, realization: _ }, tail: _ } } => witness
-    _ => selected_logic_identity(function_name: "join", program: family_crate_join_program())
+    _ => test.claim.native_cache_measurement_preconditions_witness.selected_logic_identity(function_name: "join", program: test.claim.native_cache_measurement_preconditions_witness.family_crate_join_program())
   }
   let complement_witness = match plan.members {
     std.algebra.Cons { head: _, tail: std.algebra.Cons { head: _, tail: std.algebra.Cons { head: std.selected_witness_bundle.NativeSelected { witness: witness, realization: _ }, tail: _ } } } => witness
-    _ => selected_logic_identity(function_name: "complement", program: family_crate_complement_program())
+    _ => test.claim.native_cache_measurement_preconditions_witness.selected_logic_identity(function_name: "complement", program: test.claim.native_cache_measurement_preconditions_witness.family_crate_complement_program())
   }
   [
     std.selected_witness_bundle.NativeBundleMemberEquivalence {
@@ -2660,9 +2660,9 @@ test fn native_selected_witness_bundle_monotonic_observation_holds() -> Bool {
 test fn native_selected_witness_bundle_primary_typed_admission_holds() -> Bool {
   let plan = selected_logic_primary_plan()
   let interpreted = selected_logic_interpreted_verdicts(
-    meet_program: family_crate_meet_program(),
-    join_program: family_crate_join_program(),
-    complement_program: family_crate_complement_program()
+    meet_program: test.claim.native_cache_measurement_preconditions_witness.family_crate_meet_program(),
+    join_program: test.claim.native_cache_measurement_preconditions_witness.family_crate_join_program(),
+    complement_program: test.claim.native_cache_measurement_preconditions_witness.family_crate_complement_program()
   )
   let receipt = std.selected_witness_bundle.NativeWitnessBundleExecutionReceipt {
     bundle_identity: std.selected_witness_bundle.native_witness_bundle_from_plan(plan: plan).identity
@@ -2693,9 +2693,9 @@ test fn native_selected_witness_bundle_primary_typed_admission_holds() -> Bool {
 test fn native_selected_witness_bundle_primary_rows_holds() -> Bool {
   let plan = selected_logic_primary_plan()
   let interpreted = selected_logic_interpreted_verdicts(
-    meet_program: family_crate_meet_program(),
-    join_program: family_crate_join_program(),
-    complement_program: family_crate_complement_program()
+    meet_program: test.claim.native_cache_measurement_preconditions_witness.family_crate_meet_program(),
+    join_program: test.claim.native_cache_measurement_preconditions_witness.family_crate_join_program(),
+    complement_program: test.claim.native_cache_measurement_preconditions_witness.family_crate_complement_program()
   )
   match selected_logic_equivalence_rows(
     plan: plan,
@@ -2726,9 +2726,9 @@ test fn native_selected_witness_bundle_primary_rows_holds() -> Bool {
 
 test fn native_selected_witness_bundle_primary_interpreted_verdicts_holds() -> Bool {
   let interpreted = selected_logic_interpreted_verdicts(
-    meet_program: family_crate_meet_program(),
-    join_program: family_crate_join_program(),
-    complement_program: family_crate_complement_program()
+    meet_program: test.claim.native_cache_measurement_preconditions_witness.family_crate_meet_program(),
+    join_program: test.claim.native_cache_measurement_preconditions_witness.family_crate_join_program(),
+    complement_program: test.claim.native_cache_measurement_preconditions_witness.family_crate_complement_program()
   )
   interpreted.meet == std.selected_witness_bundle.SelectedWitnessPassed
     && interpreted.join == std.selected_witness_bundle.SelectedWitnessPassed
@@ -2837,14 +2837,14 @@ fn selected_logic_execution_holds(
 
 test fn native_selected_witness_bundle_cold_warm_equivalence_holds() -> Bool {
   let executed_red_evidence = selected_logic_discriminating_red_evidence()
-  match family_crate_members() {
-    v2.std.diagnostic.Accepted { value: members, diagnostics: _ } => selected_logic_execution_holds(
+  match test.claim.native_cache_measurement_preconditions_witness.family_crate_members() {
+    v2.std.diagnostic.Accepted { value: members, diagnostics: _ } => test.claim.native_cache_measurement_preconditions_witness.selected_logic_execution_holds(
     test_id: "primary",
     plan: selected_logic_primary_plan(),
       members: members,
-    meet_program: family_crate_meet_program(),
-    join_program: family_crate_join_program(),
-    complement_program: family_crate_complement_program(),
+    meet_program: test.claim.native_cache_measurement_preconditions_witness.family_crate_meet_program(),
+    join_program: test.claim.native_cache_measurement_preconditions_witness.family_crate_join_program(),
+    complement_program: test.claim.native_cache_measurement_preconditions_witness.family_crate_complement_program(),
     primary: true,
     family_evidence: executed_red_evidence
     )
@@ -2856,13 +2856,13 @@ fn selected_logic_discriminating_red_evidence() -> std.types.List<std.selected_w
   let plan = selected_logic_alt_plan()
   let interpreter_start = observed_monotonic_nanos("selected-bundle-red-interpreter-start")
   let interpreted = selected_logic_interpreted_verdicts(
-    meet_program: family_crate_meet_alt_program(),
-    join_program: family_crate_join_alt_program(),
-    complement_program: family_crate_complement_alt_program()
+    meet_program: test.claim.native_cache_measurement_preconditions_witness.family_crate_meet_alt_program(),
+    join_program: test.claim.native_cache_measurement_preconditions_witness.family_crate_join_alt_program(),
+    complement_program: test.claim.native_cache_measurement_preconditions_witness.family_crate_complement_alt_program()
   )
   let interpreter_finish = observed_monotonic_nanos("selected-bundle-red-interpreter-finish")
   let workspace = selected_logic_workspace(test_id: "all_wrong_red", plan: plan)
-  match family_crate_alt_members() {
+  match test.claim.native_cache_measurement_preconditions_witness.family_crate_alt_members() {
     v2.std.diagnostic.Accepted { value: alt_members, diagnostics: _ } =>
       match v2.compiler.emit_module.emit_family(
         members: alt_members,
@@ -2964,19 +2964,19 @@ test fn native_selected_witness_bundle_divergence_hard_red_holds() -> Bool {
     native_wall_nanos: receipt.native_wall_nanos
     interpreted_wall_nanos: receipt.interpreted_wall_nanos
     member_equivalence: [std.selected_witness_bundle.NativeBundleMemberEquivalence {
-      witness: selected_logic_identity(function_name: "meet", program: family_crate_meet_program())
+      witness: test.claim.native_cache_measurement_preconditions_witness.selected_logic_identity(function_name: "meet", program: test.claim.native_cache_measurement_preconditions_witness.family_crate_meet_program())
       family: "logic"
       interpreted: std.selected_witness_bundle.SelectedWitnessFailed
       native: std.selected_witness_bundle.SelectedWitnessPassed
     }, std.selected_witness_bundle.NativeBundleMemberEquivalence {
-      witness: selected_logic_identity(function_name: "join", program: family_crate_join_program())
+      witness: test.claim.native_cache_measurement_preconditions_witness.selected_logic_identity(function_name: "join", program: test.claim.native_cache_measurement_preconditions_witness.family_crate_join_program())
       family: "logic"
       interpreted: std.selected_witness_bundle.SelectedWitnessPassed
       native: std.selected_witness_bundle.SelectedWitnessPassed
     }, std.selected_witness_bundle.NativeBundleMemberEquivalence {
       witness: selected_logic_identity(
         function_name: "complement",
-        program: family_crate_complement_program()
+        program: test.claim.native_cache_measurement_preconditions_witness.family_crate_complement_program()
       )
       family: "logic"
       interpreted: std.selected_witness_bundle.SelectedWitnessPassed

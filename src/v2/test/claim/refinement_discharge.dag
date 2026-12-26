@@ -30,35 +30,35 @@ fn rdt_reason(o: v2.std.diagnostic.Outcome<v2.compiler.checked_program.CheckedPr
 }
 
 test fn rdt_a_holding_predicate_admits_holds() -> Bool {
-  rdt_reason(
+  v2.test.claim.refinement_discharge.rdt_reason(
     o: v2.test.lens_common.checked_program_fixture.claim_checked_program(
-      fixture: rdt_fixture(source: rdt_holding_source, unit: ^rdt_holding_cu, subject: ^rdt_arg)
+      fixture: v2.test.claim.refinement_discharge.rdt_fixture(source: v2.test.claim.refinement_discharge.rdt_holding_source, unit: ^rdt_holding_cu, subject: ^rdt_arg)
     )
   ) == ^accepted
 }
 
 test fn rdt_a_violated_predicate_refuses_at_the_site_holds() -> Bool {
-  rdt_reason(
+  v2.test.claim.refinement_discharge.rdt_reason(
     o: v2.test.lens_common.checked_program_fixture.claim_checked_program(
-      fixture: rdt_fixture(source: rdt_violated_source, unit: ^rdt_violated_cu, subject: ^rdt_arg)
+      fixture: v2.test.claim.refinement_discharge.rdt_fixture(source: v2.test.claim.refinement_discharge.rdt_violated_source, unit: ^rdt_violated_cu, subject: ^rdt_arg)
     )
   ) == ^refinement_predicate_violated
 }
 
 test fn rdt_an_unevaluable_obligation_refuses_undischargeable_whatever_its_body() -> Bool {
-  rdt_reason(
+  v2.test.claim.refinement_discharge.rdt_reason(
     o: v2.test.lens_common.checked_program_fixture.claim_checked_program(
-      fixture: rdt_fixture(
-        source: rdt_refined_string_source(predicate_body: "true"),
+      fixture: v2.test.claim.refinement_discharge.rdt_fixture(
+        source: v2.test.claim.refinement_discharge.rdt_refined_string_source(predicate_body: "true"),
         unit: ^rdt_unevaluable_true_cu,
         subject: ^rdt_arg
       )
     )
   ) == ^refinement_obligation_undischargeable
-    && rdt_reason(
+    && v2.test.claim.refinement_discharge.rdt_reason(
       o: v2.test.lens_common.checked_program_fixture.claim_checked_program(
-        fixture: rdt_fixture(
-          source: rdt_refined_string_source(predicate_body: "false"),
+        fixture: v2.test.claim.refinement_discharge.rdt_fixture(
+          source: v2.test.claim.refinement_discharge.rdt_refined_string_source(predicate_body: "false"),
           unit: ^rdt_unevaluable_false_cu,
           subject: ^rdt_arg
         )
@@ -68,7 +68,7 @@ test fn rdt_an_unevaluable_obligation_refuses_undischargeable_whatever_its_body(
 
 test fn rdt_a_program_without_obligations_discharges_to_none() -> Bool {
   match v2.test.lens_common.checked_program_fixture.claim_checked_program(
-    fixture: rdt_fixture(source: rdt_plain_source, unit: ^rdt_plain_cu, subject: ^rdt_arg)
+    fixture: v2.test.claim.refinement_discharge.rdt_fixture(source: v2.test.claim.refinement_discharge.rdt_plain_source, unit: ^rdt_plain_cu, subject: ^rdt_arg)
   ) {
     v2.std.diagnostic.Accepted { value: program, diagnostics: _ } =>
       match v2.compiler.checked_program.discharge_complete_obligations(complete: v2.compiler.checked_program.checked_program_discharge(program: program)) {

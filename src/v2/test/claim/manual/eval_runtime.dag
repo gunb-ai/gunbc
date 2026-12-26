@@ -189,17 +189,17 @@ fn eval_example_diagnostic(n: v2.std.node.Node) -> v2.std.diagnostic.Diagnostic 
 }
 
 fn eval_admitted_program() -> v2.std.diagnostic.Outcome<v2.compiler.checked_program.CheckedProgram> {
-  v2.test.lens_common.checked_program_fixture.checked_program_from_root(root: eval_add_subgraph())
+  v2.test.lens_common.checked_program_fixture.checked_program_from_root(root: v2.test.claim.manual.eval_runtime.eval_add_subgraph())
 }
 
 fn eval_actual() -> v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue> {
   v2.std.diagnostic.bind_outcome(
-    o: eval_admitted_program(),
+    o: v2.test.claim.manual.eval_runtime.eval_admitted_program(),
     f: fn(program) {
       v2.compiler.eval.eval(
         program: program,
-        interpretation: eval_interpretation_algebra(),
-        inputs: v2.compiler.eval.inputs_root_only(root: eval_add_subgraph())
+        interpretation: v2.test.claim.manual.eval_runtime.eval_interpretation_algebra(),
+        inputs: v2.compiler.eval.inputs_root_only(root: v2.test.claim.manual.eval_runtime.eval_add_subgraph())
       )
     }
   )
@@ -257,7 +257,7 @@ data claim_eval_test_claim_route: v2.std.verification.TestClaim = v2.std.verific
 data subject_eval_test_claim_route: v2.compiler.eval.TestClaimEvalSubject<v2.std.node.Node> = v2.compiler.eval.eval_test_claim_subject(
   claim: claim_eval_test_claim_route,
   context: eval_context(),
-  admitted: eval_admitted_program(),
+  admitted: v2.test.claim.manual.eval_runtime.eval_admitted_program(),
   evaluator_pin: ^eval_evaluator_pin
 )
 

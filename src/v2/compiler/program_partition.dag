@@ -252,7 +252,7 @@ fn partition_derive_target_for_emit(
   partition: ProgramPartition,
   target: v2.std.compilers.target_model.TargetModel
 ) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetModel> {
-  let decls = partition_user_semantic_types_from_root(root: v2.compiler.checked_program.checked_program_root(program: partition.ambient))
+  let decls = v2.compiler.program_partition.partition_user_semantic_types_from_root(root: v2.compiler.checked_program.checked_program_root(program: partition.ambient))
   let ownership_rows = partition_user_type_ownership_realizations_from_decls(decls: decls)
   let atom_names = std.algebra.list_append(
     left: std.algebra.list_append(
@@ -432,7 +432,7 @@ fn resolve_program_segment_root(
   }
 }
 
-fn partition_checked_program(partition: ProgramPartition) -> v2.std.diagnostic.Outcome<v2.compiler.checked_program.CheckedProgram> {
+fn partition_checked_program(partition: v2.compiler.program_partition.ProgramPartition) -> v2.std.diagnostic.Outcome<v2.compiler.checked_program.CheckedProgram> {
   if !v2.std.node.well_formed(n: partition.root) {
     v2.std.diagnostic.outcome_rejected(d: partition_empty_segment_diagnostic(root: partition.root))
   } else {
@@ -552,7 +552,7 @@ fn emit_partition_with_target(
 ) -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
   if partition_segment_is_ambient_arrow_body_behavior(partition: partition) {
     v2.std.diagnostic.bind_outcome(
-      o: partition_checked_program(partition: partition),
+      o: v2.compiler.program_partition.partition_checked_program(partition: partition),
       f: fn(_checked) {
         emit_partition_arrow_body_behavior_source(
           partition: partition,
@@ -563,7 +563,7 @@ fn emit_partition_with_target(
     )
   } else {
     v2.std.diagnostic.bind_outcome(
-      o: partition_checked_program(partition: partition),
+      o: v2.compiler.program_partition.partition_checked_program(partition: partition),
       f: fn(checked) {
         if v2.compiler.emit_produced.produced_module_bodies_declare_members(
           root: v2.compiler.checked_program.checked_program_root(program: checked)

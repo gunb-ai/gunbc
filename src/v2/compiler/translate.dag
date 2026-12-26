@@ -1792,7 +1792,7 @@ fn translate_projection_absent_fold_init(
     v2.std.node.TypeNode { connective: v2.std.node.Arrow } =>
 
       if v2.std.compilers.target_model.target_value_expr_arrow_has_value_expression_body(arrow: node) {
-        translate_type_fold_init(node: node)
+        v2.compiler.translate.translate_type_fold_init(node: node)
       } else {
         match coerce_grounded_node(source: node, node_facts: node_facts, target: target) {
           v2.std.diagnostic.Accepted { value: coerced, diagnostics: d } =>
@@ -1857,30 +1857,30 @@ fn translate_type_expression_tree(
   projection: v2.std.compilers.target_model.TargetTypeExpressionProjection
 ) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
     if v2.std.compilers.target_model.target_value_expr_arrow_has_value_expression_body(arrow: node) {
-      translate_bodied_arrow_preserve_producer_ir(arrow: node)
+      v2.compiler.translate.translate_bodied_arrow_preserve_producer_ir(arrow: node)
     } else {
-    match translate_first_module_body_optional(node: node) {
+    match v2.compiler.translate.translate_first_module_body_optional(node: node) {
       std.optional.Present { value: body } =>
-        v2.std.diagnostic.outcome_rejected(translate_module_not_a_type_expression_diagnostic(node: body))
+        v2.std.diagnostic.outcome_rejected(v2.compiler.translate.translate_module_not_a_type_expression_diagnostic(node: body))
       std.optional.Absent =>
       v2.std.diagnostic.bind_outcome(
-        o: translate_fold_acc_rebuilt(
+        o: v2.compiler.translate.translate_fold_acc_rebuilt(
           o: v2.std.node.fold_node(
             n: node,
             algebra: v2.std.node.NodeFold {
-              init: fn(n0) { translate_type_fold_init_acc(node: n0) },
+              init: fn(n0) { v2.compiler.translate.translate_type_fold_init_acc(node: n0) },
               step: fn(acc, e, child) {
-                translate_fold_step(acc: acc, edge: e, child: child)
+                v2.compiler.translate.translate_fold_step(acc: acc, edge: e, child: child)
               }
             }
           )
         ),
         f: fn(n) {
 
-          match translate_grammar_relation_row_match(target: target, emitted: n) {
+          match v2.compiler.translate.translate_grammar_relation_row_match(target: target, emitted: n) {
             v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => v2.std.diagnostic.outcome_accepted(n)
             v2.std.diagnostic.Rejected { diagnostics: _ } =>
-              translate_type_expression_project(node: n, target: target, projection: projection)
+              v2.compiler.translate.translate_type_expression_project(node: n, target: target, projection: projection)
           }
         }
       )
@@ -1903,7 +1903,7 @@ fn translate_node_with_projection(
           )
         v2.std.node.ComputationNode { behavior: _ } =>
           v2.std.diagnostic.bind_outcome(
-            o: translate_node_computation(node: node, target: target),
+            o: v2.compiler.translate.translate_node_computation(node: node, target: target),
             f: fn(translated) {
               v2.std.diagnostic.bind_outcome(
                 o: translate_type_expression_subtree(
@@ -1968,13 +1968,13 @@ fn translate_node_computation(
   node: v2.std.node.Node,
   target: v2.std.compilers.target_model.TargetModel
 ) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
-    translate_fold_acc_rebuilt(
+    v2.compiler.translate.translate_fold_acc_rebuilt(
       o: v2.std.node.fold_node(
         n: node,
         algebra: v2.std.node.NodeFold {
-          init: fn(n0) { translate_type_fold_init_acc(node: n0) },
+          init: fn(n0) { v2.compiler.translate.translate_type_fold_init_acc(node: n0) },
           step: fn(acc, e, child) {
-            translate_fold_step(acc: acc, edge: e, child: child)
+            v2.compiler.translate.translate_fold_step(acc: acc, edge: e, child: child)
           }
         }
       )
@@ -1997,7 +1997,7 @@ fn translate_node_projection_absent_fold(
           )
         },
         step: fn(acc, e, child) {
-          translate_fold_step(acc: acc, edge: e, child: child)
+          v2.compiler.translate.translate_fold_step(acc: acc, edge: e, child: child)
         }
       }
     )
@@ -2100,28 +2100,28 @@ fn translate_node_projection_absent(
   target: v2.std.compilers.target_model.TargetModel
 ) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
     if v2.std.compilers.target_model.target_value_expr_arrow_has_value_expression_body(arrow: node) {
-      translate_bodied_arrow_preserve_producer_ir(arrow: node)
-    } else if is_dag_import_production_node(node: node) {
-      translate_import_production_to_carrier(import_node: node)
+      v2.compiler.translate.translate_bodied_arrow_preserve_producer_ir(arrow: node)
+    } else if v2.compiler.translate.is_dag_import_production_node(node: node) {
+      v2.compiler.translate.translate_import_production_to_carrier(import_node: node)
     } else {
       v2.std.diagnostic.bind_outcome(
-        o: translate_fold_acc_rebuilt(
+        o: v2.compiler.translate.translate_fold_acc_rebuilt(
           o: v2.std.node.fold_node(
             n: node,
             algebra: v2.std.node.NodeFold {
-              init: fn(n0) { translate_type_fold_init_acc(node: n0) },
+              init: fn(n0) { v2.compiler.translate.translate_type_fold_init_acc(node: n0) },
               step: fn(acc, e, child) {
-                translate_fold_step(acc: acc, edge: e, child: child)
+                v2.compiler.translate.translate_fold_step(acc: acc, edge: e, child: child)
               }
             }
           )
         ),
         f: fn(raw) {
 
-          match translate_grammar_relation_row_match(target: target, emitted: raw) {
+          match v2.compiler.translate.translate_grammar_relation_row_match(target: target, emitted: raw) {
             v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => v2.std.diagnostic.outcome_accepted(raw)
             v2.std.diagnostic.Rejected { diagnostics: _ } =>
-              translate_node_projection_absent_fold(node: node, node_facts: node_facts, target: target)
+              v2.compiler.translate.translate_node_projection_absent_fold(node: node, node_facts: node_facts, target: target)
           }
         }
       )
@@ -2134,7 +2134,7 @@ fn translate_node(
 ) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
   match target_bundle_child_optional_type_expr_projection(target: target) {
     v2.std.diagnostic.Accepted { value: ProjectionPresent, diagnostics: _ } =>
-      translate_node_with_projection(node: node, target: target)
+      v2.compiler.translate.translate_node_with_projection(node: node, target: target)
     v2.std.diagnostic.Accepted { value: ProjectionAbsent, diagnostics: _ } =>
       translate_node_projection_absent(node: node, node_facts: node_facts, target: target)
     v2.std.diagnostic.Rejected { diagnostics: r } =>
@@ -2163,7 +2163,7 @@ fn target_bundle_child_optional_type_expr_projection(
 fn translate_fold_step(
   acc: v2.std.diagnostic.Outcome<TranslateFoldAcc>,
   edge: v2.std.node.Edge,
-  child: v2.std.diagnostic.Outcome<TranslateFoldAcc>
+  child: v2.std.diagnostic.Outcome<v2.compiler.translate.TranslateFoldAcc>
 ) -> v2.std.diagnostic.Outcome<TranslateFoldAcc> {
   match acc {
     v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
@@ -2171,7 +2171,7 @@ fn translate_fold_step(
       match child {
         v2.std.diagnostic.Accepted { value: child_acc, diagnostics: cd } =>
             v2.std.diagnostic.Accepted {
-              value: TranslateFoldAcc {
+              value: v2.compiler.translate.TranslateFoldAcc {
                 source: parent_acc.source,
                 rebuilt: v2.std.node.node_rebuild(
                   n: parent_acc.rebuilt,
@@ -2194,19 +2194,19 @@ fn translate(
   program: v2.compiler.checked_program.CheckedProgram,
   target: v2.std.compilers.target_model.TargetModel
 ) -> v2.std.diagnostic.Outcome<v2.compiler.target_serialize.TargetNodeTree> {
-  translate_carrier(tree: v2.compiler.checked_program.checked_program_carrier(program: program), target: target)
+  v2.compiler.translate.translate_carrier(tree: v2.compiler.checked_program.checked_program_carrier(program: program), target: target)
 }
 
 fn translate_carrier(
   tree: v2.compiler.inferred_tree.InferredTree,
   target: v2.std.compilers.target_model.TargetModel
 ) -> v2.std.diagnostic.Outcome<v2.compiler.target_serialize.TargetNodeTree> {
-    translate_node(node: tree.root, node_facts: tree.facts, target: target)
+    v2.compiler.translate.translate_node(node: tree.root, node_facts: tree.facts, target: target)
 }
 
 fn translate_emitted_tree(root: v2.compiler.target_bundle_emission.TargetBundleEmissionRoot, target: v2.std.compilers.target_model.TargetModel) -> v2.std.diagnostic.Outcome<v2.compiler.target_serialize.TargetNodeTree> {
   let node_facts = v2.compiler.inferred_tree.no_inferred_facts()
-    translate_node(
+    v2.compiler.translate.translate_node(
       node: v2.compiler.target_bundle_emission.target_bundle_emission_root_node(carrier: root),
       node_facts: node_facts,
       target: target

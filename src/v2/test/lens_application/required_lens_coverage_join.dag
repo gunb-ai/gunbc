@@ -230,11 +230,11 @@ data coverage_join_root: v2.std.node.Node = v2.std.node.Node {
 }
 
 fn coverage_join_program() -> v2.std.diagnostic.Outcome<v2.compiler.checked_program.CheckedProgram> {
-  v2.test.lens_common.checked_program_fixture.checked_program_from_root(root: coverage_join_root)
+  v2.test.lens_common.checked_program_fixture.checked_program_from_root(root: v2.test.lens_application.required_lens_coverage_join.coverage_join_root)
 }
 
 test fn required_lens_coverage_closes_over_executed_gates_holds() -> Bool {
-  match coverage_join_program() {
+  match v2.test.lens_application.required_lens_coverage_join.coverage_join_program() {
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
     v2.std.diagnostic.Accepted { value: program, diagnostics: _ } =>
       match v2.compiler.compile.run_required_lens_gates_on_subtree(
@@ -255,7 +255,7 @@ test fn required_lens_coverage_closes_over_executed_gates_holds() -> Bool {
               ) {
                 v2.compiler.compile.RequiredLensCoverageClosed { roster_digest: d, rows: rows } =>
                   d == v2.compiler.compile.required_lens_roster_digest()
-                    && rows_join_the_roster_exactly(rows: rows)
+                    && v2.test.lens_application.required_lens_coverage_join.rows_join_the_roster_exactly(rows: rows)
                 v2.compiler.compile.RequiredLensCoverageRefused { cause: _ } => false
               }
           }

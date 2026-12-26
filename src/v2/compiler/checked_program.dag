@@ -11,8 +11,8 @@ type DischargeComplete sole_constructor {
 }
 
 type CheckedProgram sole_constructor {
-  grounded: GroundedProgram,
-  discharged: DischargeComplete,
+  grounded: v2.compiler.checked_program.GroundedProgram,
+  discharged: v2.compiler.checked_program.DischargeComplete,
 }
 
 type GroundingGapState {
@@ -20,7 +20,7 @@ type GroundingGapState {
   gap: std.optional.Optional<v2.std.diagnostic.Diagnostic>
 }
 
-fn admit_grounded_program(root: v2.std.node.Node, facts: std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts>) -> v2.std.diagnostic.Outcome<GroundedProgram>
+fn admit_grounded_program(root: v2.std.node.Node, facts: std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts>) -> v2.std.diagnostic.Outcome<v2.compiler.checked_program.GroundedProgram>
   admit_callers: [
     decl_ref(module_path: "v2.compiler.refinement_discharge", decl_name: "infer_and_discharge"),
     decl_ref(module_path: "v2.compiler.checked_program", decl_name: "checked_program_enriched"),
@@ -29,37 +29,37 @@ fn admit_grounded_program(root: v2.std.node.Node, facts: std.algebra.PartialFunc
     decl_ref(module_path: "v2.test.claim.checked_program_admission", decl_name: "cpa_grounded_from")
   ]
 {
-  match grounded_program_gap(root: root, facts: facts) {
+  match v2.compiler.checked_program.grounded_program_gap(root: root, facts: facts) {
     std.optional.Present { value: d } => v2.std.diagnostic.outcome_rejected(d: d)
-    std.optional.Absent => v2.std.diagnostic.outcome_accepted(value: GroundedProgram { root: root, facts: facts })
+    std.optional.Absent => v2.std.diagnostic.outcome_accepted(value: v2.compiler.checked_program.GroundedProgram { root: root, facts: facts })
   }
 }
 
-fn discharge_complete_mint(discharged: std.types.List<v2.compiler.inferred_tree.RefinementObligation>) -> DischargeComplete
+fn discharge_complete_mint(discharged: std.types.List<v2.compiler.inferred_tree.RefinementObligation>) -> v2.compiler.checked_program.DischargeComplete
   admit_callers: [
     decl_ref(module_path: "v2.compiler.refinement_discharge", decl_name: "discharge_each")
   ]
 {
-  DischargeComplete { discharged: discharged }
+  v2.compiler.checked_program.DischargeComplete { discharged: discharged }
 }
 
-fn admit_checked_program(grounded: GroundedProgram, discharged: DischargeComplete) -> v2.std.diagnostic.Outcome<CheckedProgram>
+fn admit_checked_program(grounded: v2.compiler.checked_program.GroundedProgram, discharged: v2.compiler.checked_program.DischargeComplete) -> v2.std.diagnostic.Outcome<v2.compiler.checked_program.CheckedProgram>
   admit_callers: [
     decl_ref(module_path: "v2.compiler.refinement_discharge", decl_name: "infer_and_discharge"),
     decl_ref(module_path: "v2.compiler.checked_program", decl_name: "mint_checked_over_grounded")
   ]{
-  v2.std.diagnostic.outcome_accepted(value: CheckedProgram { grounded: grounded, discharged: discharged })
+  v2.std.diagnostic.outcome_accepted(value: v2.compiler.checked_program.CheckedProgram { grounded: grounded, discharged: discharged })
 }
 
 fn checked_program_enriched(
-  program: CheckedProgram,
+  program: v2.compiler.checked_program.CheckedProgram,
   facts: std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts>
-) -> v2.std.diagnostic.Outcome<CheckedProgram>
+) -> v2.std.diagnostic.Outcome<v2.compiler.checked_program.CheckedProgram>
   admit_callers: [
     decl_ref(module_path: "v2.compiler.refinement_discharge", decl_name: "infer_and_discharge")
   ]
 {
-  mint_checked_over_grounded(
+  v2.compiler.checked_program.mint_checked_over_grounded(
     root: program.grounded.root,
     facts: facts,
     discharged: program.discharged
@@ -67,94 +67,94 @@ fn checked_program_enriched(
 }
 
 fn checked_program_rescoped_to_partition(
-  program: CheckedProgram,
+  program: v2.compiler.checked_program.CheckedProgram,
   root: v2.std.node.Node,
   facts: std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts>
-) -> v2.std.diagnostic.Outcome<CheckedProgram>
+) -> v2.std.diagnostic.Outcome<v2.compiler.checked_program.CheckedProgram>
   admit_callers: [
     decl_ref(module_path: "v2.compiler.program_partition", decl_name: "partition_checked_program")
   ]
 {
-  mint_checked_over_grounded(root: root, facts: facts, discharged: program.discharged)
+  v2.compiler.checked_program.mint_checked_over_grounded(root: root, facts: facts, discharged: program.discharged)
 }
 
-fn checked_program_subtree_of_admitted(program: CheckedProgram, root: v2.std.node.Node) -> CheckedProgram
+fn checked_program_subtree_of_admitted(program: v2.compiler.checked_program.CheckedProgram, root: v2.std.node.Node) -> v2.compiler.checked_program.CheckedProgram
   admit_callers: [
     decl_ref(module_path: "v2.compiler.compile", decl_name: "run_required_lens_gates_on_subtree")
   ]
 {
-  CheckedProgram {
-    grounded: GroundedProgram { root: root, facts: program.grounded.facts },
+  v2.compiler.checked_program.CheckedProgram {
+    grounded: v2.compiler.checked_program.GroundedProgram { root: root, facts: program.grounded.facts },
     discharged: program.discharged
   }
 }
 
-fn checked_program_root(program: CheckedProgram) -> v2.std.node.Node {
+fn checked_program_root(program: v2.compiler.checked_program.CheckedProgram) -> v2.std.node.Node {
   program.grounded.root
 }
 
-fn checked_program_facts(program: CheckedProgram) -> std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts> {
+fn checked_program_facts(program: v2.compiler.checked_program.CheckedProgram) -> std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts> {
   program.grounded.facts
 }
 
-fn checked_program_discharge(program: CheckedProgram) -> DischargeComplete {
+fn checked_program_discharge(program: v2.compiler.checked_program.CheckedProgram) -> v2.compiler.checked_program.DischargeComplete {
   program.discharged
 }
 
-fn discharge_complete_obligations(complete: DischargeComplete) -> std.types.List<v2.compiler.inferred_tree.RefinementObligation> {
+fn discharge_complete_obligations(complete: v2.compiler.checked_program.DischargeComplete) -> std.types.List<v2.compiler.inferred_tree.RefinementObligation> {
   complete.discharged
 }
 
-fn grounded_program_root(program: GroundedProgram) -> v2.std.node.Node {
+fn grounded_program_root(program: v2.compiler.checked_program.GroundedProgram) -> v2.std.node.Node {
   program.root
 }
 
-fn grounded_program_facts(program: GroundedProgram) -> std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts> {
+fn grounded_program_facts(program: v2.compiler.checked_program.GroundedProgram) -> std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts> {
   program.facts
 }
 
-fn checked_program_carrier(program: CheckedProgram) -> v2.compiler.inferred_tree.InferredTree {
+fn checked_program_carrier(program: v2.compiler.checked_program.CheckedProgram) -> v2.compiler.inferred_tree.InferredTree {
   v2.compiler.inferred_tree.InferredTree { root: program.grounded.root, facts: program.grounded.facts }
 }
 
-fn grounded_program_carrier(program: GroundedProgram) -> v2.compiler.inferred_tree.InferredTree {
+fn grounded_program_carrier(program: v2.compiler.checked_program.GroundedProgram) -> v2.compiler.inferred_tree.InferredTree {
   v2.compiler.inferred_tree.InferredTree { root: program.root, facts: program.facts }
 }
 
 fn mint_checked_over_grounded(
   root: v2.std.node.Node,
   facts: std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts>,
-  discharged: DischargeComplete
-) -> v2.std.diagnostic.Outcome<CheckedProgram>
+  discharged: v2.compiler.checked_program.DischargeComplete
+) -> v2.std.diagnostic.Outcome<v2.compiler.checked_program.CheckedProgram>
   admit_callers: [
     decl_ref(module_path: "v2.compiler.checked_program", decl_name: "checked_program_enriched"),
     decl_ref(module_path: "v2.compiler.checked_program", decl_name: "checked_program_rescoped_to_partition"),
   ]
 {
-  match admit_grounded_program(root: root, facts: facts) {
+  match v2.compiler.checked_program.admit_grounded_program(root: root, facts: facts) {
     v2.std.diagnostic.Accepted { value: grounded, diagnostics: _ } =>
-      admit_checked_program(grounded: grounded, discharged: discharged)
+      v2.compiler.checked_program.admit_checked_program(grounded: grounded, discharged: discharged)
     v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
   }
 }
 
 fn grounded_program_gap(root: v2.std.node.Node, facts: std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts>) -> std.optional.Optional<v2.std.diagnostic.Diagnostic> {
-  grounded_program_gap_walk(
+  v2.compiler.checked_program.grounded_program_gap_walk(
     node: root,
-    state: GroundingGapState { seen: std.algebra.empty_map(), gap: std.optional.Absent },
+    state: v2.compiler.checked_program.GroundingGapState { seen: std.algebra.empty_map(), gap: std.optional.Absent },
     facts: facts
   ).gap
 }
 
-fn grounded_program_gap_walk(node: v2.std.node.Node, state: GroundingGapState, facts: std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts>) -> GroundingGapState {
+fn grounded_program_gap_walk(node: v2.std.node.Node, state: v2.compiler.checked_program.GroundingGapState, facts: std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts>) -> v2.compiler.checked_program.GroundingGapState {
   match state.gap {
     std.optional.Present { value: _ } => state
     std.optional.Absent => std.algebra.fold_list(
       xs: node.children,
-      empty: grounded_program_gap_check(node: node, state: state, facts: facts),
+      empty: v2.compiler.checked_program.grounded_program_gap_check(node: node, state: state, facts: facts),
       cons: fn(acc, edge) {
         if v2.compiler.infer.infer_subtree_owes_facts_entries(parent: node, edge: edge) {
-          grounded_program_gap_walk(node: edge.target, state: acc, facts: facts)
+          v2.compiler.checked_program.grounded_program_gap_walk(node: edge.target, state: acc, facts: facts)
         } else {
           acc
         }
@@ -163,32 +163,32 @@ fn grounded_program_gap_walk(node: v2.std.node.Node, state: GroundingGapState, f
   }
 }
 
-fn grounded_program_gap_check(node: v2.std.node.Node, state: GroundingGapState, facts: std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts>) -> GroundingGapState {
+fn grounded_program_gap_check(node: v2.std.node.Node, state: v2.compiler.checked_program.GroundingGapState, facts: std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts>) -> v2.compiler.checked_program.GroundingGapState {
   let digest = v2.std.node.content_hash(n: node)
   match std.algebra.map_lookup(m: state.seen, key: digest) {
     std.optional.Present { value: _ } => state
     std.optional.Absent =>
       let seen_now = std.algebra.map_insert(m: state.seen, key: digest, value: node)
       match facts.lookup(node) {
-        std.optional.Absent => grounded_program_gap_state(seen: seen_now, reason: ^grounded_program_facts_absent, n: node)
+        std.optional.Absent => v2.compiler.checked_program.grounded_program_gap_state(seen: seen_now, reason: ^grounded_program_facts_absent, n: node)
         std.optional.Present { value: f } =>
           match f.grounding {
-            v2.compiler.inferred_tree.DerivedGrounding { grounding: _ } => GroundingGapState { seen: seen_now, gap: state.gap }
+            v2.compiler.inferred_tree.DerivedGrounding { grounding: _ } => v2.compiler.checked_program.GroundingGapState { seen: seen_now, gap: state.gap }
             v2.compiler.inferred_tree.GroundingNotDerived { node: g, site: s, cause: _ } =>
               if v2.compiler.inferred_tree.not_derived_site_owes_value_type(site: s) {
-                grounded_program_gap_state(seen: seen_now, reason: ^grounded_program_grounding_not_derived, n: g)
+                v2.compiler.checked_program.grounded_program_gap_state(seen: seen_now, reason: ^grounded_program_grounding_not_derived, n: g)
               } else {
-                GroundingGapState { seen: seen_now, gap: state.gap }
+                v2.compiler.checked_program.GroundingGapState { seen: seen_now, gap: state.gap }
               }
             v2.compiler.inferred_tree.GroundingNoValue { node: g } =>
-              grounded_program_gap_state(seen: seen_now, reason: ^grounded_program_grounding_no_value, n: g)
+              v2.compiler.checked_program.grounded_program_gap_state(seen: seen_now, reason: ^grounded_program_grounding_no_value, n: g)
           }
       }
   }
 }
 
-fn grounded_program_gap_state(seen: std.types.Map<v2.std.node.Hash, v2.std.node.Node>, reason: v2.std.node.Symbol, n: v2.std.node.Node) -> GroundingGapState {
-  GroundingGapState { seen: seen, gap: std.optional.Present { value: grounded_program_gap_diagnostic(reason: reason, n: n) } }
+fn grounded_program_gap_state(seen: std.types.Map<v2.std.node.Hash, v2.std.node.Node>, reason: v2.std.node.Symbol, n: v2.std.node.Node) -> v2.compiler.checked_program.GroundingGapState {
+  v2.compiler.checked_program.GroundingGapState { seen: seen, gap: std.optional.Present { value: v2.compiler.checked_program.grounded_program_gap_diagnostic(reason: reason, n: n) } }
 }
 
 fn grounded_program_gap_diagnostic(reason: v2.std.node.Symbol, n: v2.std.node.Node) -> v2.std.diagnostic.Diagnostic {

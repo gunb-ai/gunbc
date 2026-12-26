@@ -19,7 +19,7 @@ fn emc_programs(n: Int) -> v2.std.diagnostic.Outcome<std.types.List<v2.compiler.
   v2.std.diagnostic.bind_outcome(
     o: v2.test.claim.execution.emit_host_add_equals_eval.emit_eval_subject_program(),
     f: fn(program) {
-      v2.std.diagnostic.outcome_accepted(value: emc_repeat(count: n, program: program))
+      v2.std.diagnostic.outcome_accepted(value: v2.test.claim.emit.emit_module_contribution.emc_repeat(count: n, program: program))
     }
   )
 }
@@ -30,18 +30,18 @@ fn emc_target() -> v2.std.compilers.target_model.TargetModel {
 
 fn emc_text(n: Int) -> v2.std.diagnostic.Outcome<String> {
   v2.std.diagnostic.bind_outcome(
-    o: emc_programs(n: n),
+    o: v2.test.claim.emit.emit_module_contribution.emc_programs(n: n),
     f: fn(decls) {
-      v2.compiler.emit_module.emit_module_text(decls: decls, target: emc_target())
+      v2.compiler.emit_module.emit_module_text(decls: decls, target: v2.test.claim.emit.emit_module_contribution.emc_target())
     }
   )
 }
 
 fn emc_contribution(n: Int) -> v2.std.diagnostic.Outcome<std.emission_provenance.EmissionContribution> {
   v2.std.diagnostic.bind_outcome(
-    o: emc_programs(n: n),
+    o: v2.test.claim.emit.emit_module_contribution.emc_programs(n: n),
     f: fn(decls) {
-      v2.compiler.emit_module.emit_module_contribution(decls: decls, target: emc_target())
+      v2.compiler.emit_module.emit_module_contribution(decls: decls, target: v2.test.claim.emit.emit_module_contribution.emc_target())
     }
   )
 }
@@ -50,7 +50,7 @@ fn emc_reference_step(acc: v2.std.diagnostic.Outcome<String>, program: v2.compil
   match acc {
     v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
     v2.std.diagnostic.Accepted { value: partial, diagnostics: _ } =>
-      match v2.compiler.emit.emit(program: program, target: emc_target()) {
+      match v2.compiler.emit.emit(program: program, target: v2.test.claim.emit.emit_module_contribution.emc_target()) {
         v2.std.diagnostic.Accepted { value: medium, diagnostics: _ } =>
           v2.std.diagnostic.Accepted {
             value: std.algebra.list_append(
@@ -66,13 +66,13 @@ fn emc_reference_step(acc: v2.std.diagnostic.Outcome<String>, program: v2.compil
 
 fn emc_reference_text(n: Int) -> v2.std.diagnostic.Outcome<String> {
   v2.std.diagnostic.bind_outcome(
-    o: emc_programs(n: n),
+    o: v2.test.claim.emit.emit_module_contribution.emc_programs(n: n),
     f: fn(decls) {
       std.algebra.fold_list(
         xs: decls,
         empty: v2.std.diagnostic.Accepted { value: std.algebra.Empty, diagnostics: v2.std.diagnostic.None },
         cons: fn(acc, program) {
-          emc_reference_step(acc: acc, program: program)
+          v2.test.claim.emit.emit_module_contribution.emc_reference_step(acc: acc, program: program)
         }
       )
     }

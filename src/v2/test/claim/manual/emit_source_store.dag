@@ -37,15 +37,15 @@ fn fresh_emit_source(program: v2.compiler.checked_program.CheckedProgram) -> Str
 }
 
 test fn emit_source_store_cold_then_warm_holds() -> Bool {
-  match p3_program() {
+  match v2.test.claim.manual.emit_source_store.p3_program() {
     std.optional.Absent => false
-    std.optional.Present { value: program } => emit_source_store_cold_then_warm_body(program: program)
+    std.optional.Present { value: program } => v2.test.claim.manual.emit_source_store.emit_source_store_cold_then_warm_body(program: program)
   }
 }
 
 fn emit_source_store_cold_then_warm_body(program: v2.compiler.checked_program.CheckedProgram) -> Bool {
-  let key = p3_key(program: program, emitter: "v2.compiler.emit")
-  let source = fresh_emit_source(program: program)
+  let key = v2.test.claim.manual.emit_source_store.p3_key(program: program, emitter: "v2.compiler.emit")
+  let source = v2.test.claim.manual.emit_source_store.fresh_emit_source(program: program)
   let emitted_nonempty = (source == "") == false
   let put_ok = match extdeps.realization.artifact_store_fs.artifact_fs_put(store_root: emit_store_root, key: key, payload: source) {
     extdeps.realization.artifact_store_fs.ArtifactFsPutOk => true
@@ -57,24 +57,24 @@ fn emit_source_store_cold_then_warm_body(program: v2.compiler.checked_program.Ch
     extdeps.realization.artifact_store_fs.ArtifactFsMiss { path: _ } => ""
     extdeps.realization.artifact_store_fs.ArtifactFsRefused { verb: v, target: t, frame: f } => ""
   }
-  emitted_nonempty && put_ok && served == source && served == fresh_emit_source(program: program)
+  emitted_nonempty && put_ok && served == source && served == v2.test.claim.manual.emit_source_store.fresh_emit_source(program: program)
 }
 
 test fn emit_source_store_mutated_emitter_misses_holds() -> Bool {
-  match p3_program() {
+  match v2.test.claim.manual.emit_source_store.p3_program() {
     std.optional.Absent => false
-    std.optional.Present { value: program } => emit_source_store_mutated_emitter_body(program: program)
+    std.optional.Present { value: program } => v2.test.claim.manual.emit_source_store.emit_source_store_mutated_emitter_body(program: program)
   }
 }
 
 fn emit_source_store_mutated_emitter_body(program: v2.compiler.checked_program.CheckedProgram) -> Bool {
-  let key = p3_key(program: program, emitter: "v2.compiler.emit")
-  let put_ok = match extdeps.realization.artifact_store_fs.artifact_fs_put(store_root: emit_store_root, key: key, payload: fresh_emit_source(program: program)) {
+  let key = v2.test.claim.manual.emit_source_store.p3_key(program: program, emitter: "v2.compiler.emit")
+  let put_ok = match extdeps.realization.artifact_store_fs.artifact_fs_put(store_root: v2.test.claim.manual.emit_source_store.emit_store_root, key: key, payload: v2.test.claim.manual.emit_source_store.fresh_emit_source(program: program)) {
     extdeps.realization.artifact_store_fs.ArtifactFsPutOk => true
     extdeps.realization.artifact_store_fs.ArtifactFsPutRefused { verb: v, target: t, frame: f } => false
     extdeps.realization.artifact_store_fs.ArtifactFsPutFailed { path: p } => false
   }
-  let mutated = p3_key(program: program, emitter: "v2.compiler.emit-vNEXT")
+  let mutated = v2.test.claim.manual.emit_source_store.p3_key(program: program, emitter: "v2.compiler.emit-vNEXT")
   let miss = match extdeps.realization.artifact_store_fs.artifact_fs_get(store_root: emit_store_root, key: mutated) {
     extdeps.realization.artifact_store_fs.ArtifactFsHit { payload: _ } => false
     extdeps.realization.artifact_store_fs.ArtifactFsMiss { path: _ } => true

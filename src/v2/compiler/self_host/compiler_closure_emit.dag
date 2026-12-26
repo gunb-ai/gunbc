@@ -98,8 +98,8 @@ fn emit_compiler_import_closure_from_assembled(
       v2.std.diagnostic.bind_outcome(
         o: v2.compiler.refinement_discharge.infer_and_discharge(tree: resolved),
         f: fn(checked) {
-          let closure = compiler_import_closure(root: v2.compiler.checked_program.checked_program_root(program: checked))
-          if compiler_import_closure_is_acyclic(
+          let closure = v2.compiler.self_host.compiler_closure_emit.compiler_import_closure(root: v2.compiler.checked_program.checked_program_root(program: checked))
+          if v2.compiler.self_host.compiler_closure_emit.compiler_import_closure_is_acyclic(
             root: v2.compiler.checked_program.checked_program_root(program: checked),
             closure: closure
           ) {
@@ -114,10 +114,10 @@ fn emit_compiler_import_closure_from_assembled(
                 v2.std.diagnostic.outcome_accepted(
                   value: CompilerClosureEmitReceipt {
                     closure_size: compiler_closure_frontier_count(closure: closure),
-                    layer_count: compiler_closure_layer_count(
+                    layer_count: v2.compiler.self_host.compiler_closure_emit.compiler_closure_layer_count(
                       root: v2.compiler.checked_program.checked_program_root(program: checked)
                     ),
-                    ready_size: compiler_closure_ready_count(
+                    ready_size: v2.compiler.self_host.compiler_closure_emit.compiler_closure_ready_count(
                       root: v2.compiler.checked_program.checked_program_root(program: checked)
                     ),
                     source: source
@@ -127,7 +127,7 @@ fn emit_compiler_import_closure_from_assembled(
             )
           } else {
             v2.std.diagnostic.outcome_rejected(
-              d: compiler_closure_cyclic_diagnostic(root: v2.compiler.checked_program.checked_program_root(program: checked))
+              d: v2.compiler.self_host.compiler_closure_emit.compiler_closure_cyclic_diagnostic(root: v2.compiler.checked_program.checked_program_root(program: checked))
             )
           }
         }

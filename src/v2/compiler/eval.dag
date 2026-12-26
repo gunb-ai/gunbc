@@ -772,15 +772,15 @@ fn test_claim_evaluator_digest_node(input: TestClaimTypedInput<v2.std.node.Node>
 fn test_claim_admitted_program_digest(admitted: v2.std.diagnostic.Outcome<v2.compiler.checked_program.CheckedProgram>) -> v2.std.node.Hash {
   match admitted {
     v2.std.diagnostic.Accepted { value: program, diagnostics: _ } =>
-      inferred_tree_digest(tree: v2.compiler.checked_program.checked_program_carrier(program: program))
+      v2.compiler.eval.inferred_tree_digest(tree: v2.compiler.checked_program.checked_program_carrier(program: program))
     v2.std.diagnostic.Rejected { diagnostics: ds } =>
-      test_claim_symbol_digest(sym: v2.std.diagnostic.diagnostics_fatal_reason(d: ds))
+      v2.compiler.eval.test_claim_symbol_digest(sym: v2.std.diagnostic.diagnostics_fatal_reason(d: ds))
   }
 }
 
 fn test_claim_cache_interpretation_hash_node(subject: TestClaimEvalSubject<v2.std.node.Node>) -> v2.std.node.Hash {
   v2.std.node.combine_hash(
-    a: test_claim_admitted_program_digest(admitted: subject.admitted),
+    a: v2.compiler.eval.test_claim_admitted_program_digest(admitted: subject.admitted),
     b: v2.std.node.combine_hash(
       a: test_claim_interpretation_cache_digest(context: subject.context),
       b: test_claim_evaluator_digest_node(input: subject.input)
@@ -2063,7 +2063,7 @@ fn eval_transform_node(
               v2.std.diagnostic.bind_outcome(
                 o: eval_transform_callee_edge(node: node),
                 f: fn(callee_edge) {
-                  let callee_target = eval_callee_dispatch_node(tree: v2.compiler.evaluated_program.evaluated_program_tree(tree: tree), callee: callee_edge.target)
+                  let callee_target = v2.compiler.eval.eval_callee_dispatch_node(tree: v2.compiler.evaluated_program.evaluated_program_tree(tree: tree), callee: callee_edge.target)
                   match v2.std.node_query.find_arrow_body_child(root: callee_target) {
                     v2.std.diagnostic.Accepted { value: body, diagnostics: _ } =>
                       let body_form = v2.std.node.classify_arrow_body_form(target: body)
@@ -2247,7 +2247,7 @@ type EvalControlFrame {
   interpreter: v2.std.runtime.RuntimeBehaviorInterpreter
 }
 
-fn eval_control_scope(program: v2.compiler.checked_program.CheckedProgram, context: EvalContext) -> v2.std.diagnostic.Outcome<EvalControlScope>
+fn eval_control_scope(program: v2.compiler.checked_program.CheckedProgram, context: v2.compiler.eval.EvalContext) -> v2.std.diagnostic.Outcome<v2.compiler.eval.EvalControlScope>
   admit_callers: [
     std.decl_ref.decl_ref(module_path: "v2.workflow.runtime_run", decl_name: "runtime_run")
   ]
@@ -2256,12 +2256,12 @@ fn eval_control_scope(program: v2.compiler.checked_program.CheckedProgram, conte
     o: v2.compiler.evaluated_program.admit_evaluated_program(tree: v2.compiler.checked_program.checked_program_carrier(program: program)),
     f: fn(carrier) {
       v2.std.diagnostic.outcome_accepted(
-        value: EvalControlScope {
+        value: v2.compiler.eval.EvalControlScope {
           tree: carrier,
-          interpretation: eval_context_interpretation(context: context),
-          environment: empty_evaluation_environment(),
-          runtime: eval_runtime(),
-          effect_io: eval_context_effect_io(context: context)
+          interpretation: v2.compiler.eval.eval_context_interpretation(context: context),
+          environment: v2.compiler.eval.empty_evaluation_environment(),
+          runtime: v2.compiler.eval.eval_runtime(),
+          effect_io: v2.compiler.eval.eval_context_effect_io(context: context)
         }
       )
     }
@@ -2281,7 +2281,7 @@ fn eval_control_node(scope: EvalControlScope, node: v2.std.node.Node) -> v2.std.
 
 fn eval_control_enter(scope: EvalControlScope, site: v2.std.node.Node) -> v2.std.diagnostic.Outcome<EvalControlFrame> {
   v2.std.diagnostic.bind_outcome(
-    o: inferred_facts_for_eval(tree: v2.compiler.evaluated_program.evaluated_program_tree(tree: scope.tree), node: site),
+    o: v2.compiler.eval.inferred_facts_for_eval(tree: v2.compiler.evaluated_program.evaluated_program_tree(tree: scope.tree), node: site),
     f: fn(facts) {
       match site.kind {
         v2.std.node.ComputationNode { behavior: b } =>
@@ -2888,7 +2888,7 @@ fn eval_interpret_node(
   effect_io: EffectIoEvalContext
 ) -> v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue> {
   v2.std.diagnostic.bind_outcome(
-    o: inferred_facts_for_eval(tree: v2.compiler.evaluated_program.evaluated_program_tree(tree: tree), node: node),
+    o: v2.compiler.eval.inferred_facts_for_eval(tree: v2.compiler.evaluated_program.evaluated_program_tree(tree: tree), node: node),
     f: fn(facts) {
       match node.kind {
         v2.std.node.ComputationNode { behavior: b } =>
@@ -3095,7 +3095,7 @@ fn eval_fold_init(
   EvalFoldState {
     node: node,
     progress: progress,
-    structural: eval_structural_node_for_eval(tree: v2.compiler.evaluated_program.evaluated_program_tree(tree: tree), node: node),
+    structural: v2.compiler.eval.eval_structural_node_for_eval(tree: v2.compiler.evaluated_program.evaluated_program_tree(tree: tree), node: node),
     child_values: v2.std.diagnostic.Accepted { value: empty_runtime_values(), diagnostics: v2.std.diagnostic.None },
     value: if count(node.children) == 0 {
       eval_interpret_node(
@@ -3126,7 +3126,7 @@ fn eval_fold_control_transfer_state(
   EvalFoldState {
     node: node,
     progress: Interpreted,
-    structural: eval_structural_node_for_eval(tree: v2.compiler.evaluated_program.evaluated_program_tree(tree: tree), node: node),
+    structural: v2.compiler.eval.eval_structural_node_for_eval(tree: v2.compiler.evaluated_program.evaluated_program_tree(tree: tree), node: node),
     child_values: v2.std.diagnostic.Accepted { value: empty_runtime_values(), diagnostics: v2.std.diagnostic.None },
     value: eval_runtime_control_node(
       node: node,
@@ -3162,7 +3162,7 @@ fn eval_fold_callee_reference_child_state(
   EvalFoldState {
     node: edge.target,
     progress: Interpreted,
-    structural: eval_structural_node_for_eval(tree: v2.compiler.evaluated_program.evaluated_program_tree(tree: tree), node: edge.target),
+    structural: v2.compiler.eval.eval_structural_node_for_eval(tree: v2.compiler.evaluated_program.evaluated_program_tree(tree: tree), node: edge.target),
     child_values: v2.std.diagnostic.Accepted { value: empty_runtime_values(), diagnostics: v2.std.diagnostic.None },
     value: v2.std.diagnostic.outcome_rejected(
       d: eval_diagnostic(reason: ^eval_rejected_pending_children, node: edge.target)
@@ -3187,7 +3187,7 @@ fn eval_fold_closure_argument_child_state(
   EvalFoldState {
     node: edge.target,
     progress: Interpreted,
-    structural: eval_structural_node_for_eval(tree: v2.compiler.evaluated_program.evaluated_program_tree(tree: tree), node: edge.target),
+    structural: v2.compiler.eval.eval_structural_node_for_eval(tree: v2.compiler.evaluated_program.evaluated_program_tree(tree: tree), node: edge.target),
     child_values: v2.std.diagnostic.Accepted { value: empty_runtime_values(), diagnostics: v2.std.diagnostic.None },
     value: v2.std.diagnostic.Accepted {
       value: v2.std.runtime.RuntimeClosure {
@@ -3225,11 +3225,11 @@ fn eval_fold_is_reference_leaf_edge(edge: v2.std.node.Edge, tree: v2.compiler.in
   }
 }
 
-fn eval_fold_reference_leaf_child_state(edge: v2.std.node.Edge, tree: v2.compiler.evaluated_program.EvaluatedProgram) -> EvalFoldState {
+fn eval_fold_reference_leaf_child_state(edge: v2.std.node.Edge, tree: v2.compiler.evaluated_program.EvaluatedProgram) -> v2.compiler.eval.EvalFoldState {
   EvalFoldState {
     node: edge.target,
     progress: Interpreted,
-    structural: eval_structural_node_for_eval(tree: v2.compiler.evaluated_program.evaluated_program_tree(tree: tree), node: edge.target),
+    structural: v2.compiler.eval.eval_structural_node_for_eval(tree: v2.compiler.evaluated_program.evaluated_program_tree(tree: tree), node: edge.target),
     child_values: v2.std.diagnostic.Accepted { value: empty_runtime_values(), diagnostics: v2.std.diagnostic.None },
     value: v2.std.diagnostic.outcome_rejected(
       d: eval_diagnostic(reason: ^eval_rejected_runtime_binding_lookup_miss, node: edge.target)
@@ -3265,7 +3265,7 @@ fn eval_fold_child_for_edge(
       tree: tree,
       environment: environment
     )
-  } else if eval_fold_is_reference_leaf_edge(edge: edge, tree: v2.compiler.evaluated_program.evaluated_program_tree(tree: tree)) {
+  } else if v2.compiler.eval.eval_fold_is_reference_leaf_edge(edge: edge, tree: v2.compiler.evaluated_program.evaluated_program_tree(tree: tree)) {
     eval_fold_reference_leaf_child_state(edge: edge, tree: tree)
   } else {
     eval_fold_tree(
@@ -3316,7 +3316,7 @@ fn eval_fold_tree(
   runtime: v2.extdeps.runtimes.v2_evaluator.V4EvaluatorRuntime,
   effect_io: EffectIoEvalContext
 ) -> EvalFoldState {
-  match eval_constant_reference_body(tree: v2.compiler.evaluated_program.evaluated_program_tree(tree: tree), node: n) {
+  match v2.compiler.eval.eval_constant_reference_body(tree: v2.compiler.evaluated_program.evaluated_program_tree(tree: tree), node: n) {
     std.optional.Present { value: body } =>
       eval_fold_constant_reference_state(node: n, body: body, tree: tree, interpretation: interpretation, environment: environment, runtime: runtime, effect_io: effect_io)
     std.optional.Absent => eval_fold_tree_walk(n: n, tree: tree, interpretation: interpretation, environment: environment, runtime: runtime, effect_io: effect_io)
@@ -3335,7 +3335,7 @@ fn eval_fold_constant_reference_state(
   EvalFoldState {
     node: node,
     progress: Interpreted,
-    structural: eval_structural_node_for_eval(tree: v2.compiler.evaluated_program.evaluated_program_tree(tree: tree), node: node),
+    structural: v2.compiler.eval.eval_structural_node_for_eval(tree: v2.compiler.evaluated_program.evaluated_program_tree(tree: tree), node: node),
     child_values: v2.std.diagnostic.Accepted { value: empty_runtime_values(), diagnostics: v2.std.diagnostic.None },
     value: eval_constant_member_value(body: body, tree: tree, interpretation: interpretation, environment: environment, runtime: runtime, effect_io: effect_io)
   }
@@ -3500,7 +3500,7 @@ fn eval_runtime_control_node(
   effect_io: EffectIoEvalContext
 ) -> v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue> {
   v2.std.diagnostic.bind_outcome(
-    o: inferred_facts_for_eval(tree: v2.compiler.evaluated_program.evaluated_program_tree(tree: tree), node: node),
+    o: v2.compiler.eval.inferred_facts_for_eval(tree: v2.compiler.evaluated_program.evaluated_program_tree(tree: tree), node: node),
     f: fn(facts) {
       let dispatch = match node.kind {
         v2.std.node.ComputationNode { behavior: b } =>
@@ -3662,13 +3662,13 @@ fn eval_ill_formed_refusal(at: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2
 
 fn eval_with_context(
   program: v2.compiler.checked_program.CheckedProgram,
-  context: EvalContext,
-  inputs: Inputs
+  context: v2.compiler.eval.EvalContext,
+  inputs: v2.compiler.eval.Inputs
 ) -> v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue> {
   v2.std.diagnostic.bind_outcome(
     o: v2.compiler.evaluated_program.admit_evaluated_program(tree: v2.compiler.checked_program.checked_program_carrier(program: program)),
     f: fn(carrier) {
-      eval_with_context_carrier(
+      v2.compiler.eval.eval_with_context_carrier(
         tree: carrier,
         context: context,
         inputs: inputs
@@ -3682,7 +3682,7 @@ fn eval_with_context_carrier(
   context: EvalContext,
   inputs: Inputs
 ) -> v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue> {
-  match eval_ill_formed_input(tree: v2.compiler.evaluated_program.evaluated_program_tree(tree: tree), inputs: inputs) {
+  match v2.compiler.eval.eval_ill_formed_input(tree: v2.compiler.evaluated_program.evaluated_program_tree(tree: tree), inputs: inputs) {
     std.optional.Present { value: bad } => eval_ill_formed_refusal(at: bad)
     std.optional.Absent =>
       eval_runtime_node(
@@ -3696,16 +3696,16 @@ fn eval_with_context_carrier(
   }
 }
 
-fn eval(program: v2.compiler.checked_program.CheckedProgram, interpretation: v2.std.runtime.InterpretationAlgebra, inputs: Inputs) -> v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue> {
+fn eval(program: v2.compiler.checked_program.CheckedProgram, interpretation: v2.std.runtime.InterpretationAlgebra, inputs: v2.compiler.eval.Inputs) -> v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue> {
   v2.std.diagnostic.bind_outcome(
     o: v2.compiler.evaluated_program.admit_evaluated_program(tree: v2.compiler.checked_program.checked_program_carrier(program: program)),
     f: fn(carrier) {
-      eval_carrier(tree: carrier, interpretation: interpretation, inputs: inputs)
+      v2.compiler.eval.eval_carrier(tree: carrier, interpretation: interpretation, inputs: inputs)
     }
   )
 }
 
-fn eval_grounded(program: v2.compiler.checked_program.GroundedProgram, interpretation: v2.std.runtime.InterpretationAlgebra, inputs: Inputs) -> v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue>
+fn eval_grounded(program: v2.compiler.checked_program.GroundedProgram, interpretation: v2.std.runtime.InterpretationAlgebra, inputs: v2.compiler.eval.Inputs) -> v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue>
   admit_callers: [
     std.decl_ref.decl_ref(module_path: "v2.compiler.refinement_discharge", decl_name: "discharge_one")
   ]
@@ -3713,13 +3713,13 @@ fn eval_grounded(program: v2.compiler.checked_program.GroundedProgram, interpret
   v2.std.diagnostic.bind_outcome(
     o: v2.compiler.evaluated_program.admit_evaluated_program(tree: v2.compiler.checked_program.grounded_program_carrier(program: program)),
     f: fn(carrier) {
-      eval_carrier(tree: carrier, interpretation: interpretation, inputs: inputs)
+      v2.compiler.eval.eval_carrier(tree: carrier, interpretation: interpretation, inputs: inputs)
     }
   )
 }
 
-fn eval_carrier(tree: v2.compiler.evaluated_program.EvaluatedProgram, interpretation: v2.std.runtime.InterpretationAlgebra, inputs: Inputs) -> v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue> {
-  match eval_ill_formed_input(tree: v2.compiler.evaluated_program.evaluated_program_tree(tree: tree), inputs: inputs) {
+fn eval_carrier(tree: v2.compiler.evaluated_program.EvaluatedProgram, interpretation: v2.std.runtime.InterpretationAlgebra, inputs: v2.compiler.eval.Inputs) -> v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue> {
+  match v2.compiler.eval.eval_ill_formed_input(tree: v2.compiler.evaluated_program.evaluated_program_tree(tree: tree), inputs: inputs) {
     std.optional.Present { value: bad } => eval_ill_formed_refusal(at: bad)
     std.optional.Absent =>
       eval_runtime_node(
@@ -3733,18 +3733,18 @@ fn eval_carrier(tree: v2.compiler.evaluated_program.EvaluatedProgram, interpreta
   }
 }
 
-fn eval_node(program: v2.compiler.checked_program.CheckedProgram, inputs: Inputs) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+fn eval_node(program: v2.compiler.checked_program.CheckedProgram, inputs: v2.compiler.eval.Inputs) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
   v2.std.diagnostic.bind_outcome(
     o: v2.compiler.evaluated_program.admit_evaluated_program(tree: v2.compiler.checked_program.checked_program_carrier(program: program)),
     f: fn(carrier) {
-      eval_node_carrier(tree: carrier, inputs: inputs)
+      v2.compiler.eval.eval_node_carrier(tree: carrier, inputs: inputs)
     }
   )
 }
 
-fn eval_node_carrier(tree: v2.compiler.evaluated_program.EvaluatedProgram, inputs: Inputs) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+fn eval_node_carrier(tree: v2.compiler.evaluated_program.EvaluatedProgram, inputs: v2.compiler.eval.Inputs) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
   v2.std.diagnostic.bind_outcome(
-    o: eval_carrier(tree: tree, interpretation: eval_default_interpretation(), inputs: inputs),
+    o: v2.compiler.eval.eval_carrier(tree: tree, interpretation: v2.compiler.eval.eval_default_interpretation(), inputs: inputs),
     f: fn(value) {
       match v2.std.runtime.runtime_value_node_projection(value: value) {
         v2.std.runtime.RuntimeValueNodeProjected { node: n } =>
@@ -3940,10 +3940,10 @@ fn run_test_claim_expected(
   v2.std.diagnostic.bind_outcome(
     o: v2.compiler.evaluated_program.admit_evaluated_program(tree: v2.compiler.checked_program.checked_program_carrier(program: program)),
     f: fn(carrier) {
-      eval_carrier(
+      v2.compiler.eval.eval_carrier(
         tree: carrier,
         interpretation: interpretation,
-        inputs: inputs_root_only(root: rhs)
+        inputs: v2.compiler.eval.inputs_root_only(root: rhs)
       )
     }
   )
@@ -3958,7 +3958,7 @@ fn run_test_claim_runtime_assert(
 ) -> v2.std.verdict.Verdict<TestClaimEvalSubject<v2.std.node.Node>, v2.std.runtime.RuntimeValue> {
   match claim {
     v2.std.verification.EqualsClaim { rhs: rhs, label: _, anchor: _, lhs: _, classification: _ } => {
-      let expected = run_test_claim_expected(
+      let expected = v2.compiler.eval.run_test_claim_expected(
         program: program,
         interpretation: interpretation,
         rhs: rhs
@@ -3971,7 +3971,7 @@ fn run_test_claim_runtime_assert(
     }
 
     v2.std.verification.StructuralEqualsClaim { rhs: rhs, label: _, anchor: _, lhs: _, classification: _ } => {
-      let expected = run_test_claim_expected(
+      let expected = v2.compiler.eval.run_test_claim_expected(
         program: program,
         interpretation: interpretation,
         rhs: rhs
@@ -3983,7 +3983,7 @@ fn run_test_claim_runtime_assert(
       )
     }
     v2.std.verification.CompilesClaim { expected_value: expected, label: _, anchor: _, input: _, classification: _ } => {
-      let expected_outcome = run_test_claim_expected(
+      let expected_outcome = v2.compiler.eval.run_test_claim_expected(
         program: program,
         interpretation: interpretation,
         rhs: expected
@@ -4029,14 +4029,14 @@ fn aggregate_verdicts<S, T>(
 fn run_test_claim_runtime_evaluated(
   subject: TestClaimEvalSubject<v2.std.node.Node>,
   at: v2.std.node.Node
-) -> TestClaimRun<v2.std.node.Node, v2.std.runtime.RuntimeValue> {
+) -> v2.compiler.eval.TestClaimRun<v2.std.node.Node, v2.std.runtime.RuntimeValue> {
   match subject.admitted {
     v2.std.diagnostic.Rejected { diagnostics: ds } =>
-      TestClaimRun {
+      v2.compiler.eval.TestClaimRun {
         claim: subject.claim,
         verdict: v2.std.verdict.verdict_fail(actual: v2.std.diagnostic.Rejected { diagnostics: ds })
       }
-    v2.std.diagnostic.Accepted { value: program, diagnostics: _ } => run_test_claim_admitted(
+    v2.std.diagnostic.Accepted { value: program, diagnostics: _ } => v2.compiler.eval.run_test_claim_admitted(
       subject: subject,
       program: program,
       at: at
@@ -4045,7 +4045,7 @@ fn run_test_claim_runtime_evaluated(
 }
 
 fn run_test_claim_admitted(
-  subject: TestClaimEvalSubject<v2.std.node.Node>,
+  subject: v2.compiler.eval.TestClaimEvalSubject<v2.std.node.Node>,
   program: v2.compiler.checked_program.CheckedProgram,
   at: v2.std.node.Node
 ) -> TestClaimRun<v2.std.node.Node, v2.std.runtime.RuntimeValue> {

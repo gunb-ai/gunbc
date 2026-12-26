@@ -85,10 +85,10 @@ fn sg2_mode2_serialized_text(emitted: v2.std.node.Node) -> String {
 }
 
 fn sg2_mode2_translate_emitted() -> v2.std.node.Node {
-  match sg2_mode2_program() {
-    v2.std.diagnostic.Rejected { diagnostics: _ } => sg2_mode2_fail_node()
+  match v2.test.claim.manual.sg2_mode2_non_grammar_emit.sg2_mode2_program() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => v2.test.claim.manual.sg2_mode2_non_grammar_emit.sg2_mode2_fail_node()
     v2.std.diagnostic.Accepted { value: admitted_program, diagnostics: _ } =>
-  match v2.compiler.translate.translate(program: admitted_program, target: sg2_mode2_target()) {
+  match v2.compiler.translate.translate(program: admitted_program, target: v2.test.claim.manual.sg2_mode2_non_grammar_emit.sg2_mode2_target()) {
     v2.std.diagnostic.Accepted { value: emitted, diagnostics: _ } => emitted
     v2.std.diagnostic.Rejected { diagnostics: _ } => sg2_mode2_fail_node()
     }
@@ -101,10 +101,10 @@ test fn sg2_mode2_translate_matches_golden() -> Bool {
 }
 
 test fn sg2_mode2_emit_accepts() -> Bool {
-  match sg2_mode2_program() {
+  match v2.test.claim.manual.sg2_mode2_non_grammar_emit.sg2_mode2_program() {
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
     v2.std.diagnostic.Accepted { value: admitted_program, diagnostics: _ } =>
-  match v2.compiler.emit.emit(program: admitted_program, target: sg2_mode2_target()) {
+  match v2.compiler.emit.emit(program: admitted_program, target: v2.test.claim.manual.sg2_mode2_non_grammar_emit.sg2_mode2_target()) {
     v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
     }
@@ -112,21 +112,21 @@ test fn sg2_mode2_emit_accepts() -> Bool {
 }
 
 fn sg2_mode2_emit_text() -> String {
-  match sg2_mode2_program() {
+  match v2.test.claim.manual.sg2_mode2_non_grammar_emit.sg2_mode2_program() {
     v2.std.diagnostic.Accepted { value: program, diagnostics: _ } =>
-      match v2.compiler.emit.emit(program: program, target: sg2_mode2_target()) {
+      match v2.compiler.emit.emit(program: program, target: v2.test.claim.manual.sg2_mode2_non_grammar_emit.sg2_mode2_target()) {
         v2.std.diagnostic.Accepted { value: source, diagnostics: _ } => source.carried
-        v2.std.diagnostic.Rejected { diagnostics: _ } => sg2_mode2_fail_text
+        v2.std.diagnostic.Rejected { diagnostics: _ } => v2.test.claim.manual.sg2_mode2_non_grammar_emit.sg2_mode2_fail_text
       }
     v2.std.diagnostic.Rejected { diagnostics: _ } => sg2_mode2_fail_text
   }
 }
 
 fn sg2_mode2_perturbed_emit_text() -> String {
-  match sg2_mode2_perturbed_program() {
-    v2.std.diagnostic.Rejected { diagnostics: _ } => sg2_mode2_fail_text
+  match v2.test.claim.manual.sg2_mode2_non_grammar_emit.sg2_mode2_perturbed_program() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => v2.test.claim.manual.sg2_mode2_non_grammar_emit.sg2_mode2_fail_text
     v2.std.diagnostic.Accepted { value: admitted_program, diagnostics: _ } =>
-  match v2.compiler.emit.emit(program: admitted_program, target: sg2_mode2_target()) {
+  match v2.compiler.emit.emit(program: admitted_program, target: v2.test.claim.manual.sg2_mode2_non_grammar_emit.sg2_mode2_target()) {
     v2.std.diagnostic.Accepted { value: source, diagnostics: _ } => source.carried
     v2.std.diagnostic.Rejected { diagnostics: _ } => sg2_mode2_fail_text
     }

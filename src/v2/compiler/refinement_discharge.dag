@@ -2,7 +2,7 @@ module v2.compiler.refinement_discharge
 
 
 fn discharge_refinement_obligations(t: v2.compiler.inferred_tree.ObligatedInferredTree, grounded: v2.compiler.checked_program.GroundedProgram) -> v2.std.diagnostic.Outcome<v2.compiler.checked_program.DischargeComplete> {
-  discharge_each(grounded: grounded, remaining: t.obligations, discharged: [])
+  v2.compiler.refinement_discharge.discharge_each(grounded: grounded, remaining: t.obligations, discharged: [])
 }
 
 fn discharge_each(
@@ -14,9 +14,9 @@ fn discharge_each(
     std.algebra.Empty => v2.std.diagnostic.outcome_accepted(value: v2.compiler.checked_program.discharge_complete_mint(discharged: discharged))
     std.algebra.Cons { head: o, tail: rest } =>
       v2.std.diagnostic.bind_outcome(
-        o: discharge_one(grounded: grounded, obligation: o),
+        o: v2.compiler.refinement_discharge.discharge_one(grounded: grounded, obligation: o),
         f: fn(_) {
-          discharge_each(
+          v2.compiler.refinement_discharge.discharge_each(
             grounded: grounded,
             remaining: rest,
             discharged: std.algebra.list_snoc_item(xs: discharged, item: o)
@@ -72,7 +72,7 @@ fn infer_and_discharge(tree: v2.compiler.resolve.ResolvedTree) -> v2.std.diagnos
         o: v2.compiler.checked_program.admit_grounded_program(root: obligated.root, facts: obligated.facts),
         f: fn(grounded) {
           v2.std.diagnostic.bind_outcome(
-            o: discharge_refinement_obligations(t: obligated, grounded: grounded),
+            o: v2.compiler.refinement_discharge.discharge_refinement_obligations(t: obligated, grounded: grounded),
             f: fn(complete) {
               v2.std.diagnostic.bind_outcome(
                 o: v2.compiler.checked_program.admit_checked_program(grounded: grounded, discharged: complete),

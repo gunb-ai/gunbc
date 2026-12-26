@@ -507,10 +507,10 @@ fn run_required_lens_gates(
             v2.std.diagnostic.bind_outcome_accepted(
               od: od,
               inner: v2.std.diagnostic.bind_outcome(
-                o: apply_compile_lens(
+                o: v2.compiler.compile.apply_compile_lens(
                   lens: lens,
                   inferred: v2.compiler.checked_program.checked_program_carrier(program: program),
-                  mode: CompileLensEnforce
+                  mode: v2.compiler.compile.CompileLensEnforce
                 ),
                 f: fn(w) {
                   v2.std.diagnostic.outcome_accepted(
@@ -606,7 +606,7 @@ fn compile(
   v2.std.diagnostic.bind_outcome(
     o: v2.compiler.refinement_discharge.infer_and_discharge(tree: source),
     f: fn(checked) {
-      compile_inferred(program: checked, mode: mode)
+      v2.compiler.compile.compile_inferred(program: checked, mode: mode)
     }
   )
 }
@@ -665,7 +665,7 @@ fn validate_then_compile(
                   v2.std.diagnostic.outcome_rejected(d: required_lens_coverage_not_closed_diagnostic(cause: cause))
                 RequiredLensCoverageClosed { roster_digest: digest, rows: rows } =>
                   v2.std.diagnostic.bind_outcome(
-                    o: compile_inferred(program: checked, mode: mode),
+                    o: v2.compiler.compile.compile_inferred(program: checked, mode: mode),
                     f: fn(compile_out) {
                       v2.std.diagnostic.outcome_accepted(
                         value: validated_from_compile_output(

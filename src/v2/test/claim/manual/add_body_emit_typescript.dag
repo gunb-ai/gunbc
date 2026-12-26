@@ -330,7 +330,7 @@ fn add_body_ts_emit_from_producer_program(target: v2.std.compilers.target_model.
 
 fn add_body_ts_emit_from_producer_swapped_program(target: v2.std.compilers.target_model.TargetModel) -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
   v2.std.diagnostic.bind_outcome(
-    o: add_body_ts_producer_swapped_program(),
+    o: v2.test.claim.manual.add_body_emit_typescript.add_body_ts_producer_swapped_program(),
     f: fn(program) {
       v2.compiler.emit.emit(program: program, target: target)
     }
@@ -338,7 +338,7 @@ fn add_body_ts_emit_from_producer_swapped_program(target: v2.std.compilers.targe
 }
 
 test fn add_body_ts_emit_add_fn_accepts_holds() -> Bool {
-  match add_body_ts_emit_from_producer_program(target: v2.extdeps.languages.typescript.ts_target_model()) {
+  match v2.test.claim.manual.add_body_emit_typescript.add_body_ts_emit_from_producer_program(target: v2.extdeps.languages.typescript.ts_target_model()) {
     v2.std.diagnostic.Accepted { value: source, diagnostics: d } =>
       (source.carried == v2.extdeps.languages.typescript.ts_source_text) && (d == v2.std.diagnostic.None)
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
@@ -346,7 +346,7 @@ test fn add_body_ts_emit_add_fn_accepts_holds() -> Bool {
 }
 
 test fn add_body_ts_emit_operand_swap_discriminates() -> Bool {
-  match add_body_ts_emit_from_producer_swapped_program(target: v2.extdeps.languages.typescript.ts_target_model()) {
+  match v2.test.claim.manual.add_body_emit_typescript.add_body_ts_emit_from_producer_swapped_program(target: v2.extdeps.languages.typescript.ts_target_model()) {
     v2.std.diagnostic.Accepted { value: source, diagnostics: d } =>
       (source.carried == add_body_ts_emit_operand_swap_source_text) &&
       (source.carried != v2.extdeps.languages.typescript.ts_source_text) &&
@@ -356,7 +356,7 @@ test fn add_body_ts_emit_operand_swap_discriminates() -> Bool {
 }
 
 test fn add_body_ts_emit_catalog_minus_discriminates() -> Bool {
-  match add_body_ts_emit_from_producer_program(target: add_body_ts_target_model_minus_catalog()) {
+  match v2.test.claim.manual.add_body_emit_typescript.add_body_ts_emit_from_producer_program(target: v2.test.claim.manual.add_body_emit_typescript.add_body_ts_target_model_minus_catalog()) {
     v2.std.diagnostic.Accepted { value: source, diagnostics: d } =>
       (source.carried == add_body_ts_emit_catalog_minus_source_text) &&
       (source.carried != v2.extdeps.languages.typescript.ts_source_text) &&
@@ -366,7 +366,7 @@ test fn add_body_ts_emit_catalog_minus_discriminates() -> Bool {
 }
 
 test fn add_body_ts_emit_missing_catalog_rejects() -> Bool {
-  match add_body_ts_emit_from_producer_program(
+  match v2.test.claim.manual.add_body_emit_typescript.add_body_ts_emit_from_producer_program(
     target: add_body_ts_target_model_missing_operator_catalog()
   ) {
     v2.std.diagnostic.Rejected { diagnostics: _ } => true

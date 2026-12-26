@@ -1719,22 +1719,22 @@ fn grounding_frontier_probe_receipt() -> v2.workflow.v2_native_route.NativeRoute
       )
     ],
     file_refusals: [
-      file_refusal_row(path: ^frontier_a, head: ^infer_grounding_not_derived, fatal: ^grounded_program_grounding_not_derived)
+      v2.test.v2_native_route.file_refusal_row(path: ^frontier_a, head: ^infer_grounding_not_derived, fatal: ^grounded_program_grounding_not_derived)
     ]
   )
 }
 
 test fn the_grounding_frontier_is_open_over_both_populations() -> Bool {
   let every_probe_row_is_classified =
-    !any(xs: frontier_probe_frontier_caused_rows, predicate: fn(c) { !frontier_probe_symbol_in_the_frontier(reason: c) })
-    && !any(xs: frontier_probe_rows_outside_the_frontier, predicate: fn(c) { frontier_probe_symbol_in_the_frontier(reason: c) })
-    && !any(xs: frontier_probe_head_grain_reasons, predicate: fn(c) { !frontier_probe_symbol_in_the_frontier(reason: c) })
+    !any(xs: v2.test.v2_native_route.frontier_probe_frontier_caused_rows, predicate: fn(c) { !v2.test.v2_native_route.frontier_probe_symbol_in_the_frontier(reason: c) })
+    && !any(xs: v2.test.v2_native_route.frontier_probe_rows_outside_the_frontier, predicate: fn(c) { v2.test.v2_native_route.frontier_probe_symbol_in_the_frontier(reason: c) })
+    && !any(xs: v2.test.v2_native_route.frontier_probe_head_grain_reasons, predicate: fn(c) { !v2.test.v2_native_route.frontier_probe_symbol_in_the_frontier(reason: c) })
   match v2.workflow.v2_native_route.native_route_frontier_retirement_standing(
     retirement: v2.workflow.compile_door_cause_ownership.node_grounding_frontier_retirement,
     receipt: grounding_frontier_probe_receipt()
   ) {
     v2.workflow.v2_native_route.FrontierOpen { remaining: n } =>
-      every_probe_row_is_classified && n == std.algebra.length(xs: frontier_probe_frontier_caused_rows)
+      every_probe_row_is_classified && n == std.algebra.length(xs: v2.test.v2_native_route.frontier_probe_frontier_caused_rows)
     v2.workflow.v2_native_route.FrontierRetired => false
     v2.workflow.v2_native_route.FrontierRetirementCauseUnowned { cause: _ } => false
   }

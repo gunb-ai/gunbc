@@ -72,8 +72,8 @@ fn pipe_value(v: v2.std.runtime.RuntimeValue) -> PipeVerdict {
   }
 }
 
-fn pipe_eval_outermost(program: v2.compiler.checked_program.CheckedProgram) -> PipeVerdict {
-  match std.algebra.list_at_optional(xs: pipe_calls_into_pa(root: v2.compiler.checked_program.checked_program_root(program: program)), index: 0) {
+fn pipe_eval_outermost(program: v2.compiler.checked_program.CheckedProgram) -> v2.test.claim.pipe_application.PipeVerdict {
+  match std.algebra.list_at_optional(xs: v2.test.claim.pipe_application.pipe_calls_into_pa(root: v2.compiler.checked_program.checked_program_root(program: program)), index: 0) {
     std.optional.Absent => PipeUnevaluated
     std.optional.Present { value: call } =>
       match v2.compiler.eval.eval(
@@ -93,7 +93,7 @@ fn pipe_verdict_of(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree
     v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } =>
       match v2.compiler.refinement_discharge.infer_and_discharge(tree: resolved) {
         v2.std.diagnostic.Rejected { diagnostics: d } => PipeRefused { reason: v2.std.diagnostic.diagnostics_fatal_reason(d: d) }
-        v2.std.diagnostic.Accepted { value: program, diagnostics: _ } => pipe_eval_outermost(program: program)
+        v2.std.diagnostic.Accepted { value: program, diagnostics: _ } => v2.test.claim.pipe_application.pipe_eval_outermost(program: program)
       }
   }
 }

@@ -176,28 +176,28 @@ fn rr_outcomes_equal(a: v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue>, 
 }
 
 fn rr_agrees_with_program(program: v2.compiler.checked_program.CheckedProgram, root: v2.std.node.Node, context: v2.compiler.eval.EvalContext) -> Bool {
-  match rr_root_of(result: v2.workflow.runtime_run.runtime_run(program: program, root: root, context: context)) {
-    std.optional.Present { value: outcome } => rr_outcomes_equal(a: outcome, b: rr_eval(program: program, root: root, context: context))
+  match v2.test.claim.runtime_run_activation.rr_root_of(result: v2.workflow.runtime_run.runtime_run(program: program, root: root, context: context)) {
+    std.optional.Present { value: outcome } => v2.test.claim.runtime_run_activation.rr_outcomes_equal(a: outcome, b: v2.test.claim.runtime_run_activation.rr_eval(program: program, root: root, context: context))
     std.optional.Absent => false
   }
 }
 
 fn rr_agrees_with_eval(root: v2.std.node.Node, context: v2.compiler.eval.EvalContext) -> Bool {
-  match rr_program(root: root) {
-    v2.std.diagnostic.Accepted { value: program, diagnostics: _ } => rr_agrees_with_program(program: program, root: root, context: context)
+  match v2.test.claim.runtime_run_activation.rr_program(root: root) {
+    v2.std.diagnostic.Accepted { value: program, diagnostics: _ } => v2.test.claim.runtime_run_activation.rr_agrees_with_program(program: program, root: root, context: context)
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 fn rr_eval_root(root: v2.std.node.Node, context: v2.compiler.eval.EvalContext) -> v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue> {
-  match rr_program(root: root) {
-    v2.std.diagnostic.Accepted { value: program, diagnostics: _ } => rr_eval(program: program, root: root, context: context)
+  match v2.test.claim.runtime_run_activation.rr_program(root: root) {
+    v2.std.diagnostic.Accepted { value: program, diagnostics: _ } => v2.test.claim.runtime_run_activation.rr_eval(program: program, root: root, context: context)
     v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.outcome_rejected(d: v2.std.diagnostic.diagnostics_fatal(d: d))
   }
 }
 
 fn rr_run_with(root: v2.std.node.Node, context: v2.compiler.eval.EvalContext) -> v2.workflow.runtime_run.RuntimeRunResult {
-  match rr_program(root: root) {
+  match v2.test.claim.runtime_run_activation.rr_program(root: root) {
     v2.std.diagnostic.Accepted { value: program, diagnostics: _ } => v2.workflow.runtime_run.runtime_run(program: program, root: root, context: context)
     v2.std.diagnostic.Rejected { diagnostics: _ } => v2.workflow.runtime_run.RuntimeRunCompleted {
       root: v2.std.diagnostic.outcome_rejected(d: v2.compiler.eval.eval_diagnostic(reason: ^rr_door_refused, node: root)),
@@ -207,7 +207,7 @@ fn rr_run_with(root: v2.std.node.Node, context: v2.compiler.eval.EvalContext) ->
 }
 
 fn rr_carrier(root: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredTree> {
-  match rr_program(root: root) {
+  match v2.test.claim.runtime_run_activation.rr_program(root: root) {
     v2.std.diagnostic.Accepted { value: program, diagnostics: _ } => std.optional.optional_present(value: v2.compiler.checked_program.checked_program_carrier(program: program))
     v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
   }
@@ -252,9 +252,9 @@ fn rr_no_receipt_for(log: v2.workflow.runtime_run.RuntimeRunLog, node: v2.std.no
 }
 
 fn rr_run(root: v2.std.node.Node) -> v2.workflow.runtime_run.RuntimeRunResult {
-  match rr_program(root: root) {
+  match v2.test.claim.runtime_run_activation.rr_program(root: root) {
     v2.std.diagnostic.Accepted { value: program, diagnostics: _ } =>
-      v2.workflow.runtime_run.runtime_run(program: program, root: root, context: rr_context())
+      v2.workflow.runtime_run.runtime_run(program: program, root: root, context: v2.test.claim.runtime_run_activation.rr_context())
     v2.std.diagnostic.Rejected { diagnostics: _ } =>
       v2.workflow.runtime_run.RuntimeRunCompleted {
         root: v2.std.diagnostic.outcome_rejected(d: v2.compiler.eval.eval_diagnostic(reason: ^rr_door_refused, node: root)),
@@ -266,7 +266,7 @@ fn rr_run(root: v2.std.node.Node) -> v2.workflow.runtime_run.RuntimeRunResult {
 test fn rr_a_true_branch_runs_condition_then_chosen_arm_holds() -> Bool {
   let site = v2.program.program_pick_if_branch_with_effect_io
   let log = rr_log_of(result: rr_run(root: site))
-  rr_agrees_with_eval(root: site, context: rr_context())
+  v2.test.claim.runtime_run_activation.rr_agrees_with_eval(root: site, context: v2.test.claim.runtime_run_activation.rr_context())
     && rr_receipt_count(log: log) == 3
     && rr_receipt_is(log: log, index: 0, node: v2.program.program_kw_true(), kind: 1, site: site, accepted: true)
     && rr_receipt_is(log: log, index: 1, node: v2.program.program_effect_io_roundtrip, kind: 2, site: site, accepted: true)
@@ -277,7 +277,7 @@ test fn rr_a_true_branch_runs_condition_then_chosen_arm_holds() -> Bool {
 test fn rr_b_false_branch_runs_only_the_else_arm_holds() -> Bool {
   let site = rr_false_site
   let log = rr_log_of(result: rr_run(root: site))
-  rr_agrees_with_eval(root: site, context: rr_context())
+  v2.test.claim.runtime_run_activation.rr_agrees_with_eval(root: site, context: v2.test.claim.runtime_run_activation.rr_context())
     && rr_receipt_count(log: log) == 3
     && rr_receipt_is(log: log, index: 0, node: v2.program.program_kw_false(), kind: 1, site: site, accepted: true)
     && rr_receipt_is(log: log, index: 1, node: v2.program.program_literal_two(), kind: 2, site: site, accepted: true)
@@ -286,10 +286,10 @@ test fn rr_b_false_branch_runs_only_the_else_arm_holds() -> Bool {
 }
 
 test fn rr_c_false_branch_answer_does_not_depend_on_the_effect_handler_holds() -> Bool {
-  let with_true = rr_root_of(result: rr_run_with(root: v2.program.program_pick_if_branch_with_effect_io, context: rr_context()))
-  let without_true = rr_root_of(result: rr_run_with(root: v2.program.program_pick_if_branch_with_effect_io, context: rr_context_without_effects()))
-  let with_false = rr_root_of(result: rr_run_with(root: rr_false_site, context: rr_context()))
-  let without_false = rr_root_of(result: rr_run_with(root: rr_false_site, context: rr_context_without_effects()))
+  let with_true = v2.test.claim.runtime_run_activation.rr_root_of(result: v2.test.claim.runtime_run_activation.rr_run_with(root: v2.program.program_pick_if_branch_with_effect_io, context: v2.test.claim.runtime_run_activation.rr_context()))
+  let without_true = v2.test.claim.runtime_run_activation.rr_root_of(result: v2.test.claim.runtime_run_activation.rr_run_with(root: v2.program.program_pick_if_branch_with_effect_io, context: v2.test.claim.runtime_run_activation.rr_context_without_effects()))
+  let with_false = v2.test.claim.runtime_run_activation.rr_root_of(result: v2.test.claim.runtime_run_activation.rr_run_with(root: v2.test.claim.runtime_run_activation.rr_false_site, context: v2.test.claim.runtime_run_activation.rr_context()))
+  let without_false = v2.test.claim.runtime_run_activation.rr_root_of(result: v2.test.claim.runtime_run_activation.rr_run_with(root: v2.test.claim.runtime_run_activation.rr_false_site, context: v2.test.claim.runtime_run_activation.rr_context_without_effects()))
   match with_true {
     std.optional.Present { value: wt } =>
       match without_true {
@@ -322,7 +322,7 @@ test fn rr_d2_the_unclassifiable_site_is_admitted_by_the_eval_gate_holds() -> Bo
 }
 
 fn eval_gate_admits(root: v2.std.node.Node) -> Bool {
-  match rr_carrier(root: root) {
+  match v2.test.claim.runtime_run_activation.rr_carrier(root: root) {
     std.optional.Present { value: carrier } =>
       match v2.compiler.eval.eval_ill_formed_input(tree: carrier, inputs: v2.compiler.eval.inputs_root_only(root: root)) {
         std.optional.Absent => true
@@ -346,7 +346,7 @@ fn rr_reason_is_match_arm_malformed(rows: std.types.List<v2.compiler.activation_
 test fn rr_q2_unclassifiable_site_in_an_untaken_alternative_does_not_refuse_holds() -> Bool {
   let site = rr_untaken_unclassifiable_site
   let log = rr_log_of(result: rr_run(root: site))
-  rr_agrees_with_eval(root: site, context: rr_context())
+  v2.test.claim.runtime_run_activation.rr_agrees_with_eval(root: site, context: v2.test.claim.runtime_run_activation.rr_context())
     && rr_receipt_count(log: log) == 3
     && rr_receipt_is(log: log, index: 0, node: v2.program.program_kw_true(), kind: 1, site: site, accepted: true)
     && rr_receipt_is(log: log, index: 1, node: v2.program.program_literal_two(), kind: 2, site: site, accepted: true)
@@ -360,9 +360,9 @@ test fn rr_r2_unclassifiable_site_inside_a_delegated_bind_is_evals_holds() -> Bo
   match rr_run(root: root) {
     v2.workflow.runtime_run.RuntimeRunCompleted { root: _, log: log } =>
       eval_gate_admits(root: root)
-        && rr_agrees_with_eval(root: root, context: rr_context())
+        && v2.test.claim.runtime_run_activation.rr_agrees_with_eval(root: root, context: v2.test.claim.runtime_run_activation.rr_context())
         && rr_receipt_count(log: log) == 1
-        && rr_receipt_is(log: log, index: 0, node: root, kind: 0, site: root, accepted: rr_accepted(o: rr_eval_root(root: root, context: rr_context())))
+        && v2.test.claim.runtime_run_activation.rr_receipt_is(log: log, index: 0, node: root, kind: 0, site: root, accepted: v2.test.claim.runtime_run_activation.rr_accepted(o: v2.test.claim.runtime_run_activation.rr_eval_root(root: root, context: v2.test.claim.runtime_run_activation.rr_context())))
     v2.workflow.runtime_run.RuntimeRunNotDerived { not_derived: _, log: _ } => false
   }
 }
@@ -385,7 +385,7 @@ test fn rr_s2_unclassifiable_chosen_site_stops_the_run_when_it_becomes_active_ho
 test fn rr_g_refusing_selector_activates_no_alternative_holds() -> Bool {
   let site = rr_selector_refuses_site
   let log = rr_log_of(result: rr_run(root: site))
-  rr_agrees_with_eval(root: site, context: rr_context())
+  v2.test.claim.runtime_run_activation.rr_agrees_with_eval(root: site, context: v2.test.claim.runtime_run_activation.rr_context())
     && rr_receipt_count(log: log) == 2
     && rr_receipt_is(log: log, index: 0, node: rr_refusing_selector, kind: 1, site: site, accepted: false)
     && rr_receipt_is(log: log, index: 1, node: site, kind: 0, site: site, accepted: false)
@@ -394,7 +394,7 @@ test fn rr_g_refusing_selector_activates_no_alternative_holds() -> Bool {
 test fn rr_h_refusing_choice_activates_no_alternative_holds() -> Bool {
   let site = rr_chooser_refuses_site
   let log = rr_log_of(result: rr_run(root: site))
-  rr_agrees_with_eval(root: site, context: rr_context())
+  v2.test.claim.runtime_run_activation.rr_agrees_with_eval(root: site, context: v2.test.claim.runtime_run_activation.rr_context())
     && rr_receipt_count(log: log) == 2
     && rr_receipt_is(log: log, index: 0, node: v2.program.program_literal_two(), kind: 1, site: site, accepted: true)
     && rr_receipt_is(log: log, index: 1, node: site, kind: 0, site: site, accepted: false)
@@ -402,7 +402,7 @@ test fn rr_h_refusing_choice_activates_no_alternative_holds() -> Bool {
 
 test fn rr_i_choice_outside_the_alternatives_refuses_holds() -> Bool {
   let site = v2.program.program_pick_if_branch_with_effect_io
-  let result = rr_run_with(root: site, context: rr_context_choosing_condition())
+  let result = v2.test.claim.runtime_run_activation.rr_run_with(root: site, context: v2.test.claim.runtime_run_activation.rr_context_choosing_condition())
   let log = rr_log_of(result: result)
   match rr_root_of(result: result) {
     std.optional.Present { value: root } =>
@@ -417,7 +417,7 @@ test fn rr_i_choice_outside_the_alternatives_refuses_holds() -> Bool {
 test fn rr_j_shared_node_runs_in_each_role_holds() -> Bool {
   let site = rr_shared_site
   let log = rr_log_of(result: rr_run(root: site))
-  rr_agrees_with_eval(root: site, context: rr_context())
+  v2.test.claim.runtime_run_activation.rr_agrees_with_eval(root: site, context: v2.test.claim.runtime_run_activation.rr_context())
     && rr_receipt_count(log: log) == 3
     && rr_receipt_is(log: log, index: 0, node: v2.program.program_kw_true(), kind: 1, site: site, accepted: true)
     && rr_receipt_is(log: log, index: 1, node: v2.program.program_kw_true(), kind: 2, site: site, accepted: true)
@@ -427,7 +427,7 @@ test fn rr_j_shared_node_runs_in_each_role_holds() -> Bool {
 test fn rr_k_zero_alternative_match_keeps_its_selector_and_does_not_succeed_holds() -> Bool {
   let site = rr_zero_alternative_match
   let log = rr_log_of(result: rr_run(root: site))
-  rr_agrees_with_eval(root: site, context: rr_context())
+  v2.test.claim.runtime_run_activation.rr_agrees_with_eval(root: site, context: v2.test.claim.runtime_run_activation.rr_context())
     && rr_receipt_count(log: log) == 2
     && rr_receipt_is(log: log, index: 0, node: v2.program.program_kw_true(), kind: 1, site: site, accepted: true)
     && rr_receipt_is(log: log, index: 1, node: site, kind: 0, site: site, accepted: false)
@@ -436,7 +436,7 @@ test fn rr_k_zero_alternative_match_keeps_its_selector_and_does_not_succeed_hold
 test fn rr_l_match_choice_refusal_propagates_holds() -> Bool {
   let site = rr_match_with_arms
   let log = rr_log_of(result: rr_run(root: site))
-  rr_agrees_with_eval(root: site, context: rr_context())
+  v2.test.claim.runtime_run_activation.rr_agrees_with_eval(root: site, context: v2.test.claim.runtime_run_activation.rr_context())
     && rr_receipt_count(log: log) == 2
     && rr_receipt_is(log: log, index: 0, node: v2.program.program_kw_true(), kind: 1, site: site, accepted: true)
     && rr_receipt_is(log: log, index: 1, node: site, kind: 0, site: site, accepted: false)
@@ -444,7 +444,7 @@ test fn rr_l_match_choice_refusal_propagates_holds() -> Bool {
 
 test fn rr_m_selected_match_alternative_refuses_holds() -> Bool {
   let site = rr_match_with_arms
-  let result = rr_run_with(root: site, context: rr_context_choosing_condition())
+  let result = v2.test.claim.runtime_run_activation.rr_run_with(root: site, context: v2.test.claim.runtime_run_activation.rr_context_choosing_condition())
   let log = rr_log_of(result: result)
   match rr_root_of(result: result) {
     std.optional.Present { value: root } =>
@@ -458,7 +458,7 @@ test fn rr_m_selected_match_alternative_refuses_holds() -> Bool {
 test fn rr_n_bind_is_delegated_whole_holds() -> Bool {
   let root = rr_bind_over_branch
   let log = rr_log_of(result: rr_run(root: root))
-  rr_agrees_with_eval(root: root, context: rr_context())
+  v2.test.claim.runtime_run_activation.rr_agrees_with_eval(root: root, context: v2.test.claim.runtime_run_activation.rr_context())
     && rr_receipt_count(log: log) == 1
     && rr_no_receipt_for(log: log, node: v2.program.program_kw_true())
     && rr_no_receipt_for(log: log, node: v2.program.program_effect_io_roundtrip)
@@ -468,7 +468,7 @@ test fn rr_o_nested_site_is_decomposed_in_order_holds() -> Bool {
   let outer = rr_nested_site
   let inner = rr_inner_site
   let log = rr_log_of(result: rr_run(root: outer))
-  rr_agrees_with_eval(root: outer, context: rr_context())
+  v2.test.claim.runtime_run_activation.rr_agrees_with_eval(root: outer, context: v2.test.claim.runtime_run_activation.rr_context())
     && rr_receipt_count(log: log) == 5
     && rr_receipt_is(log: log, index: 0, node: v2.program.program_kw_true(), kind: 1, site: outer, accepted: true)
     && rr_receipt_is(log: log, index: 1, node: v2.program.program_kw_false(), kind: 1, site: inner, accepted: true)
@@ -488,9 +488,9 @@ fn rr_view(kind: v2.std.dependency.DependencyKind) -> v2.std.dependency.Dependen
 }
 
 fn rr_parallelism_refuses_structurally(kind: v2.std.dependency.DependencyKind) -> Bool {
-  match rr_carrier(root: v2.program.program_pick_if_branch_with_effect_io) {
+  match v2.test.claim.runtime_run_activation.rr_carrier(root: v2.program.program_pick_if_branch_with_effect_io) {
     std.optional.Present { value: carrier } =>
-      match v2.lens.parallelism.parallelism_witness(tree: carrier, dependencies: [rr_view(kind: kind)]) {
+      match v2.lens.parallelism.parallelism_witness(tree: carrier, dependencies: [v2.test.claim.runtime_run_activation.rr_view(kind: kind)]) {
         v2.std.witness.Violates { diagnostic: d } => d.reason == ^parallelism_reason_structural_view_is_not_a_coupling
         v2.std.witness.Holds { value: _ } => false
       }
@@ -501,9 +501,9 @@ fn rr_parallelism_refuses_structurally(kind: v2.std.dependency.DependencyKind) -
 test fn rr_p_structural_views_refuse_at_the_parallelism_lens_holds() -> Bool {
   rr_parallelism_refuses_structurally(kind: v2.std.dependency.Contains)
     && rr_parallelism_refuses_structurally(kind: v2.std.dependency.BindsTo)
-    && match rr_carrier(root: v2.program.program_pick_if_branch_with_effect_io) {
+    && match v2.test.claim.runtime_run_activation.rr_carrier(root: v2.program.program_pick_if_branch_with_effect_io) {
       std.optional.Present { value: carrier } =>
-        match v2.lens.parallelism.parallelism_witness(tree: carrier, dependencies: [rr_view(kind: v2.std.dependency.DataDependsOn)]) {
+        match v2.lens.parallelism.parallelism_witness(tree: carrier, dependencies: [v2.test.claim.runtime_run_activation.rr_view(kind: v2.std.dependency.DataDependsOn)]) {
           v2.std.witness.Holds { value: _ } => true
           v2.std.witness.Violates { diagnostic: _ } => false
         }
@@ -521,7 +521,7 @@ data rr_else_less_statement: v2.std.node.Node = rr_node(behavior: v2.std.node.Bi
 ])
 
 fn rr_run_else_less(root: v2.std.node.Node) -> v2.workflow.runtime_run.RuntimeRunResult {
-  rr_run_with(root: root, context: rr_context())
+  v2.test.claim.runtime_run_activation.rr_run_with(root: root, context: v2.test.claim.runtime_run_activation.rr_context())
 }
 
 test fn rr_iv_a_false_condition_statement_else_less_if_yields_the_body_value_holds() -> Bool {
@@ -529,7 +529,7 @@ test fn rr_iv_a_false_condition_statement_else_less_if_yields_the_body_value_hol
   match rr_root_of(result: rr_run_else_less(root: root)) {
     std.optional.Present { value: outcome } =>
       rr_accepted(o: outcome)
-        && rr_outcomes_equal(a: outcome, b: rr_eval_root(root: root, context: rr_context()))
+        && v2.test.claim.runtime_run_activation.rr_outcomes_equal(a: outcome, b: v2.test.claim.runtime_run_activation.rr_eval_root(root: root, context: v2.test.claim.runtime_run_activation.rr_context()))
         && rr_no_receipt_for(log: rr_log_of(result: rr_run_else_less(root: root)), node: v2.program.program_effect_io_roundtrip)
     std.optional.Absent => false
   }

@@ -109,12 +109,12 @@ fn bind_round_trip_inferred_facts_for(node: v2.std.node.Node) -> std.optional.Op
 
 fn bind_program() -> v2.std.diagnostic.Outcome<v2.compiler.checked_program.CheckedProgram> {
   v2.compiler.refinement_discharge.infer_and_discharge(
-    tree: v2.test.lens_common.infer_fixture.claim_resolved_tree_without_declarations(root: bind_emitted_root)
+    tree: v2.test.lens_common.infer_fixture.claim_resolved_tree_without_declarations(root: v2.test.claim.execution.bind_round_trip.bind_emitted_root)
   )
 }
 
 fn bind_coerce_from_checked_program(source: v2.std.node.Node, target: v2.std.compilers.target_model.TargetModel) -> v2.std.diagnostic.Outcome<v2.std.coercion.CoercionResult> {
-  match bind_program() {
+  match v2.test.claim.execution.bind_round_trip.bind_program() {
     v2.std.diagnostic.Accepted { value: program, diagnostics: _ } =>
       v2.compiler.translate.coerce_grounded_node(
         source: source,
@@ -127,8 +127,8 @@ fn bind_coerce_from_checked_program(source: v2.std.node.Node, target: v2.std.com
 
 fn bind_emit_accepts() -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
   v2.std.diagnostic.bind_outcome(
-    o: bind_program(),
-    f: fn(program) { v2.compiler.emit.emit(program: program, target: bind_target_model) }
+    o: v2.test.claim.execution.bind_round_trip.bind_program(),
+    f: fn(program) { v2.compiler.emit.emit(program: program, target: v2.test.claim.execution.bind_round_trip.bind_target_model) }
   )
 }
 
@@ -158,7 +158,7 @@ test fn bind_emit_matches_serialize_holds() -> Bool {
 }
 
 test fn bind_ingest_via_coerce_matches_canonical() -> Bool {
-  match bind_coerce_from_checked_program(source: bind_emitted_root, target: bind_target_model) {
+  match v2.test.claim.execution.bind_round_trip.bind_coerce_from_checked_program(source: v2.test.claim.execution.bind_round_trip.bind_emitted_root, target: v2.test.claim.execution.bind_round_trip.bind_target_model) {
     v2.std.diagnostic.Accepted { value: result, diagnostics: d } =>
       (v2.std.node.node_same_occurrence(a: result.target, b: v2.extdeps.languages.dag.dag_fixture_emitted_bind_fn))
         && bind_coercion_quality_is_faithful(q: result.quality)

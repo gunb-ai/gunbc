@@ -114,7 +114,7 @@ fn lbe_subject_from_claim(claim: v2.std.verification.TestClaim) -> v2.std.diagno
       v2.std.diagnostic.outcome_accepted(
         value: v2.compiler.eval.TestClaimEvalSubject {
           claim: claim,
-          context: lbe_eval_context(),
+          context: v2.test.claim.generated.language_behavior_equivalence.lbe_eval_context(),
           admitted: v2.std.diagnostic.outcome_accepted(value: program),
           input: v2.compiler.eval.test_claim_typed_input_node(
             evaluator_input: input,
@@ -127,7 +127,7 @@ fn lbe_subject_from_claim(claim: v2.std.verification.TestClaim) -> v2.std.diagno
 }
 
 fn lbe_run_via_test_claim(claim: v2.std.verification.TestClaim) -> v2.compiler.eval.TestClaimRun<v2.std.node.Node, v2.std.runtime.RuntimeValue> {
-  match lbe_subject_from_claim(claim: claim) {
+  match v2.test.claim.generated.language_behavior_equivalence.lbe_subject_from_claim(claim: claim) {
     v2.std.diagnostic.Accepted { value: subject, diagnostics: _ } => v2.compiler.eval.run_test_claim(subject: subject)
     v2.std.diagnostic.Rejected { diagnostics: d } =>
       v2.compiler.eval.TestClaimRun {
