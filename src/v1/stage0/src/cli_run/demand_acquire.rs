@@ -542,6 +542,22 @@ fn selected_roots(scope: &v1_compiler_infer::DeclarationScope) -> Option<Members
     (!roots.is_empty()).then_some(roots)
 }
 
+fn request_builtin_result(names: &mut Members, result: &crate::v1_std_core::Node) {
+    if result.inferred.is_some()
+        || result.connective != crate::v1_std_core::Connective::NoConnective
+    {
+        return;
+    }
+    let Some((owner, member)) = result.name.rsplit_once('.') else {
+        return;
+    };
+    let target = names.entry(owner.to_owned()).or_default();
+    target.insert(member.to_owned());
+    for argument in result.children.iter() {
+        request_builtin_result(names, argument);
+    }
+}
+
 #[derive(Default)]
 struct Selection {
     // Only providers supplied by the provider fixed point request an entire file.
@@ -688,6 +704,57 @@ fn close_over_declarations(
             let refs = part
                 .references(&module, &known)
                 .map_err(ResolveFailure::Diagnostics)?;
+            // A call can require a declared carrier before inference can
+            // check its result. Consult the checker's own registry.
+            let builtins = crate::v1_compiler_infer_method::builtin_function_registry();
+            for callee in &refs.positions.callees {
+                if let Some(signature) = builtins.get(callee) {
+                    request_builtin_result(&mut targets, &signature.returns);
+                }
+            }
+            let mut carriers = refs.cast_targets.clone();
+            for &i in &batch {
+                let item = &tree.children[i];
+                if item.module_item_kind
+                    == crate::v1_std_core::ParsedModuleItemKind::ModuleItemTypeDeclaration
+                {
+                    for edge in
+                        v1_compiler_infer::realization_row_edges(item.clone(), si.clone()).iter()
+                    {
+                        if matches!(
+                            edge.reader.as_str(),
+                            "alias_rhs_expansion" | "where_refinement_chain"
+                        ) {
+                            carriers.insert(edge.name.clone());
+                        }
+                    }
+                }
+            }
+            for row in crate::std_kernel_spelling::kernel_spelling_rows().iter() {
+                if !carriers.contains(&row.spelling) {
+                    continue;
+                }
+                use crate::std_kernel_spelling::{kernel_declaration_home, KernelDeclarationHome};
+                if let KernelDeclarationHome::KernelDeclarationHomeDeclared {
+                    declaration, ..
+                } = kernel_declaration_home(row.clone()).as_ref()
+                {
+                    targets
+                        .entry(declaration.module_path.clone())
+                        .or_default()
+                        .insert(declaration.decl_name.clone());
+                }
+            }
+            for &i in &batch {
+                let item = &tree.children[i];
+                if v1_compiler_infer::service_is_rest_declared(item.clone(), si.clone()) {
+                    let carrier = v1_compiler_infer::rest_result_carrier_declaration();
+                    targets
+                        .entry(carrier.module_path.clone())
+                        .or_default()
+                        .insert(carrier.decl_name.clone());
+                }
+            }
             let declared = scope.bindings.keys().cloned().collect();
             super::for_each_reference_target(
                 &refs,

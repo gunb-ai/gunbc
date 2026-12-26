@@ -2742,6 +2742,9 @@ pub(crate) struct ParsedFileReferences {
     /// return or field type in `inferred: Resolved`. Kept apart from `bare` so the reference-edge
     /// producer's population is unchanged by this reader.
     pub(crate) authored_types: std::collections::HashSet<String>,
+    /// A cast needs the declaration carrying its representation at run time.
+    /// A primitive return annotation alone makes no such read.
+    pub(crate) cast_targets: BTreeSet<String>,
     /// The module paths the file's `import` lines name, as the parser read them.
     pub(crate) imports: Vec<String>,
     /// The names this module binds for itself (`module_self_bound_names`): a bare occurrence of
@@ -2793,9 +2796,11 @@ service client.Reader {
 fn raw_parse_authored_type_names(
     node: &Rc<crate::v1_std_core::Node>,
     out: &mut std::collections::HashSet<String>,
+    casts: &mut BTreeSet<String>,
 ) {
     if matches!(&*node.expr_data, crate::v1_std_core::ExprData::ExprCast) {
         for ty in node.children.iter().skip(1) {
+            casts.insert(ty.name.clone());
             raw_type_names(ty, out);
         }
     }
@@ -2829,7 +2834,7 @@ fn raw_parse_authored_type_names(
         .chain(node.body.iter())
         .chain(node.transport.iter());
     for child in slots {
-        raw_parse_authored_type_names(child, out);
+        raw_parse_authored_type_names(child, out, casts);
     }
 }
 
@@ -2950,13 +2955,15 @@ pub(super) fn parsed_file_references_in_tree(
     }
     let positions = std::mem::take(&mut classify.bare_positions);
     let mut authored_types = std::collections::HashSet::new();
-    raw_parse_authored_type_names(tree, &mut authored_types);
+    let mut cast_targets = BTreeSet::new();
+    raw_parse_authored_type_names(tree, &mut authored_types, &mut cast_targets);
     let imports = parsed_import_paths(tree);
     Ok(ParsedFileReferences {
         bare,
         chains,
         positions,
         authored_types,
+        cast_targets,
         imports,
         self_declared: module_self_bound_names(tree),
         module_declared: super::collect_module_decl_names(tree).into_iter().collect(),
