@@ -7722,6 +7722,190 @@ mod native_hit_evidence_tests {
             .expect("no binary is a refusal");
         assert!(r.contains(NATIVE_HIT_MISSING_BINARY), "{r}");
     }
+
+    fn probe_key(tag: &str) -> super::super::native_product_cache::ProductKey {
+        let mut hasher = <sha2::Sha256 as sha2::Digest>::new();
+        sha2::Digest::update(&mut hasher, tag.as_bytes());
+        super::super::native_product_cache::ProductKey {
+            digest: format!("{:x}", sha2::Digest::finalize(hasher)),
+            axes: vec![],
+        }
+    }
+
+    fn probe_manifest(
+        key: &super::super::native_product_cache::ProductKey,
+        binary_sha256: &str,
+    ) -> super::super::native_product_cache::Manifest {
+        super::super::native_product_cache::Manifest {
+            inputs: None,
+            key: key.digest.clone(),
+            binary_sha256: binary_sha256.to_string(),
+            closure_identity: "sha256:probe-closure".to_string(),
+            cargo_argv: vec!["cargo".to_string(), "build".to_string()],
+            rustflags: String::new(),
+            compiler_path: "/usr/bin/true".to_string(),
+            rustc_identity: "rustc-probe".to_string(),
+            seed_sha256: "seed-probe".to_string(),
+            exit_status: 0,
+            warning_count: 0,
+            warning_headers: vec![],
+            discriminating_red_held: true,
+        }
+    }
+
+    fn probe_hex(bytes: &[u8]) -> String {
+        format!("{:x}", <sha2::Sha256 as sha2::Digest>::digest(bytes))
+    }
+
+    fn commit_probe_bytes(
+        root: &std::path::Path,
+        key: &super::super::native_product_cache::ProductKey,
+        bytes: &[u8],
+    ) {
+        let exe = std::env::temp_dir().join(format!(
+            "probe-exe-{}-{}",
+            std::process::id(),
+            &key.digest[..16]
+        ));
+        std::fs::create_dir_all(root).expect("probe store dir");
+        std::fs::write(&exe, bytes).expect("probe executable");
+        let manifest = probe_manifest(key, &probe_hex(bytes));
+        super::super::native_product_cache::commit(root, key, &exe, &manifest)
+            .expect("probe commit");
+        let _ = std::fs::remove_file(&exe);
+    }
+
+    fn restore_child_records_its_root(dir: &Path) -> String {
+        let _ = std::fs::remove_dir_all(dir);
+        std::fs::create_dir_all(dir).expect("fixture dir");
+        let marker = dir.join("child-root");
+        std::fs::write(
+            dir.join("run"),
+            "printf '%s' \"${GUNBC_NATIVE_CACHE_ROOT-unset}\" > \"$RESTORE_MARKER\"\n",
+        )
+        .expect("child script");
+        let mut command = super::super::native_product_cache::restore_command(
+            Path::new("/bin/sh"),
+            &["unused-root".to_string()],
+            &probe_key("declared-root"),
+            dir,
+            Some(&dir.join("declared-root")),
+        );
+        command.env("RESTORE_MARKER", &marker);
+        let status = command.status().expect("the child starts");
+        assert!(status.success(), "the child exits cleanly");
+        std::fs::read_to_string(&marker).expect("the child recorded its root")
+    }
+
+    #[test]
+    fn a_good_served_entry_is_admitted_and_carries_its_verified_bytes() {
+        let dir = temp_fixture("entry_good");
+        let key = probe_key("good-entry");
+        commit_probe_bytes(&dir, &key, b"the-served-product");
+        match super::super::native_product_cache::lookup(&dir, &key) {
+            super::super::native_product_cache::Lookup::Hit {
+                verified_bytes,
+                manifest,
+                ..
+            } => {
+                assert_eq!(
+                    verified_bytes,
+                    b"the-served-product".to_vec(),
+                    "the hit carries the bytes verified against the manifest"
+                );
+                assert_eq!(
+                    manifest.binary_sha256,
+                    probe_hex(b"the-served-product"),
+                    "the manifest names those bytes"
+                );
+            }
+            other => panic!("a good entry is admitted, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn an_entry_folder_that_is_a_link_is_refused() {
+        let dir = temp_fixture("entry_link_dir");
+        let key = probe_key("link-dir");
+        commit_probe_bytes(&dir, &key, b"linked-entry-bytes");
+        let entry = dir.join(&key.digest);
+        let real = dir.join("real-entry");
+        std::fs::rename(&entry, &real).expect("move the entry aside");
+        std::os::unix::fs::symlink(&real, &entry).expect("link the entry folder");
+        match super::super::native_product_cache::lookup(&dir, &key) {
+            super::super::native_product_cache::Lookup::Refused { cause } => {
+                assert!(cause.contains("not a real directory"), "{cause}");
+            }
+            other => {
+                panic!("an entry folder that is not a real directory is refused, got {other:?}")
+            }
+        }
+    }
+
+    #[test]
+    fn an_entry_whose_executable_is_a_link_is_refused() {
+        let dir = temp_fixture("entry_link_exe");
+        let key = probe_key("link-exe");
+        commit_probe_bytes(&dir, &key, b"linked-product");
+        let outside = dir.join("elsewhere");
+        std::fs::create_dir_all(&outside).expect("outside dir");
+        let target = outside.join("product-binary");
+        std::fs::write(&target, b"linked-product").expect("link target bytes");
+        let stored = dir.join(&key.digest).join("executable");
+        std::fs::remove_file(&stored).expect("remove the committed executable");
+        std::os::unix::fs::symlink(&target, &stored).expect("link the executable elsewhere");
+        match super::super::native_product_cache::lookup(&dir, &key) {
+            super::super::native_product_cache::Lookup::Refused { cause } => {
+                assert!(
+                    cause.contains("executable is missing or not a regular file"),
+                    "{cause}"
+                );
+            }
+            other => panic!("a linked executable is refused, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_non_executable_native_program_run_is_refused() {
+        let dir = temp_fixture("program_noexec");
+        let binary = dir.join("native-program");
+        write_file(&binary, b"#!/bin/sh\nexit 0\n");
+        std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o644))
+            .expect("clear the executable bit");
+        let refusal = match run_native_binary(
+            &binary,
+            &["census".to_string(), dir.display().to_string()],
+            None,
+        ) {
+            Err(cause) => cause,
+            Ok(_) => panic!("a program without the executable bit was not refused"),
+        };
+        assert!(refusal.contains("cause=NativeRunSpawnFailed"), "{refusal}");
+    }
+
+    #[test]
+    fn the_restore_command_binds_the_declared_store_root_or_sets_none() {
+        let dir = temp_fixture("restore_root");
+        let seen = restore_child_records_its_root(&dir);
+        assert_eq!(
+            seen,
+            dir.join("declared-root").display().to_string(),
+            "the declared override reaches the restore child as the store root"
+        );
+        let command = super::super::native_product_cache::restore_command(
+            Path::new("/bin/sh"),
+            &["unused-root".to_string()],
+            &probe_key("no-override"),
+            Path::new("/"),
+            None,
+        );
+        assert!(
+            !command
+                .get_envs()
+                .any(|(name, _)| name == "GUNBC_NATIVE_CACHE_ROOT"),
+            "no override, no store root binding"
+        );
+    }
 }
 
 #[cfg(test)]
