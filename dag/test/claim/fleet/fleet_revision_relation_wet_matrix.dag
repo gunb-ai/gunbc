@@ -96,9 +96,9 @@ fn landed_standing_in(repository_path: String, local_hex: String) -> gunbc.fleet
   }
 }
 
-fn admitted_equals(expected_main_hex: String, admitted: extdeps.git.object_store.GitObjectId) -> Bool {
-  match rev(hex: expected_main_hex) {
-    Present { value: main } => extdeps.git.object_store.git_object_id_eq(left: admitted, right: main)
+fn is_revision(expected_hex: String, observed: extdeps.git.object_store.GitObjectId) -> Bool {
+  match rev(hex: expected_hex) {
+    Present { value: expected } => extdeps.git.object_store.git_object_id_eq(left: observed, right: expected)
     none => false
   }
 }
@@ -321,10 +321,17 @@ fn remote_dot_is_this_repository(repo: String) -> std.process.ProcessExit {
     bin_path: "git" as std.types.FilePath,
     args: ["-C", repo, "ls-remote", "--get-url", "."]
   )
-  if look.exit_code == 0 && std.algebra.trim(s: look.stdout) == "." {
-    std.process.ExitSuccess
-  } else {
+  let configured = extdeps.gunbc.gunbc.WitnessBin.Run(
+    workdir: "/" as std.types.FilePath,
+    bin_path: "git" as std.types.FilePath,
+    args: ["-C", repo, "config", "--name-only", "--get-regexp", "^remote[.][.][.]"]
+  )
+  if look.exit_code != 0 || std.algebra.trim(s: look.stdout) != "." {
     std.process.exit_failure(reason: "the inherited git configuration sends the remote . to another place, refusing before the relation is asked")
+  } else if configured.exit_code != 1 || std.algebra.trim(s: configured.stdout) != "" {
+    std.process.exit_failure(reason: "the inherited git configuration has settings of its own for the remote ., refusing before the relation is asked")
+  } else {
+    std.process.ExitSuccess
   }
 }
 
@@ -407,8 +414,8 @@ test fn no_merge_base_and_could_not_look_stay_distinguishable() -> std.process.P
 test fn landed_standing_inhabits_an_ancestor_as_landed() -> std.process.ProcessExit {
   with_built_repository(judge: fn(repo, non_repository) {
     match landed_standing_in(repository_path: repo, local_hex: revision_a_hex) {
-      Present { value: gunbc.fleet.origin_main_revision_observe.TreeLandedOnAdmitted { local: _, admitted: adm } } =>
-        holds(ok: admitted_equals(expected_main_hex: revision_b_hex, admitted: adm), failing: "an ancestor of main was not landed on the admitted main revision")
+      Present { value: gunbc.fleet.origin_main_revision_observe.TreeLandedOnAdmitted { local: loc, admitted: adm } } =>
+        holds(ok: is_revision(expected_hex: revision_b_hex, observed: adm) && is_revision(expected_hex: revision_a_hex, observed: loc), failing: "an ancestor of main was not landed on the admitted main revision, or another local revision was reported")
       Present { value: gunbc.fleet.origin_main_revision_observe.TreeNotLandedOnAdmitted { local: _, admitted: _ } } => std.process.exit_failure(reason: "an ancestor of main was reported as not landed")
       Present { value: gunbc.fleet.origin_main_revision_observe.TreeLandedUnobserved { cause: c } } => std.process.exit_failure(reason: join(["a landed standing that should have been observed came back unverifiable: ", c], ""))
       none => std.process.exit_failure(reason: "the local revision was not a valid git object id")
@@ -419,8 +426,8 @@ test fn landed_standing_inhabits_an_ancestor_as_landed() -> std.process.ProcessE
 test fn landed_standing_inhabits_a_sibling_as_not_landed() -> std.process.ProcessExit {
   with_built_repository(judge: fn(repo, non_repository) {
     match landed_standing_in(repository_path: repo, local_hex: revision_c_hex) {
-      Present { value: gunbc.fleet.origin_main_revision_observe.TreeNotLandedOnAdmitted { local: _, admitted: adm } } =>
-        holds(ok: admitted_equals(expected_main_hex: revision_b_hex, admitted: adm), failing: "a sibling of main was not reported as not landed against the admitted main revision")
+      Present { value: gunbc.fleet.origin_main_revision_observe.TreeNotLandedOnAdmitted { local: loc, admitted: adm } } =>
+        holds(ok: is_revision(expected_hex: revision_b_hex, observed: adm) && is_revision(expected_hex: revision_c_hex, observed: loc), failing: "a sibling of main was not reported as not landed against the admitted main revision, or another local revision was reported")
       Present { value: gunbc.fleet.origin_main_revision_observe.TreeLandedOnAdmitted { local: _, admitted: _ } } => std.process.exit_failure(reason: "a sibling of main was wrongly reported as landed")
       Present { value: gunbc.fleet.origin_main_revision_observe.TreeLandedUnobserved { cause: c } } => std.process.exit_failure(reason: join(["a landed standing that should have been observed came back unverifiable: ", c], ""))
       none => std.process.exit_failure(reason: "the local revision was not a valid git object id")
