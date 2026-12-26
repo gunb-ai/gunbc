@@ -81,11 +81,7 @@ fn provider_observation_verdict(o: ObservedProviderDemand, closure_modules: std.
   match o.observation {
     ProviderSatisfied => VerdictSatisfied
     ProviderModuleAvailable =>
-      if closure_modules |> any(m => m == o.demand.declaration.module_path) {
-        VerdictUnavailable { cause: AcquisitionMadeNoProgress }
-      } else {
-        VerdictAcquire { module: o.demand.declaration.module_path }
-      }
+      VerdictAcquire { module: o.demand.declaration.module_path }
     ProviderModuleAbsent => VerdictUnavailable { cause: UnavailableModuleAbsent }
     ProviderModuleUnreadable => VerdictUnavailable { cause: UnavailableModuleUnreadable }
     ProviderModuleAmbiguous => VerdictUnavailable { cause: UnavailableModuleAmbiguous }
