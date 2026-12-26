@@ -9430,7 +9430,7 @@ fn infer_fold_member_frame(loop_node: v2.std.node.Node, frame: InferFrame, acc: 
   }
 }
 
-fn infer_fold_member_formal_frame(frame: InferFrame, formal: v2.compiler.fold_lowering.FoldMemberFormal, member: v2.std.node.Node, step: v2.std.node.Node, resolved: v2.compiler.resolve.ResolvedTree, entries: std.types.Map<v2.std.node.Node, std.types.List<v2.compiler.inferred_tree.InferredFacts>>) -> InferFrame {
+fn infer_fold_member_formal_frame(frame: v2.compiler.infer.InferFrame, formal: v2.compiler.fold_lowering.FoldMemberFormal, member: v2.std.node.Node, step: v2.std.node.Node, resolved: v2.compiler.resolve.ResolvedTree, entries: std.types.Map<v2.std.node.Node, std.types.List<v2.compiler.inferred_tree.InferredFacts>>) -> v2.compiler.infer.InferFrame {
   match v2.std.grammar.node_atom_identity_optional(node: formal.formal.type_node) {
     std.optional.Present { value: variable } =>
       if formal.fresh {
@@ -9448,7 +9448,7 @@ fn infer_fold_member_formal_frame(frame: InferFrame, formal: v2.compiler.fold_lo
   }
 }
 
-fn infer_fold_member_judged_frame(frame: InferFrame, formal: v2.compiler.fold_lowering.FoldMemberFormal, member: v2.std.node.Node, step: v2.std.node.Node, resolved: v2.compiler.resolve.ResolvedTree, entries: std.types.Map<v2.std.node.Node, std.types.List<v2.compiler.inferred_tree.InferredFacts>>) -> InferFrame {
+fn infer_fold_member_judged_frame(frame: v2.compiler.infer.InferFrame, formal: v2.compiler.fold_lowering.FoldMemberFormal, member: v2.std.node.Node, step: v2.std.node.Node, resolved: v2.compiler.resolve.ResolvedTree, entries: std.types.Map<v2.std.node.Node, std.types.List<v2.compiler.inferred_tree.InferredFacts>>) -> v2.compiler.infer.InferFrame {
   let obligation = infer_declared_type_obligation(position: v2.std.inhabitance.PositionDirectCallArgument, parameter_identity: formal.formal.name, declared: infer_declared_type_denotation(declared: formal.formal.type_node), produced: member, application: formal.formal.type_node, type_variables: v2.std.type_binder.type_param_names(n: step), declarations: resolved.resolved_declarations, bindings: resolved.symbol_index)
   match v2.compiler.infer.infer_argument_without_a_value_diagnostic(entries: entries, arg: member) {
     std.optional.Present { value: d } => v2.compiler.infer.InferFrame { instances: frame.instances, binder_types: frame.binder_types, entering: v2.compiler.infer.InferFrameEnteredRefused { refused: v2.std.diagnostic.diagnostics_singleton(d: d) }, declared_position_expected: std.optional.Absent, rigid_binders: frame.rigid_binders }
