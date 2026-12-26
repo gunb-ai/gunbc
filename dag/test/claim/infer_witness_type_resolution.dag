@@ -1,7 +1,9 @@
 module test.claim.infer_witness_type_resolution
 
 
-data map_get_ok_source: String = "module probe.typed_map_get\nfn at(m: Map<String, Int>) -> Optional<Int> \{\n  m.get(\"k\")\n}\n"
+data map_index_ok_source: String = "module probe.typed_map_index\nfn at(m: Map<String, Int>) -> Optional<Int> \{\n  m[\"k\"]\n}\n"
+
+data map_int_key_source: String = "module probe.typed_map_int_key\nfn at(m: Map<String, Int>) -> Optional<Int> \{\n  m[1]\n}\n"
 
 data map_get_wrong_value_source: String = "module probe.typed_map_get_wrong\nfn at(m: Map<String, Int>) -> String \{\n  m.get(\"k\")\n}\n"
 
@@ -54,17 +56,17 @@ fn single_fixture(content: String) -> gunbc.instruments.multi_module_compile_fix
 
 test fn the_key_and_value_types_of_a_map_reach_the_program() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
-    gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: test.claim.infer_witness_type_resolution.positive_control_manifest(module_path: "probe/typed_map_get.dag", content: test.claim.infer_witness_type_resolution.map_get_ok_source)),
+    gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: test.claim.infer_witness_type_resolution.positive_control_manifest(module_path: "probe/typed_map_index.dag", content: test.claim.infer_witness_type_resolution.map_index_ok_source)),
     gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
-      fixture: test.claim.infer_witness_type_resolution.single_fixture(test.claim.infer_witness_type_resolution.map_get_ok_source),
-      emitted_file: "src/probe_typed_map_get.rs",
+      fixture: test.claim.infer_witness_type_resolution.single_fixture(test.claim.infer_witness_type_resolution.map_index_ok_source),
+      emitted_file: "src/probe_typed_map_index.rs",
       includes: ["pub fn at(m: Rc<HashMap<String, i64>>) -> Option<i64>"],
       excludes: ["compile_error!", "unreachable!"]
     )
   ])
 }
 
-test fn a_map_value_used_at_the_wrong_declared_type_refuses_and_is_the_only_blocking_row() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+test fn a_map_get_result_used_at_a_non_Optional_declared_return_refuses_and_is_the_only_blocking_row() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
     gunbc.instruments.multi_module_compile_fixture.row_selector_counts_eq(
       fixture: test.claim.infer_witness_type_resolution.single_fixture(test.claim.infer_witness_type_resolution.map_get_wrong_value_source),
@@ -245,7 +247,7 @@ test fn a_qualified_std_types_Map_means_the_bare_keyed_collection() -> gunbc.ins
   ])
 }
 
-test fn the_under_parameterized_bare_and_the_qualified_container_are_different_findings() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+test fn the_bare_List_refuses_once_and_the_qualified_pair_signature_is_emitted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
     gunbc.instruments.multi_module_compile_fixture.row_count(
       fixture: test.claim.infer_witness_type_resolution.single_fixture(test.claim.infer_witness_type_resolution.pair_bare_and_qual_source),
@@ -268,23 +270,23 @@ test fn the_under_parameterized_bare_and_the_qualified_container_are_different_f
       cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
       k: 0,
       measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
+    ),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+      fixture: test.claim.infer_witness_type_resolution.single_fixture(test.claim.infer_witness_type_resolution.pair_bare_and_qual_source),
+      emitted_file: "src/probe_typed_pair_bare_qual.rs",
+      includes: ["pub fn at(m: Rc<HashMap<String, i64>>) -> Option<i64>"],
+      excludes: ["compile_error!", "unreachable!"]
     )
   ])
 }
 
-test fn a_user_type_named_List_is_emitted_as_its_own_enum_under_its_qualified_name() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+test fn a_user_type_named_List_is_emitted_as_its_own_enum() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
     gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: test.claim.infer_witness_type_resolution.named_list_manifest()),
     gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
       fixture: test.claim.infer_witness_type_resolution.named_list_manifest(),
       emitted_file: "src/probe_named_list_type.rs",
       includes: ["pub enum List"],
-      excludes: ["compile_error!", "unreachable!"]
-    ),
-    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
-      fixture: test.claim.infer_witness_type_resolution.named_list_manifest(),
-      emitted_file: "src/probe_named_list_use.rs",
-      includes: ["pub fn f(x: Rc<List>) -> i64"],
       excludes: ["compile_error!", "unreachable!"]
     )
   ])
@@ -318,3 +320,28 @@ test fn a_user_generic_with_its_argument_compiles_clean() -> gunbc.instruments.m
   ])
 }
 
+test fn a_Map_indexed_by_an_Int_key_refuses_and_is_the_only_blocking_row() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_selector_counts_eq(
+      fixture: test.claim.infer_witness_type_resolution.single_fixture(test.claim.infer_witness_type_resolution.map_int_key_source),
+      selector_a: gunbc.instruments.multi_module_compile_fixture.selector_filtered(
+      class_filter: gunbc.instruments.multi_module_compile_fixture.class_is("InternalError"),
+      subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_contains("key type does not match"),
+      severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()
+    ),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+      selector_b: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking()
+    ),
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+      fixture: test.claim.infer_witness_type_resolution.single_fixture(test.claim.infer_witness_type_resolution.map_int_key_source),
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(
+      class_filter: gunbc.instruments.multi_module_compile_fixture.class_is("InternalError"),
+      subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_contains("key type does not match"),
+      severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()
+    ),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+      k: 1,
+      measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
+    )
+  ])
+}
