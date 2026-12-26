@@ -7609,7 +7609,7 @@ pub(crate) fn wire_type_declaration(ctx: &InterpContext, written: &str) -> WireT
 /// the arm's owner; a dotted name states it; a bare unit arm inference left unbound (`method: GET`
 /// in a module that names no `extdeps.ietf.http_semantics`) is resolved by the property's declared
 /// type. A bare name that is also one of the operation's `inputs`, or that the declaring module
-/// gives a meaning of its own, refuses. Anything else refuses.
+/// or an import of it gives a meaning of its own, refuses. Anything else refuses.
 pub(crate) fn declared_property_arm(
     node: &Rc<Node>,
     inputs: &im::Vector<Rc<Node>>,
@@ -7642,6 +7642,10 @@ pub(crate) fn declared_property_arm(
     };
     if path.is_none()
         && (module_declares_name(ctx, node, arm)
+            || ctx
+                .indexes
+                .site_resolved_fn(node.span.file.as_str(), arm)
+                .is_some()
             || inputs
                 .iter()
                 .any(|input| param_node_name_at(input.clone(), ctx.si()) == arm))
