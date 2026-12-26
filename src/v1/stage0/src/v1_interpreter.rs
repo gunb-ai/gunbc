@@ -7997,6 +7997,10 @@ pub(crate) struct OmittedDeclarations {
     pub(crate) wire:
         std::collections::BTreeMap<(String, Option<String>), Rc<crate::std_types::SourceSpan>>,
     pub(crate) operations: OmittedNames,
+    /// None for contexts constructed without an acquisition. In a named
+    /// program only an observed negative layout answer can prove absence
+    /// outside the files in source_indices.
+    pub(crate) absent_operation_files: Option<std::collections::BTreeSet<String>>,
 }
 
 pub struct InterpContext {
@@ -11537,7 +11541,7 @@ impl Drop for WitnessFramePop {
     }
 }
 
-const WITNESS_EVALUATION_MODULE: &str = "v2.std.witness_evaluation";
+pub(crate) const WITNESS_EVALUATION_MODULE: &str = "v2.std.witness_evaluation";
 
 fn witness_evaluation_diagnostic_value(
     ctx: &InterpContext,
@@ -11865,6 +11869,19 @@ fn admit_modeled_realization(
                 &ctx.source_indices,
             )
             .map_err(|name| InterpError::NoSuchFunction { name })?;
+            if ctx
+                .omitted
+                .absent_operation_files
+                .as_ref()
+                .is_some_and(|absent| {
+                    !ctx.source_indices.contains_key(path.as_str()) && !absent.contains(&path)
+                })
+            {
+                let at = crate::v1_std_core::render_span_location(site.span.clone(), ctx.si());
+                return Err(InterpError::NoSuchFunction {
+                    name: format!("{service}.{operation} (unexamined operation file {path}, consulted at {at})"),
+                });
+            }
             if operation_declared_but_unloaded(ctx, &path, &service, &operation) {
                 return Err(InterpError::NoSuchFunction {
                     name: format!("{service}.{operation} (declared at {path})"),

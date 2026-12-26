@@ -1785,7 +1785,7 @@ impl DemandAcquisition {
         if !roots.is_empty() {
             self.frontend
                 .borrow()
-                .record_omissions(&mut entry)
+                .record_omissions(&mut entry, |file| self.operation_owner(file))
                 .map_err(|message| EntryResolveRefusal::ClosureDiagnostics { message })?;
         }
         Ok(entry)

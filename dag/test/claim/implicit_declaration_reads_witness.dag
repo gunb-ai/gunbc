@@ -140,6 +140,17 @@ test fn a_computed_service_key_checks_the_headers_of_its_declared_file() -> Bool
     entry: "dag/test/fixture/demanded_scope/frame_operation_reference.dag"
   )
   result.exit_code == 1
-    && result.stderr.contains("shell.Move.File (excluded declaration at dag/extdeps/shell.dag:")
+    && (result.stderr.contains("shell.Move.File (excluded declaration at dag/extdeps/shell.dag:")
+      || result.stderr.contains("shell.Move.File (unexamined operation file dag/extdeps/shell.dag,"))
+    && result.stderr.contains("consulted at dag/test/fixture/demanded_scope/frame_operation_reference.dag:")
+}
+
+test fn a_computed_file_cannot_establish_absence_in_a_frame() -> Bool {
+  let result = test.claim.declaration_scope_answer_equivalence_wet_witness.scoped_check(
+    args: ["run", "--dry-run", "--function", "test.fixture.demanded_scope.operation_consultation.probe_consult_unexamined"],
+    entry: "dag/test/fixture/demanded_scope/operation_consultation.dag"
+  )
+  result.exit_code == 1
+    && result.stderr.contains("shell.Move.File (unexamined operation file dag/extdeps/shell.dag,")
     && result.stderr.contains("consulted at dag/test/fixture/demanded_scope/frame_operation_reference.dag:")
 }

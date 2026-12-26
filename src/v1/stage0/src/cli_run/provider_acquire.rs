@@ -237,15 +237,49 @@ impl BatchFrontend {
     pub(super) fn record_omissions(
         &self,
         entry: &mut super::demand_acquire::ResolvedEntry,
+        operation_owner: impl Fn(&str) -> Result<Option<String>, String>,
     ) -> Result<(), String> {
         use crate::v1_std_core::{authored_name_at, ParsedModuleItemKind};
         let si = &entry.source_indices;
+        // Only a witness frame can turn a missing OperationRef into a
+        // verdict. Establish negatives from authored paths at acquisition,
+        // while reads are still tracked. Never probe a computed path at run time.
+        let frames =
+            entry.graph.modules.iter().any(|module| {
+                module.func_env.name == crate::v1_interpreter::WITNESS_EVALUATION_MODULE
+            });
+        let mut absent = std::collections::BTreeSet::new();
         let mut present = std::collections::HashSet::new();
         for module in entry.graph.modules.iter() {
             for item in module.items.iter() {
                 present.insert((item.span.file.as_str(), item.span.start));
+                if frames {
+                    for literal in crate::v1_compiler_infer::operation_reference_literals(
+                        item.clone(),
+                        si.clone(),
+                        Rc::new(im::Vector::new()),
+                    )
+                    .iter()
+                    {
+                        if let Some(path) =
+                            crate::v1_compiler_infer::realization_record_string_field(
+                                literal.clone(),
+                                "path".to_owned(),
+                                si.clone(),
+                            )
+                        {
+                            if !si.contains_key(path.as_str())
+                                && !absent.contains(&path)
+                                && operation_owner(&path)?.is_none()
+                            {
+                                absent.insert(path);
+                            }
+                        }
+                    }
+                }
             }
         }
+        entry.omitted.absent_operation_files = Some(absent);
         for source in &entry.sources {
             let parsed = self
                 .files

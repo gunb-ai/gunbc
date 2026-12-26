@@ -121,6 +121,7 @@ impl SharedCodec for ResolvedProgramRecord {
         // need their negative evidence on reuse.
         self.omitted.wire.encode(enc);
         self.omitted.operations.encode(enc);
+        self.omitted.absent_operation_files.encode(enc);
     }
     fn decode(dec: &mut Decoder<'_>) -> Result<Self, DecodeError> {
         Ok(ResolvedProgramRecord {
@@ -130,6 +131,7 @@ impl SharedCodec for ResolvedProgramRecord {
             omitted: crate::v1_interpreter::OmittedDeclarations {
                 wire: SharedCodec::decode(dec)?,
                 operations: SharedCodec::decode(dec)?,
+                absent_operation_files: SharedCodec::decode(dec)?,
             },
         })
     }

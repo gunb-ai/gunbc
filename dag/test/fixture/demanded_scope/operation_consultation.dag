@@ -32,3 +32,12 @@ fn probe_consult_unknown() -> Bool {
     std.operation_argv.OperationRef { path: "dag/test/fixture/demanded_scope/operation_consultation.dag", service: reader_name, operation: "NotDeclared" }
   ], reason_part: "resolves to no declared operation")
 }
+
+data unexamined_file: String = "dag/extdeps/shell.dag"
+data unexamined_service: String = "shell.Move"
+
+fn probe_consult_unexamined() -> Bool {
+  test.fixture.demanded_scope.frame_operation_reference.refused_with(bindings: [
+    std.operation_argv.OperationRef { path: unexamined_file, service: unexamined_service, operation: "File" }
+  ], reason_part: "resolves to no declared operation")
+}
