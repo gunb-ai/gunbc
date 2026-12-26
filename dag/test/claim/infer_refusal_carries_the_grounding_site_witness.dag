@@ -18,11 +18,11 @@ fn irc2_correction_names_the_unruled_site(c: v2.std.diagnostic.Correction) -> Bo
 }
 
 test fn irc2_never_derived_let_bound_condition_correction_names_a_site() -> Bool {
-  match irc2_grounding_diagnostic(body: "fn f(b: Bool) -> Int {\n  let g = fn(x) { x }\n  if g(b) { 1 } else { 0 }\n}\n") {
+  match test.claim.infer_refusal_carries_the_grounding_site_witness.irc2_grounding_diagnostic(body: "fn f(b: Bool) -> Int {\n  let g = fn(x) { x }\n  if g(b) { 1 } else { 0 }\n}\n") {
     std.optional.Absent => false
     std.optional.Present { value: d } =>
       v2.std.diagnostic.diagnostics_fatal_reason(d: d) == ^infer_grounding_not_derived
-        && irc2_correction_names_the_unruled_site(c: v2.std.diagnostic.diagnostics_fatal(d: d).correction)
+        && test.claim.infer_refusal_carries_the_grounding_site_witness.irc2_correction_names_the_unruled_site(c: v2.std.diagnostic.diagnostics_fatal(d: d).correction)
   }
 }
 
@@ -39,6 +39,10 @@ fn irc2_absent_cause() -> std.optional.Optional<v2.compiler.inferred_tree.Constr
 }
 
 fn irc2_absent_symbol() -> std.optional.Optional<v2.std.node.Symbol> {
+  std.optional.optional_absent()
+}
+
+fn irc2_absent_site() -> std.optional.Optional<v2.compiler.inferred_tree.NotDerivedSite> {
   std.optional.optional_absent()
 }
 
@@ -68,52 +72,52 @@ fn irc2_correction_says_correction_not_modeled(c: v2.std.diagnostic.Correction) 
 
 test fn irc2_local_failure_without_a_site_says_correction_not_modeled() -> Bool {
   let d = v2.compiler.infer.infer_grounding_not_derived_diagnostic(
-    at: v2.std.diagnostic.node_locus(node: irc2_operand_side(atom: ^irc2_no_site_atom)),
-    site: irc2_absent_symbol(),
-    cause: irc2_absent_cause()
+    at: v2.std.diagnostic.node_locus(node: test.claim.infer_refusal_carries_the_grounding_site_witness.irc2_operand_side(atom: ^irc2_no_site_atom)),
+    site: test.claim.infer_refusal_carries_the_grounding_site_witness.irc2_absent_site(),
+    cause: test.claim.infer_refusal_carries_the_grounding_site_witness.irc2_absent_cause()
   )
   d.reason == ^infer_grounding_not_derived
-    && irc2_correction_says_correction_not_modeled(c: d.correction)
+    && test.claim.infer_refusal_carries_the_grounding_site_witness.irc2_correction_says_correction_not_modeled(c: d.correction)
 }
 
 test fn irc2_site_without_a_cause_names_the_site_and_nothing_else() -> Bool {
   let d = v2.compiler.infer.infer_grounding_not_derived_diagnostic(
-    at: v2.std.diagnostic.node_locus(node: irc2_operand_side(atom: ^irc2_comparison_atom)),
+    at: v2.std.diagnostic.node_locus(node: test.claim.infer_refusal_carries_the_grounding_site_witness.irc2_operand_side(atom: ^irc2_comparison_atom)),
     site: std.optional.optional_present(value: v2.compiler.inferred_tree.ComparisonNotDerived),
-    cause: irc2_absent_cause()
+    cause: test.claim.infer_refusal_carries_the_grounding_site_witness.irc2_absent_cause()
   )
   d.reason == ^infer_grounding_not_derived
-    && irc2_correction_names_exactly(
+    && test.claim.infer_refusal_carries_the_grounding_site_witness.irc2_correction_names_exactly(
       c: d.correction,
       site: ^grounding_site_comparison_not_derived,
-      cause: irc2_absent_symbol(),
-      binder: irc2_absent_symbol()
+      cause: test.claim.infer_refusal_carries_the_grounding_site_witness.irc2_absent_symbol(),
+      binder: test.claim.infer_refusal_carries_the_grounding_site_witness.irc2_absent_symbol()
     )
 }
 
 test fn irc2_undecided_cause_is_named_with_its_site() -> Bool {
   let d = v2.compiler.infer.infer_grounding_not_derived_diagnostic(
-    at: v2.std.diagnostic.node_locus(node: irc2_operand_side(atom: ^irc2_construct_atom)),
+    at: v2.std.diagnostic.node_locus(node: test.claim.infer_refusal_carries_the_grounding_site_witness.irc2_operand_side(atom: ^irc2_construct_atom)),
     site: std.optional.optional_present(value: v2.compiler.inferred_tree.ConstructTypeAbsent),
     cause: std.optional.optional_present(value: v2.compiler.inferred_tree.ObligationsUndecided)
   )
   d.reason == ^infer_grounding_not_derived
-    && irc2_correction_names_exactly(
+    && test.claim.infer_refusal_carries_the_grounding_site_witness.irc2_correction_names_exactly(
       c: d.correction,
       site: ^grounding_site_construct_type_absent,
       cause: std.optional.optional_present(value: ^grounding_cause_obligations_undecided),
-      binder: irc2_absent_symbol()
+      binder: test.claim.infer_refusal_carries_the_grounding_site_witness.irc2_absent_symbol()
     )
 }
 
 test fn irc2_instance_missing_carries_its_binder() -> Bool {
   let d = v2.compiler.infer.infer_grounding_not_derived_diagnostic(
-    at: v2.std.diagnostic.node_locus(node: irc2_operand_side(atom: ^irc2_instance_atom)),
+    at: v2.std.diagnostic.node_locus(node: test.claim.infer_refusal_carries_the_grounding_site_witness.irc2_operand_side(atom: ^irc2_instance_atom)),
     site: std.optional.optional_present(value: v2.compiler.inferred_tree.ConstructTypeAbsent),
     cause: std.optional.optional_present(value: v2.compiler.inferred_tree.InstanceMissing { binder: ^t })
   )
   d.reason == ^infer_grounding_not_derived
-    && irc2_correction_names_exactly(
+    && test.claim.infer_refusal_carries_the_grounding_site_witness.irc2_correction_names_exactly(
       c: d.correction,
       site: ^grounding_site_construct_type_absent,
       cause: std.optional.optional_present(value: ^grounding_cause_instance_missing),
@@ -124,7 +128,7 @@ test fn irc2_instance_missing_carries_its_binder() -> Bool {
 fn irc2_node_mentions_atom(n: v2.std.node.Node, atom: v2.std.node.Symbol) -> Bool {
   match v2.std.grammar.node_atom_identity_optional(node: n) {
     std.optional.Present { value: id } => id == atom
-    std.optional.Absent => fold(n.children, init: false, f: fn(found, e) { found || irc2_node_mentions_atom(n: e.target, atom: atom) })
+    std.optional.Absent => fold(n.children, init: false, f: fn(found, e) { found || test.claim.infer_refusal_carries_the_grounding_site_witness.irc2_node_mentions_atom(n: e.target, atom: atom) })
   }
 }
 
@@ -132,7 +136,7 @@ fn irc2_locus_is_a_computation_mentioning(at: v2.std.diagnostic.Locus, atom: v2.
   match at {
     v2.std.diagnostic.NodeLocus { anchor: a } =>
       match a.at.node.kind {
-        v2.std.node.ComputationNode { behavior: _ } => irc2_node_mentions_atom(n: a.at.node, atom: atom)
+        v2.std.node.ComputationNode { behavior: _ } => test.claim.infer_refusal_carries_the_grounding_site_witness.irc2_node_mentions_atom(n: a.at.node, atom: atom)
         v2.std.node.TypeNode { connective: _ } => false
       }
     _ => false
@@ -145,7 +149,7 @@ fn irc2_correction_names_some_site_without_cause_or_binder(c: v2.std.diagnostic.
     v2.std.diagnostic.Unavailable { reason: r } =>
       match r {
         v2.std.diagnostic.GroundingSiteUnruled { site: _, cause: e, binder: b } =>
-          e == irc2_absent_symbol() && b == irc2_absent_symbol()
+          e == test.claim.infer_refusal_carries_the_grounding_site_witness.irc2_absent_symbol() && b == test.claim.infer_refusal_carries_the_grounding_site_witness.irc2_absent_symbol()
         _ => false
       }
   }
@@ -153,18 +157,18 @@ fn irc2_correction_names_some_site_without_cause_or_binder(c: v2.std.diagnostic.
 
 fn irc2_is_the_never_derived_entry(d: v2.std.diagnostic.Diagnostic) -> Bool {
   d.reason == ^infer_grounding_not_derived
-    && irc2_correction_names_some_site_without_cause_or_binder(c: d.correction)
-    && irc2_locus_is_a_computation_mentioning(at: d.at, atom: ^g)
+    && test.claim.infer_refusal_carries_the_grounding_site_witness.irc2_correction_names_some_site_without_cause_or_binder(c: d.correction)
+    && test.claim.infer_refusal_carries_the_grounding_site_witness.irc2_locus_is_a_computation_mentioning(at: d.at, atom: ^g)
 }
 
 test fn irc2_never_derived_condition_is_named_once_at_itself() -> Bool {
-  match irc2_grounding_diagnostic(body: "fn f(b: Bool) -> Int {\n  let g = fn(x) { x }\n  if g(b) { 1 } else { 0 }\n}\n") {
+  match test.claim.infer_refusal_carries_the_grounding_site_witness.irc2_grounding_diagnostic(body: "fn f(b: Bool) -> Int {\n  let g = fn(x) { x }\n  if g(b) { 1 } else { 0 }\n}\n") {
     std.optional.Absent => false
     std.optional.Present { value: d } =>
       std.algebra.fold_list(
         xs: concat([d.head], d.tail),
         empty: 0,
-        cons: fn(n, x) { if irc2_is_the_never_derived_entry(d: x) { n + 1 } else { n } }
+        cons: fn(n, x) { if test.claim.infer_refusal_carries_the_grounding_site_witness.irc2_is_the_never_derived_entry(d: x) { n + 1 } else { n } }
       ) == 1
   }
 }
@@ -184,19 +188,19 @@ fn irc2_facts_without_a_derived_grounding(node: v2.std.node.Node) -> v2.compiler
 }
 
 test fn irc2_the_caller_hands_on_the_site_and_the_cause_it_was_given() -> Bool {
-  let n = irc2_operand_side(atom: ^irc2_construct_atom)
+  let n = test.claim.infer_refusal_carries_the_grounding_site_witness.irc2_operand_side(atom: ^irc2_construct_atom)
   match v2.compiler.infer.canonical_grounding_from_inferred_facts(
     node: n,
-    facts: irc2_facts_without_a_derived_grounding(node: n)
+    facts: test.claim.infer_refusal_carries_the_grounding_site_witness.irc2_facts_without_a_derived_grounding(node: n)
   ) {
     v2.std.diagnostic.Rejected { diagnostics: d } =>
       d.head.reason == ^infer_grounding_demanded_not_derived
         && test.claim.infer_refusal_carries_its_cause_witness.irc_locus_is_node(d: d.head, n: n)
-        && irc2_correction_names_exactly(
+        && test.claim.infer_refusal_carries_the_grounding_site_witness.irc2_correction_names_exactly(
           c: d.head.correction,
           site: ^grounding_site_construct_type_absent,
           cause: std.optional.optional_present(value: ^grounding_cause_obligations_undecided),
-          binder: irc2_absent_symbol()
+          binder: test.claim.infer_refusal_carries_the_grounding_site_witness.irc2_absent_symbol()
         )
     v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
   }
