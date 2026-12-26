@@ -383,10 +383,28 @@ test fn w_test_route_unserved_root_beats_dry_run() -> Bool {
   ) == "unserved_source_roots"
 }
 
-test fn w_test_route_environment_beats_an_all_remote_batch() -> Bool {
+test fn w_test_route_an_empty_batch_runs_here_and_a_pin_on_it_refuses() -> Bool {
+  route_word(route: here(operands: [])) == "local"
+    && cause_word(
+      route: gunbc.test_route.test_route(
+        operands: [],
+        local: false,
+        wet: false,
+        record: false,
+        dry_run: false,
+        fixture_store: no_store(),
+        source_roots: served_roots(),
+        host: pinned("srv4"),
+        env_spells_local: false,
+        env_places_here: false
+      )
+    ) == "host_pinned_while_local"
+}
+
+test fn w_test_route_environment_decides_over_a_mixed_batch() -> Bool {
   route_word(
     route: gunbc.test_route.test_route(
-      operands: [claim_operand()],
+      operands: [claim_operand(), instrument_operand()],
       local: false,
       wet: false,
       record: false,
@@ -394,10 +412,24 @@ test fn w_test_route_environment_beats_an_all_remote_batch() -> Bool {
       fixture_store: no_store(),
       source_roots: served_roots(),
       host: no_pin(),
-      env_spells_local: false,
-      env_places_here: true
+      env_spells_local: true,
+      env_places_here: false
     )
   ) == "local"
+    && route_word(
+      route: gunbc.test_route.test_route(
+        operands: [claim_operand(), instrument_operand()],
+        local: false,
+        wet: false,
+        record: false,
+        dry_run: false,
+        fixture_store: no_store(),
+        source_roots: served_roots(),
+        host: no_pin(),
+        env_spells_local: false,
+        env_places_here: true
+      )
+    ) == "local"
 }
 
 test fn w_test_route_renders_the_blank_fixture_store_text() -> Bool {

@@ -1,0 +1,193 @@
+From tidy-cat-260, on 0307da11e843a4e5ee9a68c99ea7a7ae22c6ec49 (base for the review diff: merge-base 66dbd90f17284c5f65bedbafc686854a6af3272f5, so `git diff 66dbd90f172 0307da11e843`; origin/main 2be0d375a69 is NOT merged in, per your no-merge-until-you-name-main; 20 commits, SIX files: dag/gunbc/test_route.dag, dag/test/claim/test_route_placement_witness.dag, dag/test/claim/candidate_stage0_host_body_witness.dag, src/v1/05_emit_rust.dag, src/v1/seed_host_policy.dag, src/v1/stage0/src/main.rs. The four/five mirrors are deliberately absent - they land at the compiler turn).
+
+ALL COUNTS, self-generating tree $T/scratch31-tree at this head:
+- LEG 2a install: new=1 (gunbc_test_route.rs), replaced=5, identical_already=191, skipped=1 (main.rs by name); cmp says main.rs is still the branch's own - yes; kept block byte-identical to the mirror's d401e15b0f700556 - yes
+- LEG 2b: cargo build of the client rc=0 in 484 s (rustc 1.93.0 254b59607); client sha256 a3b5079ff112fb6a..., `gunbc 0307da11e84-dirty`, kept at $T/bin/gunbc-secondgen-0307da11e84; second generation: emitted_population 198 / generated.txt 198 / partition.txt 109, generated.txt lists gunbc_test_route.rs, emitted lib.rs declares it, roster diff EMPTY, and the fixed point holds: compared=198, DIFFERING=0 - main.rs included.
+- LEG 2c (just done, ticket 3732, heavy-fifo run-0000003732, walled 85, turn-wall rc=0 in the log): cargo check --tests -p v1-compiler rc=0 158 s, 0 errors 0 warnings; cargo test -p v1-compiler --bin gunbc test_route rc=0 349 s, 23 passed / 0 failed / 17 filtered. So the module answers what main answers, read through the module by main's own rows.
+- The 23 and the mutations at this head (registered before the runs): control 23/0; M1 22/1, falls exactly the_emitted_entry_prints_the_refusal_the_emitted_boundary_renders; M1-restore 23/0; M2 19/4; M3 21/2; M4 21/2 (the two named rows); restored 23/0.
+- Placement witness: 32 HELD / 0 / 0, exit 0, executed by remote client at 20edfd99957 (its module is unchanged at this head; I re-run it and the candidate witness at the head once the label hold lifts).
+- Candidate witness: 17 HELD / 1 FAILED at the branch head, the one being v1_compiler_emit_rust.rs lagging its .dag; expected 18/0/0 once the mirrors are in. Not claimed yet.
+
+PR TEXT (also kept as a file: /home/briansrls/.worktrees/gunbc/tidy-cat-260-evidence/pr_text_final.md, 14 KB):
+
+# test route: the emitted body asks the module's own arms, and the seed's copy of the answer is gone
+
+Piece: where-gunbc-test-runs-is-decided-in-dag
+
+## What this does
+
+`gunbc test`'s route decision lives in `dag/gunbc/test_route.dag` (module `gunbc.test_route`); the
+emitted host body in `src/v1/05_emit_rust.dag` calls that module and matches its own arms; and the
+seed keeps only what a host must reach for itself -- the four readings (`test_route_env_spells_local`,
+`runs_here_by_environment`, `test_route_root_normalized`, `test_route_root_is_governed`), the remote
+dispatch and the producer hand-off. The hand-written route (`fn test_route`, `fn test_route_unpinned`,
+`enum TestRoute`) is deleted: once the emitted call site asked the module, the seed held a second
+answer to one question and nothing in production called it.
+
+## Files
+
+- `dag/gunbc/test_route.dag` — the route: the two operand questions, the five causes in their order,
+  the refusals. Facts come in as arguments; no environment, no registry, no process.
+- `dag/test/claim/test_route_placement_witness.dag` — one row per arm, the order rows, the payload
+  rows, one row per rendered refusal text (copied byte for byte from the seed's own words).
+- `dag/test/claim/candidate_stage0_host_body_witness.dag` — the candidate row names the call the
+  emitter actually writes (the module path, the module's arms, the rendered-refusal call); its
+  brace-argument literals are escaped (`\{why\}`) as the seed's lexer requires inside a text token;
+  six exclude entries that were spelled twice are spelled once.
+- `src/v1/05_emit_rust.dag` — the emitted body: `test_producer_route_call` names the module's entry,
+  `test_producer_route_argument_slots` spells its ten arguments, the two record slots build the
+  module's records, `collect_route_list` names the list type the mirror takes, the match uses the
+  module's arms and renders a refusal through `test_route_refusal_rendered`. One emitter defect was
+  found and fixed here while reading the emitted text: the refusal literal closed its `format!` call
+  with a fourth `)` (23 opened / 24 closed), so the emitted host file did not parse at all -- the
+  seed's own `build.rs:317` reported `does not parse: cannot parse string into token stream` on the
+  generated file.
+- `src/v1/seed_host_policy.dag` — one row, `"gunbc.test_route"`, in `data seed_rust_module_inputs`, in
+  its alphabetical place. That list is the declared door for modules the seed's Rust host needs:
+  `cli_run/demand_acquire.rs` reads it from the corpus source and demands each name as a seed root
+  ("Calls from the Rust host and its generated entry points are invisible to the DAG reference walk.
+  Give only seed assembly these extra entry modules"). Without it the module is authored but unseen:
+  the emitter names it only inside string literals, so it never enters the closure, so no file is
+  rendered, no population-manifest line is written, no `pub mod` appears and `generated.txt` cannot
+  carry it. With the row, the emitter produces all of that itself -- measured, not assumed.
+
+- `src/v1/stage0/src/main.rs` — the hand route deleted; `mod test_route_tests` keeps its rows and
+  their names and asks the module instead, through one helper that builds its arguments; the
+  emitted-entry rows' two identical 45-line spawn bodies are one body taking the folder and the
+  child's target directory, ending an overrunning child with `Child::kill`; the host-reading rows
+  and the emitted-entry rows stay where the work moved.
+
+## Why the emitted body spells the arguments the way it does
+
+The mirrored module (read from the compiler's own emit of `dag/gunbc/test_route.dag`, not assumed)
+declares
+
+    pub fn test_route(operands: Rc<Vec<Rc<TestRouteOperand>>>, local: bool, wet: bool,
+      record: bool, dry_run: bool, fixture_store: Optional<String>,
+      source_roots: Rc<Vec<Rc<TestRouteSourceRoot>>>, host: Optional<String>,
+      env_spells_local: bool, env_places_here: bool) -> Rc<TestRoute>
+
+with `Vec` = `im::Vector` in the mirror's own prelude and `enum TestRoute { TestRouteLocal,
+TestRouteRemote, TestRouteRefused { cause: Rc<TestRouteRefusal> } }`.
+
+The route takes facts and returns a decision: no environment, no registry, no process. So it sits in
+the program lane, beside the other generated modules, where `v1_rt`, `NonEmptyVec` and
+`NonEmptyBTreeSet` reach the crate root. The host file therefore names it the way it already names
+program code -- `v1_compiler::gunbc_test_route::test_route(..)`, the same shape as the
+`v1_compiler::cli_run::..` calls a few lines away -- and keeps `super::` only for what really is a
+host sibling: `super::test_route_root_normalized`, `super::test_route_root_is_governed`,
+`super::Verdict`, `super::run_remotely`. Naming the module `super::` instead asks the seed bin for a
+runtime it does not carry there (the mirrored module then fails on its own prelude: `unresolved
+import crate::v1_rt`, `crate::NonEmptyVec`, `crate::NonEmptyBTreeSet`, and the `join`/annotation
+errors that follow from the missing `VecJoin`/`VecCompat` traits). Hence the list arguments are built
+as `std::rc::Rc::new(.. .collect::<::im::Vector<std::rc::Rc<Record>>>())`; hence `fixture_store` and
+`host` are cloned (the module takes them by value and the Remote arm still reads `host`); hence
+`match &*` over the call and `cause.clone()` in the refusal arm; hence the refusal passes the
+rendered cause as a positional format argument -- an inline captured identifier takes a name, not a
+path with a call (rustc 1.93.0: "invalid format string: expected `}`, found `(`").
+
+The rows read a refusal through `test_route_refusal_rendered` too, which is the rendering the
+emitted call site prints. That matters: before, a row could pass on a cause word while the message
+the caller saw was something else (see M1).
+
+## Evidence
+
+**What decides now, and where.** `dag/gunbc/test_route.dag` (module `gunbc.test_route`) holds the
+answer: the two operand questions, the five causes in their order, the refusal words. The emitted
+host body calls `v1_compiler::gunbc_test_route::test_route(..)` and matches the module's own arms
+(`TestRouteLocal`, `TestRouteRemote`, `TestRouteRefused { cause }`), rendering a refusal with
+`test_route_refusal_rendered` -- the same rendering the rows check, so a row cannot pass on a cause
+word the emitted site would not print. Four readings stay in the seed because a host must reach them
+for itself: `test_route_env_spells_local`, `runs_here_by_environment`, `test_route_root_normalized`,
+`test_route_root_is_governed`. The remote dispatch and the producer hand-off stay, and the exits stay
+with `super::Verdict` and `.apply()`, beside the rest of the bounded lifecycle instrumentation the
+carrier names.
+
+**The emitter's own text is what was compiled and tested.** A cargo client builds the mirror
+`src/v1/stage0/src/v1_compiler_emit_rust.rs`, never `src/v1/05_emit_rust.dag`. So the checks ran with
+a client built from a seed tree whose mirror was replaced by the emitter module this branch's `.dag`
+produces (that mirror before the change: 0 occurrences of the new call; after: 2). Two such clients
+were built and used: `gunbc-seedmirror-cbde0bbd029-r2`, sha256
+`0f0b9e7f15008c09e7b9ec3b0e1487d4384d0eda60998b5991c3ff1c9f445bb5`, and the second-generation client
+`gunbc-secondgen-0307da11e84`, sha256 `a3b5079ff112fb6a` (self-reporting
+`gunbc 0307da11e84-dirty`, the `-dirty` being the emitter's own files installed in that tree). All
+Rust work is under the pinned toolchain, `rustc 1.93.0 (254b59607 2026-01-19)`, read inside the
+worktree that ran it; every heavy leg ran through `turn-wall.sh 85` and its log carries `rc=0`.
+
+**The module enters the emitted population by itself -- measured, not assumed.** One row in
+`data seed_rust_module_inputs` is the whole admission, and what follows is the emitter's own output,
+not a hand-written artifact. In a fresh detached worktree at `0307da11e84`, with nothing installed:
+emission wrote 198 files; `generated.txt` lists `gunbc_test_route.rs`; the population manifest
+`emitted_population.rs` carries `// src/gunbc_test_route.rs`; the emitted `lib.rs` carries
+`pub mod gunbc_test_route;` by itself (one of its 104 `pub mod` lines); `partition.txt` is unchanged
+at 109 names, so the module is not partition-owned and belongs in the host shell, which is where the
+emitted `lib.rs` puts it. Against the committed tree at the same head: **191** previously generated
+mirrors byte-equal, **1** file new (`gunbc_test_route.rs`; the module has no imports at all, so it
+drags nothing along), **5** differing, and `main.rs` -- which the emitter emits (39866 bytes) and the
+branch keeps by hand (107109 bytes) under `emitter_produced_divergent_registrations` -- excluded by
+name, so the client under test is built from the branch's own `main.rs` (asserted by `cmp` against
+`git show 0307da11e84:src/v1/stage0/src/main.rs`, printed `yes`). The five are `lib.rs`,
+`emitted_population.rs`, `v1_compiler_seed_host_policy.rs`, `v1_compiler_emit_rust.rs`,
+`gunbc_cli_dispatch_host_generated.rs`.
+
+**The fixed point.** With those files installed by that emission (new=1, replaced=5,
+identical_already=191, skipped=1) a client was built from them and asked to emit again: `rc=0` in
+2377 s, 198 files, `generated.txt` 198 lines, `partition.txt` 109, and every one of the 198 declared
+files **byte-equal between the two generations** (`compared=198 differing=0`, roster diff empty,
+`main.rs` included). The emitted host file's route region is byte-identical to the kept block file:
+1759 bytes, sha256 `d401e15b0f700556a11bf03b7ccc4bcaa8a2a8f9ab6e188252e4772481474be0`.
+
+**The rows.** In the self-generating tree (`cargo check --tests -p v1-compiler`: <<LEG2C_CHECK>>;
+`cargo test -p v1-compiler --bin gunbc test_route`: <<LEG2C_ROWS>>) the route's rows pass against the
+emitted region and the emitted module. On the scratch branch that carries the same mirrors, the
+mutations said what they were registered to say, each fall named:
+
+| leg | what was changed | result | rows that fell |
+| --- | --- | --- | --- |
+| control | nothing | 23 passed / 0 failed | -- |
+| M1 | the module's `BlankFixtureStore` word | 22 / 1 | exactly `test_route_emitted_entry_tests::the_emitted_entry_prints_the_refusal_the_emitted_boundary_renders` |
+| M1 restore | restored from the pristine copy | 23 / 0 | -- |
+| M2 | the local arm answered remote | 19 / 4 | `the_emitted_entry_counts_a_declared_label_as_the_remote_half_of_a_mixed_batch`, `the_emitted_entry_hands_the_declared_answer_per_operand_not_for_the_batch`, `the_emitted_entry_prints_the_refusal_the_emitted_boundary_renders`, `test_route_tests::what_remote_cannot_honour_refuses_instead_of_running_here` |
+| M3 | the remote arm answered local | 21 / 2 | `the_emitted_entry_hands_the_governed_answer_for_a_normalised_root`, `test_route_tests::what_remote_cannot_honour_refuses_instead_of_running_here` |
+| M4 | the environment arm never answers local | 21 / 2 | `test_route_tests::a_declared_operation_label_runs_remotely_by_default_and_its_exemptions_run_here`, `test_route_tests::the_exemptions_run_here` |
+| final | restored | 23 / 0 | -- |
+
+M1 is the row that proves the call site asks the module: it compares the joined text that only the
+emitted call site produces. M4 falling two rows is the check that the environment arm is not silently
+void -- it is how CI (`GITHUB_ACTIONS`), a served unit (`GUNBC_WORKSPACE_ROOT`) and `GUNBC_TEST_ROUTE=local`
+run where they are. The eleven rows that were main's are unchanged and now ask the module through one
+helper that builds its arguments; when the hand function goes they have nothing else to ask.
+
+**The dag side.** `//test/claim/test_route_placement_witness:all` -- green by execution in run
+<<PLACEMENT_RUN>>: 32 HELD / 0 failed / 0 refused, exit 0. It ran at `20edfd99957`; the module it
+exercises (`dag/gunbc/test_route.dag`) is unchanged at this head -- the only commit since is the one
+row in `src/v1/seed_host_policy.dag` -- and it is re-run at the head as soon as the fleet-wide hold on
+new remote labels lifts.
+
+**Not claimed yet.** `//test/claim/candidate_stage0_host_body_witness:all` is not run at this head:
+the fleet-wide hold on new remote test labels is still on. At the previous head it read 17 HELD / 1
+failed, and the one failure is the row that compares the committed `v1_compiler_emit_rust.rs` with
+what this branch's `.dag` emits -- a row that can only hold once the mirror lands, which says nothing
+about the emitted text. It runs once, singly, on the self-generating tree when the hold lifts, and its
+count joins this text then; the count of a different tree does not go into a PR text.
+
+**Noted, not repaired here:** the retained-host emission ends with the clap-lock refusal after
+writing its files, on main likewise -- `EMITTED-WORKSPACE REFUSAL cause=EmittedLockAuthorityMissing
+detail=.. emitted-lock-authorities/clap.Cargo.lock (authoritative pinned dependency clap not found)`
+-- which belongs to `emitted-build-dependencies-are-pinned` (#18193), where swift-koi-222 carries it.
+Nothing here repairs it, and the emission's files are read as written.
+
+## What this PR does not do
+
+It does not carry the generated mirrors. Five come at the compiler turn, on the base the roadmap
+names: `v1_compiler_emit_rust.rs`, `gunbc_cli_dispatch_host_generated.rs`, `gunbc_test_route.rs`,
+`lib.rs`, `emitted_population.rs`. `main.rs` is not among them: it stays hand-kept until the row in
+`src/v2/compiler/self_host/stage0_crate_layout.dag` is deleted, which is this node's handback and
+needs the emitter's candidate `main.rs` byte-equal to the committed one. The roster admission is
+already in this PR -- the seed's own list carries the module -- so the turn brings no hand-written
+`pub mod` and no hand-written manifest line: the measurements above show both writing themselves.
+Until the mirrors land, the Rust part of this branch compiles only in a tree that has them, which is
+why every Rust count above says which tree it was taken in. No CI job is added and no time or memory
+budget is raised.
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
