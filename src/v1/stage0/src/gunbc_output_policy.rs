@@ -416,9 +416,9 @@ pub fn resolve_shell_trace_stream_policy(verbose: bool, quiet: bool) -> Rc<Effec
 
 pub fn require_output_policy_refusal() -> String {
     Rc::new(vec![
-        require_output_policy_flag(),
+        crate::gunbc_output_policy::require_output_policy_flag(),
         " refused: no output policy is installed; ".to_string(),
-        installed_output_policy_variable(),
+        crate::gunbc_output_policy::installed_output_policy_variable(),
         " is unset".to_string(),
     ])
     .join(&"".to_string())
@@ -451,7 +451,7 @@ pub fn installed_output_policy_refusal(value: String) -> Option<String> {
 }
 
 pub fn policy_duplicate_channel_refusal(value: String) -> Option<String> {
-    match crate::std_algebra::list_find_first(output_channels(), |c| {
+    match crate::std_algebra::list_find_first(crate::gunbc_output_policy::output_channels(), |c| {
         (crate::std_algebra::count_where(installed_policy_entries(value.clone()), |e| {
             (installed_policy_pair_channel(e) == output_channel_word(c.clone()))
         }) > 1)
@@ -534,7 +534,10 @@ pub fn installed_policy_pair_decision(entry: String) -> String {
 pub fn output_channel_word_declared(word: String) -> bool {
     {
         let mut __found = false;
-        for c in output_channels().iter().cloned() {
+        for c in crate::gunbc_output_policy::output_channels()
+            .iter()
+            .cloned()
+        {
             if (output_channel_word(c.clone()) == word.clone()) {
                 __found = true;
                 break;
