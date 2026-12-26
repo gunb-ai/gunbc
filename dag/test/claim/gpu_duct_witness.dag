@@ -53,36 +53,36 @@ fn keepout_clear(parts: std.types.List<product.printed_chassis.assembly_geometry
       let qb = product.printed_chassis.assembly_review_checks.primitive_bounds(p: q)
       !touches(a: qb, b: kb) || any(p.cuts, c => strictly_covers(c: product.printed_chassis.assembly_review_checks.primitive_bounds(p: c), r: meet(a: qb, b: kb)))
     }))
-  })
+    })
 }
 
 fn clear_for(mount: product.printed_chassis.gpu_duct.DuctCardMount, extent: product.printed_chassis.gpu_duct.DuctExtent) -> Bool {
-  match parts_of(a: product.printed_chassis.gpu_duct.admit_gpu_duct(f: product.printed_chassis.gpu_duct.a16_end_face, card: a16_card(), d: product.printed_chassis.gpu_duct.a16_duct_design, mount: mount, extent: extent)) {
+    match parts_of(a: product.printed_chassis.gpu_duct.admit_gpu_duct(f: product.printed_chassis.gpu_duct.a16_end_face, card: a16_card(), d: product.printed_chassis.gpu_duct.a16_duct_design, mount: mount, extent: extent)) {
     std.optional.Present { value: parts } => keepout_clear(parts: parts)
     std.optional.Absent => false
-  }
+    }
 }
 
 test fn w_no_duct_material_remains_in_the_power_keepout() -> Bool {
-  clear_for(mount: product.printed_chassis.gpu_duct.PlugAndFlange, extent: product.printed_chassis.gpu_duct.FullDuct) && clear_for(mount: product.printed_chassis.gpu_duct.SleeveOverCardEnd, extent: product.printed_chassis.gpu_duct.FullDuct)
+    clear_for(mount: product.printed_chassis.gpu_duct.PlugAndFlange, extent: product.printed_chassis.gpu_duct.FullDuct) && clear_for(mount: product.printed_chassis.gpu_duct.SleeveOverCardEnd, extent: product.printed_chassis.gpu_duct.FullDuct)
     && clear_for(mount: product.printed_chassis.gpu_duct.PlugAndFlange, extent: product.printed_chassis.gpu_duct.CardFitRing) && clear_for(mount: product.printed_chassis.gpu_duct.SleeveOverCardEnd, extent: product.printed_chassis.gpu_duct.CardFitRing)
 }
 
 test fn w_an_unnotched_sleeve_is_seen_in_the_keepout() -> Bool {
-  let outer_top = std.measure.micrometer_count(m: product.printed_chassis.gpu_duct.a16_end_face.face_length) as Int + 2 * (std.measure.micrometer_count(m: product.printed_chassis.gpu_duct.a16_duct_design.sleeve_clearance) as Int + std.measure.micrometer_count(m: product.printed_chassis.gpu_duct.a16_duct_design.wall) as Int)
-  match parts_of(a: product.printed_chassis.gpu_duct.admit_gpu_duct(f: product.printed_chassis.gpu_duct.a16_end_face, card: a16_card(), d: product.printed_chassis.gpu_duct.a16_duct_design, mount: product.printed_chassis.gpu_duct.SleeveOverCardEnd, extent: product.printed_chassis.gpu_duct.CardFitRing)) {
+    let outer_top = std.measure.micrometer_count(m: product.printed_chassis.gpu_duct.a16_end_face.face_length) as Int + 2 * (std.measure.micrometer_count(m: product.printed_chassis.gpu_duct.a16_duct_design.sleeve_clearance) as Int + std.measure.micrometer_count(m: product.printed_chassis.gpu_duct.a16_duct_design.wall) as Int)
+    match parts_of(a: product.printed_chassis.gpu_duct.admit_gpu_duct(f: product.printed_chassis.gpu_duct.a16_end_face, card: a16_card(), d: product.printed_chassis.gpu_duct.a16_duct_design, mount: product.printed_chassis.gpu_duct.SleeveOverCardEnd, extent: product.printed_chassis.gpu_duct.CardFitRing)) {
     std.optional.Present { value: parts } => keepout_clear(parts: parts) && !keepout_clear(parts: map(parts, p => if p.id == "FIT-RING" {
       product.printed_chassis.assembly_geometry.AssemblyPart { id: p.id, name: p.name, kind: p.kind, scope: p.scope, adds: p.adds, cuts: filter(p.cuts, c => product.printed_chassis.assembly_review_checks.primitive_bounds(p: c).hi_x <= outer_top), at: p.at, explode: p.explode, print_plane: p.print_plane, notes: p.notes }
     } else { p }))
     std.optional.Absent => false
-  }
+    }
 }
 
 fn face_with(lower_edge: std.measure.Micrometer, setback: std.measure.Micrometer, depth: std.measure.Micrometer) -> product.printed_chassis.gpu_duct.EndFaceMeasurement {
-  face_with_connector(lower_edge: lower_edge, setback: setback, depth: depth, connector: product.printed_chassis.gpu_duct.a16_end_face.connector_from_top)
+    face_with_connector(lower_edge: lower_edge, setback: setback, depth: depth, connector: product.printed_chassis.gpu_duct.a16_end_face.connector_from_top)
 }
 fn face_with_connector(lower_edge: std.measure.Micrometer, setback: std.measure.Micrometer, depth: std.measure.Micrometer, connector: std.measure.Micrometer) -> product.printed_chassis.gpu_duct.EndFaceMeasurement {
-  product.printed_chassis.gpu_duct.EndFaceMeasurement {
+    product.printed_chassis.gpu_duct.EndFaceMeasurement {
     source: "fixture",
     face_length: product.printed_chassis.gpu_duct.a16_end_face.face_length,
     face_thickness: product.printed_chassis.gpu_duct.a16_end_face.face_thickness,
@@ -98,73 +98,73 @@ fn face_with_connector(lower_edge: std.measure.Micrometer, setback: std.measure.
     insert_thread: product.printed_chassis.gpu_duct.a16_end_face.insert_thread,
     insert_screw_clearance: product.printed_chassis.gpu_duct.a16_end_face.insert_screw_clearance,
     connector_from_top: connector,
-  }
+    }
 }
 
 fn refusal(f: product.printed_chassis.gpu_duct.EndFaceMeasurement) -> product.printed_chassis.gpu_duct.GpuDuctAdmission {
-  product.printed_chassis.gpu_duct.admit_gpu_duct(f: f, card: a16_card(), d: product.printed_chassis.gpu_duct.a16_duct_design, mount: product.printed_chassis.gpu_duct.PlugAndFlange, extent: product.printed_chassis.gpu_duct.CardFitRing)
+    product.printed_chassis.gpu_duct.admit_gpu_duct(f: f, card: a16_card(), d: product.printed_chassis.gpu_duct.a16_duct_design, mount: product.printed_chassis.gpu_duct.PlugAndFlange, extent: product.printed_chassis.gpu_duct.CardFitRing)
 }
 
 test fn w_insert_readings_that_do_not_close_refuse() -> Bool {
-  match refusal(f: face_with(lower_edge: std.measure.micrometer(count: 9040), setback: product.printed_chassis.gpu_duct.a16_end_face.fin_setback, depth: product.printed_chassis.gpu_duct.a16_end_face.window_depth)) {
+    match refusal(f: face_with(lower_edge: std.measure.micrometer(count: 9040), setback: product.printed_chassis.gpu_duct.a16_end_face.fin_setback, depth: product.printed_chassis.gpu_duct.a16_end_face.window_depth)) {
     product.printed_chassis.gpu_duct.GpuDuctInsertReadingsDisagree { implied_face_length: _, face_length: _ } => true
     product.printed_chassis.gpu_duct.GpuDuctAdmitted { parts: _, interfaces: _ } => false
     product.printed_chassis.gpu_duct.GpuDuctFinsAtTheWindowFace { fin_setback: _, fin_margin: _ } => false
     product.printed_chassis.gpu_duct.GpuDuctFanMountRefused { mount: _ } => false
     product.printed_chassis.gpu_duct.GpuDuctWindowDeeperThanFan { window_depth: _, fan_edge: _ } => false
     product.printed_chassis.gpu_duct.GpuDuctPlugPassageClosed { plug_depth: _, wall: _ } => false
-  }
+    }
 }
 
 test fn w_fins_at_the_face_refuse() -> Bool {
-  match refusal(f: face_with(lower_edge: product.printed_chassis.gpu_duct.a16_end_face.lower_insert_near_edge_from_bottom, setback: std.measure.micrometer(count: 400), depth: product.printed_chassis.gpu_duct.a16_end_face.window_depth)) {
+    match refusal(f: face_with(lower_edge: product.printed_chassis.gpu_duct.a16_end_face.lower_insert_near_edge_from_bottom, setback: std.measure.micrometer(count: 400), depth: product.printed_chassis.gpu_duct.a16_end_face.window_depth)) {
     product.printed_chassis.gpu_duct.GpuDuctFinsAtTheWindowFace { fin_setback: _, fin_margin: _ } => true
     product.printed_chassis.gpu_duct.GpuDuctAdmitted { parts: _, interfaces: _ } => false
     product.printed_chassis.gpu_duct.GpuDuctInsertReadingsDisagree { implied_face_length: _, face_length: _ } => false
     product.printed_chassis.gpu_duct.GpuDuctFanMountRefused { mount: _ } => false
     product.printed_chassis.gpu_duct.GpuDuctWindowDeeperThanFan { window_depth: _, fan_edge: _ } => false
     product.printed_chassis.gpu_duct.GpuDuctPlugPassageClosed { plug_depth: _, wall: _ } => false
-  }
+    }
 }
 
 test fn w_a_window_deeper_than_the_fan_refuses() -> Bool {
-  match product.printed_chassis.gpu_duct.admit_gpu_duct(f: face_with(lower_edge: product.printed_chassis.gpu_duct.a16_end_face.lower_insert_near_edge_from_bottom, setback: product.printed_chassis.gpu_duct.a16_end_face.fin_setback, depth: std.measure.micrometer(count: 95000)), card: a16_card(), d: product.printed_chassis.gpu_duct.a16_duct_design, mount: product.printed_chassis.gpu_duct.PlugAndFlange, extent: product.printed_chassis.gpu_duct.FullDuct) {
+    match product.printed_chassis.gpu_duct.admit_gpu_duct(f: face_with(lower_edge: product.printed_chassis.gpu_duct.a16_end_face.lower_insert_near_edge_from_bottom, setback: product.printed_chassis.gpu_duct.a16_end_face.fin_setback, depth: std.measure.micrometer(count: 95000)), card: a16_card(), d: product.printed_chassis.gpu_duct.a16_duct_design, mount: product.printed_chassis.gpu_duct.PlugAndFlange, extent: product.printed_chassis.gpu_duct.FullDuct) {
     product.printed_chassis.gpu_duct.GpuDuctWindowDeeperThanFan { window_depth: _, fan_edge: _ } => true
     product.printed_chassis.gpu_duct.GpuDuctAdmitted { parts: _, interfaces: _ } => false
     product.printed_chassis.gpu_duct.GpuDuctInsertReadingsDisagree { implied_face_length: _, face_length: _ } => false
     product.printed_chassis.gpu_duct.GpuDuctFinsAtTheWindowFace { fin_setback: _, fin_margin: _ } => false
     product.printed_chassis.gpu_duct.GpuDuctFanMountRefused { mount: _ } => false
     product.printed_chassis.gpu_duct.GpuDuctPlugPassageClosed { plug_depth: _, wall: _ } => false
-  }
+    }
 }
 
 test fn w_a_window_too_shallow_for_the_plug_walls_refuses() -> Bool {
-  match refusal(f: face_with(lower_edge: product.printed_chassis.gpu_duct.a16_end_face.lower_insert_near_edge_from_bottom, setback: product.printed_chassis.gpu_duct.a16_end_face.fin_setback, depth: std.measure.micrometer(count: 8000))) {
+    match refusal(f: face_with(lower_edge: product.printed_chassis.gpu_duct.a16_end_face.lower_insert_near_edge_from_bottom, setback: product.printed_chassis.gpu_duct.a16_end_face.fin_setback, depth: std.measure.micrometer(count: 8000))) {
     product.printed_chassis.gpu_duct.GpuDuctPlugPassageClosed { plug_depth: _, wall: _ } => true
     product.printed_chassis.gpu_duct.GpuDuctAdmitted { parts: _, interfaces: _ } => false
     product.printed_chassis.gpu_duct.GpuDuctInsertReadingsDisagree { implied_face_length: _, face_length: _ } => false
     product.printed_chassis.gpu_duct.GpuDuctFinsAtTheWindowFace { fin_setback: _, fin_margin: _ } => false
     product.printed_chassis.gpu_duct.GpuDuctFanMountRefused { mount: _ } => false
     product.printed_chassis.gpu_duct.GpuDuctWindowDeeperThanFan { window_depth: _, fan_edge: _ } => false
-  }
+    }
 }
 
 fn admitted(a: product.printed_chassis.gpu_duct.GpuDuctAdmission) -> Bool { match parts_of(a: a) { std.optional.Present { value: _ } => true std.optional.Absent => false } }
 
 test fn w_a_sleeve_survives_a_plug_only_refusal() -> Bool {
-  let f = face_with(lower_edge: product.printed_chassis.gpu_duct.a16_end_face.lower_insert_near_edge_from_bottom, setback: std.measure.micrometer(count: 400), depth: product.printed_chassis.gpu_duct.a16_end_face.window_depth)
-  !admitted(a: product.printed_chassis.gpu_duct.admit_gpu_duct(f: f, card: a16_card(), d: product.printed_chassis.gpu_duct.a16_duct_design, mount: product.printed_chassis.gpu_duct.PlugAndFlange, extent: product.printed_chassis.gpu_duct.CardFitRing)) &&
-  admitted(a: product.printed_chassis.gpu_duct.admit_gpu_duct(f: f, card: a16_card(), d: product.printed_chassis.gpu_duct.a16_duct_design, mount: product.printed_chassis.gpu_duct.SleeveOverCardEnd, extent: product.printed_chassis.gpu_duct.CardFitRing))
+    let f = face_with(lower_edge: product.printed_chassis.gpu_duct.a16_end_face.lower_insert_near_edge_from_bottom, setback: std.measure.micrometer(count: 400), depth: product.printed_chassis.gpu_duct.a16_end_face.window_depth)
+    !admitted(a: product.printed_chassis.gpu_duct.admit_gpu_duct(f: f, card: a16_card(), d: product.printed_chassis.gpu_duct.a16_duct_design, mount: product.printed_chassis.gpu_duct.PlugAndFlange, extent: product.printed_chassis.gpu_duct.CardFitRing)) &&
+    admitted(a: product.printed_chassis.gpu_duct.admit_gpu_duct(f: f, card: a16_card(), d: product.printed_chassis.gpu_duct.a16_duct_design, mount: product.printed_chassis.gpu_duct.SleeveOverCardEnd, extent: product.printed_chassis.gpu_duct.CardFitRing))
 }
 
 test fn w_a_fit_ring_survives_a_full_duct_refusal() -> Bool {
-  let f = face_with(lower_edge: product.printed_chassis.gpu_duct.a16_end_face.lower_insert_near_edge_from_bottom, setback: product.printed_chassis.gpu_duct.a16_end_face.fin_setback, depth: std.measure.micrometer(count: 95000))
-  !admitted(a: product.printed_chassis.gpu_duct.admit_gpu_duct(f: f, card: a16_card(), d: product.printed_chassis.gpu_duct.a16_duct_design, mount: product.printed_chassis.gpu_duct.SleeveOverCardEnd, extent: product.printed_chassis.gpu_duct.FullDuct)) &&
-  admitted(a: product.printed_chassis.gpu_duct.admit_gpu_duct(f: f, card: a16_card(), d: product.printed_chassis.gpu_duct.a16_duct_design, mount: product.printed_chassis.gpu_duct.SleeveOverCardEnd, extent: product.printed_chassis.gpu_duct.CardFitRing))
+    let f = face_with(lower_edge: product.printed_chassis.gpu_duct.a16_end_face.lower_insert_near_edge_from_bottom, setback: product.printed_chassis.gpu_duct.a16_end_face.fin_setback, depth: std.measure.micrometer(count: 95000))
+    !admitted(a: product.printed_chassis.gpu_duct.admit_gpu_duct(f: f, card: a16_card(), d: product.printed_chassis.gpu_duct.a16_duct_design, mount: product.printed_chassis.gpu_duct.SleeveOverCardEnd, extent: product.printed_chassis.gpu_duct.FullDuct)) &&
+    admitted(a: product.printed_chassis.gpu_duct.admit_gpu_duct(f: f, card: a16_card(), d: product.printed_chassis.gpu_duct.a16_duct_design, mount: product.printed_chassis.gpu_duct.SleeveOverCardEnd, extent: product.printed_chassis.gpu_duct.CardFitRing))
 }
 
 fn keepout_length(f: product.printed_chassis.gpu_duct.EndFaceMeasurement) -> Int {
-  match parts_of(a: product.printed_chassis.gpu_duct.admit_gpu_duct(f: f, card: a16_card(), d: product.printed_chassis.gpu_duct.a16_duct_design, mount: product.printed_chassis.gpu_duct.PlugAndFlange, extent: product.printed_chassis.gpu_duct.CardFitRing)) {
+    match parts_of(a: product.printed_chassis.gpu_duct.admit_gpu_duct(f: f, card: a16_card(), d: product.printed_chassis.gpu_duct.a16_duct_design, mount: product.printed_chassis.gpu_duct.PlugAndFlange, extent: product.printed_chassis.gpu_duct.CardFitRing)) {
     std.optional.Present { value: parts } => match flat_map(filter(parts, p => p.id == "POWER-KEEPOUT"), p => p.adds).first() {
       std.optional.Present { value: k } => {
         let b = product.printed_chassis.assembly_review_checks.primitive_bounds(p: k)
@@ -406,7 +406,10 @@ test fn w_the_card_envelope_is_the_row_envelope() -> Bool {
 }
 
 fn flat_on_end_parts() -> std.types.List<product.printed_chassis.assembly_geometry.AssemblyPart> {
-  product.printed_chassis.gpu_duct.plane_on_end_duct_parts(f: product.printed_chassis.gpu_duct.a16_end_face, card: a16_card(), d: product.printed_chassis.gpu_duct.a16_duct_design, b: product.printed_chassis.gpu_duct.a16_blower_duct_design)
+  match product.printed_chassis.card_cooling_route.plugged_head_reach() {
+    std.optional.Present { value: hr } => product.printed_chassis.gpu_duct.plane_on_end_duct_parts(head_reach: hr, f: product.printed_chassis.gpu_duct.a16_end_face, card: a16_card(), d: product.printed_chassis.gpu_duct.a16_duct_design, b: product.printed_chassis.gpu_duct.a16_blower_duct_design)
+    std.optional.Absent => []
+  }
 }
 
 fn duct_part_cuts(parts: std.types.List<product.printed_chassis.assembly_geometry.AssemblyPart>) -> std.types.List<product.printed_chassis.assembly_geometry.Primitive> {
@@ -421,65 +424,73 @@ fn envelope_cleared_by_cuts(keepouts: std.types.List<product.printed_chassis.ass
       cb.lo_x <= kb.lo_x && kb.hi_x <= cb.hi_x && cb.lo_y <= kb.lo_y && kb.hi_y <= cb.hi_y
     })
     any(across, a => product.printed_chassis.assembly_review_checks.primitive_bounds(p: a).lo_z <= kb.lo_z && any(across, b => product.printed_chassis.assembly_review_checks.primitive_bounds(p: b).hi_z >= kb.hi_z && product.printed_chassis.assembly_review_checks.primitive_bounds(p: a).hi_z >= product.printed_chassis.assembly_review_checks.primitive_bounds(p: b).lo_z))
-  })
+    })
 }
 
 fn power_keepouts(parts: std.types.List<product.printed_chassis.assembly_geometry.AssemblyPart>) -> std.types.List<product.printed_chassis.assembly_geometry.Primitive> {
-  flat_map(filter(parts, p => p.id == "POWER-KEEPOUT"), p => p.adds)
+    flat_map(filter(parts, p => p.id == "POWER-KEEPOUT"), p => p.adds)
 }
 
 test fn w_the_flat_on_end_duct_cuts_clear_the_whole_power_keepout_envelope() -> Bool {
-  let parts = flat_on_end_parts()
-  envelope_cleared_by_cuts(keepouts: power_keepouts(parts: parts), cuts: duct_part_cuts(parts: parts))
+    let parts = flat_on_end_parts()
+    envelope_cleared_by_cuts(keepouts: power_keepouts(parts: parts), cuts: duct_part_cuts(parts: parts))
 }
 
 test fn w_without_the_keepout_relief_the_envelope_is_not_cleared() -> Bool {
-  let parts = flat_on_end_parts()
-  let keepouts = power_keepouts(parts: parts)
-  let face_z = product.printed_chassis.gpu_duct.um(m: product.printed_chassis.gpu_duct.plane_on_end_duct_run_back(b: product.printed_chassis.gpu_duct.a16_blower_duct_design, d: product.printed_chassis.gpu_duct.a16_duct_design))
-  let rb = product.printed_chassis.assembly_review_checks.primitive_bounds(p: product.printed_chassis.gpu_duct.plane_on_end_keepout_relief(f: product.printed_chassis.gpu_duct.a16_end_face, d: product.printed_chassis.gpu_duct.a16_duct_design, b: product.printed_chassis.gpu_duct.a16_blower_duct_design, face_z: face_z, seat_z: face_z))
-  let cuts = duct_part_cuts(parts: parts)
-  any(cuts, c => same_bounds(a: product.printed_chassis.assembly_review_checks.primitive_bounds(p: c), b: rb))
+    let parts = flat_on_end_parts()
+    let keepouts = power_keepouts(parts: parts)
+    match product.printed_chassis.card_cooling_route.plugged_head_reach() { std.optional.Present { value: hr } => {
+    let face_z = product.printed_chassis.gpu_duct.um(m: product.printed_chassis.gpu_duct.plane_on_end_duct_run_back(b: product.printed_chassis.gpu_duct.a16_blower_duct_design, head_reach: hr, d: product.printed_chassis.gpu_duct.a16_duct_design))
+    let rb = product.printed_chassis.assembly_review_checks.primitive_bounds(p: product.printed_chassis.gpu_duct.plane_on_end_keepout_relief(head_reach: hr, f: product.printed_chassis.gpu_duct.a16_end_face, d: product.printed_chassis.gpu_duct.a16_duct_design, b: product.printed_chassis.gpu_duct.a16_blower_duct_design, face_z: face_z, seat_z: face_z))
+    let cuts = duct_part_cuts(parts: parts)
+    any(cuts, c => same_bounds(a: product.printed_chassis.assembly_review_checks.primitive_bounds(p: c), b: rb))
     && envelope_cleared_by_cuts(keepouts: keepouts, cuts: cuts)
     && !envelope_cleared_by_cuts(keepouts: keepouts, cuts: filter(cuts, c => !same_bounds(a: product.printed_chassis.assembly_review_checks.primitive_bounds(p: c), b: rb)))
+    }
+    std.optional.Absent => false
+  }
 }
 
 fn same_bounds(a: product.printed_chassis.assembly_review_checks.Bounds, b: product.printed_chassis.assembly_review_checks.Bounds) -> Bool {
-  a.lo_x == b.lo_x && a.hi_x == b.hi_x && a.lo_y == b.lo_y && a.hi_y == b.hi_y && a.lo_z == b.lo_z && a.hi_z == b.hi_z
+    a.lo_x == b.lo_x && a.hi_x == b.hi_x && a.lo_y == b.lo_y && a.hi_y == b.hi_y && a.lo_z == b.lo_z && a.hi_z == b.hi_z
 }
 
 test fn w_no_flat_on_end_cut_spans_the_plug_lips_outer_footprint() -> Bool {
-  let parts = flat_on_end_parts()
-  let plug_w = product.printed_chassis.gpu_duct.um(m: product.printed_chassis.gpu_duct.a16_end_face.window_length) - 2 * product.printed_chassis.gpu_duct.um(m: product.printed_chassis.gpu_duct.a16_duct_design.plug_clearance)
-  let lips = filter(flat_map(filter(parts, p => p.id == "DUCT"), p => p.adds), q => {
+    let parts = flat_on_end_parts()
+    let plug_w = product.printed_chassis.gpu_duct.um(m: product.printed_chassis.gpu_duct.a16_end_face.window_length) - 2 * product.printed_chassis.gpu_duct.um(m: product.printed_chassis.gpu_duct.a16_duct_design.plug_clearance)
+    let lips = filter(flat_map(filter(parts, p => p.id == "DUCT"), p => p.adds), q => {
     let qb = product.printed_chassis.assembly_review_checks.primitive_bounds(p: q)
     qb.hi_x - qb.lo_x == 2 * plug_w
-  })
-  length(list: lips) >= 1 && all(lips, lip => {
+    })
+    length(list: lips) >= 1 && all(lips, lip => {
     let lb = product.printed_chassis.assembly_review_checks.primitive_bounds(p: lip)
     !any(duct_part_cuts(parts: parts), c => {
       let cb = product.printed_chassis.assembly_review_checks.primitive_bounds(p: c)
       touches(a: cb, b: lb) && cb.lo_x <= lb.lo_x && lb.hi_x <= cb.hi_x && cb.lo_y <= lb.lo_y && lb.hi_y <= cb.hi_y
     })
-  })
+    })
 }
 
 test fn w_the_flat_on_end_passage_footprint_is_the_card_interfaces_bore() -> Bool {
-  let f = product.printed_chassis.gpu_duct.a16_end_face
-  let top = product.printed_chassis.gpu_duct.um(m: f.face_length) / 2
-  let wl = product.printed_chassis.gpu_duct.um(m: f.window_length)
-  let wd = product.printed_chassis.gpu_duct.um(m: f.window_depth)
-  let face_z = product.printed_chassis.gpu_duct.um(m: product.printed_chassis.gpu_duct.plane_on_end_duct_run_back(b: product.printed_chassis.gpu_duct.a16_blower_duct_design, d: product.printed_chassis.gpu_duct.a16_duct_design))
-  let interface = product.printed_chassis.gpu_duct.card_interface(f: f, d: product.printed_chassis.gpu_duct.a16_duct_design, mount: product.printed_chassis.gpu_duct.PlugAndFlange, face_z: face_z, window_x: top - product.printed_chassis.gpu_duct.um(m: f.window_from_top) - wl / 2, window_y: 0 - wd / 2, card_y: product.printed_chassis.gpu_duct.um(m: f.window_from_back) - product.printed_chassis.gpu_duct.um(m: f.face_thickness) / 2, top: top)
-  let cuts = duct_part_cuts(parts: flat_on_end_parts())
-  length(list: interface.cuts) >= 1 && any(interface.cuts, bore => {
+    let f = product.printed_chassis.gpu_duct.a16_end_face
+    let top = product.printed_chassis.gpu_duct.um(m: f.face_length) / 2
+    let wl = product.printed_chassis.gpu_duct.um(m: f.window_length)
+    let wd = product.printed_chassis.gpu_duct.um(m: f.window_depth)
+    match product.printed_chassis.card_cooling_route.plugged_head_reach() { std.optional.Present { value: hr } => {
+    let face_z = product.printed_chassis.gpu_duct.um(m: product.printed_chassis.gpu_duct.plane_on_end_duct_run_back(b: product.printed_chassis.gpu_duct.a16_blower_duct_design, head_reach: hr, d: product.printed_chassis.gpu_duct.a16_duct_design))
+    let interface = product.printed_chassis.gpu_duct.card_interface(f: f, d: product.printed_chassis.gpu_duct.a16_duct_design, mount: product.printed_chassis.gpu_duct.PlugAndFlange, face_z: face_z, window_x: top - product.printed_chassis.gpu_duct.um(m: f.window_from_top) - wl / 2, window_y: 0 - wd / 2, card_y: product.printed_chassis.gpu_duct.um(m: f.window_from_back) - product.printed_chassis.gpu_duct.um(m: f.face_thickness) / 2, top: top)
+    let cuts = duct_part_cuts(parts: flat_on_end_parts())
+    length(list: interface.cuts) >= 1 && any(interface.cuts, bore => {
     let bb = product.printed_chassis.assembly_review_checks.primitive_bounds(p: bore)
     let shares = filter(cuts, c => {
       let cb = product.printed_chassis.assembly_review_checks.primitive_bounds(p: c)
       cb.lo_x == bb.lo_x && cb.hi_x == bb.hi_x && cb.lo_y == bb.lo_y && cb.hi_y == bb.hi_y
     })
     length(list: shares) >= 2 && any(shares, c => product.printed_chassis.assembly_review_checks.primitive_bounds(p: c).lo_z < bb.lo_z)
-  })
+    })
+    }
+    std.optional.Absent => false
+  }
 }
 
 test fn w_the_a16_binding_is_the_route_face() -> Bool {
