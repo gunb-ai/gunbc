@@ -25,8 +25,20 @@ fn add_rear_z(q: product.printed_chassis.assembly_geometry.Primitive) -> Int {
   }
 }
 
+fn add_front_z(q: product.printed_chassis.assembly_geometry.Primitive) -> Int {
+  match q {
+    product.printed_chassis.assembly_geometry.Block { size: size, center: center } => std.affine_space.signed_frame_component_count(c: center.z) - (std.measure.micrometer_count(m: size.size_z) as Int) / 2
+    product.printed_chassis.assembly_geometry.RoundPrism { diameter: _, length: length, axis: _, center: center } => std.affine_space.signed_frame_component_count(c: center.z) - (std.measure.micrometer_count(m: length) as Int) / 2
+    product.printed_chassis.assembly_geometry.ProfilePrism { outline: _, axis: _, length: length, center: center } => std.affine_space.signed_frame_component_count(c: center.z) - (std.measure.micrometer_count(m: length) as Int) / 2
+  }
+}
+
+fn min_part_z(parts: std.types.List<product.printed_chassis.assembly_geometry.AssemblyPart>, part_id: String) -> Int {
+  fold(parts, init: 2147483647, f: (acc, p) => if p.id == part_id { fold(p.adds, init: acc, f: (a, q) => if a < add_front_z(q: q) { a } else { add_front_z(q: q) }) } else { acc })
+}
+
 fn built_duct_rear(parts: std.types.List<product.printed_chassis.assembly_geometry.AssemblyPart>) -> Int {
-  fold(parts, init: 0, f: (acc, p) => if p.id == "DUCT" { fold(p.adds, init: acc, f: (a, q) => if a > add_rear_z(q: q) { a } else { add_rear_z(q: q) }) } else { acc })
+  min_part_z(parts: parts, part_id: "CARD") - min_part_z(parts: parts, part_id: "DUCT")
 }
 
 fn run_back_um_is(members: std.types.List<extdeps.languages.json.emit.JsonKeyValue>, text: String) -> Bool {
@@ -41,8 +53,8 @@ fn admitted_back_need(head: product.printed_chassis.gpu_duct.PlaneOnEndHeadReach
     product.printed_chassis.card_cooling_route.RouteAdmittedOnOperatorBound { home: _, needs: ns, on_bound: _, governed_by: _, margin: _ } => fold(ns, init: 0, f: (acc, n) => if n.name == "behind the plug end" { (std.measure.micrometer_count(m: n.needed) as Int) } else { acc })
     product.printed_chassis.card_cooling_route.RouteAdmitted { home: _, needs: _ } => 0
     product.printed_chassis.card_cooling_route.RouteProposalOnly { home: _, needs: _, on_estimate: _, margin: _ } => 0
-    product.printed_chassis.card_cooling_route.RouteRefusedByChassis { home: _, unmet: _, gap: _ } => 0
-    product.printed_chassis.card_cooling_route.RouteHomeUnmeasured { home: _, unmet: _, gap: _ } => 0
+    product.printed_chassis.card_cooling_route.RouteRefusedByChassis { home: _, unmet: _, gap: _ , governing: _} => 0
+    product.printed_chassis.card_cooling_route.RouteHomeUnmeasured { home: _, unmet: _, gap: _ , governing: _} => 0
   }
 }
 
@@ -62,18 +74,18 @@ test fn w_an_unread_plug_head_refuses_by_name_not_as_zero() -> Bool {
 
 test fn w_the_selection_refuses_the_unread_head_at_its_entry() -> Bool {
   match product.printed_chassis.printable_assembly_selection.plane_on_end_selection_of(root: plane_on_end_root(), dims: a16_dims(), head_gap: unread_head_gap()) {
-    product.printed_chassis.printable_assembly.PrintableAssemblyRefused { reason: r } => r == "flat-on-end home refused: the gap it needs is unmeasured -- behind the plug end, for the fan alone; the seat before it is sized by the plugged head's reach, which is unread 33.5 mm (against the gap named plug end to rear chassis fan) -- witness: plugged 8-pin head, unread: UNMEASURED (from the card's plug end face, around the connector opening to the outermost point of the plugged 8-pin head) -- witness: read the head's reach with a depth gauge before the seat is sized; behind the end the room that governs is 59 mm, the tightest reading of that span (governing_rear over rear_of_end_room: plug end to the 120 mm chassis fan (re-read), reported by the operator on 2026-10-29 ('operator at the machine, one figure, correcting the allowance the design was admitted on: 'The gap from the card's back end to the 120 mm chassis fan is 60 mm, not the 70 mm your headroom used'), less the 1 mm width this repository puts on a figure given by eye)"
+    product.printed_chassis.printable_assembly.PrintableAssemblyRefused { reason: r } => r == "flat-on-end home refused: the gap it needs is unmeasured -- behind the plug end, for the fan alone; the seat before it is sized by the plugged head's reach, which is unread 33.5 mm (against the gap named plug end to rear chassis fan) -- witness: plugged 8-pin head, unread: UNMEASURED (from the card's plug end face, around the connector opening to the outermost point of the plugged 8-pin head) -- witness: read the head's reach with a depth gauge before the seat is sized; behind the end the room that governs is 59 mm, the tightest reading of that span (governing_rear over rear_of_end_room: plug end to the 120 mm chassis fan (re-read), reported by the operator on 2026-10-29 ('operator at the machine, one figure, correcting the allowance the design was admitted on: 'The gap from the card's back end to the 120 mm chassis fan is 60 mm, not the 70 mm your headroom used''), less the 1 mm width this repository puts on a figure given by eye)"
     product.printed_chassis.printable_assembly.PrintableAssemblyReady { assembly: _ } => false
   }
 }
 
 test fn w_the_fan_only_demand_says_it_is_the_fan_alone() -> Bool {
   match product.printed_chassis.card_cooling_route.admit_home(s: product.printed_chassis.card_cooling_route.a16_route_subject(), home: product.printed_chassis.card_cooling_route.PlaneOnEnd, head: product.printed_chassis.gpu_duct.PlugHeadUnmeasured { head_gap: unread_head_gap() }) {
-    product.printed_chassis.card_cooling_route.RouteHomeUnmeasured { home: _, unmet: n, gap: g } => n.name == "behind the plug end, for the fan alone; the seat before it is sized by the plugged head's reach, which is unread" && std.measure.micrometer_count(m: n.needed) == 33500 && product.printed_chassis.chassis_clearances.gap_name(g: g) == "witness: plugged 8-pin head, unread"
+    product.printed_chassis.card_cooling_route.RouteHomeUnmeasured { home: _, unmet: n, gap: g , governing: _} => n.name == "behind the plug end, for the fan alone; the seat before it is sized by the plugged head's reach, which is unread" && std.measure.micrometer_count(m: n.needed) == 33500 && product.printed_chassis.chassis_clearances.gap_name(g: g) == "witness: plugged 8-pin head, unread"
     product.printed_chassis.card_cooling_route.RouteAdmitted { home: _, needs: _ } => false
     product.printed_chassis.card_cooling_route.RouteAdmittedOnOperatorBound { home: _, needs: _, on_bound: _, governed_by: _, margin: _ } => false
     product.printed_chassis.card_cooling_route.RouteProposalOnly { home: _, needs: _, on_estimate: _, margin: _ } => false
-    product.printed_chassis.card_cooling_route.RouteRefusedByChassis { home: _, unmet: _, gap: _ } => false
+    product.printed_chassis.card_cooling_route.RouteRefusedByChassis { home: _, unmet: _, gap: _ , governing: _} => false
   }
 }
 
@@ -85,8 +97,8 @@ test fn w_todays_admission_names_the_back_demand_plainly() -> Bool {
         && !any(ns, n => string_contains(s: n.name as String, pattern: "for the fan alone"))
     product.printed_chassis.card_cooling_route.RouteAdmitted {home: _, needs: _} => false
     product.printed_chassis.card_cooling_route.RouteProposalOnly {home: _, needs: _, on_estimate: _, margin: _} => false
-    product.printed_chassis.card_cooling_route.RouteRefusedByChassis {home: _, unmet: _, gap: _} => false
-    product.printed_chassis.card_cooling_route.RouteHomeUnmeasured {home: _, unmet: _, gap: _} => false
+    product.printed_chassis.card_cooling_route.RouteRefusedByChassis {home: _, unmet: _, gap: _, governing: _} => false
+    product.printed_chassis.card_cooling_route.RouteHomeUnmeasured {home: _, unmet: _, gap: _, governing: _} => false
   }
 }
 
@@ -111,7 +123,7 @@ test fn w_todays_geometry_is_the_seat_on_the_read_reach_to_the_number() -> Bool 
 
 test fn w_a_twenty_six_mm_head_is_refused_against_the_governing_room() -> Bool {
   match product.printed_chassis.printable_assembly_selection.plane_on_end_selection_of(root: plane_on_end_root(), dims: a16_dims(), head_gap: product.printed_chassis.chassis_clearances.Measured { name: "witness: plugged 8-pin head, 26 mm", from_point: "the card's plug end face, around the connector opening", to_point: "the outermost point of the plugged 8-pin head", distance: std.measure.micrometer(count: 26000), standing: product.printed_chassis.chassis_clearances.CaliperByOperator { instrument: "witness caliper", date: "2026-12-25", positions: "witness: read at the outermost point of the head" } }) {
-    product.printed_chassis.printable_assembly.PrintableAssemblyRefused { reason: r } => r == "flat-on-end home refused by the chassis: needs behind the plug end 60 mm (against the gap named plug end to rear chassis fan) and the chassis gives plug end to rear chassis fan: 70 mm DECLARED BY THE OPERATOR as a conservative bound, on 2026-10-26 (one A16, one slot, said at the deck; the operator offered no instrument, no repeated slot, and no blade/shroud distinction); the operator reads it as about 73 mm and wrote the bound BELOW it; operator's words: operator, 2026-10-26: 'i would put 70mm for now - its like 73mm but i want to be conservative'; not a caliper reading, and the bound itself is the design allowance -- 70 mm may be spent; what it does NOT settle: what the gap actually measures, and whether the near surface the 73 mm was judged against is the fan's blades or its shroud -- a shroud 6 mm ahead of the blades turns a 70 mm allowance into a 64 mm one; behind the end the room that governs is 59 mm, the tightest reading of that span (governing_rear over rear_of_end_room: plug end to the 120 mm chassis fan (re-read), reported by the operator on 2026-10-29 ('operator at the machine, one figure, correcting the allowance the design was admitted on: 'The gap from the card's back end to the 120 mm chassis fan is 60 mm, not the 70 mm your headroom used'), less the 1 mm width this repository puts on a figure given by eye)"
+    product.printed_chassis.printable_assembly.PrintableAssemblyRefused { reason: r } => r == "flat-on-end home refused by the chassis: needs behind the plug end 60 mm (against the gap named plug end to rear chassis fan) and the chassis gives plug end to rear chassis fan: 70 mm DECLARED BY THE OPERATOR as a conservative bound, on 2026-10-26 (one A16, one slot, said at the deck; the operator offered no instrument, no repeated slot, and no blade/shroud distinction); the operator reads it as about 73 mm and wrote the bound BELOW it; operator's words: operator, 2026-10-26: 'i would put 70mm for now - its like 73mm but i want to be conservative'; not a caliper reading, and the bound itself is the design allowance -- 70 mm may be spent; what it does NOT settle: what the gap actually measures, and whether the near surface the 73 mm was judged against is the fan's blades or its shroud -- a shroud 6 mm ahead of the blades turns a 70 mm allowance into a 64 mm one; behind the end the room that governs is 59 mm, the tightest reading of that span (governing_rear over rear_of_end_room: plug end to the 120 mm chassis fan (re-read), reported by the operator on 2026-10-29 ('operator at the machine, one figure, correcting the allowance the design was admitted on: 'The gap from the card's back end to the 120 mm chassis fan is 60 mm, not the 70 mm your headroom used''), less the 1 mm width this repository puts on a figure given by eye)"
     product.printed_chassis.printable_assembly.PrintableAssemblyReady { assembly: _ } => false
   }
 }
@@ -163,7 +175,7 @@ test fn w_a_head_of_25_mm_is_admitted_and_25_5_mm_refused_by_the_same_comparison
 }
 
 test fn w_the_readme_carries_the_seat_and_stack_of_a_twenty_mm_head() -> Bool {
-  let text = product.printed_chassis.gpu_duct.plane_on_end_readme(head_reach: std.measure.micrometer(count: 20000))
-  string_contains(s: text, pattern: "on a printed seat 20.5 mm deep -- 54.0 mm behind the end face")
+  let text = product.printed_chassis.card_cooling_route.plane_on_end_readme_admitted(s: product.printed_chassis.card_cooling_route.a16_route_subject(), head: product.printed_chassis.gpu_duct.HeadReach { reach: std.measure.micrometer(count: 20000) })
+  string_contains(s: text, pattern: "on a printed seat 20.5 mm deep -- 54 mm behind the end face")
     && string_contains(s: text, pattern: "so 5 mm is what is actually to spare")
 }

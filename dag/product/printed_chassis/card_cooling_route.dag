@@ -50,8 +50,8 @@ type RouteAdmission
       margin: std.measure.Micrometer,
     }
   | RouteProposalOnly { home: BlowerHome, needs: std.types.List<RouteDemand>, on_estimate: product.printed_chassis.chassis_clearances.ChassisGap, margin: std.measure.Micrometer }
-  | RouteRefusedByChassis { home: BlowerHome, unmet: RouteDemand, gap: product.printed_chassis.chassis_clearances.ChassisGap }
-  | RouteHomeUnmeasured { home: BlowerHome, unmet: RouteDemand, gap: product.printed_chassis.chassis_clearances.ChassisGap }
+  | RouteRefusedByChassis { home: BlowerHome, unmet: RouteDemand, gap: product.printed_chassis.chassis_clearances.ChassisGap, governing: product.printed_chassis.chassis_clearances.GapRoom? }
+  | RouteHomeUnmeasured { home: BlowerHome, unmet: RouteDemand, gap: product.printed_chassis.chassis_clearances.ChassisGap, governing: product.printed_chassis.chassis_clearances.GapRoom? }
 
 type RouteDemand { name: std.types.NonEmptyStr, needed: std.measure.Micrometer, of_gap: std.types.NonEmptyStr }
 
@@ -82,8 +82,8 @@ fn route_admission_display(a: RouteAdmission) -> String {
       product.printed_chassis.chassis_clearances.gap_display(g: g), "); the print is admitted as a FIT PRINT on that ruling -- the part is the instrument that tests it",
       governed_note(gov: gov)], "")
     RouteProposalOnly {home: h, needs: ns, on_estimate: g, margin: mg} => join([blower_home_display(h: h), ": PROPOSED ONLY -- ", join(map(ns, n => demand_display(n: n)), "; "), "; fits by ", to_string(value: product.printed_chassis.gpu_duct.um(m: mg) / 1000), " mm against an ESTIMATE (", product.printed_chassis.chassis_clearances.gap_display(g: g), "); re-read before printing"], "")
-    RouteRefusedByChassis {home: h, unmet: n, gap: g} => join([blower_home_display(h: h), ": REFUSED -- needs ", demand_display(n: n), " and the chassis gives ", product.printed_chassis.chassis_clearances.gap_display(g: g), if n.of_gap == "plug end to rear chassis fan" { behind_the_end_governing_sentence() } else { "" }], "")
-    RouteHomeUnmeasured {home: h, unmet: n, gap: g} => join([blower_home_display(h: h), ": REFUSED -- needs ", demand_display(n: n), " and that gap is UNMEASURED -- ", product.printed_chassis.chassis_clearances.gap_display(g: g), if n.of_gap == "plug end to rear chassis fan" { behind_the_end_governing_sentence() } else { "" }], "")
+    RouteRefusedByChassis {home: h, unmet: n, gap: g, governing: gov} => join([blower_home_display(h: h), ": REFUSED -- needs ", demand_display(n: n), " and the chassis gives ", product.printed_chassis.chassis_clearances.gap_display(g: g), governing_sentence(gov: gov)], "")
+    RouteHomeUnmeasured {home: h, unmet: n, gap: g, governing: gov} => join([blower_home_display(h: h), ": REFUSED -- needs ", demand_display(n: n), " and that gap is UNMEASURED -- ", product.printed_chassis.chassis_clearances.gap_display(g: g), governing_sentence(gov: gov)], "")
   }
 }
 
@@ -139,7 +139,7 @@ fn admit_plane_on_end(s: RouteSubject, rear: product.printed_chassis.chassis_cle
     std.optional.Present { value: refused } => refused
     std.optional.Absent => {
       match head {
-        product.printed_chassis.gpu_duct.PlugHeadUnmeasured { head_gap: g } => RouteHomeUnmeasured { home: home, unmet: RouteDemand { name: "behind the plug end, for the fan alone; the seat before it is sized by the plugged head's reach, which is unread", needed: std.measure.micrometer(count: std.nat.nat_add(a: std.measure.micrometer_count(m: s.fan.blower.thickness), b: std.measure.micrometer_count(m: s.fan.blower.thickness_tolerance))), of_gap: "plug end to rear chassis fan" }, gap: g }
+        product.printed_chassis.gpu_duct.PlugHeadUnmeasured { head_gap: g } => RouteHomeUnmeasured { home: home, unmet: RouteDemand { name: "behind the plug end, for the fan alone; the seat before it is sized by the plugged head's reach, which is unread", needed: std.measure.micrometer(count: std.nat.nat_add(a: std.measure.micrometer_count(m: s.fan.blower.thickness), b: std.measure.micrometer_count(m: s.fan.blower.thickness_tolerance))), of_gap: "plug end to rear chassis fan" }, gap: g, governing: std.optional.Present { value: rear_of_end_room() } }
         product.printed_chassis.gpu_duct.HeadReach { reach: reach_value } => {
           let back = RouteDemand { name: "behind the plug end", needed: std.measure.micrometer(count: plane_on_end_run_back(fan: s.fan, head_reach: reach_value, d: d)), of_gap: "plug end to rear chassis fan" }
           finish(home: home, needs: [slot, overhang, back], gap: rear, unmet: back, over: governing_rear(rear: rear))
@@ -203,16 +203,16 @@ fn admit_home_over(s: RouteSubject, home: BlowerHome, rear: product.printed_chas
 
 fn ask(gap: product.printed_chassis.chassis_clearances.ChassisGap, need: std.measure.Micrometer, home: BlowerHome, unmet: RouteDemand, over: product.printed_chassis.chassis_clearances.GapRoom?) -> RouteAdmission? {
   match gap {
-    product.printed_chassis.chassis_clearances.NeedsMeasurement {name: _, from_point: _, to_point: _, read_obligation: _} => std.optional.Present { value: RouteHomeUnmeasured { home: home, unmet: unmet, gap: gap } }
+    product.printed_chassis.chassis_clearances.NeedsMeasurement {name: _, from_point: _, to_point: _, read_obligation: _} => std.optional.Present { value: RouteHomeUnmeasured { home: home, unmet: unmet, gap: gap, governing: over } }
     product.printed_chassis.chassis_clearances.Measured {name: _, from_point: _, to_point: _, distance: _, standing: _} =>
       let governing: product.printed_chassis.chassis_clearances.GapRoom = match over {
         std.optional.Present { value: r } => r
         std.optional.Absent => product.printed_chassis.chassis_clearances.gap_room(g: gap)
       }
       match governing {
-        product.printed_chassis.chassis_clearances.Room {room: r, from: _} => if product.printed_chassis.gpu_duct.um(m: r) < product.printed_chassis.gpu_duct.um(m: need) { std.optional.Present { value: RouteRefusedByChassis { home: home, unmet: unmet, gap: gap } } } else { std.optional.Absent }
-        product.printed_chassis.chassis_clearances.OverSubscribed {shortfall: _, from: _} => std.optional.Present { value: RouteRefusedByChassis { home: home, unmet: unmet, gap: gap } }
-        product.printed_chassis.chassis_clearances.NoReading {obligation: _} => std.optional.Present { value: RouteHomeUnmeasured { home: home, unmet: unmet, gap: gap } }
+        product.printed_chassis.chassis_clearances.Room {room: r, from: _} => if product.printed_chassis.gpu_duct.um(m: r) < product.printed_chassis.gpu_duct.um(m: need) { std.optional.Present { value: RouteRefusedByChassis { home: home, unmet: unmet, gap: gap, governing: over } } } else { std.optional.Absent }
+        product.printed_chassis.chassis_clearances.OverSubscribed {shortfall: _, from: _} => std.optional.Present { value: RouteRefusedByChassis { home: home, unmet: unmet, gap: gap, governing: over } }
+        product.printed_chassis.chassis_clearances.NoReading {obligation: _} => std.optional.Present { value: RouteHomeUnmeasured { home: home, unmet: unmet, gap: gap, governing: over } }
       }
   }
 }
@@ -247,11 +247,14 @@ fn governing_rear(rear: product.printed_chassis.chassis_clearances.ChassisGap) -
   if rear == product.printed_chassis.chassis_clearances.card_end_rear_fan_clearance { std.optional.Present { value: rear_of_end_room() } } else { std.optional.Absent }
 }
 
-fn behind_the_end_governing_sentence() -> String {
-  match rear_of_end_room() {
-    product.printed_chassis.chassis_clearances.Room {room: r, from: f} => join(["; behind the end the room that governs is ", mm_text(m: r), ", the tightest reading of that span (governing_rear over rear_of_end_room: ", f as String, ")"], "")
-    product.printed_chassis.chassis_clearances.OverSubscribed {shortfall: _, from: f} => join(["; behind the end the room that governs is over-subscribed (governing_rear over rear_of_end_room: ", f as String, ")"], "")
-    product.printed_chassis.chassis_clearances.NoReading {obligation: o} => join(["; behind the end the room that governs has no reading (", o as String, ")"], "")
+fn governing_sentence(gov: product.printed_chassis.chassis_clearances.GapRoom?) -> String {
+  match gov {
+    std.optional.Absent => ""
+    std.optional.Present { value: room } => match room {
+      product.printed_chassis.chassis_clearances.Room {room: r, from: f} => join(["; behind the end the room that governs is ", mm_text(m: r), ", the tightest reading of that span (governing_rear over rear_of_end_room: ", f as String, ")"], "")
+      product.printed_chassis.chassis_clearances.OverSubscribed {shortfall: _, from: f} => join(["; behind the end the room that governs is over-subscribed (governing_rear over rear_of_end_room: ", f as String, ")"], "")
+      product.printed_chassis.chassis_clearances.NoReading {obligation: o} => join(["; behind the end the room that governs has no reading (", o as String, ")"], "")
+    }
   }
 }
 
@@ -261,10 +264,10 @@ fn finish(home: BlowerHome, needs: std.types.List<RouteDemand>, gap: product.pri
   match ask(gap: gap, need: unmet.needed, home: home, unmet: unmet, over: over) {
     std.optional.Present { value: refused } => refused
     std.optional.Absent => match gap {
-      product.printed_chassis.chassis_clearances.Measured {name: _, from_point: _, to_point: _, distance: _, standing: product.printed_chassis.chassis_clearances.DeclaredConservativeByOperator {bound: bnd, reading: _, date: _, positions: _, basis: _, does_not_settle: _}} => match margin_of(room: over, need: unmet.needed, fallback: match std.nat.nat_sub(a: std.measure.micrometer_count(m: bnd), b: std.measure.micrometer_count(m: unmet.needed)) { std.nat.NatDifference { value: v } => std.optional.Present { value: std.measure.micrometer(count: v) } std.nat.NatSubtrahendExceedsMinuend => std.optional.Absent }) { std.optional.Present { value: margin_value } => RouteAdmittedOnOperatorBound { home: home, needs: needs, on_bound: gap, governed_by: governed_row(over: over, fallback: gap), margin: margin_value } std.optional.Absent => RouteRefusedByChassis { home: home, unmet: unmet, gap: gap } }
-      product.printed_chassis.chassis_clearances.Measured {name: _, from_point: _, to_point: _, distance: dist, standing: product.printed_chassis.chassis_clearances.EstimatedByOperator {bound: bnd, date: _, positions: _, bound_is: _}} => match margin_of(room: over, need: unmet.needed, fallback: match std.nat.nat_sub(a: std.measure.micrometer_count(m: dist), b: std.nat.nat_add(a: std.measure.micrometer_count(m: bnd), b: std.measure.micrometer_count(m: unmet.needed))) { std.nat.NatDifference { value: v } => std.optional.Present { value: std.measure.micrometer(count: v) } std.nat.NatSubtrahendExceedsMinuend => std.optional.Absent }) { std.optional.Present { value: margin_value } => RouteProposalOnly { home: home, needs: needs, on_estimate: gap, margin: margin_value } std.optional.Absent => RouteRefusedByChassis { home: home, unmet: unmet, gap: gap } }
+      product.printed_chassis.chassis_clearances.Measured {name: _, from_point: _, to_point: _, distance: _, standing: product.printed_chassis.chassis_clearances.DeclaredConservativeByOperator {bound: bnd, reading: _, date: _, positions: _, basis: _, does_not_settle: _}} => match margin_of(room: over, need: unmet.needed, fallback: match std.nat.nat_sub(a: std.measure.micrometer_count(m: bnd), b: std.measure.micrometer_count(m: unmet.needed)) { std.nat.NatDifference { value: v } => std.optional.Present { value: std.measure.micrometer(count: v) } std.nat.NatSubtrahendExceedsMinuend => std.optional.Absent }) { std.optional.Present { value: margin_value } => RouteAdmittedOnOperatorBound { home: home, needs: needs, on_bound: gap, governed_by: governed_row(over: over, fallback: gap), margin: margin_value } std.optional.Absent => RouteRefusedByChassis { home: home, unmet: unmet, gap: gap, governing: over } }
+      product.printed_chassis.chassis_clearances.Measured {name: _, from_point: _, to_point: _, distance: dist, standing: product.printed_chassis.chassis_clearances.EstimatedByOperator {bound: bnd, date: _, positions: _, bound_is: _}} => match margin_of(room: over, need: unmet.needed, fallback: match std.nat.nat_sub(a: std.measure.micrometer_count(m: dist), b: std.nat.nat_add(a: std.measure.micrometer_count(m: bnd), b: std.measure.micrometer_count(m: unmet.needed))) { std.nat.NatDifference { value: v } => std.optional.Present { value: std.measure.micrometer(count: v) } std.nat.NatSubtrahendExceedsMinuend => std.optional.Absent }) { std.optional.Present { value: margin_value } => RouteProposalOnly { home: home, needs: needs, on_estimate: gap, margin: margin_value } std.optional.Absent => RouteRefusedByChassis { home: home, unmet: unmet, gap: gap, governing: over } }
       product.printed_chassis.chassis_clearances.Measured {name: _, from_point: _, to_point: _, distance: _, standing: product.printed_chassis.chassis_clearances.CaliperByOperator {instrument: _, date: _, positions: _}} => RouteAdmitted { home: home, needs: needs }
-      product.printed_chassis.chassis_clearances.NeedsMeasurement {name: _, from_point: _, to_point: _, read_obligation: _} => RouteHomeUnmeasured { home: home, unmet: unmet, gap: gap }
+      product.printed_chassis.chassis_clearances.NeedsMeasurement {name: _, from_point: _, to_point: _, read_obligation: _} => RouteHomeUnmeasured { home: home, unmet: unmet, gap: gap, governing: over }
     }
   }
 }
@@ -802,6 +805,19 @@ fn plugged_head_admits_head(s: RouteSubject, head_gap: product.printed_chassis.c
 }
 
 fn plugged_head_admits(s: RouteSubject) -> Bool { plugged_head_admits_head(s: s, head_gap: product.printed_chassis.chassis_clearances.power_connector_head_protrusion) }
+
+fn plane_on_end_readme_admitted(s: RouteSubject, head: product.printed_chassis.gpu_duct.PlaneOnEndHeadReach) -> String {
+  match admit_home(s: s, home: PlaneOnEnd, head: head) {
+    RouteAdmittedOnOperatorBound { home: _, needs: ns, on_bound: _, governed_by: _, margin: mg } => match head {
+      product.printed_chassis.gpu_duct.HeadReach { reach: reach_value } => product.printed_chassis.gpu_duct.plane_on_end_readme(head_reach: reach_value, seat: product.printed_chassis.gpu_duct.plane_on_end_blower_bottom_standoff(head_reach: reach_value, d: s.wall), stack: std.measure.micrometer(count: fold(ns, init: 0, f: (acc, n) => if n.name == "behind the plug end" { (std.measure.micrometer_count(m: n.needed) as Int) } else { acc })), spare: mg)
+      product.printed_chassis.gpu_duct.PlugHeadUnmeasured { head_gap: _ } => "no readme: the plugged head is unread, so nothing behind the end was admitted"
+    }
+    RouteAdmitted { home: _, needs: _ } => "no readme without an admitted answer: the flat-on-end home was admitted on a CAD-only ruling"
+    RouteProposalOnly { home: _, needs: _, on_estimate: _, margin: _ } => "no readme without an admitted answer: the flat-on-end home is only proposed on an estimate"
+    RouteRefusedByChassis { home: _, unmet: _, gap: _, governing: _ } => "no readme without an admitted answer: the chassis refuses the flat-on-end home"
+    RouteHomeUnmeasured { home: _, unmet: _, gap: _, governing: _ } => "no readme without an admitted answer: a gap the flat-on-end home needs is unmeasured"
+  }
+}
 
 fn plugged_head_margin(s: RouteSubject) -> std.measure.Micrometer? {
   match plugged_head_reach() {

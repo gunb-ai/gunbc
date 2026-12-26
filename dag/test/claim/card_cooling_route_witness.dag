@@ -13,8 +13,8 @@ fn extent_count(e: product.printed_chassis.card_cooling_route.ShapeExtent) -> In
   match e { Fits {at_most: v, capped_by: _} => std.measure.micrometer_count(m: v) FullySubscribed {short_by: _, capped_by: _} => 0 - 1 Unread {obligation: _} => 0 - 1 }
 }
 
-fn is_admitted(a: product.printed_chassis.card_cooling_route.RouteAdmission) -> Bool { match a { product.printed_chassis.card_cooling_route.RouteAdmitted {home: _, needs: _} => true product.printed_chassis.card_cooling_route.RouteAdmittedOnOperatorBound {home: _, needs: _, on_bound: _, governed_by: _, margin: _} => false product.printed_chassis.card_cooling_route.RouteProposalOnly {home: _, needs: _, on_estimate: _, margin: _} => false product.printed_chassis.card_cooling_route.RouteRefusedByChassis {home: _, unmet: _, gap: _} => false product.printed_chassis.card_cooling_route.RouteHomeUnmeasured {home: _, unmet: _, gap: _} => false } }
-fn is_chassis_refusal(a: product.printed_chassis.card_cooling_route.RouteAdmission) -> Bool { match a { product.printed_chassis.card_cooling_route.RouteAdmitted {home: _, needs: _} => false product.printed_chassis.card_cooling_route.RouteAdmittedOnOperatorBound {home: _, needs: _, on_bound: _, governed_by: _, margin: _} => false product.printed_chassis.card_cooling_route.RouteProposalOnly {home: _, needs: _, on_estimate: _, margin: _} => false product.printed_chassis.card_cooling_route.RouteRefusedByChassis {home: _, unmet: _, gap: _} => true product.printed_chassis.card_cooling_route.RouteHomeUnmeasured {home: _, unmet: _, gap: _} => false } }
+fn is_admitted(a: product.printed_chassis.card_cooling_route.RouteAdmission) -> Bool { match a { product.printed_chassis.card_cooling_route.RouteAdmitted {home: _, needs: _} => true product.printed_chassis.card_cooling_route.RouteAdmittedOnOperatorBound {home: _, needs: _, on_bound: _, governed_by: _, margin: _} => false product.printed_chassis.card_cooling_route.RouteProposalOnly {home: _, needs: _, on_estimate: _, margin: _} => false product.printed_chassis.card_cooling_route.RouteRefusedByChassis {home: _, unmet: _, gap: _, governing: _} => false product.printed_chassis.card_cooling_route.RouteHomeUnmeasured {home: _, unmet: _, gap: _, governing: _} => false } }
+fn is_chassis_refusal(a: product.printed_chassis.card_cooling_route.RouteAdmission) -> Bool { match a { product.printed_chassis.card_cooling_route.RouteAdmitted {home: _, needs: _} => false product.printed_chassis.card_cooling_route.RouteAdmittedOnOperatorBound {home: _, needs: _, on_bound: _, governed_by: _, margin: _} => false product.printed_chassis.card_cooling_route.RouteProposalOnly {home: _, needs: _, on_estimate: _, margin: _} => false product.printed_chassis.card_cooling_route.RouteRefusedByChassis {home: _, unmet: _, gap: _, governing: _} => true product.printed_chassis.card_cooling_route.RouteHomeUnmeasured {home: _, unmet: _, gap: _, governing: _} => false } }
 fn is_admitted_on_operator_bound(a: product.printed_chassis.card_cooling_route.RouteAdmission) -> Bool { match a { product.printed_chassis.card_cooling_route.RouteAdmittedOnOperatorBound {home: _, needs: _, on_bound: _, governed_by: _, margin: _} => true _ => false } }
 fn is_operator_admission_that_prints_as_a_fit_print(a: product.printed_chassis.card_cooling_route.RouteAdmission) -> Bool {
   match a {
@@ -22,12 +22,12 @@ fn is_operator_admission_that_prints_as_a_fit_print(a: product.printed_chassis.c
     _ => false
   }
 }
-fn is_unmeasured_refusal(a: product.printed_chassis.card_cooling_route.RouteAdmission) -> Bool { match a { product.printed_chassis.card_cooling_route.RouteAdmitted {home: _, needs: _} => false product.printed_chassis.card_cooling_route.RouteAdmittedOnOperatorBound {home: _, needs: _, on_bound: _, governed_by: _, margin: _} => false product.printed_chassis.card_cooling_route.RouteProposalOnly {home: _, needs: _, on_estimate: _, margin: _} => false product.printed_chassis.card_cooling_route.RouteRefusedByChassis {home: _, unmet: _, gap: _} => false product.printed_chassis.card_cooling_route.RouteHomeUnmeasured {home: _, unmet: _, gap: _} => true } }
+fn is_unmeasured_refusal(a: product.printed_chassis.card_cooling_route.RouteAdmission) -> Bool { match a { product.printed_chassis.card_cooling_route.RouteAdmitted {home: _, needs: _} => false product.printed_chassis.card_cooling_route.RouteAdmittedOnOperatorBound {home: _, needs: _, on_bound: _, governed_by: _, margin: _} => false product.printed_chassis.card_cooling_route.RouteProposalOnly {home: _, needs: _, on_estimate: _, margin: _} => false product.printed_chassis.card_cooling_route.RouteRefusedByChassis {home: _, unmet: _, gap: _, governing: _} => false product.printed_chassis.card_cooling_route.RouteHomeUnmeasured {home: _, unmet: _, gap: _, governing: _} => true } }
 
 fn refused_against(a: product.printed_chassis.card_cooling_route.RouteAdmission, wanted: std.types.NonEmptyStr) -> Bool {
   match a {
-    product.printed_chassis.card_cooling_route.RouteRefusedByChassis {home: _, unmet: u, gap: g} => product.printed_chassis.chassis_clearances.gap_name(g: g) == (wanted as String)
-    product.printed_chassis.card_cooling_route.RouteHomeUnmeasured {home: _, unmet: _, gap: g} => product.printed_chassis.chassis_clearances.gap_name(g: g) == (wanted as String)
+    product.printed_chassis.card_cooling_route.RouteRefusedByChassis {home: _, unmet: u, gap: g, governing: _} => product.printed_chassis.chassis_clearances.gap_name(g: g) == (wanted as String)
+    product.printed_chassis.card_cooling_route.RouteHomeUnmeasured {home: _, unmet: _, gap: g, governing: _} => product.printed_chassis.chassis_clearances.gap_name(g: g) == (wanted as String)
     _ => false
   }
 }
@@ -126,7 +126,7 @@ test fn w_a_declared_bound_of_zero_is_room_of_zero_and_refuses_a_need() -> Bool 
     _ => false
   }
     && match product.printed_chassis.card_cooling_route.ask(gap: zero_bound_gap, need: std.measure.micrometer(count: 1000), home: product.printed_chassis.card_cooling_route.BesideTheRow, unmet: product.printed_chassis.card_cooling_route.RouteDemand { name: "witness need beside the row", needed: std.measure.micrometer(count: 1000), of_gap: "witness: plug head gap, bound zero" }, over: std.optional.Absent) {
-      std.optional.Present { value: product.printed_chassis.card_cooling_route.RouteRefusedByChassis {home: _, unmet: _, gap: _} } => true
+      std.optional.Present { value: product.printed_chassis.card_cooling_route.RouteRefusedByChassis {home: _, unmet: _, gap: _, governing: _} } => true
       _ => false
     }
     && match product.printed_chassis.card_cooling_route.ask(gap: two_thousand_gap, need: std.measure.micrometer(count: 1000), home: product.printed_chassis.card_cooling_route.BesideTheRow, unmet: product.printed_chassis.card_cooling_route.RouteDemand { name: "witness need beside the row", needed: std.measure.micrometer(count: 1000), of_gap: "witness: plug head gap, bound zero" }, over: std.optional.Absent) {
@@ -172,7 +172,7 @@ test fn w_the_plugged_head_clears_the_built_seat_and_the_seat_is_affordable() ->
     && product.printed_chassis.card_cooling_route.plane_on_end_standoff_admits(s: product.printed_chassis.card_cooling_route.a16_route_subject())
     && match product.printed_chassis.card_cooling_route.plugged_head_reach() { std.optional.Present { value: hr } => product.printed_chassis.gpu_duct.um(m: product.printed_chassis.gpu_duct.plane_on_end_duct_run_back(b: product.printed_chassis.gpu_duct.a16_blower_duct_design, head_reach: hr, d: product.printed_chassis.card_cooling_route.a16_wall_design())) <= product.printed_chassis.gpu_duct.um(m: product.printed_chassis.card_cooling_route.rear_of_end_governing_room()) std.optional.Absent => false }
     && match product.printed_chassis.card_cooling_route.plugged_head_reach() { std.optional.Present { value: hr } => product.printed_chassis.gpu_duct.um(m: product.printed_chassis.card_cooling_route.rear_of_end_governing_room()) - product.printed_chassis.gpu_duct.um(m: product.printed_chassis.gpu_duct.plane_on_end_duct_run_back(b: product.printed_chassis.gpu_duct.a16_blower_duct_design, head_reach: hr, d: product.printed_chassis.card_cooling_route.a16_wall_design())) == 18000 std.optional.Absent => false }
-    && (match product.printed_chassis.card_cooling_route.plane_on_end_head_stored() { product.printed_chassis.gpu_duct.HeadReach { reach: head_today } => string_contains(s: product.printed_chassis.gpu_duct.plane_on_end_readme(head_reach: head_today), pattern: "PLUGGED IN, NOT BARE") && string_contains(s: product.printed_chassis.gpu_duct.plane_on_end_readme(head_reach: head_today), pattern: "blower") && string_contains(s: product.printed_chassis.gpu_duct.plane_on_end_readme(head_reach: head_today), pattern: "seat") product.printed_chassis.gpu_duct.PlugHeadUnmeasured { head_gap: _ } => false })
+    && string_contains(s: product.printed_chassis.card_cooling_route.plane_on_end_readme_admitted(s: product.printed_chassis.card_cooling_route.a16_route_subject(), head: product.printed_chassis.card_cooling_route.plane_on_end_head_stored()), pattern: "PLUGGED IN, NOT BARE") && string_contains(s: product.printed_chassis.card_cooling_route.plane_on_end_readme_admitted(s: product.printed_chassis.card_cooling_route.a16_route_subject(), head: product.printed_chassis.card_cooling_route.plane_on_end_head_stored()), pattern: "blower") && string_contains(s: product.printed_chassis.card_cooling_route.plane_on_end_readme_admitted(s: product.printed_chassis.card_cooling_route.a16_route_subject(), head: product.printed_chassis.card_cooling_route.plane_on_end_head_stored()), pattern: "seat")
 }
 
 test fn w_the_head_window_is_set_by_the_stack_not_by_the_shoulder() -> Bool {
@@ -262,7 +262,7 @@ test fn w_the_same_home_is_refused_at_thirty_mm_behind_the_end() -> Bool {
 
 test fn w_the_thirty_mm_refusal_blames_the_rear_and_not_the_sides() -> Bool {
   match product.printed_chassis.card_cooling_route.admit_plane_on_end(s: product.printed_chassis.card_cooling_route.a16_route_subject(), rear: bench_rear_bound(total: std.measure.micrometer(count: 30000)), lane: product.printed_chassis.chassis_clearances.neighbour_lane_width, head: product.printed_chassis.card_cooling_route.plane_on_end_head_stored()) {
-    product.printed_chassis.card_cooling_route.RouteRefusedByChassis {home: product.printed_chassis.card_cooling_route.PlaneOnEnd, unmet: n, gap: g} => (n.of_gap as String) == "plug end to rear chassis fan"
+    product.printed_chassis.card_cooling_route.RouteRefusedByChassis {home: product.printed_chassis.card_cooling_route.PlaneOnEnd, unmet: n, gap: g, governing: _} => (n.of_gap as String) == "plug end to rear chassis fan"
       && string_contains(s: product.printed_chassis.chassis_clearances.gap_display(g: g), pattern: "DECLARED BY THE OPERATOR")
     _ => false
   }
@@ -289,7 +289,7 @@ test fn w_a_twenty_mm_side_bound_refuses_on_the_overhang() -> Bool {
   let tight = tight_side_lane()
 
   match product.printed_chassis.card_cooling_route.admit_plane_on_end(s: product.printed_chassis.card_cooling_route.a16_route_subject(), rear: product.printed_chassis.chassis_clearances.card_end_rear_fan_clearance, lane: tight, head: product.printed_chassis.card_cooling_route.plane_on_end_head_stored()) {
-    product.printed_chassis.card_cooling_route.RouteRefusedByChassis {home: product.printed_chassis.card_cooling_route.PlaneOnEnd, unmet: n, gap: _} => (n.of_gap as String) == "space on the sides of the card row"
+    product.printed_chassis.card_cooling_route.RouteRefusedByChassis {home: product.printed_chassis.card_cooling_route.PlaneOnEnd, unmet: n, gap: _, governing: _} => (n.of_gap as String) == "space on the sides of the card row"
     _ => false
   }
 }
@@ -337,7 +337,7 @@ test fn w_a_spoken_estimate_leaves_its_room_after_its_own_width_and_admits_nothi
   let verdict = product.printed_chassis.card_cooling_route.ask(gap: product.printed_chassis.chassis_clearances.side_lane_width, need: product.printed_chassis.card_cooling_route.shape_um(m: need), home: product.printed_chassis.card_cooling_route.BesideTheRow, unmet: product.printed_chassis.card_cooling_route.RouteDemand { name: "housing width across the free lane", needed: product.printed_chassis.card_cooling_route.shape_um(m: need), of_gap: "free lane beside the card row" }, over: Absent)
   room_ok(r: room, at_most: std.measure.micrometer(count: 50000)) && need == 100400 && match verdict {
     Present { value: r } => match r {
-      product.printed_chassis.card_cooling_route.RouteRefusedByChassis {home: _, unmet: _, gap: g} => product.printed_chassis.chassis_clearances.gap_name(g: g) == "free lane beside the card row"
+      product.printed_chassis.card_cooling_route.RouteRefusedByChassis {home: _, unmet: _, gap: g, governing: _} => product.printed_chassis.chassis_clearances.gap_name(g: g) == "free lane beside the card row"
       _ => false
     }
     Absent => false
@@ -350,7 +350,7 @@ test fn w_the_lid_refuses_the_over_the_row_home_and_the_card_height_is_subtracte
   let verdict = product.printed_chassis.card_cooling_route.ask(gap: product.printed_chassis.chassis_clearances.deck_to_lid_clearance, need: need, home: product.printed_chassis.card_cooling_route.OverTheRow {riser: riser}, unmet: product.printed_chassis.card_cooling_route.RouteDemand { name: "deck to lid above the row", needed: need, of_gap: "deck to chassis lid, behind the plug end" }, over: Absent)
   room_ok(r: product.printed_chassis.chassis_clearances.gap_room(g: product.printed_chassis.chassis_clearances.deck_to_lid_clearance), at_most: std.measure.micrometer(count: 110000)) && product.printed_chassis.gpu_duct.um(m: need) == 143340 && match verdict {
     Present { value: r } => match r {
-      product.printed_chassis.card_cooling_route.RouteRefusedByChassis {home: _, unmet: _, gap: g} => product.printed_chassis.chassis_clearances.gap_name(g: g) == "deck to chassis lid, behind the plug end"
+      product.printed_chassis.card_cooling_route.RouteRefusedByChassis {home: _, unmet: _, gap: g, governing: _} => product.printed_chassis.chassis_clearances.gap_name(g: g) == "deck to chassis lid, behind the plug end"
       _ => false
     }
     Absent => false
