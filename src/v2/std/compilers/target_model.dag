@@ -10297,11 +10297,11 @@ fn target_atom_realization_display_name_decode_invalid(source_carrier: v2.std.no
   )
 }
 
-fn target_atom_realization_lookup_in_catalog_node(
+fn target_atom_realization_catalog_candidate_fold(
   catalog: v2.std.node.Node,
   source_carrier: v2.std.node.Node,
   host_target_model: TargetModel
-) -> v2.std.diagnostic.Outcome<TargetAtomRealization> {
+) -> v2.std.diagnostic.Outcome<v2.std.passing_candidate_fold.PassingCandidateFold<TargetAtomRealization>> {
   match catalog.kind {
     v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
       match fold(
@@ -10317,26 +10317,63 @@ fn target_atom_realization_lookup_in_catalog_node(
         }
       ) {
         v2.std.passing_candidate_fold.NoPassingCandidate =>
-          v2.std.diagnostic.outcome_rejected(target_atom_realization_lookup_miss_diagnostic(source_carrier: source_carrier))
+          v2.std.diagnostic.outcome_accepted(value: v2.std.passing_candidate_fold.NoPassingCandidate)
         v2.std.passing_candidate_fold.OnePassingCandidate { candidate: row_node } =>
-          target_atom_realization_from_row_node(
-            row_node: row_node,
-            host_target_model: host_target_model
+          v2.std.diagnostic.bind_outcome(
+            o: target_atom_realization_from_row_node(
+              row_node: row_node,
+              host_target_model: host_target_model
+            ),
+            f: fn(row) {
+              v2.std.diagnostic.outcome_accepted(
+                value: v2.std.passing_candidate_fold.OnePassingCandidate { candidate: row }
+              )
+            }
           )
         v2.std.passing_candidate_fold.ManyPassingCandidates =>
-          v2.std.diagnostic.outcome_rejected(target_atom_realization_lookup_ambiguous_diagnostic(source_carrier: source_carrier))
+          v2.std.diagnostic.outcome_accepted(value: v2.std.passing_candidate_fold.ManyPassingCandidates)
       }
-    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } => target_atom_realization_lookup_in_catalog_node_otherwise(source_carrier: source_carrier)
-    v2.std.node.TypeNode { connective: v2.std.node.Disj } => target_atom_realization_lookup_in_catalog_node_otherwise(source_carrier: source_carrier)
-    v2.std.node.TypeNode { connective: v2.std.node.Arrow } => target_atom_realization_lookup_in_catalog_node_otherwise(source_carrier: source_carrier)
-    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => target_atom_realization_lookup_in_catalog_node_otherwise(source_carrier: source_carrier)
-    v2.std.node.ComputationNode { behavior: _ } => target_atom_realization_lookup_in_catalog_node_otherwise(source_carrier: source_carrier)
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } => target_atom_realization_catalog_candidate_fold_otherwise(source_carrier: source_carrier)
+    v2.std.node.TypeNode { connective: v2.std.node.Disj } => target_atom_realization_catalog_candidate_fold_otherwise(source_carrier: source_carrier)
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } => target_atom_realization_catalog_candidate_fold_otherwise(source_carrier: source_carrier)
+    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => target_atom_realization_catalog_candidate_fold_otherwise(source_carrier: source_carrier)
+    v2.std.node.ComputationNode { behavior: _ } => target_atom_realization_catalog_candidate_fold_otherwise(source_carrier: source_carrier)
   }
 }
 
-fn target_atom_realization_lookup_in_catalog_node_otherwise(source_carrier: v2.std.node.Node) -> v2.std.diagnostic.Outcome<TargetAtomRealization> {
+fn target_atom_realization_catalog_candidate_fold_otherwise(
+  source_carrier: v2.std.node.Node
+) -> v2.std.diagnostic.Outcome<v2.std.passing_candidate_fold.PassingCandidateFold<TargetAtomRealization>> {
   v2.std.diagnostic.outcome_rejected(
     target_atom_realization_catalog_row_decode_invalid_diagnostic(source_carrier: source_carrier)
+  )
+}
+
+fn target_atom_realization_lookup_in_catalog_node(
+  catalog: v2.std.node.Node,
+  source_carrier: v2.std.node.Node,
+  host_target_model: TargetModel
+) -> v2.std.diagnostic.Outcome<TargetAtomRealization> {
+  v2.std.diagnostic.bind_outcome(
+    o: target_atom_realization_catalog_candidate_fold(
+      catalog: catalog,
+      source_carrier: source_carrier,
+      host_target_model: host_target_model
+    ),
+    f: fn(candidates) {
+      match candidates {
+        v2.std.passing_candidate_fold.NoPassingCandidate =>
+          v2.std.diagnostic.outcome_rejected(
+            target_atom_realization_lookup_miss_diagnostic(source_carrier: source_carrier)
+          )
+        v2.std.passing_candidate_fold.OnePassingCandidate { candidate: row } =>
+          v2.std.diagnostic.outcome_accepted(value: row)
+        v2.std.passing_candidate_fold.ManyPassingCandidates =>
+          v2.std.diagnostic.outcome_rejected(
+            target_atom_realization_lookup_ambiguous_diagnostic(source_carrier: source_carrier)
+          )
+      }
+    }
   )
 }
 
@@ -10593,12 +10630,12 @@ fn target_function_signature_realization_catalog_lookup_step(
   }
 }
 
-fn target_function_signature_realization_lookup_in_catalog_node(
+fn target_function_signature_realization_catalog_candidates(
   catalog: v2.std.node.Node,
   source_carrier: v2.std.node.Node,
   boundary_site: FunctionBoundarySite,
   host_target_model: TargetModel
-) -> v2.std.diagnostic.Outcome<TargetFunctionSignatureRealization> {
+) -> v2.std.diagnostic.Outcome<v2.std.passing_candidate_fold.PassingCandidateFold<TargetFunctionSignatureRealization>> {
   match catalog.kind {
     v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
       match fold(
@@ -10615,31 +10652,61 @@ fn target_function_signature_realization_lookup_in_catalog_node(
         }
       ) {
         TargetFunctionSignatureRealizationCatalogMissing =>
-          v2.std.diagnostic.outcome_rejected(
-            target_function_signature_realization_lookup_miss_diagnostic(source_carrier: source_carrier)
-          )
+          v2.std.diagnostic.outcome_accepted(value: v2.std.passing_candidate_fold.NoPassingCandidate)
         TargetFunctionSignatureRealizationCatalogUnique { row: row } =>
-          v2.std.diagnostic.Accepted { value: row, diagnostics: v2.std.diagnostic.None }
-        TargetFunctionSignatureRealizationCatalogAmbiguous =>
-          v2.std.diagnostic.outcome_rejected(
-            target_function_signature_realization_lookup_ambiguous_diagnostic(source_carrier: source_carrier)
+          v2.std.diagnostic.outcome_accepted(
+            value: v2.std.passing_candidate_fold.OnePassingCandidate { candidate: row }
           )
+        TargetFunctionSignatureRealizationCatalogAmbiguous =>
+          v2.std.diagnostic.outcome_accepted(value: v2.std.passing_candidate_fold.ManyPassingCandidates)
         TargetFunctionSignatureRealizationCatalogInvalid =>
           v2.std.diagnostic.outcome_rejected(
             target_function_signature_realization_row_decode_invalid_diagnostic(source_carrier: source_carrier)
           )
       }
-    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } => target_function_signature_realization_lookup_in_catalog_node_otherwise(source_carrier: source_carrier)
-    v2.std.node.TypeNode { connective: v2.std.node.Disj } => target_function_signature_realization_lookup_in_catalog_node_otherwise(source_carrier: source_carrier)
-    v2.std.node.TypeNode { connective: v2.std.node.Arrow } => target_function_signature_realization_lookup_in_catalog_node_otherwise(source_carrier: source_carrier)
-    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => target_function_signature_realization_lookup_in_catalog_node_otherwise(source_carrier: source_carrier)
-    v2.std.node.ComputationNode { behavior: _ } => target_function_signature_realization_lookup_in_catalog_node_otherwise(source_carrier: source_carrier)
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } => target_function_signature_realization_catalog_candidates_otherwise(source_carrier: source_carrier)
+    v2.std.node.TypeNode { connective: v2.std.node.Disj } => target_function_signature_realization_catalog_candidates_otherwise(source_carrier: source_carrier)
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } => target_function_signature_realization_catalog_candidates_otherwise(source_carrier: source_carrier)
+    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => target_function_signature_realization_catalog_candidates_otherwise(source_carrier: source_carrier)
+    v2.std.node.ComputationNode { behavior: _ } => target_function_signature_realization_catalog_candidates_otherwise(source_carrier: source_carrier)
   }
 }
 
-fn target_function_signature_realization_lookup_in_catalog_node_otherwise(source_carrier: v2.std.node.Node) -> v2.std.diagnostic.Outcome<TargetFunctionSignatureRealization> {
+fn target_function_signature_realization_catalog_candidates_otherwise(
+  source_carrier: v2.std.node.Node
+) -> v2.std.diagnostic.Outcome<v2.std.passing_candidate_fold.PassingCandidateFold<TargetFunctionSignatureRealization>> {
   v2.std.diagnostic.outcome_rejected(
     target_function_signature_realization_row_decode_invalid_diagnostic(source_carrier: source_carrier)
+  )
+}
+
+fn target_function_signature_realization_lookup_in_catalog_node(
+  catalog: v2.std.node.Node,
+  source_carrier: v2.std.node.Node,
+  boundary_site: FunctionBoundarySite,
+  host_target_model: TargetModel
+) -> v2.std.diagnostic.Outcome<TargetFunctionSignatureRealization> {
+  v2.std.diagnostic.bind_outcome(
+    o: target_function_signature_realization_catalog_candidates(
+      catalog: catalog,
+      source_carrier: source_carrier,
+      boundary_site: boundary_site,
+      host_target_model: host_target_model
+    ),
+    f: fn(candidates) {
+      match candidates {
+        v2.std.passing_candidate_fold.NoPassingCandidate =>
+          v2.std.diagnostic.outcome_rejected(
+            target_function_signature_realization_lookup_miss_diagnostic(source_carrier: source_carrier)
+          )
+        v2.std.passing_candidate_fold.OnePassingCandidate { candidate: row } =>
+          v2.std.diagnostic.outcome_accepted(value: row)
+        v2.std.passing_candidate_fold.ManyPassingCandidates =>
+          v2.std.diagnostic.outcome_rejected(
+            target_function_signature_realization_lookup_ambiguous_diagnostic(source_carrier: source_carrier)
+          )
+      }
+    }
   )
 }
 

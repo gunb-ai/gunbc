@@ -18,7 +18,7 @@ fn observe_authorized_keys_line(home: String) -> String {
   let path = concat(home, "/.ssh/authorized_keys")
   match gunbc.command_runner.run_shell_command_capture(command: extdeps.tools.gnu_coreutils.cat_command(path: path), transport: extdeps.exec.command.LocalExec) {
     extdeps.shell.exec.ProcessOutputPresent { text: read_text } =>
-    if string_contains(s: read_text, pattern: gunbc.fleet.fleet_ssh_access.fleet_automation_ssh_key.material) {
+    if std.algebra.string_contains(s: read_text, pattern: gunbc.fleet.fleet_ssh_access.fleet_automation_ssh_key.material) {
       join(["authorized-keys home=", home, " outcome=fleet-key-present\n"], "")
     } else {
       join(["authorized-keys home=", home, " outcome=fleet-key-absent (file readable, key material not found)\n"], "")
@@ -137,9 +137,9 @@ fn fleet_probe_identity_observe_receipt_body(auth_list_command: extdeps.exec.com
   let passwd_probe = passwd_probe_for_user(user: user)
   let passwd_home = passwd_home_observation(user: user, passwd: passwd_probe)
   let ph = passwd_home_of(obs: passwd_home)
-  let job_home = shell.Env.Get(name: "HOME" as std.types.NonEmptyStr).value
+  let job_home = extdeps.shell.shell.Env.Get(name: "HOME" as std.types.NonEmptyStr).value
   let jh = match job_home { Absent => ""  Present { value: v } => std.algebra.trim(s: v) }
-  let gcloud_present = shell.PosixCommandV.Check(command: "gcloud" as std.types.NonEmptyStr).exists
+  let gcloud_present = extdeps.shell.shell.PosixCommandV.Check(command: "gcloud" as std.types.NonEmptyStr).exists
   join([
     join(["observer user=", gunbc.command_runner.process_outcome_receipt_text(outcome: user), " passwd-home=", passwd_home_receipt_text(obs: passwd_home), " job-home=", env_var_receipt_text(v: job_home), "\n"], ""),
     "local-host-note only the host this runner occupies is locally observable pre-auth; srv2-srv4 authorized_keys standing is PENDING-FIRST-AUTH (recorded, not assumed)\n",
@@ -151,7 +151,7 @@ fn fleet_probe_identity_observe_receipt_body(auth_list_command: extdeps.exec.com
     } else {
       observe_text_line(label: "gcloud-auth-list", value: "gcloud-absent")
     },
-    observe_text_line(label: "adc-env", value: adc_env_value(v: shell.Env.Get(name: "GOOGLE_APPLICATION_CREDENTIALS" as std.types.NonEmptyStr).value)),
+    observe_text_line(label: "adc-env", value: adc_env_value(v: extdeps.shell.shell.Env.Get(name: "GOOGLE_APPLICATION_CREDENTIALS" as std.types.NonEmptyStr).value)),
     observe_text_line(label: "adc-file-passwd-home", value: adc_file_observation_text(outcome: gunbc.command_runner.run_shell_command_capture(
       command: extdeps.posix.test_utility.test_regular_file_command(path: concat(ph, "/.config/gcloud/application_default_credentials.json")),
       transport: extdeps.exec.command.LocalExec,

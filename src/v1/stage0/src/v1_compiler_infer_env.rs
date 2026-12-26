@@ -4703,11 +4703,12 @@ pub fn declaration_is_nominal_opaque(decl: Rc<Node>) -> bool {
 }
 
 pub fn transparent_alias_rhs(pre: Rc<Node>) -> Option<Rc<Node>> {
-    if (((((pre.connective.clone() != Connective::NoConnective)
+    if ((((((pre.connective.clone() != Connective::NoConnective)
         || ((pre.params.clone().len() as i64) > 0))
         || (pre.type_annotation.clone() != std::option::Option::None))
         || ((pre.children.clone().len() as i64) > 0))
         || (pre.return_cardinality.clone() != crate::v1_std_core::Cardinality::Required))
+        || type_declaration_has_implicit_self_leaf(pre.clone()))
     {
         std::option::Option::None
     } else {

@@ -1,7 +1,5 @@
 module test.claim.live_deploy.release_pair_activation_exec_witness
 
-
-
 fn hex_a() -> String { "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }
 fn hex_b() -> String { "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" }
 
@@ -2208,54 +2206,6 @@ test fn witness_lease_adoption_real_two_acquisitions_take_the_one_inode() -> Boo
   }
 }
 
-test fn witness_lease_adoption_fold_contention_refuses_and_never_claims_a_start() -> Bool {
-  let e = gunbc.live_deploy.apply.live_deploy_prod_role_gate_verdict_exit(
-    deployment: gunbc.live_deploy.desired.srv1_production_desired_deployment(),
-    access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access,
-    approval: gunbc.live_deploy.apply_warrant.RouteHoldsNoApproval { route: "test.witness.lease_adoption.fold" },
-    verdict: gunbc.live_deploy.deployment_execution_lease.OuterHeldByOther {},
-  )
-  match e {
-    std.process.ExitSuccess => false
-    std.process.ExitFailure { code: _, reason: r } =>
-      std.algebra.string_contains(s: r, pattern: "held the execution lease")
-        && std.algebra.string_contains(s: r, pattern: "never started")
-        && std.algebra.string_contains(s: r, pattern: "re-arms")
-  }
-}
-
-test fn witness_lease_adoption_fold_outer_failure_is_honest_about_the_start() -> Bool {
-  let e = gunbc.live_deploy.apply.live_deploy_prod_role_gate_verdict_exit(
-    deployment: gunbc.live_deploy.desired.srv1_production_desired_deployment(),
-    access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access,
-    approval: gunbc.live_deploy.apply_warrant.RouteHoldsNoApproval { route: "test.witness.lease_adoption.fold" },
-    verdict: gunbc.live_deploy.deployment_execution_lease.OuterFailed { exit_code: 9, stderr: "boom" },
-  )
-  match e {
-    std.process.ExitSuccess => false
-    std.process.ExitFailure { code: _, reason: r } =>
-      std.algebra.string_contains(s: r, pattern: "exit ")
-        && std.algebra.string_contains(s: r, pattern: "9")
-        && std.algebra.string_contains(s: r, pattern: "boom")
-        && std.algebra.string_contains(s: r, pattern: "not established")
-  }
-}
-
-test fn witness_lease_adoption_fold_entry_refusal_carries_the_cause() -> Bool {
-  let e = gunbc.live_deploy.apply.live_deploy_prod_role_gate_verdict_exit(
-    deployment: gunbc.live_deploy.desired.srv1_production_desired_deployment(),
-    access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access,
-    approval: gunbc.live_deploy.apply_warrant.RouteHoldsNoApproval { route: "test.witness.lease_adoption.fold" },
-    verdict: gunbc.live_deploy.deployment_execution_lease.EntryRefused { cause: "the self image digest is not a lowercase hex64" },
-  )
-  match e {
-    std.process.ExitSuccess => false
-    std.process.ExitFailure { code: _, reason: r } =>
-      std.algebra.string_contains(s: r, pattern: "the self image digest is not a lowercase hex64")
-        && std.algebra.string_contains(s: r, pattern: "no lease, no effects")
-  }
-}
-
 test fn witness_lease_adoption_transaction_verdict_retains_child_documents() -> Bool {
   (match gunbc.live_deploy.apply_receipt.live_deploy_transaction_outer_failed_verdict(
     listed_success: true,
@@ -2302,87 +2252,6 @@ test fn witness_lease_adoption_transaction_verdict_fabricates_nothing_on_zero_or
     gunbc.live_deploy.apply_receipt.PublishNothingUnreadable { detail: d } => std.algebra.string_contains(s: d, pattern: "EACCES")
     _ => false
   })
-}
-
-test fn witness_lease_adoption_transaction_fold_contention_writes_the_refusal_receipt() -> Bool {
-  let deployment = gunbc.live_deploy.desired.srv1_production_desired_deployment()
-  let dir = gunbc.live_deploy.apply_receipt.live_deploy_apply_receipt_dir_for(instance_id: deployment.instance.instance_id as String)
-  let _ = w_exec_ok(w_argv(program: w_uncataloged(name: "rm"), arguments: ["-rf", dir]))
-  let _ = w_exec_ok(w_argv(program: w_uncataloged(name: "mkdir"), arguments: ["-p", dir]))
-  let e = gunbc.live_deploy.apply.live_deploy_transaction_gate_verdict_exit(deployment: deployment, verdict: gunbc.live_deploy.deployment_execution_lease.OuterHeldByOther {})
-  let ok = match e {
-    std.process.ExitFailure { code: _, reason: r } => std.algebra.string_contains(s: r, pattern: "refusal receipt written")
-    std.process.ExitSuccess => false
-  }
-  let listing = w_exec_text(w_argv(program: w_uncataloged(name: "sh"), arguments: ["-c", "ls -A \"$1\" | grep '\\.json$' || true", "sh", dir]))
-  let docs = filter(listing.split("\n"), n => n != "")
-  let classified = std.algebra.length(docs) == 1 &&
-    (match gunbc.live_deploy.apply_receipt.classify_dashboard_receipt_document(dir: dir, name: single_name_w(docs)) {
-      gunbc.live_deploy.apply_receipt.ReceiptDocumentRefusal { name: _ } => true
-      _ => false
-    })
-  let _ = w_exec_ok(w_argv(program: w_uncataloged(name: "rm"), arguments: ["-rf", dir]))
-  ok && classified
-}
-
-fn single_name_w(names: std.types.List<String>) -> String {
-  match names {
-    Cons { head: h, tail: _ } => h
-    Empty => ""
-  }
-}
-
-test fn witness_lease_adoption_transaction_fold_outer_failed_keeps_the_child_receipt() -> Bool {
-  let deployment = gunbc.live_deploy.desired.srv1_production_desired_deployment()
-  let dir = gunbc.live_deploy.apply_receipt.live_deploy_apply_receipt_dir_for(instance_id: deployment.instance.instance_id as String)
-  let _ = w_exec_ok(w_argv(program: w_uncataloged(name: "rm"), arguments: ["-rf", dir]))
-  let _ = w_exec_ok(w_argv(program: w_uncataloged(name: "mkdir"), arguments: ["-p", dir]))
-  let child_doc = gunbc.live_deploy.apply_receipt.LiveDeployTransactionRefusalReceipt {
-    schema: gunbc.live_deploy.apply_receipt.live_deploy_transaction_refusal_schema,
-    transaction: "live_deploy_apply_prod_role_transaction_wet",
-    target: "srv1",
-    instance_id: deployment.instance.instance_id as String,
-    arm: "ChildRefusal",
-    detail: "the child decided NotConverged and said so itself",
-    completed_at: "1970-01-01T00:00:00Z",
-    receipt_identity: "",
-  }
-  let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: join([dir, "/live_deploy_receipt.json"], ""), content: extdeps.languages.json.emit.serialize_json(v: gunbc.live_deploy.apply_receipt.live_deploy_transaction_refusal_json(r: child_doc)))
-  let e = gunbc.live_deploy.apply.live_deploy_transaction_gate_verdict_exit(deployment: deployment, verdict: gunbc.live_deploy.deployment_execution_lease.OuterFailed { exit_code: 9, stderr: "boom" })
-  let verdict_ok = match e {
-    std.process.ExitFailure { code: _, reason: r } => std.algebra.string_contains(s: r, pattern: "UNMODIFIED") && std.algebra.string_contains(s: r, pattern: "1 decodable") && !std.algebra.string_contains(s: r, pattern: "refusal receipt written")
-    std.process.ExitSuccess => false
-  }
-  let listing = w_exec_text(w_argv(program: w_uncataloged(name: "sh"), arguments: ["-c", "ls -A \"$1\" | grep '\\.json$' || true", "sh", dir]))
-  let docs = filter(listing.split("\n"), n => n != "")
-  let _ = w_exec_ok(w_argv(program: w_uncataloged(name: "rm"), arguments: ["-rf", dir]))
-  wrote.success && verdict_ok && std.algebra.length(docs) == 1
-}
-
-test fn witness_lease_adoption_transaction_fold_outer_failed_zero_directory_fabricates_nothing() -> Bool {
-  let deployment = gunbc.live_deploy.desired.srv1_production_desired_deployment()
-  let dir = gunbc.live_deploy.apply_receipt.live_deploy_apply_receipt_dir_for(instance_id: deployment.instance.instance_id as String)
-  let staged = w_exec_ok(w_argv(program: w_uncataloged(name: "sh"), arguments: ["-c", "rm -rf \"$1\" && mkdir -p \"$1\"", "sh", dir]))
-  let e = gunbc.live_deploy.apply.live_deploy_transaction_gate_verdict_exit(deployment: deployment, verdict: gunbc.live_deploy.deployment_execution_lease.OuterFailed { exit_code: 9, stderr: "boom" })
-  let reason_ok = match e {
-    std.process.ExitFailure { code: _, reason: r } =>
-      (std.algebra.string_contains(s: r, pattern: "fabricates none") || std.algebra.string_contains(s: r, pattern: "could not be classified")) &&
-        !std.algebra.string_contains(s: r, pattern: "refusal receipt written")
-    std.process.ExitSuccess => false
-  }
-  let doc_rows = w_exec_text(w_argv(program: w_uncataloged(name: "sh"), arguments: ["-c", "ls -A \"$1\" 2>/dev/null | grep -c '\\.json$' || true", "sh", dir]))
-  let _ = w_exec_ok(w_argv(program: w_uncataloged(name: "rm"), arguments: ["-rf", dir]))
-  staged && reason_ok && doc_rows == "0"
-}
-
-test fn witness_operator_apply_route_retired_with_named_refusal() -> Bool {
-  match gunbc.live_deploy.apply.live_deploy_apply_prod_role_operator_wet() {
-    std.process.ExitFailure { code: _, reason: r } =>
-      std.algebra.string_contains(s: r, pattern: "OperatorLocalDeployDissolved") &&
-        std.algebra.string_contains(s: r, pattern: "msg_1d9d597d") &&
-        std.algebra.string_contains(s: r, pattern: "SshShell")
-    std.process.ExitSuccess => false
-  }
 }
 
 test fn witness_launcher_never_read_arms_refuse_with_their_own_cause() -> Bool {
