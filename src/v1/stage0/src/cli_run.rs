@@ -18410,16 +18410,21 @@ mod nfr_tests {
                  dissolution: shared_dissolve\n\
                },\n\
                FrontierRow {\n\
-                 subject: PathSubject { path: \"g\" },\n\
-                 reason: inline_reason,\n\
-                 dissolution: unbound_dissolution(description: \"d\")\n\
+                 subject: std.roster_frontier.PathSubject { path: \"g\" },\n\
+                 reason: gunbc.non_fold_residue.nfr_reason_g,\n\
+                 dissolution: gunbc.non_fold_residue.nfr_dissolve_g\n\
+               },\n\
+               FrontierRow {\n\
+                 subject: std.roster_frontier.PathSubject { path: \"h\" },\n\
+                 reason: gunbc.non_fold_residue.nfr_reason_h,\n\
+                 dissolution: std.dissolution.unbound_dissolution(description: \"d\")\n\
                }\n\
              ]\n";
         let triples = super::non_fold_residue_triples_from_module_source_with("a.dag", synthetic)
             .expect("synthetic authority must parse");
         assert_eq!(
             triples.iter().map(|t| t.path.as_str()).collect::<Vec<_>>(),
-            vec!["a.dag::f", "a.dag::g"],
+            vec!["a.dag::f", "a.dag::g", "a.dag::h"],
             "the frontier reader must FOLLOW the authority, not a hardcoded copy"
         );
         assert_eq!(
@@ -18429,9 +18434,23 @@ mod nfr_tests {
                 .collect::<Vec<_>>(),
             vec![
                 "a.dag::f\tshared_reason\tshared_dissolve".to_string(),
-                "a.dag::g\tinline_reason\tunbound_dissolution".to_string(),
+                "a.dag::g\tgunbc.non_fold_residue.nfr_reason_g\tgunbc.non_fold_residue.nfr_dissolve_g".to_string(),
+                "a.dag::h\tgunbc.non_fold_residue.nfr_reason_h\tstd.dissolution.unbound_dissolution".to_string(),
             ],
-            "the reader must emit the (path, reason ident, dissolution ident) triples the identity join prints"
+            "the reader must emit the (path, reason ident, dissolution ident) triples the identity              join prints, with the COMPLETE dotted spelling of references and dotted calls"
+        );
+        let piped = "module a\n\n\
+             data non_fold_residue_frontier: List<FrontierRow> = [\n\
+               FrontierRow {\n\
+                 subject: std.roster_frontier.PathSubject { path: \"p\" },\n\
+                 reason: gunbc.non_fold_residue.nfr_reason_p,\n\
+                 dissolution: why |> finish()\n\
+               }\n\
+             ]\n";
+        let refused = super::non_fold_residue_triples_from_module_source_with("a.dag", piped);
+        assert!(
+            refused.is_err(),
+            "a pipe call is not a dotted reference: the reader must refuse it, got {refused:?}"
         );
     }
 

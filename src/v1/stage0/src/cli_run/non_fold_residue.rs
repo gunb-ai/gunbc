@@ -80,18 +80,35 @@ fn nfr_expr_ident(
         ExprData::ExprVar { .. } | ExprData::ExprCall { .. } => {
             Ok(crate::v1_std_core::authored_name_at(source_indices, value))
         }
-        // A QUALIFIED REFERENCE (`a.b.c`) parses to a field-access chain, not an ExprVar, and a
-        // dotted CALL (`a.b.c(args)`) to a method call whose name is the last segment with the
-        // receiver chain as children[0]: `ref_field_chain` on the node itself rebuilds the whole
-        // spelling for both shapes (the reference walk in cli_run.rs does the same). A chain that
-        // will not unfold refuses.
-        ExprData::ExprFieldAccess { .. } | ExprData::ExprMethodCall { .. } => match super::ref_field_chain(&value) {
-            Some(segs) => Ok(segs.join(".")),
-            None => Err(format!(
-                "nfr frontier reader: `{field}` in a `{NON_FOLD_RESIDUE_FRONTIER_DATA_NAME}` row of \
-                 {module_rel_path} is not an ident"
-            )),
-        },
+        // A qualified reference (`a.b.c`) and a dotted call (`a.b.c(args)`) both unfold their
+        // whole spelling through `ref_field_chain` on the node itself, as the reference walk does.
+        // A method-call node also covers pipe sugar (`why |> finish()`), whose chain would be
+        // invented: it is admitted only when authored with dots, checked against the authored
+        // text at the node's place; anything else refuses as an ident failure.
+        ExprData::ExprFieldAccess { .. } | ExprData::ExprMethodCall { .. } => {
+            match super::ref_field_chain(&value) {
+                Some(segs) => {
+                    let chain = segs.join(".");
+                    if matches!(&*value.expr_data, ExprData::ExprMethodCall { .. }) {
+                        let authored = crate::v1_std_core::authored_name_at(
+                            source_indices.clone(),
+                            value.clone(),
+                        );
+                        if authored != chain && !authored.starts_with(&format!("{chain}(")) {
+                            return Err(format!(
+                                "nfr frontier reader: `{field}` in a row \
+                                 of {module_rel_path} is not an ident"
+                            ));
+                        }
+                    }
+                    Ok(chain)
+                }
+                None => Err(format!(
+                    "nfr frontier reader: `{field}` in a `{NON_FOLD_RESIDUE_FRONTIER_DATA_NAME}` \
+                     row of {module_rel_path} is not an ident"
+                )),
+            }
+        }
         ExprData::ExprLiteral { value: lit } => match lit.as_ref() {
             LiteralValue::LitStr { value: s } => Ok(s.clone()),
             _ => Err(format!(
