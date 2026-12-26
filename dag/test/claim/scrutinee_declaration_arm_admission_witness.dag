@@ -593,15 +593,15 @@ fn sdaw_guard_emission_refuses_pending(tree: v2.compiler.resolve.ResolvedTree, i
 
 test fn sdaw_guard_marked_root_translate_refuses_after_accepting_infer() -> std.process.ProcessExit {
   match sdaw_resolves_with_owner(owner: sdaw_owner_source, entry: sdaw_entry_emit_bare_field) {
-    v2.std.diagnostic.Rejected { diagnostics: _ } => std.process.ProcessExit { code: 1 }
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.process.exit_failure(reason: "assemble")
     v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
       match v2.compiler.refinement_discharge.infer_and_discharge(tree: tree) {
-        v2.std.diagnostic.Rejected { diagnostics: _ } => std.process.ProcessExit { code: 1 }
+        v2.std.diagnostic.Rejected { diagnostics: _ } => std.process.exit_failure(reason: "infer")
         v2.std.diagnostic.Accepted { value: inferred, diagnostics: _ } =>
           if sdaw_guard_translate_refuses_pending(tree: tree, inferred: inferred) {
-            std.process.ProcessExit { code: 0 }
+            std.process.ExitSuccess
           } else {
-            std.process.ProcessExit { code: 1 }
+            std.process.exit_failure(reason: "guard")
           }
       }
   }
@@ -609,15 +609,15 @@ test fn sdaw_guard_marked_root_translate_refuses_after_accepting_infer() -> std.
 
 test fn sdaw_guard_marked_root_emission_refuses_after_accepting_infer() -> std.process.ProcessExit {
   match sdaw_resolves_with_owner(owner: sdaw_owner_source, entry: sdaw_entry_emit_bare_field) {
-    v2.std.diagnostic.Rejected { diagnostics: _ } => std.process.ProcessExit { code: 1 }
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.process.exit_failure(reason: "assemble")
     v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
       match v2.compiler.refinement_discharge.infer_and_discharge(tree: tree) {
-        v2.std.diagnostic.Rejected { diagnostics: _ } => std.process.ProcessExit { code: 1 }
+        v2.std.diagnostic.Rejected { diagnostics: _ } => std.process.exit_failure(reason: "infer")
         v2.std.diagnostic.Accepted { value: inferred, diagnostics: _ } =>
           if sdaw_guard_emission_refuses_pending(tree: tree, inferred: inferred) {
-            std.process.ProcessExit { code: 0 }
+            std.process.ExitSuccess
           } else {
-            std.process.ProcessExit { code: 1 }
+            std.process.exit_failure(reason: "guard")
           }
       }
   }
