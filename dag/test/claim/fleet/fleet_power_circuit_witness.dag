@@ -55,6 +55,13 @@ fn all_within(hosts: std.types.List<product.host_identity.HostIdentity>, c: gunb
   all(hosts, h => gunbc.fleet.fleet_power_circuit.circuit_carries(c: c, host: h))
 }
 
+fn trip_took_down(t: gunbc.fleet.fleet_power_circuit.CircuitTrip, hosts: std.types.List<product.host_identity.HostIdentity>) -> Bool {
+  match gunbc.fleet.fleet_power_circuit.circuit_trip_members_then(t: t) {
+    gunbc.fleet.fleet_power_circuit.TripMembersStated { hosts: hs } => same_hosts(a: hs, b: hosts)
+    gunbc.fleet.fleet_power_circuit.TripMembersUnstated { went_down: _, read_obligation: _ } => false
+  }
+}
+
 test fn the_strip_feeds_srv3_and_srv4_beneath_breaker_a_and_dan_is_history() -> Bool {
   let below = gunbc.fleet.fleet_power_circuit.surge_strip_beneath_breaker_a
   let trips = gunbc.fleet.fleet_power_circuit.circuit_trips(c: below.strip)
@@ -62,9 +69,8 @@ test fn the_strip_feeds_srv3_and_srv4_beneath_breaker_a_and_dan_is_history() -> 
     && std.decl_ref.declaration_ref_eq(a: below.breaker, b: gunbc.fleet.fleet_power_circuit.breaker_a_circuit.identity)
     && !any(gunbc.fleet.fleet_power_circuit.fleet_power_circuits(), c => std.decl_ref.declaration_ref_eq(a: c.identity, b: below.strip.identity))
     && all_within(hosts: below.strip.members, c: gunbc.fleet.fleet_power_circuit.breaker_a_circuit)
-    && trips.length() == 2
-    && all(trips, t => same_hosts(a: gunbc.fleet.fleet_power_circuit.circuit_trip_members_then(t: t), b: [gunbc.fleet.fleet_host_identity.operator_host_6ce85c, gunbc.fleet.fleet_host_identity.operator_host_74c35a, gunbc.fleet.fleet_host_identity.operator_host_ab7230]))
-    && all(trips, t => !all_within(hosts: gunbc.fleet.fleet_power_circuit.circuit_trip_members_then(t: t), c: gunbc.fleet.fleet_power_circuit.breaker_a_circuit))
+    && trips.length() == 3
+    && filter(trips, t => trip_took_down(t: t, hosts: [gunbc.fleet.fleet_host_identity.operator_host_6ce85c, gunbc.fleet.fleet_host_identity.operator_host_74c35a, gunbc.fleet.fleet_host_identity.operator_host_ab7230])).length() == 2
 }
 
 test fn srv3_and_srv4_caps_still_answer_to_the_strip_and_srv1_and_dan_do_not() -> Bool {
@@ -72,4 +78,25 @@ test fn srv3_and_srv4_caps_still_answer_to_the_strip_and_srv1_and_dan_do_not() -
     && gunbc.fleet.gpu_cap_priced_actuation.under_demonstrated_constraint(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230)
     && !gunbc.fleet.gpu_cap_priced_actuation.under_demonstrated_constraint(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318)
     && !gunbc.fleet.gpu_cap_priced_actuation.under_demonstrated_constraint(host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c)
+}
+
+test fn the_outage_of_2026_12_23_is_a_strip_trip_and_the_breaker_has_none() -> Bool {
+  let unstated = flat_map(gunbc.fleet.fleet_power_circuit.circuit_trips(c: gunbc.fleet.fleet_power_circuit.surge_strip), t =>
+    match gunbc.fleet.fleet_power_circuit.circuit_trip_members_then(t: t) {
+      gunbc.fleet.fleet_power_circuit.TripMembersUnstated { went_down: hs, read_obligation: _ } => [hs]
+      gunbc.fleet.fleet_power_circuit.TripMembersStated { hosts: _ } => [] as std.types.List<std.types.List<product.host_identity.HostIdentity>>
+    })
+  unstated.length() == 1
+    && all(unstated, hs => same_hosts(a: hs, b: gunbc.fleet.fleet_power_circuit.breaker_a_circuit.members))
+    && gunbc.fleet.fleet_power_circuit.circuit_trips(c: gunbc.fleet.fleet_power_circuit.breaker_a_circuit).length() == 0
+}
+
+fn assumption_covers(c: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit) -> Bool {
+  any(gunbc.fleet.fleet_power_circuit.nothing_else_on_the_breakers.about, r => std.decl_ref.declaration_ref_eq(a: r, b: c.identity))
+}
+
+test fn the_nothing_else_assumption_covers_every_breaker_and_not_the_strip() -> Bool {
+  all(gunbc.fleet.fleet_power_circuit.fleet_power_circuits(), c => assumption_covers(c: c))
+    && gunbc.fleet.fleet_power_circuit.nothing_else_on_the_breakers.about.length() == gunbc.fleet.fleet_power_circuit.fleet_power_circuits().length()
+    && !assumption_covers(c: gunbc.fleet.fleet_power_circuit.surge_strip)
 }
