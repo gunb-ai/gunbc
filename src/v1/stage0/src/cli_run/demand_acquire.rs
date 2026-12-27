@@ -1428,7 +1428,16 @@ pub(super) fn source_root_is_governed_layout(root: &str) -> bool {
     if layout_root_is_governed(spelling) {
         return true;
     }
-    let anchored = super::anchor_source_root(root);
+    // A ROOT THE KEY CANNOT HOLD IS NOT GOVERNED ANYTHING: the predicate answers by reading, it
+    // never admits -- the fallible admission below is what refuses it, with the root's own words.
+    if lossy_key_reason(Path::new(spelling)).is_some() {
+        return false;
+    }
+    // NO PANIC ON THE READER'S ROUTE: this predicate runs before the typed admission, so it
+    // asks the fallible anchoring; an unanchorable root simply is not a governed layout.
+    let Some(anchored) = super::try_anchor_source_root(spelling) else {
+        return false;
+    };
     let abs = Path::new(&anchored);
     let abs = if abs.is_absolute() {
         abs.to_path_buf()
@@ -1547,8 +1556,9 @@ fn custom_root_census_walk(
         for acquired in files {
             let path = acquired.path();
             // REFUSED WHERE IT ENTERS: this walk hands the file to the census, the recorder and
-            // the key alike; none of them may see a folded spelling of it.
-            refuse_unholdable_name("the custom-root census", path)?;
+            // the key alike; none of them may see a folded spelling of it. The rule is asked
+            // about the name the key holds, not the folder the checkout happens to stand in.
+            refuse_unholdable_name("the custom-root census", &name_the_key_holds(path))?;
             let rel = super::module_index_path_key(path);
             if !recorded_candidate_under_walked_root(&walked_identity, path) {
                 continue;
@@ -1812,7 +1822,10 @@ fn recorded_containment_against(
         .unwrap_or(located)
         .to_string_lossy()
         .into_owned();
-    let observation = located_directory_identity_hash(located);
+    // THE DECIDED DIRECTORY, HASHED -- not a fresh resolve: resolving again here would let a
+    // directory link move between the decision and the fact, recording one place while the
+    // admission compared another.
+    let observation = located_directory_identity_hash(&located_dir);
     read_set_record_chain_from("contain", located, &rel, None, Some(&observation));
     held
 }
@@ -1824,17 +1837,14 @@ pub(super) fn under_source_roots(source_roots: &[String], abs: &Path) -> bool {
     )
 }
 
-/// The containment observation BOTH sides compute: the identity of the directory the located
-/// path sits in, hashed losslessly. A lossy spelling would fold two distinct places onto one
-/// observation, and a change under the other place would validate as unchanged.
-pub(crate) fn located_directory_identity_hash(located: &Path) -> String {
+/// The containment observation BOTH sides compute: a function of the DECIDED DIRECTORY, hashed
+/// losslessly and never re-resolved -- resolving again would let a moving link answer for a
+/// different place than the one admitted. A lossy spelling would fold two distinct places onto
+/// one observation, and a change under the other place would validate as unchanged.
+pub(crate) fn located_directory_identity_hash(located_dir: &Path) -> String {
     format!(
         "contain:{}",
-        super::resolved_program_store::hex(
-            located_directory_identity(located)
-                .as_os_str()
-                .as_encoded_bytes()
-        )
+        super::resolved_program_store::hex(located_dir.as_os_str().as_encoded_bytes())
     )
 }
 
@@ -1843,6 +1853,15 @@ pub(crate) fn located_directory_identity(located: &Path) -> std::path::PathBuf {
         Some(dir) => std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf()),
         None => located.to_path_buf(),
     }
+}
+
+/// THE NAME THE KEY ACTUALLY HOLDS for a walked file: the part below the workspace root, which
+/// is what a key stores; a file outside the workspace is keyed by its whole path. The walk asks
+/// the rule about THIS, so a checkout standing in a folder whose own name the key cannot hold
+/// is served as on main -- the folder names nothing the key carries.
+pub(crate) fn name_the_key_holds(path: &Path) -> std::borrow::Cow<'_, Path> {
+    let ws = super::process_workspace_root();
+    path.strip_prefix(&ws).unwrap_or(path).into()
 }
 
 fn module_graph_facts_from_acquired(
@@ -5052,7 +5071,9 @@ mod tests {
         .expect("a source inside the root");
         let custom = corpus.to_string_lossy().into_owned();
         let candidate = corpus.join(format!("{module}.dag"));
-        let compared = super::located_directory_identity_hash(&candidate);
+        // The SAME function of the SAME decided directory the admission compares: identify once.
+        let compared =
+            super::located_directory_identity_hash(&super::located_directory_identity(&candidate));
         let (admitted, reads) =
             super::with_read_facts(|| super::under_source_roots(&[custom], &candidate));
         assert!(admitted, "the source sits inside the only root");

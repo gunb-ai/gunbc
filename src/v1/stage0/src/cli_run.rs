@@ -364,8 +364,13 @@ pub(crate) fn collect_dag_files_typed(
         } else if named_dag {
             // REFUSED WHERE IT ENTERS: the walk is where a source file first becomes known to
             // the acquire; a name the key cannot hold never leaves it -- nor one beyond a link.
-            demand_acquire::refuse_unholdable_name("the directory walk", &path)
-                .map_err(DagCollectError::Unreadable)?;
+            // The rule is asked about the name the key holds (below the workspace root), so a
+            // checkout inside an oddly-named folder itself is served as on main.
+            demand_acquire::refuse_unholdable_name(
+                "the directory walk",
+                &demand_acquire::name_the_key_holds(&path),
+            )
+            .map_err(DagCollectError::Unreadable)?;
             demand_acquire::refuse_unholdable_link("the directory walk", &path)
                 .map_err(DagCollectError::Unreadable)?;
             here.push(path);

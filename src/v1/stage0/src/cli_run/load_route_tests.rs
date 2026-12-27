@@ -1769,6 +1769,9 @@ fn a_link_whose_referent_name_carries_a_backslash_accounts_for_no_other_file_s_b
     }
 }
 
+/// WHAT HOLDS NOW: the directory whose name carries the line break is refused where the walk
+/// hands its files out -- the key would carry the break, so it is no longer answered cold. The
+/// refusal names the file; nothing publishes; the same refusal stands on a second resolve.
 #[test]
 fn an_observation_carrying_a_line_break_refuses_publication() {
     let _held = COLLECTOR.lock().unwrap_or_else(|e| e.into_inner());
@@ -1784,8 +1787,8 @@ fn an_observation_carrying_a_line_break_refuses_publication() {
         format!("module {claimed}\n\nfn base() -> Int {{ 3 }}\n"),
     )
     .expect("the file behind the link declares it");
-    // The fact's own path must carry no line break, or the path's guard catches it first: the
-    // candidate is spelled through a link, and only where the link leads does the name appear.
+    // The candidate entry is spelled through a link, so the odd directory is reached only
+    // where the walk enumerates the root -- which is exactly where it is refused.
     std::os::unix::fs::symlink(&odd, r.join("sub"))
         .expect("R/sub is a link to the directory named across a line break");
     package.write(
@@ -1800,23 +1803,30 @@ fn an_observation_carrying_a_line_break_refuses_publication() {
     let entry_rel = package.rel("a.dag");
     let functions = ["a_holds".to_string()];
     let first = EntrySession::per_entry(&all);
-    let first_load = load_with(
+    match load_with(
         &first,
         ProgramEntry::Path(&entry_rel),
         &functions,
         Some(package.store.as_path()),
-    );
-    assert!(
-        first_load.is_ok(),
-        "LINE_BREAK_FIRST_LOAD: the entry importing through a directory link to a name carrying a \
-         line break must still be ANSWERED cold; only the store is refused: {:?}",
-        first_load.as_ref().err()
-    );
+    ) {
+        Ok(loaded) => panic!(
+            "LINE_BREAK_ADMITTED: the census walked a directory whose name carries a line break \
+             and answered anyway (stored={})",
+            stored(&loaded)
+        ),
+        Err(refusal) => {
+            let said = refusal.to_string();
+            assert!(
+                said.contains("refuses") && said.contains("odd\nname"),
+                "the walk did not refuse the line-break directory by name: {said}"
+            );
+        }
+    }
     let records = store_program_records(package.store.as_path());
     assert_eq!(
         records, 0,
-        "LINE_BREAK_PUBLISHED: {records} program(s) published although the containment observation \
-         of R/sub/x.dag names a directory across a line break, which no manifest line can hold"
+        "LINE_BREAK_PUBLISHED: {records} program(s) published although the walked directory's \
+         name carries a line break, which no key can hold"
     );
     let second = EntrySession::per_entry(&all);
     match load_with(
@@ -1825,10 +1835,8 @@ fn an_observation_carrying_a_line_break_refuses_publication() {
         &functions,
         Some(package.store.as_path()),
     ) {
-        Ok(loaded) => assert!(
-            !stored(&loaded),
-            "LINE_BREAK_SERVED: the load was served from a store that cannot hold the observation \
-             its entry needs (stored={})",
+        Ok(loaded) => panic!(
+            "LINE_BREAK_SECOND_LOAD: the refused census answered on a fresh session (stored={})",
             stored(&loaded)
         ),
         Err(cause) => {
@@ -1840,20 +1848,6 @@ fn an_observation_carrying_a_line_break_refuses_publication() {
             );
         }
     }
-    let third = EntrySession::per_entry(&all);
-    let (_answered, reads) = with_read_facts(|| {
-        load_with(
-            &third,
-            ProgramEntry::Path(&entry_rel),
-            &functions,
-            Some(package.store.as_path()),
-        )
-    });
-    assert!(
-        contain_fact_recorded(&reads, "R/sub/x.dag"),
-        "LINE_BREAK_UNRECORDED: the containment of R/sub/x.dag was compared and not recorded, so \
-         the refusal below has nothing beside it: {reads:?}"
-    );
 }
 
 /// A link whose target is gone is not an absent path: the cold route refuses where an absent path
@@ -1933,20 +1927,63 @@ fn a_dangling_link_under_a_walked_root_refuses_on_both_routes_and_names_its_path
 }
 
 /// THE ENTRY POINTS WITHOUT A STORE ask the one rule (lossy_key_reason) and refuse a name the
-/// key cannot hold with that name in the message: the source-root admission, the claim-root
-/// admission, the layout lookup, and the Read arm of a load before the store.
+/// key cannot hold with that name in the message: the source-root admission on the real load
+/// route, the claim-root admission, the layout lookup, and the Read arm of a load.
 #[test]
 fn the_entry_points_refuse_a_name_the_key_cannot_hold_by_name() {
     let _held = COLLECTOR.lock().unwrap_or_else(|e| e.into_inner());
     let _roots = enter_workspace();
-    // Row: the source-root admission.
-    match super::admit_source_root("target/we\\ird") {
-        Ok(anchored) => panic!("SOURCE_ROOT_ADMITTED: {anchored}"),
-        Err(cause) => assert!(
-            cause.contains("the source-root admission refuses") && cause.contains("we\\ird"),
-            "the source-root admission did not refuse the folded root by name: {cause}"
+    // Row: the source-root admission, ON THE REAL ROUTE: load_program with an existing custom
+    // root named `we\\ird`. The governed-layout predicate used to reach the panicking anchoring
+    // before the typed admission; a refusal here -- not a panic, not a cold answer -- is the
+    // repair, so this row exercises the route a reader walks, not the helper.
+    let root_tag = format!(
+        "target/we\\ird_srcroot_{}_{}",
+        std::process::id(),
+        FIXTURE.fetch_add(1, Ordering::Relaxed)
+    );
+    let odd_src_root = workspace_root().join(&root_tag);
+    std::fs::create_dir_all(&odd_src_root).expect("the custom root whose name the key cannot hold");
+    let provider = cust_name("srcroot");
+    std::fs::write(
+        odd_src_root.join("p.dag"),
+        format!("module {provider}\n\nfn base() -> Int {{ 3 }}\n"),
+    )
+    .expect("the provider under the odd root");
+    let src_pkg = Package::create("zz_load_srcroot");
+    src_pkg.write(
+        "a.dag",
+        format!(
+            "module {m}.a\nimport {p} {{ base }}\n\ntest fn a_holds() -> Bool {{\n  base() > 0\n}}\n",
+            m = src_pkg.module,
+            p = provider
         ),
-    }
+    );
+    let mut src_roots = _roots.clone();
+    src_roots.push(root_tag.clone());
+    let said = match load_program(
+        &EntrySession::per_entry(&src_roots),
+        ProgramEntry::Path(&src_pkg.rel("a.dag")),
+        &["a_holds".to_string()],
+        Some(src_pkg.store.as_path()),
+        &workspace_root(),
+    ) {
+        Ok(loaded) => {
+            let _ = std::fs::remove_dir_all(&odd_src_root);
+            panic!("SOURCE_ROOT_ADMITTED: the load answered with an oddly named custom root (stored={})", stored(&loaded))
+        }
+        Err(refusal) => refusal.to_string(),
+    };
+    let _ = std::fs::remove_dir_all(&odd_src_root);
+    assert!(
+        said.contains("refuses") && said.contains("we\\ird"),
+        "load_program with an oddly named custom root did not refuse by name: {said}"
+    );
+    assert_eq!(
+        store_program_records(src_pkg.store.as_path()),
+        0,
+        "the oddly named custom root published nothing"
+    );
     // Row: the claim-root admission. The directory stands, so only the name can refuse it:
     // the rule must ask the bytes of the stripped path before any text is made of them.
     let tag = format!(
@@ -1977,7 +2014,8 @@ fn the_entry_points_refuse_a_name_the_key_cannot_hold_by_name() {
             "the layout lookup did not refuse the unholdable name by name: {cause}"
         ),
     }
-    // Row: the Read arm of a load, before the store.
+    // Row: the Read arm of a load. (The refusal shows it is refused; the store keys on the
+    // raw spelling, so no ordering claim rides on it.)
     let package = Package::create("zz_load_entrytable");
     let source = std::rc::Rc::new(crate::v1_compiler_compile::SourceFile {
         path: format!(
@@ -2017,8 +2055,9 @@ fn the_entry_points_refuse_a_name_the_key_cannot_hold_by_name() {
 
 /// THE ORDER of the reviewer's warm bypass, with the reviewer's own pair: `a\\b.dag` beside
 /// `a/b.dag` -- the fold turns the first into the second's name. The clean twin loads cold and
-/// publishes, loads warm from the store; the odd spelling of it is then refused by name before
-/// the store, and the twin's records stand untouched.
+/// publishes, loads warm from the store; the odd spelling of it is then refused, and the refusal
+/// names it. (The store keys on the raw spelling, so this shows the refusal, not an order.)
+/// Afterwards a FRESH clean entry still publishes: the refusal poisoned nothing.
 #[test]
 fn an_entry_named_with_a_backslash_is_refused_after_its_clean_twin_is_warm() {
     let _held = COLLECTOR.lock().unwrap_or_else(|e| e.into_inner());
@@ -2093,4 +2132,34 @@ fn an_entry_named_with_a_backslash_is_refused_after_its_clean_twin_is_warm() {
         stored(&load(&clean_rel).expect("the twin still answers")),
         "the twin's warm answer survives the refused sibling"
     );
+    // THE CONTROL the old :803 row proved, folded in: after the refused resolve, a FRESH clean
+    // resolve -- its own package and store, clean roots of its own -- publishes on its own, and
+    // its second load replays from the store.
+    let clean_package = Package::create("zz_load_foldfresh");
+    clean_package.shared(7);
+    clean_package.consumer("b");
+    let fresh = load_program(
+        &EntrySession::per_entry(&roots),
+        ProgramEntry::Path(&clean_package.rel("b.dag")),
+        &["b_holds".to_string()],
+        Some(clean_package.store.as_path()),
+        &workspace_root(),
+    )
+    .expect("the refused odd spelling did not poison the process: a fresh clean resolve answers");
+    assert!(
+        !stored(&fresh) && store_program_records(clean_package.store.as_path()) > 0,
+        "FRESH_CLEAN_BLOCKED: the refused odd spelling of the previous resolve kept this \
+         process's clean resolve from publishing (stored={}, records={})",
+        stored(&fresh),
+        store_program_records(clean_package.store.as_path())
+    );
+    let replay = load_program(
+        &EntrySession::per_entry(&roots),
+        ProgramEntry::Path(&clean_package.rel("b.dag")),
+        &["b_holds".to_string()],
+        Some(clean_package.store.as_path()),
+        &workspace_root(),
+    )
+    .expect("the clean entry resolves again");
+    assert!(stored(&replay), "the clean program replays from the store");
 }

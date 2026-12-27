@@ -512,9 +512,11 @@ fn observe(workspace_root: &Path, kind: &str, path: &str) -> Result<String, Stri
 
 pub(super) fn containment_observation(workspace_root: &Path, path: &str) -> String {
     let at = workspace_root.join(path);
-    // The identity hashed LOSSLESSLY (demand_acquire::located_directory_identity_hash answers
-    // for both sides: the recorder's decided observation and this validation).
-    super::demand_acquire::located_directory_identity_hash(&at)
+    // THE DECIDED DIRECTORY, HASHED -- the same function of (dir) the recorder used: identify
+    // once (demand_acquire::located_directory_identity), then hash; no second resolve.
+    super::demand_acquire::located_directory_identity_hash(
+        &super::demand_acquire::located_directory_identity(&at),
+    )
 }
 
 /// What a directory fact observes now, for an acquisition to keep beside the fact it records.
@@ -1918,11 +1920,15 @@ mod key_algebra_tests {
             path: rel.clone(),
         }];
         assert!(
-            recorded[0].observation.contains(' '),
-            "the fixture is only worth having if the observation is a directory path holding a space, \
-                 got {:?}",
+            recorded[0].observation.starts_with("contain:")
+                && !recorded[0].observation.contains(' '),
+            "the observation is the lossless hash of the decided directory, so the space in the \
+             directory's name sits inside it, got {:?}",
             recorded[0].observation
         );
+        // WHAT HOLDS NOW (one line): the observation is `contain:<hex>` of the directory bytes,
+        // so the old premise "an observation holding a space" is inside the hash; the test proves
+        // the hashed observation round-trips and re-observes to the same value while warm.
         let parsed = parse_manifest(&manifest_text(&scope, &recorded), &scope)
             .expect("a manifest the store writes is one the store can read back");
         assert_eq!(
