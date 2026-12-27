@@ -214,10 +214,13 @@ pub(crate) fn guard_lossless_key(path: &Path) {
     }
 }
 
-/// A SOURCE NAME THE KEY CANNOT HOLD IS REFUSED WHERE IT ENTERS: every admission -- the entry,
-/// a source root, a claim root, the directory walker, a layout lookup, a link -- passes its name
-/// here BEFORE any lookup or fold, and gets back a typed refusal naming the file. The mark above
-/// is only the recorder's last defence for a route this funnel missed.
+/// A SOURCE NAME THE KEY CANNOT HOLD IS REFUSED WHERE IT ENTERS, on the routes that gather
+/// files under one key: the entry, a source root, a claim root, the directory walker, a layout
+/// lookup, and a link's target and resolved place -- each passes its name here BEFORE any
+/// lookup or fold, and gets back a typed refusal naming the file. That keeps two files from
+/// ever becoming one key. Routes that read a name without gathering (an emission read_entry,
+/// a native probe, a binary-slice lookup, a roster enumeration) stay cold as on main: the
+/// recorder's mark above is what stops such a read set publishing, on every route.
 pub(crate) fn refuse_unholdable_name(where_: &str, path: &Path) -> Result<(), String> {
     match lossy_key_reason(path) {
         Some(reason) => Err(format!("{where_} refuses {}: {reason}", path.display())),
