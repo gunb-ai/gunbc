@@ -140,11 +140,25 @@ test fn a_script_that_fails_or_a_lost_readback_never_passes() -> Bool {
     && !passes(wanted: mhz(n: 1800), l: unread) && starts_with(s: said(wanted: mhz(n: 1800), l: unread), prefix: "UNCONFIRMED at read back")
 }
 
-test fn the_script_carries_the_clock_and_turns_boost_off_first() -> Bool {
-  let text = gunbc.fleet.cpu_clock_cap_converge.clock_cap_script(clock: std.measure.hertz(count: 1800000000))
-  starts_with(s: text, prefix: "#!/bin/sh\n") && contains(text, "\nCAP_KHZ=1800000\n")
-    && contains(text, "B=/sys/devices/system/cpu/cpufreq/boost\n") && contains(text, "  echo 0 > \"$B\"\n")
-    && contains(text, "  echo \"$CAP_KHZ\" > \"$p/scaling_max_freq\"\n")
+data script_up_to_the_first_clock_write: String = join([
+  "#!/bin/sh",
+  "# Written by gunbc.fleet.cpu_clock_cap_converge; change the policy, not this file.",
+  "set -eu",
+  "CAP_KHZ=1800000",
+  "B=/sys/devices/system/cpu/cpufreq/boost",
+  "if [ -e \"$B\" ]; then",
+  "  echo 0 > \"$B\"",
+  "  [ \"$(cat \"$B\")\" = 0 ] || { echo \"boost did not turn off\"; exit 1; }",
+  "fi",
+  "n=0",
+  "for p in /sys/devices/system/cpu/cpufreq/policy*; do",
+  "  [ -d \"$p\" ] || continue",
+  "  echo \"$CAP_KHZ\" > \"$p/scaling_max_freq\"",
+  "",
+], "\n")
+
+test fn the_script_turns_boost_off_and_reads_that_back_before_it_writes_any_clock() -> Bool {
+  starts_with(s: gunbc.fleet.cpu_clock_cap_converge.clock_cap_script(clock: std.measure.hertz(count: 1800000000)), prefix: script_up_to_the_first_clock_write)
     && !contains(gunbc.fleet.cpu_clock_cap_converge.clock_cap_script(clock: std.measure.hertz(count: 1500000000)), "1800000")
 }
 

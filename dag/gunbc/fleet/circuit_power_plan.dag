@@ -46,14 +46,14 @@ fn ceiling_from_cap(host: product.host_identity.HostIdentity, cap: gunbc.fleet.f
 }
 
 fn clock_ceiling_of(host: product.host_identity.HostIdentity) -> ClockCeiling {
-  match gunbc.fleet.fleet_fan_tier_policy.host_fan_tier_policy(host: host) {
+  match gunbc.fleet.fleet_fan_tier_policy.host_clock_cap(host: host) {
     std.optional.Absent => held_without_policy(host: host, estimated: std.optional.Absent)
-    std.optional.Present { value: p } => ceiling_from_cap(host: host, cap: p.clock_cap)
+    std.optional.Present { value: c } => ceiling_from_cap(host: host, cap: c)
   }
 }
 
-fn fleet_plan_inputs() -> PlanInputs {
-  let facts = gunbc.fleet.host_power_operating_facts.host_power_facts
+fn plan_inputs_for(hosts: std.types.List<product.host_identity.HostIdentity>) -> PlanInputs {
+  let facts = filter(gunbc.fleet.host_power_operating_facts.host_power_facts, f => any(hosts, h => product.host_identity.host_identity_eq(a: h, b: f.host)))
   PlanInputs {
     circuits: gunbc.fleet.fleet_power_circuit.fleet_power_circuits(),
     strips: gunbc.fleet.fleet_power_circuit.strips_beneath_breakers,
@@ -65,6 +65,18 @@ fn fleet_plan_inputs() -> PlanInputs {
     clock_ceilings: map(facts, f => HostClockCeiling { host: f.host, ceiling: clock_ceiling_of(host: f.host) }),
     goal_share: gunbc.fleet.host_power_operating_facts.circuit_goal_share,
   }
+}
+
+fn fleet_plan_inputs() -> PlanInputs {
+  plan_inputs_for(hosts: map(gunbc.fleet.host_power_operating_facts.host_power_facts, f => f.host))
+}
+
+fn hosts_planned_with(circuit: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit) -> std.types.List<product.host_identity.HostIdentity> {
+  let above = filter(gunbc.fleet.fleet_power_circuit.strips_beneath_breakers, s => std.decl_ref.declaration_ref_eq(a: s.strip.identity, b: circuit.identity))
+  concat(circuit.members, flat_map(above, s => flat_map(
+    filter(gunbc.fleet.fleet_power_circuit.fleet_power_circuits(), b => std.decl_ref.declaration_ref_eq(a: b.identity, b: s.breaker)),
+    b => b.members,
+  )))
 }
 
 fn facts_of(inputs: PlanInputs, host: product.host_identity.HostIdentity) -> gunbc.fleet.host_power_operating_facts.HostPowerFacts? {
@@ -584,7 +596,8 @@ fn host_clock_pick_with(inputs: PlanInputs, host: product.host_identity.HostIden
 }
 
 fn host_clock_pick(host: product.host_identity.HostIdentity) -> HostClockPick {
-  host_clock_pick_with(inputs: fleet_plan_inputs(), host: host)
+  let beside = flat_map(gunbc.fleet.fleet_power_circuit.circuits_carrying(host: host), c => c.members)
+  host_clock_pick_with(inputs: plan_inputs_for(hosts: concat([host], beside)), host: host)
 }
 
 type BuildWattsLeft
@@ -630,7 +643,7 @@ fn watts_left_for_builds_with(inputs: PlanInputs, circuit: gunbc.fleet.fleet_pow
 }
 
 fn watts_left_for_builds(circuit: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit) -> BuildWattsLeft {
-  watts_left_for_builds_with(inputs: fleet_plan_inputs(), circuit: circuit)
+  watts_left_for_builds_with(inputs: plan_inputs_for(hosts: hosts_planned_with(circuit: circuit)), circuit: circuit)
 }
 
 type BuildSeatWatts
@@ -688,7 +701,7 @@ fn build_seat_watts_with(inputs: PlanInputs, host: product.host_identity.HostIde
 }
 
 fn build_seat_watts(host: product.host_identity.HostIdentity) -> BuildSeatWatts {
-  build_seat_watts_with(inputs: fleet_plan_inputs(), host: host)
+  build_seat_watts_with(inputs: plan_inputs_for(hosts: [host]), host: host)
 }
 
 fn mhz(h: std.measure.Hertz) -> String { join([std.nat.nat_to_decimal_string(value: std.measure.hertz_count(h: h) / 1000000), " MHz"], "") }

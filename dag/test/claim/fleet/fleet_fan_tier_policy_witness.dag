@@ -44,9 +44,9 @@ test fn w_frozen_policy_budgets_at_its_pinned_offset_not_the_sites() -> Bool {
   gunbc.fleet.fleet_fan_tier_policy.fan_tier_policy_frozen_listening_offset.attenuation.tenths_dba == 0
     && gunbc.fleet.fleet_acoustic_intent.operator_site_listening_offset.attenuation.tenths_dba == 200
     && expected == 289
-    && count(filter(hosts, h => match gunbc.fleet.fleet_fan_tier_policy.host_fan_tier_policy(host: h) {
+    && count(filter(hosts, h => match gunbc.fleet.fleet_fan_tier_policy.host_group_budget(host: h) {
       std.optional.Absent => true
-      std.optional.Present { value: p } => extdeps.units.iec_61672.dba_tenths(level: p.group_budget) != expected
+      std.optional.Present { value: b } => extdeps.units.iec_61672.dba_tenths(level: b) != expected
     })) == 0
 }
 
@@ -210,7 +210,7 @@ test fn w_butch_generic_chassis_gets_duties_a_program_and_a_1600_megahertz_cap()
           _ => false
         }
   } && match gunbc.fleet.fleet_fan_tier_policy.host_fan_group_duties(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa) { std.optional.Present { value: _ } => true  std.optional.Absent => false }
-    && match gunbc.bmc.altrad8ud_fan_program.fan_host_program(host: gunbc.bmc.altrad8ud_fan_program.butch_fan_host) { std.optional.Present { value: json } => json.contains("\"setpoint\": 79")  std.optional.Absent => false }
+    && match gunbc.bmc.altrad8ud_fan_program.fan_host_program(host: gunbc.bmc.altrad8ud_fan_program.butch_fan_host) { std.optional.Present { value: json } => json.contains("\"setpoint\": 79") && json.contains("\"name\": \"TEMP_DIMM\"")  std.optional.Absent => false }
 }
 
 fn selects_megahertz(host: product.host_identity.HostIdentity, mhz: std.nat.Nat) -> Bool {
@@ -355,10 +355,6 @@ test fn w_srv3_program_runs_its_held_duties_with_a_tm1_backstop_and_no_dimm_back
           && json.contains("\"reading\": {\"0\": 0, \"1\": 105}")
           && json.contains("\"name\": \"TEMP_DIMM_A1\"")
           && !json.contains("\"name\": \"TEMP_DIMM\"")
-    }
-    && match gunbc.bmc.altrad8ud_fan_program.fan_host_program(host: gunbc.bmc.altrad8ud_fan_program.butch_fan_host) {
-      std.optional.Absent => false
-      std.optional.Present { value: json } => json.contains("\"name\": \"TEMP_DIMM\"")
     }
 }
 

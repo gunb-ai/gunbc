@@ -186,10 +186,13 @@ test fn a_host_whose_circuit_has_no_plan_gets_no_clock() -> Bool {
     && picked_on(supply: 1000, circuits: []) == "refused: no circuit on record carries this host"
 }
 
-test fn the_real_hosts_get_the_clock_their_circuits_plan_picks() -> Bool {
-  let i = gunbc.fleet.circuit_power_plan.fleet_plan_inputs()
-  starts_with(s: pick_text(p: gunbc.fleet.circuit_power_plan.host_clock_pick_with(inputs: i, host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c)), prefix: "2000 MHz at ")
-    && pick_text(p: gunbc.fleet.circuit_power_plan.host_clock_pick_with(inputs: i, host: gunbc.fleet.fleet_host_identity.operator_host_dc8318)) == "no policy clock"
+test fn dan_gets_the_clock_his_circuits_plan_picks() -> Bool {
+  starts_with(s: pick_text(p: gunbc.fleet.circuit_power_plan.host_clock_pick(host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c)), prefix: "2000 MHz at ")
+}
+
+test fn srv1_gets_no_clock_because_the_policy_only_estimates_one() -> Bool {
+  let srv1 = gunbc.fleet.fleet_host_identity.operator_host_dc8318
+  pick_text(p: gunbc.fleet.circuit_power_plan.host_clock_pick_with(inputs: gunbc.fleet.circuit_power_plan.plan_inputs_for(hosts: [srv1]), host: srv1)) == "no policy clock"
 }
 
 test fn the_setting_that_loses_least_work_per_watt_is_lowered_first() -> Bool {
@@ -226,14 +229,34 @@ test fn a_build_seat_costs_more_at_a_higher_clock_and_is_refused_without_facts()
     }
 }
 
-test fn the_real_circuits_plan_every_member_and_leave_the_rest_for_builds() -> Bool {
-  let real = gunbc.fleet.circuit_power_plan.fleet_plan_inputs()
-  real.circuits.length() > 0 && all(real.circuits, c => match gunbc.fleet.circuit_power_plan.plan_circuit_with(inputs: real, c: c) {
+fn plans_every_member_within_its_goal(c: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit) -> Bool {
+  let i = gunbc.fleet.circuit_power_plan.plan_inputs_for(hosts: gunbc.fleet.circuit_power_plan.hosts_planned_with(circuit: c))
+  match gunbc.fleet.circuit_power_plan.plan_circuit_with(inputs: i, c: c) {
     gunbc.fleet.circuit_power_plan.CircuitPlanned { circuit: _, allowance: a, steady: s, likely_full: _, worst: _, hosts: hs } =>
-      std.measure.watt_count(w: s) <= std.measure.watt_count(w: a)
+      std.measure.watt_count(w: a) == eighty_percent_of_the_rating(c: c) && std.measure.watt_count(w: s) <= std.measure.watt_count(w: a)
+        && hs.length() == c.members.length()
         && all(c.members, m => any(hs, h => product.host_identity.host_identity_eq(a: h.point.facts.host, b: m)))
     _ => false
-  })
+  }
+}
+
+test fn srv1s_breaker_plans_every_member_within_its_goal() -> Bool { plans_every_member_within_its_goal(c: gunbc.fleet.fleet_power_circuit.breaker_a_circuit) }
+test fn johns_breaker_plans_every_member_within_its_goal() -> Bool { plans_every_member_within_its_goal(c: gunbc.fleet.fleet_power_circuit.breaker_b_circuit) }
+test fn dans_breaker_plans_him_within_its_goal() -> Bool { plans_every_member_within_its_goal(c: gunbc.fleet.fleet_power_circuit.breaker_remote_location_1_circuit) }
+test fn the_surge_strip_is_held_to_its_rows_rating_for_every_machine_on_it() -> Bool { plans_every_member_within_its_goal(c: gunbc.fleet.fleet_power_circuit.surge_strip) }
+
+test fn every_circuit_on_record_is_one_the_claims_above_plan() -> Bool {
+  let claimed = [gunbc.fleet.fleet_power_circuit.breaker_a_circuit, gunbc.fleet.fleet_power_circuit.breaker_b_circuit, gunbc.fleet.fleet_power_circuit.breaker_remote_location_1_circuit, gunbc.fleet.fleet_power_circuit.surge_strip]
+  all(concat(gunbc.fleet.fleet_power_circuit.fleet_power_circuits(), map(gunbc.fleet.fleet_power_circuit.strips_beneath_breakers, x => x.strip)), c =>
+    any(claimed, k => std.decl_ref.declaration_ref_eq(a: k.identity, b: c.identity)))
+}
+
+fn m128_at_most_watts(mhz: std.nat.Nat) -> std.nat.Nat {
+  std.measure.milliwatt_count(w: gunbc.fleet.host_power_operating_facts.clock_law_bound(cpu: extdeps.cpu.ampere.altra_max_m12830_catalog, clock: std.measure.hertz(count: mhz * 1000000)).draw) / 1000
+}
+
+test fn the_worst_case_starts_from_the_design_power_and_not_from_the_published_usage() -> Bool {
+  m128_at_most_watts(mhz: 3000) == 250 && m128_at_most_watts(mhz: 2000) == 192 && m128_at_most_watts(mhz: 1500) == 163
 }
 
 test fn every_host_that_takes_remote_builds_has_a_seat_figure() -> Bool {
@@ -243,10 +266,17 @@ test fn every_host_that_takes_remote_builds_has_a_seat_figure() -> Bool {
   })
 }
 
-test fn the_watts_left_on_a_real_breaker_carry_the_operators_assumption() -> Bool {
-  match gunbc.fleet.circuit_power_plan.watts_left_for_builds(circuit: gunbc.fleet.fleet_power_circuit.breaker_a_circuit) {
-    gunbc.fleet.circuit_power_plan.BuildWattsLeftDerived { circuit: _, left: _, assumes: xs } =>
-      any(xs, x => contains(x as String, "assumption, not a reading"))
+fn assumptions_say_so(c: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit) -> Bool {
+  any(gunbc.fleet.circuit_power_plan.assumptions_on(inputs: gunbc.fleet.circuit_power_plan.plan_inputs_for(hosts: []), c: c), x => contains(x as String, "assumption, not a reading"))
+}
+
+test fn a_real_breaker_and_the_strip_beneath_it_carry_the_operators_assumption() -> Bool {
+  assumptions_say_so(c: gunbc.fleet.fleet_power_circuit.breaker_a_circuit) && assumptions_say_so(c: gunbc.fleet.fleet_power_circuit.surge_strip)
+}
+
+test fn the_watts_left_on_dans_breaker_are_derived_and_name_what_they_assume() -> Bool {
+  match gunbc.fleet.circuit_power_plan.watts_left_for_builds(circuit: gunbc.fleet.fleet_power_circuit.breaker_remote_location_1_circuit) {
+    gunbc.fleet.circuit_power_plan.BuildWattsLeftDerived { circuit: _, left: w, assumes: xs } => std.measure.watt_count(w: w) > 0 && xs.length() > 0
     _ => false
   }
 }
@@ -336,25 +366,6 @@ fn eighty_percent_of_the_rating(c: gunbc.fleet.fleet_power_circuit.SharedPowerCi
   }
 }
 
-test fn the_real_surge_strip_is_held_to_its_rows_rating_for_every_machine_on_it() -> Bool {
-  let strip = gunbc.fleet.fleet_power_circuit.surge_strip
-  match gunbc.fleet.circuit_power_plan.plan_circuit_with(inputs: gunbc.fleet.circuit_power_plan.fleet_plan_inputs(), c: strip) {
-    gunbc.fleet.circuit_power_plan.CircuitPlanned { circuit: _, allowance: a, steady: s, likely_full: _, worst: _, hosts: hs } =>
-      std.measure.watt_count(w: a) == eighty_percent_of_the_rating(c: strip) && std.measure.watt_count(w: s) <= std.measure.watt_count(w: a)
-        && hs.length() == strip.members.length()
-        && all(strip.members, m => any(hs, h => product.host_identity.host_identity_eq(a: h.point.facts.host, b: m)))
-    _ => false
-  }
-}
-
-test fn the_watts_left_on_the_real_strip_carry_the_operators_assumption() -> Bool {
-  match gunbc.fleet.circuit_power_plan.watts_left_for_builds(circuit: gunbc.fleet.fleet_power_circuit.surge_strip) {
-    gunbc.fleet.circuit_power_plan.BuildWattsLeftDerived { circuit: _, left: _, assumes: xs } =>
-      any(xs, x => contains(x as String, "assumption, not a reading"))
-    _ => false
-  }
-}
-
 fn work_milliwatts(slots: Int, services: std.nat.Nat) -> std.nat.Nat {
   match gunbc.fleet.host_power_operating_facts.ci_and_services_work(slots: gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: slots }, slot_busy_centi: 150, services_busy_centi: services, per_core: fig(watts: 2)) {
     gunbc.fleet.host_power_operating_facts.HostWorkDerived { figure: f } => std.measure.milliwatt_count(w: f.draw)
@@ -424,7 +435,7 @@ test fn a_slots_mean_busy_cores_is_its_cpu_hours_over_its_slot_hours() -> Bool {
 }
 
 fn supply_watts(host: product.host_identity.HostIdentity) -> String {
-  match gunbc.fleet.circuit_power_plan.supply_of(inputs: gunbc.fleet.circuit_power_plan.fleet_plan_inputs(), host: host).rating {
+  match gunbc.fleet.circuit_power_plan.supply_of(inputs: gunbc.fleet.circuit_power_plan.plan_inputs_for(hosts: []), host: host).rating {
     gunbc.fleet.circuit_power_plan.SupplyRated { rated: w } => join(["rated ", std.nat.nat_to_decimal_string(value: std.measure.watt_count(w: w))], "")
     gunbc.fleet.circuit_power_plan.SupplyAssumed { at_least: w, assumption: _ } => join(["assumed ", std.nat.nat_to_decimal_string(value: std.measure.watt_count(w: w))], "")
     gunbc.fleet.circuit_power_plan.SupplyUnread => "unread"
@@ -458,7 +469,7 @@ fn dan_with_a_new_cooler(h: product.host_identity.HostIdentity) -> std.types.Lis
 
 test fn a_new_cooler_on_dan_refuses_his_watts_and_names_what_to_read_again() -> Bool {
   let dan = gunbc.fleet.fleet_host_identity.operator_host_6ce85c
-  let base = gunbc.fleet.circuit_power_plan.fleet_plan_inputs()
+  let base = gunbc.fleet.circuit_power_plan.plan_inputs_for(hosts: [dan])
   let after = map(base.facts, f => gunbc.fleet.host_power_operating_facts.facts_on_parts(
     standing: gunbc.fleet.host_power_operating_facts.HostPowerFactsEstablished { facts: f },
     installed: dan_with_a_new_cooler,
@@ -486,7 +497,7 @@ test fn a_clock_whose_reading_is_stale_is_refused_and_never_replaced_by_the_held
     change: gunbc.fleet.reading_parts.PartsChange { gone: [gunbc.fleet.fleet_host_assembly.case_fans_dan], added: [] },
     read_again: "supplied reading" as std.types.NonEmptyStr,
   } }
-  let base = gunbc.fleet.circuit_power_plan.fleet_plan_inputs()
+  let base = gunbc.fleet.circuit_power_plan.plan_inputs_for(hosts: [dan])
   let told = gunbc.fleet.circuit_power_plan.PlanInputs {
     circuits: base.circuits, strips: base.strips, facts: base.facts, refused_facts: base.refused_facts,
     constraints: base.constraints, assumed_supplies: base.assumed_supplies, seat_busy_cores: base.seat_busy_cores,

@@ -698,14 +698,28 @@ fn ceiling_level(ceiling: FanGroupCeiling) -> extdeps.units.iec_61672.AWeightedS
   }
 }
 
-fn fan_tier_policy_for(shape: HostFanShape, budget: extdeps.units.iec_61672.AWeightedSoundPressureLevel) -> HostFanTierPolicy {
-  let subject = gunbc.fleet.fleet_cpu_cooling_subject.cooling_subject_for(host: shape.host)
-  let cpu = match subject {
-    std.optional.Absent => FanGroupMembersNotRead { read_obligation: "the host has no CPU cooling subject in gunbc.fleet.fleet_cpu_heat_rejection" }
-    std.optional.Present { value: s } => candidate_group_ceiling(sources: gunbc.fleet.fleet_cpu_cooling_subject.candidate_sources(cooler: s.cooler), budget: budget)
+type CpuFanAnswer { cpu: FanGroupCeiling, clock_cap: CpuClockCap }
+
+fn cpu_fan_answer(host: product.host_identity.HostIdentity, budget: extdeps.units.iec_61672.AWeightedSoundPressureLevel) -> CpuFanAnswer {
+  match gunbc.fleet.fleet_cpu_cooling_subject.cooling_subject_for(host: host) {
+    std.optional.Absent => CpuFanAnswer {
+      cpu: FanGroupMembersNotRead { read_obligation: "the host has no CPU cooling subject in gunbc.fleet.fleet_cpu_heat_rejection" },
+      clock_cap: CpuClockCapRefused { cause: CapNoCoolingSubject },
+    }
+    std.optional.Present { value: s } => {
+      let cpu = candidate_group_ceiling(sources: gunbc.fleet.fleet_cpu_cooling_subject.candidate_sources(cooler: s.cooler), budget: budget)
+      CpuFanAnswer {
+        cpu: cpu,
+        clock_cap: clock_cap_for(subject: s, cpu_ceiling: cpu, readings: gunbc.fleet.fleet_cpu_heat_rejection.cpu_package_power_at_ceiling_readings, installed: gunbc.fleet.fleet_host_assembly.host_installed_components(host: s.host)),
+      }
+    }
   }
+}
+
+fn fan_tier_policy_for(shape: HostFanShape, budget: extdeps.units.iec_61672.AWeightedSoundPressureLevel) -> HostFanTierPolicy {
+  let answer = cpu_fan_answer(host: shape.host, budget: budget)
   let chassis = group_ceiling_of(members: shape.chassis, budget: budget)
-  let host_level = match ceiling_level(ceiling: cpu) {
+  let host_level = match ceiling_level(ceiling: answer.cpu) {
     std.optional.Absent => std.optional.Absent
     std.optional.Present { value: a } =>
       match ceiling_level(ceiling: chassis) {
@@ -717,15 +731,12 @@ fn fan_tier_policy_for(shape: HostFanShape, budget: extdeps.units.iec_61672.AWei
     host: shape.host,
     group_budget: budget,
     cpu_headers: shape.cpu_headers,
-    cpu: cpu,
+    cpu: answer.cpu,
     chassis_headers: shape.chassis_headers,
     chassis: chassis,
     accelerators: shape.accelerators,
     host_level: host_level,
-    clock_cap: match subject {
-      std.optional.Absent => CpuClockCapRefused { cause: CapNoCoolingSubject }
-      std.optional.Present { value: s } => clock_cap_for(subject: s, cpu_ceiling: cpu, readings: gunbc.fleet.fleet_cpu_heat_rejection.cpu_package_power_at_ceiling_readings, installed: gunbc.fleet.fleet_host_assembly.host_installed_components(host: s.host))
-    },
+    clock_cap: answer.clock_cap,
   }
 }
 
@@ -733,14 +744,28 @@ fn host_fan_shape(host: product.host_identity.HostIdentity) -> HostFanShape? {
   filter(fleet_fan_shapes, s => product.host_identity.host_identity_eq(a: s.host, b: host)).first()
 }
 
+fn host_group_budget(host: product.host_identity.HostIdentity) -> extdeps.units.iec_61672.AWeightedSoundPressureLevel? {
+  match host_fan_shape(host: host) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: shape } => group_budget_for(calibration: shape.calibration)
+  }
+}
+
 fn host_fan_tier_policy(host: product.host_identity.HostIdentity) -> HostFanTierPolicy? {
   match host_fan_shape(host: host) {
     std.optional.Absent => std.optional.Absent
     std.optional.Present { value: shape } =>
-      match group_budget_for(calibration: shape.calibration) {
+      match host_group_budget(host: host) {
         std.optional.Absent => std.optional.Absent
         std.optional.Present { value: budget } => std.optional.Present { value: fan_tier_policy_for(shape: shape, budget: budget) }
       }
+  }
+}
+
+fn host_clock_cap(host: product.host_identity.HostIdentity) -> CpuClockCap? {
+  match host_group_budget(host: host) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: budget } => std.optional.Present { value: cpu_fan_answer(host: host, budget: budget).clock_cap }
   }
 }
 
@@ -842,9 +867,9 @@ fn selected_clock(cap: CpuClockCap) -> SelectedClock? {
 }
 
 fn host_selected_clock_cap(host: product.host_identity.HostIdentity) -> std.measure.Hertz? {
-  match host_fan_tier_policy(host: host) {
+  match host_clock_cap(host: host) {
     std.optional.Absent => std.optional.Absent
-    std.optional.Present { value: p } => match selected_clock(cap: p.clock_cap) {
+    std.optional.Present { value: c } => match selected_clock(cap: c) {
       std.optional.Absent => std.optional.Absent
       std.optional.Present { value: s } => std.optional.Present { value: s.clock }
     }
