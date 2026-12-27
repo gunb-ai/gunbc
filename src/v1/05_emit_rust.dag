@@ -6269,7 +6269,7 @@ fn emit_typed_item(item: v1.std.core.Node, module_name: String, registry: Map<St
             Present { value: m } => m
             Absent => empty_set()
           }
-          let item_is_tco = v1.compiler.emit.is_tco_eligible(id: id, body: fn_body, registry: registry, source_indices: env.source_indices)
+          let item_is_tco = v1.compiler.emit.is_tco_eligible(id: id, body: fn_body, source_indices: env.source_indices)
             || is_trmc_eligible(body: fn_body, fn_name: item_text, emit_info: emit_info, si: env.source_indices)
           let fn_read_only = if item_is_tco { empty_set() } else {
             match map_get(emit_info.read_only_params_index, qualified_name) {
@@ -9537,10 +9537,10 @@ fn emit_fn_def(name: String, params: List<v1.std.core.Node>, inferred: v1.std.co
   let body_scope = v1.compiler.infer.build_params_scope(scope: scope, params: value_params)
   let depth = 0
   let realized_seam = rust_host_seam_is_realized(module_path: scope.module_name, name: name, body: body, source_indices: si)
-  let plain_tco = !realized_seam && v1.compiler.emit.is_tco_eligible(id: v1.std.core.DeclaredCallableIdentity { owner_module_path: scope.module_name, decl_name: name }, body: body, registry: registry, source_indices: si)
+  let plain_tco = !realized_seam && v1.compiler.emit.is_tco_eligible(id: v1.std.core.DeclaredCallableIdentity { owner_module_path: scope.module_name, decl_name: name }, body: body, source_indices: si)
   let use_trmc = !realized_seam && !plain_tco && is_trmc_eligible(body: body, fn_name: name, emit_info: emit_info, si: si)
   let use_tco = plain_tco || use_trmc
-  let needs_stacker = !realized_seam && v1.compiler.emit.is_self_recursive(id: v1.std.core.DeclaredCallableIdentity { owner_module_path: scope.module_name, decl_name: name }, body: body, registry: registry, source_indices: si) && use_tco == false
+  let needs_stacker = !realized_seam && v1.compiler.emit.is_self_recursive(id: v1.std.core.DeclaredCallableIdentity { owner_module_path: scope.module_name, decl_name: name }, body: body, source_indices: si) && use_tco == false
   let seam_definition_refusal = rust_host_seam_definition_refusal_for_body(
     module_path: scope.module_name, name: name, body: body, source_indices: si)
   if seam_definition_refusal != "" {
@@ -9760,7 +9760,7 @@ fn emit_func_def(
       v1.compiler.emit_core_support.make_indent(level: depth + 1), seam_definition_refusal, "\n}")
   }
   let realized_seam = rust_host_seam_is_realized(module_path: scope.module_name, name: name, body: body, source_indices: si)
-  let use_tco = !realized_seam && v1.compiler.emit.is_tco_eligible(id: v1.std.core.DeclaredCallableIdentity { owner_module_path: scope.module_name, decl_name: name }, body: body, registry: registry, source_indices: si)
+  let use_tco = !realized_seam && v1.compiler.emit.is_tco_eligible(id: v1.std.core.DeclaredCallableIdentity { owner_module_path: scope.module_name, decl_name: name }, body: body, source_indices: si)
   if use_tco {
     let value_params = emit_tco_params(params: params, generic_param_names: [], shared_types: shared_types, source_indices: si, variant_to_enum: emit_info.value_refs.variant_to_enum, env: scope.type_env)
     let effect_params = emit_func_params(params: [], uses: uses, service_names: service_names, shared_types: shared_types, source_indices: si, read_only_params: emit_info.read_only_params, variant_to_enum: emit_info.value_refs.variant_to_enum, env: scope.type_env, registry: registry, svc_module_map: svc_module_map)
@@ -14521,7 +14521,7 @@ fn effectful_self_recursion_diagnostics(tm: v1.compiler.infer_items.TypedModule,
           Absent => item.uses |> count > 0
         }
         if effectful {
-          if !v1.compiler.emit.is_tco_eligible(id: (v1.std.core.DeclaredCallableIdentity { owner_module_path: module_name, decl_name: name }), body: body, registry: registry, source_indices: si) && v1.compiler.emit.is_self_recursive(id: (v1.std.core.DeclaredCallableIdentity { owner_module_path: module_name, decl_name: name }), body: body, registry: registry, source_indices: si) {
+          if !v1.compiler.emit.is_tco_eligible(id: (v1.std.core.DeclaredCallableIdentity { owner_module_path: module_name, decl_name: name }), body: body, source_indices: si) && v1.compiler.emit.is_self_recursive(id: (v1.std.core.DeclaredCallableIdentity { owner_module_path: module_name, decl_name: name }), body: body, source_indices: si) {
             [v1.std.core.make_error_node(diagnostic: v1.std.core.EffectfulSelfRecursionUnrealized { name: name, span: item.span }, module_name: module_name)]
           } else { [] }
         } else { [] }
