@@ -27,17 +27,21 @@ fn word_fail_line(label: String) -> String {
 }
 
 fn word_unknown_line(label: String, word: String) -> String {
-  join([label, "HELD outcome=", word, " eval_steps=8 cpu_ms=0"], "")
+  join([label, "HELD", join(["outcome=", word], ""), "eval_steps=8", "cpu_ms=0"], " ")
 }
 
-test fn a_located_held_pass_line_still_passes() -> Bool {
+fn word_row_body_1() -> Bool {
   gunbc.roadmap.roadmap_belt_actuate.belt_covered_claims_all_passed(
     covered: [test.claim.roadmap.belt_refuses_unknown_outcome_word_witness.word_claim_a()],
     document: test.claim.roadmap.belt_refuses_unknown_outcome_word_witness.word_pass_line("//test/claim/e:a"),
   )
 }
 
-test fn an_unknown_outcome_word_is_refused_naming_label_and_word() -> Bool {
+test fn a_located_held_pass_line_still_passes() -> Bool {
+  test.claim.roadmap.belt_refuses_unknown_outcome_word_witness.word_row_body_1()
+}
+
+fn word_row_body_2() -> Bool {
   let line = test.claim.roadmap.belt_refuses_unknown_outcome_word_witness.word_unknown_line("//test/claim/e:a", "Banana")
   let detail = gunbc.roadmap.roadmap_belt_actuate.belt_claim_run_failure_detail(
     covered: [test.claim.roadmap.belt_refuses_unknown_outcome_word_witness.word_claim_a()],
@@ -61,7 +65,11 @@ test fn an_unknown_outcome_word_is_refused_naming_label_and_word() -> Bool {
     )
 }
 
-test fn an_unknown_word_beside_a_located_line_of_the_same_label_is_refused() -> Bool {
+test fn an_unknown_outcome_word_is_refused_naming_label_and_word() -> Bool {
+  test.claim.roadmap.belt_refuses_unknown_outcome_word_witness.word_row_body_2()
+}
+
+fn word_row_body_3() -> Bool {
   let doc = join([
     test.claim.roadmap.belt_refuses_unknown_outcome_word_witness.word_pass_line("//test/claim/e:a"),
     test.claim.roadmap.belt_refuses_unknown_outcome_word_witness.word_unknown_line("//test/claim/e:a", "Banana"),
@@ -86,7 +94,11 @@ test fn an_unknown_word_beside_a_located_line_of_the_same_label_is_refused() -> 
     )
 }
 
-test fn an_ordinary_line_never_refuses_by_word() -> Bool {
+test fn an_unknown_word_beside_a_located_line_of_the_same_label_is_refused() -> Bool {
+  test.claim.roadmap.belt_refuses_unknown_outcome_word_witness.word_row_body_3()
+}
+
+fn word_row_body_4() -> Bool {
   let doc = "Compiling //test/claim/e:a\nrunner: done"
   let detail = gunbc.roadmap.roadmap_belt_actuate.belt_claim_run_failure_detail(
     covered: [test.claim.roadmap.belt_refuses_unknown_outcome_word_witness.word_claim_a()],
@@ -100,7 +112,11 @@ test fn an_ordinary_line_never_refuses_by_word() -> Bool {
     && detail == doc
 }
 
-test fn one_unknown_word_of_two_labels_refuses_even_though_the_other_passes() -> Bool {
+test fn an_ordinary_line_never_refuses_by_word() -> Bool {
+  test.claim.roadmap.belt_refuses_unknown_outcome_word_witness.word_row_body_4()
+}
+
+fn word_row_body_5() -> Bool {
   let doc = join([
     test.claim.roadmap.belt_refuses_unknown_outcome_word_witness.word_pass_line("//test/claim/e:b"),
     test.claim.roadmap.belt_refuses_unknown_outcome_word_witness.word_unknown_line("//test/claim/e:a", "Banana"),
@@ -124,7 +140,11 @@ test fn one_unknown_word_of_two_labels_refuses_even_though_the_other_passes() ->
     && !string_contains(s: detail, pattern: "//test/claim/e:b")
 }
 
-test fn a_real_failure_beside_an_unknown_word_stays_visible_in_its_own_stdout() -> Bool {
+test fn one_unknown_word_of_two_labels_refuses_even_though_the_other_passes() -> Bool {
+  test.claim.roadmap.belt_refuses_unknown_outcome_word_witness.word_row_body_5()
+}
+
+fn word_row_body_6() -> Bool {
   let doc = join([
     test.claim.roadmap.belt_refuses_unknown_outcome_word_witness.word_fail_line("//test/claim/e:a"),
     test.claim.roadmap.belt_refuses_unknown_outcome_word_witness.word_unknown_line("//test/claim/e:b", "Banana"),
@@ -154,4 +174,8 @@ test fn a_real_failure_beside_an_unknown_word_stays_visible_in_its_own_stdout() 
       ),
       pattern: "DID-NOT-HOLD outcome=Fail",
     )
+}
+
+test fn a_real_failure_beside_an_unknown_word_stays_visible_in_its_own_stdout() -> Bool {
+  test.claim.roadmap.belt_refuses_unknown_outcome_word_witness.word_row_body_6()
 }
