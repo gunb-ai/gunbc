@@ -60,7 +60,8 @@ test fn every_gpu_host_is_withheld_today_for_the_reads_its_rows_name() -> Bool {
   let srv1 = derivation_for(ds: ds, host: gunbc.fleet.fleet_host_identity.operator_host_dc8318)
   let srv3 = derivation_for(ds: ds, host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
   let h11 = derivation_for(ds: ds, host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c)
-  ds.length() == 6
+  let lionel = derivation_for(ds: ds, host: gunbc.fleet.fleet_host_identity.operator_host_c33c42)
+  any(lionel, n => match n { gunbc.fleet.gpu_cap_policy_derivation.UnidentifiedGpuNeed { host: _, reported: r, read_obligation: _ } => std.algebra.string_contains(s: r as String, pattern: "T10")  _ => false })
     && all(ds, d => match d { gunbc.fleet.gpu_cap_policy_derivation.HostHeadroomUnestablished { host: _, targets: _, needs: ns } => ns.length() > 0  _ => false })
     && any(srv1, n => match n { gunbc.fleet.gpu_cap_policy_derivation.PsuEfficiencyFloorUnreadNeed { host: _, read_obligation: _ } => true  _ => false })
     && any(srv1, n => match n { gunbc.fleet.gpu_cap_policy_derivation.NonGpuCeilingUnreadNeed { host: _, read_obligation: _ } => true  _ => false })

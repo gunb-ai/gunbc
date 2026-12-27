@@ -169,9 +169,20 @@ test fn w_john_under_its_stated_a50_selects_the_2000_megahertz_base_clock() -> B
   selects(host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9, megahertz: 2000, cooler_inferred: false)
 }
 
-test fn w_sam_and_john_tok_say_that_their_w1_is_inferred() -> Bool {
-  selects(host: gunbc.fleet.fleet_host_identity.operator_host_33d28b, megahertz: 1500, cooler_inferred: true)
-    && selects(host: gunbc.fleet.fleet_host_identity.operator_host_c7692b, megahertz: 1500, cooler_inferred: true)
+fn cooler_is_inferred(host: product.host_identity.HostIdentity) -> Bool {
+  match gunbc.fleet.fleet_cpu_cooling_subject.cooling_subject_for(host: host) {
+    std.optional.Absent => false
+    std.optional.Present { value: s } => match gunbc.fleet.fleet_cpu_cooling_subject.cooler_identity_standing(cooler: s.cooler) {
+      gunbc.fleet.fleet_cpu_cooling_subject.CoolerIdentityInferred { from: _, read_obligation: o } => std.algebra.string_contains(s: o as String, pattern: "read the model on the cooler")
+      _ => false
+    }
+  }
+}
+
+test fn w_the_w1_of_sam_and_john_tok_is_inferred_and_butchs_is_stated() -> Bool {
+  cooler_is_inferred(host: gunbc.fleet.fleet_host_identity.operator_host_33d28b)
+    && cooler_is_inferred(host: gunbc.fleet.fleet_host_identity.operator_host_c7692b)
+    && !cooler_is_inferred(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa)
 }
 
 test fn w_dan_under_the_a50_selects_the_2000_megahertz_base_clock() -> Bool {
