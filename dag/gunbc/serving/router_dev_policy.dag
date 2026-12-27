@@ -1563,6 +1563,13 @@ fn rendered_row_named(name: std.types.NonEmptyStr) -> RouterDevUpstream? {
   }
 }
 
+fn rendered_row_answering_to(name: std.types.NonEmptyStr) -> RouterDevUpstream? {
+  match router_dev_first_party() {
+    RouterDevFirstPartyRefused { reason: _ } => std.optional.Absent
+    RouterDevFirstPartyRows { rows: rs } => rs.filter(u => u.name == (name as String) || any(u.retiring_names, old => old == (name as String))).first()
+  }
+}
+
 fn upstream_cap_count(u: RouterDevUpstream) -> std.nat.Nat {
   match u.capacity {
     OwnedCap { turns: t } => t
@@ -1583,11 +1590,11 @@ fn live_row_named(name: std.types.NonEmptyStr) -> RouterLiveRow? {
 fn every_diverging_live_row_agrees_with_the_projection() -> Bool {
   fold(srv1_router_live_rows_2026_11_25, init: true, f: (ok, r) =>
     ok && match r.standing {
-      RowMatchesRender => match rendered_row_named(name: r.name) {
+      RowMatchesRender => match rendered_row_answering_to(name: r.name) {
         std.optional.Absent => false
         std.optional.Present { value: u } => upstream_cap_count(u: u) == r.live_cap && upstream_retain_count(u: u) == r.live_retain
       }
-      RowDivergesFromRender { diverging_fields: fields, why: _ } => match rendered_row_named(name: r.name) {
+      RowDivergesFromRender { diverging_fields: fields, why: _ } => match rendered_row_answering_to(name: r.name) {
         std.optional.Absent => false
         std.optional.Present { value: u } => fold(fields, init: true, f: (all, field) =>
           all && if field == ("cap" as std.types.NonEmptyStr) {

@@ -211,20 +211,31 @@ test fn witness_every_row_is_named_for_the_machine_it_runs_on() -> Bool {
   }
 }
 
-fn row_replaces(rs: std.types.List<gunbc.serving.router_dev_policy.RouterDevUpstream>, name: std.types.NonEmptyStr, old: String) -> Bool {
-  match row_named(rs, name as String) {
-    std.optional.Present { value: u } => any(u.retiring_names, n => n == old)
-    std.optional.Absent => false
-  }
+type RenamedRow { machine: gunbc.hostname_allocation.HostnameAllocation, card: std.nat.Nat, old: String }
+
+fn renamed_rows() -> std.types.List<RenamedRow> {
+  [
+    RenamedRow { machine: gunbc.hostname_allocation.fleet_machine_srv1, card: 0, old: "srv1-vllm" },
+    RenamedRow { machine: gunbc.hostname_allocation.fleet_machine_srv1, card: 1, old: "srv1-vllm-1" },
+    RenamedRow { machine: gunbc.hostname_allocation.fleet_machine_dan, card: 0, old: "h11-05" },
+    RenamedRow { machine: gunbc.hostname_allocation.fleet_machine_dan, card: 1, old: "h11-07" },
+    RenamedRow { machine: gunbc.hostname_allocation.fleet_machine_dan, card: 2, old: "h11-08" },
+    RenamedRow { machine: gunbc.hostname_allocation.fleet_machine_dan, card: 3, old: "h11-88" },
+    RenamedRow { machine: gunbc.hostname_allocation.fleet_machine_srv3, card: 0, old: "srv3-strata-0" },
+    RenamedRow { machine: gunbc.hostname_allocation.fleet_machine_srv3, card: 1, old: "srv3-strata-1" },
+    RenamedRow { machine: gunbc.hostname_allocation.fleet_machine_srv4, card: 0, old: "srv4-strata-0" },
+    RenamedRow { machine: gunbc.hostname_allocation.fleet_machine_srv4, card: 1, old: "srv4-strata-1" },
+  ]
 }
 
-test fn witness_a_renamed_row_still_answers_for_its_old_name() -> Bool {
+test fn witness_every_renamed_row_still_answers_for_its_old_name() -> Bool {
   match gunbc.serving.router_dev_policy.router_dev_first_party() {
     gunbc.serving.router_dev_policy.RouterDevFirstPartyRefused { reason: _ } => false
     gunbc.serving.router_dev_policy.RouterDevFirstPartyRows { rows: rs } =>
-      row_replaces(rs: rs, name: gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_srv1, card: 0), old: "srv1-vllm")
-        && row_replaces(rs: rs, name: gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_srv1, card: 1), old: "srv1-vllm-1")
-        && row_replaces(rs: rs, name: gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_srv3, card: 1), old: "srv3-strata-1")
-        && row_replaces(rs: rs, name: gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_dan, card: 0), old: "h11-05")
+      count(rs) == count(renamed_rows())
+        && all(renamed_rows(), r => match row_named(rs, gunbc.serving.serving_card_name.machine_card_name(machine: r.machine, card: r.card) as String) {
+          std.optional.Present { value: u } => any(u.retiring_names, n => n == r.old)
+          std.optional.Absent => false
+        })
   }
 }
