@@ -206,6 +206,7 @@ type NetworkInstallDispatchRefusalCause
   | JournalPayloadMalformed { host: product.host_identity.HostIdentity, serial: std.types.NonEmptyStr, payload: String }
   | HostHeldByAnotherDispatch { host: product.host_identity.HostIdentity, owner: std.types.NonEmptyStr }
   | HostHoldUnreadable { host: product.host_identity.HostIdentity, detail: String }
+  | HoldAcquireAnsweredFree { host: product.host_identity.HostIdentity }
   | BootSubjectRefused { cause: gunbc.host.install_boot_subject.InstallBootSubjectRefusalCause }
   | DiskAdmissionWithheld { cause: gunbc.provisioning.install_target_disk.InstallTargetDiskWithheldCause }
   | TargetNamesNoSingleDisk { host: product.host_identity.HostIdentity }
@@ -622,6 +623,7 @@ type NetworkInstallRunHoldCarrying
   = RunHoldAcquired { fence: std.durable_fence.Fence }
   | RunHoldOwnHoldObserved
   | RunHoldNeverHeld
+  | RunHoldUnknown { detail: String }
 
 fn network_install_run_observed_hold_carrying(
   hold: NetworkInstallHoldReading,
@@ -636,7 +638,7 @@ fn network_install_run_observed_hold_carrying(
       }
     HoldFree => RunHoldNeverHeld
     HoldAcquired { fence: _ } => RunHoldNeverHeld
-    HoldUnreadable { detail: _ } => RunHoldNeverHeld
+    HoldUnreadable { detail: detail } => RunHoldUnknown { detail: detail }
   }
 }
 
@@ -649,6 +651,9 @@ fn network_install_run_release_after_answer(answer: NetworkInstallHoldRelease, o
 
 fn network_install_run_release_verdict(
   hold_release: fn(NetworkInstallReleaseAuthority) -> NetworkInstallHoldRelease,
+  read_hold: fn(product.host_identity.HostIdentity) -> NetworkInstallHoldReading,
+  host: product.host_identity.HostIdentity,
+  dispatch_owner: std.types.NonEmptyStr,
   carrying: NetworkInstallRunHoldCarrying,
   outcome: NetworkInstallRunOutcome
 ) -> NetworkInstallRunRelease {
@@ -662,6 +667,23 @@ fn network_install_run_release_verdict(
       outcome: outcome
     )
     RunHoldNeverHeld => RunHoldNotHeld { outcome: outcome }
+    RunHoldUnknown { detail: detail } => match read_hold(host: host) {
+      HoldHeldBy { owner: owner } =>
+        if (owner as String) == (dispatch_owner as String) {
+          network_install_run_release_after_answer(answer: hold_release(ReleaseReattachToObservedHold), outcome: outcome)
+        } else {
+          RunHoldNotHeld { outcome: outcome }
+        }
+      HoldAcquired { fence: _ } => network_install_run_release_after_answer(
+        answer: hold_release(ReleaseReattachToObservedHold),
+        outcome: outcome
+      )
+      HoldFree => RunHoldNotHeld { outcome: outcome }
+      HoldUnreadable { detail: later } => RunHoldReleaseRefused {
+        outcome: outcome,
+        refusal: join(["the lock answer was still unknown at release: ", later], "") as std.types.NonEmptyStr
+      }
+    }
   }
 }
 
@@ -678,6 +700,38 @@ fn network_install_run_receipt(outcome: NetworkInstallRunOutcome) -> NetworkInst
     NetworkInstallRunCompleted { receipt: receipt } => receipt
     NetworkInstallRunWithheld { receipt: receipt } => receipt
     NetworkInstallRunRefused { receipt: receipt } => receipt
+  }
+}
+
+type NetworkInstallAcquireDecision
+  = StageWithAcquiredFence { fence: std.durable_fence.Fence }
+  | StageOnOwnHoldObserved
+  | RefuseWithoutStaging { cause: NetworkInstallDispatchRefusalCause, carrying: NetworkInstallRunHoldCarrying }
+
+fn network_install_run_acquire_decision(
+  answer: NetworkInstallHoldReading,
+  host: product.host_identity.HostIdentity,
+  dispatch_owner: std.types.NonEmptyStr
+) -> NetworkInstallAcquireDecision {
+  match answer {
+    HoldAcquired { fence: fence } => StageWithAcquiredFence { fence: fence }
+    HoldHeldBy { owner: owner } =>
+      if (owner as String) == (dispatch_owner as String) {
+        StageOnOwnHoldObserved
+      } else {
+        RefuseWithoutStaging {
+          cause: HostHeldByAnotherDispatch { host: host, owner: owner },
+          carrying: RunHoldNeverHeld,
+        }
+      }
+    HoldUnreadable { detail: detail } => RefuseWithoutStaging {
+      cause: HostHoldUnreadable { host: host, detail: detail },
+      carrying: RunHoldUnknown { detail: detail },
+    }
+    HoldFree => RefuseWithoutStaging {
+      cause: HoldAcquireAnsweredFree { host: host },
+      carrying: RunHoldNeverHeld,
+    }
   }
 }
 
@@ -717,61 +771,40 @@ fn network_install_run(
       },
       hold_carrying: network_install_run_observed_hold_carrying(hold: hold, dispatch_owner: dispatch_owner),
     }
-    std.optional.Absent => match ports.acquire_hold(request: NetworkInstallHoldRequest { host: host, owner: dispatch_owner }) {
-      HoldAcquired { fence: fence } => NetworkInstallRunCarried {
+    std.optional.Absent => match network_install_run_acquire_decision(
+      answer: ports.acquire_hold(request: NetworkInstallHoldRequest { host: host, owner: dispatch_owner }),
+      host: host,
+      dispatch_owner: dispatch_owner
+    ) {
+      StageWithAcquiredFence { fence: fence } => NetworkInstallRunCarried {
         outcome: network_install_run_staged(
           ports: ports, host: host, install_subject: install_subject, expected_serial: expected_serial, dispatch_owner: dispatch_owner,
           password_file_raw: password_file_raw, request: request, population: population, managed: managed,
           intended_controller: intended_controller, observed: observed, secured: secured, board: board,
           route: route, capability_row: capability_row, qualification: qualification, reading: reading,
           decided_at: decided_at, window: window, contents_report: contents_report,
-          os_observation: os_observation, journal: journal
+          os_observation: os_observation, journal: journal,
         ),
         hold_carrying: RunHoldAcquired { fence: fence },
       }
-      HoldHeldBy { owner: owner } =>
-        if owner == dispatch_owner {
-          NetworkInstallRunCarried {
-            outcome: network_install_run_staged(
-              ports: ports, host: host, install_subject: install_subject, expected_serial: expected_serial, dispatch_owner: dispatch_owner,
-              password_file_raw: password_file_raw, request: request, population: population, managed: managed,
-              intended_controller: intended_controller, observed: observed, secured: secured, board: board,
-              route: route, capability_row: capability_row, qualification: qualification, reading: reading,
-              decided_at: decided_at, window: window, contents_report: contents_report,
-              os_observation: os_observation, journal: journal
-            ),
-            hold_carrying: RunHoldOwnHoldObserved,
-          }
-        } else {
-          NetworkInstallRunCarried {
-            outcome: NetworkInstallRunRefused {
-              receipt: network_install_cause_refused_receipt(
-                host: host, serial: expected_serial, decided_at: decided_at,
-                cause: HostHeldByAnotherDispatch { host: host, owner: owner }
-              ),
-            },
-            hold_carrying: RunHoldNeverHeld,
-          }
-        }
-      HoldUnreadable { detail: detail } => NetworkInstallRunCarried {
-        outcome: NetworkInstallRunRefused {
-          receipt: network_install_cause_refused_receipt(
-            host: host, serial: expected_serial, decided_at: decided_at,
-            cause: HostHoldUnreadable { host: host, detail: detail }
-          ),
-        },
-        hold_carrying: RunHoldNeverHeld,
-      }
-      HoldFree => NetworkInstallRunCarried {
+      StageOnOwnHoldObserved => NetworkInstallRunCarried {
         outcome: network_install_run_staged(
           ports: ports, host: host, install_subject: install_subject, expected_serial: expected_serial, dispatch_owner: dispatch_owner,
           password_file_raw: password_file_raw, request: request, population: population, managed: managed,
           intended_controller: intended_controller, observed: observed, secured: secured, board: board,
           route: route, capability_row: capability_row, qualification: qualification, reading: reading,
           decided_at: decided_at, window: window, contents_report: contents_report,
-          os_observation: os_observation, journal: journal
+          os_observation: os_observation, journal: journal,
         ),
-        hold_carrying: RunHoldNeverHeld,
+        hold_carrying: RunHoldOwnHoldObserved,
+      }
+      RefuseWithoutStaging { cause: cause, carrying: carrying } => NetworkInstallRunCarried {
+        outcome: NetworkInstallRunRefused {
+          receipt: network_install_cause_refused_receipt(
+            host: host, serial: expected_serial, decided_at: decided_at, cause: cause
+          ),
+        },
+        hold_carrying: carrying,
       }
     }
   }
@@ -1048,6 +1081,8 @@ fn network_install_refusal_text(cause: NetworkInstallDispatchRefusalCause) -> St
       concat("another dispatch holds ", host as String, " (owner ", owner, ")")
     HostHoldUnreadable { host: host, detail: detail } =>
       concat("the exclusive hold on ", host as String, " would not answer (", detail, ")")
+    HoldAcquireAnsweredFree { host: host } =>
+      concat("acquiring the exclusive hold on ", host as String, " answered that the unit is free; nothing was staged")
     BootSubjectRefused { cause: cause } => network_install_boot_subject_cause_text(cause: cause)
     DiskAdmissionWithheld { cause: cause } => network_install_disk_cause_text(cause: cause)
     TargetNamesNoSingleDisk { host: host } =>
@@ -1220,6 +1255,9 @@ fn network_install_run_and_release(
   )
   network_install_run_release_verdict(
     hold_release: fn(authority) { ports.release_hold(host: host, owner: dispatch_owner, authority: authority) },
+    read_hold: fn(unit) { ports.read_hold(host: unit) },
+    host: host,
+    dispatch_owner: dispatch_owner,
     carrying: carried.hold_carrying,
     outcome: carried.outcome
   )
