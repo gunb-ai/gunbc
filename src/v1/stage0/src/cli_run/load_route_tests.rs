@@ -800,10 +800,13 @@ fn a_resolve_of_an_odd_name_keeps_the_next_resolve_in_the_same_process_from_publ
     )
     .expect("the clean entry resolves");
     assert!(
-        stored(&second),
+        !stored(&second) && store_program_records(clean_package.store.as_path()) > 0,
         "NEXT_RESOLVE_BLOCKED: the odd name of the previous resolve kept this process's clean \
-         resolve from publishing"
+         resolve from publishing (stored={}, records={})",
+        stored(&second),
+        store_program_records(clean_package.store.as_path())
     );
+    // Publishing happened: the same load, answered again, comes from the store.
     let third = load_program(
         &EntrySession::per_entry(&roots_clean),
         ProgramEntry::Path(&clean_package.rel("b.dag")),
@@ -2177,10 +2180,35 @@ fn a_claim_entry_whose_own_name_the_key_folds_publishes_nothing_under_the_other_
     )
     .expect("the real file resolves");
     assert!(
-        !stored(&second) && store_program_records(store.as_path()) == 0,
-        "FOLD_ENTRY_READ_PUBLISHED: the store answered for the real file with the odd file's \
-         program (stored={}, records={})",
+        !stored(&second) && store_program_records(store.as_path()) > 0,
+        "FOLD_ENTRY_READ_CLEAN_BLOCKED: the real file's own load published nothing, although \
+         its name is writable as a key (stored={}, records={})",
         stored(&second),
         store_program_records(store.as_path())
+    );
+    // The clean publish happened: the same load, asked again, is ANSWERED FROM THE STORE, the
+    // twin's own program -- never the odd file's, which was refused above.
+    let twin_again = std::rc::Rc::new(crate::v1_compiler_compile::SourceFile {
+        path: twin_source.path.clone(),
+        content: twin_source.content.clone(),
+    });
+    let third = load_program(
+        &EntrySession::per_entry(&[clean_rel.clone()]),
+        ProgramEntry::Read {
+            module,
+            source: &twin_again,
+            at: claim.join("we/ird.dag").as_path(),
+        },
+        &["probe.fold_entry_twin.carried".to_string()],
+        Some(store.as_path()),
+        &workspace_root(),
+    )
+    .expect("the real file resolves again");
+    assert!(
+        stored(&third) && third.subject == second.subject,
+        "FOLD_ENTRY_READ_PUBLISHED: the store answers nothing, or not the twin's own program, \
+         for the real file (stored={}, same_subject={})",
+        stored(&third),
+        third.subject == second.subject
     );
 }

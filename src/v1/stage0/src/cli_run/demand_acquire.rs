@@ -1907,7 +1907,7 @@ mod tests {
 
     impl GovernedRootAlias {
         fn create(role: &str) -> Self {
-            let ws = crate::cli_run::process_super::process_workspace_root();
+            let ws = crate::cli_run::process_workspace_root();
             let dir = exclusive_dir_under(&ws, &format!("alias-{role}"));
             let link = dir.join("dag");
             std::os::unix::fs::symlink(ws.join("dag"), &link)
@@ -1928,7 +1928,7 @@ mod tests {
     }
 
     fn enter_nested_cwd(tag: &str) -> NestedCwd {
-        let ws = crate::cli_run::process_super::process_workspace_root();
+        let ws = crate::cli_run::process_workspace_root();
         let dir = exclusive_dir_under(&ws, &format!("nested-{tag}"));
         let previous =
             std::env::current_dir().expect("the working directory before the nested leg");
@@ -1976,7 +1976,7 @@ mod tests {
                 return;
             }
         };
-        let ws = crate::cli_run::process_super::process_workspace_root();
+        let ws = crate::cli_run::process_workspace_root();
         let _nested = enter_nested_cwd(&tag);
         let spoken_from = std::env::current_dir().expect("the working directory of the nested leg");
         assert!(
@@ -1994,7 +1994,7 @@ mod tests {
     }
     fn one_provider_admitted_under_one_authority(roots: &[String], tag: &str) {
         use crate::cli_run::provider_acquire::tests::supplied;
-        let ws = crate::cli_run::process_super::process_workspace_root();
+        let ws = crate::cli_run::process_workspace_root();
         let pid = std::process::id();
         let entry_name = format!("test.fixture.pe_rootid_entry_{pid}_{tag}");
         let provider_name = format!("test.fixture.pe_rootid_provider_{pid}_{tag}");
@@ -2096,7 +2096,7 @@ mod tests {
     }
     #[test]
     fn a_governed_corpus_reached_through_a_symlink_first_is_one_authority() {
-        let ws = crate::cli_run::process_super::process_workspace_root();
+        let ws = crate::cli_run::process_workspace_root();
         let alias = GovernedRootAlias::create("first");
         let roots = vec![
             alias.link.to_string_lossy().into_owned(),
@@ -2107,7 +2107,7 @@ mod tests {
 
     #[test]
     fn a_governed_corpus_reached_through_a_symlink_second_is_one_authority() {
-        let ws = crate::cli_run::process_super::process_workspace_root();
+        let ws = crate::cli_run::process_workspace_root();
         let alias = GovernedRootAlias::create("second");
         let roots = vec![
             ws.join("dag").to_string_lossy().into_owned(),
@@ -2124,7 +2124,7 @@ mod tests {
 
     #[test]
     fn nested_leg_body_spoken_relative_and_absolute() {
-        let ws = crate::cli_run::process_super::process_workspace_root();
+        let ws = crate::cli_run::process_workspace_root();
         run_nested_leg(vec![
             "dag".to_string(),
             ws.join("dag").to_string_lossy().into_owned(),
@@ -2147,7 +2147,7 @@ mod tests {
 
     #[test]
     fn a_governed_corpus_reached_through_a_symlink_alone_is_one_authority() {
-        let ws = crate::cli_run::process_super::process_workspace_root();
+        let ws = crate::cli_run::process_workspace_root();
         let alias = GovernedRootAlias::create("alone");
         assert!(
             !alias.link.starts_with(ws.join("dag")),
@@ -2167,7 +2167,7 @@ mod tests {
 
     impl CarriedModule {
         fn create(role: &str) -> Self {
-            let ws = crate::cli_run::process_super::process_workspace_root();
+            let ws = crate::cli_run::process_workspace_root();
             let uniq = format!("gunbc_18368_{role}_{}", std::process::id());
             let module = format!("test.fixture.{uniq}");
             let located = format!("dag/test/fixture/{uniq}.dag");
@@ -2407,7 +2407,7 @@ mod tests {
     #[test]
     fn the_stored_program_scope_keys_each_root_by_its_directory_and_the_name_it_was_given() {
         use crate::cli_run::resolved_program_store::program_scope;
-        let ws = crate::cli_run::process_super::process_workspace_root();
+        let ws = crate::cli_run::process_workspace_root();
         let dir = ws.join("target").join(format!(
             "gunbc-demand-acquire-scope-{}-{}",
             std::process::id(),
@@ -3311,7 +3311,7 @@ mod tests {
     #[test]
     #[ignore = "live-corpus: prepares or builds over the live tree (minutes per test); the receipts lane runs these with --ignored, the required unit run does not"]
     fn layout_provider_answer_keeps_unreadable_distinct_from_absent() {
-        let ws = crate::cli_run::process_super::process_workspace_root();
+        let ws = crate::cli_run::process_workspace_root();
         let roots = vec![ws.join("dag").to_string_lossy().to_string()];
         let custom = std::collections::HashMap::new();
         let name = format!("test.fixture.gp_layout_probe_{}", std::process::id());
@@ -3388,7 +3388,7 @@ mod tests {
     /// RED: the census-first read picked custom in all four cells.
     #[test]
     fn a_governed_custom_duplicate_obeys_root_order_and_policy() {
-        let ws = crate::cli_run::process_super::process_workspace_root();
+        let ws = crate::cli_run::process_workspace_root();
         let pid = std::process::id();
         let name = format!("test.fixture.gc_dup_{pid}");
         let gfile = ws.join(format!("dag/test/fixture/gc_dup_{pid}.dag"));
@@ -3562,7 +3562,7 @@ mod tests {
     /// compile resolved over before it shared run's loop) is strictly smaller and lacks the route.
     #[test]
     fn an_entry_compile_acquires_the_generated_provider_a_crossing_demands() {
-        let ws = crate::cli_run::process_super::process_workspace_root();
+        let ws = crate::cli_run::process_workspace_root();
         let entry = ws
             .join("dag/test/fixture/host_text_crossing_only.dag")
             .to_string_lossy()
@@ -3986,7 +3986,7 @@ mod tests {
     #[test]
     #[ignore = "live-corpus: prepares or builds over the live tree (minutes per test); the receipts lane runs these with --ignored, the required unit run does not"]
     fn a_derived_roster_reference_acquires_the_roster_from_its_authority() {
-        let ws = crate::cli_run::process_super::process_workspace_root();
+        let ws = crate::cli_run::process_workspace_root();
         let roster = "gunbc.layout_namespace_row.roster";
         let authority = super::read_derived_roster_module_under(&ws, roster, |_| true)
             .expect("roster authority reads")
@@ -4028,7 +4028,7 @@ mod tests {
     #[test]
     #[ignore = "live-corpus: prepares or builds over the live tree (minutes per test); the receipts lane runs these with --ignored, the required unit run does not"]
     fn the_import_free_machine_width_range_loads_and_its_bare_red_refuses() {
-        let ws = crate::cli_run::process_super::process_workspace_root();
+        let ws = crate::cli_run::process_workspace_root();
         let source =
             fs::read_to_string(ws.join("dag/std/machine_width_range.dag")).expect("module");
         let qualified_call = "  std.integer_interval.integer_extent_admits(";
