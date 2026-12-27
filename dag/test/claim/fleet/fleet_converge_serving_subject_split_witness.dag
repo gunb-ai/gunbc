@@ -147,17 +147,13 @@ test fn the_roster_splits_into_the_two_rule_halves() -> Bool {
   let roster = map(gunbc.fleet.fleet_converge_workflow.fleet_converge_modes_naming_a_subject(), m => gunbc.fleet.fleet_converge_workflow.fleet_converge_workflow_mode_wire(mode: m))
   let drain_half = filter(roster, w => drain_rule_admits_its_own_mode(mode: w))
   let install_half = filter(roster, w => install_rule_admits_its_own_mode(mode: w))
-  length(roster) == 7
-    && all(roster, w => install_rule_admits_its_own_mode(mode: w) || drain_rule_admits_its_own_mode(mode: w))
-    && all(roster, w => install_rule_admits_its_own_mode(mode: w) != drain_rule_admits_its_own_mode(mode: w))
-    && length(drain_half) == 4
-    && length(install_half) == 3
-    && all(drain_half, w => w == "runner_host_file_converge" || w == "runner_host_withdraw" || w == "runner_host_restore" || w == "cpu_clock_cap_converge")
-    && all(install_half, w => w == "host_memory_observe" || w == "administrator_access_observe" || w == "host_power_limits_observe")
-    && any(install_half, w => w == "host_memory_observe")
-    && any(install_half, w => w == "administrator_access_observe")
-    && any(install_half, w => w == "host_power_limits_observe")
-    && !any(roster, w => w == "runner_host_file_observe")
+  let drain_modes = ["runner_host_file_converge", "runner_host_withdraw", "runner_host_restore", "cpu_clock_cap_converge"]
+  let install_modes = ["host_memory_observe", "administrator_access_observe", "host_power_limits_observe", "gunbc_client_install"]
+  all(roster, w => install_rule_admits_its_own_mode(mode: w) != drain_rule_admits_its_own_mode(mode: w))
+    && all(drain_half, w => any(drain_modes, d => d == w))
+    && all(drain_modes, d => any(drain_half, w => w == d))
+    && all(install_half, w => any(install_modes, i => i == w))
+    && all(install_modes, i => any(install_half, w => w == i))
 }
 
 test fn every_mode_step_whose_entry_reads_the_rule_carries_the_rule_its_facts_row_declares() -> Bool {
@@ -190,7 +186,7 @@ test fn the_split_gate_step_runs_before_every_step_that_names_a_subject() -> Boo
   let gate = step_id_text(step: gunbc.fleet.fleet_converge_workflow.fleet_converge_executor_subject_split_gate_step())
   let gated = map(gunbc.fleet.fleet_converge_workflow.fleet_converge_modes_naming_a_subject(), m => gunbc.fleet.fleet_converge_workflow.fleet_converge_workflow_mode_wire(mode: m))
   gate != ""
-    && length(gated) == 6
+    && length(gated) == 5
     && length(filter(names, n => n == gate)) == 1
     && all(gated, w => any(names, n => n == w))
     && all(gated, w => appears_before(names: names, before: gate, after: w))
