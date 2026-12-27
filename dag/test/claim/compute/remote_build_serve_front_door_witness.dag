@@ -312,7 +312,7 @@ test fn a_probe_answers_with_the_ledger_s_own_reading_and_refuses_as_the_request
       gunbc.compute.remote_build_serve_front_door.FrontDoorAnswer { ending: gunbc.compute.remote_build_wire.ServeHostFull, detail } =>
         contains(haystack: detail, needle: "seat pool is full") && contains(haystack: detail, needle: "2 of 2")
           && match w_request_turn(attempt: (gunbc.compute.remote_build_serve_front_door.DoorAttemptNotTaken { refusal: (gunbc.compute.remote_build_serve_front_door.DoorPoolFull { held: 2, seats: 2 }) })) {
-               gunbc.compute.remote_build_serve_front_door.FrontDoorAnswer { ending: gunbc.compute.remote_build_wire.ServeHostFull, detail: request_detail } => request_detail == detail
+               gunbc.compute.remote_build_serve_front_door.FrontDoorAnswer { ending: gunbc.compute.remote_build_wire.ServeHostFull, detail: request_detail } => detail == join(concat([request_detail], gunbc.compute.remote_build_wire.remote_build_setup_standing_lines(standing: gunbc.compute.remote_build_wire.SetupStandingHolds)), "\n")
                _ => false
              }
       _ => false
