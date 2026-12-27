@@ -147,7 +147,8 @@ whose retired half answers through `roadmap_retired_identities_of_read` and whos
 through `roadmap_operator_acceptance_history_of_read` — and refuses the whole attempt if any fact it is about to add is already
 live. The decision is the model's — `gunbc.roadmap.roadmap_cutover_cli::roadmap_cutover_precheck_cli` over
 `roadmap_cutover_precheck_decide`: each reader's answer is matched by its own TYPE, a reader that cannot read is
-a refusal and never an empty log, and the shell below only forwards the exit code. A refusal writes NOTHING —
+a refusal and never an empty log, and the shell below only forwards the exit code. Its halves answer from one carrier read, so the two questions are
+asked at the same log head. A refusal writes NOTHING —
 neither report nor roster — so a second run cannot leave artifacts that look like an admitted attempt.
 
 The same entry emits the roster the retirement step iterates, one node id per line, read from the model
