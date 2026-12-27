@@ -7,9 +7,7 @@ use v1_compiler::cli_run::stage0_command;
 use im::HashMap;
 use std::rc::Rc;
 use v1_compiler::cli_run;
-use v1_compiler::gunbc_cli_dispatch_surface::{cli_test_placement, CliTestPlacement};
 use v1_compiler::gunbc_host_placement::{cli_compile_placement, CliCompilePlacement};
-use v1_compiler::source_layout_seed_projection_generated::LAYOUT_GOVERNED_ROOTS;
 use v1_compiler::v1_compiler_compile::PipelineResult;
 use v1_compiler::v1_std_core::{
     byte_to_line_col, diagnostic_to_message, diagnostic_to_span, source_line_at, NewlineIndex,
@@ -17,223 +15,10 @@ use v1_compiler::v1_std_core::{
 
 mod gunbc_cli_dispatch_host_generated;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum DependencyPoolIndex {
-    Strict,
-    PrimaryPrecedence,
-}
-
-fn parse_dependency_pool_index(value: &str) -> DependencyPoolIndex {
-    match value {
-        "strict" => DependencyPoolIndex::Strict,
-        "primary-precedence" => DependencyPoolIndex::PrimaryPrecedence,
-        other => {
-            eprintln!(
-                "unknown --dependency-pool-index: {} (expected strict | primary-precedence)",
-                other
-            );
-            std::process::exit(1);
-        }
-    }
-}
-
-// SEVEN FUNCTIONS WERE DELETED HERE AND THE COMPILER IS WHAT FOUND THEM.
-//
-// `extract_module_path`, `report_moduleless_dag_entry_skips`, `extract_import_paths`,
-// `insert_module_path`, `index_source_root`, `build_module_index` and
-// `resolve_transitively_with_seen` were this handler's private module-indexing and
-// import-walking machinery. Routing the whole-root subject through `cli_run::compile_emission`
-// left each with no caller -- DESIGN's delete-first doctrine, the deletion BEING the census.
-// Surviving authorities are `cli_run`'s: `extract_module_path`, `extract_import_paths`,
-// `build_multi_entry_index*` and `resolve_transitively_bfs_legacy`.
-//
-// AN EARLIER REVISION OF THIS NOTE CLAIMED THE MODULE-LESS SKIP REPORT HAD NO COUNTERPART THERE.
-// False, corrected rather than dropped because a note asserting an ABSENCE is the claim a later
-// reader will not re-check: `report_moduleless_dag_entry_skips` and `moduleless_dag_entry_paths`
-// are both `pub` in `cli_run`, both carry tests, neither was deleted, and the behaviour is wired
-// into the transaction's `PrimaryRoot` arm through them -- nothing lost, no second authority.
-
-fn render_target_from_name(
-    target: &str,
-) -> Option<v1_compiler::v1_compiler_artifact::RenderTarget> {
-    match target {
-        "rust" => Some(v1_compiler::v1_compiler_artifact::RenderTarget::Rust),
-        "python" => Some(v1_compiler::v1_compiler_artifact::RenderTarget::Python),
-        "go" => Some(v1_compiler::v1_compiler_artifact::RenderTarget::Go),
-        "dag" => Some(v1_compiler::v1_compiler_artifact::RenderTarget::Dag),
-        _ => None,
-    }
-}
-
-/// THE PARSE RETURNS TARGETS, NOT (NAME, TARGET) PAIRS. The authored spelling is discarded
-/// deliberately: it is recoverable through `cli_run::render_target_name`, this function's
-/// inverse, and keeping both would let a caller carry a name that disagrees with its target.
-fn parse_render_targets(target: &str) -> Vec<v1_compiler::v1_compiler_artifact::RenderTarget> {
-    let mut targets = Vec::new();
-    for part in target.split('+') {
-        let trimmed = part.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        match render_target_from_name(trimmed) {
-            Some(render_target) => targets.push(render_target),
-            None => {
-                eprintln!(
-                    "unknown target: {}. supported: rust, python, go, dag, rust+dag",
-                    target
-                );
-                std::process::exit(1);
-            }
-        }
-    }
-    if targets.is_empty() {
-        eprintln!("error: --target must name at least one target");
-        std::process::exit(1);
-    }
-    targets
-}
-
-/// THE OUTPUT WRITER'S OWN REFUSAL VOCABULARY. Three causes, one per host effect the writer
-/// performs, each naming the path it failed on.
-///
-/// The parent-directory arm had no representation: `create_dir_all(parent).ok()`, then a panic
-/// naming the WRITE, so a missing parent was reported as a write failure -- a silent arm feeding
-/// a misleading one, the absorbing failure arm gunbc.design_argument::fail_closed forbids.
-///
-/// The form follows `Stage0CargoBinManifestParseRefusal` in `cli_run` (gunbc#9285): a typed
-/// refusal with a `Display`, returned by `Result`, the exit taken at the command boundary.
-///
-/// `v1.05_emit_rust` `emit_compile_target_helpers` now renders the same three refusal arms, and
-/// `emit_main_rs` composes that helper with the candidate compile handler. `main.rs` remains a
-/// declared hand-maintained divergence for its other retained host bodies, but executing the
-/// emitted compile entry no longer regresses this boundary to panic-or-ignore semantics.
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum OutputWriteRefusal {
-    OutputDirectoryNotCreated {
-        path: String,
-        cause: String,
-    },
-    ParentDirectoryNotCreated {
-        path: String,
-        file: String,
-        cause: String,
-    },
-    FileNotWritten {
-        path: String,
-        cause: String,
-    },
-    /// A Rust emission is written as its partitioned Cargo workspace, and the writer refused.
-    WorkspaceNotWritten {
-        path: String,
-        cause: String,
-    },
-}
-
-impl std::fmt::Display for OutputWriteRefusal {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        // Deliberately not the `refused at {phase}` sentence the compile arms use: that is the
-        // COMPILER disowning its output; this is the filesystem refusing output the compiler
-        // stands behind.
-        write!(f, "gunbc compile: output write refused: ")?;
-        match self {
-            Self::OutputDirectoryNotCreated { path, cause } => {
-                write!(f, "could not create output directory {path}: {cause}")
-            }
-            Self::ParentDirectoryNotCreated { path, file, cause } => {
-                write!(
-                    f,
-                    "could not create parent directory {path} for {file}: {cause}"
-                )
-            }
-            Self::FileNotWritten { path, cause } => {
-                write!(f, "could not write {path}: {cause}")
-            }
-            Self::WorkspaceNotWritten { path, cause } => {
-                write!(
-                    f,
-                    "could not write the emitted Rust workspace at {path}: {cause}"
-                )
-            }
-        }
-    }
-}
-
-impl OutputWriteRefusal {
-    /// THE BOUNDARY TRANSLATION, so no call site decides a status of its own.
-    ///
-    /// `1` already means "the compile refused, or the arguments were bad". Reusing it would
-    /// re-fuse at the exit status -- what a machine consumer reads -- exactly what the typed
-    /// refusal above splits at the message. So the writer gets its own, `3`, chosen here only.
-    fn verdict(self) -> Verdict {
-        Verdict {
-            status: 3,
-            message: Some(self.to_string()),
-        }
-    }
-}
-
-/// WRITING THE TREE IS A HOST EFFECT, NOT A COMPILE PHASE, AND IT NOW HAS A FAILURE CHANNEL.
-///
-/// This returned `()`, so two failures could only `panic!` and the third went unreported. At all
-/// three call sites the outcome was exit 101, a panic message, and no `compiled:` summary line
-/// after a compile that had SUCCEEDED through emit -- which every consumer classifies as a
-/// compile failure (`gunbc.emit_diagnostic_observation` reads the absent line as "the compile
-/// refused and wrote no tree"). "Your program is wrong" and "this disk would not take the
-/// output" have opposite remedies, and the unit return made them one symbol.
-fn write_output_files(
-    output_dir: &str,
-    result: &v1_compiler::v1_compiler_compile::PipelineResult,
-) -> Result<(), OutputWriteRefusal> {
-    // A RUST EMISSION NAMES ITS CRATE AND OWNS NO MANIFEST: its layout is the partition plan's,
-    // written by the one workspace writer every emitted-Rust route uses. The top package sits at
-    // `output_dir`, so a reader finds Cargo.toml, src/lib.rs and src/main.rs where a crate is.
-    if let (1, Some(rust_crate)) = (result.rust_crates.len(), result.rust_crates.front()) {
-        if let Err(e) = std::fs::create_dir_all(output_dir) {
-            return Err(OutputWriteRefusal::OutputDirectoryNotCreated {
-                path: output_dir.to_string(),
-                cause: e.to_string(),
-            });
-        }
-        return v1_compiler::cli_run::write_emitted_workspace(
-            &result.files,
-            &result.emitted_edges,
-            &result.rust_crates,
-            std::path::Path::new(output_dir),
-            &rust_crate.crate_name,
-        )
-        .map(|_| ())
-        .map_err(|cause| OutputWriteRefusal::WorkspaceNotWritten {
-            path: output_dir.to_string(),
-            cause,
-        });
-    }
-    let src_dir = format!("{}/src", output_dir);
-    if let Err(e) = std::fs::create_dir_all(&src_dir) {
-        return Err(OutputWriteRefusal::OutputDirectoryNotCreated {
-            path: src_dir,
-            cause: e.to_string(),
-        });
-    }
-    for file in result.files.iter() {
-        let out_path = format!("{}/{}", output_dir, file.path);
-        if let Some(parent) = std::path::Path::new(&out_path).parent() {
-            if let Err(e) = std::fs::create_dir_all(parent) {
-                return Err(OutputWriteRefusal::ParentDirectoryNotCreated {
-                    path: parent.display().to_string(),
-                    file: out_path,
-                    cause: e.to_string(),
-                });
-            }
-        }
-        if let Err(e) = std::fs::write(&out_path, &*file.content) {
-            return Err(OutputWriteRefusal::FileNotWritten {
-                path: out_path,
-                cause: e.to_string(),
-            });
-        }
-    }
-    Ok(())
-}
+use gunbc_cli_dispatch_host_generated::{
+    end_process_without_teardown, parse_dependency_pool_index, parse_render_targets,
+    workspace_final_files_output_form, write_output_files, DependencyPoolIndex, Verdict,
+};
 
 fn main() {
     // THE OUTER BOUNDARY STARTS HERE (§5a amendment A), before argv decode: the CLI prints the
@@ -377,7 +162,7 @@ impl v1_compiler::gunbc_cli_dispatch_generated::CliDispatchHost for RetainedCliH
             self.dry_run,
             entry.clone(),
             Rc::new(source_roots.iter().cloned().collect()),
-            governed_roots(),
+            cli_run::governed_roots(),
             target.clone(),
             dependency_pool_index.clone(),
             repository.is_some(),
@@ -389,12 +174,11 @@ impl v1_compiler::gunbc_cli_dispatch_generated::CliDispatchHost for RetainedCliH
         .as_ref()
         {
             CliCompilePlacement::CliCompileHere => {}
-            CliCompilePlacement::CliCompileRemote { entry } => run_remotely(
-                RemoteVerb::COMPILE,
-                std::slice::from_ref(entry),
-                host.as_deref().unwrap_or(""),
-            )
-            .apply(),
+            CliCompilePlacement::CliCompileRemote { entry } => {
+                let cli_run::RunVerdict { status, message } =
+                    cli_run::remote_compile(entry, host.as_deref().unwrap_or(""));
+                Verdict { status, message }.apply()
+            }
             CliCompilePlacement::CliCompileRefused { reason: why } => Verdict {
                 status: 2,
                 message: Some(format!("gunbc compile: REFUSED: {why}")),
@@ -468,15 +252,7 @@ impl v1_compiler::gunbc_cli_dispatch_generated::CliDispatchHost for RetainedCliH
                 source_roots: source_roots.clone(),
                 primary_precedence: matches!(pool_index, DependencyPoolIndex::PrimaryPrecedence),
                 render_targets: render_targets.clone(),
-                // The CLI realizes a Rust emission as a PARTITIONED CARGO WORKSPACE: `write_output_files`
-                // routes the single Rust crate through `write_emitted_workspace` (main.rs above), which
-                // supersedes the standalone crate root and population manifest by path. So the request
-                // states `WorkspaceFinalFiles` and the emitter renders each final file once, where it is
-                // consumed -- rendering those two bodies here and discarding them is exactly the
-                // anti-pattern gunbc.recurring_failure_mode a_producer_renders_an_output_its_consumer_discards
-                // (gunbc.design_argument::declared_intent: a stated form, no silent pick).
-                output_form:
-                    v1_compiler::v1_compiler_artifact::RustEmitOutputForm::WorkspaceFinalFiles,
+                output_form: workspace_final_files_output_form(),
             });
             match &run.disposition {
                 cli_run::CompileDisposition::NotExecuted {
@@ -686,240 +462,6 @@ impl v1_compiler::gunbc_cli_dispatch_generated::CliDispatchHost for RetainedCliH
     }
 }
 
-/// Where one `gunbc test` request runs.
-#[derive(Debug, PartialEq, Eq)]
-enum TestRoute {
-    /// This host, through the bound target producer.
-    Local,
-    /// A remote-build serving host, one remote client run per operand; when the client cannot be
-    /// asked the request refuses typed with its receipt, and nothing runs here.
-    Remote,
-    /// Neither: the request cannot be honoured remotely and did not ask to run here.
-    Refused(String),
-}
-
-fn governed_roots() -> Rc<im::Vector<String>> {
-    Rc::new(
-        LAYOUT_GOVERNED_ROOTS
-            .into_iter()
-            .map(String::from)
-            .collect(),
-    )
-}
-
-fn test_route(
-    operands: &[String],
-    local: bool,
-    wet: bool,
-    record: bool,
-    dry_run: bool,
-    fixture_store: &Option<String>,
-    source_roots: &[String],
-    host: &Option<String>,
-    env: &dyn Fn(&str) -> Option<String>,
-) -> TestRoute {
-    match cli_test_placement(
-        Rc::new(operands.iter().cloned().collect()),
-        Rc::new(cli_run::target_invocation_host::declared_operation_labels().collect()),
-        local,
-        wet,
-        record,
-        dry_run,
-        fixture_store.clone(),
-        Rc::new(source_roots.iter().cloned().collect()),
-        governed_roots(),
-        host.clone(),
-        env("GUNBC_TEST_ROUTE").unwrap_or_default(),
-        env("GUNBC_WORKSPACE_ROOT").unwrap_or_default(),
-        env("GITHUB_ACTIONS").unwrap_or_default(),
-    )
-    .as_ref()
-    {
-        CliTestPlacement::CliTestHere => TestRoute::Local,
-        CliTestPlacement::CliTestRemote => TestRoute::Remote,
-        CliTestPlacement::CliTestRefused { reason } => TestRoute::Refused(reason.clone()),
-    }
-}
-
-/// A verb that sends requests to a remote-build serving host: the remote client's operation word
-/// (`gunbc.compute.remote_build_client` `remote_build_operator_cli_dispatch`), and what the verb's
-/// refusal names as running here instead.
-#[derive(Clone, Copy)]
-struct RemoteVerb {
-    operation: &'static str,
-    runs_here: &'static str,
-}
-
-impl RemoteVerb {
-    const TEST: RemoteVerb = RemoteVerb {
-        operation: "test",
-        runs_here: "--local, --wet and --record run here",
-    };
-    const COMPILE: RemoteVerb = RemoteVerb {
-        operation: "compile",
-        runs_here: "--local checks here, and --output-dir emits here",
-    };
-}
-
-/// Run each operand on a remote-build serving host in-process, pinned to `host` when one is named.
-/// There is no local fallback (operator ruling 2026-12-20): when the remote client cannot be asked,
-/// the request refuses with status 2, a typed cause and its receipt, and nothing runs here.
-fn run_remotely(verb: RemoteVerb, operands: &[String], host: &str) -> Verdict {
-    eprintln!(
-        "gunbc {}: attempting remote execution by default; receipts in .gunbc-remote-receipts/. {}.",
-        verb.operation, verb.runs_here
-    );
-    let mut worst = 0;
-    for operand in operands {
-        match cli_run::try_remote_dag_operation(verb.operation, operand.as_str(), host) {
-            cli_run::RemoteDispatchOutcome::Completed { status } => {
-                worst = worst.max(status.clamp(0, 2));
-            }
-            cli_run::RemoteDispatchOutcome::Refused { cause } => {
-                return Verdict {
-                    status: 2,
-                    message: Some(remote_client_unavailable_message(
-                        verb,
-                        operand,
-                        &cause,
-                        cli_run::write_remote_client_unavailable_receipt(&cause),
-                    )),
-                };
-            }
-        }
-    }
-    Verdict {
-        status: worst,
-        message: None,
-    }
-}
-
-/// The refusal a remote request answers when the remote client cannot be asked: the cause's
-/// wire word and detail, where its receipt is, and that nothing ran here.
-fn remote_client_unavailable_message(
-    verb: RemoteVerb,
-    operand: &str,
-    cause: &cli_run::RemoteClientUnavailable,
-    receipt: Result<std::path::PathBuf, String>,
-) -> String {
-    let receipt = match receipt {
-        Ok(path) => format!("receipt {}", path.display()),
-        Err(why) => format!("no receipt was written: {why}"),
-    };
-    format!(
-        "gunbc {}: REFUSED: remote-client-unavailable ({}): {}; {operand} was not sent and nothing ran on this host; {receipt}. {}",
-        verb.operation,
-        cause.word(),
-        cause.detail(),
-        verb.runs_here
-    )
-}
-
-#[cfg(test)]
-mod test_route_tests {
-    use super::{test_route, TestRoute};
-
-    // Exercise the actual registry and environment adapter. Placement cases live in
-    // test.claim.test_route_placement_witness and test.claim.host_placement_witness.
-    #[test]
-    fn the_shipped_registry_and_environment_reach_test_placement() {
-        let batch = [
-            "//gunbc/instruments:clippy".to_string(),
-            "//test/claim/a:all".to_string(),
-        ];
-        let route = |env: &dyn Fn(&str) -> Option<String>| {
-            test_route(
-                &batch,
-                false,
-                false,
-                false,
-                false,
-                &None,
-                &["./src/v2/".into()],
-                &None,
-                env,
-            )
-        };
-        assert_eq!(route(&|_| None), TestRoute::Remote);
-        for (key, value) in [
-            ("GUNBC_TEST_ROUTE", "local"),
-            ("GUNBC_WORKSPACE_ROOT", "/tmp"),
-            ("GITHUB_ACTIONS", "true"),
-        ] {
-            assert_eq!(
-                route(&|name| (name == key).then(|| value.to_string())),
-                TestRoute::Local
-            );
-        }
-    }
-
-    /// THE RULING'S CONTROL: a remote client that cannot be asked is a typed refusal naming its
-    /// cause, its receipt and that nothing ran here -- never a local run.
-    #[test]
-    fn an_unavailable_remote_client_is_a_typed_refusal_with_its_receipt() {
-        let cause = v1_compiler::cli_run::RemoteClientUnavailable::IdentityFileAbsent {
-            path: "/nowhere/key".to_string(),
-        };
-        let text = super::remote_client_unavailable_message(
-            super::RemoteVerb::TEST,
-            "//test/claim/a_witness:all",
-            &cause,
-            Ok(std::path::PathBuf::from(
-                ".gunbc-remote-receipts/receipt-1-0",
-            )),
-        );
-        assert!(
-            text.contains("REFUSED: remote-client-unavailable (identity-file-absent)"),
-            "{text}"
-        );
-        assert!(text.contains("/nowhere/key"), "{text}");
-        assert!(text.contains("nothing ran on this host"), "{text}");
-        assert!(
-            text.contains("receipt .gunbc-remote-receipts/receipt-1-0"),
-            "{text}"
-        );
-        let unwritten = super::remote_client_unavailable_message(
-            super::RemoteVerb::TEST,
-            "//test/claim/a_witness:all",
-            &cause,
-            Err("read-only".to_string()),
-        );
-        assert!(
-            unwritten.contains("no receipt was written: read-only"),
-            "{unwritten}"
-        );
-    }
-
-    /// The compile verb's refusal names its own verb and what runs it here, never the test verb's.
-    #[test]
-    fn an_unavailable_remote_client_refuses_a_compile_check_in_its_own_words() {
-        let cause = v1_compiler::cli_run::RemoteClientUnavailable::IdentityUnconfigured;
-        let text = super::remote_client_unavailable_message(
-            super::RemoteVerb::COMPILE,
-            "dag/gunbc/a.dag",
-            &cause,
-            Ok(std::path::PathBuf::from(
-                ".gunbc-remote-receipts/receipt-2-0",
-            )),
-        );
-        assert!(
-            text.starts_with(
-                "gunbc compile: REFUSED: remote-client-unavailable (identity-unconfigured)"
-            ),
-            "{text}"
-        );
-        assert!(
-            text.contains("dag/gunbc/a.dag was not sent and nothing ran on this host"),
-            "{text}"
-        );
-        assert!(
-            text.contains("--local checks here, and --output-dir emits here"),
-            "{text}"
-        );
-        assert!(!text.contains("--wet"), "{text}");
-    }
-}
-
 /// Severity of one diagnostic, as a TOTAL partition.
 ///
 /// The deleted `cli_run` pair asked two independent questions -- `..._is_hard` and an
@@ -1109,63 +651,9 @@ mod tests {
     }
 }
 
-/// A verb's OUTCOME, returned rather than acted on.
-///
-/// The construction half. A pure mapping was not enough: the defect a planted-drift control
-/// caught was an arm that PRINTED AND FELL THROUGH, never calling any mapping -- a driver can
-/// always decline to call a function. With the verdict as RETURN TYPE, every arm of `run_verb`
-/// must produce a `Verdict`, one place maps it to a status, and a forgotten failure report is a
-/// TYPE ERROR rather than a silent zero exit.
-struct Verdict {
-    status: i32,
-    message: Option<String>,
-}
-
-impl Verdict {
-    /// The ONE place a verdict becomes a process status. Nothing else in this file calls
-    /// `std::process::exit` for a verb outcome.
-    ///
-    /// `OutputWriteRefusal::verdict` is the second producer and not a verb outcome: the output
-    /// writer's refusal, which before this change had no channel. The carrier is reused rather
-    /// than a second status-plus-message pair, so the writer's status is decided where the
-    /// writer refuses and nowhere else.
-    fn apply(self) -> ! {
-        if let Some(message) = self.message {
-            eprintln!("{message}");
-        }
-        // THE INVOCATION ROWS PRINT BEFORE THE `_exit` BELOW: an `atexit` hook would not run
-        // here, and the compile route reaches this function when writing the emitted tree is
-        // refused -- exactly the failure an operator needs the receipt for.
-        v1_compiler::cli_run::pre_entry_phase::print_invocation_receipt();
-        end_process_without_teardown(self.status)
-    }
-}
-
-/// THE ONE BOUNDARY AT WHICH THE CLI ENDS THE PROCESS WITHOUT EXIT-TIME TEARDOWN, shared by
-/// `Verdict::apply` and the compile route. CLI ROUTES ONLY: in-process callers (tests)
-/// never reach it and release normally. The caller prints the invocation receipt FIRST, because
-/// `_exit` skips every exit hook.
-fn end_process_without_teardown(status: i32) -> ! {
-    // THE PROCESS ENDS WITHOUT RUNNING EXIT-TIME DESTRUCTORS. `std::process::exit` calls libc
-    // `exit`, which runs this thread's thread-local destructors -- the interpreter's corpus-wide
-    // memos and caches -- before the process can end. Measured on the mtcollins1 SOL notice
-    // watcher (run 37102391062): 11.7 s between this line and the process ending under
-    // `exit`, 1.5 s under `_exit` (the remainder is the kernel reclaiming the address space).
-    // Nothing reads that memory after the verdict, and no thread-local or atexit hook on these
-    // paths holds a file, child, lock or lease, so the only work skipped is freeing memory the
-    // kernel reclaims anyway. Both standard streams are flushed first, because `_exit` does not.
-    {
-        use std::io::Write;
-        let _ = std::io::stdout().flush();
-        let _ = std::io::stderr().flush();
-    }
-    // SAFETY: `_exit` takes any int and does not return; no Rust invariant depends on code
-    // after this point running.
-    unsafe { libc::_exit(status) }
-}
-
 #[cfg(test)]
 mod exit_status_tests {
+    use super::gunbc_cli_dispatch_host_generated::OutputWriteRefusal;
     use super::*;
 
     /// THE DISCRIMINATING RED FOR THE WRITER/COMPILER CONFLATION.
@@ -1197,20 +685,24 @@ mod exit_status_tests {
                 path: "/proc/nope/src/a.rs".to_string(),
                 cause: "Permission denied".to_string(),
             },
+            OutputWriteRefusal::WorkspaceNotWritten {
+                path: "/proc/nope".to_string(),
+                cause: "Permission denied".to_string(),
+            },
         ] {
             let verdict = refusal.verdict();
             assert_ne!(
                 verdict.status, COMPILE_REFUSAL_STATUS,
                 "a writer refusal must not exit as a compile refusal"
             );
-            assert_ne!(verdict.status, 0, "a writer refusal must never exit 0");
+            assert_eq!(
+                verdict.status, 3,
+                "the writer has a distinct failure status"
+            );
         }
     }
 
-    /// THE THREE CAUSES STAY THREE. The parent-directory arm is here because it had no
-    /// representation at all -- `.ok()` discarded it and the write arm reported its own name for
-    /// the failure. Red if any arm collapses into another's wording, the state the repair
-    /// removed.
+    /// Each failed filesystem operation must name its own cause and path.
     #[test]
     fn each_writer_cause_names_itself_and_its_path() {
         assert_eq!(
@@ -1237,6 +729,14 @@ mod exit_status_tests {
             }
             .to_string(),
             "gunbc compile: output write refused: could not write /out/src/a.rs: Permission denied"
+        );
+        assert_eq!(
+            OutputWriteRefusal::WorkspaceNotWritten {
+                path: "/out".to_string(),
+                cause: "Permission denied".to_string(),
+            }
+            .to_string(),
+            "gunbc compile: output write refused: could not write the emitted Rust workspace at /out: Permission denied"
         );
     }
 

@@ -9,8 +9,24 @@ test data w_candidate_renders_the_cli_dispatch_host_test: gunbc.instruments.mult
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
     fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(stage0_host_probe_source)),
     emitted_file: "src/main.rs",
-    includes: ["struct RetainedCliHost", "CliDispatchHost for RetainedCliHost"],
-    excludes: []
+    includes: [
+      "struct RetainedCliHost",
+      "CliDispatchHost for RetainedCliHost",
+      "cli_run::compile_emission(&cli_run::CompileRequest",
+      "cli_run::CompileSubject::Entry(",
+      "cli_run::CompileSubject::PrimaryRoot(",
+      "primary_precedence: matches!(pool_index, DependencyPoolIndex::PrimaryPrecedence)",
+      "            render_targets,"
+    ],
+    excludes: [
+      "fn collect_dag_files(",
+      "fn extract_module_path(",
+      "fn insert_module_path(",
+      "fn index_source_root(",
+      "fn build_module_index(",
+      "fn parse_render_targets(",
+      "fn parse_dependency_pool_index("
+    ]
   )
 
 test data w_candidate_renders_the_stage0_delegation_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
@@ -77,31 +93,23 @@ test data w_candidate_renders_the_invoke_bound_host_boundary_function_test: gunb
       "    local: bool,",
       "    host: Option<String>,",
       ") -> ! \{",
-      "    match super::test_route(",
-      "        &operands,",
-      "        local,",
-      "        wet,",
-      "        record,",
-      "        cli_host.dry_run,",
-      "        &fixture_store,",
-      "        &source_roots,",
-      "        &host,",
-      "        &|name| std::env::var(name).ok(),",
-      "    ) \{",
-      "        super::TestRoute::Local => \{\}",
-      "        super::TestRoute::Remote => super::run_remotely(",
-      "            super::RemoteVerb::TEST,",
-      "        super::TestRoute::Refused(why) => super::Verdict \{",
-      "            message: Some(format!(\"gunbc test: REFUSED: \{why\}\")),",
-      "    let outcome = v1_compiler::cli_run::target_invocation_host::test_verb_checked(",
+      "    let cli_run::RunVerdict \{ status, message \} = cli_run::dispatch_test(",
       "        &v1_compiler::cli_run::target_invocation_host::TestInvocationOptions \{",
+      "            operands,",
+      "            wet,",
+      "            record,",
+      "            fixture_store,",
+      "            source_roots,",
       "            dry_run: cli_host.dry_run,",
-      "        status: v1_compiler::gunbc_invocation_termination::invocation_exit_status(",
-      "        message: Some(outcome.message),",
-      "    \}",
-      "    .apply()"
+      "        local,",
+      "        host,",
+      "    Verdict \{ status, message \}.apply()"
     ],
     excludes: [
+      "super::test_route(",
+      "super::run_remotely(",
+      "super::TestRoute::",
+      "test_verb_checked(",
       "REFUSED: test producer route slot names a field the test row does not bind",
       "REFUSED: test producer kernel option names a field the test row does not bind",
       "REFUSED: test producer host body has no kernel for method",
@@ -139,14 +147,20 @@ test data w_candidate_renders_the_invoke_bound_bool_argument_test: gunbc.instrum
 test data w_candidate_renders_the_verdict_scaffold_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
     fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(stage0_host_probe_source)),
-    emitted_file: "src/main.rs",
+    emitted_file: "src/gunbc_cli_dispatch_host_generated.rs",
     includes: [
-      "struct Verdict",
-      "fn end_process_without_teardown",
+      "pub(super) struct Verdict",
+      "pub(super) fn end_process_without_teardown",
+      "cli_run::pre_entry_phase::print_invocation_receipt();",
+      "pub(super) fn parse_dependency_pool_index(",
+      "pub(super) fn parse_render_targets(",
+      "targets.push(render_target)",
+      "pub(super) fn write_output_files(",
+      "cli_run::write_emitted_workspace(",
       "WorkspaceNotWritten",
-      "verdict().apply()"
+      "status: 3,"
     ],
-    excludes: []
+    excludes: ["targets.push((trimmed.to_string(), render_target))"]
   )
 
 test data w_candidate_renders_the_run_verb_delegation_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
@@ -305,9 +319,11 @@ test data w_candidate_kernel_exits_via_the_invocation_receipt_test: gunbc.instru
     includes: [
       "end_process_without_teardown(1);",
       "end_process_without_teardown(0);",
-      "REFUSED: emitted compiler requires --source-root"
+      "REFUSED: emitted compiler requires --source-root",
+      "use gunbc_cli_dispatch_host_generated::",
+      "verdict().apply()"
     ],
-    excludes: []
+    excludes: ["struct Verdict", "fn end_process_without_teardown", "enum OutputWriteRefusal", "fn write_output_files("]
   )
 
 test data w_candidate_has_no_second_run_implementation_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =

@@ -72,7 +72,8 @@ pub enum Commands {
         #[arg(long = "source-root")]
         source_roots: Vec<String>,
         /// Build and execute the entry's declared NativeCliDriver. Each --arg supplies one
-        /// literal argv word in order. Incompatible with --function and --dry-run.
+        /// literal argv word in order. Use --arg=--flag for a word starting with a dash.
+        /// Incompatible with --function and --dry-run.
         /// A failed preparation stops the run before execution.
         #[arg(long)]
         native: bool,

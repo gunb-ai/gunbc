@@ -2965,9 +2965,9 @@ fn emit_rust_selected(typed: v1.compiler.infer_items.ResolvedGraph, declarations
   if native_effect_refusals |> count > 0 {
     return v1.compiler.emit_core_support.EmitResult { files: [], diagnostics: native_effect_refusals, emitted_edges: [], rust_crates: [] }
   }
-  let main_file = emit_main_rs(modules: typed.modules, has_services: has_services, crate_name: crate_name, effects: native_effects, ingress: native_ingress)
+  let main_file = emit_main_rs(modules: typed.modules, crate_name: crate_name, effects: native_effects, ingress: native_ingress)
   let cli_dispatch_file = if has_pipeline { [emit_gunbc_cli_dispatch_generated(crate_name: crate_name)] } else { [] }
-  let cli_host_boundary_file = if has_pipeline { [emit_gunbc_cli_dispatch_host_generated()] } else { [] }
+  let cli_host_boundary_file = if has_pipeline { [emit_gunbc_cli_dispatch_host_generated(crate_name: crate_name)] } else { [] }
   let rt_file = emit_v2_rt_module()
   let compiler_tests_file = if has_pipeline { [emit_compiler_tests_module()] } else { [] }
   let shared_codec_impls_file = [emit_shared_codec_impls_module(
@@ -17753,7 +17753,7 @@ fn emit_identity_verb_host_boundary_function(sub: gunbc.cli_dispatch_surface.Cli
 
 fn test_producer_kernel_path(method: String) -> String? {
   if method == "invoke_bound_target_producer" {
-    Present { value: "v1_compiler::cli_run::target_invocation_host::test_verb_checked" }
+    Present { value: "cli_run::dispatch_test" }
   } else {
     none
   }
@@ -17767,67 +17767,11 @@ fn test_producer_kernel_options_path(method: String) -> String {
   }
 }
 
-fn test_producer_route_call(method: String) -> String {
-  if method == "invoke_bound_target_producer" {
-    "super::test_route"
-  } else {
-    ""
-  }
-}
-
-fn test_producer_remote_dispatch_call(method: String) -> String {
-  if method == "invoke_bound_target_producer" {
-    "super::run_remotely"
-  } else {
-    ""
-  }
-}
-
-fn test_producer_remote_verb(method: String) -> String {
-  if method == "invoke_bound_target_producer" {
-    "super::RemoteVerb::TEST"
-  } else {
-    ""
-  }
-}
-
-fn test_producer_refusal_prefix(method: String) -> String {
-  if method == "invoke_bound_target_producer" {
-    "gunbc test: REFUSED: "
-  } else {
-    ""
-  }
-}
-
-fn test_producer_route_argument_slots(method: String) -> List<String> {
-  if method == "invoke_bound_target_producer" {
-    ["operands", "local", "wet", "record", "@host.dry_run", "fixture_store", "source_roots", "host", "@env_reader"]
-  } else {
-    []
-  }
-}
-
 fn test_producer_route_slot_argument(sub: gunbc.cli_dispatch_surface.CliSubcommandRow, slot: String) -> String {
-  if slot == "@host.dry_run" {
-    "        cli_host.dry_run,\n"
-  } else if slot == "@env_reader" {
-    "        &|name| std::env::var(name).ok(),\n"
+  if (gunbc.cli_dispatch_surface.modeled_subcommand_bound_fields(sub: sub) |> any(name => name == slot)) {
+    concat("        ", slot, ",\n")
   } else {
-    let ty = cli_dispatch_field_type(sub: sub, field: slot)
-    let bound = (gunbc.cli_dispatch_surface.modeled_subcommand_bound_fields(sub: sub) |> filter(name => name == slot) |> count) > 0
-    if bound {
-      route_slot_argument_text(ty: ty, field: slot)
-    } else {
-      concat("        compile_error!(\"REFUSED: test producer route slot names a field the test row does not bind: ", concat(slot, "\"),\n"))
-    }
-  }
-}
-
-fn route_slot_argument_text(ty: String, field: String) -> String {
-  if ty == "Vec<String>" || ty == "Option<String>" {
-    concat("        &", concat(field, ",\n"))
-  } else {
-    concat("        ", concat(field, ",\n"))
+    concat("        compile_error!(\"REFUSED: test producer route slot names a field the test row does not bind: ", slot, "\"),\n")
   }
 }
 
@@ -17855,7 +17799,7 @@ fn test_producer_kernel_option_text(sub: gunbc.cli_dispatch_surface.CliSubcomman
 fn emit_test_producer_host_boundary_function(sub: gunbc.cli_dispatch_surface.CliSubcommandRow, method: String) -> String {
   let fields = gunbc.cli_dispatch_surface.modeled_subcommand_bound_fields(sub: sub)
   let param_fields = fields |> map(field => concat("    ", concat(field, concat(": ", concat(cli_dispatch_field_type(sub: sub, field: field), ",\n"))))) |> join(separator: "")
-  let route_args = test_producer_route_argument_slots(method: method) |> map(slot => test_producer_route_slot_argument(sub: sub, slot: slot)) |> join(separator: "")
+  let route_args = ["local", "host"] |> map(slot => test_producer_route_slot_argument(sub: sub, slot: slot)) |> join(separator: "")
   let kernel_options = test_producer_kernel_option_slots(method: method) |> map(slot => test_producer_kernel_option_text(sub: sub, slot: slot)) |> join(separator: "")
   match test_producer_kernel_path(method: method) {
     Present { value: kernel } => concat(
@@ -17863,43 +17807,13 @@ fn emit_test_producer_host_boundary_function(sub: gunbc.cli_dispatch_surface.Cli
       "    cli_host: &RetainedCliHost,\n",
       param_fields,
       ") -> ! {\n",
-      "    // The body the seed kept by hand, now emitted. The command grammar, this parameter\n",
-      "    // list and the types in it are the model's, from gunbc.cli_dispatch_surface. What is\n",
-      "    // host-side is what the body REACHES: the routing it decides (`test_route`, and the\n",
-      "    // remote dispatch that route chooses), the producer kernel it hands the request to,\n",
-      "    // and the test verdict that decides the exit through the host's own apply, which is\n",
-      "    // the one place the exit code becomes a process exit.\n",
-      "    match ", test_producer_route_call(method: method), "(\n",
-      route_args,
-      "    ) {\n",
-      "        super::TestRoute::Local => {}\n",
-      "        super::TestRoute::Remote => ", test_producer_remote_dispatch_call(method: method), "(\n",
-      "            ", test_producer_remote_verb(method: method), ",\n",
-      "            &operands,\n",
-      "            host.as_deref().unwrap_or(\"\"),\n",
-      "        )\n",
-      "        .apply(),\n",
-      "        super::TestRoute::Refused(why) => super::Verdict {\n",
-      "            status: 2,\n",
-      "            message: Some(format!(\"", test_producer_refusal_prefix(method: method), "\{why\}\")),\n",
-      "        }\n",
-      "        .apply(),\n",
-      "    }\n",
-      "    // The producer hand-off carries what clap parsed and invents nothing: no corpus root is\n",
-      "    // added to a request that named none (the route applies the default pair), and no mode\n",
-      "    // word is spelled for a request that named none (the route's default is hermetic).\n",
-      "    let outcome = ", kernel, "(\n",
+      "    let cli_run::RunVerdict { status, message } = ", kernel, "(\n",
       "        &", test_producer_kernel_options_path(method: method), " {\n",
       kernel_options,
       "        },\n",
+      route_args,
       "    );\n",
-      "    super::Verdict {\n",
-      "        status: v1_compiler::gunbc_invocation_termination::invocation_exit_status(\n",
-      "            outcome.termination,\n",
-      "        ) as i32,\n",
-      "        message: Some(outcome.message),\n",
-      "    }\n",
-      "    .apply()\n",
+      "    Verdict { status, message }.apply()\n",
       "}\n")
     Absent => concat("compile_error!(\"REFUSED: test producer host body has no kernel for method ", concat(method, "\");\n"), "\n")
   }
@@ -17915,13 +17829,14 @@ fn emit_gunbc_cli_dispatch_host_boundary_methods() -> String {
   }) |> join(separator: "\n")
 }
 
-fn emit_gunbc_cli_dispatch_host_generated() -> v1.std.core.TextFile {
+fn emit_gunbc_cli_dispatch_host_generated(crate_name: String) -> v1.std.core.TextFile {
   v1.std.core.TextFile {
     path: concat(rust_source_root(), "gunbc_cli_dispatch_host_generated", rust_source_ext()),
     content: concat(
       "// Generated by v1 compiler -- do not edit.\n",
       "// Authority: gunbc.cli_dispatch_surface.\n\n",
       "use super::*;\n\n",
+      emit_main_pipeline_fns(crate_name: crate_name),
       emit_gunbc_cli_dispatch_host_boundary_methods()
     )
   }
@@ -17963,10 +17878,10 @@ fn emit_candidate_compile_host_method(params: String) -> String {
     "        }\n",
     "        let run = cli_run::compile_emission(&cli_run::CompileRequest {\n",
     "            subject: subject.unwrap(),\n",
-    "            root_demand: cli_run::RootDemandDeclaration { repository: repository.clone(), measured_root_demands: measured_root_demands.clone() },\n",
-    "            source_roots: source_roots.iter().cloned().collect(),\n",
+    "            root_demand: cli_run::RootDemandDeclaration { repository, measured_root_demands },\n",
+    "            source_roots,\n",
     "            primary_precedence: matches!(pool_index, DependencyPoolIndex::PrimaryPrecedence),\n",
-    "            render_targets: render_targets.iter().map(|(_, target)| target.clone()).collect(),\n",
+    "            render_targets,\n",
     "            output_form: workspace_final_files_output_form(),\n",
     "        });\n",
     "        match &run.disposition {\n",
@@ -19062,7 +18977,7 @@ fn native_effect_call_arguments(admissions: List<v1.compiler.emit.NativeEffectRe
     |> join(separator: "")
 }
 
-fn emit_main_rs(modules: List<v1.compiler.infer_items.TypedModule>, has_services: Bool, crate_name: String, effects: NativeEntryEffects?, ingress: NativeIngressResolution?) -> v1.std.core.TextFile {
+fn emit_main_rs(modules: List<v1.compiler.infer_items.TypedModule>, crate_name: String, effects: NativeEntryEffects?, ingress: NativeIngressResolution?) -> v1.std.core.TextFile {
   let retained_host_pipeline = compiler_pipeline_entry_is_retained_host(modules: modules)
   let pipeline_module = compiler_pipeline_entry_module_name(modules: modules)
   if compiler_pipeline_entry_is_ambiguous(modules: modules) {
@@ -19116,16 +19031,9 @@ fn emit_main_rs(modules: List<v1.compiler.infer_items.TypedModule>, has_services
     "// Generated by v1 compiler -- do not edit.\n\n",
     "#![allow(unused_parens, clippy::all, clippy::disallowed_macros)]\n\n"
   )
-  let crate_use = if has_services {
-    concat("use ", crate_name, "::dry_run::DryRunMode;\n")
-  } else {
-    ""
-  }
   let content = concat(
-    header, crate_use, emit_retained_host_main_mod_uses(crate_name: crate_name, pipeline_module: pipeline_module), "\n",
-    "\n\n",
-    "\n\n",
-    concat(emit_main_pipeline_fns(crate_name: crate_name, pipeline_module: pipeline_module), emit_candidate_cli_host(crate_name: crate_name)),
+    header, emit_retained_host_main_mod_uses(crate_name: crate_name, pipeline_module: pipeline_module), "\n",
+    emit_candidate_cli_host(crate_name: crate_name),
     concat(
       "fn main() {\n",
       "    // THE OUTER BOUNDARY STARTS HERE (§5a amendment A), before argv decode: the CLI prints the\n",
@@ -19167,16 +19075,18 @@ fn emit_retained_host_main_mod_uses(crate_name: String, pipeline_module: String)
   concat(
     "\nuse im::HashMap;\n",
     "use std::rc::Rc;\n",
-    "use ", crate_name, "::", pipeline_mod, ";\n",
     "use ", crate_name, "::", pipeline_mod, "::PipelineResult;\n",
     "use ", crate_name, "::", core_mod, "::", "{",
     "\n    diagnostic_to_message, diagnostic_to_span,\n",
-    "    byte_to_line_col, source_line_at, NewlineIndex,\n",
-    "    CompilerDiagnostic,\n",
+    "    source_line_at, NewlineIndex,\n",
     "}", ";\n",
     "use ", crate_name, "::cli_run;\n",
     "use ", crate_name, "::cli_run::stage0_command;\n",
-    "\nmod gunbc_cli_dispatch_host_generated;\n")
+    "\nmod gunbc_cli_dispatch_host_generated;\n",
+    "use gunbc_cli_dispatch_host_generated::{\n",
+    "    end_process_without_teardown, parse_dependency_pool_index, parse_render_targets,\n",
+    "    workspace_final_files_output_form, write_output_files, DependencyPoolIndex,\n",
+    "};\n")
 }
 
 fn emit_direct_ingest_driver_main_rs(crate_name: String, pipeline_module: String) -> v1.std.core.TextFile {
@@ -21587,17 +21497,14 @@ fn emit_bootstrap_dag_operation_match_arm(sub: gunbc.cli_dispatch_surface.CliSub
   }
 }
 
-fn emit_main_pipeline_fns(crate_name: String, pipeline_module: String) -> String {
-  let pipeline_mod = gunbc.rust_emitted_edge.module_to_filename(name: pipeline_module)
+fn emit_main_pipeline_fns(crate_name: String) -> String {
   let artifact_mod = gunbc.rust_emitted_edge.module_to_filename(name: "v1.compiler.artifact")
   concat(
-    emit_collect_dag_files_fn(),
-    emit_extract_module_path_fn(),
     emit_dep_pool_type_and_fns(),
-    emit_compile_target_helpers(crate_name: crate_name, pipeline_mod: pipeline_mod, artifact_mod: artifact_mod))
+    emit_compile_target_helpers(crate_name: crate_name, artifact_mod: artifact_mod))
 }
 
-fn emit_compile_target_helpers(crate_name: String, pipeline_mod: String, artifact_mod: String) -> String {
+fn emit_compile_target_helpers(crate_name: String, artifact_mod: String) -> String {
   concat(
     "fn render_target_from_name(target: &str) -> Option<", crate_name, "::", artifact_mod, "::RenderTarget> {\n",
     "    match target {\n",
@@ -21609,7 +21516,7 @@ fn emit_compile_target_helpers(crate_name: String, pipeline_mod: String, artifac
     "    }\n",
     "}\n",
     "\n",
-    "fn parse_render_targets(target: &str) -> Vec<(String, ", crate_name, "::", artifact_mod, "::RenderTarget)> {\n",
+    "pub(super) fn parse_render_targets(target: &str) -> Vec<", crate_name, "::", artifact_mod, "::RenderTarget> {\n",
     "    let mut targets = Vec::new();\n",
     "    for part in target.split('+') {\n",
     "        let trimmed = part.trim();\n",
@@ -21617,7 +21524,7 @@ fn emit_compile_target_helpers(crate_name: String, pipeline_mod: String, artifac
     "            continue;\n",
     "        }\n",
     "        match render_target_from_name(trimmed) {\n",
-    "            Some(render_target) => targets.push((trimmed.to_string(), render_target)),\n",
+    "            Some(render_target) => targets.push(render_target),\n",
     "            None => {\n",
     "                eprintln!(\"unknown target: {}. supported: rust, python, go, dag, rust+dag\", target);\n",
     "                std::process::exit(1);\n",
@@ -21631,64 +21538,40 @@ fn emit_compile_target_helpers(crate_name: String, pipeline_mod: String, artifac
     "    targets\n",
     "}\n",
     "\n",
-    "// THE WORKSPACE-FINAL-FILES FORM FOR THE EMITTED CANDIDATE KERNEL'S `compile`. CompileRequest\n",
-    "// carries a stated RustEmitOutputForm (no silent default -- gunbc.design_argument::declared_intent);\n",
-    "// the retained host kernel's `compile` verb realizes its Rust emission as a partitioned Cargo\n",
-    "// workspace through write_output_files -> write_emitted_workspace, which supersedes the standalone\n",
-    "// crate root and population manifest by path (v1.compiler.emitted_workspace emitted_file_placement\n",
-    "// PlacedSuperseded). Rendering those two bodies here and discarding them is the anti-pattern\n",
-    "// gunbc.recurring_failure_mode a_producer_renders_an_output_its_consumer_discards; so the request\n",
-    "// states WorkspaceFinalFiles and the emitter renders each final file once, where it is consumed.\n",
-    "// It lives beside parse_render_targets, the sibling that already spells the artifact-module path,\n",
-    "// because the kernel's compile method reaches the artifact module through this helper\n",
-    "// (crate_name/artifact_mod are in scope only here).\n",
-    "fn workspace_final_files_output_form() -> ", crate_name, "::", artifact_mod, "::RustEmitOutputForm {\n",
+    "// The workspace writer supplies its own manifest and crate root.\n",
+    "pub(super) fn workspace_final_files_output_form() -> ", crate_name, "::", artifact_mod, "::RustEmitOutputForm {\n",
     "    ", crate_name, "::", artifact_mod, "::RustEmitOutputForm::WorkspaceFinalFiles\n",
     "}\n",
     "\n",
-    "// THE VERDICT IS THE CONSTRUCTION HALF. A pure mapping was not enough: the defect a\n",
-    "// planted-drift control caught was an arm that PRINTED AND FELL THROUGH, never calling any\n",
-    "// mapping -- a driver can always decline to call a function. With the verdict as RETURN TYPE,\n",
-    "// every arm of a host verb must produce a `Verdict`, one place maps it to a status, and a\n",
-    "// forgotten failure report is a TYPE ERROR rather than a silent zero exit.\n",
-    "struct Verdict {\n",
-    "    status: i32,\n",
-    "    message: Option<String>,\n",
+    "// Share the verdict and its process exit across the bootstrap and candidate CLIs.\n",
+    "pub(super) struct Verdict {\n",
+    "    pub(super) status: i32,\n",
+    "    pub(super) message: Option<String>,\n",
     "}\n",
     "\n",
     "impl Verdict {\n",
-    "    /// THE ONE place a verdict becomes a process status. Nothing else in this file calls\n",
-    "    /// `std::process::exit` for a verb outcome. `OutputWriteRefusal::verdict` is the second\n",
-    "    /// producer and not a verb outcome: the output writer's refusal, which before this change\n",
-    "    /// had no channel. The carrier is reused rather than a second status-plus-message pair, so\n",
-    "    /// the writer's status is decided where the writer refuses and nowhere else.\n",
-    "    fn apply(self) -> ! {\n",
+    "    pub(super) fn apply(self) -> ! {\n",
     "        if let Some(message) = self.message {\n",
     "            eprintln!(\"{}\", message);\n",
     "        }\n",
-    "        // THE INVOCATION ROWS PRINT BEFORE THE `_exit` BELOW: an `atexit` hook would not run\n",
-    "        // here, and the compile route reaches this function when writing the emitted tree is\n",
-    "        // refused -- exactly the failure an operator needs the receipt for.\n",
     "        cli_run::pre_entry_phase::print_invocation_receipt();\n",
     "        end_process_without_teardown(self.status)\n",
     "    }\n",
     "}\n",
     "\n",
-    "/// THE ONE boundary at which the CLI ends the process without exit-time teardown, shared by\n",
-    "/// `Verdict::apply` and the compile route. CLI routes only: in-process callers (tests) never\n",
-    "/// reach it and release normally. The caller prints the invocation receipt FIRST, because `_exit`\n",
-    "/// skips every exit hook.\n",
-    "fn end_process_without_teardown(status: i32) -> ! {\n",
+    "/// Print the invocation receipt before calling this function. _exit skips exit hooks.\n",
+    "pub(super) fn end_process_without_teardown(status: i32) -> ! {\n",
     "    {\n",
     "        use std::io::Write;\n",
     "        let _ = std::io::stdout().flush();\n",
     "        let _ = std::io::stderr().flush();\n",
     "    }\n",
+    "    // SAFETY: _exit accepts every status and never returns. Both streams are flushed.\n",
     "    unsafe { libc::_exit(status) }\n",
     "}\n",
     "\n",
     "#[derive(Debug, Clone, PartialEq, Eq)]\n",
-    "enum OutputWriteRefusal {\n",
+    "pub(super) enum OutputWriteRefusal {\n",
     "    OutputDirectoryNotCreated { path: String, cause: String },\n",
     "    ParentDirectoryNotCreated { path: String, file: String, cause: String },\n",
     "    FileNotWritten { path: String, cause: String },\n",
@@ -21698,7 +21581,7 @@ fn emit_compile_target_helpers(crate_name: String, pipeline_mod: String, artifac
     "\n",
     "impl std::fmt::Display for OutputWriteRefusal {\n",
     "    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {\n",
-    "        write!(f, \"gunbc compile: output write refused: \" )?;\n",
+    "        write!(f, \"gunbc compile: output write refused: \")?;\n",
     "        match self {\n",
     "            Self::OutputDirectoryNotCreated { path, cause } => write!(f, \"could not create output directory {}: {}\", path, cause),\n",
     "            Self::ParentDirectoryNotCreated { path, file, cause } => write!(f, \"could not create parent directory {} for {}: {}\", path, file, cause),\n",
@@ -21709,11 +21592,8 @@ fn emit_compile_target_helpers(crate_name: String, pipeline_mod: String, artifac
     "}\n",
     "\n",
     "impl OutputWriteRefusal {\n",
-    "    /// THE BOUNDARY TRANSLATION, so no call site decides a status of its own. `1` already\n",
-    "    /// means \"the compile refused, or the arguments were bad\"; reusing it would re-fuse at the\n",
-    "    /// exit status -- what a machine consumer reads -- exactly what the typed refusal above\n",
-    "    /// splits at the message. So the writer gets its own, `3`, chosen here only.\n",
-    "    fn verdict(self) -> Verdict {\n",
+    "    /// Status 3 distinguishes output failures from a compiler refusal (1).\n",
+    "    pub(super) fn verdict(self) -> Verdict {\n",
     "        Verdict {\n",
     "            status: 3,\n",
     "            message: Some(self.to_string()),\n",
@@ -21721,7 +21601,7 @@ fn emit_compile_target_helpers(crate_name: String, pipeline_mod: String, artifac
     "    }\n",
     "}\n",
     "\n",
-    "fn write_output_files(output_dir: &str, result: &", crate_name, "::", pipeline_mod, "::PipelineResult) -> Result<(), OutputWriteRefusal> {\n",
+    "pub(super) fn write_output_files(output_dir: &str, result: &PipelineResult) -> Result<(), OutputWriteRefusal> {\n",
     "    // A RUST EMISSION NAMES ITS CRATE AND OWNS NO MANIFEST: its layout is the partition plan's,\n",
     "    // written by the one workspace writer every emitted-Rust route uses. The top package sits at\n",
     "    // `output_dir`, so a reader finds Cargo.toml, src/lib.rs and src/main.rs where a crate is.\n",
@@ -21759,48 +21639,10 @@ fn emit_compile_target_helpers(crate_name: String, pipeline_mod: String, artifac
     "\n")
 }
 
-fn emit_collect_dag_files_fn() -> String {
-  concat(
-    "/// Recursively find all .dag files under a directory.\n",
-    "/// Fail-closed: panics on unreadable directory entries.\n",
-    "fn collect_dag_files(dir: &std::path::Path, files: &mut Vec<std::path::PathBuf>) {\n",
-    "    let mut entries: Vec<_> = std::fs::read_dir(dir)\n",
-    "        .unwrap_or_else(|e| panic!(\"failed to read dir {:?}: {}\", dir, e))\n",
-    "        .map(|e| e.unwrap_or_else(|e| panic!(\"failed to read dir entry in {:?}: {}\", dir, e)))\n",
-    "        .collect();\n",
-    "    entries.sort_by_key(|e| e.file_name());\n",
-    "    for entry in entries {\n",
-    "        let path = entry.path();\n",
-    "        if path.is_dir() {\n",
-    "            collect_dag_files(&path, files);\n",
-    "        } else if path.extension().map(|e| e == \"dag\").unwrap_or(false) {\n",
-    "            files.push(path);\n",
-    "        }\n",
-    "    }\n",
-    "}\n\n")
-}
-
-fn emit_extract_module_path_fn() -> String {
-  concat(
-    "/// Extract the `module x.y.z` declaration from a .dag file's first lines.\n",
-    "fn extract_module_path(content: &str) -> Option<String> {\n",
-    "    for line in content.lines() {\n",
-    "        let trimmed = line.trim();\n",
-    "        if trimmed.starts_with(\"module \") {\n",
-    "            return Some(trimmed[\"module \".len()..].trim().to_string());\n",
-    "        }\n",
-    "        if !trimmed.is_empty() && !trimmed.starts_with(\"//\") {\n",
-    "            break;\n",
-    "        }\n",
-    "    }\n",
-    "    None\n",
-    "}\n\n")
-}
-
 fn emit_dep_pool_type_and_fns() -> String {
   concat(
-    "#[derive(Clone, Copy, PartialEq, Eq)]\nenum DependencyPoolIndex {\n    Strict,\n    PrimaryPrecedence,\n}\n\n",
-    "fn parse_dependency_pool_index(value: &str) -> DependencyPoolIndex {\n",
+    "#[derive(Clone, Copy, PartialEq, Eq)]\npub(super) enum DependencyPoolIndex {\n    Strict,\n    PrimaryPrecedence,\n}\n\n",
+    "pub(super) fn parse_dependency_pool_index(value: &str) -> DependencyPoolIndex {\n",
     "    match value {\n",
     "        \"strict\" => DependencyPoolIndex::Strict,\n",
     "        \"primary-precedence\" => DependencyPoolIndex::PrimaryPrecedence,\n",
@@ -21809,63 +21651,6 @@ fn emit_dep_pool_type_and_fns() -> String {
     "            std::process::exit(1);\n",
     "        }\n",
     "    }\n",
-    "}\n\n",
-    "fn insert_module_path(\n",
-    "    index: &mut HashMap<String, std::path::PathBuf>,\n",
-    "    module_path: String,\n",
-    "    path: std::path::PathBuf,\n",
-    "    within_root: &mut HashMap<String, std::path::PathBuf>,\n",
-    ") {\n",
-    "    if let Some(existing) = within_root.get(&module_path) {\n",
-    "        panic!(\"duplicate module path '{}' within source root: declared in both {:?} and {:?}\", module_path, existing, path);\n",
-    "    }\n",
-    "    within_root.insert(module_path.clone(), path.clone());\n",
-    "    index.insert(module_path, path);\n",
-    "}\n\n",
-    "fn index_source_root(root: &str, index: &mut HashMap<String, std::path::PathBuf>, pool_fill_only: bool) {\n",
-    "    let root_path = std::path::Path::new(root);\n",
-    "    if !root_path.exists() {\n",
-    "        panic!(\"source root does not exist: {}\", root);\n",
-    "    }\n",
-    "    let mut dag_files = Vec::new();\n",
-    "    collect_dag_files(root_path, &mut dag_files);\n",
-    "    let mut within_root = HashMap::new();\n",
-    "    for path in dag_files {\n",
-    "        let content = std::fs::read_to_string(&path)\n",
-    "            .unwrap_or_else(|e| panic!(\"failed to read {:?}: {}\", path, e));\n",
-    "        if let Some(module_path) = extract_module_path(&content) {\n",
-    "            if pool_fill_only {\n",
-    "                if index.contains_key(&module_path) {\n",
-    "                    continue;\n",
-    "                }\n",
-    "                insert_module_path(index, module_path, path, &mut within_root);\n",
-    "            } else if let Some(existing) = index.get(&module_path) {\n",
-    "                panic!(\"duplicate module path '{}': declared in both {:?} and {:?}\", module_path, existing, path);\n",
-    "            } else {\n",
-    "                insert_module_path(index, module_path, path, &mut within_root);\n",
-    "            }\n",
-    "        }\n",
-    "    }\n",
-    "}\n\n",
-    "fn build_module_index(source_roots: &[String], pool_index: DependencyPoolIndex) -> HashMap<String, std::path::PathBuf> {\n",
-    "    let mut index = HashMap::new();\n",
-    "    if source_roots.is_empty() {\n",
-    "        return index;\n",
-    "    }\n",
-    "    match pool_index {\n",
-    "        DependencyPoolIndex::Strict => {\n",
-    "            for root in source_roots {\n",
-    "                index_source_root(root, &mut index, false);\n",
-    "            }\n",
-    "        }\n",
-    "        DependencyPoolIndex::PrimaryPrecedence => {\n",
-    "            index_source_root(&source_roots[0], &mut index, false);\n",
-    "            for root in &source_roots[1..] {\n",
-    "                index_source_root(root, &mut index, true);\n",
-    "            }\n",
-    "        }\n",
-    "    }\n",
-    "    index\n",
     "}\n\n")
 }
 

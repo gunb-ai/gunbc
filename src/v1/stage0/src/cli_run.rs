@@ -13473,6 +13473,249 @@ impl RunVerdict {
     }
 }
 
+pub fn governed_roots() -> Rc<im::Vector<String>> {
+    Rc::new(
+        crate::source_layout_seed_projection_generated::LAYOUT_GOVERNED_ROOTS
+            .into_iter()
+            .map(String::from)
+            .collect(),
+    )
+}
+
+fn test_placement(
+    options: &target_invocation_host::TestInvocationOptions,
+    local: bool,
+    host: Option<String>,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Rc<crate::gunbc_cli_dispatch_surface::CliTestPlacement> {
+    crate::gunbc_cli_dispatch_surface::cli_test_placement(
+        Rc::new(options.operands.iter().cloned().collect()),
+        Rc::new(target_invocation_host::declared_operation_labels().collect()),
+        local,
+        options.wet,
+        options.record,
+        options.dry_run,
+        options.fixture_store.clone(),
+        Rc::new(options.source_roots.iter().cloned().collect()),
+        governed_roots(),
+        host,
+        env("GUNBC_TEST_ROUTE").unwrap_or_default(),
+        env("GUNBC_WORKSPACE_ROOT").unwrap_or_default(),
+        env("GITHUB_ACTIONS").unwrap_or_default(),
+    )
+}
+
+pub fn dispatch_test(
+    options: &target_invocation_host::TestInvocationOptions,
+    local: bool,
+    host: Option<String>,
+) -> RunVerdict {
+    use crate::gunbc_cli_dispatch_surface::CliTestPlacement;
+    match test_placement(options, local, host.clone(), &|name| {
+        std::env::var(name).ok()
+    })
+    .as_ref()
+    {
+        CliTestPlacement::CliTestHere => {
+            let outcome = target_invocation_host::test_verb_checked(options);
+            RunVerdict {
+                status: crate::gunbc_invocation_termination::invocation_exit_status(
+                    outcome.termination,
+                ) as i32,
+                message: Some(outcome.message),
+            }
+        }
+        CliTestPlacement::CliTestRemote => run_remotely(
+            RemoteVerb::TEST,
+            &options.operands,
+            host.as_deref().unwrap_or(""),
+        ),
+        CliTestPlacement::CliTestRefused { reason } => RunVerdict {
+            status: 2,
+            message: Some(format!("gunbc test: REFUSED: {reason}")),
+        },
+    }
+}
+
+pub fn remote_compile(entry: &String, host: &str) -> RunVerdict {
+    run_remotely(RemoteVerb::COMPILE, std::slice::from_ref(entry), host)
+}
+
+/// A verb that sends requests to a remote-build serving host: the remote client's operation word
+/// (`gunbc.compute.remote_build_client` `remote_build_operator_cli_dispatch`), and what the verb's
+/// refusal names as running here instead.
+#[derive(Clone, Copy)]
+struct RemoteVerb {
+    operation: &'static str,
+    runs_here: &'static str,
+}
+
+impl RemoteVerb {
+    const TEST: RemoteVerb = RemoteVerb {
+        operation: "test",
+        runs_here: "--local, --wet and --record run here",
+    };
+    const COMPILE: RemoteVerb = RemoteVerb {
+        operation: "compile",
+        runs_here: "--local checks here, and --output-dir emits here",
+    };
+}
+
+/// Run each operand on a remote-build serving host in-process, pinned to `host` when one is named.
+/// There is no local fallback (operator ruling 2026-12-20): when the remote client cannot be asked,
+/// the request refuses with status 2, a typed cause and its receipt, and nothing runs here.
+fn run_remotely(verb: RemoteVerb, operands: &[String], host: &str) -> RunVerdict {
+    eprintln!(
+        "gunbc {}: attempting remote execution by default; receipts in .gunbc-remote-receipts/. {}.",
+        verb.operation, verb.runs_here
+    );
+    let mut worst = 0;
+    for operand in operands {
+        match try_remote_dag_operation(verb.operation, operand.as_str(), host) {
+            RemoteDispatchOutcome::Completed { status } => {
+                worst = worst.max(status.clamp(0, 2));
+            }
+            RemoteDispatchOutcome::Refused { cause } => {
+                return RunVerdict {
+                    status: 2,
+                    message: Some(remote_client_unavailable_message(
+                        verb,
+                        operand,
+                        &cause,
+                        write_remote_client_unavailable_receipt(&cause),
+                    )),
+                };
+            }
+        }
+    }
+    RunVerdict {
+        status: worst,
+        message: None,
+    }
+}
+
+/// The refusal a remote request answers when the remote client cannot be asked: the cause's
+/// wire word and detail, where its receipt is, and that nothing ran here.
+fn remote_client_unavailable_message(
+    verb: RemoteVerb,
+    operand: &str,
+    cause: &RemoteClientUnavailable,
+    receipt: Result<std::path::PathBuf, String>,
+) -> String {
+    let receipt = match receipt {
+        Ok(path) => format!("receipt {}", path.display()),
+        Err(why) => format!("no receipt was written: {why}"),
+    };
+    format!(
+        "gunbc {}: REFUSED: remote-client-unavailable ({}): {}; {operand} was not sent and nothing ran on this host; {receipt}. {}",
+        verb.operation,
+        cause.word(),
+        cause.detail(),
+        verb.runs_here
+    )
+}
+
+#[cfg(test)]
+mod test_route_tests {
+    use super::{target_invocation_host::TestInvocationOptions, test_placement};
+    use crate::gunbc_cli_dispatch_surface::CliTestPlacement;
+
+    #[test]
+    fn the_shipped_registry_and_environment_reach_test_placement() {
+        let batch = TestInvocationOptions {
+            operands: vec![
+                "//gunbc/instruments:clippy".into(),
+                "//test/claim/a:all".into(),
+            ],
+            hermetic: false,
+            wet: false,
+            record: false,
+            fixture_store: None,
+            source_roots: vec!["./src/v2/".into()],
+            eval_step_standing: false,
+            dry_run: false,
+        };
+        let route = |env: &dyn Fn(&str) -> Option<String>| test_placement(&batch, false, None, env);
+        assert_eq!(*route(&|_| None), CliTestPlacement::CliTestRemote);
+        for (key, value) in [
+            ("GUNBC_TEST_ROUTE", "local"),
+            ("GUNBC_WORKSPACE_ROOT", "/tmp"),
+            ("GITHUB_ACTIONS", "true"),
+        ] {
+            assert_eq!(
+                *route(&|name| (name == key).then(|| value.to_string())),
+                CliTestPlacement::CliTestHere
+            );
+        }
+    }
+
+    /// THE RULING'S CONTROL: a remote client that cannot be asked is a typed refusal naming its
+    /// cause, its receipt and that nothing ran here -- never a local run.
+    #[test]
+    fn an_unavailable_remote_client_is_a_typed_refusal_with_its_receipt() {
+        let cause = super::RemoteClientUnavailable::IdentityFileAbsent {
+            path: "/nowhere/key".to_string(),
+        };
+        let text = super::remote_client_unavailable_message(
+            super::RemoteVerb::TEST,
+            "//test/claim/a_witness:all",
+            &cause,
+            Ok(std::path::PathBuf::from(
+                ".gunbc-remote-receipts/receipt-1-0",
+            )),
+        );
+        assert!(
+            text.contains("REFUSED: remote-client-unavailable (identity-file-absent)"),
+            "{text}"
+        );
+        assert!(text.contains("/nowhere/key"), "{text}");
+        assert!(text.contains("nothing ran on this host"), "{text}");
+        assert!(
+            text.contains("receipt .gunbc-remote-receipts/receipt-1-0"),
+            "{text}"
+        );
+        let unwritten = super::remote_client_unavailable_message(
+            super::RemoteVerb::TEST,
+            "//test/claim/a_witness:all",
+            &cause,
+            Err("read-only".to_string()),
+        );
+        assert!(
+            unwritten.contains("no receipt was written: read-only"),
+            "{unwritten}"
+        );
+    }
+
+    /// The compile verb's refusal names its own verb and what runs it here, never the test verb's.
+    #[test]
+    fn an_unavailable_remote_client_refuses_a_compile_check_in_its_own_words() {
+        let cause = super::RemoteClientUnavailable::IdentityUnconfigured;
+        let text = super::remote_client_unavailable_message(
+            super::RemoteVerb::COMPILE,
+            "dag/gunbc/a.dag",
+            &cause,
+            Ok(std::path::PathBuf::from(
+                ".gunbc-remote-receipts/receipt-2-0",
+            )),
+        );
+        assert!(
+            text.starts_with(
+                "gunbc compile: REFUSED: remote-client-unavailable (identity-unconfigured)"
+            ),
+            "{text}"
+        );
+        assert!(
+            text.contains("dag/gunbc/a.dag was not sent and nothing ran on this host"),
+            "{text}"
+        );
+        assert!(
+            text.contains("--local checks here, and --output-dir emits here"),
+            "{text}"
+        );
+        assert!(!text.contains("--wet"), "{text}");
+    }
+}
+
 pub fn run_verb(
     source_roots: &[String],
     native: bool,
