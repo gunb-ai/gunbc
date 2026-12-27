@@ -63,7 +63,7 @@ test fn w_boards_and_processors_are_present() -> Bool {
 test fn w_cooler_host_must_match_installed_containment() -> Bool {
   let moved = map(gunbc.fleet.fleet_host_assembly.srv_assembly_components, row =>
     if product.placement_supply.physical_asset_identity_eq(a: row.component, b: gunbc.fleet.fleet_asset_identity.cooler_01) {
-      AssembledComponent {
+      gunbc.fleet.fleet_host_assembly.AssembledComponent {
         host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
         component: row.component,
         catalog: row.catalog,
@@ -112,4 +112,12 @@ test fn w_the_old_case_back_on_srv2_is_refused_by_the_recorded_move() -> Bool {
   gunbc.fleet.fleet_host_assembly.removals_are_reflected(removed: removed, rows: rows, containments: gunbc.fleet.fleet_host_assembly.srv_assembly_containments)
     && !gunbc.fleet.fleet_host_assembly.removals_are_reflected(removed: removed, rows: rows, containments: concat(gunbc.fleet.fleet_host_assembly.srv_assembly_containments, [old_edge]))
     && !gunbc.fleet.fleet_host_assembly.removals_are_reflected(removed: removed, rows: rows.filter(row => !product.host_identity.host_identity_eq(a: row.host, b: gunbc.fleet.fleet_host_identity.operator_host_c33c42)), containments: gunbc.fleet.fleet_host_assembly.srv_assembly_containments)
+}
+
+test fn w_lionels_supply_names_its_catalogue_row_and_no_other_host_holds_it() -> Bool {
+  let c = gunbc.fleet.fleet_host_assembly.srv_assembly_containments
+  let row = gunbc.fleet.fleet_host_assembly.srv_assembly_components.filter(r => product.placement_supply.physical_asset_identity_eq(a: r.component, b: gunbc.fleet.fleet_host_assembly.psu_lionel))
+  (map(row, r => r.catalog) == [product.inventory.CatalogRowExact { row: gunbc.fleet.fleet_host_assembly.psu_lionel_catalog_ref }])
+    && gunbc.fleet.fleet_host_assembly.containment_has_component(containments: c, host: gunbc.fleet.fleet_host_identity.operator_host_c33c42, component: gunbc.fleet.fleet_host_assembly.psu_lionel)
+    && !gunbc.fleet.fleet_host_assembly.containment_has_component(containments: c, host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, component: gunbc.fleet.fleet_host_assembly.psu_lionel)
 }
