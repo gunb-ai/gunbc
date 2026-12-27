@@ -210,6 +210,7 @@ type NetworkInstallDispatchRefusalCause
   | ContentsNotAdmitted { contents: TargetDiskContents }
   | EdgeBindingNotStaged { host: product.host_identity.HostIdentity, client: std.types.NonEmptyStr, reason: String }
   | InstallClientUnknown { host: product.host_identity.HostIdentity }
+  | BootNicClientMismatch { host: product.host_identity.HostIdentity, request_mac: std.types.NonEmptyStr, observed_port: std.types.NonEmptyStr }
   | BootCredentialMissing { host: product.host_identity.HostIdentity }
   | InstalledOsAlreadyObserved { host: product.host_identity.HostIdentity, evidence: std.types.NonEmptyStr }
 
@@ -564,6 +565,7 @@ type ObservedBootNic
   | BootNicCandidatePortsUnconfirmed { host: product.host_identity.HostIdentity, candidate_ports: std.types.List<std.types.NonEmptyStr> }
   | BootNicReadingsDisagree { host: product.host_identity.HostIdentity, readings: std.types.List<BootNicReading> }
   | BootNicReadingUnparseable { host: product.host_identity.HostIdentity, raw: std.types.NonEmptyStr }
+  | BootNicControllerReadingsDiffer { host: product.host_identity.HostIdentity, readings: std.types.List<BootNicReading> }
 
 fn boot_nic_canonical_mac(mac: std.types.NonEmptyStr) -> std.optional.Optional<std.types.NonEmptyStr> {
   match extdeps.network.mac.parse_mac_address_any_case(text: mac as String) {
@@ -586,11 +588,14 @@ fn boot_nic_verdict(host: product.host_identity.HostIdentity, readings: std.type
   match std.algebra.list_head(xs: filter(readings, reading => match boot_nic_canonical_mac(mac: reading.mac) { std.optional.Absent => true std.optional.Present { value: _ } => false })) {
     std.optional.Present { value: unparseable } => BootNicReadingUnparseable { host: host, raw: unparseable.mac }
     std.optional.Absent =>
-      if length(readings) == 0 {
+      let controller_readings = filter(readings, reading => reading.source == ControllerNicReading)
+      if any(controller_readings, a => any(controller_readings, b => a.observed_at != b.observed_at)) {
+        BootNicControllerReadingsDiffer { host: host, readings: controller_readings }
+      } else if length(readings) == 0 {
         BootNicUnread { host: host }
       } else {
         let edges = filter(readings, reading => reading.source == NetworkBootEdgeObservation)
-        let controller_macs = map(filter(readings, reading => reading.source == ControllerNicReading), reading => reading.mac)
+        let controller_macs = map(controller_readings, reading => reading.mac)
         match std.algebra.list_head(xs: edges) {
           std.optional.Absent =>
             if length(controller_macs) == 0 {
@@ -617,6 +622,29 @@ fn boot_nic_readings_for(host: product.host_identity.HostIdentity) -> std.types.
 
 fn observe_boot_nic(host: product.host_identity.HostIdentity) -> ObservedBootNic {
   boot_nic_verdict(host: host, readings: boot_nic_readings_for(host: host))
+}
+
+fn network_install_request_client_mac(request: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest) -> std.optional.Optional<std.types.NonEmptyStr> {
+  match request.client {
+    extdeps.network.mac.MacParsed { address: address } => std.optional.Present { value: extdeps.network.mac.render_mac_address(addr: address) }
+    extdeps.network.mac.MacParseFailed { error: _ } => std.optional.Absent
+  }
+}
+
+fn network_install_boot_nic_request_refusal(host: product.host_identity.HostIdentity, request: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest) -> std.optional.Optional<NetworkInstallDispatchRefusalCause> {
+  match observe_boot_nic(host: host) {
+    BootNicObserved { host: _, mac: observed_mac } =>
+      match network_install_request_client_mac(request: request) {
+        std.optional.Present { value: client_mac } =>
+          if boot_nic_mac_eq(a: client_mac, b: observed_mac) {
+            std.optional.Absent
+          } else {
+            std.optional.Present { value: BootNicClientMismatch { host: host, request_mac: client_mac, observed_port: observed_mac } }
+          }
+        std.optional.Absent => std.optional.Absent
+      }
+    _ => std.optional.Absent
+  }
 }
 
 fn network_install_client_for(host: product.host_identity.HostIdentity) -> std.optional.Optional<NetworkInstallClientRow> {
@@ -846,23 +874,31 @@ fn network_install_run_staged(
       ),
     }
     std.optional.Present { value: one_request } =>
-      network_install_after_binding(
-        provision_subject: install_subject,
-        dispatch: network_install_dispatch_admission(
-          population: population, managed: managed, host: host, expected_serial: expected_serial,
-          dispatch_owner: dispatch_owner, intended_controller: intended_controller, observed: observed,
-          secured: secured, board: board, route: route, capability_row: capability_row,
-          qualification: qualification, journal: journal,
-          hold: HoldHeldBy { owner: dispatch_owner },
-          reading: reading, decided_at: decided_at, window: window, contents_report: contents_report,
-          binding: ports.stage_binding(request: one_request), os_observation: os_observation
-        ),
-        ports: ports,
-        host: host,
-        serial: expected_serial,
-        password_file_raw: password_file_raw,
-        decided_at: decided_at,
-      )
+      match network_install_boot_nic_request_refusal(host: host, request: one_request) {
+        std.optional.Present { value: cause } => NetworkInstallRunRefused {
+          receipt: network_install_cause_refused_receipt(
+            host: host, serial: expected_serial, decided_at: decided_at, cause: cause
+          ),
+        }
+        std.optional.Absent =>
+          network_install_after_binding(
+            provision_subject: install_subject,
+            dispatch: network_install_dispatch_admission(
+              population: population, managed: managed, host: host, expected_serial: expected_serial,
+              dispatch_owner: dispatch_owner, intended_controller: intended_controller, observed: observed,
+              secured: secured, board: board, route: route, capability_row: capability_row,
+              qualification: qualification, journal: journal,
+              hold: HoldHeldBy { owner: dispatch_owner },
+              reading: reading, decided_at: decided_at, window: window, contents_report: contents_report,
+              binding: ports.stage_binding(request: one_request), os_observation: os_observation
+            ),
+            ports: ports,
+            host: host,
+            serial: expected_serial,
+            password_file_raw: password_file_raw,
+            decided_at: decided_at,
+          )
+      }
   }
 }
 
@@ -1098,6 +1134,8 @@ fn network_install_refusal_text(cause: NetworkInstallDispatchRefusalCause) -> St
       concat("no install binding is served for client ", client, " of ", host as String, " (", reason, ")")
     InstallClientUnknown { host: host } =>
       concat("no install client row for ", host as String, "; nothing was staged at the edge")
+    BootNicClientMismatch { host: host, request_mac: request_mac, observed_port: observed_port } =>
+      concat("the install request named client ", request_mac, " for ", host as String, " but the boot-NIC observation selected ", observed_port, "; stage the request for the observed boot port")
     BootCredentialMissing { host: host } =>
       concat("no credential path for ", host as String, "; the controller was not contacted")
     InstalledOsAlreadyObserved { host: host, evidence: evidence } =>

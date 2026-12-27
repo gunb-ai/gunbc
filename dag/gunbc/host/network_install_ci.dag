@@ -394,7 +394,7 @@ fn network_install_ci_client_missing(host: product.host_identity.HostIdentity) -
   network_install_ci_dropped(
     input: "install-client NIC row",
     source: "gunbc.host.network_install network_install_client_for",
-    remedy: "the bound client MAC and boot architecture must be committed exactly once for the host",
+    remedy: "the boot architecture must be committed exactly once for the host; the boot NIC comes from a dated boot-NIC reading, not from this row",
     standing: gunbc.host.network_install.network_install_client_for(host: host)
   )
 }
@@ -408,7 +408,7 @@ fn network_install_ci_boot_nic_readings_text(readings: std.types.List<gunbc.host
         gunbc.host.network_install.ControllerNicReading => "controller"
         gunbc.host.network_install.NetworkBootEdgeObservation => "network-boot edge"
       }
-      let part = concat(reading.mac as String, concat(" via ", concat(source_word, concat(" at ", reading.observed_at as String))))
+      let part = concat(reading.mac as String, concat(" via ", concat(source_word, concat(" at ", to_string(value: reading.observed_at)))))
       if acc == "" { part } else { concat(acc, concat("; ", part)) }
     },
   )
@@ -438,12 +438,17 @@ fn network_install_ci_boot_nic_missing(host: product.host_identity.HostIdentity)
     gunbc.host.network_install.BootNicReadingsDisagree { host: named, readings: readings } =>
       [ NetworkInstallCiMissing {
           input: "observed boot NIC for the install client" as std.types.NonEmptyStr,
-          cause: concat("boot-NIC readings disagree on the boot port for machine ", concat(named as String, concat("; readings: ", network_install_ci_boot_nic_readings_text(readings: readings)))),
+          cause: concat("boot-NIC readings disagree on the boot port for machine ", concat(named as String, concat("; readings: ", concat(network_install_ci_boot_nic_readings_text(readings: readings), "; record a new observation from the edge for the port that booted, and correct or remove the reading that is wrong.")))),
         } ]
     gunbc.host.network_install.BootNicReadingUnparseable { host: named, raw: raw } =>
       [ NetworkInstallCiMissing {
           input: "observed boot NIC for the install client" as std.types.NonEmptyStr,
           cause: concat("a boot-NIC reading for machine ", concat(named as String, concat(" is not a parseable MAC: ", concat(raw as String, "; record a well-formed MAC for the machine.")))),
+        } ]
+    gunbc.host.network_install.BootNicControllerReadingsDiffer { host: named, readings: readings } =>
+      [ NetworkInstallCiMissing {
+          input: "observed boot NIC for the install client" as std.types.NonEmptyStr,
+          cause: concat("the controller readings for machine ", concat(named as String, concat(" come from more than one reading time: ", concat(network_install_ci_boot_nic_readings_text(readings: readings), "; delete the superseded controller rows so one controller reading of one time remains.")))),
         } ]
   }
 }
