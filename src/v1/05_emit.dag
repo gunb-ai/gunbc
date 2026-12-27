@@ -390,14 +390,7 @@ fn emit_data_value_json(value: v1.std.core.Node, source_indices: Map<String, v1.
                 Present { value: spelling } => match spelling {
                   v1.compiler.infer_emit_info.DataVariantSpellingRefused { reason: r } => Refused { reason: r }
                   v1.compiler.infer_emit_info.DataVariantUntagged =>
-                    if (value.children |> count) == 0 {
-                      Emitted { json: "null" }
-                    } else {
-                      match emit_data_fields_json(value: value, source_indices: source_indices, variant_wire: variant_wire) {
-                        FragmentsRefused { reason: r } => Refused { reason: r }
-                        FragmentsAccumulated { pieces: ps } => Emitted { json: concat("{", ps |> join(separator: ", "), "}") }
-                      }
-                    }
+                    Refused { reason: concat("a data row holds ", key, " in its untagged wire form, which does not say which arm it is; build the value in a function") }
                   v1.compiler.infer_emit_info.DataVariantBareString { tag: t } =>
                     if (value.children |> count) == 0 {
                       Emitted { json: concat("\"", v1.compiler.emit_core_support.escape_json_string(s: t), "\"") }

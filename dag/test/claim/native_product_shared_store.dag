@@ -3,12 +3,12 @@ module test.claim.native_product_shared_store
 
 data live_key: String = "78fa374e0d6cd0df1339bb3a25abf2e96e9c22bcc6d61d72e2c179d168c8322a"
 
-test fn only_the_merge_group_writes_and_pull_requests_only_read() -> Bool {
+test fn only_a_main_push_writes_and_pull_requests_only_read() -> Bool {
   let fork = match gunbc.native_product_shared_store.native_product_store_access(standing: gunbc.native_product_shared_store.ForkPullRequestRun) { gunbc.native_product_shared_store.NativeProductStoreNoAccess { cause: _ } => true, _ => false }
   let other = match gunbc.native_product_shared_store.native_product_store_access(standing: gunbc.native_product_shared_store.UnattributedRun) { gunbc.native_product_shared_store.NativeProductStoreNoAccess { cause: _ } => true, _ => false }
   let pr = match gunbc.native_product_shared_store.native_product_store_access(standing: gunbc.native_product_shared_store.SameRepoPullRequestRun) { gunbc.native_product_shared_store.NativeProductStoreReadOnly => true, _ => false }
-  let mg = match gunbc.native_product_shared_store.native_product_store_access(standing: gunbc.native_product_shared_store.MergeGroupRun) { gunbc.native_product_shared_store.NativeProductStoreReadWrite => true, _ => false }
-  fork && other && pr && mg
+  let push_main = match gunbc.native_product_shared_store.native_product_store_access(standing: gunbc.native_product_shared_store.MainPushRun) { gunbc.native_product_shared_store.NativeProductStoreReadWrite => true, _ => false }
+  fork && other && pr && push_main
 }
 
 test fn the_product_key_is_the_address_and_a_malformed_key_has_none() -> Bool {

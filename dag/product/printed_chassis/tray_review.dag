@@ -1,0 +1,45 @@
+module product.printed_chassis.tray_review
+
+fn dock_clearances(l:product.printed_chassis.cassette_layout.CassetteLayout) -> std.types.List<product.printed_chassis.assembly_geometry.AssemblyPart> {
+ map(enumerate(product.printed_chassis.tray.dock_centres(l:l)),e=>product.printed_chassis.assembly_geometry.part(
+  id:concat("DOCK-M4-",to_string(e.first+1)),name:"Rear dock M4 shank clearance",
+  kind:product.printed_chassis.assembly_geometry.Clearance,scope:product.printed_chassis.assembly_geometry.Cassette,
+  adds:[product.printed_chassis.assembly_geometry.round(diameter:4000,length:product.printed_chassis.tray.um(m:product.printed_chassis.tray.panel_t),axis:std.euclidean_geometry.Axis3Y,x:0,y:0,z:0)],
+  cuts:[],x:e.second,y:product.printed_chassis.tray.plate_center_y(),z:product.printed_chassis.tray.dock_z(l:l),
+  ex:0,ey:0,ez:0,plane:product.printed_chassis.assembly_geometry.LayOnXZ,
+  notes:"Reserve the M4 through path for the future rear attachment. No rear hardware in this tray."))
+}
+
+fn selection(profile:product.printed_chassis.cassette_profile.CassetteProfile) -> product.printed_chassis.printable_assembly.PrintableAssemblySelection {
+ let seat=product.printed_chassis.board_seat.seat_for(profile:profile)
+ let g=match seat {
+  product.printed_chassis.board_seat.BoardSeatRefused {cause:c}=>return product.printed_chassis.printable_assembly.PrintableAssemblyRefused {reason:c as String}
+  product.printed_chassis.board_seat.BoardSeatReady {geometry:v}=>v
+ }
+ match product.printed_chassis.tray.tray_for_seat(seat:seat) {
+  product.printed_chassis.tray.TrayRefused {reason:r}=>product.printed_chassis.printable_assembly.PrintableAssemblyRefused {reason:r}
+  product.printed_chassis.tray.TrayRealized {parts:parts,connections:cs,interfaces:js,dock_holders:ds,report:_}=>{
+   let clearances=dock_clearances(l:g.layout)
+   let root=product.printed_chassis.printable_assembly.TrayRoot {profile:profile.id}
+   product.printed_chassis.printable_assembly.PrintableAssemblyReady {assembly:product.printed_chassis.printable_assembly.PrintableAssembly {
+    root:root,package:product.printed_chassis.printable_assembly.printed_assembly_root_wire(root:root),
+    schema:"gunbc.tray-review.v1",readme:g.instruction,parts:concat(parts,clearances),interfaces:js,
+    required_keepouts:map(clearances,c=>c.id),assembly_members:map(parts,p=>p.id),
+    presentation:[
+     extdeps.languages.json.emit.json_kv(key:"profile",value:product.printed_chassis.printable_assembly.text(s:profile.id as String)),
+     extdeps.languages.json.emit.json_kv(key:"dock_holders",value:extdeps.languages.json.emit.json_array(elements:map(ds,d=>product.printed_chassis.printable_assembly.text(s:d)))),
+     extdeps.languages.json.emit.json_kv(key:"assembly_steps",value:extdeps.languages.json.emit.json_array(elements:map(product.printed_chassis.tray.tray_placement_steps(cs:cs),s=>product.printed_chassis.printable_assembly.text(s:s)))),
+     extdeps.languages.json.emit.json_kv(key:"mounting",value:product.printed_chassis.board_mechanical_reference.mounting_reference_json(reference:profile.mounting))
+    ]
+   }}
+  }
+ }
+}
+
+fn main() -> gunbc.cli_wire.CliWireResponse {
+ let root=product.printed_chassis.printable_assembly.TrayRoot {profile:product.printed_chassis.cassette_profiles.mt_collins_profile.id}
+ match product.printed_chassis.printable_assembly_selection.select_printable_assembly(root:root) {
+  product.printed_chassis.printable_assembly.PrintableAssemblyReady {assembly:a}=>product.printed_chassis.review_realization.bundle_for(a:a)
+  product.printed_chassis.printable_assembly.PrintableAssemblyRefused {reason:r}=>gunbc.cli_wire.CliWirePrintable {bytes:r,exit:std.process.exit_failure(reason:r)}
+ }
+}

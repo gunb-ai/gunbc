@@ -835,10 +835,10 @@ fn ensure_r2_mint_receipt_dir(scope: R2MintReceiptScope) -> R2MintReceiptDirStan
 }
 
 fn r2_mint_receipt_scope_for_this_run() -> R2MintReceiptScope {
-  match shell.Env.Get(name: r2_mint_receipt_run_id_env).value {
+  match gunbc.environment_value.environment_value_trimmed(name: r2_mint_receipt_run_id_env) {
     std.optional.Absent => R2MintReceiptUnscoped
     std.optional.Present { value: run_id } =>
-      match shell.Env.Get(name: r2_mint_receipt_run_attempt_env).value {
+      match gunbc.environment_value.environment_value_trimmed(name: r2_mint_receipt_run_attempt_env) {
         std.optional.Absent => R2MintReceiptUnscoped
         std.optional.Present { value: run_attempt } =>
           if std.algebra.trim(s: run_id) == "" || std.algebra.trim(s: run_attempt) == "" {
