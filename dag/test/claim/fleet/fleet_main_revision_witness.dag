@@ -70,3 +70,149 @@ test fn converge_target_is_present_main_head() -> Bool {
     none => false
   }
 }
+
+test fn equal_revisions_answer_same_revision_even_over_a_path_that_is_no_repository() -> Bool {
+  match fixture_rev(hex_char: "b") {
+    Present { value: r } =>
+      match gunbc.fleet.origin_main_revision_observe.observe_fleet_revision_relation_in(
+        repository_path: "/nonexistent",
+        current: r,
+        accepted: r,
+      ) {
+        gunbc.fleet.fleet_main_revision.FleetRevisionRelationObservation { relation: rel } =>
+          rel == gunbc.live_deploy.revision.SameRevision
+        _ => false
+      }
+    none => false
+  }
+}
+
+test fn a_base_equal_to_current_is_deployed_is_ancestor() -> Bool {
+  match fixture_rev(hex_char: "a") {
+    Present { value: current } =>
+      match fixture_rev(hex_char: "b") {
+        Present { value: accepted } =>
+          match gunbc.fleet.fleet_main_revision.merge_base_relation(
+            current: current,
+            accepted: accepted,
+            exit_code: 0,
+            base_hex: extdeps.git.object_store.git_object_id_wire_hex(oid: current) as String,
+            stderr: "",
+          ) {
+            gunbc.live_deploy.revision.DeployedIsAncestor => true
+            _ => false
+          }
+        none => false
+      }
+    none => false
+  }
+}
+
+test fn a_base_equal_to_accepted_is_candidate_is_ancestor() -> Bool {
+  match fixture_rev(hex_char: "a") {
+    Present { value: current } =>
+      match fixture_rev(hex_char: "b") {
+        Present { value: accepted } =>
+          match gunbc.fleet.fleet_main_revision.merge_base_relation(
+            current: current,
+            accepted: accepted,
+            exit_code: 0,
+            base_hex: extdeps.git.object_store.git_object_id_wire_hex(oid: accepted) as String,
+            stderr: "",
+          ) {
+            gunbc.live_deploy.revision.CandidateIsAncestor => true
+            _ => false
+          }
+        none => false
+      }
+    none => false
+  }
+}
+
+test fn a_third_base_is_diverged() -> Bool {
+  match fixture_rev(hex_char: "a") {
+    Present { value: current } =>
+      match fixture_rev(hex_char: "b") {
+        Present { value: accepted } =>
+          match fixture_rev(hex_char: "c") {
+            Present { value: third } =>
+              match gunbc.fleet.fleet_main_revision.merge_base_relation(
+                current: current,
+                accepted: accepted,
+                exit_code: 0,
+                base_hex: extdeps.git.object_store.git_object_id_wire_hex(oid: third) as String,
+                stderr: "",
+              ) {
+                gunbc.live_deploy.revision.DivergedHistories => true
+                _ => false
+              }
+            none => false
+          }
+        none => false
+      }
+    none => false
+  }
+}
+
+test fn no_common_ancestor_is_unrelated() -> Bool {
+  match fixture_rev(hex_char: "a") {
+    Present { value: current } =>
+      match fixture_rev(hex_char: "b") {
+        Present { value: accepted } =>
+          match gunbc.fleet.fleet_main_revision.merge_base_relation(
+            current: current,
+            accepted: accepted,
+            exit_code: 1,
+            base_hex: "",
+            stderr: "",
+          ) {
+            gunbc.live_deploy.revision.UnrelatedHistories => true
+            _ => false
+          }
+        none => false
+      }
+    none => false
+  }
+}
+
+test fn a_refusal_is_unverifiable_and_names_git_s_text() -> Bool {
+  match fixture_rev(hex_char: "a") {
+    Present { value: current } =>
+      match fixture_rev(hex_char: "b") {
+        Present { value: accepted } =>
+          match gunbc.fleet.fleet_main_revision.merge_base_relation(
+            current: current,
+            accepted: accepted,
+            exit_code: 128,
+            base_hex: "",
+            stderr: "git merge-base could not answer",
+          ) {
+            gunbc.live_deploy.revision.RelationUnverifiable { cause: c } => c == "git merge-base could not answer for this pair: git merge-base could not answer"
+            _ => false
+          }
+        none => false
+      }
+    none => false
+  }
+}
+
+test fn an_undecodable_base_is_unverifiable_and_names_it() -> Bool {
+  match fixture_rev(hex_char: "a") {
+    Present { value: current } =>
+      match fixture_rev(hex_char: "b") {
+        Present { value: accepted } =>
+          match gunbc.fleet.fleet_main_revision.merge_base_relation(
+            current: current,
+            accepted: accepted,
+            exit_code: 0,
+            base_hex: "not-an-object-id",
+            stderr: "",
+          ) {
+            gunbc.live_deploy.revision.RelationUnverifiable { cause: c } => c == "git merge-base succeeded but its output is not a decodable object id: not-an-object-id"
+            _ => false
+          }
+        none => false
+      }
+    none => false
+  }
+}
