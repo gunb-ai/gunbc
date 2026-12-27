@@ -4604,11 +4604,15 @@ fn nominal_coproduct_applied_argument_conflict(
   } else if nominal_product_heads_agree(
       declared: declared, produced: produced, declared_name: declared_head, produced_name: produced_head, scope: scope) == false {
     false
-  } else if (declared.children |> count) == 0 || (declared.children |> count) != (produced.children |> count) {
-    false
   } else {
-    coproduct_applied_type_arguments_conflict_scan(
-      declared_args: declared.children, produced_args: produced.children, scope: scope)
+    let declared_args = applied_type_arguments_of_side(n: declared, scope: scope)
+    let produced_args = applied_type_arguments_of_side(n: produced, scope: scope)
+    if (declared_args |> count) == 0 || (declared_args |> count) != (produced_args |> count) {
+      false
+    } else {
+      coproduct_applied_type_arguments_conflict_scan(
+        declared_args: declared_args, produced_args: produced_args, scope: scope)
+    }
   }
 }
 
@@ -4651,14 +4655,9 @@ fn nominal_coproduct_application_head_name(n: v1.std.core.Node, scope: InferScop
   } else {
     match expected_type_head_exposure(formal: n, scope: scope) {
       v1.compiler.type_head_exposure.ExposedTypeHead { view: v1.compiler.type_head_exposure.ApplicationHead { constructor_identity: _, argument_identities: _ } } =>
-        let representative = transparent_alias_representative(
-          index: scope.type_env.symbol_index, name: name)
-        match v1.compiler.infer_env.lookup_type_by_name(env: scope.type_env, name: representative) {
-          Present { value: decl } =>
-            let peeled = v1.compiler.infer_resolve.expand_nominal_alias_rhs(
-              n: decl, env: scope.type_env, module_name: scope.module_name)
-            if peeled.connective == v1.std.core.Disj { name } else { "" }
-          Absent => ""
+        match resolved_structure_of(n: n, depth: 0) {
+          Present { value: structure } => if structure.connective == v1.std.core.Disj { name } else { "" }
+          Absent => nominal_coproduct_head_name_if_declared_coproduct(name: name, scope: scope)
         }
       _ => ""
     }
@@ -11274,6 +11273,13 @@ fn record_field_type_diags(expected_node: v1.std.core.Node, owner_for_params: v1
       produced_coproduct: nominal_coproduct_head_name(n: got_value, scope: scope),
       scope: scope) {
     declared_type_obligation_diags(
+      obligation: DeclaredTypeObligation {
+        position: PositionRecordLiteralField, subject: fi_name, declared: expected_node, produced: got_value, span: ar_typed.span
+      },
+      scope: scope)
+  } else if nominal_coproduct_applied_argument_conflict(
+      declared: expected_node, produced: got_value, scope: scope) {
+    declared_mismatch_diags(
       obligation: DeclaredTypeObligation {
         position: PositionRecordLiteralField, subject: fi_name, declared: expected_node, produced: got_value, span: ar_typed.span
       },
