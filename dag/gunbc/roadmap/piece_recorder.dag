@@ -210,7 +210,7 @@ fn decide(ctx: Context, item: gunbc.roadmap.piece_snapshot.Item) -> Decision {
   else if count(prs) != count(merges) || any(prs, pr => !any(merges, m => m == pr.commit)) || any(ctx.snapshot.pulls, pr => pr.merged == 0 && gunbc.roadmap.piece_snapshot.named(pr: pr, id: item.piece.id as String, finishes: false)) { Refuse { reason: "delivery set changed" } }
   else if outcome == "accept" {
     match gunbc.roadmap.piece_recorder.latest_delivery(prs: prs, events: item.events) {
-      std.optional.Absent => Refuse { reason: "missing delivery" }
+      std.optional.Absent => gunbc.roadmap.piece_recorder.Refuse { reason: "missing delivery" }
       std.optional.Present { value: delivery } => accept(ctx: ctx, item: item, verdict: v, delivery: delivery)
     }
   } else if (outcome == "reject" || outcome == "cannot_tell") && count(gunbc.roadmap.piece_history.strings(doc: v, key: "missing")) > 0 && !any(gunbc.roadmap.piece_history.strings(doc: v, key: "missing"), reason => std.algebra.trim(s: reason) == "") {
