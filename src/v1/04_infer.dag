@@ -232,12 +232,6 @@ fn merge_scope_from_imports(remaining: List<v1.compiler.resolve.ResolvedImport>,
                 svc_locals: map_insert(acc.svc_locals, root, nominal_type_binding(name: root))
               }
             }
-            else if titem.body != none && (titem.params |> count == 0) && titem.transport == none && titem.connective == v1.std.core.NoConnective && titem.inferred != none {
-              InferScopeComponents {
-                svc_registry: acc.svc_registry,
-                svc_locals: map_insert(acc.svc_locals, v1.std.core.authored_name_at(source_indices: env.source_indices, node: titem), v1.compiler.infer_env.TypeBinding { name: v1.std.core.authored_name_at(source_indices: env.source_indices, node: titem), resolved: v1.compiler.infer_types.resolved_type(n: titem), provenance: std.induction.SubValueUnknown, alias_rhs: none })
-              }
-            }
             else {
               acc
             }
@@ -711,7 +705,7 @@ fn infer_method_receiver(recv: v1.std.core.Node, scope: InferScope) -> InferResu
           Present { value: gbinding } =>
             ok_infer(texpr: v1.std.core.make_named_expr_node(occurrence_identity: recv.occurrence_identity,
               name: name,
-              expr_data: v1.std.core.ExprVar { binding_kind: Present { value: infer_var_binding_kind(scope: scope, name: name) } },
+              expr_data: v1.std.core.ExprVar { binding_kind: Present { value: infer_var_binding_kind(scope: scope, name: name, binding: std.optional.Present { value: gbinding }, reference: recv) } },
               children: [],
               inferred: Present { value: v1.std.core.Resolved { node: gbinding.resolved } },
               span: recv.span,
@@ -751,17 +745,114 @@ fn expected_type_is_arrow(expected: v1.std.core.Node?) -> Bool {
   }
 }
 
-fn infer_var_binding_kind(scope: InferScope, name: String) -> v1.std.core.VarBindingKind {
+fn admission_identity_of_qualified(qualified: String) -> v1.std.core.DeclaredCallableIdentity {
+  let owner = v1.compiler.infer_env.qualified_all_but_last(name: qualified)
+  let decl = match v1.std.core.module_path_segments(path: qualified) |> last { std.optional.Present { value: l } => l std.optional.Absent => qualified }
+  v1.std.core.DeclaredCallableIdentity { owner_module_path: owner, decl_name: decl }
+}
+
+fn admission_global_bare_identity(scope: InferScope, name: String) -> v1.std.core.DeclaredCallableIdentity? {
+  match v1.compiler.infer_env.global_bare_owner_module(env: scope.type_env, owner_module_path: scope.module_name, name: name) {
+    std.optional.Present { value: owner } =>
+      if owner == "" {
+        std.optional.Absent
+      } else {
+        std.optional.Present { value: admission_identity_of_qualified(concat(owner, ".", name)) }
+      }
+    std.optional.Absent => std.optional.Absent
+  }
+}
+
+fn admission_declared_identity_for(scope: InferScope, name: String, reference: v1.std.core.Node) -> v1.std.core.DeclaredCallableIdentity? {
+  match v1.compiler.infer_env.symbol_index_lookup(index: scope.type_env.symbol_index, qualified_name: name) {
+    std.optional.Present { value: _ } => std.optional.Present { value: admission_identity_of_qualified(name) }
+    std.optional.Absent =>
+      let module_qualified = concat(scope.module_name, ".", name)
+      match v1.compiler.infer_env.symbol_index_lookup(index: scope.type_env.symbol_index, qualified_name: module_qualified) {
+        std.optional.Present { value: _ } => std.optional.Present { value: admission_identity_of_qualified(module_qualified) }
+        std.optional.Absent =>
+          match v1.compiler.infer_env.bare_occurrence_binding(index: scope.type_env.symbol_index, name: name, reference: reference) {
+            v1.compiler.infer_env.BareOccurrenceDeclaredInItsFile { declaration: d } =>
+              match v1.compiler.infer_env.declaration_ref_of_declaration_node(decl: d, source_indices: scope.type_env.source_indices, env: scope.type_env) {
+                std.optional.Present { value: dref } => std.optional.Present { value: v1.std.core.DeclaredCallableIdentity { owner_module_path: dref.module_path, decl_name: dref.decl_name } }
+                std.optional.Absent => admission_global_bare_identity(scope: scope, name: name)
+              }
+            v1.compiler.infer_env.BareOccurrenceImportedByName { module_path: mp, declaration: d } =>
+              match v1.compiler.infer_env.declaration_ref_of_declaration_node(decl: d, source_indices: scope.type_env.source_indices, env: scope.type_env) {
+                std.optional.Present { value: dref } => std.optional.Present { value: v1.std.core.DeclaredCallableIdentity { owner_module_path: dref.module_path, decl_name: dref.decl_name } }
+                std.optional.Absent => std.optional.Present { value: v1.std.core.DeclaredCallableIdentity { owner_module_path: mp, decl_name: name } }
+              }
+            v1.compiler.infer_env.BareOccurrenceIsKernelName => std.optional.Absent
+            v1.compiler.infer_env.BareOccurrenceUnbound => admission_global_bare_identity(scope: scope, name: name)
+            v1.compiler.infer_env.BareOccurrenceUndecided => admission_global_bare_identity(scope: scope, name: name)
+          }
+      }
+  }
+}
+
+fn admission_identity_of_binding(scope: InferScope, binding: v1.compiler.infer_env.TypeBinding) -> v1.std.core.DeclaredCallableIdentity? {
+  match v1.compiler.infer_env.declaration_ref_of_declaration_node(decl: binding.resolved, source_indices: scope.type_env.source_indices, env: scope.type_env) {
+    std.optional.Present { value: dref } => std.optional.Present { value: v1.std.core.DeclaredCallableIdentity { owner_module_path: dref.module_path, decl_name: dref.decl_name } }
+    std.optional.Absent => std.optional.Absent
+  }
+}
+
+fn admission_registry_names_callable(registry: Map<String, v1.compiler.infer_items.ItemInfo>, name: String) -> Bool {
+  let suffix = concat(".", name)
+  map_keys(registry) |> any(k =>
+    if ends_with(s: k, suffix: suffix) {
+      match map_get(registry, k) {
+        std.optional.Present { value: info } => info.kind == v1.compiler.infer_items.FnItem || info.kind == v1.compiler.infer_items.ServiceItem
+        std.optional.Absent => false
+      }
+    } else {
+      false
+    })
+}
+
+fn admission_binding_callable_identity(scope: InferScope, binding: v1.compiler.infer_env.TypeBinding) -> v1.std.core.DeclaredCallableIdentity? {
+  match admission_identity_of_binding(scope: scope, binding: binding) {
+    std.optional.Present { value: declared } =>
+      if admission_registry_names_callable(registry: scope.item_registry, name: concat(declared.owner_module_path, ".", declared.decl_name)) {
+        std.optional.Present { value: declared }
+      } else {
+        std.optional.Absent
+      }
+    std.optional.Absent => std.optional.Absent
+  }
+}
+
+fn infer_var_binding_kind(scope: InferScope, name: String, binding: v1.compiler.infer_env.TypeBinding?, reference: v1.std.core.Node) -> v1.std.core.VarBindingKind {
   match lookup_variant_parent_enum(scope: scope, name: name) {
     Present { value: parent_enum } => v1.std.core.VariantValueBinding { parent_enum: parent_enum, parent_identity: variant_parent_identity_of(owner: variant_owner_node(scope: scope, name: name), scope: scope) }
     Absent =>
       match map_get(scope.locals, name) {
-        Present { value: binding } =>
+        Present { value: binding_entry } =>
           if map_has(scope.match_bound_names, name) { v1.std.core.MatchBoundBinding }
-          else if local_is_service_root_binding(scope: scope, name: name, binding: binding) { ServiceValueBinding }
+          else if local_is_service_root_binding(scope: scope, name: name, binding: binding_entry) { ServiceValueBinding }
           else if map_has(scope.body_locals, name) { v1.std.core.LocalValueBinding }
-          else { v1.std.core.FunctionValueBinding }
-        Absent => v1.std.core.FunctionValueBinding
+          else {
+            match admission_declared_identity_for(scope: scope, name: name, reference: reference) {
+              std.optional.Present { value: declared } => v1.std.core.FunctionValueBinding { declared: declared, admission: v1.std.core.NoAdmissionEvidence }
+              std.optional.Absent =>
+                match admission_binding_callable_identity(scope: scope, binding: binding_entry) {
+                  std.optional.Present { value: declared } => v1.std.core.FunctionValueBinding { declared: declared, admission: v1.std.core.NoAdmissionEvidence }
+                  std.optional.Absent => v1.std.core.UnresolvedValueName
+                }
+            }
+          }
+        Absent =>
+          let declared_choice = match admission_declared_identity_for(scope: scope, name: name, reference: reference) {
+            std.optional.Present { value: declared } => std.optional.Present { value: declared }
+            std.optional.Absent => match binding {
+              std.optional.Present { value: b } => admission_identity_of_binding(scope: scope, binding: b)
+              std.optional.Absent => std.optional.Absent
+            }
+          }
+          match declared_choice {
+            std.optional.Present { value: declared } => v1.std.core.FunctionValueBinding { declared: declared, admission: v1.std.core.NoAdmissionEvidence }
+            std.optional.Absent => v1.std.core.UnresolvedValueName
+          }
       }
   }
 }
@@ -982,6 +1073,432 @@ fn caller_resource_requirements(scope: InferScope) -> List<v1.compiler.infer_ite
   }
 }
 
+type AdmissionBindings {
+  bindings: List<v1.std.core.EstablishedResourceBinding>
+  missing: List<String>
+}
+
+type AdmissionPick {
+  binding_name: String
+  established: Bool
+  resource_decl: std.decl_ref.DeclarationRef?
+}
+
+fn call_admission_pick(scope: InferScope, rr: v1.compiler.infer_items.ResourceRequirement, established: List<v1.compiler.infer_items.ResourceRequirement>) -> AdmissionPick {
+  match established_resource_binding(scope: scope, required: rr, established: established) {
+    Present { value: b } => AdmissionPick { binding_name: b, established: true, resource_decl: resource_declaration_identity(scope: scope, resource: rr.resource) }
+    Absent => AdmissionPick { binding_name: rr.binding_name, established: false, resource_decl: none }
+  }
+}
+
+fn admission_option_decl_eq(left: std.decl_ref.DeclarationRef?, right: std.decl_ref.DeclarationRef?) -> Bool {
+  match left {
+    std.optional.Absent =>
+      match right {
+        std.optional.Absent => true
+        _ => false
+      }
+    std.optional.Present { value: l } =>
+      match right {
+        std.optional.Absent => false
+        std.optional.Present { value: r } => std.decl_ref.declaration_ref_eq(a: l, b: r)
+      }
+  }
+}
+
+fn call_admission_declared_effectful(info: v1.compiler.infer_items.ItemInfo) -> Bool {
+  (info.resource_requirements |> count) > 0
+}
+
+fn call_admission_bindings(scope: InferScope, callee_info: v1.compiler.infer_items.ItemInfo, established: List<v1.compiler.infer_items.ResourceRequirement>) -> AdmissionBindings {
+  let picks = callee_info.resource_requirements |> map(rr => call_admission_pick(scope: scope, rr: rr, established: established))
+  let ok = picks |> filter(p => p.established) |> map(p => v1.std.core.EstablishedResourceBinding { binding_name: p.binding_name, resource_decl: p.resource_decl })
+  let missing = picks |> filter(p => !p.established) |> map(p => p.binding_name)
+  AdmissionBindings { bindings: ok, missing: missing }
+}
+
+fn admission_rebuild_node(
+  n: v1.std.core.Node,
+  children: List<v1.std.core.Node>,
+  params: List<v1.std.core.Node>,
+  properties: List<v1.std.core.Node>,
+  body: v1.std.core.Node?,
+  type_annotation: v1.std.core.Node?,
+  transport: v1.std.core.Node?,
+  expr_data: v1.std.core.ExprData
+) -> v1.std.core.Node {
+  v1.std.core.Node {
+    occurrence_identity: n.occurrence_identity,
+    name: n.name,
+    ident: n.ident,
+    span: n.span,
+    ident_span: n.ident_span,
+    children: children,
+    connective: n.connective,
+    params: params,
+    inferred: n.inferred,
+    return_cardinality: n.return_cardinality,
+    uses: n.uses,
+    body: body,
+    transport: transport,
+    properties: properties,
+    type_annotation: type_annotation,
+    is_self_recursive: n.is_self_recursive,
+    has_non_tail_self_call: n.has_non_tail_self_call,
+    match_pattern: n.match_pattern,
+    module_item_kind: n.module_item_kind,
+    declaration_marker: n.declaration_marker,
+    declaration: n.declaration,
+    expr_data: expr_data
+  }
+}
+
+fn call_admission_scope_from_module(m: v1.compiler.infer_items.TypedModule, registry: Map<String, v1.compiler.infer_items.ItemInfo>, caller_decl_name: String) -> InferScope {
+  InferScope {
+    type_env: m.type_env,
+    func_env: m.func_env,
+    locals: empty_map(),
+    body_locals: empty_map(),
+    match_bound_names: empty_map(),
+    module_name: m.type_env.module_path,
+    service_registry: empty_map(),
+    item_registry: registry,
+    lambda_param_provenance: empty_map(),
+    caller_decl_name: caller_decl_name,
+    in_flight_lambda_param_names: [],
+    enclosing_declared_type_param_names: []
+  }
+}
+
+fn call_admission_judge(
+  target: v1.std.core.CallTargetIdentity,
+  span: std.types.SourceSpan,
+  scope: InferScope,
+  registry: Map<String, v1.compiler.infer_items.ItemInfo>,
+  caller_identity: String
+) -> AdmissionJudgement {
+  match target {
+    v1.std.core.SourceDeclarationCall { owner_module_path: owner, decl_name: decl } =>
+      let callee_name = concat(owner, ".", decl)
+      match map_get(registry, v1.std.core.callable_identity(id: (v1.std.core.DeclaredCallableIdentity { owner_module_path: owner, decl_name: decl }))) {
+        Absent => AdmissionJudgement {
+          refused: true,
+          admission: v1.std.core.Refused,
+          diagnostics: [v1.std.core.make_error_node(
+            diagnostic: v1.std.core.CallerResourceAdmissionRefused { caller: caller_identity, callee: callee_name, reason: "the callee declaration is absent from the analyzed registry, so its effectfulness cannot be proven", span: span },
+            module_name: scope.module_name
+          )]
+        }
+        Present { value: callee_info } =>
+          if call_admission_declared_effectful(info: callee_info) {
+            match map_get(registry, caller_identity) {
+              Absent => AdmissionJudgement {
+                refused: true,
+                admission: v1.std.core.Refused,
+                diagnostics: [v1.std.core.make_error_node(
+                  diagnostic: v1.std.core.CallerResourceAdmissionRefused { caller: caller_identity, callee: callee_name, reason: "the calling declaration is absent from the analyzed registry, so it establishes no bindings", span: span },
+                  module_name: scope.module_name
+                )]
+              }
+              Present { value: caller_info } =>
+                let judged = call_admission_bindings(scope: scope, callee_info: callee_info, established: caller_resource_requirements(scope: scope))
+                if (judged.missing |> count) > 0 {
+                  let first_missing = match judged.missing |> first {
+                    Present { value: b } => b
+                    Absent => ""
+                  }
+                  AdmissionJudgement {
+                    refused: true,
+                    admission: v1.std.core.Refused,
+                    diagnostics: [v1.std.core.make_error_node(
+                      diagnostic: v1.std.core.CallerResourceNotEstablished { caller: caller_identity, callee: callee_name, binding_name: first_missing, span: span },
+                      module_name: scope.module_name
+                    )]
+                  }
+                } else {
+                  AdmissionJudgement { refused: false, diagnostics: [], admission: v1.std.core.Admitted { bindings: judged.bindings } }
+                }
+            }
+          } else {
+            AdmissionJudgement { refused: false, diagnostics: [], admission: v1.std.core.Admitted { bindings: [] } }
+          }
+      }
+    v1.std.core.RuntimePrimitiveCall { primitive_name: _, projected_from: none } => AdmissionJudgement { refused: false, diagnostics: [], admission: v1.std.core.Admitted { bindings: [] } }
+    v1.std.core.RuntimePrimitiveCall { primitive_name: p, projected_from: Present { value: pid } } =>
+      match map_get(registry, v1.std.core.callable_identity(id: pid)) {
+        Present { value: info } =>
+          if call_admission_declared_effectful(info: info) {
+            AdmissionJudgement {
+              refused: true,
+              admission: v1.std.core.Refused,
+              diagnostics: [v1.std.core.make_error_node(
+                diagnostic: v1.std.core.CallerResourceAdmissionRefused { caller: caller_identity, callee: concat(pid.owner_module_path, ".", pid.decl_name), reason: concat("the runtime primitive ", p, " projects a source declaration that requires resources; a projection would render it without any established binding"), span: span },
+                module_name: scope.module_name
+              )]
+            }
+          } else {
+            AdmissionJudgement { refused: false, diagnostics: [], admission: v1.std.core.Admitted { bindings: [] } }
+          }
+        Absent => AdmissionJudgement {
+          refused: true,
+          admission: v1.std.core.Refused,
+          diagnostics: [v1.std.core.make_error_node(
+            diagnostic: v1.std.core.CallerResourceAdmissionRefused { caller: caller_identity, callee: concat(pid.owner_module_path, ".", pid.decl_name), reason: "the projected declaration is absent from the analyzed registry; a projection may be admitted only when its purity is established, never by absence", span: span },
+            module_name: scope.module_name
+          )]
+        }
+      }
+    v1.std.core.LocallyBoundCall { name: _ } => AdmissionJudgement { refused: false, diagnostics: [], admission: v1.std.core.NoAdmissionEvidence }
+    v1.std.core.CallableTargetUndetermined => AdmissionJudgement {
+      refused: true,
+      admission: v1.std.core.Refused,
+      diagnostics: [v1.std.core.make_error_node(
+        diagnostic: v1.std.core.CallerResourceAdmissionRefused { caller: caller_identity, callee: "the call target is undetermined", reason: "the callable target is undetermined, so its effectfulness cannot be proven", span: span },
+        module_name: scope.module_name
+      )]
+    }
+  }
+}
+
+type AdmissionJudgement {
+  refused: Bool
+  diagnostics: List<v1.std.core.ErrorNode>
+  admission: v1.std.core.CallAdmissionEvidence
+}
+
+fn call_admission_projection_judge(
+  declared: v1.std.core.DeclaredCallableIdentity,
+  registry: Map<String, v1.compiler.infer_items.ItemInfo>
+) -> AdmissionJudgement {
+  let callee_label = concat(declared.owner_module_path, ".", declared.decl_name)
+  match map_get(registry, v1.std.core.callable_identity(id: declared)) {
+    std.optional.Present { value: info } =>
+      if call_admission_declared_effectful(info: info) {
+        AdmissionJudgement {
+          refused: true,
+          admission: v1.std.core.Refused,
+          diagnostics: [v1.std.core.make_error_node(
+            diagnostic: v1.std.core.CallerResourceAdmissionRefused { caller: "", callee: callee_label, reason: "the referenced declaration requires resources; projecting it as a function value would strip the obligations that calls to it must admit", span: v1.std.core.no_span() },
+            module_name: declared.owner_module_path
+          )]
+        }
+      } else {
+        AdmissionJudgement { refused: false, diagnostics: [], admission: v1.std.core.Admitted { bindings: [] } }
+      }
+    std.optional.Absent =>
+      AdmissionJudgement {
+        refused: true,
+        admission: v1.std.core.Refused,
+        diagnostics: [v1.std.core.make_error_node(
+          diagnostic: v1.std.core.CallerResourceAdmissionRefused { caller: "", callee: callee_label, reason: "the projected declaration is absent from the analyzed registry; a function value may be admitted only when its purity is established, never by absence", span: v1.std.core.no_span() },
+          module_name: declared.owner_module_path
+        )]
+      }
+  }
+}
+
+type DefaultCallScan {
+  has_call: Bool
+  effectful: List<String>
+}
+
+fn admission_default_scan_merge(left: DefaultCallScan, right: DefaultCallScan) -> DefaultCallScan {
+  DefaultCallScan {
+    has_call: left.has_call || right.has_call,
+    effectful: concat(left.effectful, right.effectful)
+  }
+}
+
+type AdmissionTargetStatus
+  = TargetPure
+  | TargetNeedsResources { label: String }
+  | TargetUnknown { label: String }
+  | TargetUndetermined
+
+fn admission_lookup_target_status(t: v1.std.core.CallTargetIdentity, registry: Map<String, v1.compiler.infer_items.ItemInfo>) -> AdmissionTargetStatus {
+  match t {
+    v1.std.core.SourceDeclarationCall { owner_module_path: owner, decl_name: decl } =>
+      let callee_label = concat(owner, ".", decl)
+      match map_get(registry, v1.std.core.callable_identity(id: (v1.std.core.DeclaredCallableIdentity { owner_module_path: owner, decl_name: decl }))) {
+        std.optional.Present { value: info } =>
+          if call_admission_declared_effectful(info: info) {
+            TargetNeedsResources { label: callee_label }
+          } else {
+            TargetPure
+          }
+        std.optional.Absent => TargetUnknown { label: callee_label }
+      }
+    v1.std.core.RuntimePrimitiveCall { primitive_name: p, projected_from: std.optional.Present { value: pid } } =>
+      let callee_label = concat(concat(p, " projected from ", concat(pid.owner_module_path, ".", pid.decl_name)), "")
+      match map_get(registry, v1.std.core.callable_identity(id: pid)) {
+        std.optional.Present { value: info } =>
+          if call_admission_declared_effectful(info: info) {
+            TargetNeedsResources { label: callee_label }
+          } else {
+            TargetPure
+          }
+        std.optional.Absent => TargetUnknown { label: callee_label }
+      }
+    v1.std.core.RuntimePrimitiveCall { primitive_name: _, projected_from: std.optional.Absent } => TargetPure
+    v1.std.core.LocallyBoundCall { name: _ } => TargetPure
+    v1.std.core.CallableTargetUndetermined => TargetUndetermined
+  }
+}
+
+fn admission_default_scan_target(t: v1.std.core.CallTargetIdentity, registry: Map<String, v1.compiler.infer_items.ItemInfo>) -> DefaultCallScan {
+  match admission_lookup_target_status(t: t, registry: registry) {
+    TargetPure => DefaultCallScan { has_call: true, effectful: [] }
+    TargetNeedsResources { label: l } => DefaultCallScan { has_call: true, effectful: [l] }
+    TargetUnknown { label: l } => DefaultCallScan { has_call: true, effectful: [l] }
+    TargetUndetermined => DefaultCallScan { has_call: true, effectful: ["the call target is undetermined"] }
+  }
+}
+
+fn admission_default_call_scan(
+  n: v1.std.core.Node,
+  registry: Map<String, v1.compiler.infer_items.ItemInfo>,
+  scope: InferScope,
+  param_names: List<String>,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
+) -> DefaultCallScan {
+  let sub_nodes = concat(concat(concat(n.children, n.params), n.properties), match n.body {
+    std.optional.Present { value: b } => [b]
+    std.optional.Absent => []
+  })
+  let sub_result = sub_nodes |> fold(init: DefaultCallScan { has_call: false, effectful: [] }, f: (acc, c) => admission_default_scan_merge(left: acc, right: admission_default_call_scan(n: c, registry: registry, scope: scope, param_names: param_names, source_indices: source_indices)))
+  let no_call = DefaultCallScan { has_call: false, effectful: [] }
+  let self_result = match n.expr_data {
+    v1.std.core.NoExprData => no_call
+    v1.std.core.ExprLiteral { value: _ } => no_call
+    v1.std.core.ExprElaboratedLiteral { value: _, elaboration: _ } => no_call
+    v1.std.core.ExprError { kind: _, message: _ } => no_call
+    v1.std.core.ExprVar { binding_kind: _ } =>
+      if param_names |> any(x => x == n.name) {
+        no_call
+      } else if map_has(scope.locals, n.name) || map_has(scope.body_locals, n.name) {
+        no_call
+      } else {
+        match admission_declared_identity_for(scope: scope, name: n.name, reference: n) {
+          std.optional.Present { value: declared } =>
+            match map_get(registry, v1.std.core.callable_identity(id: declared)) {
+              std.optional.Present { value: info } =>
+                if info.kind == v1.compiler.infer_items.FnItem && (info.params |> count) == 0 {
+                  admission_default_scan_target(t: v1.std.core.SourceDeclarationCall { owner_module_path: declared.owner_module_path, decl_name: declared.decl_name }, registry: registry)
+                } else {
+                  no_call
+                }
+              std.optional.Absent => no_call
+            }
+          std.optional.Absent => no_call
+        }
+      }
+    v1.std.core.ExprFieldAccess { summary: _ } =>
+      match admission_dotted_callable_name(n: n, source_indices: source_indices) {
+        std.optional.Present { value: dotted } =>
+          match admission_declared_identity_for(scope: scope, name: dotted, reference: n) {
+            std.optional.Present { value: declared } =>
+              match map_get(registry, v1.std.core.callable_identity(id: declared)) {
+                std.optional.Present { value: info } =>
+                  if info.kind == v1.compiler.infer_items.FnItem && (info.params |> count) == 0 {
+                    admission_default_scan_target(t: v1.std.core.SourceDeclarationCall { owner_module_path: declared.owner_module_path, decl_name: declared.decl_name }, registry: registry)
+                  } else {
+                    no_call
+                  }
+                std.optional.Absent => no_call
+              }
+            std.optional.Absent => no_call
+          }
+        std.optional.Absent => no_call
+      }
+    v1.std.core.ExprCall { call_semantics: cs, descent_evidence: _ } =>
+      match cs {
+        std.optional.Absent => DefaultCallScan { has_call: true, effectful: ["the call was not inferred"] }
+        std.optional.Present { value: v1.std.core.PlainCallSemantics { target: t, admission: _ } } => admission_default_scan_target(t: t, registry: registry)
+        std.optional.Present { value: v1.std.core.ResolvedDirectCallSemantics { target: t, application_plan: _, admission: _ } } => admission_default_scan_target(t: t, registry: registry)
+        std.optional.Present { value: v1.std.core.LookupCallSemantics { target: t } } => admission_default_scan_target(t: t, registry: registry)
+        std.optional.Present { value: v1.std.core.FunctionValueCallSemantics } => DefaultCallScan { has_call: true, effectful: [] }
+      }
+    v1.std.core.ExprMethodCall { method_semantics: ms } =>
+      match ms {
+        std.optional.Absent => DefaultCallScan { has_call: true, effectful: ["the method call was not inferred"] }
+        std.optional.Present { value: v1.std.core.PlainMethodSemantics } => DefaultCallScan { has_call: true, effectful: [] }
+        std.optional.Present { value: v1.std.core.AlgebraMethodSemantics { method_def: _, fold_accumulator_type: _, size_effect: _, cost_shape: _, algebra_template: _ } } => DefaultCallScan { has_call: true, effectful: [] }
+        std.optional.Present { value: v1.std.core.ServiceMethodSemantics { service_name: sn, op_params: _ } } => DefaultCallScan { has_call: true, effectful: [sn] }
+      }
+    v1.std.core.ExprMatch => no_call
+    v1.std.core.ExprIf => no_call
+    v1.std.core.ExprLet => no_call
+    v1.std.core.ExprRecordLit { parent_enum: _ } => no_call
+    v1.std.core.ExprListLit => no_call
+    v1.std.core.ExprBinOp { op: _, algebra_field: _, operand: _ } => no_call
+    v1.std.core.ExprUnaryOp { op: _ } => no_call
+    v1.std.core.ExprLambda => no_call
+    v1.std.core.ExprStringInterp => no_call
+    v1.std.core.ExprBlock => no_call
+    v1.std.core.ExprCast => no_call
+    v1.std.core.ExprForEach => no_call
+    v1.std.core.ExprIndex => no_call
+    v1.std.core.ExprSlice => no_call
+    v1.std.core.ExprReturn => no_call
+  }
+  admission_default_scan_merge(left: self_result, right: sub_result)
+}
+
+fn admission_generic_param_names(n: v1.std.core.Node, scope: InferScope) -> List<String> {
+  n.params |> filter(p => param_is_generic_decl(p: p, source_indices: scope.type_env.source_indices)) |> map(p => v1.std.core.param_node_name_at(n: p, source_indices: scope.type_env.source_indices))
+}
+
+fn admission_type_node_mentions(n: v1.std.core.Node, names: List<String>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
+  let here = names |> any(g => v1.std.core.authored_name_at(source_indices: source_indices, node: n) == g)
+  here
+    || (n.children |> any(c => admission_type_node_mentions(n: c, names: names, source_indices: source_indices)))
+    || (n.params |> any(p => admission_type_node_mentions(n: v1.std.core.param_node_type_expr(n: p), names: names, source_indices: source_indices)))
+}
+
+fn admission_dotted_callable_name(n: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> String? {
+  match n.expr_data {
+    v1.std.core.ExprFieldAccess { summary: _ } =>
+      let base = v1.std.core.field_access_base(texpr: n)
+      let fld = v1.std.core.field_access_field_at(texpr: n, source_indices: source_indices)
+      match admission_dotted_callable_name(n: base, source_indices: source_indices) {
+        std.optional.Present { value: bt } => std.optional.Present { value: concat(bt, ".", fld) }
+        std.optional.Absent => std.optional.Absent
+      }
+    v1.std.core.ExprVar { binding_kind: _ } => std.optional.Present { value: v1.std.core.authored_name_at(source_indices: source_indices, node: n) }
+    _ => std.optional.Absent
+  }
+}
+
+fn admission_param_default_diags(
+  p: v1.std.core.Node,
+  scope: InferScope,
+  registry: Map<String, v1.compiler.infer_items.ItemInfo>,
+  caller_identity: String,
+  generic_names: List<String>,
+  param_names: List<String>,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
+) -> List<v1.std.core.ErrorNode> {
+  match v1.std.core.param_node_default_value(n: p) {
+    std.optional.Absent => []
+    std.optional.Present { value: dv } =>
+      let scan = admission_default_call_scan(n: dv, registry: registry, scope: scope, param_names: param_names, source_indices: source_indices)
+      let pname = v1.std.core.param_node_name_at(n: p, source_indices: scope.type_env.source_indices)
+      let generic_uninferred = param_is_generic_decl(p: p, source_indices: scope.type_env.source_indices)
+        || ((generic_names |> count) > 0 && admission_type_node_mentions(n: v1.std.core.param_node_type_expr(n: p), names: generic_names, source_indices: source_indices))
+        || direct_call_formal_has_unbound_type_variable(n: v1.std.core.param_node_type_expr(n: p))
+      let effectful_diags = scan.effectful |> map(e => v1.std.core.make_error_node(
+        diagnostic: v1.std.core.CallerResourceAdmissionRefused { caller: caller_identity, callee: e, reason: concat(concat("the parameter default of ", pname), " contains a call that requires resources or whose purity cannot be proven; a default is judged at its declaration and emitted into every caller"), span: p.span },
+        module_name: scope.module_name
+      ))
+      let generic_diags = if generic_uninferred && scan.has_call && (scan.effectful |> count) == 0 {
+        [v1.std.core.make_error_node(
+          diagnostic: v1.std.core.CallerResourceAdmissionRefused { caller: caller_identity, callee: pname, reason: "a default whose declared type carries an unbound type variable is not inferred; a call in such a default is refused", span: p.span },
+          module_name: scope.module_name
+        )]
+      } else { [] }
+      concat(effectful_diags, generic_diags)
+  }
+}
 fn constructor_reference_admission_for_outcome(
   outcome: v1.compiler.infer_sigs.CallTargetOutcome,
   span: std.types.SourceSpan,
@@ -2435,10 +2952,77 @@ fn stamped_variant_arm_admission(texpr: v1.std.core.Node, name: String, expected
   }
 }
 
+fn call_admission_caller_identity(scope: InferScope) -> String {
+  v1.std.core.callable_identity(id: (v1.std.core.DeclaredCallableIdentity { owner_module_path: scope.module_name, decl_name: scope.caller_decl_name }))
+}
+
+fn call_admission_exit(result: InferResult, scope: InferScope) -> InferResult {
+  match result.typed.expr_data {
+    v1.std.core.ExprCall { call_semantics: cs, descent_evidence: de } =>
+      match cs {
+        std.optional.Present { value: v1.std.core.PlainCallSemantics { target: t, admission: v1.std.core.NoAdmissionEvidence } } =>
+          let judged = call_admission_judge(target: t, span: result.typed.span, scope: scope, registry: scope.item_registry, caller_identity: call_admission_caller_identity(scope))
+          InferResult {
+            typed: admission_rebuild_node(n: result.typed, children: result.typed.children, params: result.typed.params, properties: result.typed.properties, body: result.typed.body, type_annotation: result.typed.type_annotation, transport: result.typed.transport, expr_data: v1.std.core.ExprCall { call_semantics: std.optional.Present { value: v1.std.core.PlainCallSemantics { target: t, admission: judged.admission } }, descent_evidence: de }),
+            emissions: infer_emissions_concat(left: result.emissions, right: infer_emissions_of_diagnostics(diagnostics: judged.diagnostics))
+          }
+        std.optional.Present { value: v1.std.core.ResolvedDirectCallSemantics { target: t, application_plan: plan, admission: v1.std.core.NoAdmissionEvidence } } =>
+          let judged = call_admission_judge(target: t, span: result.typed.span, scope: scope, registry: scope.item_registry, caller_identity: call_admission_caller_identity(scope))
+          InferResult {
+            typed: admission_rebuild_node(n: result.typed, children: result.typed.children, params: result.typed.params, properties: result.typed.properties, body: result.typed.body, type_annotation: result.typed.type_annotation, transport: result.typed.transport, expr_data: v1.std.core.ExprCall { call_semantics: std.optional.Present { value: v1.std.core.ResolvedDirectCallSemantics { target: t, application_plan: plan, admission: judged.admission } }, descent_evidence: de }),
+            emissions: infer_emissions_concat(left: result.emissions, right: infer_emissions_of_diagnostics(diagnostics: judged.diagnostics))
+          }
+        std.optional.Present { value: v1.std.core.LookupCallSemantics { target: t } } =>
+          match admission_lookup_target_status(t: t, registry: scope.item_registry) {
+            TargetPure => result
+            TargetNeedsResources { label: l } => call_admission_refused_result(result: result, scope: scope, callee: l, reason: "the lookup route resolved a target that requires resources; the lookup carries no admission evidence, so the call is refused")
+            TargetUnknown { label: l } => call_admission_refused_result(result: result, scope: scope, callee: l, reason: "the lookup route resolved a target absent from the analyzed registry; absence is not a proof of purity")
+            TargetUndetermined => call_admission_refused_result(result: result, scope: scope, callee: "the call target is undetermined", reason: "the lookup route carries no target it can name; a call is admitted only for a callee the inference can name")
+          }
+        _ => result
+      }
+    v1.std.core.ExprVar { binding_kind: bk } =>
+      match bk {
+        std.optional.Present { value: v1.std.core.FunctionValueBinding { declared: declared, admission: v1.std.core.NoAdmissionEvidence } } =>
+          let judged = call_admission_projection_judge(declared: declared, registry: scope.item_registry)
+          let judged_admission = match judged.refused {
+            true => v1.std.core.Refused
+            false => judged.admission
+          }
+          let judged_diagnostics = judged.diagnostics |> map(d => v1.std.core.ErrorNode {
+            diagnostic: match d.diagnostic {
+              v1.std.core.CallerResourceAdmissionRefused { caller: _, callee: callee, reason: reason, span: _ } => v1.std.core.CallerResourceAdmissionRefused { caller: call_admission_caller_identity(scope), callee: callee, reason: reason, span: result.typed.span }
+              _ => d.diagnostic
+            },
+            module_name: scope.module_name
+          })
+          InferResult {
+            typed: admission_rebuild_node(n: result.typed, children: result.typed.children, params: result.typed.params, properties: result.typed.properties, body: result.typed.body, type_annotation: result.typed.type_annotation, transport: result.typed.transport, expr_data: v1.std.core.ExprVar { binding_kind: std.optional.Present { value: v1.std.core.FunctionValueBinding { declared: declared, admission: judged_admission } } }),
+            emissions: infer_emissions_concat(left: result.emissions, right: infer_emissions_of_diagnostics(diagnostics: judged_diagnostics))
+          }
+        _ => result
+      }
+    _ => result
+  }
+}
+
+fn call_admission_refused_result(result: InferResult, scope: InferScope, callee: String, reason: String) -> InferResult {
+  InferResult {
+    typed: result.typed,
+    emissions: infer_emissions_concat(left: result.emissions, right: infer_emissions_of_diagnostics(diagnostics: [v1.std.core.make_error_node(
+      diagnostic: v1.std.core.CallerResourceAdmissionRefused { caller: call_admission_caller_identity(scope), callee: callee, reason: reason, span: result.typed.span },
+      module_name: scope.module_name
+    )]))
+  }
+}
+
 fn infer_expr(texpr: v1.std.core.Node, scope: InferScope, expected: v1.std.core.Node?) -> InferResult {
-  with_expected_where_refinement_diags(
-    result: infer_expr_body(texpr: nullary_redirect_call(texpr: texpr, scope: scope), scope: scope, expected: expected),
-    expected: expected,
+  call_admission_exit(
+    result: with_expected_where_refinement_diags(
+      result: infer_expr_body(texpr: nullary_redirect_call(texpr: texpr, scope: scope), scope: scope, expected: expected),
+      expected: expected,
+      scope: scope
+    ),
     scope: scope
   )
 }
@@ -7782,7 +8366,7 @@ fn host_text_crossing_admitted(route: std.decl_ref.DeclarationRef, value: v1.std
             InferResult {
               typed: v1.std.core.make_named_expr_node(occurrence_identity: std.occurrence_identity.OccurrenceSynthetic,
                 name: qualified,
-                expr_data: v1.std.core.ExprCall { call_semantics: Present { value: v1.std.core.PlainCallSemantics { target: v1.std.core.SourceDeclarationCall { owner_module_path: identity.owner_module_path, decl_name: identity.decl_name } } }, descent_evidence: none },
+                expr_data: v1.std.core.ExprCall { call_semantics: Present { value: v1.std.core.PlainCallSemantics { target: v1.std.core.SourceDeclarationCall { owner_module_path: identity.owner_module_path, decl_name: identity.decl_name } , admission: v1.std.core.NoAdmissionEvidence } }, descent_evidence: none },
                 children: [v1.std.core.make_arg_node(occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: Present { value: param_name }, value: value, span: value.span, name_span: elaborated_span(name: param_name))],
                 inferred: Present { value: v1.std.core.Resolved { node: destination_type } },
                 span: value.span,
@@ -8119,8 +8703,20 @@ fn qualified_or_service_projection(texpr: v1.std.core.Node, scope: InferScope, e
                 n: raw, owner_module_path: owner_module,
                 env: scope.type_env, excluded: empty_map(), keep_existing_occurrence: false
               )
-              let value_type = qualified_function_value_type(decl: decl, declared: declared, expected: expected)
-              Present { value: projected_variable(texpr: texpr, name: spine.dotted, binding: v1.std.core.FunctionValueBinding, value_type: value_type) }
+              if decl.module_item_kind == v1.std.core.ModuleItemFunction && (decl.params |> count) == 0 && !expected_type_is_arrow(expected: expected) {
+                Present { value: ok_infer(texpr: v1.std.core.make_named_expr_node(
+                  occurrence_identity: texpr.occurrence_identity,
+                  name: spine.dotted,
+                  expr_data: v1.std.core.ExprCall { call_semantics: Present { value: v1.std.core.PlainCallSemantics { target: v1.compiler.infer_lookup.resolved_declaration_call_target(declared: admission_identity_of_qualified(spine.dotted)), admission: v1.std.core.NoAdmissionEvidence } }, descent_evidence: none },
+                  children: [],
+                  inferred: Present { value: v1.std.core.Resolved { node: declared } },
+                  span: texpr.span,
+                  name_span: texpr.span
+                )) }
+              } else {
+                let value_type = qualified_function_value_type(decl: decl, declared: declared, expected: expected)
+                Present { value: projected_variable(texpr: texpr, name: spine.dotted, binding: v1.std.core.FunctionValueBinding { declared: admission_identity_of_qualified(spine.dotted), admission: v1.std.core.NoAdmissionEvidence }, value_type: value_type) }
+              }
           }
         Absent =>
           match service_spine_projection(spine: spine, scope: scope) {
@@ -8623,7 +9219,7 @@ fn infer_expr_body(texpr: v1.std.core.Node, scope: InferScope, expected: v1.std.
                   emissions: infer_emissions_of_diagnostics(diagnostics: [v1.std.core.make_error_node(diagnostic: v1.std.core.TypeParameterInValuePosition { name: name, span: span }, module_name: scope.module_name)])
                 }
               } else {
-              let binding_kind = infer_var_binding_kind(scope: scope, name: name)
+              let binding_kind = infer_var_binding_kind(scope: scope, name: name, binding: std.optional.Present { value: binding }, reference: texpr)
               ok_infer(texpr: v1.std.core.make_named_expr_node(occurrence_identity: texpr.occurrence_identity,
                 name: name,
                 expr_data: v1.std.core.ExprVar { binding_kind: Present { value: binding_kind } },
@@ -8641,7 +9237,7 @@ fn infer_expr_body(texpr: v1.std.core.Node, scope: InferScope, expected: v1.std.
                     true =>
                       ok_infer(texpr: v1.std.core.make_named_expr_node(occurrence_identity: texpr.occurrence_identity,
                         name: name,
-                        expr_data: v1.std.core.ExprCall { call_semantics: Present { value: v1.std.core.PlainCallSemantics { target: v1.compiler.infer_lookup.resolved_declaration_call_target(declared: fsig_declared) } }, descent_evidence: none },
+                        expr_data: v1.std.core.ExprCall { call_semantics: Present { value: v1.std.core.PlainCallSemantics { target: v1.compiler.infer_lookup.resolved_declaration_call_target(declared: fsig_declared) , admission: v1.std.core.NoAdmissionEvidence } }, descent_evidence: none },
                         children: [],
                         inferred: Present { value: v1.std.core.Resolved { node: fsig.inferred } },
                         span: span,
@@ -8650,7 +9246,7 @@ fn infer_expr_body(texpr: v1.std.core.Node, scope: InferScope, expected: v1.std.
                     false =>
                       ok_infer(texpr: v1.std.core.make_named_expr_node(occurrence_identity: texpr.occurrence_identity,
                         name: name,
-                        expr_data: v1.std.core.ExprVar { binding_kind: Present { value: v1.std.core.FunctionValueBinding } },
+                        expr_data: v1.std.core.ExprVar { binding_kind: Present { value: v1.std.core.FunctionValueBinding { declared: v1.std.core.DeclaredCallableIdentity { owner_module_path: fsig_declared.owner_module_path, decl_name: fsig_declared.decl_name }, admission: v1.std.core.NoAdmissionEvidence } } },
                         children: [],
                         inferred: Present { value: v1.std.core.Resolved { node: resolved_callable_type(func_params: fsig.params, ret: fsig.inferred) } },
                         span: span,
@@ -8710,7 +9306,7 @@ fn infer_expr_body(texpr: v1.std.core.Node, scope: InferScope, expected: v1.std.
                           } else if !bare_type_reference_constructs_a_product(scope: scope, name: name) {
                             type_name_in_value_position_refusal(name: name, span: span, scope: scope)
                           } else {
-                          let binding_kind = infer_var_binding_kind(scope: scope, name: name)
+                          let binding_kind = infer_var_binding_kind(scope: scope, name: name, binding: std.optional.Present { value: gbinding }, reference: texpr)
                           InferResult {
                             typed: v1.std.core.make_named_expr_node(occurrence_identity: texpr.occurrence_identity,
                               name: name,
@@ -9008,7 +9604,7 @@ fn infer_expr_body(texpr: v1.std.core.Node, scope: InferScope, expected: v1.std.
         )
         InferResult {
           typed: v1.std.core.make_named_expr_node(occurrence_identity: texpr.occurrence_identity,
-            name: func_name, expr_data: v1.std.core.ExprCall { call_semantics: Present { value: v1.std.core.ResolvedDirectCallSemantics { target: v1.compiler.infer_lookup.resolved_plain_call_target_for_outcome(outcome: call_target), application_plan: call_application_plan } }, descent_evidence: none },
+            name: func_name, expr_data: v1.std.core.ExprCall { call_semantics: Present { value: v1.std.core.ResolvedDirectCallSemantics { target: v1.compiler.infer_lookup.resolved_plain_call_target_for_outcome(outcome: call_target), application_plan: call_application_plan, admission: v1.std.core.NoAdmissionEvidence } }, descent_evidence: none },
             children: typed_arg_nodes,
             inferred: Present { value: v1.std.core.Resolved { node: resolved_type } },
             span: span,
@@ -9122,7 +9718,7 @@ fn infer_expr_body(texpr: v1.std.core.Node, scope: InferScope, expected: v1.std.
                 } else { core }
                 InferResult {
                   typed: v1.std.core.make_named_expr_node(occurrence_identity: texpr.occurrence_identity,
-                    name: func_name, expr_data: v1.std.core.ExprCall { call_semantics: Present { value: v1.std.core.PlainCallSemantics { target: v1.std.core.RuntimePrimitiveCall { primitive_name: "empty_map", projected_from: none } } }, descent_evidence: none },
+                    name: func_name, expr_data: v1.std.core.ExprCall { call_semantics: Present { value: v1.std.core.PlainCallSemantics { target: v1.std.core.RuntimePrimitiveCall { primitive_name: "empty_map", projected_from: none } , admission: v1.std.core.NoAdmissionEvidence } }, descent_evidence: none },
                     children: typed_arg_nodes,
                     inferred: Present { value: v1.std.core.Resolved { node: inhabit } },
                     span: span,
@@ -9136,7 +9732,7 @@ fn infer_expr_body(texpr: v1.std.core.Node, scope: InferScope, expected: v1.std.
                   Present { value: map_t } =>
                     InferResult {
                       typed: v1.std.core.make_named_expr_node(occurrence_identity: texpr.occurrence_identity,
-                        name: func_name, expr_data: v1.std.core.ExprCall { call_semantics: Present { value: v1.std.core.PlainCallSemantics { target: v1.std.core.RuntimePrimitiveCall { primitive_name: "empty_map", projected_from: none } } }, descent_evidence: none },
+                        name: func_name, expr_data: v1.std.core.ExprCall { call_semantics: Present { value: v1.std.core.PlainCallSemantics { target: v1.std.core.RuntimePrimitiveCall { primitive_name: "empty_map", projected_from: none } , admission: v1.std.core.NoAdmissionEvidence } }, descent_evidence: none },
                         children: typed_arg_nodes,
                         inferred: Present { value: v1.std.core.Resolved { node: map_t } },
                         span: span,
@@ -9147,7 +9743,7 @@ fn infer_expr_body(texpr: v1.std.core.Node, scope: InferScope, expected: v1.std.
                   Absent =>
                     InferResult {
                       typed: v1.std.core.make_named_expr_node(occurrence_identity: texpr.occurrence_identity,
-                        name: func_name, expr_data: v1.std.core.ExprCall { call_semantics: Present { value: v1.std.core.PlainCallSemantics { target: v1.std.core.RuntimePrimitiveCall { primitive_name: "empty_map", projected_from: none } } }, descent_evidence: none },
+                        name: func_name, expr_data: v1.std.core.ExprCall { call_semantics: Present { value: v1.std.core.PlainCallSemantics { target: v1.std.core.RuntimePrimitiveCall { primitive_name: "empty_map", projected_from: none } , admission: v1.std.core.NoAdmissionEvidence } }, descent_evidence: none },
                         children: typed_arg_nodes,
                         inferred: Present { value: v1.std.core.CompilerError { message: "empty_map(): Map kernel container profile missing (compiler misconfigured)", span: span } },
                         span: span,
@@ -9162,7 +9758,7 @@ fn infer_expr_body(texpr: v1.std.core.Node, scope: InferScope, expected: v1.std.
                 Present { value: map_t } =>
                   InferResult {
                     typed: v1.std.core.make_named_expr_node(occurrence_identity: texpr.occurrence_identity,
-                      name: func_name, expr_data: v1.std.core.ExprCall { call_semantics: Present { value: v1.std.core.PlainCallSemantics { target: v1.std.core.RuntimePrimitiveCall { primitive_name: "empty_map", projected_from: none } } }, descent_evidence: none },
+                      name: func_name, expr_data: v1.std.core.ExprCall { call_semantics: Present { value: v1.std.core.PlainCallSemantics { target: v1.std.core.RuntimePrimitiveCall { primitive_name: "empty_map", projected_from: none } , admission: v1.std.core.NoAdmissionEvidence } }, descent_evidence: none },
                       children: typed_arg_nodes,
                       inferred: Present { value: v1.std.core.Resolved { node: map_t } },
                       span: span,
@@ -9173,7 +9769,7 @@ fn infer_expr_body(texpr: v1.std.core.Node, scope: InferScope, expected: v1.std.
                 Absent =>
                   InferResult {
                     typed: v1.std.core.make_named_expr_node(occurrence_identity: texpr.occurrence_identity,
-                      name: func_name, expr_data: v1.std.core.ExprCall { call_semantics: Present { value: v1.std.core.PlainCallSemantics { target: v1.std.core.RuntimePrimitiveCall { primitive_name: "empty_map", projected_from: none } } }, descent_evidence: none },
+                      name: func_name, expr_data: v1.std.core.ExprCall { call_semantics: Present { value: v1.std.core.PlainCallSemantics { target: v1.std.core.RuntimePrimitiveCall { primitive_name: "empty_map", projected_from: none } , admission: v1.std.core.NoAdmissionEvidence } }, descent_evidence: none },
                       children: typed_arg_nodes,
                       inferred: Present { value: v1.std.core.CompilerError { message: "empty_map(): Map kernel container profile missing (compiler misconfigured)", span: span } },
                       span: span,
@@ -9197,7 +9793,7 @@ fn infer_expr_body(texpr: v1.std.core.Node, scope: InferScope, expected: v1.std.
                 } else { core }
                 InferResult {
                   typed: v1.std.core.make_named_expr_node(occurrence_identity: texpr.occurrence_identity,
-                    name: func_name, expr_data: v1.std.core.ExprCall { call_semantics: Present { value: v1.std.core.PlainCallSemantics { target: v1.compiler.infer_lookup.resolved_plain_call_target_for_outcome(outcome: call_target) } }, descent_evidence: none },
+                    name: func_name, expr_data: v1.std.core.ExprCall { call_semantics: Present { value: v1.std.core.PlainCallSemantics { target: v1.compiler.infer_lookup.resolved_plain_call_target_for_outcome(outcome: call_target) , admission: v1.std.core.NoAdmissionEvidence } }, descent_evidence: none },
                     children: typed_arg_nodes,
                     inferred: Present { value: v1.std.core.Resolved { node: inhabit } },
                     span: span,
@@ -9211,7 +9807,7 @@ fn infer_expr_body(texpr: v1.std.core.Node, scope: InferScope, expected: v1.std.
                   Present { value: set_t } =>
                     InferResult {
                       typed: v1.std.core.make_named_expr_node(occurrence_identity: texpr.occurrence_identity,
-                        name: func_name, expr_data: v1.std.core.ExprCall { call_semantics: Present { value: v1.std.core.PlainCallSemantics { target: v1.compiler.infer_lookup.resolved_plain_call_target_for_outcome(outcome: call_target) } }, descent_evidence: none },
+                        name: func_name, expr_data: v1.std.core.ExprCall { call_semantics: Present { value: v1.std.core.PlainCallSemantics { target: v1.compiler.infer_lookup.resolved_plain_call_target_for_outcome(outcome: call_target) , admission: v1.std.core.NoAdmissionEvidence } }, descent_evidence: none },
                         children: typed_arg_nodes,
                         inferred: Present { value: v1.std.core.Resolved { node: set_t } },
                         span: span,
@@ -9222,7 +9818,7 @@ fn infer_expr_body(texpr: v1.std.core.Node, scope: InferScope, expected: v1.std.
                   Absent =>
                     InferResult {
                       typed: v1.std.core.make_named_expr_node(occurrence_identity: texpr.occurrence_identity,
-                        name: func_name, expr_data: v1.std.core.ExprCall { call_semantics: Present { value: v1.std.core.PlainCallSemantics { target: v1.compiler.infer_lookup.resolved_plain_call_target_for_outcome(outcome: call_target) } }, descent_evidence: none },
+                        name: func_name, expr_data: v1.std.core.ExprCall { call_semantics: Present { value: v1.std.core.PlainCallSemantics { target: v1.compiler.infer_lookup.resolved_plain_call_target_for_outcome(outcome: call_target) , admission: v1.std.core.NoAdmissionEvidence } }, descent_evidence: none },
                         children: typed_arg_nodes,
                         inferred: Present { value: v1.std.core.CompilerError { message: "empty_set(): Set kernel container profile missing (compiler misconfigured)", span: span } },
                         span: span,
@@ -9237,7 +9833,7 @@ fn infer_expr_body(texpr: v1.std.core.Node, scope: InferScope, expected: v1.std.
                 Present { value: set_t } =>
                   InferResult {
                     typed: v1.std.core.make_named_expr_node(occurrence_identity: texpr.occurrence_identity,
-                      name: func_name, expr_data: v1.std.core.ExprCall { call_semantics: Present { value: v1.std.core.PlainCallSemantics { target: v1.compiler.infer_lookup.resolved_plain_call_target_for_outcome(outcome: call_target) } }, descent_evidence: none },
+                      name: func_name, expr_data: v1.std.core.ExprCall { call_semantics: Present { value: v1.std.core.PlainCallSemantics { target: v1.compiler.infer_lookup.resolved_plain_call_target_for_outcome(outcome: call_target) , admission: v1.std.core.NoAdmissionEvidence } }, descent_evidence: none },
                       children: typed_arg_nodes,
                       inferred: Present { value: v1.std.core.Resolved { node: set_t } },
                       span: span,
@@ -9248,7 +9844,7 @@ fn infer_expr_body(texpr: v1.std.core.Node, scope: InferScope, expected: v1.std.
                 Absent =>
                   InferResult {
                     typed: v1.std.core.make_named_expr_node(occurrence_identity: texpr.occurrence_identity,
-                      name: func_name, expr_data: v1.std.core.ExprCall { call_semantics: Present { value: v1.std.core.PlainCallSemantics { target: v1.compiler.infer_lookup.resolved_plain_call_target_for_outcome(outcome: call_target) } }, descent_evidence: none },
+                      name: func_name, expr_data: v1.std.core.ExprCall { call_semantics: Present { value: v1.std.core.PlainCallSemantics { target: v1.compiler.infer_lookup.resolved_plain_call_target_for_outcome(outcome: call_target) , admission: v1.std.core.NoAdmissionEvidence } }, descent_evidence: none },
                       children: typed_arg_nodes,
                       inferred: Present { value: v1.std.core.CompilerError { message: "empty_set(): Set kernel container profile missing (compiler misconfigured)", span: span } },
                       span: span,
@@ -9272,7 +9868,7 @@ fn infer_expr_body(texpr: v1.std.core.Node, scope: InferScope, expected: v1.std.
           let call_semantics = if func_name == "lookup" {
             Present { value: v1.std.core.LookupCallSemantics { target: v1.std.core.RuntimePrimitiveCall { primitive_name: func_name, projected_from: none } } }
           } else {
-            Present { value: v1.std.core.PlainCallSemantics { target: v1.compiler.infer_lookup.resolved_plain_call_target_for_outcome(outcome: call_target) } }
+            Present { value: v1.std.core.PlainCallSemantics { target: v1.compiler.infer_lookup.resolved_plain_call_target_for_outcome(outcome: call_target) , admission: v1.std.core.NoAdmissionEvidence } }
           }
           InferResult {
             typed: v1.std.core.make_named_expr_node(occurrence_identity: texpr.occurrence_identity,
@@ -9308,7 +9904,7 @@ fn infer_expr_body(texpr: v1.std.core.Node, scope: InferScope, expected: v1.std.
             }
             InferResult {
               typed: v1.std.core.make_named_expr_node(occurrence_identity: texpr.occurrence_identity,
-                name: func_name, expr_data: v1.std.core.ExprCall { call_semantics: Present { value: if callee_is_body_binding { v1.std.core.FunctionValueCallSemantics } else { v1.std.core.PlainCallSemantics { target: v1.compiler.infer_lookup.resolved_plain_call_target_for_outcome(outcome: call_target) } } }, descent_evidence: none },
+                name: func_name, expr_data: v1.std.core.ExprCall { call_semantics: Present { value: if callee_is_body_binding { v1.std.core.FunctionValueCallSemantics } else { v1.std.core.PlainCallSemantics { target: v1.compiler.infer_lookup.resolved_plain_call_target_for_outcome(outcome: call_target), admission: v1.std.core.NoAdmissionEvidence } } }, descent_evidence: none },
                 children: typed_arg_nodes,
                 inferred: Present { value: v1.std.core.Resolved { node: resolved_type } },
                 span: span,
@@ -9361,7 +9957,7 @@ fn infer_expr_body(texpr: v1.std.core.Node, scope: InferScope, expected: v1.std.
               }
               InferResult {
                 typed: v1.std.core.make_named_expr_node(occurrence_identity: texpr.occurrence_identity,
-                  name: func_name, expr_data: v1.std.core.ExprCall { call_semantics: Present { value: v1.std.core.PlainCallSemantics { target: v1.compiler.infer_lookup.resolved_plain_call_target_for_outcome(outcome: call_target) } }, descent_evidence: none },
+                  name: func_name, expr_data: v1.std.core.ExprCall { call_semantics: Present { value: v1.std.core.PlainCallSemantics { target: v1.compiler.infer_lookup.resolved_plain_call_target_for_outcome(outcome: call_target) , admission: v1.std.core.NoAdmissionEvidence } }, descent_evidence: none },
                   children: typed_arg_nodes,
                   inferred: Present { value: v1.std.core.Resolved { node: resolved_type } },
                   span: span,
@@ -9390,7 +9986,7 @@ fn infer_expr_body(texpr: v1.std.core.Node, scope: InferScope, expected: v1.std.
               Present { value: infer_expr(
                 texpr: v1.std.core.make_named_expr_node(occurrence_identity: texpr.occurrence_identity,
                   name: candidate.dotted,
-                  expr_data: v1.std.core.ExprCall { call_semantics: Present { value: v1.std.core.PlainCallSemantics { target: v1.std.core.CallableTargetUndetermined } }, descent_evidence: none },
+                  expr_data: v1.std.core.ExprCall { call_semantics: Present { value: v1.std.core.PlainCallSemantics { target: v1.std.core.CallableTargetUndetermined , admission: v1.std.core.NoAdmissionEvidence } }, descent_evidence: none },
                   children: mc_args,
                   inferred: none,
                   span: span,
@@ -9883,7 +10479,7 @@ let bo_texpr = match eq_admission.derived {
     let eq_arg_nodes = [left_typed, right_typed] |> map(a => v1.std.core.make_arg_node(occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: none, value: a, span: span, name_span: span))
     let eq_call = v1.std.core.make_named_expr_node(occurrence_identity: texpr.occurrence_identity,
       name: eq_fn.decl_name as String,
-      expr_data: v1.std.core.ExprCall { call_semantics: Present { value: v1.std.core.PlainCallSemantics { target: v1.std.core.SourceDeclarationCall { owner_module_path: eq_fn.module_path as String, decl_name: eq_fn.decl_name as String } } }, descent_evidence: none },
+      expr_data: v1.std.core.ExprCall { call_semantics: Present { value: v1.std.core.PlainCallSemantics { target: v1.std.core.SourceDeclarationCall { owner_module_path: eq_fn.module_path as String, decl_name: eq_fn.decl_name as String } , admission: v1.std.core.NoAdmissionEvidence } }, descent_evidence: none },
       children: eq_arg_nodes,
       inferred: Present { value: v1.std.core.Resolved { node: binop_info.result_type } },
       span: span,
@@ -14289,6 +14885,15 @@ fn infer_item(item: v1.std.core.Node, scope: InferScope, data_values: List<v1.st
       enclosing_declared_type_param_names: v1.compiler.infer_resolve.fn_type_param_names(item: item, source_indices: scope.type_env.source_indices)
     }
     let fn_return_expected = if item.inferred != none { Present { value: v1.compiler.infer_types.resolved_type(n: item) } } else { none }
+    let param_default_diags = item.params |> flat_map(p => admission_param_default_diags(
+      p: p,
+      scope: fn_scope,
+      registry: fn_scope.item_registry,
+      caller_identity: v1.std.core.callable_identity(id: (v1.std.core.DeclaredCallableIdentity { owner_module_path: fn_scope.module_name, decl_name: fn_decl_name })),
+      generic_names: admission_generic_param_names(n: item, scope: fn_scope),
+      param_names: item.params |> map(p => v1.std.core.param_node_name_at(n: p, source_indices: scope.type_env.source_indices)),
+      source_indices: scope.type_env.source_indices
+    ))
     let body_result = infer_expr(texpr: item.body.value, scope: fn_scope, expected: fn_return_expected)
     let body_typed = body_result.typed
     let body_emissions = body_result.emissions
@@ -14315,7 +14920,7 @@ fn infer_item(item: v1.std.core.Node, scope: InferScope, data_values: List<v1.st
         has_non_tail_self_call: v1.std.core.expr_has_non_tail_self_call(texpr: body_typed, fn_name: v1.std.core.authored_name_at(source_indices: scope.type_env.source_indices, node: item), in_tail: true, source_indices: scope.type_env.source_indices),
         match_pattern: none, module_item_kind: item.module_item_kind, declaration_marker: item.declaration_marker, declaration: item.declaration, expr_data: v1.std.core.NoExprData
       },
-      emissions: infer_emissions_concat_all(chunks: [transport_emissions, props_emissions, body_emissions, infer_emissions_of_diagnostics(diagnostics: return_conformance_diags), defaults.emissions])
+      emissions: infer_emissions_concat_all(chunks: [transport_emissions, props_emissions, body_emissions, infer_emissions_of_diagnostics(diagnostics: return_conformance_diags), infer_emissions_of_diagnostics(diagnostics: param_default_diags), defaults.emissions])
     }
   }
   else if item.body != none && item.params |> count == 0 {
@@ -18925,7 +19530,7 @@ fn nullary_redirect_call(texpr: v1.std.core.Node, scope: InferScope) -> v1.std.c
             v1.std.core.make_named_expr_node(
               occurrence_identity: texpr.occurrence_identity,
               name: synthesized_name,
-              expr_data: v1.std.core.ExprCall { call_semantics: Present { value: v1.std.core.PlainCallSemantics { target: v1.std.core.SourceDeclarationCall { owner_module_path: scope.module_name, decl_name: synthesized_name } } }, descent_evidence: none },
+              expr_data: v1.std.core.ExprCall { call_semantics: Present { value: v1.std.core.PlainCallSemantics { target: v1.std.core.SourceDeclarationCall { owner_module_path: scope.module_name, decl_name: synthesized_name } , admission: v1.std.core.NoAdmissionEvidence } }, descent_evidence: none },
               children: call_children,
               inferred: none,
               span: texpr.span,
