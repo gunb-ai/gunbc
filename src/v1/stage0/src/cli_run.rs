@@ -3473,133 +3473,6 @@ fn refuse_module_index(refusals: &[ModuleIndexRefusal]) {
 }
 
 #[cfg(test)]
-fn fixture_module_provider_path(
-    ws: &Path,
-    module_path: &str,
-    module_index: &HashMap<String, String>,
-) -> Option<String> {
-    if let Some(rel_path) = module_index.get(module_path) {
-        return Some(rel_path.clone());
-    }
-    let rest = module_path.strip_prefix("fixture.closure.rustc_")?;
-    let rel_path = format!("fixtures/fixture_closure_rustc/{rest}.dag");
-    ws.join(&rel_path).is_file().then_some(rel_path)
-}
-
-#[cfg(test)]
-fn fixture_demanded_module_paths(
-    content: &str,
-    ws: &Path,
-    module_index: &HashMap<String, String>,
-    known: &HashSet<String>,
-) -> Vec<String> {
-    let mut names: BTreeSet<String> = extract_import_paths(content).into_iter().collect();
-    let self_module = extract_module_path(content).unwrap_or_default();
-    if let Ok(refs) = entry_resolve::parsed_file_references(
-        FIXTURE_DEMAND_SOURCE_PATH,
-        content,
-        &self_module,
-        known,
-    ) {
-        names.extend(refs.imports.iter().cloned());
-        names.extend(qualified_reference_module_paths(&refs, |name| {
-            fixture_module_provider_path(ws, name, module_index).is_some()
-        }));
-    }
-    names.into_iter().collect()
-}
-
-const FIXTURE_DEMAND_SOURCE_PATH: &str = "fixture_demand.dag";
-
-/// Authored seeds of an in-memory fixture: the corpus modules its `import` lines and qualified
-/// references demand, read through `module_index`. The both-closure fixpoint is applied by the
-/// caller on a chosen index, so GREEN (scratch) and RED (process-shared) differ only by that index.
-#[cfg(test)]
-fn fixture_imported_corpus_sources(
-    entry_content: &str,
-    module_index: &HashMap<String, String>,
-) -> Result<Vec<Rc<v1_compiler_compile::SourceFile>>, String> {
-    let ws = process_workspace_root();
-    let known: HashSet<String> = module_index.keys().cloned().collect();
-    let mut seen: HashMap<String, Rc<v1_compiler_compile::SourceFile>> = HashMap::new();
-    let mut queue: Vec<String> = vec![entry_content.to_string()];
-    while let Some(content) = queue.pop() {
-        for module_path in fixture_demanded_module_paths(&content, &ws, module_index, &known) {
-            if seen.contains_key(&module_path) {
-                continue;
-            }
-            let Some(rel_path) = fixture_module_provider_path(&ws, &module_path, module_index)
-            else {
-                continue;
-            };
-            let file_content =
-                match demand_acquire::read_derived_roster_module_under(&ws, &module_path, |_| true)? {
-                    Some(derived) => derived.content.clone(),
-                    None => std::fs::read_to_string(ws.join(&rel_path)).map_err(|e| {
-                        format!("fixture closure: module {module_path} at {rel_path} could not be read: {e}")
-                    })?,
-                };
-            // STEP 0 (census cost): a real corpus read on the census resolve path.
-            CENSUS_COST_DISK_READS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            CENSUS_COST_DISK_READ_BYTES.fetch_add(
-                file_content.len() as u64,
-                std::sync::atomic::Ordering::Relaxed,
-            );
-            seen.insert(
-                module_path,
-                Rc::new(v1_compiler_compile::SourceFile {
-                    path: rel_path,
-                    content: file_content.clone(),
-                }),
-            );
-            queue.push(file_content);
-        }
-    }
-    Ok(seen.into_iter().map(|(_, v)| v).collect())
-}
-
-#[cfg(test)]
-fn close_fixture_imported_corpus(
-    imported: Vec<Rc<v1_compiler_compile::SourceFile>>,
-    index: &MultiEntryIndex,
-) -> Result<Vec<Rc<v1_compiler_compile::SourceFile>>, String> {
-    if imported.is_empty() {
-        return Ok(imported);
-    }
-    Ok(extend_sources_to_both_closure_fixpoint(imported, index)?
-        .into_iter()
-        // One spelling per file: the index may carry a pulled module under its absolute
-        // path, and a recorder keyed by path must not see one file as two members.
-        .map(|source| {
-            let rel = workspace_relative_repo_path(&source.path);
-            if rel == source.path {
-                source
-            } else {
-                Rc::new(v1_compiler_compile::SourceFile {
-                    path: rel,
-                    content: source.content.clone(),
-                })
-            }
-        })
-        .collect())
-}
-
-/// THE PRE-FIX LOADER, test-only: the same import seeds and closure authority as
-/// `resolve_virtual_source_with_imports`, on `try_index_for_run_or_owned_pool` over the layer
-/// roots. That is the slot the claim fold reads. The only difference from production is the
-/// index. RFM `fixture_compile_retained_on_the_process_shared_index`.
-#[cfg(test)]
-pub(crate) fn extend_fixture_imports_on_process_shared_index(
-    entry_content: &str,
-    module_index: &HashMap<String, String>,
-) -> Result<Vec<Rc<v1_compiler_compile::SourceFile>>, String> {
-    let imported = fixture_imported_corpus_sources(entry_content, module_index)?;
-    let layers = witness_layer_roots();
-    let index = entry_resolve::try_index_for_run_or_owned_pool(&layers)?;
-    close_fixture_imported_corpus(imported, &index)
-}
-
-#[cfg(test)]
 mod fixture_demand_closure_tests {
     use super::{build_module_path_index_from_witness_roots, resolve_virtual_source_with_imports};
     use im::HashMap;
@@ -3642,15 +3515,16 @@ mod fixture_demand_closure_tests {
             "module fixture_provider\n\nfn keep(xs: {provider}.ListCollisionKeep) -> {provider}.ListCollisionKeep {{ xs }}\n"
         );
         for (spelling, entry) in [("imported", imported), ("qualified", qualified)] {
-            let sources = super::fixture_imported_corpus_sources(&entry, &module_index)
+            let sources = resolve_virtual_source_with_imports("fixture.dag", &entry, &module_index)
                 .unwrap_or_else(|e| panic!("the {spelling} closure reads: {e}"));
-            let held: Vec<_> = sources
+            let providers: Vec<_> = sources
                 .iter()
-                .map(|s| (s.path.clone(), s.content == on_disk))
+                .filter(|source| source.path == provider_path)
+                .map(|source| source.content.as_str())
                 .collect();
             assert_eq!(
-                held,
-                vec![(provider_path.to_string(), true)],
+                providers,
+                vec![on_disk.as_str()],
                 "the {spelling} spelling loads the provider once, from its fixture path, with its bytes"
             );
         }
@@ -4502,44 +4376,6 @@ fn try_index_source_root_into_module_index(
     Ok(())
 }
 
-#[cfg(test)]
-/// Reference-derived dependency closure (namespace Rule-1 interim). A qualified reference
-/// `container.member` is a dependency edge exactly as an `import` line was: with dag/ imports
-/// stripped, the import-edge closure alone silently drops every module reached only by
-/// qualified reference (they fall out of the census and their qualified names refuse
-/// corpus-wide). Projection is the parsed reference set's longest declared module-path prefix,
-/// iterated to fixpoint; each addition pulls its own import closure. The ONE closure
-/// authority for the whole-tree compile-clean walk and the per-entry claim/witness loaders (a
-/// second rule would be a gunbc.design_argument::single_authority fork). Dissolves into the parsed-tree reference projection when
-/// the Rule-1 terminal step (import as parse error, deps derived from references) lands.
-fn extend_with_reference_closure(
-    sources: Vec<Rc<v1_compiler_compile::SourceFile>>,
-    mei: &MultiEntryIndex,
-) -> Result<Vec<Rc<v1_compiler_compile::SourceFile>>, String> {
-    // ONE PARSE PER FILE PER INDEX. Each visited file's module-path edges come from the same
-    // producer the edge index's reference half uses (`reference_pull_paths_for_source`), which
-    // reads the index's single parse (`parsed_file_references_of`) against its once-derived name
-    // set. This walk used to parse every closure file afresh on every call -- once per entry,
-    // and on the discovery route once per corpus entry -- rebuilding the name set each time.
-    extend_sources_via_demanded_edges(sources, &pool_path_lookup(mei), |source| {
-        let scan_started = std::time::Instant::now();
-        // This consumer walks paths it owns nothing of, so it takes spelled `String`s; the edge
-        // index itself keeps the interned endpoints.
-        let pulled = reference_pull_paths_for_source(source, mei).map(|paths| {
-            paths
-                .iter()
-                .map(|path| path.to_string())
-                .collect::<Vec<String>>()
-        });
-        resolve_stage_slot_add(|s| {
-            s.load_reference_scan += scan_started.elapsed().as_nanos();
-            s.load_reference_scan_bytes += source.content.len() as u128;
-            s.load_reference_scan_calls += 1;
-        });
-        pulled
-    })
-}
-
 fn extend_with_reference_closure_for_pool(
     sources: Vec<Rc<v1_compiler_compile::SourceFile>>,
     mei: &MultiEntryIndex,
@@ -4959,44 +4795,6 @@ impl ModuleGraphFactsLive {
         out.dedup();
         out
     }
-}
-
-#[cfg(test)]
-/// The closure-node definition SHARED by the falsifier/floor calibration emission and the
-/// space-lens memory predictor (THIS function is the single authority — the predictor binds to
-/// it, never re-derives; predictor design in flight on PR #6442, landed parent-lane authority
-/// docs/plans/input-envelope-roadmap.md
-/// (admission)): the deduped transitive import-closure of every roster row plus the given
-/// prefix-context entries, counted at authored-module-name grain via the LOADER's both-closure
-/// source set (`load_sources_for_entry_with_pool`) — the exact set
-/// `resolve_entry_with_parse_cache` starts from — so equality with the post-resolve union
-/// (`collect_typed_module_names` over what resolve loaded) holds by construction WITHOUT
-/// resolving: no parse, no typecheck, nothing installed into `resolved_graph_memo`. The #6938
-/// form ran the full `resolve_entry_with_index` per entry, so every floor
-/// run resolved the ENTIRE roster on the width-1 pump thread and retained every resolved graph
-/// in the uncapped memo (~17 GB scoped runs became ~38 GB whole-corpus retention — the
-/// 2026-07-21 exit-137 floor kills).
-fn collect_both_closure_module_names_for_entry(
-    index: &MultiEntryIndex,
-    entry_path: &str,
-    out: &mut HashSet<String>,
-) -> Result<(), String> {
-    for source in load_sources_for_entry_with_pool(index, entry_path)? {
-        match extract_module_path(&source.content) {
-            Some(name) => {
-                out.insert(name);
-            }
-            None => {
-                return Err(format!(
-                    "calibration closure: source '{}' in entry '{}' closure declares no \
-                     module header — the loader-grain module-name count cannot include it \
-                     (fail-closed; a headerless source in the pool is an indexing defect)",
-                    source.path, entry_path
-                ));
-            }
-        }
-    }
-    Ok(())
 }
 
 // NO LONGER TEST-ONLY. The whole-root import walk was open-coded in `main.rs` and this was its
@@ -6666,11 +6464,7 @@ mod closure_edge_demand_tests {
         );
     }
 
-    /// ONE PARSE PER FILE ON THE ENTRY ROUTE. A module reached only by a dotted reference is
-    /// pulled by the fixpoint's reference half, which reads the index's shared parse; the
-    /// per-entry module-path scan (`extend_with_reference_closure`, timed as
-    /// `load_reference_scan`) is not run at all. Red before: that scan parsed every closure
-    /// file a second time, once per entry.
+    /// The pool reads the entry and its dotted provider exactly once each.
     #[test]
     fn the_pool_entry_route_follows_dotted_references_without_a_second_parse() {
         let fixture = Fixture::new(&[
@@ -6688,7 +6482,6 @@ mod closure_edge_demand_tests {
             ),
         ]);
         let index = fixture.index();
-        let scans_before = resolve_stage_slot_snapshot().load_reference_scan_calls;
         let sources = load_sources_for_entry_with_pool(
             &index,
             &fixture.0.join("entry.dag").to_string_lossy(),
@@ -6703,8 +6496,8 @@ mod closure_edge_demand_tests {
             BTreeSet::from(["dotted_entry".into(), "dotted.provider".into()])
         );
         assert_eq!(
-            resolve_stage_slot_snapshot().load_reference_scan_calls - scans_before,
-            0,
+            reference_reading_parse_control(&index).unwrap(),
+            (2, 2),
             "the entry route must not re-parse closure files for module-path references"
         );
     }
@@ -7210,11 +7003,7 @@ mod closure_edge_demand_tests {
         );
     }
 
-    /// THE INDEX ROUTE READS THE INDEX'S PARSE. `load_sources_for_entry_with_index` (the discovery
-    /// route's loader) follows a dotted reference through the one parse per file the index owns:
-    /// after the first entry its closure files are in `parsed_references`, and a second entry
-    /// reaching the same provider parses nothing new. Red before: the walk parsed each closure
-    /// file afresh on every call and never touched the index's readings.
+    /// Two distinct entry closures share the same provider reading.
     #[test]
     fn the_index_route_reads_the_one_parse_per_file_the_index_owns() {
         let fixture = Fixture::new(&[
@@ -7233,7 +7022,7 @@ mod closure_edge_demand_tests {
         ]);
         let index = fixture.index();
         let modules_of = |entry: &str| -> BTreeSet<String> {
-            load_sources_for_entry_with_index(&index, &fixture.0.join(entry).to_string_lossy())
+            load_sources_for_entry_with_pool(&index, &fixture.0.join(entry).to_string_lossy())
                 .unwrap()
                 .iter()
                 .map(|s| extract_module_path(&s.content).unwrap())
@@ -7257,8 +7046,7 @@ mod closure_edge_demand_tests {
             read_after_first + 1,
             "the second entry parses only its own file; the provider's reading is shared"
         );
-        // Every other reader of a file's references on this index reuses the same parse: a
-        // second demand for the same entry adds no second parse of any file.
+        // Repeating an entry also reuses its closure.
         load_sources_for_entry_with_pool(&index, &fixture.0.join("a.dag").to_string_lossy())
             .unwrap();
         let (files, parses) = reference_reading_parse_control(&index).unwrap();
@@ -7432,22 +7220,8 @@ fn extend_with_layout_ancestor_declarers(
     sources
 }
 
-/// ONE observation of ONE shared preparation build — the unit whose cost is being
-/// attributed. Reported per phase, never prorated across the claims that consume the
-/// artifact: a per-row fraction would change whenever the roster changes, making a
-/// row's admissibility depend on how many unrelated consumers happen to be enrolled.
-
-/// The full closure for one entry: import edges plus the modules its dotted and qualified
-/// references demand, iterated to a fixpoint — a newly-pulled module carries new references.
-/// This is the loader the witness paths use; the raw-pair
-/// `load_sources_for_entry_with_index` stays the dotted-only base for callers
-/// without a pool index.
-/// The ONE closure-extension authority (each newly-pulled module can carry new reference edges).
-/// Both source loaders — the per-entry witness loader and the affected-set compile-clean gate
-/// loader — call this, so the single-authority claim in `extend_with_reference_closure`'s
-/// doc-comment is true by construction rather than by two functions happening to hold identical
-/// loop bodies (the gunbc.design_argument::minimize_redundancy duplicate that dissolving the gunbc.design_argument::single_authority fork would otherwise
-/// have left behind).
+/// Extend the import closure with qualified references and layout ancestors until
+/// every newly reached source has contributed its own dependencies.
 pub(crate) fn extend_sources_to_both_closure_fixpoint(
     mut sources: Vec<Rc<v1_compiler_compile::SourceFile>>,
     mei: &MultiEntryIndex,
@@ -9003,7 +8777,7 @@ fn seed_kernel_intern_names(table: Rc<InternTable>) -> Rc<InternTable> {
 /// would be explicitly not attribution.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct ResolveStageNanos {
-    /// `load_sources_for_entry_with_index` inside the timed window (closure walk over the index).
+    /// `load_sources_for_entry_with_pool` inside the timed window (closure walk over the index).
     pub load: u128,
     /// Parse-cache assembly loop: tokenize+parse on miss, cache clone on hit.
     pub parse: u128,
@@ -9058,19 +8832,7 @@ pub struct ResolveStageNanos {
     pub assembly_rewire_func_env: u128,
     /// `corpus_has_v1_seed_source_indices` + `build_emit_graph_info`.
     pub assembly_emit_info: u128,
-    // `load` sub-rows (entry-graph-union slice 1, operator review 2026-07-31). INCLUSIVE
-    // within `load` — never added to the exclusive sum. `load` dominating the partition
-    // does not say WHICH part of the closure walk costs; the split below is the number
-    // that decides whether a per-source content-hash memo suffices or a union graph is
-    // needed, because only `load_reference_scan` is a pure function of source content.
-    /// One visited file's module-path edges in `extend_with_reference_closure`, read from the
-    /// index's one parse per file (`reference_pull_paths_for_source`), once per (entry, module).
-    pub load_reference_scan: u128,
-    /// Bytes fed to that scan (sum over calls) — lets the scan be priced per byte rather
-    /// than per module, which is what the closure-size spread demands.
-    pub load_reference_scan_bytes: u128,
-    /// Number of scan calls.
-    pub load_reference_scan_calls: u128,
+    // These phases are included in `load` and excluded from the exclusive sum.
     /// `resolve_transitively` — the import-edge closure, including its file reads.
     pub load_import_closure: u128,
     /// `extend_with_reference_closure_for_pool` inside the same fixpoint.
@@ -9177,9 +8939,6 @@ impl ResolveStageNanos {
         self.assembly_rewire_type_env += other.assembly_rewire_type_env;
         self.assembly_rewire_func_env += other.assembly_rewire_func_env;
         self.assembly_emit_info += other.assembly_emit_info;
-        self.load_reference_scan += other.load_reference_scan;
-        self.load_reference_scan_bytes += other.load_reference_scan_bytes;
-        self.load_reference_scan_calls += other.load_reference_scan_calls;
         self.load_import_closure += other.load_import_closure;
         self.edge_index_builds += other.edge_index_builds;
         self.edge_index_source_files += other.edge_index_source_files;
@@ -9247,9 +9006,6 @@ thread_local! {
             assembly_rewire_type_env: 0,
             assembly_rewire_func_env: 0,
             assembly_emit_info: 0,
-            load_reference_scan: 0,
-            load_reference_scan_bytes: 0,
-            load_reference_scan_calls: 0,
             load_import_closure: 0,
             load_pool_reference_closure: 0,
             load_fixpoint_rounds: 0,
@@ -18237,26 +17993,11 @@ pub(crate) fn is_substrate_vocabulary(name: &str) -> bool {
         || crate::std_types::container_type_arity().contains_key(name)
 }
 
-/// The head `ExprVar` of a dotted chain: the node `ref_field_chain` stops at, along the same
-/// receiver spine.
-fn ref_field_chain_head(
+/// Read a dotted field or method chain and its head variable in one pass.
+/// A computed base such as `f(x).field` has no qualified name.
+fn ref_field_chain(
     node: &Rc<crate::v1_std_core::Node>,
-) -> Option<Rc<crate::v1_std_core::Node>> {
-    use crate::v1_std_core::ExprData;
-    let mut cur = node.children.get(0).cloned()?;
-    loop {
-        match &*cur.expr_data {
-            ExprData::ExprFieldAccess { .. } => cur = cur.children.get(0).cloned()?,
-            ExprData::ExprVar { .. } => return Some(cur),
-            _ => return None,
-        }
-    }
-}
-
-/// Reconstruct a qualified-name segment list from a `FieldAccess` chain (`A.B.c` → `[A, B, c]`).
-/// `None` when the base is not a plain identifier (e.g. a call result `f(x).field` — that is a
-/// value field access, not a module-qualified name).
-fn ref_field_chain(node: &Rc<crate::v1_std_core::Node>) -> Option<Vec<String>> {
+) -> Option<(Vec<String>, Rc<crate::v1_std_core::Node>)> {
     use crate::v1_std_core::ExprData;
     let mut segs: Vec<String> = vec![node.name.clone()];
     let mut cur = node.children.get(0).cloned()?;
@@ -18277,7 +18018,7 @@ fn ref_field_chain(node: &Rc<crate::v1_std_core::Node>) -> Option<Vec<String>> {
     if segs.iter().any(|s| s.is_empty()) {
         return None;
     }
-    Some(segs)
+    Some((segs, cur))
 }
 
 /// `collect_type_ref_names`, recording each name as an undotted position as well.
@@ -18368,21 +18109,8 @@ fn collect_node_refs(
     );
 }
 
-/// WHERE EVERY `ExprVar` GOES, AS A CLOSED SET RATHER THAN A RESIDUE.
-///
-/// The defect this replaces classified by subtraction: keep the ones whose binding kind is
-/// `Some(FunctionValueBinding)`, and whatever is left is not a reference. A residue cannot be
-/// audited — a name that fits none of the author's cases lands on one side or the other with
-/// nothing announcing it, which is how an arm that matched NOTHING went unnoticed for the
-/// lifetime of the function. Here every occurrence reaches exactly one member, the reference set
-/// is the members that ARE references by construction, and the member for "fits nothing" exists
-/// so that it can be counted rather than assumed away.
-///
-/// WHAT THIS DOES AND DOES NOT GUARANTEE, at the grain the honest claim allows: it is total over
-/// ONE node kind (`ExprData::ExprVar`) under ONE classification. It is NOT a claim that arm
-/// reachability is decidable in general — "can this match arm ever be taken" is not a property
-/// worth a general wall, and nothing here promises one. What is decidable, and all that is
-/// claimed, is that this particular syntactic classification covers this particular node kind.
+/// Account for every variable before resolution. A lexical binder takes precedence
+/// over a module prefix. Resolution decides what each remaining free name denotes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum ExprVarClass {
     /// Bound by an enclosing declaration's or lambda's parameter.
@@ -18393,43 +18121,23 @@ enum ExprVarClass {
     BoundByMatchPattern,
     /// Bound by an enclosing `for` over its body.
     BoundByForEach,
-    /// Not bound here, and this module declares it — resolves locally, no cross-module edge.
-    DeclaredInThisModule,
-    /// Not bound here, and some other module declares it — the cross-module reference edge that
-    /// the previous form could never record.
-    DeclaredElsewhere,
+    /// Free in this scope and available to the resolver.
+    FreeReference,
     /// The innermost receiver of a dotted chain (`extdeps` in `extdeps.browser.chromium`). The
     /// chain is recorded WHOLE by the dotted scan at the field-access node above, so the head is
     /// already accounted for; classifying it again as a bare name would ask the wrong question of
     /// it — a chain head names a module path segment, not a declaration this module could hold.
     QualifiedChainHead,
-    /// Not bound, not a chain head, and declared by no module in the subject. Kept as a member so
-    /// the population is observable; it is the arm whose silence produced this defect.
-    NamesNothingKnown,
 }
 
-/// Classification state for one module's walk. Carries the corpus-wide declaration index, which
-/// is why the index build runs declarations first and classification second.
+/// The collector must reconcile every occurrence before publishing the reading.
 struct ExprVarClassification<'a> {
-    /// EXACT RECONCILIATION, PUBLISHED. Every traversed occurrence lands in exactly one of
-    /// `free_reference_edges`, `bound_occurrences_suppressed`, `chain_head_occurrences` or
-    /// `NamesNothingKnown`, with an unsupported binder refusing outright, and
-    /// the identity is asserted before the index is published. A counter set that does not add
-    /// up means an occurrence vanished, which is the failure this whole change exists to make
-    /// unrepresentable — so it refuses rather than reporting a plausible smaller closure.
     occurrences: usize,
     free_reference_edges: usize,
     bound_occurrences_suppressed: usize,
     chain_head_occurrences: usize,
     refusals: Vec<String>,
-    /// `None` where the caller has no declaration index — see `reference_resolution_facts`,
-    /// which runs before any subject is prepared. Absent is spelled as absent rather than as an
-    /// empty map, because an empty map would answer "no module declares this name" to every
-    /// question and silently collect nothing: ⊥-as-answer standing in for ⊥-as-ignorance.
-    decl_index: Option<&'a HashMap<String, std::collections::BTreeSet<String>>>,
-    /// THE DECLARED MODULE NAMES, so a dotted chain can be asked whether its prefix IS a module
-    /// path. `None` where the caller holds no module set (the binder fixtures below).
-    module_exists: Option<&'a mut dyn FnMut(&str) -> bool>,
+    module_exists: &'a mut dyn FnMut(&str) -> bool,
     /// The head `ExprVar` of every dotted chain whose prefix names a declared module, marked when
     /// the chain is recorded. Such a head is the ROOT SEGMENT OF A MODULE PATH -- `v2` in
     /// `v2.std.node.Node` -- and never a reference to a declaration that happens to share its
@@ -18439,8 +18147,7 @@ struct ExprVarClassification<'a> {
     /// node so the head is recorded as a dotted head. Walk scratch: pointers into the tree being
     /// walked, so they live here and never in the `BarePositions` a reading retains.
     dotted_head_nodes: std::collections::HashSet<*const crate::v1_std_core::Node>,
-    tally: &'a mut BTreeMap<ExprVarClass, usize>,
-    unclassified: &'a mut Vec<String>,
+    tally: BTreeMap<ExprVarClass, usize>,
     /// Module name for diagnostics from this reference walk.
     module: String,
     /// Where each free name of `bare` stood, for the bare-provider gate
@@ -18474,12 +18181,7 @@ pub(crate) struct BarePositions {
 }
 
 impl ExprVarClassification<'_> {
-    /// Assign one occurrence and answer whether it is a reference edge. Total: every input
-    /// reaches exactly one `ExprVarClass`.
-    /// A BINDER FORM THIS COLLECTOR CANNOT NAME IS A TYPED REFUSAL, NOT A GUESS IN EITHER
-    /// DIRECTION. Assuming bound silently reproduces the under-approximation being removed;
-    /// assuming free builds an inflated scope for every claim before anything complains. The
-    /// construct is reported and the run stops before any scope is built.
+    /// Unsupported binders would leave the reading incomplete.
     fn refuse_binder(&mut self, construct: &str, detail: &str) {
         self.refusals.push(format!(
             "{}: unsupported binder syntax {construct} ({detail})",
@@ -18487,105 +18189,30 @@ impl ExprVarClassification<'_> {
         ));
     }
 
-    fn classify(
-        &mut self,
-        name: &str,
-        bound_as: Option<ExprVarClass>,
-        chain_head: bool,
-        module_path_head: bool,
-    ) -> bool {
+    fn classify(&mut self, bound_as: Option<ExprVarClass>, module_path_head: bool) -> bool {
         self.occurrences += 1;
-        // THE CHAIN HEAD ARM IS ORDERED LAST, AND THE ORDER IS THE WHOLE CORRECTNESS ARGUMENT.
-        // A binder answers first: `fn f(cron: Tab) { cron.List }` reads the parameter. A
-        // DECLARATION answers second, because the dotted scan owns only chains whose prefix is a
-        // MODULE PATH — `some_data_row.field` is an ordinary value reference that merely looks
-        // like one, and suppressing it here DELETES A REAL EDGE. Only a head that is neither
-        // bound nor declared anywhere is the module-path segment this member is for.
-        //
-        // A HEAD WHOSE CHAIN NAMES A DECLARED MODULE IS A NAMESPACE ROOT, WHETHER OR NOT SOME
-        // DECLARATION SHARES ITS SPELLING. The declared-anywhere test above cannot see that case:
-        // `test.claim.secret_rotation_witness` declares `fn v2()`, so `v2` in `v2.std.node.Node`
-        // is "declared", and without this arm it became a bare reference that resolved to that
-        // test fn -- a dependency edge from production std modules into a test claim. The chain
-        // is already recorded whole and resolved Qualified by its module prefix; its head is that
-        // path's first segment. Only a binder outranks it, exactly as for the undeclared head.
-        let head_is_undeclared = chain_head
-            && bound_as.is_none()
-            && (module_path_head
-                || self
-                    .decl_index
-                    .map(|index| !index.contains_key(name))
-                    .unwrap_or(false));
-        if head_is_undeclared {
-            *self
-                .tally
-                .entry(ExprVarClass::QualifiedChainHead)
-                .or_insert(0) += 1;
-            self.chain_head_occurrences += 1;
-            return false;
-        }
-        let Some(decl_index) = self.decl_index else {
-            // No index: this caller cannot decide the unbound cases, so an unbound name keeps
-            // this producer's own prior contract of "treat it as a reference and let resolution
-            // decide". Counted under the member it would otherwise have to guess at.
-            let class = bound_as.unwrap_or(ExprVarClass::DeclaredElsewhere);
-            *self.tally.entry(class).or_insert(0) += 1;
-            if bound_as.is_none() {
-                self.free_reference_edges += 1;
-                return true;
-            }
-            self.bound_occurrences_suppressed += 1;
-            return false;
-        };
-        let class = match bound_as {
-            Some(bound) => bound,
-            None => match decl_index.get(name) {
-                Some(mods) if mods.contains(&self.module) => ExprVarClass::DeclaredInThisModule,
-                Some(_) => ExprVarClass::DeclaredElsewhere,
-                None => {
-                    self.unclassified.push(format!("{}::{name}", self.module));
-                    ExprVarClass::NamesNothingKnown
-                }
-            },
-        };
-        *self.tally.entry(class).or_insert(0) += 1;
-        // Only a name some module declares is an edge. A bound name is not, and a name nothing
-        // declares has no target to reach — recording it would invent an edge, not find one.
-        let is_edge = matches!(
-            class,
-            ExprVarClass::DeclaredInThisModule | ExprVarClass::DeclaredElsewhere
-        );
+        let class = bound_as.unwrap_or(if module_path_head {
+            ExprVarClass::QualifiedChainHead
+        } else {
+            ExprVarClass::FreeReference
+        });
+        *self.tally.entry(class).or_default() += 1;
         match class {
             ExprVarClass::BoundByParameter
             | ExprVarClass::BoundByLet
             | ExprVarClass::BoundByMatchPattern
             | ExprVarClass::BoundByForEach => self.bound_occurrences_suppressed += 1,
-            ExprVarClass::DeclaredInThisModule | ExprVarClass::DeclaredElsewhere => {
-                self.free_reference_edges += 1
-            }
-            // Counted as neither an edge nor a suppression: it is its own member, and the
-            // reconciliation below adds it in explicitly rather than letting it hide in one.
-            ExprVarClass::NamesNothingKnown => {}
-            // Unreachable from here: a chain head returns above, before the declaration index is
-            // consulted at all. Named rather than wildcarded so a future member cannot inherit
-            // this arm's silence.
-            ExprVarClass::QualifiedChainHead => {}
+            ExprVarClass::QualifiedChainHead => self.chain_head_occurrences += 1,
+            ExprVarClass::FreeReference => self.free_reference_edges += 1,
         }
-        is_edge
+        class == ExprVarClass::FreeReference
     }
 
-    /// all traversed occurrences == free + bound-suppressed + names-nothing-known.
     fn reconciles(&self) -> bool {
-        let names_nothing_known = self
-            .tally
-            .get(&ExprVarClass::NamesNothingKnown)
-            .copied()
-            .unwrap_or(0);
         self.occurrences
             == self.free_reference_edges
                 + self.bound_occurrences_suppressed
                 + self.chain_head_occurrences
-                + names_nothing_known
     }
 }
 
@@ -18684,17 +18311,11 @@ fn collect_node_refs_inner(
     use crate::v1_std_core::{ExprData, MatchPattern};
     let mut receiver_spine = false;
     if let ExprData::ExprFieldAccess { .. } = &*node.expr_data {
-        if let Some(chain) = ref_field_chain(node) {
-            if let Some(exists) = classify.module_exists.as_deref_mut() {
-                if longest_declared_module_prefix(&chain, exists).is_some() {
-                    if let Some(head) = ref_field_chain_head(node) {
-                        classify.module_path_heads.insert(Rc::as_ptr(&head));
-                    }
-                }
+        if let Some((chain, head)) = ref_field_chain(node) {
+            if longest_declared_module_prefix(&chain, &mut *classify.module_exists).is_some() {
+                classify.module_path_heads.insert(Rc::as_ptr(&head));
             }
-            if let Some(head) = ref_field_chain_head(node) {
-                classify.dotted_head_nodes.insert(Rc::as_ptr(&head));
-            }
+            classify.dotted_head_nodes.insert(Rc::as_ptr(&head));
             // ONLY THE MAXIMAL CHAIN IS A REFERENCE. On the receiver spine of a chain the
             // enclosing field access already recorded whole, this node's chain is a strict
             // prefix of that one: `a.b.c.d` also reaches here as `a.b.c` and `a.b`, and a prefix
@@ -18716,7 +18337,7 @@ fn collect_node_refs_inner(
         // (algebra) method, else a service operation (`resolve_known_method_node`) -- never through
         // a bare free-function lookup, so no import could ever be owed for it. Only the chain is
         // kept, for the services-prefix lookup.
-        if let Some(chain) = ref_field_chain(node) {
+        if let Some((chain, _)) = ref_field_chain(node) {
             if !bound.iter().any(|(n, _)| n == &chain[0]) {
                 classify.bare_positions.free_chains.push(chain.clone());
             }
@@ -18737,11 +18358,6 @@ fn collect_node_refs_inner(
         match &*node.expr_data {
             ExprData::ExprVar { .. } => {
                 if !node.name.is_empty() {
-                    // EVERY occurrence is assigned, and the assignment decides the edge. An
-                    // enclosing binder answers first because a bound name shadows any
-                    // declaration sharing its spelling; otherwise the declaration index decides,
-                    // and a name it does not hold reaches the counted `NamesNothingKnown` member
-                    // rather than falling into either side unremarked.
                     let bound_as = bound
                         .iter()
                         .rev()
@@ -18749,7 +18365,7 @@ fn collect_node_refs_inner(
                         .map(|(_, class)| *class);
                     let module_path_head =
                         chain_receiver && classify.module_path_heads.contains(&Rc::as_ptr(node));
-                    if classify.classify(&node.name, bound_as, chain_receiver, module_path_head) {
+                    if classify.classify(bound_as, module_path_head) {
                         bare.insert(node.name.clone());
                         let dotted_head = classify.dotted_head_nodes.contains(&Rc::as_ptr(node));
                         let positions = &mut classify.bare_positions;
@@ -22725,11 +22341,7 @@ pub fn extract_module_path_public(content: &str) -> Option<String> {
 /// green-by-construction, which is the failure this whole change is about.
 #[cfg(test)]
 mod reference_collector_binder_fixtures {
-    use super::{
-        collect_node_refs, parse_module_node_tolerant, BTreeMap, ExprVarClass,
-        ExprVarClassification, HashMap,
-    };
-    use crate::v1_std_core::{build_newline_index, NewlineIndex};
+    use super::entry_resolve::{parse_module_node_located, parsed_file_references_in_tree};
     use std::collections::BTreeSet;
     use std::rc::Rc;
 
@@ -22743,60 +22355,20 @@ mod reference_collector_binder_fixtures {
     }
 
     fn free_names(source: &str) -> BTreeSet<String> {
-        free_names_under(source, BinderPolicy::Real, None)
+        free_names_under(source, BinderPolicy::Real, &[])
     }
 
-    /// Same, with a declaration index present. The chain-head member is only reachable with an
-    /// index, because "no module declares this name" is a question an absent index cannot answer.
-    fn free_names_with_decls(source: &str, declared: &[&str]) -> BTreeSet<String> {
-        let index: HashMap<String, std::collections::BTreeSet<String>> = declared
-            .iter()
-            .map(|n| {
-                (
-                    (*n).to_string(),
-                    std::iter::once("other".to_string()).collect(),
-                )
-            })
-            .collect();
-        free_names_under(source, BinderPolicy::Real, Some(&index))
-    }
-
-    /// Run the collector over one authored module and answer the free-reference name set.
-    fn free_names_under(
-        source: &str,
-        policy: BinderPolicy,
-        decl_index: Option<&HashMap<String, std::collections::BTreeSet<String>>>,
-    ) -> BTreeSet<String> {
-        let rel = "fixture/binder_fixture.dag";
-        let tree = parse_module_node_tolerant(rel, source).expect("fixture parses");
-        let mut indices: HashMap<String, Rc<NewlineIndex>> = HashMap::new();
-        indices.insert(
-            rel.to_string(),
-            build_newline_index(rel.to_string(), source.to_string()),
-        );
-        let indices = Rc::new(indices);
-        let mut bare: std::collections::HashSet<String> = std::collections::HashSet::new();
-        let mut chains: Vec<Vec<String>> = Vec::new();
-        let mut tally: BTreeMap<ExprVarClass, usize> = BTreeMap::new();
-        let mut unclassified: Vec<String> = Vec::new();
-        let mut classify = ExprVarClassification {
-            decl_index,
-            module_exists: None,
-            module_path_heads: std::collections::HashSet::new(),
-            dotted_head_nodes: std::collections::HashSet::new(),
-            tally: &mut tally,
-            unclassified: &mut unclassified,
-            module: "fixture".to_string(),
-            occurrences: 0,
-            free_reference_edges: 0,
-            bound_occurrences_suppressed: 0,
-            chain_head_occurrences: 0,
-            refusals: Vec::new(),
-            bare_positions: super::BarePositions::default(),
-        };
-        for item in tree.children.iter() {
-            collect_node_refs(item, &mut bare, &mut chains, &indices, &mut classify);
-        }
+    fn free_names_under(source: &str, policy: BinderPolicy, modules: &[&str]) -> BTreeSet<String> {
+        let (tree, lines) = parse_module_node_located("fixture/binder_fixture.dag", source)
+            .expect("fixture parses");
+        let bare = parsed_file_references_in_tree(
+            "fixture",
+            &mut |name| modules.contains(&name),
+            &tree,
+            &lines,
+        )
+        .expect("supported binders and reconciled occurrences")
+        .bare;
         // THE MUTATION IS APPLIED TO THE RESULT, NOT TO THE PRODUCTION PATH. Forcing the answer
         // here rather than behind a flag inside `collect_node_refs` keeps the shipped collector
         // free of a test-only mode — a toggle whose only effect is "classify differently" is the
@@ -22812,18 +22384,6 @@ mod reference_collector_binder_fixtures {
                 all
             }
         };
-        assert!(
-            classify.reconciles(),
-            "occurrences={} free={} bound={} — every occurrence must land in exactly one member",
-            classify.occurrences,
-            classify.free_reference_edges,
-            classify.bound_occurrences_suppressed
-        );
-        assert!(
-            classify.refusals.is_empty(),
-            "fixture reached unsupported binder syntax: {:?}",
-            classify.refusals
-        );
         bare.into_iter().collect()
     }
 
@@ -22866,12 +22426,12 @@ mod reference_collector_binder_fixtures {
     #[test]
     fn mutation_everything_bound_reds_the_free_reference_family() {
         for source in FREE_REFERENCE_FIXTURES {
-            let real = free_names_under(source, BinderPolicy::Real, None);
+            let real = free_names_under(source, BinderPolicy::Real, &[]);
             assert!(
                 real.contains("elsewhere_row"),
                 "control precondition: {source:?} -> {real:?}"
             );
-            let mutated = free_names_under(source, BinderPolicy::EverythingBound, None);
+            let mutated = free_names_under(source, BinderPolicy::EverythingBound, &[]);
             assert!(
                 !mutated.contains("elsewhere_row"),
                 "mutation did not flip {source:?}"
@@ -22883,12 +22443,12 @@ mod reference_collector_binder_fixtures {
     #[test]
     fn mutation_everything_free_reds_the_bound_reference_family() {
         for source in BOUND_REFERENCE_FIXTURES {
-            let real = free_names_under(source, BinderPolicy::Real, None);
+            let real = free_names_under(source, BinderPolicy::Real, &[]);
             assert!(
                 !real.contains("elsewhere_row"),
                 "control precondition: {source:?} -> {real:?}"
             );
-            let mutated = free_names_under(source, BinderPolicy::EverythingFree, None);
+            let mutated = free_names_under(source, BinderPolicy::EverythingFree, &[]);
             assert!(
                 mutated.contains("elsewhere_row"),
                 "mutation did not flip {source:?}"
@@ -22917,21 +22477,17 @@ mod reference_collector_binder_fixtures {
 
     #[test]
     fn a_qualified_chain_head_is_not_a_bare_reference() {
-        let names = free_names_with_decls(
-            "module fixture\n\nfn f() -> Bool {\n  extdeps.browser.chromium\n}\n",
-            &["something_else"],
-        );
+        let source = "module fixture\n\nfn f() -> Bool {\n  extdeps.browser.chromium\n}\n";
+        let names = free_names_under(source, BinderPolicy::Real, &["extdeps.browser"]);
         assert!(!names.contains("extdeps"), "{names:?}");
+        assert!(free_names(source).contains("extdeps"));
     }
 
-    /// THE CONTROL THAT KEEPS THE MEMBER ABOVE FROM EATING REAL EDGES. The dotted scan owns only
-    /// chains whose prefix is a MODULE PATH, so a head some module declares is an ordinary value
-    /// reference and must survive as one — suppressing it would delete the edge silently.
+    /// A dotted value remains a reference when its prefix names no module.
     #[test]
     fn a_chain_head_that_a_module_declares_is_still_an_edge() {
-        let names = free_names_with_decls(
-            "module fixture\n\nfn f() -> Bool {\n  some_data_row.field\n}\n",
-            &["some_data_row"],
+        let names = free_names(
+            "module fixture\n\ntype Row { field: Bool }\ndata some_data_row: Row = Row { field: true }\n\nfn f() -> Bool {\n  some_data_row.field\n}\n",
         );
         assert!(names.contains("some_data_row"), "{names:?}");
     }
