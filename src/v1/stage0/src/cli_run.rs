@@ -5522,12 +5522,15 @@ mod run_route_path_admission_tests {
             "the root must be refused by name, against the root it was measured from: {by_root}"
         );
 
-        // THE ENTRY HALF, with every root admitted, so the entry is what refuses.
+        // THE ENTRY HALF, with every root admitted, so the entry is what refuses. One wording serves
+        // both routes now, the anchored derivation's: it names the entry and the root it was measured
+        // from, which is what this leg has always asked of it.
         let by_entry = refusal_of(&["dag".to_string()], &entry);
         let _ = std::fs::remove_dir_all(&outside);
         assert!(
-            by_entry.starts_with(&format!("--entry {entry} is outside the workspace root"))
-                && by_entry.contains(&workspace),
+            by_entry.starts_with(&format!(
+                "the entry `{entry}` is outside the workspace root"
+            )) && by_entry.contains(&workspace),
             "the entry must be refused by name: {by_entry}"
         );
     }
@@ -12583,6 +12586,13 @@ pub(crate) struct LoadedProgram {
     pub route: LoadRoute,
 }
 
+/// A refused entry is its own load refusal, in the reader's words.
+fn entry_refusal(refusal: AnchoredEntryRefusal) -> LoadEntryRefusal {
+    LoadEntryRefusal::Resolve(EntryResolveRefusal::EntryMissing {
+        message: refusal.to_string(),
+    })
+}
+
 /// THE ONE LOAD OF A NAMED ENTRY, for `gunbc run`, every bootstrap operation row and every entry a
 /// `gunbc test` selection holds: the resolved-program store first, then the demand-acquired resolve
 /// SCOPED to the requested functions, which the store then holds.
@@ -12596,13 +12606,6 @@ pub(crate) struct LoadedProgram {
 /// There is no fallback to the whole-tree `resolve_entry_graph`: a closure that does not settle
 /// refuses with the resolve's own located cause. The resolve already refuses every
 /// interpreter-blocking diagnostic in the settled graph, so no second gate follows it.
-/// A refused entry is its own load refusal, in the reader's words.
-fn entry_refusal(refusal: AnchoredEntryRefusal) -> LoadEntryRefusal {
-    LoadEntryRefusal::Resolve(EntryResolveRefusal::EntryMissing {
-        message: refusal.to_string(),
-    })
-}
-
 pub(crate) fn load_program(
     session: &EntrySession<'_>,
     entry: ProgramEntry<'_>,
@@ -12842,7 +12845,7 @@ fn load_entry_from_binary_slice(
     let resolve_started = std::time::Instant::now();
     let session = EntrySession::per_entry(source_roots);
     // THE PLAIN CHECK COMES BEFORE THE STORE IS ASKED: the key is the plain spelling itself.
-    let plain = plain_entry(entry_file.trim()).map_err(|reason| {
+    let plain = plain_entry(entry_file).map_err(|reason| {
         LoadEntryRefusal::Resolve(EntryResolveRefusal::ResolveInfrastructure {
             message: entry_anchor::not_plain(entry_file, reason).text,
         })
@@ -12963,7 +12966,7 @@ fn binary_slice_stored_key(
 ) -> Result<String, String> {
     let session = EntrySession::per_entry(source_roots);
     // The check the load asked, so the readback asks for the key that load wrote.
-    let plain = plain_entry(entry_file.trim())
+    let plain = plain_entry(entry_file)
         .map_err(|reason| entry_anchor::not_plain(entry_file, reason).text)?;
     let scope = binary_slice_program_scope(&session, source_roots, &plain, functions);
     match resolved_program_store::lookup_addressed(root, &scope, &slice.closure) {

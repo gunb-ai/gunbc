@@ -1,7 +1,7 @@
 //! One derivation gives the entry its path and its identity: a plain path from the workspace root
 //! (`./` may lead it and carries no meaning) or an absolute path inside that root -- or the refusal
-//! that says what the reader looked for. The identity is the path relative to that root, so it does
-//! not move when one file is spelled two ways, and it never leaves a derivation whose read refused.
+//! that says what the reader looked for. The identity is the path relative to that root, joined from
+//! the names the spelling holds, so it does not move when one file is spelled two ways.
 
 use std::fs;
 use std::path::{Component, Path, PathBuf};
@@ -83,26 +83,35 @@ fn ambiguous(typed: &str, path: &Path, other: &Path) -> AnchoredEntryRefusal {
     }
 }
 
-/// The one plain-path rule every entry spelling answers, run route and source slice alike.
+/// The two shape refusals every caller of the plain rule answers with, named once so the anchored
+/// route can put them ahead of the root strip.
+const EMPTY: &str = "no path was given for the entry";
+const BACKSLASH: &str = "the spelling holds a `\\`, and source files are recorded with `/`, so a \
+                         file of that name can't be told apart from its `/` spelling";
+const IMPURE: &str = "a path component steps out of its folder (`..`), or is no name";
+
+/// The one plain-path rule every entry spelling answers, run route and source slice alike: the
+/// names the path holds, joined by `/` -- so `dag/./x.dag`, `dag//x.dag` and `./dag/x.dag` all come
+/// back `dag/x.dag`, one file one identity. Anything else refuses.
 pub(crate) fn plain_entry(spelling: &str) -> Result<String, &'static str> {
     if spelling.is_empty() {
-        return Err("no path was given for the entry");
+        return Err(EMPTY);
     }
     if spelling.contains('\\') {
-        return Err(
-            "the spelling holds a `\\`, and source files are recorded with `/`, so a file of \
-             that name can't be told apart from its `/` spelling",
-        );
+        return Err(BACKSLASH);
     }
-    let spelled = spelling.strip_prefix("./").unwrap_or(spelling);
-    if spelled.is_empty()
-        || !Path::new(spelled)
-            .components()
-            .all(|part| matches!(part, Component::Normal(_)))
-    {
-        return Err("a path component steps out of its folder (`..`), or is no name");
+    let mut names = Vec::new();
+    for part in Path::new(spelling).components() {
+        match part {
+            Component::Normal(name) => names.push(name.to_string_lossy().into_owned()),
+            Component::CurDir => {}
+            _ => return Err(IMPURE),
+        }
     }
-    Ok(spelled.to_string())
+    if names.is_empty() {
+        return Err(EMPTY);
+    }
+    Ok(names.join("/"))
 }
 
 /// The path `given` names relative to `root`, when it lies under it.
@@ -123,14 +132,11 @@ fn same_file(one: &Path, other: &Path) -> bool {
 /// A spelling that is no plain path comes back as given: unreachable past the load, and staying
 /// total keeps this a key helper rather than a second gate.
 pub fn entry_identity(spelling: &str, root: &Path) -> String {
-    let plain = plain_entry(spelling.trim()).unwrap_or_else(|_| spelling.trim().to_string());
-    let spelled = Path::new(&plain);
-    let under = if spelled.is_absolute() {
-        spelled.to_path_buf()
-    } else {
-        root.join(&plain)
-    };
-    relative_to_root(&under, root).unwrap_or(plain)
+    let phrase = Path::new(spelling).strip_prefix(root).map_or_else(
+        |_| spelling.to_string(),
+        |rest| rest.to_string_lossy().into_owned(),
+    );
+    plain_entry(&phrase).unwrap_or(phrase)
 }
 
 /// The entry's path and its identity, as one answer. A relative spelling names a file under the
@@ -140,29 +146,37 @@ pub fn anchored_entry_path(
     entry_spelling: &str,
     root: &Path,
 ) -> Result<AnchoredEntry, AnchoredEntryRefusal> {
-    let typed = entry_spelling.trim();
+    let typed = entry_spelling;
+    if typed.is_empty() {
+        return Err(not_plain(typed, EMPTY));
+    }
+    if typed.contains('\\') {
+        return Err(not_plain(typed, BACKSLASH));
+    }
     let given = Path::new(typed);
-    let plain = plain_entry(typed).map_err(|reason| not_plain(typed, reason))?;
-    let identity = if given.is_absolute() {
-        relative_to_root(given, root).ok_or_else(|| outside(typed, root))?
+    // The reader's own folder is consulted for a relative spelling only: an absolute one already
+    // names the file, and its remedy is the absolute path itself.
+    let (identity, elsewhere) = if given.is_absolute() {
+        let rest = relative_to_root(given, root).ok_or_else(|| outside(typed, root))?;
+        (
+            plain_entry(&rest).map_err(|reason| not_plain(typed, reason))?,
+            None,
+        )
     } else {
-        plain
+        let identity = plain_entry(typed).map_err(|reason| not_plain(typed, reason))?;
+        let current = std::env::current_dir().unwrap_or_else(|_| root.to_path_buf());
+        let other = current.join(&identity);
+        (identity, other.is_file().then_some(other))
     };
     let read = root.join(&identity);
-    let current = std::env::current_dir().unwrap_or_else(|_| root.to_path_buf());
-    let from_current = current.join(&identity);
     if !read.is_file() {
-        return Err(missing(
-            typed,
-            &read,
-            root,
-            from_current.is_file().then_some(from_current.as_path()),
-        ));
+        return Err(missing(typed, &read, root, elsewhere.as_deref()));
     }
-    // A different file of the same spelling in the reader's own folder is refused, not left behind:
-    // which file a spelling means must not depend on a folder the caller never named.
-    if from_current != read && from_current.is_file() && !same_file(&read, &from_current) {
-        return Err(ambiguous(typed, &read, &from_current));
+    // A second, different file of the same relative spelling in the reader's folder makes that
+    // spelling mean two things at once; it is refused, not left behind.
+    let clash = elsewhere.filter(|other| other != &read && !same_file(&read, other));
+    if let Some(other) = clash {
+        return Err(ambiguous(typed, &read, &other));
     }
     Ok(AnchoredEntry { read, identity })
 }

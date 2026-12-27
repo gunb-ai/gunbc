@@ -155,7 +155,8 @@ pub(super) fn prepare(
             // The entry is a FILE, so it is anchored against the workspace root directly rather
             // than through `anchor_source_root`, which asserts a directory and panics on a path.
             // THE SAME ONE PATH THE RUN USES: the anchored file is the one compiled, and a working
-            // folder that holds another file of the same spelling refuses instead of choosing one.
+            // folder that holds a second file of the same relative spelling refuses instead of
+            // choosing one.
             let entry_abs = match anchored_entry_path(entry_path, &process_workspace_root()) {
                 Ok(anchored) => anchored.read,
                 // REFUSED HERE, WHERE THE PATH IS STILL A CLI ARGUMENT: the alternative is a panic
