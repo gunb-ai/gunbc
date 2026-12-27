@@ -5,8 +5,8 @@ use super::{
     compile_not_executed, demand_acquire, new_multi_entry_index_shell, pre_entry_phase,
     primary_root_subject_closure, process_workspace_root, render_target_name, repo_relative_path,
     try_build_module_index, try_build_module_index_primary_precedence, try_process_shared_index,
-    try_process_shared_index_for_pool, AnchoredEntryRefusal, CompileDisposition, CompileRequest,
-    CompileRun, CompileSubject, IndexResidency, TargetEmission,
+    try_process_shared_index_for_pool, CompileDisposition, CompileRequest, CompileRun,
+    CompileSubject, IndexResidency, TargetEmission,
 };
 use crate::v1_compiler_compile::{self, ResolvedPipelineResult, SourceFile};
 use crate::v1_std_core::NewlineIndex;
@@ -158,34 +158,11 @@ pub(super) fn prepare(
             // folder that holds another file of the same spelling refuses instead of choosing one.
             let entry_abs = match anchored_entry_path(entry_path, &process_workspace_root()) {
                 Ok(anchored) => anchored.read,
-                // The missing entry keeps this route's own words, naming the path as it was given.
-                Err(AnchoredEntryRefusal::Missing { .. }) => {
-                    return stopped(
-                        "entry-read",
-                        format!(
-                            "entry file does not exist: {entry_path} (--entry names a repo path, not a module path)"
-                        ),
-                    )
-                }
-                // AN ENTRY OUTSIDE THE WORKSPACE ROOT IS REFUSED HERE, WHERE THE PATH IS STILL A
-                // CLI ARGUMENT: the alternative is a panic four frames down in module-graph keying,
-                // and `--entry` is an input, not a broken invariant. The containment rule is
-                // `entry_anchor`'s, anchored on the process root only -- fail-closed, without the
-                // widened arm that would key another checkout's file into this tree. The phase and
-                // the words are the ones entry_admission_tests asserts.
-                Err(AnchoredEntryRefusal::Outside { typed, root }) => {
-                    return stopped(
-                        "entry-admission",
-                        format!(
-                            "entry file is outside the workspace root: {typed} is not under {} \
-                 (--entry names a path inside the repository; a fixture written elsewhere, \
-                 such as /tmp, cannot be keyed into the module graph -- write it under a \
-                 source root and delete it afterwards)",
-                            root.display()
-                        ),
-                    )
-                }
-                Err(refusal) => return stopped("entry-read", refusal.to_string()),
+                // REFUSED HERE, WHERE THE PATH IS STILL A CLI ARGUMENT: the alternative is a panic
+                // four frames down in module-graph keying. Containment is this derivation's own strip
+                // under the process root, with no widened arm that would key another checkout's file
+                // into this tree; the phase and the words are the refusal's.
+                Err(refusal) => return stopped(refusal.phase, refusal.text),
             };
             if let Some(cause) = source_roots
                 .iter()

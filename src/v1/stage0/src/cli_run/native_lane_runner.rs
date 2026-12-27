@@ -848,6 +848,11 @@ fn prepare_emitted_compiler_for_entry(
     entry: &str,
 ) -> Result<EmittedPreparation, PreparationRefusal> {
     let workspace = super::process_workspace_root();
+    // ANCHORED ONCE, AT THE START: the read, the product key, the facts and the probe package all
+    // name the entry by that one identity; a refused spelling prepares nothing.
+    let identity = super::anchored_entry_path(entry, &workspace)
+        .map_err(|refusal| PreparationRefusal::from(format!("V2-NATIVE REFUSAL cause={refusal}")))?
+        .identity;
     // A root PRIVATE TO THIS RUN, created under the declared execution environment's base
     // (per-job runner temp in CI, system temp locally): `emitted_closure_compile_host`
     // `PrivateProbeRoot`. No other run can name it, so nothing here needs excluding a peer.
@@ -899,7 +904,8 @@ fn prepare_emitted_compiler_for_entry(
     );
     // An entry with a complete, still-current read set can try its product
     // before resolving. Missing evidence and all fresh runs use the cold route.
-    let build_location = super::emitted_closure_compile_host::probe_crate_dir(&probe_root, entry);
+    let build_location =
+        super::emitted_closure_compile_host::probe_crate_dir(&probe_root, &identity);
     std::fs::create_dir_all(&build_location).map_err(|e| {
         PreparationRefusal::from(format!(
             "V2-NATIVE REFUSAL cause=BuildLocationUnprepared — {build_location:?}: {e}"
@@ -911,7 +917,7 @@ fn prepare_emitted_compiler_for_entry(
             &workspace,
             &build_location,
             source_roots,
-            entry,
+            &identity,
         )
     });
     let prepare = || {
@@ -933,7 +939,7 @@ fn prepare_emitted_compiler_for_entry(
             .map(|_| {
                 super::native_product_cache::derive_key(
                     &prepared.sources,
-                    entry,
+                    &identity,
                     &workspace,
                     &build_location,
                 )
@@ -946,7 +952,7 @@ fn prepare_emitted_compiler_for_entry(
                     root,
                     &workspace,
                     source_roots,
-                    entry,
+                    &identity,
                     key,
                     &prepared,
                     &reads,
@@ -1016,7 +1022,7 @@ fn prepare_emitted_compiler_for_entry(
                 super::native_product_cache::Lookup::Miss => {
                     super::native_product_cache::record_outcome(
                         root,
-                        entry,
+                        &identity,
                         key,
                         "miss",
                         restore_miss,
@@ -1026,7 +1032,7 @@ fn prepare_emitted_compiler_for_entry(
                 super::native_product_cache::Lookup::Refused { cause } => {
                     super::native_product_cache::record_outcome(
                         root,
-                        entry,
+                        &identity,
                         key,
                         "refused",
                         Some(cause),
@@ -1041,7 +1047,7 @@ fn prepare_emitted_compiler_for_entry(
                     manifest,
                 } => {
                     let binary_path = probe_root.target_dir().join("release").join(
-                        super::emitted_closure_compile_host::probe_package_name(entry),
+                        super::emitted_closure_compile_host::probe_package_name(&identity),
                     );
                     // WRITE THE ALREADY-VERIFIED BYTES AND MAKE THEM EXECUTABLE. `lookup` read and hashed the
                     // store's executable ONCE and returned the bytes proven to hash to `manifest.binary_sha256`;
@@ -1177,7 +1183,7 @@ fn prepare_emitted_compiler_for_entry(
                     // nothing re-hashes, so the executed binary's content identity is that value.
                     if admit_restored_serve(
                         root,
-                        entry,
+                        &identity,
                         key,
                         &manifest,
                         &verified_bytes,
@@ -1427,7 +1433,7 @@ fn prepare_emitted_compiler_for_entry(
     // Under the run's own target dir (`PrivateProbeRoot` `target_dir`), so the executable hashed
     // below and spawned by every entrypoint walk is one no other run can rebuild (review 70338).
     let binary_path = probe_root.target_dir().join("release").join(
-        super::emitted_closure_compile_host::probe_package_name(entry),
+        super::emitted_closure_compile_host::probe_package_name(&identity),
     );
     if !binary_path.is_file() {
         return Err(PreparationRefusal::from(format!(
@@ -1453,7 +1459,7 @@ fn prepare_emitted_compiler_for_entry(
             .filter(|s| !s.trim().is_empty())
             .unwrap_or_else(|| "unset(GITHUB_SHA absent: an operator-local run)".to_string());
         let build_location =
-            super::emitted_closure_compile_host::probe_crate_dir(&probe_root, entry);
+            super::emitted_closure_compile_host::probe_crate_dir(&probe_root, &identity);
         let toolchain =
             super::emitted_closure_compile_host::toolchain_axis_for_key(&build_location)?;
         let build_configuration =

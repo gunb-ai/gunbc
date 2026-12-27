@@ -1,308 +1,168 @@
-//! The entry's one path, as one derivation: `--entry` is anchored at the workspace root the
-//! same way `--source-root` is, so read, key and reuse answer for the same file whatever the
-//! working folder holds. `entry_anchor` folds `.` and `..` before it compares with the root,
-//! and it never turns `\` into `/`: two spellings that fold to one path share one key, and a
-//! spelling that could name two different files is refused instead of decided quietly.
-//!
-//! Home: the `cli_run` submodule area; `cli_run` declares the `mod` and re-exports these names,
-//! so every consumer reaches them as `crate::cli_run::<name>`.
+//! One derivation gives the entry its path and its identity: a plain path from the workspace root
+//! (`./` may lead it and carries no meaning) or an absolute path inside that root -- or the refusal
+//! that says what the reader looked for. The identity is the path relative to that root, so it does
+//! not move when one file is spelled two ways, and it never leaves a derivation whose read refused.
 
-use std::path::{Path, PathBuf};
+use std::fs;
+use std::path::{Component, Path, PathBuf};
 
-/// The entry's one path: the file the read follows, and the workspace-relative spelling every key
-/// takes. `--source-root` and `--entry` are anchored at the workspace root the same way.
-pub(crate) struct AnchoredEntry {
-    /// the path the read follows
+/// The entry as the reader reached it, and the identity every later lookup uses for it.
+pub struct AnchoredEntry {
+    /// The path the reader followed: always under `root`.
     pub read: PathBuf,
-    /// the workspace-relative spelling the store scope and the read set key on
+    /// The path relative to the workspace root, in `/` separators.
     pub identity: String,
 }
 
-/// How one spelling lies against the workspace root, before anyone is asked whether a file exists.
-pub(crate) enum EntryAnchor {
-    UnderRoot {
-        identity: String,
-        read: PathBuf,
-    },
-    /// a relative spelling that steps above the root
-    LeavesRoot,
-    /// an absolute spelling that lies outside the root once folded
-    Outside,
-}
-
-/// Why a spelling names no entry. Each arm says what was asked and what was tried.
-pub(crate) enum AnchoredEntryRefusal {
-    LeavesRoot {
-        typed: String,
-        root: PathBuf,
-    },
-    Outside {
-        typed: String,
-        root: PathBuf,
-    },
-    Ambiguous {
-        typed: String,
-        root: PathBuf,
-        under_root: PathBuf,
-        under_cwd: PathBuf,
-    },
-    /// A spelling that carries `\`: source files are recorded with `/`, so a file of that
-    /// name cannot be told apart from the `/` spelling.
-    Backslash {
-        typed: String,
-        slash_spelling: String,
-        root: PathBuf,
-    },
-    /// a spelling carrying `..` where the lexical fold and the followed path land on two files
-    AmbiguousLink {
-        typed: String,
-        folded: PathBuf,
-        unfolded: PathBuf,
-    },
-    Missing {
-        typed: String,
-        under_root: PathBuf,
-        under_cwd: PathBuf,
-        /// the working folder holds a file of that spelling, which is what makes this a
-        /// folder-decides case rather than a plain missing entry
-        cwd_holds: bool,
-    },
+/// Why an entry spelling yields neither a path nor an identity, carrying the phase a route reports
+/// it under: an entry the root does not hold is refused as far out as a CLI argument still is.
+#[derive(Debug)]
+pub struct AnchoredEntryRefusal {
+    pub phase: &'static str,
+    pub text: String,
 }
 
 impl std::fmt::Display for AnchoredEntryRefusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::LeavesRoot { typed, root } => write!(
-                f,
-                "--entry {typed} leaves the workspace root {}.\n  \
-                 cause: every module a run reads is keyed by its path relative to that root, so a \
-                 file outside it has no key.\n  \
-                 remedy: name a path under {}, or run from the checkout that holds the file.",
-                root.display(),
-                root.display()
-            ),
-            Self::Outside { typed, root } => write!(
-                f,
-                "--entry {typed} is outside the workspace root {}, once the path is folded.\n  \
-                 cause: every module the run reads is keyed by its path relative to the workspace \
-                 root, and a path outside it has no such key.\n  \
-                 remedy: name a path under {}, or run from the checkout that holds the file.",
-                root.display(),
-                root.display()
-            ),
-            Self::Ambiguous {
-                typed,
-                root,
-                under_root,
-                under_cwd,
-            } => write!(
-                f,
-                "--entry {typed} names two files, and the working folder would decide which one runs.\n  \
-                 cause: the workspace root holds {}, the working folder holds {}.\n  \
-                 remedy: run from the workspace root {} for its file, or give the absolute path {} \
-                 for the other one.",
-                under_root.display(),
-                under_cwd.display(),
-                root.display(),
-                under_cwd.display()
-            ),
-            Self::Backslash {
-                typed,
-                slash_spelling,
-                root,
-            } => write!(
-                f,
-                "--entry {typed} contains `\\`.\n  cause: source files are recorded with `/`, so a file of that name cannot be told apart from {slash_spelling} under {root:?}\n  remedy: rename the file or give the path with `/`"
-            ),
-            Self::AmbiguousLink {
-                typed,
-                folded,
-                unfolded,
-            } => write!(
-                f,
-                "--entry {typed} names two files, because `..` folds lexically while a link is \
-                 followed to its target.\n  \
-                 cause: the fold of the spelling reaches {}, the path as typed reaches {}.\n  \
-                 remedy: name the file you mean without `..`, or give its absolute path.",
-                folded.display(),
-                unfolded.display()
-            ),
-            Self::Missing {
-                typed,
-                under_root,
-                under_cwd,
-                cwd_holds,
-            } => {
-                if under_root == under_cwd {
-                    write!(
-                        f,
-                        "no entry file for --entry {typed}: {} is not a file.",
-                        under_root.display()
-                    )
-                } else if *cwd_holds {
-                    write!(
-                        f,
-                        "--entry {typed} is not a file under the workspace root: {} is not a file. \
-                         The working folder holds {}.\n  \
-                         cause: a relative --entry is answered under the workspace root, not under \
-                         the working folder, so this run refuses rather than reading the folder's file.\n  \
-                         remedy: put the entry at {} under the workspace root, or give the absolute \
-                         path of the file you mean.",
-                        under_root.display(),
-                        under_cwd.display(),
-                        under_root.display()
-                    )
-                } else {
-                    write!(
-                        f,
-                        "no entry file for --entry {typed}: neither {} nor {} is a file.",
-                        under_root.display(),
-                        under_cwd.display()
-                    )
-                }
-            }
-        }
+        f.write_str(&self.text)
     }
 }
 
-/// The parts a spelling keeps when folded onto a base: empty parts and `.` drop out, `..` pops the
-/// last kept part, and a `..` that would step above the base is reported. Characters are kept as
-/// typed -- on a Unix file system a backslash is an ordinary character in a file name.
-fn fold_entry_parts(spelling: &str) -> (Vec<&str>, bool) {
-    let mut kept: Vec<&str> = Vec::new();
-    let mut stepped_out = false;
-    for part in spelling.split('/') {
-        match part {
-            "" | "." => {}
-            ".." => {
-                if kept.is_empty() {
-                    stepped_out = true;
-                } else {
-                    kept.pop();
-                }
-            }
-            other => kept.push(other),
-        }
+/// No plain path, for the two readers of an entry and for the slice's own.
+pub(crate) fn not_plain(typed: &str, reason: &str) -> AnchoredEntryRefusal {
+    AnchoredEntryRefusal {
+        phase: "entry-read",
+        text: format!(
+            "the entry `{typed}` is not a plain path. cause: {reason}. \
+             remedy: name the file with a plain path from the workspace root, \
+             or give its absolute path inside the root."
+        ),
     }
-    (kept, stepped_out)
 }
 
-/// `spelling` joined to `base` the one way: folded, every character as typed.
-fn folded_under(spelling: &str, base: &Path) -> PathBuf {
-    let (kept, _) = fold_entry_parts(spelling);
-    let mut path = if Path::new(spelling).is_absolute() {
-        PathBuf::from("/")
-    } else {
-        base.to_path_buf()
+fn outside(typed: &str, root: &Path) -> AnchoredEntryRefusal {
+    AnchoredEntryRefusal {
+        phase: "entry-admission",
+        text: format!(
+            "the entry `{typed}` is outside the workspace root {root:?}. cause: it is an absolute \
+             path and that root holds no such file. remedy: name a file inside the checkout, \
+             or run from the checkout that holds the file."
+        ),
+    }
+}
+
+fn missing(
+    typed: &str,
+    path: &Path,
+    root: &Path,
+    elsewhere: Option<&Path>,
+) -> AnchoredEntryRefusal {
+    let seen = match elsewhere {
+        Some(other) => format!(", though the folder the reader runs in holds {other:?}"),
+        None => String::new(),
     };
-    for part in kept {
-        path = path.join(part);
-    }
-    path
-}
-
-/// One spelling, one place against the root: the identity is the folded path relative to it and the
-/// path to read is that same fold joined to it, both keeping every character as typed.
-pub(crate) fn entry_anchor(spelling: &str, root: &Path) -> EntryAnchor {
-    if Path::new(spelling).is_absolute() {
-        let folded = folded_under(spelling, root);
-        return match folded.strip_prefix(root) {
-            Ok(rel) if !rel.as_os_str().is_empty() => EntryAnchor::UnderRoot {
-                identity: rel.to_string_lossy().into_owned(),
-                read: folded,
-            },
-            _ => EntryAnchor::Outside,
-        };
-    }
-    let (kept, stepped_out) = fold_entry_parts(spelling);
-    if stepped_out {
-        return EntryAnchor::LeavesRoot;
-    }
-    EntryAnchor::UnderRoot {
-        identity: kept.join("/"),
-        read: folded_under(spelling, root),
+    AnchoredEntryRefusal {
+        phase: "entry-read",
+        text: format!(
+            "the entry `{typed}` does not exist: no file at {path:?}. \
+             cause: the workspace root is {root:?} and it holds no such file{seen}. \
+             remedy: name the entry with a plain path from the workspace root, \
+             or give the absolute path of the file you mean."
+        ),
     }
 }
 
-/// The anchored entry: the read's path and the key's spelling, or why the words name no entry. A
-/// relative spelling answers under the root, never under the working folder, and the working folder
-/// may hold no other file of that spelling.
-pub(crate) fn anchored_entry_path(
-    spelling: &str,
+fn ambiguous(typed: &str, path: &Path, other: &Path) -> AnchoredEntryRefusal {
+    AnchoredEntryRefusal {
+        phase: "entry-read",
+        text: format!(
+            "the entry `{typed}` is ambiguous. cause: two different files stand under that one \
+             spelling: {path:?} under the workspace root, and {other:?} under the folder the reader \
+             runs in. remedy: give the absolute path of the file you mean."
+        ),
+    }
+}
+
+/// The one plain-path rule every entry spelling answers, run route and source slice alike.
+pub(crate) fn plain_entry(spelling: &str) -> Result<String, &'static str> {
+    if spelling.is_empty() {
+        return Err("no path was given for the entry");
+    }
+    if spelling.contains('\\') {
+        return Err(
+            "the spelling holds a `\\`, and source files are recorded with `/`, so a file of \
+             that name can't be told apart from its `/` spelling",
+        );
+    }
+    let spelled = spelling.strip_prefix("./").unwrap_or(spelling);
+    if spelled.is_empty()
+        || !Path::new(spelled)
+            .components()
+            .all(|part| matches!(part, Component::Normal(_)))
+    {
+        return Err("a path component steps out of its folder (`..`), or is no name");
+    }
+    Ok(spelled.to_string())
+}
+
+/// The path `given` names relative to `root`, when it lies under it.
+fn relative_to_root(given: &Path, root: &Path) -> Option<String> {
+    given
+        .strip_prefix(root)
+        .ok()
+        .map(|rest| rest.to_string_lossy().into_owned())
+}
+
+/// Whether two paths reach one file: the folder the reader runs in may BE the root, or a link into
+/// it, and then one spelling names one entry.
+fn same_file(one: &Path, other: &Path) -> bool {
+    fs::canonicalize(one).ok() == fs::canonicalize(other).ok()
+}
+
+/// The identity of `spelling` under `root`, for a caller that keys after a load already admitted it.
+/// A spelling that is no plain path comes back as given: unreachable past the load, and staying
+/// total keeps this a key helper rather than a second gate.
+pub fn entry_identity(spelling: &str, root: &Path) -> String {
+    let plain = plain_entry(spelling.trim()).unwrap_or_else(|_| spelling.trim().to_string());
+    let spelled = Path::new(&plain);
+    let under = if spelled.is_absolute() {
+        spelled.to_path_buf()
+    } else {
+        root.join(&plain)
+    };
+    relative_to_root(&under, root).unwrap_or(plain)
+}
+
+/// The entry's path and its identity, as one answer. A relative spelling names a file under the
+/// workspace root -- the folder the reader runs in decides nothing -- and an absolute one must name
+/// a file that root holds.
+pub fn anchored_entry_path(
+    entry_spelling: &str,
     root: &Path,
 ) -> Result<AnchoredEntry, AnchoredEntryRefusal> {
-    let typed = spelling.to_string();
-    if typed.contains('\\') {
-        let slash_spelling = typed.replace('\\', "/");
-        return Err(AnchoredEntryRefusal::Backslash {
-            typed,
-            slash_spelling,
-            root: root.to_path_buf(),
-        });
-    }
-    let (identity, read) = match entry_anchor(spelling, root) {
-        EntryAnchor::UnderRoot { identity, read } => (identity, read),
-        EntryAnchor::LeavesRoot => {
-            return Err(AnchoredEntryRefusal::LeavesRoot {
-                typed,
-                root: root.to_path_buf(),
-            })
-        }
-        EntryAnchor::Outside => {
-            return Err(AnchoredEntryRefusal::Outside {
-                typed,
-                root: root.to_path_buf(),
-            })
-        }
+    let typed = entry_spelling.trim();
+    let given = Path::new(typed);
+    let plain = plain_entry(typed).map_err(|reason| not_plain(typed, reason))?;
+    let identity = if given.is_absolute() {
+        relative_to_root(given, root).ok_or_else(|| outside(typed, root))?
+    } else {
+        plain
     };
-    // `..` folds lexically while the operating system follows a link to its target, so a spelling
-    // that carries `..` can name two files: the fold's and the one the path reaches. They are
-    // compared; a disagreement refuses, naming each.
-    if spelling.split('/').any(|part| part == "..") {
-        let unfolded = root.join(spelling);
-        if unfolded.is_file() && read.is_file() && !same_file(&unfolded, &read) {
-            return Err(AnchoredEntryRefusal::AmbiguousLink {
-                typed,
-                folded: read,
-                unfolded,
-            });
-        }
+    let read = root.join(&identity);
+    let current = std::env::current_dir().unwrap_or_else(|_| root.to_path_buf());
+    let from_current = current.join(&identity);
+    if !read.is_file() {
+        return Err(missing(
+            typed,
+            &read,
+            root,
+            from_current.is_file().then_some(from_current.as_path()),
+        ));
     }
-    let cwd = std::env::current_dir().unwrap_or_else(|_| root.to_path_buf());
-    let under_cwd = folded_under(spelling, &cwd);
-    let cwd_holds_it = under_cwd.is_file();
-    if read.is_file() {
-        if cwd_holds_it && !same_file(&read, &under_cwd) {
-            return Err(AnchoredEntryRefusal::Ambiguous {
-                typed,
-                root: root.to_path_buf(),
-                under_root: read,
-                under_cwd,
-            });
-        }
-        return Ok(AnchoredEntry { read, identity });
+    // A different file of the same spelling in the reader's own folder is refused, not left behind:
+    // which file a spelling means must not depend on a folder the caller never named.
+    if from_current != read && from_current.is_file() && !same_file(&read, &from_current) {
+        return Err(ambiguous(typed, &read, &from_current));
     }
-    // Nothing lies at the spelling under the root. Whether or not the working folder holds a file
-    // there, the entry is missing: the folder's file is not read, and both paths are named.
-    Err(AnchoredEntryRefusal::Missing {
-        typed,
-        under_root: read,
-        under_cwd,
-        cwd_holds: cwd_holds_it,
-    })
-}
-
-/// The key half of the same fold, for a route whose entry is not a working-tree file.
-pub(crate) fn entry_identity(spelling: &str, root: &Path) -> String {
-    match entry_anchor(spelling, root) {
-        EntryAnchor::UnderRoot { identity, .. } => identity,
-        EntryAnchor::LeavesRoot | EntryAnchor::Outside => spelling.to_string(),
-    }
-}
-
-fn same_file(a: &Path, b: &Path) -> bool {
-    match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
-        (Ok(one), Ok(other)) => one == other,
-        _ => a == b,
-    }
+    Ok(AnchoredEntry { read, identity })
 }

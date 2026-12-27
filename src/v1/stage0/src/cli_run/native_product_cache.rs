@@ -300,15 +300,13 @@ fn entry_scope(
 ) -> Option<super::resolved_program_store::ProgramScope> {
     // Admission still applies before a hit, even when a previously available
     // search root has disappeared without supplying any source files.
-    // The file checked and the spelling keyed on come from one derivation, and a spelling the load
-    // itself would refuse is no cache hit: the cold route answers it.
+    // The file checked, the containment asked and the spelling keyed on come from ONE derivation,
+    // and a spelling the load itself would refuse is no cache hit: the cold route answers it.
     let anchored = match super::anchored_entry_path(entry, workspace) {
         Ok(anchored) => anchored,
         Err(_) => return None,
     };
-    if super::repo_relative_path(&anchored.read).is_err()
-        || roots.iter().any(|r| super::admit_source_root(r).is_err())
-    {
+    if roots.iter().any(|r| super::admit_source_root(r).is_err()) {
         return None;
     }
     super::resolved_program_store::program_scope(
@@ -2055,6 +2053,9 @@ mod tests {
         // below is one the load refuses, so it brings no hit; the plain spelling answers again right
         // after, which makes the refusal, not the store, the cause. The scope axis of an admitted
         // spelling is compared, so a refusal is never mistaken for a different scope.
+        let committed_scope = entry_scope(&store, &workspace, &roots, entry)
+            .expect("the plain spelling admits a scope")
+            .scope;
         let backslash = entry.replace("/src/", "/src\\");
         assert!(entry_scope(&store, &workspace, &roots, &backslash).is_none());
         assert!(probe_entry(
@@ -2077,32 +2078,19 @@ mod tests {
         .is_none());
         #[cfg(unix)]
         {
-            // Two files under one spelling: `..` folds lexically while a link is followed to its target,
-            // so the fold's file and the followed file differ. With one file of that spelling the scope
-            // is admitted and is the committed one; with the second file the same spelling is refused.
-            // `..` after a followed link names the parent of the link's TARGET, so the second file
-            // stands there: `src/twinlink` leads to `nested/deep`, and `src/twinlink/../entry.dag`
-            // reaches `nested/entry.dag` while the fold's own file is `src/entry.dag`.
+            // A spelling that steps out with `..` is refused before anything is read, whether or not a
+            // link stands where it steps: `src/twinlink/../entry.dag` would reach `nested/entry.dag`
+            // while the plain spelling's own file is `src/entry.dag`, and neither is read. The plain
+            // spelling still admits the committed scope beside the refusal, so the spelling -- not the
+            // store -- is the cause.
             let nested = fixture.join("nested");
-            let deep = nested.join("deep");
-            std::fs::create_dir_all(&deep).unwrap();
+            std::fs::create_dir_all(&nested.join("deep")).unwrap();
             let twin_link = sources.join("twinlink");
-            std::os::unix::fs::symlink(&deep, &twin_link).unwrap();
+            std::os::unix::fs::symlink(nested.join("deep"), &twin_link).unwrap();
             let twin_spelling = entry.replace("/src/entry.dag", "/src/twinlink/../entry.dag");
-            let twin_file = nested.join("entry.dag");
-            let twin_scope = entry_scope(&store, &workspace, &roots, &twin_spelling)
-                .expect("one file of that spelling admits a scope");
-            assert_eq!(
-                twin_scope.scope,
-                entry_scope(&store, &workspace, &roots, entry)
-                    .expect("the plain spelling admits a scope")
-                    .scope,
-                "the spelling with a followed link keys the same file as the plain one"
-            );
-            std::fs::write(&twin_file, "module fixture.entry\nfn get() -> Int { 41 }\n").unwrap();
             assert!(
                 entry_scope(&store, &workspace, &roots, &twin_spelling).is_none(),
-                "a second file of that spelling admits no scope"
+                "a spelling that steps out admits no scope, with a link where it steps"
             );
             assert!(
                 probe_entry(
@@ -2115,7 +2103,13 @@ mod tests {
                 .is_none(),
                 "a refused spelling brings no committed product"
             );
-            std::fs::remove_file(&twin_file).unwrap();
+            assert_eq!(
+                entry_scope(&store, &workspace, &roots, entry)
+                    .expect("the plain spelling admits a scope")
+                    .scope,
+                committed_scope,
+                "the refusal is the spelling's, not the store's"
+            );
             let _ = std::fs::remove_file(&twin_link);
             let _ = std::fs::remove_dir_all(&nested);
         }
