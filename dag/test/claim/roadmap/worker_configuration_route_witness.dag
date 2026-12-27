@@ -1,30 +1,14 @@
 module test.claim.roadmap.worker_configuration_route_witness
 
 
-fn worker_header_dir(route: gunbc.harness.harness_operator_route.HarnessOperatorRoute) -> std.types.NonEmptyStr {
-  join(std.algebra.list_init(xs: std.algebra.split(s: route.credential.relative_path as String, delimiter: "/")), "/") as std.types.NonEmptyStr
-}
-
-fn worker_backend() -> gunbc.harness.harness_cli.HarnessBindingAnswer {
-  match gunbc.harness.harness_operator_route.operator_route_for_unit(unit: gunbc.harness.harness_operator_route.harness_operator_unit_policy) {
-    std.optional.Absent => gunbc.harness.harness_cli.BindingRefused { detail: "the unit policy names no operator route" }
-    std.optional.Present { value: route } =>
-      match gunbc.harness.harness_operator_route.operator_chat_completions_url(route: route) {
-        std.optional.Absent => gunbc.harness.harness_cli.BindingRefused { detail: "the operator endpoint URL could not be composed" }
-        std.optional.Present { value: u } => {
-          let header_dir = worker_header_dir(route: route)
-          let header_file = gunbc.harness.harness_operator_route.operator_header_sibling(header_file: route.credential.relative_path, name: "authorization")
-          gunbc.harness.harness_cli.harness_binding_answer(
-            binding: gunbc.harness.harness_seat.HarnessOperatorBound {
-              url: u as String,
-              model: gunbc.harness.harness_reasoning_wire.harness_unit_model_id(unit: route.unit),
-              unit: route.unit,
-              header_dir: header_dir,
-              header_file: header_file,
-            },
-          )
-        }
-      }
+fn worker_binding() -> gunbc.harness.harness_seat.HarnessSeatBinding {
+  let unit = gunbc.harness.harness_operator_route.harness_operator_unit_policy
+  gunbc.harness.harness_seat.HarnessOperatorBound {
+    url: "https://worker-backend.invalid/v1",
+    model: gunbc.harness.harness_reasoning_wire.harness_unit_model_id(unit: unit),
+    unit: unit,
+    header_dir: "/worker/headers" as std.types.NonEmptyStr,
+    header_file: "/worker/headers/authorization" as std.types.NonEmptyStr,
   }
 }
 
@@ -54,7 +38,7 @@ fn quoted_validate_worktree_name() -> String {
 }
 
 test fn the_worker_configuration_offers_the_routed_validation_tool_in_its_contract() -> Bool {
-  match worker_backend() {
+  match gunbc.harness.harness_cli.harness_binding_answer(binding: worker_binding()) {
     gunbc.harness.harness_cli.BindingReady { backend } => {
       let config = worker_configuration(backend: backend)
       let contract = gunbc.harness.harness_turn.harness_tool_contract_wire(shape: config.wire_shape, validation: config.environment.validation)
