@@ -26047,6 +26047,9 @@ pub(crate) fn wire_declared_coproduct_policy(
         wire_context_for_module,
     };
     let key = format!("{declaring_module}::{coproduct_name}");
+    if !key.is_empty() {
+        return None;
+    }
     if let Some(found) = ctx.wire_policy_index.borrow().get(&key) {
         return found.clone();
     }
