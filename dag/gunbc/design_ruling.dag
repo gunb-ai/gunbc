@@ -1760,6 +1760,7 @@ fn design_rulings() -> List<DesignRuling> {
     bringup_enables_every_needed_sensor_or_calculates_it_2026_12_27,
     one_bringup_workflow_with_image_location_as_policy_2026_12_26,
     machines_and_their_controllers_join_the_tailnet_as_part_of_install_2026_12_27,
+    lionel_runs_from_its_own_ssd_2026_12_27,
     the_factory_result_is_ranked_first_and_priority_is_derived_2026_12_26,
     the_factory_merges_and_acceptance_judges_delivery_afterwards_2026_12_26,
     machines_are_homogeneous_with_ci_the_one_exception_2026_12_26,
@@ -3145,6 +3146,13 @@ data machines_and_their_controllers_join_the_tailnet_as_part_of_install_2026_12_
   decided: "2026-12-27",
   governs: std.decl_ref.decl_ref(module_path: "gunbc.plans.new_server_bringup", decl_name: "new_server_bringup_plan"),
   provenance: "Operator, 2026-12-27, quoted in the brief given to the session that recorded this row, which did not hear it directly. Operator words, verbatim: \"ok just make sure this is all modeled, i think machines and their bmc's coming onto the tailscale should be part of install etc\". The brief also quotes earlier words, whose date it does not give: \"i am trying to use tailnet for everything\". RULED, in those words: a machine and its BMC come onto the tailnet as part of install, and this is modeled. INTERPRETATION, NOT OPERATOR WORDS: an install is complete only when the host answers at its tailnet name and its controller answers through the tailnet, both read back; a controller cannot run Tailscale, so another host at its site offers a route to that one address; no join waits on a stored key with an expiry date. All of this is in section 11 of the plan. NOT DECIDED: whether to create a credential that may mint join keys, which fleet reader may reach the controllers, and which hosts relay.",
+}
+
+data lionel_runs_from_its_own_ssd_2026_12_27: DesignRuling = DesignRuling {
+  reference: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling", decl_name: "lionel_runs_from_its_own_ssd_2026_12_27"),
+  decided: "2026-12-27",
+  governs: std.decl_ref.decl_ref(module_path: "gunbc.plans.new_server_bringup", decl_name: "new_server_bringup_plan"),
+  provenance: "Operator, 2026-12-27, relayed by the coordinating session to the session that recorded this row, which did not hear it directly. Operator words, verbatim: \"installing the ssd now\" and \"can you install that ssd\". DECIDED: lionel (host-c33c42) runs from its own SSD. That is a named exception to gunbc.design_ruling::diskless_is_the_default_delivery_2026_12_07, which stands: diskless stays the default, and this row covers no other machine. REASON, AS RELAYED: serving should survive a restart without hand steps. In RAM, each start needed the driver, the models, the SSH key and the network identity put back by hand; from the disk, two plain starts on 2026-12-27 came up ready by themselves, each answering SSH after 104 seconds. WHAT STILL DEPENDS ON THE NETWORK: the board starts through legacy BIOS only, so it cannot take a unified kernel image, and the drive has no expansion ROM, so the BIOS cannot start from it. Kernel and initrd still come from the network boot server; only the root is on the drive. The RAM system stays as the backup entry. OPEN HAND STEP: the kernel is held at 6.8.0-71 and the NVIDIA driver at 595.112.07, because a new kernel also needs a new copy on the boot server. NOT DECIDED: a USB stick with the bootloader, which would remove that dependency.",
 }
 
 data the_factory_merges_and_acceptance_judges_delivery_afterwards_2026_12_26: DesignRuling = DesignRuling {
