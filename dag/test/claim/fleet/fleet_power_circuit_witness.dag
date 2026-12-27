@@ -1,0 +1,51 @@
+module test.claim.fleet.fleet_power_circuit_witness
+
+
+fn same_hosts(a: std.types.List<product.host_identity.HostIdentity>, b: std.types.List<product.host_identity.HostIdentity>) -> Bool {
+  a.length() == b.length() && all(a, x => any(b, y => product.host_identity.host_identity_eq(a: x, b: y))) && all(b, y => any(a, x => product.host_identity.host_identity_eq(a: x, b: y)))
+}
+
+fn stated_at(c: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit, watts: std.nat.Nat, by: std.decl_ref.DeclarationRef) -> Bool {
+  match c.rating {
+    gunbc.fleet.fleet_power_circuit.RatingOperatorStated { carry_limit: w, stated_by: r } => std.measure.watt_count(w: w) == watts && std.decl_ref.declaration_ref_eq(a: r, b: by)
+    _ => false
+  }
+}
+
+fn members_on_one_circuit_each(circuits: std.types.List<gunbc.fleet.fleet_power_circuit.SharedPowerCircuit>) -> Bool {
+  all(flat_map(circuits, c => c.members), h => filter(circuits, c => gunbc.fleet.fleet_power_circuit.circuit_carries(c: c, host: h)).length() == 1)
+}
+
+test fn the_20_amp_breaker_carries_the_six_stated_hosts_at_2400_w() -> Bool {
+  let c = gunbc.fleet.fleet_power_circuit.breaker_20_amp_circuit
+  same_hosts(a: c.members, b: [
+    gunbc.fleet.fleet_host_identity.operator_host_ba61f9, gunbc.fleet.fleet_host_identity.operator_host_c7692b, gunbc.fleet.fleet_host_identity.operator_host_33d28b,
+    gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, gunbc.fleet.fleet_host_identity.operator_host_021171, gunbc.fleet.fleet_host_identity.operator_host_c33c42,
+  ])
+    && stated_at(c: c, watts: 2400, by: gunbc.design_ruling.breaker_20_amp_members_and_dan_off_site_2026_12_27.reference)
+    && gunbc.fleet.fleet_power_circuit.circuit_trips(c: c).length() == 0
+}
+
+test fn the_15_amp_breaker_keeps_srv1_and_srv2_at_the_operators_1800_w() -> Bool {
+  let c = gunbc.fleet.fleet_power_circuit.breaker_15_amp_circuit
+  same_hosts(a: c.members, b: [gunbc.fleet.fleet_host_identity.operator_host_dc8318, gunbc.fleet.fleet_host_identity.operator_host_c7e1f9])
+    && stated_at(c: c, watts: 1800, by: gunbc.design_ruling.breaker_circuit_members_and_john_power_facts_2026_11_28.reference)
+}
+
+test fn the_strip_lost_dan_and_kept_both_trips_that_took_dan_down() -> Bool {
+  let trips = gunbc.fleet.fleet_power_circuit.circuit_trips(c: gunbc.fleet.fleet_power_circuit.surge_strip)
+  same_hosts(a: gunbc.fleet.fleet_power_circuit.surge_strip.members, b: [gunbc.fleet.fleet_host_identity.operator_host_74c35a, gunbc.fleet.fleet_host_identity.operator_host_ab7230])
+    && gunbc.fleet.fleet_power_circuit.circuits_carrying(host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c).length() == 0
+    && trips.length() == 2
+    && all(trips, t => same_hosts(a: gunbc.fleet.fleet_power_circuit.circuit_trip_members_then(t: t), b: [gunbc.fleet.fleet_host_identity.operator_host_6ce85c, gunbc.fleet.fleet_host_identity.operator_host_74c35a, gunbc.fleet.fleet_host_identity.operator_host_ab7230]))
+}
+
+test fn no_host_is_fed_by_two_circuits_and_john_left_on_both_is_refused() -> Bool {
+  let c = gunbc.fleet.fleet_power_circuit.breaker_15_amp_circuit
+  let john_still_here = gunbc.fleet.fleet_power_circuit.SharedPowerCircuit {
+    identity: c.identity, label: c.label, members: concat(c.members, [gunbc.fleet.fleet_host_identity.operator_host_ba61f9]),
+    rating: c.rating, member_draw_bound: c.member_draw_bound, trips: c.trips,
+  }
+  members_on_one_circuit_each(circuits: gunbc.fleet.fleet_power_circuit.fleet_power_circuits())
+    && !members_on_one_circuit_each(circuits: [john_still_here, gunbc.fleet.fleet_power_circuit.breaker_20_amp_circuit])
+}
