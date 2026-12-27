@@ -24687,11 +24687,7 @@ pub fn infer_record_lit_structural(
                     ),
                     std::option::Option::None => std::option::Option::None,
                 };
-                if (from_expected.clone() == std::option::Option::None) {
-                    selected_variant.clone()
-                } else {
-                    from_expected.clone()
-                }
+                from_expected.clone()
             }
         } else {
             std::option::Option::None
