@@ -2066,29 +2066,56 @@ fn a_dangling_link_under_a_walked_root_refuses_on_both_routes_and_names_its_path
 }
 
 /// The route of `gunbc test`: the selection hands `ProgramEntry::Read` a source whose `path`
-/// is a key, folded -- so the entry must carry the path the open used. A claim file whose own
-/// name the key folds publishes nothing under the other file's name, and the store never
-/// answers for the real file with the odd file's program.
+/// is a key, folded -- so the entry must carry the path the open used. The selection walks a
+/// root that holds both spellings, while the loading session knows only a clean root: the
+/// Read arm is the only route by which the odd name reaches the recorder, and a fallback to
+/// the source's key would erase it there. The odd entry publishes nothing under the other
+/// file's name, and the store never answers for the real file with the odd file's program.
 #[test]
 fn a_claim_entry_whose_own_name_the_key_folds_publishes_nothing_under_the_other_file() {
     let _held = COLLECTOR.lock().unwrap_or_else(|e| e.into_inner());
     let _roots = enter_workspace();
     let tree = TempTree::create("foldentryread");
-    let custom_rel = tree
+    let claim_rel = tree
         .path()
         .strip_prefix(workspace_root())
-        .expect("the custom root is inside the workspace")
+        .expect("the claim root is inside the workspace")
         .to_string_lossy()
         .into_owned();
-    let odd = tree.path().join("we\\ird.dag");
+    let claim = tree.path().join("claim");
+    std::fs::create_dir_all(&claim).expect("the claim root");
+    let odd = claim.join("we\\ird.dag");
     std::fs::write(
         &odd,
         "module probe.fold_entry_read\n\nfn carried() -> Int { 7 }\n",
     )
     .expect("the claim file whose own name the key folds");
+    // The file the folded key names stands beside it, so a publish under the folded key has a
+    // real file to observe -- this is the mix-up the rule must refuse.
+    std::fs::create_dir_all(claim.join("we")).expect("the folder the folded key names");
+    std::fs::write(
+        claim.join("we/ird.dag"),
+        "module probe.fold_entry_twin\n\nfn carried() -> Int { 9 }\n",
+    )
+    .expect("the file the folded key names");
+    // The loading session's own root holds neither file, so its census reads nothing that could
+    // mark the set: only the path the Read arm carries can bring the odd name.
+    let clean_rel = tree
+        .path()
+        .join("clean")
+        .strip_prefix(workspace_root())
+        .expect("the clean root is inside the workspace")
+        .to_string_lossy()
+        .into_owned();
+    std::fs::create_dir_all(tree.path().join("clean")).expect("the clean root");
+    std::fs::write(
+        tree.path().join("clean").join("harmless.dag"),
+        "module probe.harmless\n\nfn kept() -> Int { 1 }\n",
+    )
+    .expect("a clean file in the clean root");
     let store = tree.path().join("store");
     std::fs::create_dir_all(&store).expect("store directory");
-    let acquisition = super::demand_acquire::DemandAcquisition::for_claims(&[custom_rel.clone()])
+    let acquisition = super::demand_acquire::DemandAcquisition::for_claims(&[claim_rel.clone()])
         .expect("claim session");
     let selected = acquisition
         .select(&[], &|candidate: &str| candidate == "probe.fold_entry_read")
@@ -2100,8 +2127,14 @@ fn a_claim_entry_whose_own_name_the_key_folds_publishes_nothing_under_the_other_
         "the selection carries the real path, not the folded key: {}",
         at.display()
     );
+    assert_eq!(
+        std::fs::read(claim.join(at)).expect("the path the open used names a file"),
+        source.content.as_bytes(),
+        "whichever spelling the census kept, the path it carries names the file whose bytes the \
+         source holds"
+    );
     let first = load_program(
-        &EntrySession::per_entry(&[custom_rel.clone()]),
+        &EntrySession::per_entry(&[clean_rel.clone()]),
         ProgramEntry::Read {
             module,
             source,
@@ -2114,37 +2147,39 @@ fn a_claim_entry_whose_own_name_the_key_folds_publishes_nothing_under_the_other_
     .expect("the odd entry resolves cold");
     assert!(
         !stored(&first) && store_program_records(store.as_path()) == 0,
-        "FOLD_ENTRY_READ_PUBLISHED: the entry the key folds published under the other file's          name (stored={}, records={})",
+        "FOLD_ENTRY_READ_PUBLISHED: the entry the key folds published under the other file's \
+         name (stored={}, records={})",
         stored(&first),
         store_program_records(store.as_path())
     );
-    // The other file appears and changes: its loads answer from ITS bytes, never from the odd
-    // file's program through the folded key.
+    // The other file changes: its loads answer from ITS bytes, never from the odd file's
+    // program through the folded key.
     std::fs::write(
-        tree.path().join("we/ird.dag"),
-        "module probe.fold_entry_read\n\nfn carried() -> Int { 9 }\n",
+        claim.join("we/ird.dag"),
+        "module probe.fold_entry_twin\n\nfn carried() -> Int { 9 }\n\nfn later() -> Int { 5 }\n",
     )
     .expect("the real file the folded key names, changed bytes");
-    let twin = std::fs::read_to_string(tree.path().join("we/ird.dag")).expect("the real file");
-    let twin_source = std::rc::Rc::new(v1_compiler_compile::SourceFile {
+    let twin = std::fs::read_to_string(claim.join("we/ird.dag")).expect("the real file");
+    let twin_source = std::rc::Rc::new(crate::v1_compiler_compile::SourceFile {
         path: super::module_index_path_key(&odd),
         content: twin,
     });
     let second = load_program(
-        &EntrySession::per_entry(&[custom_rel.clone()]),
+        &EntrySession::per_entry(&[clean_rel.clone()]),
         ProgramEntry::Read {
             module,
             source: &twin_source,
-            at: tree.path().join("we/ird.dag").as_path(),
+            at: claim.join("we/ird.dag").as_path(),
         },
-        &["probe.fold_entry_read.carried".to_string()],
+        &["probe.fold_entry_twin.carried".to_string()],
         Some(store.as_path()),
         &workspace_root(),
     )
     .expect("the real file resolves");
     assert!(
         !stored(&second) && store_program_records(store.as_path()) == 0,
-        "FOLD_ENTRY_READ_PUBLISHED: the store answered for the real file with the odd file's          program (stored={}, records={})",
+        "FOLD_ENTRY_READ_PUBLISHED: the store answered for the real file with the odd file's \
+         program (stored={}, records={})",
         stored(&second),
         store_program_records(store.as_path())
     );
