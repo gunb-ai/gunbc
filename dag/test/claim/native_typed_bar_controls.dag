@@ -124,43 +124,40 @@ fn ntb_application_callee_is(node: v2.std.node.Node, name: v2.std.node.Symbol) -
   }
 }
 
-fn ntb_application_count_with_callee(node: v2.std.node.Node, name: v2.std.node.Symbol) -> Int {
-  let self_hit =
+fn ntb_applications_with_callee(node: v2.std.node.Node, name: v2.std.node.Symbol) -> std.types.List<v2.std.node.Node> {
+  let mine =
     if test.claim.native_typed_bar_controls.ntb_is_application_like(node: node) && test.claim.native_typed_bar_controls.ntb_application_callee_is(node: node, name: name) {
-      1
+      [node]
     } else {
-      0
+      []
     }
   std.algebra.fold_list(
     xs: node.children,
-    empty: self_hit,
-    cons: fn(rest, e) { rest + test.claim.native_typed_bar_controls.ntb_application_count_with_callee(node: e.target, name: name) }
+    empty: mine,
+    cons: fn(rest, e) {
+      std.algebra.fold_list(
+        xs: test.claim.native_typed_bar_controls.ntb_applications_with_callee(node: e.target, name: name),
+        empty: rest,
+        cons: fn(inner, hit) { std.algebra.list_snoc_item(xs: inner, item: hit) }
+      )
+    }
   )
 }
 
-fn ntb_application_with_callee_optional(node: v2.std.node.Node, name: v2.std.node.Symbol) -> std.optional.Optional<v2.std.node.Node> {
-  if test.claim.native_typed_bar_controls.ntb_is_application_like(node: node) && test.claim.native_typed_bar_controls.ntb_application_callee_is(node: node, name: name) {
-    std.optional.optional_present(value: node)
-  } else {
-    std.algebra.fold_list(
-      xs: node.children,
-      empty: std.optional.optional_absent(),
-      cons: fn(rest, e) {
-        match rest {
-          std.optional.Present { value: _ } => rest
-          std.optional.Absent => test.claim.native_typed_bar_controls.ntb_application_with_callee_optional(node: e.target, name: name)
-        }
-      }
-    )
-  }
+fn ntb_application_count(node: v2.std.node.Node, name: v2.std.node.Symbol) -> Int {
+  std.algebra.fold_list(
+    xs: test.claim.native_typed_bar_controls.ntb_applications_with_callee(node: node, name: name),
+    empty: 0,
+    cons: fn(rest, _) { rest + 1 }
+  )
 }
 
 fn ntb_unique_application(resolved: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>, name: v2.std.node.Symbol) -> std.optional.Optional<v2.std.node.Node> {
   match resolved {
     v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
     v2.std.diagnostic.Accepted { value: root, diagnostics: _ } =>
-      if test.claim.native_typed_bar_controls.ntb_application_count_with_callee(node: root.root, name: name) == 1 {
-        test.claim.native_typed_bar_controls.ntb_application_with_callee_optional(node: root.root, name: name)
+      if test.claim.native_typed_bar_controls.ntb_application_count(node: root.root, name: name) == 1 {
+        std.algebra.list_at_optional(xs: test.claim.native_typed_bar_controls.ntb_applications_with_callee(node: root.root, name: name), index: 0)
       } else {
         std.optional.optional_absent()
       }
@@ -184,26 +181,16 @@ fn ntb_right_call_inferred() -> std.optional.Optional<v2.std.diagnostic.Outcome<
 }
 
 test fn a_type_name_program_is_assembled() -> Bool {
-  let assembled = test.claim.native_typed_bar_controls.ntb_type_name_assembled()
-  match assembled {
-    v2.std.diagnostic.Rejected { diagnostics: _ } => false
-    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } =>
-      match test.claim.native_typed_bar_controls.ntb_unique_application(resolved: assembled, name: ^Widget) {
-        std.optional.Present { value: _ } => true
-        std.optional.Absent => false
-      }
+  match test.claim.native_typed_bar_controls.ntb_unique_application(resolved: test.claim.native_typed_bar_controls.ntb_type_name_assembled(), name: ^Widget) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   }
 }
 
 test fn a_right_call_program_is_assembled() -> Bool {
-  let assembled = test.claim.native_typed_bar_controls.ntb_right_call_assembled()
-  match assembled {
-    v2.std.diagnostic.Rejected { diagnostics: _ } => false
-    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } =>
-      match test.claim.native_typed_bar_controls.ntb_unique_application(resolved: assembled, name: ^callee) {
-        std.optional.Present { value: _ } => true
-        std.optional.Absent => false
-      }
+  match test.claim.native_typed_bar_controls.ntb_unique_application(resolved: test.claim.native_typed_bar_controls.ntb_right_call_assembled(), name: ^callee) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   }
 }
 
