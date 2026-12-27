@@ -137,7 +137,28 @@ fn epyc_figure(milliwatts: std.nat.Nat, read_here: Bool) -> PowerFigure {
   }
 }
 
-fn epyc_points(read_here: Bool) -> std.types.List<CpuPoint> {
+fn epyc_full_load(host: product.host_identity.HostIdentity) -> PowerFigure {
+  let base_clock = std.measure.hertz_count(h: extdeps.cpu.amd.epyc_7702p_catalog.nominal_sustained_per_thread_hz)
+  let at_base_clock = filter(
+    gunbc.fleet.fleet_cpu_heat_rejection.cpu_package_power_at_ceiling_readings,
+    r => std.measure.hertz_count(h: r.ceiling) == base_clock && !gunbc.fleet.fleet_cpu_heat_rejection.boost_was_on(r: r),
+  )
+  match gunbc.fleet.fleet_cpu_heat_rejection.reading_for_host(host: host, readings: at_base_clock) {
+    std.optional.Present { value: r } => measured(milliwatts: std.measure.watt_count(w: r.package_power) * 1000)
+    std.optional.Absent => epyc_design_power
+  }
+}
+
+fn epyc_busy_core_from(full_load: PowerFigure) -> PowerFigure {
+  estimated(
+    milliwatts: std.nat.nat_saturating_sub(a: std.measure.milliwatt_count(w: full_load.draw), b: epyc_idle_watts * 1000) / extdeps.cpu.amd.epyc_7702p_catalog.cores,
+    basis: "this host's full-load figure less john's idle, over 64 cores; a lightly loaded package may draw more per core" as std.types.NonEmptyStr,
+    replaced_by: "the package counter before and during one build on this host" as std.types.NonEmptyStr,
+  )
+}
+
+fn epyc_points(host: product.host_identity.HostIdentity, read_here: Bool) -> std.types.List<CpuPoint> {
+  let full_load = epyc_full_load(host: host)
   [
     CpuPoint {
       label: "2000 MHz, boost on" as std.types.NonEmptyStr,
@@ -156,9 +177,9 @@ fn epyc_points(read_here: Bool) -> std.types.List<CpuPoint> {
       label: "2000 MHz, boost off" as std.types.NonEmptyStr,
       clock: std.measure.hertz(count: 2000000000),
       boost: gunbc.fleet.fleet_cpu_heat_rejection.BoostSwitchedOff,
-      every_core_busy: epyc_figure(milliwatts: 141000, read_here: read_here),
+      every_core_busy: full_load,
       at_most: epyc_design_power,
-      one_busy_core: epyc_figure(milliwatts: epyc_per_core(busy_watts: 141), read_here: read_here),
+      one_busy_core: epyc_busy_core_from(full_load: full_load),
       work: CpuWorkRead { operations_per_second: 64812 },
     },
     CpuPoint {
@@ -325,7 +346,7 @@ fn epyc_host(host: product.host_identity.HostIdentity, name: std.types.NonEmptyS
     host: host, name: name, cores: extdeps.cpu.amd.epyc_7702p_catalog.cores,
     board_and_memory: board_guess(watts: 80, basis: "a guess for board, memory, fans and drives of an EPYC host with cards" as std.types.NonEmptyStr),
     cpu_idle: idle, cpu_other_work: other_work,
-    cpu_points: epyc_points(read_here: read_here),
+    cpu_points: epyc_points(host: host, read_here: read_here),
     cards_points: cards, held_by: held_by,
     clock_authority: extdeps.cpu.amd.extdeps_external_authority_anchor,
   }
@@ -336,19 +357,15 @@ data altra_board_guess: std.types.NonEmptyStr = "a guess: this host's memory and
 data cards_at_floor: std.types.NonEmptyStr = "card limits at the lowest each card accepts" as std.types.NonEmptyStr
 data strip_rating_open: std.types.NonEmptyStr = "surge strip rating unread (strips_feeding); not checked" as std.types.NonEmptyStr
 
-fn above_idle(milliwatts: std.nat.Nat, basis: std.types.NonEmptyStr) -> PowerFigure {
-  estimated(milliwatts: milliwatts, basis: basis, replaced_by: "the package counter over a normal working day, builds excluded" as std.types.NonEmptyStr)
-}
-
 type HostPowerFactsRefusal { host: product.host_identity.HostIdentity, cause: std.types.NonEmptyStr }
 
 type HostPowerFactsStanding
   = HostPowerFactsEstablished { facts: HostPowerFacts }
   | HostPowerFactsRefused { refusal: HostPowerFactsRefusal }
 
-type CiSlotWork
-  = CiSlotWorkDerived { figure: PowerFigure }
-  | CiSlotWorkRefused { cause: std.types.NonEmptyStr }
+type HostWork
+  = HostWorkDerived { figure: PowerFigure }
+  | HostWorkRefused { cause: std.types.NonEmptyStr }
 
 type CiSlotReading {
   host: product.host_identity.HostIdentity
@@ -366,49 +383,90 @@ data ci_slot_journals_folded_off_repository: extdeps.external_authority.CitedFig
 data ci_slot_readings: std.types.List<CiSlotReading> = [
   CiSlotReading { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, window: "2026-12-24T01:27Z to 2026-12-27T01:25Z" as std.types.NonEmptyStr, runs: 544, slot_hours_tenths: 5676, cpu_hours_tenths: 8668, standing: ci_slot_journals_folded_off_repository },
   CiSlotReading { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, window: "2026-12-24 to 2026-12-27, the same three days" as std.types.NonEmptyStr, runs: 1033, slot_hours_tenths: 10586, cpu_hours_tenths: 16498, standing: ci_slot_journals_folded_off_repository },
-  CiSlotReading { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, window: "2026-12-25T04:46Z to 2026-12-27T01:22Z" as std.types.NonEmptyStr, runs: 55, slot_hours_tenths: 445, cpu_hours_tenths: 529, standing: ci_slot_journals_folded_off_repository },
 ]
+
+type BusyCoresSinceBoot {
+  host: product.host_identity.HostIdentity
+  centi: std.nat.Nat
+  covers: std.types.NonEmptyStr
+  standing: extdeps.external_authority.CitedFigureStanding
+}
+
+data busy_since_boot_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
+  read_obligation: "read once by the coordinating session at 2026-12-27T02:10Z from /proc/stat and the unit accounting, over 3.4 days since boot: commit the reading, or read the package counter over a normal working day" as std.types.NonEmptyStr,
+}
+
+data busy_cores_since_boot: std.types.List<BusyCoresSinceBoot> = [
+  BusyCoresSinceBoot { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, centi: 1914, covers: "everything srv1 ran, CI included; it takes no remote builds" as std.types.NonEmptyStr, standing: busy_since_boot_standing },
+  BusyCoresSinceBoot { host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, centi: 1644, covers: "everything srv2 ran, another project's CI included; it takes no remote builds" as std.types.NonEmptyStr, standing: busy_since_boot_standing },
+  BusyCoresSinceBoot { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, centi: 73, covers: "srv3's long-running services only, serving and user sessions, out of 17.58 busy cores with CI and builds" as std.types.NonEmptyStr, standing: busy_since_boot_standing },
+  BusyCoresSinceBoot { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, centi: 101, covers: "srv4's long-running services only, out of 29.27 busy cores with CI and builds" as std.types.NonEmptyStr, standing: busy_since_boot_standing },
+]
+
+fn busy_since_boot_on(host: product.host_identity.HostIdentity) -> BusyCoresSinceBoot? {
+  filter(busy_cores_since_boot, r => product.host_identity.host_identity_eq(a: r.host, b: host)).first()
+}
+
+data normal_day_reading: std.types.NonEmptyStr = "the package counter over a normal working day, builds excluded" as std.types.NonEmptyStr
+
+fn work_since_boot(host: product.host_identity.HostIdentity, per_core: PowerFigure) -> HostWork {
+  match busy_since_boot_on(host: host) {
+    std.optional.Absent => HostWorkRefused { cause: "its busy cores since boot were never read" as std.types.NonEmptyStr }
+    std.optional.Present { value: r } => HostWorkDerived { figure: estimated(
+      milliwatts: r.centi * std.measure.milliwatt_count(w: per_core.draw) / 100,
+      basis: join(["mean busy cores since boot times the per-core figure, covering ", r.covers as String], "") as std.types.NonEmptyStr,
+      replaced_by: normal_day_reading,
+    ) }
+  }
+}
 
 fn slot_busy_centi_of(r: CiSlotReading) -> std.nat.Nat? {
   if r.slot_hours_tenths == 0 { std.optional.Absent } else { std.optional.Present { value: (r.cpu_hours_tenths * 100 + r.slot_hours_tenths / 2) / r.slot_hours_tenths } }
 }
 
-fn ci_work_on(host: product.host_identity.HostIdentity, per_core: PowerFigure) -> CiSlotWork {
-  let busy = match filter(ci_slot_readings, r => product.host_identity.host_identity_eq(a: r.host, b: host)).first() {
-    std.optional.Absent => std.optional.Absent
-    std.optional.Present { value: r } => slot_busy_centi_of(r: r)
-  }
-  match busy {
-    std.optional.Absent => CiSlotWorkRefused { cause: "the CPU time of its CI runner slots was never read" as std.types.NonEmptyStr }
-    std.optional.Present { value: centi } => ci_slot_work(slots: gunbc.runner.runner_slot_allocation.host_github_slot_count(host: host), slot_busy_centi: centi, per_core: per_core)
+fn ci_and_services_on(host: product.host_identity.HostIdentity, per_core: PowerFigure) -> HostWork {
+  match filter(ci_slot_readings, r => product.host_identity.host_identity_eq(a: r.host, b: host)).first() {
+    std.optional.Absent => HostWorkRefused { cause: "the CPU time of its CI runner slots was never read" as std.types.NonEmptyStr }
+    std.optional.Present { value: r } => match slot_busy_centi_of(r: r) {
+      std.optional.Absent => HostWorkRefused { cause: "its CI runner slots ran no jobs in the hours read" as std.types.NonEmptyStr }
+      std.optional.Present { value: slot } => match busy_since_boot_on(host: host) {
+        std.optional.Absent => HostWorkRefused { cause: "the busy cores of its services were never read" as std.types.NonEmptyStr }
+        std.optional.Present { value: services } => ci_and_services_work(
+          slots: gunbc.runner.runner_slot_allocation.host_github_slot_count(host: host),
+          slot_busy_centi: slot,
+          services_busy_centi: services.centi,
+          per_core: per_core,
+        )
+      }
+    }
   }
 }
 
-fn ci_slot_work(slots: gunbc.runner.runner_slot_allocation.RunnerWidthResolution, slot_busy_centi: std.nat.Nat, per_core: PowerFigure) -> CiSlotWork {
+fn ci_and_services_work(slots: gunbc.runner.runner_slot_allocation.RunnerWidthResolution, slot_busy_centi: std.nat.Nat, services_busy_centi: std.nat.Nat, per_core: PowerFigure) -> HostWork {
   match slots {
     gunbc.runner.runner_slot_allocation.RunnerWidthUnresolved { cause: c } =>
-      CiSlotWorkRefused { cause: join(["its CI runner slots are not known: ", gunbc.runner.runner_slot_allocation.runner_width_unresolved_cause_text(cause: c)], "") as std.types.NonEmptyStr }
+      HostWorkRefused { cause: join(["its CI runner slots are not known: ", gunbc.runner.runner_slot_allocation.runner_width_unresolved_cause_text(cause: c)], "") as std.types.NonEmptyStr }
     gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: n } => match std.checked_arithmetic.checked_int_to_nat(n: n) {
-      std.optional.Absent => CiSlotWorkRefused { cause: "its CI runner slot count is negative" as std.types.NonEmptyStr }
-      std.optional.Present { value: count } => CiSlotWorkDerived { figure: estimated(
-        milliwatts: count * slot_busy_centi * std.measure.milliwatt_count(w: per_core.draw) / 100,
-        basis: "this host's CI runner slots, times the mean busy cores of one slot over its journals (ci_slot_readings), times the per-core figure. Only CI is counted: whatever else the host runs is not" as std.types.NonEmptyStr,
-        replaced_by: "the package counter over a normal working day with CI running and builds excluded" as std.types.NonEmptyStr,
+      std.optional.Absent => HostWorkRefused { cause: "its CI runner slot count is negative" as std.types.NonEmptyStr }
+      std.optional.Present { value: count } => HostWorkDerived { figure: estimated(
+        milliwatts: (count * slot_busy_centi + services_busy_centi) * std.measure.milliwatt_count(w: per_core.draw) / 100,
+        basis: "this host's CI runner slots times the mean busy cores of one slot (ci_slot_readings), plus its services' busy cores (busy_cores_since_boot), times the per-core figure" as std.types.NonEmptyStr,
+        replaced_by: normal_day_reading,
       ) }
     }
   }
 }
 
-fn ci_host_facts(host: product.host_identity.HostIdentity, work: CiSlotWork, facts: fn(PowerFigure) -> HostPowerFacts) -> HostPowerFactsStanding {
+fn facts_with_work(host: product.host_identity.HostIdentity, work: HostWork, facts: fn(PowerFigure) -> HostPowerFacts) -> HostPowerFactsStanding {
   match work {
-    CiSlotWorkDerived { figure: f } => HostPowerFactsEstablished { facts: facts(f) }
-    CiSlotWorkRefused { cause: c } => HostPowerFactsRefused { refusal: HostPowerFactsRefusal { host: host, cause: c } }
+    HostWorkDerived { figure: f } => HostPowerFactsEstablished { facts: facts(f) }
+    HostWorkRefused { cause: c } => HostPowerFactsRefused { refusal: HostPowerFactsRefusal { host: host, cause: c } }
   }
 }
 
-data srv1_power_facts: HostPowerFactsStanding = ci_host_facts(
+data srv1_power_facts: HostPowerFactsStanding = facts_with_work(
   host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
-  work: ci_work_on(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, per_core: altra_per_core_at_2000_mhz),
+  work: work_since_boot(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, per_core: altra_per_core_at_2000_mhz),
   facts: fn(work) { altra_host(
     host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, name: "srv1" as std.types.NonEmptyStr, cpu: altra_max(),
     board: board_guess(watts: 64, basis: altra_board_basis), idle: altra_idle_guess, other_work: work,
@@ -418,17 +476,20 @@ data srv1_power_facts: HostPowerFactsStanding = ci_host_facts(
   ) },
 )
 
-data srv2_power_facts: HostPowerFacts = altra_host(
-  host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, name: "srv2" as std.types.NonEmptyStr, cpu: altra_max(),
-  board: board_guess(watts: 42, basis: altra_board_basis), idle: altra_idle_guess,
-  other_work: above_idle(milliwatts: 10000, basis: "one reading of srv2's normal work above idle, counted as always there. srv2 has no CI runner of this repository; another project's runners there were not read, and the reading may include builds" as std.types.NonEmptyStr),
-  per_core: altra_per_core_at_2000_mhz,
-  cards: no_cards, held_by: [],
+data srv2_power_facts: HostPowerFactsStanding = facts_with_work(
+  host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
+  work: work_since_boot(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, per_core: altra_per_core_at_2000_mhz),
+  facts: fn(work) { altra_host(
+    host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, name: "srv2" as std.types.NonEmptyStr, cpu: altra_max(),
+    board: board_guess(watts: 42, basis: altra_board_basis), idle: altra_idle_guess, other_work: work,
+    per_core: altra_per_core_at_2000_mhz,
+    cards: no_cards, held_by: [],
+  ) },
 )
 
-data srv3_power_facts: HostPowerFactsStanding = ci_host_facts(
+data srv3_power_facts: HostPowerFactsStanding = facts_with_work(
   host: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
-  work: ci_work_on(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, per_core: altra_per_core_at_1500_mhz),
+  work: ci_and_services_on(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, per_core: altra_per_core_at_1500_mhz),
   facts: fn(work) { altra_host(
     host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, name: "srv3" as std.types.NonEmptyStr, cpu: altra_max(),
     board: board_guess(watts: 51, basis: altra_board_basis), idle: altra_idle_guess, other_work: work,
@@ -438,9 +499,9 @@ data srv3_power_facts: HostPowerFactsStanding = ci_host_facts(
   ) },
 )
 
-data srv4_power_facts: HostPowerFactsStanding = ci_host_facts(
+data srv4_power_facts: HostPowerFactsStanding = facts_with_work(
   host: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
-  work: ci_work_on(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, per_core: altra_per_core_at_1500_mhz),
+  work: ci_and_services_on(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, per_core: altra_per_core_at_1500_mhz),
   facts: fn(work) { altra_host(
     host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, name: "srv4" as std.types.NonEmptyStr, cpu: altra_max(),
     board: board_guess(watts: 54, basis: altra_board_basis), idle: altra_idle_guess, other_work: work,
@@ -486,14 +547,14 @@ data john_power_facts: HostPowerFacts = epyc_host(
 
 data ken_power_facts: HostPowerFacts = epyc_host(
   host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, name: "ken" as std.types.NonEmptyStr,
-  idle: measured(milliwatts: 70000), other_work: above_idle(milliwatts: 41000, basis: "one reading of ken's normal work above idle, counted as always there; it may include builds" as std.types.NonEmptyStr), read_here: false,
+  idle: measured(milliwatts: 70000), other_work: estimated(milliwatts: 41000, basis: "one reading of ken's normal work above idle, counted as always there; it may include builds" as std.types.NonEmptyStr, replaced_by: normal_day_reading), read_here: false,
   cards: ken_cards, held_by: [cards_at_floor, "card clock held for one hot card (1000 MHz)" as std.types.NonEmptyStr],
 )
 
 data dan_power_facts: HostPowerFacts = epyc_host(
   host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, name: "dan" as std.types.NonEmptyStr,
   idle: estimated(milliwatts: epyc_idle_watts * 1000, basis: "read on john, the same processor" as std.types.NonEmptyStr, replaced_by: "this host's package counter with nothing running" as std.types.NonEmptyStr),
-  other_work: no_other_cpu_work, read_here: false,
+  other_work: estimated(milliwatts: 10000, basis: "one reading of 79 W at 1500 MHz with 32.6 threads busy, less the idle estimate, counted as always there" as std.types.NonEmptyStr, replaced_by: normal_day_reading), read_here: false,
   cards: dan_cards(), held_by: [cards_at_floor],
 )
 
@@ -525,9 +586,9 @@ data lionel_power_facts: HostPowerFacts = HostPowerFacts {
 fn established(facts: std.types.List<HostPowerFacts>) -> std.types.List<HostPowerFactsStanding> { map(facts, f => HostPowerFactsEstablished { facts: f }) }
 
 data host_power_facts_standings: std.types.List<HostPowerFactsStanding> = concat(
-  [srv1_power_facts, srv3_power_facts, srv4_power_facts],
+  [srv1_power_facts, srv2_power_facts, srv3_power_facts, srv4_power_facts],
   established(facts: [
-    srv2_power_facts, butch_power_facts, john_power_facts, john_tok_power_facts, sam_power_facts, ken_power_facts, bobo_power_facts, lionel_power_facts,
+    butch_power_facts, john_power_facts, john_tok_power_facts, sam_power_facts, ken_power_facts, bobo_power_facts, lionel_power_facts,
     dan_power_facts,
   ]),
 )

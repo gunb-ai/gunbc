@@ -222,8 +222,11 @@ test fn w_every_bought_lot_is_placed_or_unplaced_exactly_once() -> Bool {
     && !gunbc.fleet.fleet_hardware_sheet.every_bought_lot_is_placed_or_unplaced_once(placed: concat(gunbc.fleet.fleet_hardware_sheet.placed_purchases, gunbc.fleet.fleet_hardware_sheet.placed_purchases.skip(n: 2)), unplaced: gunbc.fleet.fleet_hardware_sheet.unplaced_purchases)
 }
 
-test fn w_the_feed_readings_owed_name_srv2_and_not_srv1_whose_outlet_was_stated() -> Bool {
-  let lines = gunbc.fleet.fleet_hardware_sheet.readings_owed(slot: gunbc.fleet.fleet_hardware_sheet.PowerFeedSlot)
-  lines.any(l => std.algebra.string_contains(s: l, pattern: "host-c7e1f9"))
-    && !lines.any(l => std.algebra.string_contains(s: l, pattern: "host-dc8318"))
+test fn w_the_strips_hosts_and_srv1_have_a_stated_feed_and_john_still_owes_a_reading() -> Bool {
+  gunbc.fleet.fleet_power_circuit.surge_strip.members.all(h =>
+    identified_as(host: h, slot: gunbc.fleet.fleet_hardware_sheet.PowerFeedSlot, part: "surge strip", evidence_is: is_stated) && !has_a_reading_owed(host: h, slot: gunbc.fleet.fleet_hardware_sheet.PowerFeedSlot)
+  )
+    && identified_as(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, slot: gunbc.fleet.fleet_hardware_sheet.PowerFeedSlot, part: "wall outlet", evidence_is: is_stated)
+    && !identified_as(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, slot: gunbc.fleet.fleet_hardware_sheet.PowerFeedSlot, part: "surge strip", evidence_is: is_stated)
+    && has_a_reading_owed(host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9, slot: gunbc.fleet.fleet_hardware_sheet.PowerFeedSlot)
 }

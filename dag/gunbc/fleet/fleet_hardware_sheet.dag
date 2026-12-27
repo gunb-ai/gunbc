@@ -235,9 +235,28 @@ data wall_outlet_statements: std.types.List<WallOutletStatement> = [
   WallOutletStatement { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, evidence: gunbc.fleet.fleet_host_assembly.stated(on: "2026-12-27" as std.types.NonEmptyStr, said: "srv1 is on the wall o utlet" as std.types.NonEmptyStr) },
 ]
 
-data asked_of_the_operator_now: std.types.NonEmptyStr = "What does the label on the surge strip of srv3 and srv4 say, and what else is plugged into it?" as std.types.NonEmptyStr
+type StripPlugStatement {
+  hosts: std.types.List<product.host_identity.HostIdentity>
+  evidence: gunbc.fleet.fleet_host_assembly.PartEvidence
+}
 
-data strip_plug_evidence: gunbc.fleet.fleet_host_assembly.PartEvidence = gunbc.fleet.fleet_host_assembly.stated_with_question(on: "2026-12-27" as std.types.NonEmptyStr, said: "yeah srv3 and srv4 are plugged in" as std.types.NonEmptyStr, still_to_read: asked_of_the_operator_now)
+data strip_plug_statements: std.types.List<StripPlugStatement> = [
+  StripPlugStatement {
+    hosts: [gunbc.fleet.fleet_host_identity.operator_host_74c35a, gunbc.fleet.fleet_host_identity.operator_host_ab7230],
+    evidence: gunbc.fleet.fleet_host_assembly.stated(on: "2026-12-27" as std.types.NonEmptyStr, said: "yeah srv3 and srv4 are plugged in" as std.types.NonEmptyStr),
+  },
+  StripPlugStatement {
+    hosts: [gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, gunbc.fleet.fleet_host_identity.operator_host_3598aa],
+    evidence: gunbc.fleet.fleet_host_assembly.stated(on: "2026-12-27" as std.types.NonEmptyStr, said: "srv2 and butch are plpugged into it" as std.types.NonEmptyStr),
+  },
+]
+
+fn strip_plug_evidence(host: product.host_identity.HostIdentity) -> gunbc.fleet.fleet_host_assembly.PartEvidence {
+  match strip_plug_statements.filter(p => std.list.list_member(xs: p.hosts, x: host, eq: product.host_identity.host_identity_eq)).first() {
+    Present { value: p } => p.evidence
+    Absent => gunbc.fleet.fleet_host_assembly.EvidenceNotOnFile { read_obligation: "who said this machine is plugged into the strip" as std.types.NonEmptyStr }
+  }
+}
 
 fn reference_text(r: std.decl_ref.DeclarationRef) -> String { join([r.module_path as String, ".", r.decl_name as String], "") }
 
@@ -322,7 +341,7 @@ fn feed_through(host: product.host_identity.HostIdentity, breaker: gunbc.fleet.f
   let label = gunbc.fleet.fleet_power_circuit.circuit_label(c: breaker) as String
   match gunbc.fleet.fleet_power_circuit.strips_feeding(host: host).first() {
     Present { value: strip } =>
-      SlotIdentified { part: join([gunbc.fleet.fleet_power_circuit.circuit_label(c: strip) as String, ", beneath the ", label], "") as std.types.NonEmptyStr, evidence: strip_plug_evidence }
+      SlotIdentified { part: join([gunbc.fleet.fleet_power_circuit.circuit_label(c: strip) as String, ", beneath the ", label], "") as std.types.NonEmptyStr, evidence: strip_plug_evidence(host: host) }
     Absent => match wall_outlet_statements.filter(w => product.host_identity.host_identity_eq(a: w.host, b: host)).first() {
       Present { value: wall } => SlotIdentified { part: join(["a wall outlet on the ", label], "") as std.types.NonEmptyStr, evidence: wall.evidence }
       Absent => SlotNarrowed {
