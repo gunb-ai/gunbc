@@ -7,6 +7,8 @@ data w_srv3: product.host_identity.HostIdentity = gunbc.fleet.fleet_host_identit
 
 data w_fixture_circuit: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "test.claim.compute.placement_limit_layer_witness", decl_name: "w_fixture_circuit")
 
+data w_assumes: std.types.NonEmptyStr = "fixture: nothing else on this circuit" as std.types.NonEmptyStr
+
 fn w_layer(budget: gunbc.compute.placement_limit_layer.LayerBudget) -> gunbc.compute.placement_limit_layer.LimitLayer {
   gunbc.compute.placement_limit_layer.LimitLayer {
     identity: w_fixture_circuit,
@@ -17,7 +19,7 @@ fn w_layer(budget: gunbc.compute.placement_limit_layer.LayerBudget) -> gunbc.com
 }
 
 fn w_watts(left: std.nat.Nat) -> gunbc.compute.placement_limit_layer.LimitLayer {
-  w_layer(budget: gunbc.compute.placement_limit_layer.LayerWattBudget { left: std.measure.watt(count: left) })
+  w_layer(budget: gunbc.compute.placement_limit_layer.LayerWattBudget { left: std.measure.watt(count: left), assumes: [w_assumes] })
 }
 
 fn w_seat_watts(likely: std.nat.Nat, at_most: std.nat.Nat) -> gunbc.compute.placement_limit_layer.UnitWatts {
@@ -149,6 +151,7 @@ test fn the_delivery_receipt_counts_the_unenforced_layers_it_crossed() -> Bool {
         staging_cleanup: none,
         answer_by: none,
         unenforced_layers: gunbc.compute.remote_build_placement.remote_build_placed_unenforced(placement: placed, host: w_bobo),
+        enforced_layers: gunbc.compute.remote_build_placement.remote_build_placed_crossings(placement: placed, host: w_bobo).enforced,
       }
       let receipt = extdeps.languages.json.emit.serialize_json(v: gunbc.compute.remote_build_client.remote_build_delivery_json(d: record))
       std.algebra.string_contains(s: receipt, pattern: "\"unenforced_layers\"")
@@ -193,4 +196,21 @@ test fn a_host_beneath_a_strip_reports_the_strip_and_its_breaker_as_unenforced()
       any(crossed, u => std.decl_ref.declaration_ref_eq(a: u.layer, b: gunbc.fleet.fleet_power_circuit.circuit_identity(c: s.strip)))
         && any(crossed, u => std.decl_ref.declaration_ref_eq(a: u.layer, b: s.breaker))
     }))
+}
+
+test fn an_enforced_layer_carries_its_assumptions_into_the_delivery_receipt() -> Bool {
+  let placed = w_place(layer: w_watts(left: 12), sources: w_plain())
+  let crossed = gunbc.compute.remote_build_placement.remote_build_placed_crossings(placement: placed, host: w_bobo)
+  match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: "0123456789abcdef0123456789abcdef01234567") {
+    std.optional.Absent => false
+    std.optional.Present { value: commit } => {
+      let receipt = extdeps.languages.json.emit.serialize_json(v: gunbc.compute.remote_build_client.remote_build_delivery_json(d: gunbc.compute.remote_build_client.RemoteBuildDeliveryRecord {
+        host: w_bobo, commit: commit, payload_bytes: 12, staging_cleanup: none, answer_by: none,
+        unenforced_layers: crossed.unenforced, enforced_layers: crossed.enforced,
+      }))
+      count(crossed.enforced) == 1 && count(crossed.unenforced) == 0
+        && std.algebra.string_contains(s: receipt, pattern: "\"enforced_layers\"")
+        && std.algebra.string_contains(s: receipt, pattern: "fixture: nothing else on this circuit")
+    }
+  }
 }

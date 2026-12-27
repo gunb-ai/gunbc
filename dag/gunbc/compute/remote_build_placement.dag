@@ -233,6 +233,15 @@ fn remote_build_placement_refusal_text(result: std.decision.RealizationSelection
 type RemoteBuildLayerCrossings {
   host: product.host_identity.HostIdentity
   unenforced: std.types.List<gunbc.compute.placement_limit_layer.UnenforcedLayerCrossing>
+  enforced: std.types.List<gunbc.compute.placement_limit_layer.EnforcedLayerCrossing>
+}
+
+fn remote_build_layer_crossings(layers: std.types.List<gunbc.compute.placement_limit_layer.LimitLayer>, host: product.host_identity.HostIdentity) -> RemoteBuildLayerCrossings {
+  RemoteBuildLayerCrossings {
+    host: host,
+    unenforced: gunbc.compute.placement_limit_layer.unenforced_layers_enclosing(layers: layers, host: host),
+    enforced: gunbc.compute.placement_limit_layer.enforced_layers_enclosing(layers: layers, host: host),
+  }
 }
 
 type RemoteBuildPlacementOrder {
@@ -241,8 +250,13 @@ type RemoteBuildPlacementOrder {
   crossings: std.types.List<RemoteBuildLayerCrossings>
 }
 
+fn remote_build_placed_crossings(placement: RemoteBuildPlacementOrder, host: product.host_identity.HostIdentity) -> RemoteBuildLayerCrossings {
+  let mine = placement.crossings |> filter(c => product.host_identity.host_identity_eq(a: c.host, b: host))
+  RemoteBuildLayerCrossings { host: host, unenforced: mine |> flat_map(c => c.unenforced), enforced: mine |> flat_map(c => c.enforced) }
+}
+
 fn remote_build_placed_unenforced(placement: RemoteBuildPlacementOrder, host: product.host_identity.HostIdentity) -> std.types.List<gunbc.compute.placement_limit_layer.UnenforcedLayerCrossing> {
-  placement.crossings |> filter(c => product.host_identity.host_identity_eq(a: c.host, b: host)) |> flat_map(c => c.unenforced)
+  remote_build_placed_crossings(placement: placement, host: host).unenforced
 }
 
 type RemoteBuildPlacementRound {
@@ -323,7 +337,7 @@ fn remote_build_placement_order(surveyed: std.types.List<RemoteBuildSurveyed>, l
   RemoteBuildPlacementOrder {
     order: ranked.order,
     set_aside: concat(answered, concat(unread, ranked.set_aside)),
-    crossings: ranked.order |> map(c => RemoteBuildLayerCrossings { host: c.host, unenforced: gunbc.compute.placement_limit_layer.unenforced_layers_enclosing(layers: layers, host: c.host) }),
+    crossings: ranked.order |> map(c => remote_build_layer_crossings(layers: layers, host: c.host)),
   }
 }
 

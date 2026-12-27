@@ -10,7 +10,7 @@ type UnitWatts
   | UnitWattsUnread { read_obligation: std.types.NonEmptyStr }
 
 type LayerBudget
-  = LayerWattBudget { left: std.measure.Watt }
+  = LayerWattBudget { left: std.measure.Watt, assumes: std.types.List<std.types.NonEmptyStr> }
   | LayerBudgetUnread { read_obligation: std.types.NonEmptyStr }
 
 type LimitLayer {
@@ -76,7 +76,7 @@ fn layer_use_add(a: LayerUse, b: LayerUse) -> LayerUse {
 
 fn unit_cost(budget: LayerBudget, sources: LayerLoadSources, host: product.host_identity.HostIdentity, unit: LayerLoadUnit) -> LayerUse {
   match budget {
-    LayerWattBudget { left: _ } => match sources.unit_watts(host, unit) {
+    LayerWattBudget { left: _, assumes: _ } => match sources.unit_watts(host, unit) {
       UnitWattsStated { likely: _, at_most, estimates: _ } => LayerUseRead { amount: std.integer.nat_to_int(n: std.measure.watt_count(w: at_most)) }
       UnitWattsUnread { read_obligation } => LayerUseUnread { obligations: [read_obligation] }
     }
@@ -97,7 +97,7 @@ fn units_cost(budget: LayerBudget, sources: LayerLoadSources, host: product.host
 
 fn member_ci_cost(budget: LayerBudget, sources: LayerLoadSources, host: product.host_identity.HostIdentity) -> LayerUse {
   match budget {
-    LayerWattBudget { left: _ } => match sources.ci_slots(host) {
+    LayerWattBudget { left: _, assumes: _ } => match sources.ci_slots(host) {
       CiSlotsRead { slots } => units_cost(budget: budget, sources: sources, host: host, unit: CiRunnerSlotUnit, count: slots)
       CiSlotsUnread { read_obligation } => LayerUseUnread { obligations: [read_obligation] }
     }
@@ -121,7 +121,7 @@ fn layer_use(layer: LimitLayer, loads: std.types.List<MemberLoad>, sources: Laye
 fn layer_fit(layer: LimitLayer, loads: std.types.List<MemberLoad>, sources: LayerLoadSources, host: product.host_identity.HostIdentity) -> LayerFit {
   match layer.budget {
     LayerBudgetUnread { read_obligation } => LayerNotEnforced { layer: layer, read_obligation: read_obligation }
-    LayerWattBudget { left } => {
+    LayerWattBudget { left, assumes: _ } => {
       let seat = if layer_encloses(layer: layer, host: host) { unit_cost(budget: layer.budget, sources: sources, host: host, unit: BuildSeatUnit) } else { LayerUseRead { amount: 0 } }
       match layer_use_add(a: layer_use(layer: layer, loads: loads, sources: sources), b: seat) {
         LayerUseUnread { obligations } => LayerLoadUnread { layer: layer, obligations: obligations }
@@ -146,7 +146,19 @@ type UnenforcedLayerCrossing {
 fn unenforced_layers_enclosing(layers: std.types.List<LimitLayer>, host: product.host_identity.HostIdentity) -> std.types.List<UnenforcedLayerCrossing> {
   layers |> filter(l => layer_encloses(layer: l, host: host)) |> flat_map(l => match l.budget {
     LayerBudgetUnread { read_obligation } => [UnenforcedLayerCrossing { layer: l.identity, read_obligation: read_obligation }]
-    LayerWattBudget { left: _ } => []
+    LayerWattBudget { left: _, assumes: _ } => []
+  })
+}
+
+type EnforcedLayerCrossing {
+  layer: std.decl_ref.DeclarationRef
+  assumes: std.types.List<std.types.NonEmptyStr>
+}
+
+fn enforced_layers_enclosing(layers: std.types.List<LimitLayer>, host: product.host_identity.HostIdentity) -> std.types.List<EnforcedLayerCrossing> {
+  layers |> filter(l => layer_encloses(layer: l, host: host)) |> flat_map(l => match l.budget {
+    LayerWattBudget { left: _, assumes } => [EnforcedLayerCrossing { layer: l.identity, assumes: assumes }]
+    LayerBudgetUnread { read_obligation: _ } => []
   })
 }
 
@@ -177,7 +189,7 @@ fn layer_fit_text(f: LayerFit) -> String {
 }
 
 type CircuitWattsLeft
-  = CircuitWattsLeftStated { left: std.measure.Watt }
+  = CircuitWattsLeftStated { left: std.measure.Watt, assumes: std.types.List<std.types.NonEmptyStr> }
   | CircuitWattsLeftUnread { read_obligation: std.types.NonEmptyStr }
 
 fn power_circuit_layer(circuit: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit, watts_left: fn(gunbc.fleet.fleet_power_circuit.SharedPowerCircuit) -> CircuitWattsLeft) -> LimitLayer {
@@ -186,7 +198,7 @@ fn power_circuit_layer(circuit: gunbc.fleet.fleet_power_circuit.SharedPowerCircu
     label: gunbc.fleet.fleet_power_circuit.circuit_label(c: circuit),
     members: gunbc.fleet.fleet_power_circuit.circuit_members(c: circuit),
     budget: match watts_left(circuit) {
-      CircuitWattsLeftStated { left } => LayerWattBudget { left: left }
+      CircuitWattsLeftStated { left, assumes } => LayerWattBudget { left: left, assumes: assumes }
       CircuitWattsLeftUnread { read_obligation } => LayerBudgetUnread { read_obligation: read_obligation }
     },
   }
