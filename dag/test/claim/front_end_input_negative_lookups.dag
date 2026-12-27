@@ -44,9 +44,11 @@ test fn undemanded_module_refuses_with_its_typed_cause_and_never_rereads_holds()
         let after = v2.cli.shared_input_view.shared_input_read(view: view, name: fixture_present_name)
         match v2.cli.shared_input_view.shared_input_read_of(view: after, name: fixture_present_name) {
           v2.cli.shared_input_view.SharedInputUndemanded =>
+            let live = v2.cli.shared_input_view.shared_input_read(view: v2.cli.shared_input_view.shared_input_declare(view: v2.cli.shared_input_view.shared_input_view_empty(env: env), names: [fixture_present_name]), name: fixture_present_name)
             v2.cli.shared_input_view.shared_input_member_cause(read: v2.cli.shared_input_view.SharedInputUndemanded) == fixture_undemanded_cause
               && v2.cli.shared_input_view.shared_input_census_phase_tag_count(view: after, allowed: ["read", "tokenize"]) == 0
               && match v2.cli.shared_input_view.shared_input_lex_of(view: after, name: fixture_present_name) { std.optional.Absent => true, _ => false }
+              && v2.cli.shared_input_view.shared_input_census_phase_tag_count(view: live, allowed: ["read"]) == 1
           _ => false
         }
       _ => false
@@ -61,6 +63,7 @@ test fn absent_module_refuses_with_the_source_authority_cause_holds() -> Bool {
       v2.cli.shared_input_view.SharedInputAbsent { cause: cause } =>
         cause != ""
           && cause == authority_cause(name: fixture_absent_name)
+          && v2.cli.shared_input_view.shared_input_census_phase_tag_count(view: view, allowed: ["read"]) == 1
           && v2.cli.shared_input_view.shared_input_census_phase_tag_count(view: view, allowed: ["tokenize"]) == 0
           && match v2.cli.shared_input_view.shared_input_member_of(view: view, name: fixture_absent_name) { std.optional.Absent => true, _ => false }
       _ => false
@@ -100,6 +103,7 @@ test fn the_view_refuses_bytes_filed_under_the_requested_key_that_belong_to_anot
         match v2.cli.shared_input_view.shared_input_read_of(view: view, name: fixture_present_name) {
           v2.cli.shared_input_view.SharedInputAbsent { cause: cause } =>
             cause == concat(concat(concat(concat(fixture_misfiled_prefix, target_key), fixture_misfiled_middle), other_key), fixture_misfiled_suffix)
+              && v2.cli.shared_input_view.shared_input_census_phase_tag_count(view: view, allowed: ["read"]) == 1
               && v2.cli.shared_input_view.shared_input_census_phase_tag_count(view: view, allowed: ["tokenize"]) == 0
           _ => false
         }

@@ -427,15 +427,13 @@ test fn candidates_are_retained_at_peak_and_non_candidates_are_dropped_during_th
     && siv_ret_peak_census_phase_tag_count() == siv_ret_peak_census_tags()
 }
 
-fn siv_ret_peak_files() -> Int {
-  match siv_ret_walk() {
-    std.optional.Absent => -1
-    std.optional.Present { value: w } => v2.cli.shared_input_view.shared_input_retained_files(view: w.view)
-  }
-}
-
 test fn after_a_scan_of_non_candidates_no_file_reads_are_retained() -> Bool {
-  siv_ret_peak_files() == 0
+  match siv_ret_walk() {
+    std.optional.Absent => false
+    std.optional.Present { value: w } =>
+      v2.cli.shared_input_view.shared_input_retained_files(view: w.view) == 0
+        && v2.cli.shared_input_view.shared_input_census_phase_tag_count(view: w.view, allowed: ["read"]) == w.members
+  }
 }
 
 data siv_fi_root: String = "fixtures/front_end_inputs"
@@ -444,8 +442,10 @@ data siv_fi_roster: String = "gunbc.rung_drop.roster"
 
 data siv_fi_population: std.types.List<String> = ["gunbc.rung_drop.roster", "gunbc.rung_drop.fe_alpha_row", "gunbc.rung_drop.fe_beta_row", "gunbc.guarantee_stall.roster", "gunbc.guarantee_stall.fe_single_row"]
 
+data siv_fi_read_count: Int = 5
+
 fn siv_fi_scan(env: v2.compiler.module_acquisition.AcquisitionEnv) -> v2.cli.shared_input_view.SharedInputView {
-  std.algebra.fold_list(xs: siv_fi_population, empty: v2.cli.shared_input_view.shared_input_view_empty(env: env), cons: fn(acc, name) { v2.cli.shared_input_view.shared_input_walk_scan(view: acc, name: name, constructors: []).view })
+  std.algebra.fold_list(xs: siv_fi_population, empty: v2.cli.shared_input_view.shared_input_declare(view: v2.cli.shared_input_view.shared_input_view_empty(env: env), names: siv_fi_population), cons: fn(acc, name) { v2.cli.shared_input_view.shared_input_walk_scan(view: acc, name: name, constructors: []).view })
 }
 
 fn siv_fi_scan_view() -> std.optional.Optional<v2.cli.shared_input_view.SharedInputView> {
@@ -459,7 +459,8 @@ test fn a_reference_walk_over_a_population_with_a_non_candidate_roster_retains_n
   match siv_fi_scan_view() {
     std.optional.Absent => false
     std.optional.Present { value: view } =>
-      v2.cli.shared_input_view.shared_input_retained_files(view: view) == 0
+      v2.cli.shared_input_view.shared_input_census_phase_tag_count(view: view, allowed: ["read"]) == siv_fi_read_count
+        && v2.cli.shared_input_view.shared_input_retained_files(view: view) == 0
         && match v2.cli.shared_input_view.shared_input_member_of(view: view, name: siv_fi_roster) { std.optional.Absent => true, _ => false }
         && v2.cli.shared_input_view.shared_input_census_phase_tag_count(view: view, allowed: ["read", "tokenize", "parse", "normalize"]) == v2.cli.shared_input_view.shared_input_census_tags(view: view)
   }

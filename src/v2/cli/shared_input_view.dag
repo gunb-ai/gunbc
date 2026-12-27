@@ -356,6 +356,10 @@ fn shared_input_lexes_cleared(view: SharedInputView) -> SharedInputView {
   SharedInputView { env: view.env, demanded: view.demanded, reads: view.reads, file_reads: view.file_reads, lexes: std.algebra.empty_map(), tags: view.tags }
 }
 
+fn shared_input_file_reads_cleared(view: SharedInputView) -> SharedInputView {
+  SharedInputView { env: view.env, demanded: view.demanded, reads: view.reads, file_reads: std.algebra.empty_map(), lexes: view.lexes, tags: view.tags }
+}
+
 fn shared_input_next_unit(view: SharedInputView, names: std.types.List<String>) -> SharedInputView {
   let demanded = std.algebra.fold_list(xs: names, empty: std.algebra.empty_map(), cons: fn(acc, n) { std.algebra.map_insert(m: acc, key: n, value: true) })
   SharedInputView { env: view.env, demanded: demanded, reads: std.algebra.empty_map(), file_reads: std.algebra.empty_map(), lexes: std.algebra.empty_map(), tags: std.algebra.empty_map() }
