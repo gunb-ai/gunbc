@@ -76,6 +76,7 @@ fn inputs(facts: std.types.List<gunbc.fleet.host_power_operating_facts.HostPower
   gunbc.fleet.circuit_power_plan.PlanInputs {
     circuits: [],
     facts: facts,
+    refused_facts: [],
     constraints: [],
     assumed_supplies: map(facts, f => gunbc.fleet.host_power_operating_facts.AssumedSupply { host: f.host, at_least: std.measure.watt(count: supply), assumption: "supplied" as std.types.NonEmptyStr }),
     seat_busy_cores: map(facts, f => gunbc.fleet.host_power_operating_facts.BuildSeatBusyCores { host: f.host, centi: 300, builds: 1 }),
@@ -95,6 +96,7 @@ fn plan_one(carry: std.nat.Nat, supply: std.nat.Nat) -> gunbc.fleet.circuit_powe
 fn card_labels(p: gunbc.fleet.circuit_power_plan.CircuitPlan) -> String {
   match p {
     gunbc.fleet.circuit_power_plan.CircuitPlanned { circuit: _, allowance: _, steady: _, likely_full: _, worst: _, hosts: hs } => join(map(hs, h => join([h.point.facts.name as String, "=", h.point.cards.label as String], "")), " ")
+    gunbc.fleet.circuit_power_plan.CircuitBudgetUnread { circuit: _, read_obligation: o } => join(["unread: ", o as String], "")
     gunbc.fleet.circuit_power_plan.CircuitPlanRefused { circuit: _, causes: cs } => join(["refused: ", join(map(cs, c => c as String), "; ")], "")
   }
 }
@@ -186,7 +188,7 @@ test fn the_real_circuits_plan_every_member_and_leave_the_rest_for_builds() -> B
     gunbc.fleet.circuit_power_plan.CircuitPlanned { circuit: _, allowance: a, steady: s, likely_full: _, worst: _, hosts: hs } =>
       std.measure.watt_count(w: s) <= std.measure.watt_count(w: a)
         && all(c.members, m => any(hs, h => product.host_identity.host_identity_eq(a: h.point.facts.host, b: m)))
-    gunbc.fleet.circuit_power_plan.CircuitPlanRefused { circuit: _, causes: _ } => false
+    _ => false
   })
 }
 
@@ -203,4 +205,82 @@ test fn the_watts_left_on_a_real_breaker_carry_the_operators_assumption() -> Boo
       any(xs, x => contains(x as String, "assumption, not a reading"))
     _ => false
   }
+}
+
+fn left_word(o: gunbc.fleet.circuit_power_plan.BuildWattsLeft) -> String {
+  match o {
+    gunbc.fleet.circuit_power_plan.BuildWattsLeftDerived { circuit: _, left: _, assumes: _ } => "derived"
+    gunbc.fleet.circuit_power_plan.BuildWattsLeftBudgetUnread { circuit: _, read_obligation: r } => join(["unread: ", r as String], "")
+    gunbc.fleet.circuit_power_plan.BuildWattsLeftRefused { circuit: _, cause: c } => join(["refused: ", c as String], "")
+  }
+}
+
+fn unrated_circuit() -> gunbc.fleet.fleet_power_circuit.SharedPowerCircuit {
+  gunbc.fleet.fleet_power_circuit.SharedPowerCircuit {
+    identity: std.decl_ref.decl_ref(module_path: "test.claim.fleet.circuit_power_plan_witness", decl_name: "unrated_circuit"),
+    label: "a supplied circuit with no rating" as std.types.NonEmptyStr,
+    members: [host_a()],
+    rating: gunbc.fleet.fleet_power_circuit.RatingUnread { read_obligation: "read the plate" as std.types.NonEmptyStr },
+    member_draw_bound: gunbc.fleet.fleet_power_circuit.BoundUnstated { read_obligation: "supplied" as std.types.NonEmptyStr },
+    trips: [],
+  }
+}
+
+test fn an_unread_rating_is_told_apart_from_a_failed_derivation() -> Bool {
+  let supplied = inputs(facts: one_host(), ceiling_mhz: 2000, supply: 1000)
+  let no_facts = inputs(facts: [], ceiling_mhz: 2000, supply: 1000)
+  left_word(o: gunbc.fleet.circuit_power_plan.watts_left_for_builds_with(inputs: supplied, circuit: unrated_circuit())) == "unread: read the plate"
+    && left_word(o: gunbc.fleet.circuit_power_plan.watts_left_for_builds_with(inputs: supplied, circuit: circuit(carry: 1000, members: [host_a()]))) == "derived"
+    && starts_with(s: left_word(o: gunbc.fleet.circuit_power_plan.watts_left_for_builds_with(inputs: no_facts, circuit: circuit(carry: 1000, members: [host_a()]))), prefix: "refused: ")
+}
+
+test fn the_real_surge_strip_answers_that_its_budget_is_unread() -> Bool {
+  starts_with(s: left_word(o: gunbc.fleet.circuit_power_plan.watts_left_for_builds(circuit: gunbc.fleet.fleet_power_circuit.surge_strip)), prefix: "unread: ")
+}
+
+fn ci_milliwatts(slots: Int) -> std.nat.Nat {
+  match gunbc.fleet.host_power_operating_facts.ci_slot_work(slots: gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: slots }, slot_busy_centi: 150, per_core: fig(watts: 2)) {
+    gunbc.fleet.host_power_operating_facts.CiSlotWorkDerived { figure: f } => std.measure.milliwatt_count(w: f.draw)
+    gunbc.fleet.host_power_operating_facts.CiSlotWorkRefused { cause: _ } => 1
+  }
+}
+
+test fn more_runner_slots_mean_more_standing_cpu_watts() -> Bool {
+  ci_milliwatts(slots: 0) == 0 && ci_milliwatts(slots: 8) == 24000 && ci_milliwatts(slots: 15) == 45000
+}
+
+fn no_width() -> gunbc.fleet.host_power_operating_facts.CiSlotWork {
+  gunbc.fleet.host_power_operating_facts.ci_slot_work(
+    slots: gunbc.runner.runner_slot_allocation.RunnerWidthUnresolved { cause: gunbc.runner.runner_slot_allocation.WidthSlotShapeInadmissible { reason: "supplied reason" as std.types.NonEmptyStr } },
+    slot_busy_centi: 150,
+    per_core: fig(watts: 2),
+  )
+}
+
+test fn a_host_whose_runner_slots_are_unknown_is_refused_with_the_reason() -> Bool {
+  match gunbc.fleet.host_power_operating_facts.ci_host_facts(host: host_a(), work: no_width(), facts: fn(work) { host(id: host_a(), name: "a", points: []) }) {
+    gunbc.fleet.host_power_operating_facts.HostPowerFactsEstablished { facts: _ } => false
+    gunbc.fleet.host_power_operating_facts.HostPowerFactsRefused { refusal: r } => {
+      let base = inputs(facts: [], ceiling_mhz: 2000, supply: 1000)
+      let told = gunbc.fleet.circuit_power_plan.PlanInputs {
+        circuits: base.circuits, facts: base.facts,
+        refused_facts: [r],
+        constraints: base.constraints, assumed_supplies: base.assumed_supplies, seat_busy_cores: base.seat_busy_cores,
+        clock_ceilings: base.clock_ceilings, goal_share: base.goal_share,
+      }
+      let text = left_word(o: gunbc.fleet.circuit_power_plan.watts_left_for_builds_with(inputs: told, circuit: circuit(carry: 1000, members: [host_a()])))
+      starts_with(s: text, prefix: "refused: ") && contains(text, "supplied reason")
+    }
+  }
+}
+
+test fn the_real_ci_hosts_count_their_own_runner_slots() -> Bool {
+  let ci = [gunbc.fleet.fleet_host_identity.operator_host_74c35a, gunbc.fleet.fleet_host_identity.operator_host_ab7230]
+  gunbc.fleet.host_power_operating_facts.host_power_facts_refusals.length() == 0
+    && all(ci, h => any(gunbc.fleet.host_power_operating_facts.host_power_facts, f => product.host_identity.host_identity_eq(a: f.host, b: h)
+      && std.measure.milliwatt_count(w: f.cpu_other_work.draw) > 0
+      && match f.cpu_other_work.basis {
+        gunbc.fleet.host_power_operating_facts.FigureEstimated { basis: b, replaced_by: _ } => contains(b as String, "CI runner slots")
+        _ => false
+      }))
 }

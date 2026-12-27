@@ -340,6 +340,38 @@ fn above_idle(milliwatts: std.nat.Nat) -> PowerFigure {
   estimated(milliwatts: milliwatts, basis: "one reading of this host's normal work above idle, counted as always there" as std.types.NonEmptyStr, replaced_by: "the package counter over a normal working day, builds excluded" as std.types.NonEmptyStr)
 }
 
+type HostPowerFactsRefusal { host: product.host_identity.HostIdentity, cause: std.types.NonEmptyStr }
+
+type HostPowerFactsStanding
+  = HostPowerFactsEstablished { facts: HostPowerFacts }
+  | HostPowerFactsRefused { refusal: HostPowerFactsRefusal }
+
+type CiSlotWork
+  = CiSlotWorkDerived { figure: PowerFigure }
+  | CiSlotWorkRefused { cause: std.types.NonEmptyStr }
+
+fn ci_slot_work(slots: gunbc.runner.runner_slot_allocation.RunnerWidthResolution, slot_busy_centi: std.nat.Nat, per_core: PowerFigure) -> CiSlotWork {
+  match slots {
+    gunbc.runner.runner_slot_allocation.RunnerWidthUnresolved { cause: c } =>
+      CiSlotWorkRefused { cause: join(["its CI runner slots are not known: ", gunbc.runner.runner_slot_allocation.runner_width_unresolved_cause_text(cause: c)], "") as std.types.NonEmptyStr }
+    gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: n } => match std.checked_arithmetic.checked_int_to_nat(n: n) {
+      std.optional.Absent => CiSlotWorkRefused { cause: "its CI runner slot count is negative" as std.types.NonEmptyStr }
+      std.optional.Present { value: count } => CiSlotWorkDerived { figure: estimated(
+        milliwatts: count * slot_busy_centi * std.measure.milliwatt_count(w: per_core.draw) / 100,
+        basis: "this host's CI runner slots, times the mean busy cores of one slot in 72 h of actions-runner journals to 2026-12-27, times the per-core figure" as std.types.NonEmptyStr,
+        replaced_by: "the package counter over a normal working day with CI running and builds excluded" as std.types.NonEmptyStr,
+      ) }
+    }
+  }
+}
+
+fn ci_host_facts(host: product.host_identity.HostIdentity, work: CiSlotWork, facts: fn(PowerFigure) -> HostPowerFacts) -> HostPowerFactsStanding {
+  match work {
+    CiSlotWorkDerived { figure: f } => HostPowerFactsEstablished { facts: facts(f) }
+    CiSlotWorkRefused { cause: c } => HostPowerFactsRefused { refusal: HostPowerFactsRefusal { host: host, cause: c } }
+  }
+}
+
 data srv1_power_facts: HostPowerFacts = altra_host(
   host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, name: "srv1" as std.types.NonEmptyStr, cpu: altra_max(),
   board: board_guess(watts: 64, basis: altra_board_basis), idle: altra_idle_guess, other_work: above_idle(milliwatts: 10000),
@@ -355,20 +387,36 @@ data srv2_power_facts: HostPowerFacts = altra_host(
   cards: no_cards, held_by: [],
 )
 
-data srv3_power_facts: HostPowerFacts = altra_host(
-  host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, name: "srv3" as std.types.NonEmptyStr, cpu: altra_max(),
-  board: board_guess(watts: 51, basis: altra_board_basis), idle: altra_idle_guess, other_work: above_idle(milliwatts: 13000),
-  per_core: altra_per_core_at_1500_mhz,
-  cards: held_and_lowest_caps(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a),
-  held_by: ["card limits held by the operator (40 W each)" as std.types.NonEmptyStr, strip_rating_open],
+data srv3_power_facts: HostPowerFactsStanding = ci_host_facts(
+  host: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
+  work: ci_slot_work(
+    slots: gunbc.runner.runner_slot_allocation.host_github_slot_count(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a),
+    slot_busy_centi: 153,
+    per_core: altra_per_core_at_1500_mhz,
+  ),
+  facts: fn(work) { altra_host(
+    host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, name: "srv3" as std.types.NonEmptyStr, cpu: altra_max(),
+    board: board_guess(watts: 51, basis: altra_board_basis), idle: altra_idle_guess, other_work: work,
+    per_core: altra_per_core_at_1500_mhz,
+    cards: held_and_lowest_caps(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a),
+    held_by: ["card limits held by the operator (40 W each)" as std.types.NonEmptyStr, strip_rating_open],
+  ) },
 )
 
-data srv4_power_facts: HostPowerFacts = altra_host(
-  host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, name: "srv4" as std.types.NonEmptyStr, cpu: altra_max(),
-  board: board_guess(watts: 54, basis: altra_board_basis), idle: altra_idle_guess, other_work: above_idle(milliwatts: 20000),
-  per_core: altra_per_core_at_1500_mhz,
-  cards: srv4_cards,
-  held_by: [cards_at_floor, "card clock held by the operator (1500 MHz)" as std.types.NonEmptyStr, strip_rating_open],
+data srv4_power_facts: HostPowerFactsStanding = ci_host_facts(
+  host: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
+  work: ci_slot_work(
+    slots: gunbc.runner.runner_slot_allocation.host_github_slot_count(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230),
+    slot_busy_centi: 156,
+    per_core: altra_per_core_at_1500_mhz,
+  ),
+  facts: fn(work) { altra_host(
+    host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, name: "srv4" as std.types.NonEmptyStr, cpu: altra_max(),
+    board: board_guess(watts: 54, basis: altra_board_basis), idle: altra_idle_guess, other_work: work,
+    per_core: altra_per_core_at_1500_mhz,
+    cards: srv4_cards,
+    held_by: [cards_at_floor, "card clock held by the operator (1500 MHz)" as std.types.NonEmptyStr, strip_rating_open],
+  ) },
 )
 
 data butch_power_facts: HostPowerFacts = altra_host(
@@ -443,11 +491,25 @@ data lionel_power_facts: HostPowerFacts = HostPowerFacts {
   clock_authority: extdeps.cpu.amd.extdeps_external_authority_anchor,
 }
 
-data host_power_facts: std.types.List<HostPowerFacts> = [
-  srv1_power_facts, srv2_power_facts, srv3_power_facts, srv4_power_facts, butch_power_facts,
-  john_power_facts, john_tok_power_facts, sam_power_facts, ken_power_facts, bobo_power_facts, lionel_power_facts,
-  dan_power_facts,
-]
+fn established(facts: std.types.List<HostPowerFacts>) -> std.types.List<HostPowerFactsStanding> { map(facts, f => HostPowerFactsEstablished { facts: f }) }
+
+data host_power_facts_standings: std.types.List<HostPowerFactsStanding> = concat(
+  concat(established(facts: [srv1_power_facts, srv2_power_facts]), [srv3_power_facts, srv4_power_facts]),
+  established(facts: [
+    butch_power_facts, john_power_facts, john_tok_power_facts, sam_power_facts, ken_power_facts, bobo_power_facts, lionel_power_facts,
+    dan_power_facts,
+  ]),
+)
+
+data host_power_facts: std.types.List<HostPowerFacts> = flat_map(host_power_facts_standings, s => match s {
+  HostPowerFactsEstablished { facts: f } => [f]
+  HostPowerFactsRefused { refusal: _ } => [] as std.types.List<HostPowerFacts>
+})
+
+data host_power_facts_refusals: std.types.List<HostPowerFactsRefusal> = flat_map(host_power_facts_standings, s => match s {
+  HostPowerFactsEstablished { facts: _ } => [] as std.types.List<HostPowerFactsRefusal>
+  HostPowerFactsRefused { refusal: r } => [r]
+})
 
 type BuildSeatBusyCores { host: product.host_identity.HostIdentity, centi: std.nat.Nat, builds: std.nat.Nat }
 
