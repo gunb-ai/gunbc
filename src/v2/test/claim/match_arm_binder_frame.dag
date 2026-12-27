@@ -39,21 +39,10 @@ fn mab_outcome_accepts(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.Resolved
   }
 }
 
-fn mab_outcome_refuses_with(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>, reason: v2.std.node.Symbol) -> Bool {
+fn mab_outcome_refuses_with(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>, reason: Symbol) -> Bool {
   match o {
     v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
     v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d) == reason
-  }
-}
-
-fn mab_infer_refuses_with(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>, reason: v2.std.node.Symbol) -> Bool {
-  match o {
-    v2.std.diagnostic.Rejected { diagnostics: _ } => false
-    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
-      match v2.compiler.infer.infer(tree: tree) {
-        v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.diagnostics_fatal_reason(d: r) == reason
-        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
-      }
   }
 }
 
@@ -141,7 +130,7 @@ test fn mab_nested_braced_and_shorthand_binders_bind() -> Bool {
 }
 
 
-fn mab_has_atom(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>, id: v2.std.node.Symbol) -> Bool {
+fn mab_has_atom(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>, id: Symbol) -> Bool {
   match o {
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
     v2.std.diagnostic.Accepted { value: n, diagnostics: _ } =>
@@ -179,7 +168,7 @@ test fn mab_binder_spelling_a_record_data_row_refuses() -> Bool {
   mab_outcome_refuses_with(o: mab_resolved_record_data_binder(), reason: ^resolve_reason_pattern_atom_names_visible_value)
 }
 
-fn mab_file(src: String, id: v2.std.node.Symbol) -> v2.compiler.source_authority.DagSourceReadWitness {
+fn mab_file(src: String, id: Symbol) -> v2.compiler.source_authority.DagSourceReadWitness {
   v2.compiler.source_authority.DagSourceReadWitness {
     source: extdeps.communication.medium.Medium { carried: src, fidelity: extdeps.communication.medium.Lossless },
     artifact: v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: id, file_path: "src/v2/pilot/match_arm_binder_frame_pilot.dag" },
@@ -233,11 +222,14 @@ fn mab_resolved_two_module_variant() -> v2.std.diagnostic.Outcome<v2.compiler.re
   )
 }
 
-test fn mab_binder_spelling_a_variant_declared_in_two_modules_refuses_undecided_at_infer() -> Bool {
-  mab_infer_refuses_with(o: mab_resolved_two_module_variant(), reason: ^infer_reason_pending_owner_reference_undecided)
+test fn mab_binder_spelling_a_variant_declared_in_two_modules_refuses() -> Bool {
+  mab_outcome_refuses_with(
+    o: mab_resolved_two_module_variant(),
+    reason: ^resolve_reason_unbound_symbol
+  )
 }
 
-fn mab_record_declarations(src: String) -> v2.std.diagnostic.Outcome<std.algebra.FreeMonoid<v2.std.node.Symbol>> {
+fn mab_record_declarations(src: String) -> v2.std.diagnostic.Outcome<std.algebra.FreeMonoid<Symbol>> {
   match v2.compiler.tokenize.tokenize_prepared(text: src, file: ^match_arm_binder_record_probe, prepared: v2.compiler.program_assembly.dag_prepared_lex()) {
     v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
     v2.std.diagnostic.Accepted { value: tokens, diagnostics: _ } =>
@@ -257,7 +249,7 @@ fn mab_record_declarations(src: String) -> v2.std.diagnostic.Outcome<std.algebra
   }
 }
 
-fn mab_record_declarations_specimen() -> v2.std.diagnostic.Outcome<std.algebra.FreeMonoid<v2.std.node.Symbol>> {
+fn mab_record_declarations_specimen() -> v2.std.diagnostic.Outcome<std.algebra.FreeMonoid<Symbol>> {
   mab_record_declarations(src: "module p\n\ntype R { f: Int }\ntype W = Int where string_non_empty\ntype C = A { v: Int } | B\ntype U {}\n")
 }
 

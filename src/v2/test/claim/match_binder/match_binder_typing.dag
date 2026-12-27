@@ -449,15 +449,13 @@ test fn mbt_the_sevens_call_and_constructor_result_are_typed_holds() -> Bool {
 
 test fn mbt_the_frontier_arm_accepts_and_reports_the_underived_scrutinee_holds() -> Bool {
   mbt_supplied_accepts_reporting(
-    o: mbt_facts_only(
-      v2.compiler.infer.infer_match_coproduct(
-        node: mbt_match_node(scrutinee: mbt_scrutinee(), arms: mbt_supplied_arms()),
-        partials: std.algebra.Empty,
-        entries: v2.compiler.infer.concat_inferred_facts_entries(a: mbt_underived_scrutinee_entry(), b: mbt_typed_bodies()),
-        resolved: mbt_resolved(),
-        expected: std.optional.Absent,
-        rigid_binders: std.algebra.Empty
-      )
+    o: v2.compiler.infer.infer_match_coproduct(
+      node: mbt_match_node(scrutinee: mbt_scrutinee(), arms: mbt_supplied_arms()),
+      partials: std.algebra.Empty,
+      entries: v2.compiler.infer.concat_inferred_facts_entries(a: mbt_underived_scrutinee_entry(), b: mbt_typed_bodies()),
+      resolved: mbt_resolved(),
+      expected: std.optional.Absent,
+      rigid_binders: std.algebra.Empty
     ),
     reason: ^infer_match_scrutinee_type_underived
   )
@@ -607,7 +605,7 @@ fn mbt_arm(pattern: v2.std.node.Node, body: v2.std.node.Node) -> v2.std.node.Nod
 
 fn mbt_variant_pattern(tag: v2.std.node.Symbol, fields: std.types.List<v2.std.node.Edge>) -> v2.std.node.Node {
   v2.std.node_query.construct_node(
-    reference: mbt_ref(segs: [^p, ^Outcome, tag]),
+    reference: mbt_ref(segs: [^p, tag]),
     field_edges: fields,
     source: mbt_atom(s: ^mbt_pattern_site)
   )
@@ -674,24 +672,14 @@ fn mbt_supplied_arms() -> std.types.List<v2.std.node.Node> {
   [mbt_rejected_arm(body: mbt_body_a()), mbt_accepted_arm(body: mbt_body_b())]
 }
 
-fn mbt_facts_only(o: v2.std.diagnostic.Outcome<v2.compiler.infer.InferMatchOutcome>) -> v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.InferredFacts> {
-  match o {
-    v2.std.diagnostic.Accepted { value: value, diagnostics: d } =>
-      v2.std.diagnostic.Accepted { value: value.facts, diagnostics: d }
-    v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
-  }
-}
-
 fn mbt_supplied_match(scrutinee_type: v2.std.node.Node, arms: std.types.List<v2.std.node.Node>) -> v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.InferredFacts> {
-  mbt_facts_only(
-    v2.compiler.infer.infer_match_coproduct(
-      node: mbt_match_node(scrutinee: mbt_scrutinee(), arms: arms),
-      partials: std.algebra.Empty,
-      entries: mbt_entries_for(scrutinee_type: scrutinee_type),
-      resolved: mbt_resolved(),
-      expected: std.optional.Absent,
-      rigid_binders: std.algebra.Empty
-    )
+  v2.compiler.infer.infer_match_coproduct(
+    node: mbt_match_node(scrutinee: mbt_scrutinee(), arms: arms),
+    partials: std.algebra.Empty,
+    entries: mbt_entries_for(scrutinee_type: scrutinee_type),
+    resolved: mbt_resolved(),
+    expected: std.optional.Absent,
+    rigid_binders: std.algebra.Empty
   )
 }
 

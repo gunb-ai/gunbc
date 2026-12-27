@@ -2312,47 +2312,24 @@ fn translate_fold_step(
       }
   }
 }
-fn translate_pending_owner_guard(root: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
-  if v2.std.node.pending_owner_reference_at_any_depth(node: root) {
-    v2.std.diagnostic.outcome_rejected(
-      v2.std.compilers.target_model.target_value_expr_diagnostic(
-        reason: ^translate_reason_pending_owner_reference_pattern,
-        node: root
-      )
-    )
-  } else {
-    v2.std.diagnostic.outcome_accepted(root)
-  }
-}
-
 fn translate(
   tree: v2.compiler.inferred_tree.InferredTree,
   target: v2.std.compilers.target_model.TargetModel
 ) -> v2.std.diagnostic.Outcome<v2.compiler.target_serialize.TargetNodeTree> {
   v2.std.diagnostic.bind_outcome(
-    o: translate_pending_owner_guard(root: tree.root),
+    o: translate_grounding_derived_gate_subtree(node_facts: tree.facts, root: tree.root),
     f: fn(_) {
-      v2.std.diagnostic.bind_outcome(
-        o: translate_grounding_derived_gate_subtree(node_facts: tree.facts, root: tree.root),
-        f: fn(_) {
-          translate_node(node: tree.root, node_facts: tree.facts, target: target)
-        }
-      )
+      translate_node(node: tree.root, node_facts: tree.facts, target: target)
     }
   )
 }
 
 fn translate_emitted_tree(node: v2.std.node.Node, target: v2.std.compilers.target_model.TargetModel) -> v2.std.diagnostic.Outcome<v2.compiler.target_serialize.TargetNodeTree> {
+  let node_facts = v2.compiler.inferred_tree.no_inferred_facts()
   v2.std.diagnostic.bind_outcome(
-    o: translate_pending_owner_guard(root: node),
+    o: translate_grounding_derived_gate_subtree(node_facts: node_facts, root: node),
     f: fn(_) {
-      let node_facts = v2.compiler.inferred_tree.no_inferred_facts()
-      v2.std.diagnostic.bind_outcome(
-        o: translate_grounding_derived_gate_subtree(node_facts: node_facts, root: node),
-        f: fn(_) {
-          translate_node(node: node, node_facts: node_facts, target: target)
-        }
-      )
+      translate_node(node: node, node_facts: node_facts, target: target)
     }
   )
 }
