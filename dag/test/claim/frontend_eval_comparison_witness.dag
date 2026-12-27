@@ -1,7 +1,7 @@
 module test.claim.frontend_eval_comparison_witness
 
 
-data fixture_source: String = "module m\n\nfn pick<T>(a: T) -> T {\n  id(\n    x: a,\n  )\n}\n\nfn pick_all(a: Int) -> Int {\n  a\n}\n"
+data fixture_source: String = "module m\n\nfn pick<T>(a: T) -> T {\n  id(\n    x: a\n  )\n}\n\nfn pick_all(a: Int) -> Int {\n  a\n}\n"
 
 fn repair_key(answer: String) -> String {
   gunbc.frontend_eval.comparison.grade_key(grade: gunbc.frontend_eval.comparison.grade_repair(original: fixture_source, name: "pick", answer: answer))
@@ -13,6 +13,22 @@ test fn a_restored_declaration_passes_in_any_layout() -> Bool {
 
 test fn a_different_declaration_is_not_a_pass() -> Bool {
   repair_key(answer: "```\nfn pick<T>(a: T) -> T {\n  id(y: a)\n}\n```") == "needs_compile"
+}
+
+data branch_source: String = "module m\n\nfn side(a: Int, b: Int) -> Side {\n  if (a == b) {\n    Same\n  } else {\n    Other\n  }\n}\n"
+
+fn branch_key(answer: String) -> String {
+  gunbc.frontend_eval.comparison.grade_key(grade: gunbc.frontend_eval.comparison.grade_repair(original: branch_source, name: "side", answer: answer))
+}
+
+test fn an_added_comma_is_not_a_pass() -> Bool {
+  branch_key(answer: "fn side(a: Int, b: Int) -> Side {\n  if (a == b) { Same } else { Other }\n}") == "passed"
+    && all([
+      "fn side(a: Int, b: Int) -> Side {\n  if (a == b,) { Same } else { Other }\n}",
+      "fn side(a: Int, b: Int) -> Side {\n  if (a == b) { Same } else { Other, }\n}",
+      "fn side(a: Int, b: Int) -> Side {\n  if (a == b) { Same } else { Other },\n}",
+      "fn side(a: Int, b: Int) -> Side {\n  if (a == b\n  ,\n  ) { Same } else { Other }\n}",
+    ], answer => branch_key(answer: answer) == "needs_compile")
 }
 
 data quoted_source: String = "module m\n\nfn say(a: Int) -> String {\n  let b = a\n  join([\"x y\", show(b)], \"\")\n}\n"
