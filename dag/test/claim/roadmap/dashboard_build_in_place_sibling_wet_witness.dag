@@ -2955,3 +2955,36 @@ test fn an_ordinary_staging_leftover_is_replaced_by_the_staged_bytes() -> Bool {
   setup && checks && removed.success
   }
 }
+
+test fn a_silent_presence_probe_failure_at_the_staging_path_is_refused_not_read_as_absence() -> Bool {
+  let made_root = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-bip-stg-e.XXXXXX")
+  if !made_root.success || (made_root.path as String) == "" {
+    false
+  } else {
+  let root = made_root.path as String
+  let instance = test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness.isolated_instance(root: root)
+  let build = test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness.bip_fixture_build(root: root, instance: instance)
+  let built = gunbc.live_deploy.serve_binary_build.serve_binary_built_path(build: build)
+  let staged = gunbc.live_deploy.serve_binary_build.serve_binary_staged_path(build: build)
+  let probe = join([root, "/silent-path-test"], "")
+  let probe_body = "#!/bin/sh\nif [ \"$1\" = -e ]; then exit 2; fi\nexec /usr/bin/test \"$@\"\n"
+  let setup = test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness.bip_prepare(instance, root, build)
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: built, content: "#!/bin/sh\necho built-candidate\n").success
+    && test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness.sh_ok(script: "chmod +x \"$1\"", arg: built)
+    && test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness.sh_ok(script: "rm -f \"$1\" && mkfifo \"$1\"", arg: staged)
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: probe, content: probe_body).success
+    && test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness.sh_ok(script: "chmod +x \"$1\"", arg: probe)
+  let verdict = gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_stage_built_binary(
+    instance: test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness.instance_with_path_test(i: instance, path_test: probe),
+    build: build,
+  )
+  let checks = !verdict.success
+    && std.algebra.string_contains(s: verdict.stderr, pattern: "path observation could not run for ")
+    && std.algebra.string_contains(s: verdict.stderr, pattern: "exit 2")
+    && std.algebra.string_contains(s: verdict.stderr, pattern: "the staging path could not be observed")
+    && !(std.algebra.string_contains(s: verdict.stderr, pattern: "unexpected kind"))
+    && test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness.sh_ok(script: "test -p \"$1\"", arg: staged)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root as std.types.FilePath)
+  setup && checks && removed.success
+  }
+}
