@@ -826,9 +826,17 @@ fn supply_note(h: PlannedHost) -> std.types.List<String> {
   }
 }
 
+fn cards_out_of_use_on(host: product.host_identity.HostIdentity) -> std.types.List<gunbc.fleet.host_power_operating_facts.CardOutOfUse> {
+  filter(gunbc.fleet.host_power_operating_facts.cards_out_of_use, o => product.host_identity.host_identity_eq(a: o.host, b: host))
+}
+
+fn out_of_use_notes(p: HostPoint) -> std.types.List<String> {
+  map(cards_out_of_use_on(host: p.facts.host), o => join([o.card as String, " is out of use and still counted as working"], ""))
+}
+
 fn host_line(h: PlannedHost) -> String {
   let p = h.point
-  let limits = concat(concat([ceiling_text(c: h.ceiling)], map(p.facts.held_by, x => x as String)), concat(map(h.lowered, x => x as String), concat(supply_note(h: h), untied_readings(f: p.facts))))
+  let limits = concat(concat([ceiling_text(c: h.ceiling)], map(p.facts.held_by, x => x as String)), concat(map(h.lowered, x => x as String), concat(supply_note(h: h), concat(out_of_use_notes(p: p), untied_readings(f: p.facts)))))
   join([
     "| ", join([
       p.facts.name as String,
@@ -972,6 +980,41 @@ fn above_limit_lines(hosts: std.types.List<PlannedHost>) -> std.types.List<Strin
   }
 }
 
+fn at_the_draw_out_of_use(p: HostPoint, o: gunbc.fleet.host_power_operating_facts.CardOutOfUse) -> HostPoint {
+  HostPoint { facts: p.facts, cpu: p.cpu, cards: gunbc.fleet.host_power_operating_facts.CardsPoint {
+    label: p.cards.label, work: p.cards.work,
+    cards: map(p.cards.cards, c => if c.card as String == o.card as String {
+      gunbc.fleet.host_power_operating_facts.CardSetting { card: c.card, cap: c.cap, cap_floor: c.cap_floor, clock: c.clock, working: o.draws }
+    } else { c }),
+  } }
+}
+
+fn out_of_use_line(p: CircuitPlan, h: PlannedHost, o: gunbc.fleet.host_power_operating_facts.CardOutOfUse) -> String {
+  let start = join(["- ", h.point.facts.name as String, ", ", o.card as String, ": ", o.because as String, ". "], "")
+  match p {
+    CircuitPlanned { circuit: c, allowance: a, steady: s, likely_full: _, at_limits: _, hosts: _ } =>
+      match filter(h.point.cards.cards, k => k.card as String == o.card as String).first() {
+        std.optional.Absent => join([start, "The plan has no card of that name on this host, so its effect is not known."], "")
+        std.optional.Present { value: k } => {
+          let less = std.nat.nat_saturating_sub(a: std.measure.watt_count(w: h.steady), b: wall_watts(dc_mw: steady_dc_mw(p: at_the_draw_out_of_use(p: h.point, o: o)), supply: h.supply))
+          let now = std.nat.nat_saturating_sub(a: std.measure.watt_count(w: a), b: std.nat.nat_saturating_sub(a: std.measure.watt_count(w: s), b: less))
+          join([
+            start, "It draws ", w_text(w: mw(f: o.draws) / 1000), " where the plan counts ", w_text(w: mw(f: k.working) / 1000), ". While it stays out of use, ", c.label as String, " has ", w_text(w: now),
+            " free in normal work. The limit for builds stays ", w_text(w: spare_watts(allowance: a, steady: s)), ": the card can be started at any time, and nothing checks the circuit then.",
+          ], "")
+        }
+      }
+    _ => join([start, "Its circuit has no plan."], "")
+  }
+}
+
+fn out_of_use_lines(plans: std.types.List<PlanOfCircuit>) -> std.types.List<String> {
+  let found = flat_map(plans, x => flat_map(planned_hosts(p: x.plan), h => map(cards_out_of_use_on(host: h.point.facts.host), o => out_of_use_line(p: x.plan, h: h, o: o))))
+  if found.length() == 0 { [] as std.types.List<String> } else {
+    concat(["## Cards that are installed and out of use", "", "Every table counts them as working. What follows is an observation and sets no limit.", ""], concat(found, [""]))
+  }
+}
+
 fn circuit_power_table_with(inputs: PlanInputs) -> String {
   let plans = map(inputs.circuits, c => PlanOfCircuit { circuit: c, plan: plan_joint_with(inputs: inputs, c: c) })
   let sections = flat_map(plans, x => section_of_plan(inputs: inputs, c: x.circuit, own: x.plan))
@@ -981,7 +1024,7 @@ fn circuit_power_table_with(inputs: PlanInputs) -> String {
   join(flat_map([
     [join(["All watts are at the wall. The goal is ", std.nat.nat_to_decimal_string(value: std.measure.percent_count(p: inputs.goal_share)), " % of a circuit's rating and bounds the steady load: cards working and normal CPU work. Builds are admitted against the watts left. The last watt column takes every card at its limit and every CPU at the most its clock allows. It lowers no setting unless a power supply could not carry it. It is no upper bound: a card can draw more than its limit for a moment, as the readings below the tables show."], ""), ""],
     sections,
-    conflict_lines(hosts: hosts), above_limit_lines(hosts: hosts),
+    out_of_use_lines(plans: plans), conflict_lines(hosts: hosts), above_limit_lines(hosts: hosts),
     ["## What one build adds", "", join(["Likely uses the busy cores read per build: ", gunbc.fleet.host_power_operating_facts.build_seat_busy_cores_read as String, "."], ""), "", "| Host | Likely | At most |", "|---|---|---|"], seats,
     ["", "## Card settings that would save watts, cheapest first", "", "| Host | Setting | Saves in its cards | Costs |", "|---|---|---|---|"], levers,
   ], x => x), "\n")

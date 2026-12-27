@@ -645,3 +645,21 @@ test fn the_table_shows_the_readings_above_a_card_limit_that_no_column_counts() 
     && any(gunbc.fleet.host_power_operating_facts.readings_above_a_card_limit(), r => product.host_identity.host_identity_eq(a: r.host, b: gunbc.fleet.fleet_host_identity.operator_host_ba61f9) && std.measure.watt_count(w: r.limit) == 150 && std.measure.watt_count(w: r.highest) == 208)
     && gunbc.fleet.circuit_power_plan.above_limit_lines(hosts: []).length() == 0
 }
+
+test fn a_card_out_of_use_stays_in_every_limit_and_is_shown_beside_them() -> Bool {
+  let lionel = gunbc.fleet.fleet_host_identity.operator_host_c33c42
+  let c = circuit(carry: 1000, members: [lionel])
+  let p = gunbc.fleet.circuit_power_plan.plan_circuit_with(inputs: gunbc.fleet.circuit_power_plan.plan_inputs_for(hosts: [lionel]), c: c)
+  let lines = gunbc.fleet.circuit_power_plan.out_of_use_lines(plans: [gunbc.fleet.circuit_power_plan.PlanOfCircuit { circuit: c, plan: p }])
+  let misnamed = gunbc.fleet.host_power_operating_facts.CardOutOfUse { host: lionel, card: "T10 card 9" as std.types.NonEmptyStr, because: "supplied" as std.types.NonEmptyStr, draws: fig(watts: 13) }
+  match p {
+    gunbc.fleet.circuit_power_plan.CircuitPlanned { circuit: _, allowance: _, steady: s, likely_full: _, at_limits: w, hosts: hs } =>
+      std.measure.watt_count(w: s) == 512 && std.measure.watt_count(w: w) == 700 && hs.length() == 1
+        && all(hs, h => h.point.cards.cards.length() == 3
+          && contains(gunbc.fleet.circuit_power_plan.host_line(h: h), "T10 card 2 is out of use and still counted as working")
+          && contains(gunbc.fleet.circuit_power_plan.out_of_use_line(p: p, h: h, o: misnamed), "The plan has no card of that name on this host"))
+        && any(lines, l => contains(l, "It draws 13 W where the plan counts 97 W. While it stays out of use, a supplied circuit has 382 W free in normal work. The limit for builds stays 288 W"))
+        && gunbc.fleet.circuit_power_plan.out_of_use_lines(plans: []).length() == 0
+    _ => false
+  }
+}

@@ -343,7 +343,7 @@ fn t10_at(clock: gunbc.serving.gpu_power_cap_pricing.SmClockCeilingSetting, mill
 }
 
 fn lionel_t10s(clock: gunbc.serving.gpu_power_cap_pricing.SmClockCeilingSetting, milliwatts: std.nat.Nat) -> std.types.List<CardSetting> {
-  map(["T10 card 0" as std.types.NonEmptyStr, "T10 card 1" as std.types.NonEmptyStr, "T10 card 2" as std.types.NonEmptyStr], c => t10_at(clock: clock, milliwatts: milliwatts, card: c))
+  map(["T10 card 0" as std.types.NonEmptyStr, "T10 card 1" as std.types.NonEmptyStr, lionel_t10_out_of_use], c => t10_at(clock: clock, milliwatts: milliwatts, card: c))
 }
 
 fn t10_speed(prompt: std.nat.Nat, output: std.nat.Nat) -> CardWork {
@@ -782,6 +782,27 @@ fn readings_above_a_card_limit() -> std.types.List<ReadingAboveCardLimit> {
     ReadingAboveCardLimit { host: gunbc.fleet.fleet_host_identity.operator_host_c33c42, card: "T10" as std.types.NonEmptyStr, limit: std.measure.watt(count: 100), highest: std.measure.watt(count: 106), sampled: "the peak of one busy run at normal clocks" as std.types.NonEmptyStr, artifact: readings_2026_12_27 },
   ], r9700_readings_above_limit())
 }
+
+type CardOutOfUse {
+  host: product.host_identity.HostIdentity
+  card: std.types.NonEmptyStr
+  because: std.types.NonEmptyStr
+  draws: PowerFigure
+}
+
+data lionel_t10_out_of_use: std.types.NonEmptyStr = "T10 card 2" as std.types.NonEmptyStr
+
+data cards_out_of_use: std.types.List<CardOutOfUse> = [
+  CardOutOfUse {
+    host: gunbc.fleet.fleet_host_identity.operator_host_c33c42, card: lionel_t10_out_of_use,
+    because: "its engine was stopped at 90 C at 2026-12-27T18:22:39Z and stays off (artifacts/host-observations/lionel-cards-and-drive-2026-12-27/guard.log)" as std.types.NonEmptyStr,
+    draws: PowerFigure { draw: std.measure.milliwatt(count: 13000), basis: FigureMeasured {
+      observed_on: "2026-12-27, the mean of 250 samples from 21:21Z to 21:45Z" as std.types.NonEmptyStr,
+      artifact: "artifacts/host-observations/lionel-cards-and-drive-2026-12-27/readings-ssd-system-2026-12-27.txt" as std.types.NonEmptyStr,
+      applies_to: lionel_card_parts,
+    } },
+  },
+]
 
 data assumed_supply_efficiency: std.measure.Percent = std.measure.percent(count: 90)
 data circuit_goal_share: std.measure.Percent = std.measure.percent(count: 80)

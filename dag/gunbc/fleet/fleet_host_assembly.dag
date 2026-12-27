@@ -56,6 +56,8 @@ data drive_srv1: product.placement_supply.PhysicalAssetIdentity = "drive-srv1" a
 data drive_srv2: product.placement_supply.PhysicalAssetIdentity = "drive-srv2" as product.placement_supply.PhysicalAssetIdentity
 data drive_srv3: product.placement_supply.PhysicalAssetIdentity = "drive-srv3" as product.placement_supply.PhysicalAssetIdentity
 data drive_srv4: product.placement_supply.PhysicalAssetIdentity = "drive-srv4" as product.placement_supply.PhysicalAssetIdentity
+data drive_lionel: product.placement_supply.PhysicalAssetIdentity = "drive-lionel" as product.placement_supply.PhysicalAssetIdentity
+data drive_adapter_lionel: product.placement_supply.PhysicalAssetIdentity = "drive-adapter-lionel" as product.placement_supply.PhysicalAssetIdentity
 
 data memory_population_srv1: product.placement_supply.PhysicalAssetIdentity = "memory-population-srv1" as product.placement_supply.PhysicalAssetIdentity
 data memory_population_srv2: product.placement_supply.PhysicalAssetIdentity = "memory-population-srv2" as product.placement_supply.PhysicalAssetIdentity
@@ -295,6 +297,21 @@ data srv_assembly_components: std.types.List<AssembledComponent> = [
     component: drive_srv4,
     catalog: unread_family(family: "host NVMe" as std.types.NonEmptyStr, obligation: "Samsung 970 EVO 500 GB is fleet intent, not a source-lot; dredge the purchase" as std.types.NonEmptyStr),
   ),
+  identified_component(
+    host: gunbc.fleet.fleet_host_identity.operator_host_c33c42,
+    component: drive_lionel,
+    catalog: unread_family(family: "SK hynix BC711 NVMe drive, 512 GB, HFM512GD3JX013N" as std.types.NonEmptyStr, obligation: "this drive has no catalogue row: read SK hynix's page for the BC711 and add one" as std.types.NonEmptyStr),
+    identified_by: ReadFromMachineOrLabel {
+      read_on: "2026-12-27T21:45:46Z, lsblk and lspci on lionel (artifacts/host-observations/lionel-cards-and-drive-2026-12-27/readings-ssd-system-2026-12-27.txt)" as std.types.NonEmptyStr,
+      reading: "SK hynix BC711 HFM512GD3JX013N, 476.9G (GiB), nvme, at 42:00.0; his system starts from it" as std.types.NonEmptyStr,
+    },
+  ),
+  identified_component(
+    host: gunbc.fleet.fleet_host_identity.operator_host_c33c42,
+    component: drive_adapter_lionel,
+    catalog: unread_family(family: "PCIe card that holds one NVMe drive" as std.types.NonEmptyStr, obligation: "its maker and model are unknown: read them on the card" as std.types.NonEmptyStr),
+    identified_by: EvidenceNotOnFile { read_obligation: "that lionel's drive sits in such a card was relayed, not read: look at the card" as std.types.NonEmptyStr },
+  ),
   lot_component(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, component: gunbc.fleet.fleet_asset_identity.cooler_01, catalog: product.inventory.CatalogRowExact { row: gunbc.fleet.fleet_acquisition_census.cooler_catalog_ref }, lot: gunbc.fleet.fleet_acquisition_census.cooler_srv3_lot_identity),
   lot_component(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, component: gunbc.fleet.fleet_asset_identity.cooler_02, catalog: product.inventory.CatalogRowExact { row: gunbc.fleet.fleet_acquisition_census.cooler_catalog_ref }, lot: gunbc.fleet.fleet_acquisition_census.cooler_srv4_lot_identity),
   identified_component(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, component: cooler_srv1, catalog: nh_d9_amp_4926_unread, identified_by: nh_d9_statement),
@@ -346,6 +363,8 @@ data srv_assembly_containments: std.types.List<product.placement_supply.Physical
   product.placement_supply.HostContainsComponent { host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, component: drive_srv2 },
   product.placement_supply.HostContainsComponent { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, component: drive_srv3 },
   product.placement_supply.HostContainsComponent { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, component: drive_srv4 },
+  product.placement_supply.HostContainsComponent { host: gunbc.fleet.fleet_host_identity.operator_host_c33c42, component: drive_lionel },
+  product.placement_supply.HostContainsComponent { host: gunbc.fleet.fleet_host_identity.operator_host_c33c42, component: drive_adapter_lionel },
   product.placement_supply.HostContainsComponent { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, component: cooler_srv1 },
   product.placement_supply.HostContainsComponent { host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, component: cooler_srv2 },
   product.placement_supply.HostContainsComponent { host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, component: cooler_dan },
@@ -409,7 +428,7 @@ data srv_assembly_component_roster: std.types.List<product.placement_supply.Phys
   board_srv1, board_srv2, board_srv3, board_srv4,
   processor_srv1, processor_srv2, processor_srv3, processor_srv4,
   memory_population_srv1, memory_population_srv2, memory_population_srv3, memory_population_srv4,
-  drive_srv1, drive_srv2, drive_srv3, drive_srv4,
+  drive_srv1, drive_srv2, drive_srv3, drive_srv4, drive_lionel, drive_adapter_lionel,
   gunbc.fleet.fleet_asset_identity.cooler_01, gunbc.fleet.fleet_asset_identity.cooler_02,
 ])
 
