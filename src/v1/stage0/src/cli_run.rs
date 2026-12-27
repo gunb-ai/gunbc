@@ -634,7 +634,9 @@ mod spawn_workspace_root_locus_tests {
     use super::*;
 
     /// A RELATIVE ROOT IS MADE ABSOLUTE WHERE IT IS ADMITTED: the locus is joined onto the
-    /// folder the reader runs in once, so a key built under it never carries the root twice.
+    /// folder the reader runs in once, so a key built under it never carries the root twice;
+    /// and a relative spelling that names no locus refuses with the name the caller gave,
+    /// rather than inventing a doubled path.
     #[test]
     fn a_relative_root_is_made_absolute_once_at_the_admission() {
         let tag = format!("target/gunbc-locus-rel-{}", std::process::id());
@@ -656,12 +658,6 @@ mod spawn_workspace_root_locus_tests {
             "the root is applied twice: {admitted:?}"
         );
         let _ = std::fs::remove_dir_all(rel);
-    }
-
-    /// A relative spelling that names no locus refuses with the name the caller gave, and an
-    /// unavailable running folder refuses rather than inventing a doubled path.
-    #[test]
-    fn a_relative_root_that_names_no_locus_refuses_by_name() {
         let err = spawn_workspace_root_locus(std::path::Path::new("target/gunbc-locus-none"))
             .expect_err("no dag/, no receipt: not a locus");
         assert!(
@@ -2617,16 +2613,11 @@ fn anchor_source_root(root: &str) -> String {
 /// panicked first -- so `a_missing_source_root_refuses_at_source_discovery_instead_of_panicking`
 /// and its file-root twin were red on main (the v1 unit tests do not run on the required path).
 fn anchor_source_root_typed(root: &str) -> Result<String, String> {
-    // REFUSED WHERE IT ENTERS: a root is the spelling every file under it is keyed by; a root
-    // whose name carries a character the key rewrites is refused with its own words, before
-    // the walk, the fold or the lookup. A backslash that the fold would turn into a separator
-    // is exactly such a character: it changes the path, so the spelling may not stand.
-    if root.contains('\\') {
-        return Err(format!(
-            "the source-root admission refuses {root}: a path separator written as a backslash \
-             would name another root's file"
-        ));
-    }
+    // REFUSED WHERE IT ENTERS: a root is the spelling every file under it is keyed by; lossy_
+    // key_reason is the ONE rule (backslash, line feed, carriage return, not UTF-8), so the
+    // admission asks it and refuses with the root's own words before the walk, the fold or
+    // the lookup.
+    demand_acquire::refuse_unholdable_name("the source-root admission", Path::new(root))?;
     let p = Path::new(root);
     let ws = process_workspace_root();
     if p.is_absolute() {
@@ -15283,17 +15274,14 @@ fn claim_route_admitted_roots(source_roots: &[String]) -> Result<Vec<String>, St
         } else {
             base.join(spelled)
         };
-        let canonical = match candidate.canonicalize() {
-            Ok(real) if real.is_dir() && real.starts_with(&base) => {
-                real.strip_prefix(&checkout).ok().map(|rel| {
-                    // The `\\`-into-`/` rewrite that stood here folded one file's claim
-                    // into another file's key; the admission below refuses such a name instead.
-                    rel.to_string_lossy().into_owned()
-                })
-            }
+        let rel = match candidate.canonicalize() {
+            Ok(real) if real.is_dir() && real.starts_with(&base) => real
+                .strip_prefix(&checkout)
+                .ok()
+                .map(|rel| rel.to_path_buf()),
             _ => None,
         };
-        let Some(canonical) = canonical else {
+        let Some(rel) = rel else {
             return Err(format!(
                 "cause=ClaimRouteSourceRootOutsideWorkspace root={root} \
                  workspace={} — --source-root names the claim corpus relative to the \
@@ -15306,12 +15294,15 @@ fn claim_route_admitted_roots(source_roots: &[String]) -> Result<Vec<String>, St
         // REFUSED WHERE IT ENTERS: a claim root whose name the key cannot hold is refused with
         // its own words here, before the walk and before any fold -- the `\\`-into-`/` rewrite
         // that stood at the spelling is gone, because it folded one file's claim into another
-        // file's key.
-        if let Some(reason) = demand_acquire::lossy_key_reason(Path::new(&canonical)) {
+        // file's key. The rule asks the BYTES of the stripped path first: a text already made
+        // with U+FFFD would name another folder and would pass a check made on the text.
+        if let Some(reason) = demand_acquire::lossy_key_reason(&rel) {
             return Err(format!(
-                "cause=ClaimRouteSourceRootUnholdable root={root} canonical={canonical}: {reason}"
+                "cause=ClaimRouteSourceRootUnholdable root={root} canonical={}: {reason}",
+                rel.display()
             ));
         }
+        let canonical = rel.to_string_lossy().into_owned();
         if !admitted.contains(&canonical) {
             admitted.push(canonical);
         }

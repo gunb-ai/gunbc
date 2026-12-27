@@ -1683,7 +1683,7 @@ pub(super) fn read_governed_layout_module(source_roots: &[String], name: &str) -
 /// `read_layout_module` (closure acquisition) and the keyed module/declaration reads
 /// (`keyed_module_lookup`): the name-to-path mapping is applied in one place. Returns the absolute
 /// path, the workspace-relative layout path, and the content.
-fn read_layout_file(
+pub(crate) fn read_layout_file(
     name: &str,
     admit: impl Fn(&Path) -> bool,
 ) -> Result<Option<(std::path::PathBuf, String, String)>, String> {
@@ -5100,19 +5100,6 @@ mod sc267_admission_twin_tests {
             "refusal must carry the walker cause, got: {text}"
         );
     }
-    #[test]
-    fn the_layout_lookup_refuses_a_module_name_the_key_cannot_hold() {
-        // The refusal comes before the wellformedness answer: an unholdable name is never the
-        // quiet `None` that means "no such module".
-        match super::read_layout_file("a.b\\c", |_| true) {
-            Ok(None) | Ok(Some(_)) => panic!("LAYOUT_NAME_ADMITTED"),
-            Err(cause) => assert!(
-                cause.contains("the layout lookup refuses") && cause.contains("a.b\\c"),
-                "the layout did not refuse the unholdable name by name: {cause}"
-            ),
-        }
-    }
-
     #[test]
     fn a_fact_observed_twice_with_different_bytes_publishes_nothing_and_replay_keeps_the_mark() {
         let ((), reads) = super::with_read_facts(|| {
