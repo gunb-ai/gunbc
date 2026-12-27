@@ -82,9 +82,9 @@ data no_other_cpu_work: PowerFigure = estimated(milliwatts: 0, basis: "no work o
 data cpu_speed_unread: CpuWork = CpuWorkUnread { read_obligation: "one compile timed at each clock the cooler admits, with its package power" as std.types.NonEmptyStr }
 
 fn clock_law_bound(cpu: extdeps.cpu.types.CpuModelCatalogRow, clock: std.measure.Hertz) -> PowerFigure {
-  match gunbc.fleet.fleet_cpu_heat_rejection.cpu_heat_at_clock(cpu: cpu, ceiling: clock) {
+  match product.node_power_envelope.cpu_power_at_clock_ceiling(cpu: cpu, ceiling: clock, cap: std.optional.Absent) {
     product.node_power_envelope.CpuPowerScaledToClock { bound: b, expected: _, ceiling: _, anchor_standing: _, law_standing: _ } =>
-      estimated(milliwatts: std.measure.watt_count(w: b) * 1000, basis: "the clock law's upper bound (product.node_power_envelope cpu_power_scaled_from)" as std.types.NonEmptyStr, replaced_by: loaded_counter_reading)
+      estimated(milliwatts: std.measure.watt_count(w: b) * 1000, basis: "the clock law's upper bound from the processor's design power (product.node_power_envelope cpu_power_at_clock_ceiling)" as std.types.NonEmptyStr, replaced_by: loaded_counter_reading)
     product.node_power_envelope.CpuPowerDerived { watts: w, standing: _ } =>
       estimated(milliwatts: std.measure.watt_count(w: w) * 1000, basis: "the processor's design power" as std.types.NonEmptyStr, replaced_by: loaded_counter_reading)
     _ =>
