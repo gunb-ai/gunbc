@@ -612,8 +612,8 @@ fn dashboard_restore_outcome_sentence(outcome: DashboardRestoreOutcome, restored
     }
     LinkedSlotKept { why: EntryNoLongerCarried } => "; the slot entry could not be read again as the entry this run moved aside, so this run did not remove it"
     LinkedSlotKept { why: RemovalFailed { detail: detail } } => concat("; RESTORING the sibling receipt FAILED: the slot entry was not removed after the link: ", detail)
-    LinkedSlotKept { why: DestinationNotHeldEntry } => "; after the link the receipt locus does not read as the receipt this run held aside, so this run did not remove the slot entry"
-    RestoredNotCredited => "; the restore is not credited: the link was made and the slot entry removed, but the readback at the receipt locus does not read as the entry this run held aside; this run removes nothing further"
+    LinkedSlotKept { why: DestinationNotHeldEntry } => "; after the link the receipt locus could not be established as the receipt this run held aside, so this run did not remove the slot entry"
+    RestoredNotCredited => "; the restore is not credited: the link was made and the slot entry removed, but the readback at the receipt locus could not be established as the entry this run held aside; this run removes nothing further"
     LinkRefused { detail: detail } => concat("; the held-aside receipt could not be linked back to the receipt locus (", detail, "); this run did not remove it from the slot")
     NotAttempted { reason: LocusNotOurs } => "; nothing was restored from the slot, because ownership of the locus receipt could not be established; this run did not touch the slot entry"
     NotAttempted { reason: ClearingFailed { detail: detail } } => concat("; and clearing the sibling receipt FAILED: ", detail)
@@ -1031,7 +1031,7 @@ fn dashboard_move_receipt_into_previous_slot(
         if dashboard_identity_is_carried(carried: carried.identity, now: slot_now) {
           ReceiptMovedAside { slot: previous_slot, displaced_slot_entry: displaced_slot_entry, held: carried }
         } else {
-          ReceiptMovedNotEstablished { slot: previous_slot, detail: "the previous-receipt slot does not show the receipt entry this run moved aside — a foreign entry stands there" }
+          ReceiptMovedNotEstablished { slot: previous_slot, detail: "the previous-receipt slot does not show the receipt entry this run moved aside" }
         }
       EntryIdentityUnreadable { detail: detail } =>
         ReceiptMovedNotEstablished { slot: previous_slot, detail: concat("the previous-receipt slot could not be read after the move — this run cannot establish its own held entry; ", detail) }
@@ -3274,11 +3274,11 @@ fn dashboard_pair_receipt_record_at(
   if path == "" {
     std.optional.Absent
   } else {
-    let receipt = dashboard_target_text(instance: instance, path: path)
+    let receipt = dashboard_entry_text(instance: instance, path: path)
     if !receipt.success {
       std.optional.Absent
     } else {
-      let installed = dashboard_target_digest(instance: instance, path: binary)
+      let installed = dashboard_entry_digest(instance: instance, path: binary)
       gunbc.live_deploy.release_locus.instance_release_record(body: receipt.stdout, observed_digest: installed)
     }
   }
