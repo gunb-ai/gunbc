@@ -304,13 +304,13 @@ fn declaration_was_selected(selection: ModuleSelection, name: String) -> Bool {
   }
 }
 
-fn declaration_was_excluded(selection: ModuleSelection, name: String, project: Bool) -> Bool {
-  project && map_get(selection.bindings, name) != none && !declaration_was_selected(selection: selection, name: name)
+fn declaration_was_excluded(selection: ModuleSelection, name: String) -> Bool {
+  map_get(selection.bindings, name) != none && !declaration_was_selected(selection: selection, name: name)
 }
 
-fn needs_generated_provider(selection: ModuleSelection, name: String, project: Bool) -> Bool {
+fn needs_generated_provider(selection: ModuleSelection, name: String) -> Bool {
   map_get(selection.requested, name) == none
-    && (map_get(selection.bindings, name) == none || declaration_was_excluded(selection: selection, name: name, project: project))
+    && (map_get(selection.bindings, name) == none || declaration_was_excluded(selection: selection, name: name))
 }
 
 fn project_declarations(selection: ModuleSelection, items: List<v1.std.core.Node>) -> List<v1.std.core.Node> {
@@ -323,7 +323,7 @@ fn named_roots(scope: v1.compiler.infer.DeclarationScope) -> List<SourceDemand> 
     v1.compiler.infer.ReachableFrom { requested: requested } =>
       let roots = requested |> map(name => declaration_demand(
         owner: v1.compiler.infer_env.qualified_all_but_last(name: name), member: v1.std.core.qualified_last_segment(name: name)))
-      if roots |> any(root => root.module_path == "") { [] } else { roots }
+      if requested |> any(name => starts_with(name, ".") || ends_with(name, ".") || contains(name, "..") || !contains(name, ".")) { [] } else { roots }
   }
 }
 

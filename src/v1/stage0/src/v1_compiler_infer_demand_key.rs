@@ -925,26 +925,16 @@ pub fn declaration_was_selected(selection: Rc<ModuleSelection>, name: String) ->
     }
 }
 
-pub fn declaration_was_excluded(
-    selection: Rc<ModuleSelection>,
-    name: String,
-    project: bool,
-) -> bool {
-    ((project.clone()
-        && (v1_rt::map_get(&selection.bindings.clone(), name.clone())
-            != std::option::Option::None))
+pub fn declaration_was_excluded(selection: Rc<ModuleSelection>, name: String) -> bool {
+    ((v1_rt::map_get(&selection.bindings.clone(), name.clone()) != std::option::Option::None)
         && !declaration_was_selected(selection.clone(), name.clone()))
 }
 
-pub fn needs_generated_provider(
-    selection: Rc<ModuleSelection>,
-    name: String,
-    project: bool,
-) -> bool {
+pub fn needs_generated_provider(selection: Rc<ModuleSelection>, name: String) -> bool {
     ((v1_rt::map_get(&selection.requested.clone(), name.clone()) == std::option::Option::None)
         && ((v1_rt::map_get(&selection.bindings.clone(), name.clone())
             == std::option::Option::None)
-            || declaration_was_excluded(selection.clone(), name.clone(), project)))
+            || declaration_was_excluded(selection.clone(), name.clone())))
 }
 
 pub fn project_declarations(
@@ -1003,8 +993,12 @@ pub fn named_roots(scope: Rc<DeclarationScope>) -> Rc<Vec<Rc<SourceDemand>>> {
             });
             if {
                 let mut __found = false;
-                for root in roots.iter().cloned() {
-                    if (root.module_path.clone() == "".to_string()) {
+                for name in requested.iter().cloned() {
+                    if (((v1_rt::starts_with(name.clone(), ".".to_string())
+                        || v1_rt::ends_with(name.clone(), ".".to_string()))
+                        || v1_rt::contains(name.clone(), "..".to_string()))
+                        || !v1_rt::contains(name.clone(), ".".to_string()))
+                    {
                         __found = true;
                         break;
                     }
@@ -1013,7 +1007,7 @@ pub fn named_roots(scope: Rc<DeclarationScope>) -> Rc<Vec<Rc<SourceDemand>>> {
             } {
                 Rc::new(vec![])
             } else {
-                roots.clone()
+                roots
             }
         }
     }

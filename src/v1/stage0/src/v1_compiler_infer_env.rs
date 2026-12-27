@@ -4732,6 +4732,19 @@ pub fn settled_rhs(
     }
 }
 
+pub fn declaration_has_sole_constructor(decl: Rc<Node>) -> bool {
+    {
+        let mut __found = false;
+        for p in decl.properties.clone().iter().cloned() {
+            if (p.name.clone() == "sole_constructor".to_string()) {
+                __found = true;
+                break;
+            }
+        }
+        __found
+    }
+}
+
 pub fn declaration_is_nominal_opaque(decl: Rc<Node>) -> bool {
     {
         let mut __found = false;

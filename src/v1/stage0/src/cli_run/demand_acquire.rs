@@ -305,10 +305,6 @@ pub fn resolve_entry_graph_demand_acquired(
     resolve_entry_graph_demand_acquired_scoped(source_roots, entry_file, &[])
 }
 
-/// The same settle, owing bodies only for what `requested` functions transitively demand
-/// (`DeclarationScope::ReachableFrom`); an empty `requested` is `EveryDeclaration`, the whole-closure
-/// typecheck. Signatures of every function still resolve, so imports and names refuse as before;
-/// only the bodies of declarations no requested function can reach go uninferred.
 #[allow(clippy::type_complexity)]
 pub fn resolve_entry_graph_demand_acquired_scoped(
     source_roots: &[String],
@@ -322,11 +318,9 @@ pub fn resolve_entry_graph_demand_acquired_scoped(
     String,
 > {
     let acquisition = DemandAcquisition::for_entry(source_roots, CustomRootDuplicate::Refuse)?;
-    // Model callers can request data from several modules in this closure.
-    // Only a command selection gives a bare name the entry file as owner.
     let (module, source) = read_entry(entry_file).map_err(|e| e.message().to_string())?;
     let entry = acquisition
-        .resolve_roots(&module, &source, requested)
+        .resolve(&module, &source, requested)
         .map_err(|e| e.message().to_string())?;
     Ok((entry.graph, entry.source_indices))
 }
@@ -559,10 +553,25 @@ struct AcquiredLayoutClosure {
 
 type Members = BTreeMap<String, BTreeSet<String>>;
 
-fn selected_roots(scope: &Rc<v1_compiler_infer::DeclarationScope>) -> Option<Members> {
+fn selected_roots(
+    scope: &Rc<v1_compiler_infer::DeclarationScope>,
+) -> Result<Option<Members>, ResolveFailure> {
+    if matches!(
+        &**scope,
+        v1_compiler_infer::DeclarationScope::EveryDeclaration
+    ) {
+        return Ok(None);
+    }
     let mut roots = Members::new();
     enqueue_reads(&mut roots, &demand::named_roots(scope.clone()));
-    (!roots.is_empty()).then_some(roots)
+    if roots.is_empty() {
+        return Err(
+            "a named load requires a nonempty selection of declaration paths"
+                .to_string()
+                .into(),
+        );
+    }
+    Ok(Some(roots))
 }
 
 // A list literal, for example, can produce a declared type the author never
@@ -721,11 +730,8 @@ impl TypeLookups {
             if exact.is_some_and(|expected| expected != module) {
                 continue;
             }
-            if demand::declaration_was_excluded(
-                self.selected[module].clone(),
-                declaration.clone(),
-                cfg!(feature = "selected_declarations"),
-            ) {
+            if demand::declaration_was_excluded(self.selected[module].clone(), declaration.clone())
+            {
                 self.excluded
                     .entry((module.clone(), declaration.clone()))
                     .or_insert_with(|| {
@@ -852,24 +858,7 @@ impl DeclarationWork {
             let first = !self.acquired.syntax.contains_key(&source.path);
             let parsed = frontend.parse(&source);
             let tree = parsed.tree().map_err(ResolveFailure::Diagnostics)?;
-            // A named request has the same dependency obligations at either
-            // width. While whole files are retained, also acquire references
-            // from their other declarations, using the full loader's reader.
             let mut targets = Members::new();
-            if first && !cfg!(feature = "selected_declarations") {
-                let (whole_file, _) =
-                    demanded_module_names(&parsed, &module, &known, &|name| match self
-                        .acquired
-                        .sources
-                        .get(name)
-                    {
-                        Some(seed) => Ok(Some(seed.clone())),
-                        None => self.lookup(name, read),
-                    })?;
-                for owner in whole_file {
-                    targets.entry(owner).or_default();
-                }
-            }
             let si = Rc::new(im::hashmap! { parsed.lines.file.clone() => parsed.lines.clone() });
             let scope = self.selections.get_mut(&module).unwrap();
             if first {
@@ -1037,9 +1026,6 @@ impl DeclarationWork {
             }
         }
         self.verify_keyed_reads()?;
-        if !cfg!(feature = "selected_declarations") {
-            return Ok(self.acquired.clone());
-        }
         for module in changed {
             let source = &self.acquired.sources[&module];
             let parsed = frontend.parse(source);
@@ -1057,6 +1043,69 @@ impl DeclarationWork {
         }
         Ok(self.acquired.clone())
     }
+}
+
+// The equivalence fixtures supply a resolved, in-memory population. Reuse the
+// entry loader for the slice and keep the original nodes for the comparison.
+#[cfg(test)]
+pub(super) fn fixture_projection(
+    modules: &im::Vector<Rc<crate::v1_compiler_resolve::ResolvedModule>>,
+    requested: &[&str],
+    indices: &Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<im::Vector<Rc<crate::v1_compiler_resolve::ResolvedModule>>> {
+    use crate::v1_std_core::authored_name_at;
+    let session = DemandAcquisition::for_entry(&[], CustomRootDuplicate::Refuse).unwrap();
+    let mut roots = Members::new();
+    for resolved in modules {
+        let node = &resolved.module;
+        let owner = authored_name_at(indices.clone(), node.clone());
+        let file = &node.span.file;
+        let source = Rc::new(SourceFile {
+            path: file.clone(),
+            content: indices[file]
+                .char_codes
+                .iter()
+                .map(|c| char::from_u32(*c as u32).unwrap())
+                .collect(),
+        });
+        session
+            .reads
+            .borrow_mut()
+            .insert(owner.clone(), (Ok(Some(source)), ReadFacts::default()));
+        for item in node.children.iter() {
+            let name = authored_name_at(indices.clone(), item.clone());
+            if requested.contains(&name.as_str())
+                || requested.contains(&format!("{owner}.{name}").as_str())
+            {
+                roots.entry(owner.clone()).or_default().insert(name);
+            }
+        }
+    }
+    let mut work = DeclarationWork::default();
+    let entry = roots.keys().next().expect("a fixture needs a root");
+    let source = session.read(entry).unwrap().unwrap();
+    work.extend(
+        entry,
+        &source,
+        &roots,
+        &session,
+        &mut session.frontend.borrow_mut(),
+    )
+    .unwrap_or_else(|e| panic!("{}", e.into_message()));
+    Rc::new(
+        modules
+            .iter()
+            .filter_map(|resolved| {
+                let owner = authored_name_at(indices.clone(), resolved.module.clone());
+                let selection = work.selections.get(&owner)?;
+                let mut projected = resolved.clone();
+                let node = Rc::make_mut(&mut Rc::make_mut(&mut projected).module);
+                node.children =
+                    demand::project_declarations(selection.state.clone(), node.children.clone());
+                Some(projected)
+            })
+            .collect(),
+    )
 }
 
 fn close_over_layout(
@@ -1507,7 +1556,7 @@ impl DemandAcquisition {
         // evaluating an authored placeholder (P1-4 of
         // gunbc.plans.interpreter_back_doors::running-program-closure-is-compiler-generated).
         let entry_path = source.path.clone();
-        let roots = selected_roots(&options.declaration_scope);
+        let roots = selected_roots(&options.declaration_scope)?;
         let mut work = DeclarationWork::default();
         let type_lookups = work.type_lookups.clone();
         let extend = |work: &mut DeclarationWork, roots: &Members| {
@@ -1524,22 +1573,10 @@ impl DemandAcquisition {
             None => self.build_demand_acquired_index(module, source, &[])?,
         });
         let mut resolve = resolve;
-        let inferred = RefCell::new(BTreeSet::<String>::new());
+        let mut inferred = BTreeSet::<String>::new();
         let resolve_round = |files: &[Rc<SourceFile>]| -> Rc<ResolvedPipelineResult> {
             let options = match self.admitted_program_closure(&entry_path) {
                 Ok(closure) => Rc::new(CompilePipelineOptions {
-                    declaration_scope: match &*options.declaration_scope {
-                        v1_compiler_infer::DeclarationScope::ReachableFrom { requested }
-                            if !inferred.borrow().is_empty() =>
-                        {
-                            let mut names = (**requested).clone();
-                            names.extend(inferred.borrow().iter().cloned());
-                            Rc::new(v1_compiler_infer::DeclarationScope::ReachableFrom {
-                                requested: Rc::new(names),
-                            })
-                        }
-                        _ => options.declaration_scope.clone(),
-                    },
                     program_source_closure: Rc::new(closure.into()),
                     ..(&**options).clone()
                 }),
@@ -1603,7 +1640,6 @@ impl DemandAcquisition {
                         if !demand::declaration_was_excluded(
                             selection.state.clone(),
                             name.to_owned(),
-                            cfg!(feature = "selected_declarations"),
                         ) {
                             return;
                         }
@@ -1623,7 +1659,7 @@ impl DemandAcquisition {
                         }
                     }
                     let key = format!("{owner}.{name}");
-                    if inferred.borrow().contains(&key) {
+                    if inferred.contains(&key) {
                         missing.get_or_insert_with(|| {
                             let si = work.acquired.syntax.get(&span.file)
                                 .map(|parsed| im::hashmap!{parsed.lines.file.clone() => parsed.lines.clone()})
@@ -1646,7 +1682,7 @@ impl DemandAcquisition {
                         let key = format!("{owner}.{name}");
                         #[cfg(feature = "interp_test_witness")]
                         observe_load("inferred", &key);
-                        inferred.borrow_mut().insert(key);
+                        inferred.insert(key);
                     }
                 }
                 for demand in demands.iter() {
@@ -1656,7 +1692,6 @@ impl DemandAcquisition {
                         if !demand::needs_generated_provider(
                             selection.state.clone(),
                             member.clone(),
-                            cfg!(feature = "selected_declarations"),
                         ) {
                             continue;
                         }
@@ -1716,6 +1751,13 @@ impl DemandAcquisition {
             }
         };
         let rebuild = |outside: &[String], previous: &[Rc<SourceFile>]| {
+            if roots.is_some() {
+                return Err(format!(
+                    "provider outside the selected declarations: {}",
+                    outside.join(", ")
+                )
+                .into());
+            }
             let mut providers = providers.borrow_mut();
             let before = providers.len();
             for name in outside {
@@ -2093,12 +2135,7 @@ fn custom_root_module_census_under(
 }
 
 fn admission_identity(population: CustomRootPopulation, duplicates: CustomRootDuplicate) -> String {
-    let mode = if cfg!(feature = "selected_declarations") {
-        "/selected"
-    } else {
-        ""
-    };
-    format!("{population:?}/{duplicates:?}{mode}")
+    format!("{population:?}/{duplicates:?}")
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
