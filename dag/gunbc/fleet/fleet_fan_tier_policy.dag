@@ -749,56 +749,6 @@ fn header_listed(headers: std.types.List<std.types.NonEmptyStr>, header: std.typ
   fold(headers, init: false, f: (acc, h) => acc || (h as String) == (header as String))
 }
 
-type FanGroupSeparation
-  = GroupsSetApart { cpu_outputs: std.types.List<std.types.NonEmptyStr>, chassis_outputs: std.types.List<std.types.NonEmptyStr> }
-  | GroupsShareOutputs { outputs: std.types.List<std.types.NonEmptyStr> }
-  | GroupSeparationUnread { headers: std.types.List<std.types.NonEmptyStr> }
-  | GroupHeadersUnread { groups: std.types.List<FanGroupRole> }
-
-fn header_reach(wiring: std.types.List<gunbc.fleet.fleet_fan_wiring.FanHeaderWiring>, header: std.types.NonEmptyStr) -> gunbc.fleet.fleet_fan_wiring.HeaderDutyReach {
-  match filter(wiring, b => (b.header as String) == (header as String)).first() {
-    std.optional.Absent => gunbc.fleet.fleet_fan_wiring.DutyReachUnread
-    std.optional.Present { value: b } => gunbc.fleet.fleet_fan_wiring.header_duty_reach(lead: b.lead)
-  }
-}
-
-fn group_outputs(wiring: std.types.List<gunbc.fleet.fleet_fan_wiring.FanHeaderWiring>, outputs: std.types.List<gunbc.fleet.fleet_fan_wiring.FanControlOutput>, group: std.types.List<std.types.NonEmptyStr>) -> std.types.List<std.types.NonEmptyStr> {
-  let reached = filter(group, h => header_reach(wiring: wiring, header: h) == gunbc.fleet.fleet_fan_wiring.DutyReachesFan)
-  map(filter(outputs, o => any(reached, h => header_listed(headers: o.headers, header: h))), o => o.output)
-}
-
-fn group_headers_unread(wiring: std.types.List<gunbc.fleet.fleet_fan_wiring.FanHeaderWiring>, outputs: std.types.List<gunbc.fleet.fleet_fan_wiring.FanControlOutput>, group: std.types.List<std.types.NonEmptyStr>) -> std.types.List<std.types.NonEmptyStr> {
-  filter(group, h => match header_reach(wiring: wiring, header: h) {
-    gunbc.fleet.fleet_fan_wiring.DutyReachUnread => true
-    gunbc.fleet.fleet_fan_wiring.DutyDoesNotReachFan => false
-    gunbc.fleet.fleet_fan_wiring.DutyReachesFan => !any(outputs, o => header_listed(headers: o.headers, header: h))
-  })
-}
-
-fn group_headers(group: FanGroupRole, cpu_headers: std.types.List<std.types.NonEmptyStr>, chassis_headers: std.types.List<std.types.NonEmptyStr>) -> std.types.List<std.types.NonEmptyStr> {
-  match group {
-    CpuCoolerFans => cpu_headers
-    ChassisFans => chassis_headers
-  }
-}
-
-fn fan_group_separation(wiring: std.types.List<gunbc.fleet.fleet_fan_wiring.FanHeaderWiring>, outputs: std.types.List<gunbc.fleet.fleet_fan_wiring.FanControlOutput>, cpu_headers: std.types.List<std.types.NonEmptyStr>, chassis_headers: std.types.List<std.types.NonEmptyStr>) -> FanGroupSeparation {
-  let unread = concat(group_headers_unread(wiring: wiring, outputs: outputs, group: cpu_headers), group_headers_unread(wiring: wiring, outputs: outputs, group: chassis_headers))
-  let cpu = group_outputs(wiring: wiring, outputs: outputs, group: cpu_headers)
-  let chassis = group_outputs(wiring: wiring, outputs: outputs, group: chassis_headers)
-  let shared = filter(cpu, o => header_listed(headers: chassis, header: o))
-  let without_headers = filter([CpuCoolerFans, ChassisFans], g => count(group_headers(group: g, cpu_headers: cpu_headers, chassis_headers: chassis_headers)) == 0)
-  if count(without_headers) > 0 {
-    GroupHeadersUnread { groups: without_headers }
-  } else if count(shared) > 0 {
-    GroupsShareOutputs { outputs: shared }
-  } else if count(unread) > 0 {
-    GroupSeparationUnread { headers: unread }
-  } else {
-    GroupsSetApart { cpu_outputs: cpu, chassis_outputs: chassis }
-  }
-}
-
 fn residence_against(group: FanGroupRole, ceiling: FanGroupCeiling, standing: product.fan_policy_standing.FanPolicyStanding) -> ResidenceDutyVerdict {
   match ceiling_duty(ceiling: ceiling) {
     std.optional.Absent => ResidenceGroupCeilingUnresolved { group: group }

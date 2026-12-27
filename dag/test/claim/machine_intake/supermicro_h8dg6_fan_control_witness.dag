@@ -9,28 +9,59 @@ test fn w_every_loss_has_one_row_and_a_dropped_one_is_named() -> Bool {
     && gunbc.machine_intake.supermicro_h8dg6_fan_control.losses_without_one_row(rows: without_the_hang) == [gunbc.machine_intake.supermicro_h8dg6_fan_control.TheMachineHangs]
 }
 
-fn fans_after(loss: gunbc.machine_intake.supermicro_h8dg6_fan_control.H8dg6FanControlLoss) -> std.types.List<gunbc.machine_intake.supermicro_h8dg6_fan_control.H8dg6FansAfterLoss> {
-  map(gunbc.machine_intake.supermicro_h8dg6_fan_control.h8dg6_fan_control_loss_rows.filter(r => r.loss == loss), r => r.fans)
+fn read_during_a_loss(chip: std.types.List<gunbc.machine_intake.supermicro_h8dg6_fan_control.FanChipRegister>) -> gunbc.machine_intake.supermicro_h8dg6_fan_control.H8dg6FansAfterLoss {
+  gunbc.machine_intake.supermicro_h8dg6_fan_control.fans_after_loss(evidence: gunbc.machine_intake.supermicro_h8dg6_fan_control.RegistersReadDuringTheLoss { chip: chip, ask: "designed" })
 }
 
-fn full_duty_was_seen(fans: gunbc.machine_intake.supermicro_h8dg6_fan_control.H8dg6FansAfterLoss) -> Bool {
+fn duty(output: Int, value: Int) -> gunbc.machine_intake.supermicro_h8dg6_fan_control.FanChipRegister {
+  gunbc.machine_intake.supermicro_h8dg6_fan_control.FanChipRegister { register: extdeps.linux.w83795.OutputDuty { output: output }, value: value, capture: gunbc.machine_intake.supermicro_h8dg6_fan_control.fan_chip_1 }
+}
+
+test fn w_full_duty_is_seen_only_from_eight_full_registers() -> Bool {
+  let full = gunbc.machine_intake.supermicro_h8dg6_fan_control.h8dg6_fan_chip_after_a_start
+  let lowered = gunbc.machine_intake.supermicro_h8dg6_fan_control.written_over(chip: full, writes: [duty(output: 1, value: 165)])
+  read_during_a_loss(chip: full) == gunbc.machine_intake.supermicro_h8dg6_fan_control.FullDutySeen
+    && (match read_during_a_loss(chip: lowered) {
+      gunbc.machine_intake.supermicro_h8dg6_fan_control.OutputsSeenBelowFullDuty { outputs, ask: _ } => outputs == [1]
+      _ => false
+    })
+}
+
+test fn w_registers_that_were_not_read_are_not_full_duty() -> Bool {
+  (match read_during_a_loss(chip: []) {
+    gunbc.machine_intake.supermicro_h8dg6_fan_control.OutputDutyNotRead { outputs, ask: _ } => outputs == extdeps.linux.w83795.w83795_outputs
+    _ => false
+  }) && (match read_during_a_loss(chip: [duty(output: 1, value: 255)]) {
+    gunbc.machine_intake.supermicro_h8dg6_fan_control.OutputDutyNotRead { outputs, ask: _ } => outputs == [2, 3, 4, 5, 6, 7, 8]
+    _ => false
+  })
+}
+
+fn fans_after(loss: gunbc.machine_intake.supermicro_h8dg6_fan_control.H8dg6FanControlLoss) -> std.types.List<gunbc.machine_intake.supermicro_h8dg6_fan_control.H8dg6FansAfterLoss> {
+  map(gunbc.machine_intake.supermicro_h8dg6_fan_control.h8dg6_fan_control_loss_rows.filter(r => r.loss == loss), r => gunbc.machine_intake.supermicro_h8dg6_fan_control.fans_after_loss(evidence: r.evidence))
+}
+
+fn left_unread(fans: gunbc.machine_intake.supermicro_h8dg6_fan_control.H8dg6FansAfterLoss) -> Bool {
   match fans {
-    gunbc.machine_intake.supermicro_h8dg6_fan_control.FullDutySeen { chip: c } => gunbc.machine_intake.supermicro_h8dg6_fan_control.every_output_at_full_duty(chip: c)
+    gunbc.machine_intake.supermicro_h8dg6_fan_control.FansAfterLossUnread { known: _, ask: _ } => true
     _ => false
   }
 }
 
-test fn w_full_duty_was_seen_only_after_a_start_and_a_lowered_output_would_not_count() -> Bool {
-  let lowered = gunbc.machine_intake.supermicro_h8dg6_fan_control.written_over(chip: gunbc.machine_intake.supermicro_h8dg6_fan_control.h8dg6_fan_chip_after_a_start, writes: [gunbc.machine_intake.supermicro_h8dg6_fan_control.FanChipRegister { register: extdeps.linux.w83795.OutputDuty { output: 1 }, value: 165, capture: gunbc.machine_intake.supermicro_h8dg6_fan_control.fan_chip_1 }])
-  map(gunbc.machine_intake.supermicro_h8dg6_fan_control.h8dg6_fan_control_loss_rows.filter(r => full_duty_was_seen(fans: r.fans)), r => r.loss) == [gunbc.machine_intake.supermicro_h8dg6_fan_control.StartFromPowerOff]
-    && !full_duty_was_seen(fans: gunbc.machine_intake.supermicro_h8dg6_fan_control.FullDutySeen { chip: lowered })
+test fn w_the_fans_from_power_on_until_the_unit_runs_are_unread() -> Bool {
+  let from_power_off = fans_after(loss: gunbc.machine_intake.supermicro_h8dg6_fan_control.StartFromPowerOff)
+  from_power_off.length() == 1 && from_power_off.all(f => left_unread(fans: f))
 }
 
-test fn w_every_loss_not_seen_leaves_a_question() -> Bool {
+test fn w_every_loss_leaves_a_question_until_full_duty_is_seen_during_it() -> Bool {
+  let seen = gunbc.machine_intake.supermicro_h8dg6_fan_control.H8dg6FanControlLossRow { loss: gunbc.machine_intake.supermicro_h8dg6_fan_control.StartFromPowerOff, evidence: gunbc.machine_intake.supermicro_h8dg6_fan_control.RegistersReadDuringTheLoss { chip: gunbc.machine_intake.supermicro_h8dg6_fan_control.h8dg6_fan_chip_after_a_start, ask: "designed" } }
   gunbc.machine_intake.supermicro_h8dg6_fan_control.h8dg6_fan_control_loss_rows.all(r => match gunbc.machine_intake.supermicro_h8dg6_fan_control.fan_loss_question(row: r) {
-    Present { value: _ } => !full_duty_was_seen(fans: r.fans)
-    Absent => full_duty_was_seen(fans: r.fans)
-  })
+    Present { value: _ } => true
+    Absent => false
+  }) && match gunbc.machine_intake.supermicro_h8dg6_fan_control.fan_loss_question(row: seen) {
+    Present { value: _ } => false
+    Absent => true
+  }
 }
 
 fn full_duty_was_ordered(fans: gunbc.machine_intake.supermicro_h8dg6_fan_control.H8dg6FansAfterLoss) -> Bool {
@@ -43,37 +74,94 @@ fn full_duty_was_ordered(fans: gunbc.machine_intake.supermicro_h8dg6_fan_control
 test fn w_a_failed_write_is_not_reported_as_full_duty() -> Bool {
   let failed = fans_after(loss: gunbc.machine_intake.supermicro_h8dg6_fan_control.AWriteIsNotReadBack)
   let stopped = fans_after(loss: gunbc.machine_intake.supermicro_h8dg6_fan_control.TheFanUnitStops)
-  failed.length() == 1 && failed.all(f => !full_duty_was_ordered(fans: f))
+  failed.length() == 1 && failed.all(f => left_unread(fans: f))
     && stopped.length() == 1 && stopped.all(f => full_duty_was_ordered(fans: f))
 }
 
-fn inputs_with_a_rising_curve(chip: std.types.List<gunbc.machine_intake.supermicro_h8dg6_fan_control.FanChipRegister>) -> std.types.List<Int> {
-  map(gunbc.machine_intake.supermicro_h8dg6_fan_control.temperature_inputs_in_use(chip: chip).filter(i => match i.curve {
-    gunbc.machine_intake.supermicro_h8dg6_fan_control.LowestDutyThenFull { lowest_duty_register: _, rises_from: from, full_at: full } => std.measure.celsius_count(c: from) == 55 && std.measure.celsius_count(c: full) == 65
+fn inputs_driving(chip: std.types.List<gunbc.machine_intake.supermicro_h8dg6_fan_control.FanChipRegister>, output: Int) -> std.types.List<Int> {
+  map(gunbc.machine_intake.supermicro_h8dg6_fan_control.temperature_inputs_for_output(chip: chip, output: output).filter(i => match i.use {
+    gunbc.machine_intake.supermicro_h8dg6_fan_control.InputDrivesTheOutput { curve: _ } => true
     _ => false
   }), i => i.temperature_input)
 }
 
-test fn w_after_the_units_writes_only_the_two_processor_inputs_drive_the_fans() -> Bool {
-  let started = gunbc.machine_intake.supermicro_h8dg6_fan_control.h8dg6_fan_chip_after_a_start
-  let at_half = gunbc.machine_intake.supermicro_h8dg6_fan_control.written_over(chip: started, writes: gunbc.machine_intake.supermicro_h8dg6_fan_control.script_writes(duty_register: 127))
-  map(gunbc.machine_intake.supermicro_h8dg6_fan_control.temperature_inputs_in_use(chip: at_half), i => i.temperature_input) == [1, 2]
-    && inputs_with_a_rising_curve(chip: at_half) == [1, 2]
-    && map(gunbc.machine_intake.supermicro_h8dg6_fan_control.temperature_inputs_in_use(chip: started), i => i.temperature_input) == [1, 2, 3, 4]
-    && inputs_with_a_rising_curve(chip: started) == [1, 2]
-}
-
-fn lowest_duty_register(chip: std.types.List<gunbc.machine_intake.supermicro_h8dg6_fan_control.FanChipRegister>) -> Int {
-  match gunbc.machine_intake.supermicro_h8dg6_fan_control.chip_curve(chip: chip, temperature_input: 1) {
-    gunbc.machine_intake.supermicro_h8dg6_fan_control.LowestDutyThenFull { lowest_duty_register: d, rises_from: _, full_at: _ } => d
-    _ => 0
+fn curve(chip: std.types.List<gunbc.machine_intake.supermicro_h8dg6_fan_control.FanChipRegister>, temperature_input: Int, lowest: Int) -> Bool {
+  match gunbc.machine_intake.supermicro_h8dg6_fan_control.chip_curve(chip: chip, temperature_input: temperature_input) {
+    gunbc.machine_intake.supermicro_h8dg6_fan_control.LowestDutyThenFull { lowest_duty_register, rises_from, full_at } => lowest_duty_register == lowest && std.measure.celsius_count(c: rises_from) == 55 && std.measure.celsius_count(c: full_at) == 65
+    _ => false
   }
 }
 
-test fn w_the_units_lowest_duty_replaces_the_boards_own() -> Bool {
-  let started = gunbc.machine_intake.supermicro_h8dg6_fan_control.h8dg6_fan_chip_after_a_start
-  let at_half = gunbc.machine_intake.supermicro_h8dg6_fan_control.written_over(chip: started, writes: gunbc.machine_intake.supermicro_h8dg6_fan_control.script_writes(duty_register: 127))
-  lowest_duty_register(chip: at_half) == 127 && lowest_duty_register(chip: started) == 76
+fn chip_at_half() -> std.types.List<gunbc.machine_intake.supermicro_h8dg6_fan_control.FanChipRegister> {
+  gunbc.machine_intake.supermicro_h8dg6_fan_control.written_over(chip: gunbc.machine_intake.supermicro_h8dg6_fan_control.h8dg6_fan_chip_after_a_start, writes: gunbc.machine_intake.supermicro_h8dg6_fan_control.script_writes(duty_register: 127))
+}
+
+test fn w_after_the_units_writes_only_the_two_processor_inputs_drive_output_1() -> Bool {
+  inputs_driving(chip: chip_at_half(), output: 1) == [1, 2]
+    && inputs_driving(chip: gunbc.machine_intake.supermicro_h8dg6_fan_control.h8dg6_fan_chip_after_a_start, output: 1) == [1, 2, 3, 4]
+}
+
+test fn w_the_units_lowest_duty_replaces_the_boards_own_on_both_processor_curves() -> Bool {
+  curve(chip: chip_at_half(), temperature_input: 1, lowest: 127) && curve(chip: chip_at_half(), temperature_input: 2, lowest: 127)
+    && curve(chip: gunbc.machine_intake.supermicro_h8dg6_fan_control.h8dg6_fan_chip_after_a_start, temperature_input: 1, lowest: 76)
+}
+
+fn register(which: extdeps.linux.w83795.W83795Register, value: Int) -> gunbc.machine_intake.supermicro_h8dg6_fan_control.FanChipRegister {
+  gunbc.machine_intake.supermicro_h8dg6_fan_control.FanChipRegister { register: which, value: value, capture: gunbc.machine_intake.supermicro_h8dg6_fan_control.fan_chip_1 }
+}
+
+test fn w_a_second_point_below_full_duty_is_not_reported_as_full() -> Bool {
+  let chip = gunbc.machine_intake.supermicro_h8dg6_fan_control.written_over(chip: gunbc.machine_intake.supermicro_h8dg6_fan_control.h8dg6_fan_chip_after_a_start, writes: [register(which: extdeps.linux.w83795.CurveDuty { temperature_input: 1, point: 2 }, value: 127)])
+  match gunbc.machine_intake.supermicro_h8dg6_fan_control.chip_curve(chip: chip, temperature_input: 1) {
+    gunbc.machine_intake.supermicro_h8dg6_fan_control.SecondPointBelowFull { lowest_duty_register: _, second_duty_register, second_point_at: _, full_speed_temperature: _ } => second_duty_register == 127
+    _ => false
+  }
+}
+
+test fn w_a_curve_without_its_second_duty_register_is_not_read() -> Bool {
+  let second = extdeps.linux.w83795.CurveDuty { temperature_input: 1, point: 2 }
+  let chip = gunbc.machine_intake.supermicro_h8dg6_fan_control.h8dg6_fan_chip_after_a_start.filter(r => r.register != second)
+  match gunbc.machine_intake.supermicro_h8dg6_fan_control.chip_curve(chip: chip, temperature_input: 1) {
+    gunbc.machine_intake.supermicro_h8dg6_fan_control.CurveNotRead { registers } => registers == [second]
+    _ => false
+  }
+}
+
+fn use_of_input_3(chip: std.types.List<gunbc.machine_intake.supermicro_h8dg6_fan_control.FanChipRegister>, output: Int) -> gunbc.machine_intake.supermicro_h8dg6_fan_control.TemperatureInputUse {
+  gunbc.machine_intake.supermicro_h8dg6_fan_control.temperature_input_use(chip: chip, output: output, temperature_input: 3)
+}
+
+test fn w_the_mapping_bit_of_one_output_says_nothing_about_another() -> Bool {
+  let chip = gunbc.machine_intake.supermicro_h8dg6_fan_control.written_over(chip: gunbc.machine_intake.supermicro_h8dg6_fan_control.h8dg6_fan_chip_after_a_start, writes: [register(which: extdeps.linux.w83795.FansFollowingTemperature { temperature_input: 3 }, value: 2)])
+  use_of_input_3(chip: chip, output: 1) == gunbc.machine_intake.supermicro_h8dg6_fan_control.InputDoesNotDriveTheOutput
+    && (match use_of_input_3(chip: chip, output: 2) {
+      gunbc.machine_intake.supermicro_h8dg6_fan_control.InputDrivesTheOutput { curve: _ } => true
+      _ => false
+    })
+}
+
+test fn w_an_unread_mapping_register_is_unread_and_not_out_of_use() -> Bool {
+  let mapping = extdeps.linux.w83795.FansFollowingTemperature { temperature_input: 3 }
+  let chip = gunbc.machine_intake.supermicro_h8dg6_fan_control.h8dg6_fan_chip_after_a_start.filter(r => r.register != mapping)
+  match use_of_input_3(chip: chip, output: 1) {
+    gunbc.machine_intake.supermicro_h8dg6_fan_control.InputUseUnread { registers } => registers == [mapping]
+    _ => false
+  }
+}
+
+test fn w_an_output_that_holds_a_speed_follows_no_temperature() -> Bool {
+  let chip = gunbc.machine_intake.supermicro_h8dg6_fan_control.written_over(chip: gunbc.machine_intake.supermicro_h8dg6_fan_control.h8dg6_fan_chip_after_a_start, writes: [register(which: extdeps.linux.w83795.OutputsHoldingASpeed, value: 1)])
+  inputs_driving(chip: chip, output: 1).length() == 0 && inputs_driving(chip: chip, output: 2) == [1, 2, 3, 4]
+}
+
+test fn w_an_input_outside_its_curve_mode_has_no_curve_in_use() -> Bool {
+  let chip = gunbc.machine_intake.supermicro_h8dg6_fan_control.written_over(chip: gunbc.machine_intake.supermicro_h8dg6_fan_control.h8dg6_fan_chip_after_a_start, writes: [register(which: extdeps.linux.w83795.TemperaturesUsingTheirCurve, value: 14)])
+  gunbc.machine_intake.supermicro_h8dg6_fan_control.chip_curve(chip: chip, temperature_input: 1) == gunbc.machine_intake.supermicro_h8dg6_fan_control.CurveNotInUse && curve(chip: chip, temperature_input: 2, lowest: 76)
+}
+
+test fn w_this_boards_fans_are_read_back_through_their_own_chip_and_not_through_the_familys_route() -> Bool {
+  let own = gunbc.fleet.fleet_fan_converge_routes.supermicro_h8dg6_fan_observation_authority.declaration
+  own.module_path == "extdeps.linux.w83795" && own != gunbc.fleet.fleet_fan_converge_routes.fan_observation_authority_for_family(family: extdeps.bmc.endpoint.SupermicroAten).declaration
 }
 
 test fn w_this_boards_fan_route_is_unbound_and_openbmcs_is_not() -> Bool {

@@ -1,27 +1,27 @@
 module gunbc.machine_intake.supermicro_h8dg6_fan_control
 
 
-data fan_chip_1: gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.HeldEvidence = gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.HeldEvidence {
+data fan_chip_1: gunbc.machine_intake.held_evidence.HeldEvidence = gunbc.machine_intake.held_evidence.HeldEvidence {
   label: "artifacts/bmc/h8dg6-fans-2026-12-26/fan-chip-1.txt",
   sha256: "fa177c1ca56652f5a727717a01aa44133262b8f78bc6df065a0a9c00813c944e" as std.content_hash.Sha256DigestHex,
 }
 
-data fan_chip_2: gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.HeldEvidence = gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.HeldEvidence {
+data fan_chip_2: gunbc.machine_intake.held_evidence.HeldEvidence = gunbc.machine_intake.held_evidence.HeldEvidence {
   label: "artifacts/bmc/h8dg6-fans-2026-12-26/fan-chip-2.txt",
   sha256: "e0e124ab6582f93774f2158f3e2642c9db43b1021c963a8892bd595819e3669e" as std.content_hash.Sha256DigestHex,
 }
 
-data fan_chip_3: gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.HeldEvidence = gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.HeldEvidence {
+data fan_chip_3: gunbc.machine_intake.held_evidence.HeldEvidence = gunbc.machine_intake.held_evidence.HeldEvidence {
   label: "artifacts/bmc/h8dg6-fans-2026-12-26/fan-chip-3.txt",
   sha256: "0a4c6be27010bb4624af27b15dd84388c60af6bd698592fcb1af2ec5f7edf326" as std.content_hash.Sha256DigestHex,
 }
 
-data fan_script: gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.HeldEvidence = gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.HeldEvidence {
+data fan_script: gunbc.machine_intake.held_evidence.HeldEvidence = gunbc.machine_intake.held_evidence.HeldEvidence {
   label: "the fan script running on the machine since 2026-12-27 00:58Z as the unit t10-fans, kept outside this repository",
   sha256: "5065bf32a0a8e531d33280c70d1cade8484da1ea1d00d3295c76862c858bda51" as std.content_hash.Sha256DigestHex,
 }
 
-data earlier_watcher_log: gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.HeldEvidence = gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.HeldEvidence {
+data earlier_watcher_log: gunbc.machine_intake.held_evidence.HeldEvidence = gunbc.machine_intake.held_evidence.HeldEvidence {
   label: "the log of the fan watcher that ran on another machine before that unit, 2026-12-26 22:47 to 22:49Z, kept outside this repository",
   sha256: "3c8a228c296515de7180f3c563861c7d6fbcb76d93f90037993f36ce92ef31fa" as std.content_hash.Sha256DigestHex,
 }
@@ -39,14 +39,18 @@ data h8dg6_fan_chip: FanChipOnBus = FanChipOnBus {
 type FanChipRegister {
   register: extdeps.linux.w83795.W83795Register
   value: Int
-  capture: gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.HeldEvidence
+  capture: gunbc.machine_intake.held_evidence.HeldEvidence
 }
 
 data h8dg6_fan_chip_after_a_start: std.types.List<FanChipRegister> = [
+  FanChipRegister { register: extdeps.linux.w83795.OutputsHoldingASpeed, value: 0, capture: fan_chip_1 },
+  FanChipRegister { register: extdeps.linux.w83795.TemperaturesUsingTheirCurve, value: 15, capture: fan_chip_1 },
   FanChipRegister { register: extdeps.linux.w83795.FansFollowingTemperature { temperature_input: 1 }, value: 255, capture: fan_chip_1 },
   FanChipRegister { register: extdeps.linux.w83795.FansFollowingTemperature { temperature_input: 2 }, value: 255, capture: fan_chip_1 },
   FanChipRegister { register: extdeps.linux.w83795.FansFollowingTemperature { temperature_input: 3 }, value: 255, capture: fan_chip_1 },
   FanChipRegister { register: extdeps.linux.w83795.FansFollowingTemperature { temperature_input: 4 }, value: 255, capture: fan_chip_1 },
+  FanChipRegister { register: extdeps.linux.w83795.FansFollowingTemperature { temperature_input: 5 }, value: 0, capture: fan_chip_1 },
+  FanChipRegister { register: extdeps.linux.w83795.FansFollowingTemperature { temperature_input: 6 }, value: 0, capture: fan_chip_1 },
   FanChipRegister { register: extdeps.linux.w83795.OutputDuty { output: 1 }, value: 255, capture: fan_chip_1 },
   FanChipRegister { register: extdeps.linux.w83795.OutputDuty { output: 2 }, value: 255, capture: fan_chip_1 },
   FanChipRegister { register: extdeps.linux.w83795.OutputDuty { output: 3 }, value: 255, capture: fan_chip_1 },
@@ -57,6 +61,8 @@ data h8dg6_fan_chip_after_a_start: std.types.List<FanChipRegister> = [
   FanChipRegister { register: extdeps.linux.w83795.OutputDuty { output: 8 }, value: 255, capture: fan_chip_1 },
   FanChipRegister { register: extdeps.linux.w83795.FullSpeedTemperature { temperature_input: 1 }, value: 65, capture: fan_chip_2 },
   FanChipRegister { register: extdeps.linux.w83795.FullSpeedTemperature { temperature_input: 2 }, value: 65, capture: fan_chip_2 },
+  FanChipRegister { register: extdeps.linux.w83795.FullSpeedTemperature { temperature_input: 3 }, value: 85, capture: fan_chip_2 },
+  FanChipRegister { register: extdeps.linux.w83795.FullSpeedTemperature { temperature_input: 4 }, value: 85, capture: fan_chip_2 },
   FanChipRegister { register: extdeps.linux.w83795.CurveTemperature { temperature_input: 1, point: 1 }, value: 55, capture: fan_chip_2 },
   FanChipRegister { register: extdeps.linux.w83795.CurveTemperature { temperature_input: 1, point: 2 }, value: 65, capture: fan_chip_2 },
   FanChipRegister { register: extdeps.linux.w83795.CurveDuty { temperature_input: 1, point: 1 }, value: 76, capture: fan_chip_2 },
@@ -97,43 +103,91 @@ fn script_writes(duty_register: Int) -> std.types.List<FanChipRegister> {
 
 type ChipCurve
   = LowestDutyThenFull { lowest_duty_register: Int, rises_from: std.measure.Celsius, full_at: std.measure.Celsius }
-  | CurveAllZero
-  | CurveNotRead
+  | SecondPointBelowFull { lowest_duty_register: Int, second_duty_register: Int, second_point_at: std.measure.Celsius, full_speed_temperature: std.measure.Celsius }
+  | CurveAllZero { full_speed_temperature: std.measure.Celsius }
+  | CurveNotInUse
+  | CurveNotRead { registers: std.types.List<extdeps.linux.w83795.W83795Register> }
 
-type TemperatureInputInUse {
-  temperature_input: Int
-  curve: ChipCurve
+fn curve_registers(temperature_input: Int) -> std.types.List<extdeps.linux.w83795.W83795Register> {
+  [
+    extdeps.linux.w83795.CurveDuty { temperature_input: temperature_input, point: 1 },
+    extdeps.linux.w83795.CurveTemperature { temperature_input: temperature_input, point: 1 },
+    extdeps.linux.w83795.CurveDuty { temperature_input: temperature_input, point: 2 },
+    extdeps.linux.w83795.CurveTemperature { temperature_input: temperature_input, point: 2 },
+    extdeps.linux.w83795.FullSpeedTemperature { temperature_input: temperature_input },
+  ]
+}
+
+fn registers_not_read(chip: std.types.List<FanChipRegister>, registers: std.types.List<extdeps.linux.w83795.W83795Register>) -> std.types.List<extdeps.linux.w83795.W83795Register> {
+  filter(registers, r => match register_value(chip: chip, register: r) {
+    Absent => true
+    Present { value: _ } => false
+  })
+}
+
+fn curve_of_values(lowest: Int, from: Int, second: Int, second_at: Int, full_at: Int) -> ChipCurve {
+  if (lowest == 0) && (from == 0) && (second == 0) && (second_at == 0) {
+    CurveAllZero { full_speed_temperature: std.measure.celsius(count: full_at) }
+  } else if second == extdeps.linux.w83795.w83795_full_duty_register {
+    LowestDutyThenFull { lowest_duty_register: lowest, rises_from: std.measure.celsius(count: from), full_at: std.measure.celsius(count: full_at) }
+  } else {
+    SecondPointBelowFull { lowest_duty_register: lowest, second_duty_register: second, second_point_at: std.measure.celsius(count: second_at), full_speed_temperature: std.measure.celsius(count: full_at) }
+  }
 }
 
 fn chip_curve(chip: std.types.List<FanChipRegister>, temperature_input: Int) -> ChipCurve {
-  match register_value(chip: chip, register: extdeps.linux.w83795.CurveDuty { temperature_input: temperature_input, point: 1 }) {
-    Absent => CurveNotRead
-    Present { value: lowest } => match register_value(chip: chip, register: extdeps.linux.w83795.CurveTemperature { temperature_input: temperature_input, point: 1 }) {
-      Absent => CurveNotRead
-      Present { value: from } => match register_value(chip: chip, register: extdeps.linux.w83795.CurveTemperature { temperature_input: temperature_input, point: 2 }) {
-        Absent => CurveNotRead
-        Present { value: full } => if lowest == 0 && from == 0 && full == 0 {
-          CurveAllZero
-        } else {
-          LowestDutyThenFull { lowest_duty_register: lowest, rises_from: std.measure.celsius(count: from), full_at: std.measure.celsius(count: full) }
+  let unread = CurveNotRead { registers: registers_not_read(chip: chip, registers: concat([extdeps.linux.w83795.TemperaturesUsingTheirCurve], curve_registers(temperature_input: temperature_input))) }
+  match register_value(chip: chip, register: extdeps.linux.w83795.TemperaturesUsingTheirCurve) {
+    Absent => unread
+    Present { value: used } => if !extdeps.linux.w83795.w83795_register_bit(value: used, number: temperature_input) { CurveNotInUse } else {
+      match register_value(chip: chip, register: extdeps.linux.w83795.CurveDuty { temperature_input: temperature_input, point: 1 }) {
+        Absent => unread
+        Present { value: lowest } => match register_value(chip: chip, register: extdeps.linux.w83795.CurveTemperature { temperature_input: temperature_input, point: 1 }) {
+          Absent => unread
+          Present { value: from } => match register_value(chip: chip, register: extdeps.linux.w83795.CurveDuty { temperature_input: temperature_input, point: 2 }) {
+            Absent => unread
+            Present { value: second } => match register_value(chip: chip, register: extdeps.linux.w83795.CurveTemperature { temperature_input: temperature_input, point: 2 }) {
+              Absent => unread
+              Present { value: second_at } => match register_value(chip: chip, register: extdeps.linux.w83795.FullSpeedTemperature { temperature_input: temperature_input }) {
+                Absent => unread
+                Present { value: full_at } => curve_of_values(lowest: lowest, from: from, second: second, second_at: second_at, full_at: full_at)
+              }
+            }
+          }
         }
       }
     }
   }
 }
 
-fn temperature_inputs_in_use(chip: std.types.List<FanChipRegister>) -> std.types.List<TemperatureInputInUse> {
-  map([1, 2, 3, 4].filter(t => match register_value(chip: chip, register: extdeps.linux.w83795.FansFollowingTemperature { temperature_input: t }) {
-    Absent => false
-    Present { value: v } => v != 0
-  }), t => TemperatureInputInUse { temperature_input: t, curve: chip_curve(chip: chip, temperature_input: t) })
+type TemperatureInputUse
+  = InputDrivesTheOutput { curve: ChipCurve }
+  | InputDoesNotDriveTheOutput
+  | InputUseUnread { registers: std.types.List<extdeps.linux.w83795.W83795Register> }
+
+type TemperatureInputForOutput {
+  temperature_input: Int
+  use: TemperatureInputUse
 }
 
-fn every_output_at_full_duty(chip: std.types.List<FanChipRegister>) -> Bool {
-  [1, 2, 3, 4, 5, 6, 7, 8].all(o => match register_value(chip: chip, register: extdeps.linux.w83795.OutputDuty { output: o }) {
-    Absent => false
-    Present { value: v } => v == extdeps.linux.w83795.w83795_full_duty_register
-  })
+fn temperature_input_use(chip: std.types.List<FanChipRegister>, output: Int, temperature_input: Int) -> TemperatureInputUse {
+  let follows = extdeps.linux.w83795.FansFollowingTemperature { temperature_input: temperature_input }
+  let unread = InputUseUnread { registers: registers_not_read(chip: chip, registers: [extdeps.linux.w83795.OutputsHoldingASpeed, follows]) }
+  match register_value(chip: chip, register: extdeps.linux.w83795.OutputsHoldingASpeed) {
+    Absent => unread
+    Present { value: holding } => match register_value(chip: chip, register: follows) {
+      Absent => unread
+      Present { value: following } => if extdeps.linux.w83795.w83795_register_bit(value: holding, number: output) || !extdeps.linux.w83795.w83795_register_bit(value: following, number: output) {
+        InputDoesNotDriveTheOutput
+      } else {
+        InputDrivesTheOutput { curve: chip_curve(chip: chip, temperature_input: temperature_input) }
+      }
+    }
+  }
+}
+
+fn temperature_inputs_for_output(chip: std.types.List<FanChipRegister>, output: Int) -> std.types.List<TemperatureInputForOutput> {
+  map(extdeps.linux.w83795.w83795_temperature_inputs, t => TemperatureInputForOutput { temperature_input: t, use: temperature_input_use(chip: chip, output: output, temperature_input: t) })
 }
 
 type H8dg6FanControlLoss
@@ -151,33 +205,65 @@ data h8dg6_fan_control_losses: std.types.List<H8dg6FanControlLoss> = [
   TheFanUnitStops, TheMachineHangs, TheManagementControllerResets, TheManagementControllerIsDead,
 ]
 
-type H8dg6FansAfterLoss
-  = FullDutySeen { chip: std.types.List<FanChipRegister> }
-  | FullDutyOrderedNotSeen { ordered_by: gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.HeldEvidence, ask: std.types.NonEmptyStr }
-  | FansAfterLossUnread { known: std.types.NonEmptyStr, ask: std.types.NonEmptyStr }
+type H8dg6LossEvidence
+  = RegistersReadDuringTheLoss { chip: std.types.List<FanChipRegister>, ask: std.types.NonEmptyStr }
+  | FullDutyOrdered { ordered_by: gunbc.machine_intake.held_evidence.HeldEvidence, ask: std.types.NonEmptyStr }
+  | NothingReadDuringTheLoss { known: std.types.NonEmptyStr, ask: std.types.NonEmptyStr }
 
 type H8dg6FanControlLossRow {
   loss: H8dg6FanControlLoss
-  fans: H8dg6FansAfterLoss
+  evidence: H8dg6LossEvidence
+}
+
+type H8dg6FansAfterLoss
+  = FullDutySeen
+  | OutputsSeenBelowFullDuty { outputs: std.types.List<Int>, ask: std.types.NonEmptyStr }
+  | OutputDutyNotRead { outputs: std.types.List<Int>, ask: std.types.NonEmptyStr }
+  | FullDutyOrderedNotSeen { ordered_by: gunbc.machine_intake.held_evidence.HeldEvidence, ask: std.types.NonEmptyStr }
+  | FansAfterLossUnread { known: std.types.NonEmptyStr, ask: std.types.NonEmptyStr }
+
+fn outputs_with(chip: std.types.List<FanChipRegister>, holds: fn(Int?) -> Bool) -> std.types.List<Int> {
+  filter(extdeps.linux.w83795.w83795_outputs, o => holds(register_value(chip: chip, register: extdeps.linux.w83795.OutputDuty { output: o })))
+}
+
+fn fans_after_loss(evidence: H8dg6LossEvidence) -> H8dg6FansAfterLoss {
+  match evidence {
+    FullDutyOrdered { ordered_by, ask } => FullDutyOrderedNotSeen { ordered_by: ordered_by, ask: ask }
+    NothingReadDuringTheLoss { known, ask } => FansAfterLossUnread { known: known, ask: ask }
+    RegistersReadDuringTheLoss { chip, ask } => {
+      let lowered = outputs_with(chip: chip, holds: v => match v { Absent => false  Present { value: d } => d != extdeps.linux.w83795.w83795_full_duty_register })
+      let not_read = outputs_with(chip: chip, holds: v => match v { Absent => true  Present { value: _ } => false })
+      if count(lowered) > 0 {
+        OutputsSeenBelowFullDuty { outputs: lowered, ask: ask }
+      } else if count(not_read) > 0 {
+        OutputDutyNotRead { outputs: not_read, ask: ask }
+      } else {
+        FullDutySeen
+      }
+    }
+  }
 }
 
 data chip_left_alone: std.types.NonEmptyStr = "the last duty the unit wrote is the chip's lowest duty; above 55 C of a processor the chip raises the fans by itself, to full at 65 C; no temperature of a card reaches the chip"
 
 data h8dg6_fan_control_loss_rows: std.types.List<H8dg6FanControlLossRow> = [
-  H8dg6FanControlLossRow { loss: StartFromPowerOff, fans: FullDutySeen { chip: h8dg6_fan_chip_after_a_start } },
-  H8dg6FanControlLossRow { loss: ACardGivesNoTemperature, fans: FullDutyOrderedNotSeen { ordered_by: fan_script, ask: "do the fans reach full duty when fewer than three cards answer?" } },
-  H8dg6FanControlLossRow { loss: NoProcessorTemperature, fans: FullDutyOrderedNotSeen { ordered_by: fan_script, ask: "do the fans reach full duty when no processor temperature can be read?" } },
-  H8dg6FanControlLossRow { loss: AWriteIsNotReadBack, fans: FansAfterLossUnread {
+  H8dg6FanControlLossRow { loss: StartFromPowerOff, evidence: NothingReadDuringTheLoss {
+    known: "the registers in h8dg6_fan_chip_after_a_start were read after a start and hold full duty on all eight outputs; they say nothing about the time from power-on until that read",
+    ask: "which speeds do the fans have from power-on until the fan unit runs?",
+  } },
+  H8dg6FanControlLossRow { loss: ACardGivesNoTemperature, evidence: FullDutyOrdered { ordered_by: fan_script, ask: "do the fans reach full duty when fewer than three cards answer?" } },
+  H8dg6FanControlLossRow { loss: NoProcessorTemperature, evidence: FullDutyOrdered { ordered_by: fan_script, ask: "do the fans reach full duty when no processor temperature can be read?" } },
+  H8dg6FanControlLossRow { loss: AWriteIsNotReadBack, evidence: NothingReadDuringTheLoss {
     known: "the unit tries the duty it wanted again about every 5 s and does not order full duty; until a write holds, the chip keeps what the interrupted write left",
     ask: "which duty do the fans keep while the writes fail?",
   } },
-  H8dg6FanControlLossRow { loss: TheFanUnitStops, fans: FullDutyOrderedNotSeen { ordered_by: fan_script, ask: "do the fans reach full duty when the unit stops? Only the earlier watcher, on another machine, was seen to set it as it stopped" } },
-  H8dg6FanControlLossRow { loss: TheMachineHangs, fans: FansAfterLossUnread { known: chip_left_alone, ask: "what do the fans do while the machine hangs with hot cards?" } },
-  H8dg6FanControlLossRow { loss: TheManagementControllerResets, fans: FansAfterLossUnread {
+  H8dg6FanControlLossRow { loss: TheFanUnitStops, evidence: FullDutyOrdered { ordered_by: fan_script, ask: "do the fans reach full duty when the unit stops? Only the earlier watcher, on another machine, was seen to set it as it stopped" } },
+  H8dg6FanControlLossRow { loss: TheMachineHangs, evidence: NothingReadDuringTheLoss { known: chip_left_alone, ask: "what do the fans do while the machine hangs with hot cards?" } },
+  H8dg6FanControlLossRow { loss: TheManagementControllerResets, evidence: NothingReadDuringTheLoss {
     known: "the unit writes the chip through the management controller, so it can write nothing during the reset",
     ask: "does the chip keep its registers over a reset of the management controller, and does the controller write its own at its start?",
   } },
-  H8dg6FanControlLossRow { loss: TheManagementControllerIsDead, fans: FansAfterLossUnread {
+  H8dg6FanControlLossRow { loss: TheManagementControllerIsDead, evidence: NothingReadDuringTheLoss {
     known: "the unit writes the chip through the management controller, so it can write nothing from then on",
     ask: "do the fans keep the last duty, and does the chip still follow the processors, when the management controller is dead?",
   } },
@@ -188,13 +274,15 @@ fn losses_without_one_row(rows: std.types.List<H8dg6FanControlLossRow>) -> std.t
 }
 
 fn fan_loss_question(row: H8dg6FanControlLossRow) -> std.types.NonEmptyStr? {
-  match row.fans {
-    FullDutySeen { chip: _ } => none
+  match fans_after_loss(evidence: row.evidence) {
+    FullDutySeen => none
+    OutputsSeenBelowFullDuty { outputs: _, ask: a } => Present { value: a }
+    OutputDutyNotRead { outputs: _, ask: a } => Present { value: a }
     FullDutyOrderedNotSeen { ordered_by: _, ask: a } => Present { value: a }
     FansAfterLossUnread { known: _, ask: a } => Present { value: a }
   }
 }
 
 data supermicro_h8dg6_fan_control_consumer_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
-  description: "gunbc.design_argument::consumption: only claims read this module today. TRIGGER ONE: gunbc.planning.piece.fans_follow_the_hottest_card_with_a_cutoff lands: its cutoff for a lost card reading or lost fan control reads h8dg6_fan_control_loss_rows, and may not rely on a row for which fan_loss_question still asks something. TRIGGER TWO: gunbc.planning.piece.supermicro_h8dg6_fan_actuation lands: it writes this board's W83795 and reads it back, which needs the registers in h8dg6_fan_chip_after_a_start, script_writes and chip_curve, and it chooses gunbc.fleet.fleet_fan_converge_routes supermicro_h8dg6_fan_converge_route by board. SUFFICIENT FOR: one gives the loss rows a production reader, two gives the route and the registers one." as std.types.NonEmptyStr
+  description: "gunbc.design_argument::consumption: only claims read this module today. TRIGGER ONE: gunbc.planning.piece.fans_follow_the_hottest_card_with_a_cutoff lands: its cutoff for a lost card reading or lost fan control reads h8dg6_fan_control_loss_rows, and may not rely on a row for which fan_loss_question still asks something. TRIGGER TWO: gunbc.planning.piece.supermicro_h8dg6_fan_actuation lands: it writes this board's W83795 and reads it back, which needs the registers in h8dg6_fan_chip_after_a_start, script_writes and temperature_inputs_for_output, and it chooses gunbc.fleet.fleet_fan_converge_routes supermicro_h8dg6_fan_converge_route and supermicro_h8dg6_fan_observation_authority by board. SUFFICIENT FOR: one gives the loss rows a production reader, two gives the route and the registers one." as std.types.NonEmptyStr
 )

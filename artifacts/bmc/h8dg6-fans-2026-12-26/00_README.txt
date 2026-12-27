@@ -11,7 +11,8 @@ LIMITS
 - The speeds after the change were read about 10 s later and may not have settled.
 - Nobody has traced the fan cables or read a fan label. The operator named the parts on 2026-12-27: Noctua NF-A8 PWM (rear) and
   NF-A12x25 PWM chassis fans, and two Dynatron A13 processor coolers. The manual's board drawing names FAN7/CPU1 and FAN8/CPU2.
-- The load test ran on all three cards from about 22:35. The highest reading in this file is 86, 86 and 87 C for cards 0, 1 and 2.
+- The load test ran on all three cards from about 22:35. The highest reading from then on is 86, 86 and 87 C for cards 0, 1 and 2.
+  The file starts at 22:31:19 with card 0 already at 87 C, so its peak over the whole file is 87 C.
   A separate guard stopped each engine at 87 C. Its log is not here.
 - That the fans were at full duty during the load test comes from the session's notes. This file has no fan reading.
 
