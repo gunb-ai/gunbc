@@ -58,24 +58,242 @@ test fn w_the_admitted_binding_carries_bobo_s_bound_mac_from_his_nic_row() -> Bo
 }
 
 test fn w_the_chain_resolver_reports_the_pin_ledger_and_never_a_chain_of_its_own() -> Bool {
-  match gunbc.host.network_install.network_install_client_for(host: ci_host) {
+  all(xs: pinned_architectures(), where: architecture =>
+    match gunbc.host.network_install_ci.network_install_ci_chain(architecture: architecture) {
+      std.optional.Absent => ! any(xs: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_chain_pins, where: pin =>
+        match pin {
+          gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainPinned { chain: pinned } =>
+            pinned.architecture == architecture && edge_boots_an_install(chain: pinned)
+          gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainUnpinned { architecture: _, audience: _, obligation: _ } => false
+        })
+      std.optional.Present { value: chain } =>
+        chain.architecture == architecture
+          && edge_boots_an_install(chain: chain)
+          && ledger_holds_exactly(chain: chain)
+    })
+}
+
+test fn w_an_x86_64_unit_gets_the_chain_the_edge_boots_its_install_from() -> Bool {
+  match gunbc.host.network_install_ci.network_install_ci_chain(architecture: extdeps.toolchain.types.X86_64) {
     std.optional.Absent => false
-    std.optional.Present { value: client_row } =>
-      match gunbc.host.network_install_ci.network_install_ci_chain(architecture: client_row.architecture) {
-        std.optional.Absent => ! any(xs: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_chain_pins, where: pin => pin_pinned_for(architecture: client_row.architecture, pin: pin))
-        std.optional.Present { value: chain } =>
-          chain.architecture == client_row.architecture
-            && gunbc.site_pxe_edge.site_edge_chain_audience_word(audience: chain.audience)
-              == gunbc.site_pxe_edge.site_edge_chain_audience_word(audience: gunbc.site_pxe_edge.InstallBoundClients)
-      }
+    std.optional.Present { value: chain } =>
+      chain.architecture == extdeps.toolchain.types.X86_64
+        && ledger_holds_exactly(chain: chain)
+        && (match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_install_chain(
+              architecture: extdeps.toolchain.types.X86_64,
+              chains: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_pinned_chains(pins: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_chain_pins),
+            ) {
+              std.optional.Absent => false
+              std.optional.Present { value: install } => chain_matches_entry(pinned: install.chain, chain: chain)
+            })
   }
 }
 
-fn pin_pinned_for(architecture: extdeps.toolchain.types.Architecture, pin: SitePxeEdgeChainPin) -> Bool {
-  match pin {
-    gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainPinned { chain: chain } =>
-      chain.architecture == architecture && chain.audience == gunbc.site_pxe_edge.InstallBoundClients
-    gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainUnpinned { architecture: _, audience: _, obligation: _ } => false
+test fn w_the_aarch64_answer_stays_the_install_bound_pin() -> Bool {
+  match gunbc.host.network_install_ci.network_install_ci_chain(architecture: extdeps.toolchain.types.Aarch64) {
+    std.optional.Absent => false
+    std.optional.Present { value: chain } =>
+      chain.architecture == extdeps.toolchain.types.Aarch64
+        && chain.audience == gunbc.site_pxe_edge.InstallBoundClients
+        && ledger_holds_exactly(chain: chain)
+        && edge_boots_an_install(chain: chain)
+  }
+}
+
+test fn w_the_ledger_check_rejects_a_chain_whose_member_verifier_changed() -> Bool {
+  match gunbc.host.network_install_ci.network_install_ci_chain(architecture: extdeps.toolchain.types.X86_64) {
+    std.optional.Absent => false
+    std.optional.Present { value: chain } =>
+      ledger_holds_exactly(chain: chain)
+        && ! ledger_holds_exactly(chain: with_first_member_verifier_changed(chain: chain))
+  }
+}
+
+test fn w_the_ledger_check_rejects_the_first_two_members_swapped() -> Bool {
+  match gunbc.host.network_install_ci.network_install_ci_chain(architecture: extdeps.toolchain.types.X86_64) {
+    std.optional.Absent => false
+    std.optional.Present { value: chain } =>
+      ledger_holds_exactly(chain: chain)
+        && ! ledger_holds_exactly(chain: with_first_two_members_swapped(chain: chain))
+  }
+}
+
+test fn w_the_ledger_check_rejects_a_chain_taken_from_other_media() -> Bool {
+  match gunbc.host.network_install_ci.network_install_ci_chain(architecture: extdeps.toolchain.types.X86_64) {
+    std.optional.Absent => false
+    std.optional.Present { value: chain } =>
+      ledger_holds_exactly(chain: chain)
+        && ! ledger_holds_exactly(chain: with_media_replaced(
+              chain: chain,
+              media: extdeps.provisioning.ubuntu_install_media.noble_numbat_2404_5_live_server_arm64,
+            ))
+  }
+}
+
+fn pinned_architectures() -> std.types.List<extdeps.toolchain.types.Architecture> {
+  fold(
+    gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_chain_pins,
+    init: [],
+    f: (acc, pin) => match pin {
+      gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainPinned { chain: chain } =>
+        if any(xs: acc, where: seen => seen == chain.architecture) { acc } else { acc + [chain.architecture] }
+      gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainUnpinned { architecture: architecture, audience: _, obligation: _ } =>
+        if any(xs: acc, where: seen => seen == architecture) { acc } else { acc + [architecture] }
+    },
+  )
+}
+
+fn edge_boots_an_install(chain: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePinnedChain) -> Bool {
+  match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_install_chain_of(chain: chain) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
+  }
+}
+
+fn ledger_holds_exactly(chain: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePinnedChain) -> Bool {
+  any(xs: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_chain_pins, where: pin =>
+    match pin {
+      gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainPinned { chain: pinned } => chain_matches_entry(pinned: pinned, chain: chain)
+      gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainUnpinned { architecture: _, audience: _, obligation: _ } => false
+    })
+}
+
+fn chain_matches_entry(pinned: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePinnedChain, chain: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePinnedChain) -> Bool {
+  pinned.architecture == chain.architecture
+    && pinned.audience == chain.audience
+    && (pinned.citation as String) == (chain.citation as String)
+    && chain_media_matches(pinned: pinned, chain: chain)
+    && members_in_order_match(
+        pinned: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_pinned_members(chain: pinned),
+        chain: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_pinned_members(chain: chain),
+      )
+}
+
+fn members_in_order_match(pinned: std.types.List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePinnedMember>, chain: std.types.List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePinnedMember>) -> Bool {
+  std.algebra.zip_eq(
+    a: pinned,
+    b: chain,
+    eq: (pinned_member, chain_member) => member_matches(pinned: pinned_member, chain: chain_member),
+  )
+}
+
+fn member_matches(pinned: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePinnedMember, chain: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePinnedMember) -> Bool {
+  pinned.member.role == chain.member.role
+    && pinned.member.verifier == chain.member.verifier
+    && (pinned.member.served_path as String) == (chain.member.served_path as String)
+    && std.content_hash.content_hash_equal(
+        left: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_member_digest(m: pinned),
+        right: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_member_digest(m: chain),
+      )
+}
+
+fn chain_media_matches(pinned: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePinnedChain, chain: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePinnedChain) -> Bool {
+  match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_chain_media(chain: pinned) {
+    gunbc.fleet.site_pxe_edge_converge.ChainMediaOne { media: pinned_media } =>
+      match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_chain_media(chain: chain) {
+        gunbc.fleet.site_pxe_edge_converge.ChainMediaOne { media: chain_media } => media_matches(pinned: pinned_media, chain: chain_media)
+        gunbc.fleet.site_pxe_edge_converge.ChainMediaRefused { cause: _ } => false
+      }
+    gunbc.fleet.site_pxe_edge_converge.ChainMediaRefused { cause: _ } => false
+  }
+}
+
+fn media_matches(pinned: extdeps.provisioning.ubuntu_install_media.UbuntuInstallMediaArtifactRow, chain: extdeps.provisioning.ubuntu_install_media.UbuntuInstallMediaArtifactRow) -> Bool {
+  pinned.content_sha256 == chain.content_sha256
+    && (extdeps.provisioning.ubuntu_install_media.ubuntu_install_media_filename(artifact: pinned) as String)
+        == (extdeps.provisioning.ubuntu_install_media.ubuntu_install_media_filename(artifact: chain) as String)
+    && (pinned.point_release as String) == (chain.point_release as String)
+    && (extdeps.provisioning.ubuntu_install_media.ubuntu_install_media_architecture_wire(arch: pinned.architecture) as String)
+        == (extdeps.provisioning.ubuntu_install_media.ubuntu_install_media_architecture_wire(arch: chain.architecture) as String)
+    && (extdeps.provisioning.ubuntu_install_media.ubuntu_install_media_flavor_wire(flavor: pinned.flavor) as String)
+        == (extdeps.provisioning.ubuntu_install_media.ubuntu_install_media_flavor_wire(flavor: chain.flavor) as String)
+}
+
+fn with_first_member_verifier_changed(chain: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePinnedChain) -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePinnedChain {
+  gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePinnedChain {
+    architecture: chain.architecture,
+    audience: chain.audience,
+    members: std.algebra.FreeSemigroup {
+      head: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePinnedMember {
+        member: extdeps.provisioning.network_boot.NetworkBootLoaderMember {
+          role: chain.members.head.member.role,
+          served_path: chain.members.head.member.served_path,
+          verifier: other_verifier(verifier: chain.members.head.member.verifier),
+        },
+        source: chain.members.head.source,
+      },
+      tail: chain.members.tail,
+    },
+    citation: chain.citation,
+  }
+}
+
+fn other_verifier(verifier: extdeps.provisioning.network_boot.NetworkBootLoaderVerifier) -> extdeps.provisioning.network_boot.NetworkBootLoaderVerifier {
+  match verifier {
+    extdeps.provisioning.network_boot.FirmwareSignatureDatabase => extdeps.provisioning.network_boot.NotAuthenticated
+    extdeps.provisioning.network_boot.ShimVendorCertificate => extdeps.provisioning.network_boot.NotAuthenticated
+    extdeps.provisioning.network_boot.ShimLockProtocol => extdeps.provisioning.network_boot.NotAuthenticated
+    extdeps.provisioning.network_boot.NotAuthenticated => extdeps.provisioning.network_boot.ShimLockProtocol
+  }
+}
+
+type SwapWalk {
+  swapped: Bool
+  pending: std.optional.Optional<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePinnedMember>
+  head: std.optional.Optional<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePinnedMember>
+  tail: std.types.List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePinnedMember>
+}
+
+fn with_first_two_members_swapped(chain: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePinnedChain) -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePinnedChain {
+  let walked = fold(
+    gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_pinned_members(chain: chain),
+    init: SwapWalk {
+      swapped: false,
+      pending: std.optional.Absent,
+      head: std.optional.Absent,
+      tail: [],
+    },
+    f: (acc, m) => if acc.swapped {
+      SwapWalk { swapped: true, pending: acc.pending, head: acc.head, tail: acc.tail + [m] }
+    } else {
+      match acc.pending {
+        std.optional.Absent => SwapWalk { swapped: false, pending: std.optional.Present { value: m }, head: acc.head, tail: acc.tail }
+        std.optional.Present { value: p } => SwapWalk { swapped: true, pending: std.optional.Absent, head: std.optional.Present { value: m }, tail: acc.tail + [p] }
+      }
+    },
+  )
+  match walked.head {
+    std.optional.Absent => chain
+    std.optional.Present { value: head } => gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePinnedChain {
+      architecture: chain.architecture,
+      audience: chain.audience,
+      members: std.algebra.FreeSemigroup { head: head, tail: walked.tail },
+      citation: chain.citation,
+    }
+  }
+}
+
+fn with_media_replaced(chain: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePinnedChain, media: extdeps.provisioning.ubuntu_install_media.UbuntuInstallMediaArtifactRow) -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePinnedChain {
+  gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePinnedChain {
+    architecture: chain.architecture,
+    audience: chain.audience,
+    members: std.algebra.FreeSemigroup {
+      head: with_member_media(member: chain.members.head, media: media),
+      tail: map(chain.members.tail, m => with_member_media(member: m, media: media)),
+    },
+    citation: chain.citation,
+  }
+}
+
+fn with_member_media(member: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePinnedMember, media: extdeps.provisioning.ubuntu_install_media.UbuntuInstallMediaArtifactRow) -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePinnedMember {
+  gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePinnedMember {
+    member: member.member,
+    source: match member.source {
+      gunbc.fleet.site_pxe_edge_converge.VerifiedMediaSource { media: _, source: s, pin: p, digest: d } =>
+        gunbc.fleet.site_pxe_edge_converge.VerifiedMediaSource { media: media, source: s, pin: p, digest: d }
+      gunbc.fleet.site_pxe_edge_converge.IpxeBuildSource { build: b } => gunbc.fleet.site_pxe_edge_converge.IpxeBuildSource { build: b }
+      gunbc.fleet.site_pxe_edge_converge.RenderedSource { content: c, digest: d } => gunbc.fleet.site_pxe_edge_converge.RenderedSource { content: c, digest: d }
+    },
   }
 }
 
@@ -434,7 +652,7 @@ test fn w_the_real_credential_route_refuses_a_pairless_unit_at_the_pair_gate() -
         stage: stage,
         consequence: "the credential is not written and no install is dispatched" as std.types.NonEmptyStr,
       )
-      std.algebra.string_contains(s: text, pattern: "srv4")
+      std.algebra.string_contains(s: text, pattern: gunbc.fleet.fleet_host_identity.operator_host_ab7230 as String)
         && std.algebra.string_contains(s: text, pattern: "federation pair")
         && std.algebra.string_contains(s: text, pattern: "no install is dispatched")
         && !std.algebra.string_contains(s: text, pattern: "the closure ran")
