@@ -4802,8 +4802,18 @@ impl TestInvocationOptions {
         }
     }
 
-    fn admitted_source_roots(&self, default_roots: &[String]) -> Result<Vec<String>, String> {
-        let selected = self.selected_source_roots(default_roots)?;
+    fn admitted_source_roots(
+        &self,
+        default_roots: impl FnOnce() -> Vec<String>,
+    ) -> Result<Vec<String>, String> {
+        // The default is a read of the checkout. Explicit roots replace it, even
+        // when admission will refuse them. Keep the choice with test_admission.
+        let defaults = if self.source_roots.is_empty() {
+            default_roots()
+        } else {
+            Vec::new()
+        };
+        let selected = self.selected_source_roots(&defaults)?;
         for root in &self.source_roots {
             if let Some(reason) = test_source_root_not_walkable(root) {
                 return Err(format!("--source-root {root} cannot be read: {reason}"));
@@ -5814,7 +5824,7 @@ pub fn test_verb(options: &TestInvocationOptions) -> InvocationOutcome {
                 }
             }
         };
-        let roots = match options.admitted_source_roots(&cli_run::witness_layer_roots()) {
+        let roots = match options.admitted_source_roots(cli_run::witness_layer_roots) {
             Ok(roots) => roots,
             Err(reason) => {
                 return InvocationOutcome {
@@ -8285,7 +8295,7 @@ mod test_batch_admission_controls {
             ..request(&["//test/claim/x:y"])
         };
         let granted = given
-            .admitted_source_roots(&defaults)
+            .admitted_source_roots(|| panic!("explicit roots read the default corpus"))
             .expect("one given root is admissible");
         assert_eq!(granted, vec![given_root.to_string_lossy().into_owned()]);
         for default in &defaults {
@@ -8297,7 +8307,7 @@ mod test_batch_admission_controls {
         // And with no option the defaults are what the route reads: setting the corpus is not what the option is for.
         assert_eq!(
             request(&["//test/claim/x:y"])
-                .admitted_source_roots(&defaults)
+                .admitted_source_roots(cli_run::witness_layer_roots)
                 .expect("no option is admissible"),
             defaults
         );
@@ -8313,7 +8323,7 @@ mod test_batch_admission_controls {
             ..request(&["//test/claim/x:y"])
         };
         let reason = missing
-            .admitted_source_roots(&cli_run::witness_layer_roots())
+            .admitted_source_roots(cli_run::witness_layer_roots)
             .expect_err("an absent root is not an empty corpus");
         assert!(
             reason.contains("--source-root") && reason.contains("no such path"),
@@ -8327,7 +8337,7 @@ mod test_batch_admission_controls {
             ..request(&["//test/claim/x:y"])
         };
         let reason = not_a_dir
-            .admitted_source_roots(&cli_run::witness_layer_roots())
+            .admitted_source_roots(cli_run::witness_layer_roots)
             .expect_err("a file is not a root");
         assert!(reason.contains("not a directory"), "{reason}");
     }
@@ -8341,7 +8351,7 @@ mod test_batch_admission_controls {
             ..request(&["//test/claim/x:y"])
         };
         let reason = request
-            .admitted_source_roots(&cli_run::witness_layer_roots())
+            .admitted_source_roots(cli_run::witness_layer_roots)
             .expect_err("a root needs a value");
         assert!(reason.contains("--source-root"), "{reason}");
     }
