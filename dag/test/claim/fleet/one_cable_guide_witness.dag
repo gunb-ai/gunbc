@@ -1,0 +1,65 @@
+module test.claim.fleet.one_cable_guide_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn text_for(catalog: extdeps.boards.types.BaseboardCatalogRow) -> String {
+  gunbc.fleet.one_cable_guide.one_cable_text(jacks: gunbc.fleet.one_cable_guide.one_cable_jacks(ports: catalog.onboard_ethernet_ports, panel: catalog.rear_panel))
+}
+
+fn unknown(j: gunbc.fleet.one_cable_guide.OneCableJacks) -> Bool {
+  match j {
+    gunbc.fleet.one_cable_guide.OneCableJacksUnknown { cause: _ } => true
+    gunbc.fleet.one_cable_guide.OneCableJacksNamed { keep: _, empty: _ } => false
+  }
+}
+
+fn panel_shows_each_stated_port_once(catalog: extdeps.boards.types.BaseboardCatalogRow) -> Bool {
+  match catalog.onboard_ethernet_ports {
+    extdeps.boards.types.PortRowsNotRead { obligation: _ } => false
+    extdeps.boards.types.PortRowsStated { rows } => match catalog.rear_panel {
+      extdeps.boards.types.RearPanelNotRead { obligation: _ } => false
+      extdeps.boards.types.RearPanelRead { left_to_right, citation: _ } =>
+        all(rows, r => length(filter(extdeps.boards.types.rear_positions(columns: left_to_right), p => extdeps.boards.types.rear_connector_is_host_lan(c: p.connector, designator: r.designator))) == 1)
+    }
+  }
+}
+
+test fn the_altra_board_keeps_the_right_hand_10g_jack() -> Bool {
+  text_for(catalog: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_catalog) == "keep LAN1: column 3 of 6 from the left; empty IPMI: column 5 of 6 from the left, 1 of 3 from the top"
+}
+
+test fn the_h11ssl_keeps_the_left_hand_lan_jack() -> Bool {
+  text_for(catalog: extdeps.boards.supermicro_h11ssl.supermicro_h11ssl_catalog) == "keep LAN1: column 4 of 7 from the left; empty IPMI_LAN: column 2 of 7 from the left, 1 of 3 from the top"
+}
+
+test fn every_stated_port_is_on_its_panel_once() -> Bool {
+  panel_shows_each_stated_port_once(catalog: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_catalog)
+    && panel_shows_each_stated_port_once(catalog: extdeps.boards.supermicro_h11ssl.supermicro_h11ssl_catalog)
+}
+
+test fn an_unread_board_names_no_jack() -> Bool {
+  let altra = extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_catalog
+  let unshared = extdeps.boards.types.PortRowsStated { rows: [extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_lan3] }
+  let twice = extdeps.boards.types.PortRowsStated { rows: [extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_lan1, extdeps.boards.supermicro_h11ssl.supermicro_h11ssl_lan1] }
+  let no_bmc_jack = extdeps.boards.types.RearPanelRead { left_to_right: [extdeps.boards.types.RearConnectorColumn { top_to_bottom: [extdeps.boards.types.RearHostLan { designator: "LAN1" }] }], citation: "designed" }
+  unknown(j: gunbc.fleet.one_cable_guide.one_cable_jacks(ports: altra.onboard_ethernet_ports, panel: extdeps.boards.types.RearPanelNotRead { obligation: "designed" }))
+    && unknown(j: gunbc.fleet.one_cable_guide.one_cable_jacks(ports: extdeps.boards.types.PortRowsNotRead { obligation: "designed" }, panel: altra.rear_panel))
+    && unknown(j: gunbc.fleet.one_cable_guide.one_cable_jacks(ports: unshared, panel: altra.rear_panel))
+    && unknown(j: gunbc.fleet.one_cable_guide.one_cable_jacks(ports: twice, panel: altra.rear_panel))
+    && unknown(j: gunbc.fleet.one_cable_guide.one_cable_jacks(ports: altra.onboard_ethernet_ports, panel: no_bmc_jack))
+}
+
+test fn the_guide_covers_every_machine() -> Bool {
+  length(split(gunbc.fleet.one_cable_guide.one_cable_guide(), "\n")) == length(gunbc.hostname_allocation.operator_hosts)
+}
+
+test fn only_a_shared_attachment_is_on_one_cable() -> Bool {
+  gunbc.fleet.one_cable_guide.machine_on_one_cable(attachment: std.optional.Present { value: gunbc.fleet.bmc_network_attachment.BmcOnSharedPort { port: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_lan1, grounds: "supplied" } })
+    && !gunbc.fleet.one_cable_guide.machine_on_one_cable(attachment: std.optional.Present { value: gunbc.fleet.bmc_network_attachment.BmcOnDedicatedPort { grounds: "supplied" } })
+    && !gunbc.fleet.one_cable_guide.machine_on_one_cable(attachment: std.optional.Absent)
+}
+
+test fn the_two_records_of_butch_s_bmc_address_agree() -> Bool {
+  (gunbc.fleet.fleet_intent.srv14_baseboard.bmc.host as String) == (gunbc.fleet.fleet_intent_network.srv14_bmc_endpoint.address as String)
+}

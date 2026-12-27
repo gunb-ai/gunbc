@@ -50,6 +50,7 @@ data asrock_altrad8ud_1l2t_catalog: extdeps.boards.types.BaseboardCatalogRow = e
   vendor: extdeps.vendor.asrock_rack.asrock_rack,
   bmc_firmware: OpenBmc,
   onboard_ethernet_ports: extdeps.boards.types.PortRowsStated { rows: [asrock_altrad8ud_1l2t_lan1, asrock_altrad8ud_1l2t_lan2, asrock_altrad8ud_1l2t_lan3] },
+  rear_panel: asrock_altrad8ud_1l2t_rear_panel,
 }
 
 data asrock_altrad8ud_redfish_system_id: std.types.NonEmptyStr = "system"
@@ -720,16 +721,17 @@ data asrock_altrad8ud_fan_header_current_limit_standing: extdeps.external_author
   read_obligation: "Manual v1.20 states no per-header current limit for FAN1-FAN5. Ground against an ASRock Rack support statement before loading one header with a daisy-chained fan bank.",
 }
 
-type RearIoPort
-  = RearVga
-  | RearLan2TenGbe
-  | RearLan1TenGbeSharedNic
-  | RearUsb3Pair12
-  | RearLan3OneGbe
-  | RearUsb3Pair34
-  | RearIpmiLan
-  | RearUidSwitch
-data asrock_altrad8ud_rear_io_ports: std.types.List<RearIoPort> = [RearVga, RearLan2TenGbe, RearLan1TenGbeSharedNic, RearUsb3Pair12, RearLan3OneGbe, RearUsb3Pair34, RearIpmiLan, RearUidSwitch]
+data asrock_altrad8ud_1l2t_rear_panel: extdeps.boards.types.RearPanel = extdeps.boards.types.RearPanelRead {
+  left_to_right: [
+    extdeps.boards.types.RearConnectorColumn { top_to_bottom: [extdeps.boards.types.RearVga] },
+    extdeps.boards.types.RearConnectorColumn { top_to_bottom: [extdeps.boards.types.RearHostLan { designator: "LAN2" }] },
+    extdeps.boards.types.RearConnectorColumn { top_to_bottom: [extdeps.boards.types.RearHostLan { designator: "LAN1" }] },
+    extdeps.boards.types.RearConnectorColumn { top_to_bottom: [extdeps.boards.types.RearHostLan { designator: "LAN3" }, extdeps.boards.types.RearUsb, extdeps.boards.types.RearUsb] },
+    extdeps.boards.types.RearConnectorColumn { top_to_bottom: [extdeps.boards.types.RearBmcLan { label: "IPMI" }, extdeps.boards.types.RearUsb, extdeps.boards.types.RearUsb] },
+    extdeps.boards.types.RearConnectorColumn { top_to_bottom: [extdeps.boards.types.RearButton { label: "UID" }] },
+  ],
+  citation: "manual v1.20 section 1.6, I/O Panel figure and table, page 11",
+}
 
 fn asrock_altrad8ud_function_switch(f: extdeps.boards.types.BoardFunction) -> extdeps.boards.types.BoardFunctionSwitch {
   match f {
