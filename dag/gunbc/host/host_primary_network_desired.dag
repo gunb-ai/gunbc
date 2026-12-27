@@ -49,20 +49,24 @@ fn moving_to_shared_lan1(host: product.host_identity.HostIdentity, nic: extdeps.
   }
 }
 
-data bobo_primary_network_desired: HostPrimaryNetworkDesired = moving_to_shared_lan1(host: gunbc.fleet.fleet_host_identity.operator_host_021171, nic: extdeps.network.mac.mac_address(octet1: 156, octet2: 107, octet3: 0, octet4: 231, octet5: 202, octet6: 99), arriving_nic: extdeps.network.mac.mac_address(octet1: 156, octet2: 107, octet3: 0, octet4: 231, octet5: 202, octet6: 97))
-
 data sam_primary_network_desired: HostPrimaryNetworkDesired = moving_to_shared_lan1(host: gunbc.fleet.fleet_host_identity.operator_host_33d28b, nic: extdeps.network.mac.mac_address(octet1: 156, octet2: 107, octet3: 0, octet4: 231, octet5: 202, octet6: 102), arriving_nic: extdeps.network.mac.mac_address(octet1: 156, octet2: 107, octet3: 0, octet4: 231, octet5: 202, octet6: 100))
 
 data john_tok_primary_network_desired: HostPrimaryNetworkDesired = moving_to_shared_lan1(host: gunbc.fleet.fleet_host_identity.operator_host_c7692b, nic: extdeps.network.mac.mac_address(octet1: 156, octet2: 107, octet3: 0, octet4: 231, octet5: 202, octet6: 159), arriving_nic: extdeps.network.mac.mac_address(octet1: 156, octet2: 107, octet3: 0, octet4: 231, octet5: 202, octet6: 157))
 
-data ken_primary_network_desired: HostPrimaryNetworkDesired = HostPrimaryNetworkDesired {
-  host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7,
-  nic: gunbc.host.host_primary_network_observed.ken_eno1_mac,
-  arriving_nic: std.optional.Absent,
-  renderer: extdeps.netplan.netplan.SystemdNetworkd,
-  addressing: PrimaryDhcp4 { route_metric: none },
-  mtu: std.measure.byte_size(count: 1500),
-  attachment: PrimaryOnRecordedLan,
+fn moved_to_shared_lan1(host: product.host_identity.HostIdentity, nic: extdeps.network.mac.Eui48Address) -> HostPrimaryNetworkDesired {
+  HostPrimaryNetworkDesired {
+    host: host,
+    nic: nic,
+    arriving_nic: std.optional.Absent,
+    renderer: extdeps.netplan.netplan.SystemdNetworkd,
+    addressing: PrimaryDhcp4 { route_metric: none },
+    mtu: std.measure.byte_size(count: 1500),
+    attachment: PrimaryOnRecordedLan,
+  }
 }
+
+data ken_primary_network_desired: HostPrimaryNetworkDesired = moved_to_shared_lan1(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, nic: gunbc.host.host_primary_network_observed.ken_eno1_mac)
+
+data bobo_primary_network_desired: HostPrimaryNetworkDesired = moved_to_shared_lan1(host: gunbc.fleet.fleet_host_identity.operator_host_021171, nic: gunbc.host.host_primary_network_observed.bobo_x550_port0_mac)
 
 data host_primary_network_rows: std.types.List<HostPrimaryNetworkDesired> = [srv1_primary_network_desired, dan_primary_network_desired, bobo_primary_network_desired, sam_primary_network_desired, john_tok_primary_network_desired, ken_primary_network_desired]
