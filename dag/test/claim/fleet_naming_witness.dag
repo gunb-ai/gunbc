@@ -954,7 +954,7 @@ fn naming_homes() -> std.types.List<String> {
     if any(acc, known => (known as String) == (reference.module_path as String)) {
       acc
     } else {
-      std.algebra.Cons { head: reference.module_path as String, tail: acc }
+      concat([reference.module_path as String], acc)
     }
   })
 }
@@ -962,7 +962,7 @@ fn naming_homes() -> std.types.List<String> {
 fn naming_trigger_names_for_home(home: String) -> std.types.List<String> {
   fold(naming_trigger_refs(rows: naming_rows()), init: [], f: fn(acc, trigger) {
     if (trigger.module_path as String) == (home as String) {
-      std.algebra.Cons { head: trigger.decl_name as String, tail: acc }
+      concat([trigger.decl_name as String], acc)
     } else {
       acc
     }
