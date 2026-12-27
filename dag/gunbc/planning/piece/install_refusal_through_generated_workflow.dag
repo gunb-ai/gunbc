@@ -6,10 +6,21 @@ data install_refusal_through_generated_workflow: gunbc.planning.piece.Piece = gu
   identity: gunbc.planning.piece.minted(s: "rn_F0M12T7WH06NPMVDEK20Q529WP"),
   owner: gunbc.planning.piece.FleetOwner,
   name: "A refused network install uploads its receipt through the generated workflow",
-  produces: [gunbc.planning.piece.changes(module_path: "gunbc.host.network_install_ci", decl_name: "network_install_ci_receipt_path")],
+  produces: [
+    gunbc.planning.piece.changes(module_path: "gunbc.host.network_install_ci", decl_name: "network_install_ci_receipt_path"),
+    gunbc.planning.piece.changes(module_path: "gunbc.host.network_install_ci", decl_name: "network_install_ci_credential_then_body"),
+    gunbc.planning.piece.changes(module_path: "gunbc.host.network_install_ci", decl_name: "network_install_ci_disposition"),
+    gunbc.planning.piece.changes(module_path: "gunbc.host.network_install_ci_step", decl_name: "managed_host_network_install_receipt_path"),
+    gunbc.planning.piece.changes(module_path: "gunbc.fleet.fleet_converge_workflow", decl_name: "fleet_converge_managed_host_network_install_step"),
+    gunbc.planning.piece.changes(module_path: "gunbc.fleet.fleet_converge_workflow", decl_name: "fleet_converge_managed_host_network_install_receipt_upload_step"),
+  ],
   delivers: [],
   needs: [],
   checks: [
     gunbc.planning.piece.seed_tests(module_path: "test.claim.host.network_install_ci_witness", anchor: "w_host_021171_is_not_dispatched_today_and_the_refusal_names_everything_missing"),
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.host.network_install_ci_witness", anchor: "w_the_receipt_the_entry_writes_is_the_receipt_the_generated_step_uploads"),
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.host.network_install_ci_witness", anchor: "w_the_generated_step_binds_a_token_the_managed_credential_reader_accepts"),
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.host.network_install_ci_refusal_witness", anchor: "w_the_committed_rows_refuse_before_any_credential_is_read"),
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.host.network_install_ci_refusal_witness", anchor: "w_a_refused_credential_writes_its_stage_and_the_password_it_lacks"),
   ],
 }

@@ -442,3 +442,129 @@ test fn w_the_real_credential_route_refuses_a_pairless_unit_at_the_pair_gate() -
     gunbc.auth.managed_accessor_credential.ManagedAccessorCredentialCompleted { value: _ } => false
   }
 }
+
+data managed_host_install_upload_step_id: String = "managed_host_network_install_receipt_upload"
+
+fn fleet_converge_job_steps() -> std.types.List<extdeps.github.actions.Step> {
+  match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_job()) {
+    std.optional.Present { value: job } => job.steps
+    std.optional.Absent => []
+  }
+}
+
+fn managed_host_install_step_id_at(st: extdeps.github.actions.Step) -> String {
+  match st {
+    extdeps.github.actions.RunStep { name: _, id: i, run: _, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
+      match i { std.optional.Present { value: v } => v std.optional.Absent => "" }
+    extdeps.github.actions.UsesStep { name: _, id: i, uses: _, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
+      match i { std.optional.Present { value: v } => v std.optional.Absent => "" }
+  }
+}
+
+fn managed_host_install_step_run(st: extdeps.github.actions.Step) -> String {
+  match st {
+    extdeps.github.actions.RunStep { name: _, id: _, run: r, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => r
+    _ => ""
+  }
+}
+
+fn managed_host_install_step_env(st: extdeps.github.actions.Step) -> std.types.List<String> {
+  match st {
+    extdeps.github.actions.RunStep { name: _, id: _, run: _, shell: _, env: e, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
+      match e { std.optional.Present { value: kvs } => map(kvs, kv => kv.key) std.optional.Absent => [] }
+    extdeps.github.actions.UsesStep { name: _, id: _, uses: _, with: _, env: e, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
+      match e { std.optional.Present { value: kvs } => map(kvs, kv => kv.key) std.optional.Absent => [] }
+  }
+}
+
+fn managed_host_install_upload_path(st: extdeps.github.actions.Step) -> String {
+  match st {
+    extdeps.github.actions.UsesStep { name: _, id: _, uses: _, with: w, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
+      match w {
+        std.optional.Present { value: entries } =>
+          fold(entries, init: "", f: (acc, kv) =>
+            if kv.key == "path" {
+              match kv.value { extdeps.languages.yaml.types.YamlString { value: v } => v _ => acc }
+            } else {
+              acc
+            })
+        std.optional.Absent => ""
+      }
+    _ => ""
+  }
+}
+
+fn managed_host_install_target() -> gunbc.ci.ci_run_step_target.GunbcRunStepTarget {
+  gunbc.host.network_install_ci_step.gunbc_ci_managed_host_network_install_target
+}
+
+fn run_steps_of(target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget, steps: std.types.List<extdeps.github.actions.Step>) -> std.types.List<extdeps.github.actions.Step> {
+  filter(steps, st => std.algebra.string_contains(s: managed_host_install_step_run(st: st), pattern: target.declaration.decl_name as String))
+}
+
+fn receipt_reaches_the_operator(steps: std.types.List<extdeps.github.actions.Step>) -> Bool {
+  let written = gunbc.host.network_install_ci.network_install_ci_receipt_path as String
+  let runs = run_steps_of(target: managed_host_install_target(), steps: steps)
+  let uploads = filter(steps, st => managed_host_install_step_id_at(st: st) == managed_host_install_upload_step_id)
+  count(runs) == 1
+    && count(uploads) == 1
+    && std.algebra.string_contains(s: managed_host_install_step_run(st: runs.first().value), pattern: concat("$ROOT/", written))
+    && managed_host_install_upload_path(st: uploads.first().value) == written
+}
+
+fn credential_reader_token_inputs() -> std.types.List<String> {
+  [ gunbc.auth.access_token_source.workload_identity_token_env as String,
+    gunbc.auth.access_token_source.secret_access_token_path_env as String ]
+}
+
+fn every_run_step_of_binds_a_credential_token_input(target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget, steps: std.types.List<extdeps.github.actions.Step>) -> Bool {
+  let named = run_steps_of(target: target, steps: steps)
+  count(named) > 0
+    && all(named, st => any(managed_host_install_step_env(st: st), k => any(credential_reader_token_inputs(), t => k == t)))
+}
+
+fn install_run_step(run: String, env: std.types.List<extdeps.languages.yaml.types.YamlKeyValue>?) -> extdeps.github.actions.Step {
+  extdeps.github.actions.RunStep { name: none, id: none, run: run, shell: none, env: env, working_directory: none, if_condition: none, continue_on_error: none, timeout_minutes: none }
+}
+
+fn install_run_reading(written: String) -> String {
+  let entry = managed_host_install_target().declaration.decl_name as String
+  concat("gunbc run ", concat(entry, concat(" cat \"$ROOT/", concat(written, "\""))))
+}
+
+test fn w_the_receipt_the_entry_writes_is_the_receipt_the_generated_step_uploads() -> Bool {
+  receipt_reaches_the_operator(steps: fleet_converge_job_steps())
+}
+
+test fn w_a_receipt_written_where_the_step_does_not_look_is_refused_by_the_same_rule() -> Bool {
+  let written = gunbc.host.network_install_ci.network_install_ci_receipt_path as String
+  let elsewhere = concat("target/", concat(written, "-elsewhere"))
+  receipt_reaches_the_operator(steps: [install_run_step(run: install_run_reading(written: written), env: none)])
+    && !receipt_reaches_the_operator(steps: [install_run_step(run: install_run_reading(written: elsewhere), env: none)])
+    && !receipt_reaches_the_operator(steps: [
+      install_run_step(run: install_run_reading(written: written), env: none),
+      install_run_step(run: install_run_reading(written: written), env: none),
+    ])
+}
+
+test fn w_the_generated_step_binds_a_token_the_managed_credential_reader_accepts() -> Bool {
+  every_run_step_of_binds_a_credential_token_input(
+    target: gunbc.host.network_install_ci_step.gunbc_ci_managed_host_network_install_target,
+    steps: fleet_converge_job_steps(),
+  )
+}
+
+test fn w_a_credential_step_binding_no_token_input_is_refused_by_the_same_rule() -> Bool {
+  let target = gunbc.host.network_install_ci_step.gunbc_ci_managed_host_network_install_target
+  let run = install_run_reading(written: gunbc.host.network_install_ci.network_install_ci_receipt_path as String)
+  let bound: std.types.List<extdeps.languages.yaml.types.YamlKeyValue> = [
+    extdeps.languages.yaml.types.kv(key: gunbc.auth.access_token_source.workload_identity_token_env as String, value: extdeps.languages.yaml.types.yaml_string(s: "v")),
+  ]
+  let unrelated: std.types.List<extdeps.languages.yaml.types.YamlKeyValue> = [
+    extdeps.languages.yaml.types.kv(key: gunbc.actions_run_binding.fleet_converge_expected_host_env_name as String, value: extdeps.languages.yaml.types.yaml_string(s: "v")),
+  ]
+  !every_run_step_of_binds_a_credential_token_input(target: target, steps: [install_run_step(run: run, env: none)])
+    && !every_run_step_of_binds_a_credential_token_input(target: target, steps: [install_run_step(run: run, env: std.optional.Present { value: unrelated })])
+    && every_run_step_of_binds_a_credential_token_input(target: target, steps: [install_run_step(run: run, env: std.optional.Present { value: bound })])
+    && !every_run_step_of_binds_a_credential_token_input(target: target, steps: [])
+}
