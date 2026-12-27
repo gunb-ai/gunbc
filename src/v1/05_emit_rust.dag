@@ -12580,7 +12580,6 @@ fn emit_typed_call(func: String, args: List<v1.std.core.Node>, inferred: v1.std.
   let callee_params = match callee { Present { value: info } => callee_typed_params(callee: info, emit_info: emit_info)  Absent => [] }
   let ordered_args = v1.compiler.emit.order_typed_call_args_from_semantics(args: args, func: func, call_semantics: call_semantics, params: callee_params, scope: scope)
   let application_plan = call_semantics_application_plan(cs: call_semantics)
-  let filled_args = ordered_args
   let runtime_primitive_name = match call_target_runtime_primitive_name(target: call_target) {
     Present { value: primitive_name } => primitive_name
     Absent => ""
@@ -12596,7 +12595,7 @@ fn emit_typed_call(func: String, args: List<v1.std.core.Node>, inferred: v1.std.
     Present { value: realized_bridge } => realized_bridge.passes_by_ref
     Absent => rust_runtime_bridge_passes_receiver_by_ref(function_name: runtime_primitive_name)
   }
-  let arg_strs = filled_args |> enumerate |> map(pair =>
+  let arg_strs = ordered_args |> enumerate |> map(pair =>
     let idx = pair.first
     let a = pair.second
     let typed_emit_info = match application_plan |> skip(idx) |> first {
@@ -12639,7 +12638,7 @@ fn emit_typed_call(func: String, args: List<v1.std.core.Node>, inferred: v1.std.
   let si = scope.type_env.source_indices
 
   let callee_self_capture = if is_rt { false } else {
-    filled_args |> any(a => expr_references_var(node: v1.std.core.arg_value(n: a), var_name: func, source_indices: si))
+    ordered_args |> any(a => expr_references_var(node: v1.std.core.arg_value(n: a), var_name: func, source_indices: si))
   }
   let unrealized_primitive_call = if is_rt { false } else {
     call_target_is_unrealized_primitive(target: call_target)

@@ -41,7 +41,6 @@ type TcoFrame {
 }
 
 type TcoReassignInput {
-  args: List<v1.std.core.Node>
   call: v1.std.core.Node
   scope: v1.compiler.infer.InferScope
   depth: Int
@@ -257,20 +256,25 @@ fn order_typed_call_args(args: List<v1.std.core.Node>, func: String, scope: v1.c
 
 fn order_typed_call_args_from_semantics(args: List<v1.std.core.Node>, func: String, call_semantics: v1.std.core.CallSemantics?, params: List<v1.std.core.Node>, scope: v1.compiler.infer.InferScope) -> List<v1.std.core.Node> {
   match call_semantics {
-    Present { value: v1.std.core.ResolvedDirectCallSemantics { target: _, application_plan: plan } } =>
-      plan |> flat_map(app => match app.matched_argument_index {
-        Present { value: argument_index } => match args |> skip(argument_index) |> first {
-          Present { value: arg } => [arg]
-          Absent => []
-        }
-        Absent => match params |> skip(app.formal_index) |> first {
-          Present { value: formal } => match v1.std.core.param_node_default_value(n: formal) {
-            Present { value: default_value } => [v1.std.core.make_arg_node(occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: Present { value: v1.std.core.param_node_name_at(n: formal, source_indices: scope.type_env.source_indices) }, value: default_value, span: formal.span, name_span: v1.std.core.node_name_span(n: formal))]
-            Absent => [v1.std.core.make_arg_node(occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: none, value: v1.std.core.make_expr_error_node(occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, kind: v1.std.core.InternalExprError, message: concat("call of ", concat(func, " omits parameter without a default")), span: formal.span), span: formal.span, name_span: v1.std.core.node_name_span(n: formal))]
+    Present { value: v1.std.core.ResolvedDirectCallSemantics { target: _, application_plan: plan } } => {
+      let value_params = v1.compiler.infer.split_sig_params(params: params, source_indices: scope.type_env.source_indices).value_params
+      plan |> flat_map(app => {
+        let formal_at_place = value_params |> skip(app.formal_index) |> first
+        match app.matched_argument_index {
+          Present { value: argument_index } => match args |> skip(argument_index) |> first {
+            Present { value: arg } => [arg]
+            Absent => [v1.std.core.make_arg_node(occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: none, value: v1.std.core.make_expr_error_node(occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, kind: v1.std.core.InternalExprError, message: concat("call of ", concat(func, " has a plan entry naming an argument the call does not carry")), span: app.formal.declared_type.span), span: app.formal.declared_type.span, name_span: app.formal.declared_type.span)]
           }
-          Absent => []
+          Absent => match formal_at_place {
+            Present { value: formal } => match v1.std.core.param_node_default_value(n: formal) {
+              Present { value: default_value } => [v1.std.core.make_arg_node(occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: Present { value: v1.std.core.param_node_name_at(n: formal, source_indices: scope.type_env.source_indices) }, value: default_value, span: formal.span, name_span: v1.std.core.node_name_span(n: formal))]
+              Absent => [v1.std.core.make_arg_node(occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: none, value: v1.std.core.make_expr_error_node(occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, kind: v1.std.core.InternalExprError, message: concat("call of ", concat(func, " omits parameter without a default")), span: formal.span), span: formal.span, name_span: v1.std.core.node_name_span(n: formal))]
+            }
+            Absent => [v1.std.core.make_arg_node(occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: none, value: v1.std.core.make_expr_error_node(occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, kind: v1.std.core.InternalExprError, message: concat("call of ", concat(func, " has a plan entry naming a parameter the callee does not declare")), span: app.formal.declared_type.span), span: app.formal.declared_type.span, name_span: app.formal.declared_type.span)]
+          }
         }
       })
+    }
     _ => order_typed_call_args(args: args, func: func, scope: scope)
   }
 }
@@ -1602,7 +1606,7 @@ fn emit_shared_tco_expr(
   match frame.expr.expr_data {
     v1.std.core.ExprCall { call_semantics: _, descent_evidence: _ } =>
       if v1.std.core.call_is_a_self_call_of(texpr: frame.expr, fn_name: fn_name, source_indices: si) {
-        emit_self_call_reassign(TcoReassignInput { args: frame.expr.children, call: frame.expr, scope: frame.scope, depth: frame.depth })
+        emit_self_call_reassign(TcoReassignInput { call: frame.expr, scope: frame.scope, depth: frame.depth })
       } else {
         emit_non_self_call(frame)
       }
