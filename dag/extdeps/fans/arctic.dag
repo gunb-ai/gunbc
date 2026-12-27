@@ -139,3 +139,27 @@ data arctic_p12_pro_catalog: extdeps.fans.types.FanCatalogRow = extdeps.fans.typ
 data arctic_p12_pro_figures_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
   read_obligation: "The 600-3000 rpm range was read from ARCTIC's P12 Pro product page as fetched 2026-12-06, which did not render its specification table in full; the stop below 5 % PWM is carried over from the P12 Pro Reverse listing. Read both from ARCTIC's specification sheet and cite it in place of this transcription.",
 }
+
+data arctic_p12_pro_pst_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "www.arctic.de/us/P12-Pro-PST/ACFAN00306A" }
+}
+
+data arctic_p12_pro_pst_catalog: extdeps.fans.types.FanCatalogRow = extdeps.fans.types.FanCatalogRow {
+  model: "P12 Pro PST",
+  manufacturer: extdeps.vendor.arctic.arctic,
+  frame_size: std.measure.millimeter(120),
+  bearing: extdeps.fans.types.FluidDynamicBearing,
+  pwm_controlled: true,
+  published_points: [],
+  published_speed_range: extdeps.fans.types.FanSpeedRangePublished {
+    nonzero_minimum: std.measure.rpm(600),
+    maximum: std.measure.rpm(3000),
+  },
+  published_stop_behavior: extdeps.fans.types.FanStopsBelowPwm { threshold: std.measure.percent(5) },
+  free_air_flow: extdeps.fans.types.FreeAirFlowPublished {
+    flow: std.measure.millilitre_per_second(count: 36389),
+    standing: extdeps.external_authority.CitedToAuthority { authority: arctic_p12_pro_pst_authority },
+  },
+}
+
+data arctic_p12_pro_pst_figures_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.CitedToAuthority { authority: arctic_p12_pro_pst_authority }
