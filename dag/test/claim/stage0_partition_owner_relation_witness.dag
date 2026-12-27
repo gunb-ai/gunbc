@@ -354,6 +354,7 @@ test fn the_lib_rs_declaration_check_refuses_an_ambiguous_block_module_naming_it
     declared_names: [],
     written_names: [],
     has_compiler_tests: true,
+    standalone: true,
     owner_inputs: gunbc.stage0.stage0_emitted_edge_admission.stage0_generated_partition_rows_to_owner_inputs(rows: test.claim.stage0_partition_owner_relation_witness.lib_rs_cli_run_claimant_rows())
   ) {
     gunbc.stage0.stage0_emitted_edge_admission.Stage0LibRsDeclarationOwnersRefused { module_basename: module_basename, packages: packages } =>
@@ -370,6 +371,7 @@ test fn the_lib_rs_declaration_check_refuses_an_ambiguous_macro_spliced_block_mo
     declared_names: [],
     written_names: [],
     has_compiler_tests: true,
+    standalone: true,
     owner_inputs: gunbc.stage0.stage0_emitted_edge_admission.stage0_generated_partition_rows_to_owner_inputs(rows: test.claim.stage0_partition_owner_relation_witness.lib_rs_macro_spliced_claimant_rows())
   ) {
     gunbc.stage0.stage0_emitted_edge_admission.Stage0LibRsDeclarationOwnersRefused { module_basename: module_basename, packages: packages } =>
@@ -386,6 +388,7 @@ test fn the_lib_rs_declaration_check_admits_the_live_rows() -> Bool {
     declared_names: [],
     written_names: [],
     has_compiler_tests: true,
+    standalone: true,
     owner_inputs: gunbc.stage0.stage0_emitted_edge_admission.stage0_generated_partition_rows_to_owner_inputs(rows: gunbc.stage0.stage0_crate_partition_generated.generated_partition_crate_rows)
   ) {
     gunbc.stage0.stage0_emitted_edge_admission.Stage0LibRsDeclarationOwnersChecked { host_shell_modules: _ } => true
@@ -398,10 +401,31 @@ test fn the_lib_rs_declaration_check_admits_double_rows_when_the_fixed_block_is_
     declared_names: ["probe_module"],
     written_names: [],
     has_compiler_tests: false,
+    standalone: true,
     owner_inputs: gunbc.stage0.stage0_emitted_edge_admission.stage0_generated_partition_rows_to_owner_inputs(rows: test.claim.stage0_partition_owner_relation_witness.lib_rs_cli_run_claimant_rows())
   ) {
     gunbc.stage0.stage0_emitted_edge_admission.Stage0LibRsDeclarationOwnersChecked { host_shell_modules: host_shell_modules } =>
       host_shell_modules == ["probe_module"]
     gunbc.stage0.stage0_emitted_edge_admission.Stage0LibRsDeclarationOwnersRefused { module_basename: _, packages: _ } => false
   }
+}
+
+test fn the_lib_rs_declaration_check_skips_the_fixed_block_for_workspace_final_files() -> Bool {
+  match gunbc.stage0.stage0_emitted_edge_admission.stage0_lib_rs_declaration_owners(
+    declared_names: ["probe_module"],
+    written_names: [],
+    has_compiler_tests: true,
+    standalone: false,
+    owner_inputs: gunbc.stage0.stage0_emitted_edge_admission.stage0_generated_partition_rows_to_owner_inputs(rows: test.claim.stage0_partition_owner_relation_witness.lib_rs_cli_run_claimant_rows())
+  ) {
+    gunbc.stage0.stage0_emitted_edge_admission.Stage0LibRsDeclarationOwnersChecked { host_shell_modules: host_shell_modules } =>
+      host_shell_modules == ["probe_module"]
+    gunbc.stage0.stage0_emitted_edge_admission.Stage0LibRsDeclarationOwnersRefused { module_basename: _, packages: _ } => false
+  }
+}
+
+test fn every_macro_spliced_basename_is_rendered_with_macro_use_attribute() -> Bool {
+  let block = v2.compiler.self_host.stage0_crate_layout.format_pub_mod_declarations(basenames: gunbc.stage0.stage0_crate_layout_generated.generated_pub_mod_basenames)
+  gunbc.stage0.stage0_crate_layout_generated.generated_macro_use_pub_mod_basenames |> all(name =>
+    std.algebra.string_contains(s: block, pattern: concat("#[macro_use]\npub mod ", name, ";")))
 }
