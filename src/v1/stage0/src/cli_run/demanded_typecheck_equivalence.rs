@@ -1357,8 +1357,8 @@ fn serve_entry_realizes_the_host_declared_key_row() {
 /// THE OTHER HALF OF THAT CLASS, measured on srv1 with the binary built from 819918c4 and re-measured
 /// on this seed: the ingress host also consults the served HANDLER by name (`qualified_function_exists`,
 /// src/v1/stage0/src/cli_run/http_ingress_host.rs realize_in), and the handler a deployment starts with
-/// arrives on the command line (`gunbc run --arg handler=...`, rendered by gunbc.live_deploy.emit
-/// live_deploy_serve_unit_ingress_args). No declaration names it, so the demanded run does not realize
+/// arrives on the command line (`gunbc run --arg handler=...`, rendered from the
+/// gunbc.live_deploy.served_ingress dashboard_serve_ingress row). No declaration names it, so the demanded run does not realize
 /// it and the unit refuses at startup -- `REFUSED: ingress binding: runtime-keyed reads not realized by
 /// this execution's loaded index: gunbc.roadmap.roadmap_serve.roadmap_serve_handle`, which stopped the
 /// production roadmap deploy (T6 step 5b). The repair is the SAME declared route as the fold row above:
