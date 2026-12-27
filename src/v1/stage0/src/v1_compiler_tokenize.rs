@@ -1404,7 +1404,7 @@ pub fn unicode_escape_at(
                 Some(ch) => {
                     if (ch.clone() == 125) {
                         if ((digit_count.clone() > 0)
-                            && crate::std_unicode_types::unicode_scalar(value.clone()))
+                            && crate::std_types::unicode_scalar(value.clone()))
                         {
                             break Some(UnicodeEscape {
                                 code_point: value.clone(),
