@@ -343,6 +343,16 @@ data fleet_converge_fleet_ssh_key_step_if: String = fleet_converge_any_mode_step
 
 data fleet_identity_step_id: String = "wif_auth"
 
+data fleet_converge_checkout_step_id: String = "checkout"
+
+data fleet_converge_managed_host_network_install_entry_step_id: String = "managed_host_network_install"
+
+data fleet_converge_managed_host_network_install_preflight_step_id: String = "managed_host_network_install_preflight"
+
+data fleet_converge_managed_host_network_install_fallback_step_id: String = "managed_host_network_install_receipt_fallback"
+
+data fleet_converge_managed_host_network_install_upload_step_id: String = "managed_host_network_install_receipt_upload"
+
 data fleet_identity_output_property: String = "outputs"
 
 fn property_is(segment: String, name: String) -> Bool {
@@ -4936,7 +4946,7 @@ fn fleet_converge_event_sha_checkout_step() -> extdeps.github.actions.Step {
 fn fleet_converge_checkout_step() -> extdeps.github.actions.Step {
   extdeps.github.actions.UsesStep {
     name: std.optional.Present { value: "Checkout" },
-    id: none,
+    id: std.optional.Present { value: fleet_converge_checkout_step_id },
     uses: gunbc.action_use_admission.checkout_action,
     with: std.optional.Present {
       value: [
@@ -5952,10 +5962,18 @@ fn fleet_converge_grant_wait_placement_refusal(jobs: std.types.List<extdeps.gith
   }
 }
 
+fn fleet_converge_granted_account_auth_step_id(row: gunbc.auth.branch_dispatch_federation.RunScopedMode) -> String {
+  concat("wif_auth_", fleet_converge_row_account_text(row: row).replace(from: "-", to: "_"))
+}
+
+fn fleet_converge_granted_account_auth_step_ids() -> std.types.List<String> {
+  map(gunbc.auth.branch_dispatch_federation.run_scoped_modes_with_route(route: gunbc.auth.branch_dispatch_federation.MainUsesGrantedAccount), r => fleet_converge_granted_account_auth_step_id(row: r))
+}
+
 fn fleet_converge_granted_account_auth_step(row: gunbc.auth.branch_dispatch_federation.RunScopedMode, email: String) -> extdeps.github.actions.Step {
   gunbc.fleet.fleet_workflow_steps.ci_wif_auth_step_with_condition(
     name: join(["WIF auth (OIDC -> branch-dispatch pool -> ", fleet_converge_row_account_text(row: row), " SA; only after this run's grant)"], ""),
-    id: concat("wif_auth_", fleet_converge_row_account_text(row: row).replace(from: "-", to: "_")),
+    id: fleet_converge_granted_account_auth_step_id(row: row),
     provider_resource: gunbc.auth.branch_dispatch_federation.branch_dispatch_provider_resource(),
     service_account: email,
     if_condition: std.optional.Present { value: fleet_converge_any_mode_step_if(modes: fleet_converge_modes_of_rows(rows: [row])) },
@@ -6002,7 +6020,7 @@ fn fleet_converge_fleet_identity_auth_step(if_condition: v2.std.diagnostic.Outco
     f: fn(zesty_if) {
       v2.std.diagnostic.outcome_accepted(value: gunbc.fleet.fleet_workflow_steps.ci_wif_auth_step_with_condition(
     name: "WIF auth (OIDC -> fleet-cloud-convergence SA at main; run-scoped account after this run's grant on a branch)",
-    id: "wif_auth",
+    id: gunbc.fleet.fleet_workflow_steps.ci_fleet_wif_auth_step_id,
     provider_resource: join(["${{ ", fleet_converge_branch_fleet_step_if, " && '", gunbc.auth.branch_dispatch_federation.branch_dispatch_provider_resource(), "' || '", gunbc.fleet.fleet_host_key_enrollment.probe_identity_secret_access_requirement.wif_provider_resource, "' }}"], ""),
     service_account: join(["${{ ", fleet_converge_branch_fleet_step_if, " && (", fleet_converge_branch_account_expression(), "'", gunbc.fleet.fleet_host_key_enrollment.probe_identity_secret_access_requirement.service_account, "') || '", gunbc.fleet.fleet_host_key_enrollment.probe_identity_secret_access_requirement.service_account, "' }}"], ""),
     if_condition: std.optional.Present { value: zesty_if },
@@ -7846,10 +7864,10 @@ fn fleet_converge_managed_host_network_install_preflight_step() -> v2.std.diagno
     f: fn(zesty_run) {
       v2.std.diagnostic.outcome_accepted(value: extdeps.github.actions.RunStep {
         name: std.optional.Present { value: "Managed host network install preflight: check the committed inputs before any secret is read" },
-        id: std.optional.Present { value: "managed_host_network_install_preflight" },
+        id: std.optional.Present { value: fleet_converge_managed_host_network_install_preflight_step_id },
         run: zesty_run,
         shell: none,
-        env: none,
+        env: std.optional.Present { value: fleet_converge_managed_host_network_install_identity_env_rows() },
         working_directory: none,
         if_condition: std.optional.Present { value: fleet_converge_managed_host_network_install_step_if },
         continue_on_error: none,
@@ -7865,18 +7883,21 @@ fn fleet_converge_managed_host_network_install_receipt_fallback_step() -> v2.std
     f: fn(zesty_run) {
       v2.std.diagnostic.outcome_accepted(value: extdeps.github.actions.RunStep {
         name: std.optional.Present { value: "Managed host network install receipt of record: write what stopped the run when no step did" },
-        id: std.optional.Present { value: "managed_host_network_install_receipt_fallback" },
+        id: std.optional.Present { value: fleet_converge_managed_host_network_install_fallback_step_id },
         run: zesty_run,
         shell: none,
         env: std.optional.Present {
-          value: [
-            extdeps.languages.yaml.types.kv(key: gunbc.actions_run_binding.fleet_converge_job_status_env_name, value: extdeps.languages.yaml.types.yaml_string(s: "${{ job.status }}")),
-            extdeps.languages.yaml.types.kv(key: gunbc.actions_run_binding.fleet_converge_entry_step_env_name, value: extdeps.languages.yaml.types.yaml_string(s: "managed_host_network_install")),
-            extdeps.languages.yaml.types.kv(key: gunbc.actions_run_binding.fleet_converge_step_outcomes_env_name, value: extdeps.languages.yaml.types.yaml_string(s: fleet_converge_step_outcome_block(entry_id: "managed_host_network_install"))),
-          ]
+          value: concat(
+            fleet_converge_managed_host_network_install_identity_env_rows(),
+            [
+              extdeps.languages.yaml.types.kv(key: gunbc.actions_run_binding.fleet_converge_job_status_env_name, value: extdeps.languages.yaml.types.yaml_string(s: "${{ job.status }}")),
+              extdeps.languages.yaml.types.kv(key: gunbc.actions_run_binding.fleet_converge_entry_step_env_name, value: extdeps.languages.yaml.types.yaml_string(s: fleet_converge_managed_host_network_install_entry_step_id)),
+              extdeps.languages.yaml.types.kv(key: gunbc.actions_run_binding.fleet_converge_step_outcomes_env_name, value: extdeps.languages.yaml.types.yaml_string(s: fleet_converge_step_outcome_block(entry_id: fleet_converge_managed_host_network_install_entry_step_id))),
+            ],
+          )
         },
         working_directory: none,
-        if_condition: std.optional.Present { value: concat("always() && (", concat(fleet_converge_managed_host_network_install_step_if, ")")) },
+        if_condition: std.optional.Present { value: fleet_converge_managed_host_network_install_fallback_if_condition() },
         continue_on_error: none,
         timeout_minutes: std.optional.Present { value: gunbc.fleet.fleet_workflow_steps.gunbc_ci_gunbc_run_resolve_step_timeout_minutes }
       })
@@ -7884,75 +7905,70 @@ fn fleet_converge_managed_host_network_install_receipt_fallback_step() -> v2.std
   )
 }
 
-fn fleet_converge_step_identity_of(id: String?, condition: String?) -> std.optional.Optional<String> {
-  match id {
-    std.optional.Absent => std.optional.Absent
-    std.optional.Present { value: name } =>
-      match condition {
-        std.optional.Absent => std.optional.Present { value: name }
-        std.optional.Present { value: text } =>
-          if std.algebra.string_contains(s: text, pattern: fleet_converge_workflow_mode_wire(mode: ManagedHostNetworkInstall)) {
-            std.optional.Present { value: name }
-          } else {
-            std.optional.Absent
-          }
-      }
-  }
-}
-
-fn fleet_converge_step_identity(step: extdeps.github.actions.Step) -> std.optional.Optional<String> {
-  match step {
-    extdeps.github.actions.RunStep { name: _, id: step_id, run: _, shell: _, env: _, working_directory: _, if_condition: condition, continue_on_error: _, timeout_minutes: _ } =>
-      fleet_converge_step_identity_of(id: step_id, condition: condition)
-    extdeps.github.actions.UsesStep { name: _, id: step_id, uses: _, with: _, env: _, if_condition: condition, continue_on_error: _, timeout_minutes: _ } =>
-      fleet_converge_step_identity_of(id: step_id, condition: condition)
-  }
-}
-
 fn fleet_converge_managed_host_install_reported_step_ids() -> std.types.List<String> {
-  fold(
+  concat(
     concat(
-      concat(lift_steps(fleet_converge_consumer_prelude_steps()), fleet_converge_credential_prelude_steps()),
-      [fleet_converge_managed_host_network_install_preflight_step()],
-    ),
-    init: [],
-    f: (acc, step) =>
-      match v2.std.diagnostic.outcome_accepted_value(step) {
-        std.optional.Present { value: st } =>
-          match fleet_converge_step_identity(step: st) {
-            std.optional.Present { value: name } => concat(acc, [name])
-            std.optional.Absent => acc
-          }
-        std.optional.Absent => acc
-      },
+      [fleet_converge_checkout_step_id,
+        gunbc.fleet.fleet_workflow_steps.ci_release_bins_download_step_id,
+        gunbc.fleet.fleet_workflow_steps.ci_release_bins_step_id,
+        gunbc.fleet.fleet_workflow_steps.ci_fleet_wif_auth_step_id],
+      fleet_converge_granted_account_auth_step_ids()),
+    [gunbc.fleet.fleet_workflow_steps.ci_fleet_key_agent_step_id,
+      fleet_converge_managed_host_network_install_preflight_step_id],
+  )
+}
+
+fn fleet_converge_credential_minting_step_ids() -> std.types.List<String> {
+  concat(
+    [gunbc.fleet.fleet_workflow_steps.ci_fleet_wif_auth_step_id],
+    concat(fleet_converge_granted_account_auth_step_ids(), [gunbc.fleet.fleet_workflow_steps.ci_fleet_key_agent_step_id]),
   )
 }
 
 fn fleet_converge_step_outcome_block(entry_id: String) -> String {
   fold(
-    concat(fleet_converge_managed_host_install_reported_step_ids(), [entry_id]),
+    fleet_converge_managed_host_install_reported_step_ids(),
     init: "",
-    f: (acc, name) => concat(acc, concat(name, concat("=${{ steps.", concat(name, ".outcome }}\n")))),
+    f: (acc, name) =>
+      if name == entry_id {
+        acc
+      } else {
+        concat(acc, concat(name, concat("=${{ steps.", concat(name, ".outcome }}\n"))))
+      },
   )
+}
+
+fn fleet_converge_managed_host_network_install_host_env_row() -> extdeps.languages.yaml.types.YamlKeyValue {
+  extdeps.languages.yaml.types.kv(key: gunbc.actions_run_binding.fleet_converge_expected_host_env_name, value: extdeps.languages.yaml.types.yaml_string(s: "${{ github.event.inputs.host }}"))
+}
+
+fn fleet_converge_managed_host_network_install_arrival_subject_env_row() -> extdeps.languages.yaml.types.YamlKeyValue {
+  extdeps.languages.yaml.types.kv(key: gunbc.actions_run_binding.fleet_converge_arrival_subject_env_name, value: extdeps.languages.yaml.types.yaml_string(s: "${{ github.event.inputs.arrival_subject }}"))
+}
+
+fn fleet_converge_managed_host_network_install_identity_env_rows() -> std.types.List<extdeps.languages.yaml.types.YamlKeyValue> {
+  [fleet_converge_managed_host_network_install_host_env_row(), fleet_converge_managed_host_network_install_arrival_subject_env_row()]
+}
+
+fn fleet_converge_managed_host_network_install_fallback_if_condition() -> String {
+  concat("always() && (", concat(fleet_converge_managed_host_network_install_step_if, concat(") && steps.", concat(gunbc.fleet.fleet_workflow_steps.ci_release_bins_step_id, ".outcome == 'success'"))))
 }
 
 fn fleet_converge_managed_host_network_install_step() -> v2.std.diagnostic.Outcome<extdeps.github.actions.Step> {
   fleet_converge_runner_host_file_step_within(
-    id: "managed_host_network_install",
+    id: fleet_converge_managed_host_network_install_entry_step_id,
     name: "Managed host network install: stage the edge binding, boot the unit once over PXE, read the install back, withdraw the binding",
     invoke: gunbc.host.network_install_ci_step.gunbc_ci_managed_host_network_install_invoke(),
     if_condition: fleet_converge_managed_host_network_install_step_if,
     timeout_minutes: gunbc.fleet.fleet_workflow_steps.gunbc_ci_site_pxe_edge_converge_step_timeout_minutes,
-    extra_env: [
-      extdeps.languages.yaml.types.kv(key: gunbc.actions_run_binding.fleet_converge_arrival_subject_env_name, value: extdeps.languages.yaml.types.yaml_string(s: "${{ github.event.inputs.arrival_subject }}")),
-    ],
+    extra_env: [fleet_converge_managed_host_network_install_arrival_subject_env_row()],
   )
 }
 
 fn fleet_converge_managed_host_network_install_receipt_upload_step() -> extdeps.github.actions.Step {
   extdeps.github.actions.UsesStep {
     name: std.optional.Present { value: "Upload managed host network install receipt" },
-    id: std.optional.Present { value: "managed_host_network_install_receipt_upload" },
+    id: std.optional.Present { value: fleet_converge_managed_host_network_install_upload_step_id },
     uses: gunbc.action_use_admission.upload_artifact_action,
     with: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.workflow_artifact_upload_with(
       name: "managed-host-network-install-receipt",

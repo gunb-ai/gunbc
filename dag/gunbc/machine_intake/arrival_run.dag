@@ -608,6 +608,16 @@ fn arrival_run_wet_after_hold(subject: gunbc.machine_intake.arrival_subject.Arri
                 stage: stage,
                 consequence: "the arrival performs no controller traffic and writes nothing" as std.types.NonEmptyStr,
               ))
+            gunbc.auth.managed_accessor_credential.ManagedAccessorCredentialRefusedResidue { stage: stage, cause: cause } =>
+              std.process.exit_failure(reason: concat(
+                gunbc.auth.managed_accessor_credential.managed_accessor_credential_refusal(
+                  lane: "ARRIVAL WET" as std.types.NonEmptyStr,
+                  host: subject.host,
+                  stage: stage,
+                  consequence: "the arrival performs no controller traffic and writes nothing" as std.types.NonEmptyStr,
+                ),
+                concat("; the credential bracket left residue: ", (cause as String)),
+              ))
           }
         }
       }
