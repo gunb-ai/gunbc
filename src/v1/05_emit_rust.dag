@@ -12473,11 +12473,14 @@ fn callee_typed_params(callee: v1.compiler.infer_items.ItemInfo, emit_info: v1.c
 fn fill_default_args(ordered: List<v1.std.core.Node>, callee: v1.compiler.infer_items.ItemInfo?, registry: Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer.InferScope, depth: Int, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> List<v1.std.core.Node> {
   match callee {
     Present { value: info } =>
-      let params = function_value_params(params: callee_typed_params(callee: info, emit_info: emit_info))
-      let correspondence = v1.compiler.infer.build_call_argument_formal_correspondence(arguments: ordered, value_params: params, source_indices: scope.type_env.source_indices)
-      let missing_with_defaults = params |> enumerate |> filter(pair => v1.compiler.infer.call_argument_first_index_for_formal(correspondence: correspondence, formal_index: pair.first) == none && v1.std.core.param_node_default_value(n: pair.second) != none)
-      let default_args = missing_with_defaults |> map(pair =>
-        v1.std.core.make_arg_node(occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: Present { value: v1.std.core.param_node_name_at(n: pair.second, source_indices: scope.type_env.source_indices) }, value: v1.std.core.param_node_default_value(n: pair.second).value, span: pair.second.span, name_span: pair.second.span)
+      let provided_names = ordered |> map(a => match v1.std.core.arg_name_at(n: a, source_indices: scope.type_env.source_indices) { Present { value: n } => n  Absent => "" })
+      let missing_with_defaults = callee_typed_params(callee: info, emit_info: emit_info) |> filter(p =>
+        let is_provided = provided_names |> any(n => n == v1.std.core.param_node_name_at(n: p, source_indices: scope.type_env.source_indices))
+        if is_provided { false }
+        else { v1.std.core.param_node_default_value(n: p) != none }
+      )
+      let default_args = missing_with_defaults |> map(p =>
+        v1.std.core.make_arg_node(occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: Present { value: v1.std.core.param_node_name_at(n: p, source_indices: scope.type_env.source_indices) }, value: v1.std.core.param_node_default_value(n: p).value, span: p.span, name_span: p.span)
       )
       concat(ordered, default_args)
     Absent => ordered
