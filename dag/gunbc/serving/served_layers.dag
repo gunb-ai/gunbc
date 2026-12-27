@@ -1,0 +1,76 @@
+module gunbc.serving.served_layers
+
+
+data reasoning_layer: String = "reasoning"
+
+type ServedFamily = FlashNextFamily | Qwen4Family
+
+type ServedWeights = WeightsNvfp4 | WeightsIq3S | WeightsQ4Lite
+
+type ServedVariant {
+  family: ServedFamily
+  weights: ServedWeights
+  kv_cache: String?
+}
+
+fn served_weights_wire(weights: ServedWeights) -> String {
+  match weights {
+    WeightsNvfp4 => "nvfp4"
+    WeightsIq3S => "iq3_s"
+    WeightsQ4Lite => "q4_lite"
+  }
+}
+
+fn served_variant(model: gunbc.serving.serving_replica_profile.ReplicaModel) -> ServedVariant? {
+  match model {
+    gunbc.serving.serving_replica_profile.LilModel { served_model: _, checkpoint: _, checkpoint_revision: _, kv_cache_dtype: kv, launch: _, run: _ } =>
+      if starts_with(s: gunbc.host.srv1_serving_startup_receipt.srv1_serving_startup_reading.weight_quantization as String, prefix: "nvfp4") {
+        std.optional.Present { value: ServedVariant { family: FlashNextFamily, weights: WeightsNvfp4, kv_cache: std.optional.Present { value: kv as String } } }
+      } else { std.optional.Absent }
+    gunbc.serving.serving_replica_profile.StrataModel { artifact: a, artifact_standing: _, flags: _, flags_standing: _ } =>
+      if a.quantization == gunbc.serving.strata_ada_pair_cell.srv3_iq3_s_artifact.quantization {
+        std.optional.Present { value: ServedVariant { family: FlashNextFamily, weights: WeightsIq3S, kv_cache: std.optional.Absent } }
+      } else if a.quantization == gunbc.serving.serving_replica_profile.qwen4_compact_artifact.quantization {
+        std.optional.Present { value: ServedVariant { family: Qwen4Family, weights: WeightsQ4Lite, kv_cache: std.optional.Present { value: extdeps.strata.serve_flags.strata_kv_format_word(f: gunbc.serving.serving_layout.rtx_2000_ada_sm89_card_class.launch.kv_format) } } }
+      } else { std.optional.Absent }
+  }
+}
+
+fn served_family_wire(family: ServedFamily) -> String {
+  match family {
+    FlashNextFamily => "flash-next"
+    Qwen4Family => "qwen4-35b-a3b"
+  }
+}
+
+fn served_layer_names(variant: ServedVariant?) -> std.types.List<String> {
+  match variant {
+    std.optional.Absent => []
+    std.optional.Present { value: v } => {
+      let family = served_family_wire(family: v.family)
+      let weights = join([family, "/", served_weights_wire(weights: v.weights)], "")
+      concat([reasoning_layer, family, weights], match v.kv_cache {
+        std.optional.Absent => []
+        std.optional.Present { value: kv } => [join([weights, "/", kv], "")]
+      })
+    }
+  }
+}
+
+fn router_answers_lines() -> std.types.List<String> {
+  [
+    "ROUTER_NAMES = \{}",
+    "do",
+    "  local seen = \{}",
+    "  local function name(n) if not seen[n] then seen[n] = true ROUTER_NAMES[#ROUTER_NAMES + 1] = n end end",
+    "  name('" + reasoning_layer + "')",
+    "  name(ROUTER_ALIAS)",
+    "  for _, u in ipairs(ROUTER_UPSTREAMS) do",
+    "    u.answers = \{[u.model] = true}",
+    "    name(u.model)",
+    "    for _, n in ipairs(u.layers or \{}) do u.answers[n] = true name(n) end",
+    "  end",
+    "end",
+    "function router_answers(name, u) return u.answers[name] == true end",
+  ]
+}
