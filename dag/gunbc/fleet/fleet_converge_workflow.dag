@@ -345,7 +345,7 @@ data fleet_identity_step_id: String = "wif_auth"
 
 data fleet_converge_checkout_step_id: String = "checkout"
 
-data fleet_converge_managed_host_network_install_entry_step_id: String = "managed_host_network_install"
+data fleet_converge_managed_host_network_install_entry_step_id: String = gunbc.host.network_install_ci.network_install_ci_entry_step_id
 
 data fleet_converge_managed_host_network_install_preflight_step_id: String = "managed_host_network_install_preflight"
 
@@ -7925,16 +7925,23 @@ fn fleet_converge_credential_minting_step_ids() -> std.types.List<String> {
   )
 }
 
+fn fleet_converge_step_outcome_line(name: String) -> String {
+  concat(name, concat("=${{ steps.", concat(name, ".outcome }}\n")))
+}
+
 fn fleet_converge_step_outcome_block(entry_id: String) -> String {
-  fold(
-    fleet_converge_managed_host_install_reported_step_ids(),
-    init: "",
-    f: (acc, name) =>
-      if name == entry_id {
-        acc
-      } else {
-        concat(acc, concat(name, concat("=${{ steps.", concat(name, ".outcome }}\n"))))
-      },
+  concat(
+    fold(
+      fleet_converge_managed_host_install_reported_step_ids(),
+      init: "",
+      f: (acc, name) =>
+        if name == entry_id {
+          acc
+        } else {
+          concat(acc, fleet_converge_step_outcome_line(name: name))
+        },
+    ),
+    fleet_converge_step_outcome_line(name: entry_id),
   )
 }
 

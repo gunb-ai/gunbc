@@ -4,6 +4,8 @@ module gunbc.host.network_install_ci
 data network_install_ci_receipt_path: String = gunbc.host.network_install_ci_step.managed_host_network_install_receipt_path
 data network_install_ci_attempt_prefix: String = "network-install"
 
+data network_install_ci_entry_step_id: String = "managed_host_network_install"
+
 type NetworkInstallCiPlan {
   host: product.host_identity.HostIdentity
   executor: product.host_identity.HostIdentity
@@ -109,15 +111,21 @@ fn network_install_ci_preflight() -> std.process.ProcessExit {
   match network_install_ci_open() {
     CiOpeningRefusal { reason: reason, dispatch_id: dispatch_id } => network_install_ci_refuse(reason: reason, dispatch_id: dispatch_id)
     CiOpeningReady { host: host, executor: executor, dispatch_id: dispatch_id, decided_at: decided_at } =>
-      match network_install_ci_committed_gate(host: host, dispatch_id: dispatch_id, decided_at: decided_at) {
-        CiGateReadCredential => std.process.ExitSuccess
-        CiGateRefuse { missing: missing } =>
-          std.process.ExitFailure {
-            code: 1,
-            reason: network_install_ci_refusal_verdict(
-              host: host, executor: executor, dispatch_id: dispatch_id, missing: missing, credential: CiCredentialUnread).body,
-          }
-      }
+      network_install_ci_preflight_refusal(host: host, executor: executor, dispatch_id: dispatch_id, decided_at: decided_at)
+  }
+}
+
+fn network_install_ci_preflight_refusal(
+  host: product.host_identity.HostIdentity, executor: product.host_identity.HostIdentity, dispatch_id: std.types.NonEmptyStr, decided_at: std.types.EpochMs,
+) -> std.process.ProcessExit {
+  match network_install_ci_committed_gate(host: host, dispatch_id: dispatch_id, decided_at: decided_at) {
+    CiGateReadCredential => std.process.ExitSuccess
+    CiGateRefuse { missing: missing } =>
+      network_install_ci_finish(
+        verdict: network_install_ci_refusal_verdict(
+          host: host, executor: executor, dispatch_id: dispatch_id, missing: missing, credential: CiCredentialUnread),
+        residue: std.optional.Absent,
+      )
   }
 }
 
@@ -138,23 +146,19 @@ fn network_install_ci_workflow_gap_receipt() -> std.process.ProcessExit {
             let verdict = network_install_ci_gap_verdict(
               dispatch_id: dispatch_id,
               cause: reason,
+              executor: std.optional.Absent,
+              install_unit: std.optional.Absent,
               job_status: network_install_ci_env_text(name: gunbc.actions_run_binding.fleet_converge_job_status_env_name),
               outcomes: network_install_ci_step_outcomes(),
             )
             network_install_ci_write(body: verdict.body, succeeded: false, reason: reason)
           }
-          CiOpeningReady { host: host, executor: executor, dispatch_id: opening_dispatch_id, decided_at: decided_at } =>
-            match network_install_ci_bracket_decision(gate: network_install_ci_committed_gate(host: host, dispatch_id: opening_dispatch_id, decided_at: decided_at)) {
-              CiBracketWritesRefusal { missing: missing } =>
-                network_install_ci_finish(
-                  verdict: network_install_ci_refusal_verdict(
-                    host: host, executor: executor, dispatch_id: opening_dispatch_id, missing: missing, credential: CiCredentialUnread),
-                  residue: std.optional.Absent,
-                )
-              CiBracketReadsCredential => {
+          CiOpeningReady { host: host, executor: executor, dispatch_id: _, decided_at: _ } => {
                 let verdict = network_install_ci_gap_verdict(
                   dispatch_id: dispatch_id,
                   cause: network_install_ci_entry_reading(outcomes: network_install_ci_step_outcomes()),
+                  executor: std.optional.Present { value: executor },
+                  install_unit: std.optional.Present { value: host },
                   job_status: network_install_ci_env_text(name: gunbc.actions_run_binding.fleet_converge_job_status_env_name),
                   outcomes: network_install_ci_step_outcomes(),
                 )
@@ -164,21 +168,23 @@ fn network_install_ci_workflow_gap_receipt() -> std.process.ProcessExit {
                   reason: network_install_ci_gap_reason(dispatch_id: dispatch_id),
                 )
               }
-            }
         }
       }
     }
   }
 }
 
-fn network_install_ci_dispatch_label: String = "dispatch: "
+data network_install_ci_dispatch_label: String = "dispatch: "
 
 fn network_install_ci_dispatch_line(dispatch_id: std.types.NonEmptyStr) -> String {
   concat(network_install_ci_dispatch_label, concat(dispatch_id as String, "\n"))
 }
 
+data network_install_ci_receipt_closing_line: String = "end of receipt\n"
+
 fn network_install_ci_receipt_names_dispatch(content: String, dispatch_id: std.types.NonEmptyStr) -> Bool {
-  std.algebra.string_contains(s: content, pattern: network_install_ci_dispatch_line(dispatch_id: dispatch_id))
+  std.algebra.string_contains(s: content, pattern: concat("\n", network_install_ci_dispatch_line(dispatch_id: dispatch_id)))
+    && std.algebra.string_contains(s: content, pattern: network_install_ci_receipt_closing_line)
 }
 
 fn network_install_ci_env_text(name: String) -> String {
@@ -233,13 +239,13 @@ fn network_install_ci_outcome_word(outcome: String) -> String {
 }
 
 fn network_install_ci_entry_reading(outcomes: std.types.List<NetworkInstallCiStepOutcome>) -> String {
-  match filter(outcomes, o => o.step == network_install_ci_env_text(name: gunbc.actions_run_binding.fleet_converge_entry_step_env_name)) {
+  match filter(outcomes, o => o.step == network_install_ci_entry_step_id) {
     found =>
       if length(xs: found) == 1 {
         match found.first() {
           std.optional.Present { value: entry } =>
             match entry.outcome {
-              "skipped" => "the install entry never ran: a step before it did not run"
+              "skipped" => "the install entry was reported as skipped by the runner"
               "success" => "the install entry reported success and left no receipt"
               _ => "the install entry ran and died without writing a receipt"
             }
@@ -256,39 +262,54 @@ fn network_install_ci_step_lines(outcomes: std.types.List<NetworkInstallCiStepOu
     concat(acc, concat("  - ", concat(o.step, concat(": ", concat(network_install_ci_outcome_word(outcome: o.outcome), "\n"))))))
 }
 
-fn network_install_ci_gap_receipt(dispatch_id: std.types.NonEmptyStr, cause: String, job_status: String, outcomes: std.types.List<NetworkInstallCiStepOutcome>) -> String {
-  concat(
-    "network-install CI: RECEIPT OF RECORD\n",
-    concat(
+fn network_install_ci_gap_receipt(dispatch_id: std.types.NonEmptyStr, cause: String, executor: std.optional.Optional<product.host_identity.HostIdentity>, install_unit: std.optional.Optional<product.host_identity.HostIdentity>, job_status: String, outcomes: std.types.List<NetworkInstallCiStepOutcome>) -> String {
+  fold(
+    [
+      "network-install CI: RECEIPT OF RECORD\n",
       network_install_ci_dispatch_line(dispatch_id: dispatch_id),
-      concat(
-        "cause: ",
-        concat(
-          cause,
-          concat(
-            "\njob status: ",
-            concat(
-              job_status,
-              concat(
-                "\n",
-                concat(
-                  network_install_ci_entry_reading(outcomes: outcomes),
-                  concat("\nsteps the runner reported:\n", concat(network_install_ci_step_lines(outcomes: outcomes), "note: no step of this run wrote the receipt this artifact should carry.\n")),
-                )
-              )
-            )
-          )
-        )
-      )
-    )
+      concat("cause: ", concat(cause, "\n")),
+      concat(network_install_ci_named_role(role: "unit", who: install_unit), "\n"),
+      concat(network_install_ci_named_role(role: "executor", who: executor), "\n"),
+      concat("job status: ", concat(job_status, "\n")),
+      concat(network_install_ci_entry_reading(outcomes: outcomes), "\n"),
+      "steps the runner reported:\n",
+      concat(network_install_ci_step_lines(outcomes: outcomes), network_install_ci_failed_step_line(outcomes: outcomes)),
+      "note: no step of this run wrote the receipt this artifact should carry.\n",
+      network_install_ci_receipt_closing_line,
+    ],
+    init: "",
+    f: (acc, line) => concat(acc, line),
   )
 }
 
-fn network_install_ci_gap_verdict(dispatch_id: std.types.NonEmptyStr, cause: String, job_status: String, outcomes: std.types.List<NetworkInstallCiStepOutcome>) -> NetworkInstallCiVerdict {
+fn network_install_ci_named_role(role: String, who: std.optional.Optional<product.host_identity.HostIdentity>) -> String {
+  concat(
+    role,
+    concat(
+      ": ",
+      match who {
+        std.optional.Present { value: identity } => identity as String
+        std.optional.Absent => "not resolved by the dispatch"
+      },
+    ),
+  )
+}
+
+fn network_install_ci_failed_step_line(outcomes: std.types.List<NetworkInstallCiStepOutcome>) -> String {
+  match filter(outcomes, o => network_install_ci_outcome_word(outcome: o.outcome) == "failed").first() {
+    std.optional.Present { value: failed } =>
+      concat("a step the runner reported as failed: ", concat(failed.step, "\n"))
+    std.optional.Absent => "the runner reported no failed step\n"
+  }
+}
+
+fn network_install_ci_gap_verdict(dispatch_id: std.types.NonEmptyStr, cause: String, executor: std.optional.Optional<product.host_identity.HostIdentity>, install_unit: std.optional.Optional<product.host_identity.HostIdentity>, job_status: String, outcomes: std.types.List<NetworkInstallCiStepOutcome>) -> NetworkInstallCiVerdict {
   NetworkInstallCiVerdict {
     body: network_install_ci_gap_receipt(
       dispatch_id: dispatch_id,
       cause: cause,
+      executor: executor,
+      install_unit: install_unit,
       job_status: job_status,
       outcomes: outcomes,
     ),
@@ -478,41 +499,41 @@ fn network_install_ci_committed_gate(host: product.host_identity.HostIdentity, d
 fn network_install_ci_open() -> NetworkInstallCiOpening {
   match gunbc.actions_run_binding.actions_run_attempt_label_of_run(prefix: network_install_ci_attempt_prefix) {
     std.optional.Absent => CiOpeningRefusal { reason: network_install_ci_attempt_refusal(), dispatch_id: std.optional.Absent }
-    std.optional.Present { value: dispatch_id } =>
-      match gunbc.clock_read.observer_clock_read() {
-        gunbc.clock_read.ObserverClockUnreadable { detail: detail } =>
-          CiOpeningRefusal { reason: network_install_ci_clock_refusal(detail: detail), dispatch_id: std.optional.Present { value: dispatch_id } }
-        gunbc.clock_read.ObserverClockObserved { instant: instant } => {
-          let decided_at = gunbc.clock_read.observer_instant_millis(instant: instant)
-          match gunbc.actions_run_binding.actions_variable_read(name: gunbc.actions_run_binding.fleet_converge_expected_host_env_name) {
-            gunbc.actions_run_binding.ActionsVariableAbsent { variable: variable, detail: detail } =>
-              CiOpeningRefusal { reason: network_install_ci_subject_refusal(variable: variable, detail: detail), dispatch_id: std.optional.Present { value: dispatch_id } }
-            gunbc.actions_run_binding.ActionsVariablePresent { value: raw_host } =>
-              match gunbc.actions_run_binding.actions_variable_read(name: gunbc.actions_run_binding.fleet_converge_arrival_subject_env_name) {
-                gunbc.actions_run_binding.ActionsVariableAbsent { variable: variable, detail: detail } =>
-                  CiOpeningRefusal { reason: network_install_ci_unit_refusal(variable: variable, detail: detail), dispatch_id: std.optional.Present { value: dispatch_id } }
-                gunbc.actions_run_binding.ActionsVariablePresent { value: raw_install_unit } =>
-                  match gunbc.hostname_allocation.registered_host_handle(raw: raw_host) {
-                    std.optional.Absent =>
-                      CiOpeningRefusal { reason: network_install_ci_unregistered_refusal(role: "executor"), dispatch_id: std.optional.Present { value: dispatch_id } }
-                    std.optional.Present { value: executor } =>
-                      match gunbc.hostname_allocation.registered_host_handle(raw: raw_install_unit) {
-                        std.optional.Absent =>
-                          CiOpeningRefusal { reason: network_install_ci_unregistered_refusal(role: "install unit"), dispatch_id: std.optional.Present { value: dispatch_id } }
-                        std.optional.Present { value: unit } =>
-                          match network_install_ci_identity_route(host: executor, install_unit: unit) {
-                            NetworkInstallCiConflated { refusal: refusal } =>
-                              CiOpeningRefusal { reason: refusal, dispatch_id: std.optional.Present { value: dispatch_id } }
-                            NetworkInstallCiRouted { lookup: lookup, executor: routed } =>
-                              CiOpeningReady {
-                                host: lookup, executor: routed, dispatch_id: dispatch_id, decided_at: decided_at,
-                              }
-                          }
-                      }
-                  }
+    std.optional.Present { value: dispatch_id } => network_install_ci_open_after_attribute(dispatch_id: dispatch_id)
+  }
+}
+
+fn network_install_ci_open_after_attribute(dispatch_id: std.types.NonEmptyStr) -> NetworkInstallCiOpening {
+  match gunbc.clock_read.observer_clock_read() {
+    gunbc.clock_read.ObserverClockUnreadable { detail: detail } =>
+      CiOpeningRefusal { reason: network_install_ci_clock_refusal(detail: detail), dispatch_id: std.optional.Present { value: dispatch_id } }
+    gunbc.clock_read.ObserverClockObserved { instant: instant } => network_install_ci_open_identity(
+      dispatch_id: dispatch_id,
+      decided_at: gunbc.clock_read.observer_instant_millis(instant: instant),
+    )
+  }
+}
+
+fn network_install_ci_open_identity(dispatch_id: std.types.NonEmptyStr, decided_at: std.types.EpochMs) -> NetworkInstallCiOpening {
+  match gunbc.actions_run_binding.actions_variable_read(name: gunbc.actions_run_binding.fleet_converge_expected_host_env_name) {
+    gunbc.actions_run_binding.ActionsVariableAbsent { variable: variable, detail: detail } =>
+      CiOpeningRefusal { reason: network_install_ci_subject_refusal(variable: variable, detail: detail), dispatch_id: std.optional.Present { value: dispatch_id } }
+    gunbc.actions_run_binding.ActionsVariablePresent { value: raw_host } => match gunbc.actions_run_binding.actions_variable_read(name: gunbc.actions_run_binding.fleet_converge_arrival_subject_env_name) {
+      gunbc.actions_run_binding.ActionsVariableAbsent { variable: variable, detail: detail } =>
+        CiOpeningRefusal { reason: network_install_ci_unit_refusal(variable: variable, detail: detail), dispatch_id: std.optional.Present { value: dispatch_id } }
+      gunbc.actions_run_binding.ActionsVariablePresent { value: raw_install_unit } => match gunbc.hostname_allocation.registered_host_handle(raw: raw_host) {
+        std.optional.Absent => CiOpeningRefusal { reason: network_install_ci_unregistered_refusal(role: "executor"), dispatch_id: std.optional.Present { value: dispatch_id } }
+        std.optional.Present { value: executor } => match gunbc.hostname_allocation.registered_host_handle(raw: raw_install_unit) {
+          std.optional.Absent => CiOpeningRefusal { reason: network_install_ci_unregistered_refusal(role: "install unit"), dispatch_id: std.optional.Present { value: dispatch_id } }
+          std.optional.Present { value: unit } => match network_install_ci_identity_route(host: executor, install_unit: unit) {
+            NetworkInstallCiConflated { refusal: refusal } =>
+              CiOpeningRefusal { reason: refusal, dispatch_id: std.optional.Present { value: dispatch_id } }
+            NetworkInstallCiRouted { lookup: lookup, executor: routed } =>
+              CiOpeningReady { host: lookup, executor: routed, dispatch_id: dispatch_id, decided_at: decided_at }
           }
         }
       }
+    }
   }
 }
 
@@ -1134,7 +1155,7 @@ fn network_install_ci_early_receipt(reason: String, dispatch_id: std.optional.Op
             std.optional.Present { value: id } => network_install_ci_dispatch_line(dispatch_id: id)
             std.optional.Absent => ""
           },
-          "holds taken: none (nothing was acquired)\n"
+          concat("holds taken: none (nothing was acquired)\n", network_install_ci_receipt_closing_line)
         )
       )
     )
@@ -1151,10 +1172,10 @@ fn network_install_ci_incomplete_receipt(host: product.host_identity.HostIdentit
         concat(
           executor as String,
           concat(
-            "\ndispatch: ",
+            "\n",
             concat(
-              dispatch_id as String,
-              "\nholds taken: none (nothing was acquired)\nwhy: the committed inputs below did not resolve; each is listed with the ledger it should have come from and what mints it.\n"
+              network_install_ci_dispatch_line(dispatch_id: dispatch_id),
+              "holds taken: none (nothing was acquired)\nwhy: the committed inputs below did not resolve; each is listed with the ledger it should have come from and what mints it.\n"
             )
           )
         )
@@ -1165,7 +1186,10 @@ fn network_install_ci_incomplete_receipt(host: product.host_identity.HostIdentit
     head,
     concat(
       network_install_ci_missing_text(missing: network_install_ci_credential_missing(host: host, credential: credential) + missing),
-      "note: the BMC credential is read only as a 0600 file path from the environment; it never appears on a command line or in this receipt.\n"
+      concat(
+        "note: the BMC credential is read only as a 0600 file path from the environment; it never appears on a command line or in this receipt.\n",
+        network_install_ci_receipt_closing_line,
+      )
     )
   )
 }
@@ -1195,14 +1219,20 @@ fn network_install_ci_run_receipt(plan: NetworkInstallCiPlan, verdict: String, o
         concat(
           plan.executor as String,
           concat(
-            "\ndispatch: ",
+            "\n",
             concat(
-              plan.dispatch_id as String,
+              network_install_ci_dispatch_line(dispatch_id: plan.dispatch_id),
               concat(
-                "\nowner: ",
+                "owner: ",
                 concat(
                   plan.dispatch_owner as String,
-                  concat("\nrelease: ", concat(verdict, "\ncredential: read as a private file for this run only; its path and contents are not reported\n\n"))
+                  concat(
+                    "\nrelease: ",
+                    concat(
+                      verdict,
+                      "\ncredential: read as a private file for this run only; its path and contents are not reported\n\n",
+                    ),
+                  )
                 )
               )
             )
@@ -1211,7 +1241,10 @@ fn network_install_ci_run_receipt(plan: NetworkInstallCiPlan, verdict: String, o
       )
     )
   )
-  concat(head, network_install_ci_receipt_body(receipt: gunbc.host.network_install.network_install_run_receipt(outcome: outcome)))
+  concat(
+    concat(head, network_install_ci_receipt_body(receipt: gunbc.host.network_install.network_install_run_receipt(outcome: outcome))),
+    network_install_ci_receipt_closing_line,
+  )
 }
 
 fn network_install_ci_managed_row(host: product.host_identity.HostIdentity) -> std.optional.Optional<gunbc.host.managed_host.ManagedHost> {

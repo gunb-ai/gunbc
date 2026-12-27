@@ -94,6 +94,15 @@ test fn w_a_receipt_of_another_attempt_is_not_taken_for_this_run() -> Bool {
   gunbc.host.network_install_ci.network_install_ci_receipt_names_dispatch(content: mine, dispatch_id: refusal_dispatch_id)
     && !gunbc.host.network_install_ci.network_install_ci_receipt_names_dispatch(content: other, dispatch_id: refusal_dispatch_id)
     && !gunbc.host.network_install_ci.network_install_ci_receipt_names_dispatch(content: mine, dispatch_id: "network-install-2c-0012" as std.types.NonEmptyStr)
+    && {
+      let committed = refusal_committed_missing()
+      let this_run = refusal_body(missing: committed, credential: gunbc.host.network_install_ci.CiCredentialUnread)
+      let earlier = gunbc.host.network_install_ci.network_install_ci_incomplete_receipt(
+        host: refusal_host, executor: refusal_executor, dispatch_id: "network-install-2c-0012" as std.types.NonEmptyStr, missing: committed, credential: gunbc.host.network_install_ci.CiCredentialUnread)
+      gunbc.host.network_install_ci.network_install_ci_receipt_names_dispatch(content: this_run, dispatch_id: refusal_dispatch_id)
+        && !gunbc.host.network_install_ci.network_install_ci_receipt_names_dispatch(content: earlier, dispatch_id: refusal_dispatch_id)
+        && !gunbc.host.network_install_ci.network_install_ci_receipt_names_dispatch(content: this_run, dispatch_id: "network-install-2c-0012" as std.types.NonEmptyStr)
+    }
 }
 
 fn refusal_conflation_reason() -> String {
@@ -125,13 +134,42 @@ test fn w_a_conflated_dispatch_keeps_its_reason_through_the_receipt_of_record() 
   let verdict = gunbc.host.network_install_ci.network_install_ci_gap_verdict(
     dispatch_id: refusal_dispatch_id,
     cause: refusal_conflation_reason(),
+    executor: std.optional.Present { value: refusal_executor },
+    install_unit: std.optional.Present { value: refusal_host },
     job_status: "failure",
-    outcomes: [],
+    outcomes: [
+      gunbc.host.network_install_ci.NetworkInstallCiStepOutcome { step: "release_bins", outcome: "failure" },
+      gunbc.host.network_install_ci.NetworkInstallCiStepOutcome { step: gunbc.host.network_install_ci.network_install_ci_entry_step_id, outcome: "skipped" },
+    ],
   )
   !verdict.succeeded
     && std.algebra.string_contains(s: verdict.body, pattern: "conflates executor and unit")
     && gunbc.host.network_install_ci.network_install_ci_receipt_names_dispatch(content: verdict.body, dispatch_id: refusal_dispatch_id)
     && std.algebra.string_contains(s: verdict.reason, pattern: refusal_dispatch_id as String)
+    && std.algebra.string_contains(s: verdict.body, pattern: refusal_host as String)
+    && std.algebra.string_contains(s: verdict.body, pattern: refusal_executor as String)
+    && std.algebra.string_contains(s: verdict.body, pattern: "a step the runner reported as failed: release_bins")
+    && std.algebra.string_contains(s: verdict.body, pattern: "was reported as skipped by the runner")
+    && !std.algebra.string_contains(s: verdict.body, pattern: "a step before it did not run")
+}
+
+fn refusal_whole_receipt() -> String {
+  gunbc.host.network_install_ci.network_install_ci_early_receipt(
+    reason: refusal_conflation_reason(),
+    dispatch_id: std.optional.Present { value: refusal_dispatch_id },
+  )
+}
+
+test fn w_a_truncated_receipt_is_replaced_and_not_accepted() -> Bool {
+  let whole = refusal_whole_receipt()
+  let cut_after_dispatch = std.collections.take_before(content: whole, marker: "holds taken:")
+  let head_only = concat(
+    gunbc.host.network_install_ci.network_install_ci_dispatch_line(dispatch_id: refusal_dispatch_id),
+    "holds taken: none (nothing was acquired)\nend of receipt\n",
+  )
+  gunbc.host.network_install_ci.network_install_ci_receipt_names_dispatch(content: whole, dispatch_id: refusal_dispatch_id)
+    && !gunbc.host.network_install_ci.network_install_ci_receipt_names_dispatch(content: cut_after_dispatch, dispatch_id: refusal_dispatch_id)
+    && !gunbc.host.network_install_ci.network_install_ci_receipt_names_dispatch(content: head_only, dispatch_id: refusal_dispatch_id)
 }
 
 data refusal_provider_marker: String = "MARKER-A-PROVIDER-BODY-MUST-NOT-TRAVEL"
@@ -165,4 +203,23 @@ test fn w_an_unattributed_or_unregistered_dispatch_names_what_the_receipt_prints
     && std.algebra.string_contains(s: gunbc.host.network_install_ci.network_install_ci_attempt_refusal(), pattern: gunbc.host.network_install_ci.network_install_ci_attempt_prefix as String)
     && std.algebra.string_contains(s: gunbc.host.network_install_ci.network_install_ci_unregistered_refusal(role: "install unit"), pattern: "install unit")
     && std.algebra.string_contains(s: gunbc.host.network_install_ci.network_install_ci_unregistered_refusal(role: "executor"), pattern: "executor")
+}
+
+test fn w_the_preflight_writes_its_refusal_with_the_dispatch_line() -> Bool {
+  let committed = refusal_committed_missing()
+  match gunbc.host.network_install_ci.network_install_ci_preflight_refusal(
+    host: refusal_host, executor: refusal_executor, dispatch_id: refusal_dispatch_id, decided_at: refusal_decided_at,
+  ) {
+    std.process.ExitSuccess => false
+    std.process.ExitFailure { code: _, reason: _ } => {
+      let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.host.network_install_ci.network_install_ci_receipt_path)
+      read.success
+        && std.algebra.string_contains(s: read.content, pattern: "NOT DISPATCHED")
+        && gunbc.host.network_install_ci.network_install_ci_receipt_names_dispatch(content: read.content, dispatch_id: refusal_dispatch_id)
+        && std.algebra.string_contains(s: read.content, pattern: refusal_host as String)
+        && std.algebra.string_contains(s: read.content, pattern: refusal_executor as String)
+        && std.algebra.string_contains(s: read.content, pattern: "end of receipt")
+        && every_input_is_printed(body: read.content, missing: committed)
+    }
+  }
 }

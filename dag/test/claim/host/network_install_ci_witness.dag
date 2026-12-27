@@ -686,6 +686,22 @@ fn managed_host_install_step_run(st: extdeps.github.actions.Step) -> String {
   }
 }
 
+fn managed_host_install_env_value(st: extdeps.github.actions.Step, key: String) -> String {
+  match st {
+    extdeps.github.actions.RunStep { name: _, id: _, run: _, shell: _, env: e, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
+      match e {
+        std.optional.Present { value: kvs } =>
+          fold(kvs, init: "", f: (acc, kv) => if kv.key == key {
+            match kv.value { extdeps.languages.yaml.types.YamlString { value: v } => v _ => acc }
+          } else {
+            acc
+          })
+        std.optional.Absent => ""
+      }
+    _ => ""
+  }
+}
+
 fn managed_host_install_step_env(st: extdeps.github.actions.Step) -> std.types.List<String> {
   match st {
     extdeps.github.actions.RunStep { name: _, id: _, run: _, shell: _, env: e, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
@@ -935,15 +951,11 @@ fn managed_host_install_fallback_guards_verified_bins(condition: String) -> Bool
 }
 
 fn managed_host_install_reported_ids_cover(steps: std.types.List<extdeps.github.actions.Step>, reported: std.types.List<String>) -> Bool {
-  let entry = managed_host_install_step_at(steps: steps, id: gunbc.fleet.fleet_converge_workflow.fleet_converge_managed_host_network_install_entry_step_id)
-  entry >= 0
-    && all(enumerate_steps_before(steps: steps, at: entry), st => {
+  let running = managed_host_install_steps_this_mode_runs_before_the_entry(steps: steps)
+  count(running) > 0
+    && all(running, st => {
       let name = managed_host_install_step_id_at(st: st)
-      let condition = managed_host_install_step_if(st: st)
-      name == ""
-        || std.algebra.string_contains(s: condition, pattern: "always()")
-        || !std.algebra.string_contains(s: condition, pattern: "github.event.inputs.mode == ")
-        || any(reported, r => r == name)
+      name != "" && any(reported, r => r == name)
     })
 }
 
@@ -988,7 +1000,7 @@ test fn w_a_step_this_mode_runs_that_is_unreported_is_refused_by_the_same_rule()
   managed_host_install_reported_ids_cover(steps: steps, reported: reported)
     && !managed_host_install_reported_ids_cover(
       steps: steps,
-      reported: filter(reported, r => r != gunbc.fleet.fleet_workflow_steps.ci_fleet_key_agent_step_id),
+      reported: filter(reported, r => r != gunbc.fleet.fleet_converge_workflow.fleet_converge_managed_host_network_install_preflight_step_id),
     )
 }
 
@@ -1000,6 +1012,39 @@ test fn w_the_reported_step_ids_are_named_once_each() -> Bool {
   let reported = gunbc.fleet.fleet_converge_workflow.fleet_converge_managed_host_install_reported_step_ids()
   managed_host_install_reported_ids_are_distinct(reported: reported)
     && any(reported, r => r == gunbc.fleet.fleet_converge_workflow.fleet_converge_managed_host_network_install_preflight_step_id)
+}
+
+fn managed_host_install_entry_outcome(step: String, outcome: String) -> gunbc.host.network_install_ci.NetworkInstallCiStepOutcome {
+  gunbc.host.network_install_ci.NetworkInstallCiStepOutcome { step: step, outcome: outcome }
+}
+
+test fn w_the_generated_block_reports_the_install_entry_itself() -> Bool {
+  let steps = fleet_converge_job_steps()
+  let entry = gunbc.fleet.fleet_converge_workflow.fleet_converge_managed_host_network_install_entry_step_id
+  match managed_host_install_step_with_id(steps: steps, id: gunbc.fleet.fleet_converge_workflow.fleet_converge_managed_host_network_install_fallback_step_id) {
+    std.optional.Absent => false
+    std.optional.Present { value: fallback } =>
+      managed_host_install_env_value(st: fallback, key: gunbc.actions_run_binding.fleet_converge_entry_step_env_name as String) == entry
+        && std.algebra.string_contains(
+          s: managed_host_install_env_value(st: fallback, key: gunbc.actions_run_binding.fleet_converge_step_outcomes_env_name as String),
+          pattern: concat(entry, concat("=${{ steps.", concat(entry, ".outcome }}"))),
+        )
+  }
+}
+
+test fn w_the_entry_reading_distinguishes_skipped_failed_and_missing() -> Bool {
+  let entry = gunbc.fleet.fleet_converge_workflow.fleet_converge_managed_host_network_install_entry_step_id
+  let skipped = gunbc.host.network_install_ci.network_install_ci_entry_reading(outcomes: [managed_host_install_entry_outcome(step: entry, outcome: "skipped")])
+  let failed = gunbc.host.network_install_ci.network_install_ci_entry_reading(outcomes: [managed_host_install_entry_outcome(step: entry, outcome: "failure")])
+  let completed = gunbc.host.network_install_ci.network_install_ci_entry_reading(outcomes: [managed_host_install_entry_outcome(step: entry, outcome: "success")])
+  let missing = gunbc.host.network_install_ci.network_install_ci_entry_reading(outcomes: [])
+  std.algebra.string_contains(s: skipped, pattern: "never ran")
+    && std.algebra.string_contains(s: failed, pattern: "ran and died")
+    && std.algebra.string_contains(s: completed, pattern: "reported success")
+    && std.algebra.string_contains(s: missing, pattern: "not among the steps")
+    && skipped != failed
+    && failed != completed
+    && completed != missing
 }
 
 test fn w_the_fallback_waits_for_verified_binaries_before_it_writes() -> Bool {
