@@ -16,7 +16,9 @@ fn probe(bin: String, verb: String, claim: Bool, name: String) -> ProbeResult {
   observe_request(bin: bin, args: args, labels: if claim { [label] } else { [] }, path: path)
 }
 
-fn observe_request(bin: String, args: std.types.List<String>, labels: std.types.List<String>, path: String) -> ProbeResult {
+type RequestOutput { answered: Bool, log: String }
+
+fn capture_request(bin: String, args: std.types.List<String>, labels: std.types.List<String>, path: String) -> RequestOutput {
   let result = extdeps.gunbc.gunbc.WitnessBin.Run(
     workdir: extdeps.git.inspect.git.Inspect.Toplevel().path,
     bin_path: "env" as std.types.FilePath,
@@ -29,9 +31,14 @@ fn observe_request(bin: String, args: std.types.List<String>, labels: std.types.
   } else {
     result.exit_code == 2 && std.algebra.string_contains(s: result.stderr, pattern: concat("function `", path, "` returned `true`, not `ProcessExit`"))
   }
+  RequestOutput { answered: answered && !result.stderr_truncated, log: result.stderr }
+}
+
+fn observe_request(bin: String, args: std.types.List<String>, labels: std.types.List<String>, path: String) -> ProbeResult {
+  let request = capture_request(bin: bin, args: args, labels: labels, path: path)
   ProbeResult {
-    answered: answered && !result.stderr_truncated,
-    steps: filter(xs: std.host_text.string_split_on(s: result.stderr, delimiter: "\n"), predicate: fn(line) {
+    answered: request.answered,
+    steps: filter(xs: std.host_text.string_split_on(s: request.log, delimiter: "\n"), predicate: fn(line) {
       starts_with(s: line, prefix: "[load-sequence] ")
     })
   }
@@ -280,4 +287,43 @@ test fn the_checker_requests_the_declaration_of_a_list_literal_without_a_list_an
   }
   let cleaned = test.claim.serving.demand_serve_program_image_wet_witness.w_cleanup(dirs: [dir])
   held && cleaned
+}
+
+fn selected_rest_types(bin: String, subject: String, name: String) -> ProbeResult {
+  let path = concat("test.claim.", subject, ".", name)
+  let entry = concat("dag/test/claim/", subject, ".dag")
+  let observed = capture_request(bin: bin, args: [
+    "run", "--dry-run", "--source-root", "dag", "--source-root", "src/v2",
+    "--entry", entry, "--function", path
+  ], labels: [], path: path)
+  let types = [
+    "extdeps.ietf.http_semantics.HttpMethod",
+    "std.serialization.WireFormat",
+    "extdeps.transports.rest.TlsPosture",
+    "std.types.AuthScheme"
+  ]
+  ProbeResult {
+    answered: observed.answered
+    steps: types |> filter(t => std.algebra.string_contains(s: observed.log, pattern: concat("[load-sequence] expand ", t, "\n")))
+  }
+}
+
+test fn the_written_rest_properties_select_their_declarations_even_for_a_malformed_auth_value() -> Bool {
+  let dir = test.claim.serving.demand_serve_program_image_wet_witness.w_bin_dir(label: "properties")
+  let bin = test.claim.serving.demand_serve_program_image_wet_witness.w_bin(dir: dir, store: false)
+  let held = if bin == "" { false } else {
+    let plain = selected_rest_types(bin: bin, subject: "no_rest_method_reach_witness", name: "a_request_without_rest_leaves_http_methods_unread")
+    let method = selected_rest_types(bin: bin, subject: "rest_method_reach_witness", name: "a_short_rest_method_reaches_the_http_method_declaration")
+    let all_written = selected_rest_types(bin: bin, subject: "rest_property_reach_witness", name: "a_short_response_format_reaches_the_wire_format_declaration")
+    plain.answered && method.answered && all_written.answered &&
+      plain.steps == [] && method.steps == ["extdeps.ietf.http_semantics.HttpMethod"] &&
+      all_written.steps == [
+        "extdeps.ietf.http_semantics.HttpMethod",
+        "std.serialization.WireFormat",
+        "extdeps.transports.rest.TlsPosture",
+        "std.types.AuthScheme"
+      ]
+  }
+  let removed = test.claim.serving.demand_serve_program_image_wet_witness.w_cleanup(dirs: [dir])
+  held && removed
 }
