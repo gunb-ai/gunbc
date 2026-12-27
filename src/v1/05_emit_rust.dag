@@ -9100,7 +9100,7 @@ type RustBodySelfCallShape
   | CallsAnotherDeclaration { declaration: std.decl_ref.DeclarationRef }
   | CallsALocallyBoundName { name: String }
   | CallTargetLeftUndetermined { call_spelling: String }
-  | PrimitiveCallWithoutDeclaredTarget { primitive_name: String, call_spelling: String }
+  | PrimitiveCallWithoutDeclaredTarget { call_spelling: String }
 
 fn rust_body_self_call_shape(
   module_path: String,
@@ -9118,14 +9118,14 @@ fn rust_body_self_call_shape(
           } else {
             CallsAnotherDeclaration { declaration: std.decl_ref.decl_ref(module_path: owner, decl_name: decl) }
           }
-        v1.std.core.RuntimePrimitiveCall { primitive_name: primitive, projected_from: Present { value: declared } } =>
+        v1.std.core.RuntimePrimitiveCall { primitive_name: _, projected_from: Present { value: declared } } =>
           if (declared.owner_module_path as String) == module_path && (declared.decl_name as String) == name {
             CallsThisDeclaration { declaration: std.decl_ref.decl_ref(module_path: declared.owner_module_path, decl_name: declared.decl_name) }
           } else {
             CallsAnotherDeclaration { declaration: std.decl_ref.decl_ref(module_path: declared.owner_module_path, decl_name: declared.decl_name) }
           }
-        v1.std.core.RuntimePrimitiveCall { primitive_name: primitive, projected_from: Absent } =>
-          PrimitiveCallWithoutDeclaredTarget { primitive_name: primitive, call_spelling: call_spelling }
+        v1.std.core.RuntimePrimitiveCall { primitive_name: _, projected_from: Absent } =>
+          PrimitiveCallWithoutDeclaredTarget { call_spelling: call_spelling }
         v1.std.core.LocallyBoundCall { name: bound_name } => CallsALocallyBoundName { name: bound_name }
         v1.std.core.CallableTargetUndetermined => CallTargetLeftUndetermined { call_spelling: call_spelling }
       }
@@ -9145,15 +9145,18 @@ fn rust_body_calls_this_declaration(
   }
 }
 
-fn rust_body_self_call_target_undetermined_refusal(
+fn rust_body_undeclared_self_call_spelling(
   module_path: String,
   name: String,
   body: v1.std.core.Node,
   source_indices: Map<String, v1.std.core.NewlineIndex>
-) -> String {
+) -> Optional<String> {
   match rust_body_self_call_shape(module_path: module_path, name: name, body: body, source_indices: source_indices) {
-    CallTargetLeftUndetermined { call_spelling: spelling } => if spelling == name { spelling } else { "" }
-    _ => ""
+    CallTargetLeftUndetermined { call_spelling: spelling } =>
+      if spelling == name { Present { value: spelling } } else { Absent }
+    PrimitiveCallWithoutDeclaredTarget { call_spelling: spelling } =>
+      if spelling == name { Present { value: spelling } } else { Absent }
+    _ => Absent
   }
 }
 
@@ -9169,8 +9172,11 @@ fn rust_seam_body_is_a_self_call_of_its_own_declaration(
   source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> Bool {
   rust_body_calls_this_declaration(module_path: module_path, name: name, body: body, source_indices: source_indices)
-    || rust_body_self_call_target_undetermined_refusal(
-      module_path: module_path, name: name, body: body, source_indices: source_indices) != ""
+    || match rust_body_undeclared_self_call_spelling(
+      module_path: module_path, name: name, body: body, source_indices: source_indices) {
+      Present { value: _ } => true
+      Absent => false
+    }
 }
 
 fn rust_host_seam_definition_refusal_for_body(
@@ -9244,18 +9250,21 @@ fn seam_self_call_target_refusal_nodes(
   body: v1.std.core.Node,
   si: Map<String, v1.std.core.NewlineIndex>
 ) -> List<v1.std.core.ErrorNode> {
-  let undetermined_spelling = rust_body_self_call_target_undetermined_refusal(
+  let undeclared_spelling = rust_body_undeclared_self_call_spelling(
     module_path: module_name, name: name, body: body, source_indices: si)
-  if undetermined_spelling != "" && rust_seam_bridge_exists_for_declaration(
-    module_path: module_name, name: name) {
-    [v1.std.core.make_error_node(
-      diagnostic: v1.std.core.HostSeamSelfCallTargetUndetermined {
-        declaration_module_path: module_name,
-        declaration_name: name,
-        call_spelling: undetermined_spelling,
-        span: body.span },
-      module_name: module_name)]
-  } else { [] }
+  match undeclared_spelling {
+    Present { value: spelling } => if rust_seam_bridge_exists_for_declaration(
+      module_path: module_name, name: name) {
+      [v1.std.core.make_error_node(
+        diagnostic: v1.std.core.HostSeamSelfCallTargetUndetermined {
+          declaration_module_path: module_name,
+          declaration_name: name,
+          call_spelling: spelling,
+          span: body.span },
+        module_name: module_name)]
+    } else { [] }
+    Absent => []
+  }
 }
 
 fn rust_seam_bridge_exists_for_declaration(module_path: String, name: String) -> Bool {
