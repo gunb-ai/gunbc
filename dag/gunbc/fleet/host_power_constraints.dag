@@ -56,10 +56,13 @@ fn no_psu_component(host_label: String) -> HostPsuConstraint {
   }
 }
 
-fn psu_family_unread(component: product.placement_supply.PhysicalAssetIdentity) -> HostPsuConstraint {
-  PsuUnread {
+fn operator_named_rm750e(component: product.placement_supply.PhysicalAssetIdentity) -> HostPsuConstraint {
+  PsuRatedOutputOperatorStated {
     component: std.optional.Present { value: component },
-    read_obligation: "the assembly records this supply's family only (gunbc.fleet.fleet_host_assembly, CatalogRowUnread): read its model and rated DC output off its label and bind a catalog row" as std.types.NonEmptyStr,
+    rated_output: extdeps.power.corsair_rm_e.corsair_rm750e_atx31_catalog.rated_output,
+    stated_by: gunbc.design_ruling.srv3_and_srv4_supplies_2026_12_27.reference,
+    efficiency_floor: EfficiencyFloorUnread { read_obligation: efficiency_floor_obligation },
+    model_read_obligation: "the operator names this supply as a Corsair RM750e and hedges it; no label was read. Read the label, and this row becomes PsuCatalogued" as std.types.NonEmptyStr,
   }
 }
 
@@ -81,14 +84,14 @@ data srv1_power_constraints: HostPowerConstraints = HostPowerConstraints {
 
 data srv3_power_constraints: HostPowerConstraints = HostPowerConstraints {
   host: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
-  psu: psu_family_unread(component: gunbc.fleet.fleet_host_assembly.psu_srv3),
+  psu: operator_named_rm750e(component: gunbc.fleet.fleet_host_assembly.psu_srv3),
   non_gpu_draw: NonGpuCeilingUnread { read_obligation: non_gpu_ceiling_obligation },
   unidentified_gpus: [],
 }
 
 data srv4_power_constraints: HostPowerConstraints = HostPowerConstraints {
   host: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
-  psu: psu_family_unread(component: gunbc.fleet.fleet_host_assembly.psu_srv4),
+  psu: operator_named_rm750e(component: gunbc.fleet.fleet_host_assembly.psu_srv4),
   non_gpu_draw: NonGpuCeilingUnread { read_obligation: non_gpu_ceiling_obligation },
   unidentified_gpus: [],
 }

@@ -14,16 +14,26 @@ type PlanInputs {
 
 type ClockCeiling
   = CeilingFromPolicy { ceiling: std.measure.Hertz }
-  | CeilingHeldWithoutPolicy { ceiling: std.measure.Hertz }
+  | CeilingHeldWithoutPolicy { ceiling: std.measure.Hertz, estimated: std.measure.Hertz? }
   | NoClockCeiling
 
 type HostClockCeiling { host: product.host_identity.HostIdentity, ceiling: ClockCeiling }
+
+fn policy_estimate_of(host: product.host_identity.HostIdentity) -> std.measure.Hertz? {
+  match gunbc.fleet.fleet_fan_tier_policy.host_fan_tier_policy(host: host) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: p } => match p.clock_cap {
+      gunbc.fleet.fleet_fan_tier_policy.CpuClockCapEstimated { carried: _, selected: gunbc.fleet.fleet_fan_tier_policy.ClockFitsUnderLaw { clock: c, power: _ }, bound_evidence: _, estimate: _ } => std.optional.Present { value: c }
+      _ => std.optional.Absent
+    }
+  }
+}
 
 fn clock_ceiling_of(host: product.host_identity.HostIdentity) -> ClockCeiling {
   match gunbc.fleet.fleet_fan_tier_policy.host_selected_clock_cap(host: host) {
     std.optional.Present { value: c } => CeilingFromPolicy { ceiling: c }
     std.optional.Absent => match gunbc.fleet.cpu_freq_cap_boot_state.host_clock_ceiling(host: host) {
-      std.optional.Present { value: c } => CeilingHeldWithoutPolicy { ceiling: c }
+      std.optional.Present { value: c } => CeilingHeldWithoutPolicy { ceiling: c, estimated: policy_estimate_of(host: host) }
       std.optional.Absent => NoClockCeiling
     }
   }
@@ -68,7 +78,7 @@ fn admitted_cpu_points(facts: gunbc.fleet.host_power_operating_facts.HostPowerFa
       gunbc.fleet.fleet_cpu_heat_rejection.BoostSwitchedOff => true
       gunbc.fleet.fleet_cpu_heat_rejection.NoBoostSwitch => true
     })
-    CeilingHeldWithoutPolicy { ceiling: c } => filter(facts.cpu_points, p => std.measure.hertz_count(h: p.clock) <= std.measure.hertz_count(h: c))
+    CeilingHeldWithoutPolicy { ceiling: c, estimated: _ } => filter(facts.cpu_points, p => std.measure.hertz_count(h: p.clock) <= std.measure.hertz_count(h: c))
     NoClockCeiling => facts.cpu_points
   }
 }
@@ -546,7 +556,13 @@ fn mhz(h: std.measure.Hertz) -> String { join([std.nat.nat_to_decimal_string(val
 fn ceiling_text(c: ClockCeiling) -> String {
   match c {
     CeilingFromPolicy { ceiling: h } => join(["CPU clock policy (", mhz(h: h), ")"], "")
-    CeilingHeldWithoutPolicy { ceiling: h } => join(["CPU clock held by hand (", mhz(h: h), "); the policy has no answer"], "")
+    CeilingHeldWithoutPolicy { ceiling: h, estimated: e } => {
+      let says = match e {
+        std.optional.Absent => "the policy has no answer"
+        std.optional.Present { value: x } => join(["the policy only estimates, from an unrated cooler, that ", mhz(h: x), " would be carried"], "")
+      }
+      join(["CPU clock held by hand (", mhz(h: h), "); ", says], "")
+    }
     NoClockCeiling => "no CPU clock ceiling on record, and the policy has no answer"
   }
 }
@@ -565,6 +581,7 @@ fn estimate_names(h: PlannedHost) -> std.types.List<String> {
   let p = h.point
   let named = [
     (if estimate_note(what: "x", f: p.facts.cpu_idle).length() > 0 { ["CPU idle"] } else { [] as std.types.List<String> }),
+    (if estimate_note(what: "x", f: p.facts.cpu_other_work).length() > 0 { ["CPU work besides builds"] } else { [] as std.types.List<String> }),
     (if estimate_note(what: "x", f: p.cpu.every_core_busy).length() > 0 { ["CPU flat out"] } else { [] as std.types.List<String> }),
     (if estimate_note(what: "x", f: p.cpu.at_most).length() > 0 { ["CPU at most"] } else { [] as std.types.List<String> }),
     (if estimate_note(what: "x", f: p.facts.board_and_memory).length() > 0 { ["board and memory"] } else { [] as std.types.List<String> }),

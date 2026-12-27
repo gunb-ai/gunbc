@@ -1502,11 +1502,18 @@ data power_settings_fit_the_circuit_goal_2026_12_27: DesignRuling = DesignRuling
   provenance: "Operator, 2026-12-27, relayed by the coordinating session. OPERATOR WORDS, VERBATIM, in order, typos included: (1) \"yeah i think our power settings need to account for all of that in their calculations - like limiting core clock speed on cpu/gpu - let me know what you see\" (2) \"yeah lets do the power stuff now - do we have any policy? basically my goal is to get ideal performance at 80% of the circuit cap\". RULED, in those words: power settings are calculated with the circuit in view, core clocks on CPU and GPU are among the settings, and the goal is the best performance at 80 % of what the circuit may carry. INTERPRETATION, NOT OPERATOR WORDS: \"all of that\" was the shared circuit, the supplies and every machine on the breaker, which the session had just laid out. The 80 % is of the breaker rating and is a hard limit on what the machines draw at the wall; the supply is a second hard limit. Card work and CPU work are not traded against each other, because no ruling prices one in the other: cards run first and CPU work is admitted against the watts left. This starts the policy that operator_holds_live_gpu_caps_accepting_circuit_overcommit_2026_11_28 was waiting for. WHAT THIS DOES NOT DECIDE: no live card limit moves until the operator approves the printed table; fleet_gpu_cap_default_sixty_percent_2026_11_27 still prices each card on its own; the CPU clock still comes from cpu_clock_policy_is_the_source_and_is_converged_2026_12_27.",
 }
 
-data unread_supplies_and_the_smallest_bought_2026_12_27: DesignRuling = DesignRuling {
-  reference: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling", decl_name: "unread_supplies_and_the_smallest_bought_2026_12_27"),
+data unread_supplies_estimated_at_500_watts_2026_12_27: DesignRuling = DesignRuling {
+  reference: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling", decl_name: "unread_supplies_estimated_at_500_watts_2026_12_27"),
   decided: "2026-12-27",
-  governs: std.decl_ref.decl_ref(module_path: "gunbc.fleet.host_power_operating_facts", decl_name: "lowest_supply_bought"),
-  provenance: "Operator, 2026-12-27, relayed by the coordinating session, answering which supply each machine has. OPERATOR WORDS, VERBATIM: \"regarding PSUs, it would be pretty hard to get all of them\" and \"some cases are constrained, i would focus on those first - i.e. sfx psu\". RULED, in those words: work on the machines whose supply constrains them first. The operator also pasted purchases, by product name: FSP FlexGURU Pro 500 W, two Corsair SF1000 (2024), Lian Li SP750 V2 750 W, Rosewill VMG 850 W, two Rosewill VMG 1000 W, ASRock PG-1600G. INTERPRETATION, NOT OPERATOR WORDS: the smallest supply bought is 500 W, so srv3, srv4, butch, bobo, sam and john-tok, whose estimated draw is well under that, are checked against 500 W until their labels are read. WHAT THIS DOES NOT STATE: which machine holds which supply, beyond srv1, srv2 and lionel; ken_and_dan_supplies_2026_12_27 names those two. The rest of the operator's answer, on the breakers and the strip, is surge_strip_opened_2026_12_23_and_breakers_assumed_unshared_2026_12_27.",
+  governs: std.decl_ref.decl_ref(module_path: "gunbc.fleet.host_power_operating_facts", decl_name: "unconfirmed_supply_estimate"),
+  provenance: "Operator, 2026-12-27, relayed by the coordinating session, answering which supply each machine has. OPERATOR WORDS, VERBATIM: \"regarding PSUs, it would be pretty hard to get all of them\", \"some cases are constrained, i would focus on those first - i.e. sfx psu\", and later, for bobo, john-tok and sam, whose models are unknown, \"unconfirmed wattage, like 500w conservative estimate\". RULED, in those words: work on the machines whose supply constrains them first, and take 500 W for those three as a conservative estimate. INTERPRETATION, NOT OPERATOR WORDS: 500 W is a ceiling to check the draw against and never a rating, and the coordinating session extends the same estimate to butch, whose supply nobody has named. WHAT THIS DOES NOT STATE: any of the four supplies' model or rated output. The rest of the operator's answer, on the breakers and the strip, is surge_strip_opened_2026_12_23_and_breakers_assumed_unshared_2026_12_27.",
+}
+
+data srv3_and_srv4_supplies_2026_12_27: DesignRuling = DesignRuling {
+  reference: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling", decl_name: "srv3_and_srv4_supplies_2026_12_27"),
+  decided: "2026-12-27",
+  governs: std.decl_ref.decl_ref(module_path: "gunbc.fleet.host_power_constraints", decl_name: "operator_named_rm750e"),
+  provenance: "Operator, 2026-12-27, relayed by the coordinating session, asked which supply srv3 and srv4 have. OPERATOR WORDS, VERBATIM: \"corsair 750rme or whatever\". RULED, in those words: a Corsair 750 W RMe supply, with a hedge. INTERPRETATION, NOT OPERATOR WORDS: that is the RM750e of the catalogue, 750 W rated, one in each host; the hedge stands as the obligation to read both labels.",
 }
 
 data ken_and_dan_supplies_2026_12_27: DesignRuling = DesignRuling {
@@ -1943,7 +1950,8 @@ fn design_rulings() -> List<DesignRuling> {
     fleet_gpu_cap_default_sixty_percent_2026_11_27,
     breaker_circuit_members_and_john_power_facts_2026_11_28,
     power_settings_fit_the_circuit_goal_2026_12_27,
-    unread_supplies_and_the_smallest_bought_2026_12_27,
+    unread_supplies_estimated_at_500_watts_2026_12_27,
+    srv3_and_srv4_supplies_2026_12_27,
     ken_and_dan_supplies_2026_12_27,
     breaker_b_members_2026_12_27,
     breaker_a_members_and_rating_2026_12_27,

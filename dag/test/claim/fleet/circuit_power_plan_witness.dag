@@ -275,7 +275,7 @@ test fn a_host_whose_runner_slots_are_unknown_is_refused_with_the_reason() -> Bo
 }
 
 test fn the_real_ci_hosts_count_their_own_runner_slots() -> Bool {
-  let ci = [gunbc.fleet.fleet_host_identity.operator_host_74c35a, gunbc.fleet.fleet_host_identity.operator_host_ab7230]
+  let ci = [gunbc.fleet.fleet_host_identity.operator_host_dc8318, gunbc.fleet.fleet_host_identity.operator_host_74c35a, gunbc.fleet.fleet_host_identity.operator_host_ab7230]
   gunbc.fleet.host_power_operating_facts.host_power_facts_refusals.length() == 0
     && all(ci, h => any(gunbc.fleet.host_power_operating_facts.host_power_facts, f => product.host_identity.host_identity_eq(a: f.host, b: h)
       && std.measure.milliwatt_count(w: f.cpu_other_work.draw) > 0
@@ -283,4 +283,44 @@ test fn the_real_ci_hosts_count_their_own_runner_slots() -> Bool {
         gunbc.fleet.host_power_operating_facts.FigureEstimated { basis: b, replaced_by: _ } => contains(b as String, "CI runner slots")
         _ => false
       }))
+}
+
+test fn a_slots_mean_busy_cores_is_its_cpu_hours_over_its_slot_hours() -> Bool {
+  let read = flat_map(gunbc.fleet.host_power_operating_facts.ci_slot_readings, r => match gunbc.fleet.host_power_operating_facts.slot_busy_centi_of(r: r) {
+    std.optional.Present { value: c } => [std.nat.nat_to_decimal_string(value: c)]
+    std.optional.Absent => ["none"]
+  })
+  let never_ran = gunbc.fleet.host_power_operating_facts.CiSlotReading {
+    host: host_a(), window: "supplied" as std.types.NonEmptyStr, runs: 0, slot_hours_tenths: 0, cpu_hours_tenths: 0,
+    standing: gunbc.fleet.host_power_operating_facts.ci_slot_journals_folded_off_repository,
+  }
+  join(read, " ") == "153 156 119" && match gunbc.fleet.host_power_operating_facts.slot_busy_centi_of(r: never_ran) {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
+  }
+}
+
+fn supply_watts(host: product.host_identity.HostIdentity) -> String {
+  match gunbc.fleet.circuit_power_plan.supply_of(inputs: gunbc.fleet.circuit_power_plan.fleet_plan_inputs(), host: host).rating {
+    gunbc.fleet.circuit_power_plan.SupplyRated { rated: w } => join(["rated ", std.nat.nat_to_decimal_string(value: std.measure.watt_count(w: w))], "")
+    gunbc.fleet.circuit_power_plan.SupplyAssumed { at_least: w, assumption: _ } => join(["assumed ", std.nat.nat_to_decimal_string(value: std.measure.watt_count(w: w))], "")
+    gunbc.fleet.circuit_power_plan.SupplyUnread => "unread"
+  }
+}
+
+test fn an_estimated_supply_is_never_reported_as_a_rating() -> Bool {
+  let named = [gunbc.fleet.fleet_host_identity.operator_host_74c35a, gunbc.fleet.fleet_host_identity.operator_host_ab7230]
+  let estimated = [
+    gunbc.fleet.fleet_host_identity.operator_host_3598aa, gunbc.fleet.fleet_host_identity.operator_host_021171,
+    gunbc.fleet.fleet_host_identity.operator_host_33d28b, gunbc.fleet.fleet_host_identity.operator_host_c7692b,
+  ]
+  all(named, h => supply_watts(host: h) == "rated 750") && all(estimated, h => supply_watts(host: h) == "assumed 500")
+}
+
+test fn an_estimated_clock_is_shown_and_the_held_clock_stays() -> Bool {
+  match gunbc.fleet.circuit_power_plan.clock_ceiling_of(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9) {
+    gunbc.fleet.circuit_power_plan.CeilingHeldWithoutPolicy { ceiling: c, estimated: std.optional.Present { value: e } } =>
+      std.measure.hertz_count(h: c) == 2000000000 && std.measure.hertz_count(h: e) == 2200000000
+    _ => false
+  }
 }
