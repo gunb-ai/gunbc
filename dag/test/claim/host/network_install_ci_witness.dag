@@ -71,7 +71,7 @@ test fn w_the_chain_resolver_reports_the_pin_ledger_and_never_a_chain_of_its_own
   }
 }
 
-fn pin_pinned_for(architecture: extdeps.toolchain.types.Architecture, pin: SitePxeEdgeChainPin) -> Bool {
+fn pin_pinned_for(architecture: extdeps.toolchain.types.Architecture, pin: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainPin) -> Bool {
   match pin {
     gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainPinned { chain: chain } =>
       chain.architecture == architecture && chain.audience == gunbc.site_pxe_edge.InstallBoundClients
@@ -539,11 +539,11 @@ test fn w_the_receipt_the_entry_writes_is_the_receipt_the_generated_step_uploads
 test fn w_a_receipt_written_where_the_step_does_not_look_is_refused_by_the_same_rule() -> Bool {
   let written = gunbc.host.network_install_ci.network_install_ci_receipt_path as String
   let elsewhere = concat("target/", concat(written, "-elsewhere"))
-  receipt_reaches_the_operator(steps: [install_run_step(run: install_run_reading(written: written), env: none)])
-    && !receipt_reaches_the_operator(steps: [install_run_step(run: install_run_reading(written: elsewhere), env: none)])
+  receipt_reaches_the_operator(steps: [install_run_step(run: install_run_reading(written: written), env: std.optional.Absent)])
+    && !receipt_reaches_the_operator(steps: [install_run_step(run: install_run_reading(written: elsewhere), env: std.optional.Absent)])
     && !receipt_reaches_the_operator(steps: [
-      install_run_step(run: install_run_reading(written: written), env: none),
-      install_run_step(run: install_run_reading(written: written), env: none),
+      install_run_step(run: install_run_reading(written: written), env: std.optional.Absent),
+      install_run_step(run: install_run_reading(written: written), env: std.optional.Absent),
     ])
 }
 
@@ -563,7 +563,7 @@ test fn w_a_credential_step_binding_no_token_input_is_refused_by_the_same_rule()
   let unrelated: std.types.List<extdeps.languages.yaml.types.YamlKeyValue> = [
     extdeps.languages.yaml.types.kv(key: gunbc.actions_run_binding.fleet_converge_expected_host_env_name as String, value: extdeps.languages.yaml.types.yaml_string(s: "v")),
   ]
-  !every_run_step_of_binds_a_credential_token_input(target: target, steps: [install_run_step(run: run, env: none)])
+  !every_run_step_of_binds_a_credential_token_input(target: target, steps: [install_run_step(run: run, env: std.optional.Absent)])
     && !every_run_step_of_binds_a_credential_token_input(target: target, steps: [install_run_step(run: run, env: std.optional.Present { value: unrelated })])
     && every_run_step_of_binds_a_credential_token_input(target: target, steps: [install_run_step(run: run, env: std.optional.Present { value: bound })])
     && !every_run_step_of_binds_a_credential_token_input(target: target, steps: [])
