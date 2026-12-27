@@ -1151,6 +1151,44 @@ fn ct_optional_nested_list_stamps_the_collection_test() -> String {
     "    }\n\n")
 }
 
+fn ct_dag_artifact_keeps_a_projected_copy_apart_test() -> String {
+  concat(
+    "    #[test]\n",
+    "    fn dag_artifact_keeps_a_projected_copy_apart_from_its_declaration() {\n",
+    "        let result = std::thread::Builder::new()\n",
+    "            .stack_size(16 * 1024 * 1024)\n",
+    "            .spawn(|| {\n",
+    "                let src = |path: &str, content: &str| std::rc::Rc::new(crate::v1_compiler_compile::SourceFile { path: path.to_string(), content: content.to_string() });\n",
+    "                let consumer = src(\"fx/consumer.dag\", \"module fx.consumer\\n\\nfn is_whole(field: fx.decl.Field) -> Bool {\\n  match field {\\n    fx.decl.Whole => true\\n    fx.decl.Named { label: _ } => false\\n  }\\n}\\n\");\n",
+    "                let decl = src(\"fx/decl.dag\", \"module fx.decl\\n\\ntype Field\\n  = Whole\\n  | Named { label: fx.names.Name }\\n\");\n",
+    "                let names = src(\"fx/names.dag\", \"module fx.names\\n\\nfn name_ok(s: String) -> Bool {\\n  true\\n}\\n\\ntype Name = String where name_ok\\n\");\n",
+    "                let emitted = crate::v1_compiler_compile::compile_sources(std::rc::Rc::new(im::vector![consumer, decl, names]), crate::v1_compiler_artifact::RenderTarget::Dag);\n",
+    "                let artifact = emitted.files.iter().find(|f| f.path == \"dag-artifact.json\").unwrap_or_else(|| panic!(\"no dag artifact; diagnostics: {:?}\", emitted.diagnostics.iter().map(|d| crate::v1_std_core::diagnostic_to_message(d.diagnostic.clone())).collect::<Vec<_>>()));\n",
+    "                let doc: serde_json::Value = serde_json::from_str(&artifact.content).expect(\"dag artifact is json\");\n",
+    "                let nodes = &doc[\"nodes\"];\n",
+    "                let node = |reference: &serde_json::Value| nodes[reference[\"$ref\"].as_str().expect(\"node reference\")].clone();\n",
+    "                let decl_module = doc[\"modules\"].as_array().expect(\"modules\").iter().find(|m| node(&m[\"module\"])[\"name\"] == \"fx.decl\").expect(\"fx.decl module\").clone();\n",
+    "                let field = node(&decl_module[\"items\"][0]);\n",
+    "                let named = node(&field[\"children\"][1]);\n",
+    "                let label = node(&named[\"children\"][0]);\n",
+    "                assert_eq!(label[\"inferred\"][\"node\"][\"$ref\"].as_str().map(|r| nodes[r][\"name\"].clone()), Some(serde_json::Value::from(\"fx.names.Name\")), \"fx.decl's own Field item must carry its authored payload reference, not the copy fx.consumer projected and settled: {}\", label);\n",
+    "                let field_copies = nodes.as_object().expect(\"node table\").values().filter(|n| n[\"name\"] == \"Field\" && n[\"span\"] == field[\"span\"]).count();\n",
+    "                assert!(field_copies >= 2, \"the projected copy of Field shares its declaration's span but not its value, so the table must hold both; found {}\", field_copies);\n",
+    "                let whole = node(&field[\"children\"][0]);\n",
+    "                assert_eq!(whole[\"name\"], \"Whole\", \"a nullary variant is a declaration, not a reference to its Unit payload type, so it keeps its own node: {}\", whole);\n",
+    "                let consumer_module = doc[\"modules\"].as_array().expect(\"modules\").iter().find(|m| node(&m[\"module\"])[\"name\"] == \"fx.consumer\").expect(\"fx.consumer module\").clone();\n",
+    "                let is_whole = node(&consumer_module[\"items\"][0]);\n",
+    "                let param_type = node(&is_whole[\"params\"][0][\"type_expr\"]);\n",
+    "                assert_eq!(param_type[\"name\"], \"Field\", \"the consumer's parameter type is its own projected copy of Field: {}\", param_type);\n",
+    "                assert_ne!(is_whole[\"params\"][0][\"type_expr\"][\"$ref\"], decl_module[\"items\"][0][\"$ref\"], \"the consumer's projected copy and the declaring item are distinct values, so they hold distinct ids: {}\", param_type);\n",
+    "            })\n",
+    "            .expect(\"failed to spawn thread\")\n",
+    "            .join();\n",
+    "        result.expect(\"dag_artifact_keeps_a_projected_copy_apart_from_its_declaration panicked\");\n",
+    "    }\n",
+    "\n")
+}
+
 fn ct_user_declared_optional_is_not_stamped_test() -> String {
   concat(
     "    #[test]\n",
@@ -7605,6 +7643,7 @@ fn compiler_tests_source() -> String {
     ct_generic_optional_over_a_type_application_keeps_the_optional_test(),
     ct_optional_nested_list_stamps_the_collection_test(),
     ct_user_declared_optional_is_not_stamped_test(),
+    ct_dag_artifact_keeps_a_projected_copy_apart_test(),
     ct_if_join_admits_a_transparent_alias_of_its_other_branch_test(),
     ct_present_empty_list_fold_init_emits_no_unit_element_test(),
     ct_kernel_mint_without_std_optional_refuses_typed_test(),
