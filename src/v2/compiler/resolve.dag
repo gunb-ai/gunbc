@@ -2746,26 +2746,20 @@ fn resolve_expected_head_node_optional(t: v2.std.node.Node) -> std.optional.Opti
 type ExpectedHead
   = ExpectedHeadAt { path: v2.std.qualified_name.QualifiedName }
   | ExpectedHeadAbsent
-  | ExpectedHeadNotFound { spelled: v2.std.node.Symbol }
-  | ExpectedHeadAmbiguous { paths: std.types.List<v2.std.qualified_name.QualifiedName> }
+  | ExpectedHeadNotFound
+  | ExpectedHeadAmbiguous
   | ExpectedHeadAliasCycle
 
 type SpelledHead
   = SpelledAt { path: v2.std.qualified_name.QualifiedName }
-  | SpelledUnbound { spelled: v2.std.node.Symbol }
-  | SpelledSeveral { candidates: std.algebra.FreeMonoid<v2.std.symbol_index.LexicalBindingCandidate> }
-
-fn spelled_head_candidate_paths(candidates: std.algebra.FreeMonoid<v2.std.symbol_index.LexicalBindingCandidate>) -> std.types.List<v2.std.qualified_name.QualifiedName> {
-  std.algebra.fold_list(xs: candidates, empty: [], cons: fn(acc, candidate) {
-    std.algebra.list_snoc_item(xs: acc, item: candidate.path)
-  })
-}
+  | SpelledUnbound
+  | SpelledSeveral
 
 fn resolve_spelled_head(
   index: v2.std.symbol_index.SymbolIndex,
   position: v2.std.qualified_name.QualifiedName,
   id: v2.std.node.Symbol
-) -> SpelledHead {
+) -> v2.compiler.resolve.SpelledHead {
   let spelled = v2.std.qualified_name.qualified_name_from_dotted_string(dotted: v2.std.node.symbol_lexeme(sym: id))
   if std.algebra.length(xs: spelled) > 1 {
     let eligible = v2.std.symbol_index.symbol_index_lexical_eligible(
@@ -2773,14 +2767,14 @@ fn resolve_spelled_head(
       required: std.occurrence_identity.TypeOccurrence,
       candidates: v2.std.symbol_index.symbol_index_absolute_candidates(index: index, qualified_path: spelled)
     )
-    match std.algebra.length(xs: eligible) {
-      0 => SpelledUnbound { spelled: id }
-      1 =>
-        match std.algebra.list_head(xs: eligible) {
-          std.optional.Present { value: candidate } => SpelledAt { path: candidate.path }
-          std.optional.Absent => SpelledUnbound { spelled: id }
+    match eligible {
+      std.algebra.Empty => v2.compiler.resolve.SpelledUnbound
+      std.algebra.Cons { head: candidate, tail: rest } =>
+        if std.algebra.is_empty(xs: rest) {
+          v2.compiler.resolve.SpelledAt { path: candidate.path }
+        } else {
+          v2.compiler.resolve.SpelledSeveral
         }
-      _ => SpelledSeveral { candidates: eligible }
     }
   } else {
     match v2.std.symbol_index.symbol_index_lexical_lookup_for(
@@ -2789,36 +2783,40 @@ fn resolve_spelled_head(
       name: id,
       required: std.occurrence_identity.TypeOccurrence
     ) {
-      v2.std.symbol_index.LexicalHit { node: _, path: path } => SpelledAt { path: path }
-      v2.std.symbol_index.LexicalAmbiguous { candidates: candidates } => SpelledSeveral { candidates: candidates }
-      v2.std.symbol_index.LexicalUnbound => SpelledUnbound { spelled: id }
+      v2.std.symbol_index.LexicalHit { node: _, path: path } => v2.compiler.resolve.SpelledAt { path: path }
+      v2.std.symbol_index.LexicalAmbiguous { candidates: candidates } =>
+        if std.algebra.is_empty(xs: candidates) {
+          v2.compiler.resolve.SpelledUnbound
+        } else {
+          v2.compiler.resolve.SpelledSeveral
+        }
+      v2.std.symbol_index.LexicalUnbound => v2.compiler.resolve.SpelledUnbound
     }
   }
 }
 
 fn resolve_expected_head_path(ctx: ResolveContext, x: ResolveExpectation) -> ExpectedHead {
-  match resolve_expected_head_path_as_written(ctx: ctx, x: x) {
-    std.optional.Absent => ExpectedHeadAbsent
-    std.optional.Present { value: SpelledAt { path: path } } => resolve_expected_rename_chain(ctx: ctx, path: path, visited: [])
-    std.optional.Present { value: SpelledUnbound { spelled: spelled } } => ExpectedHeadNotFound { spelled: spelled }
-    std.optional.Present { value: SpelledSeveral { candidates: candidates } } =>
-      ExpectedHeadAmbiguous { paths: spelled_head_candidate_paths(candidates: candidates) }
+  match v2.compiler.resolve.resolve_expected_head_path_as_written(ctx: ctx, x: x) {
+    std.optional.Absent => v2.compiler.resolve.ExpectedHeadAbsent
+    std.optional.Present { value: v2.compiler.resolve.SpelledAt { path: path } } =>
+      v2.compiler.resolve.resolve_expected_rename_chain(ctx: ctx, path: path, visited: [])
+    std.optional.Present { value: v2.compiler.resolve.SpelledUnbound } => v2.compiler.resolve.ExpectedHeadNotFound
+    std.optional.Present { value: v2.compiler.resolve.SpelledSeveral } => v2.compiler.resolve.ExpectedHeadAmbiguous
   }
 }
 
 fn resolve_expected_rename_chain(ctx: ResolveContext, path: v2.std.qualified_name.QualifiedName, visited: std.types.List<v2.std.qualified_name.QualifiedName>) -> ExpectedHead {
   if any(xs: visited, predicate: fn(v) { v == path }) {
-    ExpectedHeadAliasCycle
+    v2.compiler.resolve.ExpectedHeadAliasCycle
   } else {
     match v2.std.symbol_index.symbol_index_renaming_alias_at(index: ctx.namespace.symbol_index, qualified_path: path) {
-      std.optional.Absent => ExpectedHeadAt { path: path }
+      std.optional.Absent => v2.compiler.resolve.ExpectedHeadAt { path: path }
       std.optional.Present { value: head } =>
-        match resolve_spelled_head(index: ctx.namespace.symbol_index, position: path, id: head) {
-          SpelledAt { path: renamed } =>
-            resolve_expected_rename_chain(ctx: ctx, path: renamed, visited: std.algebra.list_snoc_item(xs: visited, item: path))
-          SpelledUnbound { spelled: spelled } => ExpectedHeadNotFound { spelled: spelled }
-          SpelledSeveral { candidates: candidates } =>
-            ExpectedHeadAmbiguous { paths: spelled_head_candidate_paths(candidates: candidates) }
+        match v2.compiler.resolve.resolve_spelled_head(index: ctx.namespace.symbol_index, position: path, id: head) {
+          v2.compiler.resolve.SpelledAt { path: renamed } =>
+            v2.compiler.resolve.resolve_expected_rename_chain(ctx: ctx, path: renamed, visited: std.algebra.list_snoc_item(xs: visited, item: path))
+          v2.compiler.resolve.SpelledUnbound => v2.compiler.resolve.ExpectedHeadNotFound
+          v2.compiler.resolve.SpelledSeveral => v2.compiler.resolve.ExpectedHeadAmbiguous
         }
     }
   }
@@ -2840,19 +2838,19 @@ fn resolve_head_path_lexical_or_kernel_optional(
   ctx: ResolveContext,
   x: ResolveExpectation,
   id: v2.std.node.Symbol
-) -> SpelledHead {
-  match resolve_spelled_head(index: ctx.namespace.symbol_index, position: x.position, id: id) {
-    SpelledAt { path: path } => SpelledAt { path: path }
-    SpelledSeveral { candidates: candidates } => SpelledSeveral { candidates: candidates }
-    SpelledUnbound { spelled: spelled } =>
-      match resolve_kernel_root_head_path_optional(id: id) {
-        std.optional.Present { value: path } => SpelledAt { path: path }
-        std.optional.Absent => SpelledUnbound { spelled: spelled }
+) -> v2.compiler.resolve.SpelledHead {
+  match v2.compiler.resolve.resolve_spelled_head(index: ctx.namespace.symbol_index, position: x.position, id: id) {
+    v2.compiler.resolve.SpelledAt { path: path } => v2.compiler.resolve.SpelledAt { path: path }
+    v2.compiler.resolve.SpelledSeveral => v2.compiler.resolve.SpelledSeveral
+    v2.compiler.resolve.SpelledUnbound =>
+      match v2.compiler.resolve.resolve_kernel_root_head_path_optional(id: id) {
+        std.optional.Present { value: path } => v2.compiler.resolve.SpelledAt { path: path }
+        std.optional.Absent => v2.compiler.resolve.SpelledUnbound
       }
   }
 }
 
-fn resolve_expected_head_path_as_written(ctx: ResolveContext, x: ResolveExpectation) -> std.optional.Optional<SpelledHead> {
+fn resolve_expected_head_path_as_written(ctx: ResolveContext, x: ResolveExpectation) -> std.optional.Optional<v2.compiler.resolve.SpelledHead> {
   match resolve_expected_head_node_optional(t: x.expected) {
     std.optional.Absent => std.optional.optional_absent()
     std.optional.Present { value: head } =>
@@ -2866,7 +2864,7 @@ fn resolve_expected_head_path_as_written(ctx: ResolveContext, x: ResolveExpectat
             ) {
               v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } =>
                 match v2.std.qualified_name.declaration_reference_path_optional(node: resolved) {
-                  std.optional.Present { value: path } => std.optional.optional_present(value: SpelledAt { path: path })
+                  std.optional.Present { value: path } => std.optional.optional_present(value: v2.compiler.resolve.SpelledAt { path: path })
                   std.optional.Absent => std.optional.optional_present(value: resolve_head_path_lexical_or_kernel_optional(ctx: ctx, x: x, id: id))
                 }
               v2.std.diagnostic.Rejected { diagnostics: _ } =>
@@ -2907,8 +2905,8 @@ fn resolve_elided_construct_walk(ctx: ResolveContext, n: v2.std.node.Node, x: Re
         resolve_anonymous_record_refused(n: n, reason: ^resolve_anonymous_record_expected_type_not_record)
       }
     ExpectedHeadAliasCycle => resolve_anonymous_record_refused(n: n, reason: ^resolve_anonymous_record_alias_cycle)
-    ExpectedHeadNotFound { spelled: _ } => resolve_anonymous_record_refused(n: n, reason: ^resolve_anonymous_expected_head_not_found)
-    ExpectedHeadAmbiguous { paths: _ } => resolve_anonymous_record_refused(n: n, reason: ^resolve_anonymous_expected_head_ambiguous)
+    v2.compiler.resolve.ExpectedHeadNotFound => v2.compiler.resolve.resolve_anonymous_record_refused(n: n, reason: ^resolve_anonymous_expected_head_not_found)
+    v2.compiler.resolve.ExpectedHeadAmbiguous => v2.compiler.resolve.resolve_anonymous_record_refused(n: n, reason: ^resolve_anonymous_expected_head_ambiguous)
     ExpectedHeadAt { path: path } =>
       if v2.std.map_introduction.map_introduction_expected_head_is_map(path: path) {
         resolve_map_literal_walk(ctx: ctx, n: n, x: x)
@@ -3166,8 +3164,8 @@ fn resolve_list_literal_expected(ctx: ResolveContext, n: v2.std.node.Node, x: Re
   match resolve_expected_head_path(ctx: ctx, x: x) {
     ExpectedHeadAliasCycle => resolve_anonymous_record_refused(n: n, reason: ^resolve_anonymous_record_alias_cycle)
     ExpectedHeadAbsent => resolve_node_walk(ctx: ctx, n: n)
-    ExpectedHeadNotFound { spelled: _ } => resolve_node_walk(ctx: ctx, n: n)
-    ExpectedHeadAmbiguous { paths: _ } => resolve_anonymous_record_refused(n: n, reason: ^resolve_anonymous_expected_head_ambiguous)
+    v2.compiler.resolve.ExpectedHeadNotFound => v2.compiler.resolve.resolve_node_walk(ctx: ctx, n: n)
+    v2.compiler.resolve.ExpectedHeadAmbiguous => v2.compiler.resolve.resolve_anonymous_record_refused(n: n, reason: ^resolve_anonymous_expected_head_ambiguous)
     ExpectedHeadAt { path: path } =>
       if path == v2.std.list_introduction.list_introduction_head_path() {
         resolve_list_elements_expected(ctx: ctx, n: n, x: x, element_type: std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: x.expected), index: 1))
