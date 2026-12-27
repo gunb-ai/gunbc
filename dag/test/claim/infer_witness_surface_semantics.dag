@@ -730,7 +730,7 @@ test fn the_bare_algebra_map_operations_are_accepted_and_their_signatures_emitte
     gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
       fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.infer_witness_surface_semantics.builtin_map_ops_bare_source)),
       emitted_file: "src/probe_builtin_map_ops_bare.rs",
-      includes: ["pub fn put(m: Rc<HashMap<String, i64>>, k: String, v: i64) -> Rc<HashMap<String, i64>>", "pub fn has(m: Rc<HashMap<String, i64>>, k: String) -> bool", "pub fn at(m: Rc<HashMap<String, i64>>, k: String) -> Option<i64>"],
+      includes: ["pub fn put(m: Rc<HashMap<String, i64>>, k: String, v: i64) -> Rc<HashMap<String, i64>>", "v1_rt::rc_map_insert(m.clone(), k.clone(), v.clone())", "pub fn has(m: Rc<HashMap<String, i64>>, k: String) -> bool", "v1_rt::map_contains_key(&m, k.clone())", "pub fn at(m: Rc<HashMap<String, i64>>, k: String) -> Option<i64>", "v1_rt::map_get(&m.clone(), k.clone())"],
       excludes: ["compile_error!", "unreachable!"]
     )
   ])
@@ -743,7 +743,7 @@ test fn a_bare_empty_map_is_accepted_and_its_signature_emitted_at_a_map_formal_a
     gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
       fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.infer_witness_surface_semantics.bare_empty_map_source)),
       emitted_file: "src/probe_bare_empty_map_param.rs",
-      includes: ["pub fn size_of(m: Rc<HashMap<String, i64>>) -> i64", "pub fn fresh_size() -> i64"],
+      includes: ["pub fn size_of(m: Rc<HashMap<String, i64>>) -> i64", "pub fn fresh_size() -> i64", "size_of(v1_rt::rc_empty_map::<String, i64>())"],
       excludes: ["compile_error!", "unreachable!"]
     )
   ])
