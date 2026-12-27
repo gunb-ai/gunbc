@@ -1,0 +1,22 @@
+module gunbc.planning.piece.each_controllers_tailnet_route_is_derived_and_approved
+
+
+data each_controllers_tailnet_route_is_derived_and_approved_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "gunbc.fleet.bmc_tailnet_route")
+data each_controllers_tailnet_route_is_derived_and_approved_witness_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "test.claim.fleet.bmc_tailnet_route_witness")
+
+data each_controllers_tailnet_route_is_derived_and_approved: gunbc.planning.piece.Piece = gunbc.planning.piece.Piece {
+  id: gunbc.planning.piece.pid(s: "each-controllers-tailnet-route-is-derived-and-approved"),
+  identity: gunbc.planning.piece.minted(s: "rn_3HZXETCA7KJHG16GM00RXDDXAR"),
+  owner: gunbc.planning.piece.FleetOwner,
+  name: "Each controller's tailnet route is derived from its own row and approved",
+  produces: [
+    gunbc.planning.piece.creates(module_path: gunbc.planning.piece.each_controllers_tailnet_route_is_derived_and_approved.each_controllers_tailnet_route_is_derived_and_approved_module),
+    gunbc.planning.piece.changes(module_path: "gunbc.tailscale_operator_acl", decl_name: "operator_tailscale_acl_route_approvers"),
+    gunbc.planning.piece.creates(module_path: gunbc.planning.piece.each_controllers_tailnet_route_is_derived_and_approved.each_controllers_tailnet_route_is_derived_and_approved_witness_module),
+  ],
+  delivers: [],
+  needs: [],
+  checks: [
+    gunbc.planning.piece.owed_tests(module_path: gunbc.planning.piece.each_controllers_tailnet_route_is_derived_and_approved.each_controllers_tailnet_route_is_derived_and_approved_witness_module),
+  ],
+}

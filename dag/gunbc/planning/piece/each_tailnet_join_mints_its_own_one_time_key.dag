@@ -1,0 +1,24 @@
+module gunbc.planning.piece.each_tailnet_join_mints_its_own_one_time_key
+
+
+data each_tailnet_join_mints_its_own_one_time_key_witness_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "test.claim.fleet.tailnet_join_key_per_join_witness")
+
+data each_tailnet_join_mints_its_own_one_time_key: gunbc.planning.piece.Piece = gunbc.planning.piece.Piece {
+  id: gunbc.planning.piece.pid(s: "each-tailnet-join-mints-its-own-one-time-key"),
+  identity: gunbc.planning.piece.minted(s: "rn_J9C2A72YFR3NCYSGC7VVEVSZ9S"),
+  owner: gunbc.planning.piece.FleetOwner,
+  name: "Each join mints its own one-time tagged key; a joined host is read without one",
+  produces: [
+    gunbc.planning.piece.changes(module_path: "extdeps.tailscale.oauth", decl_name: "TailscaleOAuthScope"),
+    gunbc.planning.piece.changes(module_path: "gunbc.tailscale_join_converge", decl_name: "tailscale_join_converge_ci_wet"),
+    gunbc.planning.piece.creates(module_path: gunbc.planning.piece.each_tailnet_join_mints_its_own_one_time_key.each_tailnet_join_mints_its_own_one_time_key_witness_module),
+  ],
+  delivers: [],
+  needs: [
+    gunbc.planning.piece.operator_tailnet_join_key_credential.operator_tailnet_join_key_credential.id,
+    gunbc.planning.piece.a_nightly_update_does_not_restart_the_served_units.a_nightly_update_does_not_restart_the_served_units.id,
+  ],
+  checks: [
+    gunbc.planning.piece.owed_tests(module_path: gunbc.planning.piece.each_tailnet_join_mints_its_own_one_time_key.each_tailnet_join_mints_its_own_one_time_key_witness_module),
+  ],
+}
