@@ -130,14 +130,15 @@ fn holds(parts: std.types.List<product.placement_supply.PhysicalAssetIdentity>, 
 test fn w_lionels_drive_and_the_card_that_holds_it_are_installed_parts() -> Bool {
   let lionel = gunbc.fleet.fleet_host_identity.operator_host_c33c42
   let parts = gunbc.fleet.fleet_host_assembly.host_installed_components(host: lionel)
-  let read = match gunbc.fleet.machine_target_disk_observations.target_disk_reading_for(host: lionel) {
-    gunbc.provisioning.install_target_disk.DiskReported { host: _, device: d, reported_serial: s, reported_model: m, source: _, captured_in: _, read_at: _ } =>
-      (d as String) == "nvme0n1" && s == std.optional.Present { value: "FYA9N037613309O5H" as std.types.NonEmptyStr } && m == std.optional.Present { value: "SK hynix BC711 HFM512GD3JX013N" as std.types.NonEmptyStr }
-    _ => false
-  }
   holds(parts: parts, part: gunbc.fleet.fleet_host_assembly.drive_lionel) && holds(parts: parts, part: gunbc.fleet.fleet_host_assembly.drive_adapter_lionel) && !holds(parts: parts, part: gunbc.fleet.fleet_host_assembly.drive_srv4)
     && holds(parts: parts, part: gunbc.fleet.fleet_asset_identity.gpu_board_20) && holds(parts: parts, part: gunbc.fleet.fleet_asset_identity.gpu_board_21) && holds(parts: parts, part: gunbc.fleet.fleet_asset_identity.gpu_board_22)
-    && read
+}
+
+test fn w_lionels_drive_is_not_offered_as_a_disk_to_erase() -> Bool {
+  match gunbc.fleet.machine_target_disk_observations.target_disk_reading_for(host: gunbc.fleet.fleet_host_identity.operator_host_c33c42) {
+    gunbc.provisioning.install_target_disk.NotRead { host: _, why: _ } => true
+    _ => false
+  }
 }
 
 type PartOnHost {
