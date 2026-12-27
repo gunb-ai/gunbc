@@ -4,10 +4,11 @@ module test.claim.roadmap.roadmap_program_view_live_corpus_receipt
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn live_roadmap_program_view_corpus_projection_receipt() -> Bool {
-  match gunbc.roadmap.roadmap_authority.roadmap_acceptance_receipts(history: gunbc.roadmap.roadmap_authority.roadmap_acceptance_event_history_load()) {
+  let render = gunbc.roadmap.roadmap_authority.roadmap_authority_carrier_render()
+  match gunbc.roadmap.roadmap_authority.roadmap_acceptance_receipts(history: render.history) {
     gunbc.roadmap.roadmap_authority.RoadmapAcceptanceReceiptsProjectionRefused { detail: _ } => false
     gunbc.roadmap.roadmap_authority.RoadmapAcceptanceReceiptsProjected { receipts: receipts } =>
-      match gunbc.roadmap.roadmap_authority.projected_roadmap_dependency_edges_projection() {
+      match gunbc.roadmap.roadmap_authority.projected_roadmap_dependency_edges_projection(render: render) {
         gunbc.roadmap.roadmap_authority.ProjectedRoadmapDependencyEdgesProjectionRefused { detail: _ } => false
         gunbc.roadmap.roadmap_authority.ProjectedRoadmapDependencyEdgesProjected { edges: edges } =>
           match gunbc.roadmap.roadmap_program_view.v1_program_view(

@@ -1,26 +1,26 @@
 module v2.test.claim.long.dag_import_block_lexeme_stamp
 
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data dag_lex_stamp_source: String = "module v2.test.lexeme_probe\nimport std.algebra { Cons, Empty }\n"
 
-fn dag_lex_stamp_parse_tree() -> Outcome<Node> {
-  let lm = dag_language_model()
-  bind_outcome(
-    o: tokenize(
+fn dag_lex_stamp_parse_tree() -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  let lm = v2.extdeps.languages.dag.dag_language_model()
+  v2.std.diagnostic.bind_outcome(
+    o: v2.compiler.tokenize.tokenize(
       text: dag_lex_stamp_source,
       file: ^dag_import_block_lexeme_stamp_probe,
       rules: lm.lex
     ),
     f: fn(token_stream) {
-      parse(tokens: token_stream, grammar: lm.grammar)
+      v2.compiler.parse.parse(tokens: token_stream, grammar: lm.grammar)
     }
   )
 }
 
-fn dag_lex_stamp_find_import_node_in_children(tree: Node) -> Optional<Node> {
-  fold(tree.children, init: optional_absent(), f: fn(acc, edge) {
+fn dag_lex_stamp_find_import_node_in_children(tree: v2.std.node.Node) -> Optional<v2.std.node.Node> {
+  fold(tree.children, init: std.optional.optional_absent(), f: fn(acc, edge) {
     match acc {
       Present { value: _ } => acc
       Absent => dag_lex_stamp_find_import_node(tree: edge.target)
@@ -28,11 +28,11 @@ fn dag_lex_stamp_find_import_node_in_children(tree: Node) -> Optional<Node> {
   })
 }
 
-fn dag_lex_stamp_find_import_node(tree: Node) -> Optional<Node> {
-  match parse_production_emitted_identity_optional(node: tree) {
+fn dag_lex_stamp_find_import_node(tree: v2.std.node.Node) -> Optional<v2.std.node.Node> {
+  match v2.std.grammar.parse_production_emitted_identity_optional(node: tree) {
     Present { value: id } =>
       if id == ^dag_surface_import_decl {
-        optional_present(value: tree)
+        std.optional.optional_present(value: tree)
       } else {
         dag_lex_stamp_find_import_node_in_children(tree: tree)
       }
@@ -40,19 +40,19 @@ fn dag_lex_stamp_find_import_node(tree: Node) -> Optional<Node> {
   }
 }
 
-fn dag_lex_stamp_block_idents() -> Outcome<List<Symbol>> {
-  bind_outcome(
+fn dag_lex_stamp_block_idents() -> v2.std.diagnostic.Outcome<List<v2.std.node.Symbol>> {
+  v2.std.diagnostic.bind_outcome(
     o: dag_lex_stamp_parse_tree(),
     f: fn(tree) {
       match dag_lex_stamp_find_import_node(tree: tree) {
         Absent =>
-          outcome_rejected(Diagnostic {
+          v2.std.diagnostic.outcome_rejected(v2.std.diagnostic.Diagnostic {
             reason: ^dag_import_block_lexeme_stamp_no_import,
-            at: invariant_port_locus(port: ^dag_import_block_lexeme_stamp_probe, invariant: ^dag_import_block_lexeme_stamp_no_import),
-            correction: Unavailable { reason: ExternalContractUnknown }
+            at: v2.std.diagnostic.invariant_port_locus(port: ^dag_import_block_lexeme_stamp_probe, invariant: ^dag_import_block_lexeme_stamp_no_import),
+            correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
           })
         Present { value: import_node } =>
-          parse_import_block_idents(import_decl_node: import_node, root: import_node)
+          v2.extdeps.languages.dag.parse_import_block_idents(import_decl_node: import_node, root: import_node)
       }
     }
   )
@@ -60,8 +60,8 @@ fn dag_lex_stamp_block_idents() -> Outcome<List<Symbol>> {
 
 test fn dag_import_block_lexeme_stamp_holds() -> Bool {
   match dag_lex_stamp_block_idents() {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: idents, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: idents, diagnostics: _ } =>
       (idents == [^Cons, ^Empty])
         && (idents != [^dag_token_ident, ^dag_token_ident])
   }

@@ -1502,6 +1502,40 @@ mod compiler_tests {
     }
 
     #[test]
+    fn dag_artifact_keeps_a_projected_copy_apart_from_its_declaration() {
+        let result = std::thread::Builder::new()
+            .stack_size(16 * 1024 * 1024)
+            .spawn(|| {
+                let src = |path: &str, content: &str| std::rc::Rc::new(crate::v1_compiler_compile::SourceFile { path: path.to_string(), content: content.to_string() });
+                let consumer = src("fx/consumer.dag", "module fx.consumer\n\nfn is_whole(field: fx.decl.Field) -> Bool {\n  match field {\n    fx.decl.Whole => true\n    fx.decl.Named { label: _ } => false\n  }\n}\n");
+                let decl = src("fx/decl.dag", "module fx.decl\n\ntype Field\n  = Whole\n  | Named { label: fx.names.Name }\n");
+                let names = src("fx/names.dag", "module fx.names\n\nfn name_ok(s: String) -> Bool {\n  true\n}\n\ntype Name = String where name_ok\n");
+                let emitted = crate::v1_compiler_compile::compile_sources(std::rc::Rc::new(im::vector![consumer, decl, names]), crate::v1_compiler_artifact::RenderTarget::Dag);
+                let artifact = emitted.files.iter().find(|f| f.path == "dag-artifact.json").unwrap_or_else(|| panic!("no dag artifact; diagnostics: {:?}", emitted.diagnostics.iter().map(|d| crate::v1_std_core::diagnostic_to_message(d.diagnostic.clone())).collect::<Vec<_>>()));
+                let doc: serde_json::Value = serde_json::from_str(&artifact.content).expect("dag artifact is json");
+                let nodes = &doc["nodes"];
+                let node = |reference: &serde_json::Value| nodes[reference["$ref"].as_str().expect("node reference")].clone();
+                let decl_module = doc["modules"].as_array().expect("modules").iter().find(|m| node(&m["module"])["name"] == "fx.decl").expect("fx.decl module").clone();
+                let field = node(&decl_module["items"][0]);
+                let named = node(&field["children"][1]);
+                let label = node(&named["children"][0]);
+                assert_eq!(label["inferred"]["node"]["$ref"].as_str().map(|r| nodes[r]["name"].clone()), Some(serde_json::Value::from("fx.names.Name")), "fx.decl's own Field item must carry its authored payload reference, not the copy fx.consumer projected and settled: {}", label);
+                let field_copies = nodes.as_object().expect("node table").values().filter(|n| n["name"] == "Field" && n["span"] == field["span"]).count();
+                assert!(field_copies >= 2, "the projected copy of Field shares its declaration's span but not its value, so the table must hold both; found {}", field_copies);
+                let whole = node(&field["children"][0]);
+                assert_eq!(whole["name"], "Whole", "a nullary variant is a declaration, not a reference to its Unit payload type, so it keeps its own node: {}", whole);
+                let consumer_module = doc["modules"].as_array().expect("modules").iter().find(|m| node(&m["module"])["name"] == "fx.consumer").expect("fx.consumer module").clone();
+                let is_whole = node(&consumer_module["items"][0]);
+                let param_type = node(&is_whole["params"][0]["type_expr"]);
+                assert_eq!(param_type["name"], "Field", "the consumer's parameter type is its own projected copy of Field: {}", param_type);
+                assert_ne!(is_whole["params"][0]["type_expr"]["$ref"], decl_module["items"][0]["$ref"], "the consumer's projected copy and the declaring item are distinct values, so they hold distinct ids: {}", param_type);
+            })
+            .expect("failed to spawn thread")
+            .join();
+        result.expect("dag_artifact_keeps_a_projected_copy_apart_from_its_declaration panicked");
+    }
+
+    #[test]
     fn if_join_admits_a_transparent_alias_of_its_other_branch() {
         let result = std::thread::Builder::new()
             .stack_size(16 * 1024 * 1024)
