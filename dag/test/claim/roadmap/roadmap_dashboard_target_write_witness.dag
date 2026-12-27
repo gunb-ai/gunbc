@@ -135,3 +135,63 @@ test fn ssh_arm_routes_through_typed_argv_and_stops_without_a_staging_path() -> 
   let relative = gunbc.roadmap.roadmap_dashboard_target_write.dashboard_target_write_create_new(instance: instance, path: "x/entry" as std.types.FilePath, content: first_body)
   is_not_dispatched(outcome: routed) && is_not_dispatched(outcome: relative)
 }
+
+fn staged_carried_identity(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, path: String) -> gunbc.roadmap.roadmap_dashboard_target_write.DashboardEntryIdentity {
+  match gunbc.roadmap.roadmap_dashboard_target_write.dashboard_target_entry_identity(instance: instance, path: path as std.types.FilePath) {
+    gunbc.roadmap.roadmap_dashboard_target_write.EntryAdmitted { identity: identity } => identity
+    gunbc.roadmap.roadmap_dashboard_target_write.EntryIdentityUnreadable { detail: _ } =>
+      gunbc.roadmap.roadmap_dashboard_target_write.EntryIdentity { device_inode: "0:0" as std.types.NonEmptyStr, kind: "unreadable" as std.types.NonEmptyStr, regular: false }
+  }
+}
+
+test fn staged_bytes_refuses_a_symlink_at_the_staging_path_and_leaves_the_referent_byte_for_byte_by_real_execution() -> Bool {
+  let root = fx_root()
+  let referent = concat(root, "/referent")
+  let stage = concat(root, "/stage")
+  let referent_bytes = "REFERENT-BYTES-UNCHANGED\n"
+  let planted = extdeps.filesystem.filesystem_io.Filesystem.Write(path: referent, content: referent_bytes)
+  let linked = extdeps.shell.exec.shell.Exec.RunArgv(program: "ln", arguments: ["-s", "--", referent, stage])
+  let instance = local_instance_with_workdir(root: root)
+  let carried = test.claim.roadmap.roadmap_dashboard_target_write_witness.staged_carried_identity(instance: instance, path: stage)
+  let staged = gunbc.roadmap.roadmap_dashboard_target_write.dashboard_target_write_staged_bytes(instance: instance, stage: stage, carried: carried, content: "NEW-BYTES\n")
+  let refused = match staged {
+    gunbc.roadmap.roadmap_dashboard_target_write.StagedBytesRefusedNotRegular { kind: kind } => kind == "symbolic link"
+    _ => false
+  }
+  let referent_unchanged = extdeps.filesystem.filesystem_io.Filesystem.Read(path: referent).content == referent_bytes
+  let still_a_link = extdeps.shell.exec.shell.Exec.RunArgv(program: "test", arguments: ["-L", stage]).exit_code == 0
+  let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: root)
+  planted.success && linked.exit_code == 0 && refused && referent_unchanged && still_a_link && cleaned.success
+}
+
+test fn staged_bytes_refuses_a_fifo_at_the_staging_path_by_real_execution() -> Bool {
+  let root = fx_root()
+  let stage = concat(root, "/stage")
+  let made = extdeps.shell.exec.shell.Exec.RunArgv(program: "mkfifo", arguments: ["--", stage])
+  let instance = local_instance_with_workdir(root: root)
+  let carried = test.claim.roadmap.roadmap_dashboard_target_write_witness.staged_carried_identity(instance: instance, path: stage)
+  let staged = gunbc.roadmap.roadmap_dashboard_target_write.dashboard_target_write_staged_bytes(instance: instance, stage: stage, carried: carried, content: "NEW-BYTES\n")
+  let refused = match staged {
+    gunbc.roadmap.roadmap_dashboard_target_write.StagedBytesRefusedNotRegular { kind: kind } => kind == "fifo"
+    _ => false
+  }
+  let still_a_fifo = extdeps.shell.exec.shell.Exec.RunArgv(program: "test", arguments: ["-p", stage]).exit_code == 0
+  let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: root)
+  made.exit_code == 0 && refused && still_a_fifo && cleaned.success
+}
+
+test fn staged_bytes_writes_through_a_carried_regular_identity_by_real_execution() -> Bool {
+  let root = fx_root()
+  let stage = concat(root, "/stage")
+  let planted = extdeps.filesystem.filesystem_io.Filesystem.Write(path: stage, content: "STALE\n")
+  let instance = local_instance_with_workdir(root: root)
+  let carried = test.claim.roadmap.roadmap_dashboard_target_write_witness.staged_carried_identity(instance: instance, path: stage)
+  let staged = gunbc.roadmap.roadmap_dashboard_target_write.dashboard_target_write_staged_bytes(instance: instance, stage: stage, carried: carried, content: "NEW-BYTES\n")
+  let written = match staged {
+    gunbc.roadmap.roadmap_dashboard_target_write.StagedBytesWritten => true
+    _ => false
+  }
+  let bytes_landed = extdeps.filesystem.filesystem_io.Filesystem.Read(path: stage).content == "NEW-BYTES\n"
+  let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: root)
+  planted.success && carried.regular && written && bytes_landed && cleaned.success
+}

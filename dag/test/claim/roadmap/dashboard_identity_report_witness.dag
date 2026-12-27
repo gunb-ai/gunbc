@@ -51,7 +51,9 @@ test fn the_restore_report_names_one_sentence_per_outcome() -> Bool {
   let slot_other_names_ours = outcome_sentence(gunbc.roadmap.roadmap_dashboard_instance_apply.NotAttempted { reason: gunbc.roadmap.roadmap_dashboard_instance_apply.SlotNamesOtherBinary { why: gunbc.roadmap.roadmap_dashboard_instance_apply.DeclarationNamesRecordedBinary } })
   let slot_other_unreadable = outcome_sentence(gunbc.roadmap.roadmap_dashboard_instance_apply.NotAttempted { reason: gunbc.roadmap.roadmap_dashboard_instance_apply.SlotNamesOtherBinary { why: gunbc.roadmap.roadmap_dashboard_instance_apply.InstallEntryUnreadable } })
   let never_filled = outcome_sentence(gunbc.roadmap.roadmap_dashboard_instance_apply.NotAttempted { reason: gunbc.roadmap.roadmap_dashboard_instance_apply.SlotNeverFilled })
-  std.algebra.string_contains(s: restored, pattern: "the pair was restored together")
+  let kept_after_link = outcome_sentence(gunbc.roadmap.roadmap_dashboard_instance_apply.LinkedSlotKept { why: gunbc.roadmap.roadmap_dashboard_instance_apply.DestinationNotHeldEntry })
+  std.algebra.string_contains(s: kept_after_link, pattern: "after the link the receipt locus does not read as the receipt this run held aside, so this run did not remove the slot entry")
+    && std.algebra.string_contains(s: restored, pattern: "the pair was restored together")
     && std.algebra.string_contains(s: restored_stale, pattern: "— STALE-TAIL")
     && std.algebra.string_contains(s: kept, pattern: "the slot entry could not be read again as the entry this run moved aside, so this run did not remove it")
     && std.algebra.string_contains(s: removal_failed, pattern: "was not removed after the link: rm refused by the host")
@@ -76,6 +78,8 @@ test fn the_restore_report_names_one_sentence_per_outcome() -> Bool {
     && slot_other != slot_other_names_ours
     && slot_other_names_ours != slot_other_unreadable
     && slot_other != slot_other_unreadable
+    && kept_after_link != kept
+    && kept_after_link != removal_failed
 }
 
 fn carried_identity(inode: String) -> gunbc.roadmap.roadmap_dashboard_instance_apply.DashboardEntryIdentity {
