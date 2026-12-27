@@ -630,3 +630,13 @@ test fn an_acquire_answer_of_our_own_hold_stages_on_the_observed_hold() -> Bool 
     _ => false
   }
 }
+
+test fn a_run_whose_lock_answer_was_unreadable_is_not_told_it_never_held_the_unit() -> Bool {
+  match gunbc.host.network_install.network_install_run_observed_hold_carrying(
+    hold: gunbc.host.network_install.HoldUnreadable { detail: unreadable_lock_detail },
+    dispatch_owner: slot_owner
+  ) {
+    gunbc.host.network_install.RunHoldNeverHeld => false
+    _ => true
+  }
+}
