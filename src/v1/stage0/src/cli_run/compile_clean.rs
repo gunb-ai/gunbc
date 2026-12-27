@@ -183,6 +183,9 @@ pub(crate) fn compile_clean_diagnostic_histogram_key(
         BareNoneNotAdmittedByFieldType { field, .. } => field.clone(), None;
         ConstructorCallAdmissionRefused { constructor_decl_name, .. } => constructor_decl_name.clone(), None;
         AdmitCallersEntryNotDeclRef { constructor_decl_name, .. } => constructor_decl_name.clone(), None;
+        CallerResourceNotEstablished { caller, callee, .. } => format!("{caller} -> {callee}"), None;
+        CallerResourceAdmissionRefused { caller, callee, .. } => format!("{caller} -> {callee}"), None;
+        CallerResourceEmissionInvariantBreached { caller, callee, .. } => format!("{caller} -> {callee}"), None;
         DeclaredTypeNotInhabited { position, expected, got, .. } =>
             position.clone(), Some((expected.as_str(), got.as_str()));
         DeclaredTypeInhabitanceUndecided { position, .. } => position.clone(), None;

@@ -14945,7 +14945,22 @@ fn infer_item(item: v1.std.core.Node, scope: InferScope, data_values: List<v1.st
   }
   else if item.body != none && item.params |> count == 0 {
     let data_expected = if item.type_annotation != none { Present { value: item.type_annotation.value } } else { none }
-    let val_result = infer_expr(texpr: item.body.value, scope: scope, expected: data_expected)
+    let data_caller_name = v1.std.core.authored_name_at(source_indices: scope.type_env.source_indices, node: item)
+    let data_scope = InferScope {
+      type_env: scope.type_env,
+      func_env: scope.func_env,
+      locals: scope.locals,
+      body_locals: scope.body_locals,
+      match_bound_names: scope.match_bound_names,
+      module_name: scope.module_name,
+      service_registry: scope.service_registry,
+      item_registry: scope.item_registry,
+      lambda_param_provenance: scope.lambda_param_provenance,
+      caller_decl_name: data_caller_name,
+      in_flight_lambda_param_names: scope.in_flight_lambda_param_names,
+      enclosing_declared_type_param_names: scope.enclosing_declared_type_param_names
+    }
+    let val_result = infer_expr(texpr: item.body.value, scope: data_scope, expected: data_expected)
     let val_typed = val_result.typed
     let val_emissions = if item.type_annotation != none { infer_emissions_concat(left: val_result.emissions, right: infer_emissions_of_diagnostics(diagnostics: declared_type_conformance_diags(position: PositionDataInitializer, subject: "", declared: item.type_annotation.value, produced: expression_value_type(e: val_typed), span: item.body.value.span, scope: scope))) } else { val_result.emissions }
     let inferred_ret = if item.type_annotation != none { Present { value: v1.std.core.Resolved { node: item.type_annotation.value } } } else { val_typed.inferred }

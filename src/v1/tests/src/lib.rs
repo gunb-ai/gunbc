@@ -55,7 +55,6 @@ mod record_literal_declared_type_inhabitance_test;
 #[cfg(test)]
 mod record_literal_names_a_union_type_refusal_test;
 #[cfg(test)]
-#[cfg(test)]
 mod rest_body_undecodable_emitted_cause_test;
 #[cfg(test)]
 mod source_dir_only_source_root_emitted_test;
