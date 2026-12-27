@@ -54,7 +54,7 @@ pub enum TargetProducer {
     },
     /// `gunbc.target_binding` `DeclaredOperationProducer { row }`: a declared operation row (gunbc.compute.declared_operation_key), realized as RunDeclared on a remote-build serving host; the row word is carried so a second declared row is a registry row, never another variant. No local-provider entry admits a declared row yet, so a request that runs here refuses typed.
     DeclaredOperation { row: &'static str },
-    /// `gunbc.target_binding` `AnonymousRecordLiteralCensusProducer`: every unnamed record literal in the whole-tree typed graph, classified by v1.compiler.emit_rust anonymous_record_literal_census.
+    /// `gunbc.target_binding` `AnonymousRecordLiteralCensusProducer`: every unnamed record literal in the closures of the anonymous_record_literal_census_entries roster, classified by v1.compiler.emit_rust anonymous_record_literal_census.
     AnonymousRecordLiteralCensus,
 }
 

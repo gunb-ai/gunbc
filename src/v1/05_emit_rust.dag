@@ -2761,7 +2761,6 @@ type EmitRustContext {
   emit_info: v1.compiler.infer_emit_info.EmitGraphInfo
   registry: Map<String, v1.compiler.infer_items.ItemInfo>
   data_items: Map<String, v1.std.core.Node>
-  anonymous_record_diags: List<v1.std.core.ErrorNode>
   effectful_recursion_diags: List<v1.std.core.ErrorNode>
   svc_module_map: Map<String, String>
   test_projections: List<v1.compiler.emit_core_support.TestProjection>
@@ -2847,7 +2846,6 @@ fn build_emit_rust_context(typed: v1.compiler.infer_items.ResolvedGraph, declara
     dying_base_sites: empty_map()
   }
   let registry = typed.item_registry
-  let anonymous_record_diags = typed.modules |> flat_map(tm => tm.items |> flat_map(item => ambiguous_anonymous_record_literal_diagnostics(n: item, type_summaries: emit_info.value_refs.type_summaries, source_indices: tm.type_env.source_indices, module_name: v1.std.core.authored_name_at(source_indices: tm.type_env.source_indices, node: tm.module))))
   let effectful_recursion_diags = typed.modules |> flat_map(tm => effectful_self_recursion_diagnostics(tm: tm, registry: registry))
   let svc_module_map = typed.modules |> fold(init: empty_map(), f: (acc, tm) =>
     let svc_items = tm.items |> filter(item => item.module_item_kind == v1.std.core.ModuleItemService)
@@ -2863,7 +2861,6 @@ fn build_emit_rust_context(typed: v1.compiler.infer_items.ResolvedGraph, declara
     emit_info: emit_info,
     registry: registry,
     data_items: data_items,
-    anonymous_record_diags: anonymous_record_diags,
     effectful_recursion_diags: effectful_recursion_diags,
     svc_module_map: svc_module_map,
     test_projections: test_projections,
@@ -2897,10 +2894,6 @@ fn emit_rust_selected(typed: v1.compiler.infer_items.ResolvedGraph, declarations
   let module_index = ctx.module_index
   let unlisted_type_names_by_module = ctx.unlisted_type_names_by_module
   let shared_types = emit_info.shared_types
-  let anonymous_record_diags = ctx.anonymous_record_diags
-  if anonymous_record_diags |> count > 0 {
-    return v1.compiler.emit_core_support.EmitResult { files: [], diagnostics: anonymous_record_diags, emitted_edges: [], rust_crates: [] }
-  }
   let effectful_recursion_diags = ctx.effectful_recursion_diags
   if effectful_recursion_diags |> count > 0 {
     return v1.compiler.emit_core_support.EmitResult { files: [], diagnostics: effectful_recursion_diags, emitted_edges: [], rust_crates: [] }
@@ -3379,26 +3372,6 @@ fn emit_inferred_type_leaf_name(n: v1.std.core.Node, source_indices: Map<String,
   }
 }
 
-fn anonymous_record_lit_surface_name(n: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>, type_summaries: v1.compiler.infer_emit_info.TypeSummaryIndex) -> String {
-  let lit_field_names = n.children |> map(f => v1.std.core.field_init_node_name_at(n: f, source_indices: source_indices))
-  let field_type_hints = fold(n.children, init: empty_map(), f: (acc, f) =>
-    let fname = v1.std.core.field_init_node_name_at(n: f, source_indices: source_indices)
-    let fval = v1.std.core.field_init_node_value(n: f)
-    match fval.inferred {
-      Present { value: v1.std.core.Resolved { node: type_node } } =>
-        map_insert(acc, fname, v1.std.core.authored_name_at(source_indices: source_indices, node: type_node))
-      _ => acc
-    }
-  )
-  match find_struct_name_by_fields(field_names: lit_field_names, field_type_hints: field_type_hints, type_summaries: type_summaries) {
-    Present { value: sn } => sn
-    Absent =>
-      let rt = v1.compiler.infer_types.resolved_type(n: n)
-      let rt_name = v1.std.core.authored_name_at(source_indices: source_indices, node: rt)
-      if rt.ident_span != none && (v1.compiler.infer_emit_info.type_summary_decided(index: type_summaries, key: rt_name) != none) { rt_name } else { "" }
-  }
-}
-
 fn record_lit_variant_payload_struct_surfaces(n: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>, type_summaries: v1.compiler.infer_emit_info.TypeSummaryIndex, variant_to_enum: Map<String, String>) -> List<String> {
   let variant_name = match v1.std.core.record_lit_type_name_at(texpr: n, source_indices: source_indices) {
     Present { value: v } => v
@@ -3428,32 +3401,22 @@ fn record_lit_variant_payload_struct_surfaces(n: v1.std.core.Node, source_indice
   }
 }
 
-fn record_lit_field_type_hints(n: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Map<String, String> {
-  fold(n.children, init: empty_map(), f: (acc, f) =>
-    let fname = v1.std.core.field_init_node_name_at(n: f, source_indices: source_indices)
-    let fval = v1.std.core.field_init_node_value(n: f)
-    match fval.inferred {
-      Present { value: v1.std.core.Resolved { node: type_node } } =>
-        map_insert(acc, fname, v1.std.core.authored_name_at(source_indices: source_indices, node: type_node))
-      _ => acc
-    }
-  )
-}
-
 fn record_lit_resolved_ctor_import_names(type_name: String, n: v1.std.core.Node, type_summaries: v1.compiler.infer_emit_info.TypeSummaryIndex, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<String> {
   let from_template = match std.types.container_template_algebra(name: type_name) {
     Present { value: algebra } => if algebra != "" && algebra != type_name { [algebra] } else { [] }
     Absent => []
   }
-  let from_fields = if type_name != "" {
-    let lit_field_names = n.children |> map(f => v1.std.core.field_init_node_name_at(n: f, source_indices: source_indices))
-    let field_type_hints = record_lit_field_type_hints(n: n, source_indices: source_indices)
-    match find_struct_name_by_fields(field_names: lit_field_names, field_type_hints: field_type_hints, type_summaries: type_summaries) {
-      Present { value: sn } => if sn != "" && sn != type_name { [sn] } else { [] }
-      Absent => []
-    }
-  } else { [] }
-  v1.compiler.emit_core_support.unique_strings(items: concat(from_template, from_fields))
+  let inferred = emit_inferred_type_leaf_name(n: n, source_indices: source_indices)
+  let inferred_is_struct = match v1.compiler.infer_emit_info.type_summary_decided(index: type_summaries, key: inferred) {
+    Present { value: summary } =>
+      match summary.repr {
+        v1.compiler.infer_emit_info.StructRepr => true
+        _ => false
+      }
+    Absent => false
+  }
+  let from_inferred = if type_name != "" && inferred != "" && inferred != type_name && inferred_is_struct { [inferred] } else { [] }
+  v1.compiler.emit_core_support.unique_strings(items: concat(from_template, from_inferred))
 }
 
 fn record_lit_ref_names(n: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>, type_summaries: v1.compiler.infer_emit_info.TypeSummaryIndex, variant_to_enum: Map<String, String>) -> List<String> {
@@ -3463,10 +3426,7 @@ fn record_lit_ref_names(n: v1.std.core.Node, source_indices: Map<String, v1.std.
         Present { value: t } => if t != "" { [t] } else { [] }
         Absent =>
           let inferred = emit_inferred_type_leaf_name(n: n, source_indices: source_indices)
-          if inferred != "" { [inferred] } else {
-            let anon = anonymous_record_lit_surface_name(n: n, source_indices: source_indices, type_summaries: type_summaries)
-            if anon != "" { [anon] } else { [] }
-          }
+          if inferred != "" { [inferred] } else { [] }
       }
       let ctor_names = tn_list |> flat_map(t => record_lit_resolved_ctor_import_names(type_name: t, n: n, type_summaries: type_summaries, source_indices: source_indices))
       let pe_list = match pe {
@@ -11462,20 +11422,7 @@ fn emit_rust_expr_record_lit(expr: v1.std.core.Node, registry: Map<String, v1.co
       let expanded_rt = v1.compiler.infer.expand_type_for_field_access(n: resolved_rt, env: scope.type_env, module_name: scope.module_name).resolved
       let variant_name = match tn { Present { value: n } => n  Absent => "" }
 
-      let concrete_peel_would_erase_optional_ctor = is_optional_variant_name(name: variant_name)
-        && match v1.compiler.infer_emit_info.variant_belongs_to_enum(
-          type_summaries: emit_info.value_refs.type_summaries,
-          variant_name: variant_name,
-          enum_name: v1.std.core.authored_name_at(source_indices: si, node: expanded_rt)
-        ) {
-          v1.compiler.infer_emit_info.QuestionDecided { value: v } => v == false
-          v1.compiler.infer_emit_info.QuestionNotDeclared => true
-          v1.compiler.infer_emit_info.QuestionNameAmbiguous { leaf: _ } => false
-        }
-      let peeled_type_name = if parent_enum == none && expanded_rt.connective == v1.std.core.Conj && expanded_rt.ident_span != none && !concrete_peel_would_erase_optional_ctor {
-        let concrete = v1.std.core.authored_name_at(source_indices: si, node: expanded_rt)
-        if concrete != "" && concrete != variant_name { Present { value: concrete } } else { tn }
-      } else { tn }
+      let peeled_type_name = record_lit_peeled_type_name(variant_name: variant_name, type_name: tn, parent_enum: parent_enum, expanded: expanded_rt, emit_info: emit_info, si: si)
       match map_get(emit_info.dying_base_sites, v1.compiler.emit_core_support.to_string(value: expr.span.start)) {
         Present { value: base_param } =>
           match dying_literal_plan(lit: expr, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info) {
@@ -11503,6 +11450,23 @@ fn emit_rust_expr_record_lit(expr: v1.std.core.Node, registry: Map<String, v1.co
       } else { raw }
     _ => v1.compiler.emit.emit_error_expr(message: "emit_rust_expr_record_lit expected ExprRecordLit", target: v1.compiler.artifact.Rust)
   }
+}
+
+fn record_lit_peeled_type_name(variant_name: String, type_name: String?, parent_enum: String?, expanded: v1.std.core.Node, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo, si: Map<String, v1.std.core.NewlineIndex>) -> String? {
+  let concrete_peel_would_erase_optional_ctor = is_optional_variant_name(name: variant_name)
+    && match v1.compiler.infer_emit_info.variant_belongs_to_enum(
+      type_summaries: emit_info.value_refs.type_summaries,
+      variant_name: variant_name,
+      enum_name: v1.std.core.authored_name_at(source_indices: si, node: expanded)
+    ) {
+      v1.compiler.infer_emit_info.QuestionDecided { value: v } => v == false
+      v1.compiler.infer_emit_info.QuestionNotDeclared => true
+      v1.compiler.infer_emit_info.QuestionNameAmbiguous { leaf: _ } => false
+    }
+  if parent_enum == none && expanded.connective == v1.std.core.Conj && expanded.ident_span != none && !concrete_peel_would_erase_optional_ctor {
+    let concrete = v1.std.core.authored_name_at(source_indices: si, node: expanded)
+    if concrete != "" && concrete != variant_name { Present { value: concrete } } else { type_name }
+  } else { type_name }
 }
 
 fn rust_expr_is_grounded_shared_value(expr: String) -> Bool {
@@ -14138,19 +14102,6 @@ fn record_field_expected_type(struct_node: v1.std.core.Node, outer_type_name: St
   }
 }
 
-fn struct_candidates_by_field_names(field_names: List<String>, type_summaries: v1.compiler.infer_emit_info.TypeSummaryIndex) -> List<v1.compiler.infer_emit_info.TypeSummary> {
-  let n_fields = field_names |> count
-  if n_fields == 0 { return [] }
-  v1.compiler.infer_emit_info.type_summary_values(index: type_summaries) |> filter(summary =>
-    match summary.repr {
-      v1.compiler.infer_emit_info.StructRepr =>
-        field_names |> all(fn_name => map_contains_key(summary.field_type_map, fn_name))
-          && (map_keys(summary.field_type_map) |> count) == n_fields
-      _ => false
-    }
-  )
-}
-
 fn effectful_self_recursion_diagnostics(tm: v1.compiler.infer_items.TypedModule, registry: Map<String, v1.compiler.infer_items.ItemInfo>) -> List<v1.std.core.ErrorNode> {
   let si = tm.type_env.source_indices
   let module_name = v1.std.core.authored_name_at(source_indices: si, node: tm.module)
@@ -14172,87 +14123,48 @@ fn effectful_self_recursion_diagnostics(tm: v1.compiler.infer_items.TypedModule,
   )
 }
 
-fn anonymous_record_struct_candidates(field_names: List<String>, field_type_hints: Map<String, String>, type_summaries: v1.compiler.infer_emit_info.TypeSummaryIndex) -> List<v1.compiler.infer_emit_info.TypeSummary> {
-  let candidates = struct_candidates_by_field_names(field_names: field_names, type_summaries: type_summaries)
-  if candidates |> count <= 1 { candidates }
-  else {
-    let typed_candidates = candidates |> filter(cand =>
-      sorted_map_keys(field_type_hints) |> all(fname =>
-        match map_get(field_type_hints, fname) {
-          Present { value: hint_type } =>
-            match map_get(cand.field_type_map, fname) {
-              Present { value: cand_type } => cand_type == hint_type
-              Absent => true
-            }
-          Absent => true
-        }
-      )
-    )
-    if typed_candidates |> count == 1 { typed_candidates } else { candidates }
-  }
-}
-
-fn ambiguous_anonymous_record_literal_diagnostics(n: v1.std.core.Node, type_summaries: v1.compiler.infer_emit_info.TypeSummaryIndex, source_indices: Map<String, v1.std.core.NewlineIndex>, module_name: String) -> List<v1.std.core.ErrorNode> {
-  let current = match n.expr_data {
-    v1.std.core.ExprRecordLit { parent_enum: _ } =>
-      match v1.std.core.record_lit_type_name_at(texpr: n, source_indices: source_indices) {
-        Present { value: _ } => []
-        Absent =>
-          let resolved = v1.compiler.infer_types.resolved_type(n: n)
-          if n.children |> count > 1 && v1.compiler.infer_types.is_product_type(n: resolved) && resolved.ident_span == none {
-            let field_names = n.children |> map(f => v1.std.core.field_init_node_name_at(n: f, source_indices: source_indices))
-            let field_type_hints = record_lit_field_type_hints(n: n, source_indices: source_indices)
-            let candidates = anonymous_record_struct_candidates(field_names: field_names, field_type_hints: field_type_hints, type_summaries: type_summaries)
-            if candidates |> count > 1 {
-              let candidate_names = candidates |> map(c => c.name) |> sort_by(name => name)
-              [v1.std.core.make_error_node(diagnostic: v1.std.core.AmbiguousAnonymousRecordLiteral { candidates: candidate_names, span: n.span }, module_name: module_name)]
-            } else { [] }
-          } else { [] }
-      }
-    _ => []
-  }
-  let direct = concat(n.children |> flat_map(c => ambiguous_anonymous_record_literal_diagnostics(n: c, type_summaries: type_summaries, source_indices: source_indices, module_name: module_name)), n.params |> flat_map(c => ambiguous_anonymous_record_literal_diagnostics(n: c, type_summaries: type_summaries, source_indices: source_indices, module_name: module_name)))
-  let indirect = concat(n.uses |> flat_map(c => ambiguous_anonymous_record_literal_diagnostics(n: c, type_summaries: type_summaries, source_indices: source_indices, module_name: module_name)), n.properties |> flat_map(c => ambiguous_anonymous_record_literal_diagnostics(n: c, type_summaries: type_summaries, source_indices: source_indices, module_name: module_name)))
-  let optional_nodes = concat(
-    match n.body { Present { value: b } => ambiguous_anonymous_record_literal_diagnostics(n: b, type_summaries: type_summaries, source_indices: source_indices, module_name: module_name)  Absent => [] },
-    concat(
-      match n.transport { Present { value: t } => ambiguous_anonymous_record_literal_diagnostics(n: t, type_summaries: type_summaries, source_indices: source_indices, module_name: module_name)  Absent => [] },
-      match n.type_annotation { Present { value: t } => ambiguous_anonymous_record_literal_diagnostics(n: t, type_summaries: type_summaries, source_indices: source_indices, module_name: module_name)  Absent => [] }
-    )
-  )
-  concat(current, concat(direct, concat(indirect, optional_nodes)))
-}
-
-fn find_struct_name_by_fields(field_names: List<String>, field_type_hints: Map<String, String>, type_summaries: v1.compiler.infer_emit_info.TypeSummaryIndex) -> String? {
-  let candidates = anonymous_record_struct_candidates(field_names: field_names, field_type_hints: field_type_hints, type_summaries: type_summaries)
-  if candidates |> count == 1 {
-    match candidates |> first {
-      Present { value: s } => Present { value: s.name }
-      Absent => none
-    }
-  } else { none }
-}
-
-fn find_unique_struct_name_by_fields(field_names: List<String>, type_summaries: v1.compiler.infer_emit_info.TypeSummaryIndex) -> String? {
-  let candidates = struct_candidates_by_field_names(field_names: field_names, type_summaries: type_summaries)
-  if candidates |> count == 1 {
-    match candidates |> first {
-      Present { value: s } => Present { value: s.name }
-      Absent => none
-    }
-  } else { none }
-}
-
-
 type AnonymousRecordLiteralExpectation
   = LiteralMintedItsOwnProduct
   | ExpectedAnonymousProduct { roster: List<String> }
   | ExpectedNominalType { name: String }
 
-type AnonymousRecordLiteralEmitArm
-  = ShapeSearchArm { candidates: List<String> }
-  | NominalArm { name: String }
-  | UnresolvableArm
+type RecordLiteralRealization
+  = RecordLiteralStruct { name: String }
+  | RecordLiteralTuple { roster: List<String> }
+  | RecordLiteralUnrealizable
+
+fn record_literal_realization(type_name: String?, resolved_type: v1.std.core.Node, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo, si: Map<String, v1.std.core.NewlineIndex>) -> RecordLiteralRealization {
+  let qualified_name = match explicit_record_struct_name(type_name: type_name, inferred_node: resolved_type, shared_types: shared_types, source_indices: si) {
+    Present { value: sn } => Present { value: sn }
+    Absent =>
+      let rt_name = v1.std.core.authored_name_at(source_indices: si, node: resolved_type)
+      if resolved_type.ident_span != none && (v1.compiler.infer_emit_info.type_summary_decided(index: emit_info.value_refs.type_summaries, key: rt_name) != none) {
+        Present { value: rt_name }
+      } else { none }
+  }
+  match qualified_name {
+    Present { value: qn } => RecordLiteralStruct { name: qn }
+    Absent =>
+      if v1.compiler.infer_types.is_product_type(n: resolved_type) && resolved_type.ident_span == none {
+        RecordLiteralTuple { roster: resolved_type.children |> map(c => v1.std.core.authored_name_at(source_indices: si, node: c)) }
+      } else { RecordLiteralUnrealizable }
+  }
+}
+
+fn emit_anonymous_product_literal(fields: List<v1.std.core.Node>, roster: List<String>, registry: Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer.InferScope, depth: Int, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> String {
+  let si = scope.type_env.source_indices
+  let vals = roster |> map(name =>
+    match v1.std.core.find_field_init_named(fields: fields, name: name, source_indices: si) {
+      Present { value: f } => emit_typed_expr(texpr: v1.std.core.field_init_node_value(n: f), registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
+      Absent => concat("compile_error!(\"anonymous record literal supplies no field '", name, "' of its type\")")
+    })
+  if (vals |> count) == 1 {
+    match vals |> first {
+      Present { value: v } => v
+      Absent => "()"
+    }
+  } else { concat("(", vals |> join(separator: ", "), ")") }
+}
 
 type AnonymousRecordLiteralCensusRow {
   module_name: String
@@ -14260,7 +14172,7 @@ type AnonymousRecordLiteralCensusRow {
   at: v1.std.core.LineCol?
   field_names: List<String>
   expectation: AnonymousRecordLiteralExpectation
-  arm: AnonymousRecordLiteralEmitArm
+  realization: RecordLiteralRealization
 }
 
 fn anonymous_record_literal_minted_its_type(lit: v1.std.core.Node, resolved: v1.std.core.Node) -> Bool {
@@ -14280,35 +14192,6 @@ fn anonymous_record_literal_expectation_of(lit: v1.std.core.Node, resolved: v1.s
   }
 }
 
-fn anonymous_record_literal_emit_arm_of(lit: v1.std.core.Node, expanded: v1.std.core.Node, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo, si: Map<String, v1.std.core.NewlineIndex>) -> AnonymousRecordLiteralEmitArm {
-  let peeled = if expanded.connective == v1.std.core.Conj && expanded.ident_span != none {
-    let concrete = v1.std.core.authored_name_at(source_indices: si, node: expanded)
-    if concrete != "" { Present { value: concrete } } else { none }
-  } else { none }
-  let struct_name = match peeled {
-    Present { value: p } => Present { value: p }
-    Absent => explicit_record_struct_name(type_name: none, inferred_node: expanded, shared_types: shared_types, source_indices: si)
-  }
-  let qualified_name = match struct_name {
-    Present { value: sn } => Present { value: sn }
-    Absent =>
-      let rt_name = v1.std.core.authored_name_at(source_indices: si, node: expanded)
-      if expanded.ident_span != none && (v1.compiler.infer_emit_info.type_summary_decided(index: emit_info.value_refs.type_summaries, key: rt_name) != none) {
-        Present { value: rt_name }
-      } else { none }
-  }
-  match qualified_name {
-    Present { value: qn } => NominalArm { name: qn }
-    Absent =>
-      if v1.compiler.infer_types.is_product_type(n: expanded) && expanded.ident_span == none {
-        let names = lit.children |> map(f => v1.std.core.field_init_node_name_at(n: f, source_indices: si))
-        let hints = if (lit.children |> count) == 1 { empty_map() } else { record_lit_field_type_hints(n: lit, source_indices: si) }
-        let candidates = anonymous_record_struct_candidates(field_names: names, field_type_hints: hints, type_summaries: emit_info.value_refs.type_summaries)
-        ShapeSearchArm { candidates: candidates |> map(c => c.key) |> sort_by(k => k) }
-      } else { UnresolvableArm }
-  }
-}
-
 fn anonymous_record_literal_census_rows(n: v1.std.core.Node, tm: v1.compiler.infer_items.TypedModule, module_name: String, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> List<AnonymousRecordLiteralCensusRow> {
   let si = tm.type_env.source_indices
   let current = match n.expr_data {
@@ -14319,6 +14202,7 @@ fn anonymous_record_literal_census_rows(n: v1.std.core.Node, tm: v1.compiler.inf
           if pe != none || (n.children |> count) == 0 { [] } else {
             let resolved = v1.compiler.infer_types.resolved_type(n: n)
             let expanded = v1.compiler.infer.expand_type_for_field_access(n: resolved, env: tm.type_env, module_name: module_name).resolved
+            let peeled = record_lit_peeled_type_name(variant_name: "", type_name: none, parent_enum: pe, expanded: expanded, emit_info: emit_info, si: si)
             [AnonymousRecordLiteralCensusRow {
               module_name: module_name,
               span: n.span,
@@ -14328,7 +14212,7 @@ fn anonymous_record_literal_census_rows(n: v1.std.core.Node, tm: v1.compiler.inf
               },
               field_names: n.children |> map(f => v1.std.core.field_init_node_name_at(n: f, source_indices: si)),
               expectation: anonymous_record_literal_expectation_of(lit: n, resolved: resolved, si: si),
-              arm: anonymous_record_literal_emit_arm_of(lit: n, expanded: expanded, shared_types: shared_types, emit_info: emit_info, si: si)
+              realization: record_literal_realization(type_name: peeled, resolved_type: expanded, shared_types: shared_types, emit_info: emit_info, si: si)
             }]
           }
       }
@@ -14362,19 +14246,17 @@ fn anonymous_record_literal_expectation_word(e: AnonymousRecordLiteralExpectatio
   }
 }
 
-fn anonymous_record_literal_arm_word(a: AnonymousRecordLiteralEmitArm) -> String {
+fn anonymous_record_literal_arm_word(a: RecordLiteralRealization) -> String {
   match a {
-    ShapeSearchArm { candidates: cs } =>
-      let k = cs |> count
-      if k == 0 { "shape:0" } else if k == 1 { "shape:1" } else { "shape:many" }
-    NominalArm { name: _ } => "nominal"
-    UnresolvableArm => "unresolvable"
+    RecordLiteralTuple { roster: _ } => "tuple"
+    RecordLiteralStruct { name: _ } => "nominal"
+    RecordLiteralUnrealizable => "unresolvable"
   }
 }
 
 fn anonymous_record_literal_order_word(row: AnonymousRecordLiteralCensusRow) -> String {
-  match row.expectation {
-    ExpectedAnonymousProduct { roster: r } => if r == row.field_names { "order=type" } else { "order=differs" }
+  match row.realization {
+    RecordLiteralTuple { roster: r } => if r == row.field_names { "order=type" } else { "order=differs" }
     _ => "order=n/a"
   }
 }
@@ -14384,25 +14266,25 @@ fn anonymous_record_literal_census_line(row: AnonymousRecordLiteralCensusRow) ->
     Present { value: lc } => concat(row.span.file, ":", v1.compiler.emit_core_support.to_string(value: lc.line), ":", v1.compiler.emit_core_support.to_string(value: lc.col))
     Absent => concat(row.span.file, "@", v1.compiler.emit_core_support.to_string(value: row.span.start))
   }
-  let detail = match row.arm {
-    ShapeSearchArm { candidates: cs } => cs |> join(separator: ",")
-    NominalArm { name: n } => n
-    UnresolvableArm => ""
+  let detail = match row.realization {
+    RecordLiteralTuple { roster: r } => concat("(", r |> join(separator: ","), ")")
+    RecordLiteralStruct { name: n } => n
+    RecordLiteralUnrealizable => ""
   }
   let expected = match row.expectation {
     ExpectedNominalType { name: n } => n
     ExpectedAnonymousProduct { roster: r } => concat("{", r |> join(separator: ","), "}")
     LiteralMintedItsOwnProduct => ""
   }
-  concat("row\t", loc, "\t", row.module_name, "\t{", row.field_names |> join(separator: ","), "}\texpect=", anonymous_record_literal_expectation_word(e: row.expectation), "\t", expected, "\tarm=", anonymous_record_literal_arm_word(a: row.arm), "\t", detail, "\t", anonymous_record_literal_order_word(row: row))
+  concat("row\t", loc, "\t", row.module_name, "\t{", row.field_names |> join(separator: ","), "}\texpect=", anonymous_record_literal_expectation_word(e: row.expectation), "\t", expected, "\tarm=", anonymous_record_literal_arm_word(a: row.realization), "\t", detail, "\t", anonymous_record_literal_order_word(row: row))
 }
 
 fn anonymous_record_literal_census_report(rows: List<AnonymousRecordLiteralCensusRow>) -> List<String> {
   let expectations = ["none", "anonymous", "nominal"]
-  let arms = ["shape:0", "shape:1", "shape:many", "nominal", "unresolvable"]
+  let arms = ["tuple", "nominal", "unresolvable"]
   let cells = expectations |> flat_map(e =>
     arms |> map(a =>
-      let k = rows |> filter(r => anonymous_record_literal_expectation_word(e: r.expectation) == e && anonymous_record_literal_arm_word(a: r.arm) == a) |> count
+      let k = rows |> filter(r => anonymous_record_literal_expectation_word(e: r.expectation) == e && anonymous_record_literal_arm_word(a: r.realization) == a) |> count
       concat("cell\texpect=", e, "\tarm=", a, "\t", v1.compiler.emit_core_support.to_string(value: k))
     )
   )
@@ -14433,18 +14315,10 @@ fn record_lit_is_host_freemonoid_cons(tn: String, effective_parent: String?) -> 
 }
 
 fn emit_typed_record_lit(type_name: String?, fields: List<v1.std.core.Node>, parent_enum: String?, resolved_type: v1.std.core.Node, registry: Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer.InferScope, depth: Int, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> String {
-  let struct_name = explicit_record_struct_name(type_name: type_name, inferred_node: resolved_type, shared_types: shared_types, source_indices: scope.type_env.source_indices)
-  let qualified_name = match struct_name {
-    Present { value: sn } => Present { value: sn }
-    Absent =>
-      let rt_name = v1.std.core.authored_name_at(source_indices: scope.type_env.source_indices, node: resolved_type)
-      if resolved_type.ident_span != none && (v1.compiler.infer_emit_info.type_summary_decided(index: emit_info.value_refs.type_summaries, key: rt_name) != none) {
-        Present { value: rt_name }
-      } else { none }
-  }
-  let bare_qualified_name = match qualified_name {
-    Present { value: qn } => Present { value: v1.std.core.qualified_last_segment(name: qn) }
-    Absent => none
+  let realization = record_literal_realization(type_name: type_name, resolved_type: resolved_type, shared_types: shared_types, emit_info: emit_info, si: scope.type_env.source_indices)
+  let bare_qualified_name = match realization {
+    RecordLiteralStruct { name: qn } => Present { value: v1.std.core.qualified_last_segment(name: qn) }
+    _ => none
   }
   let bare_parent_enum = match parent_enum {
     Present { value: pe } => Present { value: v1.std.core.qualified_last_segment(name: pe) }
@@ -14456,80 +14330,10 @@ fn emit_typed_record_lit(type_name: String?, fields: List<v1.std.core.Node>, par
   }
   match bare_qualified_name {
     Absent =>
-      let is_product = v1.compiler.infer_types.is_product_type(n: resolved_type)
-      if is_product && resolved_type.ident_span == none {
-        if fields |> count == 1 {
-          match fields |> first {
-            Present { value: f } =>
-              let fname0 = v1.std.core.field_init_node_name_at(n: f, source_indices: scope.type_env.source_indices)
-              let fexpect0 = match struct_name {
-                Present { value: sn0 } => rust_struct_field_type_node_variant_aware(scope: scope, emit_info: emit_info, struct_name: sn0, field_name: fname0)
-                Absent => none
-              }
-              let fval0 = emit_typed_expr(texpr: v1.std.core.field_init_node_value(n: f), registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: v1.compiler.infer_emit_info.emit_info_with_expected_type(emit_info: emit_info, expected_type: fexpect0), fuel: 1024)
-              let single_field_names = fields |> map(ff => v1.std.core.field_init_node_name_at(n: ff, source_indices: scope.type_env.source_indices))
-              let single_candidates = anonymous_record_struct_candidates(field_names: single_field_names, field_type_hints: empty_map(), type_summaries: emit_info.value_refs.type_summaries)
-              if single_candidates |> count == 1 {
-                match single_candidates |> first {
-                  Present { value: cand } =>
-                    let r_sn = cand.name
-                    if rust_record_field_needs_fn_rc(scope: scope, struct_name: r_sn, field_name: fname0) {
-                    let wrapped_val = wrap_rust_record_field_value(raw: fval0, value_node: Present { value: v1.std.core.field_init_node_value(n: f) }, scope: scope, emit_info: emit_info, shared_types: shared_types, struct_name: r_sn, field_name: fname0)
-                    let struct_lit = concat(r_sn, " {\n    ", v1.compiler.emit.emit_ident(name: fname0, target: v1.compiler.artifact.Rust), ": ", wrapped_val, ",\n}")
-                    if set_contains(shared_types.identity_shared, cand.key) {
-                      rust_shared_wrap_ctor(inner_expr: struct_lit)
-                    } else { struct_lit }
-                  } else { fval0 }
-                  Absent => fval0
-                }
-              } else if single_candidates |> count > 1 {
-                "compile_error!(\"ambiguous anonymous record literal shape; add a nominal type\")"
-              } else { fval0 }
-            Absent => "compile_error!(\"empty anonymous record literal\")"
-          }
-        } else {
-          let lit_field_names = fields |> map(f => v1.std.core.field_init_node_name_at(n: f, source_indices: scope.type_env.source_indices))
-          let field_type_hints = fold(fields, init: empty_map(), f: (acc, f) =>
-            let fname = v1.std.core.field_init_node_name_at(n: f, source_indices: scope.type_env.source_indices)
-            let fval = v1.std.core.field_init_node_value(n: f)
-            match fval.inferred {
-              Present { value: v1.std.core.Resolved { node: type_node } } =>
-                map_insert(acc, fname, v1.std.core.authored_name_at(source_indices: scope.type_env.source_indices, node: type_node))
-              _ => acc
-            }
-          )
-          let resolution_candidates = anonymous_record_struct_candidates(field_names: lit_field_names, field_type_hints: field_type_hints, type_summaries: emit_info.value_refs.type_summaries)
-          if resolution_candidates |> count == 1 {
-            match resolution_candidates |> first {
-              Present { value: cand } =>
-                let resolved_sn = cand.name
-                let field_strs = fields |> map(f =>
-                  let fname = v1.std.core.field_init_node_name_at(n: f, source_indices: scope.type_env.source_indices)
-                  let fval = emit_typed_expr(texpr: v1.std.core.field_init_node_value(n: f), registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
-                  concat("    ", v1.compiler.emit.emit_ident(name: fname, target: v1.compiler.artifact.Rust), ": ", fval, ",")
-                )
-                let body = field_strs |> join(separator: "\n")
-                let struct_lit = concat(resolved_sn, " {\n", body, "\n}")
-                if set_contains(shared_types.identity_shared, cand.key) {
-                  rust_shared_wrap_ctor(inner_expr: struct_lit)
-                } else { struct_lit }
-              Absent =>
-                let vals = fields |> map(f =>
-                  emit_typed_expr(texpr: v1.std.core.field_init_node_value(n: f), registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
-                )
-                concat("(", vals |> join(separator: ", "), ")")
-            }
-          } else if resolution_candidates |> count > 1 {
-            "compile_error!(\"ambiguous anonymous record literal shape; add a nominal type\")"
-          } else {
-            let vals = fields |> map(f =>
-              emit_typed_expr(texpr: v1.std.core.field_init_node_value(n: f), registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
-            )
-            concat("(", vals |> join(separator: ", "), ")")
-          }
-        }
-      } else {
-        "compile_error!(\"cannot resolve anonymous record type in emitter\")"
+      match realization {
+        RecordLiteralTuple { roster: roster } =>
+          emit_anonymous_product_literal(fields: fields, roster: roster, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
+        _ => "compile_error!(\"cannot resolve anonymous record type in emitter\")"
       }
     Present { value: tn } =>
       let si = scope.type_env.source_indices
@@ -14540,12 +14344,10 @@ fn emit_typed_record_lit(type_name: String?, fields: List<v1.std.core.Node>, par
       let ctor_name = if tn_is_known_struct { tn }
         else {
           let resolved_struct = v1.compiler.infer_resolve.resolve_node(n: resolved_type, env: scope.type_env, module_name: scope.module_name).resolved
-          if (resolved_struct.connective == v1.std.core.Conj) {
-            let resolved_field_names = resolved_struct.children |> map(c => v1.std.core.authored_name_at(source_indices: si, node: c))
-            match find_unique_struct_name_by_fields(field_names: resolved_field_names, type_summaries: emit_info.value_refs.type_summaries) {
-              Present { value: canonical } => if (canonical != tn) { canonical } else { tn }
-              Absent => tn
-            }
+          let canonical = v1.std.core.authored_name_at(source_indices: si, node: resolved_struct)
+          if resolved_struct.connective == v1.std.core.Conj && resolved_struct.ident_span != none && canonical != ""
+            && v1.compiler.infer_emit_info.type_summary_decided(index: emit_info.value_refs.type_summaries, key: canonical) != none {
+            canonical
           } else { tn }
         }
       let ctor_alias_resolved = ctor_name != tn

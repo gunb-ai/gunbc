@@ -3775,6 +3775,7 @@ type InhabitanceRefusalReason
   | RefusedStructuredAtScalar
   | RefusedValueAtNever
   | RefusedCallableMismatch
+  | RefusedAnonymousProductAtNominalRecord
 
 
 type InhabitanceVerdict
@@ -4011,6 +4012,8 @@ fn declared_type_inhabitance(obligation: DeclaredTypeObligation, scope: InferSco
     InhabitanceUndecidable { reason: UndecidableGenericFormal }
   } else if declared_name == "" {
     InhabitanceUndecidable { reason: UndecidableFormalUnresolved }
+  } else if anonymous_product_at_nominal_record(declared: declared, produced: produced, scope: scope) {
+    InhabitanceRefused { reason: RefusedAnonymousProductAtNominalRecord }
   } else if produced_name == "" {
     InhabitanceUndecidable { reason: UndecidableProducedIdentityErased }
   } else if structured_value_at_kernel_scalar_declared_type(declared: declared, produced: produced, position: obligation.position, scope: scope) {
@@ -4496,11 +4499,22 @@ fn product_declarations_agree(declared: v1.std.core.Node, produced: v1.std.core.
   }
 }
 
+fn anonymous_product_at_nominal_record(declared: v1.std.core.Node, produced: v1.std.core.Node, scope: InferScope) -> Bool {
+  produced.connective == v1.std.core.Conj
+    && produced.ident_span == none
+    && produced.return_cardinality != v1.std.core.CardOptional
+    && v1.std.core.authored_name_at(source_indices: scope.type_env.source_indices, node: produced) == ""
+    && nominal_product_head_name(n: declared, scope: scope) != ""
+}
+
 fn nominal_product_inhabitance_refusal(
   declared: v1.std.core.Node,
   produced: v1.std.core.Node,
   scope: InferScope
 ) -> InhabitanceRefusalReason? {
+  if anonymous_product_at_nominal_record(declared: declared, produced: produced, scope: scope) {
+    return Present { value: RefusedAnonymousProductAtNominalRecord }
+  }
   let heads_agree = match product_declarations_agree(declared: declared, produced: produced, env: scope.type_env) {
     Present { value: agreed } => agreed
     Absent =>
@@ -5016,6 +5030,8 @@ fn inhabitance_refusal_position_label(
       concat(base, " [RefusedCallableMismatch]")
     RefusedStructuredAtScalar =>
       concat(base, " [RefusedStructuredAtScalar: a declared head that exposes as a kernel scalar is inhabited only by that kernel; the produced value exposes a structured head (a product, or a coproduct including a carrier), which is a different declaration with no route to it]")
+    RefusedAnonymousProductAtNominalRecord =>
+      concat(base, " [RefusedAnonymousProductAtNominalRecord: an anonymous product is its own type, not a spelling of a nominal record with the same field names; a record literal reaches a nominal record only through that record's expectation, so the expectation did not reach this value]")
     _ => base
   }
 }
@@ -7897,6 +7913,22 @@ type ScheduledCallArgumentFold { slots: List<ScheduledCallArgument>, subst: Map<
 
 type SettledCallArgument { index: Int, result: ArgInferResult }
 
+fn result_closed_builtin_operand_expectation(call_target: v1.compiler.infer_sigs.CallTargetOutcome, func_name: String, expected: v1.std.core.Node?, scope: InferScope) -> v1.std.core.Node? {
+  let builtin = match call_target {
+    v1.compiler.infer_sigs.BuiltinCallableResolved { primitive_name: _, declared: _ } => true
+    _ => false
+  }
+  match expected {
+    Absent => none
+    Present { value: exp } =>
+      if builtin
+        && v1.compiler.infer_method.builtin_operands_close_over_the_result(name: func_name)
+        && node_admits_list_literal(n: v1.compiler.infer_types.collection_carrier_node(n: exp), source_indices: scope.type_env.source_indices) {
+        Present { value: exp }
+      } else { none }
+  }
+}
+
 fn infer_call_arguments_generic(call_args: List<v1.std.core.Node>, arg_formal_correspondence: CallArgumentFormalCorrespondence, formals: List<v1.std.core.ResolvedFormal>, generic_names: List<String>, already_settled: SettledCallArgument?, scope: InferScope) -> ArgGenericFoldState {
   let settled = fold(call_args |> enumerate, init: ScheduledCallArgumentFold { slots: [], subst: empty_map() }, f: (st, pair) =>
     let presettled = match already_settled {
@@ -8852,6 +8884,7 @@ fn infer_expr_body(texpr: v1.std.core.Node, scope: InferScope, expected: v1.std.
         v1.compiler.infer_sigs.CallableAmbiguous { candidates: _ } => false
         v1.compiler.infer_sigs.LocallyBoundBindingMissing { name: _ } => false
       }
+      let operand_expected = result_closed_builtin_operand_expectation(call_target: call_target, func_name: func_name, expected: expected, scope: scope)
       let arg_call = if declared_formal_authority_failed {
         fold(call_args, init: ArgGenericFoldState { subst: empty_map(), results: [], arg_formal_correspondence: none }, f: (st, a) =>
           let ar = infer_expr(texpr: v1.std.core.arg_value(n: a), scope: scope, expected: none)
@@ -8882,6 +8915,18 @@ fn infer_expr_body(texpr: v1.std.core.Node, scope: InferScope, expected: v1.std.
           Absent =>
             []
         } }
+      } else if operand_expected != none {
+        fold(call_args, init: ArgGenericFoldState { subst: empty_map(), results: [], arg_formal_correspondence: none }, f: (st, a) =>
+          let ar = infer_expr(texpr: v1.std.core.arg_value(n: a), scope: scope, expected: operand_expected)
+          ArgGenericFoldState {
+            subst: st.subst,
+            arg_formal_correspondence: st.arg_formal_correspondence,
+            results: concat(st.results, [ArgInferResult {
+              typed_arg: v1.std.core.make_arg_node(occurrence_identity: a.occurrence_identity, name: v1.std.core.arg_name_at(n: a, source_indices: scope.type_env.source_indices), value: ar.typed, span: a.span, name_span: a.span),
+              emissions: ar.emissions
+            }])
+          }
+        )
       } else {
 
         let value_params = call_sig_split.value_params
@@ -9782,7 +9827,7 @@ fn infer_expr_body(texpr: v1.std.core.Node, scope: InferScope, expected: v1.std.
       let elem_expected = match expected {
         Present { value: exp } =>
           let col = v1.compiler.infer_types.collection_carrier_node(n: exp)
-          if v1.compiler.infer_types.node_is_element_collection(n: col, source_indices: scope.type_env.source_indices) {
+          if node_admits_list_literal(n: col, source_indices: scope.type_env.source_indices) {
             match col.children |> first { Present { value: elem } => Present { value: v1.compiler.infer_types.child_type_node(ch: elem) }  Absent => none }
           } else { none }
         Absent => none
@@ -11053,23 +11098,16 @@ fn optional_reading_of_kernel_mint(kernel: String) -> OptionalDeclarationReading
   }
 }
 
-fn std_optional_payload_node(exp: v1.std.core.Node, type_name: String, field_name: String, scope: InferScope) -> v1.std.core.Node? {
-  let declaration = v1.compiler.infer_env.declaration_node_of_ref(d: v1.compiler.infer_types.std_optional_declaration_ref(), env: scope.type_env)
-  match declaration {
+fn std_optional_payload_node(exp: v1.std.core.Node, scope: InferScope) -> v1.std.core.Node? {
+  match std_optional_present_arm(scope: scope) {
     Absent => none
-    Present { value: decl } =>
-      let arm = decl.children |> filter(a => a.name == type_name) |> first
-      match arm {
+    Present { value: arm_node } =>
+      match arm_node.children |> first {
         Absent => none
-        Present { value: arm_node } =>
-          let field = arm_node.children |> filter(f => f.name == field_name) |> first
-          match field {
-            Absent => none
-            Present { value: field_node } =>
-              match exp.children |> first {
-                Present { value: applied } => Present { value: applied }
-                Absent => Present { value: v1.compiler.infer_types.child_type_node(ch: field_node) }
-              }
+        Present { value: field_node } =>
+          match exp.children |> first {
+            Present { value: applied } => Present { value: applied }
+            Absent => Present { value: v1.compiler.infer_types.child_type_node(ch: field_node) }
           }
       }
   }
@@ -11093,8 +11131,8 @@ fn present_value_expected_from_optional(type_name: String, field_name: String, v
       let names_present_payload = name_is_std_optional_present_arm(scope: scope, name: type_name) && name_is_std_optional_payload_member(scope: scope, name: field_name)
       let payload = if exp.return_cardinality == v1.std.core.CardOptional && names_present_payload {
         Present { value: v1.std.core.with_required_cardinality(n: exp) }
-      } else if node_is_std_optional(n: exp, scope: scope) {
-        std_optional_payload_node(exp: exp, type_name: type_name, field_name: field_name, scope: scope)
+      } else if names_present_payload && node_is_std_optional(n: exp, scope: scope) {
+        std_optional_payload_node(exp: exp, scope: scope)
       } else { none }
       match payload {
         Absent => none

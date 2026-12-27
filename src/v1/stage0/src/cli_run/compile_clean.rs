@@ -196,8 +196,6 @@ pub(crate) fn compile_clean_diagnostic_histogram_key(
         ReferenceDerivedImportExportUnproven { name, .. } => name.clone(), None;
         AmbiguousReference { name, .. } => name.clone(), None;
         SharedTypeSharingDisagreement { name, .. } => name.clone(), None;
-        AmbiguousAnonymousRecordLiteral { candidates, .. } =>
-            candidates.iter().cloned().collect::<Vec<_>>().join("|"), None;
         EffectfulSelfRecursionUnrealized { name, .. } => name.clone(), None;
         ModuleFilenameCollision { filename, .. } => filename.clone(), None;
         EmittedSymbolCollision { symbol, .. } => symbol.clone(), None;

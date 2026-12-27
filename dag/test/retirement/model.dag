@@ -21,7 +21,6 @@ fn retained_legacy_rust_test_modules() -> List<RetainedLegacyRustTestModule> {
     retained_helpers,
     retained_ambiguous_prefix_infix_newline,
     retained_declaration_named_in_module_reexport,
-    retained_anonymous_record_struct_resolution,
     retained_item_kind_dispatch_totality,
     retained_unimported_bare_name_floor,
     retained_map_insert_record_shaped_refusal,
@@ -77,12 +76,6 @@ data retained_declaration_named_in_module_reexport: RetainedLegacyRustTestModule
   source_file: "declaration_named_in_module_reexport_test.rs",
   purpose: "Hands a hand-built SymbolIndex straight to the seed fn declaration_named_in_module and asserts the declaring module of a re-exported spelling. Its own header: \"A `dag/test/claim` module cannot import `v1.compiler.*` (src/v1 is not a discovery root; measured: every claim of such a witness failed `module 'v1.std.core' not found`)\"; no claim can call the seed fn. RETIREMENT TRIGGER (bound, testable): this row retires when v1.compiler.infer_env declaration_named_in_module retires -- the test exists to hold that one arm's declaring-module answer, and dag/test/claim/retained_symbol_index_route_refusal.dag now executes the refusal that keeps it unreachable from a claim, so the row's deletion condition is a declaration a worker can check rather than a promise; dissolution_status over the live pool answers Pending today." as std.types.NonEmptyStr,
   dissolution: std.dissolution.BoundDissolution { trigger: std.dissolution.DeclarationRetires { ref: std.decl_ref.decl_ref(module_path: "v1.compiler.infer_env", decl_name: "declaration_named_in_module") } },
-}
-
-data retained_anonymous_record_struct_resolution: RetainedLegacyRustTestModule = RetainedLegacyRustTestModule {
-  source_file: "anonymous_record_struct_resolution_test.rs",
-  purpose: "Calls the seed emitter fns find_struct_name_by_fields and anonymous_record_struct_candidates directly over synthetic TypeSummary tables: hint-narrowing to one, to zero and to many, the alphabetical-pick mutation control, and absence versus ambiguity. dag/test/claim/record_emission_candidate_set_witness.dag covers the four end-to-end source cases (single-field none and ambiguous, multi-field nominal and ambiguous) but not the hint cases or the mutation control; no claim harness constructs a TypeSummary table (see gunbc.anonymous_record_resolution_seed_growth). RETIREMENT TRIGGER (bound, testable): this row retires when v1.compiler.emit_rust find_struct_name_by_fields retires -- its hint-narrowing and mutation-control cases are that fn's and anonymous_record_struct_candidates' behaviour over supplied type summaries, so the emitter's native replacement is what makes them migratable; dissolution_status over the live pool answers Pending today." as std.types.NonEmptyStr,
-  dissolution: std.dissolution.BoundDissolution { trigger: std.dissolution.DeclarationRetires { ref: std.decl_ref.decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "find_struct_name_by_fields") } },
 }
 
 data retained_item_kind_dispatch_totality: RetainedLegacyRustTestModule = RetainedLegacyRustTestModule {
