@@ -61,7 +61,9 @@ fn issue_command_acceptance_evidence_law(receipt: gunbc.roadmap.roadmap_model.Ro
         gunbc.roadmap.roadmap_event_log.roadmap_acceptance_hands_name_one_pull_request(receipt: receipt, evidence: evidence)
       _ => match evidence {
       gunbc.roadmap.roadmap_event_log.AcceptedOnPullRequestHead { pr_url: _, head_sha: _ } => none
-      gunbc.roadmap.roadmap_event_log.EarnedByPullRequest { pr_url: _, merged_at: _, head_sha: _ } => none
+      gunbc.roadmap.roadmap_event_log.EarnedByPullRequest { pr_url: earned_pr, merged_at: _, head_sha: earned_head } =>
+        std.optional.Present { value: join(["a new acceptance names the pull request and the head it was accepted on, not a merge time: '",
+          earned_pr as String, "' at head '", earned_head as String, "'"], "") }
       gunbc.roadmap.roadmap_event_log.NoPullRequest =>
         if gunbc.roadmap.roadmap_event_log.roadmap_migration_acceptance_identity_is_seeded(identity: gunbc.roadmap.roadmap_event_log.roadmap_acceptance_migration_identity(
           e: gunbc.roadmap.roadmap_model.roadmap_acceptance_line_of_receipt(receipt: receipt))) {

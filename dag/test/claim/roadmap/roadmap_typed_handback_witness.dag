@@ -330,6 +330,14 @@ fn acceptance_event(receipt: gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceip
   }
 }
 
+fn free_text_receipt_on(day: std.types.NonEmptyStr) -> gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt {
+  let r = test.claim.roadmap.roadmap_typed_handback_witness.handback_receipt(h: test.claim.roadmap.roadmap_typed_handback_witness.handback_text_arm())
+  gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt {
+    identity: r.identity, criteria_digest: r.criteria_digest, red_control: r.red_control, handback: r.handback,
+    accepted_by: r.accepted_by, accepted_on: day,
+  }
+}
+
 fn earned_evidence(pr_url: std.types.NonEmptyStr, head_sha: std.types.NonEmptyStr) -> gunbc.roadmap.roadmap_event_log.AcceptancePrEvidence {
   gunbc.roadmap.roadmap_event_log.EarnedByPullRequest {
     pr_url: pr_url, merged_at: test.claim.roadmap.roadmap_typed_handback_witness.handback_merged_at, head_sha: head_sha,
@@ -430,6 +438,15 @@ test fn a_handed_back_head_that_is_not_a_commit_is_refused() -> Bool {
   let evidence = test.claim.roadmap.roadmap_typed_handback_witness.evidence_of(pr_url: test.claim.roadmap.roadmap_typed_handback_witness.handback_pr_url, head_sha: not_a_commit)
   !gunbc.roadmap.roadmap_event_log.roadmap_event_admitted_after(envs: [], event: test.claim.roadmap.roadmap_typed_handback_witness.acceptance_event(receipt: receipt, evidence: evidence))
     && !test.claim.roadmap.roadmap_typed_handback_witness.law_admits(receipt: receipt, evidence: evidence)
+}
+
+test fn a_new_command_may_not_name_a_merge_time_whatever_the_day() -> Bool {
+  let earned = test.claim.roadmap.roadmap_typed_handback_witness.earned_evidence(pr_url: test.claim.roadmap.roadmap_typed_handback_witness.handback_pr_url, head_sha: test.claim.roadmap.roadmap_typed_handback_witness.handback_head)
+  let today = test.claim.roadmap.roadmap_typed_handback_witness.free_text_receipt_on(day: "2026-12-27" as std.types.NonEmptyStr)
+  let earlier = test.claim.roadmap.roadmap_typed_handback_witness.free_text_receipt_on(day: "2026-11-04" as std.types.NonEmptyStr)
+  !test.claim.roadmap.roadmap_typed_handback_witness.law_admits(receipt: today, evidence: earned)
+    && !test.claim.roadmap.roadmap_typed_handback_witness.law_admits(receipt: earlier, evidence: earned)
+    && test.claim.roadmap.roadmap_typed_handback_witness.law_admits(receipt: today, evidence: test.claim.roadmap.roadmap_typed_handback_witness.evidence_of(pr_url: test.claim.roadmap.roadmap_typed_handback_witness.handback_pr_url, head_sha: test.claim.roadmap.roadmap_typed_handback_witness.handback_head))
 }
 
 test fn a_revocation_that_repeats_the_live_acceptance_is_admitted_and_the_history_replays() -> Bool {
