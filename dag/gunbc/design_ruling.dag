@@ -1341,6 +1341,20 @@ data operator_applied_fan_tier_clock_caps_2026_12_07: DesignRuling = DesignRulin
   provenance: "Operator, 2026-12-07, relayed by the coordinating session after #17533, #17536 and #17539 merged (#17539 is cf8d6f9ab76): \"please proceed with everything\". RELAYED ACT, NOT OPERATOR WORDS: the coordinating session then applied the policy's selected caps by hand -- srv3 and srv4 lowered from the 2026-11-24 2.0 GHz to 1.5 GHz by rewriting /usr/local/sbin/cpu-freq-cap.sh in place (CAP_KHZ=1500000, one comment line amended, the old copy kept as cpu-freq-cap.sh.bak-2000000, the unit untouched, then systemctl restart), and butch (srv14) capped for the first time at 1.6 GHz with a new unit and script, enabled --now. srv1 and srv2 unchanged at 2.0 GHz (the policy selects nothing for their unrated NH-D9). Read back on every host: unit enabled and active, scaling_max_freq at the new figure on every policy (128 on srv3 and srv4, 80 on butch), and each file's sha256sum, which gunbc.fleet.cpu_freq_cap_boot_state ties to the bytes it renders. INTERPRETATION, NOT OPERATOR WORDS: this is a hand application of a modeled figure, not the convergence leg the policy's cpu_clock_cap_desired_state_frontier names; that frontier stays open. WHAT THIS DOES NOT CHANGE: the fan programs (applied separately), the BMCs, srv1 and srv2.",
 }
 
+data an_unrated_cooler_may_carry_a_labelled_estimate_2026_12_27: DesignRuling = DesignRuling {
+  reference: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling", decl_name: "an_unrated_cooler_may_carry_a_labelled_estimate_2026_12_27"),
+  decided: "2026-12-27",
+  governs: std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_cpu_cooling_subject", decl_name: "nh_d9_amp_4926_resistance_estimate"),
+  provenance: "Operator, 2026-12-27, relayed by the coordinating session. OPERATOR WORDS, VERBATIM, typos included: \"i can get you whatever info you need - let me know, and for noctua, we can probably estimate as long asi ts clearly labeled an estimate\". RULED, in those words: the Noctua cooler on srv1 and srv2, which has no published rating, may be estimated if the estimate is clearly labelled as one. INTERPRETATION, NOT OPERATOR WORDS: the estimate has its own arm in the cooler and clock types, and gunbc.fleet.fleet_fan_tier_policy host_selected_clock_cap gives no clock from it, so nothing that applies clocks can act on it; srv1 and srv2 keep the clock they hold until the operator decides otherwise.",
+}
+
+data john_and_dan_coolers_are_a50_2026_12_27: DesignRuling = DesignRuling {
+  reference: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling", decl_name: "john_and_dan_coolers_are_a50_2026_12_27"),
+  decided: "2026-12-27",
+  governs: std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_cpu_cooling_subject", decl_name: "a50_law_source"),
+  provenance: "Operator, 2026-12-27, relayed by the coordinating session. Asked, as question 5 of a list, whether john and dan both have the Dynatron A50 coolers that were bought. OPERATOR WORDS, VERBATIM: \"5. yes\". RULED: both processors sit under an A50, which agrees with the two A50 bought in October and November 2026 and with both fans' speeds at 20 % duty. No label was read. WHAT THIS DOES NOT STATE: ken's cooler, which stays an A38 inferred from its fan's speed.",
+}
+
 data fleet_operating_envelope_intent_2026_12_07: DesignRuling = DesignRuling {
   reference: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling", decl_name: "fleet_operating_envelope_intent_2026_12_07"),
   decided: "2026-12-07",
@@ -1479,6 +1493,27 @@ data breaker_circuit_members_and_john_power_facts_2026_11_28: DesignRuling = Des
   decided: "2026-11-28",
   governs: std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_power_circuit", decl_name: "breaker_srv1_ken_circuit"),
   provenance: "Operator, 2026-11-28, three statements relayed verbatim to the session authoring gunb-ai/gunbc#17203 by its manager session, in answer to the question of john's (host-ba61f9) supply, non-GPU draw and circuit. FIRST, verbatim: \"1000w psu, the non gpu draw - i would estimate it at 200w max for now, the circuit is 1800w 15a circuit, with srv1 and srv2 on it\". SECOND, on whether ken is on that circuit, verbatim: \"yes ken is on it, and butch i think (butch with no a2's in it, ken with three t10)\". THIRD, verbatim: \"yeah i would keep things as they are from now - i will take butch off now.\" RULED, in those words: john's supply is 1000 W; john's non-GPU draw is at most 200 W, an estimate for now; the circuit is 1800 W, 15 A, and carries srv1, srv2, john and ken; butch, which the second statement placed on it with a hedge, is taken off it by the operator on 2026-11-28. INTERPRETATION, NOT OPERATOR WORDS, each a choice the operator may overturn: (1) the 1000 W is the supply's RATED DC OUTPUT, the figure a supply is conventionally sold by; its model and 80 PLUS level were not given, so its efficiency floor stays unread; (2) the 200 W is a DECLARED POLICY BUDGET for john's non-GPU draw (gunbc.design_argument::fail_closed admits an explicit policy budget), not a measurement, and it is taken as DC at the supply's output -- the conservative reading, since the same figure as AC would leave more DC for the cards; (3) the 1800 W is an operator-stated SITE FACT and is carried in watts as the operator gave it -- the model performs no volts-times-amps fold and assumes no power factor (gunbc.fleet.fleet_power_circuit's rule), and the 15 A is recorded here only; (4) this is the circuit the corpus called breaker_srv1_ken since 2026-11-24 -- that row named srv1 and ken, which these statements keep and extend, so the identity is kept rather than renamed; (5) butch is NOT a member: the hedge of the second statement is superseded by the third, which removes it. WHAT THIS DOES NOT STATE: srv1's, srv2's or ken's non-GPU ceilings; srv2's or ken's supply; any supply's efficiency floor; and whether the circuit's breaker is listed for 100-percent continuous operation -- the continuous fraction stays extdeps.standards.nfpa_70's transcribed 80 percent until cited or ruled.",
+}
+
+data unread_supplies_estimated_at_500_watts_2026_12_27: DesignRuling = DesignRuling {
+  reference: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling", decl_name: "unread_supplies_estimated_at_500_watts_2026_12_27"),
+  decided: "2026-12-27",
+  governs: std.decl_ref.decl_ref(module_path: "gunbc.fleet.host_power_operating_facts", decl_name: "unconfirmed_supply_estimate"),
+  provenance: "Operator, 2026-12-27, relayed by the coordinating session, answering which supply each machine has. OPERATOR WORDS, VERBATIM: \"regarding PSUs, it would be pretty hard to get all of them\", \"some cases are constrained, i would focus on those first - i.e. sfx psu\", and later, for bobo, john-tok and sam, whose models are unknown, \"unconfirmed wattage, like 500w conservative estimate\". RULED, in those words: work on the machines whose supply constrains them first, and take 500 W for those three as a conservative estimate. INTERPRETATION, NOT OPERATOR WORDS: 500 W is a ceiling to check the draw against and never a rating, and the coordinating session extends the same estimate to butch, whose supply nobody has named. WHAT THIS DOES NOT STATE: any of the four supplies' model or rated output. The rest of the operator's answer, on the breakers and the strip, is surge_strip_opened_2026_12_23_and_breakers_assumed_unshared_2026_12_27.",
+}
+
+data srv3_and_srv4_supplies_2026_12_27: DesignRuling = DesignRuling {
+  reference: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling", decl_name: "srv3_and_srv4_supplies_2026_12_27"),
+  decided: "2026-12-27",
+  governs: std.decl_ref.decl_ref(module_path: "gunbc.fleet.host_power_constraints", decl_name: "operator_named_rm750e"),
+  provenance: "Operator, 2026-12-27, relayed by the coordinating session, asked which supply srv3 and srv4 have. OPERATOR WORDS, VERBATIM: \"corsair 750rme or whatever\". RULED, in those words: a Corsair 750 W RMe supply, with a hedge. INTERPRETATION, NOT OPERATOR WORDS: that is the RM750e of the catalogue, 750 W rated, one in each host; the hedge stands as the obligation to read both labels.",
+}
+
+data ken_and_dan_supplies_2026_12_27: DesignRuling = DesignRuling {
+  reference: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling", decl_name: "ken_and_dan_supplies_2026_12_27"),
+  decided: "2026-12-27",
+  governs: std.decl_ref.decl_ref(module_path: "gunbc.fleet.host_power_constraints", decl_name: "host_power_constraint_rows"),
+  provenance: "Operator, 2026-12-27, relayed by the coordinating session, answering which supply ken has and whether dan has a Corsair SF1000. OPERATOR WORDS, VERBATIM: \"ken is in the case that requires the lian li - 2. yes it does\". STATED, in those words: ken holds the Lian Li and dan the Corsair SF1000. INTERPRETATION, NOT OPERATOR WORDS: one Lian Li supply was bought, the SP750 V2 750 W, and the SF1000 bought is the 2024 model, so those are the products. Ken's is identified by its case; no label was read on either.",
 }
 
 data operator_holds_live_gpu_caps_accepting_circuit_overcommit_2026_11_28: DesignRuling = DesignRuling {
@@ -1879,10 +1914,15 @@ fn design_rulings() -> List<DesignRuling> {
     centering_is_a_periodic_check_not_a_planning_input,
     fleet_gpu_cap_default_sixty_percent_2026_11_27,
     breaker_circuit_members_and_john_power_facts_2026_11_28,
+    unread_supplies_estimated_at_500_watts_2026_12_27,
+    srv3_and_srv4_supplies_2026_12_27,
+    ken_and_dan_supplies_2026_12_27,
     operator_holds_live_gpu_caps_accepting_circuit_overcommit_2026_11_28,
     turn_admission_and_relocation_are_to_become_a_real_fabric_scheduler_2026_11_25,
     dag_invocation_is_one_conformance_pattern,
     operator_applied_fan_tier_clock_caps_2026_12_07,
+    an_unrated_cooler_may_carry_a_labelled_estimate_2026_12_27,
+    john_and_dan_coolers_are_a50_2026_12_27,
     fleet_operating_envelope_intent_2026_12_07,
     fan_control_loss_leaves_a_known_safe_state_2026_12_07,
     thermal_allowance_draw_is_rare_and_an_error_2026_12_07,
