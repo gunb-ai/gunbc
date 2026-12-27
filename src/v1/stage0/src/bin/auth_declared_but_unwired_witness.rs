@@ -514,7 +514,7 @@ fn empty_input_refuses_with_an_ambient_token_set() {
 fn auth_resolution_enum_is_pub_and_discriminable() {
     let _ = AuthResolution::NoAuthDeclared;
     let _ = AuthResolution::Resolved {
-        header: "Authorization".to_string(),
+        header: v1_compiler::v1_interpreter::AuthHeader::Bearer,
         token: "tok".to_string(),
     };
     let _ = AuthResolution::DeclaredButUnwired {

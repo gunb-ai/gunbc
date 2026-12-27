@@ -174,7 +174,7 @@ test fn a_setenv_binding_with_an_equals_in_the_name_is_refused() -> Bool {
 }
 
 test fn refusal_causes_discriminate_two_wire_defects() -> Bool {
-  let slash_tag = match extdeps.systemd.systemd_run.systemd_run_option_words(options: [RunUnit { unit: "wrong/name" as std.types.NonEmptyStr }]) {
+  let slash_tag = match extdeps.systemd.systemd_run.systemd_run_option_words(options: [extdeps.systemd.systemd_run.RunUnit { unit: "wrong/name" as std.types.NonEmptyStr }]) {
     extdeps.systemd.systemd_run.SystemdRunOptionWordsRefused { cause: UnitNameContainsSlash } => 1
     extdeps.systemd.systemd_run.SystemdRunOptionWordsRefused { cause: _ } => 0 - 1
     extdeps.systemd.systemd_run.SystemdRunOptionWordsProjected { words: _ } => 0 - 1
@@ -218,7 +218,7 @@ fn materialized_cardinality(reading: extdeps.systemd.systemd_run.SystemdRunComma
   match reading {
     extdeps.systemd.systemd_run.SystemdRunCommandRefused { cause: _ } => 0 - 2
     extdeps.systemd.systemd_run.SystemdRunCommandReady { command: command } =>
-      match systemd_run_transient_wait_operation_argv(command: command) {
+      match gunbc.systemd_run_transient.systemd_run_transient_wait_operation_argv(command: command) {
         ArgvMaterialized { argv: words } => count(words)
         ArgvMaterializationRefused { at: _, cause: _ } => 0 - 1
       }

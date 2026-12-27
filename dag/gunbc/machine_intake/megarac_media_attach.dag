@@ -42,8 +42,9 @@ type MegaRacAttachOutcome
   | MegaRacShareMismatch { expected: MegaRacShareBinding, observed: MegaRacObservedShare }
   | MegaRacShareUnreadable { detail: String }
   | MegaRacPresentationObserved { share: ShareBindingStanding, readiness: AttachReadiness, cd_error: CdErrorReading, general: MegaRacRawRead, configurations: MegaRacRawRead, listing: MegaRacRawRead, admitted_route: MegaRacAttachRoute? }
-  | MegaRacSessionRefused { detail: String }
-  | MegaRacSessionTokenUnreadable { detail: String }
+  | MegaRacSessionNotRequested { reason: std.types.NonEmptyStr }
+  | MegaRacSessionRefused { exit_code: Int }
+  | MegaRacSessionTokenUnreadable
   | MegaRacSecretFileNotEntered { detail: std.types.NonEmptyStr }
   | MegaRacImagesUnreadable { detail: String }
   | MegaRacImageListingEmpty
@@ -367,7 +368,9 @@ fn megarac_session_presence(get_succeeded: Bool, get_body: String) -> SessionPre
   }
 }
 
-data megarac_sentinel_csrf_release_refusal: SessionRelease = SessionReleaseRefused { detail: "the session probe around CloseSession used a sentinel X-CSRFTOKEN because the token was unreadable; a refusal here does not prove the cookie is gone" }
+data megarac_sentinel_close_text: std.types.NonEmptyStr = "CloseSession was sent with a sentinel X-CSRFTOKEN because the token was unreadable; its answer does not prove that the session is gone"
+
+data megarac_sentinel_csrf_release_refusal: gunbc.machine_intake.megarac_media_attach.SessionRelease = gunbc.machine_intake.megarac_media_attach.SessionReleaseRefused { detail: gunbc.machine_intake.megarac_media_attach.megarac_sentinel_close_text }
 
 fn megarac_session_release_by_reobservation(
   before: SessionPresence,
@@ -440,8 +443,49 @@ fn megarac_session_csrf(session_body: String) -> String? {
   }
 }
 
-fn megarac_close_never_ran(cause: std.types.NonEmptyStr) -> SessionRelease {
-  SessionCloseNeverRan { detail: concat("the session was opened, but the CSRF header file could not be staged, so CloseSession never ran: ", cause as String) as std.types.NonEmptyStr }
+type MegaRacSessionOpening
+  = MegaRacSessionOpenedWithToken { token: String }
+  | MegaRacSessionAnsweredWithoutToken
+  | MegaRacSessionRequestFailed { exit_code: Int }
+
+fn megarac_session_failed_text(exit_code: Int) -> std.types.NonEmptyStr {
+  let ended = if exit_code == -1 { "it ended without an exit code" } else { concat("curl exit ", to_string(exit_code)) }
+  join(["the login request failed: ", ended, "; the answer is not shown, and whether a session was opened isn't known"], "") as std.types.NonEmptyStr
+}
+
+data megarac_session_token_unreadable_text: std.types.NonEmptyStr = "the login request was answered, but no CSRFToken could be read from it; the answer is not shown, and a session may be open on the controller"
+
+fn megarac_session_opening(success: Bool, exit_code: Int, body: String) -> gunbc.machine_intake.megarac_media_attach.MegaRacSessionOpening {
+  if !success {
+    gunbc.machine_intake.megarac_media_attach.MegaRacSessionRequestFailed { exit_code: exit_code }
+  } else {
+    match gunbc.machine_intake.megarac_media_attach.megarac_session_csrf(session_body: body) {
+      std.optional.Absent => gunbc.machine_intake.megarac_media_attach.MegaRacSessionAnsweredWithoutToken
+      std.optional.Present { value: t } => gunbc.machine_intake.megarac_media_attach.MegaRacSessionOpenedWithToken { token: t }
+    }
+  }
+}
+
+fn megarac_session_failed_result(exit_code: Int) -> gunbc.machine_intake.megarac_media_attach.MegaRacAttachResult {
+  gunbc.machine_intake.megarac_media_attach.MegaRacAttachResult {
+    outcome: gunbc.machine_intake.megarac_media_attach.MegaRacSessionRefused { exit_code: exit_code },
+    session_release: gunbc.machine_intake.megarac_media_attach.SessionReleaseNotAttempted,
+    baseline: none,
+    secret_file: gunbc.machine_intake.megarac_media_attach.SecretFileRemoved,
+  }
+}
+
+fn megarac_session_token_unreadable_result(secret_file: gunbc.machine_intake.megarac_media_attach.MegaRacSecretFileStanding) -> gunbc.machine_intake.megarac_media_attach.MegaRacAttachResult {
+  gunbc.machine_intake.megarac_media_attach.MegaRacAttachResult {
+    outcome: gunbc.machine_intake.megarac_media_attach.MegaRacSessionTokenUnreadable,
+    session_release: gunbc.machine_intake.megarac_media_attach.megarac_sentinel_csrf_release_refusal,
+    baseline: none,
+    secret_file: secret_file,
+  }
+}
+
+fn megarac_close_never_ran(cause: std.types.NonEmptyStr) -> gunbc.machine_intake.megarac_media_attach.SessionRelease {
+  gunbc.machine_intake.megarac_media_attach.SessionCloseNeverRan { detail: concat("the CSRF header file could not be staged, so CloseSession never ran: ", cause as String) as std.types.NonEmptyStr }
 }
 
 fn megarac_attach_remote_image(
@@ -467,23 +511,16 @@ fn megarac_attach_remote_image(
     cookie_jar: cookie_jar,
     max_time: megarac_media_read_max_time_operand(),
   )
-  if session.success == false {
-    return MegaRacAttachResult {
-      outcome: MegaRacSessionRefused { detail: session.body },
-      session_release: SessionReleaseNotAttempted,
-      baseline: none,
-      secret_file: SecretFileRemoved,
-    }
-  }
 
-  return match megarac_session_csrf(session_body: session.body) {
-    Absent =>
-      megarac_release_unreadable_session(
+  return match gunbc.machine_intake.megarac_media_attach.megarac_session_opening(success: session.success, exit_code: session.exit_code, body: session.body) {
+    gunbc.machine_intake.megarac_media_attach.MegaRacSessionRequestFailed { exit_code: code } =>
+      gunbc.machine_intake.megarac_media_attach.megarac_session_failed_result(exit_code: code)
+    gunbc.machine_intake.megarac_media_attach.MegaRacSessionAnsweredWithoutToken =>
+      gunbc.machine_intake.megarac_media_attach.megarac_release_unreadable_session(
         bmc_host: bmc_host,
         cookie_jar: cookie_jar,
-        session_body: session.body,
       )
-    Present { value: token } =>
+    gunbc.machine_intake.megarac_media_attach.MegaRacSessionOpenedWithToken { token: token } =>
       match gunbc.auth.private_secret_file.with_private_secret_file(
         file_name: extdeps.bmc.megarac.megarac_csrf_header_file_name,
         content: extdeps.bmc.megarac.megarac_csrf_header_content(token: token) as Secret,
@@ -527,7 +564,6 @@ fn megarac_attach_remote_image(
 fn megarac_release_unreadable_session(
   bmc_host: std.types.NonEmptyStr,
   cookie_jar: std.types.NonEmptyStr,
-  session_body: String,
 ) -> MegaRacAttachResult
 {
   return match gunbc.auth.private_secret_file.with_private_secret_file(
@@ -543,19 +579,9 @@ fn megarac_release_unreadable_session(
     },
   ) {
     gunbc.auth.private_secret_file.PrivateSecretFileCompleted { value: _ } =>
-      MegaRacAttachResult {
-        outcome: MegaRacSessionTokenUnreadable { detail: session_body },
-        session_release: megarac_sentinel_csrf_release_refusal,
-        baseline: none,
-        secret_file: SecretFileRemoved,
-      }
+      gunbc.machine_intake.megarac_media_attach.megarac_session_token_unreadable_result(secret_file: gunbc.machine_intake.megarac_media_attach.SecretFileRemoved)
     gunbc.auth.private_secret_file.PrivateSecretFileCompletedResidueRemains { value: _ } =>
-      MegaRacAttachResult {
-        outcome: MegaRacSessionTokenUnreadable { detail: session_body },
-        session_release: megarac_sentinel_csrf_release_refusal,
-        baseline: none,
-        secret_file: SecretFileResidueRemains,
-      }
+      gunbc.machine_intake.megarac_media_attach.megarac_session_token_unreadable_result(secret_file: gunbc.machine_intake.megarac_media_attach.SecretFileResidueRemains)
     gunbc.auth.private_secret_file.PrivateSecretFileNotEntered { cause: c } =>
       MegaRacAttachResult {
         outcome: MegaRacSecretFileNotEntered { detail: c },
@@ -2231,8 +2257,9 @@ fn presentation_still_served(result: MegaRacAttachResult) -> PresentationStillSe
     MegaRacConfigurationsUnreadable { detail: _ } => presentation_unobserved_before_presentation()
     MegaRacShareMismatch { expected: _, observed: _ } => presentation_unobserved_before_presentation()
     MegaRacShareUnreadable { detail: _ } => presentation_unobserved_before_presentation()
-    MegaRacSessionRefused { detail: _ } => presentation_unobserved_before_presentation()
-    MegaRacSessionTokenUnreadable { detail: _ } => presentation_unobserved_before_presentation()
+    gunbc.machine_intake.megarac_media_attach.MegaRacSessionNotRequested { reason: _ } => gunbc.machine_intake.megarac_media_attach.presentation_unobserved_before_presentation()
+    gunbc.machine_intake.megarac_media_attach.MegaRacSessionRefused { exit_code: _ } => gunbc.machine_intake.megarac_media_attach.presentation_unobserved_before_presentation()
+    gunbc.machine_intake.megarac_media_attach.MegaRacSessionTokenUnreadable => gunbc.machine_intake.megarac_media_attach.presentation_unobserved_before_presentation()
     MegaRacSecretFileNotEntered { detail: _ } => presentation_unobserved_before_presentation()
     MegaRacImagesUnreadable { detail: _ } => presentation_unobserved_before_presentation()
     MegaRacImageListingEmpty => presentation_unobserved_before_presentation()

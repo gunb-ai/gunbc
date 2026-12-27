@@ -69,6 +69,69 @@ fn probe_auth_literal_endpoint() -> std.process.ProcessExit {
   }
 }
 
+service GateAuthRelativeEndpoint {
+  config {
+    endpoint: "/callback?token=made-up-token-never-a-real-credential&next=https://unreachable.invalid.example/path"
+    auth: std.types.Bearer
+  }
+  operation GetData {
+    output { data: String from "data" }
+    transport rest { method: GET, path: "/data" }
+    response {
+      200 => Json
+    }
+  }
+}
+
+fn probe_auth_relative_endpoint() -> std.process.ProcessExit {
+  match test.claim.rest_auth_pre_send_gate_fixture.GateAuthRelativeEndpoint.GetData() {
+    extdeps.transports.rest.RestAnswered { answer: _ } => std.process.ExitSuccess
+    extdeps.transports.rest.RestRefused { refusal } => test.claim.rest_auth_pre_send_gate_fixture.gate_refusal_exit(refusal: refusal)
+  }
+}
+
+service GateAuthUserInfoEndpoint {
+  config {
+    endpoint: "https://made-up-user:made-up-token-never-a-real-credential@unreachable.invalid.example"
+    auth: std.types.Bearer
+  }
+  operation GetData {
+    output { data: String from "data" }
+    transport rest { method: GET, path: "/data" }
+    response {
+      200 => Json
+    }
+  }
+}
+
+fn probe_auth_user_info_endpoint() -> std.process.ProcessExit {
+  match test.claim.rest_auth_pre_send_gate_fixture.GateAuthUserInfoEndpoint.GetData() {
+    extdeps.transports.rest.RestAnswered { answer: _ } => std.process.ExitSuccess
+    extdeps.transports.rest.RestRefused { refusal } => test.claim.rest_auth_pre_send_gate_fixture.gate_refusal_exit(refusal: refusal)
+  }
+}
+
+service GateAuthDoublePortEndpoint {
+  config {
+    endpoint: "https://unreachable.invalid.example:made-up-token-never-a-real-credential:443/data"
+    auth: std.types.Bearer
+  }
+  operation GetData {
+    output { data: String from "data" }
+    transport rest { method: GET, path: "/data" }
+    response {
+      200 => Json
+    }
+  }
+}
+
+fn probe_auth_double_port_endpoint() -> std.process.ProcessExit {
+  match test.claim.rest_auth_pre_send_gate_fixture.GateAuthDoublePortEndpoint.GetData() {
+    extdeps.transports.rest.RestAnswered { answer: _ } => std.process.ExitSuccess
+    extdeps.transports.rest.RestRefused { refusal } => test.claim.rest_auth_pre_send_gate_fixture.gate_refusal_exit(refusal: refusal)
+  }
+}
+
 service GateAuthEmptyInput {
   config {
     endpoint: gate_base

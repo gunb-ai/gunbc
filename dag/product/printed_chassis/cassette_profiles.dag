@@ -5,28 +5,32 @@ fn declared_gauge(name:std.types.NonEmptyStr,a:extdeps.standards.motherboard_mou
 fn declared_altra_gauges() -> std.types.List<product.printed_chassis.fit_observations.FittedGauge> {
  concat(declared_gauge(name:"F-C",a:product.printed_chassis.standoff_gauge.altrad8ud_standoff_gauge_a,b:product.printed_chassis.standoff_gauge.altrad8ud_standoff_gauge_b),flat_map(product.printed_chassis.fit_gauges.follow_on_fit_gauge_pairs,p=>declared_gauge(name:p.name,a:p.a,b:p.b)))
 }
+fn altra_relief() -> product.printed_chassis.cassette_profile.SocketRelief {
+ let s=extdeps.boards.asrock_rack.asrock_altrad8ud_socket_placement
+ product.printed_chassis.cassette_profile.SocketRelief {along_min:s.attachment_holes_along_min,along_max:s.attachment_holes_along_max,depth_min:s.attachment_holes_depth_min,depth_max:s.attachment_holes_depth_max}
+}
 data altra_profile:product.printed_chassis.cassette_profile.CassetteProfile = product.printed_chassis.cassette_profile.CassetteProfile {
  id:"altrad8ud",requested_hardware:"ASRock Rack ALTRAD8UD-1L2T",
  outline:product.printed_chassis.cassette_profile.BoardOutlineKnown {width:extdeps.boards.asrock_rack.asrock_altrad8ud_extent_along_rear_io,depth:extdeps.boards.asrock_rack.asrock_altrad8ud_extent_depth,standing:extdeps.external_authority.CitedToAuthority {authority:extdeps.boards.asrock_rack.extdeps_external_authority_anchor}},
  mounting:product.printed_chassis.board_mechanical_reference.fit_confirmed_location_reference(confirmation:product.printed_chassis.board_mechanical_reference.fit_confirmation_for(roster:extdeps.boards.asrock_rack.asrock_altrad8ud_standard_location_roster,record:product.printed_chassis.fit_observations.altra_fit_gauge_set_fit.value,current:declared_altra_gauges())),
- power:product.printed_chassis.cassette_profile.IndependentPowerCassette,retain:[],open:product.printed_chassis.cassette_profile.transplant_obligations
+ bearings:[],relief:[altra_relief()],power:product.printed_chassis.cassette_profile.IndependentPowerCassette,retain:[],open:product.printed_chassis.cassette_profile.transplant_obligations
 }
 data h11ssl_i_profile:product.printed_chassis.cassette_profile.CassetteProfile = product.printed_chassis.cassette_profile.CassetteProfile {
  id:"h11ssl-i",requested_hardware:"Supermicro H11SSL-i rev 2.x (single SP3; EPYC 7002 requires board revision 2.x)",
  outline:product.printed_chassis.cassette_profile.BoardOutlineKnown {width:extdeps.boards.supermicro_h11ssl.supermicro_h11ssl_family_mechanical.extent_along_rear_io,depth:extdeps.boards.supermicro_h11ssl.supermicro_h11ssl_family_mechanical.extent_depth,standing:extdeps.boards.supermicro_h11ssl.supermicro_h11ssl_family_mechanical.extents_standing},
  mounting:product.printed_chassis.board_mechanical_reference.standard_location_reference(roster:extdeps.boards.supermicro_h11ssl.supermicro_h11ssl_standard_location_roster),
- power:product.printed_chassis.cassette_profile.IndependentPowerCassette,retain:[],open:product.printed_chassis.cassette_profile.transplant_obligations
+ bearings:[],relief:[],power:product.printed_chassis.cassette_profile.IndependentPowerCassette,retain:[],open:product.printed_chassis.cassette_profile.transplant_obligations
 }
 data gh200_p4261_profile:product.printed_chassis.cassette_profile.CassetteProfile = product.printed_chassis.cassette_profile.CassetteProfile {
  id:"gh200-p4261",requested_hardware:"NVIDIA P4261 / 694-24261-000-100 K1",outline:product.printed_chassis.cassette_profile.BoardOutlinePending,
  mounting:product.printed_chassis.board_mechanical_reference.MountingReferencePending {read_obligation:"Revision-matched P4261 mechanical drawing and mounting map required; no other NVIDIA board substituted."},
- power:product.printed_chassis.cassette_profile.RetainPlatformPowerAssembly,retain:product.printed_chassis.cassette_profile.retained_platform_subsystems,open:product.printed_chassis.cassette_profile.transplant_obligations
+ bearings:[],relief:[],power:product.printed_chassis.cassette_profile.RetainPlatformPowerAssembly,retain:product.printed_chassis.cassette_profile.retained_platform_subsystems,open:product.printed_chassis.cassette_profile.transplant_obligations
 }
 data mt_jade_profile:product.printed_chassis.cassette_profile.CassetteProfile = product.printed_chassis.cassette_profile.CassetteProfile {
  id:"mt-jade",requested_hardware:"Ampere Mt. Jade board transplant",
  outline:product.printed_chassis.cassette_profile.BoardOutlineKnown {width:extdeps.ocp.mt_jade.platform.mt_jade_motherboard_mechanical.outline_width,depth:extdeps.ocp.mt_jade.platform.mt_jade_motherboard_mechanical.outline_depth,standing:extdeps.external_authority.CitedToAuthority {authority:extdeps.ocp.mt_jade.subject.mt_jade_subject_authority_anchor}},
  mounting:product.printed_chassis.board_mechanical_reference.ImageLocationReference {reading:product.printed_chassis.board_mechanical_reference.jade_image_mount_reading},
- power:product.printed_chassis.cassette_profile.RetainPlatformPowerAssembly,retain:product.printed_chassis.cassette_profile.retained_platform_subsystems,open:product.printed_chassis.cassette_profile.transplant_obligations
+ bearings:[],relief:[],power:product.printed_chassis.cassette_profile.RetainPlatformPowerAssembly,retain:product.printed_chassis.cassette_profile.retained_platform_subsystems,open:product.printed_chassis.cassette_profile.transplant_obligations
 }
 data collins_survey_solution:product.printed_chassis.mt_collins_board_survey.CollinsSurveySolution = product.printed_chassis.mt_collins_board_survey.collins_board_survey_solution()
 fn collins_outline() -> product.printed_chassis.cassette_profile.BoardOutline {
@@ -54,6 +58,11 @@ fn collins_mounting() -> product.printed_chassis.board_mechanical_reference.Boar
 data mt_collins_profile:product.printed_chassis.cassette_profile.CassetteProfile = product.printed_chassis.cassette_profile.CassetteProfile {
  id:"mt-collins",requested_hardware:"Ampere Mt. Collins board transplant (mtcollins1, measured out of its 1U chassis)",outline:collins_outline(),
  mounting:collins_mounting(),
- power:product.printed_chassis.cassette_profile.RetainPlatformPowerAssembly,retain:product.printed_chassis.cassette_profile.retained_platform_subsystems,open:product.printed_chassis.mt_collins_board_identity.collins_open_obligations()
+ bearings:map([11000,101000],offset=>product.printed_chassis.cassette_profile.BearingStrip {
+  from_left:std.measure.micrometer(count:74000),from_rear:std.measure.micrometer(count:offset),
+  width:std.measure.micrometer(count:112000),depth:std.measure.micrometer(count:10000),
+  below_pcb:product.printed_chassis.mt_collins_board_survey.collins_psu_below_pcb_2026_12_26
+ }),
+ relief:[],power:product.printed_chassis.cassette_profile.RetainPlatformPowerAssembly,retain:product.printed_chassis.cassette_profile.retained_platform_subsystems,open:product.printed_chassis.mt_collins_board_identity.collins_open_obligations()
 }
 data cassette_profiles:std.types.List<product.printed_chassis.cassette_profile.CassetteProfile> = [altra_profile,h11ssl_i_profile,gh200_p4261_profile,mt_collins_profile,mt_jade_profile]

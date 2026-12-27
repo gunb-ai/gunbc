@@ -1,0 +1,51 @@
+module test.claim.anthropic_login_header_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn replay_without_fixtures() -> v2.std.witness_evaluation.WitnessEvaluationFrame<Unit> {
+  v2.std.witness_evaluation.WitnessEvaluationFrame {
+    envelope: std.effect_grant.Envelope {
+      frame: std.materialization_ladder.Frame { name: "anthropic-login-header", kind: std.materialization_ladder.SharedStateFrame }
+      grants: [std.effect_grant.Grant {
+        verb: std.effect_grant.Write
+        root: std.effect_grant.NamespacePosition {
+          tree: std.effect_grant.ServiceOpTree { service: "llm.Anthropic" }
+          path: []
+        }
+        binding: std.effect_grant.Replay { fixture_store: "anthropic-login" }
+        lifecycle: std.effect_grant.LifecycleByConstruction
+      }]
+    }
+    rest_fixtures: []
+    realization: none
+  }
+}
+
+fn no_messages() -> std.types.List<extdeps.llm.anthropic_messages_api.AnthropicChatMessage> { [] }
+
+test fn the_messages_request_reads_its_login_header_and_reaches_its_target() -> Bool {
+  let result = v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: replay_without_fixtures(),
+    subject: fn(_scope) {
+      extdeps.llm.anthropic_rest.llm.Anthropic.Messages(
+        api_key: "fixture" as Secret,
+        model: "fixture-model",
+        messages: no_messages(),
+        max_tokens: 1,
+        temperature: std.optional.Absent,
+        system: std.optional.Absent
+      )
+    }
+  )
+  match result {
+    v2.std.witness_evaluation.WitnessReturned { value: _ } => false
+    v2.std.witness_evaluation.WitnessRefused { diagnostic } => {
+      let reason = v2.std.witness_evaluation.witness_diagnostic_rendered_reason(diagnostic: diagnostic)
+      string_contains(s: reason, pattern: "missing exact REST replay fixture")
+        && string_contains(s: reason, pattern: "https://api.anthropic.com/v1/messages")
+        && string_contains(s: reason, pattern: "HeaderToken:x-api-key")
+    }
+    v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _ } => false
+  }
+}

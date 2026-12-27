@@ -827,8 +827,14 @@ test fn the_ledger_admits_the_count_and_refuses_one_more() -> Bool {
       slots == 8
         && std.measure.byte_size_count(b: gunbc.compute.host_capacity.host_capacity_build_seat(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa)) == std.measure.byte_size_count(b: gunbc.compute.restricted_compile_capacity.restricted_compile_request_footprint(limits: w_limits_window(), serving_residency: w_serving_measured))
         && std.measure.kibibyte_count(k: gunbc.compute.host_capacity.host_capacity_pool_appropriation_carrier(home: home, pool: gunbc.compute.host_capacity.ComputeBuildPool)) == std.measure.kibibyte_count(k: seat) * slots
-        && w_ledger_after(pool: ledger, amount: seat, n: slots) != none
-        && w_ledger_after(pool: ledger, amount: seat, n: slots + 1) == none
+        && match w_ledger_after(pool: ledger, amount: seat, n: slots) {
+          std.optional.Present { value: _ } => true
+          std.optional.Absent => false
+        }
+        && match w_ledger_after(pool: ledger, amount: seat, n: slots + 1) {
+          std.optional.Present { value: _ } => false
+          std.optional.Absent => true
+        }
     }
   }
 }

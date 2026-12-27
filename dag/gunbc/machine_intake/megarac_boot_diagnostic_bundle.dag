@@ -151,7 +151,7 @@ type MegaRacRedfishReadPolicy {
 }
 
 type MegaRacBootRow {
-  controller: BmcControllerEndpoint,
+  controller: extdeps.bmc.endpoint.BmcControllerEndpoint,
   operator_host: std.types.NonEmptyStr,
   label: std.types.NonEmptyStr,
   ipmi: MegaRacIpmiReadPolicy,
@@ -275,10 +275,10 @@ fn non_empty_failed_names(failed: std.algebra.FreeSemigroup<BmcChannelRead>) -> 
 
 fn megarac_standing_findings(raw: std.types.List<HarnessFinding>) -> std.types.List<gunbc.host.boot_attempt.StandingFinding> {
   flat_map(raw, f => match f {
-    MegaRacEveryReadFailed { failed: ch } => [EveryReadFailed {
+    MegaRacEveryReadFailed { failed: ch } => [gunbc.host.boot_attempt.EveryReadFailed {
       channels: non_empty_failed_names(failed: ch) }]
-    MegaRacCredentialMayRemain => [CredentialMayRemain]
-    MegaRacCsrfHeaderFileLeft { sessions: _ } => [CredentialMayRemain]
+    MegaRacCredentialMayRemain => [gunbc.host.boot_attempt.CredentialMayRemain]
+    MegaRacCsrfHeaderFileLeft { sessions: _ } => [gunbc.host.boot_attempt.CredentialMayRemain]
     MegaRacMediaAttachNotReady { record: _ } => []
     MegaRacMediaAttachSessionHeld { record: _ } => []
     MegaRacHandoffWithheld { handoff: _ } => []
@@ -363,7 +363,7 @@ type StalePowerOffWithheldCause
 
 fn stale_power_off_withheld_cause_text(cause: StalePowerOffWithheldCause) -> String {
   match cause {
-    LookSessionNotReleased { detail: d } => concat("the read-only look's session was NOT released, still allocated on the controller: ", d)
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.LookSessionNotReleased { detail: d } => concat("the read-only look's session was not confirmed released: ", d)
     LookSecretFileLeft => "the read-only look's CSRF header file was LEFT ON THE RUNNER (its removal did not complete; the session token may remain on disk)"
   }
 }
@@ -503,8 +503,9 @@ fn media_attach_outcome_reason(outcome: gunbc.machine_intake.megarac_media_attac
       std.optional.Present { value: "a read-only presentation observation reached an attach decision; observations never attach and never open the handoff" }
     gunbc.machine_intake.megarac_media_attach.MegaRacShareUnreadable { detail: d } =>
       std.optional.Present { value: concat("the controller's remote-media share settings could not be read, so which share image names resolve in is UNKNOWN; nothing was written: ", d) }
-    gunbc.machine_intake.megarac_media_attach.MegaRacSessionRefused { detail: d } => std.optional.Present { value: concat("session refused: ", d) }
-    gunbc.machine_intake.megarac_media_attach.MegaRacSessionTokenUnreadable { detail: d } => std.optional.Present { value: concat("session succeeded but no CSRFToken could be read from its document: ", d) }
+    gunbc.machine_intake.megarac_media_attach.MegaRacSessionNotRequested { reason: r } => std.optional.Present { value: concat("no session was requested: ", r as String) }
+    gunbc.machine_intake.megarac_media_attach.MegaRacSessionRefused { exit_code: c } => std.optional.Present { value: gunbc.machine_intake.megarac_media_attach.megarac_session_failed_text(exit_code: c) as String }
+    gunbc.machine_intake.megarac_media_attach.MegaRacSessionTokenUnreadable => std.optional.Present { value: gunbc.machine_intake.megarac_media_attach.megarac_session_token_unreadable_text as String }
     gunbc.machine_intake.megarac_media_attach.MegaRacSecretFileNotEntered { detail: d } => std.optional.Present { value: concat("the CSRF header file could not be staged, so the session was refused rather than opened with the token on argv: ", d as String) }
     gunbc.machine_intake.megarac_media_attach.MegaRacImagesUnreadable { detail: d } => std.optional.Present { value: concat("images listing unreadable: ", d) }
     gunbc.machine_intake.megarac_media_attach.MegaRacImageListingEmpty =>
@@ -561,9 +562,9 @@ fn own_session_end_text(end: gunbc.machine_intake.megarac_media_attach.OwnSessio
 fn session_release_text(standing: gunbc.machine_intake.megarac_media_attach.SessionRelease) -> String {
   match standing {
     gunbc.machine_intake.megarac_media_attach.SessionReleased => "released"
-    gunbc.machine_intake.megarac_media_attach.SessionReleaseNotAttempted => "never opened"
-    gunbc.machine_intake.megarac_media_attach.SessionCloseNeverRan { detail: d } => concat("NOT released, still allocated on the controller: ", d as String)
-    gunbc.machine_intake.megarac_media_attach.SessionReleaseRefused { detail: d } => concat("NOT released, still allocated on the controller: ", d)
+    gunbc.machine_intake.megarac_media_attach.SessionReleaseNotAttempted => "not released: no release was attempted"
+    gunbc.machine_intake.megarac_media_attach.SessionCloseNeverRan { detail: d } => concat("not confirmed released: ", d as String)
+    gunbc.machine_intake.megarac_media_attach.SessionReleaseRefused { detail: d } => concat("not confirmed released: ", d)
   }
 }
 
@@ -2158,19 +2159,23 @@ type MembersSeen { seen: std.types.List<String>, duplicate: String? }
 
 type MemberBody { link: std.types.NonEmptyStr, body: String }
 
-fn member_link_mismatch(m: MemberBody) -> String? {
+fn member_link_mismatch(m: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MemberBody, position: std.nat.Nat, count: std.nat.Nat) -> String? {
   match extdeps.bmc.redfish_memory_inventory.redfish_resource_odata_id(body: m.body) {
-    std.goal_assessment.ObservationRefused { cause: c } => std.optional.Present { value: concat("member at ", m.link as String, ": ", c as String) }
+    std.goal_assessment.ObservationRefused { cause: _ } => std.optional.Present { value: concat(concat(concat("member ", to_string(position)), concat(" of ", to_string(count))), ": its resource identity could not be read") }
     std.goal_assessment.ObservationEstablished { observed: returned } =>
-      if (returned as String) == (m.link as String) { none } else { std.optional.Present { value: concat("link ", m.link as String, " returned the resource ", returned as String) } }
+      if (returned as String) == (m.link as String) { none } else { std.optional.Present { value: concat(concat(concat("member ", to_string(position)), concat(" of ", to_string(count))), ": it answered as another resource") } }
   }
 }
 
-fn first_member_mismatch(bodies: std.types.List<MemberBody>) -> String? {
-  match filter(map(bodies, b => member_link_mismatch(m: b)), r => r != none).first() {
-    std.optional.Absent => none
-    std.optional.Present { value: r } => r
-  }
+type MemberMismatchScan { found: String?, index: std.nat.Nat }
+
+fn first_member_mismatch(bodies: std.types.List<gunbc.machine_intake.megarac_boot_diagnostic_bundle.MemberBody>) -> String? {
+  let total = count(bodies)
+  let scan = fold(bodies, init: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MemberMismatchScan { found: none, index: 0 }, f: (acc, b) => match acc.found {
+    std.optional.Present { value: _ } => acc
+    std.optional.Absent => gunbc.machine_intake.megarac_boot_diagnostic_bundle.MemberMismatchScan { found: gunbc.machine_intake.megarac_boot_diagnostic_bundle.member_link_mismatch(m: b, position: acc.index + 1, count: total), index: acc.index + 1 }
+  })
+  scan.found
 }
 
 fn memory_member_ids(ms: std.types.List<extdeps.bmc.redfish_memory_inventory.RedfishMemoryMember>) -> std.types.List<String> {
