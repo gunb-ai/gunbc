@@ -58,13 +58,13 @@ fn compare_visits(expected: std.types.List<String>, observed: std.types.List<Str
   }
 }
 
-fn check_entry(left: Bool, claim: Bool) -> std.process.ProcessExit {
+fn check_entry(left: Bool, claim: Bool, target_verb: String = "test") -> std.process.ProcessExit {
   let root = extdeps.git.inspect.git.Inspect.Toplevel().path
   let bin = concat(extdeps.rust.cargo.cargo_default_release_dir(build_root: root as String), "/gunbc")
   let entry = entry_name(left: left)
   let label = concat("//test/claim/entry_sequence_fixture:", entry)
   let command = if claim {
-    ["test", "--local", "--wet", "--source-root", "dag", "--source-root", "src/v2", label]
+    [target_verb, "--local", "--wet", "--source-root", "dag", "--source-root", "src/v2", label]
   } else {
     ["run", "--dry-run", "--entry", fixture, "--function", entry, "--source-root", "dag", "--source-root", "src/v2"]
   }

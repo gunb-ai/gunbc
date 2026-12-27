@@ -172,15 +172,15 @@ fn expected_reuse(dependent: Bool) -> std.types.List<String> {
   }
 }
 
-fn check_selected(claim: Bool, dependent: Bool) -> std.process.ProcessExit {
+fn check_selected(claim: Bool, dependent: Bool, target_verb: String = "test") -> std.process.ProcessExit {
   let dir = test.claim.serving.demand_serve_program_image_wet_witness.w_bin_dir(label: "lookup")
   let bin = test.claim.serving.demand_serve_program_image_wet_witness.w_bin(dir: dir, store: true)
   let verdict = if bin == "" {
     std.process.exit_failure(reason: "Cannot stage the child program")
   } else {
     let name = if dependent { "probe_dependent" } else { "probe_independent" }
-    let first = probe(bin: bin, verb: "test", claim: claim, name: name)
-    let again = probe(bin: bin, verb: "test", claim: claim, name: name)
+    let first = probe(bin: bin, verb: target_verb, claim: claim, name: name)
+    let again = probe(bin: bin, verb: target_verb, claim: claim, name: name)
     let entry = "[load-sequence] snapshot dag/test/claim/demand_probe.dag"
     let selection = if claim { expected_selection() } else { [] }
     let cold = std.algebra.list_append(left: if claim { selection } else { [entry] }, right: expected_load(dependent: dependent, claim: claim))
