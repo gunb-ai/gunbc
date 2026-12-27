@@ -232,7 +232,7 @@ fn restricted_compile_setup_plan(host: product.host_identity.HostIdentity, bundl
     let account = gunbc.compute.remote_build_hosts.remote_build_serving_account(host: host)
     let instance = gunbc.compute.remote_build_serving_identity.remote_build_serving_instance(host: host)
     let slice_memory_max = gunbc.compute.host_capacity.user_work_slice_memory_max_for_host(host: host)
-    restricted_compile_setup_plan_of(
+    let planned = restricted_compile_setup_plan_of(
       account: account,
       instance: instance,
       ledger: gunbc.compute.host_capacity.host_capacity_home_directories_admitted(host: host),
@@ -244,6 +244,20 @@ fn restricted_compile_setup_plan(host: product.host_identity.HostIdentity, bundl
       resolved_program_runs: restricted_compile_resolved_program_runs(host: host, instance: instance, times: times),
       serve_binary_build: restricted_compile_serve_binary_build_for(account: account.user, instance: instance, bundle: bundle, limits: limits, command_seconds: times.command_seconds as Int, cotenancy: gunbc.compute.restricted_compile_capacity.restricted_compile_cotenancy_for_host(host: host)),
     )
+    rcs_with_thermal_guard_settings(host: host, planned: planned)
+  }
+}
+
+fn rcs_with_thermal_guard_settings(host: product.host_identity.HostIdentity, planned: RestrictedCompileSetupPlan) -> RestrictedCompileSetupPlan {
+  match planned {
+    RestrictedCompileSetupUnplannable { reason } => RestrictedCompileSetupUnplannable { reason: reason }
+    RestrictedCompileSetupPlanned { steps } => match gunbc.compute.restricted_compile_capacity.restricted_compile_thermal_stop_for_host(host: host) {
+      std.optional.Absent => RestrictedCompileSetupPlanned { steps: steps }
+      std.optional.Present { value: stop } => match extdeps.access.posix.file_mode_of_octal_text(text: restricted_compile_root_file_mode_text) {
+        std.optional.Absent => RestrictedCompileSetupUnplannable { reason: "the root file mode does not parse" }
+        std.optional.Present { value: mode } => RestrictedCompileSetupPlanned { steps: concat([SetupFile { path: gunbc.compute.restricted_compile_capacity.restricted_compile_guard_settings_path, owner: restricted_compile_root_owner, mode: mode, content: gunbc.compute.restricted_compile_capacity.restricted_compile_guard_settings(stop: stop) }], steps) }
+      }
+    }
   }
 }
 
@@ -870,7 +884,7 @@ fn restricted_compile_thermal_stop_findings(host: product.host_identity.HostIden
         gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout, stderr: _ } => std.algebra.trim(s: stdout)
       }
       if state == "active" {
-        [RestrictedCompileFinding { subject: subject, holds: true, detail: join(["active, so a build beside serving stops above ", to_string(value: stop.cpu_max_celsius), " C on a CPU or ", to_string(value: stop.accelerator_max_celsius), " C on an accelerator"], "") }]
+        [RestrictedCompileFinding { subject: subject, holds: true, detail: join(["active, so a build beside serving stops above ", to_string(value: stop.cpu_max_celsius), " C on a CPU (latched) or at ", to_string(value: stop.accelerator_stop_celsius), " C on an accelerator (resumes after ", to_string(value: stop.accelerator_resume.hold_seconds), " s below ", to_string(value: stop.accelerator_resume.below_celsius), " C)"], "") }]
       } else {
         [RestrictedCompileFinding { subject: subject, holds: false, detail: join(["not active (is-active reads '", state, "'): the socket and build units are Requisite= on it, so no build starts beside serving without it"], "") }]
       }

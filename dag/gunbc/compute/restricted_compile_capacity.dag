@@ -133,11 +133,147 @@ fn restricted_compile_slice_bounds(limits: RestrictedCompileLimits, slots: std.n
   }
 }
 
+type RestrictedCompileAcceleratorResume {
+  below_celsius: Int
+  hold_seconds: Int
+  hold_standing: extdeps.external_authority.CitedFigureStanding
+}
+
 type RestrictedCompileThermalStop {
   cpu_max_celsius: Int
-  accelerator_max_celsius: Int
+  accelerator_stop_celsius: Int
+  accelerator_resume: RestrictedCompileAcceleratorResume
+  accelerators_reported: Int
+  unreadable_samples_latch: Int
+  sample_period_seconds: Int
   guard_unit: std.types.NonEmptyStr
 }
+
+data lionel_accelerator_resume_hold_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
+  read_obligation: "Re-read the resume hold from the lionel babysitter's temps.csv and t10-power log, 2026-12-27 17:30-18:38Z: between requests a T10 fell to 75 C and was back at 84 C about 2.5 minutes later (card 1, 75 C at 18:23:10Z, 84 C at 18:25:47Z), steady serving held the cards at 78-83 C and never below 75 C, and idle cards sat at 49-52 C. So a hold of 2-3 minutes would flap; 10 minutes is the hold the operator set from that reading." as std.types.NonEmptyStr
+}
+
+data lionel_thermal_stop: RestrictedCompileThermalStop = RestrictedCompileThermalStop {
+  cpu_max_celsius: 62,
+  accelerator_stop_celsius: 80,
+  accelerator_resume: RestrictedCompileAcceleratorResume { below_celsius: 75, hold_seconds: 600, hold_standing: lionel_accelerator_resume_hold_standing },
+  accelerators_reported: 3,
+  unreadable_samples_latch: 2,
+  sample_period_seconds: 10,
+  guard_unit: "gunbc-seat-guard.timer",
+}
+
+type RestrictedCompileGuardLatch
+  = GuardLatchedCpuOverLimit { celsius: Int }
+  | GuardLatchedUnreadable { samples: Int }
+
+type RestrictedCompileGuardState
+  = GuardRunnable { unreadable_run: Int, last_at: Int? }
+  | GuardAcceleratorHeld { cool_since: Int?, unreadable_run: Int, last_at: Int? }
+  | GuardLatched { latch: RestrictedCompileGuardLatch }
+
+type RestrictedCompileGuardReading
+  = GuardReadingTaken { at_seconds: Int, cpu_max_celsius: Int, accelerator_max_celsius: Int }
+  | GuardReadingUnreadable { at_seconds: Int }
+
+data restricted_compile_guard_initial: RestrictedCompileGuardState = GuardRunnable { unreadable_run: 0, last_at: none }
+
+fn restricted_compile_guard_admits(state: RestrictedCompileGuardState) -> Bool {
+  match state {
+    GuardRunnable { unreadable_run: _, last_at: _ } => true
+    GuardAcceleratorHeld { cool_since: _, unreadable_run: _, last_at: _ } => false
+    GuardLatched { latch: _ } => false
+  }
+}
+
+fn rcg_reading_at(reading: RestrictedCompileGuardReading) -> Int {
+  match reading {
+    GuardReadingTaken { at_seconds, cpu_max_celsius: _, accelerator_max_celsius: _ } => at_seconds
+    GuardReadingUnreadable { at_seconds } => at_seconds
+  }
+}
+
+fn rcg_consecutive(stop: RestrictedCompileThermalStop, last_at: Int?, at: Int) -> Bool {
+  match last_at {
+    std.optional.Absent => false
+    std.optional.Present { value: prev } => at - prev <= stop.sample_period_seconds * 2
+  }
+}
+
+fn rcg_unreadable(stop: RestrictedCompileThermalStop, run: Int, held: Bool, at: Int) -> RestrictedCompileGuardState {
+  if run + 1 >= stop.unreadable_samples_latch {
+    GuardLatched { latch: GuardLatchedUnreadable { samples: run + 1 } }
+  } else {
+    if held {
+      GuardAcceleratorHeld { cool_since: none, unreadable_run: run + 1, last_at: std.optional.Present { value: at } }
+    } else {
+      GuardRunnable { unreadable_run: run + 1, last_at: std.optional.Present { value: at } }
+    }
+  }
+}
+
+fn rcg_held(stop: RestrictedCompileThermalStop, cool_since: Int?, last_at: Int?, at: Int, accelerator: Int) -> RestrictedCompileGuardState {
+  if accelerator >= stop.accelerator_resume.below_celsius {
+    GuardAcceleratorHeld { cool_since: none, unreadable_run: 0, last_at: std.optional.Present { value: at } }
+  } else {
+    let since = match cool_since {
+      std.optional.Present { value: t } => if rcg_consecutive(stop: stop, last_at: last_at, at: at) { t } else { at }
+      std.optional.Absent => at
+    }
+    if at - since >= stop.accelerator_resume.hold_seconds {
+      GuardRunnable { unreadable_run: 0, last_at: std.optional.Present { value: at } }
+    } else {
+      GuardAcceleratorHeld { cool_since: std.optional.Present { value: since }, unreadable_run: 0, last_at: std.optional.Present { value: at } }
+    }
+  }
+}
+
+fn restricted_compile_guard_step(stop: RestrictedCompileThermalStop, state: RestrictedCompileGuardState, reading: RestrictedCompileGuardReading) -> RestrictedCompileGuardState {
+  match state {
+    GuardLatched { latch } => GuardLatched { latch: latch }
+    GuardRunnable { unreadable_run, last_at: _ } => match reading {
+      GuardReadingUnreadable { at_seconds } => rcg_unreadable(stop: stop, run: unreadable_run, held: false, at: at_seconds)
+      GuardReadingTaken { at_seconds, cpu_max_celsius, accelerator_max_celsius } =>
+        if cpu_max_celsius > stop.cpu_max_celsius {
+          GuardLatched { latch: GuardLatchedCpuOverLimit { celsius: cpu_max_celsius } }
+        } else {
+          if accelerator_max_celsius >= stop.accelerator_stop_celsius {
+            GuardAcceleratorHeld { cool_since: none, unreadable_run: 0, last_at: std.optional.Present { value: at_seconds } }
+          } else {
+            GuardRunnable { unreadable_run: 0, last_at: std.optional.Present { value: at_seconds } }
+          }
+        }
+    }
+    GuardAcceleratorHeld { cool_since, unreadable_run, last_at } => match reading {
+      GuardReadingUnreadable { at_seconds } => rcg_unreadable(stop: stop, run: unreadable_run, held: true, at: at_seconds)
+      GuardReadingTaken { at_seconds, cpu_max_celsius, accelerator_max_celsius } =>
+        if cpu_max_celsius > stop.cpu_max_celsius {
+          GuardLatched { latch: GuardLatchedCpuOverLimit { celsius: cpu_max_celsius } }
+        } else {
+          rcg_held(stop: stop, cool_since: cool_since, last_at: last_at, at: at_seconds, accelerator: accelerator_max_celsius)
+        }
+    }
+  }
+}
+
+fn restricted_compile_guard_run(stop: RestrictedCompileThermalStop, readings: std.types.List<RestrictedCompileGuardReading>) -> RestrictedCompileGuardState {
+  fold(readings, init: restricted_compile_guard_initial, f: (state, reading) => restricted_compile_guard_step(stop: stop, state: state, reading: reading))
+}
+
+fn restricted_compile_guard_settings(stop: RestrictedCompileThermalStop) -> String {
+  join([
+    join(["CPU_MAX_C=", to_string(value: stop.cpu_max_celsius)], ""),
+    join(["ACCEL_STOP_C=", to_string(value: stop.accelerator_stop_celsius)], ""),
+    join(["ACCEL_RESUME_BELOW_C=", to_string(value: stop.accelerator_resume.below_celsius)], ""),
+    join(["ACCEL_RESUME_HOLD_S=", to_string(value: stop.accelerator_resume.hold_seconds)], ""),
+    join(["ACCELERATORS_REPORTED=", to_string(value: stop.accelerators_reported)], ""),
+    join(["UNREADABLE_SAMPLES_LATCH=", to_string(value: stop.unreadable_samples_latch)], ""),
+    join(["SAMPLE_PERIOD_S=", to_string(value: stop.sample_period_seconds)], ""),
+    "",
+  ], "\n")
+}
+
+data restricted_compile_guard_settings_path: String = "/etc/default/gunbc-seat-guard"
 
 type RestrictedCompileCotenancy
   = RestrictedCompileHostAlone
@@ -149,7 +285,7 @@ type RestrictedCompileCotenancyPlacement {
 }
 
 data restricted_compile_cotenancy_placements: std.types.List<RestrictedCompileCotenancyPlacement> = [
-  RestrictedCompileCotenancyPlacement { host: gunbc.fleet.fleet_host_identity.operator_host_c33c42, cotenancy: RestrictedCompileBesideServing { cpu_weight: 20, first_cpu: 8, last_cpu: 31, oom_score_adjust: 500, thermal_stop: RestrictedCompileThermalStop { cpu_max_celsius: 62, accelerator_max_celsius: 80, guard_unit: "gunbc-seat-guard.timer" }, ruling: gunbc.design_ruling.remote_build_lionel_seats_twelve_gib_operator_approved_2026_12_27.reference } },
+  RestrictedCompileCotenancyPlacement { host: gunbc.fleet.fleet_host_identity.operator_host_c33c42, cotenancy: RestrictedCompileBesideServing { cpu_weight: 20, first_cpu: 8, last_cpu: 31, oom_score_adjust: 500, thermal_stop: lionel_thermal_stop, ruling: gunbc.design_ruling.remote_build_lionel_seats_twelve_gib_operator_approved_2026_12_27.reference } },
 ]
 
 fn restricted_compile_thermal_stop_for_host(host: product.host_identity.HostIdentity) -> RestrictedCompileThermalStop? {
