@@ -12,10 +12,10 @@ test fn emit_host_golden_length_matches_declared_count_holds() -> Bool {
 }
 
 test fn emit_host_content_equality_discriminates_count_identical_bytes_holds() -> Bool {
-  let dir = shell.Mktemp.Dir()
+  let dir = extdeps.shell.shell.Mktemp.Dir()
   let script = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(dir.path, "/fixture.py"), content: five_space_python_fixture)
-  let run = python.Interpreter.RunFile(workdir: dir.path, script_path: concat(dir.path, "/fixture.py"))
-  let cleanup = shell.Remove.RecursiveForce(path: dir.path)
+  let run = extdeps.python.python.Interpreter.RunFile(workdir: dir.path, script_path: concat(dir.path, "/fixture.py"))
+  let cleanup = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
   dir.success && script.success && run.success && cleanup.success
     && (run.stdout != gunbc.instruments.emit_host_transport.expected_stdout_nul_run())
 }

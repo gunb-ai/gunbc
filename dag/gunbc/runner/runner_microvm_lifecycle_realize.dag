@@ -276,7 +276,7 @@ fn force_stop_attempt(unit: std.types.NonEmptyStr, slice: std.types.NonEmptyStr)
 fn force_stop_subtree(path: std.types.NonEmptyStr, slice: std.types.NonEmptyStr) -> gunbc.runner.runner_microvm_lifecycle.TeardownStop
 {
   let kill_path = extdeps.linux.cgroup_v2.cgroup_v2_kill_path(cgroup_path: path) as String
-  let killed = std.resources.Filesystem.Write(path: kill_path, content: extdeps.linux.cgroup_v2.cgroup_v2_kill_trigger_value)
+  let killed = extdeps.filesystem.filesystem_io.Filesystem.Write(path: kill_path, content: extdeps.linux.cgroup_v2.cgroup_v2_kill_trigger_value)
   force_stop_outcome_after_ask(
     asked: killed.success,
     ask_detail: join(["writing ", kill_path, " failed: ", killed.error], ""),
@@ -402,7 +402,7 @@ fn clean_attempt_resources(
   if !stop_admits_cleanup(stop: stop) {
     CleanupSkippedStopNotQuiescent
   } else {
-    let table = std.resources.Filesystem.Read(path: extdeps.linux.procfs.procfs_path_literal(p: extdeps.linux.procfs.ProcSelfMountinfo) as String)
+    let table = extdeps.filesystem.filesystem_io.Filesystem.Read(path: extdeps.linux.procfs_path.procfs_path_literal(p: extdeps.linux.procfs_path.ProcSelfMountinfo) as String)
     if !table.success {
       CleanupSkippedMountTableUnreadable { detail: table.error }
     } else {
@@ -602,10 +602,20 @@ fn read_workspace_superblock(workspace_path: String) -> gunbc.runner.runner_atte
         extdeps.tools.e2fsprogs.Ext2SuperblockUnreadable { cause: c } =>
           gunbc.runner.runner_attempt_launch.WorkspaceReadbackFailed { reason: join([workspace_path, ": ", c], "") as std.types.NonEmptyStr }
         extdeps.tools.e2fsprogs.Ext2SuperblockRead { magic: m, block_count: bc, block_size: bs } =>
-          gunbc.runner.runner_attempt_launch.WorkspaceSuperblockRead {
-            image_path: workspace_path,
-            ext_magic: m == extdeps.tools.e2fsprogs.ext2_superblock_magic,
-            bytes: std.measure.byte_size(count: bc * bs),
+          match std.checked_arithmetic.checked_int_to_nat(n: bc) {
+            std.optional.Absent =>
+              gunbc.runner.runner_attempt_launch.WorkspaceReadbackFailed { reason: join([workspace_path, ": dumpe2fs reported a negative block count"], "") as std.types.NonEmptyStr }
+            std.optional.Present { value: block_count_nat } =>
+              match std.checked_arithmetic.checked_int_to_nat(n: bs) {
+                std.optional.Absent =>
+                  gunbc.runner.runner_attempt_launch.WorkspaceReadbackFailed { reason: join([workspace_path, ": dumpe2fs reported a negative block size"], "") as std.types.NonEmptyStr }
+                std.optional.Present { value: block_size_nat } =>
+                  gunbc.runner.runner_attempt_launch.WorkspaceSuperblockRead {
+                    image_path: workspace_path,
+                    ext_magic: m == extdeps.tools.e2fsprogs.ext2_superblock_magic,
+                    bytes: std.measure.byte_size(count: std.nat.nat_mul(a: block_count_nat, b: block_size_nat)),
+                  }
+              }
           }
       }
   }
@@ -618,11 +628,11 @@ type AttemptStaging
 fn stage_attempt_configuration(jail_root: String, config: extdeps.virtualization.firecracker.FirecrackerVmConfig) -> String? {
   let path = concat(jail_root, gunbc.runner.runner_attempt_launch.jail_config_path)
   let document = extdeps.virtualization.firecracker.firecracker_vm_config_document(config: config)
-  let wrote = std.resources.Filesystem.Write(path: path, content: document)
+  let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: document)
   if wrote.success == false {
     std.optional.Present { value: concat("could not write VM configuration: ", path) }
   } else {
-    let read = std.resources.Filesystem.Read(path: path)
+    let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
     if read.success == false || read.content != document {
       std.optional.Present { value: concat("VM configuration readback differs: ", path) }
     } else { none }

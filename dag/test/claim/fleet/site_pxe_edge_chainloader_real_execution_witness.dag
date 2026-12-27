@@ -7,12 +7,12 @@ data committed_image_path: String = gunbc.fleet.site_pxe_edge_converge.site_pxe_
 
 
 fn digest_observation(path: String) -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainloaderObservation {
-  let r = shell.Exec.RunArgv(program: "sha256sum", arguments: [path])
+  let r = extdeps.shell.exec.shell.Exec.RunArgv(program: "sha256sum", arguments: [path])
   gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_digest_observation(path: path as std.types.NonEmptyStr, success: r.exit_code == 0, line: r.stdout)
 }
 
 fn embedded_revision(path: String) -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeEmbeddedRevision {
-  let r = shell.Exec.RunArgv(program: "grep", arguments: ["-a", "-o", "-E", "[(]g[0-9a-f]{5}[)]", path])
+  let r = extdeps.shell.exec.shell.Exec.RunArgv(program: "grep", arguments: ["-a", "-o", "-E", "[(]g[0-9a-f]{5}[)]", path])
   gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_embedded_revision(success: r.exit_code == 0, output: r.stdout)
 }
 
@@ -50,7 +50,7 @@ test fn a_corrupted_copy_with_a_flipped_byte_in_each_marker_is_refused_by_real_e
   } else {
     let copy = join([dir.path as String, "/snponly-arm64.efi"], "")
     let copied = extdeps.shell.shell.Copy.File(source: committed_image_path as std.types.FilePath, destination: copy as std.types.FilePath)
-    let edited = shell.Exec.RunArgv(program: "env", arguments: ["LC_ALL=C", "sed", "-i", "s/(gc51ca)/(gc51cb)/g", copy])
+    let edited = extdeps.shell.exec.shell.Exec.RunArgv(program: "env", arguments: ["LC_ALL=C", "sed", "-i", "s/(gc51ca)/(gc51cb)/g", copy])
     let causes = causes_for(path: copy)
     let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
     copied.success

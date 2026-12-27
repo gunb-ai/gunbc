@@ -359,7 +359,7 @@ fn roadmap_acceptance_operation_identity_in(history: std.types.List<gunbc.roadma
 }
 
 fn roadmap_acceptance_receipt_digest_text(receipt: gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt) -> String {
-  std.content_hash.serialize_content_hash(hash: std.content_hash.Fnv1a64(receipt.criteria_digest)) as String
+  std.content_hash.serialize_content_hash(hash: std.content_hash.as_content_hash_structural(structural: receipt.criteria_digest)) as String
 }
 
 fn roadmap_retirement_operation_identity(identity: gunbc.planning.piece.MintedIdentity, reason: String) -> String {
@@ -495,13 +495,13 @@ fn roadmap_event_publication_report_over(layout: gunbc.roadmap.roadmap_event_car
             join(["roadmap_event_publication_report: read refused at ", step, ": ", reason], "")
           gunbc.roadmap.roadmap_event_carrier.EventsRead { identity: _, envelopes: _ } => {
             let on_checkout = roadmap_event_is_recorded(layout: layout, identity: identity, event_id: event_id)
-            let ref_name = join(["refs/heads/", roadmap_events_branch as String], "")
+            let ref_name = join(["refs/heads/", gunbc.roadmap.roadmap_event_carrier.roadmap_events_branch as String], "")
             match gunbc.roadmap.roadmap_event_carrier.roadmap_event_branch_tip(layout: layout) {
               Absent => join([node, ": event ", event_id,
                 if on_checkout { " is on the checkout of " } else { " is NOT on the checkout of " },
                 ref_name, " on ", layout.remote as String,
                 "; the remote would not state its tip -- read it yourself: git ls-remote ",
-                layout.remote as String, " ", roadmap_events_branch as String], "")
+                layout.remote as String, " ", gunbc.roadmap.roadmap_event_carrier.roadmap_events_branch as String], "")
               Present { value: tip } => join([
                 node, ": event ", event_id,
                 if on_checkout { " IS on the checkout of " } else { " is not on the checkout of " },
@@ -509,7 +509,7 @@ fn roadmap_event_publication_report_over(layout: gunbc.roadmap.roadmap_event_car
                 "; the tip the REMOTE states for ", ref_name, " is ", tip,
                 if on_checkout { "" } else { join([
                   " -- a checkout behind the branch reads EMPTY, so check the branch and not the mirror: git fetch ",
-                  layout.remote as String, " ", roadmap_events_branch as String, " && git show ", tip,
+                  layout.remote as String, " ", gunbc.roadmap.roadmap_event_carrier.roadmap_events_branch as String, " && git show ", tip,
                   ":", gunbc.roadmap.roadmap_event_carrier.roadmap_event_file_relative(identity: identity, id: event_id as std.types.NonEmptyStr as gunbc.roadmap.roadmap_event_log.RoadmapEventId)], "") }], "")
             }
           }

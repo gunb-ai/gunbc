@@ -153,7 +153,7 @@ type RepositoryManifestRootResolution
 
 fn repository_root_by_resolving(
   repository: RepositoryEnvelope,
-  root: CorpusManifestTarget,
+  root: gunbc.scm.object_store.CorpusManifestTarget,
 ) -> RepositoryManifestRootResolution {
   match gunbc.scm.object_store.find_corpus_manifest_record(
     store: repository.store,
@@ -213,7 +213,7 @@ fn mint_commit_from_stored_manifest(
 
 fn mint_repository_commit(
   repository: RepositoryEnvelope,
-  root: CorpusManifestTarget,
+  root: gunbc.scm.object_store.CorpusManifestTarget,
   message: String,
   parent: gunbc.scm.ancestry.RepositoryCommitRef?,
 ) -> RepositoryCommitMint {
@@ -359,7 +359,7 @@ type IntakeRootResolution
   = IntakeRootResolved { subject: RepositoryManifestRoot }
   | IntakeRootRefused { cause: IntakeRootRefusal }
 
-fn resolve_intake_root(repository: RepositoryEnvelope, root: CorpusManifestTarget) -> IntakeRootResolution {
+fn resolve_intake_root(repository: RepositoryEnvelope, root: gunbc.scm.object_store.CorpusManifestTarget) -> IntakeRootResolution {
   match gunbc.scm.object_store.find_corpus_manifest_record(store: repository.store, identity: gunbc.scm.object_store.corpus_manifest_target_locator(target: root)) {
     CorpusManifestAbsent { identity: r } => IntakeRootRefused { cause: IntakeRootMissing { root: r } }
     CorpusManifestIsAuthoredSource { identity: r } => IntakeRootRefused { cause: IntakeRootIsAuthoredSource { root: r } }
@@ -380,7 +380,7 @@ type IntakeBaseMint
 
 fn mint_intake_base(
   repository: RepositoryEnvelope,
-  root: CorpusManifestTarget,
+  root: gunbc.scm.object_store.CorpusManifestTarget,
   message: String,
   revision: gunbc.scm.intake.IntakeRevision,
 ) -> IntakeBaseMint {
@@ -422,7 +422,7 @@ type IntakeAdvanceMint
 
 fn mint_intake_advance(
   repository: RepositoryEnvelope,
-  root: CorpusManifestTarget,
+  root: gunbc.scm.object_store.CorpusManifestTarget,
   message: String,
   parent: gunbc.scm.ancestry.RepositoryCommitRef,
   from: gunbc.scm.intake.IntakeRevision,
@@ -1115,7 +1115,7 @@ type MergeSubjectAdmission
   | MergeSubjectSourceUnrecoverable { cause: gunbc.scm.object_store.CorpusEntrySourceRefusal }
 
 type MergeSideRead
-  = MergeSideReadRecord { record: CorpusManifestRecord }
+  = MergeSideReadRecord { record: gunbc.scm.object_store.CorpusManifestRecord }
   | MergeSideReadRefused(MergeSubjectAdmission)
 
 fn read_anchor_manifest(

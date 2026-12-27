@@ -3,7 +3,7 @@ module test.claim.output_policy_witness
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn dec_is(d: OutputDecision, suppressed: Bool, condensed: Bool, full: Bool) -> Bool {
+fn dec_is(d: gunbc.output_policy.OutputDecision, suppressed: Bool, condensed: Bool, full: Bool) -> Bool {
   match d {
     Suppressed => suppressed
     Condensed => condensed
@@ -11,15 +11,15 @@ fn dec_is(d: OutputDecision, suppressed: Bool, condensed: Bool, full: Bool) -> B
   }
 }
 
-fn verbosity_is_verbose(v: Verbosity) -> Bool {
+fn verbosity_is_verbose(v: gunbc.output_policy.Verbosity) -> Bool {
   match v { gunbc.output_policy.Verbose => true, _ => false }
 }
 
-fn verbosity_is_quiet(v: Verbosity) -> Bool {
+fn verbosity_is_quiet(v: gunbc.output_policy.Verbosity) -> Bool {
   match v { gunbc.output_policy.Quiet => true, _ => false }
 }
 
-fn verbosity_is_normal(v: Verbosity) -> Bool {
+fn verbosity_is_normal(v: gunbc.output_policy.Verbosity) -> Bool {
   match v { gunbc.output_policy.Normal => true, _ => false }
 }
 
@@ -52,9 +52,9 @@ test fn w_progress_condenses_at_normal() -> Bool {
 }
 
 test fn w_verbose_wins_over_quiet() -> Bool {
-  verbosity_is_verbose(v: gunbc.output_policy.resolve_verbosity(env: VerbosityEnv { verbose: true, quiet: true })) &&
-  verbosity_is_quiet(v: gunbc.output_policy.resolve_verbosity(env: VerbosityEnv { verbose: false, quiet: true })) &&
-  verbosity_is_normal(v: gunbc.output_policy.resolve_verbosity(env: VerbosityEnv { verbose: false, quiet: false }))
+  verbosity_is_verbose(v: gunbc.output_policy.resolve_verbosity(env: gunbc.output_policy.VerbosityEnv { verbose: true, quiet: true })) &&
+  verbosity_is_quiet(v: gunbc.output_policy.resolve_verbosity(env: gunbc.output_policy.VerbosityEnv { verbose: false, quiet: true })) &&
+  verbosity_is_normal(v: gunbc.output_policy.resolve_verbosity(env: gunbc.output_policy.VerbosityEnv { verbose: false, quiet: false }))
 }
 
 test fn w_env_var_dispatch_names_grounded() -> Bool {
@@ -63,7 +63,7 @@ test fn w_env_var_dispatch_names_grounded() -> Bool {
 }
 
 test fn w_shell_trace_cap_is_authority() -> Bool {
-  shell_trace_summary_max_columns == 100
+  gunbc.output_policy.shell_trace_summary_max_columns == 100
 }
 
 test fn w_resolve_channel_policy_normal_bundles_decisions() -> Bool {
@@ -82,7 +82,7 @@ test fn w_resolve_channel_policy_verbose_all_full() -> Bool {
   dec_is(d: p.progress, suppressed: false, condensed: false, full: true)
 }
 
-fn disp_is(d: StreamDisposition, surface: Bool, counts: Bool, suppressed: Bool) -> Bool {
+fn disp_is(d: gunbc.output_policy.StreamDisposition, surface: Bool, counts: Bool, suppressed: Bool) -> Bool {
   match d {
     SurfaceContent => surface
     SummarizeCounts => counts
@@ -90,11 +90,11 @@ fn disp_is(d: StreamDisposition, surface: Bool, counts: Bool, suppressed: Bool) 
   }
 }
 
-fn shell_stream(verbosity: Verbosity, expected: gunbc.output_policy.ExpectedOutcome, observed: ObservedOutcome) -> StreamDisposition {
+fn shell_stream(verbosity: gunbc.output_policy.Verbosity, expected: gunbc.output_policy.ExpectedOutcome, observed: gunbc.output_policy.ObservedOutcome) -> gunbc.output_policy.StreamDisposition {
   gunbc.output_policy.effect_stream_disposition(channel: gunbc.output_policy.ShellTrace, verbosity: verbosity, expected: expected, observed: observed)
 }
 
-fn surfaced_text_or_marker(d: StreamDisposition, text: String) -> String {
+fn surfaced_text_or_marker(d: gunbc.output_policy.StreamDisposition, text: String) -> String {
   match gunbc.output_policy.surface_effect_stream(disposition: d, text: text) {
     Present { value: surfaced } => surfaced
     Absent => "<omitted>"
@@ -104,11 +104,11 @@ fn surfaced_text_or_marker(d: StreamDisposition, text: String) -> String {
 test fn w_divergence_surfaces_agreement_counts_at_normal() -> Bool {
   disp_is(d: shell_stream(verbosity: gunbc.output_policy.Normal, expected: ExpectSuccess, observed: gunbc.output_policy.observed_outcome_from_exit(exit: 1)),
           surface: true, counts: false, suppressed: false) &&
-  disp_is(d: shell_stream(verbosity: gunbc.output_policy.Normal, expected: ExpectSuccess, observed: ObservedSuccess),
+  disp_is(d: shell_stream(verbosity: gunbc.output_policy.Normal, expected: ExpectSuccess, observed: gunbc.output_policy.ObservedSuccess),
           surface: false, counts: true, suppressed: false) &&
   disp_is(d: shell_stream(verbosity: gunbc.output_policy.Normal, expected: ExpectFailure, observed: gunbc.output_policy.observed_outcome_from_exit(exit: 1)),
           surface: false, counts: true, suppressed: false) &&
-  disp_is(d: shell_stream(verbosity: gunbc.output_policy.Normal, expected: ExpectFailure, observed: ObservedSuccess),
+  disp_is(d: shell_stream(verbosity: gunbc.output_policy.Normal, expected: ExpectFailure, observed: gunbc.output_policy.ObservedSuccess),
           surface: true, counts: false, suppressed: false)
 }
 
@@ -121,7 +121,7 @@ test fn w_red_control_failing_as_declared_does_not_replay_content() -> Bool {
 
 test fn w_red_control_that_unexpectedly_succeeds_surfaces() -> Bool {
   surfaced_text_or_marker(
-    d: shell_stream(verbosity: gunbc.output_policy.Normal, expected: ExpectFailure, observed: ObservedSuccess),
+    d: shell_stream(verbosity: gunbc.output_policy.Normal, expected: ExpectFailure, observed: gunbc.output_policy.ObservedSuccess),
     text: "wall did not fire"
   ) == "| wall did not fire"
 }
@@ -139,13 +139,13 @@ test fn w_neutralization_is_the_only_route_to_surfaced_text() -> Bool {
 }
 
 test fn w_quiet_ambient_silent_but_divergence_still_surfaces() -> Bool {
-  disp_is(d: shell_stream(verbosity: gunbc.output_policy.Quiet, expected: ExpectFailure, observed: ObservedSuccess),
+  disp_is(d: shell_stream(verbosity: gunbc.output_policy.Quiet, expected: ExpectFailure, observed: gunbc.output_policy.ObservedSuccess),
           surface: true, counts: false, suppressed: false) &&
   disp_is(d: shell_stream(verbosity: gunbc.output_policy.Quiet, expected: ExpectSuccess, observed: gunbc.output_policy.observed_outcome_from_exit(exit: 1)),
           surface: true, counts: false, suppressed: false) &&
-  disp_is(d: shell_stream(verbosity: gunbc.output_policy.Quiet, expected: ExpectSuccess, observed: ObservedSuccess),
+  disp_is(d: shell_stream(verbosity: gunbc.output_policy.Quiet, expected: ExpectSuccess, observed: gunbc.output_policy.ObservedSuccess),
           surface: false, counts: true, suppressed: false) &&
-  disp_is(d: shell_stream(verbosity: gunbc.output_policy.Verbose, expected: ExpectSuccess, observed: ObservedSuccess),
+  disp_is(d: shell_stream(verbosity: gunbc.output_policy.Verbose, expected: ExpectSuccess, observed: gunbc.output_policy.ObservedSuccess),
           surface: true, counts: false, suppressed: false) &&
   disp_is(d: shell_stream(verbosity: gunbc.output_policy.Verbose, expected: ExpectFailure, observed: gunbc.output_policy.observed_outcome_from_exit(exit: 1)),
           surface: true, counts: false, suppressed: false)
@@ -176,7 +176,7 @@ test fn w_shell_trace_stream_policy_projects_the_four_corners() -> Bool {
   p.subject_line_guard == "| "
 }
 
-fn disp_surfaces(d: StreamDisposition) -> Bool {
+fn disp_surfaces(d: gunbc.output_policy.StreamDisposition) -> Bool {
   disp_is(d: d, surface: true, counts: false, suppressed: false)
 }
 

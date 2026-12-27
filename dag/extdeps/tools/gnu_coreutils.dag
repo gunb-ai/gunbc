@@ -331,6 +331,14 @@ fn dd_fsync_into_staging_command(path: String) -> extdeps.exec.command.ArgvComma
   extdeps.exec.command.argv_command(program: dd_program(), arguments: [concat("of=", path), "conv=fsync", "status=none"])
 }
 
+fn dd_byte_span_arguments(input: String, output: String, skip_bytes: Int, count_bytes: Int) -> std.types.List<String> {
+  [concat("if=", input), concat("of=", output), "bs=1M", "iflag=skip_bytes,count_bytes", concat("skip=", to_string(value: skip_bytes)), concat("count=", to_string(value: count_bytes)), "status=none"]
+}
+
+fn dd_bytes_from_arguments(input: String, output: String, skip_bytes: Int) -> std.types.List<String> {
+  [concat("if=", input), concat("of=", output), "bs=1M", "iflag=skip_bytes", concat("skip=", to_string(value: skip_bytes)), "status=none"]
+}
+
 fn mktemp_file_command(template: std.types.NonEmptyStr) -> extdeps.exec.command.ArgvCommand {
   extdeps.exec.command.argv_command(program: mktemp_program(), arguments: ["--", template as String])
 }

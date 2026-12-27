@@ -448,11 +448,11 @@ fn wet_served_image_answers_under_locus(instance: gunbc.roadmap.roadmap_dashboar
 }
 
 fn wet_served_image_answers_the_route(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, locus_key: String) -> Bool {
-  let ok_run = shell.Exec.RunArgvOutcome(
+  let ok_run = extdeps.shell.exec.shell.Exec.RunArgvOutcome(
     program: wet_served_probe_env_program,
     arguments: wet_served_probe_argv(instance: instance, locus_key: locus_key, function: wet_served_probe_success_fn),
   )
-  let refuse_run = shell.Exec.RunArgvOutcome(
+  let refuse_run = extdeps.shell.exec.shell.Exec.RunArgvOutcome(
     program: wet_served_probe_env_program,
     arguments: wet_served_probe_argv(instance: instance, locus_key: locus_key, function: wet_served_probe_refusal_fn),
   )
@@ -538,7 +538,7 @@ fn wet_clean_claim_root(root: String) -> Bool {
 }
 
 fn wet_settle() -> Bool {
-  shell.Exec.RunArgv(program: "/usr/bin/sleep", arguments: ["1"]).exit_code == 0
+  extdeps.shell.exec.shell.Exec.RunArgv(program: "/usr/bin/sleep", arguments: ["1"]).exit_code == 0
 }
 
 fn wet_attempt_unit_spool_dirs(instance_root: String) -> std.types.List<String> {
@@ -599,7 +599,7 @@ fn prepare_probe_attempt(instance: gunbc.roadmap.roadmap_dashboard_instance.Host
     node_id: wet_probe_node,
     attempt_key: unit.attempt_key,
   )
-  fold(preps, init: true, f: (ok, p) => ok && shell.Exec.RunArgv(program: p.program, arguments: p.args).exit_code == 0)
+  fold(preps, init: true, f: (ok, p) => ok && extdeps.shell.exec.shell.Exec.RunArgv(program: p.program, arguments: p.args).exit_code == 0)
     && test.claim.roadmap.witness_supplied_instance.wet_ok(command: extdeps.tools.gnu_coreutils.mkdir_parents_command(path: unit.worktree))
     && wet_prepare_attempt_unit_spool(instance: instance)
 }
@@ -615,7 +615,7 @@ fn wet_stage_of<T>(stage: String, ok: Bool, value: T) -> T {
 
 fn wet_root_launcher_is_available() -> Bool {
   let probe = extdeps.sudo.elevation.sudo_elevate_command(command: ["/usr/bin/true"])
-  let read = shell.Exec.RunArgvOutcome(program: probe.program.invocation as String, arguments: probe.arguments)
+  let read = extdeps.shell.exec.shell.Exec.RunArgvOutcome(program: probe.program.invocation as String, arguments: probe.arguments)
   match read.outcome {
     extdeps.transports.shell.ShellSpawnRefused { program: _, cause: _ } => false
     extdeps.transports.shell.ShellExited => read.exit_code == 0
@@ -687,13 +687,13 @@ fn wet_stage_under(base: String, stage: String, ok: Bool) -> Bool {
     false
   } else {
     let append = extdeps.tools.gnu_coreutils.tee_append_command(path: trail)
-    let written = shell.Exec.RunArgvStdin(
+    let written = extdeps.shell.exec.shell.Exec.RunArgvStdin(
       program: append.program.invocation as String,
       arguments: append.arguments,
       stdin_payload: join([note, "\n"], ""),
     )
     if written.exit_code != 0 {
-      let retry = shell.Exec.RunArgvStdin(
+      let retry = extdeps.shell.exec.shell.Exec.RunArgvStdin(
         program: append.program.invocation as String,
         arguments: append.arguments,
         stdin_payload: join([note, "\n"], ""),
@@ -923,9 +923,9 @@ fn wet_retire_unit(root: std.types.NonEmptyStr, label: String) -> Bool {
     std.optional.Absent => wet_stage(stage: join(["unit-name-underivable:", label], ""), ok: false)
     std.optional.Present { value: unit } => {
       let stop = extdeps.sudo.elevation.sudo_elevate_command(command: extdeps.systemd.systemctl.systemctl_stop_argv(unit: unit))
-      let _ = shell.Exec.RunArgv(program: stop.program.invocation as String, arguments: stop.arguments)
+      let _ = extdeps.shell.exec.shell.Exec.RunArgv(program: stop.program.invocation as String, arguments: stop.arguments)
       let reset = extdeps.sudo.elevation.sudo_elevate_command(command: extdeps.systemd.systemctl.systemctl_reset_failed_argv(unit: unit))
-      let _ = shell.Exec.RunArgv(program: reset.program.invocation as String, arguments: reset.arguments)
+      let _ = extdeps.shell.exec.shell.Exec.RunArgv(program: reset.program.invocation as String, arguments: reset.arguments)
       wet_stage(
         stage: join(["unit-retired:", unit as String], ""),
         ok: wet_unit_is_gone(unit: unit),
@@ -936,7 +936,7 @@ fn wet_retire_unit(root: std.types.NonEmptyStr, label: String) -> Bool {
 
 fn wet_unit_is_gone(unit: std.types.NonEmptyStr) -> Bool {
   let list = extdeps.systemd.systemctl.systemctl_list_all_service_units_command()
-  let read = shell.Exec.RunArgvOutcome(program: list.program.invocation as String, arguments: list.arguments)
+  let read = extdeps.shell.exec.shell.Exec.RunArgvOutcome(program: list.program.invocation as String, arguments: list.arguments)
   match read.outcome {
     extdeps.transports.shell.ShellSpawnRefused { program: _, cause: _ } => false
     extdeps.transports.shell.ShellExited => wet_absence_from_listing(exit_code: read.exit_code, listing: read.stdout, unit: unit as String)
@@ -962,7 +962,7 @@ fn wet_control_unit_name(root: std.types.NonEmptyStr, label: String) -> std.type
 }
 
 fn wet_user_unit_is_gone(unit: std.types.NonEmptyStr) -> Bool {
-  let read = shell.Exec.RunArgvOutcome(
+  let read = extdeps.shell.exec.shell.Exec.RunArgvOutcome(
     program: extdeps.systemd.systemctl.systemctl_path_resolved_program().invocation as String,
     arguments: extdeps.systemd.systemctl.systemctl_list_all_user_service_units_argv(),
   )
@@ -989,7 +989,7 @@ fn wet_retire_user_unit(root: std.types.NonEmptyStr, label: String) -> Bool {
 
 fn wet_rm_elevated(root: std.types.NonEmptyStr) -> Bool {
   let rm = extdeps.sudo.elevation.sudo_elevate_command(command: ["/bin/rm", "-rf", root as String])
-  let read = shell.Exec.RunArgvOutcome(program: rm.program.invocation as String, arguments: rm.arguments)
+  let read = extdeps.shell.exec.shell.Exec.RunArgvOutcome(program: rm.program.invocation as String, arguments: rm.arguments)
   match read.outcome {
     extdeps.transports.shell.ShellSpawnRefused { program: _, cause: _ } => false
     extdeps.transports.shell.ShellExited => read.exit_code == 0
@@ -1113,7 +1113,7 @@ fn wet_worker_unit_start(instance: gunbc.roadmap.roadmap_dashboard_instance.Host
               }
               extdeps.systemd.systemd_run.SystemdRunCommandReady { command: command } => {
                 let elevated = extdeps.sudo.elevation.sudo_elevate_command(command: concat([command.program.invocation as String], command.arguments))
-                let code = shell.Exec.RunArgv(program: elevated.program.invocation as String, arguments: elevated.arguments).exit_code
+                let code = extdeps.shell.exec.shell.Exec.RunArgv(program: elevated.program.invocation as String, arguments: elevated.arguments).exit_code
                 let retired = wet_retire_unit(root: root, label: unit_key)
                 if !wet_unit_exited_with_its_record(
                   instance_root: instance.instance_root as String,
@@ -1191,7 +1191,7 @@ fn wet_root_drain_elevated(
           function: "wet_root_side_cli" as std.types.NonEmptyStr,
         )
         let elevated = extdeps.sudo.elevation.sudo_elevate_command(command: concat(map(command, w => w as String), words))
-        let ran = shell.Exec.RunArgv(program: elevated.program.invocation as String, arguments: elevated.arguments).exit_code == 0
+        let ran = extdeps.shell.exec.shell.Exec.RunArgv(program: elevated.program.invocation as String, arguments: elevated.arguments).exit_code == 0
         let back = extdeps.sudo.elevation.sudo_elevate_command(
           command: [
             "/usr/bin/chown", "-R",
@@ -1199,7 +1199,7 @@ fn wet_root_drain_elevated(
             root as String,
           ],
         )
-        let returned = shell.Exec.RunArgv(program: back.program.invocation as String, arguments: back.arguments).exit_code == 0
+        let returned = extdeps.shell.exec.shell.Exec.RunArgv(program: back.program.invocation as String, arguments: back.arguments).exit_code == 0
         wet_stage(stage: join(["elevated-drain-ran:", unit_key], ""), ok: ran) && wet_stage(stage: join(["root-owned-files-returned:", unit_key], ""), ok: returned)
     } else {
       wet_stage(stage: join(["root-side-arguments-refused:", unit_key], ""), ok: false)
@@ -1222,7 +1222,7 @@ fn sandbox_touch_read(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDas
   let touch = sandbox_touch(instance: instance, unit: unit, path: path, root: root, claim: claim)
   test.claim.roadmap.sandbox_touch_reading.sandbox_touch_reading_of(
     touch: touch,
-    path_present: shell.Exec.RunArgv(program: "test", arguments: ["-e", path]).exit_code == 0,
+    path_present: extdeps.shell.exec.shell.Exec.RunArgv(program: "test", arguments: ["-e", path]).exit_code == 0,
   )
 }
 
@@ -1253,7 +1253,7 @@ fn unsandboxed_sibling_write_ok(root: std.types.NonEmptyStr, label: String, path
 }
 
 fn wet_systemd_run_control_ran(words: std.types.List<String>, label: String, claim: String) -> Bool {
-  let read = shell.Exec.RunArgvOutcome(program: "systemd-run", arguments: words)
+  let read = extdeps.shell.exec.shell.Exec.RunArgvOutcome(program: "systemd-run", arguments: words)
   match read.outcome {
     extdeps.transports.shell.ShellSpawnRefused { program: _, cause: _ } => wet_control_unit_refusal_record(
       label: join(["spawn:", label], ""),
@@ -1571,7 +1571,7 @@ test fn a_sibling_named_the_base_plus_one_space_never_shares_its_admissions() ->
   let marker_payload = join([marker, "\n"], "")
   let marker_probe = extdeps.tools.gnu_coreutils.tee_append_command(path: sibling)
   let staged = !test.claim.roadmap.witness_supplied_instance.capture_was_refused(capture: run_dir_obs)
-    && shell.Exec.RunArgvStdin(
+    && extdeps.shell.exec.shell.Exec.RunArgvStdin(
       program: marker_probe.program.invocation as String,
       arguments: marker_probe.arguments,
       stdin_payload: marker_payload,
@@ -1603,7 +1603,7 @@ test fn a_capture_the_host_could_not_decode_is_refused_not_fabricated() -> Bool 
   let child = join([root, "/name-\u{FFFD}-with-replacement"], "")
   let child_payload = "fffd-probe"
   let child_probe = extdeps.tools.gnu_coreutils.tee_append_command(path: child)
-  let planted = shell.Exec.RunArgvStdin(
+  let planted = extdeps.shell.exec.shell.Exec.RunArgvStdin(
     program: child_probe.program.invocation as String,
     arguments: child_probe.arguments,
     stdin_payload: child_payload,
@@ -1618,7 +1618,7 @@ test fn a_capture_the_host_could_not_decode_is_refused_not_fabricated() -> Bool 
   let outside = "/tmp/gunbc-fffd-outside-tree"
   let outside_probe = extdeps.tools.gnu_coreutils.tee_append_command(path: join([outside, "/marker"], ""))
   let outside_ready = test.claim.roadmap.witness_supplied_instance.wet_ok(command: extdeps.tools.gnu_coreutils.mkdir_parents_command(path: outside))
-    && shell.Exec.RunArgvStdin(
+    && extdeps.shell.exec.shell.Exec.RunArgvStdin(
       program: outside_probe.program.invocation as String,
       arguments: outside_probe.arguments,
       stdin_payload: "outside",
@@ -1879,7 +1879,7 @@ test fn the_subtree_scan_admits_only_what_it_positively_saw() -> Bool {
   let nl_dir_not_empty = !test.claim.roadmap.witness_supplied_instance.witness_directory_listing_is_provably_empty(path: nl_dir)
   let file_parent = join([root, "/loci/file-parent"], "")
   let file_probe = extdeps.tools.gnu_coreutils.tee_append_command(path: file_parent)
-  let file_planted = shell.Exec.RunArgvStdin(
+  let file_planted = extdeps.shell.exec.shell.Exec.RunArgvStdin(
     program: file_probe.program.invocation as String,
     arguments: file_probe.arguments,
     stdin_payload: "planted\n",
@@ -2200,7 +2200,7 @@ fn worker_shape_runs_an_allowed_touch(instance: gunbc.roadmap.roadmap_dashboard_
     instance: instance,
     unit: "gunbc-writable-probe-control" as std.types.NonEmptyStr,
     path: control,
-    root: root, claim: claim) && shell.Exec.RunArgv(program: "rm", arguments: ["-f", "--", control]).exit_code == 0
+    root: root, claim: claim) && extdeps.shell.exec.shell.Exec.RunArgv(program: "rm", arguments: ["-f", "--", control]).exit_code == 0
 }
 
 test fn writes_to_the_deployed_binary_and_tree_fail_inside_the_worker_sandbox() -> Bool {
@@ -2270,7 +2270,7 @@ test fn the_worker_worktree_is_writable_inside_the_same_sandbox() -> Bool {
       root: root,
       unit: "gunbc-writable-probe-log" as std.types.NonEmptyStr,
       path: log_probe, claim: "the_worker_worktree_is_writable_inside_the_same_sandbox")
-    && shell.Exec.RunArgv(program: "rm", arguments: ["-f", "--", probe, log_probe]).exit_code == 0
+    && extdeps.shell.exec.shell.Exec.RunArgv(program: "rm", arguments: ["-f", "--", probe, log_probe]).exit_code == 0
   wet_claim_verdict_with_root_readback(verdict: verdict, root: root)
 }
 
@@ -2361,7 +2361,7 @@ fn launcher_touch_inner_argv(instance: gunbc.roadmap.roadmap_dashboard_instance.
 }
 
 fn sudo_n_true_cli() -> std.process.ProcessExit {
-  let r = shell.Exec.RunArgvOutcome(program: "/usr/bin/sudo", arguments: ["-n", "true"])
+  let r = extdeps.shell.exec.shell.Exec.RunArgvOutcome(program: "/usr/bin/sudo", arguments: ["-n", "true"])
   match r.outcome {
     extdeps.transports.shell.ShellSpawnRefused { program: _, cause: _ } => std.process.exit_failure(reason: "needs a root launcher: sudo could not be spawned in this unit")
     extdeps.transports.shell.ShellExited => if r.exit_code == 0 { std.process.ExitSuccess } else { std.process.exit_failure(reason: "sudo -n true refused") }
@@ -2369,7 +2369,7 @@ fn sudo_n_true_cli() -> std.process.ProcessExit {
 }
 
 fn sudo_n_touch_cli(path: String) -> std.process.ProcessExit {
-  let r = shell.Exec.RunArgvOutcome(program: "/usr/bin/sudo", arguments: ["-n", "/usr/bin/touch", "--", path])
+  let r = extdeps.shell.exec.shell.Exec.RunArgvOutcome(program: "/usr/bin/sudo", arguments: ["-n", "/usr/bin/touch", "--", path])
   match r.outcome {
     extdeps.transports.shell.ShellSpawnRefused { program: _, cause: _ } => std.process.exit_failure(reason: "needs a root launcher: sudo could not be spawned in this unit")
     extdeps.transports.shell.ShellExited => if r.exit_code == 0 { std.process.ExitSuccess } else { std.process.exit_failure(reason: "sudo -n touch refused") }
@@ -2613,7 +2613,7 @@ test fn writes_through_the_launcher_to_the_worktree_worker_dir_and_git_objects_a
     && launcher_wrote(instance: inst, unit: wt_unit, path: probe, root: root, claim: "writes_through_the_launcher_to_the_worktree_worker_dir_and_git_objects_are_allowed")
     && launcher_wrote(instance: inst, unit: log_unit, path: log_probe, root: root, claim: "writes_through_the_launcher_to_the_worktree_worker_dir_and_git_objects_are_allowed")
     && launcher_wrote(instance: inst, unit: objects_unit, path: objects, root: root, claim: "writes_through_the_launcher_to_the_worktree_worker_dir_and_git_objects_are_allowed")
-    && shell.Exec.RunArgv(program: "rm", arguments: ["-f", "--", probe, log_probe, objects]).exit_code == 0
+    && extdeps.shell.exec.shell.Exec.RunArgv(program: "rm", arguments: ["-f", "--", probe, log_probe, objects]).exit_code == 0
   wet_claim_verdict_with_root_readback(verdict: verdict, root: root)
 }
 
@@ -2685,7 +2685,7 @@ test fn a_launched_unit_exit_record_names_the_expanded_invocation_and_result() -
 data launcher_root_hook_marker: String = "/tmp/gunbc-launcher-root-hook-probe"
 
 fn launcher_marker_absent() -> Bool {
-  shell.Exec.RunArgv(program: "test", arguments: ["!", "-e", launcher_root_hook_marker]).exit_code == 0
+  extdeps.shell.exec.shell.Exec.RunArgv(program: "test", arguments: ["!", "-e", launcher_root_hook_marker]).exit_code == 0
 }
 
 test fn a_wide_request_naming_a_root_exit_hook_is_refused_by_the_launcher() -> Bool {
@@ -2780,7 +2780,7 @@ fn wet_answer_wait_poll(
           beats: waited,
         )
       } else {
-        let _ = shell.Exec.RunArgv(program: "/usr/bin/sleep", arguments: ["1"])
+        let _ = extdeps.shell.exec.shell.Exec.RunArgv(program: "/usr/bin/sleep", arguments: ["1"])
         wet_answer_wait_poll(
           instance_root: instance_root,
           entry: entry,
@@ -2973,7 +2973,7 @@ fn wet_inner_exit_status_poll(instance_root: String, attempt_key: String, seen: 
             }
             test.claim.roadmap.sandbox_touch_reading.SandboxTouchUnrunnable
           } else {
-            let _ = shell.Exec.RunArgv(program: "/usr/bin/sleep", arguments: ["1"])
+            let _ = extdeps.shell.exec.shell.Exec.RunArgv(program: "/usr/bin/sleep", arguments: ["1"])
             wet_inner_exit_status_poll(instance_root: instance_root, attempt_key: attempt_key, seen: seen, remaining: remaining - 1, wait_beats: wait_beats, claim: claim)
           }
         std.optional.Present { value: name } =>
@@ -2997,7 +2997,7 @@ fn wet_inner_exit_status_poll(instance_root: String, attempt_key: String, seen: 
 data wet_prior_run_attempt_key: String = "prior-run"
 
 fn wet_plant_record(root: String, stage_dir: String, status: Int, attempt_key: String) -> Bool {
-  shell.Exec.RunArgv(
+  extdeps.shell.exec.shell.Exec.RunArgv(
     program: "mkdir",
     arguments: ["-p", "--", join([stage_dir, "/", gunbc.roadmap.roadmap_attempt_exit_spool.attempt_exit_vendor_pane_entry_name(node_id: wet_probe_node as String, attempt_key: attempt_key, status: status)], "")],
   ).exit_code == 0
@@ -3759,7 +3759,7 @@ fn wet_path_is_executable(path: String) -> Bool {
 }
 
 fn wet_path_exists(path: String) -> Bool {
-  shell.Exec.RunArgv(program: "test", arguments: ["-e", path]).exit_code == 0
+  extdeps.shell.exec.shell.Exec.RunArgv(program: "test", arguments: ["-e", path]).exit_code == 0
 }
 
 fn wet_write_refused(touch: test.claim.roadmap.sandbox_touch_reading.SandboxTouch, existed_before: Bool, path: String) -> Bool {
@@ -3888,7 +3888,7 @@ test fn a_symlinked_request_entry_is_refused_by_the_claim() -> Bool {
     let entry = gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_request_entry_name(node_id: "n1", attempt_key: "k1", ordinal: 0)
     let dest = unit_request_path(instance_root: root, entry: entry)
     attempt_system_unit_spool_prepare(instance_root: root)
-      && shell.Exec.RunArgv(program: "ln", arguments: ["-s", "--", "/tmp/gunbc-not-a-request", dest]).exit_code == 0
+      && extdeps.shell.exec.shell.Exec.RunArgv(program: "ln", arguments: ["-s", "--", "/tmp/gunbc-not-a-request", dest]).exit_code == 0
       && match gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_claim_entry(instance_root: root, entry: entry) {
         gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitClaimSymlink { entry: got } => got == entry
         gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitClaimed { entry: _, path: _ } => false
@@ -3927,14 +3927,14 @@ fn claimed_body_refused_after_plant(plant: fn(String) -> Bool, needle: String) -
 
 test fn a_fifo_request_body_is_refused_without_reading() -> Bool {
   claimed_body_refused_after_plant(
-    plant: body => shell.Exec.RunArgv(program: "mkfifo", arguments: ["--", body]).exit_code == 0,
+    plant: body => extdeps.shell.exec.shell.Exec.RunArgv(program: "mkfifo", arguments: ["--", body]).exit_code == 0,
     needle: "fifo",
   )
 }
 
 test fn a_symlinked_request_body_is_refused_without_following() -> Bool {
   claimed_body_refused_after_plant(
-    plant: body => shell.Exec.RunArgv(program: "ln", arguments: ["-s", "--", "/dev/zero", body]).exit_code == 0,
+    plant: body => extdeps.shell.exec.shell.Exec.RunArgv(program: "ln", arguments: ["-s", "--", "/dev/zero", body]).exit_code == 0,
     needle: "symlink",
   )
 }
@@ -3959,7 +3959,7 @@ fn sandbox_worktree_commit_cli(worktree: String, git_dir: String) -> std.process
 fn prepare_launcher_linked_worktree(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, unit: WetLaunchedUnit) -> Bool {
   let wt = unit.worktree
   prepare_probe_attempt(instance: instance, unit: unit)
-    && shell.Exec.RunArgv(program: "rm", arguments: ["-rf", "--", wt]).exit_code == 0
+    && extdeps.shell.exec.shell.Exec.RunArgv(program: "rm", arguments: ["-rf", "--", wt]).exit_code == 0
     && gunbc.git_workdir_free_route.git_workdir_free_succeeded(run: gunbc.git_workdir_free_route.run_git_argv_workdir_free(
       argv: extdeps.git.shape_git_worktree_add_detached_in_repo_args(
         repo: instance.repo_root as String,
@@ -4114,7 +4114,7 @@ test fn a_retired_request_and_an_empty_spool_do_not_stall_the_drain() -> Bool {
       gunbc.roadmap.attempt_system_unit_launch.AttemptUnitNotStalled => true
       gunbc.roadmap.attempt_system_unit_launch.AttemptUnitStalled { unmovable: _ } => false
     }
-    let planted = shell.Exec.RunArgv(program: "ln", arguments: ["-s", "--", "/tmp/gunbc-not-a-request", dest]).exit_code == 0
+    let planted = extdeps.shell.exec.shell.Exec.RunArgv(program: "ln", arguments: ["-s", "--", "/tmp/gunbc-not-a-request", dest]).exit_code == 0
     let pass = gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_drain_pass(instance_root: root)
     let retired_not_stalled = pass.retired == 1 && pass.refused == 1 && match gunbc.roadmap.attempt_system_unit_launch.attempt_unit_stall_verdict(pass: pass) {
       gunbc.roadmap.attempt_system_unit_launch.AttemptUnitNotStalled => true
@@ -4133,7 +4133,7 @@ fn planted_symlink_request_root(tag: String, answer_exists: Bool) -> String? {
     let root = tmp.path as String
     let entry = gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_request_entry_name(node_id: "n1", attempt_key: tag, ordinal: 0)
     let prepared = attempt_system_unit_spool_prepare(instance_root: root)
-    let planted = shell.Exec.RunArgv(program: "ln", arguments: ["-s", "--", "/tmp/gunbc-not-a-request", unit_request_path(instance_root: root, entry: entry)]).exit_code == 0
+    let planted = extdeps.shell.exec.shell.Exec.RunArgv(program: "ln", arguments: ["-s", "--", "/tmp/gunbc-not-a-request", unit_request_path(instance_root: root, entry: entry)]).exit_code == 0
     let answered = if answer_exists { gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_write_answer(instance_root: root, entry: entry, body: "", answer: gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStarted) } else { true }
     if prepared && planted && answered { std.optional.Present { value: root } } else { none }
   }

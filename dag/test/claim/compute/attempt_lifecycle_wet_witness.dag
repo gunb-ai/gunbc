@@ -543,7 +543,7 @@ test fn a_build_record_round_trips_and_a_dependent_resolves_verified_binaries() 
         gunbc.compute.work_provider_local.VerifiedBuildBinaries { gunbc } => starts_with(s: std.fabric_blob.fabric_blob_reading_path(reading: gunbc) as String, prefix: root_path)
         _ => false
       }
-      gunbc.compute.work_provider_local.ComputeDependencyRefused { detail: _ } => false
+      _ => false
     })
     && !stage_left
     && (match other_toolchain { gunbc.compute.work_provider_local.ComputeStoreAbsent => true  _ => false })
@@ -752,19 +752,19 @@ fn reuse_request() -> std.materialization_provider.ComputeWorkRequest {
 
 fn reuse_served_and_resolved(root_path: String) -> Bool {
   (match gunbc.compute.work_provider_local.compute_store_read(store: reuse_store(root_path: root_path), req: reuse_request()) { gunbc.compute.work_provider_local.ComputeStoreServed { ending: _, identity: _, document: _ } => true  _ => false })
-    && (match gunbc.compute.work_provider_local.compute_dependency_read(store: reuse_store(root_path: root_path), build: reuse_request()) { gunbc.compute.work_provider_local.ComputeDependencyResolved { dependency: _ } => true  gunbc.compute.work_provider_local.ComputeDependencyRefused { detail: _ } => false })
+    && (match gunbc.compute.work_provider_local.compute_dependency_read(store: reuse_store(root_path: root_path), build: reuse_request()) { gunbc.compute.work_provider_local.ComputeDependencyResolved { dependency: _ } => true  _ => false })
 }
 
 fn reuse_gunbc_part_path(root_path: String) -> String {
   match gunbc.compute.work_provider_local.compute_dependency_read(store: reuse_store(root_path: root_path), build: reuse_request()) {
     gunbc.compute.work_provider_local.ComputeDependencyResolved { dependency } => match dependency { gunbc.compute.work_provider_local.VerifiedBuildBinaries { gunbc } => std.fabric_blob.fabric_blob_reading_path(reading: gunbc) as String  _ => "" }
-    gunbc.compute.work_provider_local.ComputeDependencyRefused { detail: _ } => ""
+    _ => ""
   }
 }
 
 fn reuse_refuses_both_reads(root_path: String) -> Bool {
   (match gunbc.compute.work_provider_local.compute_store_read(store: reuse_store(root_path: root_path), req: reuse_request()) { gunbc.compute.work_provider_local.ComputeStoreRefused { detail: _ } => true  _ => false })
-    && (match gunbc.compute.work_provider_local.compute_dependency_read(store: reuse_store(root_path: root_path), build: reuse_request()) { gunbc.compute.work_provider_local.ComputeDependencyRefused { detail: _ } => true  gunbc.compute.work_provider_local.ComputeDependencyResolved { dependency: _ } => false })
+    && (match gunbc.compute.work_provider_local.compute_dependency_read(store: reuse_store(root_path: root_path), build: reuse_request()) { gunbc.compute.work_provider_local.ComputeDependencyRefused { detail: _ } => true  _ => false })
 }
 
 test fn a_stored_binary_whose_bytes_changed_refuses_and_is_not_served_or_rebuilt() -> Bool {

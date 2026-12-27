@@ -188,7 +188,7 @@ type ServeUnitIngressArgs {
   listener: gunbc.http_ingress.HttpIngressListener,
 }
 
-fn live_deploy_serve_unit_ingress_args(service: DeploymentServiceConfig<gunbc.live_deploy.serve_binary.AdmittedFixedServeBinary>) -> ServeUnitIngressArgs {
+fn live_deploy_serve_unit_ingress_args(service: gunbc.live_deploy.spec.DeploymentServiceConfig<gunbc.live_deploy.serve_binary.AdmittedFixedServeBinary>) -> ServeUnitIngressArgs {
   ServeUnitIngressArgs {
     binding_function: gunbc.live_deploy.spec.roadmap_ingress_function,
     handler: service.serve_function,
@@ -241,7 +241,7 @@ fn live_deploy_serve_unit_file_over_listener(
 }
 
 fn live_deploy_serve_unit_execstart(
-  svc: DeploymentServiceConfig<gunbc.live_deploy.serve_binary.AdmittedFixedServeBinary>,
+  svc: gunbc.live_deploy.spec.DeploymentServiceConfig<gunbc.live_deploy.serve_binary.AdmittedFixedServeBinary>,
   function: std.types.NonEmptyStr, listener: gunbc.http_ingress.HttpIngressListener,
   cpu_limit: std.evaluation_budget.EvaluationLimit, wall_limit: std.evaluation_budget.EvaluationLimit,
   revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding, start_path: ServeUnitStartPath,
@@ -470,7 +470,7 @@ fn live_deploy_approval_broker_serve_unit_file(
         extdeps.systemd.unit_file.ServiceGroup { name: svc.service_user },
         extdeps.systemd.unit_file.ServiceSlice { name: gunbc.live_deploy.spec.gunbc_approval_broker_slice_unit_name },
         extdeps.systemd.unit_file.WorkingDirectory { path: release_dir as std.types.NonEmptyStr },
-        EnvironmentFile { path: device_crypto_deployed_digest_env_file_path(root: svc.repo_root as String, revision: revision) as std.types.NonEmptyStr },
+        extdeps.systemd.unit_file.EnvironmentFile { path: device_crypto_deployed_digest_env_file_path(root: svc.repo_root as String, revision: revision) as std.types.NonEmptyStr },
         release_locus_workspace_root_environment(release_dir: release_dir),
       ],
       concat(

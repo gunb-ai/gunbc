@@ -56,6 +56,29 @@ fn discriminate_family(observation: ManagerIdentityObservation) -> FamilyDiscrim
   }
 }
 
+type WebCertificateObservation {
+  organization: std.types.NonEmptyStr
+  common_name: std.types.NonEmptyStr
+  certificate_sha256: std.content_hash.Sha256DigestHex
+}
+
+type FamilyCertificateRow { common_name: std.types.NonEmptyStr, family: extdeps.bmc.endpoint.BmcFirmwareFamily }
+
+data family_certificate_rows: std.types.List<FamilyCertificateRow> = [
+  FamilyCertificateRow { common_name: "megarac.com", family: extdeps.bmc.endpoint.AmiMegaRac },
+]
+
+fn discriminate_family_by_certificate(observation: WebCertificateObservation) -> FamilyDiscrimination {
+  match std.list.sole_where(xs: family_certificate_rows, keep: r => r.common_name == observation.common_name) {
+    std.list.SoleMatchOne { value: r } => FamilyDiscriminated {
+      family: r.family,
+      basis: join(["the web interface serves the factory certificate ", observation.common_name as String, " issued to ", observation.organization as String], "") as std.types.NonEmptyStr,
+    }
+    std.list.SoleMatchNone => FamilyIndeterminate { basis: "the web interface's certificate names no modeled family" }
+    std.list.SoleMatchRepeated { occurrences: _ } => FamilyAmbiguous { basis: "the web interface's certificate names more than one modeled family" }
+  }
+}
+
 fn family_standing_from_discrimination(discrimination: FamilyDiscrimination) -> gunbc.machine_intake.bmc_first_contact_standing.BmcFirmwareFamilyStanding {
   match discrimination {
     FamilyDiscriminated { family: f, basis: _ } => gunbc.machine_intake.bmc_first_contact_standing.FamilyObserved { family: f }

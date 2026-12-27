@@ -766,8 +766,8 @@ fn convergence_exit(outcome: RepositoryConvergenceOutcome) -> std.process.Proces
 
 fn observe_repository_coherence(repo: String, candidate: String) -> RepositoryCoherenceObservation {
   let index = extdeps.git.git.Core.WriteTreeInRepo(repository_path: repo)
-  let candidate_tree = extdeps.git.git.Core.CommitTreeInRepo(repository_path: repo, commit: candidate as GitRef)
-  let tracked = extdeps.git.git.Core.TrackedWorktreeDiffFromInRepo(repository_path: repo, treeish: candidate as GitRef)
+  let candidate_tree = extdeps.git.git.Core.CommitTreeInRepo(repository_path: repo, commit: candidate as std.types.GitRef)
+  let tracked = extdeps.git.git.Core.TrackedWorktreeDiffFromInRepo(repository_path: repo, treeish: candidate as std.types.GitRef)
   if index.exit_code != 0 {
     RepositoryCoherenceUnreadable { detail: join(["git write-tree refused (exit ", to_string(index.exit_code), "): ", index.stderr], "") }
   } else if candidate_tree.exit_code != 0 {
@@ -786,7 +786,7 @@ fn observe_repository_coherence(repo: String, candidate: String) -> RepositoryCo
 fn observe_repository_state(repo: String, candidate: String) -> RepositoryState {
   let refs = extdeps.git.git.Core.ForEachRefIn(repository_path: repo)
   let worktrees = extdeps.git.git.Core.WorktreeListIn(repository_path: repo)
-  let head = extdeps.git.git.Core.RevParseInRepo(repo: repo as std.types.FilePath, target: "HEAD" as GitRef)
+  let head = extdeps.git.git.Core.RevParseInRepo(repo: repo as std.types.FilePath, target: "HEAD" as std.types.GitRef)
   let reflog = extdeps.git.git.Core.ReflogInRepo(repo: repo as std.types.FilePath, ref: "HEAD")
   let untracked = extdeps.git.git.Core.ListUntrackedInRepo(repo: repo as std.types.FilePath)
   let coherence_target = if head.exit_code == 0 { std.algebra.trim(s: head.revision) } else { candidate }
@@ -838,7 +838,7 @@ fn base_ref_update_refusal_cause(
   exit_code: Int,
   stderr: String,
 ) -> RepositoryConvergenceOutcome {
-  let seen = extdeps.git.git.Core.RevParseInRepo(repo: repo as std.types.FilePath, target: base_ref as GitRef)
+  let seen = extdeps.git.git.Core.RevParseInRepo(repo: repo as std.types.FilePath, target: base_ref as std.types.GitRef)
   base_ref_refusal_from_observation(
     base_ref: base_ref,
     expected_old: expected_old,
@@ -915,7 +915,7 @@ fn repository_bootstrap_wet(
         let checked = extdeps.git.git.Core.CheckoutNewBranchAtInRepo(
           repo: repo as std.types.FilePath,
           branch: branch,
-          start_point: candidate as GitRef,
+          start_point: candidate as std.types.GitRef,
         )
         if checked.exit_code != 0 {
           convergence_exit(outcome: ConvergenceBootstrapCheckoutRefused {

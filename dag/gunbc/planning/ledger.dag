@@ -1,13 +1,106 @@
 module gunbc.planning.ledger
 
 
+type GoalKind = GoalDeclaredResult | GoalLoosePiece
+
+type PieceState
+  = PieceAccepted
+  | PieceWorking
+  | PieceReady
+  | PieceWaiting { on: std.types.List<gunbc.planning.piece.PieceId> }
+  | PieceAwaitingApproval
+  | PieceReceiptMismatched
+  | PieceWithheld
+
+type PieceStanding {
+  piece: gunbc.planning.piece.Piece
+  state: PieceState
+  holds: Int
+  accepted_day: Int?
+}
+
+type GoalPace {
+  last_30: Int
+  weeks: std.types.List<Int>
+  last: Int?
+}
+
+data goal_pace_week_offsets: std.types.List<Int> = [7, 6, 5, 4, 3, 2, 1, 0]
+
+fn goal_pace(days: std.types.List<Int>, today: Int) -> GoalPace {
+  GoalPace {
+    last_30: count(filter(days, d => d > today - 30 && d <= today)),
+    weeks: map(goal_pace_week_offsets, w => count(filter(days, d => d > today - 7 * (w + 1) && d <= today - 7 * w))),
+    last: fold(days, init: none, f: (acc, d) => match acc {
+      std.optional.Absent => std.optional.Present { value: d }
+      std.optional.Present { value: m } => if d > m { std.optional.Present { value: d } } else { acc }
+    }),
+  }
+}
+
 type GoalStanding {
   name: String
+  kind: GoalKind
   total: Int
   accepted: Int
+  working: Int
   ready: std.types.List<gunbc.planning.piece.Piece>
+  waiting: Int
   owed: Int
   approvals: Int
+  pieces: std.types.List<PieceStanding>
+  accepted_days: std.types.List<Int>
+}
+
+type LedgerReading {
+  done: std.types.Set<String>
+  withheld: std.types.Set<String>
+  mismatched: std.types.Set<String>
+  working: std.types.Set<String>
+  holds: std.types.Map<String, Int>
+  accepted_day: std.types.Map<String, Int>
+}
+
+fn holds_index(pieces: std.types.List<gunbc.planning.piece.Piece>, done: std.types.Set<String>) -> std.types.Map<String, Int> {
+  fold(filter(pieces, p => !set_contains(done, p.id as String)), init: std.algebra.empty_map(), f: (acc, p) =>
+    fold(p.needs, init: acc, f: (m, id) => match std.algebra.map_lookup(m: m, key: id as String) {
+      std.optional.Present { value: n } => std.algebra.map_insert(m: m, key: id as String, value: n + 1)
+      std.optional.Absent => std.algebra.map_insert(m: m, key: id as String, value: 1)
+    }))
+}
+
+fn piece_state(p: gunbc.planning.piece.Piece, reading: LedgerReading) -> PieceState {
+  let id = p.id as String
+  if set_contains(reading.done, id) { PieceAccepted }
+  else if set_contains(reading.withheld, id) { PieceWithheld }
+  else if set_contains(reading.mismatched, id) { PieceReceiptMismatched }
+  else if set_contains(reading.working, id) { PieceWorking }
+  else if operator_piece(p: p) { PieceAwaitingApproval }
+  else {
+    let on = filter(p.needs, n => !set_contains(reading.done, n as String) && !set_contains(reading.withheld, n as String))
+    if count(on) == 0 { PieceReady } else { PieceWaiting { on: on } }
+  }
+}
+
+fn piece_state_rank(state: PieceState) -> Int {
+  match state {
+    PieceWorking => 0
+    PieceReady => 1
+    PieceAwaitingApproval => 2
+    PieceWaiting { on: _ } => 3
+    PieceReceiptMismatched => 4
+    PieceWithheld => 5
+    PieceAccepted => 6
+  }
+}
+
+fn piece_standing(p: gunbc.planning.piece.Piece, reading: LedgerReading) -> PieceStanding {
+  PieceStanding {
+    piece: p,
+    state: piece_state(p: p, reading: reading),
+    holds: match std.algebra.map_lookup(m: reading.holds, key: p.id as String) { std.optional.Present { value: n } => n  std.optional.Absent => 0 },
+    accepted_day: if set_contains(reading.done, p.id as String) { std.algebra.map_lookup(m: reading.accepted_day, key: p.id as String) } else { std.optional.Absent },
+  }
 }
 
 fn requires_tests(p: gunbc.planning.piece.Piece) -> Bool {
@@ -25,20 +118,28 @@ fn operator_piece(p: gunbc.planning.piece.Piece) -> Bool {
   })
 }
 
-fn standing_over(name: String, reached: std.types.Set<gunbc.planning.piece.PieceId>, pieces: std.types.List<gunbc.planning.piece.Piece>, done: std.types.Set<String>, withheld: std.types.Set<String>, mismatched: std.types.Set<String>) -> GoalStanding {
+fn standing_over(name: String, kind: GoalKind, reached: std.types.Set<gunbc.planning.piece.PieceId>, pieces: std.types.List<gunbc.planning.piece.Piece>, reading: LedgerReading) -> GoalStanding {
+  let done = reading.done
   let work = filter(pieces, p => set_contains(reached, p.id) && count(p.checks) > 0)
   let left = filter(work, p => !set_contains(done, p.id as String))
+  let standings = sort_by(map(work, p => piece_standing(p: p, reading: reading)), s => piece_state_rank(state: s.state) * 100000 - s.holds)
   let ready = filter(left, p =>
-    !set_contains(withheld, p.id as String) && !set_contains(mismatched, p.id as String)
+    !set_contains(reading.withheld, p.id as String) && !set_contains(reading.mismatched, p.id as String)
+    && !set_contains(reading.working, p.id as String)
     && !operator_piece(p: p)
-    && all(p.needs, id => set_contains(done, id as String) || set_contains(withheld, id as String)))
+    && all(p.needs, id => set_contains(done, id as String) || set_contains(reading.withheld, id as String)))
   GoalStanding {
     name: name,
+    kind: kind,
     total: count(work),
     accepted: count(work) - count(left),
+    working: count(filter(standings, s => piece_state_rank(state: s.state) == 0)),
     ready: ready,
+    waiting: count(filter(standings, s => piece_state_rank(state: s.state) == 3)),
     owed: count(filter(left, p => requires_tests(p: p))),
     approvals: count(filter(left, p => operator_piece(p: p))),
+    pieces: standings,
+    accepted_days: flat_map(standings, s => match s.accepted_day { std.optional.Present { value: d } => [d]  std.optional.Absent => [] }),
   }
 }
 
@@ -49,12 +150,13 @@ fn reached_for_result(given: gunbc.planning.piece.Plan, index: std.types.Map<Str
   })
 }
 
-fn goal_ledger(given: gunbc.planning.piece.Plan, results: std.types.List<gunbc.planning.result.Result>, done: std.types.Set<String>, withheld: std.types.Set<String>, mismatched: std.types.Set<String>) -> std.types.List<GoalStanding> {
+fn goal_ledger(given: gunbc.planning.piece.Plan, results: std.types.List<gunbc.planning.result.Result>, done: std.types.Set<String>, withheld: std.types.Set<String>, mismatched: std.types.Set<String>, working: std.types.Set<String> = empty_set(), accepted_day: std.types.Map<String, Int> = std.algebra.empty_map()) -> std.types.List<GoalStanding> {
   let index = gunbc.planning.piece.plan_index(given: given)
+  let reading = LedgerReading { done: done, withheld: withheld, mismatched: mismatched, working: working, holds: holds_index(pieces: given.pieces, done: done), accepted_day: accepted_day }
   let used = fold(given.pieces, init: empty_set(), f: (acc, p) => fold(p.needs, init: acc, f: (ids, id) => set_insert(ids, id)))
   let undeclared = filter(given.pieces, p => count(p.delivers) == 0 && (!set_contains(used, p.id) || count(p.checks) == 0))
   concat(
-    map(results, r => standing_over(name: r.name, reached: reached_for_result(given: given, index: index, result: r), pieces: given.pieces, done: done, withheld: withheld, mismatched: mismatched)),
-    map(undeclared, goal => standing_over(name: goal.name, reached: gunbc.planning.piece.reached_from(index: index, piece: goal.id), pieces: given.pieces, done: done, withheld: withheld, mismatched: mismatched)),
+    map(results, r => standing_over(name: r.name, kind: GoalDeclaredResult, reached: reached_for_result(given: given, index: index, result: r), pieces: given.pieces, reading: reading)),
+    map(undeclared, goal => standing_over(name: goal.name, kind: GoalLoosePiece, reached: gunbc.planning.piece.reached_from(index: index, piece: goal.id), pieces: given.pieces, reading: reading)),
   )
 }

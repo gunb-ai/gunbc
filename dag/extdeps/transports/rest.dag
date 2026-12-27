@@ -89,12 +89,9 @@ fn rest_refusal_text(o: RestRefusal) -> String {
   match o {
     RestStatusRefused { status, body: _ } => concat("status ", to_string(status as Int))
     RestTransportRefused { cause: _ } => "transport refused (cause withheld on a credential path)"
-    RestCredentialRefused { refusal: credential_refusal } => {
-      let cause = rest_credential_refusal_cause(refusal: credential_refusal)
-      cause as String
-    }
-    RestBodyUndecodable { status, cause } =>
-      join(["status ", to_string(status as Int), " undecodable (", cause as String, ")"], "")
+    RestCredentialRefused { refusal: _ } => "not sent, the credential was refused before dispatch (cause withheld on a credential path)"
+    RestBodyUndecodable { status, cause: _ } =>
+      join(["status ", to_string(status as Int), " undecodable (cause withheld on a credential path)"], "")
   }
 }
 

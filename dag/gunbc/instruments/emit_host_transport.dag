@@ -107,7 +107,7 @@ fn node_http_await_ready(url: std.types.NonEmptyStr, attempts_left: Int, attempt
   if attempts_left <= 0 { ServeNotReady { attempts_used: attempts_used, last_status: last_status, last_exit_code: last_exit_code } } else {
     let probe = extdeps.http.client.http.Client.Probe(url: url, connect_time: std.measure.second(count: 1), max_time: std.measure.second(count: 2))
     if probe.answered && probe.status == "200" { ServeReady } else {
-      let _pause = extdeps.tools.sleep.sleep.Delay.Seconds(seconds: "0.25" as NonEmptyStr)
+      let _pause = extdeps.tools.sleep.sleep.Delay.Seconds(seconds: "0.25" as std.types.NonEmptyStr)
       node_http_await_ready(url: url, attempts_left: attempts_left - 1, attempts_used: attempts_used + 1, last_status: probe.status, last_exit_code: probe.exit_code)
     }
   }
@@ -118,7 +118,7 @@ fn node_http_await_reaped(pid: Int, attempts_left: Int) -> extdeps.posix.process
     let reaped = extdeps.posix.process.posix.Process.Reap(pid: pid)
     match reaped.reaped {
       extdeps.posix.process.StillRunning => {
-        let _pause = extdeps.tools.sleep.sleep.Delay.Seconds(seconds: "0.1" as NonEmptyStr)
+        let _pause = extdeps.tools.sleep.sleep.Delay.Seconds(seconds: "0.1" as std.types.NonEmptyStr)
         node_http_await_reaped(pid: pid, attempts_left: attempts_left - 1)
       }
       extdeps.posix.process.Exited { code: code } => Present { value: extdeps.posix.process.Exited { code: code } }
@@ -136,7 +136,7 @@ fn run_node_http_serve_smoke() -> Bool {
       let server_js = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(dir.path, "/server.js"), content: gunbc.node_http_server_emit.gunbhub_node_http_server_source())
       let inner_cmd = extdeps.tools.node.node_run_file_command(
         node_binary: extdeps.tools.node.node_program().invocation,
-        script_path: concat(dir.path, "/server.js") as NonEmptyStr,
+        script_path: concat(dir.path, "/server.js") as std.types.NonEmptyStr,
         operands: []
       )
       let prefixed_cmd = extdeps.exec.command.env_prefixed_command_in(
@@ -150,13 +150,13 @@ fn run_node_http_serve_smoke() -> Bool {
       let spawn = extdeps.posix.process.posix.Process.StartDetached(
         program: prefixed_cmd.program.invocation,
         arguments: prefixed_cmd.arguments,
-        stdout_file: concat(dir.path, "/server.stdout.log") as NonEmptyStr,
-        stderr_file: concat(dir.path, "/server.stderr.log") as NonEmptyStr
+        stdout_file: concat(dir.path, "/server.stdout.log") as std.types.NonEmptyStr,
+        stderr_file: concat(dir.path, "/server.stderr.log") as std.types.NonEmptyStr
       )
       match spawn.spawn {
         extdeps.posix.process.Spawned { pid: pid } => {
           let readiness = node_http_await_ready(
-            url: concat("http://127.0.0.1:", to_string(port), "/") as NonEmptyStr,
+            url: concat("http://127.0.0.1:", to_string(port), "/") as std.types.NonEmptyStr,
             attempts_left: 40,
             attempts_used: 0,
             last_status: "",

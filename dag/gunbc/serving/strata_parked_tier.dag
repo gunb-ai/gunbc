@@ -41,27 +41,27 @@ type StrataRungRefusal
 
 fn strata_refusal_text(r: StrataRungRefusal) -> std.types.NonEmptyStr {
   match r {
-    BatchDisablesSlotFiles { active_slots: n } => ("the replica runs " + to_string(n) + " active slots: Strata answers 501 'slot save/restore is not available with parallel requests' (serve/server.py:4091), so the router cannot park a conversation here") as NonEmptyStr
-    BudgetUndeclared { detail: d } => ("the parked-conversation disk budget is not declared: " + to_string(d)) as NonEmptyStr
-    FreeSpaceUnread { detail: d } => ("the host's free disk is unread, so it cannot be shown to admit the declared budget: " + to_string(d)) as NonEmptyStr
-    FreeSpaceBelowBudget { budget_bytes: b, free_bytes: f } => ("the declared disk budget of " + to_string(std.measure.byte_size_count(b: b)) + " bytes does not fit the host: " + to_string(std.measure.byte_size_count(b: f)) + " bytes free") as NonEmptyStr
-    ModelNotImmutable => "the model is not immutable while its files are retained, so every saved slot file becomes unrestorable (extdeps.strata.session_file: the save file holds offsets and fingerprints, not tensor data)" as NonEmptyStr
-    EngineBuildChanged => "the engine build no longer matches the one that saved the files, so SessionFileIdentity (engine version, backend, KV format and residency, RoPE, control vectors) rejects the restore" as NonEmptyStr
-    LayoutRefused { detail: d } => ("the replica's layout is refused, so its active-slot figure is unknown and its disk rung cannot be admitted: " + to_string(d)) as NonEmptyStr
-    RestoreSafetyUnread { which: w } => ("the restore contract (" + to_string(w) + ") has not been read on the live host, so the rung cannot rest on it being satisfied") as NonEmptyStr
+    BatchDisablesSlotFiles { active_slots: n } => ("the replica runs " + to_string(n) + " active slots: Strata answers 501 'slot save/restore is not available with parallel requests' (serve/server.py:4091), so the router cannot park a conversation here") as std.types.NonEmptyStr
+    BudgetUndeclared { detail: d } => ("the parked-conversation disk budget is not declared: " + to_string(d)) as std.types.NonEmptyStr
+    FreeSpaceUnread { detail: d } => ("the host's free disk is unread, so it cannot be shown to admit the declared budget: " + to_string(d)) as std.types.NonEmptyStr
+    FreeSpaceBelowBudget { budget_bytes: b, free_bytes: f } => ("the declared disk budget of " + to_string(std.measure.byte_size_count(b: b)) + " bytes does not fit the host: " + to_string(std.measure.byte_size_count(b: f)) + " bytes free") as std.types.NonEmptyStr
+    ModelNotImmutable => "the model is not immutable while its files are retained, so every saved slot file becomes unrestorable (extdeps.strata.session_file: the save file holds offsets and fingerprints, not tensor data)" as std.types.NonEmptyStr
+    EngineBuildChanged => "the engine build no longer matches the one that saved the files, so SessionFileIdentity (engine version, backend, KV format and residency, RoPE, control vectors) rejects the restore" as std.types.NonEmptyStr
+    LayoutRefused { detail: d } => ("the replica's layout is refused, so its active-slot figure is unknown and its disk rung cannot be admitted: " + to_string(d)) as std.types.NonEmptyStr
+    RestoreSafetyUnread { which: w } => ("the restore contract (" + to_string(w) + ") has not been read on the live host, so the rung cannot rest on it being satisfied") as std.types.NonEmptyStr
   }
 }
 
 fn strata_refusal_cites(r: StrataRungRefusal) -> std.types.NonEmptyStr {
   match r {
-    BatchDisablesSlotFiles { active_slots: _ } => "extdeps.strata.session_file slot action save/restore; /opt/gunbc-serving/srv4-daily/engine/serve/server.py:4091" as NonEmptyStr
-    BudgetUndeclared { detail: _ } => "the deployment's declared parked-conversation budget row in gunbc.serving.serving_host_memory" as NonEmptyStr
-    FreeSpaceUnread { detail: _ } => "df on the host" as NonEmptyStr
-    FreeSpaceBelowBudget { budget_bytes: _, free_bytes: _ } => "the deployment's declared budget against the host free-space reading, gunbc.serving.serving_host_memory" as NonEmptyStr
-    ModelNotImmutable => "extdeps.strata.session_file module summary" as NonEmptyStr
-    EngineBuildChanged => "extdeps.strata.session_file SessionFileIdentity" as NonEmptyStr
-    LayoutRefused { detail: _ } => "gunbc.serving.serving_layout (the layout's own refusal; there is no active-slot figure to read)" as NonEmptyStr
-    RestoreSafetyUnread { which: _ } => "the deployment's restore-safety contract, unread on the live host until bold-wren-111's realization step re-checks it on deploy" as NonEmptyStr
+    BatchDisablesSlotFiles { active_slots: _ } => "extdeps.strata.session_file slot action save/restore; /opt/gunbc-serving/srv4-daily/engine/serve/server.py:4091" as std.types.NonEmptyStr
+    BudgetUndeclared { detail: _ } => "the deployment's declared parked-conversation budget row in gunbc.serving.serving_host_memory" as std.types.NonEmptyStr
+    FreeSpaceUnread { detail: _ } => "df on the host" as std.types.NonEmptyStr
+    FreeSpaceBelowBudget { budget_bytes: _, free_bytes: _ } => "the deployment's declared budget against the host free-space reading, gunbc.serving.serving_host_memory" as std.types.NonEmptyStr
+    ModelNotImmutable => "extdeps.strata.session_file module summary" as std.types.NonEmptyStr
+    EngineBuildChanged => "extdeps.strata.session_file SessionFileIdentity" as std.types.NonEmptyStr
+    LayoutRefused { detail: _ } => "gunbc.serving.serving_layout (the layout's own refusal; there is no active-slot figure to read)" as std.types.NonEmptyStr
+    RestoreSafetyUnread { which: _ } => "the deployment's restore-safety contract, unread on the live host until bold-wren-111's realization step re-checks it on deploy" as std.types.NonEmptyStr
   }
 }
 
@@ -116,9 +116,9 @@ fn strata_replica_verdict_for(l: gunbc.serving.serving_layout.ServingLayoutResul
   match filter(strata_replica_verdicts(l, budget, free, guard), v => (v.group as String) == (group as String)) |> first() {
     Present { value: v } => v.admissibility
     Absent => RungRefused {
-      why: LayoutRefused { detail: "its replica set carries no such group, so there is no active-slot figure to admit on" as NonEmptyStr },
-      reason: strata_refusal_text(r: LayoutRefused { detail: "its replica set carries no such group, so there is no active-slot figure to admit on" as NonEmptyStr }),
-      cites: strata_refusal_cites(r: LayoutRefused { detail: "its replica set carries no such group, so there is no active-slot figure to admit on" as NonEmptyStr })
+      why: LayoutRefused { detail: "its replica set carries no such group, so there is no active-slot figure to admit on" as std.types.NonEmptyStr },
+      reason: strata_refusal_text(r: LayoutRefused { detail: "its replica set carries no such group, so there is no active-slot figure to admit on" as std.types.NonEmptyStr }),
+      cites: strata_refusal_cites(r: LayoutRefused { detail: "its replica set carries no such group, so there is no active-slot figure to admit on" as std.types.NonEmptyStr })
     }
   }
 }

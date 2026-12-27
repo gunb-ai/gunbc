@@ -279,7 +279,6 @@ pub struct CompilePipelineOptions {
     pub analyze_equality_key_census: bool,
     pub declaration_scope: Rc<crate::v1_compiler_infer::DeclarationScope>,
     pub program_source_closure: Rc<Vec<String>>,
-    pub program_import_facts: Rc<Vec<Rc<crate::v1_compiler_infer::ImportFact>>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -878,7 +877,6 @@ pub fn default_compile_pipeline_options() -> Rc<CompilePipelineOptions> {
         analyze_equality_key_census: true,
         declaration_scope: Rc::new(DeclarationScope::EveryDeclaration),
         program_source_closure: Rc::new(vec![]),
-        program_import_facts: Rc::new(vec![]),
     })
 }
 
@@ -890,7 +888,6 @@ pub fn run_settle_compile_options(scope: Rc<DeclarationScope>) -> Rc<CompilePipe
         analyze_equality_key_census: false,
         declaration_scope: scope.clone(),
         program_source_closure: Rc::new(vec![]),
-        program_import_facts: Rc::new(vec![]),
     })
 }
 
@@ -3615,7 +3612,6 @@ pub fn compile_frontend_with_options(
                     options.declaration_scope.clone(),
                     options.analyze_equality_key_census.clone(),
                     options.program_source_closure.clone(),
-                    options.program_import_facts.clone(),
                 );
                 let typed = pass.graph.clone();
                 let _ = v1_rt::trace_mark("compile.reconcile.done".to_string());
@@ -3665,7 +3661,14 @@ pub fn compile_frontend_with_options(
                         ),
                         ambiguous_leaf_diags.clone(),
                     ),
-                    provider_demands: pass.provider_demands.clone(),
+                    provider_demands: crate::std_generated_provider::group_provider_demands(
+                        v1_rt::concat(
+                            pass.provider_demands.clone(),
+                            crate::v1_compiler_emit_rust::native_ingress_program_provider_demands(
+                                typed.modules.clone(),
+                            ),
+                        ),
+                    ),
                     source_indices: source_indices.clone(),
                     complexity: complexity.clone(),
                     ownership: ownership.clone(),

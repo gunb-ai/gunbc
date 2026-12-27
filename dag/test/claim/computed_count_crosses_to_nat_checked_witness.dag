@@ -1,0 +1,146 @@
+module test.claim.computed_count_crosses_to_nat_checked_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn witness_room() -> std.coordinate_frame.CoordinateFrameIdentity { std.coordinate_frame.coordinate_frame_identity(occurrence: 7731) }
+
+fn witness_p2(x: Int, y: Int) -> std.affine_space.Point2 { std.affine_space.point2(frame: witness_room(), x: x, y: y) }
+
+test fn a_negative_reported_total_bytes_is_refused_as_an_unwhole_extent() -> Bool {
+  match gunbc.emit_diagnostic_observation.stderr_capture_extent(truncated: false, total_bytes: -1, retained_bytes: 4096) {
+    gunbc.emit_diagnostic_observation.StderrCaptureExtentUnwhole { field: f, value: v } => f == ("stderr_total_bytes" as std.types.NonEmptyStr) && v == -1
+    _ => false
+  }
+}
+
+test fn a_negative_reported_retained_bytes_is_refused_as_an_unwhole_extent() -> Bool {
+  match gunbc.emit_diagnostic_observation.stderr_capture_extent(truncated: true, total_bytes: 8192, retained_bytes: -7) {
+    gunbc.emit_diagnostic_observation.StderrCaptureExtentUnwhole { field: f, value: v } => f == ("stderr_retained_bytes" as std.types.NonEmptyStr) && v == -7
+    _ => false
+  }
+}
+
+test fn a_whole_reported_capture_extent_keeps_both_counts() -> Bool {
+  match gunbc.emit_diagnostic_observation.stderr_capture_extent(truncated: true, total_bytes: 8192, retained_bytes: 4096) {
+    gunbc.emit_diagnostic_observation.StderrCaptureExtentObserved { extent: e } =>
+      e.truncated
+        && std.measure.byte_size_count(b: e.total) == 8192
+        && std.measure.byte_size_count(b: e.retained) == 4096
+    _ => false
+  }
+}
+
+test fn a_millisecond_limit_converts_to_nanoseconds_without_an_integer_leg() -> Bool {
+  std.measure.nanosecond_count(n: std.evaluation_budget.evaluation_limit_nanos(limit: std.measure.PositiveMillisecondValue { count: std.measure.PositiveMeasureSuccessor { predecessor: 6 } })) == 7000000
+}
+
+test fn a_reversed_rectangle_extent_is_refused_as_an_axis_extent() -> Bool {
+  match std.orthogonal_geometry.axis_aligned_rectangle2(min: witness_p2(x: 0, y: 0), max: witness_p2(x: 0 - 10, y: 800)) {
+    std.orthogonal_geometry.OrthogonalRefused { cause: std.orthogonal_geometry.ExtentNotPositive { axis: std.euclidean_geometry.Axis3X } } => true
+    _ => false
+  }
+}
+
+test fn a_zero_width_with_negative_height_still_names_the_x_axis() -> Bool {
+  match std.orthogonal_geometry.axis_aligned_rectangle2(min: witness_p2(x: 0, y: 0), max: witness_p2(x: 0, y: 0 - 5)) {
+    std.orthogonal_geometry.OrthogonalRefused { cause: std.orthogonal_geometry.ExtentNotPositive { axis: std.euclidean_geometry.Axis3X } } => true
+    _ => false
+  }
+}
+
+test fn a_pre_epoch_smi_timestamp_has_no_microsecond_reading() -> Bool {
+  match extdeps.nvidia.system_management_interface.nvidia_smi_utc_timestamp_micros(raw: "1969/12/31 23:59:59.000") {
+    std.optional.Absent => true
+    _ => false
+  }
+}
+
+test fn the_epoch_itself_reads_zero_microseconds() -> Bool {
+  match extdeps.nvidia.system_management_interface.nvidia_smi_utc_timestamp_micros(raw: "1970/01/01 00:00:00.000") {
+    std.optional.Present { value: v } => std.measure.microsecond_count(m: v) == 0
+    std.optional.Absent => false
+  }
+}
+
+fn witness_floor() -> std.orthogonal_geometry.OrthogonalConstruction<std.orthogonal_geometry.OrthogonalLoop2> {
+  std.orthogonal_geometry.orthogonal_loop2(vertices: [witness_p2(x: 0, y: 0), witness_p2(x: 4000, y: 0), witness_p2(x: 4000, y: 3000), witness_p2(x: 0, y: 3000)])
+}
+
+test fn an_extreme_reversed_rectangle_is_refused_by_axis_not_by_overflow() -> Bool {
+  match std.orthogonal_geometry.axis_aligned_rectangle2(min: witness_p2(x: 1, y: 0), max: witness_p2(x: std.checked_arithmetic.int_inclusive_min(), y: 800)) {
+    std.orthogonal_geometry.OrthogonalRefused { cause: std.orthogonal_geometry.ExtentNotPositive { axis: std.euclidean_geometry.Axis3X } } => true
+    _ => false
+  }
+}
+
+test fn a_rectangle_whose_width_leaves_the_integer_is_refused_by_the_arithmetic_cause() -> Bool {
+  match std.orthogonal_geometry.axis_aligned_rectangle2(min: witness_p2(x: 0 - 5, y: 0), max: witness_p2(x: std.checked_arithmetic.int_inclusive_max(), y: 800)) {
+    std.orthogonal_geometry.OrthogonalRefused { cause: std.orthogonal_geometry.ShellArithmeticRefused { cause: cause } } => true
+    _ => false
+  }
+}
+
+test fn an_extreme_reversed_prism_is_refused_by_the_z_axis() -> Bool {
+  match witness_floor() {
+    std.orthogonal_geometry.OrthogonalRefused { cause: _ } => false
+    std.orthogonal_geometry.OrthogonalReady { value: l } =>
+      match std.orthogonal_geometry.orthogonal_prism3(footprint: l, low: 1, high: std.checked_arithmetic.int_inclusive_min()) {
+        std.orthogonal_geometry.OrthogonalRefused { cause: std.orthogonal_geometry.ExtentNotPositive { axis: std.euclidean_geometry.Axis3Z } } => true
+        _ => false
+      }
+  }
+}
+
+test fn a_prism_whose_height_leaves_the_integer_is_refused_by_the_arithmetic_cause() -> Bool {
+  match witness_floor() {
+    std.orthogonal_geometry.OrthogonalRefused { cause: _ } => false
+    std.orthogonal_geometry.OrthogonalReady { value: l } =>
+      match std.orthogonal_geometry.orthogonal_prism3(footprint: l, low: 0 - 5, high: std.checked_arithmetic.int_inclusive_max()) {
+        std.orthogonal_geometry.OrthogonalRefused { cause: std.orthogonal_geometry.ShellArithmeticRefused { cause: cause } } => true
+        _ => false
+      }
+  }
+}
+
+test fn a_step_whose_seconds_divide_by_sixty_gets_no_minute_too_many() -> Bool {
+  std.integer.nat_to_int(n: std.measure.minute_count(m: gunbc.auth.approval_gate.approval_poll_step_timeout_minutes(
+    window: std.measure.second(count: 600),
+    cadence: std.measure.second(count: 60),
+    overrun_ticks: 4,
+    pre_decision_allowance: std.measure.second(count: 120),
+    post_decision_allowance: std.measure.second(count: 60),
+    step_margin: std.measure.second(count: 60)
+  ))) == 18
+}
+
+test fn one_more_second_rounds_the_step_up_by_a_minute() -> Bool {
+  std.integer.nat_to_int(n: std.measure.minute_count(m: gunbc.auth.approval_gate.approval_poll_step_timeout_minutes(
+    window: std.measure.second(count: 600),
+    cadence: std.measure.second(count: 60),
+    overrun_ticks: 4,
+    pre_decision_allowance: std.measure.second(count: 120),
+    post_decision_allowance: std.measure.second(count: 60),
+    step_margin: std.measure.second(count: 61)
+  ))) == 19
+}
+
+test fn each_overrun_tick_costs_exactly_one_cadence_of_seconds() -> Bool {
+  let with_ticks = std.integer.nat_to_int(n: std.measure.minute_count(m: gunbc.auth.approval_gate.approval_poll_step_timeout_minutes(
+    window: std.measure.second(count: 600),
+    cadence: std.measure.second(count: 60),
+    overrun_ticks: 4,
+    pre_decision_allowance: std.measure.second(count: 120),
+    post_decision_allowance: std.measure.second(count: 60),
+    step_margin: std.measure.second(count: 60)
+  )))
+  let without_ticks = std.integer.nat_to_int(n: std.measure.minute_count(m: gunbc.auth.approval_gate.approval_poll_step_timeout_minutes(
+    window: std.measure.second(count: 600),
+    cadence: std.measure.second(count: 60),
+    overrun_ticks: 0,
+    pre_decision_allowance: std.measure.second(count: 120),
+    post_decision_allowance: std.measure.second(count: 60),
+    step_margin: std.measure.second(count: 60)
+  )))
+  (with_ticks - without_ticks) * 60 == 240
+}
