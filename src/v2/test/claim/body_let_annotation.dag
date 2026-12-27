@@ -279,7 +279,8 @@ fn bla_undecided_count(o: v2.std.diagnostic.Outcome<Bool>) -> Int {
     v2.std.diagnostic.Rejected { diagnostics: _ } => 0 - 1
     v2.std.diagnostic.Accepted { value: _, diagnostics: v2.std.diagnostic.None } => 0
     v2.std.diagnostic.Accepted { value: _, diagnostics: v2.std.diagnostic.Some { diagnostics: d } } =>
-      std.algebra.fold_list(xs: std.algebra.Cons { head: d.head, tail: d.tail }, empty: 0, cons: fn(acc, x) {
+      let counted: std.algebra.FreeMonoid<v2.std.diagnostic.Diagnostic> = std.algebra.Cons { head: d.head, tail: d.tail }
+      std.algebra.fold_list(xs: counted, empty: 0, cons: fn(acc, x) {
         if (x.reason == ^inhabitance_undecidable_argument_type_not_derived)
           || (x.reason == ^inhabitance_undecidable_formal_unresolved)
           || (x.reason == ^inhabitance_undecidable_generic_formal) { acc + 1 } else { acc }
@@ -466,7 +467,7 @@ fn bla_single_tree_resolved(text: String) -> v2.std.diagnostic.Outcome<v2.compil
 
 fn bla_single_tree_admitted(text: String) -> v2.std.node.Node {
   match v2.compiler.reference_conservation_admission.conservation_subject_of_text(path: "body_let_annotation_subject", text: text).normalized {
-    v2.std.diagnostic.Rejected { diagnostics: _ } => v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: Conj }, children: [])
+    v2.std.diagnostic.Rejected { diagnostics: _ } => v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Conj }, children: [])
     v2.std.diagnostic.Accepted { value: t, diagnostics: _ } => t.root
   }
 }
