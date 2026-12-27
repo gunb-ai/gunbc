@@ -88,3 +88,31 @@ test fn w_the_adapter_makes_no_fan_faster_than_in_the_load_run() -> Bool {
     && (gunbc.machine_intake.supermicro_h8dg6_fan_wiring_observation.fans_faster_than_in_the_run(run: slower_run, wiring: wiring) == gunbc.machine_intake.supermicro_h8dg6_fan_wiring_observation.h8dg6_fan_groups().chassis)
     && all(run.peaks, p => std.measure.celsius_count(c: p.highest) >= 86)
 }
+
+test fn w_the_two_processor_headers_carry_the_a13s_fan_and_no_chassis_header_names_a_model() -> Bool {
+  let named = flat_map(gunbc.machine_intake.supermicro_h8dg6_fan_wiring_observation.h8dg6_fan_headers_as_measured(), b => match gunbc.fleet.fleet_fan_wiring.installed_fan_catalog(standing: b.model) {
+    Present { value: c } => if c.decl_name == "dynatron_a13_fan_catalog" { [b.header] } else { [] }
+    none => []
+  })
+  let unnamed = filter(gunbc.machine_intake.supermicro_h8dg6_fan_wiring_observation.h8dg6_fan_headers_as_measured(), b => b.model == gunbc.fleet.fleet_fan_wiring.FanModelUnobserved)
+  (named == ["FAN7", "FAN8"]) && (map(unnamed, b => b.header) == gunbc.machine_intake.supermicro_h8dg6_fan_wiring_observation.h8dg6_fan_groups().chassis)
+}
+
+test fn w_full_speed_suggests_two_of_each_chassis_fan() -> Bool {
+  let by_speed = gunbc.machine_intake.supermicro_h8dg6_fan_wiring_observation.h8dg6_chassis_fans_by_speed(reading: gunbc.machine_intake.supermicro_h8dg6_fan_wiring_observation.h8dg6_fans_before_output_1_was_lowered)
+  (map(by_speed.matches, m => m.header) == ["FAN1", "FAN2", "FAN3", "FAN4"])
+    && (map(by_speed.matches, m => m.model) == ["NF-A8 PWM", "NF-A8 PWM", "NF-A12x25 PWM", "NF-A12x25 PWM"])
+    && (map(by_speed.matches, m => std.measure.percent_count(p: gunbc.machine_intake.supermicro_h8dg6_fan_wiring_observation.percent_of_rating(r: m))) == [104, 104, 101, 84])
+}
+
+test fn w_the_same_speeds_against_one_model_name_only_that_model() -> Bool {
+  all(gunbc.machine_intake.supermicro_h8dg6_fan_wiring_observation.h8dg6_fans_before_output_1_was_lowered.speeds, s => match gunbc.machine_intake.supermicro_h8dg6_fan_wiring_observation.nearest_rated_fan(speed: s, candidates: [extdeps.fans.noctua.noctua_nf_a12x25_pwm_catalog]) {
+    Present { value: m } => m.model == "NF-A12x25 PWM"
+    none => false
+  }) && (match gunbc.machine_intake.supermicro_h8dg6_fan_wiring_observation.nearest_rated_fan(speed: gunbc.machine_intake.supermicro_h8dg6_fan_wiring_observation.H8dg6FanSpeed { header: "FAN1", speed: std.measure.rpm(2304) }, candidates: []) { Present { value: _ } => false  none => true })
+}
+
+test fn w_both_processor_fans_read_above_their_rating_and_fan7_by_twice_as_much() -> Bool {
+  let fans = gunbc.machine_intake.supermicro_h8dg6_fan_wiring_observation.h8dg6_processor_fans_against_rating(reading: gunbc.machine_intake.supermicro_h8dg6_fan_wiring_observation.h8dg6_fans_before_output_1_was_lowered)
+  (map(fans, m => m.header) == ["FAN7", "FAN8"]) && (map(fans, m => std.measure.percent_count(p: gunbc.machine_intake.supermicro_h8dg6_fan_wiring_observation.percent_of_rating(r: m))) == [130, 115])
+}
