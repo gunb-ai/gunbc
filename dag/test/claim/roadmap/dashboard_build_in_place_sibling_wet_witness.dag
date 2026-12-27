@@ -860,7 +860,7 @@ test fn the_restore_refuses_to_displace_an_entry_at_the_destination_it_does_not_
     && extdeps.filesystem.filesystem_io.Filesystem.Read(path: slot1).content == minted_body(revision: rev_a(), digest: old_sum1)
     && extdeps.filesystem.filesystem_io.Filesystem.Read(path: serve1).content == old_bytes
     && !std.algebra.string_contains(s: disposition1.stderr, pattern: "the pair was restored together")
-    && std.algebra.string_contains(s: disposition1.stderr, pattern: "the slot entry is kept, and nothing at the receipt locus was replaced")
+    && std.algebra.string_contains(s: disposition1.stderr, pattern: "could not be linked back to the receipt locus")
   let root2 = second.path as String
   let instance2 = isolated_instance(root: root2)
   let build2 = bip_fixture_build(root: root2, instance: instance2)
@@ -902,7 +902,7 @@ test fn the_restore_refuses_to_displace_an_entry_at_the_destination_it_does_not_
     && extdeps.filesystem.filesystem_io.Filesystem.Read(path: join([receipt2, "/buried"], "")).content == buried_body
     && extdeps.filesystem.filesystem_io.Filesystem.Read(path: slot2).content == minted_body(revision: rev_a(), digest: old_sum2)
     && !std.algebra.string_contains(s: disposition2.stderr, pattern: "the pair was restored together")
-    && std.algebra.string_contains(s: disposition2.stderr, pattern: "the slot entry is kept, and nothing at the receipt locus was replaced")
+    && std.algebra.string_contains(s: disposition2.stderr, pattern: "could not be linked back to the receipt locus")
   let removed1 = extdeps.shell.shell.Remove.RecursiveForce(path: root1 as std.types.FilePath)
   let removed2 = extdeps.shell.shell.Remove.RecursiveForce(path: root2 as std.types.FilePath)
   one_ok && two_ok && removed1.success && removed2.success
