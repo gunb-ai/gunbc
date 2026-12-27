@@ -7884,54 +7884,55 @@ fn fleet_converge_managed_host_network_install_receipt_fallback_step() -> v2.std
   )
 }
 
-fn fleet_converge_step_identity(step: extdeps.github.actions.Step) -> std.optional.Optional<std.types.Str> {
-  match step {
-    extdeps.github.actions.RunStep { id: step_id, if_condition: condition } =>
-      match step_id {
-        std.optional.Present { value: name } =>
-          match condition {
-            std.optional.Absent => std.optional.Present { value: std.types.Str(value: name) }
-            std.optional.Present { value: text } =>
-              if std.algebra.string_contains(s: text, pattern: fleet_converge_workflow_mode_wire(mode: ManagedHostNetworkInstall)) {
-                std.optional.Present { value: std.types.Str(value: name) }
-              } else {
-                std.optional.Absent
-              }
+fn fleet_converge_step_identity_of(id: String?, condition: String?) -> std.optional.Optional<String> {
+  match id {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: name } =>
+      match condition {
+        std.optional.Absent => std.optional.Present { value: name }
+        std.optional.Present { value: text } =>
+          if std.algebra.string_contains(s: text, pattern: fleet_converge_workflow_mode_wire(mode: ManagedHostNetworkInstall)) {
+            std.optional.Present { value: name }
+          } else {
+            std.optional.Absent
           }
-        std.optional.Absent => std.optional.Absent
-      }
-    extdeps.github.actions.UsesStep { id: step_id, if_condition: condition } =>
-      match step_id {
-        std.optional.Present { value: name } =>
-          match condition {
-            std.optional.Absent => std.optional.Present { value: std.types.Str(value: name) }
-            std.optional.Present { value: text } =>
-              if std.algebra.string_contains(s: text, pattern: fleet_converge_workflow_mode_wire(mode: ManagedHostNetworkInstall)) {
-                std.optional.Present { value: std.types.Str(value: name) }
-              } else {
-                std.optional.Absent
-              }
-          }
-        std.optional.Absent => std.optional.Absent
       }
   }
 }
 
+fn fleet_converge_step_identity(step: extdeps.github.actions.Step) -> std.optional.Optional<String> {
+  match step {
+    extdeps.github.actions.RunStep { name: _, id: step_id, run: _, shell: _, env: _, working_directory: _, if_condition: condition, continue_on_error: _, timeout_minutes: _ } =>
+      fleet_converge_step_identity_of(id: step_id, condition: condition)
+    extdeps.github.actions.UsesStep { name: _, id: step_id, uses: _, with: _, env: _, if_condition: condition, continue_on_error: _, timeout_minutes: _ } =>
+      fleet_converge_step_identity_of(id: step_id, condition: condition)
+  }
+}
+
+fn fleet_converge_managed_host_install_reported_step_ids() -> std.types.List<String> {
+  fold(
+    concat(
+      concat(lift_steps(fleet_converge_consumer_prelude_steps()), fleet_converge_credential_prelude_steps()),
+      [fleet_converge_managed_host_network_install_preflight_step()],
+    ),
+    init: [],
+    f: (acc, step) =>
+      match v2.std.diagnostic.outcome_accepted_value(step) {
+        std.optional.Present { value: st } =>
+          match fleet_converge_step_identity(step: st) {
+            std.optional.Present { value: name } => concat(acc, [name])
+            std.optional.Absent => acc
+          }
+        std.optional.Absent => acc
+      },
+  )
+}
+
 fn fleet_converge_step_outcome_block(entry_id: String) -> String {
   fold(
-    std.collections.filter_map(
-      concat(
-        concat(lift_steps(fleet_converge_consumer_prelude_steps()), fleet_converge_credential_prelude_steps()),
-        [fleet_converge_managed_host_network_install_preflight_step()],
-      ),
-      step => v2.std.diagnostic.outcome_ok(o: step) ? fleet_converge_step_identity(step: step.value) : std.optional.Absent,
-    ) ++ [std.types.Str(value: entry_id)],
+    concat(fleet_converge_managed_host_install_reported_step_ids(), [entry_id]),
     init: "",
-    f: (acc, named) =>
-      concat(
-        acc,
-        concat(named.value, concat("=${{ steps.", concat(named.value, ".outcome }}\n"))),
-      ),
+    f: (acc, name) => concat(acc, concat(name, concat("=${{ steps.", concat(name, ".outcome }}\n")))),
   )
 }
 

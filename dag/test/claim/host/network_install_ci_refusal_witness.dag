@@ -22,10 +22,17 @@ fn every_input_is_printed(body: String, missing: std.types.List<gunbc.host.netwo
   all(xs: missing, where: item => std.algebra.string_contains(s: body, pattern: item.input as String))
 }
 
+fn refusal_gate() -> gunbc.host.network_install_ci.NetworkInstallCiGate {
+  gunbc.host.network_install_ci.network_install_ci_committed_gate(
+    host: refusal_host, dispatch_id: refusal_dispatch_id, decided_at: refusal_decided_at)
+}
+
 test fn w_the_committed_rows_refuse_before_any_credential_is_read() -> Bool {
   let committed = refusal_committed_missing()
   let body = refusal_body(missing: committed, credential: gunbc.host.network_install_ci.CiCredentialUnread)
   count(committed) > 0
+    && !gunbc.host.network_install_ci.network_install_ci_bracket_decision(gate: refusal_gate())
+    && gunbc.host.network_install_ci.network_install_ci_bracket_decision(gate: gunbc.host.network_install_ci.CiGateReadCredential)
     && std.algebra.string_contains(s: body, pattern: "NOT DISPATCHED")
     && std.algebra.string_contains(s: body, pattern: refusal_host as String)
     && std.algebra.string_contains(s: body, pattern: "never entered")
@@ -51,7 +58,7 @@ test fn w_a_refused_credential_writes_its_stage_and_the_password_it_lacks() -> B
 
 test fn w_a_read_credential_prints_no_credential_row_and_names_no_stage() -> Bool {
   let committed = refusal_committed_missing()
-  let body = refusal_body(missing: committed, credential: gunbc.host.network_install_ci.CiCredentialRead { password_file: "run-credential-file" })
+  let body = refusal_body(missing: committed, credential: gunbc.host.network_install_ci.CiCredentialRead { password_file: "run-credential-file", residue: std.optional.Absent })
   count(committed) > 0
     && !std.algebra.string_contains(s: body, pattern: "managed accessor credential read")
     && !std.algebra.string_contains(s: body, pattern: refusal_host_021171_pair_absent_sentence)
@@ -77,6 +84,36 @@ test fn w_a_conflated_dispatch_is_written_and_not_only_returned() -> Bool {
   let body = gunbc.host.network_install_ci.network_install_ci_early_receipt(reason: reason)
   std.algebra.string_contains(s: body, pattern: "NOT DISPATCHED")
     && std.algebra.string_contains(s: body, pattern: "conflates executor and unit")
+    && match gunbc.host.network_install_ci.network_install_ci_write(body: body, succeeded: false, reason: reason) {
+         std.process.ExitSuccess => true
+         std.process.ExitFailure { code: _, reason: _ } => false
+       }
+}
+
+data refusal_provider_marker: String = "MARKER-A-PROVIDER-BODY-MUST-NOT-TRAVEL"
+
+test fn w_a_provider_body_never_reaches_the_receipt_and_the_typed_cause_does() -> Bool {
+  let text = gunbc.auth.secret_ref_credential.secret_access_version_refusal_reason(
+    refusal: extdeps.transports.rest.RestStatusRefused { status: 403, body: refusal_provider_marker })
+  !std.algebra.string_contains(s: text as String, pattern: refusal_provider_marker)
+    && std.algebra.string_contains(s: text as String, pattern: "status 403")
+}
+
+test fn w_a_run_that_completed_and_left_residue_reports_both_facts() -> Bool {
+  let verdict = gunbc.host.network_install_ci.NetworkInstallCiVerdict {
+    body: "network-install: the run reached its own verdict",
+    succeeded: true,
+    reason: "the install reported its reading",
+  }
+  match gunbc.host.network_install_ci.network_install_ci_finish(
+    verdict: verdict,
+    residue: std.optional.Present { value: "the password file remained after the run" },
+  ) {
+    std.process.ExitSuccess => false
+    std.process.ExitFailure { code: _, reason: reason } =>
+      std.algebra.string_contains(s: reason, pattern: "the password file remained after the run")
+        && std.algebra.string_contains(s: reason, pattern: "the install reported its reading")
+  }
 }
 
 test fn w_an_unattributed_or_unregistered_dispatch_names_what_the_receipt_prints() -> Bool {

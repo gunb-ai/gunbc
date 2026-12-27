@@ -512,19 +512,17 @@ fn receipt_reaches_the_operator(steps: std.types.List<extdeps.github.actions.Ste
     && managed_host_install_upload_path(st: uploads.first().value) == written
 }
 
-fn credential_reader_token_inputs() -> std.types.List<String> {
-  [ gunbc.auth.access_token_source.workload_identity_token_env as String,
-    gunbc.auth.access_token_source.secret_access_token_path_env as String ]
-}
-
-fn every_run_step_of_binds_a_credential_token_input(target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget, steps: std.types.List<extdeps.github.actions.Step>) -> Bool {
-  let named = run_steps_of(target: target, steps: steps)
-  count(named) > 0
-    && all(named, st => any(managed_host_install_step_env(st: st), k => any(credential_reader_token_inputs(), t => k == t)))
-}
-
-fn install_run_step(run: String, env: std.types.List<extdeps.languages.yaml.types.YamlKeyValue>?) -> extdeps.github.actions.Step {
-  extdeps.github.actions.RunStep { name: none, id: none, run: run, shell: none, env: env, working_directory: none, if_condition: none, continue_on_error: none, timeout_minutes: none }
+fn install_upload_step(path: String) -> extdeps.github.actions.Step {
+  extdeps.github.actions.UsesStep {
+    name: none,
+    id: std.optional.Present { value: managed_host_install_upload_step_id },
+    uses: gunbc.action_use_admission.upload_artifact_action,
+    with: std.optional.Present { value: [ extdeps.languages.yaml.types.kv(key: "path", value: extdeps.languages.yaml.types.yaml_string(s: path)) ] },
+    env: std.optional.Absent,
+    if_condition: none,
+    continue_on_error: none,
+    timeout_minutes: none,
+  }
 }
 
 fn install_run_reading(written: String) -> String {
@@ -539,32 +537,181 @@ test fn w_the_receipt_the_entry_writes_is_the_receipt_the_generated_step_uploads
 test fn w_a_receipt_written_where_the_step_does_not_look_is_refused_by_the_same_rule() -> Bool {
   let written = gunbc.host.network_install_ci.network_install_ci_receipt_path as String
   let elsewhere = concat("target/", concat(written, "-elsewhere"))
-  receipt_reaches_the_operator(steps: [install_run_step(run: install_run_reading(written: written), env: std.optional.Absent)])
-    && !receipt_reaches_the_operator(steps: [install_run_step(run: install_run_reading(written: elsewhere), env: std.optional.Absent)])
-    && !receipt_reaches_the_operator(steps: [
-      install_run_step(run: install_run_reading(written: written), env: std.optional.Absent),
-      install_run_step(run: install_run_reading(written: written), env: std.optional.Absent),
-    ])
+  let run = install_run_step(run: install_run_reading(written: written), env: std.optional.Absent)
+  let other_run = install_run_step(run: install_run_reading(written: elsewhere), env: std.optional.Absent)
+  receipt_reaches_the_operator(steps: [run, install_upload_step(path: written)])
+    && !receipt_reaches_the_operator(steps: [other_run, install_upload_step(path: written)])
+    && !receipt_reaches_the_operator(steps: [run, install_upload_step(path: elsewhere)])
+    && !receipt_reaches_the_operator(steps: [run, run, install_upload_step(path: written)])
 }
 
-test fn w_the_generated_step_binds_a_token_the_managed_credential_reader_accepts() -> Bool {
-  every_run_step_of_binds_a_credential_token_input(
-    target: gunbc.host.network_install_ci_step.gunbc_ci_managed_host_network_install_target,
-    steps: fleet_converge_job_steps(),
+data managed_host_install_entry_step_id: String = "managed_host_network_install"
+
+data managed_host_install_preflight_step_id: String = "managed_host_network_install_preflight"
+
+data managed_host_install_fallback_step_id: String = "managed_host_network_install_receipt_fallback"
+
+fn managed_host_install_step_if(st: extdeps.github.actions.Step) -> String {
+  match st {
+    extdeps.github.actions.RunStep { name: _, id: _, run: _, shell: _, env: _, working_directory: _, if_condition: c, continue_on_error: _, timeout_minutes: _ } =>
+      match c { std.optional.Present { value: v } => v std.optional.Absent => "" }
+    extdeps.github.actions.UsesStep { name: _, id: _, uses: _, with: _, env: _, if_condition: c, continue_on_error: _, timeout_minutes: _ } =>
+      match c { std.optional.Present { value: v } => v std.optional.Absent => "" }
+  }
+}
+
+type ManagedHostInstallStepScan {
+  seen: Int
+  found: std.optional.Optional<Int>
+}
+
+fn managed_host_install_secret_step_ids() -> std.types.List<String> {
+  fold(
+    gunbc.fleet.fleet_converge_workflow.fleet_converge_credential_prelude_steps(),
+    init: [],
+    f: (acc, step) =>
+      match v2.std.diagnostic.outcome_accepted_value(step) {
+        std.optional.Present { value: st } => {
+          let name = managed_host_install_step_id_at(st: st)
+          if name == "" { acc } else { concat(acc, [name]) }
+        }
+        std.optional.Absent => acc
+      },
   )
 }
 
-test fn w_a_credential_step_binding_no_token_input_is_refused_by_the_same_rule() -> Bool {
-  let target = gunbc.host.network_install_ci_step.gunbc_ci_managed_host_network_install_target
-  let run = install_run_reading(written: gunbc.host.network_install_ci.network_install_ci_receipt_path as String)
-  let bound: std.types.List<extdeps.languages.yaml.types.YamlKeyValue> = [
-    extdeps.languages.yaml.types.kv(key: gunbc.auth.access_token_source.workload_identity_token_env as String, value: extdeps.languages.yaml.types.yaml_string(s: "v")),
-  ]
-  let unrelated: std.types.List<extdeps.languages.yaml.types.YamlKeyValue> = [
-    extdeps.languages.yaml.types.kv(key: gunbc.actions_run_binding.fleet_converge_expected_host_env_name as String, value: extdeps.languages.yaml.types.yaml_string(s: "v")),
-  ]
-  !every_run_step_of_binds_a_credential_token_input(target: target, steps: [install_run_step(run: run, env: std.optional.Absent)])
-    && !every_run_step_of_binds_a_credential_token_input(target: target, steps: [install_run_step(run: run, env: std.optional.Present { value: unrelated })])
-    && every_run_step_of_binds_a_credential_token_input(target: target, steps: [install_run_step(run: run, env: std.optional.Present { value: bound })])
-    && !every_run_step_of_binds_a_credential_token_input(target: target, steps: [])
+fn managed_host_install_step_at(steps: std.types.List<extdeps.github.actions.Step>, id: String) -> Int {
+  match fold(
+    steps,
+    init: ManagedHostInstallStepScan { seen: 0, found: std.optional.Absent },
+    f: (acc, st) =>
+      match acc.found {
+        std.optional.Present { value: _ } => acc
+        std.optional.Absent =>
+          if managed_host_install_step_id_at(st: st) == id {
+            ManagedHostInstallStepScan { seen: acc.seen + 1, found: std.optional.Present { value: acc.seen } }
+          } else {
+            ManagedHostInstallStepScan { seen: acc.seen + 1, found: std.optional.Absent }
+          }
+      },
+  ).found {
+    std.optional.Present { value: at } => at
+    std.optional.Absent => 0 - 1
+  }
+}
+
+fn managed_host_install_fallback_if_text(steps: std.types.List<extdeps.github.actions.Step>) -> String {
+  match managed_host_install_step_with_id(steps: steps, id: managed_host_install_fallback_step_id) {
+    std.optional.Present { value: fallback } => managed_host_install_step_if(st: fallback)
+    std.optional.Absent => ""
+  }
+}
+
+fn managed_host_install_preflight_precedes_secrets(steps: std.types.List<extdeps.github.actions.Step>) -> Bool {
+  let preflight = managed_host_install_step_at(steps: steps, id: managed_host_install_preflight_step_id)
+  let secrets = managed_host_install_secret_step_ids()
+  preflight >= 0
+    && count(secrets) > 0
+    && all(secrets, secret => {
+      let at = managed_host_install_step_at(steps: steps, id: secret)
+      at < 0 || at > preflight
+    })
+}
+
+fn managed_host_install_step_with_id(steps: std.types.List<extdeps.github.actions.Step>, id: String) -> std.optional.Optional<extdeps.github.actions.Step> {
+  filter(steps, st => managed_host_install_step_id_at(st: st) == id).first()
+}
+
+fn managed_host_install_step_moved_to_end(steps: std.types.List<extdeps.github.actions.Step>, id: String) -> std.types.List<extdeps.github.actions.Step> {
+  match managed_host_install_step_with_id(steps: steps, id: id) {
+    std.optional.Absent => steps
+    std.optional.Present { value: moved } =>
+      concat(filter(steps, st => managed_host_install_step_id_at(st: st) != id), [moved])
+  }
+}
+
+fn managed_host_install_fallback_in_order(steps: std.types.List<extdeps.github.actions.Step>) -> Bool {
+  let entry = managed_host_install_step_at(steps: steps, id: managed_host_install_entry_step_id)
+  let fallback = managed_host_install_step_at(steps: steps, id: managed_host_install_fallback_step_id)
+  let upload = managed_host_install_step_at(steps: steps, id: managed_host_install_upload_step_id)
+  entry >= 0
+    && fallback == entry + 1
+    && upload == fallback + 1
+    && std.algebra.string_contains(
+      s: managed_host_install_fallback_if_text(steps: steps),
+      pattern: "always()",
+    )
+}
+
+test fn w_the_preflight_precedes_every_step_that_reads_a_secret() -> Bool {
+  managed_host_install_preflight_precedes_secrets(steps: fleet_converge_job_steps())
+}
+
+test fn w_a_preflight_moved_past_the_secret_block_is_refused_by_the_same_rule() -> Bool {
+  let steps = fleet_converge_job_steps()
+  managed_host_install_preflight_precedes_secrets(steps: steps)
+    && !managed_host_install_preflight_precedes_secrets(steps: managed_host_install_step_moved_to_end(steps: steps, id: managed_host_install_preflight_step_id))
+}
+
+test fn w_the_receipt_of_record_falls_back_after_the_entry_and_before_the_upload() -> Bool {
+  managed_host_install_fallback_in_order(steps: fleet_converge_job_steps())
+}
+
+test fn w_a_fallback_moved_past_the_upload_is_refused_by_the_same_rule() -> Bool {
+  let steps = fleet_converge_job_steps()
+  managed_host_install_fallback_in_order(steps: steps)
+    && !managed_host_install_fallback_in_order(steps: managed_host_install_step_moved_to_end(steps: steps, id: managed_host_install_fallback_step_id))
+}
+
+test fn w_a_fallback_without_always_is_refused_by_the_same_rule() -> Bool {
+  let steps = fleet_converge_job_steps()
+  match managed_host_install_step_with_id(steps: steps, id: managed_host_install_fallback_step_id) {
+    std.optional.Absent => false
+    std.optional.Present { value: fallback } =>
+      managed_host_install_fallback_in_order(steps: steps)
+        && !managed_host_install_fallback_in_order(
+          steps: map(
+            steps,
+            st => if managed_host_install_step_id_at(st: st) == managed_host_install_fallback_step_id {
+              extdeps.github.actions.RunStep {
+                  name: fallback.name,
+                  id: fallback.id,
+                  run: managed_host_install_step_run(st: fallback),
+                  shell: none,
+                  env: std.optional.Present {
+                    value: [ extdeps.languages.yaml.types.kv(key: gunbc.actions_run_binding.fleet_converge_entry_step_env_name as String, value: extdeps.languages.yaml.types.yaml_string(s: managed_host_install_entry_step_id)) ],
+                  },
+                  working_directory: none,
+                  if_condition: std.optional.Present { value: gunbc.fleet.fleet_converge_workflow.fleet_converge_managed_host_network_install_step_if },
+                  continue_on_error: none,
+                  timeout_minutes: none,
+                }
+            } else {
+              st
+            },
+          ),
+        )
+  }
+}
+
+test fn w_the_fallback_step_names_the_run_it_speaks_for() -> Bool {
+  let steps = fleet_converge_job_steps()
+  match managed_host_install_step_with_id(steps: steps, id: managed_host_install_fallback_step_id) {
+    std.optional.Absent => false
+    std.optional.Present { value: fallback } =>
+      any(managed_host_install_step_env(st: fallback), k => k == gunbc.actions_run_binding.fleet_converge_step_outcomes_env_name as String)
+        && any(managed_host_install_step_env(st: fallback), k => k == gunbc.actions_run_binding.fleet_converge_job_status_env_name as String)
+        && std.algebra.string_contains(s: managed_host_install_step_run(st: fallback), pattern: "network_install_ci_workflow_gap_receipt")
+  }
+}
+
+test fn w_the_preflight_step_reads_no_secret_and_speaks_only_in_this_mode() -> Bool {
+  let steps = fleet_converge_job_steps()
+  match managed_host_install_step_with_id(steps: steps, id: managed_host_install_preflight_step_id) {
+    std.optional.Absent => false
+    std.optional.Present { value: preflight } =>
+      count(filter(managed_host_install_step_env(st: preflight), k => k == gunbc.actions_run_binding.fleet_converge_arrival_subject_env_name as String)) == 0
+        && !std.algebra.string_contains(s: managed_host_install_step_if(st: preflight), pattern: "always()")
+        && std.algebra.string_contains(s: managed_host_install_step_if(st: preflight), pattern: gunbc.fleet.fleet_converge_workflow.fleet_converge_workflow_mode_wire(mode: gunbc.fleet.fleet_converge_workflow.ManagedHostNetworkInstall))
+  }
 }
