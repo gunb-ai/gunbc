@@ -2760,11 +2760,31 @@ pub fn resolve_resource_use(
     module_name: String,
 ) -> Rc<ResourceUseResult> {
     {
-        let type_result = resolve_node(
-            crate::v1_std_core::resource_use_resource(ru.clone()),
+        let resource = crate::v1_std_core::resource_use_resource(ru.clone());
+        if match crate::v1_compiler_infer_env::lookup_type_binding_for(
             env.clone(),
-            module_name,
-        );
+            resource.clone(),
+        ) {
+            Some(d) => (d.module_item_kind.clone() == ParsedModuleItemKind::ModuleItemFunction),
+            std::option::Option::None => false,
+        } {
+            {
+                let name =
+                    crate::v1_compiler_infer_env::authored_name(env.clone(), resource.clone());
+                let diagnostic = Rc::new(CompilerDiagnostic::UnresolvedType {
+                    name: name.clone(),
+                    span: resource.span.clone(),
+                });
+                return Rc::new(ResourceUseResult {
+                    resource_use: ru.clone(),
+                    diagnostics: Rc::new(vec![crate::v1_std_core::make_error_node(
+                        diagnostic,
+                        module_name.clone(),
+                    )]),
+                });
+            }
+        }
+        let type_result = resolve_node(resource.clone(), env.clone(), module_name.clone());
         let type_resolved = type_result.resolved.clone();
         let type_diags = type_result.diagnostics.clone();
         Rc::new(ResourceUseResult {

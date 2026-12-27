@@ -794,6 +794,10 @@ fn inference_error(message: String, span: std.types.SourceSpan, module_name: Str
   v1.std.core.make_error_node(diagnostic: v1.std.core.InternalError { message: message, span: span }, module_name: module_name)
 }
 
+fn missing_function_error(name: String, span: std.types.SourceSpan, module_name: String) -> v1.std.core.ErrorNode {
+  inference_error(message: concat("function '", name, "' not found in scope"), span: span, module_name: module_name)
+}
+
 fn ambiguous_reference_refusal(name: String, candidates: List<String>, span: std.types.SourceSpan, scope: InferScope) -> InferResult {
   InferResult {
     typed: semantic_expr_error_node(message: concat("ambiguous reference '", name, "'"), span: span),
@@ -8932,7 +8936,27 @@ fn infer_expr_body(texpr: v1.std.core.Node, scope: InferScope, expected: v1.std.
         [v1.std.core.make_error_node(diagnostic: v1.std.core.InternalError { message: concat("resolved direct-call formal authority unavailable for ", func_name, ": ", formal_authority_refusal_reason), span: span }, module_name: scope.module_name)]
       } else { [] }
       let typed_arg_nodes = typed_args
-      if match sig {
+      let missing_generated_callee = match call_target {
+        v1.compiler.infer_sigs.CallableUnresolved { name: _ } =>
+          texpr.occurrence_identity == std.occurrence_identity.OccurrenceSynthetic &&
+            match v1.std.core.call_semantics_target(cs: incoming_semantics) {
+              v1.std.core.SourceDeclarationCall { owner_module_path: _, decl_name: _ } => true
+              _ => false
+            }
+        _ => false
+      }
+      if missing_generated_callee {
+        InferResult {
+          typed: v1.std.core.make_named_expr_node(
+            occurrence_identity: texpr.occurrence_identity, name: func_name, expr_data: texpr.expr_data,
+            children: typed_arg_nodes, inferred: Present { value: v1.std.core.Resolved { node: v1.std.core.error_type } },
+            span: span, name_span: v1.std.core.node_name_span(n: texpr)
+          ),
+          emissions: infer_emissions_concat(left: arg_emissions, right: infer_emissions_of_diagnostics(diagnostics: [
+            missing_function_error(name: func_name, span: span, module_name: scope.module_name)
+          ]))
+        }
+      } else if match sig {
         Present { value: _ } => true
         Absent => false
       } {
@@ -9350,32 +9374,14 @@ fn infer_expr_body(texpr: v1.std.core.Node, scope: InferScope, expected: v1.std.
                       if method_blocking_diags |> count > 0 {
                         method_blocking_diags
                       } else {
-                        [inference_error(
-                          message: concat("function '", func_name, "' not found in scope"),
-                          span: span,
-                          module_name: scope.module_name
-                        )]
+                        [missing_function_error(name: func_name, span: span, module_name: scope.module_name)]
                       }
                     }
                 }
               }
-              let target = v1.compiler.infer_lookup.resolved_plain_call_target_for_outcome(outcome: call_target)
-              let retained_target = match target {
-                v1.std.core.CallableTargetUndetermined =>
-                  match texpr.occurrence_identity {
-                    std.occurrence_identity.OccurrenceSynthetic =>
-                      let requested = v1.std.core.call_semantics_target(cs: incoming_semantics)
-                      match requested {
-                        v1.std.core.SourceDeclarationCall { owner_module_path: _, decl_name: _ } => requested
-                        _ => target
-                      }
-                    _ => target
-                  }
-                _ => target
-              }
               InferResult {
                 typed: v1.std.core.make_named_expr_node(occurrence_identity: texpr.occurrence_identity,
-                  name: func_name, expr_data: v1.std.core.ExprCall { call_semantics: Present { value: v1.std.core.PlainCallSemantics { target: retained_target } }, descent_evidence: none },
+                  name: func_name, expr_data: v1.std.core.ExprCall { call_semantics: Present { value: v1.std.core.PlainCallSemantics { target: v1.compiler.infer_lookup.resolved_plain_call_target_for_outcome(outcome: call_target) } }, descent_evidence: none },
                   children: typed_arg_nodes,
                   inferred: Present { value: v1.std.core.Resolved { node: resolved_type } },
                   span: span,
