@@ -2746,12 +2746,79 @@ fn resolve_expected_head_node_optional(t: v2.std.node.Node) -> std.optional.Opti
 type ExpectedHead
   = ExpectedHeadAt { path: v2.std.qualified_name.QualifiedName }
   | ExpectedHeadAbsent
+  | ExpectedHeadNotFound { spelled: v2.std.node.Symbol }
+  | ExpectedHeadAmbiguous { paths: std.types.List<v2.std.qualified_name.QualifiedName> }
   | ExpectedHeadAliasCycle
+
+// One answer of the single spelled-head finder. A bare name and a dotted spelling are read
+// by the same function and keep three answers apart: found, nothing answered the spelling,
+// and several answered it. "Several" is neither of the other two and is never narrowed to
+// the first candidate.
+type SpelledHead
+  = SpelledAt { path: v2.std.qualified_name.QualifiedName }
+  | SpelledUnbound { spelled: v2.std.node.Symbol }
+  | SpelledSeveral { candidates: std.algebra.FreeMonoid<v2.std.symbol_index.LexicalBindingCandidate> }
+
+fn spelled_head_candidate_paths(candidates: std.algebra.FreeMonoid<v2.std.symbol_index.LexicalBindingCandidate>) -> std.types.List<v2.std.qualified_name.QualifiedName> {
+  std.algebra.fold_list(xs: candidates, empty: [], cons: fn(acc, candidate) {
+    std.algebra.list_snoc_item(xs: acc, item: candidate.path)
+  })
+}
+
+// THE spelled-head finder, asked at both places that need a head read off a spelling:
+// resolve_head_path_lexical_or_kernel_optional (the expected type as written) and
+// resolve_expected_rename_chain (the target of a renaming alias). Before, both asked
+// symbol_index_lexical_lookup_for, which reads the whole spelling as ONE segment, so a head
+// spelled as a path -- including std.types.List, std.types.Set and std.types.Map, whose
+// renaming targets are paths -- answered nothing and the literal went on untyped or refused.
+// A bare spelling keeps today's lexical answer verbatim: binders and shadowing belong to the
+// lexical selection and nothing here re-reads them. A spelling with dots IS the declared
+// path, so it is read through the absolute candidates filtered by the category, the reading
+// resolve_declared_path_reading already performs. The category is TypeOccurrence, which both
+// places already asked for: the reference category inside a function body is the value
+// category and would filter a type head out.
+fn resolve_spelled_head(
+  index: v2.std.symbol_index.SymbolIndex,
+  position: v2.std.qualified_name.QualifiedName,
+  id: v2.std.node.Symbol
+) -> SpelledHead {
+  let spelled = v2.std.qualified_name.qualified_name_from_dotted_string(dotted: v2.std.node.symbol_lexeme(sym: id))
+  if std.algebra.length(xs: spelled) > 1 {
+    let eligible = v2.std.symbol_index.symbol_index_lexical_eligible(
+      index: index,
+      required: std.occurrence_identity.TypeOccurrence,
+      candidates: v2.std.symbol_index.symbol_index_absolute_candidates(index: index, qualified_path: spelled)
+    )
+    match std.algebra.length(xs: eligible) {
+      0 => SpelledUnbound { spelled: id }
+      1 =>
+        match std.algebra.list_head(xs: eligible) {
+          std.optional.Present { value: candidate } => SpelledAt { path: candidate.path }
+          std.optional.Absent => SpelledUnbound { spelled: id }
+        }
+      _ => SpelledSeveral { candidates: eligible }
+    }
+  } else {
+    match v2.std.symbol_index.symbol_index_lexical_lookup_for(
+      index: index,
+      position: position,
+      name: id,
+      required: std.occurrence_identity.TypeOccurrence
+    ) {
+      v2.std.symbol_index.LexicalHit { node: _, path: path } => SpelledAt { path: path }
+      v2.std.symbol_index.LexicalAmbiguous { candidates: candidates } => SpelledSeveral { candidates: candidates }
+      v2.std.symbol_index.LexicalUnbound => SpelledUnbound { spelled: id }
+    }
+  }
+}
 
 fn resolve_expected_head_path(ctx: ResolveContext, x: ResolveExpectation) -> ExpectedHead {
   match resolve_expected_head_path_as_written(ctx: ctx, x: x) {
     std.optional.Absent => ExpectedHeadAbsent
-    std.optional.Present { value: path } => resolve_expected_rename_chain(ctx: ctx, path: path, visited: [])
+    std.optional.Present { value: SpelledAt { path: path } } => resolve_expected_rename_chain(ctx: ctx, path: path, visited: [])
+    std.optional.Present { value: SpelledUnbound { spelled: spelled } } => ExpectedHeadNotFound { spelled: spelled }
+    std.optional.Present { value: SpelledSeveral { candidates: candidates } } =>
+      ExpectedHeadAmbiguous { paths: spelled_head_candidate_paths(candidates: candidates) }
   }
 }
 
@@ -2762,15 +2829,12 @@ fn resolve_expected_rename_chain(ctx: ResolveContext, path: v2.std.qualified_nam
     match v2.std.symbol_index.symbol_index_renaming_alias_at(index: ctx.namespace.symbol_index, qualified_path: path) {
       std.optional.Absent => ExpectedHeadAt { path: path }
       std.optional.Present { value: head } =>
-        match v2.std.symbol_index.symbol_index_lexical_lookup_for(
-          index: ctx.namespace.symbol_index,
-          position: path,
-          name: head,
-          required: std.occurrence_identity.TypeOccurrence
-        ) {
-          v2.std.symbol_index.LexicalHit { node: _, path: renamed } =>
+        match resolve_spelled_head(index: ctx.namespace.symbol_index, position: path, id: head) {
+          SpelledAt { path: renamed } =>
             resolve_expected_rename_chain(ctx: ctx, path: renamed, visited: std.algebra.list_snoc_item(xs: visited, item: path))
-          _ => ExpectedHeadAbsent
+          SpelledUnbound { spelled: spelled } => ExpectedHeadNotFound { spelled: spelled }
+          SpelledSeveral { candidates: candidates } =>
+            ExpectedHeadAmbiguous { paths: spelled_head_candidate_paths(candidates: candidates) }
         }
     }
   }
@@ -2788,23 +2852,26 @@ fn resolve_kernel_root_head_path_optional(id: v2.std.node.Symbol) -> std.optiona
   }
 }
 
+// The kernel names stay where they were: behind a spelling that nothing answered. They are
+// never consulted when several declarations answered the spelling, so an ambiguous head
+// cannot be settled by a built-in.
 fn resolve_head_path_lexical_or_kernel_optional(
   ctx: ResolveContext,
   x: ResolveExpectation,
   id: v2.std.node.Symbol
-) -> std.optional.Optional<v2.std.qualified_name.QualifiedName> {
-  match v2.std.symbol_index.symbol_index_lexical_lookup_for(
-    index: ctx.namespace.symbol_index,
-    position: x.position,
-    name: id,
-    required: std.occurrence_identity.TypeOccurrence
-  ) {
-    v2.std.symbol_index.LexicalHit { node: _, path: path } => std.optional.optional_present(value: path)
-    _ => resolve_kernel_root_head_path_optional(id: id)
+) -> SpelledHead {
+  match resolve_spelled_head(index: ctx.namespace.symbol_index, position: x.position, id: id) {
+    SpelledAt { path: path } => SpelledAt { path: path }
+    SpelledSeveral { candidates: candidates } => SpelledSeveral { candidates: candidates }
+    SpelledUnbound { spelled: spelled } =>
+      match resolve_kernel_root_head_path_optional(id: id) {
+        std.optional.Present { value: path } => SpelledAt { path: path }
+        std.optional.Absent => SpelledUnbound { spelled: spelled }
+      }
   }
 }
 
-fn resolve_expected_head_path_as_written(ctx: ResolveContext, x: ResolveExpectation) -> std.optional.Optional<v2.std.qualified_name.QualifiedName> {
+fn resolve_expected_head_path_as_written(ctx: ResolveContext, x: ResolveExpectation) -> std.optional.Optional<SpelledHead> {
   match resolve_expected_head_node_optional(t: x.expected) {
     std.optional.Absent => std.optional.optional_absent()
     std.optional.Present { value: head } =>
@@ -2818,14 +2885,14 @@ fn resolve_expected_head_path_as_written(ctx: ResolveContext, x: ResolveExpectat
             ) {
               v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } =>
                 match v2.std.qualified_name.declaration_reference_path_optional(node: resolved) {
-                  std.optional.Present { value: path } => std.optional.optional_present(value: path)
-                  std.optional.Absent => resolve_head_path_lexical_or_kernel_optional(ctx: ctx, x: x, id: id)
+                  std.optional.Present { value: path } => std.optional.optional_present(value: SpelledAt { path: path })
+                  std.optional.Absent => std.optional.optional_present(value: resolve_head_path_lexical_or_kernel_optional(ctx: ctx, x: x, id: id))
                 }
               v2.std.diagnostic.Rejected { diagnostics: _ } =>
-                resolve_head_path_lexical_or_kernel_optional(ctx: ctx, x: x, id: id)
+                std.optional.optional_present(value: resolve_head_path_lexical_or_kernel_optional(ctx: ctx, x: x, id: id))
             }
           } else {
-            resolve_head_path_lexical_or_kernel_optional(ctx: ctx, x: x, id: id)
+            std.optional.optional_present(value: resolve_head_path_lexical_or_kernel_optional(ctx: ctx, x: x, id: id))
           }
         _ => std.optional.optional_absent()
       }
@@ -2859,6 +2926,11 @@ fn resolve_elided_construct_walk(ctx: ResolveContext, n: v2.std.node.Node, x: Re
         resolve_anonymous_record_refused(n: n, reason: ^resolve_anonymous_record_expected_type_not_record)
       }
     ExpectedHeadAliasCycle => resolve_anonymous_record_refused(n: n, reason: ^resolve_anonymous_record_alias_cycle)
+    // A head that was spelled and answered nothing is its own cause: it is not "the head is
+    // not a map", which is what such a literal used to be blamed for when the reading could
+    // not reach the declaration at all.
+    ExpectedHeadNotFound { spelled: _ } => resolve_anonymous_record_refused(n: n, reason: ^resolve_anonymous_expected_head_not_found)
+    ExpectedHeadAmbiguous { paths: _ } => resolve_anonymous_record_refused(n: n, reason: ^resolve_anonymous_expected_head_ambiguous)
     ExpectedHeadAt { path: path } =>
       if v2.std.map_introduction.map_introduction_expected_head_is_map(path: path) {
         resolve_map_literal_walk(ctx: ctx, n: n, x: x)
@@ -3116,6 +3188,12 @@ fn resolve_list_literal_expected(ctx: ResolveContext, n: v2.std.node.Node, x: Re
   match resolve_expected_head_path(ctx: ctx, x: x) {
     ExpectedHeadAliasCycle => resolve_anonymous_record_refused(n: n, reason: ^resolve_anonymous_record_alias_cycle)
     ExpectedHeadAbsent => resolve_node_walk(ctx: ctx, n: n)
+    // The open limit, said openly: a head that nothing answered, and a head that is no list,
+    // still walk on here without an expectation. This row only shows that a literal expected
+    // to be a std.types.List no longer lands on this arm.
+    ExpectedHeadNotFound { spelled: _ } => resolve_node_walk(ctx: ctx, n: n)
+    // Several answers is a fault, not a reason to walk on untyped: both consumers refuse it.
+    ExpectedHeadAmbiguous { paths: _ } => resolve_anonymous_record_refused(n: n, reason: ^resolve_anonymous_expected_head_ambiguous)
     ExpectedHeadAt { path: path } =>
       if path == v2.std.list_introduction.list_introduction_head_path() {
         resolve_list_elements_expected(ctx: ctx, n: n, x: x, element_type: std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: x.expected), index: 1))
