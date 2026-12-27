@@ -5,7 +5,7 @@ module v2.test.lens_structural_resolution.binds_to_resolved
 
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = SubstrateInputsOnly
-data sr_claim_hash: v2.std.node.Hash = sr_claim_hash
+data sr_claim_hash: v2.std.node.Hash = v2.test.lens_structural_resolution.binds_to_resolved.sr_claim_hash
 
 fn sr_claim_atom(s: v2.std.node.Symbol) -> Node {
   v2.std.node.Node {
@@ -20,7 +20,7 @@ data sr_use: Node = sr_claim_atom(s: ^sr_use_symbol)
 data sr_decl: Node = v2.std.node.Node {
   kind: TypeNode { connective: Conj },
   children: [
-    v2.std.node.Edge { label: Authored { name: ^dependency_binds_to_edge }, target: sr_use, declaration: v2.std.node.NotADeclaration }
+    v2.std.node.Edge { label: Authored { name: ^dependency_binds_to_edge }, target: v2.test.lens_structural_resolution.binds_to_resolved.sr_use, declaration: v2.std.node.NotADeclaration }
   ],
   occurrence_id: OccurrenceSynthetic
 }
@@ -69,9 +69,9 @@ data binds_to_resolved_claim: v2.test.lens_structural_resolution.claim_carrier.L
 }
 
 test fn binds_to_resolved_claim_holds() -> Bool {
-  match v2.test.lens_structural_resolution.claim_carrier.lens_structural_resolution_actual(claim: binds_to_resolved_claim) {
+  match v2.test.lens_structural_resolution.claim_carrier.lens_structural_resolution_actual(claim: v2.test.lens_structural_resolution.binds_to_resolved.binds_to_resolved_claim) {
     v2.std.witness.Holds { value: actual } =>
-      v2.lens.structural_resolution.fact_eq(a: actual, b: binds_to_resolved_claim.expected)
+      v2.lens.structural_resolution.fact_eq(a: actual, b: v2.test.lens_structural_resolution.binds_to_resolved.binds_to_resolved_claim.expected)
         && v2.lens.structural_resolution.fact_single_dependency_projects_status(fact: actual, expected: BindingResolved)
     _ => false
   }
