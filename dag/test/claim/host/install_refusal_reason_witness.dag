@@ -201,7 +201,7 @@ test fn the_fold_evidence_of_an_installed_receipt_names_the_root_disk_serial() -
     std.optional.Present { value: s } =>
       gunbc.host.network_install.network_install_fold_evidence(
         fold: gunbc.provisioning.network_install_receipt.network_install_receipt(subject: s, readings: good_readings(secure_boot: gunbc.secure_boot_observation.SecureBootEnabled))
-      ) == concat("installed-to-disk root-disk-serial=", root_serial)
+      ) == join(["installed-to-disk root-disk-serial=", root_serial as String], "")
   }
 }
 
@@ -287,36 +287,36 @@ test fn every_hold_store_refusal_names_its_own_fields() -> Bool {
         generation: 9,
         holder: "arrival/other-run" as std.durable_exclusive_hold.DurableHoldOwnerRef,
       }),
-      marker: "the hold at generation 9 is held by arrival/other-run"
+      marker: "the hold is held by arrival/other-run at generation 9, not by this holder"
     )
     && refusal_renders(
       refusal: (std.durable_exclusive_hold.HoldReleasePresentedForAnotherHold {
         presented: "unit/a" as std.durable_fence.FenceResource,
         current: "unit/b" as std.durable_fence.FenceResource,
       }),
-      marker: "the presented fence unit/a belongs to another hold: unit/b"
+      marker: "the presented acquisition names unit/a, not the hold being released unit/b"
     )
     && refusal_renders(
       refusal: (std.durable_exclusive_hold.HoldReleaseAgainstAnotherGeneration { acquired: 7, observed: 8 }),
-      marker: "the run acquired generation 7 and the slot is at generation 8"
+      marker: "the hold was acquired at generation 7 and the slot now stands at 8"
     )
     && refusal_renders(
       refusal: (std.durable_exclusive_hold.HoldReleaseSlotUndecodable { generation: 3, detail: "payload lacked the owner tag" }),
-      marker: "the hold slot at generation 3 could not be read: payload lacked the owner tag"
+      marker: "the hold is undecodable at generation 3: payload lacked the owner tag"
     )
     && refusal_renders(
       refusal: (std.durable_exclusive_hold.HoldReleaseObservationUnavailable {
         cause: std.durable_compare_and_set.CasUnreadableReadRefused { detail: "the store refused" },
       }),
-      marker: "the hold store could not be read: read refused: the store refused"
+      marker: "the hold could not be read: read refused: the store refused"
     )
 }
 
 test fn the_lease_wording_and_the_hold_wording_come_from_one_function() -> Bool {
   hold_and_lease_wording(noun: "hold", refusal: std.durable_exclusive_hold.HoldReleaseSlotAbsent)
-    == "no hold was ever held in this store"
+    == "the hold slot is absent"
     && hold_and_lease_wording(noun: "lease", refusal: std.durable_exclusive_hold.HoldReleaseSlotAbsent)
-      == "no lease was ever held in this store"
+      == "the lease slot is absent"
     && hold_and_lease_wording(
       noun: "hold",
       refusal: std.durable_exclusive_hold.HoldReleaseAgainstAnotherGeneration { acquired: 7, observed: 8 }
@@ -329,23 +329,135 @@ test fn the_lease_wording_and_the_hold_wording_come_from_one_function() -> Bool 
       == "the lease was acquired at generation 7 and the slot now stands at 8"
 }
 
-test fn a_refused_hold_release_carries_the_store_reason_into_the_run_verdict() -> Bool {
-  match gunbc.host.network_install.network_install_run_release_after_answer(
-    answer: (gunbc.host.network_install.HoldReleaseRefused { reason: "the hold store refused the release: the hold slot is absent" }),
-    outcome: completed_outcome(evidence: "installed-to-disk root-disk-serial=S4EWNX0R123456"),
+data completed_evidence: std.types.NonEmptyStr = "installed-to-disk root-disk-serial=S4EWNX0R123456"
+
+data store_refusal_reason: std.types.NonEmptyStr = "the hold store refused the release: the hold is held by arrival/other-run at generation 9, not by this holder"
+
+fn release_refusing_ports(reason: std.types.NonEmptyStr) -> gunbc.host.network_install.NetworkInstallRunPorts {
+  gunbc.host.network_install.NetworkInstallRunPorts {
+    read_journal: fn(query) { gunbc.host.network_install.JournalSlotAbsent },
+    read_hold: fn(host) { gunbc.host.network_install.HoldFree },
+    acquire_hold: fn(request) { gunbc.host.network_install.HoldFree },
+    stage_binding: fn(request) {
+      gunbc.host.network_install.BindingStagedAndReadBack {
+        client: "00:25:90:00:00:01" as std.types.NonEmptyStr,
+        path: seed_path
+      }
+    },
+    withdraw_binding: fn(host) { true },
+    observe_install: fn(query) { good_readings(secure_boot: gunbc.secure_boot_observation.SecureBootEnabled) },
+    commit_completion: fn(completion) { true },
+    release_hold: fn(host, owner, authority) {
+      match authority {
+        gunbc.host.network_install.ReleaseAgainstAcquisition { fence: fence } =>
+          gunbc.host.network_install.HoldReleaseRefused {
+            reason: join(
+              [
+                "presented unit ",
+                fence.resource as String,
+                " at generation ",
+                to_string(std.durable_compare_and_set.cas_generation_count(g: fence.generation)),
+                ": ",
+                reason as String
+              ],
+              ""
+            ) as std.types.NonEmptyStr
+          }
+        gunbc.host.network_install.ReleaseReattachToObservedHold => gunbc.host.network_install.HoldReleaseRefused {
+          reason: join(["reattached to the observed hold: ", reason as String], "") as std.types.NonEmptyStr
+        }
+      }
+    },
+  }
+}
+
+fn release_releasing_ports() -> gunbc.host.network_install.NetworkInstallRunPorts {
+  gunbc.host.network_install.NetworkInstallRunPorts {
+    read_journal: fn(query) { gunbc.host.network_install.JournalSlotAbsent },
+    read_hold: fn(host) { gunbc.host.network_install.HoldFree },
+    acquire_hold: fn(request) { gunbc.host.network_install.HoldFree },
+    stage_binding: fn(request) {
+      gunbc.host.network_install.BindingStagedAndReadBack {
+        client: "00:25:90:00:00:01" as std.types.NonEmptyStr,
+        path: seed_path
+      }
+    },
+    withdraw_binding: fn(host) { true },
+    observe_install: fn(query) { good_readings(secure_boot: gunbc.secure_boot_observation.SecureBootEnabled) },
+    commit_completion: fn(completion) { true },
+    release_hold: fn(host, owner, authority) { gunbc.host.network_install.HoldReleased },
+  }
+}
+
+fn verdict_through_ports(
+  ports: gunbc.host.network_install.NetworkInstallRunPorts,
+  carrying: gunbc.host.network_install.NetworkInstallRunHoldCarrying
+) -> gunbc.host.network_install.NetworkInstallRunRelease {
+  gunbc.host.network_install.network_install_run_release_verdict(
+    hold_release: fn(authority) { ports.release_hold(host: witness_host, owner: slot_owner, authority: authority) },
+    carrying: carrying,
+    outcome: completed_outcome(evidence: completed_evidence as String)
+  )
+}
+
+test fn a_refused_hold_release_carries_the_store_reason_and_its_own_result() -> Bool {
+  match verdict_through_ports(
+    ports: release_refusing_ports(reason: store_refusal_reason),
+    carrying: gunbc.host.network_install.RunHoldAcquired { fence: acquired_fence }
   ) {
-    gunbc.host.network_install.RunHoldReleaseRefused { outcome: _, refusal: refusal } =>
-      refusal == "the hold store refused the release: the hold slot is absent"
+    gunbc.host.network_install.RunHoldReleaseRefused { outcome: outcome, refusal: refusal } =>
+      std.algebra.string_contains(s: refusal as String, pattern: store_refusal_reason as String)
+        && std.algebra.string_contains(s: refusal as String, pattern: "presented unit unit/ALTRAD8UD1L2T-000451 at generation 7")
+        && match outcome {
+          gunbc.host.network_install.NetworkInstallRunCompleted { receipt: receipt } =>
+            (receipt.install_evidence as String) == (completed_evidence as String)
+          _ => false
+        }
     _ => false
   }
 }
 
-test fn a_released_hold_yields_the_released_run_verdict() -> Bool {
-  match gunbc.host.network_install.network_install_run_release_after_answer(
-    answer: gunbc.host.network_install.HoldReleased,
-    outcome: completed_outcome(evidence: "installed-to-disk root-disk-serial=S4EWNX0R123456"),
+test fn a_resumed_run_reports_the_store_refusal_instead_of_nothing_to_release() -> Bool {
+  match verdict_through_ports(
+    ports: release_refusing_ports(reason: store_refusal_reason),
+    carrying: gunbc.host.network_install.RunHoldOwnHoldObserved
   ) {
-    gunbc.host.network_install.RunHoldReleased { outcome: _ } => true
+    gunbc.host.network_install.RunHoldReleaseRefused { outcome: outcome, refusal: refusal } =>
+      std.algebra.string_contains(s: refusal as String, pattern: "reattached to the observed hold: ")
+        && std.algebra.string_contains(s: refusal as String, pattern: store_refusal_reason as String)
+        && match outcome {
+          gunbc.host.network_install.NetworkInstallRunCompleted { receipt: receipt } =>
+            (receipt.install_evidence as String) == (completed_evidence as String)
+          _ => false
+        }
+    _ => false
+  }
+}
+
+test fn a_run_that_never_held_the_unit_is_not_released() -> Bool {
+  match verdict_through_ports(
+    ports: release_refusing_ports(reason: store_refusal_reason),
+    carrying: gunbc.host.network_install.RunHoldNeverHeld
+  ) {
+    gunbc.host.network_install.RunHoldNotHeld { outcome: outcome } => match outcome {
+      gunbc.host.network_install.NetworkInstallRunCompleted { receipt: receipt } =>
+        (receipt.install_evidence as String) == (completed_evidence as String)
+      _ => false
+    }
+    _ => false
+  }
+}
+
+test fn a_released_hold_exits_as_released_with_its_own_result() -> Bool {
+  match verdict_through_ports(
+    ports: release_releasing_ports(),
+    carrying: gunbc.host.network_install.RunHoldAcquired { fence: acquired_fence }
+  ) {
+    gunbc.host.network_install.RunHoldReleased { outcome: outcome } => match outcome {
+      gunbc.host.network_install.NetworkInstallRunCompleted { receipt: receipt } =>
+        (receipt.install_evidence as String) == (completed_evidence as String)
+      _ => false
+    }
     _ => false
   }
 }

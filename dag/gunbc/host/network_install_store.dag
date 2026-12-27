@@ -95,26 +95,30 @@ fn network_install_store_hold_release(
       gunbc.durable_exclusive_hold_file_store.FileHoldReleasePlanned { plan: plan } => match gunbc.durable_exclusive_hold_file_store.file_hold_release_commit(plan: plan) {
         gunbc.durable_exclusive_hold_file_store.FileHoldReleased { slot_key: _, generation: _ } => gunbc.host.network_install.HoldReleased
         gunbc.durable_exclusive_hold_file_store.FileHoldReleaseLost { slot_key: slot_key } => gunbc.host.network_install.HoldReleaseRefused {
-          reason: concat(["another writer changed the hold first: slot ", slot_key as String], "") as std.types.NonEmptyStr
+          reason: join(["another writer changed the hold first: slot ", slot_key as String], "") as std.types.NonEmptyStr
         }
         gunbc.durable_exclusive_hold_file_store.FileHoldReleaseStoreUnavailable { slot_key: _, cause: cause } => gunbc.host.network_install.HoldReleaseRefused {
-          reason: concat(["the hold store could not be written: ", std.durable_compare_and_set.cas_store_failure_detail(cause: cause)], "") as std.types.NonEmptyStr
+          reason: join(["the hold store could not be written: ", std.durable_compare_and_set.cas_store_failure_detail(cause: cause)], "") as std.types.NonEmptyStr
         }
         gunbc.durable_exclusive_hold_file_store.FileHoldReleaseKeyNotSlotAddressable { slot_key: slot_key } => gunbc.host.network_install.HoldReleaseRefused {
-          reason: concat(["the unit's slot key does not address a slot: ", slot_key as String], "") as std.types.NonEmptyStr
+          reason: join(["the unit's slot key does not address a slot: ", slot_key as String], "") as std.types.NonEmptyStr
         }
       }
       gunbc.durable_exclusive_hold_file_store.FileHoldReleaseNotEligible { slot_key: _, refusal: refusal } => gunbc.host.network_install.HoldReleaseRefused {
-        reason: concat(
-          [
-            "the hold store refused the release: ",
-            std.durable_exclusive_hold.durable_hold_release_refusal_text(noun: "hold", refusal: refusal)
-          ],
-          ""
-        ) as std.types.NonEmptyStr
+        reason: network_install_store_hold_refusal_reason(refusal: refusal)
       }
     }
   }
+}
+
+fn network_install_store_hold_refusal_reason(refusal: std.durable_exclusive_hold.DurableHoldReleaseRefusal) -> std.types.NonEmptyStr {
+  join(
+    [
+      "the hold store refused the release: ",
+      std.durable_exclusive_hold.durable_hold_release_refusal_text(noun: "hold", refusal: refusal)
+    ],
+    ""
+  ) as std.types.NonEmptyStr
 }
 
 type NetworkInstallStoreReleaseFence
@@ -140,18 +144,28 @@ fn network_install_store_release_fence(
           }
         } else {
           ReleaseFenceUnavailable {
-            reason: concat(["the hold is held by another owner: ", current as String], "") as std.types.NonEmptyStr
+            reason: network_install_store_hold_refusal_reason(
+              refusal: std.durable_exclusive_hold.HoldReleaseHeldByAnotherOwner { generation: generation, holder: current }
+            )
           }
         }
-      std.durable_exclusive_hold.HoldSlotAbsent => ReleaseFenceUnavailable { reason: "the unit holds no slot: the hold slot is absent" }
-      std.durable_exclusive_hold.HoldSlotFree { generation: _, released_by: released_by } => ReleaseFenceUnavailable {
-        reason: concat(["the hold slot is already free, released by ", released_by as String], "") as std.types.NonEmptyStr
+      std.durable_exclusive_hold.HoldSlotAbsent => ReleaseFenceUnavailable {
+        reason: network_install_store_hold_refusal_reason(refusal: std.durable_exclusive_hold.HoldReleaseSlotAbsent)
       }
-      std.durable_exclusive_hold.HoldSlotUndecodable { generation: _, detail: detail } => ReleaseFenceUnavailable {
-        reason: concat(["the hold slot could not be read: ", detail as String], "") as std.types.NonEmptyStr
+      std.durable_exclusive_hold.HoldSlotFree { generation: generation, released_by: released_by } => ReleaseFenceUnavailable {
+        reason: network_install_store_hold_refusal_reason(
+          refusal: std.durable_exclusive_hold.HoldReleaseAlreadyFree { generation: generation, released_by: released_by }
+        )
+      }
+      std.durable_exclusive_hold.HoldSlotUndecodable { generation: generation, detail: detail } => ReleaseFenceUnavailable {
+        reason: network_install_store_hold_refusal_reason(
+          refusal: std.durable_exclusive_hold.HoldReleaseSlotUndecodable { generation: generation, detail: detail }
+        )
       }
       std.durable_exclusive_hold.HoldObservationUnavailable { cause: cause } => ReleaseFenceUnavailable {
-        reason: concat(["the hold store could not be read: ", std.durable_compare_and_set.cas_unreadable_slot_detail(cause: cause)], "") as std.types.NonEmptyStr
+        reason: network_install_store_hold_refusal_reason(
+          refusal: std.durable_exclusive_hold.HoldReleaseObservationUnavailable { cause: cause }
+        )
       }
     }
   }

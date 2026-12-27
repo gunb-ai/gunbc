@@ -615,13 +615,53 @@ type NetworkInstallRunOutcome
 
 type NetworkInstallRunCarried {
   outcome: NetworkInstallRunOutcome,
-  acquired_fence: std.durable_fence.Fence?,
+  hold_carrying: NetworkInstallRunHoldCarrying,
+}
+
+type NetworkInstallRunHoldCarrying
+  = RunHoldAcquired { fence: std.durable_fence.Fence }
+  | RunHoldOwnHoldObserved
+  | RunHoldNeverHeld
+
+fn network_install_run_observed_hold_carrying(
+  hold: NetworkInstallHoldReading,
+  dispatch_owner: std.types.NonEmptyStr
+) -> NetworkInstallRunHoldCarrying {
+  match hold {
+    HoldHeldBy { owner: owner } =>
+      if (owner as String) == (dispatch_owner as String) {
+        RunHoldOwnHoldObserved
+      } else {
+        RunHoldNeverHeld
+      }
+    HoldFree => RunHoldNeverHeld
+    HoldAcquired { fence: _ } => RunHoldNeverHeld
+    HoldUnreadable { detail: _ } => RunHoldNeverHeld
+  }
 }
 
 fn network_install_run_release_after_answer(answer: NetworkInstallHoldRelease, outcome: NetworkInstallRunOutcome) -> NetworkInstallRunRelease {
   match answer {
     HoldReleased => RunHoldReleased { outcome: outcome }
     HoldReleaseRefused { reason: reason } => RunHoldReleaseRefused { outcome: outcome, refusal: reason }
+  }
+}
+
+fn network_install_run_release_verdict(
+  hold_release: fn(NetworkInstallReleaseAuthority) -> NetworkInstallHoldRelease,
+  carrying: NetworkInstallRunHoldCarrying,
+  outcome: NetworkInstallRunOutcome
+) -> NetworkInstallRunRelease {
+  match carrying {
+    RunHoldAcquired { fence: fence } => network_install_run_release_after_answer(
+      answer: hold_release(ReleaseAgainstAcquisition { fence: fence }),
+      outcome: outcome
+    )
+    RunHoldOwnHoldObserved => network_install_run_release_after_answer(
+      answer: hold_release(ReleaseReattachToObservedHold),
+      outcome: outcome
+    )
+    RunHoldNeverHeld => RunHoldNotHeld { outcome: outcome }
   }
 }
 
@@ -675,7 +715,7 @@ fn network_install_run(
           host: host, serial: expected_serial, decided_at: decided_at, cause: cause
         ),
       },
-      acquired_fence: none,
+      hold_carrying: network_install_run_observed_hold_carrying(hold: hold, dispatch_owner: dispatch_owner),
     }
     std.optional.Absent => match ports.acquire_hold(request: NetworkInstallHoldRequest { host: host, owner: dispatch_owner }) {
       HoldAcquired { fence: fence } => NetworkInstallRunCarried {
@@ -687,7 +727,7 @@ fn network_install_run(
           decided_at: decided_at, window: window, contents_report: contents_report,
           os_observation: os_observation, journal: journal
         ),
-        acquired_fence: std.optional.Present { value: fence },
+        hold_carrying: RunHoldAcquired { fence: fence },
       }
       HoldHeldBy { owner: owner } =>
         if owner == dispatch_owner {
@@ -700,7 +740,7 @@ fn network_install_run(
               decided_at: decided_at, window: window, contents_report: contents_report,
               os_observation: os_observation, journal: journal
             ),
-            acquired_fence: none,
+            hold_carrying: RunHoldOwnHoldObserved,
           }
         } else {
           NetworkInstallRunCarried {
@@ -710,7 +750,7 @@ fn network_install_run(
                 cause: HostHeldByAnotherDispatch { host: host, owner: owner }
               ),
             },
-            acquired_fence: none,
+            hold_carrying: RunHoldNeverHeld,
           }
         }
       HoldUnreadable { detail: detail } => NetworkInstallRunCarried {
@@ -720,7 +760,7 @@ fn network_install_run(
             cause: HostHoldUnreadable { host: host, detail: detail }
           ),
         },
-        acquired_fence: none,
+        hold_carrying: RunHoldNeverHeld,
       }
       HoldFree => NetworkInstallRunCarried {
         outcome: network_install_run_staged(
@@ -731,7 +771,7 @@ fn network_install_run(
           decided_at: decided_at, window: window, contents_report: contents_report,
           os_observation: os_observation, journal: journal
         ),
-        acquired_fence: none,
+        hold_carrying: RunHoldNeverHeld,
       }
     }
   }
@@ -1117,10 +1157,10 @@ fn network_install_fold_evidence(fold: gunbc.provisioning.network_install_receip
       trust: _,
       observed_at: _,
     } => match disk {
-      std.optional.Present { value: value } => concat("installed-to-disk root-disk-serial=", value)
-      std.optional.Absent => concat("installed-to-disk root-created-at=", created as String)
+      std.optional.Present { value: value } => join(["installed-to-disk root-disk-serial=", value as String], "") as std.types.NonEmptyStr
+      std.optional.Absent => join(["installed-to-disk root-created-at=", std.integer.int_to_decimal_string(value: created)], "") as std.types.NonEmptyStr
     }
-    gunbc.provisioning.network_install_receipt.InstallNotEstablished { subject: _, gaps: gaps } => concat(
+    gunbc.provisioning.network_install_receipt.InstallNotEstablished { subject: _, gaps: gaps } => join(
       ["install-not-established ", gunbc.provisioning.network_install_receipt.network_install_gap_list_text(gaps: gaps) as String],
       ""
     ) as std.types.NonEmptyStr
@@ -1178,31 +1218,9 @@ fn network_install_run_and_release(
     contents_report: contents_report,
     os_observation: os_observation,
   )
-  let outcome = carried.outcome
-  match carried.acquired_fence {
-    std.optional.Present { value: fence } =>
-      network_install_run_release_after_answer(
-        answer: ports.release_hold(host: host, owner: dispatch_owner, authority: ReleaseAgainstAcquisition { fence: fence }),
-        outcome: outcome
-      )
-    std.optional.Absent => match ports.read_hold(host: host) {
-      HoldHeldBy { owner: owner } =>
-        if (owner as String) == (dispatch_owner as String) {
-          network_install_run_release_after_answer(
-            answer: ports.release_hold(host: host, owner: dispatch_owner, authority: ReleaseReattachToObservedHold),
-            outcome: outcome
-          )
-        } else {
-          RunHoldNotHeld { outcome: outcome }
-        }
-      HoldFree => RunHoldNotHeld { outcome: outcome }
-      HoldUnreadable { detail: detail } => network_install_run_release_after_answer(
-        answer: (HoldReleaseRefused {
-          reason: concat(["the hold slot could not be read: ", detail], "") as std.types.NonEmptyStr
-        }),
-        outcome: outcome
-      )
-      HoldAcquired { fence: _ } => RunHoldNotHeld { outcome: outcome }
-    }
-  }
+  network_install_run_release_verdict(
+    hold_release: fn(authority) { ports.release_hold(host: host, owner: dispatch_owner, authority: authority) },
+    carrying: carried.hold_carrying,
+    outcome: carried.outcome
+  )
 }
