@@ -1,0 +1,57 @@
+module test.claim.fleet.fleet_tailnet_standing_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+data subject: product.host_identity.HostIdentity = gunbc.fleet.fleet_host_identity.operator_host_dc8318
+data other: product.host_identity.HostIdentity = gunbc.fleet.fleet_host_identity.operator_host_ab7230
+
+data probe_view: gunbc.fleet.fleet_tailnet_standing.TailnetView = gunbc.fleet.fleet_tailnet_standing.TailnetView {
+  observer: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
+  read_at: "2026-01-01T00:00:00Z",
+  hosts: [subject],
+  controllers_routed: [subject],
+}
+
+fn by_hand(host: product.host_identity.HostIdentity) -> gunbc.fleet.fleet_tailnet_standing.HostJoinRecord {
+  gunbc.fleet.fleet_tailnet_standing.HostJoinRecord {
+    host: host,
+    basis: gunbc.fleet.fleet_tailnet_standing.JoinedByHand { recorded: std.decl_ref.decl_ref(module_path: "probe.module", decl_name: "probe_row") },
+  }
+}
+
+fn standing_text(host: product.host_identity.HostIdentity, records: std.types.List<gunbc.fleet.fleet_tailnet_standing.HostJoinRecord>) -> String {
+  gunbc.fleet.fleet_tailnet_standing.host_tailnet_standing_text(standing: gunbc.fleet.fleet_tailnet_standing.host_tailnet_standing(host: host, view: probe_view, records: records))
+}
+
+test fn a_join_record_says_how_and_never_that_a_host_is_there() -> Bool {
+  starts_with(standing_text(host: subject, records: [by_hand(host: subject)]), "joined by hand: ")
+    && standing_text(host: subject, records: []) == "joined; how is not recorded"
+    && standing_text(host: other, records: [by_hand(host: other)]) == "not joined: absent from the view"
+}
+
+fn controller_text(host: product.host_identity.HostIdentity, endpoints: std.types.List<product.network_topology.NetworkEndpoint>) -> String {
+  gunbc.fleet.fleet_tailnet_standing.controller_tailnet_standing_text(standing: gunbc.fleet.fleet_tailnet_standing.controller_tailnet_standing(host: host, backing: none, view: probe_view, endpoints: endpoints))
+}
+
+fn controller_endpoint(host: product.host_identity.HostIdentity) -> product.network_topology.NetworkEndpoint {
+  product.network_topology.NetworkEndpoint {
+    label: "controller-probe",
+    subject: product.network_topology.EndpointHost { host: host },
+    address: "192.0.2.10",
+    role: product.network_topology.BmcOutOfBand,
+    locality: product.network_topology.Lan,
+  }
+}
+
+test fn a_controller_is_reached_only_by_a_route_and_an_address_does_not_make_one() -> Bool {
+  controller_text(host: subject, endpoints: []) == "reached by a route"
+    && controller_text(host: other, endpoints: [controller_endpoint(host: other)]) == "no route in the view"
+    && controller_text(host: other, endpoints: [controller_endpoint(host: subject)]) == "no route in the view; its address is unread"
+}
+
+test fn every_registered_machine_we_still_have_stands_in_the_table_once() -> Bool {
+  let owned = filter(gunbc.hostname_allocation.operator_hosts, h => !gunbc.spark.dgx_procurement.dgx_spark_host_disposed(host: h))
+  count(owned) > 0
+    && map(gunbc.fleet.fleet_tailnet_standing.fleet_tailnet_rows(), r => r.machine) == map(owned, h => gunbc.fleet.fleet_tailnet_standing.machine_name_text(host: h))
+}
