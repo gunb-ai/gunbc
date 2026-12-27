@@ -24473,23 +24473,30 @@ fn transport_path_text(
     param_env: &Rc<Env>,
     ctx: &InterpContext,
 ) -> InterpResult<String> {
-    if let ExprData::ExprStringInterp = path_node.expr_data.as_ref() {
-        let mut path = String::new();
-        for part in extract_string_interp_parts(path_node.clone()).iter() {
-            match part.as_ref() {
-                StringPart::Text { value } => {
-                    path.push_str(&fill_path_template(value.as_str(), param_env, ctx)?)
-                }
-                StringPart::Interpolation { expr } => {
-                    let value = eval_expr(expr, param_env, ctx)?;
-                    path.push_str(&value_to_host_string(&value));
+    match path_node.expr_data.as_ref() {
+        ExprData::ExprStringInterp => {
+            let mut path = String::new();
+            for part in extract_string_interp_parts(path_node.clone()).iter() {
+                match part.as_ref() {
+                    StringPart::Text { value } => {
+                        path.push_str(&fill_path_template(value.as_str(), param_env, ctx)?)
+                    }
+                    StringPart::Interpolation { expr } => {
+                        let value = eval_expr(expr, param_env, ctx)?;
+                        path.push_str(&value_to_host_string(&value));
+                    }
                 }
             }
+            Ok(path)
         }
-        return Ok(path);
+        ExprData::ExprLiteral { .. } | ExprData::ExprElaboratedLiteral { .. } => {
+            let template = eval_expr(path_node, param_env, ctx)?;
+            fill_path_template(&format!("{}", template), param_env, ctx)
+        }
+        _ => Err(InterpError::TypeError {
+            msg: "the transport path is neither a string literal nor an interpolation".to_string(),
+        }),
     }
-    let template = eval_expr(path_node, &lexical_base_env(param_env), ctx)?;
-    fill_path_template(&format!("{}", template), param_env, ctx)
 }
 
 fn fill_path_template(template: &str, env: &Rc<Env>, ctx: &InterpContext) -> InterpResult<String> {
