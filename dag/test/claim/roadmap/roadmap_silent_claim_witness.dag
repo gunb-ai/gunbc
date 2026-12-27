@@ -336,8 +336,8 @@ test fn a_claim_history_with_a_missing_ancestor_reports_unestablished() -> Bool 
              gunbc.roadmap.roadmap_event_log.ClaimHistoryMissingAncestors { missing_parents: missing } => ((missing) == (["0000000000000000" as gunbc.roadmap.roadmap_event_log.RoadmapEventId]))
              gunbc.roadmap.roadmap_event_log.ClaimHistoryForked { heads: _ } => false
              gunbc.roadmap.roadmap_event_log.ClaimHistoryNoSuchEntry { entry: _ } => false
-             ClaimHistoryEntryNotClaimed { entry: _ } => false
-             ClaimHistoryUnorderable {} => false
+             gunbc.roadmap.roadmap_event_log.ClaimHistoryEntryNotClaimed { entry: _ } => false
+             gunbc.roadmap.roadmap_event_log.ClaimHistoryUnorderable {} => false
            })
     gunbc.roadmap.roadmap_event_log.ClaimSilentPastDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _ } => false
     gunbc.roadmap.roadmap_event_log.ClaimOpenWithinDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _, remaining_working_days: _ } => false
@@ -352,7 +352,7 @@ test fn a_history_with_no_claim_entry_reports_unestablished() -> Bool {
   match read_standing(envs: [note], claim: note.id, read_on: day(2026, 12, 21)) {
     ClaimClockUnreadable { claim: _, recorded_at: _ } => false
     gunbc.roadmap.roadmap_event_log.ClaimStandingUnestablished { claim: got, reason: reason } =>
-      ((got) == (note.id)) && ((reason) == (ClaimHistoryEntryNotClaimed { entry: note.id }))
+      ((got) == (note.id)) && ((reason) == (gunbc.roadmap.roadmap_event_log.ClaimHistoryEntryNotClaimed { entry: note.id }))
     gunbc.roadmap.roadmap_event_log.ClaimSilentPastDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _ } => false
     gunbc.roadmap.roadmap_event_log.ClaimOpenWithinDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _, remaining_working_days: _ } => false
     gunbc.roadmap.roadmap_event_log.ClaimNotOpen { claim: _, settlement: _ } => false

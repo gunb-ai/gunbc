@@ -108,6 +108,28 @@ pub fn record_host_text_chars_conversion() {
 #[cfg(not(feature = "text_lookup_work_counter"))]
 pub fn record_host_text_chars_conversion() {}
 
+type TypeLookupReceiver = Rc<dyn Fn(String, String, i64, String)>;
+thread_local! {
+    static TYPE_LOOKUP_RECEIVER: RefCell<Option<TypeLookupReceiver>> = const { RefCell::new(None) };
+}
+
+pub fn with_type_lookup_receiver<T>(receiver: TypeLookupReceiver, run: impl FnOnce() -> T) -> T {
+    struct Restore(Option<TypeLookupReceiver>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            TYPE_LOOKUP_RECEIVER.set(self.0.take());
+        }
+    }
+    let _restore = Restore(TYPE_LOOKUP_RECEIVER.replace(Some(receiver)));
+    run()
+}
+
+pub fn resolution_type_lookup_miss(owner: String, name: String, start: i64, file: String) {
+    if let Some(receive) = TYPE_LOOKUP_RECEIVER.with_borrow(Clone::clone) {
+        receive(owner, name, start, file);
+    }
+}
+
 /// Read-only silent-pick telemetry for resolution divergence census slice 2.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct GlobalBareLcpPickSite {

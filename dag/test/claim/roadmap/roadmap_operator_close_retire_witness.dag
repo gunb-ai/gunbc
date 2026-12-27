@@ -8,7 +8,7 @@ fn claim(label: String, satisfied: Bool) -> Bool { satisfied }
 
 type RoadmapWitnessWetRun { result: Bool, swept: Bool, root: String }
 
-fn wet_owned(fn_with: fn(HostDashboardInstance, test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierScratch) -> Bool) -> RoadmapWitnessWetRun {
+fn wet_owned(fn_with: fn(gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierScratch) -> Bool) -> RoadmapWitnessWetRun {
   match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_event_carrier_run_scoped(template: "/tmp/gunbc_operator_close_witness.XXXXXX" as std.types.NonEmptyStr, body: fn(scratch) { wet_owned_judgement(fn_with: fn_with, scratch: scratch) }) {
     test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierScopedMintRefused { detail: d } => {
       let _unjudged = claim("the wet scenario could not be minted: " + d, false)
@@ -18,8 +18,8 @@ fn wet_owned(fn_with: fn(HostDashboardInstance, test.claim.roadmap.roadmap_event
   }
 }
 
-fn wet_owned_judgement(fn_with: fn(HostDashboardInstance, test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierScratch) -> Bool, scratch: test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierScratch) -> Bool {
-  let instance: HostDashboardInstance = test.claim.fabric.fabric_storage_fixture.fabric_fixture_instance(root: scratch.path)
+fn wet_owned_judgement(fn_with: fn(gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierScratch) -> Bool, scratch: test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierScratch) -> Bool {
+  let instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance = test.claim.fabric.fabric_storage_fixture.fabric_fixture_instance(root: scratch.path)
   match test.claim.fabric.fabric_storage_fixture.fabric_wet_store(members: gunbc.fabric.fabric_storage_file_store.fabric_storage_slots, instance: instance) {
     test.claim.fabric.fabric_storage_fixture.FabricWetStoreUnready { area: a, detail: d } => {
       let _unjudged = claim("the fabric store is not ready at " + (a as String) + ": " + d, false)
@@ -29,7 +29,7 @@ fn wet_owned_judgement(fn_with: fn(HostDashboardInstance, test.claim.roadmap.roa
   }
 }
 
-fn wet(fn_with: fn(HostDashboardInstance) -> Bool) -> Bool {
+fn wet(fn_with: fn(gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> Bool) -> Bool {
   let run = wet_owned(fn_with: fn(instance, scratch) { fn_with(instance) })
   run.result && run.swept
 }
@@ -106,11 +106,11 @@ fn earned(facts: gunbc.roadmap.roadmap_operator_acceptance.OperatorClosePrFacts)
 }
 
 
-fn close_layout(instance: HostDashboardInstance) -> gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout {
+fn close_layout(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout {
   gunbc.roadmap.roadmap_event_carrier.roadmap_event_carrier_layout_for_instance(instance: instance)
 }
 
-fn close_row_count(instance: HostDashboardInstance) -> Int {
+fn close_row_count(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> Int {
   match gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_close_history(layout: close_layout(instance)) {
     gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { replay: replay } => count(filter(replay.events, e => match e {
       gunbc.roadmap.roadmap_model.AcceptanceRecorded { receipt: _ } => true
@@ -120,11 +120,11 @@ fn close_row_count(instance: HostDashboardInstance) -> Int {
   }
 }
 
-fn refused_carrier_instance() -> HostDashboardInstance {
+fn refused_carrier_instance() -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
   test.claim.fabric.fabric_storage_fixture.fabric_fixture_instance(root: "/nonexistent-roadmap-close-carrier" as String)
 }
 
-fn close_first_line(instance: HostDashboardInstance) -> String? {
+fn close_first_line(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> String? {
   match gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_close_history(layout: close_layout(instance)) {
     gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { replay: replay } => match replay.events.first() {
       std.optional.Present { value: e } => match e {
@@ -434,7 +434,7 @@ test fn a_duplicate_acceptance_of_one_node_refuses_the_whole_load_located() -> B
   run.result && run.swept
 }
 
-fn duplicate_acceptance_witness(instance: HostDashboardInstance, scratch: test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierScratch) -> Bool {
+fn duplicate_acceptance_witness(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, scratch: test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierScratch) -> Bool {
   match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_event_carrier_provision(instance: instance, scratch: scratch) {
     test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierRefused { step: step, detail: detail } => claim(
       "the wet event carrier could not be stood up at " + step + ": " + detail,
@@ -450,14 +450,14 @@ fn duplicate_acceptance_witness(instance: HostDashboardInstance, scratch: test.c
             operation: "op-duplicate-one" as std.types.NonEmptyStr, expected: none }),
           receipt: receipt, evidence: earned(facts) }),
         recorded_at: "2026-11-04T08:00:00Z") {
-        gunbc.roadmap.roadmap_event_carrier.CarrierClosed { result: gunbc.fabric.fabric_event_log.EventAppended { id: first_id, published_as: _ }, close: _ } =>
+        gunbc.roadmap.roadmap_event_carrier.CarrierClosed { result: gunbc.roadmap.roadmap_event_carrier.EventAppended { id: first_id, published_as: _ }, close: _ } =>
           match gunbc.roadmap.roadmap_issue_command.issue_command_apply(layout: layout,
             command: (gunbc.roadmap.roadmap_issue_command.AcceptNode {
               subject: (gunbc.roadmap.roadmap_issue_command.IssueCommandSubject { identity: identity, author: opr_principal(),
                 operation: "op-duplicate-two" as std.types.NonEmptyStr, expected: (std.optional.Present { value: first_id }) }),
               receipt: receipt, evidence: earned(facts) }),
             recorded_at: "2026-11-04T08:00:01Z") {
-            gunbc.roadmap.roadmap_event_carrier.CarrierClosed { result: gunbc.fabric.fabric_event_log.EventAppended { id: _, published_as: _ }, close: _ } =>
+            gunbc.roadmap.roadmap_event_carrier.CarrierClosed { result: gunbc.roadmap.roadmap_event_carrier.EventAppended { id: _, published_as: _ }, close: _ } =>
               match gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_close_history(layout: layout) {
                 gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoadRefused { detail: d } =>
                   claim("the replay law refuses the second acceptance, located on the node: " + d,
@@ -466,12 +466,12 @@ fn duplicate_acceptance_witness(instance: HostDashboardInstance, scratch: test.c
                 gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { replay: _ } =>
                   claim("two acceptances of one node loaded without refusal — the replay law must reject the whole load", false)
               }
-            gunbc.roadmap.roadmap_event_carrier.CarrierClosed { result: gunbc.fabric.fabric_event_log.EventAppendRefused { id: _, step: step, reason: reason }, close: _ } =>
+            gunbc.roadmap.roadmap_event_carrier.CarrierClosed { result: gunbc.roadmap.roadmap_event_carrier.EventAppendRefused { id: _, step: step, reason: reason }, close: _ } =>
               claim("the duplicate must reach the log so the LOAD is what refuses it; the writer refused it at " + step + ": " + reason, false)
             gunbc.roadmap.roadmap_event_carrier.CarrierClosed { result: _, close: _ } =>
               claim("the duplicate was neither appended nor a clean writer refusal", false)
           }
-        gunbc.roadmap.roadmap_event_carrier.CarrierClosed { result: gunbc.fabric.fabric_event_log.EventAppendRefused { id: _, step: step, reason: reason }, close: _ } =>
+        gunbc.roadmap.roadmap_event_carrier.CarrierClosed { result: gunbc.roadmap.roadmap_event_carrier.EventAppendRefused { id: _, step: step, reason: reason }, close: _ } =>
           claim("the first acceptance must append so the second is a genuine replay; it was refused at " + step + ": " + reason, false)
         gunbc.roadmap.roadmap_event_carrier.CarrierClosed { result: _, close: _ } =>
           claim("the first acceptance was neither appended nor a clean writer refusal", false)
@@ -535,7 +535,7 @@ test fn a_retired_nodes_lineage_is_terminal_to_the_belt() -> Bool {
   run.result && run.swept
 }
 
-fn retired_belt_lineage_witness(instance: HostDashboardInstance, scratch: test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierScratch) -> Bool {
+fn retired_belt_lineage_witness(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, scratch: test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierScratch) -> Bool {
   match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_event_carrier_provision(instance: instance, scratch: scratch) {
     test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierRefused { step: step, detail: detail } => claim(
       "the wet event carrier could not be stood up at " + step + ": " + detail,
@@ -551,7 +551,7 @@ fn retired_belt_lineage_witness(instance: HostDashboardInstance, scratch: test.c
           expected: none }),
           reason: "ended by the operator" as std.types.NonEmptyStr }),
         recorded_at: "2026-11-04T08:00:00Z") {
-        gunbc.roadmap.roadmap_event_carrier.CarrierClosed { result: gunbc.fabric.fabric_event_log.EventAppended { id: _, published_as: _ }, close: _ } => {
+        gunbc.roadmap.roadmap_event_carrier.CarrierClosed { result: gunbc.roadmap.roadmap_event_carrier.EventAppended { id: _, published_as: _ }, close: _ } => {
           let retired = match gunbc.roadmap.roadmap_node_terminality.belt_node_lineage_terminal_read_of(instance: instance, identity: fixture_identity(node: "node-retired-belt"), history: belt_history) {
             gunbc.roadmap.roadmap_node_terminality.LineageRetired { by: _, reason } => claim("the retired node reads LineageRetired and names the retirement", std.algebra.string_contains(s: reason, pattern: "ended"))
             gunbc.roadmap.roadmap_node_terminality.LineageTerminal { why: _ } => claim("the retired node read closed-terminal LineageTerminal instead of the typed LineageRetired — wrong terminality kind", false)
@@ -572,7 +572,7 @@ fn retired_belt_lineage_witness(instance: HostDashboardInstance, scratch: test.c
   }
 }
 
-fn launch_gate_refusal_witness(instance: HostDashboardInstance, scratch: test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierScratch) -> Bool {
+fn launch_gate_refusal_witness(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, scratch: test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierScratch) -> Bool {
     match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_event_carrier_provision(instance: instance, scratch: scratch) {
       test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierRefused { step: step, detail: detail } => claim(
         "the wet event carrier could not be stood up at " + step + ": " + detail,
@@ -588,7 +588,7 @@ fn launch_gate_refusal_witness(instance: HostDashboardInstance, scratch: test.cl
             expected: none }),
             reason: "ended at the launch gate" as std.types.NonEmptyStr }),
           recorded_at: "2026-11-04T08:00:00Z") {
-          gunbc.roadmap.roadmap_event_carrier.CarrierClosed { result: gunbc.fabric.fabric_event_log.EventAppended { id: _, published_as: _ }, close: _ } => {
+          gunbc.roadmap.roadmap_event_carrier.CarrierClosed { result: gunbc.roadmap.roadmap_event_carrier.EventAppended { id: _, published_as: _ }, close: _ } => {
             let refused = match gunbc.roadmap.roadmap_belt_actuate.belt_node_launch_refusal(instance: instance, node_id: operator_route_node, history: gate_history) {
               std.optional.Present { value: gunbc.roadmap.roadmap_launch_admission.LaunchNodeRetired { by: _, reason } } =>
                 claim("a retired node's launch is refused with the typed LaunchNodeRetired naming the retirement", std.algebra.string_contains(s: reason, pattern: "ended at the launch gate"))
@@ -634,11 +634,11 @@ test fn the_wet_carrier_admits_the_scenario_instance_it_was_handed() -> Bool {
     && claim("the scenario root it minted is gone once the run swept it", test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_path_is_absent(run.root))
 }
 
-fn carrier_ownership_refusal_witness(instance: HostDashboardInstance, scratch: test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierScratch) -> Bool {
+fn carrier_ownership_refusal_witness(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, scratch: test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierScratch) -> Bool {
   match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_event_carrier_mint_scratch(template: "/tmp/gunbc_carrier_foreign.XXXXXX" as std.types.NonEmptyStr) {
     test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierMintRefused { detail: detail, arm: _arm } => claim("the foreign scratch could not be minted: " + detail, false)
     test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierMinted { scratch: foreign } => {
-      let foreign_instance: HostDashboardInstance = test.claim.fabric.fabric_storage_fixture.fabric_fixture_instance(root: foreign.path)
+      let foreign_instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance = test.claim.fabric.fabric_storage_fixture.fabric_fixture_instance(root: foreign.path)
       let verdict = match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_event_carrier_provision(instance: foreign_instance, scratch: scratch) {
         test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierRefused { step: step, detail: _ } => claim("the fixture refused an instance it does not own, at " + step, step == "ownership")
         test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierReady { scratch: _ } => claim("the fixture stood a carrier up over an instance minted outside the scratch it was given", false)
@@ -687,7 +687,7 @@ test fn the_wet_carrier_refuses_to_provision_or_sweep_a_tree_it_never_minted() -
     claim("the control could not mint an unowned directory outside the fixture", false)
   } else {
     let forged = test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierScratch { path: unowned, template: "/tmp/gunbc_carrier_unowned" }
-    let unowned_instance: HostDashboardInstance = test.claim.fabric.fabric_storage_fixture.fabric_fixture_instance(root: unowned)
+    let unowned_instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance = test.claim.fabric.fabric_storage_fixture.fabric_fixture_instance(root: unowned)
     let provision_refused = match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_event_carrier_provision(instance: unowned_instance, scratch: forged) {
       test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierRefused { step: step, detail: _ } => claim("the fixture refused a tree it never minted, at " + step, step == "provenance")
       test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierReady { scratch: _ } => claim("the fixture provisioned a carrier into a directory it never minted", false)

@@ -31371,95 +31371,6 @@ pub fn service_is_rest_declared(
     }
 }
 
-pub fn graph_has_rest_service(
-    modules: Rc<Vec<Rc<ResolvedModule>>>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> bool {
-    {
-        let items =
-            modules
-                .iter()
-                .cloned()
-                .fold(Rc::new(vec![]), |acc: _, m: Rc<ResolvedModule>| {
-                    v1_rt::concat(acc, crate::v1_std_core::module_items(m.module.clone()))
-                });
-        ((Rc::new({
-            let mut __result = Vec::new();
-            for i in items.iter().cloned() {
-                if service_is_rest_declared(i.clone(), source_indices.clone()) {
-                    __result.push(i);
-                }
-            }
-            __result
-        })
-        .len() as i64)
-            != 0)
-    }
-}
-
-pub fn runtime_key_reader_seed_names(
-    modules: Rc<Vec<Rc<ResolvedModule>>>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> Rc<Vec<String>> {
-    runtime_key_readers().iter().cloned().fold(
-        Rc::new(vec![]),
-        |acc: Rc<Vec<String>>, r: Rc<RuntimeKeyReader>| match (*r.clone()).clone() {
-            crate::v1_compiler_infer::RuntimeKeyReader::WireContractShape { name: _, .. } => {
-                v1_rt::concat(
-                    acc.clone(),
-                    realization_wire_contract_read_names(modules.clone(), source_indices.clone()),
-                )
-            }
-            crate::v1_compiler_infer::RuntimeKeyReader::DeclaredKeyRow {
-                reader_module,
-                row_name,
-                ..
-            } => match runtime_key_declared_row(
-                modules.clone(),
-                reader_module.clone(),
-                row_name.clone(),
-                source_indices.clone(),
-            ) {
-                std::option::Option::None => acc.clone(),
-                Some(row) => v1_rt::concat(
-                    acc.clone(),
-                    v1_rt::concat(
-                        v1_rt::rc_list_push(
-                            Rc::new(vec![]),
-                            crate::v1_std_core::authored_name_at(
-                                source_indices.clone(),
-                                row.clone(),
-                            ),
-                        ),
-                        Rc::new({
-                            let mut __result = Vec::new();
-                            for key in runtime_key_declared_row_keys(row.clone()).iter().cloned() {
-                                __result.extend(
-                                    (*realization_name_variants(key.clone())).iter().cloned(),
-                                );
-                            }
-                            __result
-                        }),
-                    ),
-                ),
-            },
-            crate::v1_compiler_infer::RuntimeKeyReader::RestCarrier { name: _, .. } => {
-                if graph_has_rest_service(modules.clone(), source_indices.clone()) {
-                    v1_rt::concat(
-                        acc.clone(),
-                        Rc::new(vec![rest_result_carrier_qualified_name()]),
-                    )
-                } else {
-                    acc.clone()
-                }
-            }
-            crate::v1_compiler_infer::RuntimeKeyReader::OperationReference { name: _, .. } => {
-                acc.clone()
-            }
-        },
-    )
-}
-
 pub fn runtime_key_reader_row_edges(
     item: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
@@ -32291,87 +32202,6 @@ pub fn realization_read_names(
     )))
 }
 
-pub fn realization_names(
-    modules: Rc<Vec<Rc<ResolvedModule>>>,
-    seeds: Rc<Vec<String>>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> Rc<HashMap<String, bool>> {
-    {
-        let declaration_index = modules.iter().cloned().fold(
-            v1_rt::rc_empty_map::<String, Rc<Vec<_>>>(),
-            |idx: _, m: Rc<ResolvedModule>| {
-                let owner =
-                    crate::v1_std_core::authored_name_at(source_indices.clone(), m.module.clone());
-                crate::v1_std_core::module_items(m.module.clone())
-                    .iter()
-                    .cloned()
-                    .fold(idx, |by_item: _, item: Rc<Node>| {
-                        crate::v1_compiler_resolve::get_declared_names(
-                            item.clone(),
-                            source_indices.clone(),
-                        )
-                        .iter()
-                        .cloned()
-                        .fold(by_item, |ix: _, nm: String| {
-                            Rc::new(vec![
-                                nm.clone(),
-                                v1_rt::concat(
-                                    v1_rt::concat(owner.clone(), ".".to_string()),
-                                    nm.clone(),
-                                ),
-                            ])
-                            .iter()
-                            .cloned()
-                            .fold(ix, |names: _, key: String| {
-                                v1_rt::rc_map_insert(
-                                    names.clone(),
-                                    key.clone(),
-                                    v1_rt::rc_list_push(
-                                        match v1_rt::map_get(&names, key.clone()) {
-                                            Some(l) => l.clone(),
-                                            std::option::Option::None => Rc::new(vec![]),
-                                        },
-                                        item.clone(),
-                                    ),
-                                )
-                            })
-                        })
-                    })
-            },
-        );
-        let demand_seeds = v1_rt::concat(
-            seeds.clone(),
-            runtime_key_reader_seed_names(modules.clone(), source_indices.clone()),
-        );
-        let seeded = demand_seeds.iter().cloned().fold(
-            v1_rt::rc_empty_map::<String, bool>(),
-            |acc: Rc<HashMap<String, bool>>, name: String| {
-                v1_rt::rc_map_insert(acc, name.clone(), true)
-            },
-        );
-        let first = Rc::new(v1_rt::map_keys(&seeded)).iter().cloned().fold(
-            Rc::new(DemandWave {
-                demanded: seeded.clone(),
-                fresh: Rc::new(v1_rt::map_keys(&seeded)),
-            }),
-            |w: Rc<DemandWave>, nm: String| {
-                match v1_rt::map_get(&declaration_index, nm.clone()) {
-                    Some(l) => l.clone(),
-                    std::option::Option::None => Rc::new(vec![]),
-                }
-                .iter()
-                .cloned()
-                .fold(w, |a: Rc<DemandWave>, item: _| {
-                    demand_wave_add(a, item.clone(), source_indices.clone())
-                })
-            },
-        );
-        demand_wave_loop(first, declaration_index.clone(), source_indices.clone())
-            .demanded
-            .clone()
-    }
-}
-
 pub fn realization_declared_names(
     modules: Rc<Vec<Rc<ResolvedModule>>>,
     symbol_index: Rc<SymbolIndex>,
@@ -32409,19 +32239,6 @@ pub fn realization_declared_names(
             },
         )
     }
-}
-
-pub fn realization_of(
-    modules: Rc<Vec<Rc<ResolvedModule>>>,
-    seeds: Rc<Vec<String>>,
-    symbol_index: Rc<SymbolIndex>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> Rc<Realization> {
-    Rc::new(Realization {
-        active: true,
-        realized: realization_names(modules.clone(), seeds, source_indices.clone()),
-        declared: realization_declared_names(modules.clone(), symbol_index, source_indices.clone()),
-    })
 }
 
 pub fn realization_includes(realization: Rc<Realization>, name: String) -> bool {
@@ -45677,157 +45494,30 @@ pub fn typecheck_scoped(
     equality_key_census: bool,
     program_source_closure: Rc<Vec<String>>,
 ) -> Rc<TypecheckPass> {
-    typecheck_with_provider_roots(
-        graph,
-        source_indices,
-        intern_table,
-        scope,
-        Rc::new(vec![]),
-        equality_key_census,
-        program_source_closure,
-    )
-}
-
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct GeneratedDeclarationRoot {
-    pub declaration: Rc<crate::std_decl_ref::DeclarationRef>,
-    pub dependencies: Rc<Vec<String>>,
-}
-
-pub fn scoped_module_demand(
-    demand: Rc<DeclarationDemand>,
-    module_path: String,
-    provider_roots: Rc<HashMap<String, Rc<Vec<String>>>>,
-) -> Rc<DeclarationDemand> {
-    match v1_rt::map_get(&provider_roots, module_path.clone()) {
-        std::option::Option::None => demand.clone(),
-        Some(roots) => match (*demand.clone()).clone() {
-            crate::v1_compiler_infer::DeclarationDemand::AllDeclarations => demand.clone(),
-            crate::v1_compiler_infer::DeclarationDemand::OnlyDeclarations {
-                names,
-                realization,
-                ..
-            } => {
-                let local_names = roots.iter().cloned().fold(
-                    names.clone(),
-                    |acc: Rc<HashMap<String, bool>>, name: String| {
-                        v1_rt::rc_map_insert(acc, name.clone(), true)
-                    },
-                );
-                Rc::new(DeclarationDemand::OnlyDeclarations {
-                    names: local_names.clone(),
-                    realization: Rc::new(Realization {
-                        active: realization.active.clone(),
-                        realized: local_names.clone(),
-                        declared: realization.declared.clone(),
-                    }),
-                })
-            }
-        },
-    }
-}
-
-pub fn typecheck_with_provider_roots(
-    mut __tco_loop_graph: Rc<ModuleGraph>,
-    mut __tco_loop_source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-    mut __tco_loop_intern_table: Rc<InternTable>,
-    mut __tco_loop_scope: Rc<DeclarationScope>,
-    mut __tco_loop_providers: Rc<Vec<Rc<GeneratedDeclarationRoot>>>,
-    mut __tco_loop_equality_key_census: bool,
-    mut __tco_loop_program_source_closure: Rc<Vec<String>>,
-) -> Rc<TypecheckPass> {
     {
-        loop {
-            #[allow(unused_mut)]
-            let mut graph = __tco_loop_graph;
-            #[allow(unused_mut)]
-            let mut source_indices = __tco_loop_source_indices;
-            #[allow(unused_mut)]
-            let mut intern_table = __tco_loop_intern_table;
-            #[allow(unused_mut)]
-            let mut scope = __tco_loop_scope;
-            #[allow(unused_mut)]
-            let mut providers = __tco_loop_providers;
-            #[allow(unused_mut)]
-            let mut equality_key_census = __tco_loop_equality_key_census;
-            #[allow(unused_mut)]
-            let mut program_source_closure = __tco_loop_program_source_closure;
-            let provider_roots = providers.iter().cloned().fold(
-                v1_rt::rc_empty_map::<String, Rc<Vec<_>>>(),
-                |by_module: _, root: Rc<GeneratedDeclarationRoot>| {
-                    let module_path = root.declaration.module_path.clone();
-                    let names = match v1_rt::map_get(&by_module, module_path.clone()) {
-                        Some(ns) => ns.clone(),
-                        std::option::Option::None => Rc::new(vec![]),
-                    };
-                    v1_rt::rc_map_insert(
-                        by_module.clone(),
-                        module_path.clone(),
-                        v1_rt::rc_list_push(names.clone(), root.declaration.decl_name.clone()),
-                    )
-                },
-            );
-            intern_table = seed_kernel_intern_table(intern_table.clone());
-            let resolved_by_name = graph.modules.clone().iter().cloned().fold(
-                v1_rt::rc_empty_map::<String, Rc<crate::v1_compiler_resolve::ResolvedModule>>(),
-                |acc: Rc<HashMap<String, Rc<crate::v1_compiler_resolve::ResolvedModule>>>,
-                 rm: Rc<crate::v1_compiler_resolve::ResolvedModule>| {
-                    v1_rt::rc_map_insert(
-                        acc,
-                        crate::v1_std_core::authored_name_at(
-                            source_indices.clone(),
-                            rm.module.clone(),
-                        ),
-                        rm.clone(),
-                    )
-                },
-            );
-            let symbol_index =
-                build_symbol_index_census(graph.modules.clone(), source_indices.clone());
-            let realization = match (*scope.clone()).clone() {
-                crate::v1_compiler_infer::DeclarationScope::EveryDeclaration => {
-                    inactive_realization()
-                }
-                crate::v1_compiler_infer::DeclarationScope::ReachableFrom {
-                    requested: requested,
-                    ..
-                } => realization_of(
-                    graph.modules.clone(),
-                    v1_rt::concat(
-                        requested.clone(),
-                        Rc::new({
-                            let mut __result = Vec::new();
-                            for p in providers.iter().cloned() {
-                                __result.extend((*p.dependencies.clone()).iter().cloned());
-                            }
-                            __result
-                        }),
-                    ),
-                    symbol_index.clone(),
-                    source_indices.clone(),
-                ),
-            };
-            let demand = match (*scope.clone()).clone() {
-                crate::v1_compiler_infer::DeclarationScope::EveryDeclaration => {
-                    Rc::new(DeclarationDemand::AllDeclarations)
-                }
-                crate::v1_compiler_infer::DeclarationScope::ReachableFrom {
-                    requested: requested,
-                    ..
-                } => Rc::new(DeclarationDemand::OnlyDeclarations {
-                    names: realization.realized.clone(),
-                    realization: realization.clone(),
-                }),
-            };
-            let global_variant_base = build_global_bare_variant_locals(
-                symbol_index.global_bare.clone(),
-                source_indices.clone(),
-            );
-            let service_census = service_census_registry(type_env_over_symbol_index(
-                compiler_kernel_type_env(source_indices.clone(), intern_table.clone()),
-                symbol_index.clone(),
-            ));
-            let state0 = graph.modules.clone().iter().cloned().fold(
+        let intern_table = seed_kernel_intern_table(intern_table.clone());
+        let resolved_by_name = graph.modules.clone().iter().cloned().fold(
+            v1_rt::rc_empty_map::<String, Rc<crate::v1_compiler_resolve::ResolvedModule>>(),
+            |acc: Rc<HashMap<String, Rc<crate::v1_compiler_resolve::ResolvedModule>>>,
+             rm: Rc<crate::v1_compiler_resolve::ResolvedModule>| {
+                v1_rt::rc_map_insert(
+                    acc,
+                    crate::v1_std_core::authored_name_at(source_indices.clone(), rm.module.clone()),
+                    rm.clone(),
+                )
+            },
+        );
+        let symbol_index = build_symbol_index_census(graph.modules.clone(), source_indices.clone());
+        let global_variant_base = build_global_bare_variant_locals(
+            symbol_index.global_bare.clone(),
+            source_indices.clone(),
+        );
+        let service_census = service_census_registry(type_env_over_symbol_index(
+            compiler_kernel_type_env(source_indices.clone(), intern_table.clone()),
+            symbol_index.clone(),
+        ));
+        let state =
+            graph.modules.clone().iter().cloned().fold(
                 Rc::new(RealizeState {
                     module_index: v1_rt::rc_empty_map::<String, Rc<TypedModule>>(),
                     variant_surfaces: v1_rt::rc_empty_map::<String, Rc<VariantExportSurface>>(),
@@ -45841,7 +45531,6 @@ pub fn typecheck_with_provider_roots(
                 }),
                 |st: Rc<RealizeState>, rm: Rc<crate::v1_compiler_resolve::ResolvedModule>| {
                     realize_module(
-                        provider_roots.clone(),
                         crate::v1_std_core::authored_name_at(
                             source_indices.clone(),
                             rm.module.clone(),
@@ -45852,219 +45541,142 @@ pub fn typecheck_with_provider_roots(
                         intern_table.clone(),
                         symbol_index.clone(),
                         global_variant_base.clone(),
-                        demand.clone(),
                         service_census.clone(),
                         equality_key_census.clone(),
                         program_source_closure.clone(),
                     )
                 },
             );
-            let state = realization_fixpoint(
-                provider_roots.clone(),
-                0,
-                state0,
-                realization.clone(),
-                graph.modules.clone(),
-                resolved_by_name.clone(),
-                source_indices.clone(),
-                intern_table.clone(),
-                symbol_index.clone(),
-                global_variant_base.clone(),
-                service_census.clone(),
-                equality_key_census.clone(),
-                program_source_closure.clone(),
-            );
-            let modules = Rc::new({
-                let mut __result = Vec::new();
-                for rm in graph.modules.clone().iter().cloned() {
-                    __result.extend(
-                        (*match v1_rt::map_get(
-                            &state.module_index.clone(),
-                            crate::v1_std_core::authored_name_at(
-                                source_indices.clone(),
-                                rm.module.clone(),
-                            ),
-                        ) {
-                            Some(typed) => Rc::new(vec![typed.clone()]),
-                            std::option::Option::None => Rc::new(vec![]),
-                        })
-                        .iter()
-                        .cloned(),
-                    );
-                }
-                __result
-            });
-            let diag_chunks = Rc::new({
-                let mut __result = Vec::new();
-                for rm in graph.modules.clone().iter().cloned() {
-                    __result.push(
-                        match v1_rt::map_get(
-                            &state.diags_by_name.clone(),
-                            crate::v1_std_core::authored_name_at(
-                                source_indices.clone(),
-                                rm.module.clone(),
-                            ),
-                        ) {
-                            Some(d) => d.clone(),
-                            std::option::Option::None => Rc::new(vec![]),
-                        },
-                    );
-                }
-                __result
-            });
-            let analysis = crate::v1_compiler_infer_service::expand_transitive_services(
-                modules.clone(),
-                state.item_registry.clone(),
-            );
-            let analysed_registry = match (*analysis.clone()).clone() {
-                crate::v1_compiler_infer_service::ServiceEffectAnalysis::EffectsComplete {
-                    registry: registry,
-                    ..
-                } => registry.clone(),
-                crate::v1_compiler_infer_service::ServiceEffectAnalysis::EffectsIncomplete {
-                    partial,
-                    ..
-                } => partial.clone(),
-            };
-            let incompleteness_causes = match (*analysis.clone()).clone() {
-                crate::v1_compiler_infer_service::ServiceEffectAnalysis::EffectsComplete {
-                    registry: _,
-                    ..
-                } => Rc::new(vec![]),
-                crate::v1_compiler_infer_service::ServiceEffectAnalysis::EffectsIncomplete {
-                    causes,
-                    ..
-                } => causes.clone(),
-            };
-            let incompleteness_diagnostics =
-                effect_incompleteness_diagnostics(incompleteness_causes);
-            let demand_chunks = Rc::new({
-                let mut __result = Vec::new();
-                for rm in graph.modules.clone().iter().cloned() {
-                    __result.push(
-                        match v1_rt::map_get(
-                            &state.demands_by_name.clone(),
-                            crate::v1_std_core::authored_name_at(
-                                source_indices.clone(),
-                                rm.module.clone(),
-                            ),
-                        ) {
-                            Some(d) => d.clone(),
-                            std::option::Option::None => Rc::new(vec![]),
-                        },
-                    );
-                }
-                __result
-            });
-            let pass = Rc::new(TypecheckPass {
-                graph: Rc::new(crate::v1_compiler_infer_items::TypedGraph {
-                    modules: modules.clone(),
-                    item_registry: analysed_registry.clone(),
-                    diagnostics: v1_rt::concat(
-                        census_duplicate_provider_diagnostics(
+        let modules = Rc::new({
+            let mut __result = Vec::new();
+            for rm in graph.modules.clone().iter().cloned() {
+                __result.extend(
+                    (*match v1_rt::map_get(
+                        &state.module_index.clone(),
+                        crate::v1_std_core::authored_name_at(
+                            source_indices.clone(),
+                            rm.module.clone(),
+                        ),
+                    ) {
+                        Some(typed) => Rc::new(vec![typed.clone()]),
+                        std::option::Option::None => Rc::new(vec![]),
+                    })
+                    .iter()
+                    .cloned(),
+                );
+            }
+            __result
+        });
+        let diag_chunks = Rc::new({
+            let mut __result = Vec::new();
+            for rm in graph.modules.clone().iter().cloned() {
+                __result.push(
+                    match v1_rt::map_get(
+                        &state.diags_by_name.clone(),
+                        crate::v1_std_core::authored_name_at(
+                            source_indices.clone(),
+                            rm.module.clone(),
+                        ),
+                    ) {
+                        Some(d) => d.clone(),
+                        std::option::Option::None => Rc::new(vec![]),
+                    },
+                );
+            }
+            __result
+        });
+        let analysis = crate::v1_compiler_infer_service::expand_transitive_services(
+            modules.clone(),
+            state.item_registry.clone(),
+        );
+        let analysed_registry = match (*analysis.clone()).clone() {
+            crate::v1_compiler_infer_service::ServiceEffectAnalysis::EffectsComplete {
+                registry: registry,
+                ..
+            } => registry.clone(),
+            crate::v1_compiler_infer_service::ServiceEffectAnalysis::EffectsIncomplete {
+                partial,
+                ..
+            } => partial.clone(),
+        };
+        let incompleteness_causes = match (*analysis.clone()).clone() {
+            crate::v1_compiler_infer_service::ServiceEffectAnalysis::EffectsComplete {
+                registry: _,
+                ..
+            } => Rc::new(vec![]),
+            crate::v1_compiler_infer_service::ServiceEffectAnalysis::EffectsIncomplete {
+                causes,
+                ..
+            } => causes.clone(),
+        };
+        let incompleteness_diagnostics = effect_incompleteness_diagnostics(incompleteness_causes);
+        let demand_chunks = Rc::new({
+            let mut __result = Vec::new();
+            for rm in graph.modules.clone().iter().cloned() {
+                __result.push(
+                    match v1_rt::map_get(
+                        &state.demands_by_name.clone(),
+                        crate::v1_std_core::authored_name_at(
+                            source_indices.clone(),
+                            rm.module.clone(),
+                        ),
+                    ) {
+                        Some(d) => d.clone(),
+                        std::option::Option::None => Rc::new(vec![]),
+                    },
+                );
+            }
+            __result
+        });
+        Rc::new(TypecheckPass {
+            graph: Rc::new(crate::v1_compiler_infer_items::TypedGraph {
+                modules: modules.clone(),
+                item_registry: analysed_registry.clone(),
+                diagnostics: v1_rt::concat(
+                    census_duplicate_provider_diagnostics(
+                        Rc::new({
+                            let mut __result = Vec::new();
+                            for rm in graph.modules.clone().iter().cloned() {
+                                __result.push(rm.module.clone());
+                            }
+                            __result
+                        }),
+                        source_indices.clone(),
+                    ),
+                    v1_rt::concat(
+                        v1_rt::concat(
                             Rc::new({
                                 let mut __result = Vec::new();
-                                for rm in graph.modules.clone().iter().cloned() {
-                                    __result.push(rm.module.clone());
+                                for c in diag_chunks.iter().cloned() {
+                                    __result.extend((*c.clone()).iter().cloned());
+                                }
+                                __result
+                            }),
+                            incompleteness_diagnostics.clone(),
+                        ),
+                        realization_profile_diagnostic(
+                            scope,
+                            graph.modules.clone(),
+                            Rc::new({
+                                let mut __result = Vec::new();
+                                for c in diag_chunks.iter().cloned() {
+                                    __result.extend((*c.clone()).iter().cloned());
                                 }
                                 __result
                             }),
                             source_indices.clone(),
                         ),
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                Rc::new({
-                                    let mut __result = Vec::new();
-                                    for c in diag_chunks.iter().cloned() {
-                                        __result.extend((*c.clone()).iter().cloned());
-                                    }
-                                    __result
-                                }),
-                                incompleteness_diagnostics.clone(),
-                            ),
-                            realization_profile_diagnostic(
-                                realization.clone(),
-                                provider_roots.clone(),
-                                graph.modules.clone(),
-                                Rc::new({
-                                    let mut __result = Vec::new();
-                                    for c in diag_chunks.iter().cloned() {
-                                        __result.extend((*c.clone()).iter().cloned());
-                                    }
-                                    __result
-                                }),
-                                source_indices.clone(),
-                            ),
-                        ),
                     ),
-                }),
-                provider_demands: crate::std_generated_provider::group_provider_demands(Rc::new({
-                    let mut __result = Vec::new();
-                    for c in demand_chunks.iter().cloned() {
-                        __result.extend((*c.clone()).iter().cloned());
-                    }
-                    __result
-                })),
-            });
-            let more = match (*scope.clone()).clone() {
-                crate::v1_compiler_infer::DeclarationScope::EveryDeclaration => Rc::new(vec![]),
-                crate::v1_compiler_infer::DeclarationScope::ReachableFrom {
-                    requested: _, ..
-                } => Rc::new({
-                    let mut __result = Vec::new();
-                    for d in pass.provider_demands.clone().iter().cloned() {
-                        __result.extend((*{
-            let target = d.declaration.clone();
-let owner = target.module_path.clone();
-let name = target.decl_name.clone();
-if { let mut __found = false; for p in providers.iter().cloned() { if crate::std_decl_ref::declaration_ref_eq(p.declaration.clone(), target.clone()) { __found = true; break; } } __found } {
-                Rc::new(vec![])
-            } else {
-                match v1_rt::map_get(&resolved_by_name, owner.clone()) {
-    std::option::Option::None => Rc::new(vec![]),
-    Some(rm) => {
-                    let already_typed = match v1_rt::map_get(&state.module_index.clone(), owner.clone()) {
-    Some(tm) => { let mut __found = false; for item in tm.items.clone().iter().cloned() { if (crate::v1_std_core::authored_name_at(source_indices.clone(), item.clone()) == name.clone()) { __found = true; break; } } __found },
-    std::option::Option::None => false,
-};
-if already_typed.clone() {
-                        Rc::new(vec![])
-                    } else {
-                        Rc::new({ let mut __result = Vec::new(); for item in Rc::new({ let mut __result = Vec::new(); for item in crate::v1_std_core::module_items(rm.module.clone()).iter().cloned() { if (crate::v1_std_core::authored_name_at(source_indices.clone(), item.clone()) == name.clone()) { __result.push(item); } } __result }).iter().cloned() { __result.push(Rc::new(GeneratedDeclarationRoot {
-    declaration: target.clone(),
-    dependencies: Rc::new({ let mut __result = Vec::new(); for n in realization_row_names(item.clone(), source_indices.clone()).iter().cloned() { if (n.clone() != name.clone()) { __result.push(n); } } __result }),
-})); } __result })
-                    }
-},
-}
-            }
-}).iter().cloned());
-                    }
-                    __result
-                }),
-            };
-            if ((more.clone().len() as i64) == 0) {
-                break pass;
-            } else {
-                {
-                    let __tco_0 = graph;
-                    let __tco_1 = source_indices;
-                    let __tco_2 = intern_table;
-                    let __tco_3 = scope;
-                    let __tco_4 = v1_rt::concat(providers, more.clone());
-                    let __tco_5 = equality_key_census;
-                    let __tco_6 = program_source_closure;
-                    __tco_loop_graph = __tco_0;
-                    __tco_loop_source_indices = __tco_1;
-                    __tco_loop_intern_table = __tco_2;
-                    __tco_loop_scope = __tco_3;
-                    __tco_loop_providers = __tco_4;
-                    __tco_loop_equality_key_census = __tco_5;
-                    __tco_loop_program_source_closure = __tco_6;
-                    continue;
+                ),
+            }),
+            provider_demands: crate::std_generated_provider::group_provider_demands(Rc::new({
+                let mut __result = Vec::new();
+                for c in demand_chunks.iter().cloned() {
+                    __result.extend((*c.clone()).iter().cloned());
                 }
-            }
-        }
+                __result
+            })),
+        })
     }
 }
 
@@ -46150,65 +45762,23 @@ pub fn realization_digit_char(digit: i64) -> String {
 }
 
 pub fn realization_profile_diagnostic(
-    realization: Rc<Realization>,
-    provider_roots: Rc<HashMap<String, Rc<Vec<String>>>>,
+    scope: Rc<DeclarationScope>,
     modules: Rc<Vec<Rc<ResolvedModule>>>,
     diagnostics: Rc<Vec<Rc<ErrorNode>>>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<Vec<Rc<ErrorNode>>> {
-    if !realization.active.clone() {
-        Rc::new(vec![])
-    } else {
-        {
-            let declarations = modules
-                .iter()
-                .cloned()
-                .fold(0, |n: i64, rm: Rc<ResolvedModule>| {
-                    v1_rt::int_add(
-                        n,
-                        (crate::v1_std_core::module_items(rm.module.clone()).len() as i64),
-                    )
-                });
+    match (*scope.clone()).clone() {
+        crate::v1_compiler_infer::DeclarationScope::EveryDeclaration => Rc::new(vec![]),
+        crate::v1_compiler_infer::DeclarationScope::ReachableFrom { requested: _, .. } => {
             let realized_counts = Rc::new({
                 let mut __result = Vec::new();
                 for rm in modules.iter().cloned() {
-                    __result.push({
-                        let demand = scoped_module_demand(
-                            Rc::new(DeclarationDemand::OnlyDeclarations {
-                                names: realization.realized.clone(),
-                                realization: realization.clone(),
-                            }),
-                            crate::v1_std_core::authored_name_at(
-                                source_indices.clone(),
-                                rm.module.clone(),
-                            ),
-                            provider_roots.clone(),
-                        );
-                        let local = declaration_demand_realization(demand.clone());
-                        (Rc::new({
-                            let mut __result = Vec::new();
-                            for item in crate::v1_std_core::module_items(rm.module.clone())
-                                .iter()
-                                .cloned()
-                            {
-                                if realization_includes(
-                                    local.clone(),
-                                    crate::v1_std_core::authored_name_at(
-                                        source_indices.clone(),
-                                        item.clone(),
-                                    ),
-                                ) {
-                                    __result.push(item);
-                                }
-                            }
-                            __result
-                        })
-                        .len() as i64)
-                    });
+                    __result
+                        .push((crate::v1_std_core::module_items(rm.module.clone()).len() as i64));
                 }
                 __result
             });
-            let declarations_realized = realized_counts
+            let declarations = realized_counts
                 .iter()
                 .cloned()
                 .fold(0, |total: i64, n: i64| v1_rt::int_add(total, n.clone()));
@@ -46245,7 +45815,7 @@ pub fn realization_profile_diagnostic(
                         modules: (modules.clone().len() as i64),
                         modules_realized: modules_realized.clone(),
                         declarations: declarations.clone(),
-                        declarations_realized: declarations_realized.clone(),
+                        declarations_realized: declarations.clone(),
                         gaps: gaps.clone(),
                         summary: v1_rt::concat(
                             v1_rt::concat(
@@ -46267,9 +45837,7 @@ pub fn realization_profile_diagnostic(
                                                     ),
                                                     " modules realized, ".to_string(),
                                                 ),
-                                                realization_count_text(
-                                                    declarations_realized.clone(),
-                                                ),
+                                                realization_count_text(declarations.clone()),
                                             ),
                                             "/".to_string(),
                                         ),
@@ -46283,10 +45851,7 @@ pub fn realization_profile_diagnostic(
                         ),
                         span: head.module.span.clone(),
                     }),
-                    crate::v1_std_core::authored_name_at(
-                        source_indices.clone(),
-                        head.module.clone(),
-                    ),
+                    crate::v1_std_core::authored_name_at(source_indices, head.module.clone()),
                 )]),
             }
         }
@@ -46319,7 +45884,6 @@ pub fn effect_incompleteness_diagnostics(
 }
 
 pub fn realize_module(
-    provider_roots: Rc<HashMap<String, Rc<Vec<String>>>>,
     name: String,
     resolved_by_name: Rc<HashMap<String, Rc<ResolvedModule>>>,
     state: Rc<RealizeState>,
@@ -46327,7 +45891,6 @@ pub fn realize_module(
     intern_table: Rc<InternTable>,
     symbol_index: Rc<SymbolIndex>,
     global_variant_base: Rc<HashMap<String, Rc<GlobalBareLookupState>>>,
-    demand: Rc<DeclarationDemand>,
     service_census: Rc<HashMap<String, Rc<Vec<Rc<OpEntry>>>>>,
     equality_key_census: bool,
     program_source_closure: Rc<Vec<String>>,
@@ -46338,7 +45901,7 @@ pub fn realize_module(
             std::option::Option::None => match v1_rt::map_get(&resolved_by_name, name.clone()) {
                 std::option::Option::None => state,
                 Some(resolved) => {
-                    let dep_state = resolved.resolved_imports.clone().iter().cloned().fold(state, |st: Rc<RealizeState>, imp: Rc<crate::v1_compiler_resolve::ResolvedImport>| realize_module(provider_roots.clone(), imp.module_path.clone(), resolved_by_name.clone(), st, source_indices.clone(), intern_table.clone(), symbol_index.clone(), global_variant_base.clone(), demand.clone(), service_census.clone(), equality_key_census.clone(), program_source_closure.clone()));
+                    let dep_state = resolved.resolved_imports.clone().iter().cloned().fold(state, |st: Rc<RealizeState>, imp: Rc<crate::v1_compiler_resolve::ResolvedImport>| realize_module(imp.module_path.clone(), resolved_by_name.clone(), st, source_indices.clone(), intern_table.clone(), symbol_index.clone(), global_variant_base.clone(), service_census.clone(), equality_key_census.clone(), program_source_closure.clone()));
                     let parent_diagnostics = missing_parent_env_diagnostics(
                         resolved.clone(),
                         dep_state.module_index.clone(),
@@ -46353,7 +45916,7 @@ pub fn realize_module(
                         symbol_index.clone(),
                         global_variant_base.clone(),
                         dep_state.equality_by_target.clone(),
-                        scoped_module_demand(demand.clone(), name.clone(), provider_roots.clone()),
+                        Rc::new(DeclarationDemand::AllDeclarations),
                         Some(service_census.clone()),
                         equality_key_census.clone(),
                         program_source_closure.clone(),
@@ -46405,280 +45968,6 @@ pub fn realize_module(
             },
         }
     })
-}
-
-pub fn realization_gap_names(state: Rc<RealizeState>) -> Rc<Vec<String>> {
-    {
-        let set = Rc::new(v1_rt::map_keys(&state.diags_by_name.clone()))
-            .iter()
-            .cloned()
-            .fold(
-                v1_rt::rc_empty_map::<String, bool>(),
-                |acc: Rc<HashMap<String, bool>>, key: String| match v1_rt::map_get(
-                    &state.diags_by_name.clone(),
-                    key.clone(),
-                ) {
-                    Some(ds) => ds.iter().cloned().fold(
-                        acc.clone(),
-                        |b: Rc<HashMap<String, bool>>, d: Rc<ErrorNode>| match (*d
-                            .diagnostic
-                            .clone())
-                        .clone()
-                        {
-                            crate::v1_std_core::CompilerDiagnostic::DeclarationRealizationGap {
-                                name: gname,
-                                ..
-                            } => realization_name_variants(gname.clone())
-                                .iter()
-                                .cloned()
-                                .fold(b.clone(), |b2: Rc<HashMap<String, bool>>, v: String| {
-                                    v1_rt::rc_map_insert(b2, v.clone(), true)
-                                }),
-                            _ => b.clone(),
-                        },
-                    ),
-                    std::option::Option::None => acc.clone(),
-                },
-            );
-        Rc::new(v1_rt::map_keys(&set))
-    }
-}
-
-pub fn realization_gap_modules(state: Rc<RealizeState>) -> Rc<Vec<String>> {
-    Rc::new(v1_rt::map_keys(&state.diags_by_name.clone()))
-        .iter()
-        .cloned()
-        .fold(
-            Rc::new(vec![]),
-            |acc: Rc<Vec<String>>, key: String| match v1_rt::map_get(
-                &state.diags_by_name.clone(),
-                key.clone(),
-            ) {
-                Some(ds) => {
-                    if ds
-                        .iter()
-                        .cloned()
-                        .fold(false, |seen: bool, d: Rc<ErrorNode>| {
-                            (seen || match (*d.diagnostic.clone()).clone() {
-    crate::v1_std_core::CompilerDiagnostic::DeclarationRealizationGap { .. } => true,
-    _ => false,
-})
-                        })
-                    {
-                        v1_rt::rc_list_push(acc.clone(), key.clone())
-                    } else {
-                        acc.clone()
-                    }
-                }
-                std::option::Option::None => acc.clone(),
-            },
-        )
-}
-
-pub fn realization_retype(
-    provider_roots: Rc<HashMap<String, Rc<Vec<String>>>>,
-    state: Rc<RealizeState>,
-    names: Rc<Vec<String>>,
-    resolved_by_name: Rc<HashMap<String, Rc<ResolvedModule>>>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-    intern_table: Rc<InternTable>,
-    symbol_index: Rc<SymbolIndex>,
-    global_variant_base: Rc<HashMap<String, Rc<GlobalBareLookupState>>>,
-    demand: Rc<DeclarationDemand>,
-    service_census: Rc<HashMap<String, Rc<Vec<Rc<OpEntry>>>>>,
-    equality_key_census: bool,
-    program_source_closure: Rc<Vec<String>>,
-) -> Rc<RealizeState> {
-    names
-        .iter()
-        .cloned()
-        .fold(
-            state.clone(),
-            |st: Rc<RealizeState>, key: String| match v1_rt::map_get(&resolved_by_name, key.clone())
-            {
-                std::option::Option::None => st.clone(),
-                Some(resolved) => {
-                    let tc_result = typecheck_module_demanded(
-                        resolved.clone(),
-                        st.module_index.clone(),
-                        st.variant_surfaces.clone(),
-                        source_indices.clone(),
-                        intern_table.clone(),
-                        symbol_index.clone(),
-                        global_variant_base.clone(),
-                        st.equality_by_target.clone(),
-                        scoped_module_demand(demand.clone(), key.clone(), provider_roots.clone()),
-                        Some(service_census.clone()),
-                        equality_key_census.clone(),
-                        program_source_closure.clone(),
-                    );
-                    let typed = tc_result.typed.clone();
-                    let typed_path = crate::v1_std_core::authored_name_at(
-                        source_indices.clone(),
-                        typed.module.clone(),
-                    );
-                    Rc::new(RealizeState {
-                        module_index: v1_rt::rc_map_insert(
-                            st.module_index.clone(),
-                            typed_path.clone(),
-                            typed.clone(),
-                        ),
-                        variant_surfaces: v1_rt::rc_map_insert(
-                            st.variant_surfaces.clone(),
-                            typed_path.clone(),
-                            build_variant_export_surface(
-                                typed.clone(),
-                                st.variant_surfaces.clone(),
-                                source_indices.clone(),
-                            ),
-                        ),
-                        item_registry: v1_rt::rc_map_merge(
-                            st.item_registry.clone(),
-                            typed.item_registry.clone(),
-                        ),
-                        diags_by_name: v1_rt::rc_map_insert(
-                            st.diags_by_name.clone(),
-                            typed_path.clone(),
-                            v1_rt::concat(
-                                missing_parent_env_diagnostics(
-                                    resolved.clone(),
-                                    st.module_index.clone(),
-                                    source_indices.clone(),
-                                ),
-                                tc_result.diagnostics.clone(),
-                            ),
-                        ),
-                        demands_by_name: v1_rt::rc_map_insert(
-                            st.demands_by_name.clone(),
-                            typed_path.clone(),
-                            tc_result.provider_demands.clone(),
-                        ),
-                        equality_by_target: equality_table_with_module(
-                            st.equality_by_target.clone(),
-                            typed.clone(),
-                            source_indices.clone(),
-                        ),
-                    })
-                }
-            },
-        )
-}
-
-pub fn realization_fixpoint(
-    mut __tco_loop_provider_roots: Rc<HashMap<String, Rc<Vec<String>>>>,
-    mut __tco_loop_round: i64,
-    mut __tco_loop_state: Rc<RealizeState>,
-    mut __tco_loop_realization: Rc<Realization>,
-    mut __tco_loop_modules: Rc<Vec<Rc<ResolvedModule>>>,
-    mut __tco_loop_resolved_by_name: Rc<HashMap<String, Rc<ResolvedModule>>>,
-    mut __tco_loop_source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-    mut __tco_loop_intern_table: Rc<InternTable>,
-    mut __tco_loop_symbol_index: Rc<SymbolIndex>,
-    mut __tco_loop_global_variant_base: Rc<HashMap<String, Rc<GlobalBareLookupState>>>,
-    mut __tco_loop_service_census: Rc<HashMap<String, Rc<Vec<Rc<OpEntry>>>>>,
-    mut __tco_loop_equality_key_census: bool,
-    mut __tco_loop_program_source_closure: Rc<Vec<String>>,
-) -> Rc<RealizeState> {
-    {
-        loop {
-            #[allow(unused_mut)]
-            let mut provider_roots = __tco_loop_provider_roots;
-            #[allow(unused_mut)]
-            let mut round = __tco_loop_round;
-            #[allow(unused_mut)]
-            let mut state = __tco_loop_state;
-            #[allow(unused_mut)]
-            let mut realization = __tco_loop_realization;
-            #[allow(unused_mut)]
-            let mut modules = __tco_loop_modules;
-            #[allow(unused_mut)]
-            let mut resolved_by_name = __tco_loop_resolved_by_name;
-            #[allow(unused_mut)]
-            let mut source_indices = __tco_loop_source_indices;
-            #[allow(unused_mut)]
-            let mut intern_table = __tco_loop_intern_table;
-            #[allow(unused_mut)]
-            let mut symbol_index = __tco_loop_symbol_index;
-            #[allow(unused_mut)]
-            let mut global_variant_base = __tco_loop_global_variant_base;
-            #[allow(unused_mut)]
-            let mut service_census = __tco_loop_service_census;
-            #[allow(unused_mut)]
-            let mut equality_key_census = __tco_loop_equality_key_census;
-            #[allow(unused_mut)]
-            let mut program_source_closure = __tco_loop_program_source_closure;
-            if !realization.active.clone() {
-                break state.clone();
-            } else {
-                if (round.clone() >= 3) {
-                    break state.clone();
-                } else {
-                    let gaps = realization_gap_names(state.clone());
-                    if ((gaps.clone().len() as i64) == 0) {
-                        break state.clone();
-                    } else {
-                        let grown = realization_of(
-                            modules.clone(),
-                            v1_rt::concat(
-                                Rc::new(v1_rt::map_keys(&realization.realized.clone())),
-                                gaps.clone(),
-                            ),
-                            symbol_index.clone(),
-                            source_indices.clone(),
-                        );
-                        let demand = Rc::new(DeclarationDemand::OnlyDeclarations {
-                            names: grown.realized.clone(),
-                            realization: grown.clone(),
-                        });
-                        let gapped = realization_gap_modules(state.clone());
-                        let retyped = realization_retype(
-                            provider_roots.clone(),
-                            state.clone(),
-                            gapped,
-                            resolved_by_name.clone(),
-                            source_indices.clone(),
-                            intern_table.clone(),
-                            symbol_index.clone(),
-                            global_variant_base.clone(),
-                            demand,
-                            service_census.clone(),
-                            equality_key_census.clone(),
-                            program_source_closure.clone(),
-                        );
-                        {
-                            let __tco_0 = provider_roots;
-                            let __tco_1 = v1_rt::int_add(round, 1);
-                            let __tco_2 = retyped;
-                            let __tco_3 = grown.clone();
-                            let __tco_4 = modules;
-                            let __tco_5 = resolved_by_name;
-                            let __tco_6 = source_indices;
-                            let __tco_7 = intern_table;
-                            let __tco_8 = symbol_index;
-                            let __tco_9 = global_variant_base;
-                            let __tco_10 = service_census;
-                            let __tco_11 = equality_key_census;
-                            let __tco_12 = program_source_closure;
-                            __tco_loop_provider_roots = __tco_0;
-                            __tco_loop_round = __tco_1;
-                            __tco_loop_state = __tco_2;
-                            __tco_loop_realization = __tco_3;
-                            __tco_loop_modules = __tco_4;
-                            __tco_loop_resolved_by_name = __tco_5;
-                            __tco_loop_source_indices = __tco_6;
-                            __tco_loop_intern_table = __tco_7;
-                            __tco_loop_symbol_index = __tco_8;
-                            __tco_loop_global_variant_base = __tco_9;
-                            __tco_loop_service_census = __tco_10;
-                            __tco_loop_equality_key_census = __tco_11;
-                            __tco_loop_program_source_closure = __tco_12;
-                            continue;
-                        }
-                    }
-                }
-            }
-        }
-    }
 }
 
 pub fn import_module_path_at(
