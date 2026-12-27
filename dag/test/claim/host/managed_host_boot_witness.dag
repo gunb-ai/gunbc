@@ -805,9 +805,9 @@ fn subject_for_4a10df() -> gunbc.host.managed_host_boot.AdmittedBootSubject? {
 }
 
 fn join_capture_stamped_for(machine: std.types.NonEmptyStr) -> String {
-  let b = concat(gunbc.machine_intake.host_capture_envelope.host_capture_envelope_rule, gunbc.machine_intake.host_capture_envelope.host_capture_envelope_tag as String, " ", machine as String, " ", gunbc.machine_intake.host_capture_envelope.host_capture_run_token, "aaaaaaaa-0000-4000-8000-000000000001 begin 2026-10-04T00:00:00Z", gunbc.machine_intake.host_capture_envelope.host_capture_envelope_rule, "\n")
-  let e = concat(gunbc.machine_intake.host_capture_envelope.host_capture_envelope_rule, gunbc.machine_intake.host_capture_envelope.host_capture_envelope_tag as String, " ", machine as String, " ", gunbc.machine_intake.host_capture_envelope.host_capture_run_token, "aaaaaaaa-0000-4000-8000-000000000001 end 2026-10-04T00:01:00Z", gunbc.machine_intake.host_capture_envelope.host_capture_envelope_rule, "\n")
-  concat(b, e)
+  let begin = gunbc.machine_intake.host_capture_envelope.host_capture_marker_line(machine: machine, marker: gunbc.machine_intake.host_capture_envelope.HostCaptureBegin).replace(from: "$GUNBC_BOOT_ID", to: "aaaaaaaa-0000-4000-8000-000000000001")
+  let end = gunbc.machine_intake.host_capture_envelope.host_capture_marker_line(machine: machine, marker: gunbc.machine_intake.host_capture_envelope.HostCaptureEnd).replace(from: "$GUNBC_BOOT_ID", to: "aaaaaaaa-0000-4000-8000-000000000001")
+  concat(begin, "\n", end, "\n")
 }
 
 test fn w_the_census_marker_the_image_writes_is_bound_by_the_reader_for_the_same_host() -> Bool {
