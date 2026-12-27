@@ -1097,6 +1097,30 @@ fn router_dev_dan_namings() -> std.types.List<RouterDevReplicaNaming> {
   ]
 }
 
+data lionel_t10_capacity_obligation: std.types.NonEmptyStr = "set by hand at bring-up on 2026-12-27, not derived: cap and retain are 1, copied from srv4-strata-1's live row. To derive them, read a T10's decode rate, cold prefill rate and conversation restore time at the policy's anchor context, and the engine's fixed VRAM and base RAM"
+
+fn router_dev_lionel_naming(card: std.nat.Nat, bus: String, port: std.nat.Nat) -> RouterDevReplicaNaming {
+  RouterDevReplicaNaming {
+    card: card,
+    bus: bus,
+    model: gunbc.serving.serving_layout.rtx_2000_ada_sm89_card_class.launch.served_model_name as String,
+    effort_effects: no_effort_rules(),
+    scheme: UpstreamHttp,
+    port: port,
+    tls_name: std.optional.Absent,
+    anchor: AnchorSetByOperator { turns: 1, conversations: 1, read_obligation: lionel_t10_capacity_obligation },
+    retiring: [concat("lionel-t10-", std.nat.nat_to_decimal_string(value: card))],
+  }
+}
+
+fn router_dev_lionel_namings() -> std.types.List<RouterDevReplicaNaming> {
+  [
+    router_dev_lionel_naming(card: 0, bus: "05", port: 18083),
+    router_dev_lionel_naming(card: 1, bus: "41", port: 18081),
+    router_dev_lionel_naming(card: 2, bus: "42", port: 18082),
+  ]
+}
+
 fn router_dev_card_naming(class: gunbc.serving.serving_layout.ServingCardClass, row: gunbc.serving.serving_layout.ServingCardRow, profile: gunbc.serving.serving_replica_profile.ServingReplicaProfile, retiring: std.types.List<String>) -> RouterDevReplicaNaming {
   RouterDevReplicaNaming {
     card: row.card,
@@ -1197,6 +1221,7 @@ type RouterDevHostRoster {
 fn router_dev_host_roster() -> std.types.List<RouterDevHostRoster> {
   [
     RouterDevHostRoster { host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, layout: HostNotLaidOut, namings: router_dev_dan_namings() },
+    RouterDevHostRoster { host: gunbc.fleet.fleet_host_identity.operator_host_c33c42, layout: HostNotLaidOut, namings: router_dev_lionel_namings() },
     RouterDevHostRoster { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, layout: HostLaidOut { layout: gunbc.serving.serving_layout.srv3_layout }, namings: router_dev_srv3_namings() },
     RouterDevHostRoster { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, layout: HostLaidOut { layout: gunbc.serving.serving_layout.srv4_layout }, namings: router_dev_srv4_namings() },
   ]
@@ -1538,7 +1563,34 @@ data srv1_router_rows_the_render_produces_that_are_not_live_2026_11_25: std.type
   "srv3-strata-1" as std.types.NonEmptyStr,
   "srv4-strata-0" as std.types.NonEmptyStr,
   "srv4-strata-1" as std.types.NonEmptyStr,
+  "lionel-strata-0" as std.types.NonEmptyStr,
+  "lionel-strata-1" as std.types.NonEmptyStr,
+  "lionel-strata-2" as std.types.NonEmptyStr,
 ]
+
+type RouterTailnetEngine {
+  name: std.types.NonEmptyStr
+  host: product.host_identity.HostIdentity
+  port: std.types.Port
+}
+
+type RouterTailnetEnginesReading {
+  read_at: std.types.NonEmptyStr
+  engines: std.types.List<RouterTailnetEngine>
+}
+
+data srv1_router_tailnet_engines_reading: RouterTailnetEnginesReading = RouterTailnetEnginesReading {
+  read_at: "2026-12-27T02:52Z",
+  engines: [
+    RouterTailnetEngine { name: "dan-strata-0", host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, port: 18082 },
+    RouterTailnetEngine { name: "dan-strata-1", host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, port: 18081 },
+    RouterTailnetEngine { name: "ken", host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, port: 18081 },
+    RouterTailnetEngine { name: "john", host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9, port: 18081 },
+    RouterTailnetEngine { name: "lionel-t10-0", host: gunbc.fleet.fleet_host_identity.operator_host_c33c42, port: 18083 },
+    RouterTailnetEngine { name: "lionel-t10-1", host: gunbc.fleet.fleet_host_identity.operator_host_c33c42, port: 18081 },
+    RouterTailnetEngine { name: "lionel-t10-2", host: gunbc.fleet.fleet_host_identity.operator_host_c33c42, port: 18082 },
+  ],
+}
 
 type RouterRemovedRow {
   name: std.types.NonEmptyStr
