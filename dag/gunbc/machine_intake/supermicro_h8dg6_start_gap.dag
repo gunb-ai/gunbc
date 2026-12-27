@@ -87,6 +87,23 @@ fn place_in(listed: std.types.List<extdeps.firmware.ami_aptio_status_codes.Statu
     }).place
 }
 
+type CodeChanges {
+  codes: std.types.List<Int>
+  last: Int?
+}
+
+fn after_polled_code(changes: CodeChanges, code: Int) -> CodeChanges {
+  let same = match changes.last {
+    std.optional.Present { value: l } => l == code
+    std.optional.Absent => false
+  }
+  if same { changes } else { CodeChanges { codes: concat(changes.codes, [code]), last: std.optional.Present { value: code } } }
+}
+
+fn code_changes(codes: std.types.List<Int>) -> std.types.List<Int> {
+  fold(codes, init: CodeChanges { codes: [], last: none }, f: (acc, c) => after_polled_code(changes: acc, code: c)).codes
+}
+
 type AttemptScan {
   attempts: std.types.List<std.types.List<Int>>
   open: std.types.List<Int>
@@ -109,7 +126,7 @@ fn after_code(scan: AttemptScan, code: Int) -> AttemptScan {
 }
 
 fn attempts_in(codes: std.types.List<Int>) -> std.types.List<std.types.List<Int>> {
-  let scan = fold(codes, init: AttemptScan { attempts: [], open: [], furthest: 0 }, f: (acc, c) => after_code(scan: acc, code: c))
+  let scan = fold(code_changes(codes: codes), init: AttemptScan { attempts: [], open: [], furthest: 0 }, f: (acc, c) => after_code(scan: acc, code: c))
   if count(scan.open) == 0 { [] } else { concat(scan.attempts, [scan.open]) }
 }
 

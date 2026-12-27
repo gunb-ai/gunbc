@@ -169,6 +169,20 @@ test fn w_all_six_eight_module_starts_show_the_same_codes_through_memory_setup()
     && all(gunbc.machine_intake.supermicro_h8dg6_start_observation.h8dg6_eight_module_starts, s => codes_through_memory_setup(start: s) == [[208, 209, 210, 211, 10, 70, 198, 3, 2]])
 }
 
+fn attempts_of(codes: std.types.List<Int>) -> std.types.List<std.types.List<Int>> {
+  gunbc.machine_intake.supermicro_h8dg6_start_gap.attempts_shown(start: silent_start(codes: codes))
+}
+
+test fn w_a_code_read_twice_in_a_row_is_one_reading_and_an_earlier_code_after_it_is_a_new_attempt() -> Bool {
+  (attempts_of(codes: [208, 209, 211, 211]) == [[208, 209, 211]])
+    && (attempts_of(codes: [208, 209, 211, 209, 211]) == [[208, 209, 211], [209, 211]])
+}
+
+test fn w_repeated_readings_change_nothing_a_start_proves() -> Bool {
+  only_attempt(start: silent_start(codes: [208, 208, 209, 211, 211, 212, 213, 213, 214, 214, 3, 3]), holds: r =>
+    stopped_at(gap: r.gap, last: [gunbc.machine_intake.supermicro_h8dg6_start_gap.RuntimeCodesStarted], between: [], missed: gunbc.machine_intake.supermicro_h8dg6_start_gap.BiosTextReceived) && (count(r.unexplained) == 0))
+}
+
 test fn w_text_after_a_restart_proves_nothing_about_the_pass_before_it() -> Bool {
   let report = readings_of(report: gunbc.machine_intake.supermicro_h8dg6_start_gap.h8dg6_start_report(start: designed_start(codes: [208, 209, 211, 208, 209, 211], beeps: none, power_led: none, throughout: [], at_the_end: [gunbc.machine_intake.supermicro_h8dg6_start_gap.seen(step: gunbc.machine_intake.supermicro_h8dg6_start_gap.BiosTextReceived)])))
   let last = map(report, r => match r.gap {

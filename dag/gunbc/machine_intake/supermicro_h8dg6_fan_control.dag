@@ -129,7 +129,7 @@ fn curve_of_values(lowest: Int, from: Int, second: Int, second_at: Int, full_at:
   if (lowest == 0) && (from == 0) && (second == 0) && (second_at == 0) {
     CurveAllZero { full_speed_temperature: std.measure.celsius(count: full_at) }
   } else if second == extdeps.linux.w83795.w83795_full_duty_register {
-    LowestDutyThenFull { lowest_duty_register: lowest, rises_from: std.measure.celsius(count: from), full_at: std.measure.celsius(count: full_at) }
+    LowestDutyThenFull { lowest_duty_register: lowest, rises_from: std.measure.celsius(count: from), full_at: std.measure.celsius(count: if second_at < full_at { second_at } else { full_at }) }
   } else {
     SecondPointBelowFull { lowest_duty_register: lowest, second_duty_register: second, second_point_at: std.measure.celsius(count: second_at), full_speed_temperature: std.measure.celsius(count: full_at) }
   }

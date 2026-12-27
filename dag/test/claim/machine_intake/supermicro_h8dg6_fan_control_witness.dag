@@ -110,6 +110,22 @@ fn register(which: extdeps.linux.w83795.W83795Register, value: Int) -> gunbc.mac
   gunbc.machine_intake.supermicro_h8dg6_fan_control.FanChipRegister { register: which, value: value, capture: gunbc.machine_intake.supermicro_h8dg6_fan_control.fan_chip_1 }
 }
 
+fn full_from(second_point_at: Int, full_speed_temperature: Int) -> Int? {
+  let chip = gunbc.machine_intake.supermicro_h8dg6_fan_control.written_over(chip: gunbc.machine_intake.supermicro_h8dg6_fan_control.h8dg6_fan_chip_after_a_start, writes: [
+    register(which: extdeps.linux.w83795.CurveTemperature { temperature_input: 1, point: 2 }, value: second_point_at),
+    register(which: extdeps.linux.w83795.FullSpeedTemperature { temperature_input: 1 }, value: full_speed_temperature),
+  ])
+  match gunbc.machine_intake.supermicro_h8dg6_fan_control.chip_curve(chip: chip, temperature_input: 1) {
+    gunbc.machine_intake.supermicro_h8dg6_fan_control.LowestDutyThenFull { lowest_duty_register: _, rises_from: _, full_at: reached } => std.optional.Present { value: std.measure.celsius_count(c: reached) }
+    _ => none
+  }
+}
+
+test fn w_the_fans_are_full_at_the_lower_of_the_second_point_and_the_full_speed_temperature() -> Bool {
+  (full_from(second_point_at: 60, full_speed_temperature: 80) == std.optional.Present { value: 60 })
+    && (full_from(second_point_at: 75, full_speed_temperature: 70) == std.optional.Present { value: 70 })
+}
+
 test fn w_a_second_point_below_full_duty_is_not_reported_as_full() -> Bool {
   let chip = gunbc.machine_intake.supermicro_h8dg6_fan_control.written_over(chip: gunbc.machine_intake.supermicro_h8dg6_fan_control.h8dg6_fan_chip_after_a_start, writes: [register(which: extdeps.linux.w83795.CurveDuty { temperature_input: 1, point: 2 }, value: 127)])
   match gunbc.machine_intake.supermicro_h8dg6_fan_control.chip_curve(chip: chip, temperature_input: 1) {
