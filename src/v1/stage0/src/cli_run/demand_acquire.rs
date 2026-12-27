@@ -20,6 +20,7 @@ use super::{
 use crate::source_layout_seed_projection_generated::{
     layout_root_is_governed, LAYOUT_DEFAULT_TREE_DIRECTORY, LAYOUT_GOVERNED_ROOTS,
 };
+use crate::std_types::SourceSpan;
 use crate::v1_compiler_compile::{
     self, CompilePipelineOptions, ResolvedPipelineResult, SourceFile,
 };
@@ -569,14 +570,18 @@ fn selected_roots(scope: &Rc<v1_compiler_infer::DeclarationScope>) -> Option<Mem
 // undetermined call, a type parameter, or a primitive is not a declaration.
 fn inferred_reads(
     graph: &v1_compiler_compile::ResolvedGraph,
-    mut read: impl FnMut(&str, &str, &crate::v1_std_core::Node),
+    excluded: BTreeMap<(String, String), Rc<SourceSpan>>,
+    mut read: impl FnMut(&str, &str, &Rc<SourceSpan>),
 ) {
+    for ((owner, name), span) in excluded {
+        read(&owner, &name, &span);
+    }
     for module in graph.modules.iter() {
         for item in module.items.iter() {
             super::declaration_index::for_each_node(item, &mut |node| {
                 for binding in demand::checked_reads(Rc::clone(node)).iter() {
                     if let Some(member) = &binding.decl_name {
-                        read(&binding.module_path, member, node);
+                        read(&binding.module_path, member, &node.span);
                     }
                 }
             });
@@ -590,6 +595,117 @@ fn enqueue_reads(targets: &mut Members, reads: &im::Vector<Rc<demand::SourceDema
             .entry(request.module_path.clone())
             .or_default()
             .extend(request.decl_name.clone());
+    }
+}
+
+struct LookupFile {
+    owner: String,
+    tree: Rc<crate::v1_std_core::Node>,
+    indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+}
+
+impl LookupFile {
+    // A miss may concern a borrowed parameter in a different file. The
+    // parser orders declarations by start, but their spans need not cover
+    // the body. Use the same extent as test_marker, up to the next head.
+    fn binds(&self, name: &str, start: i64) -> bool {
+        let items = &self.tree.children;
+        let index = match items.binary_search_by_key(&start, |item| item.span.start) {
+            Ok(i) => i,
+            Err(0) => return false,
+            Err(i) => i - 1,
+        };
+        let item = &items[index];
+        !item.params.is_empty()
+            && crate::v1_compiler_infer_env::borrowed_generic_param_names(
+                item.params.clone(),
+                self.indices.clone(),
+            )
+            .contains_key(name)
+    }
+}
+
+// This is evidence for a failed consultation only. Headers never supply
+// bindings. A subsequent pass of the ordinary checker must read the body.
+#[derive(Default)]
+struct TypeLookups {
+    headers: BTreeMap<String, BTreeMap<String, String>>,
+    files: BTreeMap<String, LookupFile>,
+    selected: BTreeMap<String, Rc<demand::ModuleSelection>>,
+    excluded: BTreeMap<(String, String), Rc<SourceSpan>>,
+    absent: BTreeMap<(String, i64), String>,
+}
+
+impl TypeLookups {
+    fn index(
+        &mut self,
+        owner: &str,
+        tree: &Rc<crate::v1_std_core::Node>,
+        selection: &demand::ModuleSelection,
+        si: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    ) {
+        use crate::v1_std_core::ParsedModuleItemKind::ModuleItemTypeDeclaration;
+        self.files.insert(
+            tree.span.file.clone(),
+            LookupFile {
+                owner: owner.to_owned(),
+                tree: tree.clone(),
+                indices: si.clone(),
+            },
+        );
+        for (name, indices) in selection.bindings.iter() {
+            for index in indices.iter() {
+                let item = &tree.children[*index as usize];
+                if item.module_item_kind == ModuleItemTypeDeclaration {
+                    self.headers.entry(name.clone()).or_default().insert(
+                        owner.to_owned(),
+                        crate::v1_compiler_resolve::get_item_name(item.clone(), si.clone()),
+                    );
+                }
+            }
+        }
+    }
+
+    fn miss(&mut self, owner: String, name: String, start: i64, file: String) {
+        if owner.is_empty() && file == crate::v1_std_core::kernel_span(name.clone()).file {
+            return;
+        }
+        let site = self.files.get(&file);
+        if owner.is_empty() && site.is_some_and(|origin| origin.binds(&name, start)) {
+            return;
+        }
+        let Some(headers) = self.headers.get(&name) else {
+            if owner.is_empty() {
+                self.absent.entry((file, start)).or_insert(name);
+            }
+            return;
+        };
+        let exact = if owner.is_empty() {
+            site.map(|origin| &origin.owner)
+                .filter(|module| headers.contains_key(*module))
+        } else {
+            Some(&owner)
+        };
+        for (module, declaration) in headers {
+            if exact.is_some_and(|expected| expected != module) {
+                continue;
+            }
+            if demand::declaration_was_excluded(
+                self.selected[module].clone(),
+                declaration.clone(),
+                cfg!(feature = "selected_declarations"),
+            ) {
+                self.excluded
+                    .entry((module.clone(), declaration.clone()))
+                    .or_insert_with(|| {
+                        Rc::new(SourceSpan {
+                            file: file.clone(),
+                            start,
+                            end: start + 1,
+                        })
+                    });
+            }
+        }
     }
 }
 
@@ -622,6 +738,7 @@ impl Selection {
 // compiled in the previous round are immutable projections of these parses.
 #[derive(Default)]
 struct DeclarationWork {
+    type_lookups: Rc<RefCell<TypeLookups>>,
     candidates: RefCell<BTreeMap<String, LayoutReadAnswer>>,
     selections: BTreeMap<String, Selection>,
     edges: HashSet<(String, String)>,
@@ -731,6 +848,9 @@ impl DeclarationWork {
                     tree.children.clone(),
                     si.clone(),
                 );
+                self.type_lookups
+                    .borrow_mut()
+                    .index(&module, &tree, &scope.state, si.clone());
                 self.acquired
                     .admitted
                     .push((module.clone(), source.path.clone()));
@@ -740,6 +860,10 @@ impl DeclarationWork {
             }
             let step = demand::next_declaration_batch(scope.state.clone());
             scope.state = step.selection.clone();
+            self.type_lookups
+                .borrow_mut()
+                .selected
+                .insert(module.clone(), scope.state.clone());
             let batch = &step.indices;
             if first || !batch.is_empty() {
                 changed.insert(module.clone());
@@ -1347,6 +1471,7 @@ impl DemandAcquisition {
         let entry_path = source.path.clone();
         let roots = selected_roots(&options.declaration_scope);
         let mut work = DeclarationWork::default();
+        let type_lookups = work.type_lookups.clone();
         let extend = |work: &mut DeclarationWork, roots: &Members| {
             super::pre_entry_phase::mark_demand_acquired_path();
             let closure = super::pre_entry_phase::timed(
@@ -1388,7 +1513,18 @@ impl DemandAcquisition {
                     })
                 }
             };
-            resolve(files, options, &index.borrow().acquired_syntax)
+            let run = || resolve(files, options, &index.borrow().acquired_syntax);
+            if roots.is_some() {
+                let lookups = type_lookups.clone();
+                crate::v1_rt::with_type_lookup_receiver(
+                    Rc::new(move |owner, name, start, file| {
+                        lookups.borrow_mut().miss(owner, name, start, file)
+                    }),
+                    run,
+                )
+            } else {
+                run()
+            }
         };
         let entry_files = |acquired: &MultiEntryIndex| {
             if roots.is_some() {
@@ -1417,7 +1553,14 @@ impl DemandAcquisition {
                 // Record the site before extending. A second miss must refuse
                 // there, never widen the request or spin the provider loop.
                 let mut missing = None;
-                inferred_reads(graph, |owner, name, site| {
+                let (excluded, absent) = {
+                    let mut lookups = type_lookups.borrow_mut();
+                    (
+                        std::mem::take(&mut lookups.excluded),
+                        std::mem::take(&mut lookups.absent),
+                    )
+                };
+                inferred_reads(graph, excluded, |owner, name, span| {
                     if let Some(selection) = work.selections.get(owner) {
                         if !demand::declaration_was_excluded(
                             selection.state.clone(),
@@ -1444,10 +1587,10 @@ impl DemandAcquisition {
                     let key = format!("{owner}.{name}");
                     if inferred.borrow().contains(&key) {
                         missing.get_or_insert_with(|| {
-                            let si = work.acquired.syntax.get(&site.span.file)
+                            let si = work.acquired.syntax.get(&span.file)
                                 .map(|parsed| im::hashmap!{parsed.lines.file.clone() => parsed.lines.clone()})
                                 .unwrap_or_default();
-                            let location = crate::v1_std_core::render_span_location(site.span.clone(), Rc::new(si));
+                            let location = crate::v1_std_core::render_span_location(span.clone(), Rc::new(si));
                             format!("{location}: inference requires excluded declaration '{key}'")
                         });
                     } else {
@@ -1488,6 +1631,34 @@ impl DemandAcquisition {
                         .insert(member.clone());
                 }
                 if extra.is_empty() {
+                    if let Some(((file, start), name)) = absent.into_iter().next() {
+                        // Keep the checker's own refusal, including any other diagnostics.
+                        if !graph
+                            .diagnostics
+                            .iter()
+                            .any(|d| is_interpreter_blocking_diagnostic(d.diagnostic.clone()))
+                        {
+                            let si = work.acquired.syntax.get(&file)
+                                .map(|parsed| im::hashmap!{parsed.lines.file.clone() => parsed.lines.clone()})
+                                .unwrap_or_default();
+                            let span = Rc::new(SourceSpan {
+                                file,
+                                start,
+                                end: start + 1,
+                            });
+                            let error = crate::v1_std_core::make_error_node(
+                                Rc::new(crate::v1_std_core::CompilerDiagnostic::UnresolvedType {
+                                    name,
+                                    span,
+                                }),
+                                module.to_owned(),
+                            );
+                            return Err(ResolveFailure::Diagnostics(format_error_node(
+                                &error,
+                                &Rc::new(si),
+                            )));
+                        }
+                    }
                     return Ok(None);
                 }
                 let fresh = extend(&mut work, &extra)?;
