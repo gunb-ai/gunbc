@@ -840,7 +840,7 @@ fn run_check(
         CheckPlan::Refused { refusal } => CheckVerdict::Refused(refusal.clone()),
         CheckPlan::Census { slot } => match check_expectation(check) {
             CompileExpectation::CensusExpected { predicate } => {
-                run_census_check(&**predicate, &observations[*slot].census)
+                run_census_check(predicate, &observations[*slot].census)
             }
             _ => unreachable!("a census plan pairs with a census expectation"),
         },
@@ -878,7 +878,7 @@ fn run_check(
             CompileExpectation::CensusPairExpected { relation, .. } => run_census_pair_check(
                 &observations[*slot_a].census,
                 &observations[*slot_b].census,
-                &**relation,
+                relation,
             ),
             _ => unreachable!("a census-pair plan pairs with a census-pair expectation"),
         },
@@ -1132,8 +1132,8 @@ fn run_census_check(
             // selector counts are equal, AtLeast means selector_a is at least selector_b. A NotRunnable census
             // was already refused at the top of this fn, so this arm never sees an empty histogram.
             let triples = census_triples(observed_all);
-            let sum_a = census_count_sum(&**selector_a, &triples);
-            let sum_b = census_count_sum(&**selector_b, &triples);
+            let sum_a = census_count_sum(selector_a, &triples);
+            let sum_b = census_count_sum(selector_b, &triples);
             let detail = format!(
                 "arm=census selector_counts_eq sum_a={sum_a} selector_a={selector_a:?} cmp={cmp:?} sum_b={sum_b} selector_b={selector_b:?}"
             );
@@ -1388,7 +1388,7 @@ fn run_projection_check(expectation: &CompileExpectation, observed: &Observation
                  observed_params={:?} expected_params={:?}",
                 signature.ordered_parameter_names, ordered_parameter_names
             ),
-            &*signature.ordered_parameter_names == &**ordered_parameter_names,
+            *signature.ordered_parameter_names == **ordered_parameter_names,
         ),
         CompileExpectation::ResolvedRustFnContainsExpected { parameter_name, .. } => {
             let contains = crate::gunbc_instruments_multi_module_compile_fixture::resolved_rust_fn_has_parameter(
@@ -1731,7 +1731,7 @@ fn census_pair_key_list_text(
     budget_bytes: usize,
 ) -> (String, usize) {
     let keys: std::collections::BTreeSet<&CensusKey> = ha.keys().chain(hb.keys()).collect();
-    let differs = |k: &&CensusKey| census_key_count(ha, *k) != census_key_count(hb, *k);
+    let differs = |k: &&CensusKey| census_key_count(ha, k) != census_key_count(hb, k);
     let mut rest: Vec<&CensusKey> = keys
         .iter()
         .filter(|k| target != Some(**k) && differs(k))
