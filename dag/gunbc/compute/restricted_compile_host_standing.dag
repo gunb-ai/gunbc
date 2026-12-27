@@ -58,8 +58,31 @@ fn restricted_compile_read_optional(path: String) -> String? {
   if r.success { std.optional.Present { value: r.content } } else { none }
 }
 
+fn restricted_compile_net_dev_reading_text() -> String {
+  join(["this boot's ", gunbc.compute.restricted_compile_units.restricted_compile_net_dev_reading_path as String, ", which ", gunbc.compute.restricted_compile_units.restricted_compile_net_dev_reading_unit_name as String, " writes from a fresh private network namespace, compared with the approved copy ", gunbc.compute.restricted_compile_units.restricted_compile_approved_net_dev(), " by the net-dev start step's own cmp"], "")
+}
+
+fn restricted_compile_net_dev_compare() -> gunbc.compute.compute_exec.ComputeExec {
+  let argv = gunbc.compute.restricted_compile_units.rc_cmp(a: gunbc.compute.restricted_compile_units.restricted_compile_net_dev_reading_path as String, b: gunbc.compute.restricted_compile_units.restricted_compile_approved_net_dev())
+  gunbc.compute.compute_exec.compute_exec(program: match argv |> first { std.optional.Present { value: p } => p  std.optional.Absent => "" }, workdir: "/", args: argv |> skip(n: 1))
+}
+
+fn restricted_compile_net_dev_finding(ran: gunbc.compute.compute_exec.ComputeExec) -> RestrictedCompileFinding {
+  let subject = "net-dev"
+  match ran {
+    gunbc.compute.compute_exec.ComputeExecOk { stdout: _, stderr: _ } => RestrictedCompileFinding { subject: subject, holds: true, detail: "this boot's reading is the copy setup approved" }
+    gunbc.compute.compute_exec.ComputeExecFailed { exit_code, stdout: _, stderr } =>
+      match extdeps.tools.diffutils.cmp_outcome_of_exit(exit_code: exit_code) {
+        extdeps.tools.diffutils.CmpDiffer => RestrictedCompileFinding { subject: subject, holds: false, detail: join([restricted_compile_net_dev_reading_text(), " differ: every build refuses at its net-dev start step until an operator accepts this boot's network namespace and re-runs setup apply, which records it"], "") }
+        extdeps.tools.diffutils.CmpTrouble { exit_code: e } => RestrictedCompileFinding { subject: subject, holds: false, detail: join([restricted_compile_net_dev_reading_text(), " could not be read (cmp exit ", to_string(value: e), "): ", std.algebra.trim(s: stderr)], "") }
+        extdeps.tools.diffutils.CmpIdentical => RestrictedCompileFinding { subject: subject, holds: false, detail: join([restricted_compile_net_dev_reading_text(), ": the comparison reported failure with exit 0, so its answer is unread"], "") }
+      }
+  }
+}
+
 fn restricted_compile_host_standing_findings() -> std.types.List<RestrictedCompileFinding> {
   [
+    restricted_compile_net_dev_finding(ran: restricted_compile_net_dev_compare()),
     restricted_compile_systemd_finding(running: restricted_compile_running_systemd(), approved: restricted_compile_read_optional(path: gunbc.compute.restricted_compile_units.restricted_compile_approved_systemd_version())),
     restricted_compile_kernel_finding(approval: restricted_compile_kernel_approval(running: restricted_compile_read_optional(path: gunbc.compute.restricted_compile_units.restricted_compile_running_kernel_release as String), approved: restricted_compile_read_optional(path: gunbc.compute.restricted_compile_units.restricted_compile_approved_kernel_release()))),
   ]

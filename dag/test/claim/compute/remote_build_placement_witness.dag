@@ -394,3 +394,18 @@ test fn a_contradictory_setup_standing_is_unreadable_and_never_placed() -> Bool 
   let other = w_ready_body(host: host, line: "seats 0 8\nsetup-standing maybe")
   count(gunbc.compute.remote_build_placement.remote_build_placement_order(surveyed: [both, nameless, other]).order) == 0
 }
+
+test fn a_door_whose_boot_net_dev_reading_moved_gets_no_placement() -> Bool {
+  let moved = gunbc.compute.restricted_compile_host_standing.restricted_compile_net_dev_finding(ran: gunbc.compute.compute_exec.ComputeExecFailed { exit_code: 1, stdout: "", stderr: "" })
+  let failing = gunbc.fleet.fleet_host_identity.operator_host_ab7230
+  let healthy = gunbc.fleet.fleet_host_identity.operator_host_74c35a
+  let placed = gunbc.compute.remote_build_placement.remote_build_placement_order(surveyed: [
+    w_door_with(host: failing, held: 0, findings: [w_kept_systemd, moved]),
+    w_door_with(host: healthy, held: 7, findings: [w_kept_systemd]),
+  ])
+  w_order_hosts(p: placed) == [healthy as String]
+    && placed.set_aside |> any(a => a.host == failing && match a.answer {
+      gunbc.compute.remote_build.HostSetupCheckFails { findings } => all(findings, f => (f.subject as String) == "net-dev") && count(findings) == 1
+      _ => false
+    })
+}

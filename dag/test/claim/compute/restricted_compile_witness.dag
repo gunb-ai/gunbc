@@ -165,7 +165,7 @@ test fn w_sandbox_settings_all_rendered() -> Bool {
   let units = w_units(limits: gunbc.compute.restricted_compile_units.restricted_compile_limit_maximums())
   let service = w_unit_text(units: units, name: gunbc.compute.restricted_compile_units.restricted_compile_service_template_name)
   let socket = w_unit_text(units: units, name: gunbc.compute.restricted_compile_units.restricted_compile_socket_unit_name)
-  count(units) == 3
+  count(units) == 4
     && all(w_sandbox_lines, l => w_has_line(text: service, line: l))
     && w_has_line(text: socket, line: "Accept=yes") && w_has_line(text: socket, line: "MaxConnections=1") && w_has_line(text: socket, line: "SocketMode=0600")
     && !std.algebra.string_contains(s: service, pattern: "[Install]")
@@ -845,7 +845,7 @@ test fn the_units_carry_the_count_of_builds_at_once() -> Bool {
   let socket = w_unit_text(units: units, name: gunbc.compute.restricted_compile_units.restricted_compile_socket_unit_name)
   let service = w_unit_text(units: units, name: gunbc.compute.restricted_compile_units.restricted_compile_service_template_name)
   let slice = gunbc.compute.restricted_compile_capacity.restricted_compile_slice_bounds(limits: limits, slots: 8)
-  count(units) == 3
+  count(units) == 4
     && w_has_line(text: socket, line: "MaxConnections=8") && !w_has_line(text: socket, line: "MaxConnections=1")
     && std.measure.byte_size_count(b: slice.memory) == std.measure.byte_size_count(b: gunbc.compute.restricted_compile_capacity.restricted_compile_memory_bytes(memory: limits.memory)) * 8
     && std.measure.hardware_thread_count_value(t: slice.cpu) == std.measure.hardware_thread_count_value(t: limits.cpu) * 8
@@ -1350,10 +1350,10 @@ test fn the_check_refuses_a_kernel_setup_did_not_approve() -> Bool {
 }
 
 test fn the_check_refuses_a_socket_that_is_not_enabled() -> Bool {
-  gunbc.compute.restricted_compile_setup.restricted_compile_enablement_finding(unit: gunbc.compute.restricted_compile_units.restricted_compile_socket_unit_name, read: std.optional.Present { value: "enabled" }).holds
-    && !gunbc.compute.restricted_compile_setup.restricted_compile_enablement_finding(unit: gunbc.compute.restricted_compile_units.restricted_compile_socket_unit_name, read: std.optional.Present { value: "static" }).holds
-    && !gunbc.compute.restricted_compile_setup.restricted_compile_enablement_finding(unit: gunbc.compute.restricted_compile_units.restricted_compile_socket_unit_name, read: std.optional.Present { value: "disabled" }).holds
-    && !gunbc.compute.restricted_compile_setup.restricted_compile_enablement_finding(unit: gunbc.compute.restricted_compile_units.restricted_compile_socket_unit_name, read: std.optional.Absent).holds
+  gunbc.compute.restricted_compile_setup.restricted_compile_enablement_finding(boot: gunbc.compute.restricted_compile_setup.restricted_compile_socket_boot_unit, read: std.optional.Present { value: "enabled" }).holds
+    && !gunbc.compute.restricted_compile_setup.restricted_compile_enablement_finding(boot: gunbc.compute.restricted_compile_setup.restricted_compile_socket_boot_unit, read: std.optional.Present { value: "static" }).holds
+    && !gunbc.compute.restricted_compile_setup.restricted_compile_enablement_finding(boot: gunbc.compute.restricted_compile_setup.restricted_compile_socket_boot_unit, read: std.optional.Present { value: "disabled" }).holds
+    && !gunbc.compute.restricted_compile_setup.restricted_compile_enablement_finding(boot: gunbc.compute.restricted_compile_setup.restricted_compile_socket_boot_unit, read: std.optional.Absent).holds
 }
 
 test fn the_check_reads_pending_reloads_and_the_systemd_version() -> Bool {
@@ -1362,7 +1362,7 @@ test fn the_check_reads_pending_reloads_and_the_systemd_version() -> Bool {
   let none_pending = gunbc.compute.restricted_compile_setup.restricted_compile_reload_findings(units: units, need_reload: map(units, u => std.optional.Present { value: "no" }))
   let one_pending = gunbc.compute.restricted_compile_setup.restricted_compile_reload_findings(units: units, need_reload: concat([std.optional.Present { value: "yes" }], map(units |> skip(n: 1), u => std.optional.Present { value: "no" })))
   let unread = gunbc.compute.restricted_compile_setup.restricted_compile_reload_findings(units: units, need_reload: map(units, u => std.optional.Absent))
-  n == 3 && count(none_pending) == n && all(none_pending, f => f.holds)
+  n == 4 && count(none_pending) == n && all(none_pending, f => f.holds)
     && !all(one_pending, f => f.holds) && !any(unread, f => f.holds)
     && gunbc.compute.restricted_compile_host_standing.restricted_compile_systemd_finding(running: std.optional.Present { value: "systemd 255 (255.4-1ubuntu8)" }, approved: std.optional.Present { value: "systemd 255 (255.4-1ubuntu8)" }).holds
     && !gunbc.compute.restricted_compile_host_standing.restricted_compile_systemd_finding(running: std.optional.Present { value: "systemd 256 (256.1)" }, approved: std.optional.Present { value: "systemd 255 (255.4-1ubuntu8)" }).holds
@@ -1448,4 +1448,42 @@ test fn the_door_renders_the_window_grant_for_butch_and_the_standing_grant_for_s
     && w_has_line(text: sam, line: "MemoryMax=5305860096")
     && w_has_line(text: sam, line: "ExecStartPre=/usr/bin/grep -q -x -E 37141020672 /sys/fs/cgroup/gunbcbuild.slice/memory.max")
     && !w_has_line(text: sam, line: "MemoryMax=12884901888")
+}
+
+test fn the_door_compares_this_boots_net_dev_reading_with_the_start_steps_own_cmp() -> Bool {
+  let units = w_units(limits: gunbc.compute.restricted_compile_units.restricted_compile_limit_maximums())
+  let service = w_unit_text(units: units, name: gunbc.compute.restricted_compile_units.restricted_compile_service_template_name)
+  let reading = w_unit_text(units: units, name: gunbc.compute.restricted_compile_units.restricted_compile_net_dev_reading_unit_name)
+  let path = gunbc.compute.restricted_compile_units.restricted_compile_net_dev_reading_path as String
+  let approved = gunbc.compute.restricted_compile_units.restricted_compile_approved_net_dev()
+  w_has_line(text: service, line: concat("ExecStartPre=/usr/bin/cmp /proc/net/dev ", approved))
+    && w_has_line(text: reading, line: "Type=oneshot")
+    && w_has_line(text: reading, line: "PrivateNetwork=yes")
+    && w_has_line(text: reading, line: "DynamicUser=yes")
+    && w_has_line(text: reading, line: concat("StandardOutput=truncate:", path))
+    && w_has_line(text: reading, line: "ExecStart=/usr/bin/cat /proc/net/dev")
+    && w_has_line(text: reading, line: "After=systemd-modules-load.service")
+    && w_has_line(text: reading, line: "After=network.target")
+    && w_has_line(text: reading, line: "WantedBy=multi-user.target")
+    && gunbc.compute.restricted_compile_units.rc_cmp(a: path, b: approved) == ["/usr/bin/cmp", path, approved]
+}
+
+test fn the_net_dev_finding_holds_only_when_cmp_finds_the_reading_identical() -> Bool {
+  let same = gunbc.compute.restricted_compile_host_standing.restricted_compile_net_dev_finding(ran: gunbc.compute.compute_exec.ComputeExecOk { stdout: "", stderr: "" })
+  let moved = gunbc.compute.restricted_compile_host_standing.restricted_compile_net_dev_finding(ran: gunbc.compute.compute_exec.ComputeExecFailed { exit_code: 1, stdout: "/run/gunbc-compile-net-dev /opt/gunbc-compile/approved/net-dev differ: byte 300, line 3\n", stderr: "" })
+  let missing = gunbc.compute.restricted_compile_host_standing.restricted_compile_net_dev_finding(ran: gunbc.compute.compute_exec.ComputeExecFailed { exit_code: 2, stdout: "", stderr: "cmp: /run/gunbc-compile-net-dev: No such file or directory\n" })
+  let contradicted = gunbc.compute.restricted_compile_host_standing.restricted_compile_net_dev_finding(ran: gunbc.compute.compute_exec.ComputeExecFailed { exit_code: 0, stdout: "", stderr: "" })
+  same.holds && same.subject == "net-dev"
+    && !moved.holds && std.algebra.string_contains(s: moved.detail, pattern: "re-runs setup apply")
+    && !missing.holds && std.algebra.string_contains(s: missing.detail, pattern: "could not be read (cmp exit 2)") && std.algebra.string_contains(s: missing.detail, pattern: "No such file")
+    && !contradicted.holds
+}
+
+test fn the_net_dev_reading_unit_boots_enabled_and_setup_starts_it_after_reload() -> Bool {
+  let lines = w_setup_plan(shell_declared: true, keys: std.optional.Present { value: "restrict,command=\"x\" ssh-ed25519 AAAA fixture" })
+  let reload = w_position(lines: lines, prefix: "systemctl daemon-reload")
+  let reading = w_position(lines: lines, prefix: concat(concat("unit ", gunbc.compute.restricted_compile_units.restricted_compile_net_dev_reading_unit_name as String), " enabled and started now"))
+  let disabled = gunbc.compute.restricted_compile_setup.restricted_compile_enablement_finding(boot: gunbc.compute.restricted_compile_setup.restricted_compile_net_dev_reading_boot_unit, read: std.optional.Present { value: "disabled" })
+  reload >= 0 && reading >= 0 && w_ascending(xs: [reload, reading])
+    && !disabled.holds && std.algebra.string_contains(s: disabled.detail, pattern: "placement excludes this host")
 }

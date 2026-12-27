@@ -11,6 +11,8 @@ data restricted_compile_closed_gate_marker: std.types.NonEmptyStr = "/etc/ssh/ss
 fn restricted_compile_approved_dir() -> String { concat(restricted_compile_install_root as String, "/approved") }
 fn restricted_compile_approved_kernel_release() -> String { concat(restricted_compile_approved_dir(), "/kernel-release") }
 fn restricted_compile_approved_net_dev() -> String { concat(restricted_compile_approved_dir(), "/net-dev") }
+data restricted_compile_net_dev_reading_unit_name: std.types.NonEmptyStr = "gunbc-compile-net-dev-reading.service"
+data restricted_compile_net_dev_reading_path: std.types.NonEmptyStr = "/run/gunbc-compile-net-dev"
 fn restricted_compile_approved_systemd_version() -> String { concat(restricted_compile_approved_dir(), "/systemd-version") }
 
 fn restricted_compile_empty_root() -> String { concat(restricted_compile_install_root as String, "/root") }
@@ -766,6 +768,24 @@ fn restricted_compile_socket_unit(slots: std.nat.Nat) -> extdeps.systemd.unit_fi
   }
 }
 
+fn restricted_compile_net_dev_reading_unit() -> extdeps.systemd.unit_file.SystemdUnitFile {
+  extdeps.systemd.unit_file.ServiceUnitFile {
+    unit: [
+      extdeps.systemd.unit_file.Description { text: "gunbc restricted compile: this boot's /proc/net/dev as a fresh private network namespace reads it, for the door to compare with the copy setup approved" },
+      extdeps.systemd.unit_file.After { target: extdeps.systemd.unit_file.systemd_network_target },
+      extdeps.systemd.unit_file.After { target: extdeps.systemd.unit_file.systemd_modules_load_service },
+    ],
+    service: [
+      extdeps.systemd.unit_file.ServiceType { mode: extdeps.systemd.unit_file.OneshotMode },
+      extdeps.systemd.unit_file.ServiceExecSetting { setting: extdeps.systemd.unit_file.ExecPrivateNetwork },
+      extdeps.systemd.unit_file.ServiceExecSetting { setting: extdeps.systemd.unit_file.ExecDynamicUser },
+      extdeps.systemd.unit_file.ServiceStandardOutput { stream: extdeps.systemd.unit_file.OutputTruncateFile { path: restricted_compile_net_dev_reading_path } },
+      extdeps.systemd.unit_file.ExecStart { command: join([restricted_compile_cat_program as String, "/proc/net/dev"], " ") as std.types.NonEmptyStr },
+    ],
+    install: extdeps.systemd.unit_file.Installable { directives: [extdeps.systemd.unit_file.WantedBy { target: extdeps.systemd.unit_file.systemd_multi_user_target }] },
+  }
+}
+
 fn restricted_compile_slice_unit(slice: gunbc.compute.restricted_compile_capacity.RestrictedCompileSliceBounds) -> extdeps.systemd.unit_file.SystemdUnitFile {
   extdeps.systemd.unit_file.SliceUnitFile {
     unit: [extdeps.systemd.unit_file.Description { text: "gunbc restricted compile builds" }],
@@ -972,6 +992,7 @@ fn restricted_compile_unit_texts(bundle: RestrictedCompileBundle, limits: gunbc.
             RestrictedCompileUnitText { name: restricted_compile_socket_unit_name, text: extdeps.systemd.unit_file.serialize_systemd_unit_file(file: restricted_compile_socket_unit(slots: slots)) },
             RestrictedCompileUnitText { name: restricted_compile_service_template_name, text: extdeps.systemd.unit_file.serialize_systemd_unit_file(file: file) },
             RestrictedCompileUnitText { name: restricted_compile_slice_unit_name, text: extdeps.systemd.unit_file.serialize_systemd_unit_file(file: restricted_compile_slice_unit(slice: gunbc.compute.restricted_compile_capacity.restricted_compile_slice_bounds(limits: limits, slots: slots))) },
+            RestrictedCompileUnitText { name: restricted_compile_net_dev_reading_unit_name, text: extdeps.systemd.unit_file.serialize_systemd_unit_file(file: restricted_compile_net_dev_reading_unit()) },
           ] }
         }
     }

@@ -37,7 +37,8 @@ type RestrictedCompileSetupStep
   | SetupServeBinary { install_path: String, owner: extdeps.posix.identity.PosixOwnerNames, mode: extdeps.access.posix.FileMode, repo_root: String, source: RestrictedCompileServeBinarySource }
   | SetupApprovedFile { path: String, copy: RestrictedCompileApprovedCopy, mode: extdeps.access.posix.FileMode }
   | SetupSystemReload
-  | SetupUnitEnabled { unit: std.types.NonEmptyStr }
+  | SetupUnitEnabled { boot: RestrictedCompileBootUnit }
+  | SetupBootReading { boot: RestrictedCompileBootUnit }
   | SetupLinger { account: std.types.NonEmptyStr }
   | SetupUserManager { uid: Int, slice_memory_max: std.measure.ByteSize }
   | SetupResolvedPrograms { account: extdeps.access.posix.PosixUser, home: String, workdir: String, store: String, runs: std.types.List<std.types.List<String>> }
@@ -328,7 +329,8 @@ fn restricted_compile_setup_plan_with(account: gunbc.compute.remote_build_hosts.
                               ]), rcs_serve_binary_steps(account: account.user, owner: owner, mode: binary_mode, instance: instance, bundle: bundle, build: serve_binary_build))
                               let host_state = concat(rcs_approved_files(mode: root_file), [
                                 SetupSystemReload,
-                                SetupUnitEnabled { unit: gunbc.compute.restricted_compile_units.restricted_compile_socket_unit_name },
+                                SetupUnitEnabled { boot: restricted_compile_socket_boot_unit },
+                                SetupBootReading { boot: restricted_compile_net_dev_reading_boot_unit },
                                 SetupLinger { account: account.user.name },
                                 SetupUserManager { uid: account.user.uid, slice_memory_max: slice_memory_max },
                                 SetupResolvedPrograms { account: account.user, home: account.home, workdir: instance.repo_root as String, store: gunbc.resolved_program_store_root.resolved_program_store_root(serve_binary: instance.serve_binary) as String, runs: resolved_program_runs },
@@ -374,7 +376,8 @@ fn restricted_compile_setup_step_line(step: RestrictedCompileSetupStep) -> Strin
     SetupServeBinary { install_path, owner, mode, repo_root, source } => join(["serve binary ", install_path, " owned by ", owner.user as String, " mode ", extdeps.access.posix.file_mode_octal(mode: mode), ", copied from ", rcs_serve_binary_source_text(source: source), ", and its identity file ", install_path, ".identity naming its sha256 and the revision ", repo_root, " is checked out at"], "")
     SetupApprovedFile { path, copy, mode } => join(["approved copy ", path, " mode ", extdeps.access.posix.file_mode_octal(mode: mode), ": ", rcs_approved_copy_text(c: copy)], "")
     SetupSystemReload => "systemctl daemon-reload (no unit is started)"
-    SetupUnitEnabled { unit } => join(["unit ", unit as String, " enabled, not started: it starts at boot unless the closed-gate marker ", gunbc.compute.restricted_compile_units.restricted_compile_closed_gate_marker as String, " exists"], "")
+    SetupBootReading { boot } => join(["unit ", boot.unit as String, " enabled and started now, so this boot's reading exists: ", boot.enabled_means, "; ", gunbc.compute.restricted_compile_host_standing.restricted_compile_net_dev_reading_text()], "")
+    SetupUnitEnabled { boot } => join(["unit ", boot.unit as String, " enabled, not started: it starts at boot unless the closed-gate marker ", gunbc.compute.restricted_compile_units.restricted_compile_closed_gate_marker as String, " exists"], "")
     SetupLinger { account } => join(["linger for ", account as String, " (its user manager runs without a login)"], "")
     SetupUserManager { uid, slice_memory_max } => join(["user manager user@", to_string(value: uid), ".service started, reloaded, and its ", gunbc.live_deploy.slice_bounds.user_work_slice_unit_name as String, " started, reading back MemoryMax=", to_string(value: std.measure.byte_size_count(b: slice_memory_max))], "")
     SetupResolvedPrograms { account, home: _, workdir: _, store, runs } => join(["resolved programs stored in ", store, " by ", to_string(value: count(runs)), " runs as ", account.name as String, " of the entries the forced command and its hand-off run, each with no request; each must report its program stored or reused"], "")
@@ -690,13 +693,18 @@ fn rcs_apply_step(stage: String, serve_binary_source: String, step: RestrictedCo
         std.optional.Present { value: content } => rcs_file(stage: stage, path: path, owner: restricted_compile_root_owner, mode: mode, content: content)
       }
     SetupSystemReload => rcs_ran(what: "daemon-reload", e: rcs_run(argv: extdeps.systemd.systemctl.systemctl_daemon_reload_argv()), held: "reloaded")
-    SetupUnitEnabled { unit } =>
-      match rcs_ran(what: concat("enable ", unit as String), e: rcs_run(argv: extdeps.systemd.systemctl.systemctl_enable_argv(unit: unit)), held: "") {
+    SetupUnitEnabled { boot } => rcs_enabled(boot: boot)
+    SetupBootReading { boot } =>
+      match rcs_enabled(boot: boot) {
         SetupStepFailed { detail } => SetupStepFailed { detail: detail }
-        SetupStepHeld { detail: _ } => {
-          let f = restricted_compile_enablement_finding(unit: unit, read: restricted_compile_unit_enablement(unit: unit))
-          if f.holds { SetupStepHeld { detail: f.detail } } else { SetupStepFailed { detail: f.detail } }
-        }
+        SetupStepHeld { detail: _ } =>
+          match rcs_ran(what: concat("start ", boot.unit as String), e: rcs_run(argv: extdeps.systemd.systemctl.systemctl_start_argv(unit: boot.unit)), held: "") {
+            SetupStepFailed { detail } => SetupStepFailed { detail: detail }
+            SetupStepHeld { detail: _ } => {
+              let f = gunbc.compute.restricted_compile_host_standing.restricted_compile_net_dev_finding(ran: gunbc.compute.restricted_compile_host_standing.restricted_compile_net_dev_compare())
+              if f.holds { SetupStepHeld { detail: f.detail } } else { SetupStepFailed { detail: f.detail } }
+            }
+          }
       }
     SetupLinger { account } => rcs_ran(what: "enable-linger", e: rcs_run(argv: extdeps.systemd.loginctl.loginctl_enable_linger_argv(subject: account)), held: "lingering")
     SetupUserManager { uid, slice_memory_max } => rcs_user_manager(uid: uid, slice_memory_max: slice_memory_max)
@@ -886,13 +894,43 @@ fn restricted_compile_unit_enablement(unit: std.types.NonEmptyStr) -> String? {
   if out == "" { none } else { std.optional.Present { value: out } }
 }
 
-fn restricted_compile_enablement_finding(unit: std.types.NonEmptyStr, read: String?) -> gunbc.compute.restricted_compile_host_standing.RestrictedCompileFinding {
-  let subject = concat(unit as String, " enablement")
+type RestrictedCompileBootUnit {
+  unit: std.types.NonEmptyStr
+  enabled_means: String
+  disabled_means: String
+}
+
+data restricted_compile_socket_boot_unit: RestrictedCompileBootUnit = RestrictedCompileBootUnit {
+  unit: gunbc.compute.restricted_compile_units.restricted_compile_socket_unit_name,
+  enabled_means: "enabled, so it starts at boot unless the closed gate is in place",
+  disabled_means: "not enabled, so the door stays off after a reboot",
+}
+
+data restricted_compile_net_dev_reading_boot_unit: RestrictedCompileBootUnit = RestrictedCompileBootUnit {
+  unit: gunbc.compute.restricted_compile_units.restricted_compile_net_dev_reading_unit_name,
+  enabled_means: "enabled, so every boot writes the net-dev reading the door compares",
+  disabled_means: "not enabled, so after a reboot the door finds no net-dev reading and placement excludes this host",
+}
+
+data restricted_compile_boot_units: std.types.List<RestrictedCompileBootUnit> = [restricted_compile_socket_boot_unit, restricted_compile_net_dev_reading_boot_unit]
+
+fn rcs_enabled(boot: RestrictedCompileBootUnit) -> RestrictedCompileStepOutcome {
+  match rcs_ran(what: concat("enable ", boot.unit as String), e: rcs_run(argv: extdeps.systemd.systemctl.systemctl_enable_argv(unit: boot.unit)), held: "") {
+    SetupStepFailed { detail } => SetupStepFailed { detail: detail }
+    SetupStepHeld { detail: _ } => {
+      let f = restricted_compile_enablement_finding(boot: boot, read: restricted_compile_unit_enablement(unit: boot.unit))
+      if f.holds { SetupStepHeld { detail: f.detail } } else { SetupStepFailed { detail: f.detail } }
+    }
+  }
+}
+
+fn restricted_compile_enablement_finding(boot: RestrictedCompileBootUnit, read: String?) -> gunbc.compute.restricted_compile_host_standing.RestrictedCompileFinding {
+  let subject = concat(boot.unit as String, " enablement")
   match read {
     std.optional.Absent => gunbc.compute.restricted_compile_host_standing.RestrictedCompileFinding { subject: subject, holds: false, detail: "systemctl is-enabled reported nothing" }
     std.optional.Present { value: state } =>
-      if state == "enabled" { gunbc.compute.restricted_compile_host_standing.RestrictedCompileFinding { subject: subject, holds: true, detail: "enabled, so it starts at boot unless the closed gate is in place" } }
-      else { gunbc.compute.restricted_compile_host_standing.RestrictedCompileFinding { subject: subject, holds: false, detail: concat("not enabled, so the door stays off after a reboot: is-enabled reads ", state) } }
+      if state == "enabled" { gunbc.compute.restricted_compile_host_standing.RestrictedCompileFinding { subject: subject, holds: true, detail: boot.enabled_means } }
+      else { gunbc.compute.restricted_compile_host_standing.RestrictedCompileFinding { subject: subject, holds: false, detail: join([boot.disabled_means, ": is-enabled reads ", state], "") } }
   }
 }
 
@@ -961,7 +999,8 @@ fn restricted_compile_check_standing(host: String, times: gunbc.compute.remote_b
             restricted_compile_unit_findings(units: units, installed: installed, dropins_present: dropins),
             restricted_compile_reload_findings(units: units, need_reload: map(units, u => restricted_compile_need_reload(unit: u.name))),
           ), concat(concat(gunbc.compute.restricted_compile_host_standing.restricted_compile_host_standing_findings(), [
-            restricted_compile_enablement_finding(unit: gunbc.compute.restricted_compile_units.restricted_compile_socket_unit_name, read: restricted_compile_unit_enablement(unit: gunbc.compute.restricted_compile_units.restricted_compile_socket_unit_name)),
+            restricted_compile_enablement_finding(boot: restricted_compile_socket_boot_unit, read: restricted_compile_unit_enablement(unit: restricted_compile_socket_boot_unit.unit)),
+            restricted_compile_enablement_finding(boot: restricted_compile_net_dev_reading_boot_unit, read: restricted_compile_unit_enablement(unit: restricted_compile_net_dev_reading_boot_unit.unit)),
             restricted_compile_slice_memory_finding(expected: gunbc.compute.host_capacity.user_work_slice_memory_max_for_host(host: host as product.host_identity.HostIdentity), read: restricted_compile_slice_memory_max(uid: gunbc.compute.remote_build_hosts.remote_build_serving_account(host: host as product.host_identity.HostIdentity).user.uid)),
             restricted_compile_status_recorder_finding(ran: rcs_run(argv: gunbc.compute.restricted_compile_units.restricted_compile_status_recorder_probe())),
           ]), standing))
