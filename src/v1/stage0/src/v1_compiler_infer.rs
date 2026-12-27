@@ -15723,10 +15723,20 @@ pub fn rest_operation_result_type(
                         declaration: Some(rest_result_carrier_declaration()),
                         expr_data: Rc::new(ExprData::NoExprData),
                     });
-                    let carrier_decl = crate::v1_compiler_infer_env::declaration_node_of_ref(
-                        rest_result_carrier_declaration(),
+                    let mut short_carrier = (*carrier).clone();
+                    short_carrier.name = "RestResult".to_string();
+                    short_carrier.span = kernel_span("RestResult".to_string());
+                    short_carrier.ident_span = Some(kernel_span("RestResult".to_string()));
+                    short_carrier.declaration = std::option::Option::None;
+                    let short_decl = crate::v1_compiler_infer_resolve::resolve_generic_use_decl(
                         scope.type_env.clone(),
+                        Rc::new(short_carrier),
                     );
+                    let carrier_decl = if short_decl.params.is_empty() {
+                        std::option::Option::None
+                    } else {
+                        Some(short_decl)
+                    };
                     let body_slot = match carrier_decl.clone() {
                         Some(decl) => decl.params.clone().first().cloned(),
                         std::option::Option::None => std::option::Option::None,
