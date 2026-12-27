@@ -175,8 +175,12 @@ test fn the_fleet_layers_are_the_power_circuit_rows_with_the_plans_budget() -> B
             gunbc.compute.placement_limit_layer.LayerWattBudget { left: w, assumes: a } => std.measure.watt_count(w: w) == std.measure.watt_count(w: left) && count(a) == count(assumes)
             _ => false
           }
-          gunbc.fleet.circuit_power_plan.BuildWattsLeftRefused { circuit: _, cause: _ } => match l.budget {
+          gunbc.fleet.circuit_power_plan.BuildWattsLeftBudgetUnread { circuit: _, read_obligation: _ } => match l.budget {
             gunbc.compute.placement_limit_layer.LayerBudgetUnread { read_obligation: _ } => true
+            _ => false
+          }
+          gunbc.fleet.circuit_power_plan.BuildWattsLeftRefused { circuit: _, cause: _ } => match l.budget {
+            gunbc.compute.placement_limit_layer.LayerBudgetRefused { cause: _ } => true
             _ => false
           }
         }))
@@ -221,4 +225,18 @@ test fn an_enforced_layer_carries_its_assumptions_into_the_delivery_receipt() ->
         && std.algebra.string_contains(s: receipt, pattern: "fixture: nothing else on this circuit")
     }
   }
+}
+
+fn w_refused_by_plan(p: gunbc.compute.remote_build_placement.RemoteBuildPlacementOrder, host: product.host_identity.HostIdentity) -> Bool {
+  any(p.set_aside, a => a.host == host && match a.answer {
+    gunbc.compute.remote_build.HostCannotServe { detail } => std.algebra.string_contains(s: detail, pattern: "fixture: the plan refused this circuit")
+    _ => false
+  })
+}
+
+test fn a_refused_circuit_budget_refuses_placement_on_its_members_and_is_not_reported_as_unenforced() -> Bool {
+  let placed = w_place(layer: w_layer(budget: gunbc.compute.placement_limit_layer.LayerBudgetRefused { cause: "fixture: the plan refused this circuit" as std.types.NonEmptyStr }), sources: w_plain())
+  w_refused_by_plan(p: placed, host: w_bobo) && w_refused_by_plan(p: placed, host: w_sam)
+    && !w_ordered(p: placed, host: w_bobo) && !w_ordered(p: placed, host: w_sam)
+    && w_ordered(p: placed, host: w_srv3)
 }
