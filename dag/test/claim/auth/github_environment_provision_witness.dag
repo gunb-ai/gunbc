@@ -6,7 +6,7 @@ data fx_ruled_reviewer_id: Int = 11205878
 fn fx_reviewer_rule(ids: std.types.List<Int>) -> extdeps.github.deployment_environments.EnvironmentProtectionRuleWire {
   extdeps.github.deployment_environments.EnvironmentProtectionRuleWire {
     type: "required_reviewers",
-    reviewers: std.optional.Present { value: map(ids, i => extdeps.github.deployment_environments.EnvironmentReviewerEntryWire { type: "User", reviewer: extdeps.github.deployment_environments.EnvironmentReviewerAccountWire { id: i } }) },
+    reviewers: std.optional.Present { value: map(ids, i => extdeps.github.deployment_environments.EnvironmentReviewerEntryWire { type: std.optional.Present { value: "User" }, reviewer: std.optional.Present { value: extdeps.github.deployment_environments.EnvironmentReviewerAccountWire { id: i } } }) },
   }
 }
 
@@ -97,8 +97,8 @@ test fn a_team_reviewer_beside_the_ruled_user_diverges() -> Bool {
       extdeps.github.deployment_environments.EnvironmentProtectionRuleWire {
         type: "required_reviewers",
         reviewers: std.optional.Present { value: [
-          extdeps.github.deployment_environments.EnvironmentReviewerEntryWire { type: "User", reviewer: extdeps.github.deployment_environments.EnvironmentReviewerAccountWire { id: fx_ruled_reviewer_id } },
-          extdeps.github.deployment_environments.EnvironmentReviewerEntryWire { type: "Team", reviewer: extdeps.github.deployment_environments.EnvironmentReviewerAccountWire { id: 9001 } },
+          extdeps.github.deployment_environments.EnvironmentReviewerEntryWire { type: std.optional.Present { value: "User" }, reviewer: std.optional.Present { value: extdeps.github.deployment_environments.EnvironmentReviewerAccountWire { id: fx_ruled_reviewer_id } } },
+          extdeps.github.deployment_environments.EnvironmentReviewerEntryWire { type: std.optional.Present { value: "Team" }, reviewer: std.optional.Present { value: extdeps.github.deployment_environments.EnvironmentReviewerAccountWire { id: 9001 } } },
         ] },
       },
       extdeps.github.deployment_environments.EnvironmentProtectionRuleWire { type: "branch_policy", reviewers: std.optional.Absent },

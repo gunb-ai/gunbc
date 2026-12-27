@@ -824,8 +824,8 @@ test fn the_operator_template_ruling_is_a_dated_design_ruling_that_leaves_empiri
   )
 }
 
-fn host_of(offer: extdeps.cloud.vast_ai.VastAiOffer) -> VastAiOfferHostResources {
-  VastAiOfferHostResources { id: offer.id, cpu_arch: "amd64", cpu_cores: 64, cpu_ram: 256000, disk_space: std.decimal.ExactDecimal { units: 1000, fraction_digits: 0 } }
+fn host_of(offer: extdeps.cloud.vast_ai.VastAiOffer) -> extdeps.cloud.vast_ai.VastAiOfferHostResources {
+  extdeps.cloud.vast_ai.VastAiOfferHostResources { id: offer.id, cpu_arch: "amd64", cpu_cores: 64, cpu_ram: 256000, disk_space: std.decimal.ExactDecimal { units: 1000, fraction_digits: 0 } }
 }
 
 fn offer_cuda(name: String, ram: Int, cuda: std.decimal.ExactDecimal?) -> extdeps.cloud.vast_ai.VastAiOffer {
@@ -892,7 +892,7 @@ test fn a_gpu_ram_of_89000_is_refused_and_90000_is_admitted() -> Bool {
 test fn a_host_below_the_driver_floor_or_cpu_ram_floor_is_refused() -> Bool {
   let low = wire_offer_driver(name: "RTX PRO 6000 S", ram: 97887, driver: Present { value: "575.1" })
   let ok = qualifying_pro_6000()
-  let small_host = VastAiOfferHostResources { id: ok.id, cpu_arch: "amd64", cpu_cores: 64, cpu_ram: 127999, disk_space: std.decimal.ExactDecimal { units: 1000, fraction_digits: 0 } }
+  let small_host = extdeps.cloud.vast_ai.VastAiOfferHostResources { id: ok.id, cpu_arch: "amd64", cpu_cores: 64, cpu_ram: 127999, disk_space: std.decimal.ExactDecimal { units: 1000, fraction_digits: 0 } }
   is_excluded(e: screened(offer: low))
     && is_excluded(e: product.fabric.flex_vast_shadow.flex_offer_in_shadow_field(offer: ok, host: small_host, search_type: product.fabric.flex_vast_shadow.flex_search_type))
 }
