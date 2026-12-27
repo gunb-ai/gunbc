@@ -2431,7 +2431,12 @@ fn try_resolve_process_workspace_root() -> Option<PathBuf> {
         .output()
     {
         if output.status.success() {
-            let root = String::from_utf8_lossy(&output.stdout).trim().to_string();
+            // git's answer is CHECKED, not converted lossily: a root that cannot be named is no
+            // answer, and the walk over the parent folders below gets the vote.
+            let root = std::str::from_utf8(&output.stdout)
+                .map(str::trim)
+                .unwrap_or_default()
+                .to_string();
             if !root.is_empty() {
                 let candidate = PathBuf::from(&root);
                 if candidate.join("Cargo.toml").is_file() && candidate.join("dag").is_dir() {

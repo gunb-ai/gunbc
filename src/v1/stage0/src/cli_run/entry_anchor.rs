@@ -7,6 +7,7 @@ use std::fs;
 use std::path::{Component, Path};
 
 /// The entry as the reader reached it, and the identity every later lookup uses for it.
+#[derive(Debug)]
 pub struct AnchoredEntry {
     /// The path the reader followed, as the text every later route names it by: always under `root`,
     /// and nameable exactly -- a root the reader could not name is refused rather than followed.
