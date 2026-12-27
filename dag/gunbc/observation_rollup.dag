@@ -1,0 +1,27 @@
+module gunbc.observation_rollup
+
+
+fn routine_rollup_grain_for(verbosity: gunbc.output_policy.Verbosity) -> std.observation.ObservationGrain? {
+  match verbosity {
+    gunbc.output_policy.Quiet => Present { value: std.observation.BatchGrain }
+    gunbc.output_policy.Normal => Present { value: std.observation.BatchGrain }
+    gunbc.output_policy.Verbose => none
+  }
+}
+
+fn routine_rollup_folds(verbose: Bool, quiet: Bool) -> Bool {
+  match gunbc.observation_rollup.routine_rollup_grain_for(
+    verbosity: gunbc.output_policy.resolve_verbosity(env: gunbc.output_policy.VerbosityEnv { verbose: verbose, quiet: quiet })
+  ) {
+    Present { value: _ } => true
+    Absent => false
+  }
+}
+
+fn concluded_outcome_folds(passed: Bool) -> Bool {
+  match std.observation.observation_class_density(c: if passed { std.observation.ClassDone } else { std.observation.ClassFailed }) {
+    std.observation.RoutineCollapsible => true
+    std.observation.SummaryAlwaysShown => false
+    std.observation.AnomalyExpanded => false
+  }
+}
