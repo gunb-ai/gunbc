@@ -1,0 +1,17 @@
+module test.fixture.demanded_scope.implicit_variant
+
+
+fn demand_payload() -> String? { Present { value: "ok" } }
+
+fn probe_minted_parent() -> Bool {
+  match demand_payload() {
+    Present { value: s } => s == "ok"
+    Absent => false
+  }
+}
+
+fn demand_fields() -> { profiles: String, skipped: String } {
+  { profiles: "kept", skipped: "other" }
+}
+
+fn probe_result_field_label() -> Bool { demand_fields().profiles == "kept" }
