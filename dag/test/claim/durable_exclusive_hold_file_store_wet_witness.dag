@@ -6,7 +6,7 @@ fn wh_owner(text: String) -> std.durable_exclusive_hold.DurableHoldOwnerRef {
 }
 
 fn wh_arrival_owner(host: String, run: String) -> std.durable_exclusive_hold.DurableHoldOwnerRef {
-  std.host_text.concat_separated(fields: ["arrival/", host, "/", run], separator: "") as std.durable_exclusive_hold.DurableHoldOwnerRef
+  std.host_text.concat_separated(fields: ["arrival/", gunbc.fleet.installed_machine_key.installed_machine_key(host: host), "/", run], separator: "") as std.durable_exclusive_hold.DurableHoldOwnerRef
 }
 
 fn wh_reader_unseen(_run: String) -> std.durable_exclusive_hold.DurableHoldHolderLiveness { std.durable_exclusive_hold.HolderObservedLive { evidence: "unseen" as std.types.NonEmptyStr } }
@@ -445,7 +445,7 @@ test fn w_live_holder_is_not_recovered() -> Bool {
             root: root, subject: s, owner: wh_arrival_owner(s.host as String, "newcomer"), self_run_id: "acquirer-b", live_reader: wh_reader_live,
           ) {
             gunbc.machine_intake.arrival_interlock.ArrivalArchiveSlotAcquireRefused { cause: c } =>
-              std.algebra.string_contains(s: c as String, pattern: "the holder is live")
+              std.algebra.string_contains(s: c as String, pattern: "injected-live")
                 && std.algebra.string_contains(s: c as String, pattern: "controller untouched")
                 && extdeps.shell.shell.Remove.RecursiveForce(path: root_path).success
             gunbc.machine_intake.arrival_interlock.ArrivalArchiveSlotAcquired { held: _ } => extdeps.shell.shell.Remove.RecursiveForce(path: root_path).success && false
@@ -469,7 +469,7 @@ test fn w_production_reader_is_the_declared_get_and_unobservable() -> Bool {
             root: root, subject: s, owner: wh_arrival_owner(s.host as String, "newcomer"), self_run_id: "acquirer-b", live_reader: gunbc.machine_intake.arrival_interlock.arrival_holder_run_liveness,
           ) {
             gunbc.machine_intake.arrival_interlock.ArrivalArchiveSlotAcquireRefused { cause: c } =>
-              std.algebra.string_contains(s: c as String, pattern: "cannot be observed as dead")
+              std.algebra.string_contains(s: c as String, pattern: "no status could be observed for holder run prod-run")
                 && std.algebra.string_contains(s: c as String, pattern: "controller untouched")
                 && extdeps.shell.shell.Remove.RecursiveForce(path: root_path).success
             gunbc.machine_intake.arrival_interlock.ArrivalArchiveSlotAcquired { held: _ } => extdeps.shell.shell.Remove.RecursiveForce(path: root_path).success && false
