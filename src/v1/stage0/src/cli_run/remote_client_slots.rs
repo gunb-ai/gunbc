@@ -1,65 +1,108 @@
 //! Local admission for the remote-build client (`gunbc remote compile|test`).
 //!
-//! WHY. The remote client resolves and evaluates its own program on the session host before it
-//! dispatches anything (~2.5-3 GB RSS), and then holds that memory for the whole capacity wait
-//! (up to the re-attach window, ~2 h) while the serving roster is full. With ~4 serving seats and
-//! agents fanning out 7-9 clients per worktree, 30-47 waiting clients held ~80 GB on srv2 on
-//! 2026-12-20 and wedged it. The wait itself is the design (gunbc.compute.remote_build_client,
-//! the interim queue); what this module bounds is how many clients may be *loaded* at once.
+//! WHY. The remote client loads its own program on the session host before it dispatches
+//! anything, and keeps that memory for the rest of its run, including the whole capacity wait
+//! (up to the re-attach window, ~2 h) while the serving roster is full. On 2026-12-20, 30-47
+//! loaded clients held ~80 GB on srv2 and wedged it. The wait itself is the design
+//! (gunbc.compute.remote_build_client, the interim queue); what this module bounds is the memory
+//! the loaded clients hold at once. A fixed count bounded it while every client was ~2.5-3 GB;
+//! once the installed client shipped its resolved program a count of 6 held about 4 GB while 28
+//! of 38 remote seats sat idle, so the admission is against the resource itself.
 //!
-//! WHAT. Before any resolve, load or snapshot, a client takes two kernel `flock` slots:
-//! one of `GUNBC_REMOTE_CLIENT_WORKTREE_SLOTS` (default 2) for its worktree, then one of
-//! `GUNBC_REMOTE_CLIENT_SLOTS` (default 6) for the slot directory. A client that cannot take
-//! both waits here -- a few MB, polling -- and says so on one line. The locks live on open file
-//! descriptors (close-on-exec), so they are released by the kernel when the process ends, however
-//! it ends; there are no pid files to go stale.
+//! WHAT. Before any resolve, load or snapshot, a client is charged its footprint against the
+//! host's remote-client memory budget, in kernel `flock` units of
+//! `REMOTE_CLIENT_MEMORY_UNIT_KIB`. Its footprint follows its load mode (a stored program it
+//! loads, or a program it resolves in process), and the budget and a headroom floor are derived
+//! from the host's installed memory; every figure is read from
+//! `crate::remote_client_admission_generated`, the projection of
+//! `gunbc.compute.remote_client_admission`, and the decision too. A client that does not fit
+//! waits here -- a few MB, polling -- and says so on one line. Waiters are served in arrival
+//! order: on arrival each draws a ticket from a monotonic sequence kept in the unit directory,
+//! under the admission lock, and a waiter fits only into what is left after every older live
+//! waiter's need -- in the budget and against the headroom alike -- so the head of the queue is
+//! held back by nothing but its own footprint, and an expensive client is never starved by cheap
+//! ones. The charge is held by the process until it exits, so a client that
+//! runs several labels keeps the memory it retains between them charged; a later label that needs
+//! more extends the charge, ahead of every newer waiter. The locks live on open file descriptors
+//! (close-on-exec), so the kernel releases them when the process ends, however it ends; there are
+//! no pid files to go stale.
 //!
-//! WHERE. The slot directory is `<git common dir>/gunbc-remote-client-slots`: every worktree of
+//! WHERE. The unit directory is `<git common dir>/gunbc-remote-client-slots`: every worktree of
 //! one clone shares it, and on the session hosts the clone's `.git` is bind-mounted at the same
-//! path into every session container, so the cap is host-wide across the host's tmux agents and
-//! its containers alike. `GUNBC_REMOTE_CLIENT_SLOT_DIR` overrides it.
+//! path into every session container, so the budget is host-wide across the host's tmux agents
+//! and its containers alike. The containers read the host kernel's `/proc/meminfo`, so every
+//! process of the pool derives the same budget. `GUNBC_REMOTE_CLIENT_SLOT_DIR` overrides it.
 //!
-//! NOT A FALLBACK. Admission only delays the client; it never runs anything here instead, and a
-//! malformed cap refuses (exit 2) rather than silently running uncapped.
+//! NOT A FALLBACK. Admission only delays the client; it never runs anything here instead, a
+//! request larger than the whole budget waits rather than refusing, and an unreadable
+//! `/proc/meminfo` or a retired count variable refuses (exit 2) rather than running uncapped.
 
+use crate::remote_client_admission_generated::{
+    remote_client_admission, remote_client_budget_units, RemoteClientAdmission,
+    RemoteClientLoadMode, REMOTE_CLIENT_MEMORY_UNIT_KIB,
+};
 use std::fs::{File, OpenOptions};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-pub(crate) const HOST_SLOTS_ENV: &str = "GUNBC_REMOTE_CLIENT_SLOTS";
-pub(crate) const WORKTREE_SLOTS_ENV: &str = "GUNBC_REMOTE_CLIENT_WORKTREE_SLOTS";
 pub(crate) const SLOT_DIR_ENV: &str = "GUNBC_REMOTE_CLIENT_SLOT_DIR";
-pub(crate) const DEFAULT_HOST_SLOTS: usize = 6;
-pub(crate) const DEFAULT_WORKTREE_SLOTS: usize = 2;
+const RETIRED_COUNT_ENVS: [&str; 2] = [
+    "GUNBC_REMOTE_CLIENT_SLOTS",
+    "GUNBC_REMOTE_CLIENT_WORKTREE_SLOTS",
+];
 const SLOT_DIR_NAME: &str = "gunbc-remote-client-slots";
+const UNIT_PREFIX: &str = "mem";
+const ADMIT_LOCK: &str = "admit.lock";
+const TICKET_SEQ: &str = "ticket.seq";
 const POLL: Duration = Duration::from_secs(2);
 const REPORT_EVERY: Duration = Duration::from_secs(60);
 
-/// The two held slots. Dropping it (or the process ending) releases both.
-#[derive(Debug)]
-pub(crate) struct ClientSlots {
-    _worktree: File,
-    _host: File,
-    _waiting: Option<File>,
+/// The host's memory as the kernel reports it: what the budget and the headroom are derived from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct HostMemory {
+    pub installed_kib: u64,
+    pub available_kib: u64,
 }
 
-/// A cap read from the environment: absent or empty means the default.
-pub(crate) fn read_cap(
-    env: &dyn Fn(&str) -> Option<String>,
-    name: &str,
-    default: usize,
-) -> Result<usize, String> {
-    match env(name).map(|v| v.trim().to_string()) {
-        None => Ok(default),
-        Some(v) if v.is_empty() => Ok(default),
-        Some(v) => match v.parse::<usize>() {
-            Ok(n) if n >= 1 => Ok(n),
-            _ => Err(format!(
-                "{name}={v:?} is not a whole number of slots >= 1 (unset it for the default {default})"
-            )),
-        },
+/// `MemTotal` and `MemAvailable` from a `/proc/meminfo` text. Either missing is a refusal, never a
+/// guess: the budget cannot be derived without the first, nor the headroom judged without the second.
+pub(crate) fn parse_meminfo(text: &str) -> Result<HostMemory, String> {
+    let field = |name: &str| {
+        text.lines()
+            .find_map(|line| line.strip_prefix(name)?.strip_prefix(':'))
+            .and_then(|rest| rest.trim().strip_suffix("kB"))
+            .and_then(|n| n.trim().parse::<u64>().ok())
+            .ok_or_else(|| format!("/proc/meminfo carries no readable {name} in kB"))
+    };
+    Ok(HostMemory {
+        installed_kib: field("MemTotal")?,
+        available_kib: field("MemAvailable")?,
+    })
+}
+
+fn read_host_memory() -> Result<HostMemory, String> {
+    let text = std::fs::read_to_string("/proc/meminfo")
+        .map_err(|e| format!("/proc/meminfo could not be read: {e}"))?;
+    parse_meminfo(&text)
+}
+
+/// The memory units this process holds. It lives in [`HELD_CHARGE`] from the first admission until
+/// the process exits; dropping it (or the process ending) releases every unit.
+#[derive(Debug, Default)]
+pub(crate) struct ClientCharge {
+    units: Vec<File>,
+    /// The ticket this process drew when it first asked, so a later label that extends the
+    /// charge keeps its place.
+    ticket: Option<u64>,
+}
+
+impl ClientCharge {
+    pub(crate) fn units(&self) -> u64 {
+        self.units.len() as u64
     }
 }
+
+static HELD_CHARGE: std::sync::Mutex<Option<ClientCharge>> = std::sync::Mutex::new(None);
 
 /// Whether this process is exempt: a served/deployed unit (`GUNBC_WORKSPACE_ROOT`) or CI
 /// (`GITHUB_ACTIONS=true`) -- the same exemptions `gunbc test`'s route reads.
@@ -68,14 +111,12 @@ pub(crate) fn exempt(env: &dyn Fn(&str) -> Option<String>) -> bool {
         || env("GITHUB_ACTIONS").as_deref() == Some("true")
 }
 
-/// FNV-1a over the worktree path: a stable, filesystem-safe key for its slot files.
-fn worktree_key(worktree: &Path) -> String {
-    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    for b in worktree.as_os_str().as_encoded_bytes() {
-        h ^= u64::from(*b);
-        h = h.wrapping_mul(0x0100_0000_01b3);
-    }
-    format!("{h:016x}")
+/// A count variable of the retired slot admission, if one is set: it no longer bounds anything, so
+/// leaving it set would silently mean something it does not.
+pub(crate) fn retired_count_env(env: &dyn Fn(&str) -> Option<String>) -> Option<&'static str> {
+    RETIRED_COUNT_ENVS
+        .into_iter()
+        .find(|name| env(name).is_some_and(|v| !v.trim().is_empty()))
 }
 
 fn open_lock(path: &Path) -> std::io::Result<File> {
@@ -86,51 +127,116 @@ fn open_lock(path: &Path) -> std::io::Result<File> {
         .open(path)
 }
 
-/// Take the first free slot among `<prefix>-0..cap` in `dir`, or `None` if all are held.
-fn try_take(dir: &Path, prefix: &str, cap: usize) -> std::io::Result<Option<File>> {
-    for i in 0..cap {
-        let f = open_lock(&dir.join(format!("{prefix}-{i}.lock")))?;
-        match f.try_lock() {
-            Ok(()) => return Ok(Some(f)),
-            Err(std::fs::TryLockError::WouldBlock) => continue,
-            Err(std::fs::TryLockError::Error(e)) => return Err(e),
+fn unit_path(dir: &Path, i: u64) -> PathBuf {
+    dir.join(format!("{UNIT_PREFIX}-{i}.lock"))
+}
+
+/// Whether the lock file at `path` is held right now by any open file description, this process's
+/// own included (probe: lock then release).
+fn is_held(path: &Path) -> bool {
+    let Ok(f) = open_lock(path) else {
+        return false;
+    };
+    match f.try_lock() {
+        Ok(()) => {
+            let _ = f.unlock();
+            false
         }
+        Err(_) => true,
     }
-    Ok(None)
 }
 
-/// How many of `<prefix>-0..cap` are held right now (probe: lock then release).
-fn held(dir: &Path, prefix: &str, cap: usize) -> usize {
-    (0..cap)
-        .filter(|i| {
-            let Ok(f) = open_lock(&dir.join(format!("{prefix}-{i}.lock"))) else {
-                return false;
-            };
-            match f.try_lock() {
-                Ok(()) => {
-                    let _ = f.unlock();
-                    false
-                }
-                Err(_) => true,
-            }
-        })
-        .count()
-}
-
-/// Waiting clients other than this one: `wait-*.lock` files whose lock is held. A file whose
-/// holder is gone is unlocked, and is removed here.
-fn waiting_others(dir: &Path, mine: Option<&Path>) -> usize {
+/// Every unit charged on this host right now, this process's own included. Units are counted by the
+/// directory listing rather than below this budget, so a client built from other rows is still seen.
+fn charged_units(dir: &Path) -> u64 {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return 0;
     };
-    let mut n = 0;
+    entries
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            p.file_name()
+                .and_then(|s| s.to_str())
+                .and_then(|s| s.strip_prefix(UNIT_PREFIX)?.strip_prefix('-'))
+                .and_then(|s| s.strip_suffix(".lock"))
+                .is_some_and(|n| n.parse::<u64>().is_ok())
+        })
+        .filter(|p| is_held(p))
+        .count() as u64
+}
+
+/// One waiter's place, its ticket: `wait-<ticket>-<units still needed>.lock`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct WaitPlace {
+    ticket: u64,
+}
+
+fn wait_name(place: WaitPlace, need: u64) -> String {
+    format!("wait-{:020}-{need}.lock", place.ticket)
+}
+
+/// The last ticket drawn in `dir`, 0 before the first.
+fn last_ticket(dir: &Path) -> Result<u64, String> {
+    let path = dir.join(TICKET_SEQ);
+    match std::fs::read_to_string(&path) {
+        Ok(text) => text.trim().parse().map_err(|e| {
+            format!(
+                "the ticket sequence {} reads {text:?}, not a count ({e}); the queue order is unknown, so no ticket is drawn",
+                path.display()
+            )
+        }),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(0),
+        Err(e) => Err(format!(
+            "the ticket sequence {} failed: {e}",
+            path.display()
+        )),
+    }
+}
+
+/// Draw the next ticket. Called only under the admission lock, so the sequence is one writer's:
+/// the new value is written beside it and renamed over it, so a reader sees the old or the new.
+fn draw_ticket(dir: &Path) -> Result<u64, String> {
+    let next = last_ticket(dir)? + 1;
+    let path = dir.join(TICKET_SEQ);
+    let staged = dir.join(format!("{TICKET_SEQ}.{}", std::process::id()));
+    std::fs::write(&staged, format!("{next}\n"))
+        .and_then(|()| std::fs::rename(&staged, &path))
+        .map_err(|e| format!("the ticket sequence {} failed: {e}", path.display()))?;
+    Ok(next)
+}
+
+fn parse_wait_name(name: &str) -> Option<(WaitPlace, u64)> {
+    let mut parts = name
+        .strip_prefix("wait-")?
+        .strip_suffix(".lock")?
+        .split('-');
+    let ticket = parts.next()?.parse().ok()?;
+    let need = parts.next()?.parse().ok()?;
+    parts
+        .next()
+        .is_none()
+        .then_some((WaitPlace { ticket }, need))
+}
+
+/// The units still needed by live waiters older than `mine`, and how many they are. A wait file
+/// whose holder is gone is unlocked, and is removed here.
+fn reserved_ahead(dir: &Path, mine: WaitPlace) -> (u64, usize) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return (0, 0);
+    };
+    let mut units = 0;
+    let mut waiters = 0;
     for e in entries.flatten() {
         let p = e.path();
-        let is_wait = p
+        let Some((place, need)) = p
             .file_name()
             .and_then(|s| s.to_str())
-            .is_some_and(|s| s.starts_with("wait-") && s.ends_with(".lock"));
-        if !is_wait || Some(p.as_path()) == mine {
+            .and_then(parse_wait_name)
+        else {
+            continue;
+        };
+        if place == mine {
             continue;
         }
         let Ok(f) = OpenOptions::new().write(true).open(&p) else {
@@ -140,13 +246,157 @@ fn waiting_others(dir: &Path, mine: Option<&Path>) -> usize {
             Ok(()) => {
                 let _ = std::fs::remove_file(&p);
             }
-            Err(_) => n += 1,
+            Err(_) if place < mine => {
+                units += need;
+                waiters += 1;
+            }
+            Err(_) => {}
         }
     }
-    n
+    (units, waiters)
 }
 
-/// The slot directory for a client run from `worktree`.
+/// Take `n` units this process does not hold, among `mem-0..budget`. Called under the admission
+/// lock after the decision found at least `n` free, so a unit seen free stays free until taken.
+fn take_units(dir: &Path, budget: u64, n: u64) -> std::io::Result<Vec<File>> {
+    let mut taken = Vec::new();
+    for i in 0..budget {
+        if taken.len() as u64 == n {
+            break;
+        }
+        let f = open_lock(&unit_path(dir, i))?;
+        match f.try_lock() {
+            Ok(()) => taken.push(f),
+            Err(std::fs::TryLockError::WouldBlock) => continue,
+            Err(std::fs::TryLockError::Error(e)) => return Err(e),
+        }
+    }
+    if (taken.len() as u64) < n {
+        return Err(std::io::Error::other(format!(
+            "the admission found {n} units free under its lock and could take only {}",
+            taken.len()
+        )));
+    }
+    Ok(taken)
+}
+
+fn mib(units: u64) -> u64 {
+    units * REMOTE_CLIENT_MEMORY_UNIT_KIB / 1024
+}
+
+fn now_nanos() -> u128 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0)
+}
+
+/// Block until `charge` holds the footprint of `mode`, against a budget of `budget` units in `dir`.
+/// A charge that already covers the footprint returns at once: a later label reuses it.
+pub(crate) fn charge(
+    dir: &Path,
+    mut charge: ClientCharge,
+    mode: RemoteClientLoadMode,
+    budget: u64,
+    memory: &dyn Fn() -> Result<HostMemory, String>,
+    verb: &str,
+    mut report: impl FnMut(&str),
+) -> Result<ClientCharge, String> {
+    let need = mode.footprint_units();
+    if charge.units() >= need {
+        return Ok(charge);
+    }
+    let io = |e: std::io::Error| format!("the memory units in {} failed: {e}", dir.display());
+    std::fs::create_dir_all(dir).map_err(io)?;
+    let admit_path = dir.join(ADMIT_LOCK);
+    let (place, wait_path, wait_file) = {
+        let admit = open_lock(&admit_path).map_err(io)?;
+        admit.lock().map_err(io)?;
+        let ticket = match charge.ticket {
+            Some(t) => t,
+            None => draw_ticket(dir)?,
+        };
+        charge.ticket = Some(ticket);
+        let place = WaitPlace { ticket };
+        let wait_path = dir.join(wait_name(place, need - charge.units()));
+        let wait_file = open_lock(&wait_path).map_err(io)?;
+        wait_file.try_lock().map_err(|e| {
+            format!(
+                "the waiting marker {} could not be locked: {e}",
+                wait_path.display()
+            )
+        })?;
+        (place, wait_path, wait_file)
+    };
+    let started = Instant::now();
+    let mut last_report: Option<(Instant, String)> = None;
+    loop {
+        let admit = open_lock(&admit_path).map_err(io)?;
+        admit.lock().map_err(io)?;
+        let more = need - charge.units();
+        let (ahead, ahead_waiters) = reserved_ahead(dir, place);
+        let charged = charged_units(dir);
+        let host = memory()?;
+        let decision = remote_client_admission(
+            more,
+            budget,
+            charged,
+            ahead,
+            host.available_kib,
+            host.installed_kib,
+        );
+        if let RemoteClientAdmission::Admitted { .. } = decision {
+            charge
+                .units
+                .extend(take_units(dir, budget, more).map_err(io)?);
+            drop(admit);
+            let _ = std::fs::remove_file(&wait_path);
+            drop(wait_file);
+            if last_report.is_some() {
+                report(&format!(
+                    "{verb}: local client memory charged after {} s ({} MiB, {}); dispatching",
+                    started.elapsed().as_secs(),
+                    mib(charge.units()),
+                    mode.word()
+                ));
+            }
+            return Ok(charge);
+        }
+        drop(admit);
+        let line = match decision {
+            RemoteClientAdmission::Admitted { .. } => continue,
+            RemoteClientAdmission::WaitsForBudget { need, free, ahead } => format!(
+                "{verb}: waiting for local client memory: this {} client needs {} MiB{}; {} of the host's {} MiB remote-client budget is charged, and {} MiB is held for {ahead_waiters} older waiters (gunbc.compute.remote_client_admission); nothing is compiled or sent until it fits",
+                mode.word(),
+                mib(need),
+                if need > budget { ", more than the whole budget, so it waits until the budget grows" } else { "" },
+                mib(budget.saturating_sub(free)),
+                mib(budget),
+                mib(ahead),
+            ),
+            RemoteClientAdmission::WaitsForHeadroom { need_kib, ahead_kib, available_kib, headroom_kib } => format!(
+                "{verb}: waiting for local client memory: this {} client needs {} MiB, and with {} MiB already charged and {} MiB held for {ahead_waiters} older waiters the host's {} MiB available would fall below its {} MiB headroom (gunbc.compute.remote_client_admission); nothing is compiled or sent until it fits",
+                mode.word(),
+                need_kib / 1024,
+                mib(charged),
+                ahead_kib / 1024,
+                available_kib / 1024,
+                headroom_kib / 1024,
+            ),
+        };
+        let due = match &last_report {
+            None => true,
+            Some((at, prev)) => at.elapsed() >= REPORT_EVERY && *prev != line,
+        };
+        if due {
+            report(&line);
+            last_report = Some((Instant::now(), line));
+        }
+        std::thread::sleep(POLL);
+    }
+}
+
+/// The unit directory for a client run from `worktree`.
 pub(crate) fn slot_dir(env: &dyn Fn(&str) -> Option<String>, worktree: &Path) -> PathBuf {
     if let Some(d) = env(SLOT_DIR_ENV).filter(|v| !v.trim().is_empty()) {
         return PathBuf::from(d);
@@ -170,103 +420,62 @@ pub(crate) fn slot_dir(env: &dyn Fn(&str) -> Option<String>, worktree: &Path) ->
     }
 }
 
-/// Block until this client holds a worktree slot and a host slot in `dir`.
-pub(crate) fn acquire(
-    dir: &Path,
-    worktree: &Path,
-    host_cap: usize,
-    worktree_cap: usize,
-    verb: &str,
-    mut report: impl FnMut(&str),
-) -> std::io::Result<ClientSlots> {
-    std::fs::create_dir_all(dir)?;
-    let wt_prefix = format!("worktree-{}", worktree_key(worktree));
-    let started = Instant::now();
-    let mut waiting: Option<(PathBuf, File)> = None;
-    let mut last_report: Option<(Instant, String)> = None;
-    let mut wt_slot: Option<File> = None;
-    loop {
-        if wt_slot.is_none() {
-            wt_slot = try_take(dir, &wt_prefix, worktree_cap)?;
-        }
-        if let Some(worktree_slot) = wt_slot.take() {
-            match try_take(dir, "host", host_cap)? {
-                Some(host) => {
-                    if last_report.is_some() {
-                        report(&format!(
-                            "{verb}: local client slot taken after {} s; dispatching",
-                            started.elapsed().as_secs()
-                        ));
-                    }
-                    if let Some((p, _)) = &waiting {
-                        let _ = std::fs::remove_file(p);
-                    }
-                    return Ok(ClientSlots {
-                        _worktree: worktree_slot,
-                        _host: host,
-                        _waiting: waiting.map(|(_, f)| f),
-                    });
-                }
-                None => wt_slot = Some(worktree_slot),
-            }
-        }
-        if waiting.is_none() {
-            let nanos = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_nanos())
-                .unwrap_or(0);
-            let p = dir.join(format!("wait-{}-{nanos}.lock", std::process::id()));
-            let f = open_lock(&p)?;
-            let _ = f.try_lock();
-            waiting = Some((p, f));
-        }
-        let line = if wt_slot.is_none() {
-            format!(
-                "{verb}: waiting for a local client slot: this worktree already has {}/{worktree_cap} remote clients loaded ({WORKTREE_SLOTS_ENV}); nothing is compiled or sent until one ends",
-                held(dir, &wt_prefix, worktree_cap)
-            )
-        } else {
-            format!(
-                "{verb}: waiting for a local client slot: {}/{host_cap} remote clients loaded on this host ({HOST_SLOTS_ENV}), {} others waiting; nothing is compiled or sent until one ends",
-                held(dir, "host", host_cap),
-                waiting_others(dir, waiting.as_ref().map(|(p, _)| p.as_path()))
-            )
-        };
-        let due = match &last_report {
-            None => true,
-            Some((at, prev)) => at.elapsed() >= REPORT_EVERY && *prev != line,
-        };
-        if due {
-            report(&line);
-            last_report = Some((Instant::now(), line));
-        }
-        std::thread::sleep(POLL);
-    }
-}
-
-/// The admission the remote client's launcher calls before it loads anything. Returns the held
-/// slots (keep them alive for the process), `Ok(None)` when exempt, or the refusal text.
-pub(crate) fn admit_remote_client(verb: &str) -> Result<Option<ClientSlots>, String> {
+/// The admission the remote client's launcher calls before it loads anything, with the load mode
+/// it is about to use. The charge is kept in [`HELD_CHARGE`] for the rest of the process. `Ok` once
+/// charged or when exempt; `Err` is the refusal text.
+pub(crate) fn admit_remote_client(verb: &str, mode: RemoteClientLoadMode) -> Result<(), String> {
     let env = |name: &str| std::env::var(name).ok();
     if exempt(&env) {
-        return Ok(None);
+        return Ok(());
     }
-    let host_cap = read_cap(&env, HOST_SLOTS_ENV, DEFAULT_HOST_SLOTS)?;
-    let worktree_cap = read_cap(&env, WORKTREE_SLOTS_ENV, DEFAULT_WORKTREE_SLOTS)?;
-    let worktree = std::env::current_dir()
-        .map_err(|e| format!("cannot read the working directory to key its client slot: {e}"))?;
+    if let Some(name) = retired_count_env(&env) {
+        return Err(format!(
+            "{name} is set, but the remote client is no longer admitted by a count: it is charged its memory footprint against the host's budget (gunbc.compute.remote_client_admission). Unset {name}"
+        ));
+    }
+    let host = read_host_memory()?;
+    let budget = remote_client_budget_units(host.installed_kib);
+    let worktree = std::env::current_dir().map_err(|e| {
+        format!("cannot read the working directory to find its unit directory: {e}")
+    })?;
     let worktree = worktree.canonicalize().unwrap_or(worktree);
     let dir = slot_dir(&env, &worktree);
-    acquire(&dir, &worktree, host_cap, worktree_cap, verb, |l| {
+    let mut held = HELD_CHARGE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let current = held.take().unwrap_or_default();
+    let charged = charge(&dir, current, mode, budget, &read_host_memory, verb, |l| {
         eprintln!("{l}")
     })
-    .map(Some)
-    .map_err(|e| {
-        format!(
-            "cannot take a local client slot in {}: {e} (set {SLOT_DIR_ENV} to a writable directory)",
-            dir.display()
-        )
-    })
+    .map_err(|e| format!("{e} (set {SLOT_DIR_ENV} to a writable directory)"))?;
+    *held = Some(charged);
+    Ok(())
+}
+
+/// The load mode of a client whose program comes from the running binary's slice: a stored program
+/// at the slice's address is loaded, anything else is resolved in process. The probe reads whether
+/// the address exists and nothing more, so it costs a stat, not the load it predicts.
+pub(crate) fn binary_slice_load_mode(
+    store: Option<&Path>,
+    slice: &super::resolved_program_store::BinarySourceSlice,
+    source_roots: &[String],
+    entry_file: &str,
+    functions: &[String],
+) -> RemoteClientLoadMode {
+    match store {
+        Some(root)
+            if super::binary_slice_program_is_stored(
+                root,
+                slice,
+                source_roots,
+                entry_file,
+                functions,
+            ) =>
+        {
+            RemoteClientLoadMode::StoredProgramLoad
+        }
+        _ => RemoteClientLoadMode::InProcessResolve,
+    }
 }
 
 /// Repository-owned command bindings name their declaration. The retained seed projects its
@@ -377,27 +586,6 @@ pub fn execute_dag_verb(mut spec: DagVerbSpec<'_>) -> ! {
         eprintln!("REFUSED: known bootstrap operation has an incomplete modeled binding");
         std::process::exit(2);
     }
-    let _remote_client_slots = if spec.declaration_module == REMOTE_BUILD_CLIENT_MODULE {
-        match admit_remote_client("gunbc remote") {
-            Ok(slots) => slots,
-            Err(why) => {
-                eprintln!("gunbc remote: REFUSED: {why}");
-                std::process::exit(2);
-            }
-        }
-    } else {
-        None
-    };
-    let receipt_path = match bootstrap_invocation_receipt_path(spec.receipt_root) {
-        Ok(path) => path,
-        Err(error) => {
-            eprintln!("REFUSED: {error}");
-            std::process::exit(1);
-        }
-    };
-    let receipt_path = receipt_path.to_string_lossy().into_owned();
-    spec.public_operands
-        .push((spec.receipt_parameter.to_string(), receipt_path.clone()));
     let qualified_declaration = format!("{}.{}", spec.declaration_module, spec.declaration_name);
     let store = match super::resolved_program_store_beside_running_binary() {
         Ok(store) => store,
@@ -409,8 +597,54 @@ pub fn execute_dag_verb(mut spec: DagVerbSpec<'_>) -> ! {
             std::process::exit(cause.exit_status());
         }
     };
-    let loaded = match spec.origin {
-        BootstrapSourceOrigin::CallerWorktree => {
+    // The running binary's slice is read before admission, because it decides the load mode the
+    // client is charged for; reading it costs a few git object lookups, not the load.
+    let binary_slice = match spec.origin {
+        BootstrapSourceOrigin::CallerWorktree => None,
+        BootstrapSourceOrigin::RunningBinary => {
+            match super::running_binary_source_slice(seed_identity, spec.source_roots) {
+                Ok(found) => Some(found),
+                Err(cause) => {
+                    eprintln!(
+                        "REFUSED: bootstrap operation `{qualified_declaration}` runs from the running \
+                         binary's sources and could not read them: {cause}. Nothing was resolved or \
+                         sent"
+                    );
+                    std::process::exit(2);
+                }
+            }
+        }
+    };
+    if spec.declaration_module == REMOTE_BUILD_CLIENT_MODULE {
+        // A caller-worktree program is found in the store only by re-observing its read set, which
+        // is the load itself, so it is charged as the resolve it may be.
+        let mode = match &binary_slice {
+            None => RemoteClientLoadMode::InProcessResolve,
+            Some((_, slice)) => binary_slice_load_mode(
+                store.as_deref(),
+                slice,
+                spec.source_roots,
+                spec.entry_path,
+                std::slice::from_ref(&qualified_declaration),
+            ),
+        };
+        if let Err(why) = admit_remote_client("gunbc remote", mode) {
+            eprintln!("gunbc remote: REFUSED: {why}");
+            std::process::exit(2);
+        }
+    }
+    let receipt_path = match bootstrap_invocation_receipt_path(spec.receipt_root) {
+        Ok(path) => path,
+        Err(error) => {
+            eprintln!("REFUSED: {error}");
+            std::process::exit(1);
+        }
+    };
+    let receipt_path = receipt_path.to_string_lossy().into_owned();
+    spec.public_operands
+        .push((spec.receipt_parameter.to_string(), receipt_path.clone()));
+    let loaded = match &binary_slice {
+        None => {
             if let Err(cause) = super::bind_process_workspace_root(spec.source_roots) {
                 eprintln!(
                     "REFUSED: bootstrap operation at `{}`: {cause}",
@@ -427,31 +661,15 @@ pub fn execute_dag_verb(mut spec: DagVerbSpec<'_>) -> ! {
                 None,
             )
         }
-        BootstrapSourceOrigin::RunningBinary => {
-            let (repo, slice) = match super::running_binary_source_slice(
-                seed_identity,
-                spec.source_roots,
-            ) {
-                Ok(found) => found,
-                Err(cause) => {
-                    eprintln!(
-                            "REFUSED: bootstrap operation `{qualified_declaration}` runs from the running \
-                             binary's sources and could not read them: {cause}. Nothing was resolved or \
-                             sent"
-                        );
-                    std::process::exit(2);
-                }
-            };
-            super::load_entry_from_binary_slice(
-                &repo,
-                &slice,
-                spec.source_roots,
-                spec.entry_path,
-                std::slice::from_ref(&qualified_declaration),
-                crate::v1_interpreter::ExecutionMode::Wet,
-                store.as_deref(),
-            )
-        }
+        Some((repo, slice)) => super::load_entry_from_binary_slice(
+            repo,
+            slice,
+            spec.source_roots,
+            spec.entry_path,
+            std::slice::from_ref(&qualified_declaration),
+            crate::v1_interpreter::ExecutionMode::Wet,
+            store.as_deref(),
+        ),
     };
     let (graph, ctx) = match loaded {
         Ok((graph, ctx, _subject)) => (graph, ctx),
@@ -750,14 +968,6 @@ pub fn try_remote_dag_operation(
     let Some(seed_identity) = super::SEED_BUILD_IDENTITY.get().copied() else {
         return refused(RemoteClientUnavailable::SeedIdentityUnbound);
     };
-    let _remote_client_slots = match admit_remote_client(&format!("gunbc {operation} (remote)")) {
-        Ok(slots) => slots,
-        Err(detail) => return refused(RemoteClientUnavailable::ClientSlotRefused { detail }),
-    };
-    let receipt_path = match bootstrap_invocation_receipt_path(REMOTE_BUILD_RECEIPT_ROOT) {
-        Ok(path) => path.to_string_lossy().into_owned(),
-        Err(detail) => return refused(RemoteClientUnavailable::ReceiptPathRefused { detail }),
-    };
     let program = match RemoteClientProgram::of_running_binary() {
         Ok(program) => program,
         Err(detail) => return refused(RemoteClientUnavailable::ClientSourceUnresolved { detail }),
@@ -778,6 +988,22 @@ pub fn try_remote_dag_operation(
                 return refused(RemoteClientUnavailable::ClientSourceUnresolved { detail })
             }
         };
+    // The slice and the store are read before admission because together they decide the load
+    // mode the client is charged for; neither loads anything.
+    let mode = binary_slice_load_mode(
+        store.as_deref(),
+        &slice,
+        &program.source_roots,
+        &program.entry_path,
+        std::slice::from_ref(&qualified_declaration),
+    );
+    if let Err(detail) = admit_remote_client(&format!("gunbc {operation} (remote)"), mode) {
+        return refused(RemoteClientUnavailable::ClientSlotRefused { detail });
+    }
+    let receipt_path = match bootstrap_invocation_receipt_path(REMOTE_BUILD_RECEIPT_ROOT) {
+        Ok(path) => path.to_string_lossy().into_owned(),
+        Err(detail) => return refused(RemoteClientUnavailable::ReceiptPathRefused { detail }),
+    };
     let (graph, ctx, _subject) = match super::load_entry_from_binary_slice(
         &repo,
         &slice,
@@ -959,100 +1185,342 @@ mod bootstrap_operation_launcher_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::mpsc;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::{mpsc, Arc, Mutex};
+
+    const CHEAP: RemoteClientLoadMode = RemoteClientLoadMode::StoredProgramLoad;
+    const EXPENSIVE: RemoteClientLoadMode = RemoteClientLoadMode::InProcessResolve;
 
     fn scratch(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!(
-            "gunbc-slot-test-{name}-{}-{}",
+            "gunbc-memory-admission-test-{name}-{}-{}",
             std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
+            now_nanos()
         ));
         std::fs::create_dir_all(&d).unwrap();
         d
     }
 
-    fn take(dir: &Path, wt: &str, host: usize, per_wt: usize) -> ClientSlots {
-        acquire(dir, Path::new(wt), host, per_wt, "t", |_| {}).unwrap()
+    /// A host with plenty of memory above its headroom: only the budget can bind.
+    fn roomy() -> Result<HostMemory, String> {
+        Ok(HostMemory {
+            installed_kib: 1 << 40,
+            available_kib: 1 << 40,
+        })
     }
 
-    /// Run `acquire` on a thread; report whether it completed within `wait`.
-    fn admitted_within(
+    struct Waiter {
+        admitted: mpsc::Receiver<ClientCharge>,
+        lines: Arc<Mutex<Vec<String>>>,
+        _thread: std::thread::JoinHandle<()>,
+    }
+
+    impl Waiter {
+        fn within(&self, wait: Duration) -> Option<ClientCharge> {
+            self.admitted.recv_timeout(wait).ok()
+        }
+    }
+
+    /// A client asking for `mode`'s footprint on its own thread, as another process would. It
+    /// returns once the client has drawn its ticket, so clients arrive in the order they are asked.
+    fn ask(
         dir: &Path,
-        wt: &str,
-        host: usize,
-        per_wt: usize,
-        wait: Duration,
-    ) -> (bool, std::thread::JoinHandle<ClientSlots>) {
+        mode: RemoteClientLoadMode,
+        budget: u64,
+        memory: Arc<dyn Fn() -> Result<HostMemory, String> + Send + Sync>,
+    ) -> Waiter {
+        let drawn = last_ticket(dir).unwrap();
         let (tx, rx) = mpsc::channel();
-        let (d, w) = (dir.to_path_buf(), wt.to_string());
-        let h = std::thread::spawn(move || {
-            let s = acquire(&d, Path::new(&w), host, per_wt, "t", |_| {}).unwrap();
-            let _ = tx.send(());
-            s
+        let lines = Arc::new(Mutex::new(Vec::new()));
+        let (d, l) = (dir.to_path_buf(), Arc::clone(&lines));
+        let thread = std::thread::spawn(move || {
+            let held = charge(
+                &d,
+                ClientCharge::default(),
+                mode,
+                budget,
+                &*memory,
+                "t",
+                |line| l.lock().unwrap().push(line.to_string()),
+            )
+            .unwrap();
+            let _ = tx.send(held);
         });
-        (rx.recv_timeout(wait).is_ok(), h)
+        let arrived = Instant::now();
+        while last_ticket(dir).unwrap() == drawn {
+            assert!(
+                arrived.elapsed() < Duration::from_secs(5),
+                "the client drew no ticket"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        Waiter {
+            admitted: rx,
+            lines,
+            _thread: thread,
+        }
+    }
+
+    fn now_charge(dir: &Path, mode: RemoteClientLoadMode, budget: u64) -> ClientCharge {
+        ask(dir, mode, budget, Arc::new(roomy))
+            .within(Duration::from_secs(5))
+            .expect("a client that fits is admitted at once")
     }
 
     #[test]
-    fn the_host_cap_admits_that_many_clients_and_no_more() {
-        let d = scratch("host");
-        let _a = take(&d, "/w/a", 2, 2);
-        let _b = take(&d, "/w/b", 2, 2);
-        let (admitted, _h) = admitted_within(&d, "/w/c", 2, 2, Duration::from_millis(500));
-        assert!(!admitted, "a third client must wait under a host cap of 2");
-        assert_eq!(held(&d, "host", 2), 2);
+    fn the_footprints_follow_the_load_mode() {
+        assert!(EXPENSIVE.footprint_units() > CHEAP.footprint_units());
+        assert!(CHEAP.footprint_units() > 0);
     }
 
     #[test]
-    fn the_worktree_cap_binds_one_worktree_before_the_host_cap() {
-        let d = scratch("wt");
-        let _a = take(&d, "/w/a", 6, 2);
-        let _b = take(&d, "/w/a", 6, 2);
-        let (admitted, _h) = admitted_within(&d, "/w/a", 6, 2, Duration::from_millis(500));
-        assert!(!admitted, "a third client from one worktree must wait");
-        let (other, _h2) = admitted_within(&d, "/w/b", 6, 2, Duration::from_secs(5));
+    fn under_the_budget_n_cheap_clients_are_admitted_at_once() {
+        let d = scratch("cheap");
+        let n = 4;
+        let budget = n * CHEAP.footprint_units();
+        let waiters: Vec<Waiter> = (0..n)
+            .map(|_| ask(&d, CHEAP, budget, Arc::new(roomy)))
+            .collect();
+        let held: Vec<ClientCharge> = waiters
+            .iter()
+            .map(|w| {
+                w.within(Duration::from_secs(5))
+                    .expect("every cheap client fits")
+            })
+            .collect();
+        assert_eq!(charged_units(&d), budget);
+        let late = ask(&d, CHEAP, budget, Arc::new(roomy));
         assert!(
-            other,
-            "another worktree is still admitted while host slots are free"
+            late.within(Duration::from_millis(500)).is_none(),
+            "one more cheap client does not fit in a full budget"
+        );
+        drop(held);
+    }
+
+    #[test]
+    fn an_expensive_client_waits_while_the_budget_is_short_and_a_released_charge_admits_it() {
+        let d = scratch("expensive");
+        let budget = CHEAP.footprint_units() + EXPENSIVE.footprint_units() - 1;
+        let cheap = now_charge(&d, CHEAP, budget);
+        let expensive = ask(&d, EXPENSIVE, budget, Arc::new(roomy));
+        assert!(expensive.within(Duration::from_millis(500)).is_none());
+        assert!(expensive
+            .lines
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|l| l.contains("waiting for local client memory")
+                && l.contains("in-process resolve")));
+        drop(cheap); // what process exit does: the fds close and the kernel locks are gone
+        let held = expensive
+            .within(Duration::from_secs(6))
+            .expect("the released units admit the waiting client");
+        assert_eq!(held.units(), EXPENSIVE.footprint_units());
+    }
+
+    #[test]
+    fn a_request_over_the_whole_budget_waits_and_is_never_refused() {
+        let d = scratch("over");
+        let budget = EXPENSIVE.footprint_units() - 1;
+        let over = ask(&d, EXPENSIVE, budget, Arc::new(roomy));
+        assert!(
+            over.within(Duration::from_secs(3)).is_none(),
+            "an over-budget request neither returns a charge nor an error: it waits"
+        );
+        let lines = over.lines.lock().unwrap();
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.contains("more than the whole budget")),
+            "{lines:?}"
+        );
+        assert_eq!(charged_units(&d), 0, "nothing was charged, and nothing ran");
+    }
+
+    #[test]
+    fn an_older_expensive_waiter_is_not_starved_by_younger_cheap_ones() {
+        let d = scratch("fifo");
+        let budget = EXPENSIVE.footprint_units();
+        let first = now_charge(&d, CHEAP, budget);
+        let expensive = ask(&d, EXPENSIVE, budget, Arc::new(roomy));
+        assert!(expensive.within(Duration::from_millis(500)).is_none());
+        let younger = ask(&d, CHEAP, budget, Arc::new(roomy));
+        assert!(
+            younger.within(Duration::from_secs(3)).is_none(),
+            "free units the older waiter still needs are not given to a younger one"
+        );
+        drop(first);
+        let held = expensive
+            .within(Duration::from_secs(6))
+            .expect("the oldest waiter is admitted first");
+        assert!(younger.within(Duration::from_millis(500)).is_none());
+        drop(held);
+        assert!(younger.within(Duration::from_secs(6)).is_some());
+    }
+
+    #[test]
+    fn waiters_are_admitted_in_the_order_they_arrived() {
+        let d = scratch("order");
+        let budget = CHEAP.footprint_units();
+        let mut holder = now_charge(&d, CHEAP, budget);
+        let waiters: Vec<Waiter> = (0..3)
+            .map(|_| ask(&d, CHEAP, budget, Arc::new(roomy)))
+            .collect();
+        for (i, w) in waiters.iter().enumerate() {
+            for younger in &waiters[i..] {
+                assert!(
+                    younger.within(Duration::from_millis(300)).is_none(),
+                    "only one client fits, and it is held"
+                );
+            }
+            drop(holder);
+            holder = w
+                .within(Duration::from_secs(6))
+                .expect("the oldest live waiter is the one admitted");
+            for younger in &waiters[i + 1..] {
+                assert!(
+                    younger.within(Duration::from_millis(300)).is_none(),
+                    "a younger waiter is not admitted before an older one"
+                );
+            }
+        }
+        drop(holder);
+    }
+
+    #[test]
+    fn an_older_waiter_held_by_the_headroom_is_not_overtaken_by_a_younger_one() {
+        let d = scratch("headroom-order");
+        let installed = crate::remote_client_admission_generated::REMOTE_CLIENT_BASIS_INSTALLED_KIB;
+        let headroom =
+            crate::remote_client_admission_generated::remote_client_headroom_kib(installed);
+        let cheap_kib = CHEAP.footprint_units() * REMOTE_CLIENT_MEMORY_UNIT_KIB;
+        let available = Arc::new(AtomicU64::new(headroom + cheap_kib));
+        let reading = Arc::clone(&available);
+        let memory: Arc<dyn Fn() -> Result<HostMemory, String> + Send + Sync> =
+            Arc::new(move || {
+                Ok(HostMemory {
+                    installed_kib: installed,
+                    available_kib: reading.load(Ordering::SeqCst),
+                })
+            });
+        let budget = remote_client_budget_units(installed);
+        let older = ask(&d, EXPENSIVE, budget, Arc::clone(&memory));
+        assert!(older.within(Duration::from_millis(500)).is_none());
+        let younger = ask(&d, CHEAP, budget, memory);
+        assert!(
+            younger.within(Duration::from_secs(3)).is_none(),
+            "memory above the headroom that the older waiter still needs is not spent by a younger one"
+        );
+        available.store(
+            headroom + EXPENSIVE.footprint_units() * REMOTE_CLIENT_MEMORY_UNIT_KIB,
+            Ordering::SeqCst,
+        );
+        let held = older
+            .within(Duration::from_secs(6))
+            .expect("the older waiter is admitted once its footprint fits");
+        assert!(younger.within(Duration::from_millis(500)).is_none());
+        drop(held);
+        drop(younger);
+    }
+
+    #[test]
+    fn a_charge_that_covers_a_later_label_is_reused_and_a_larger_one_extends_it() {
+        let d = scratch("labels");
+        let budget = 4 * EXPENSIVE.footprint_units();
+        let first = now_charge(&d, CHEAP, budget);
+        let again = charge(&d, first, CHEAP, budget, &roomy, "t", |_| {}).unwrap();
+        assert_eq!(
+            again.units(),
+            CHEAP.footprint_units(),
+            "the held charge is reused"
+        );
+        assert_eq!(charged_units(&d), CHEAP.footprint_units());
+        let grown = charge(&d, again, EXPENSIVE, budget, &roomy, "t", |_| {}).unwrap();
+        assert_eq!(grown.units(), EXPENSIVE.footprint_units());
+        assert_eq!(
+            charged_units(&d),
+            EXPENSIVE.footprint_units(),
+            "only the difference was taken"
         );
     }
 
     #[test]
-    fn a_released_slot_admits_the_waiting_client() {
-        let d = scratch("release");
-        let a = take(&d, "/w/a", 1, 2);
-        let (admitted, h) = admitted_within(&d, "/w/b", 1, 2, Duration::from_millis(300));
-        assert!(!admitted);
-        drop(a); // what process exit does: the fd closes and the kernel lock is gone
-        let s = h.join().unwrap();
-        assert_eq!(held(&d, "host", 1), 1);
-        drop(s);
-        assert_eq!(held(&d, "host", 1), 0);
+    fn the_headroom_layer_holds_a_client_that_fits_the_budget() {
+        let d = scratch("headroom");
+        let installed = crate::remote_client_admission_generated::REMOTE_CLIENT_BASIS_INSTALLED_KIB;
+        let headroom =
+            crate::remote_client_admission_generated::remote_client_headroom_kib(installed);
+        let available = Arc::new(AtomicU64::new(headroom));
+        let reading = Arc::clone(&available);
+        let memory = Arc::new(move || {
+            Ok(HostMemory {
+                installed_kib: installed,
+                available_kib: reading.load(Ordering::SeqCst),
+            })
+        });
+        let budget = remote_client_budget_units(installed);
+        let client = ask(&d, CHEAP, budget, memory);
+        assert!(client.within(Duration::from_millis(500)).is_none());
+        assert!(client
+            .lines
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|l| l.contains("headroom")));
+        available.store(headroom + 4 * 1024 * 1024, Ordering::SeqCst);
+        assert!(client.within(Duration::from_secs(6)).is_some());
+    }
+
+    #[test]
+    fn the_basis_host_derives_its_ruled_budget() {
+        let installed = crate::remote_client_admission_generated::REMOTE_CLIENT_BASIS_INSTALLED_KIB;
+        assert_eq!(
+            remote_client_budget_units(installed) * REMOTE_CLIENT_MEMORY_UNIT_KIB,
+            crate::remote_client_admission_generated::REMOTE_CLIENT_BASIS_BUDGET_KIB
+        );
+        assert_eq!(
+            crate::remote_client_admission_generated::remote_client_headroom_kib(installed),
+            crate::remote_client_admission_generated::REMOTE_CLIENT_BASIS_HEADROOM_KIB
+        );
     }
 
     #[test]
     fn a_waiting_marker_whose_holder_is_gone_is_not_counted() {
         let d = scratch("wait");
-        std::fs::write(d.join("wait-1-1.lock"), b"").unwrap();
-        assert_eq!(waiting_others(&d, None), 0);
-        assert!(!d.join("wait-1-1.lock").exists());
-        let live = open_lock(&d.join("wait-2-2.lock")).unwrap();
+        let gone = WaitPlace { ticket: 1 };
+        std::fs::write(d.join(wait_name(gone, 6)), b"").unwrap();
+        let mine = WaitPlace { ticket: 9 };
+        assert_eq!(reserved_ahead(&d, mine), (0, 0));
+        assert!(!d.join(wait_name(gone, 6)).exists());
+        let live = open_lock(&d.join(wait_name(WaitPlace { ticket: 2 }, 6))).unwrap();
         live.try_lock().unwrap();
-        assert_eq!(waiting_others(&d, None), 1);
+        assert_eq!(reserved_ahead(&d, mine), (6, 1));
+        assert_eq!(reserved_ahead(&d, WaitPlace { ticket: 1 }), (0, 0));
     }
 
     #[test]
-    fn caps_default_and_refuse_nonsense() {
-        let none = |_: &str| None::<String>;
-        assert_eq!(read_cap(&none, HOST_SLOTS_ENV, 6), Ok(6));
-        let set = |v: &'static str| move |_: &str| Some(v.to_string());
-        assert_eq!(read_cap(&set("3"), HOST_SLOTS_ENV, 6), Ok(3));
-        assert_eq!(read_cap(&set(" "), HOST_SLOTS_ENV, 6), Ok(6));
-        assert!(read_cap(&set("0"), HOST_SLOTS_ENV, 6).is_err());
-        assert!(read_cap(&set("lots"), HOST_SLOTS_ENV, 6).is_err());
+    fn meminfo_is_read_and_a_missing_field_refuses() {
+        let text = "MemTotal:       131166556 kB\nMemFree:  1 kB\nMemAvailable:   80000000 kB\n";
+        assert_eq!(
+            parse_meminfo(text),
+            Ok(HostMemory {
+                installed_kib: 131166556,
+                available_kib: 80000000
+            })
+        );
+        assert!(parse_meminfo("MemTotal: 5 kB\n").is_err());
+        assert!(parse_meminfo("MemTotal: lots kB\nMemAvailable: 1 kB\n").is_err());
+    }
+
+    #[test]
+    fn a_retired_count_variable_refuses_rather_than_silently_meaning_nothing() {
+        assert_eq!(retired_count_env(&|_: &str| None), None);
+        assert_eq!(
+            retired_count_env(
+                &|n: &str| (n == "GUNBC_REMOTE_CLIENT_SLOTS").then(|| "12".to_string())
+            ),
+            Some("GUNBC_REMOTE_CLIENT_SLOTS")
+        );
     }
 
     #[test]

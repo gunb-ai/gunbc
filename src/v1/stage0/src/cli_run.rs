@@ -12935,6 +12935,26 @@ fn binary_slice_stored_key(
     }
 }
 
+/// Whether a program is stored at the address a dispatch of this slice and entry would load: a stat
+/// of the address, never a read or a decode of the program. It decides the load mode the remote
+/// client is charged for before it loads (`remote_client_slots::binary_slice_load_mode`); the load
+/// itself still verifies what it reads, so a stored entry that later fails its envelope refuses there.
+fn binary_slice_program_is_stored(
+    root: &Path,
+    slice: &resolved_program_store::BinarySourceSlice,
+    source_roots: &[String],
+    entry_file: &str,
+    functions: &[String],
+) -> bool {
+    let session = EntrySession::per_entry(source_roots);
+    let scope = binary_slice_program_scope(&session, source_roots, entry_file, functions);
+    resolved_program_store::program_path(
+        root,
+        &resolved_program_store::program_key(&scope, &slice.closure),
+    )
+    .is_file()
+}
+
 /// The miss arm of [`load_entry_from_binary_slice`] over an exported slice: bind the workspace root
 /// to it, resolve through the same per-entry session [`load_program`] builds, and commit the program
 /// under the slice's address. Split out so the export is removed on every path out of it.
