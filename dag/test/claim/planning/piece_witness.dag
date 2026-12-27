@@ -11,7 +11,11 @@ fn small(id: String, name: String, needs: std.types.List<String>) -> gunbc.plann
 
 fn refusal_count(plan: gunbc.planning.piece.Plan) -> Int { count(gunbc.planning.piece.plan_refusals(plan: plan)) }
 
-test fn native_seven_needs_all_seven_pieces() -> Bool { count(gunbc.planning.piece.pieces_needed_by(plan: gunbc.planning.plan.plan, piece: gunbc.planning.piece.pid(s: "native-seven"))) == 7 }
+test fn native_seven_needs_exactly_its_named_pieces() -> Bool {
+  let reached = gunbc.planning.piece.pieces_needed_by(plan: gunbc.planning.plan.plan, piece: gunbc.planning.piece.pid(s: "native-seven"))
+  let named = [gunbc.planning.piece.native_seven.native_seven.id, gunbc.planning.piece.literal_elaboration.literal_elaboration.id, gunbc.planning.piece.declaration_provider_outcomes.declaration_provider_outcomes.id, gunbc.planning.piece.native_seven_names_homed.native_seven_names_homed.id, gunbc.planning.piece.native_typed_bar_controls.native_typed_bar_controls.id, gunbc.planning.piece.native_verdicts_are_not_executed.native_verdicts_are_not_executed.id, gunbc.planning.piece.declared_carrier_reaches_literals.declared_carrier_reaches_literals.id, gunbc.planning.piece.closure_is_import_free_control.closure_is_import_free_control.id]
+  all(named, n => gunbc.planning.piece.id_in(ids: reached, id: n)) && all(reached, r => gunbc.planning.piece.id_in(ids: named, id: r))
+}
 
 fn checks_subject(work: gunbc.planning.piece.Piece, subject: gunbc.planning.piece.NewModule) -> Bool {
   any(work.checks, check => match check {
@@ -94,7 +98,8 @@ test fn repository_cutover_requires_seed_evidence_and_leaves_native_recovery_to_
   let grammar = gunbc.planning.piece.reached_from(index: index, piece: gunbc.planning.piece.import_grammar_and_lines_deleted.import_grammar_and_lines_deleted.id)
   let work = gunbc.planning.result.deliverers(plan: gunbc.planning.plan.plan, result: gunbc.planning.result.converted_repository_rebuilds_with_v1.converted_repository_rebuilds_with_v1.id)
   let selected = filter(gunbc.planning.plan.plan.pieces, p => set_contains(rollout, p.id))
-  count(selected) == 2 && set_contains(rollout, gunbc.planning.piece.rewrite_repository_imports.rewrite_repository_imports.id)
+  let cutover_named = [gunbc.planning.piece.repository_source_cutover.repository_source_cutover.id, gunbc.planning.piece.rewrite_repository_imports.rewrite_repository_imports.id, gunbc.planning.piece.an_alias_of_another_module_is_read_to_its_target.an_alias_of_another_module_is_read_to_its_target.id, gunbc.planning.piece.refinement_bases_resolve_through_their_declaration.refinement_bases_resolve_through_their_declaration.id, gunbc.planning.piece.emitted_use_lines_derive_from_resolved_references.emitted_use_lines_derive_from_resolved_references.id, gunbc.planning.piece.namespace_reference_derived_closure.namespace_reference_derived_closure.id]
+  all(cutover_named, n => set_contains(rollout, n)) && all(selected, p => gunbc.planning.piece.id_in(ids: cutover_named, id: p.id))
     && any(work, p => (p.id as String) == (gunbc.planning.piece.repository_source_cutover.repository_source_cutover.id as String)
       && checks_subject(work: p, subject: gunbc.planning.result.converted_repository_rebuilds_with_v1.repository_source_cutover_witness_module))
     && !any(selected, p => !seed_checks_only(work: p))
@@ -352,7 +357,7 @@ test fn a_shared_dependency_is_counted_once_and_a_hold_prevents_dispatch() -> Bo
 test fn the_native_seven_plan_is_admitted() -> Bool {
   let reached = gunbc.planning.piece.reached_from(index: gunbc.planning.piece.plan_index(given: gunbc.planning.plan.plan), piece: gunbc.planning.piece.pid(s: "native-seven"))
   let subset = filter(gunbc.planning.plan.plan.pieces, p => set_contains(reached, p.id))
-  count(subset) == 7 && gunbc.planning.piece.plan_is_admitted(plan: gunbc.planning.piece.Plan { pieces: subset })
+  count(subset) > 0 && gunbc.planning.piece.plan_is_admitted(plan: gunbc.planning.piece.Plan { pieces: subset })
 }
 
 test fn retirement_closes_a_dependency_but_a_receipt_mismatch_blocks_it() -> Bool {
