@@ -382,7 +382,7 @@ fn harness_dispatched_worker_config(
   supervision: gunbc.harness.harness_turn.HarnessSupervision,
 ) -> gunbc.harness.harness_turn.HarnessTurnConfig {
   harness_worker_config(
-    validation: gunbc.harness.harness_tool.ValidationRoutedRemote,
+    validation: harness_dispatched_worker_validation,
     worktree: worktree,
     timeout_program: timeout_program,
     request_scratch_path: request_scratch_path,
@@ -404,6 +404,8 @@ fn harness_worker_system_prompt_at(worktree: String) -> String {
 }
 
 data harness_worker_step_budget: Int = gunbc.harness.harness_throughput.harness_round_budget_steps
+
+data harness_dispatched_worker_validation: gunbc.harness.harness_tool.HarnessValidationRoute = gunbc.harness.harness_tool.ValidationRoutedRemote
 
 type HarnessSeatPointerWrite
   = HarnessSeatPointerWritten
@@ -576,7 +578,7 @@ fn harness_worker_turn_cli(
     none => std.process.ExitFailure { code: 2, reason: "harness worker refused: no alignment chain fingerprint was passed, and a dispatched worker is always supervised against its chain; a local probe runs harness_run_turn with Unsupervised instead" }
     Present { value: supervision } => {
   let system_prompt = harness_worker_system_prompt_at(worktree: worktree)
-  let binding = harness_bind_seat_waiting(role: "worker", system_prompt: system_prompt, brief: brief, actor: join(["worker:", worktree], "") as std.types.NonEmptyStr, attempt: attempt_identity as std.types.NonEmptyStr, events_path: events_path, turn: turn, validation: gunbc.harness.harness_tool.ValidationRoutedRemote)
+  let binding = harness_bind_seat_waiting(role: "worker", system_prompt: system_prompt, brief: brief, actor: join(["worker:", worktree], "") as std.types.NonEmptyStr, attempt: attempt_identity as std.types.NonEmptyStr, events_path: events_path, turn: turn, validation: harness_dispatched_worker_validation)
   match harness_binding_answer(binding: binding) {
     BindingRefused { detail } => harness_backend_refusal_exit(detail: detail)
     BindingPending { detail } => harness_placement_pending_exit(detail: detail)

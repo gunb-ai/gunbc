@@ -5,9 +5,18 @@ fn worker_backend() -> gunbc.harness.harness_cli.HarnessBoundBackend {
   gunbc.harness.harness_cli.HarnessBoundBackend {
     url: "https://worker-backend.invalid/v1",
     model: "fixture-worker-model" as std.types.NonEmptyStr,
-    unit: gunbc.harness.harness_reasoning_wire.NemotronUltraFreeOnOpenRouter,
+    unit: gunbc.harness.harness_reasoning_wire.Qwen38FlashNextOnFabricRouter,
     reasoning: gunbc.harness.harness_reasoning_wire.ReasoningStandard,
     access: gunbc.harness.harness_hosted_route.BackendAdmittedBySeat,
+  }
+}
+
+fn worker_supervision() -> gunbc.harness.harness_turn.HarnessSupervision {
+  gunbc.harness.harness_turn.SupervisedRounds {
+    chain_fingerprint: "fixture-chain-fingerprint",
+    check_prompt: "check the attempt against its chain",
+    check_directory: "/worker/supervision",
+    round_steps: gunbc.harness.harness_cli.harness_worker_step_budget,
   }
 }
 
@@ -18,14 +27,24 @@ fn worker_configuration() -> gunbc.harness.harness_turn.HarnessTurnConfig {
     request_scratch_path: "/worker/scratch/request.json" as std.types.FilePath,
     events_path: "/worker/events.jsonl" as std.types.FilePath,
     backend: worker_backend(),
-    system_prompt: "fixture worker prompt",
-    supervision: gunbc.harness.harness_turn.Unsupervised,
+    system_prompt: "fixture worker system prompt",
+    supervision: worker_supervision(),
   )
+}
+
+fn quoted_validate_worktree_name() -> String {
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_string(s: "validate_worktree"))
 }
 
 test fn the_worker_configuration_offers_the_routed_validation_tool_in_its_contract() -> Bool {
   let config = worker_configuration()
   let contract = gunbc.harness.harness_turn.harness_tool_contract_wire(shape: config.wire_shape, validation: config.environment.validation)
   contract == gunbc.harness.harness_turn.harness_tool_contract_wire(shape: config.wire_shape, validation: gunbc.harness.harness_tool.ValidationRoutedRemote)
-    && contract.contains("validate_worktree")
+    && contract.contains(quoted_validate_worktree_name())
+}
+
+test fn the_worker_seat_request_carries_its_configured_route() -> Bool {
+  let config = worker_configuration()
+  gunbc.harness.harness_cli.harness_model_request_inputs(role: "worker", shape: config.wire_shape, system_prompt: "fixture worker system prompt", user_input: "fixture worker brief", validation: config.environment.validation)
+    == gunbc.harness.harness_cli.harness_model_request_inputs(role: "worker", shape: config.wire_shape, system_prompt: "fixture worker system prompt", user_input: "fixture worker brief", validation: gunbc.harness.harness_tool.ValidationRoutedRemote)
 }
