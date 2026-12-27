@@ -285,7 +285,7 @@ pub fn build_unit_variant_index(
 pub fn global_bare_fallback_invariant() -> String {
     thread_local! {
         static CACHED: String = {
-            "The census records declarations and module-unique Disj aliases by name with their declaring module. Kernel spellings and a declaration in the same module retain priority. Production lookup applies containment or explicit imports at the use site. Local and imported constructor owners precede the census. A declaration outside the visible scope cannot remove an arm from the index. This seed shortcut retires at names-bind-to-the-unique-declaration under gunbc.design_ruling::declaration_references_are_fully_qualified.".to_string()
+            "The census records declarations and module-unique Disj aliases by name with their declaring module. Kernel spellings and a declaration in the same module retain priority. Production lookup applies containment or explicit imports at the use site. Local and imported constructor owners precede the census. A declaration outside the visible scope cannot remove an arm from the index. This seed shortcut retires at names-bind-to-the-unique-declaration under gunbc.design_ruling.declaration_references_are_fully_qualified.".to_string()
         };
     }
     CACHED.with(|c: &String| c.clone())

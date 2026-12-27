@@ -1,13 +1,13 @@
 //! THE FIXTURE-ROW CLAIM ROUTE (gunbc.plans.interpreter_back_doors, layer 1:
 //! emit-check-fixtures-are-compiled-by-the-test-runner; disposition D2 of
-//! gunbc.design_ruling::interpreter_back_doors_dispositions_2026_12_03).
+//! gunbc.design_ruling.interpreter_back_doors_dispositions_2026_12_03).
 //!
 //! WHAT A CLAIM BECAME. A family of claims used to call one host builtin --
 //! `f(source, path, includes, excludes) -> Bool` -- declared in `gunbc.compile_diagnostic_census`.
 //! That declaration's body was a self-call the INTERPRETER answered from Rust: its `free_call.*` arm
 //! ran the seed compiler synchronously and returned a Bool. The `.dag` text therefore named a host function as the claim's subject -- a call the
 //! program could neither see nor refuse -- and the plan's ruling
-//! `gunbc.design_ruling::a_function_has_a_body_or_a_native_segment_never_both` forbids that shape.
+//! `gunbc.design_ruling.a_function_has_a_body_or_a_native_segment_never_both` forbids that shape.
 //!
 //! WHAT IT IS NOW. One claim is one `test data <name>: CompileFixtureRow` declaration
 //! (`gunbc.instruments.multi_module_compile_fixture`): the fixture's source, where its bytes enter

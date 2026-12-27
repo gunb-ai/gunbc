@@ -460,7 +460,7 @@ fn project_resolved_rust_fn_signatures(
 // ══════════════════════════════════════════════════════════════════════════════════════════
 // THE RUNNER'S FIXTURE COMPILE (gunbc.plans.interpreter_back_doors, layer 1:
 // emit-check-fixtures-are-compiled-by-the-test-runner; disposition D2 of
-// gunbc.design_ruling::interpreter_back_doors_dispositions_2026_12_03).
+// gunbc.design_ruling.interpreter_back_doors_dispositions_2026_12_03).
 //
 // THE SAME COMPILE, REPORTED AS DATA. This drives the identical route the deleted untyped
 // compile-check builtin drove -- resolve the authored fixture's imports against the

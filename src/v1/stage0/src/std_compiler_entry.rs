@@ -137,7 +137,7 @@ pub fn native_compiler_route_denominator() -> Rc<NativeEffectDenominator> {
             static CACHED: Rc<NativeEffectDenominator> = {
                 Rc::new(NativeEffectDenominator {
         route: NativeEffectRoute::NativeCompilerRoute,
-        ruling: crate::std_decl_ref::decl_ref("gunbc.design_ruling".to_string(), "native_compiler_route_admits_the_declared_cargo_build".to_string()),
+        ruling: crate::std_decl_ref::decl_ref("gunbc.design_ruling.native_compiler_route_admits_the_declared_cargo_build".to_string(), "native_compiler_route_admits_the_declared_cargo_build".to_string()),
         scope: Rc::new(NativeEffectScope::NativeAdmitOnly {
         admitted: Rc::new(vec![native_effect_declared("extdeps.filesystem.filesystem_io".to_string(), "Filesystem".to_string())]),
     }),
@@ -167,7 +167,7 @@ pub fn native_claim_route_denominator() -> Rc<NativeEffectDenominator> {
             static CACHED: Rc<NativeEffectDenominator> = {
                 Rc::new(NativeEffectDenominator {
         route: NativeEffectRoute::NativeClaimRoute,
-        ruling: crate::std_decl_ref::decl_ref("gunbc.design_ruling".to_string(), "native_claim_route_admits_the_docker_cli".to_string()),
+        ruling: crate::std_decl_ref::decl_ref("gunbc.design_ruling.native_claim_route_admits_the_docker_cli".to_string(), "native_claim_route_admits_the_docker_cli".to_string()),
         scope: Rc::new(NativeEffectScope::NativeAdmitOnly {
         admitted: Rc::new(vec![native_effect_declared("extdeps.filesystem.filesystem_io".to_string(), "Filesystem".to_string()), native_effect_declared("std.realization_measurement".to_string(), "AllocationCounter".to_string()), native_effect_declared("extdeps.docker.cli_service".to_string(), "DockerCli".to_string())]),
     }),

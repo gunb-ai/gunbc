@@ -5,8 +5,8 @@
 // trait is local to, which is what coherence asks of implementations whose type arguments are
 // all foreign. Never the foundation crate (it cannot reference the layered crates the graph
 // types are declared in) and never the host shell (there the trait would be foreign too).
-// Family: the codec closure of the resolved-program roots (gunbc.design_ruling
-// resolved_program_reuse_operator_ruled_2026_12_05, hold released by
+// Family: the codec closure of the resolved-program roots (
+// gunbc.design_ruling.resolved_program_reuse_operator_ruled_2026_12_05, hold released by
 // resolved_program_store_host_wiring_hold_lifted_2026_12_09).
 
 impl crate::shared_codec::SharedCodec for crate::std_syntax::AlgebraFieldKind {

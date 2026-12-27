@@ -1,0 +1,9 @@
+module gunbc.design_ruling.srv3_experts_mmap_under_service_cap
+
+
+data srv3_experts_mmap_under_service_cap: gunbc.design_ruling.DesignRuling = gunbc.design_ruling.DesignRuling {
+  reference: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling.srv3_experts_mmap_under_service_cap", decl_name: "srv3_experts_mmap_under_service_cap"),
+  decided: "2026-11-09",
+  governs: std.decl_ref.decl_ref(module_path: "gunbc.serving.serving_layout", decl_name: "srv3_grant"),
+  provenance: "Operator, 2026-11-09, verbatim 'sounds good' to bold-wren-111's proposal to switch srv3 to --mmap-experts under a capped memory limit like srv4. bold-wren-111 executed it by hand on srv3 ~22:10Z: /home/ubuntu/strata-pool/cfg.json gained --mmap-experts after '--expert-cache auto' (backup cfg.json.bak-20261109-pre-mmap); new drop-in /etc/systemd/system/strata-pool.service.d/60-expert-l1-cap.conf with MemoryHigh=96G, MemoryMax=112G; strata-pool restarted once. After: the engine log reads 'experts via mmap (--mmap-experts; the GGUF shards in place, no experts.bin)'; service MemoryCurrent ~79-81 GiB (was ~116 GiB with the 46.84 GiB expert arena pinned); memory.stat anon ~8.7 GB and file ~72.5 GB; after a first cold request that read ~58 GB, warm requests read only KBs to tens of MB of OS storage. The conversation cache is unchanged at 65536 MiB in 24 slots at --batch 8. This records a hand action: the serving model now reads srv3's expert tier as srv4's evictable shape under the service cap (the cap the RAM L1 bound), not the pinned 46.84 GiB private arena under the 110 GiB slice the model held before.",
+}

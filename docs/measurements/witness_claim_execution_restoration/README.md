@@ -4,10 +4,10 @@
 `v2-bootstrap`'s runner class, list which claims fail today, and record the measured inputs a
 future restoration step would draw on (the step itself is planned only in its own `gunbc.plans`
 carrier, not here — `planning_has_one_home`). The governing status is the operator's **explicit**
-ruling, recorded in `gunbc.design_ruling::no_ci_claim_execution_until_native_frontier_clears`
+ruling, recorded in `gunbc.design_ruling.no_ci_claim_execution_until_native_frontier_clears`
 (answered escalation msg_b70677a1) — see *The CI-claim pause* below. No merge; the CI time budget is closed to growth without
-operator sign-off (`gunbc.design_ruling::ci_job_budgets_closed_to_growth`,
-`gunbc.design_ruling::job_roster_closed_to_growth`).
+operator sign-off (`gunbc.design_ruling.ci_job_budgets_closed_to_growth`,
+`gunbc.design_ruling.job_roster_closed_to_growth`).
 
 **Evidence rule applied throughout:** every claim result is marked **executed** (with the
 binary/run provenance) or **parsed/unobserved**. Nothing here is asserted from parsing
@@ -28,7 +28,7 @@ current `main` push logs **zero** floor markers.
 
 ## The CI-claim pause (2026-11-15) — decided by the operator; its authority is `gunbc.design_ruling`
 
-**Recorded in `gunbc.design_ruling::no_ci_claim_execution_until_native_frontier_clears` and cited here.**
+**Recorded in `gunbc.design_ruling.no_ci_claim_execution_until_native_frontier_clears` and cited here.**
 `gunbc.design_argument::plans_are_intentions`: a needed operator decision "is … recorded in
 `gunbc.design_ruling` and cited, never kept in the plan or the pull request alone" — so the ruling lives
 in that ledger and this measurement record only points at it. The operator ruled **explicitly** on
@@ -219,7 +219,7 @@ record `gunbc.guarantee_stall.required_lane_materialized_workflow_stall` cross-r
 names the trigger — the drop's full (1a) restoration, a native claim row green on a required job
 as a row on the seed-emission binary, never a v1-interpreter lane (`rung_drop
 v1_required_lanes_withdrawn`); the operator ruling that keeps claim execution out of CI until then is
-`gunbc.design_ruling::no_ci_claim_execution_until_native_frontier_clears`. **It restores nothing.** The **executed** evidence for the row is
+`gunbc.design_ruling.no_ci_claim_execution_until_native_frontier_clears`. **It restores nothing.** The **executed** evidence for the row is
 the `claim_batch` binary run
 [43662346030](https://github.com/gunb-ai/gunbc/actions/runs/43662346030): the 3 controls PASS
 (CONTROL B still reads both lanes) and the new row returns a clean `false` over 6.02 M eval
@@ -229,7 +229,7 @@ change parses and typechecks and the `floor_expected_red` enrolment is well-form
 
 ## Restoration — not planned here
 
-Per the operator's explicit ruling `gunbc.design_ruling::no_ci_claim_execution_until_native_frontier_clears`
+Per the operator's explicit ruling `gunbc.design_ruling.no_ci_claim_execution_until_native_frontier_clears`
 (answered escalation msg_b70677a1; see *The CI-claim pause* above), **no CI claim step is authorized** until
 the restoration trigger fires, and there is no v1 stopgap. This measurement record deliberately carries
 **no plan of record**: when the operator unblocks restoration, the step gets its authoritative `.dag`

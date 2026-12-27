@@ -49,11 +49,11 @@ fn roster_verdict(read: RosterRead, rostered: std.types.List<String>) -> Bool {
 }
 
 test fn design_ruling_every_declared_ruling_is_rostered() -> Bool {
-  roster_verdict(read: roster_read(), rostered: rostered_ruling_names(rulings: gunbc.design_ruling.design_rulings()))
+  roster_verdict(read: roster_read(), rostered: rostered_ruling_names(rulings: gunbc.design_ruling.roster.design_ruling_roster))
 }
 
 test fn design_ruling_roster_control_detects_a_missing_row() -> Bool {
-  let full = rostered_ruling_names(rulings: gunbc.design_ruling.design_rulings())
+  let full = rostered_ruling_names(rulings: gunbc.design_ruling.roster.design_ruling_roster)
   let short = filter(xs: full, predicate: fn(n) { n != "executed_red_control_names_its_failing_commit" })
   count(full) > 100
     && roster_verdict(read: RosterReadNames { declared: full }, rostered: full)
@@ -61,9 +61,9 @@ test fn design_ruling_roster_control_detects_a_missing_row() -> Bool {
 }
 
 test fn design_ruling_roster_refuses_an_injected_failed_read() -> Bool {
-  roster_verdict(read: RosterReadFailed { cause: "injected: the home did not read" }, rostered: rostered_ruling_names(rulings: gunbc.design_ruling.design_rulings())) == false
+  roster_verdict(read: RosterReadFailed { cause: "injected: the home did not read" }, rostered: rostered_ruling_names(rulings: gunbc.design_ruling.roster.design_ruling_roster)) == false
 }
 
 test fn design_ruling_roster_refuses_an_empty_population() -> Bool {
-  roster_verdict(read: RosterReadNames { declared: [] }, rostered: rostered_ruling_names(rulings: gunbc.design_ruling.design_rulings())) == false
+  roster_verdict(read: RosterReadNames { declared: [] }, rostered: rostered_ruling_names(rulings: gunbc.design_ruling.roster.design_ruling_roster)) == false
 }

@@ -65,7 +65,7 @@ const FAULT_EXPERIMENT_SKIP_VALUE: &str = "skip_pull_request";
 /// THE PRODUCT-REUSE INPUT, joined to `gunbc.emitted_subject_build_gate`
 /// `native_product_reuse_env_name` / `native_product_reuse_fresh_value` by the same witness.
 /// `fresh` (operator ruling 2026-10-09, whose standing for the required job was withdrawn by
-/// gunbc.design_ruling::required_check_may_serve_trusted_products_2026_12_01: naming `fresh` still
+/// gunbc.design_ruling.required_check_may_serve_trusted_products_2026_12_01: naming `fresh` still
 /// refuses to serve; the required job is no longer required to name it)
 /// means the native product store is NOT consulted for serving: the closure is emitted and built
 /// here, and a run that binds a store root while asking for `fresh` is REFUSED rather than served
@@ -275,7 +275,7 @@ struct EmittedPreparation {
 // THE USABLE-HIT DECISION — THE SINGLE AUTHORITY, HOSTED IN RUST.
 //
 // The optional native product store lets a verified HIT stand in for the cargo BUILD and the
-// discriminating red (gunbc.design_ruling::required_check_may_serve_trusted_products_2026_12_01
+// discriminating red (gunbc.design_ruling.required_check_may_serve_trusted_products_2026_12_01
 // withdrew the fresh rule). A serve is not a bare binary: this run writes the subject's emitted
 // inputs into its own private probe root and admits that workspace only under the closure identity
 // the manifest records beside the verified binary hash (`serve_workspace_verification`); the
@@ -7747,7 +7747,7 @@ mod native_served_fixture {
 #[cfg(test)]
 /// Serve-time controls for committed products: the recorded builder seed is provenance recorded
 /// on the hit receipt, while admission is the manifest's recorded identity that this host can
-/// verify (gunbc.design_ruling::required_check_may_serve_trusted_products_2026_12_01).
+/// verify (gunbc.design_ruling.required_check_may_serve_trusted_products_2026_12_01).
 mod native_served_restore_tests {
     use super::*;
 
@@ -7978,7 +7978,7 @@ mod native_served_restore_tests {
 /// identity the manifest records, and the parse-compiler identity derived from those served emitted
 /// inputs. A serve whose workspace closure differs from the manifest falls to the cold path, counted
 /// once, with the entry left in place. The fresh rule was withdrawn by
-/// gunbc.design_ruling::required_check_may_serve_trusted_products_2026_12_01.
+/// gunbc.design_ruling.required_check_may_serve_trusted_products_2026_12_01.
 ///
 /// Run LOCALLY (seed cargo suite, `-- --ignored`); the required lane runs none of these (declared drop
 /// gunbc.rung_drop::v1_required_lanes_withdrawn).

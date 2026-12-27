@@ -1693,8 +1693,8 @@ fn run_verb(
     // consumer, never a run fallback. The resolve refuses every interpreter-blocking diagnostic
     // itself, so no second gate over the same set follows it here.
     // THE RESOLVED-PROGRAM STORE IS NAMED BY THE BINARY: the provisioned directory beside the
-    // executable this process runs (gunbc.design_ruling
-    // resolved_program_store_beside_the_binary_operator_ruled_2026_12_10). Every unit already names its
+    // executable this process runs (
+    // gunbc.design_ruling.resolved_program_store_beside_the_binary_operator_ruled_2026_12_10). Every unit already names its
     // binary, so no flag and no environment variable carries the store.
     let store = match cli_run::resolved_program_store_beside_running_binary() {
         Ok(store) => store,
