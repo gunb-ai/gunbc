@@ -2,23 +2,13 @@ module gunbc.instruments.merge_admission_current_context
 
 
 
-fn optional_env(name: std.types.NonEmptyStr) -> String? {
-  let observed = extdeps.shell.shell.Env.Get(name: name)
-  match observed.value {
-    Present { value: raw } =>
-      let value = std.algebra.trim(raw)
-      if value == "" { none } else { Present { value: value } }
-    Absent => none
-  }
-}
-
 fn merge_admission_context_walk_attempt_id() -> gunbc.merge_admission_subject.WalkAttemptId? {
-  match optional_env(name: "GUNBC_WALK_ATTEMPT_ID") {
+  match gunbc.environment_value.environment_value_trimmed(name: "GUNBC_WALK_ATTEMPT_ID") {
     Present { value: explicit } => gunbc.merge_admission_subject.compose_explicit_walk_attempt_id(explicit: explicit)
     Absent => {
-      let run_id_read = optional_env(name: "GITHUB_RUN_ID")
-      let run_attempt_read = optional_env(name: "GITHUB_RUN_ATTEMPT")
-      let job_read = optional_env(name: "GITHUB_JOB")
+      let run_id_read = gunbc.environment_value.environment_value_trimmed(name: "GITHUB_RUN_ID")
+      let run_attempt_read = gunbc.environment_value.environment_value_trimmed(name: "GITHUB_RUN_ATTEMPT")
+      let job_read = gunbc.environment_value.environment_value_trimmed(name: "GITHUB_JOB")
       gunbc.merge_admission_subject.compose_walk_attempt_id(
         run_id: match run_id_read {
           Present { value: value } => value
