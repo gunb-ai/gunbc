@@ -84,7 +84,7 @@ test fn the_receipt_names_the_measured_digest_and_never_a_location() -> Bool {
       match gunbc.host.host_image_manifest.host_image_build_receipt(build: gunbc.host.host_image_manifest.HostImageBuildDerived { input: input }, publication: holding_publication(input: input)) {
         std.optional.Present { value: receipt } => {
           let rendered = gunbc.host.host_image_manifest.render_host_image_build_receipt(receipt: receipt) as String
-          receipt.digest == fixture_digest
+          receipt.digest.hex == fixture_digest
             && std.algebra.string_contains(s: rendered, pattern: concat("digest=", fixture_digest as String))
             && std.algebra.string_contains(s: rendered, pattern: "build_key=")
             && std.algebra.string_contains(s: rendered, pattern: "architecture=X86_64")
@@ -185,7 +185,7 @@ test fn the_receipt_line_names_absence_when_the_publication_holds_without_a_matc
 test fn a_failed_sha256sum_gives_no_digest_and_no_receipt() -> Bool {
   match gunbc.host.host_image_manifest.host_image_build(manifest: john_manifest()) {
     gunbc.host.host_image_manifest.HostImageBuildDerived { input: i } =>
-      match extdeps.provisioning.ubuntu_seeded_install_media.measured_image_digest_from_sha256sum_output(path: "/srv/bmc/gunbc-host.iso", success: false, line: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef  /srv/bmc/gunbc-host.iso") {
+      match test.fixture.measured_image_digest_fixture.measured_image_digest_line_result(path: "/srv/bmc/gunbc-host.iso", success: false, line: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef  /srv/bmc/gunbc-host.iso") {
         std.optional.Present { value: _ } => false
         std.optional.Absent => gunbc.host.host_image_manifest.host_image_build_receipt(build: gunbc.host.host_image_manifest.HostImageBuildDerived { input: i }, publication: gunbc.provisioning.seeded_install_media_publish.SeededImagePublicationRefused { reason: "digest could not be measured", work: gunbc.host_command_binding.CreationNotRequested }) == std.optional.Absent
       }
@@ -196,7 +196,7 @@ test fn a_failed_sha256sum_gives_no_digest_and_no_receipt() -> Bool {
 test fn a_malformed_sha256sum_line_gives_no_digest_and_no_receipt() -> Bool {
   match gunbc.host.host_image_manifest.host_image_build(manifest: john_manifest()) {
     gunbc.host.host_image_manifest.HostImageBuildDerived { input: i } =>
-      match extdeps.provisioning.ubuntu_seeded_install_media.measured_image_digest_from_sha256sum_output(path: "/srv/bmc/gunbc-host.iso", success: true, line: "notadigest  /srv/bmc/gunbc-host.iso") {
+      match test.fixture.measured_image_digest_fixture.measured_image_digest_line_result(path: "/srv/bmc/gunbc-host.iso", success: true, line: "notadigest  /srv/bmc/gunbc-host.iso") {
         std.optional.Present { value: _ } => false
         std.optional.Absent => gunbc.host.host_image_manifest.host_image_build_receipt(build: gunbc.host.host_image_manifest.HostImageBuildDerived { input: i }, publication: gunbc.provisioning.seeded_install_media_publish.SeededImagePublicationRefused { reason: "digest could not be measured", work: gunbc.host_command_binding.CreationNotRequested }) == std.optional.Absent
       }
@@ -207,7 +207,7 @@ test fn a_malformed_sha256sum_line_gives_no_digest_and_no_receipt() -> Bool {
 test fn a_sha256sum_line_for_another_path_gives_no_digest_and_no_receipt() -> Bool {
   match gunbc.host.host_image_manifest.host_image_build(manifest: john_manifest()) {
     gunbc.host.host_image_manifest.HostImageBuildDerived { input: i } =>
-      match extdeps.provisioning.ubuntu_seeded_install_media.measured_image_digest_from_sha256sum_output(path: "/srv/bmc/gunbc-host.iso", success: true, line: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef  /srv/bmc/some-other.iso") {
+      match test.fixture.measured_image_digest_fixture.measured_image_digest_line_result(path: "/srv/bmc/gunbc-host.iso", success: true, line: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef  /srv/bmc/some-other.iso") {
         std.optional.Present { value: _ } => false
         std.optional.Absent => gunbc.host.host_image_manifest.host_image_build_receipt(build: gunbc.host.host_image_manifest.HostImageBuildDerived { input: i }, publication: gunbc.provisioning.seeded_install_media_publish.SeededImagePublicationRefused { reason: "digest could not be measured", work: gunbc.host_command_binding.CreationNotRequested }) == std.optional.Absent
       }
@@ -233,8 +233,12 @@ test fn the_x86_64_edited_grub_cmdline_takes_the_console_argument_and_kernel_opt
         std.optional.Present { value: row } => {
           let rendered = extdeps.bootloader.grub.grub_cmdline_render(args: i.grub_kernel_cmdline) as std.types.NonEmptyStr
           let edited = extdeps.provisioning.ubuntu_seeded_install_media_remaster.install_media_remaster_grub_cfg_with_cmdline(grub_cfg: row.content, cmdline: rendered)
-          std.algebra.string_contains(s: edited, pattern: "console=ttyS0,115200")
-            && std.algebra.string_contains(s: edited, pattern: "nomodeset")
+          match get(xs: split(s: edited, delimiter: "menuentry"), index: 1) {
+            std.optional.Present { value: default_entry } =>
+              std.algebra.string_contains(s: default_entry, pattern: "console=ttyS0,115200")
+                && std.algebra.string_contains(s: default_entry, pattern: "nomodeset")
+            std.optional.Absent => false
+          }
         }
         std.optional.Absent => false
       }

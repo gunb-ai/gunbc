@@ -118,6 +118,9 @@ fn publish_built_seeded_image(host: gunbc.host_command_binding.CommandHost, inpu
     extdeps.provisioning.ubuntu_seeded_install_media_remaster.SeededInstallMediaStaged { staging_path: s, output_digest: digest, work: w } => {
       let built = extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_built(input: input, output_digest: digest)
       let path = gunbc.machine_intake.boot_image_fetch.boot_image_published_path(export_dir: dir, image_name: built.image_name)
+      if (digest.path as String) != (s as String) && (digest.path as String) != (path as String) {
+        SeededImagePublicationRefused { reason: concat("the measured digest names ", digest.path as String, ", not the staged ", s as String, " or published ", path as String), work: w }
+      } else {
       match publish_staged_seeded_image(host: host, boundary: boundary, staging_path: s, published_path: path, digest: digest.hex) {
         gunbc.machine_intake.boot_image_fetch.BootImageAdmitted { path: _, digest: _ } => record_published_seeded_image(host: host, input: input, dir: dir, built: built, path: path, work: w, staging_residue: none)
         gunbc.machine_intake.boot_image_fetch.BootImageAdmittedStagingRemains { path: _, digest: _, staging: st, reason: r } =>
@@ -125,6 +128,7 @@ fn publish_built_seeded_image(host: gunbc.host_command_binding.CommandHost, inpu
         BootImageAdmittedStagingUnconfirmed { path: _, digest: _, staging: st, reason: r } =>
           record_published_seeded_image(host: host, input: input, dir: dir, built: built, path: path, work: w, staging_residue: std.optional.Present { value: concat(st as String, ": UNCONFIRMED ", r) })
         other => SeededImagePublicationRefused { reason: seeded_image_publish_refusal(outcome: other), work: w }
+      }
       }
     }
   }

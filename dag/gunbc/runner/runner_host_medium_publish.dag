@@ -92,7 +92,7 @@ fn runner_image_publication_on(host: gunbc.host_command_binding.CommandHost, ima
     gunbc.runner.runner_host_medium.RunnerHostMediumUserDataRefused { reason: r } => RunnerImageNotDerived { reason: concat("the user-data document does not render: ", r) }
     gunbc.runner.runner_host_medium.RunnerHostMediumBaseMediaAbsent { architecture: a } => RunnerImageNotDerived { reason: concat("no base media row names architecture ", extdeps.toolchain.types.architecture_diagnostic_name(arch: a) as String) }
     gunbc.runner.runner_host_medium.RunnerHostMediumImageDerived { input: i, runner: _ } => {
-      let publication = gunbc.provisioning.seeded_install_media_publish.publish_seeded_image(host: host, input: i, stock_path: gunbc.machine_intake.mtcollins1_census_image.census_image_stock_path(), boundary: gunbc.provisioning.seeded_install_media_publish.BmcExportBoundary { export_dir: gunbc.host.boot_medium.bmc_boot_image_export.dir })
+      let publication = gunbc.provisioning.seeded_install_media_publish.publish_seeded_image(host: host, input: i, stock_path: gunbc.machine_intake.boot_image_fetch.boot_image_published_path(export_dir: gunbc.host.boot_medium.bmc_boot_image_export.dir, image_name: extdeps.provisioning.ubuntu_install_media.ubuntu_install_media_filename(artifact: i.stock_artifact)), boundary: gunbc.provisioning.seeded_install_media_publish.BmcExportBoundary { export_dir: gunbc.host.boot_medium.bmc_boot_image_export.dir })
       RunnerImagePublishRan { publication: publication, link: served_link_on(host: host, publication: publication), receipt: gunbc.host.host_image_manifest.host_image_build_receipt(build: gunbc.host.host_image_manifest.HostImageBuildDerived { input: i }, publication: publication) }
     }
   }

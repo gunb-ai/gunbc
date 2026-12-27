@@ -120,9 +120,17 @@ fn install_media_remaster_ensure_grub_cmdline(host: gunbc.host_command_binding.C
         if (d.hex as String) != (stock.content_sha256 as String) {
           GrubCmdlineRefused { reason: concat(grub_cfg as String, " hashes to ", d.hex as String, ", not the stock member's ", stock.content_sha256 as String, "; refusing to write an edit of a file this builder did not model") }
         } else {
-          match gunbc.host_command_binding.host_write_file(host: host, path: grub_cfg, content: after, scope_root: scope_root) {
-            gunbc.host_command_binding.HostFileWritten => GrubCmdlineApplied
-            other => GrubCmdlineRefused { reason: concat("writing ", grub_cfg as String, ": ", gunbc.host_command_binding.host_file_write_text(w: other)) }
+          match gunbc.host_command_binding.host_command(host: host, command: extdeps.tools.gnu_coreutils.cat_command(path: grub_cfg as String)) {
+            gunbc.host_command_binding.HostCommandDone { stdout: observed } =>
+              if observed != stock.content {
+                GrubCmdlineRefused { reason: concat("the grub.cfg read back from ", grub_cfg as String, " does not match the modeled text this edit builds on; refusing to write an edit of text this builder did not model") }
+              } else {
+                match gunbc.host_command_binding.host_write_file(host: host, path: grub_cfg, content: after, scope_root: scope_root) {
+                  gunbc.host_command_binding.HostFileWritten => GrubCmdlineApplied
+                  other => GrubCmdlineRefused { reason: concat("writing ", grub_cfg as String, ": ", gunbc.host_command_binding.host_file_write_text(w: other)) }
+                }
+              }
+            other => GrubCmdlineRefused { reason: concat("reading back ", grub_cfg as String, ": ", gunbc.host_command_binding.host_command_outcome_text(e: other)) }
           }
         }
     }
