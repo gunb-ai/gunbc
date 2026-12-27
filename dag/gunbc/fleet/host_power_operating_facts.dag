@@ -587,8 +587,6 @@ data lionel_power_facts: HostPowerFacts = HostPowerFacts {
   clock_authority: extdeps.cpu.amd.extdeps_external_authority_anchor,
 }
 
-fn established(facts: std.types.List<HostPowerFacts>) -> std.types.List<HostPowerFactsStanding> { map(facts, f => HostPowerFactsEstablished { facts: f }) }
-
 type NamedFigure { what: String, figure: PowerFigure }
 
 fn named_figures(f: HostPowerFacts) -> std.types.List<NamedFigure> {
@@ -640,27 +638,29 @@ fn facts_on_parts(standing: HostPowerFactsStanding, installed: fn(product.host_i
   }
 }
 
-data host_power_facts_as_read: std.types.List<HostPowerFactsStanding> = concat(
-  [srv1_power_facts, srv2_power_facts, srv3_power_facts, srv4_power_facts],
-  established(facts: [
-    butch_power_facts, john_power_facts, john_tok_power_facts, sam_power_facts, ken_power_facts, bobo_power_facts, lionel_power_facts,
-    dan_power_facts,
-  ]),
-)
+type HostPowerFactsRow { host: product.host_identity.HostIdentity, standing: fn() -> HostPowerFactsStanding }
 
-fn standing_host(s: HostPowerFactsStanding) -> product.host_identity.HostIdentity {
-  match s {
-    HostPowerFactsEstablished { facts: f } => f.host
-    HostPowerFactsRefused { refusal: r } => r.host
-  }
-}
+data host_power_facts_as_read: std.types.List<HostPowerFactsRow> = [
+  HostPowerFactsRow { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, standing: fn() { srv1_power_facts } },
+  HostPowerFactsRow { host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, standing: fn() { srv2_power_facts } },
+  HostPowerFactsRow { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, standing: fn() { srv3_power_facts } },
+  HostPowerFactsRow { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, standing: fn() { srv4_power_facts } },
+  HostPowerFactsRow { host: gunbc.fleet.fleet_host_identity.operator_host_3598aa, standing: fn() { HostPowerFactsEstablished { facts: butch_power_facts } } },
+  HostPowerFactsRow { host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9, standing: fn() { HostPowerFactsEstablished { facts: john_power_facts } } },
+  HostPowerFactsRow { host: gunbc.fleet.fleet_host_identity.operator_host_c7692b, standing: fn() { HostPowerFactsEstablished { facts: john_tok_power_facts } } },
+  HostPowerFactsRow { host: gunbc.fleet.fleet_host_identity.operator_host_33d28b, standing: fn() { HostPowerFactsEstablished { facts: sam_power_facts } } },
+  HostPowerFactsRow { host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, standing: fn() { HostPowerFactsEstablished { facts: ken_power_facts } } },
+  HostPowerFactsRow { host: gunbc.fleet.fleet_host_identity.operator_host_021171, standing: fn() { HostPowerFactsEstablished { facts: bobo_power_facts } } },
+  HostPowerFactsRow { host: gunbc.fleet.fleet_host_identity.operator_host_c33c42, standing: fn() { HostPowerFactsEstablished { facts: lionel_power_facts } } },
+  HostPowerFactsRow { host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, standing: fn() { HostPowerFactsEstablished { facts: dan_power_facts } } },
+]
 
-data hosts_with_power_facts: std.types.List<product.host_identity.HostIdentity> = map(host_power_facts_as_read, s => standing_host(s: s))
+data hosts_with_power_facts: std.types.List<product.host_identity.HostIdentity> = map(host_power_facts_as_read, r => r.host)
 
 fn host_power_facts_standings(hosts: std.types.List<product.host_identity.HostIdentity>) -> std.types.List<HostPowerFactsStanding> {
   map(
-    filter(host_power_facts_as_read, s => any(hosts, h => product.host_identity.host_identity_eq(a: h, b: standing_host(s: s)))),
-    s => facts_on_parts(standing: s, installed: gunbc.fleet.fleet_host_assembly.host_installed_components),
+    filter(host_power_facts_as_read, r => any(hosts, h => product.host_identity.host_identity_eq(a: h, b: r.host))),
+    r => facts_on_parts(standing: r.standing(), installed: gunbc.fleet.fleet_host_assembly.host_installed_components),
   )
 }
 
