@@ -9,15 +9,15 @@ fn ifc_foreign_node() -> v2.std.node.Node {
   v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Conj }, children: [])
 }
 
-fn ifc_facts_held(tree: v2.compiler.inferred_tree.InferredTree, node: v2.std.node.Node) -> Bool {
-  match v2.compiler.infer.inferred_facts_witness_for_node(tree: tree, node: node) {
+fn ifc_facts_held(tree: v2.compiler.inferred_tree.ObligatedInferredTree, node: v2.std.node.Node) -> Bool {
+  match v2.compiler.infer.inferred_facts_at(facts: tree.facts, node: node) {
     v2.std.witness.Holds { value: _ } => true
     v2.std.witness.Violates { diagnostic: _ } => false
   }
 }
 
 fn infer_emitted_contract_holds(inject_fault: Bool) -> Bool {
-  match v2.compiler.refinement_discharge.infer_and_discharge(tree: v2.test.lens_common.infer_fixture.claim_resolved_tree_without_declarations(root: ifc_value_node())) {
+  match v2.compiler.infer.infer(tree: v2.test.lens_common.infer_fixture.claim_resolved_tree_without_declarations(root: ifc_value_node())) {
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
     v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } => {
       let foreign_held = ifc_facts_held(tree: tree, node: ifc_foreign_node())

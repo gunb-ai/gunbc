@@ -126,7 +126,11 @@ fn population_declaration_count_of(src: String) -> Int {
       match v2.compiler.refinement_discharge.infer_and_discharge(tree: resolved) {
         v2.std.diagnostic.Rejected { diagnostics: _ } => 0 - 2
         v2.std.diagnostic.Accepted { value: inferred, diagnostics: _ } =>
-          std.algebra.length(xs: v2.compiler.emit_produced.produced_decl_conjs_in_tree(root: inferred.root))
+          std.algebra.length(
+            xs: v2.compiler.emit_produced.produced_decl_conjs_in_tree(
+              root: v2.compiler.checked_program.checked_program_root(program: inferred)
+            )
+          )
       }
   }
 }

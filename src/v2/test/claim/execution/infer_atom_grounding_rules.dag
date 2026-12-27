@@ -3,7 +3,7 @@ module v2.test.claim.execution.infer_atom_grounding_rules
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn atom_grounding_node_evidence(inferred: v2.compiler.inferred_tree.InferredTree, n: v2.std.node.Node) -> Optional<v2.std.node.Node> {
+fn atom_grounding_node_evidence(inferred: v2.compiler.inferred_tree.ObligatedInferredTree, n: v2.std.node.Node) -> Optional<v2.std.node.Node> {
   match inferred.facts.lookup(n) {
     std.optional.Absent => std.optional.Absent
     std.optional.Present { value: facts } =>
@@ -16,7 +16,7 @@ fn atom_grounding_node_evidence(inferred: v2.compiler.inferred_tree.InferredTree
 }
 
 fn atom_grounding_count_evidence(
-  inferred: v2.compiler.inferred_tree.InferredTree,
+  inferred: v2.compiler.inferred_tree.ObligatedInferredTree,
   wanted: v2.std.node.Node,
   acc: Int,
   n: v2.std.node.Node
@@ -28,7 +28,7 @@ fn atom_grounding_count_evidence(
   }
 }
 
-fn atom_grounding_census_frontier(inferred: v2.compiler.inferred_tree.InferredTree) -> Int {
+fn atom_grounding_census_frontier(inferred: v2.compiler.inferred_tree.ObligatedInferredTree) -> Int {
   std.algebra.fold_list(
     xs: v2.std.node.node_subtree_nodes(root: inferred.root),
     empty: 0,
@@ -66,7 +66,7 @@ fn operation_application_children(node: v2.std.node.Node) -> Bool {
 }
 
 fn operation_application_evidence_is_declaration_type(
-  inferred: v2.compiler.inferred_tree.InferredTree,
+  inferred: v2.compiler.inferred_tree.ObligatedInferredTree,
   acc: Int,
   n: v2.std.node.Node
 ) -> Int {
@@ -85,7 +85,7 @@ fn operation_application_evidence_is_declaration_type(
   }
 }
 
-fn operation_application_grounds(inferred: v2.compiler.inferred_tree.InferredTree, acc: Int, n: v2.std.node.Node) -> Int {
+fn operation_application_grounds(inferred: v2.compiler.inferred_tree.ObligatedInferredTree, acc: Int, n: v2.std.node.Node) -> Int {
   if !v2.std.node.node_same_occurrence(a: n, b: v2.std.compilers.target_model.target_model_canonical_operation_wire_node(operation: v2.std.compilers.target_model.canonical_operation_op_add())) {
     acc
   } else if operation_application_children(node: n) {
@@ -138,7 +138,7 @@ test fn grammar_productions_roster_grounds_module_atom_holds() -> Bool {
   }
 }
 
-fn is_domain_int_binding_evidence(inferred: v2.compiler.inferred_tree.InferredTree, n: v2.std.node.Node) -> Bool {
+fn is_domain_int_binding_evidence(inferred: v2.compiler.inferred_tree.ObligatedInferredTree, n: v2.std.node.Node) -> Bool {
   match atom_grounding_node_evidence(inferred: inferred, n: n) {
     std.optional.Absent => false
     std.optional.Present { value: evidence } =>

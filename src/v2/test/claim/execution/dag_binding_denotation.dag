@@ -24,7 +24,7 @@ fn is_bare_operand_atom(n: v2.std.node.Node) -> Bool {
   }
 }
 
-fn int_binding_atom_derived(inferred: v2.compiler.inferred_tree.InferredTree, n: v2.std.node.Node) -> Bool {
+fn int_binding_atom_derived(inferred: v2.compiler.inferred_tree.ObligatedInferredTree, n: v2.std.node.Node) -> Bool {
   match inferred.facts.lookup(n) {
     std.optional.Absent => false
     std.optional.Present { value: facts } =>
@@ -36,7 +36,7 @@ fn int_binding_atom_derived(inferred: v2.compiler.inferred_tree.InferredTree, n:
   }
 }
 
-fn bare_operand_atom_stays_frontier(inferred: v2.compiler.inferred_tree.InferredTree, n: v2.std.node.Node) -> Bool {
+fn bare_operand_atom_stays_frontier(inferred: v2.compiler.inferred_tree.ObligatedInferredTree, n: v2.std.node.Node) -> Bool {
   match inferred.facts.lookup(n) {
     std.optional.Absent => false
     std.optional.Present { value: facts } =>
@@ -48,7 +48,7 @@ fn bare_operand_atom_stays_frontier(inferred: v2.compiler.inferred_tree.Inferred
 }
 
 fn binding_denotation_census_step(
-  inferred: v2.compiler.inferred_tree.InferredTree,
+  inferred: v2.compiler.inferred_tree.ObligatedInferredTree,
   acc: BindingDenotationCensus,
   n: v2.std.node.Node
 ) -> BindingDenotationCensus {
@@ -73,7 +73,7 @@ fn binding_denotation_census_step(
   }
 }
 
-fn binding_denotation_census(inferred: v2.compiler.inferred_tree.InferredTree) -> BindingDenotationCensus {
+fn binding_denotation_census(inferred: v2.compiler.inferred_tree.ObligatedInferredTree) -> BindingDenotationCensus {
   std.algebra.fold_list(
     xs: v2.std.node.node_subtree_nodes(root: inferred.root),
     empty: BindingDenotationCensus {
