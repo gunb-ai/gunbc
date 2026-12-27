@@ -2,6 +2,8 @@
 // Source module: v1.compiler.emit_rust
 
 use self::AliasDeclArityVerdict::*;
+use self::AnonymousRecordLiteralEmitArm::*;
+use self::AnonymousRecordLiteralExpectation::*;
 use self::BoundFixpointOutcome::*;
 use self::ClosedAliasPeelVerdict::*;
 use self::DyingLitShape::*;
@@ -39796,6 +39798,648 @@ pub fn find_unique_struct_name_by_fields(
         } else {
             std::option::Option::None
         }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "_variant")]
+pub enum AnonymousRecordLiteralExpectation {
+    LiteralMintedItsOwnProduct,
+    ExpectedAnonymousProduct { roster: Rc<Vec<String>> },
+    ExpectedNominalType { name: String },
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "_variant")]
+pub enum AnonymousRecordLiteralEmitArm {
+    ShapeSearchArm { candidates: Rc<Vec<String>> },
+    NominalArm { name: String },
+    UnresolvableArm,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct AnonymousRecordLiteralCensusRow {
+    pub module_name: String,
+    pub span: Rc<crate::std_types::SourceSpan>,
+    pub at: Option<crate::v1_std_core::LineCol>,
+    pub field_names: Rc<Vec<String>>,
+    pub expectation: Rc<AnonymousRecordLiteralExpectation>,
+    pub arm: Rc<AnonymousRecordLiteralEmitArm>,
+}
+
+pub fn anonymous_record_literal_minted_its_type(lit: Rc<Node>, resolved: Rc<Node>) -> bool {
+    ((((resolved.connective.clone() == Connective::Conj)
+        && (resolved.ident_span.clone() == std::option::Option::None))
+        && (Rc::new({
+            let mut __result = Vec::new();
+            for c in resolved.children.clone().iter().cloned() {
+                __result.push(c.span.start.clone());
+            }
+            __result
+        }) == Rc::new({
+            let mut __result = Vec::new();
+            for c in lit.children.clone().iter().cloned() {
+                __result.push(c.span.start.clone());
+            }
+            __result
+        })))
+        && (Rc::new({
+            let mut __result = Vec::new();
+            for c in resolved.children.clone().iter().cloned() {
+                __result.push(c.span.end.clone());
+            }
+            __result
+        }) == Rc::new({
+            let mut __result = Vec::new();
+            for c in lit.children.clone().iter().cloned() {
+                __result.push(c.span.end.clone());
+            }
+            __result
+        })))
+}
+
+pub fn anonymous_record_literal_expectation_of(
+    lit: Rc<Node>,
+    resolved: Rc<Node>,
+    si: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<AnonymousRecordLiteralExpectation> {
+    if anonymous_record_literal_minted_its_type(lit, resolved.clone()) {
+        Rc::new(AnonymousRecordLiteralExpectation::LiteralMintedItsOwnProduct)
+    } else {
+        if ((resolved.connective.clone() == Connective::Conj)
+            && (resolved.ident_span.clone() == std::option::Option::None))
+        {
+            Rc::new(
+                AnonymousRecordLiteralExpectation::ExpectedAnonymousProduct {
+                    roster: Rc::new({
+                        let mut __result = Vec::new();
+                        for c in resolved.children.clone().iter().cloned() {
+                            __result
+                                .push(crate::v1_std_core::authored_name_at(si.clone(), c.clone()));
+                        }
+                        __result
+                    }),
+                },
+            )
+        } else {
+            Rc::new(AnonymousRecordLiteralExpectation::ExpectedNominalType {
+                name: crate::v1_std_core::authored_name_at(si.clone(), resolved.clone()),
+            })
+        }
+    }
+}
+
+pub fn anonymous_record_literal_emit_arm_of(
+    lit: Rc<Node>,
+    expanded: Rc<Node>,
+    shared_types: Rc<SharedTypes>,
+    emit_info: Rc<EmitGraphInfo>,
+    si: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<AnonymousRecordLiteralEmitArm> {
+    {
+        let peeled = if ((expanded.connective.clone() == Connective::Conj)
+            && (expanded.ident_span.clone() != std::option::Option::None))
+        {
+            {
+                let concrete = crate::v1_std_core::authored_name_at(si.clone(), expanded.clone());
+                if (concrete.clone() != "".to_string()) {
+                    Some(concrete.clone())
+                } else {
+                    std::option::Option::None
+                }
+            }
+        } else {
+            std::option::Option::None
+        };
+        let struct_name = match peeled.clone() {
+            Some(p) => Some(p.clone()),
+            std::option::Option::None => explicit_record_struct_name(
+                std::option::Option::None,
+                expanded.clone(),
+                shared_types,
+                si.clone(),
+            ),
+        };
+        let qualified_name = match struct_name.clone() {
+            Some(sn) => Some(sn.clone()),
+            std::option::Option::None => {
+                let rt_name = crate::v1_std_core::authored_name_at(si.clone(), expanded.clone());
+                if ((expanded.ident_span.clone() != std::option::Option::None)
+                    && (crate::v1_compiler_infer_emit_info::type_summary_decided(
+                        emit_info.value_refs.type_summaries.clone(),
+                        rt_name.clone(),
+                    ) != std::option::Option::None))
+                {
+                    Some(rt_name.clone())
+                } else {
+                    std::option::Option::None
+                }
+            }
+        };
+        match qualified_name.clone() {
+            Some(qn) => Rc::new(AnonymousRecordLiteralEmitArm::NominalArm { name: qn.clone() }),
+            std::option::Option::None => {
+                if (crate::v1_compiler_infer_types::is_product_type(expanded.clone())
+                    && (expanded.ident_span.clone() == std::option::Option::None))
+                {
+                    {
+                        let names = Rc::new({
+                            let mut __result = Vec::new();
+                            for f in lit.children.clone().iter().cloned() {
+                                __result.push(crate::v1_std_core::field_init_node_name_at(
+                                    f.clone(),
+                                    si.clone(),
+                                ));
+                            }
+                            __result
+                        });
+                        let hints = if ((lit.children.clone().len() as i64) == 1) {
+                            v1_rt::rc_empty_map::<String, String>()
+                        } else {
+                            record_lit_field_type_hints(lit.clone(), si.clone())
+                        };
+                        let candidates = anonymous_record_struct_candidates(
+                            names,
+                            hints,
+                            emit_info.value_refs.type_summaries.clone(),
+                        );
+                        Rc::new(AnonymousRecordLiteralEmitArm::ShapeSearchArm {
+                            candidates: Rc::new({
+                                let mut __keyed: Vec<_> = Rc::new({
+                                    let mut __result = Vec::new();
+                                    for c in candidates.iter().cloned() {
+                                        __result.push(c.key.clone());
+                                    }
+                                    __result
+                                })
+                                .iter()
+                                .cloned()
+                                .map(|__e: String| {
+                                    let __k = (|k: String| k.clone())(__e.clone());
+                                    (__k, __e)
+                                })
+                                .collect();
+                                __keyed
+                                    .sort_by(|__x, __y| v1_rt::canonical_key_cmp(&__x.0, &__y.0));
+                                __keyed.into_iter().map(|(_, __e)| __e).collect::<Vec<_>>()
+                            }),
+                        })
+                    }
+                } else {
+                    Rc::new(AnonymousRecordLiteralEmitArm::UnresolvableArm)
+                }
+            }
+        }
+    }
+}
+
+pub fn anonymous_record_literal_census_rows(
+    n: Rc<Node>,
+    tm: Rc<TypedModule>,
+    module_name: String,
+    shared_types: Rc<SharedTypes>,
+    emit_info: Rc<EmitGraphInfo>,
+) -> Rc<Vec<Rc<AnonymousRecordLiteralCensusRow>>> {
+    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
+        let si = tm.type_env.source_indices.clone();
+        let current = match (*n.expr_data.clone()).clone() {
+            crate::v1_std_core::ExprData::ExprRecordLit {
+                parent_enum: pe, ..
+            } => match crate::v1_std_core::record_lit_type_name_at(n.clone(), si.clone()) {
+                Some(_) => Rc::new(vec![]),
+                std::option::Option::None => {
+                    if ((pe.clone() != std::option::Option::None)
+                        || ((n.children.clone().len() as i64) == 0))
+                    {
+                        Rc::new(vec![])
+                    } else {
+                        {
+                            let resolved = crate::v1_compiler_infer_types::resolved_type(n.clone());
+                            let expanded = crate::v1_compiler_infer::expand_type_for_field_access(
+                                resolved.clone(),
+                                tm.type_env.clone(),
+                                module_name.clone(),
+                            )
+                            .resolved
+                            .clone();
+                            Rc::new(vec![Rc::new(AnonymousRecordLiteralCensusRow {
+                                module_name: module_name.clone(),
+                                span: n.span.clone(),
+                                at: match v1_rt::map_get(&si, n.span.file.clone()) {
+                                    Some(index) => Some(crate::v1_std_core::byte_to_line_col(
+                                        index.clone(),
+                                        n.span.start.clone(),
+                                    )),
+                                    std::option::Option::None => std::option::Option::None,
+                                },
+                                field_names: Rc::new({
+                                    let mut __result = Vec::new();
+                                    for f in n.children.clone().iter().cloned() {
+                                        __result.push(crate::v1_std_core::field_init_node_name_at(
+                                            f.clone(),
+                                            si.clone(),
+                                        ));
+                                    }
+                                    __result
+                                }),
+                                expectation: anonymous_record_literal_expectation_of(
+                                    n.clone(),
+                                    resolved.clone(),
+                                    si.clone(),
+                                ),
+                                arm: anonymous_record_literal_emit_arm_of(
+                                    n.clone(),
+                                    expanded,
+                                    shared_types.clone(),
+                                    emit_info.clone(),
+                                    si.clone(),
+                                ),
+                            })])
+                        }
+                    }
+                }
+            },
+            _ => Rc::new(vec![]),
+        };
+        let direct = v1_rt::concat(
+            Rc::new({
+                let mut __result = Vec::new();
+                for c in n.children.clone().iter().cloned() {
+                    __result.extend(
+                        (*anonymous_record_literal_census_rows(
+                            c.clone(),
+                            tm.clone(),
+                            module_name.clone(),
+                            shared_types.clone(),
+                            emit_info.clone(),
+                        ))
+                        .iter()
+                        .cloned(),
+                    );
+                }
+                __result
+            }),
+            Rc::new({
+                let mut __result = Vec::new();
+                for c in n.params.clone().iter().cloned() {
+                    __result.extend(
+                        (*anonymous_record_literal_census_rows(
+                            c.clone(),
+                            tm.clone(),
+                            module_name.clone(),
+                            shared_types.clone(),
+                            emit_info.clone(),
+                        ))
+                        .iter()
+                        .cloned(),
+                    );
+                }
+                __result
+            }),
+        );
+        let indirect = v1_rt::concat(
+            Rc::new({
+                let mut __result = Vec::new();
+                for c in n.uses.clone().iter().cloned() {
+                    __result.extend(
+                        (*anonymous_record_literal_census_rows(
+                            c.clone(),
+                            tm.clone(),
+                            module_name.clone(),
+                            shared_types.clone(),
+                            emit_info.clone(),
+                        ))
+                        .iter()
+                        .cloned(),
+                    );
+                }
+                __result
+            }),
+            Rc::new({
+                let mut __result = Vec::new();
+                for c in n.properties.clone().iter().cloned() {
+                    __result.extend(
+                        (*anonymous_record_literal_census_rows(
+                            c.clone(),
+                            tm.clone(),
+                            module_name.clone(),
+                            shared_types.clone(),
+                            emit_info.clone(),
+                        ))
+                        .iter()
+                        .cloned(),
+                    );
+                }
+                __result
+            }),
+        );
+        let optional_nodes = v1_rt::concat(
+            match n.body.clone() {
+                Some(b) => anonymous_record_literal_census_rows(
+                    b.clone(),
+                    tm.clone(),
+                    module_name.clone(),
+                    shared_types.clone(),
+                    emit_info.clone(),
+                ),
+                std::option::Option::None => Rc::new(vec![]),
+            },
+            v1_rt::concat(
+                match n.transport.clone() {
+                    Some(t) => anonymous_record_literal_census_rows(
+                        t.clone(),
+                        tm.clone(),
+                        module_name.clone(),
+                        shared_types.clone(),
+                        emit_info.clone(),
+                    ),
+                    std::option::Option::None => Rc::new(vec![]),
+                },
+                match n.type_annotation.clone() {
+                    Some(t) => anonymous_record_literal_census_rows(
+                        t.clone(),
+                        tm.clone(),
+                        module_name.clone(),
+                        shared_types.clone(),
+                        emit_info.clone(),
+                    ),
+                    std::option::Option::None => Rc::new(vec![]),
+                },
+            ),
+        );
+        v1_rt::concat(
+            current.clone(),
+            v1_rt::concat(
+                direct.clone(),
+                v1_rt::concat(indirect.clone(), optional_nodes.clone()),
+            ),
+        )
+    })
+}
+
+pub fn anonymous_record_literal_census(
+    typed: Rc<ResolvedGraph>,
+) -> Rc<Vec<Rc<AnonymousRecordLiteralCensusRow>>> {
+    {
+        let emit_info = crate::v1_compiler_infer::build_emit_graph_info(
+            typed.modules.clone(),
+            typed.item_registry.clone(),
+        );
+        let shared_types = build_shared_types(
+            emit_info.value_refs.type_summaries.clone(),
+            emit_info.recursive_type_set.clone(),
+            RenderTarget::Rust,
+            emit_info.type_decl_items.clone(),
+        );
+        Rc::new({
+            let mut __result = Vec::new();
+            for tm in typed.modules.clone().iter().cloned() {
+                __result.extend(
+                    (*{
+                        let module_name = crate::v1_std_core::authored_name_at(
+                            tm.type_env.source_indices.clone(),
+                            tm.module.clone(),
+                        );
+                        Rc::new({
+                            let mut __result = Vec::new();
+                            for item in tm.items.clone().iter().cloned() {
+                                __result.extend(
+                                    (*anonymous_record_literal_census_rows(
+                                        item.clone(),
+                                        tm.clone(),
+                                        module_name.clone(),
+                                        shared_types.clone(),
+                                        emit_info.clone(),
+                                    ))
+                                    .iter()
+                                    .cloned(),
+                                );
+                            }
+                            __result
+                        })
+                    })
+                    .iter()
+                    .cloned(),
+                );
+            }
+            __result
+        })
+    }
+}
+
+pub fn anonymous_record_literal_expectation_word(
+    e: Rc<AnonymousRecordLiteralExpectation>,
+) -> String {
+    match (*e.clone()).clone() {
+    crate::v1_compiler_emit_rust::AnonymousRecordLiteralExpectation::LiteralMintedItsOwnProduct => "none".to_string(),
+    crate::v1_compiler_emit_rust::AnonymousRecordLiteralExpectation::ExpectedAnonymousProduct { roster: _, .. } => "anonymous".to_string(),
+    crate::v1_compiler_emit_rust::AnonymousRecordLiteralExpectation::ExpectedNominalType { name: _, .. } => "nominal".to_string(),
+}
+}
+
+pub fn anonymous_record_literal_arm_word(a: Rc<AnonymousRecordLiteralEmitArm>) -> String {
+    match (*a.clone()).clone() {
+        crate::v1_compiler_emit_rust::AnonymousRecordLiteralEmitArm::ShapeSearchArm {
+            candidates: cs,
+            ..
+        } => {
+            let k = (cs.clone().len() as i64);
+            if (k.clone() == 0) {
+                "shape:0".to_string()
+            } else {
+                if (k.clone() == 1) {
+                    "shape:1".to_string()
+                } else {
+                    "shape:many".to_string()
+                }
+            }
+        }
+        crate::v1_compiler_emit_rust::AnonymousRecordLiteralEmitArm::NominalArm {
+            name: _, ..
+        } => "nominal".to_string(),
+        crate::v1_compiler_emit_rust::AnonymousRecordLiteralEmitArm::UnresolvableArm => {
+            "unresolvable".to_string()
+        }
+    }
+}
+
+pub fn anonymous_record_literal_order_word(row: Rc<AnonymousRecordLiteralCensusRow>) -> String {
+    match (*row.expectation.clone()).clone() {
+    crate::v1_compiler_emit_rust::AnonymousRecordLiteralExpectation::ExpectedAnonymousProduct { roster: r, .. } => if (r.clone() == row.field_names.clone()) {
+        "order=type".to_string()
+    } else {
+        "order=differs".to_string()
+    },
+    _ => "order=n/a".to_string(),
+}
+}
+
+pub fn anonymous_record_literal_census_line(row: Rc<AnonymousRecordLiteralCensusRow>) -> String {
+    {
+        let loc = match row.at.clone() {
+            Some(lc) => v1_rt::concat(
+                v1_rt::concat(
+                    v1_rt::concat(
+                        v1_rt::concat(row.span.file.clone(), ":".to_string()),
+                        crate::v1_compiler_emit_core_support::to_string(lc.line.clone()),
+                    ),
+                    ":".to_string(),
+                ),
+                crate::v1_compiler_emit_core_support::to_string(lc.col.clone()),
+            ),
+            std::option::Option::None => v1_rt::concat(
+                v1_rt::concat(row.span.file.clone(), "@".to_string()),
+                crate::v1_compiler_emit_core_support::to_string(row.span.start.clone()),
+            ),
+        };
+        let detail = match (*row.arm.clone()).clone() {
+            crate::v1_compiler_emit_rust::AnonymousRecordLiteralEmitArm::ShapeSearchArm {
+                candidates: cs,
+                ..
+            } => cs.clone().join(&",".to_string()),
+            crate::v1_compiler_emit_rust::AnonymousRecordLiteralEmitArm::NominalArm {
+                name: n,
+                ..
+            } => n.clone(),
+            crate::v1_compiler_emit_rust::AnonymousRecordLiteralEmitArm::UnresolvableArm => {
+                "".to_string()
+            }
+        };
+        let expected = match (*row.expectation.clone()).clone() {
+    crate::v1_compiler_emit_rust::AnonymousRecordLiteralExpectation::ExpectedNominalType { name: n, .. } => n.clone(),
+    crate::v1_compiler_emit_rust::AnonymousRecordLiteralExpectation::ExpectedAnonymousProduct { roster: r, .. } => v1_rt::concat(v1_rt::concat("{".to_string(), r.clone().join(&",".to_string())), "}".to_string()),
+    crate::v1_compiler_emit_rust::AnonymousRecordLiteralExpectation::LiteralMintedItsOwnProduct => "".to_string(),
+};
+        v1_rt::concat(
+            v1_rt::concat(
+                v1_rt::concat(
+                    v1_rt::concat(
+                        v1_rt::concat(
+                            v1_rt::concat(
+                                v1_rt::concat(
+                                    v1_rt::concat(
+                                        v1_rt::concat(
+                                            v1_rt::concat(
+                                                v1_rt::concat(
+                                                    v1_rt::concat(
+                                                        v1_rt::concat(
+                                                            v1_rt::concat(
+                                                                v1_rt::concat(
+                                                                    "row\t".to_string(),
+                                                                    loc.clone(),
+                                                                ),
+                                                                "\t".to_string(),
+                                                            ),
+                                                            row.module_name.clone(),
+                                                        ),
+                                                        "\t{".to_string(),
+                                                    ),
+                                                    row.field_names.clone().join(&",".to_string()),
+                                                ),
+                                                "}\texpect=".to_string(),
+                                            ),
+                                            anonymous_record_literal_expectation_word(
+                                                row.expectation.clone(),
+                                            ),
+                                        ),
+                                        "\t".to_string(),
+                                    ),
+                                    expected.clone(),
+                                ),
+                                "\tarm=".to_string(),
+                            ),
+                            anonymous_record_literal_arm_word(row.arm.clone()),
+                        ),
+                        "\t".to_string(),
+                    ),
+                    detail.clone(),
+                ),
+                "\t".to_string(),
+            ),
+            anonymous_record_literal_order_word(row.clone()),
+        )
+    }
+}
+
+pub fn anonymous_record_literal_census_report(
+    rows: Rc<Vec<Rc<AnonymousRecordLiteralCensusRow>>>,
+) -> Rc<Vec<String>> {
+    {
+        let expectations = Rc::new(vec![
+            "none".to_string(),
+            "anonymous".to_string(),
+            "nominal".to_string(),
+        ]);
+        let arms = Rc::new(vec![
+            "shape:0".to_string(),
+            "shape:1".to_string(),
+            "shape:many".to_string(),
+            "nominal".to_string(),
+            "unresolvable".to_string(),
+        ]);
+        let cells = Rc::new({
+            let mut __result = Vec::new();
+            for e in expectations.iter().cloned() {
+                __result.extend(
+                    (*Rc::new({
+                        let mut __result = Vec::new();
+                        for a in arms.iter().cloned() {
+                            __result.push({
+                                let k = (Rc::new({
+                                    let mut __result = Vec::new();
+                                    for r in rows.iter().cloned() {
+                                        if ((anonymous_record_literal_expectation_word(
+                                            r.expectation.clone(),
+                                        ) == e.clone())
+                                            && (anonymous_record_literal_arm_word(r.arm.clone())
+                                                == a.clone()))
+                                        {
+                                            __result.push(r);
+                                        }
+                                    }
+                                    __result
+                                })
+                                .len() as i64);
+                                v1_rt::concat(
+                                    v1_rt::concat(
+                                        v1_rt::concat(
+                                            v1_rt::concat(
+                                                v1_rt::concat(
+                                                    "cell\texpect=".to_string(),
+                                                    e.clone(),
+                                                ),
+                                                "\tarm=".to_string(),
+                                            ),
+                                            a.clone(),
+                                        ),
+                                        "\t".to_string(),
+                                    ),
+                                    crate::v1_compiler_emit_core_support::to_string(k.clone()),
+                                )
+                            });
+                        }
+                        __result
+                    }))
+                    .iter()
+                    .cloned(),
+                );
+            }
+            __result
+        });
+        let total = v1_rt::concat(
+            "total\t".to_string(),
+            crate::v1_compiler_emit_core_support::to_string((rows.clone().len() as i64)),
+        );
+        v1_rt::concat(
+            Rc::new({
+                let mut __result = Vec::new();
+                for r in rows.iter().cloned() {
+                    __result.push(anonymous_record_literal_census_line(r.clone()));
+                }
+                __result
+            }),
+            v1_rt::concat(cells.clone(), Rc::new(vec![total.clone()])),
+        )
     }
 }
 

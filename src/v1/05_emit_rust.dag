@@ -14243,6 +14243,173 @@ fn find_unique_struct_name_by_fields(field_names: List<String>, type_summaries: 
   } else { none }
 }
 
+
+type AnonymousRecordLiteralExpectation
+  = LiteralMintedItsOwnProduct
+  | ExpectedAnonymousProduct { roster: List<String> }
+  | ExpectedNominalType { name: String }
+
+type AnonymousRecordLiteralEmitArm
+  = ShapeSearchArm { candidates: List<String> }
+  | NominalArm { name: String }
+  | UnresolvableArm
+
+type AnonymousRecordLiteralCensusRow {
+  module_name: String
+  span: std.types.SourceSpan
+  at: v1.std.core.LineCol?
+  field_names: List<String>
+  expectation: AnonymousRecordLiteralExpectation
+  arm: AnonymousRecordLiteralEmitArm
+}
+
+fn anonymous_record_literal_minted_its_type(lit: v1.std.core.Node, resolved: v1.std.core.Node) -> Bool {
+  resolved.connective == v1.std.core.Conj
+    && resolved.ident_span == none
+    && (resolved.children |> map(c => c.span.start)) == (lit.children |> map(c => c.span.start))
+    && (resolved.children |> map(c => c.span.end)) == (lit.children |> map(c => c.span.end))
+}
+
+fn anonymous_record_literal_expectation_of(lit: v1.std.core.Node, resolved: v1.std.core.Node, si: Map<String, v1.std.core.NewlineIndex>) -> AnonymousRecordLiteralExpectation {
+  if anonymous_record_literal_minted_its_type(lit: lit, resolved: resolved) {
+    LiteralMintedItsOwnProduct
+  } else if resolved.connective == v1.std.core.Conj && resolved.ident_span == none {
+    ExpectedAnonymousProduct { roster: resolved.children |> map(c => v1.std.core.authored_name_at(source_indices: si, node: c)) }
+  } else {
+    ExpectedNominalType { name: v1.std.core.authored_name_at(source_indices: si, node: resolved) }
+  }
+}
+
+fn anonymous_record_literal_emit_arm_of(lit: v1.std.core.Node, expanded: v1.std.core.Node, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo, si: Map<String, v1.std.core.NewlineIndex>) -> AnonymousRecordLiteralEmitArm {
+  let peeled = if expanded.connective == v1.std.core.Conj && expanded.ident_span != none {
+    let concrete = v1.std.core.authored_name_at(source_indices: si, node: expanded)
+    if concrete != "" { Present { value: concrete } } else { none }
+  } else { none }
+  let struct_name = match peeled {
+    Present { value: p } => Present { value: p }
+    Absent => explicit_record_struct_name(type_name: none, inferred_node: expanded, shared_types: shared_types, source_indices: si)
+  }
+  let qualified_name = match struct_name {
+    Present { value: sn } => Present { value: sn }
+    Absent =>
+      let rt_name = v1.std.core.authored_name_at(source_indices: si, node: expanded)
+      if expanded.ident_span != none && (v1.compiler.infer_emit_info.type_summary_decided(index: emit_info.value_refs.type_summaries, key: rt_name) != none) {
+        Present { value: rt_name }
+      } else { none }
+  }
+  match qualified_name {
+    Present { value: qn } => NominalArm { name: qn }
+    Absent =>
+      if v1.compiler.infer_types.is_product_type(n: expanded) && expanded.ident_span == none {
+        let names = lit.children |> map(f => v1.std.core.field_init_node_name_at(n: f, source_indices: si))
+        let hints = if (lit.children |> count) == 1 { empty_map() } else { record_lit_field_type_hints(n: lit, source_indices: si) }
+        let candidates = anonymous_record_struct_candidates(field_names: names, field_type_hints: hints, type_summaries: emit_info.value_refs.type_summaries)
+        ShapeSearchArm { candidates: candidates |> map(c => c.key) |> sort_by(k => k) }
+      } else { UnresolvableArm }
+  }
+}
+
+fn anonymous_record_literal_census_rows(n: v1.std.core.Node, tm: v1.compiler.infer_items.TypedModule, module_name: String, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> List<AnonymousRecordLiteralCensusRow> {
+  let si = tm.type_env.source_indices
+  let current = match n.expr_data {
+    v1.std.core.ExprRecordLit { parent_enum: pe } =>
+      match v1.std.core.record_lit_type_name_at(texpr: n, source_indices: si) {
+        Present { value: _ } => []
+        Absent =>
+          if pe != none || (n.children |> count) == 0 { [] } else {
+            let resolved = v1.compiler.infer_types.resolved_type(n: n)
+            let expanded = v1.compiler.infer.expand_type_for_field_access(n: resolved, env: tm.type_env, module_name: module_name).resolved
+            [AnonymousRecordLiteralCensusRow {
+              module_name: module_name,
+              span: n.span,
+              at: match map_get(si, n.span.file) {
+                Present { value: index } => Present { value: v1.std.core.byte_to_line_col(index: index, offset: n.span.start) }
+                Absent => none
+              },
+              field_names: n.children |> map(f => v1.std.core.field_init_node_name_at(n: f, source_indices: si)),
+              expectation: anonymous_record_literal_expectation_of(lit: n, resolved: resolved, si: si),
+              arm: anonymous_record_literal_emit_arm_of(lit: n, expanded: expanded, shared_types: shared_types, emit_info: emit_info, si: si)
+            }]
+          }
+      }
+    _ => []
+  }
+  let direct = concat(n.children |> flat_map(c => anonymous_record_literal_census_rows(n: c, tm: tm, module_name: module_name, shared_types: shared_types, emit_info: emit_info)), n.params |> flat_map(c => anonymous_record_literal_census_rows(n: c, tm: tm, module_name: module_name, shared_types: shared_types, emit_info: emit_info)))
+  let indirect = concat(n.uses |> flat_map(c => anonymous_record_literal_census_rows(n: c, tm: tm, module_name: module_name, shared_types: shared_types, emit_info: emit_info)), n.properties |> flat_map(c => anonymous_record_literal_census_rows(n: c, tm: tm, module_name: module_name, shared_types: shared_types, emit_info: emit_info)))
+  let optional_nodes = concat(
+    match n.body { Present { value: b } => anonymous_record_literal_census_rows(n: b, tm: tm, module_name: module_name, shared_types: shared_types, emit_info: emit_info)  Absent => [] },
+    concat(
+      match n.transport { Present { value: t } => anonymous_record_literal_census_rows(n: t, tm: tm, module_name: module_name, shared_types: shared_types, emit_info: emit_info)  Absent => [] },
+      match n.type_annotation { Present { value: t } => anonymous_record_literal_census_rows(n: t, tm: tm, module_name: module_name, shared_types: shared_types, emit_info: emit_info)  Absent => [] }
+    )
+  )
+  concat(current, concat(direct, concat(indirect, optional_nodes)))
+}
+
+fn anonymous_record_literal_census(typed: v1.compiler.infer_items.ResolvedGraph) -> List<AnonymousRecordLiteralCensusRow> {
+  let emit_info = v1.compiler.infer.build_emit_graph_info(modules: typed.modules, registry: typed.item_registry)
+  let shared_types = build_shared_types(type_summaries: emit_info.value_refs.type_summaries, recursive_type_set: emit_info.recursive_type_set, target: v1.compiler.artifact.Rust, type_decl_items: emit_info.type_decl_items)
+  typed.modules |> flat_map(tm =>
+    let module_name = v1.std.core.authored_name_at(source_indices: tm.type_env.source_indices, node: tm.module)
+    tm.items |> flat_map(item => anonymous_record_literal_census_rows(n: item, tm: tm, module_name: module_name, shared_types: shared_types, emit_info: emit_info))
+  )
+}
+fn anonymous_record_literal_expectation_word(e: AnonymousRecordLiteralExpectation) -> String {
+  match e {
+    LiteralMintedItsOwnProduct => "none"
+    ExpectedAnonymousProduct { roster: _ } => "anonymous"
+    ExpectedNominalType { name: _ } => "nominal"
+  }
+}
+
+fn anonymous_record_literal_arm_word(a: AnonymousRecordLiteralEmitArm) -> String {
+  match a {
+    ShapeSearchArm { candidates: cs } =>
+      let k = cs |> count
+      if k == 0 { "shape:0" } else if k == 1 { "shape:1" } else { "shape:many" }
+    NominalArm { name: _ } => "nominal"
+    UnresolvableArm => "unresolvable"
+  }
+}
+
+fn anonymous_record_literal_order_word(row: AnonymousRecordLiteralCensusRow) -> String {
+  match row.expectation {
+    ExpectedAnonymousProduct { roster: r } => if r == row.field_names { "order=type" } else { "order=differs" }
+    _ => "order=n/a"
+  }
+}
+
+fn anonymous_record_literal_census_line(row: AnonymousRecordLiteralCensusRow) -> String {
+  let loc = match row.at {
+    Present { value: lc } => concat(row.span.file, ":", v1.compiler.emit_core_support.to_string(value: lc.line), ":", v1.compiler.emit_core_support.to_string(value: lc.col))
+    Absent => concat(row.span.file, "@", v1.compiler.emit_core_support.to_string(value: row.span.start))
+  }
+  let detail = match row.arm {
+    ShapeSearchArm { candidates: cs } => cs |> join(separator: ",")
+    NominalArm { name: n } => n
+    UnresolvableArm => ""
+  }
+  let expected = match row.expectation {
+    ExpectedNominalType { name: n } => n
+    ExpectedAnonymousProduct { roster: r } => concat("{", r |> join(separator: ","), "}")
+    LiteralMintedItsOwnProduct => ""
+  }
+  concat("row\t", loc, "\t", row.module_name, "\t{", row.field_names |> join(separator: ","), "}\texpect=", anonymous_record_literal_expectation_word(e: row.expectation), "\t", expected, "\tarm=", anonymous_record_literal_arm_word(a: row.arm), "\t", detail, "\t", anonymous_record_literal_order_word(row: row))
+}
+
+fn anonymous_record_literal_census_report(rows: List<AnonymousRecordLiteralCensusRow>) -> List<String> {
+  let expectations = ["none", "anonymous", "nominal"]
+  let arms = ["shape:0", "shape:1", "shape:many", "nominal", "unresolvable"]
+  let cells = expectations |> flat_map(e =>
+    arms |> map(a =>
+      let k = rows |> filter(r => anonymous_record_literal_expectation_word(e: r.expectation) == e && anonymous_record_literal_arm_word(a: r.arm) == a) |> count
+      concat("cell\texpect=", e, "\tarm=", a, "\t", v1.compiler.emit_core_support.to_string(value: k))
+    )
+  )
+  let total = concat("total\t", v1.compiler.emit_core_support.to_string(value: rows |> count))
+  concat(rows |> map(r => anonymous_record_literal_census_line(row: r)), concat(cells, [total]))
+}
+
 fn record_lit_variant_parent(variant_surface_name: String, bare_parent_enum: String?, resolved_type: v1.std.core.Node, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo, si: Map<String, v1.std.core.NewlineIndex>) -> String? {
   match contextual_variant_parent(variant_name: variant_surface_name, parent_enum: bare_parent_enum, resolved_type: resolved_type, emit_info: emit_info, source_indices: si) {
     Present { value: context_parent } => Present { value: context_parent }
