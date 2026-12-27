@@ -1556,8 +1556,7 @@ echo "STANDING ADMITTED: $STANDING of $EXPECTED_STANDING roster nodes retired by
 ```
 
 One thing the doors deliberately do NOT need: a row in `gunbc.auth.privileged_effect_registry`. That registry
-lists sites whose effect is a credential read, a fleet or host mutation, a deploy or a grant (its one
-roadmap-adjacent row is `branch_run_grant_apply_wet`, the wet apply, not the file it writes). These entries read
+lists sites whose effect is a credential read, a fleet or host mutation, a deploy or a grant. These entries read
 one log through the readers the page already uses and write one report document to a path the operator names —
 the same class as `extdeps.tools.sha256sum` writing its checksum file or the grant writing its output, neither of
 which is censused. Nothing here mints, reads or moves authority.
