@@ -143,7 +143,6 @@ type RestrictedCompileThermalStop {
   cpu_max_celsius: Int
   accelerator_stop_celsius: Int
   accelerator_resume: RestrictedCompileAcceleratorResume
-  accelerators_reported: Int
   unreadable_samples_latch: Int
   sample_period_seconds: Int
   guard_unit: std.types.NonEmptyStr
@@ -157,7 +156,6 @@ data lionel_thermal_stop: RestrictedCompileThermalStop = RestrictedCompileTherma
   cpu_max_celsius: 62,
   accelerator_stop_celsius: 80,
   accelerator_resume: RestrictedCompileAcceleratorResume { below_celsius: 75, hold_seconds: 600, hold_standing: lionel_accelerator_resume_hold_standing },
-  accelerators_reported: 3,
   unreadable_samples_latch: 2,
   sample_period_seconds: 10,
   guard_unit: "gunbc-seat-guard.timer",
@@ -175,6 +173,25 @@ type RestrictedCompileGuardState
 type RestrictedCompileGuardReading
   = GuardReadingTaken { at_seconds: Int, cpu_max_celsius: Int, accelerator_max_celsius: Int }
   | GuardReadingUnreadable { at_seconds: Int }
+
+fn restricted_compile_guard_accelerators_installed(host: product.host_identity.HostIdentity) -> Int? {
+  match std.list.first_where(gunbc.fleet.fleet_intent.fleet_intent_supplied_hosts, h => h.identity == host) {
+    std.optional.Absent => none
+    std.optional.Present { value: h } => std.optional.Present { value: gunbc.fleet.fleet_intent.compute_host_gpu_count(host: h) }
+  }
+}
+
+fn restricted_compile_guard_reading(at_seconds: Int, cpu_max_celsius: Int?, accelerators_read: std.types.List<Int>, accelerators_installed: Int) -> RestrictedCompileGuardReading {
+  match cpu_max_celsius {
+    std.optional.Absent => GuardReadingUnreadable { at_seconds: at_seconds }
+    std.optional.Present { value: cpu } =>
+      if length(list: accelerators_read) != accelerators_installed || accelerators_installed <= 0 {
+        GuardReadingUnreadable { at_seconds: at_seconds }
+      } else {
+        GuardReadingTaken { at_seconds: at_seconds, cpu_max_celsius: cpu, accelerator_max_celsius: fold(accelerators_read, init: 0, f: (m, c) => if c > m { c } else { m }) }
+      }
+  }
+}
 
 data restricted_compile_guard_initial: RestrictedCompileGuardState = GuardRunnable { unreadable_run: 0, last_at: none }
 
@@ -260,13 +277,13 @@ fn restricted_compile_guard_run(stop: RestrictedCompileThermalStop, readings: st
   fold(readings, init: restricted_compile_guard_initial, f: (state, reading) => restricted_compile_guard_step(stop: stop, state: state, reading: reading))
 }
 
-fn restricted_compile_guard_settings(stop: RestrictedCompileThermalStop) -> String {
+fn restricted_compile_guard_settings(stop: RestrictedCompileThermalStop, accelerators_installed: Int) -> String {
   join([
     join(["CPU_MAX_C=", to_string(value: stop.cpu_max_celsius)], ""),
     join(["ACCEL_STOP_C=", to_string(value: stop.accelerator_stop_celsius)], ""),
     join(["ACCEL_RESUME_BELOW_C=", to_string(value: stop.accelerator_resume.below_celsius)], ""),
     join(["ACCEL_RESUME_HOLD_S=", to_string(value: stop.accelerator_resume.hold_seconds)], ""),
-    join(["ACCELERATORS_REPORTED=", to_string(value: stop.accelerators_reported)], ""),
+    join(["ACCELERATORS_INSTALLED=", to_string(value: accelerators_installed)], ""),
     join(["UNREADABLE_SAMPLES_LATCH=", to_string(value: stop.unreadable_samples_latch)], ""),
     join(["SAMPLE_PERIOD_S=", to_string(value: stop.sample_period_seconds)], ""),
     "",
@@ -275,9 +292,13 @@ fn restricted_compile_guard_settings(stop: RestrictedCompileThermalStop) -> Stri
 
 data restricted_compile_guard_settings_path: String = "/etc/default/gunbc-seat-guard"
 
+type RestrictedCompileSocketBoot
+  = RestrictedCompileSocketEnabledAtBoot
+  | RestrictedCompileSocketStartedBySwitchOn { ruling: std.decl_ref.DeclarationRef }
+
 type RestrictedCompileCotenancy
   = RestrictedCompileHostAlone
-  | RestrictedCompileBesideServing { cpu_weight: Int, first_cpu: Int, last_cpu: Int, oom_score_adjust: Int, thermal_stop: RestrictedCompileThermalStop, ruling: std.decl_ref.DeclarationRef }
+  | RestrictedCompileBesideServing { cpu_weight: Int, first_cpu: Int, last_cpu: Int, oom_score_adjust: Int, thermal_stop: RestrictedCompileThermalStop, socket_boot: RestrictedCompileSocketBoot, ruling: std.decl_ref.DeclarationRef }
 
 type RestrictedCompileCotenancyPlacement {
   host: product.host_identity.HostIdentity
@@ -285,13 +306,20 @@ type RestrictedCompileCotenancyPlacement {
 }
 
 data restricted_compile_cotenancy_placements: std.types.List<RestrictedCompileCotenancyPlacement> = [
-  RestrictedCompileCotenancyPlacement { host: gunbc.fleet.fleet_host_identity.operator_host_c33c42, cotenancy: RestrictedCompileBesideServing { cpu_weight: 20, first_cpu: 8, last_cpu: 31, oom_score_adjust: 500, thermal_stop: lionel_thermal_stop, ruling: gunbc.design_ruling.remote_build_lionel_seats_twelve_gib_operator_approved_2026_12_27.reference } },
+  RestrictedCompileCotenancyPlacement { host: gunbc.fleet.fleet_host_identity.operator_host_c33c42, cotenancy: RestrictedCompileBesideServing { cpu_weight: 20, first_cpu: 8, last_cpu: 31, oom_score_adjust: 500, thermal_stop: lionel_thermal_stop, socket_boot: RestrictedCompileSocketStartedBySwitchOn { ruling: gunbc.design_ruling.lionel_build_socket_stays_down_at_boot_2026_12_27.reference }, ruling: gunbc.design_ruling.remote_build_lionel_seats_twelve_gib_operator_approved_2026_12_27.reference } },
 ]
 
 fn restricted_compile_thermal_stop_for_host(host: product.host_identity.HostIdentity) -> RestrictedCompileThermalStop? {
   match restricted_compile_cotenancy_for_host(host: host) {
     RestrictedCompileHostAlone => none
-    RestrictedCompileBesideServing { cpu_weight: _, first_cpu: _, last_cpu: _, oom_score_adjust: _, thermal_stop, ruling: _ } => std.optional.Present { value: thermal_stop }
+    RestrictedCompileBesideServing { cpu_weight: _, first_cpu: _, last_cpu: _, oom_score_adjust: _, thermal_stop, socket_boot: _, ruling: _ } => std.optional.Present { value: thermal_stop }
+  }
+}
+
+fn restricted_compile_socket_boot_for_host(host: product.host_identity.HostIdentity) -> RestrictedCompileSocketBoot {
+  match restricted_compile_cotenancy_for_host(host: host) {
+    RestrictedCompileHostAlone => RestrictedCompileSocketEnabledAtBoot
+    RestrictedCompileBesideServing { cpu_weight: _, first_cpu: _, last_cpu: _, oom_score_adjust: _, thermal_stop: _, socket_boot, ruling: _ } => socket_boot
   }
 }
 

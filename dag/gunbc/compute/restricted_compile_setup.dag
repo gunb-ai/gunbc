@@ -38,6 +38,7 @@ type RestrictedCompileSetupStep
   | SetupApprovedFile { path: String, copy: RestrictedCompileApprovedCopy, mode: extdeps.access.posix.FileMode }
   | SetupSystemReload
   | SetupUnitEnabled { unit: std.types.NonEmptyStr }
+  | SetupUnitInstalledNotEnabled { unit: std.types.NonEmptyStr, ruling: std.decl_ref.DeclarationRef }
   | SetupLinger { account: std.types.NonEmptyStr }
   | SetupUserManager { uid: Int, slice_memory_max: std.measure.ByteSize }
   | SetupResolvedPrograms { account: extdeps.access.posix.PosixUser, home: String, workdir: String, store: String, runs: std.types.List<std.types.List<String>> }
@@ -96,7 +97,7 @@ fn rcs_setting(property: extdeps.systemd.SystemdUnitProperty, value: String) -> 
 fn rcs_cotenancy_settings(cotenancy: gunbc.compute.restricted_compile_capacity.RestrictedCompileCotenancy) -> std.types.List<extdeps.systemd.systemd_run.SystemdRunProperty> {
   match cotenancy {
     gunbc.compute.restricted_compile_capacity.RestrictedCompileHostAlone => []
-    gunbc.compute.restricted_compile_capacity.RestrictedCompileBesideServing { cpu_weight, first_cpu, last_cpu, oom_score_adjust, thermal_stop, ruling: _ } => [
+    gunbc.compute.restricted_compile_capacity.RestrictedCompileBesideServing { cpu_weight, first_cpu, last_cpu, oom_score_adjust, thermal_stop, socket_boot: _, ruling: _ } => [
       rcs_setting(property: extdeps.systemd.CPUWeight, value: to_string(value: cpu_weight)),
       rcs_setting(property: extdeps.systemd.AllowedCPUsProperty, value: extdeps.systemd.unit_file.systemd_directive_value_wire(value: extdeps.systemd.unit_file.DirectiveCpuRange { first: first_cpu, last: last_cpu })),
       rcs_setting(property: extdeps.systemd.OOMScoreAdjustProperty, value: to_string(value: oom_score_adjust)),
@@ -243,8 +244,16 @@ fn restricted_compile_setup_plan(host: product.host_identity.HostIdentity, bundl
       units: units,
       resolved_program_runs: restricted_compile_resolved_program_runs(host: host, instance: instance, times: times),
       serve_binary_build: restricted_compile_serve_binary_build_for(account: account.user, instance: instance, bundle: bundle, limits: limits, command_seconds: times.command_seconds as Int, cotenancy: gunbc.compute.restricted_compile_capacity.restricted_compile_cotenancy_for_host(host: host)),
+      socket_boot: gunbc.compute.restricted_compile_capacity.restricted_compile_socket_boot_for_host(host: host),
     )
     rcs_with_thermal_guard_settings(host: host, planned: planned)
+  }
+}
+
+fn rcs_socket_boot_step(boot: gunbc.compute.restricted_compile_capacity.RestrictedCompileSocketBoot) -> RestrictedCompileSetupStep {
+  match boot {
+    gunbc.compute.restricted_compile_capacity.RestrictedCompileSocketEnabledAtBoot => SetupUnitEnabled { unit: gunbc.compute.restricted_compile_units.restricted_compile_socket_unit_name }
+    gunbc.compute.restricted_compile_capacity.RestrictedCompileSocketStartedBySwitchOn { ruling } => SetupUnitInstalledNotEnabled { unit: gunbc.compute.restricted_compile_units.restricted_compile_socket_unit_name, ruling: ruling }
   }
 }
 
@@ -253,9 +262,16 @@ fn rcs_with_thermal_guard_settings(host: product.host_identity.HostIdentity, pla
     RestrictedCompileSetupUnplannable { reason } => RestrictedCompileSetupUnplannable { reason: reason }
     RestrictedCompileSetupPlanned { steps } => match gunbc.compute.restricted_compile_capacity.restricted_compile_thermal_stop_for_host(host: host) {
       std.optional.Absent => RestrictedCompileSetupPlanned { steps: steps }
-      std.optional.Present { value: stop } => match extdeps.access.posix.file_mode_of_octal_text(text: restricted_compile_root_file_mode_text) {
-        std.optional.Absent => RestrictedCompileSetupUnplannable { reason: "the root file mode does not parse" }
-        std.optional.Present { value: mode } => RestrictedCompileSetupPlanned { steps: concat([SetupFile { path: gunbc.compute.restricted_compile_capacity.restricted_compile_guard_settings_path, owner: restricted_compile_root_owner, mode: mode, content: gunbc.compute.restricted_compile_capacity.restricted_compile_guard_settings(stop: stop) }], steps) }
+      std.optional.Present { value: stop } => match gunbc.compute.restricted_compile_capacity.restricted_compile_guard_accelerators_installed(host: host) {
+        std.optional.Absent => RestrictedCompileSetupUnplannable { reason: concat("the thermal stop needs the host's installed-accelerator record, and gunbc.fleet.fleet_intent carries no host record for ", host as String) }
+        std.optional.Present { value: installed } => if installed <= 0 {
+          RestrictedCompileSetupUnplannable { reason: concat("the thermal stop guards accelerators, and the host record for ", concat(host as String, " lists none installed")) }
+        } else {
+          match extdeps.access.posix.file_mode_of_octal_text(text: restricted_compile_root_file_mode_text) {
+            std.optional.Absent => RestrictedCompileSetupUnplannable { reason: "the root file mode does not parse" }
+            std.optional.Present { value: mode } => RestrictedCompileSetupPlanned { steps: concat([SetupFile { path: gunbc.compute.restricted_compile_capacity.restricted_compile_guard_settings_path, owner: restricted_compile_root_owner, mode: mode, content: gunbc.compute.restricted_compile_capacity.restricted_compile_guard_settings(stop: stop, accelerators_installed: installed) }], steps) }
+          }
+        }
       }
     }
   }
@@ -300,10 +316,10 @@ fn restricted_compile_resolved_program_runs(host: product.host_identity.HostIden
   ]
 }
 
-fn restricted_compile_setup_plan_of(account: gunbc.compute.remote_build_hosts.RemoteBuildServingAccount, instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, ledger: std.types.List<gunbc.owned_directory.OwnedDirectoryTarget>, keys: String?, slice: gunbc.live_deploy.emit.UserWorkSliceUnitFile, slice_memory_max: std.measure.ByteSize, bundle: gunbc.compute.restricted_compile_units.RestrictedCompileBundle, units: std.types.List<gunbc.compute.restricted_compile_units.RestrictedCompileUnitText>, resolved_program_runs: std.types.List<std.types.List<String>>, serve_binary_build: RestrictedCompileServeBinaryBuild) -> RestrictedCompileSetupPlan {
+fn restricted_compile_setup_plan_of(account: gunbc.compute.remote_build_hosts.RemoteBuildServingAccount, instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, ledger: std.types.List<gunbc.owned_directory.OwnedDirectoryTarget>, keys: String?, slice: gunbc.live_deploy.emit.UserWorkSliceUnitFile, slice_memory_max: std.measure.ByteSize, bundle: gunbc.compute.restricted_compile_units.RestrictedCompileBundle, units: std.types.List<gunbc.compute.restricted_compile_units.RestrictedCompileUnitText>, resolved_program_runs: std.types.List<std.types.List<String>>, serve_binary_build: RestrictedCompileServeBinaryBuild, socket_boot: gunbc.compute.restricted_compile_capacity.RestrictedCompileSocketBoot = gunbc.compute.restricted_compile_capacity.RestrictedCompileSocketEnabledAtBoot) -> RestrictedCompileSetupPlan {
   match serve_binary_build {
     ServeBinaryBuildRefused { reason } => RestrictedCompileSetupUnplannable { reason: concat("the serve binary build: ", reason) }
-    _ => restricted_compile_setup_plan_with(account: account, instance: instance, ledger: ledger, keys: keys, slice: slice, slice_memory_max: slice_memory_max, bundle: bundle, units: units, resolved_program_runs: resolved_program_runs, serve_binary_build: serve_binary_build)
+    _ => restricted_compile_setup_plan_with(account: account, instance: instance, ledger: ledger, keys: keys, slice: slice, slice_memory_max: slice_memory_max, bundle: bundle, units: units, resolved_program_runs: resolved_program_runs, serve_binary_build: serve_binary_build, socket_boot: socket_boot)
   }
 }
 
@@ -324,7 +340,7 @@ fn rcs_serve_binary_steps(account: extdeps.access.posix.PosixUser, owner: extdep
   }
 }
 
-fn restricted_compile_setup_plan_with(account: gunbc.compute.remote_build_hosts.RemoteBuildServingAccount, instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, ledger: std.types.List<gunbc.owned_directory.OwnedDirectoryTarget>, keys: String?, slice: gunbc.live_deploy.emit.UserWorkSliceUnitFile, slice_memory_max: std.measure.ByteSize, bundle: gunbc.compute.restricted_compile_units.RestrictedCompileBundle, units: std.types.List<gunbc.compute.restricted_compile_units.RestrictedCompileUnitText>, resolved_program_runs: std.types.List<std.types.List<String>>, serve_binary_build: RestrictedCompileServeBinaryBuild) -> RestrictedCompileSetupPlan {
+fn restricted_compile_setup_plan_with(account: gunbc.compute.remote_build_hosts.RemoteBuildServingAccount, instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, ledger: std.types.List<gunbc.owned_directory.OwnedDirectoryTarget>, keys: String?, slice: gunbc.live_deploy.emit.UserWorkSliceUnitFile, slice_memory_max: std.measure.ByteSize, bundle: gunbc.compute.restricted_compile_units.RestrictedCompileBundle, units: std.types.List<gunbc.compute.restricted_compile_units.RestrictedCompileUnitText>, resolved_program_runs: std.types.List<std.types.List<String>>, serve_binary_build: RestrictedCompileServeBinaryBuild, socket_boot: gunbc.compute.restricted_compile_capacity.RestrictedCompileSocketBoot = gunbc.compute.restricted_compile_capacity.RestrictedCompileSocketEnabledAtBoot) -> RestrictedCompileSetupPlan {
   match account.user.shell {
     extdeps.access.posix.LoginShellUnobserved => RestrictedCompileSetupUnplannable { reason: "the service account's login shell is not declared" }
     extdeps.access.posix.LoginShellObserved { path: shell } =>
@@ -355,7 +371,7 @@ fn restricted_compile_setup_plan_with(account: gunbc.compute.remote_build_hosts.
                               ]), rcs_serve_binary_steps(account: account.user, owner: owner, mode: binary_mode, instance: instance, bundle: bundle, build: serve_binary_build))
                               let host_state = concat(rcs_approved_files(mode: root_file), [
                                 SetupSystemReload,
-                                SetupUnitEnabled { unit: gunbc.compute.restricted_compile_units.restricted_compile_socket_unit_name },
+                                rcs_socket_boot_step(boot: socket_boot),
                                 SetupLinger { account: account.user.name },
                                 SetupUserManager { uid: account.user.uid, slice_memory_max: slice_memory_max },
                                 SetupResolvedPrograms { account: account.user, home: account.home, workdir: instance.repo_root as String, store: gunbc.resolved_program_store_root.resolved_program_store_root(serve_binary: instance.serve_binary) as String, runs: resolved_program_runs },
@@ -402,6 +418,7 @@ fn restricted_compile_setup_step_line(step: RestrictedCompileSetupStep) -> Strin
     SetupApprovedFile { path, copy, mode } => join(["approved copy ", path, " mode ", extdeps.access.posix.file_mode_octal(mode: mode), ": ", rcs_approved_copy_text(c: copy)], "")
     SetupSystemReload => "systemctl daemon-reload (no unit is started)"
     SetupUnitEnabled { unit } => join(["unit ", unit as String, " enabled, not started: it starts at boot unless the closed-gate marker ", gunbc.compute.restricted_compile_units.restricted_compile_closed_gate_marker as String, " exists"], "")
+    SetupUnitInstalledNotEnabled { unit, ruling: _ } => join(["unit ", unit as String, " installed, not enabled for boot: the seat's switch-on starts it, after its check, gate and guard pass"], "")
     SetupLinger { account } => join(["linger for ", account as String, " (its user manager runs without a login)"], "")
     SetupUserManager { uid, slice_memory_max } => join(["user manager user@", to_string(value: uid), ".service started, reloaded, and its ", gunbc.live_deploy.slice_bounds.user_work_slice_unit_name as String, " started, reading back MemoryMax=", to_string(value: std.measure.byte_size_count(b: slice_memory_max))], "")
     SetupResolvedPrograms { account, home: _, workdir: _, store, runs } => join(["resolved programs stored in ", store, " by ", to_string(value: count(runs)), " runs as ", account.name as String, " of the entries the forced command and its hand-off run, each with no request; each must report its program stored or reused"], "")
@@ -725,6 +742,14 @@ fn rcs_apply_step(stage: String, serve_binary_source: String, step: RestrictedCo
           if f.holds { SetupStepHeld { detail: f.detail } } else { SetupStepFailed { detail: f.detail } }
         }
       }
+    SetupUnitInstalledNotEnabled { unit, ruling } =>
+      match rcs_ran(what: concat("disable ", unit as String), e: rcs_run(argv: extdeps.systemd.systemctl.systemctl_disable_argv(unit: unit)), held: "") {
+        SetupStepFailed { detail } => SetupStepFailed { detail: detail }
+        SetupStepHeld { detail: _ } => {
+          let f = restricted_compile_socket_boot_finding(unit: unit, boot: gunbc.compute.restricted_compile_capacity.RestrictedCompileSocketStartedBySwitchOn { ruling: ruling }, read: restricted_compile_unit_enablement(unit: unit))
+          if f.holds { SetupStepHeld { detail: f.detail } } else { SetupStepFailed { detail: f.detail } }
+        }
+      }
     SetupLinger { account } => rcs_ran(what: "enable-linger", e: rcs_run(argv: extdeps.systemd.loginctl.loginctl_enable_linger_argv(subject: account)), held: "lingering")
     SetupUserManager { uid, slice_memory_max } => rcs_user_manager(uid: uid, slice_memory_max: slice_memory_max)
     SetupResolvedPrograms { account, home, workdir, store: _, runs } => rcs_resolved_programs(account: account, home: home, workdir: workdir, runs: runs)
@@ -953,6 +978,21 @@ fn restricted_compile_unit_enablement(unit: std.types.NonEmptyStr) -> String? {
   if out == "" { none } else { std.optional.Present { value: out } }
 }
 
+fn restricted_compile_socket_boot_finding(unit: std.types.NonEmptyStr, boot: gunbc.compute.restricted_compile_capacity.RestrictedCompileSocketBoot, read: String?) -> RestrictedCompileFinding {
+  match boot {
+    gunbc.compute.restricted_compile_capacity.RestrictedCompileSocketEnabledAtBoot => restricted_compile_enablement_finding(unit: unit, read: read)
+    gunbc.compute.restricted_compile_capacity.RestrictedCompileSocketStartedBySwitchOn { ruling: _ } => {
+      let subject = concat(unit as String, " enablement")
+      match read {
+        std.optional.Absent => RestrictedCompileFinding { subject: subject, holds: false, detail: "systemctl is-enabled reported nothing" }
+        std.optional.Present { value: state } =>
+          if state == "disabled" || state == "enabled-runtime" { RestrictedCompileFinding { subject: subject, holds: true, detail: concat("not enabled for boot (is-enabled reads ", concat(state, "), so after a restart the socket stays down until the seat's switch-on starts it")) } }
+          else { RestrictedCompileFinding { subject: subject, holds: false, detail: concat("enabled for boot, so a restart would open the door before the seat is rebuilt and checked: is-enabled reads ", state) } }
+      }
+    }
+  }
+}
+
 fn restricted_compile_enablement_finding(unit: std.types.NonEmptyStr, read: String?) -> RestrictedCompileFinding {
   let subject = concat(unit as String, " enablement")
   match read {
@@ -1039,6 +1079,41 @@ fn restricted_compile_mode_refused(reason: String) -> gunbc.cli_wire.CliWireResp
   gunbc.cli_wire.CliWirePrintable { bytes: concat(reason, "\n"), exit: std.process.ExitFailure { code: 2, reason: reason } }
 }
 
+fn restricted_compile_guard_settings_cli(host: String) -> gunbc.cli_wire.CliWireResponse {
+  if !restricted_compile_host_admitted(host: host) {
+    restricted_compile_mode_refused(reason: concat("restricted-compile guard settings: not an intended restricted compile host: ", host))
+  } else {
+    match rcs_with_thermal_guard_settings(host: host as product.host_identity.HostIdentity, planned: RestrictedCompileSetupPlanned { steps: [] }) {
+      RestrictedCompileSetupUnplannable { reason } => restricted_compile_mode_refused(reason: concat("restricted-compile guard settings: refused: ", reason))
+      RestrictedCompileSetupPlanned { steps } => match rcs_first_file_content(steps: steps) {
+        std.optional.Absent => restricted_compile_mode_refused(reason: concat("restricted-compile guard settings: the host has no thermal stop (it is not beside serving): ", host))
+        std.optional.Present { value: text } => gunbc.cli_wire.CliWirePrintable { bytes: text, exit: std.process.ExitSuccess }
+      }
+    }
+  }
+}
+
+fn rcs_first_file_content(steps: std.types.List<RestrictedCompileSetupStep>) -> String? {
+  match std.list.first_where(steps, st => rcs_is_file(step: st)) {
+    std.optional.Absent => none
+    std.optional.Present { value: st } => rcs_setup_file_content(step: st)
+  }
+}
+
+fn rcs_is_file(step: RestrictedCompileSetupStep) -> Bool {
+  match step {
+    SetupFile { path: _, owner: _, mode: _, content: _ } => true
+    _ => false
+  }
+}
+
+fn rcs_setup_file_content(step: RestrictedCompileSetupStep) -> String? {
+  match step {
+    SetupFile { path: _, owner: _, mode: _, content } => std.optional.Present { value: content }
+    _ => none
+  }
+}
+
 fn restricted_compile_check_cli(host: String) -> gunbc.cli_wire.CliWireResponse {
   if !restricted_compile_host_admitted(host: host) {
     restricted_compile_mode_refused(reason: concat("restricted-compile check: not an intended restricted compile host: ", host))
@@ -1067,7 +1142,7 @@ fn restricted_compile_check_standing(host: String, times: gunbc.compute.remote_b
           ), concat([
             restricted_compile_systemd_finding(running: restricted_compile_running_systemd(), approved: restricted_compile_read_optional(path: gunbc.compute.restricted_compile_units.restricted_compile_approved_systemd_version())),
             restricted_compile_kernel_finding(approval: restricted_compile_kernel_approval(running: restricted_compile_read_optional(path: gunbc.compute.restricted_compile_units.restricted_compile_running_kernel_release as String), approved: restricted_compile_read_optional(path: gunbc.compute.restricted_compile_units.restricted_compile_approved_kernel_release()))),
-            restricted_compile_enablement_finding(unit: gunbc.compute.restricted_compile_units.restricted_compile_socket_unit_name, read: restricted_compile_unit_enablement(unit: gunbc.compute.restricted_compile_units.restricted_compile_socket_unit_name)),
+            restricted_compile_socket_boot_finding(unit: gunbc.compute.restricted_compile_units.restricted_compile_socket_unit_name, boot: gunbc.compute.restricted_compile_capacity.restricted_compile_socket_boot_for_host(host: host as product.host_identity.HostIdentity), read: restricted_compile_unit_enablement(unit: gunbc.compute.restricted_compile_units.restricted_compile_socket_unit_name)),
             restricted_compile_slice_memory_finding(expected: gunbc.compute.host_capacity.user_work_slice_memory_max_for_host(host: host as product.host_identity.HostIdentity), read: restricted_compile_slice_memory_max(uid: gunbc.compute.remote_build_hosts.remote_build_serving_account(host: host as product.host_identity.HostIdentity).user.uid)),
             restricted_compile_status_recorder_finding(ran: rcs_run(argv: gunbc.compute.restricted_compile_units.restricted_compile_status_recorder_probe())),
           ], concat(restricted_compile_thermal_stop_findings(host: host as product.host_identity.HostIdentity), standing)))

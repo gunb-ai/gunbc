@@ -117,6 +117,38 @@ fn tgw_settings_files(host: product.host_identity.HostIdentity) -> std.types.Lis
 
 test fn the_setup_route_renders_the_lionel_row_into_the_guard_settings_and_nothing_for_a_host_alone() -> Bool {
   let lionel = tgw_settings_files(host: gunbc.fleet.fleet_host_identity.operator_host_c33c42)
-  lionel == [join([gunbc.compute.restricted_compile_capacity.restricted_compile_guard_settings_path, "CPU_MAX_C=62\nACCEL_STOP_C=80\nACCEL_RESUME_BELOW_C=75\nACCEL_RESUME_HOLD_S=600\nACCELERATORS_REPORTED=3\nUNREADABLE_SAMPLES_LATCH=2\nSAMPLE_PERIOD_S=10\n"], "|")]
+  lionel == [join([gunbc.compute.restricted_compile_capacity.restricted_compile_guard_settings_path, "CPU_MAX_C=62\nACCEL_STOP_C=80\nACCEL_RESUME_BELOW_C=75\nACCEL_RESUME_HOLD_S=600\nACCELERATORS_INSTALLED=3\nUNREADABLE_SAMPLES_LATCH=2\nSAMPLE_PERIOD_S=10\n"], "|")]
     && tgw_settings_files(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa) == []
+}
+
+fn tgw_read(state: gunbc.compute.restricted_compile_capacity.RestrictedCompileGuardState, at: Int, read: std.types.List<Int>, installed: Int) -> gunbc.compute.restricted_compile_capacity.RestrictedCompileGuardState {
+  tgw_step(state: state, reading: gunbc.compute.restricted_compile_capacity.restricted_compile_guard_reading(at_seconds: at, cpu_max_celsius: std.optional.Present { value: 45 }, accelerators_read: read, accelerators_installed: installed))
+}
+
+test fn the_readable_card_count_is_the_installed_record_so_a_two_card_host_runs_on_two_and_stops_on_one() -> Bool {
+  let initial = gunbc.compute.restricted_compile_capacity.restricted_compile_guard_initial
+  let two_of_two = tgw_read(state: tgw_read(state: initial, at: 0, read: [70, 71], installed: 2), at: 10, read: [70, 71], installed: 2)
+  let one_of_two = tgw_read(state: tgw_read(state: initial, at: 0, read: [70], installed: 2), at: 10, read: [70], installed: 2)
+  let two_of_three = tgw_read(state: tgw_read(state: initial, at: 0, read: [70, 71], installed: 3), at: 10, read: [70, 71], installed: 3)
+  gunbc.compute.restricted_compile_capacity.restricted_compile_guard_accelerators_installed(host: gunbc.fleet.fleet_host_identity.operator_host_c33c42) == std.optional.Present { value: 3 }
+    && tgw_admits(state: two_of_two)
+    && !tgw_admits(state: tgw_read(state: two_of_two, at: 20, read: [70, 81], installed: 2))
+    && tgw_is_latched(state: one_of_two)
+    && tgw_is_latched(state: two_of_three)
+}
+
+fn tgw_cli_text(host: String) -> String {
+  match gunbc.compute.restricted_compile_setup.restricted_compile_guard_settings_cli(host: host) {
+    gunbc.cli_wire.CliWirePrintable { bytes, exit } => match exit {
+      std.process.ExitSuccess => concat("ok|", bytes)
+      _ => concat("refused|", bytes)
+    }
+    gunbc.cli_wire.CliWireUnprintable { cause } => concat("unprintable|", cause as String)
+  }
+}
+
+test fn the_guard_settings_entry_prints_the_file_setup_apply_writes_and_refuses_a_host_alone() -> Bool {
+  tgw_cli_text(host: gunbc.fleet.fleet_host_identity.operator_host_c33c42 as String) == concat("ok|", gunbc.compute.restricted_compile_capacity.restricted_compile_guard_settings(stop: gunbc.compute.restricted_compile_capacity.lionel_thermal_stop, accelerators_installed: 3))
+    && starts_with(s: tgw_cli_text(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa as String), prefix: "refused|")
+    && starts_with(s: tgw_cli_text(host: "host-000000"), prefix: "refused|")
 }

@@ -752,7 +752,7 @@ data restricted_compile_socket_mode: extdeps.access.posix.FileMode = extdeps.acc
 fn restricted_compile_thermal_stop_directives(cotenancy: gunbc.compute.restricted_compile_capacity.RestrictedCompileCotenancy) -> std.types.List<extdeps.systemd.unit_file.SystemdUnitDirective> {
   match cotenancy {
     gunbc.compute.restricted_compile_capacity.RestrictedCompileHostAlone => []
-    gunbc.compute.restricted_compile_capacity.RestrictedCompileBesideServing { cpu_weight: _, first_cpu: _, last_cpu: _, oom_score_adjust: _, thermal_stop, ruling: _ } => [
+    gunbc.compute.restricted_compile_capacity.RestrictedCompileBesideServing { cpu_weight: _, first_cpu: _, last_cpu: _, oom_score_adjust: _, thermal_stop, socket_boot: _, ruling: _ } => [
       extdeps.systemd.unit_file.Requisite { target: thermal_stop.guard_unit },
       extdeps.systemd.unit_file.After { target: thermal_stop.guard_unit },
     ]
@@ -786,7 +786,7 @@ fn restricted_compile_slice_unit(slice: gunbc.compute.restricted_compile_capacit
       extdeps.systemd.unit_file.slice_tasks_max(count: slice.tasks),
     ], match cotenancy {
       gunbc.compute.restricted_compile_capacity.RestrictedCompileHostAlone => []
-      gunbc.compute.restricted_compile_capacity.RestrictedCompileBesideServing { cpu_weight, first_cpu, last_cpu, oom_score_adjust: _, thermal_stop: _, ruling: _ } => [
+      gunbc.compute.restricted_compile_capacity.RestrictedCompileBesideServing { cpu_weight, first_cpu, last_cpu, oom_score_adjust: _, thermal_stop: _, socket_boot: _, ruling: _ } => [
         extdeps.systemd.unit_file.slice_cpu_weight(weight: cpu_weight),
         extdeps.systemd.unit_file.slice_allowed_cpus(first: first_cpu, last: last_cpu),
       ]
@@ -932,7 +932,7 @@ fn restricted_compile_service_unit(bundle: RestrictedCompileBundle, platform: Re
             ],
             concat(match cotenancy {
               gunbc.compute.restricted_compile_capacity.RestrictedCompileHostAlone => []
-              gunbc.compute.restricted_compile_capacity.RestrictedCompileBesideServing { cpu_weight: _, first_cpu: _, last_cpu: _, oom_score_adjust, thermal_stop: _, ruling: _ } => [extdeps.systemd.unit_file.ServiceOomScoreAdjust { adjustment: oom_score_adjust }]
+              gunbc.compute.restricted_compile_capacity.RestrictedCompileBesideServing { cpu_weight: _, first_cpu: _, last_cpu: _, oom_score_adjust, thermal_stop: _, socket_boot: _, ruling: _ } => [extdeps.systemd.unit_file.ServiceOomScoreAdjust { adjustment: oom_score_adjust }]
             }, map(restricted_compile_environment_assignments(bundle: bundle, platform: platform), a => extdeps.systemd.unit_file.Environment { assignment: a as std.types.NonEmptyStr })),
           )), concat(concat(
             map(checks, ws => extdeps.systemd.unit_file.ExecStartPre { command: rc_rendered_line(words: ws) }),

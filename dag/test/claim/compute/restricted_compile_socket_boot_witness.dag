@@ -1,0 +1,55 @@
+module test.claim.compute.restricted_compile_socket_boot_witness
+
+
+fn sbw_socket() -> std.types.NonEmptyStr {
+  gunbc.compute.restricted_compile_units.restricted_compile_socket_unit_name
+}
+
+fn sbw_boot_step(host: product.host_identity.HostIdentity) -> String {
+  match gunbc.compute.restricted_compile_setup.rcs_socket_boot_step(boot: gunbc.compute.restricted_compile_capacity.restricted_compile_socket_boot_for_host(host: host)) {
+    gunbc.compute.restricted_compile_setup.SetupUnitEnabled { unit } => concat("enabled|", unit as String)
+    gunbc.compute.restricted_compile_setup.SetupUnitInstalledNotEnabled { unit, ruling: _ } => concat("installed-not-enabled|", unit as String)
+    _ => "another step"
+  }
+}
+
+fn sbw_holds(host: product.host_identity.HostIdentity, read: String) -> Bool {
+  gunbc.compute.restricted_compile_setup.restricted_compile_socket_boot_finding(unit: sbw_socket(), boot: gunbc.compute.restricted_compile_capacity.restricted_compile_socket_boot_for_host(host: host), read: std.optional.Present { value: read }).holds
+}
+
+test fn the_lionel_build_socket_is_installed_but_not_enabled_for_boot() -> Bool {
+  let lionel = gunbc.fleet.fleet_host_identity.operator_host_c33c42
+  sbw_boot_step(host: lionel) == concat("installed-not-enabled|", sbw_socket() as String)
+    && sbw_holds(host: lionel, read: "disabled")
+    && sbw_holds(host: lionel, read: "enabled-runtime")
+    && !sbw_holds(host: lionel, read: "enabled")
+    && !gunbc.compute.restricted_compile_setup.restricted_compile_socket_boot_finding(unit: sbw_socket(), boot: gunbc.compute.restricted_compile_capacity.restricted_compile_socket_boot_for_host(host: lionel), read: std.optional.Absent).holds
+    && std.algebra.string_contains(s: gunbc.compute.restricted_compile_setup.restricted_compile_setup_step_line(step: gunbc.compute.restricted_compile_setup.rcs_socket_boot_step(boot: gunbc.compute.restricted_compile_capacity.restricted_compile_socket_boot_for_host(host: lionel))), pattern: " installed, not enabled for boot")
+}
+
+test fn an_ordinary_door_socket_is_enabled_for_boot() -> Bool {
+  let ordinary = gunbc.fleet.fleet_host_identity.operator_host_74c35a
+  sbw_boot_step(host: ordinary) == concat("enabled|", sbw_socket() as String)
+    && sbw_boot_step(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa) == concat("enabled|", sbw_socket() as String)
+    && sbw_holds(host: ordinary, read: "enabled")
+    && !sbw_holds(host: ordinary, read: "disabled")
+    && !sbw_holds(host: ordinary, read: "enabled-runtime")
+    && std.algebra.string_contains(s: gunbc.compute.restricted_compile_setup.restricted_compile_setup_step_line(step: gunbc.compute.restricted_compile_setup.rcs_socket_boot_step(boot: gunbc.compute.restricted_compile_capacity.restricted_compile_socket_boot_for_host(host: ordinary))), pattern: " enabled, not started")
+}
+
+fn sbw_plan_kinds(host: product.host_identity.HostIdentity) -> std.types.List<String> {
+  match gunbc.compute.restricted_compile_setup.restricted_compile_setup_plan(host: host, bundle: test.claim.compute.restricted_compile_witness.w_bundle, limits: gunbc.compute.restricted_compile_units.restricted_compile_limit_maximums(), units: [], times: test.claim.compute.restricted_compile_witness.w_times) {
+    gunbc.compute.restricted_compile_setup.RestrictedCompileSetupUnplannable { reason } => [concat("unplannable: ", reason)]
+    gunbc.compute.restricted_compile_setup.RestrictedCompileSetupPlanned { steps } => steps |> map(st => match st {
+      gunbc.compute.restricted_compile_setup.SetupUnitEnabled { unit: _ } => "enabled"
+      gunbc.compute.restricted_compile_setup.SetupUnitInstalledNotEnabled { unit: _, ruling: _ } => "installed-not-enabled"
+      gunbc.compute.restricted_compile_setup.SetupFile { path, owner: _, mode: _, content: _ } => if path == gunbc.compute.restricted_compile_capacity.restricted_compile_guard_settings_path { "guard-settings" } else { "file" }
+      _ => "other"
+    }) |> filter(k => k != "other" && k != "file")
+  }
+}
+
+test fn the_real_setup_route_renders_lionel_down_at_boot_and_an_ordinary_door_enabled() -> Bool {
+  sbw_plan_kinds(host: gunbc.fleet.fleet_host_identity.operator_host_c33c42) == ["guard-settings", "installed-not-enabled"]
+    && sbw_plan_kinds(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) == ["enabled"]
+}
