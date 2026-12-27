@@ -29,8 +29,7 @@ fn admit_install_boot_subject(
   managed: std.types.List<product.host_identity.HostIdentity>,
   subject: product.host_identity.HostIdentity,
   intended_controller: extdeps.bmc.endpoint.BmcControllerEndpoint,
-  observed: extdeps.bmc.access_profile.BmcAccessObservationStanding,
-  secured: gunbc.machine_intake.bmc_secure.BmcSecureStanding,
+  evidence: gunbc.machine_intake.arrival_subject.ArrivalSecuredControllerEvidenceAdmitted,
   board: extdeps.board_authority.BoardAuthorityRef?,
   route: gunbc.machine_intake.bmc_write_controller.BmcWriteRoute,
   capability_row: extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow,
@@ -41,8 +40,7 @@ fn admit_install_boot_subject(
     managed: managed,
     subject: subject,
     intended_controller: intended_controller,
-    observed: observed,
-    secured: secured,
+    evidence: evidence,
     board: board,
     route: route,
     capability_row: capability_row,
@@ -56,8 +54,7 @@ fn admit_install_boot_subject_with_controller_row(
   managed: std.types.List<product.host_identity.HostIdentity>,
   subject: product.host_identity.HostIdentity,
   intended_controller: extdeps.bmc.endpoint.BmcControllerEndpoint,
-  observed: extdeps.bmc.access_profile.BmcAccessObservationStanding,
-  secured: gunbc.machine_intake.bmc_secure.BmcSecureStanding,
+  evidence: gunbc.machine_intake.arrival_subject.ArrivalSecuredControllerEvidenceAdmitted,
   board: extdeps.board_authority.BoardAuthorityRef?,
   route: gunbc.machine_intake.bmc_write_controller.BmcWriteRoute,
   capability_row: extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow,
@@ -70,7 +67,7 @@ fn admit_install_boot_subject_with_controller_row(
   ]
 {
   let arrival = gunbc.machine_intake.arrival_subject.admit_arrival_subject_in(population: population, managed: managed, wire: subject as String)
-  let control = gunbc.host.bmc_control_binding.bmc_control_binding(observed: observed, secured: secured)
+  let control = gunbc.host.bmc_control_binding.bmc_control_binding(observed: evidence.access, secured: evidence.secure)
   match arrival {
     gunbc.machine_intake.arrival_subject.ArrivalSubjectUnknown { wire: _ } =>
       InstallBootSubjectRefused { cause: ArrivalNotAdmitted { subject: subject, cause: arrival } }

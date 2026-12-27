@@ -232,8 +232,7 @@ fn network_install_dispatch_admission(
   expected_serial: std.types.NonEmptyStr,
   dispatch_owner: std.types.NonEmptyStr,
   intended_controller: extdeps.bmc.endpoint.BmcControllerEndpoint,
-  observed: extdeps.bmc.access_profile.BmcAccessObservationStanding,
-  secured: gunbc.machine_intake.bmc_secure.BmcSecureStanding,
+  evidence: gunbc.machine_intake.arrival_subject.ArrivalSecuredControllerEvidenceAdmitted,
   board: extdeps.board_authority.BoardAuthorityRef?,
   route: gunbc.machine_intake.bmc_write_controller.BmcWriteRoute,
   capability_row: extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow,
@@ -252,7 +251,7 @@ fn network_install_dispatch_admission(
   ) {
     std.optional.Absent => network_install_admit_subject(
       population: population, managed: managed, host: host, expected_serial: expected_serial,
-      intended_controller: intended_controller, observed: observed, secured: secured, board: board,
+      intended_controller: intended_controller, evidence: evidence, board: board,
       route: route, capability_row: capability_row, qualification: qualification,
       reading: reading, decided_at: decided_at,
       window: window, contents_report: contents_report, binding: binding, os_observation: os_observation
@@ -295,8 +294,7 @@ fn network_install_admit_subject(
   host: product.host_identity.HostIdentity,
   expected_serial: std.types.NonEmptyStr,
   intended_controller: extdeps.bmc.endpoint.BmcControllerEndpoint,
-  observed: extdeps.bmc.access_profile.BmcAccessObservationStanding,
-  secured: gunbc.machine_intake.bmc_secure.BmcSecureStanding,
+  evidence: gunbc.machine_intake.arrival_subject.ArrivalSecuredControllerEvidenceAdmitted,
   board: extdeps.board_authority.BoardAuthorityRef?,
   route: gunbc.machine_intake.bmc_write_controller.BmcWriteRoute,
   capability_row: extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow,
@@ -324,7 +322,7 @@ fn network_install_admit_subject(
     }
     BindingStagedAndReadBack { client: _, path: _ } => match gunbc.host.install_boot_subject.admit_install_boot_subject(
       population: population, managed: managed, subject: host, intended_controller: intended_controller,
-      observed: observed, secured: secured, board: board, route: route, capability_row: capability_row,
+      evidence: evidence, board: board, route: route, capability_row: capability_row,
       qualification: qualification
     ) {
       gunbc.host.install_boot_subject.InstallBootSubjectRefused { cause: cause } =>
@@ -641,8 +639,7 @@ fn network_install_run(
   population: std.types.List<gunbc.machine_intake.arrival_subject.ArrivalConvergePopulationRow>,
   managed: std.types.List<product.host_identity.HostIdentity>,
   intended_controller: extdeps.bmc.endpoint.BmcControllerEndpoint,
-  observed: extdeps.bmc.access_profile.BmcAccessObservationStanding,
-  secured: gunbc.machine_intake.bmc_secure.BmcSecureStanding,
+  evidence: gunbc.machine_intake.arrival_subject.ArrivalSecuredControllerEvidenceAdmitted,
   board: extdeps.board_authority.BoardAuthorityRef?,
   route: gunbc.machine_intake.bmc_write_controller.BmcWriteRoute,
   capability_row: extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow,
@@ -671,7 +668,7 @@ fn network_install_run(
         outcome: network_install_run_staged(
           ports: ports, host: host, install_subject: install_subject, expected_serial: expected_serial, dispatch_owner: dispatch_owner,
           password_file_raw: password_file_raw, request: request, population: population, managed: managed,
-          intended_controller: intended_controller, observed: observed, secured: secured, board: board,
+          intended_controller: intended_controller, evidence: evidence, board: board,
           route: route, capability_row: capability_row, qualification: qualification, reading: reading,
           decided_at: decided_at, window: window, contents_report: contents_report,
           os_observation: os_observation, journal: journal
@@ -684,7 +681,7 @@ fn network_install_run(
             outcome: network_install_run_staged(
               ports: ports, host: host, install_subject: install_subject, expected_serial: expected_serial, dispatch_owner: dispatch_owner,
               password_file_raw: password_file_raw, request: request, population: population, managed: managed,
-              intended_controller: intended_controller, observed: observed, secured: secured, board: board,
+              intended_controller: intended_controller, evidence: evidence, board: board,
               route: route, capability_row: capability_row, qualification: qualification, reading: reading,
               decided_at: decided_at, window: window, contents_report: contents_report,
               os_observation: os_observation, journal: journal
@@ -715,7 +712,7 @@ fn network_install_run(
         outcome: network_install_run_staged(
           ports: ports, host: host, install_subject: install_subject, expected_serial: expected_serial, dispatch_owner: dispatch_owner,
           password_file_raw: password_file_raw, request: request, population: population, managed: managed,
-          intended_controller: intended_controller, observed: observed, secured: secured, board: board,
+          intended_controller: intended_controller, evidence: evidence, board: board,
           route: route, capability_row: capability_row, qualification: qualification, reading: reading,
           decided_at: decided_at, window: window, contents_report: contents_report,
           os_observation: os_observation, journal: journal
@@ -737,8 +734,7 @@ fn network_install_run_staged(
   population: std.types.List<gunbc.machine_intake.arrival_subject.ArrivalConvergePopulationRow>,
   managed: std.types.List<product.host_identity.HostIdentity>,
   intended_controller: extdeps.bmc.endpoint.BmcControllerEndpoint,
-  observed: extdeps.bmc.access_profile.BmcAccessObservationStanding,
-  secured: gunbc.machine_intake.bmc_secure.BmcSecureStanding,
+  evidence: gunbc.machine_intake.arrival_subject.ArrivalSecuredControllerEvidenceAdmitted,
   board: extdeps.board_authority.BoardAuthorityRef?,
   route: gunbc.machine_intake.bmc_write_controller.BmcWriteRoute,
   capability_row: extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow,
@@ -762,8 +758,7 @@ fn network_install_run_staged(
         provision_subject: install_subject,
         dispatch: network_install_dispatch_admission(
           population: population, managed: managed, host: host, expected_serial: expected_serial,
-          dispatch_owner: dispatch_owner, intended_controller: intended_controller, observed: observed,
-          secured: secured, board: board, route: route, capability_row: capability_row,
+          dispatch_owner: dispatch_owner, intended_controller: intended_controller, evidence: evidence, board: board, route: route, capability_row: capability_row,
           qualification: qualification, journal: journal,
           hold: HoldHeldBy { owner: dispatch_owner },
           reading: reading, decided_at: decided_at, window: window, contents_report: contents_report,
@@ -1129,8 +1124,7 @@ fn network_install_run_and_release(
   population: std.types.List<gunbc.machine_intake.arrival_subject.ArrivalConvergePopulationRow>,
   managed: std.types.List<product.host_identity.HostIdentity>,
   intended_controller: extdeps.bmc.endpoint.BmcControllerEndpoint,
-  observed: extdeps.bmc.access_profile.BmcAccessObservationStanding,
-  secured: gunbc.machine_intake.bmc_secure.BmcSecureStanding,
+  evidence: gunbc.machine_intake.arrival_subject.ArrivalSecuredControllerEvidenceAdmitted,
   board: extdeps.board_authority.BoardAuthorityRef?,
   route: gunbc.machine_intake.bmc_write_controller.BmcWriteRoute,
   capability_row: extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow,
@@ -1152,8 +1146,7 @@ fn network_install_run_and_release(
     population: population,
     managed: managed,
     intended_controller: intended_controller,
-    observed: observed,
-    secured: secured,
+    evidence: evidence,
     board: board,
     route: route,
     capability_row: capability_row,
