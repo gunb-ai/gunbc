@@ -2432,9 +2432,11 @@ fn try_resolve_process_workspace_root() -> Option<PathBuf> {
     {
         if output.status.success() {
             // git's answer is CHECKED, not converted lossily: a root that cannot be named is no
-            // answer, and the walk over the parent folders below gets the vote.
+            // answer, and the walk over the parent folders below gets the vote. Only git's closing
+            // newline comes off -- a folder may well end its name with a space.
             let root = std::str::from_utf8(&output.stdout)
-                .map(str::trim)
+                .ok()
+                .map(|line| line.strip_suffix('\n').unwrap_or(line))
                 .unwrap_or_default()
                 .to_string();
             if !root.is_empty() {
