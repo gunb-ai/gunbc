@@ -820,6 +820,16 @@ fn network_install_ci_boot_nic_missing(host: product.host_identity.HostIdentity)
           input: "observed boot NIC for the install client" as std.types.NonEmptyStr,
           cause: concat("machine ", concat(named as String, concat(": ", concat(gunbc.host.network_install.boot_nic_verdict_request_reason(verdict: verdict), "; delete the superseded controller rows so one controller reading of one time remains.")))),
         } ]
+    gunbc.host.network_install.BootNicCarrierPortsUnread { host: named, unread: _ } =>
+      [ NetworkInstallCiMissing {
+          input: "observed boot NIC for the install client" as std.types.NonEmptyStr,
+          cause: concat("machine ", concat(named as String, concat(": ", concat(gunbc.host.network_install.boot_nic_verdict_request_reason(verdict: verdict), "; read the link of each unread board port so exactly one carrying port and no unread port remain.")))),
+        } ]
+    gunbc.host.network_install.BootNicCarrierManyPorts { host: named, macs: _ } =>
+      [ NetworkInstallCiMissing {
+          input: "observed boot NIC for the install client" as std.types.NonEmptyStr,
+          cause: concat("machine ", concat(named as String, concat(": ", concat(gunbc.host.network_install.boot_nic_verdict_request_reason(verdict: verdict), "; cable exactly one board port to the boot network.")))),
+        } ]
   }
 }
 
