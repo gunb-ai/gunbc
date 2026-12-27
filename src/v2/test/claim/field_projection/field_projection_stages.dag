@@ -214,6 +214,10 @@ test fn fps_an_absent_field_does_not_infer_holds() -> Bool {
   !fps_absent_field_reading().infers && fps_absent_field_reading().infer_refused_field_not_declared
 }
 
+fn fps_first_present(acc: std.optional.Optional<v2.std.node.Node>, child: std.optional.Optional<v2.std.node.Node>) -> std.optional.Optional<v2.std.node.Node> {
+  match acc { std.optional.Present { value: _ } => acc  std.optional.Absent => child }
+}
+
 fn fps_projection_node_optional(root: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
   v2.std.node.fold_node(
     n: root,
@@ -225,7 +229,7 @@ fn fps_projection_node_optional(root: v2.std.node.Node) -> std.optional.Optional
         }
       },
       step: fn(acc, _e, child) {
-        match acc { std.optional.Present { value: _ } => acc  std.optional.Absent => child }
+        v2.test.claim.field_projection.field_projection_stages.fps_first_present(acc: acc, child: child)
       }
     }
   )
@@ -320,7 +324,7 @@ fn fps_body_atom_type_optional(inferred: v2.compiler.inferred_tree.ObligatedInfe
         }
       },
       step: fn(acc, _e, child) {
-        match acc { std.optional.Present { value: _ } => acc  std.optional.Absent => child }
+        v2.test.claim.field_projection.field_projection_stages.fps_first_present(acc: acc, child: child)
       }
     }
   )
