@@ -449,6 +449,11 @@ test fn a_disk_only_piece_put_back_on_the_diskless_path_is_named() -> Bool {
   disk_only_pieces_reached(given: tangled) == [gunbc.planning.piece.srv4_install_client_user_data_drift.srv4_install_client_user_data_drift.id as String]
 }
 
+fn bringups_where_one_drops(bringups: std.types.List<gunbc.planning.piece.Piece>, dropping: gunbc.planning.piece.Piece, need: gunbc.planning.piece.Piece) -> gunbc.planning.piece.Plan {
+  let waiting = fold(bringups, init: gunbc.planning.piece.Plan { pieces: bringups }, f: (acc, p) => with_need(given: acc, piece: p, need: need))
+  without_need(given: waiting, piece: dropping, need: need)
+}
+
 fn bringups_without_a_sensor_account(given: gunbc.planning.piece.Plan) -> std.types.List<String> {
   let index = gunbc.planning.piece.plan_index(given: given)
   let ends = [gunbc.planning.piece.onboarding_ends_with_fan_program_and_clock_cap.onboarding_ends_with_fan_program_and_clock_cap.id, gunbc.planning.piece.john_joins_the_fleet_and_runs_a_job.john_joins_the_fleet_and_runs_a_job.id, gunbc.planning.piece.h8dg6_serves_after_power_on_with_no_hand_step.h8dg6_serves_after_power_on_with_no_hand_step.id]
@@ -460,7 +465,7 @@ test fn every_bringup_waits_for_its_sensor_account() -> Bool {
 }
 
 test fn a_bringup_that_drops_its_sensor_account_is_named() -> Bool {
-  let dropped = without_need(given: gunbc.planning.plan.plan, piece: gunbc.planning.piece.john_joins_the_fleet_and_runs_a_job.john_joins_the_fleet_and_runs_a_job, need: gunbc.planning.piece.bringup_accounts_for_every_needed_sensor.bringup_accounts_for_every_needed_sensor)
+  let dropped = bringups_where_one_drops(bringups: [gunbc.planning.piece.onboarding_ends_with_fan_program_and_clock_cap.onboarding_ends_with_fan_program_and_clock_cap, gunbc.planning.piece.john_joins_the_fleet_and_runs_a_job.john_joins_the_fleet_and_runs_a_job, gunbc.planning.piece.h8dg6_serves_after_power_on_with_no_hand_step.h8dg6_serves_after_power_on_with_no_hand_step], dropping: gunbc.planning.piece.john_joins_the_fleet_and_runs_a_job.john_joins_the_fleet_and_runs_a_job, need: gunbc.planning.piece.bringup_accounts_for_every_needed_sensor.bringup_accounts_for_every_needed_sensor)
   bringups_without_a_sensor_account(given: dropped) == [gunbc.planning.piece.john_joins_the_fleet_and_runs_a_job.john_joins_the_fleet_and_runs_a_job.id as String]
 }
 
@@ -510,6 +515,6 @@ test fn every_bringup_waits_for_host_and_controller_on_the_tailnet() -> Bool {
 }
 
 test fn a_bringup_that_drops_the_tailnet_readback_is_named() -> Bool {
-  let dropped = without_need(given: gunbc.planning.plan.plan, piece: gunbc.planning.piece.john_joins_the_fleet_and_runs_a_job.john_joins_the_fleet_and_runs_a_job, need: gunbc.planning.piece.install_ends_when_host_and_controller_answer_on_the_tailnet.install_ends_when_host_and_controller_answer_on_the_tailnet)
+  let dropped = bringups_where_one_drops(bringups: [gunbc.planning.piece.altrad8ud_unit_onboards_with_no_hand_step.altrad8ud_unit_onboards_with_no_hand_step, gunbc.planning.piece.john_joins_the_fleet_and_runs_a_job.john_joins_the_fleet_and_runs_a_job, gunbc.planning.piece.h8dg6_serves_after_power_on_with_no_hand_step.h8dg6_serves_after_power_on_with_no_hand_step], dropping: gunbc.planning.piece.john_joins_the_fleet_and_runs_a_job.john_joins_the_fleet_and_runs_a_job, need: gunbc.planning.piece.install_ends_when_host_and_controller_answer_on_the_tailnet.install_ends_when_host_and_controller_answer_on_the_tailnet)
   bringups_without_the_tailnet_readback(given: dropped) == [gunbc.planning.piece.john_joins_the_fleet_and_runs_a_job.john_joins_the_fleet_and_runs_a_job.id as String]
 }
