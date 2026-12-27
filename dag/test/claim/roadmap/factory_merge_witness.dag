@@ -1,0 +1,212 @@
+module test.claim.roadmap.factory_merge_witness
+
+
+
+fn ck(name: std.types.NonEmptyStr, state: gunbc.roadmap.roadmap_factory_merge.MergeCheckState) -> gunbc.roadmap.roadmap_factory_merge.MergeCheckReading {
+  gunbc.roadmap.roadmap_factory_merge.MergeCheckReading { name: name, state: state }
+}
+
+fn required_name() -> std.types.NonEmptyStr {
+  gunbc.roadmap.roadmap_factory_merge.factory_merge_required_check_name()
+}
+
+fn guarded_name() -> std.types.NonEmptyStr {
+  gunbc.roadmap.roadmap_factory_merge.factory_merge_guarded_check_name
+}
+
+fn clean_checks() -> std.types.List<gunbc.roadmap.roadmap_factory_merge.MergeCheckReading> {
+  [ck(name: required_name(), state: gunbc.roadmap.roadmap_factory_merge.MergeCheckSuccess), ck(name: guarded_name(), state: gunbc.roadmap.roadmap_factory_merge.MergeCheckSuccess)]
+}
+
+fn clean_review() -> gunbc.roadmap.roadmap_factory_merge.MergeReviewReading {
+  gunbc.roadmap.roadmap_factory_merge.MergeReviewApprovedAt { head: "h1" }
+}
+
+fn clean_changed() -> gunbc.roadmap.roadmap_factory_merge.MergeChangedPathsReading {
+  gunbc.roadmap.roadmap_factory_merge.MergeChangedPathsAt { head: "h1", paths: ["dag/gunbc/roadmap/roadmap_factory_merge.dag"], named_count: 1 }
+}
+
+fn decide(switch: gunbc.roadmap.roadmap_factory_merge.FactoryMergeSwitch, draft: Bool, review: gunbc.roadmap.roadmap_factory_merge.MergeReviewReading, mergeability: gunbc.roadmap.roadmap_factory_merge.MergeMergeabilityReading, changed: gunbc.roadmap.roadmap_factory_merge.MergeChangedPathsReading, checks: std.types.List<gunbc.roadmap.roadmap_factory_merge.MergeCheckReading>) -> gunbc.roadmap.roadmap_factory_merge.FactoryMergeAnswer {
+  gunbc.roadmap.roadmap_factory_merge.factory_merge_decision(
+    inputs: gunbc.roadmap.roadmap_factory_merge.FactoryMergeInputs {
+      merge_switch: switch,
+      head_sha: "h1",
+      draft: draft,
+      review: review,
+      checks: checks,
+      mergeability: mergeability,
+      changed: changed,
+    }
+  )
+}
+
+fn on() -> gunbc.roadmap.roadmap_factory_merge.FactoryMergeSwitch {
+  gunbc.roadmap.roadmap_factory_merge.MergeSwitchOn
+}
+
+fn off() -> gunbc.roadmap.roadmap_factory_merge.FactoryMergeSwitch {
+  gunbc.roadmap.roadmap_factory_merge.MergeSwitchOff
+}
+
+fn clean() -> gunbc.roadmap.roadmap_factory_merge.FactoryMergeAnswer {
+  decide(switch: on(), draft: false, review: clean_review(), mergeability: gunbc.roadmap.roadmap_factory_merge.MergeabilityClean, changed: clean_changed(), checks: clean_checks())
+}
+
+fn refused(a: gunbc.roadmap.roadmap_factory_merge.FactoryMergeAnswer, rule: String) -> Bool {
+  match a {
+    gunbc.roadmap.roadmap_factory_merge.RefuseBecause { rule: r } => r == rule
+    _ => false
+  }
+}
+
+fn waiting(a: gunbc.roadmap.roadmap_factory_merge.FactoryMergeAnswer, reason: String) -> Bool {
+  match a {
+    gunbc.roadmap.roadmap_factory_merge.WaitFor { reason: r } => r == reason
+    _ => false
+  }
+}
+
+fn merged_at(a: gunbc.roadmap.roadmap_factory_merge.FactoryMergeAnswer, head: String) -> Bool {
+  match a {
+    gunbc.roadmap.roadmap_factory_merge.MergeExactlyThisHead { head: h } => h == head
+    _ => false
+  }
+}
+
+test fn the_clean_reading_merges_exactly_the_judged_head() -> Bool {
+  merged_at(a: clean(), head: "h1")
+}
+
+test fn the_switch_being_off_refuses_naming_off() -> Bool {
+  refused(a: decide(switch: off(), draft: false, review: clean_review(), mergeability: gunbc.roadmap.roadmap_factory_merge.MergeabilityClean, changed: clean_changed(), checks: clean_checks()), rule: "off")
+}
+
+test fn a_draft_pull_request_is_refused() -> Bool {
+  refused(a: decide(switch: on(), draft: true, review: clean_review(), mergeability: gunbc.roadmap.roadmap_factory_merge.MergeabilityClean, changed: clean_changed(), checks: clean_checks()), rule: "draft")
+}
+
+test fn a_missing_review_verdict_waits() -> Bool {
+  waiting(a: decide(switch: on(), draft: false, review: gunbc.roadmap.roadmap_factory_merge.MergeReviewNotRecorded, mergeability: gunbc.roadmap.roadmap_factory_merge.MergeabilityClean, changed: clean_changed(), checks: clean_checks()), reason: "review not recorded")
+}
+
+test fn a_changes_requested_verdict_refuses() -> Bool {
+  refused(a: decide(switch: on(), draft: false, review: gunbc.roadmap.roadmap_factory_merge.MergeReviewChangesRequestedAt { head: "h1" }, mergeability: gunbc.roadmap.roadmap_factory_merge.MergeabilityClean, changed: clean_changed(), checks: clean_checks()), rule: "changes requested")
+}
+
+test fn a_cannot_judge_verdict_refuses() -> Bool {
+  refused(a: decide(switch: on(), draft: false, review: gunbc.roadmap.roadmap_factory_merge.MergeReviewCannotJudge { reason: "reviewer stalled" }, mergeability: gunbc.roadmap.roadmap_factory_merge.MergeabilityClean, changed: clean_changed(), checks: clean_checks()), rule: "cannot judge")
+}
+
+test fn a_verdict_recorded_on_another_head_refuses() -> Bool {
+  refused(a: decide(switch: on(), draft: false, review: gunbc.roadmap.roadmap_factory_merge.MergeReviewApprovedAt { head: "h0" }, mergeability: gunbc.roadmap.roadmap_factory_merge.MergeabilityClean, changed: clean_changed(), checks: clean_checks()), rule: "review head mismatch")
+}
+
+test fn mergeability_conflict_refuses() -> Bool {
+  refused(a: decide(switch: on(), draft: false, review: clean_review(), mergeability: gunbc.roadmap.roadmap_factory_merge.MergeabilityConflict, changed: clean_changed(), checks: clean_checks()), rule: "merge conflict")
+}
+
+test fn mergeability_not_yet_computed_waits() -> Bool {
+  waiting(a: decide(switch: on(), draft: false, review: clean_review(), mergeability: gunbc.roadmap.roadmap_factory_merge.MergeabilityNotComputed, changed: clean_changed(), checks: clean_checks()), reason: "mergeability not computed")
+}
+
+test fn mergeability_unreadable_refuses() -> Bool {
+  refused(a: decide(switch: on(), draft: false, review: clean_review(), mergeability: gunbc.roadmap.roadmap_factory_merge.MergeabilityUnreadable, changed: clean_changed(), checks: clean_checks()), rule: "mergeability unreadable")
+}
+
+test fn unreadable_changed_paths_refuse() -> Bool {
+  refused(a: decide(switch: on(), draft: false, review: clean_review(), mergeability: gunbc.roadmap.roadmap_factory_merge.MergeabilityClean, changed: gunbc.roadmap.roadmap_factory_merge.MergeChangedPathsUnreadable, checks: clean_checks()), rule: "changed paths unreadable")
+}
+
+test fn changed_paths_read_at_another_head_refuse() -> Bool {
+  refused(a: decide(switch: on(), draft: false, review: clean_review(), mergeability: gunbc.roadmap.roadmap_factory_merge.MergeabilityClean, changed: gunbc.roadmap.roadmap_factory_merge.MergeChangedPathsAt { head: "h0", paths: ["dag/x.dag"], named_count: 1 }, checks: clean_checks()), rule: "changed paths head mismatch")
+}
+
+test fn a_changed_file_count_disagreeing_with_the_list_refuses() -> Bool {
+  refused(a: decide(switch: on(), draft: false, review: clean_review(), mergeability: gunbc.roadmap.roadmap_factory_merge.MergeabilityClean, changed: gunbc.roadmap.roadmap_factory_merge.MergeChangedPathsAt { head: "h1", paths: ["dag/a.dag", "dag/b.dag"], named_count: 1 }, checks: clean_checks()), rule: "changed file count mismatch")
+}
+
+test fn a_src_v1_path_refuses() -> Bool {
+  refused(a: decide(switch: on(), draft: false, review: clean_review(), mergeability: gunbc.roadmap.roadmap_factory_merge.MergeabilityClean, changed: gunbc.roadmap.roadmap_factory_merge.MergeChangedPathsAt { head: "h1", paths: ["dag/a.dag", "src/v1/stage0/src/cli_run/native_product_cache.rs"], named_count: 2 }, checks: clean_checks()), rule: "src/v1 excluded")
+}
+
+test fn a_plan_rulings_file_refuses() -> Bool {
+  refused(a: decide(switch: on(), draft: false, review: clean_review(), mergeability: gunbc.roadmap.roadmap_factory_merge.MergeabilityClean, changed: gunbc.roadmap.roadmap_factory_merge.MergeChangedPathsAt { head: "h1", paths: ["dag/gunbc/design_ruling.dag"], named_count: 1 }, checks: clean_checks()), rule: "plan rulings excluded")
+}
+
+test fn a_planning_path_refuses() -> Bool {
+  refused(a: decide(switch: on(), draft: false, review: clean_review(), mergeability: gunbc.roadmap.roadmap_factory_merge.MergeabilityClean, changed: gunbc.roadmap.roadmap_factory_merge.MergeChangedPathsAt { head: "h1", paths: ["dag/gunbc/planning/piece/x.dag"], named_count: 1 }, checks: clean_checks()), rule: "plan rulings excluded")
+}
+
+test fn a_required_check_still_running_waits() -> Bool {
+  waiting(a: decide(switch: on(), draft: false, review: clean_review(), mergeability: gunbc.roadmap.roadmap_factory_merge.MergeabilityClean, changed: clean_changed(), checks: [ck(name: required_name(), state: gunbc.roadmap.roadmap_factory_merge.MergeCheckRunning), ck(name: guarded_name(), state: gunbc.roadmap.roadmap_factory_merge.MergeCheckSuccess)]), reason: "required check running")
+}
+
+test fn a_required_check_failed_refuses() -> Bool {
+  refused(a: decide(switch: on(), draft: false, review: clean_review(), mergeability: gunbc.roadmap.roadmap_factory_merge.MergeabilityClean, changed: clean_changed(), checks: [ck(name: required_name(), state: gunbc.roadmap.roadmap_factory_merge.MergeCheckFailed), ck(name: guarded_name(), state: gunbc.roadmap.roadmap_factory_merge.MergeCheckSuccess)]), rule: "required check failed")
+}
+
+test fn a_required_check_unreadable_refuses() -> Bool {
+  refused(a: decide(switch: on(), draft: false, review: clean_review(), mergeability: gunbc.roadmap.roadmap_factory_merge.MergeabilityClean, changed: clean_changed(), checks: [ck(name: required_name(), state: gunbc.roadmap.roadmap_factory_merge.MergeCheckUnreadable), ck(name: guarded_name(), state: gunbc.roadmap.roadmap_factory_merge.MergeCheckSuccess)]), rule: "required check unreadable")
+}
+
+test fn a_required_check_not_reported_waits_and_never_merges() -> Bool {
+  waiting(a: decide(switch: on(), draft: false, review: clean_review(), mergeability: gunbc.roadmap.roadmap_factory_merge.MergeabilityClean, changed: clean_changed(), checks: [ck(name: guarded_name(), state: gunbc.roadmap.roadmap_factory_merge.MergeCheckSuccess)]), reason: "check not reported")
+}
+
+test fn the_guarded_check_running_waits() -> Bool {
+  waiting(a: decide(switch: on(), draft: false, review: clean_review(), mergeability: gunbc.roadmap.roadmap_factory_merge.MergeabilityClean, changed: clean_changed(), checks: [ck(name: required_name(), state: gunbc.roadmap.roadmap_factory_merge.MergeCheckSuccess), ck(name: guarded_name(), state: gunbc.roadmap.roadmap_factory_merge.MergeCheckRunning)]), reason: "heal check running")
+}
+
+test fn the_guarded_check_failing_refuses() -> Bool {
+  refused(a: decide(switch: on(), draft: false, review: clean_review(), mergeability: gunbc.roadmap.roadmap_factory_merge.MergeabilityClean, changed: clean_changed(), checks: [ck(name: required_name(), state: gunbc.roadmap.roadmap_factory_merge.MergeCheckSuccess), ck(name: guarded_name(), state: gunbc.roadmap.roadmap_factory_merge.MergeCheckFailed)]), rule: "heal check failed")
+}
+
+test fn the_guarded_check_unreadable_refuses() -> Bool {
+  refused(a: decide(switch: on(), draft: false, review: clean_review(), mergeability: gunbc.roadmap.roadmap_factory_merge.MergeabilityClean, changed: clean_changed(), checks: [ck(name: required_name(), state: gunbc.roadmap.roadmap_factory_merge.MergeCheckSuccess), ck(name: guarded_name(), state: gunbc.roadmap.roadmap_factory_merge.MergeCheckUnreadable)]), rule: "heal check unreadable")
+}
+
+test fn the_guarded_check_being_absent_does_not_block_the_merge() -> Bool {
+  merged_at(a: decide(switch: on(), draft: false, review: clean_review(), mergeability: gunbc.roadmap.roadmap_factory_merge.MergeabilityClean, changed: clean_changed(), checks: [ck(name: required_name(), state: gunbc.roadmap.roadmap_factory_merge.MergeCheckSuccess)]), head: "h1")
+}
+
+test fn the_required_check_name_comes_from_the_epoch_alone() -> Bool {
+  let named = required_name() == gunbc.required_ci_contract_epoch.required_ci_context_name
+  let apart = required_name() != guarded_name()
+  let heal_success_cannot_stand_in = waiting(a: decide(switch: on(), draft: false, review: clean_review(), mergeability: gunbc.roadmap.roadmap_factory_merge.MergeabilityClean, changed: clean_changed(), checks: [ck(name: guarded_name(), state: gunbc.roadmap.roadmap_factory_merge.MergeCheckSuccess), ck(name: required_name(), state: gunbc.roadmap.roadmap_factory_merge.MergeCheckRunning)]), reason: "required check running")
+  named && apart && heal_success_cannot_stand_in
+}
+
+test fn merged_at_our_head_is_reported_merged() -> Bool {
+  match gunbc.roadmap.roadmap_factory_merge.factory_merge_after(expected_head: "h1", reading: gunbc.roadmap.roadmap_factory_merge.MergedAt { head: "h1" }) {
+    gunbc.roadmap.roadmap_factory_merge.MergedAtOurHead { head: h } => h == "h1"
+    _ => false
+  }
+}
+
+test fn merged_at_another_head_is_reported_loud_with_both_heads() -> Bool {
+  match gunbc.roadmap.roadmap_factory_merge.factory_merge_after(expected_head: "h1", reading: gunbc.roadmap.roadmap_factory_merge.MergedAt { head: "h2" }) {
+    gunbc.roadmap.roadmap_factory_merge.MergedAtOtherHead { expected: e, actual: x } => e == "h1" && x == "h2"
+    _ => false
+  }
+}
+
+test fn a_still_open_answer_asks_again_next_pass() -> Bool {
+  match gunbc.roadmap.roadmap_factory_merge.factory_merge_after(expected_head: "h1", reading: gunbc.roadmap.roadmap_factory_merge.StillOpen) {
+    gunbc.roadmap.roadmap_factory_merge.AskAgainNextPass { reason: r } => r == "still open"
+    _ => false
+  }
+}
+
+test fn a_closed_unmerged_answer_refuses() -> Bool {
+  match gunbc.roadmap.roadmap_factory_merge.factory_merge_after(expected_head: "h1", reading: gunbc.roadmap.roadmap_factory_merge.ClosedUnmerged) {
+    gunbc.roadmap.roadmap_factory_merge.MergeSendRefused { rule: r } => r == "closed unmerged"
+    _ => false
+  }
+}
+
+test fn an_unreadable_answer_waits_and_never_sends_again() -> Bool {
+  match gunbc.roadmap.roadmap_factory_merge.factory_merge_after(expected_head: "h1", reading: gunbc.roadmap.roadmap_factory_merge.ReadingUnreadable) {
+    gunbc.roadmap.roadmap_factory_merge.AskAgainNextPass { reason: r } => r == "answer unreadable, not sending again"
+    _ => false
+  }
+}

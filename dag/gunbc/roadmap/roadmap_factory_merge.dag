@@ -1,0 +1,162 @@
+module gunbc.roadmap.roadmap_factory_merge
+
+
+
+data factory_merge_guarded_check_name: std.types.NonEmptyStr = "heal-generated-artifacts" as std.types.NonEmptyStr
+
+type FactoryMergeSwitch = MergeSwitchOff | MergeSwitchOn
+
+type MergeCheckState = MergeCheckSuccess | MergeCheckRunning | MergeCheckFailed | MergeCheckNotReported | MergeCheckUnreadable
+
+type MergeCheckReading {
+  name: std.types.NonEmptyStr
+  state: MergeCheckState
+}
+
+type MergeReviewReading
+  = MergeReviewApprovedAt { head: String }
+  | MergeReviewChangesRequestedAt { head: String }
+  | MergeReviewCannotJudge { reason: String }
+  | MergeReviewNotRecorded
+
+type MergeMergeabilityReading = MergeabilityClean | MergeabilityConflict | MergeabilityNotComputed | MergeabilityUnreadable
+
+type MergeChangedPathsReading
+  = MergeChangedPathsAt { head: String, paths: std.types.List<String>, named_count: Int }
+  | MergeChangedPathsUnreadable
+
+type FactoryMergeInputs {
+  merge_switch: FactoryMergeSwitch
+  head_sha: String
+  draft: Bool
+  review: MergeReviewReading
+  checks: std.types.List<MergeCheckReading>
+  mergeability: MergeMergeabilityReading
+  changed: MergeChangedPathsReading
+}
+
+type FactoryMergeAnswer
+  = MergeExactlyThisHead { head: String }
+  | WaitFor { reason: String }
+  | RefuseBecause { rule: String }
+
+type MergeSendReading = MergedAt { head: String } | StillOpen | ClosedUnmerged | ReadingUnreadable
+
+type FactoryMergeAfterAnswer
+  = MergedAtOurHead { head: String }
+  | MergedAtOtherHead { expected: String, actual: String }
+  | AskAgainNextPass { reason: String }
+  | MergeSendRefused { rule: String }
+
+fn factory_merge_required_check_name() -> std.types.NonEmptyStr {
+  gunbc.required_ci_contract_epoch.required_ci_context_name
+}
+
+fn factory_merge_check_state(name: std.types.NonEmptyStr, checks: std.types.List<MergeCheckReading>) -> MergeCheckState {
+  match (checks |> filter(c => c.name == name)).first() {
+    std.optional.Present { value: c } => c.state
+    std.optional.Absent => MergeCheckNotReported
+  }
+}
+
+fn factory_merge_src_v1_path(path: String) -> Bool {
+  starts_with(s: path, prefix: "src/v1/")
+}
+
+fn factory_merge_rulings_path(path: String) -> Bool {
+  if path == "dag/gunbc/design_ruling.dag" { true }
+  else { starts_with(s: path, prefix: "dag/gunbc/planning/") }
+}
+
+fn factory_merge_required_answer(state: MergeCheckState) -> FactoryMergeAnswer {
+  match state {
+    MergeCheckSuccess => MergeExactlyThisHead { head: "" }
+    MergeCheckRunning => WaitFor { reason: "required check running" }
+    MergeCheckNotReported => WaitFor { reason: "check not reported" }
+    MergeCheckFailed => RefuseBecause { rule: "required check failed" }
+    MergeCheckUnreadable => RefuseBecause { rule: "required check unreadable" }
+  }
+}
+
+fn factory_merge_guarded_answer(state: MergeCheckState) -> FactoryMergeAnswer {
+  match state {
+    MergeCheckSuccess => MergeExactlyThisHead { head: "" }
+    MergeCheckNotReported => MergeExactlyThisHead { head: "" }
+    MergeCheckRunning => WaitFor { reason: "heal check running" }
+    MergeCheckFailed => RefuseBecause { rule: "heal check failed" }
+    MergeCheckUnreadable => RefuseBecause { rule: "heal check unreadable" }
+  }
+}
+
+fn factory_merge_review_answer(review: MergeReviewReading, head_sha: String) -> FactoryMergeAnswer {
+  match review {
+    MergeReviewNotRecorded => WaitFor { reason: "review not recorded" }
+    MergeReviewCannotJudge { reason: _ } => RefuseBecause { rule: "cannot judge" }
+    MergeReviewChangesRequestedAt { head: _ } => RefuseBecause { rule: "changes requested" }
+    MergeReviewApprovedAt { head: h } =>
+      if h == head_sha { MergeExactlyThisHead { head: "" } }
+      else { RefuseBecause { rule: "review head mismatch" } }
+  }
+}
+
+fn factory_merge_mergeability_answer(mergeability: MergeMergeabilityReading) -> FactoryMergeAnswer {
+  match mergeability {
+    MergeabilityClean => MergeExactlyThisHead { head: "" }
+    MergeabilityConflict => RefuseBecause { rule: "merge conflict" }
+    MergeabilityNotComputed => WaitFor { reason: "mergeability not computed" }
+    MergeabilityUnreadable => RefuseBecause { rule: "mergeability unreadable" }
+  }
+}
+
+fn factory_merge_changed_answer(changed: MergeChangedPathsReading, head_sha: String) -> FactoryMergeAnswer {
+  match changed {
+    MergeChangedPathsUnreadable => RefuseBecause { rule: "changed paths unreadable" }
+    MergeChangedPathsAt { head: h, paths: ps, named_count: n } =>
+      if h != head_sha { RefuseBecause { rule: "changed paths head mismatch" } }
+      else if n != count(ps) { RefuseBecause { rule: "changed file count mismatch" } }
+      else if any(ps, p => factory_merge_src_v1_path(path: p)) { RefuseBecause { rule: "src/v1 excluded" } }
+      else if any(ps, p => factory_merge_rulings_path(path: p)) { RefuseBecause { rule: "plan rulings excluded" } }
+      else { MergeExactlyThisHead { head: "" } }
+  }
+}
+
+fn factory_merge_decision(inputs: FactoryMergeInputs) -> FactoryMergeAnswer {
+  let first = match inputs.merge_switch {
+    MergeSwitchOff => RefuseBecause { rule: "off" }
+    MergeSwitchOn =>
+      if inputs.draft { RefuseBecause { rule: "draft" } }
+      else { factory_merge_review_answer(review: inputs.review, head_sha: inputs.head_sha) }
+  }
+  let second = match first {
+    MergeExactlyThisHead { head: _ } => factory_merge_mergeability_answer(mergeability: inputs.mergeability)
+    other => other
+  }
+  let third = match second {
+    MergeExactlyThisHead { head: _ } => factory_merge_changed_answer(changed: inputs.changed, head_sha: inputs.head_sha)
+    other => other
+  }
+  let fourth = match third {
+    MergeExactlyThisHead { head: _ } => factory_merge_required_answer(state: factory_merge_check_state(name: factory_merge_required_check_name(), checks: inputs.checks))
+    other => other
+  }
+  let fifth = match fourth {
+    MergeExactlyThisHead { head: _ } => factory_merge_guarded_answer(state: factory_merge_check_state(name: factory_merge_guarded_check_name, checks: inputs.checks))
+    other => other
+  }
+  match fifth {
+    MergeExactlyThisHead { head: _ } => MergeExactlyThisHead { head: inputs.head_sha }
+    WaitFor { reason: r } => WaitFor { reason: r }
+    RefuseBecause { rule: r } => RefuseBecause { rule: r }
+  }
+}
+
+fn factory_merge_after(expected_head: String, reading: MergeSendReading) -> FactoryMergeAfterAnswer {
+  match reading {
+    MergedAt { head: h } =>
+      if h == expected_head { MergedAtOurHead { head: h } }
+      else { MergedAtOtherHead { expected: expected_head, actual: h } }
+    StillOpen => AskAgainNextPass { reason: "still open" }
+    ClosedUnmerged => MergeSendRefused { rule: "closed unmerged" }
+    ReadingUnreadable => AskAgainNextPass { reason: "answer unreadable, not sending again" }
+  }
+}
