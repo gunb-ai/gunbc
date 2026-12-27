@@ -1,0 +1,19 @@
+module test.claim.load_by_reach_is_the_only_load_witness
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+test fn run_target_skips_the_unrelated_source_on_both_loads() -> std.process.ProcessExit {
+  test.claim.demand_lookup_wet_witness.check_selected(claim: true, dependent: false, target_verb: "run")
+}
+
+test fn run_target_follows_the_selected_dependency_on_both_loads() -> std.process.ProcessExit {
+  test.claim.demand_lookup_wet_witness.check_selected(claim: true, dependent: true, target_verb: "run")
+}
+
+test fn run_target_visits_the_left_arm_only() -> std.process.ProcessExit {
+  test.claim.entry_sequence_wet_witness.check_entry(left: true, claim: true, target_verb: "run")
+}
+
+test fn run_target_visits_the_right_arm_only() -> std.process.ProcessExit {
+  test.claim.entry_sequence_wet_witness.check_entry(left: false, claim: true, target_verb: "run")
+}

@@ -13,12 +13,17 @@ type FlexAwsEnrollable {
 
 type FlexAwsRowFacts {
   model: std.types.NonEmptyStr
+  variant: gunbc.serving.served_layers.ServedVariant
   max_model_len: Int
   port: Int
   sni: std.types.NonEmptyStr
   cap: Int
   retain: Int
   tier: Int
+}
+
+fn flex_aws_row_names(facts: FlexAwsRowFacts) -> std.types.List<String> {
+  concat([facts.model as String], gunbc.serving.served_layers.served_layer_names(variant: std.optional.Present { value: facts.variant }))
 }
 
 fn flex_aws_row_name(instance_id: std.types.NonEmptyStr) -> String { join([flex_aws_row_prefix, instance_id as String], "") }
@@ -31,6 +36,8 @@ fn flex_aws_row_json(card: FlexAwsEnrollable, facts: FlexAwsRowFacts) -> extdeps
     extdeps.languages.json.emit.json_kv(key: "port", value: extdeps.languages.json.emit.json_int(n: facts.port)),
     extdeps.languages.json.emit.json_kv(key: "sni", value: extdeps.languages.json.emit.json_string(s: facts.sni as String)),
     extdeps.languages.json.emit.json_kv(key: "model", value: extdeps.languages.json.emit.json_string(s: facts.model as String)),
+    extdeps.languages.json.emit.json_kv(key: "quantization", value: extdeps.languages.json.emit.json_string(s: gunbc.serving.served_layers.served_weights_wire(weights: facts.variant.weights))),
+    extdeps.languages.json.emit.json_kv(key: "layers", value: extdeps.languages.json.emit.json_array(elements: map(gunbc.serving.served_layers.served_layer_names(variant: std.optional.Present { value: facts.variant }), n => extdeps.languages.json.emit.json_string(s: n)))),
     extdeps.languages.json.emit.json_kv(key: "cap", value: extdeps.languages.json.emit.json_int(n: facts.cap)),
     extdeps.languages.json.emit.json_kv(key: "max_model_len", value: extdeps.languages.json.emit.json_int(n: facts.max_model_len)),
     extdeps.languages.json.emit.json_kv(key: "overflow", value: extdeps.languages.json.emit.json_bool(b: true)),
@@ -291,11 +298,11 @@ fn flex_aws_card_use(stats: extdeps.languages.json.emit.JsonValue, rows: std.typ
   }
 }
 
-fn flex_aws_rented_unplaceable(rented: extdeps.languages.json.emit.JsonValue, model: std.types.NonEmptyStr) -> Int? {
+fn flex_aws_rented_unplaceable(rented: extdeps.languages.json.emit.JsonValue, names: std.types.List<String>) -> Int? {
   match flex_aws_field(v: rented, key: "alias") {
-    std.optional.Present { value: extdeps.languages.json.emit.JsonString { value: alias_name } } => match flex_aws_field(v: rented, key: "unplaceable_by_model") {
+    std.optional.Present { value: extdeps.languages.json.emit.JsonString { value: _ } } => match flex_aws_field(v: rented, key: "unplaceable_by_model") {
       std.optional.Present { value: v } => match flex_aws_json_object_members(v: v) {
-        std.optional.Present { value: ms } => flex_aws_unplaceable_for(by_model: ms, alias_name: alias_name, model: model)
+        std.optional.Present { value: ms } => flex_aws_unplaceable_for(by_model: ms, names: names)
         std.optional.Absent => none
       }
       std.optional.Absent => none
@@ -312,19 +319,19 @@ fn flex_aws_json_object_members(v: extdeps.languages.json.emit.JsonValue) -> std
   }
 }
 
-fn flex_aws_unplaceable_for(by_model: std.types.List<extdeps.languages.json.emit.JsonKeyValue>, alias_name: String, model: std.types.NonEmptyStr) -> Int? {
-  fold(by_model |> filter(m => (m.key == alias_name) || (m.key == (model as String))), init: std.optional.Present { value: 0 }, f: (acc, m) => match acc {
+fn flex_aws_unplaceable_for(by_model: std.types.List<extdeps.languages.json.emit.JsonKeyValue>, names: std.types.List<String>) -> Int? {
+  fold(by_model |> filter(m => names.any(n => n == m.key)), init: std.optional.Present { value: 0 }, f: (acc, m) => match acc {
     std.optional.Absent => acc
     std.optional.Present { value: n } => match flex_aws_json_number(v: m.value) { std.optional.Present { value: k } => std.optional.Present { value: n + k }  std.optional.Absent => none }
   })
 }
 
-fn flex_aws_read_router_stats(body: String, instance_ids: std.types.List<std.types.NonEmptyStr>, model: std.types.NonEmptyStr) -> FlexAwsStatsRead {
+fn flex_aws_read_router_stats(body: String, instance_ids: std.types.List<std.types.NonEmptyStr>, names: std.types.List<String>) -> FlexAwsStatsRead {
   match extdeps.languages.json.parse.parse_json_document(s: body) {
     extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => FlexAwsStatsRefused { cause: "router stats are not one JSON document" }
     extdeps.languages.json.parse.JsonDocumentParsed { value: d } => match flex_aws_field(v: d, key: "rented") {
       std.optional.Absent => FlexAwsStatsRefused { cause: "router stats carry no rented object" }
-      std.optional.Present { value: rented } => match flex_aws_rented_unplaceable(rented: rented, model: model) {
+      std.optional.Present { value: rented } => match flex_aws_rented_unplaceable(rented: rented, names: names) {
         std.optional.Absent => FlexAwsStatsRefused { cause: "router stats carry no rented.unplaceable_by_model and rented.alias (the router predates rented admission demand)" }
         std.optional.Present { value: unplaceable } => match flex_aws_field(v: rented, key: "rows") {
           std.optional.Absent => FlexAwsStatsRefused { cause: "router stats carry no rented.rows" }
