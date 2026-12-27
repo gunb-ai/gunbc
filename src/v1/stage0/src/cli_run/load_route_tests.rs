@@ -1867,8 +1867,10 @@ fn a_link_whose_referent_name_carries_a_backslash_accounts_for_no_other_file_s_b
     std::os::unix::fs::symlink(&backslash, &link)
         .expect("the link carries the backslash file's bytes");
 
-    // Record through the REAL recorder, as the census chain does: every read at its original
-    // path beside the key. The referent's read is one whose own name the key folds.
+    // Record through the REAL recorder, as a production link read does: ONE call at the link's
+    // original path beside the key. A production link read has no second call for the referent;
+    // the chain of this one walks the link and records the referent itself, and the referent's
+    // name is one the key folds.
     let link_key = super::module_index_path_key(&link);
     let referent_key = super::module_index_path_key(&backslash);
     assert_eq!(
@@ -1878,7 +1880,6 @@ fn a_link_whose_referent_name_carries_a_backslash_accounts_for_no_other_file_s_b
     );
     let ((), reads) = super::demand_acquire::with_read_facts(|| {
         super::demand_acquire::read_set_record_consumed(&link, &link_key, bytes);
-        super::demand_acquire::read_set_record_consumed(&backslash, &referent_key, bytes);
     });
     let reason = reads
         .unpublishable
