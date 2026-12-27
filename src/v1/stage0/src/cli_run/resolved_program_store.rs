@@ -106,6 +106,7 @@ const FAMILY_BUDGET_BYTES: u64 = 4_294_967_296;
 /// would force a second read pass on every reuse and silently re-derive indices from bytes that the
 /// key already committed to.
 pub struct ResolvedProgramRecord {
+    pub(crate) omitted: crate::v1_interpreter::OmittedDeclarations,
     pub graph: Rc<ResolvedGraph>,
     pub source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     pub subject: crate::v1_rt::Hash,
@@ -116,12 +117,22 @@ impl SharedCodec for ResolvedProgramRecord {
         self.graph.encode(enc);
         self.source_indices.encode(enc);
         self.subject.encode(enc);
+        // Static answers were audited before publication. Only dynamic reads
+        // need their negative evidence on reuse.
+        self.omitted.wire.encode(enc);
+        self.omitted.operations.encode(enc);
+        self.omitted.absent_operation_files.encode(enc);
     }
     fn decode(dec: &mut Decoder<'_>) -> Result<Self, DecodeError> {
         Ok(ResolvedProgramRecord {
             graph: SharedCodec::decode(dec)?,
             source_indices: SharedCodec::decode(dec)?,
             subject: SharedCodec::decode(dec)?,
+            omitted: crate::v1_interpreter::OmittedDeclarations {
+                wire: SharedCodec::decode(dec)?,
+                operations: SharedCodec::decode(dec)?,
+                absent_operation_files: SharedCodec::decode(dec)?,
+            },
         })
     }
 }
@@ -660,6 +671,8 @@ pub(super) fn manifest_holds(
     facts: &[ObservedFact],
 ) -> Result<bool, String> {
     for f in facts {
+        #[cfg(feature = "interp_test_witness")]
+        super::demand_acquire::observe_load("validate", &f.path);
         if observe(workspace_root, &f.kind, &f.path)? != f.observation {
             return Ok(false);
         }
@@ -1881,6 +1894,7 @@ mod binary_slice_tests {
             graph: empty_graph(),
             source_indices: Rc::new(HashMap::new()),
             subject: "subject".to_string(),
+            omitted: Default::default(),
         }
     }
 
