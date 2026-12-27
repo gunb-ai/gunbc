@@ -409,3 +409,23 @@ test fn a_door_whose_boot_net_dev_reading_moved_gets_no_placement() -> Bool {
       _ => false
     })
 }
+
+fn w_answer_of(s: gunbc.compute.remote_build_placement.RemoteBuildSurveyed) -> String {
+  match s {
+    gunbc.compute.remote_build_placement.SurveyedAnswered { attempt } => gunbc.compute.remote_build_client.remote_build_answer_word(a: attempt.answer)
+    gunbc.compute.remote_build_placement.SurveyedReady { ready: _ } => "ready"
+  }
+}
+
+test fn a_full_door_whose_setup_check_fails_is_excluded_and_never_waited_on_as_full() -> Bool {
+  let host = gunbc.fleet.fleet_host_identity.operator_host_74c35a
+  let failing = w_standing_of(findings: [w_kept_systemd, w_moved_kernel])
+  let healthy = w_standing_of(findings: [w_kept_systemd])
+  let full = gunbc.compute.remote_build_serve_front_door.DoorNotAdmitted { refusal: gunbc.compute.remote_build_serve_front_door.DoorPoolFull { held: 8, seats: 8 } }
+  let below = gunbc.compute.remote_build_serve_front_door.DoorNotAdmitted { refusal: gunbc.compute.remote_build_serve_front_door.DoorHostBelowFloor }
+  let in_flight = gunbc.compute.remote_build_serve_front_door.DoorNotAdmitted { refusal: gunbc.compute.remote_build_serve_front_door.DoorAttemptInFlight { reference: "attempt-1" as std.types.NonEmptyStr } }
+  w_answer_of(s: w_surveyed_through_the_door_standing(host: host, admission: full, setup: failing)) == "setup-check-fails"
+    && w_answer_of(s: w_surveyed_through_the_door_standing(host: host, admission: below, setup: failing)) == "setup-check-fails"
+    && w_answer_of(s: w_surveyed_through_the_door_standing(host: host, admission: full, setup: healthy)) == "capacity-full"
+    && w_answer_of(s: w_surveyed_through_the_door_standing(host: host, admission: in_flight, setup: failing)) == "work-in-flight"
+}

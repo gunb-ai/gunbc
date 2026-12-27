@@ -669,6 +669,7 @@ type RemoteBuildProbe
   | ProbeUnrecognized { exit_code: Int, detail: String }
   | ProbeNameUnresolved { name: String, detail: String }
   | ProbeWorkInFlight { receipt: String }
+  | ProbeSetupCheckFails { findings: std.types.List<gunbc.compute.remote_build_wire.RemoteBuildSetupFinding> }
 
 fn remote_build_probe_from_exit(exit_code: Int, stdout: String, stderr: String) -> RemoteBuildProbe {
   let answer = gunbc.compute.remote_build_wire.remote_build_split_answer(stdout: stdout)
@@ -681,7 +682,15 @@ fn remote_build_probe_from_exit(exit_code: Int, stdout: String, stderr: String) 
       }
     std.optional.Present { value: gunbc.compute.remote_build_wire.ServeHostFull } =>
       if exit_code == gunbc.compute.remote_build_wire.remote_build_serve_exit_code(e: gunbc.compute.remote_build_wire.ServeHostFull) {
-        ProbeCapacityFull { detail: concat(answer.body, stderr), retry: gunbc.compute.remote_build_wire.remote_build_retry_hint_of_body(body: answer.body) }
+        match gunbc.compute.remote_build_wire.remote_build_probe_setup_standing(body: answer.body) {
+          gunbc.compute.remote_build_wire.SetupStandingMalformed { detail } => ProbeCannotServe { detail: concat("the probe answered full with an unreadable setup standing: ", detail) }
+          gunbc.compute.remote_build_wire.SetupStandingRead { standing } =>
+            match standing {
+              gunbc.compute.remote_build_wire.SetupStandingFails { findings } => ProbeSetupCheckFails { findings: findings }
+              gunbc.compute.remote_build_wire.SetupStandingHolds => ProbeCapacityFull { detail: concat(answer.body, stderr), retry: gunbc.compute.remote_build_wire.remote_build_retry_hint_of_body(body: answer.body) }
+              gunbc.compute.remote_build_wire.SetupStandingUnreported => ProbeCapacityFull { detail: concat(answer.body, stderr), retry: gunbc.compute.remote_build_wire.remote_build_retry_hint_of_body(body: answer.body) }
+            }
+        }
       } else {
         ProbeCannotServe { detail: join(["the probe answered full but exited ", to_string(value: exit_code), ": ", answer.body, stderr], "") }
       }
@@ -719,6 +728,7 @@ fn remote_build_probe_answer(p: RemoteBuildProbe) -> RemoteBuildHostAnswer? {
     ProbeNameUnresolved { name, detail } => std.optional.Present { value: HostNameUnresolved { name: name, detail: detail } }
     ProbeCannotServe { detail } => std.optional.Present { value: HostCannotServe { detail: detail } }
     ProbeWorkInFlight { receipt } => std.optional.Present { value: HostWorkInFlight { receipt: receipt } }
+    ProbeSetupCheckFails { findings } => std.optional.Present { value: HostSetupCheckFails { findings: findings } }
   }
 }
 

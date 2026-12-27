@@ -219,8 +219,27 @@ fn remote_build_restricted_probe_answer(host: String, principal: gunbc.compute.r
             gunbc.compute.remote_build_wire.remote_build_seat_reading_line(reading: gunbc.compute.remote_build_wire.RemoteBuildSeatReading { held: held, seats: seats }),
           ], gunbc.compute.remote_build_wire.remote_build_setup_standing_lines(standing: setup_standing(host))), "\n"),
         }
-        DoorNotAdmitted { refusal } => remote_build_door_refusal_turn(refusal: refusal)
+        DoorNotAdmitted { refusal } => remote_build_probe_refusal_turn(host: host, refusal: refusal, setup_standing: setup_standing)
       }
+  }
+}
+
+fn remote_build_probe_refusal_turn(host: String, refusal: RemoteBuildDoorRefusal, setup_standing: fn(String) -> gunbc.compute.remote_build_wire.RemoteBuildSetupStanding) -> RemoteBuildFrontDoorTurn {
+  match refusal {
+    DoorPoolFull { held: _, seats: _ } => remote_build_with_setup_standing(turn: remote_build_door_refusal_turn(refusal: refusal), standing: setup_standing(host))
+    DoorHostBelowFloor => remote_build_with_setup_standing(turn: remote_build_door_refusal_turn(refusal: refusal), standing: setup_standing(host))
+    DoorAttemptInFlight { reference: _ } => remote_build_door_refusal_turn(refusal: refusal)
+    DoorLedgerUnreadable { detail: _ } => remote_build_door_refusal_turn(refusal: refusal)
+    DoorSubjectUnresolved { detail: _ } => remote_build_door_refusal_turn(refusal: refusal)
+    DoorAttemptNotOpened { detail: _ } => remote_build_door_refusal_turn(refusal: refusal)
+    DoorBuildServiceOff { unit: _, state: _ } => remote_build_door_refusal_turn(refusal: refusal)
+  }
+}
+
+fn remote_build_with_setup_standing(turn: RemoteBuildFrontDoorTurn, standing: gunbc.compute.remote_build_wire.RemoteBuildSetupStanding) -> RemoteBuildFrontDoorTurn {
+  match turn {
+    FrontDoorAnswer { ending, detail } => FrontDoorAnswer { ending: ending, detail: join(concat([detail], gunbc.compute.remote_build_wire.remote_build_setup_standing_lines(standing: standing)), "\n") }
+    FrontDoorHandOffToChild { hand_off, attempt } => FrontDoorHandOffToChild { hand_off: hand_off, attempt: attempt }
   }
 }
 
