@@ -185,9 +185,13 @@ fn load(layout: gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout, b
     gunbc.roadmap.roadmap_event_carrier.CarrierEnsureRefused { step, reason } => gunbc.roadmap.piece_snapshot.Unavailable { reason: concat(step, reason) }
     gunbc.roadmap.roadmap_event_carrier.CarrierReady => match gunbc.roadmap.roadmap_event_carrier.roadmap_events_read_all_synced(layout: layout) {
       gunbc.roadmap.roadmap_event_carrier.AllEventsReadRefused { step, reason } => gunbc.roadmap.piece_snapshot.Unavailable { reason: concat(step, reason) }
-      gunbc.roadmap.roadmap_event_carrier.AllEventsRead { envelopes } => match gunbc.roadmap.piece_store.inventory(layout: layout, baseline: baseline, today: today) {
-        ListingFailed { reason } => gunbc.roadmap.piece_snapshot.Unavailable { reason: reason }
-        Listed { pulls } => gunbc.roadmap.piece_snapshot.snapshot_of(main: main_tip(layout: layout), head: git(layout: layout, args: ["rev-parse", "HEAD"]), events: envelopes, pulls: pulls)
+      gunbc.roadmap.roadmap_event_carrier.AllEventsRead { envelopes } => {
+        let main = main_tip(layout: layout)
+        let head = git(layout: layout, args: ["rev-parse", "HEAD"])
+        match gunbc.roadmap.piece_store.inventory(layout: layout, baseline: baseline, today: today) {
+          ListingFailed { reason } => gunbc.roadmap.piece_snapshot.Unavailable { reason: reason }
+          Listed { pulls } => gunbc.roadmap.piece_snapshot.snapshot_of(main: main, head: head, events: envelopes, pulls: pulls)
+        }
       }
     }
   }

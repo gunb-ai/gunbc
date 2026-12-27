@@ -68,15 +68,12 @@ fn in_snapshot(layout: gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLa
             std.optional.Absent => gunbc.roadmap.piece_transaction.Response { status: 200, body: extdeps.languages.json.emit.serialize_json(v: gunbc.roadmap.piece_snapshot.document(snapshot: snapshot)) }
             std.optional.Present { value: event } => match extdeps.clock.clock_unix_millis_read() {
               extdeps.clock.ClockUnixMillisRefused { detail } => gunbc.roadmap.piece_transaction.error(status: 503, reason: detail)
-              extdeps.clock.ClockUnixMillisObserved { millis: now_millis } => match gunbc.clock_read.clock_now_probed_at() {
-                std.optional.Absent => gunbc.roadmap.piece_transaction.error(status: 503, reason: "clock unavailable")
-                std.optional.Present { value: at } => {
-                  let stamp_day = gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_render_civil_date(date: gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_date_from_epoch_secs(secs: extdeps.clock.epoch_secs_of_millis(millis: now_millis)))
-                  let ctx = gunbc.roadmap.piece_recorder.Context { layout: layout, snapshot: snapshot, request: event, principal: principal, now: now_millis as Int, at: at as String, day: stamp_day, probe_store: probe_store }
-                  match gunbc.roadmap.piece_recorder.record(ctx: ctx) {
-                    gunbc.roadmap.piece_recorder.Refuse { reason } => gunbc.roadmap.piece_transaction.error(status: 409, reason: reason)
-                    gunbc.roadmap.piece_recorder.Append { events, token } => gunbc.roadmap.piece_transaction.publish(ctx: ctx, events: events, token: token, baseline: baseline, today: day as String)
-                  }
+              extdeps.clock.ClockUnixMillisObserved { millis: now_millis } => if now_millis < millis { gunbc.roadmap.piece_transaction.error(status: 503, reason: "clock_set_back") } else {
+                let stamp_day = gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_render_civil_date(date: gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_date_from_epoch_secs(secs: extdeps.clock.epoch_secs_of_millis(millis: now_millis)))
+                let ctx = gunbc.roadmap.piece_recorder.Context { layout: layout, snapshot: snapshot, request: event, principal: principal, now: now_millis as Int, at: extdeps.units.iso8601_calendar.iso8601_utc_text(unix: extdeps.clock.epoch_secs_of_millis(millis: now_millis)), day: stamp_day, probe_store: probe_store }
+                match gunbc.roadmap.piece_recorder.record(ctx: ctx) {
+                  gunbc.roadmap.piece_recorder.Refuse { reason } => gunbc.roadmap.piece_transaction.error(status: 409, reason: reason)
+                  gunbc.roadmap.piece_recorder.Append { events, token } => gunbc.roadmap.piece_transaction.publish(ctx: ctx, events: events, token: token, baseline: baseline, today: day as String)
                 }
               }
             }

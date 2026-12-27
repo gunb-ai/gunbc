@@ -188,7 +188,10 @@ test fn the_newer_window_stands_first() -> Bool {
   let ordered = gunbc.roadmap.piece_store.inventory_fold_order(windows: rows)
   count(ordered) == 2
     && match ordered.first() {
-      std.optional.Present { value: head } => head.from == "2026-12-08" && head.to == "2026-12-10"
+      std.optional.Present { value: head } => match ordered.skip(n: 1).first() {
+        std.optional.Present { value: second } => head.from == rows[1].from && head.to == rows[1].to && second.from == rows[0].from && second.to == rows[0].to && head.from == "2026-12-08" && head.to == "2026-12-10" && second.from == "2026-12-01" && second.to == "2026-12-08"
+        std.optional.Absent => false
+      }
       std.optional.Absent => false
     }
 }
