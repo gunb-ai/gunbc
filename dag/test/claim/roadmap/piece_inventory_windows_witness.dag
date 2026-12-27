@@ -68,6 +68,14 @@ test fn windows_cover_the_span_with_no_gap_and_no_overlap() -> Bool {
   count(rows) == 3
     && all(rows, w => test.claim.roadmap.piece_inventory_windows_witness.day(w.from as String) <= test.claim.roadmap.piece_inventory_windows_witness.day(w.to as String))
     && all(test.claim.roadmap.piece_inventory_windows_witness.pair_windows(rows: rows), pair => test.claim.roadmap.piece_inventory_windows_witness.day(pair.next_from as String) == test.claim.roadmap.piece_inventory_windows_witness.day(pair.previous_to as String) + 1)
+    && match rows.first() {
+      std.optional.Present { value: first } => first.from == "2026-12-01"
+      std.optional.Absent => false
+    }
+    && match rows.skip(n: 2).first() {
+      std.optional.Present { value: last } => last.to == "2026-12-21"
+      std.optional.Absent => false
+    }
 }
 
 test fn the_first_day_and_the_last_day_fall_inside_a_window() -> Bool {
@@ -115,7 +123,7 @@ test fn a_padded_date_refuses_as_malformed() -> Bool {
 }
 
 test fn a_page_of_one_thousand_refuses_with_both_dates() -> Bool {
-  match test.claim.roadmap.piece_inventory_windows_witness.decide(elements: test.claim.roadmap.piece_inventory_windows_witness.row_list(count: gunbc.roadmap.piece_store.inventory_page_limit, acc: [])) {
+  match test.claim.roadmap.piece_inventory_windows_witness.decide(elements: test.claim.roadmap.piece_inventory_windows_witness.row_list(count: 1000, acc: [])) {
     gunbc.roadmap.piece_store.ListingFailed { reason } => reason == test.claim.roadmap.piece_inventory_windows_witness.page_full_text()
       && std.algebra.string_contains(s: reason, pattern: "2026-12-01") && std.algebra.string_contains(s: reason, pattern: "2026-12-07")
     gunbc.roadmap.piece_store.Listed { pulls: _ } => false
@@ -123,9 +131,9 @@ test fn a_page_of_one_thousand_refuses_with_both_dates() -> Bool {
 }
 
 test fn a_page_of_nine_hundred_ninety_nine_is_listed() -> Bool {
-  match test.claim.roadmap.piece_inventory_windows_witness.decide(elements: test.claim.roadmap.piece_inventory_windows_witness.row_list(count: gunbc.roadmap.piece_store.inventory_page_limit - 1, acc: [])) {
+  match test.claim.roadmap.piece_inventory_windows_witness.decide(elements: test.claim.roadmap.piece_inventory_windows_witness.row_list(count: 999, acc: [])) {
     gunbc.roadmap.piece_store.ListingFailed { reason: _ } => false
-    gunbc.roadmap.piece_store.Listed { pulls } => count(pulls) == gunbc.roadmap.piece_store.inventory_page_limit - 1
+    gunbc.roadmap.piece_store.Listed { pulls } => count(pulls) == 999
   }
 }
 
@@ -140,7 +148,7 @@ test fn a_malformed_row_refuses_with_the_other_reason() -> Bool {
 
 test fn a_window_sends_the_arguments_production_sends() -> Bool {
   let window = gunbc.roadmap.piece_store.InventoryWindow { from: "2026-12-01" as std.types.NonEmptyStr, to: "2026-12-07" as std.types.NonEmptyStr }
-  gunbc.roadmap.piece_store.pr_list_arguments(state: "merged", search: gunbc.roadmap.piece_store.merged_window_search(window: window))
+  gunbc.roadmap.piece_store.inventory_merged_window_arguments(window: window)
     == ["pr", "list", "--repo", "gunb-ai/gunbc", "--base", "main", "--state", "merged", "--limit", "1000", "--json", "number,headRefOid,body,url,mergedAt,mergeCommit,state", "--search", "merged:2026-12-01..2026-12-07"]
 }
 
@@ -149,8 +157,7 @@ test fn two_pages_join() -> Bool {
     merged: gunbc.roadmap.piece_store.Listed { pulls: [test.claim.roadmap.piece_inventory_windows_witness.pull(number: 101, body: "Piece: one"), test.claim.roadmap.piece_inventory_windows_witness.pull(number: 102, body: "Piece: two")] },
     page: gunbc.roadmap.piece_store.Listed { pulls: [test.claim.roadmap.piece_inventory_windows_witness.pull(number: 103, body: "Piece: three")] }) {
     gunbc.roadmap.piece_store.ListingFailed { reason: _ } => false
-    gunbc.roadmap.piece_store.Listed { pulls } => count(pulls) == 3
-      && count(filter(pulls, p => p.number == 103)) == 1
+    gunbc.roadmap.piece_store.Listed { pulls } => map(pulls, p => p.number) == [101, 102, 103]
   }
 }
 
@@ -164,13 +171,26 @@ test fn a_second_page_that_fails_refuses_the_whole() -> Bool {
 }
 
 test fn two_windows_join_without_loss() -> Bool {
-  match gunbc.roadmap.piece_store.inventory_join(opened: [test.claim.roadmap.piece_inventory_windows_witness.open_pull(number: 100, body: "open one")], merged: [test.claim.roadmap.piece_inventory_windows_witness.pull(number: 101, body: "Piece: one"), test.claim.roadmap.piece_inventory_windows_witness.pull(number: 102, body: "Piece: two")]) {
-    gunbc.roadmap.piece_store.ListingFailed { reason: _ } => false
-    gunbc.roadmap.piece_store.Listed { pulls } => count(pulls) == 3
-      && count(filter(pulls, p => p.number == 100)) == 1
-      && count(filter(pulls, p => p.number == 101)) == 1
-      && count(filter(pulls, p => p.number == 102)) == 1
+  let older_page = gunbc.roadmap.piece_store.Listed { pulls: [test.claim.roadmap.piece_inventory_windows_witness.pull(number: 101, body: "Piece: one")] }
+  let newer_page = gunbc.roadmap.piece_store.Listed { pulls: [test.claim.roadmap.piece_inventory_windows_witness.pull(number: 102, body: "Piece: two")] }
+  let merged = match gunbc.roadmap.piece_store.inventory_fold_step(merged: newer_page, page: older_page) {
+    gunbc.roadmap.piece_store.ListingFailed { reason: _ } => []
+    gunbc.roadmap.piece_store.Listed { pulls } => pulls
   }
+  match gunbc.roadmap.piece_store.inventory_join(opened: [test.claim.roadmap.piece_inventory_windows_witness.open_pull(number: 100, body: "open one")], merged: merged) {
+    gunbc.roadmap.piece_store.ListingFailed { reason: _ } => false
+    gunbc.roadmap.piece_store.Listed { pulls } => map(pulls, p => p.number) == [100, 102, 101]
+  }
+}
+
+test fn the_newer_window_stands_first() -> Bool {
+  let rows = test.claim.roadmap.piece_inventory_windows_witness.windows(since: "2026-12-01", today: "2026-12-09")
+  let ordered = gunbc.roadmap.piece_store.inventory_fold_order(windows: rows)
+  count(ordered) == 2
+    && match ordered.first() {
+      std.optional.Present { value: head } => head.from == "2026-12-08" && head.to == "2026-12-10"
+      std.optional.Absent => false
+    }
 }
 
 test fn a_number_listed_twice_refuses() -> Bool {
