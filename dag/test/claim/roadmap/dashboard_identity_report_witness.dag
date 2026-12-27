@@ -47,25 +47,35 @@ test fn the_restore_report_names_one_sentence_per_outcome() -> Bool {
   let binary_foreign = outcome_sentence(gunbc.roadmap.roadmap_dashboard_instance_apply.NotAttempted { reason: gunbc.roadmap.roadmap_dashboard_instance_apply.BinaryNotOurs })
   let locus_unestablished = outcome_sentence(gunbc.roadmap.roadmap_dashboard_instance_apply.NotAttempted { reason: gunbc.roadmap.roadmap_dashboard_instance_apply.LocusWrittenUnestablished })
   let slot_unreadable = outcome_sentence(gunbc.roadmap.roadmap_dashboard_instance_apply.NotAttempted { reason: gunbc.roadmap.roadmap_dashboard_instance_apply.SlotNotReadableOrNotHeld })
-  let slot_other = outcome_sentence(gunbc.roadmap.roadmap_dashboard_instance_apply.NotAttempted { reason: gunbc.roadmap.roadmap_dashboard_instance_apply.SlotNamesOtherBinary })
+  let slot_other = outcome_sentence(gunbc.roadmap.roadmap_dashboard_instance_apply.NotAttempted { reason: gunbc.roadmap.roadmap_dashboard_instance_apply.SlotNamesOtherBinary { why: gunbc.roadmap.roadmap_dashboard_instance_apply.DeclarationDiffers } })
+  let slot_other_names_ours = outcome_sentence(gunbc.roadmap.roadmap_dashboard_instance_apply.NotAttempted { reason: gunbc.roadmap.roadmap_dashboard_instance_apply.SlotNamesOtherBinary { why: gunbc.roadmap.roadmap_dashboard_instance_apply.DeclarationNamesRecordedBinary } })
+  let slot_other_unreadable = outcome_sentence(gunbc.roadmap.roadmap_dashboard_instance_apply.NotAttempted { reason: gunbc.roadmap.roadmap_dashboard_instance_apply.SlotNamesOtherBinary { why: gunbc.roadmap.roadmap_dashboard_instance_apply.InstallEntryUnreadable } })
   let never_filled = outcome_sentence(gunbc.roadmap.roadmap_dashboard_instance_apply.NotAttempted { reason: gunbc.roadmap.roadmap_dashboard_instance_apply.SlotNeverFilled })
   std.algebra.string_contains(s: restored, pattern: "the pair was restored together")
     && std.algebra.string_contains(s: restored_stale, pattern: "— STALE-TAIL")
     && std.algebra.string_contains(s: kept, pattern: "the slot entry could not be read again as the entry this run moved aside, so this run did not remove it")
     && std.algebra.string_contains(s: removal_failed, pattern: "was not removed after the link: rm refused by the host")
     && std.algebra.string_contains(s: readback, pattern: "the readback at the receipt locus does not read as the entry this run held aside")
-    && std.algebra.string_contains(s: link_refused, pattern: "refused to displace an entry at the destination that this run does not own (ln refused by the host)")
+    && std.algebra.string_contains(s: link_refused, pattern: "could not be linked back to the receipt locus (ln refused by the host); this run did not remove it from the slot")
     && std.algebra.string_contains(s: locus_lost, pattern: "ownership of the locus receipt could not be established")
-    && std.algebra.string_contains(s: clearing, pattern: "clearing the sibling receipt FAILED, the refused receipt is live: rm refused the locus")
+    && std.algebra.string_contains(s: clearing, pattern: "and clearing the sibling receipt FAILED: rm refused the locus")
     && std.algebra.string_contains(s: binary_foreign, pattern: "nothing was restored from the slot, because the binary at the install path isn't one this receipt can stand beside")
     && !(std.algebra.string_contains(s: binary_foreign, pattern: "does not read as the entry this run renamed in"))
     && std.algebra.string_contains(s: locus_unestablished, pattern: "could not be established as its own")
     && std.algebra.string_contains(s: slot_unreadable, pattern: "never restored and never removed")
+    && std.algebra.string_contains(s: slot_other, pattern: "does not name the release this run recorded when it moved the entry aside")
     && std.algebra.string_contains(s: slot_other, pattern: "never restored beside that binary")
+    && std.algebra.string_contains(s: slot_other_names_ours, pattern: "reads a different digest — the pair is not whole")
+    && std.algebra.string_contains(s: slot_other_names_ours, pattern: "never restored beside that binary")
+    && std.algebra.string_contains(s: slot_other_unreadable, pattern: "no digest could be read at the install path to compare")
+    && std.algebra.string_contains(s: slot_other_unreadable, pattern: "never restored beside that binary")
     && std.algebra.string_contains(s: never_filled, pattern: "moved no receipt into the previous-receipt slot")
     && restored != kept
     && locus_lost != clearing
     && slot_unreadable != slot_other
+    && slot_other != slot_other_names_ours
+    && slot_other_names_ours != slot_other_unreadable
+    && slot_other != slot_other_unreadable
 }
 
 fn carried_identity(inode: String) -> gunbc.roadmap.roadmap_dashboard_instance_apply.DashboardEntryIdentity {

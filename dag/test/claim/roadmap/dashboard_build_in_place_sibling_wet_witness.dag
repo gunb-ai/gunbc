@@ -437,7 +437,7 @@ test fn a_drifted_previous_receipt_is_never_restored_beside_a_binary_it_does_not
     && sh_ok(script: "test ! -e \"$1\"", arg: receipt)
     && sh_ok(script: "test -f \"$1\"", arg: receipt_slot)
     && std.algebra.string_contains(s: disposition.stderr, pattern: "never restored beside that binary")
-    && std.algebra.string_contains(s: disposition.stderr, pattern: "the next run converges forward")
+    && std.algebra.string_contains(s: disposition.stderr, pattern: "no receipt stands at the receipt locus")
     && std.algebra.string_contains(s: disposition.stderr, pattern: "this run changed nothing at the install path")
   let matched_twin = extdeps.filesystem.filesystem_io.Filesystem.Write(path: receipt_slot, content: minted_body(revision: rev_a(), digest: standing_sum)).success
   let twin_disposition = gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_restore_previous_after_refused_install(
@@ -474,7 +474,7 @@ test fn a_drifted_previous_receipt_is_never_restored_beside_a_binary_it_does_not
     && extdeps.filesystem.filesystem_io.Filesystem.Read(path: receipt_slot).content == minted_body(revision: rev_a(), digest: other_sum)
     && extdeps.filesystem.filesystem_io.Filesystem.Read(path: serve_binary).content == standing_bytes
     && std.algebra.string_contains(s: stale_disposition.stderr, pattern: "nothing of this run was written at the receipt locus")
-    && std.algebra.string_contains(s: stale_disposition.stderr, pattern: "an entry stands in the previous-receipt slot from an EARLIER run")
+    && std.algebra.string_contains(s: stale_disposition.stderr, pattern: "an entry stands in the previous-receipt slot that this run did not put there")
   let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root as std.types.FilePath)
   drifted_state && drifted_ok && matched_twin && twin_restored && stale_left_alone && removed.success
   }
@@ -732,7 +732,7 @@ test fn the_hold_replaces_only_a_slot_entry_its_retention_declaration_released_a
     && extdeps.filesystem.filesystem_io.Filesystem.Read(path: serve1).content == script_body
     && extdeps.filesystem.filesystem_io.Filesystem.Read(path: receipt1).content == minted_body(revision: rev_b(), digest: built_sum1)
     && extdeps.filesystem.filesystem_io.Filesystem.Read(path: slot1).content == held_receipt1
-    && std.algebra.string_contains(s: verdict1.stdout, pattern: "kept an entry from an EARLIER run (declared for artifact ")
+    && std.algebra.string_contains(s: verdict1.stdout, pattern: "kept an entry this run did not put there (declared for artifact ")
     && std.algebra.string_contains(s: verdict1.stdout, pattern: stale_sum)
     && std.algebra.string_contains(s: verdict1.stdout, pattern: "its retention declaration (class PairPreviousReceiptSlot: one generation")
   let root2 = second.path as String
@@ -860,7 +860,7 @@ test fn the_restore_refuses_to_displace_an_entry_at_the_destination_it_does_not_
     && extdeps.filesystem.filesystem_io.Filesystem.Read(path: slot1).content == minted_body(revision: rev_a(), digest: old_sum1)
     && extdeps.filesystem.filesystem_io.Filesystem.Read(path: serve1).content == old_bytes
     && !std.algebra.string_contains(s: disposition1.stderr, pattern: "the pair was restored together")
-    && std.algebra.string_contains(s: disposition1.stderr, pattern: "left in its slot")
+    && std.algebra.string_contains(s: disposition1.stderr, pattern: "the slot entry is kept, and nothing at the receipt locus was replaced")
   let root2 = second.path as String
   let instance2 = isolated_instance(root: root2)
   let build2 = bip_fixture_build(root: root2, instance: instance2)
@@ -902,7 +902,7 @@ test fn the_restore_refuses_to_displace_an_entry_at_the_destination_it_does_not_
     && extdeps.filesystem.filesystem_io.Filesystem.Read(path: join([receipt2, "/buried"], "")).content == buried_body
     && extdeps.filesystem.filesystem_io.Filesystem.Read(path: slot2).content == minted_body(revision: rev_a(), digest: old_sum2)
     && !std.algebra.string_contains(s: disposition2.stderr, pattern: "the pair was restored together")
-    && std.algebra.string_contains(s: disposition2.stderr, pattern: "left in its slot")
+    && std.algebra.string_contains(s: disposition2.stderr, pattern: "the slot entry is kept, and nothing at the receipt locus was replaced")
   let removed1 = extdeps.shell.shell.Remove.RecursiveForce(path: root1 as std.types.FilePath)
   let removed2 = extdeps.shell.shell.Remove.RecursiveForce(path: root2 as std.types.FilePath)
   one_ok && two_ok && removed1.success && removed2.success
@@ -1101,7 +1101,7 @@ test fn the_restore_reports_a_backup_whose_install_rename_never_completed() -> B
   )
   let backup_stands_ok = setup && built_sum != ""
     && !verdict.success
-    && std.algebra.string_contains(s: verdict.stderr, pattern: "the backup this run made stands at the previous path")
+    && std.algebra.string_contains(s: verdict.stderr, pattern: "this run linked a backup at the previous path")
     && !std.algebra.string_contains(s: verdict.stderr, pattern: "RESTORING the previous binary FAILED")
     && extdeps.filesystem.filesystem_io.Filesystem.Read(path: previous).content == old_bytes
     && extdeps.filesystem.filesystem_io.Filesystem.Read(path: serve).content == old_bytes
@@ -1190,7 +1190,7 @@ test fn the_reuse_lane_reports_the_slot_entry_its_retention_released() -> Bool {
   )
   reported.success
     && std.algebra.string_contains(s: reported.stdout, pattern: "reused verified compiler for bbbb")
-    && std.algebra.string_contains(s: reported.stdout, pattern: "previous-receipt slot kept an entry from an EARLIER run")
+    && std.algebra.string_contains(s: reported.stdout, pattern: "previous-receipt slot kept an entry this run did not put there")
     && std.algebra.string_contains(s: reported.stdout, pattern: displaced_digest)
     && std.algebra.string_contains(s: reported.stdout, pattern: rev_a())
     && empty_held.success
@@ -2024,7 +2024,7 @@ test fn the_report_says_cleared_when_the_landed_receipt_was_cleared_and_the_bina
   let checks = !disposition.success
     && std.algebra.string_contains(s: disposition.stderr, pattern: "the untrusted receipt was cleared from the locus")
     && !(std.algebra.string_contains(s: disposition.stderr, pattern: "nothing of this run was written at the receipt locus"))
-    && std.algebra.string_contains(s: disposition.stderr, pattern: "the install path no longer holds the seed this run admitted")
+    && std.algebra.string_contains(s: disposition.stderr, pattern: "the install path no longer reads as the seed this run admitted")
     && test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness.sh_ok(script: "test ! -e \"$1\"", arg: destination)
   let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root as std.types.FilePath)
   setup && new_sum != "" && landed && seed_written && seed_gone && checks && removed.success
