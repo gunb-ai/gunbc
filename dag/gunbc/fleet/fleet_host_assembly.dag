@@ -9,6 +9,7 @@ type PartEvidence
   = ReadFromMachineOrLabel { read_on: std.types.NonEmptyStr, reading: std.types.NonEmptyStr }
   | StatedByOperator { stated_on: std.types.NonEmptyStr, said: std.types.NonEmptyStr, still_to_read: std.optional.Optional<std.types.NonEmptyStr> }
   | InferredFrom { evidence: std.types.NonEmptyStr, settled_by: std.types.NonEmptyStr }
+  | DecidedByAccounting { delegated_on: std.types.NonEmptyStr, said: std.types.NonEmptyStr, reasons: std.types.List<std.types.NonEmptyStr>, other_candidate: std.types.NonEmptyStr, settled_by: std.types.NonEmptyStr }
   | EvidenceNotOnFile { read_obligation: std.types.NonEmptyStr }
 
 type AssembledComponent {
@@ -83,7 +84,7 @@ data rosewill_z2600u_catalog_ref: std.decl_ref.DeclarationRef = std.decl_ref.Dec
 }
 
 data sliger_cx3150a_catalog_ref: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "extdeps.chassis.sliger", decl_name: "sliger_cx3150a_catalog")
-data psu_dan_catalog_ref: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "extdeps.power.corsair_sf", decl_name: "corsair_sf1000_2024_catalog")
+data psu_sf1000_catalog_ref: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "extdeps.power.corsair_sf", decl_name: "corsair_sf1000_2024_catalog")
 data psu_ken_catalog_ref: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "extdeps.power.lian_li_sp_v2", decl_name: "lian_li_sp750_v2_catalog")
 
 data source_of_model_not_on_file: std.types.NonEmptyStr = "the row names the part but not how the model was established: read the model on the part and record the reading" as std.types.NonEmptyStr
@@ -96,9 +97,30 @@ fn stated_with_question(on: std.types.NonEmptyStr, said: std.types.NonEmptyStr, 
   StatedByOperator { stated_on: on, said: said, still_to_read: std.optional.Present { value: still_to_read } }
 }
 
-data rosewill_2u_case_evidence: PartEvidence = InferredFrom {
-  evidence: "operator, 2026-12-27: \"bobo, john-tok, and sam are all in the rosewill 2u\"; the RSV-Z2600U of srv3 and srv4 is the only Rosewill 2U case on file, and no model was named" as std.types.NonEmptyStr,
-  settled_by: "Is the Rosewill 2U case of bobo, john-tok and sam the RSV-Z2600U, the same as srv3 and srv4?" as std.types.NonEmptyStr,
+fn rosewill_2u_case(said: std.types.NonEmptyStr) -> PartEvidence {
+  InferredFrom {
+    evidence: join(["operator, 2026-12-27: \"", said as String, "\"; the RSV-Z2600U of srv3 and srv4 is the only Rosewill 2U case on file, and no model was named"], "") as std.types.NonEmptyStr,
+    settled_by: "the model on the case: is it the RSV-Z2600U, the same as srv3 and srv4?" as std.types.NonEmptyStr,
+  }
+}
+
+data three_hosts_in_a_2u_case: std.types.NonEmptyStr = "bobo, john-tok, and sam are all in the rosewill 2u" as std.types.NonEmptyStr
+
+data rackchoice_3u_case: product.inventory.LotCatalogIdentity = product.inventory.CatalogRowUnread {
+  observed_family: "RackChoice 3U rackmount chassis" as std.types.NonEmptyStr,
+  read_obligation: "the model number on the case; the listing it was bought from names none" as std.types.NonEmptyStr,
+}
+
+data dan_case_evidence: PartEvidence = DecidedByAccounting {
+  delegated_on: "2026-12-27" as std.types.NonEmptyStr,
+  said: "dan might be as well - i'd just pick one or do the accounting for me" as std.types.NonEmptyStr,
+  reasons: [
+    "on 2026-10-30 the operator named this case by its listing" as std.types.NonEmptyStr,
+    "two of these cases were bought in October 2026, and john has the other one" as std.types.NonEmptyStr,
+    "dan has three 120 mm fans in the front wall, while listings of the RSV-Z3100U show two 80 mm fans" as std.types.NonEmptyStr,
+  ],
+  other_candidate: "Rosewill RSV-Z3100U" as std.types.NonEmptyStr,
+  settled_by: "a look at the case" as std.types.NonEmptyStr,
 }
 
 data rm750e_evidence: PartEvidence = stated_with_question(
@@ -167,11 +189,13 @@ data srv_assembly_components: std.types.List<AssembledComponent> = [
   identified_component(host: gunbc.fleet.fleet_host_identity.operator_host_c33c42, component: gunbc.fleet.fleet_asset_identity.chassis_02, catalog: product.inventory.CatalogRowExact { row: rosewill_r4000u_catalog_ref }, identified_by: stated(on: "2026-12-27" as std.types.NonEmptyStr, said: "its srv2's old case if that helps" as std.types.NonEmptyStr)),
   unrecorded_component(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, component: gunbc.fleet.fleet_asset_identity.chassis_03, catalog: product.inventory.CatalogRowExact { row: rosewill_z2600u_catalog_ref }),
   unrecorded_component(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, component: gunbc.fleet.fleet_asset_identity.chassis_04, catalog: product.inventory.CatalogRowExact { row: rosewill_z2600u_catalog_ref }),
-  identified_component(host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, component: gunbc.fleet.fleet_asset_identity.chassis_05, catalog: product.inventory.CatalogRowUnread { observed_family: "Rosewill RSV-Z3100U, 3U" as std.types.NonEmptyStr, read_obligation: "Was dan moved to another case after October 2026? On 2026-10-30 its case was a RackChoice 3U. Newegg lists the RSV-Z3100U with two 80 mm fans and four card slots, and dan had three 120 mm fans and three cards" as std.types.NonEmptyStr }, identified_by: stated(on: "2026-12-27" as std.types.NonEmptyStr, said: "dan has a rosewill 3u  Rosewill 3U Server Chassis Rackmount Case | 6 x 3.5 Bays | ATX Compatible | 2 x 80mm Fans | 2 x USB 3.0 | RSV-Z3100U" as std.types.NonEmptyStr)),
+  identified_component(host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, component: gunbc.fleet.fleet_asset_identity.chassis_05, catalog: rackchoice_3u_case, identified_by: dan_case_evidence),
+  identified_component(host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9, component: gunbc.fleet.fleet_asset_identity.chassis_10, catalog: rackchoice_3u_case, identified_by: stated(on: "2026-12-27" as std.types.NonEmptyStr, said: "john is also in a rackchoice 3u" as std.types.NonEmptyStr)),
+  identified_component(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa, component: gunbc.fleet.fleet_asset_identity.chassis_11, catalog: product.inventory.CatalogRowExact { row: rosewill_z2600u_catalog_ref }, identified_by: rosewill_2u_case(said: "butch is in a 2u rosewill" as std.types.NonEmptyStr)),
   identified_component(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, component: gunbc.fleet.fleet_asset_identity.chassis_06, catalog: product.inventory.CatalogRowExact { row: sliger_cx3150a_catalog_ref }, identified_by: stated(on: "2026-12-27" as std.types.NonEmptyStr, said: "ken is in CX3150a, Obsidian Black, with lian li sfx" as std.types.NonEmptyStr)),
-  identified_component(host: gunbc.fleet.fleet_host_identity.operator_host_021171, component: gunbc.fleet.fleet_asset_identity.chassis_07, catalog: product.inventory.CatalogRowExact { row: rosewill_z2600u_catalog_ref }, identified_by: rosewill_2u_case_evidence),
-  identified_component(host: gunbc.fleet.fleet_host_identity.operator_host_33d28b, component: gunbc.fleet.fleet_asset_identity.chassis_08, catalog: product.inventory.CatalogRowExact { row: rosewill_z2600u_catalog_ref }, identified_by: rosewill_2u_case_evidence),
-  identified_component(host: gunbc.fleet.fleet_host_identity.operator_host_c7692b, component: gunbc.fleet.fleet_asset_identity.chassis_09, catalog: product.inventory.CatalogRowExact { row: rosewill_z2600u_catalog_ref }, identified_by: rosewill_2u_case_evidence),
+  identified_component(host: gunbc.fleet.fleet_host_identity.operator_host_021171, component: gunbc.fleet.fleet_asset_identity.chassis_07, catalog: product.inventory.CatalogRowExact { row: rosewill_z2600u_catalog_ref }, identified_by: rosewill_2u_case(said: three_hosts_in_a_2u_case)),
+  identified_component(host: gunbc.fleet.fleet_host_identity.operator_host_33d28b, component: gunbc.fleet.fleet_asset_identity.chassis_08, catalog: product.inventory.CatalogRowExact { row: rosewill_z2600u_catalog_ref }, identified_by: rosewill_2u_case(said: three_hosts_in_a_2u_case)),
+  identified_component(host: gunbc.fleet.fleet_host_identity.operator_host_c7692b, component: gunbc.fleet.fleet_asset_identity.chassis_09, catalog: product.inventory.CatalogRowExact { row: rosewill_z2600u_catalog_ref }, identified_by: rosewill_2u_case(said: three_hosts_in_a_2u_case)),
   lot_component(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, component: board_srv1, catalog: product.inventory.CatalogRowExact { row: gunbc.fleet.fleet_acquisition_census.altrad8ud_catalog_ref }, lot: gunbc.fleet.fleet_acquisition_census.altrad8ud_board_lot_identity),
   lot_component(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, component: board_srv2, catalog: product.inventory.CatalogRowExact { row: gunbc.fleet.fleet_acquisition_census.altrad8ud_catalog_ref }, lot: gunbc.fleet.fleet_acquisition_census.altrad8ud_board_lot_identity),
   lot_component(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, component: board_srv3, catalog: product.inventory.CatalogRowExact { row: gunbc.fleet.fleet_acquisition_census.altrad8ud_catalog_ref }, lot: gunbc.fleet.fleet_acquisition_census.altrad8ud_board_lot_identity),
@@ -211,9 +235,9 @@ data srv_assembly_components: std.types.List<AssembledComponent> = [
   identified_component(host: gunbc.fleet.fleet_host_identity.operator_host_c33c42, component: psu_lionel, catalog: product.inventory.CatalogRowExact { row: psu_lionel_catalog_ref }, identified_by: stated(on: "2026-12-27" as std.types.NonEmptyStr, said: "relayed, words not kept: a Rosewill VMG 1000W" as std.types.NonEmptyStr)),
   identified_component(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, component: psu_srv3, catalog: product.inventory.CatalogRowExact { row: psu_srv2_catalog_ref }, identified_by: rm750e_evidence),
   identified_component(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, component: psu_srv4, catalog: product.inventory.CatalogRowExact { row: psu_srv2_catalog_ref }, identified_by: rm750e_evidence),
-  identified_component(host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, component: psu_dan, catalog: product.inventory.CatalogRowExact { row: psu_dan_catalog_ref }, identified_by: stated(on: "2026-12-27" as std.types.NonEmptyStr, said: "asked whether dan has a Corsair SF1000: \"yes it does\"" as std.types.NonEmptyStr)),
+  identified_component(host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, component: psu_dan, catalog: product.inventory.CatalogRowExact { row: psu_sf1000_catalog_ref }, identified_by: stated(on: "2026-12-27" as std.types.NonEmptyStr, said: "asked whether dan has a Corsair SF1000: \"yes it does\"" as std.types.NonEmptyStr)),
   identified_component(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, component: psu_ken, catalog: product.inventory.CatalogRowExact { row: psu_ken_catalog_ref }, identified_by: stated(on: "2026-12-27" as std.types.NonEmptyStr, said: "ken is in the case that requires the lian li" as std.types.NonEmptyStr)),
-  identified_component(host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9, component: psu_john, catalog: product.inventory.CatalogRowUnread { observed_family: "1000 W power supply" as std.types.NonEmptyStr, read_obligation: "Is john's 1000 W power supply the Corsair SF1000 or the Rosewill VMG 1000W?" as std.types.NonEmptyStr }, identified_by: stated(on: "2026-11-28" as std.types.NonEmptyStr, said: "1000w psu" as std.types.NonEmptyStr)),
+  identified_component(host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9, component: psu_john, catalog: product.inventory.CatalogRowExact { row: psu_sf1000_catalog_ref }, identified_by: stated(on: "2026-12-27" as std.types.NonEmptyStr, said: "john - corsair sf 1000" as std.types.NonEmptyStr)),
   unrecorded_component(
     host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
     component: drive_srv1,
@@ -249,6 +273,8 @@ data srv_assembly_containments: std.types.List<product.placement_supply.Physical
   product.placement_supply.ChassisContainsHost { chassis: gunbc.fleet.fleet_asset_identity.chassis_07, host: gunbc.fleet.fleet_host_identity.operator_host_021171 },
   product.placement_supply.ChassisContainsHost { chassis: gunbc.fleet.fleet_asset_identity.chassis_08, host: gunbc.fleet.fleet_host_identity.operator_host_33d28b },
   product.placement_supply.ChassisContainsHost { chassis: gunbc.fleet.fleet_asset_identity.chassis_09, host: gunbc.fleet.fleet_host_identity.operator_host_c7692b },
+  product.placement_supply.ChassisContainsHost { chassis: gunbc.fleet.fleet_asset_identity.chassis_10, host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9 },
+  product.placement_supply.ChassisContainsHost { chassis: gunbc.fleet.fleet_asset_identity.chassis_11, host: gunbc.fleet.fleet_host_identity.operator_host_3598aa },
   product.placement_supply.HostContainsComponent { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, component: board_srv1 },
   product.placement_supply.HostContainsComponent { host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, component: board_srv2 },
   product.placement_supply.HostContainsComponent { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, component: board_srv3 },
@@ -314,7 +340,7 @@ fn assembly_covers_component_roster(rows: std.types.List<AssembledComponent>) ->
 
 data assembly_chassis: std.types.List<product.placement_supply.PhysicalAssetIdentity> = [
   gunbc.fleet.fleet_asset_identity.chassis_01, gunbc.fleet.fleet_asset_identity.chassis_02, gunbc.fleet.fleet_asset_identity.chassis_03, gunbc.fleet.fleet_asset_identity.chassis_04, gunbc.fleet.fleet_asset_identity.cassette_01,
-  gunbc.fleet.fleet_asset_identity.chassis_05, gunbc.fleet.fleet_asset_identity.chassis_06, gunbc.fleet.fleet_asset_identity.chassis_07, gunbc.fleet.fleet_asset_identity.chassis_08, gunbc.fleet.fleet_asset_identity.chassis_09,
+  gunbc.fleet.fleet_asset_identity.chassis_05, gunbc.fleet.fleet_asset_identity.chassis_06, gunbc.fleet.fleet_asset_identity.chassis_07, gunbc.fleet.fleet_asset_identity.chassis_08, gunbc.fleet.fleet_asset_identity.chassis_09, gunbc.fleet.fleet_asset_identity.chassis_10, gunbc.fleet.fleet_asset_identity.chassis_11,
 ]
 
 data assembly_power_supplies: std.types.List<product.placement_supply.PhysicalAssetIdentity> = [psu_srv1_b, psu_srv2, psu_srv3, psu_srv4, psu_lionel, psu_dan, psu_ken, psu_john]

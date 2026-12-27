@@ -16,12 +16,12 @@ type HostSlotRow {
   standing: SlotStanding
 }
 
-type SupersededSlotStatement {
+type SetAsideStatement {
   host: product.host_identity.HostIdentity
   slot: HardwareSlot
   part: std.types.NonEmptyStr
   evidence: gunbc.fleet.fleet_host_assembly.PartEvidence
-  superseded_on: std.types.NonEmptyStr
+  because: std.types.NonEmptyStr
 }
 
 type FanHeaderSeen
@@ -42,7 +42,13 @@ type CaseFanHeaderReading {
 type UnplacedPurchase {
   lot: product.inventory.ProcurementLot
   bought_in: std.types.NonEmptyStr
-  ask: std.types.NonEmptyStr
+}
+
+type PlacedPurchase {
+  lots: std.types.List<product.inventory.ProcurementLot>
+  hosts: std.types.List<product.host_identity.HostIdentity>
+  placed_by: gunbc.fleet.fleet_host_assembly.PartEvidence
+  still_open: std.types.NonEmptyStr
 }
 
 data hardware_slots: std.types.List<HardwareSlot> = [CaseSlot, PowerSupplySlot, ProcessorCoolerSlot, CaseFansSlot, PowerFeedSlot]
@@ -103,34 +109,24 @@ fn readings_fit_fan(host: product.host_identity.HostIdentity, fan: extdeps.fans.
 
 data recorded_slot_rows: std.types.List<HostSlotRow> = [
   HostSlotRow {
-    host: gunbc.fleet.fleet_host_identity.operator_host_3598aa,
-    slot: CaseSlot,
-    standing: SlotUnread { ask: "Which case is butch in?" as std.types.NonEmptyStr },
-  },
-  HostSlotRow {
-    host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9,
-    slot: CaseSlot,
-    standing: SlotCandidates { candidates: ["RackChoice 3U" as std.types.NonEmptyStr], because: "two RackChoice 3U cases were bought in October 2026 and no machine is recorded in one now" as std.types.NonEmptyStr, ask: "Which case is john in?" as std.types.NonEmptyStr },
-  },
-  HostSlotRow {
     host: gunbc.fleet.fleet_host_identity.operator_host_021171,
     slot: PowerSupplySlot,
-    standing: SlotEstimated { at_least: gunbc.fleet.host_power_operating_facts.lowest_supply_bought, estimate_from: gunbc.fleet.fleet_host_assembly.stated(on: "2026-12-27" as std.types.NonEmptyStr, said: "i would list them all as unconfirmed wattage, like 500w conservative estimate" as std.types.NonEmptyStr), ask: "Which power supply is in bobo?" as std.types.NonEmptyStr },
+    standing: SlotEstimated { at_least: gunbc.fleet.host_power_operating_facts.unconfirmed_supply_estimate, estimate_from: gunbc.fleet.fleet_host_assembly.stated(on: "2026-12-27" as std.types.NonEmptyStr, said: "i would list them all as unconfirmed wattage, like 500w conservative estimate" as std.types.NonEmptyStr), ask: "Which power supply is in bobo?" as std.types.NonEmptyStr },
   },
   HostSlotRow {
     host: gunbc.fleet.fleet_host_identity.operator_host_c7692b,
     slot: PowerSupplySlot,
-    standing: SlotEstimated { at_least: gunbc.fleet.host_power_operating_facts.lowest_supply_bought, estimate_from: gunbc.fleet.fleet_host_assembly.stated(on: "2026-12-27" as std.types.NonEmptyStr, said: "i would list them all as unconfirmed wattage, like 500w conservative estimate" as std.types.NonEmptyStr), ask: "Which power supply is in john-tok?" as std.types.NonEmptyStr },
+    standing: SlotEstimated { at_least: gunbc.fleet.host_power_operating_facts.unconfirmed_supply_estimate, estimate_from: gunbc.fleet.fleet_host_assembly.stated(on: "2026-12-27" as std.types.NonEmptyStr, said: "i would list them all as unconfirmed wattage, like 500w conservative estimate" as std.types.NonEmptyStr), ask: "Which power supply is in john-tok?" as std.types.NonEmptyStr },
   },
   HostSlotRow {
     host: gunbc.fleet.fleet_host_identity.operator_host_33d28b,
     slot: PowerSupplySlot,
-    standing: SlotEstimated { at_least: gunbc.fleet.host_power_operating_facts.lowest_supply_bought, estimate_from: gunbc.fleet.fleet_host_assembly.stated(on: "2026-12-27" as std.types.NonEmptyStr, said: "i would list them all as unconfirmed wattage, like 500w conservative estimate" as std.types.NonEmptyStr), ask: "Which power supply is in sam?" as std.types.NonEmptyStr },
+    standing: SlotEstimated { at_least: gunbc.fleet.host_power_operating_facts.unconfirmed_supply_estimate, estimate_from: gunbc.fleet.fleet_host_assembly.stated(on: "2026-12-27" as std.types.NonEmptyStr, said: "i would list them all as unconfirmed wattage, like 500w conservative estimate" as std.types.NonEmptyStr), ask: "Which power supply is in sam?" as std.types.NonEmptyStr },
   },
   HostSlotRow {
     host: gunbc.fleet.fleet_host_identity.operator_host_3598aa,
     slot: PowerSupplySlot,
-    standing: SlotEstimated { at_least: gunbc.fleet.host_power_operating_facts.lowest_supply_bought, estimate_from: gunbc.fleet.fleet_host_assembly.InferredFrom { evidence: "the operator gave 500 W as a conservative estimate for bobo, john-tok and sam on 2026-12-27; a session extended it to butch, whose supply was not mentioned" as std.types.NonEmptyStr, settled_by: "Which power supply is in butch?" as std.types.NonEmptyStr }, ask: "Which power supply is in butch?" as std.types.NonEmptyStr },
+    standing: SlotEstimated { at_least: gunbc.fleet.host_power_operating_facts.unconfirmed_supply_estimate, estimate_from: gunbc.fleet.fleet_host_assembly.InferredFrom { evidence: "the operator gave 500 W as a conservative estimate for bobo, john-tok and sam on 2026-12-27; a session extended it to butch, whose supply was not mentioned" as std.types.NonEmptyStr, settled_by: "Which power supply is in butch?" as std.types.NonEmptyStr }, ask: "Which power supply is in butch?" as std.types.NonEmptyStr },
   },
   HostSlotRow {
     host: gunbc.fleet.fleet_host_identity.operator_host_c33c42,
@@ -175,12 +171,12 @@ data recorded_slot_rows: std.types.List<HostSlotRow> = [
   HostSlotRow {
     host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c,
     slot: CaseFansSlot,
-    standing: SlotIdentified { part: extdeps.fans.arctic.arctic_p12_pro_pst_catalog.model, evidence: gunbc.fleet.fleet_host_assembly.stated_with_question(on: "2026-12-27" as std.types.NonEmptyStr, said: "case fans are arctic 120mm ARCTIC P12 Pro PST - thats true for all of these that are 3u" as std.types.NonEmptyStr, still_to_read: "Are dan's three front fans P12 Pro PST, or still the P12 Pro Reverse named on 2026-10-30?" as std.types.NonEmptyStr) },
+    standing: SlotIdentified { part: extdeps.fans.arctic.arctic_p12_pro_reverse_catalog.model, evidence: gunbc.fleet.fleet_host_assembly.stated_with_question(on: "2026-10-30" as std.types.NonEmptyStr, said: "relayed, words not kept: three P12 Pro Reverse on FANB, on the splitter from the pack" as std.types.NonEmptyStr, still_to_read: "the label on one of dan's three front fans: P12 Pro Reverse, or P12 Pro PST as the statement of 2026-12-27 about all 3U machines says?" as std.types.NonEmptyStr) },
   },
   HostSlotRow {
     host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9,
     slot: CaseFansSlot,
-    standing: SlotCandidates { candidates: ["ARCTIC P12 Pro PST" as std.types.NonEmptyStr], because: "the operator named them on 2026-12-27 for the machines in a 3U case, and john's case is not known to be 3U; 2900 rpm on FANA at full duty is inside that fan's range and does not prove the model" as std.types.NonEmptyStr, ask: "Which fans are in john's case?" as std.types.NonEmptyStr },
+    standing: SlotIdentified { part: extdeps.fans.arctic.arctic_p12_pro_pst_catalog.model, evidence: gunbc.fleet.fleet_host_assembly.stated(on: "2026-12-27" as std.types.NonEmptyStr, said: "case fans are arctic 120mm ARCTIC P12 Pro PST - thats true for all of these that are 3u" as std.types.NonEmptyStr) },
   },
   HostSlotRow {
     host: gunbc.fleet.fleet_host_identity.operator_host_c33c42,
@@ -189,36 +185,44 @@ data recorded_slot_rows: std.types.List<HostSlotRow> = [
   },
 ]
 
-data superseded_slot_statements: std.types.List<SupersededSlotStatement> = [
-  SupersededSlotStatement {
+data set_aside_statements: std.types.List<SetAsideStatement> = [
+  SetAsideStatement {
     host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c,
     slot: CaseSlot,
-    part: gunbc.machine_intake.supermicro_h11ssl_unit1_platform_standing.supermicro_h11ssl_unit1_chassis_named,
-    evidence: gunbc.fleet.fleet_host_assembly.stated(on: "2026-10-30" as std.types.NonEmptyStr, said: "RackChoice 3U rackmount Server Chassis Support Liquid Cooling Compatibility up to Elevated 360mm Radiator Support SFX PSU/ATX/MicroATX/Mini-ITX MB" as std.types.NonEmptyStr),
-    superseded_on: "2026-12-27" as std.types.NonEmptyStr,
+    part: "Rosewill RSV-Z3100U" as std.types.NonEmptyStr,
+    evidence: gunbc.fleet.fleet_host_assembly.stated(on: "2026-12-27" as std.types.NonEmptyStr, said: "dan is in this one: Rosewill 3U Server Chassis Rackmount Case | 6 x 3.5 Bays | ATX Compatible | 2 x 80mm Fans | 2 x USB 3.0 | RSV-Z3100U" as std.types.NonEmptyStr),
+    because: "minutes later the operator was unsure and left it to accounting, which points to the RackChoice 3U" as std.types.NonEmptyStr,
   },
-  SupersededSlotStatement {
+  SetAsideStatement {
     host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c,
     slot: CaseFansSlot,
-    part: extdeps.fans.arctic.arctic_p12_pro_reverse_catalog.model,
-    evidence: gunbc.fleet.fleet_host_assembly.stated(on: "2026-10-30" as std.types.NonEmptyStr, said: "relayed, words not kept: three P12 Pro Reverse on FANB, on the splitter from the pack" as std.types.NonEmptyStr),
-    superseded_on: "2026-12-27" as std.types.NonEmptyStr,
+    part: extdeps.fans.arctic.arctic_p12_pro_pst_catalog.model,
+    evidence: gunbc.fleet.fleet_host_assembly.stated(on: "2026-12-27" as std.types.NonEmptyStr, said: "case fans are arctic 120mm ARCTIC P12 Pro PST - thats true for all of these that are 3u" as std.types.NonEmptyStr),
+    because: "it speaks of all 3U machines at once, while the statement of 2026-10-30 is about dan's own three fans" as std.types.NonEmptyStr,
   },
 ]
 
-type InstalledCoolerStatement {
+type CoolerStatement {
   hosts: std.types.List<product.host_identity.HostIdentity>
+  model: std.types.NonEmptyStr
   evidence: gunbc.fleet.fleet_host_assembly.PartEvidence
 }
 
-data installed_cooler_statements: std.types.List<InstalledCoolerStatement> = [
-  InstalledCoolerStatement {
+data cooler_statements: std.types.List<CoolerStatement> = [
+  CoolerStatement {
     hosts: [gunbc.fleet.fleet_host_identity.operator_host_dc8318, gunbc.fleet.fleet_host_identity.operator_host_c7e1f9],
+    model: "Noctua NH-D9 AMP-4926 4U" as std.types.NonEmptyStr,
     evidence: gunbc.fleet.fleet_host_assembly.stated(on: "2026-12-06" as std.types.NonEmptyStr, said: "relayed, words not kept: srv1 and srv2 carry the Noctua NH-D9 AMP-4926 4U" as std.types.NonEmptyStr),
   },
-  InstalledCoolerStatement {
+  CoolerStatement {
     hosts: [gunbc.fleet.fleet_host_identity.operator_host_74c35a, gunbc.fleet.fleet_host_identity.operator_host_ab7230, gunbc.fleet.fleet_host_identity.operator_host_3598aa, gunbc.fleet.fleet_host_identity.operator_host_021171],
+    model: extdeps.cooling.dynatron.dynatron_w1_catalog.model,
     evidence: gunbc.fleet.fleet_host_assembly.stated(on: "2026-12-06" as std.types.NonEmptyStr, said: "relayed, words not kept: every LGA4926 host but srv1 and srv2 carries the Dynatron W1" as std.types.NonEmptyStr),
+  },
+  CoolerStatement {
+    hosts: [gunbc.fleet.fleet_host_identity.operator_host_ba61f9, gunbc.fleet.fleet_host_identity.operator_host_6ce85c],
+    model: extdeps.cooling.dynatron.dynatron_a50_catalog.model,
+    evidence: gunbc.fleet.fleet_host_assembly.stated(on: "2026-12-27" as std.types.NonEmptyStr, said: "asked whether john and dan have the Dynatron A50s that were bought: \"yes\"" as std.types.NonEmptyStr),
   },
 ]
 
@@ -231,7 +235,9 @@ data wall_outlet_statements: std.types.List<WallOutletStatement> = [
   WallOutletStatement { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, evidence: gunbc.fleet.fleet_host_assembly.stated(on: "2026-12-27" as std.types.NonEmptyStr, said: "srv1 is on the wall o utlet" as std.types.NonEmptyStr) },
 ]
 
-data strip_plug_evidence: gunbc.fleet.fleet_host_assembly.PartEvidence = gunbc.fleet.fleet_host_assembly.stated_with_question(on: "2026-12-27" as std.types.NonEmptyStr, said: "yeah srv3 and srv4 are plugged in" as std.types.NonEmptyStr, still_to_read: "What does the label on the surge strip of srv3 and srv4 say, and what else is plugged into it?" as std.types.NonEmptyStr)
+data asked_of_the_operator_now: std.types.NonEmptyStr = "What does the label on the surge strip of srv3 and srv4 say, and what else is plugged into it?" as std.types.NonEmptyStr
+
+data strip_plug_evidence: gunbc.fleet.fleet_host_assembly.PartEvidence = gunbc.fleet.fleet_host_assembly.stated_with_question(on: "2026-12-27" as std.types.NonEmptyStr, said: "yeah srv3 and srv4 are plugged in" as std.types.NonEmptyStr, still_to_read: asked_of_the_operator_now)
 
 fn reference_text(r: std.decl_ref.DeclarationRef) -> String { join([r.module_path as String, ".", r.decl_name as String], "") }
 
@@ -259,23 +265,40 @@ fn cooler_model(source: gunbc.fleet.fleet_cpu_cooling_subject.CoolerLawSource) -
   }
 }
 
-fn cooler_standings(host: product.host_identity.HostIdentity) -> std.types.List<SlotStanding> {
+fn cooler_statements_on(host: product.host_identity.HostIdentity) -> std.types.List<CoolerStatement> {
+  cooler_statements.filter(i => std.list.list_member(xs: i.hosts, x: host, eq: product.host_identity.host_identity_eq))
+}
+
+fn cooler_from_fan_speed(host: product.host_identity.HostIdentity) -> std.types.List<SlotStanding> {
   match gunbc.fleet.fleet_cpu_cooling_subject.cooling_subject_for(host: host) {
     Absent => [] as std.types.List<SlotStanding>
     Present { value: subject } => match subject.cooler {
-      gunbc.fleet.fleet_cpu_cooling_subject.CoolerInstalled { source: s } =>
-        map(
-          installed_cooler_statements.filter(i => std.list.list_member(xs: i.hosts, x: host, eq: product.host_identity.host_identity_eq)),
-          i => SlotIdentified { part: cooler_model(source: s), evidence: i.evidence },
-        )
-      gunbc.fleet.fleet_cpu_cooling_subject.CoolerInferredFromFanSpeed { source: s, fan_readings: f, read_obligation: o } =>
-        [SlotIdentified { part: cooler_model(source: s), evidence: gunbc.fleet.fleet_host_assembly.InferredFrom { evidence: f, settled_by: o } }]
+      gunbc.fleet.fleet_cpu_cooling_subject.CoolerInstalled { source: _ } => [] as std.types.List<SlotStanding>
+      gunbc.fleet.fleet_cpu_cooling_subject.CoolerInferredFromFanSpeed { source: s, fan_readings: r, read_obligation: o } =>
+        [SlotIdentified { part: cooler_model(source: s), evidence: gunbc.fleet.fleet_host_assembly.InferredFrom { evidence: r, settled_by: o } }]
       gunbc.fleet.fleet_cpu_cooling_subject.CoolerOneOf { candidates: c, unresolved_because: b, evidence: _ } =>
         if c.length() == 0 { [] as std.types.List<SlotStanding> } else {
-          [SlotCandidates { candidates: map(c, s => cooler_model(source: s)), because: b, ask: "Which of these is on the processor? The label on the cooler settles it" as std.types.NonEmptyStr }]
+          [SlotCandidates { candidates: map(c, s => cooler_model(source: s)), because: b, ask: "the label on the cooler" as std.types.NonEmptyStr }]
         }
     }
   }
+}
+
+fn cooler_standings(host: product.host_identity.HostIdentity) -> std.types.List<SlotStanding> {
+  let said = cooler_statements_on(host: host)
+  if said.length() == 0 {
+    cooler_from_fan_speed(host: host)
+  } else {
+    map(said, i => SlotIdentified { part: i.model, evidence: i.evidence })
+  }
+}
+
+fn stated_cooler_is_one_the_subject_allows(i: CoolerStatement) -> Bool {
+  i.hosts.all(h => match gunbc.fleet.fleet_cpu_cooling_subject.cooling_subject_for(host: h) {
+    Absent => false
+    Present { value: subject } =>
+      gunbc.fleet.fleet_cpu_cooling_subject.candidate_sources(cooler: subject.cooler).any(s => (cooler_model(source: s) as String) == (i.model as String))
+  })
 }
 
 fn declared_fan_standings(host: product.host_identity.HostIdentity) -> std.types.List<SlotStanding> {
@@ -350,18 +373,19 @@ fn hosts_without_exactly_one_answer(
   hardware_sheet_hosts().filter(h => slot_standings_from(recorded: recorded, assembled: assembled, host: h, slot: slot).length() != 1)
 }
 
-fn evidence_question(e: gunbc.fleet.fleet_host_assembly.PartEvidence) -> std.optional.Optional<std.types.NonEmptyStr> {
+fn evidence_reading_owed(e: gunbc.fleet.fleet_host_assembly.PartEvidence) -> std.optional.Optional<std.types.NonEmptyStr> {
   match e {
     gunbc.fleet.fleet_host_assembly.ReadFromMachineOrLabel { read_on: _, reading: _ } => std.optional.Absent
     gunbc.fleet.fleet_host_assembly.StatedByOperator { stated_on: _, said: _, still_to_read: r } => r
     gunbc.fleet.fleet_host_assembly.InferredFrom { evidence: _, settled_by: s } => std.optional.Present { value: s }
+    gunbc.fleet.fleet_host_assembly.DecidedByAccounting { delegated_on: _, said: _, reasons: _, other_candidate: _, settled_by: s } => std.optional.Present { value: s }
     gunbc.fleet.fleet_host_assembly.EvidenceNotOnFile { read_obligation: o } => std.optional.Present { value: o }
   }
 }
 
-fn slot_question(s: SlotStanding) -> std.optional.Optional<std.types.NonEmptyStr> {
+fn slot_reading_owed(s: SlotStanding) -> std.optional.Optional<std.types.NonEmptyStr> {
   match s {
-    SlotIdentified { part: _, evidence: e } => evidence_question(e: e)
+    SlotIdentified { part: _, evidence: e } => evidence_reading_owed(e: e)
     SlotNarrowed { known: _, evidence: _, ask: a } => std.optional.Present { value: a }
     SlotCandidates { candidates: _, because: _, ask: a } => std.optional.Present { value: a }
     SlotEstimated { at_least: _, estimate_from: _, ask: a } => std.optional.Present { value: a }
@@ -369,27 +393,55 @@ fn slot_question(s: SlotStanding) -> std.optional.Optional<std.types.NonEmptyStr
   }
 }
 
-fn question_line(host: product.host_identity.HostIdentity, s: SlotStanding) -> std.types.List<String> {
-  match slot_question(s: s) {
+fn reading_owed_line(host: product.host_identity.HostIdentity, s: SlotStanding) -> std.types.List<String> {
+  match slot_reading_owed(s: s) {
     std.optional.Absent => [] as std.types.List<String>
     std.optional.Present { value: ask } => [join([host as String, ": ", ask as String], "")]
   }
 }
 
-fn slot_question_lines(slot: HardwareSlot) -> std.types.List<String> {
-  flat_map(hardware_sheet_hosts(), h => flat_map(slot_standings(host: h, slot: slot), s => question_line(host: h, s: s)))
+fn readings_owed(slot: HardwareSlot) -> std.types.List<String> {
+  flat_map(hardware_sheet_hosts(), h => flat_map(slot_standings(host: h, slot: slot), s => reading_owed_line(host: h, s: s)))
 }
 
 data unplaced_purchases: std.types.List<UnplacedPurchase> = [
-  UnplacedPurchase { lot: gunbc.fleet.fleet_acquisition_census.fsp_flexguru_oct_lot, bought_in: "October 2026" as std.types.NonEmptyStr, ask: "Which machine is the FSP FlexGURU Pro 500W in, if any?" as std.types.NonEmptyStr },
-  UnplacedPurchase { lot: gunbc.fleet.fleet_acquisition_census.sf1000_nov_lot, bought_in: "November 2026" as std.types.NonEmptyStr, ask: "Which machine is the second Corsair SF1000 in, if any?" as std.types.NonEmptyStr },
-  UnplacedPurchase { lot: gunbc.fleet.fleet_acquisition_census.vmg850_oct_lot, bought_in: "October 2026" as std.types.NonEmptyStr, ask: "Which machine is the Rosewill VMG 850W in, if any?" as std.types.NonEmptyStr },
-  UnplacedPurchase { lot: gunbc.fleet.fleet_acquisition_census.vmg1000_oct_lot, bought_in: "October 2026" as std.types.NonEmptyStr, ask: "Which machine is the other Rosewill VMG 1000W in, besides lionel's, if any?" as std.types.NonEmptyStr },
-  UnplacedPurchase { lot: gunbc.fleet.fleet_acquisition_census.rackchoice_3u_oct_lot, bought_in: "October 2026" as std.types.NonEmptyStr, ask: "Which machines are the two RackChoice 3U cases in, if any?" as std.types.NonEmptyStr },
-  UnplacedPurchase { lot: gunbc.fleet.fleet_acquisition_census.a50_oct_lot, bought_in: "October 2026" as std.types.NonEmptyStr, ask: "Which machine is this Dynatron A50 on, if any?" as std.types.NonEmptyStr },
-  UnplacedPurchase { lot: gunbc.fleet.fleet_acquisition_census.a50_nov_lot, bought_in: "November 2026" as std.types.NonEmptyStr, ask: "Which machine is this Dynatron A50 on, if any?" as std.types.NonEmptyStr },
-  UnplacedPurchase { lot: gunbc.fleet.fleet_acquisition_census.nh_u14s_sp3_oct_lot, bought_in: "October 2026" as std.types.NonEmptyStr, ask: "Which machines are the three Noctua NH-U14S TR4-SP3 on, if any?" as std.types.NonEmptyStr },
+  UnplacedPurchase { lot: gunbc.fleet.fleet_acquisition_census.fsp_flexguru_oct_lot, bought_in: "October 2026" as std.types.NonEmptyStr },
+  UnplacedPurchase { lot: gunbc.fleet.fleet_acquisition_census.vmg850_oct_lot, bought_in: "October 2026" as std.types.NonEmptyStr },
+  UnplacedPurchase { lot: gunbc.fleet.fleet_acquisition_census.vmg1000_oct_lot, bought_in: "October 2026" as std.types.NonEmptyStr },
+  UnplacedPurchase { lot: gunbc.fleet.fleet_acquisition_census.nh_u14s_sp3_oct_lot, bought_in: "October 2026" as std.types.NonEmptyStr },
 ]
+
+data john_and_dan: std.types.List<product.host_identity.HostIdentity> = [gunbc.fleet.fleet_host_identity.operator_host_ba61f9, gunbc.fleet.fleet_host_identity.operator_host_6ce85c]
+
+data placed_purchases: std.types.List<PlacedPurchase> = [
+  PlacedPurchase {
+    lots: [gunbc.fleet.fleet_acquisition_census.rackchoice_3u_oct_lot],
+    hosts: john_and_dan,
+    placed_by: gunbc.fleet.fleet_host_assembly.dan_case_evidence,
+    still_open: "john's was stated and dan's was decided by accounting" as std.types.NonEmptyStr,
+  },
+  PlacedPurchase {
+    lots: [gunbc.fleet.fleet_acquisition_census.a50_oct_lot, gunbc.fleet.fleet_acquisition_census.a50_nov_lot],
+    hosts: john_and_dan,
+    placed_by: gunbc.fleet.fleet_host_assembly.stated(on: "2026-12-27" as std.types.NonEmptyStr, said: "asked whether john and dan have the Dynatron A50s that were bought: \"yes\"" as std.types.NonEmptyStr),
+    still_open: "which of the two purchases went into which machine" as std.types.NonEmptyStr,
+  },
+  PlacedPurchase {
+    lots: [gunbc.fleet.fleet_acquisition_census.sf1000_nov_lot],
+    hosts: john_and_dan,
+    placed_by: gunbc.fleet.fleet_host_assembly.stated(on: "2026-12-27" as std.types.NonEmptyStr, said: "john - corsair sf 1000; and earlier that day, asked whether dan has one: \"yes it does\"" as std.types.NonEmptyStr),
+    still_open: "both machines have one; the first SF1000 has no purchase row, and which machine got the November one is not known" as std.types.NonEmptyStr,
+  },
+]
+
+fn times_answered(placed: std.types.List<PlacedPurchase>, unplaced: std.types.List<UnplacedPurchase>, lot: product.inventory.InventoryLotIdentity) -> std.nat.Nat {
+  flat_map(placed, p => p.lots.filter(l => product.inventory.inventory_lot_identity_eq(left: l.identity, right: lot))).length()
+    + unplaced.filter(p => product.inventory.inventory_lot_identity_eq(left: p.lot.identity, right: lot)).length()
+}
+
+fn every_bought_lot_is_placed_or_unplaced_once(placed: std.types.List<PlacedPurchase>, unplaced: std.types.List<UnplacedPurchase>) -> Bool {
+  gunbc.fleet.fleet_acquisition_census.bought_october_november_2026_ledgers.all(e => times_answered(placed: placed, unplaced: unplaced, lot: e.lot.identity) == 1)
+}
 
 fn lot_is_fitted(rows: std.types.List<gunbc.fleet.fleet_host_assembly.AssembledComponent>, lot: product.inventory.InventoryLotIdentity) -> Bool {
   rows.any(row => match row.acquisition {
@@ -400,11 +452,4 @@ fn lot_is_fitted(rows: std.types.List<gunbc.fleet.fleet_host_assembly.AssembledC
 
 fn no_unplaced_purchase_is_fitted(purchases: std.types.List<UnplacedPurchase>, rows: std.types.List<gunbc.fleet.fleet_host_assembly.AssembledComponent>) -> Bool {
   purchases.all(p => !lot_is_fitted(rows: rows, lot: p.lot.identity))
-}
-
-fn every_unfitted_bought_lot_has_a_question(purchases: std.types.List<UnplacedPurchase>, rows: std.types.List<gunbc.fleet.fleet_host_assembly.AssembledComponent>) -> Bool {
-  gunbc.fleet.fleet_acquisition_census.bought_october_november_2026_ledgers.all(e =>
-    lot_is_fitted(rows: rows, lot: e.lot.identity)
-      || purchases.any(p => product.inventory.inventory_lot_identity_eq(left: p.lot.identity, right: e.lot.identity))
-  )
 }
