@@ -34,6 +34,10 @@ data act_bare_alias_source: String = "module test.claim.alias_carrier.bare_alias
 
 data act_ambiguous_bare_source: String = "module test.claim.alias_carrier.ambiguous_bare\n\nimport std.types { Bool }\nimport test.claim.alias_carrier.dupe_a { AcTwo }\nimport test.claim.alias_carrier.dupe_b { AcTwo }\n\ntype AcHolder {\n  at: AcTwo\n}\n\ndata ac_holder: AcHolder = { at: { a: true } }\n"
 
+data act_flip_map_source: String = "module test.claim.alias_carrier.flip_map\n\nimport std.types { Bool, Map }\n\ntype AcFlip<value, key> = std.types.Map<key, value>\n\ntype AcHolder {\n  f: AcFlip<String, Bool>\n}\n\ndata ac_holder: AcHolder = { f: { \"a\": true } }\n"
+
+data act_alias_ignores_parameter_source: String = "module test.claim.alias_carrier.alias_ignores_parameter\n\nimport std.types { Bool }\nimport test.claim.alias_carrier.provider { AcBox, AcPoint }\n\ntype AcPoints<a> = std.algebra.FreeMonoid<AcPoint>\n\ntype AcHolder {\n  items: AcPoints<AcBox>\n}\n\ndata ac_holder: AcHolder = { items: [{ at: { x: true, y: true } }] }\n"
+
 data act_dupe_a_source: String = "module test.claim.alias_carrier.dupe_a\n\nimport std.types { Bool }\n\ntype AcTwo {\n  a: Bool\n}\n"
 
 data act_dupe_b_source: String = "module test.claim.alias_carrier.dupe_b\n\nimport std.types { Bool }\n\ntype AcTwo {\n  a: Bool\n}\n"
@@ -54,7 +58,9 @@ data act_ingest: v2.compiler.source_authority.SourceRootIngest = [
   test.claim.alias_carrier_expected_type.act_read(source: test.claim.alias_carrier_expected_type.act_type_param_map_source, id: ^act_type_param_map_read, unit: ^act_type_param_map_cu, path: "dag/test/claim/alias_carrier/type-param-map.dag"),
   test.claim.alias_carrier_expected_type.act_read(source: test.claim.alias_carrier_expected_type.act_map_at_record_source, id: ^act_map_at_record_read, unit: ^act_map_at_record_cu, path: "dag/test/claim/alias_carrier/map-at-record.dag"),
   test.claim.alias_carrier_expected_type.act_read(source: test.claim.alias_carrier_expected_type.act_bare_alias_source, id: ^act_bare_alias_read, unit: ^act_bare_alias_cu, path: "dag/test/claim/alias_carrier/bare-alias.dag"),
-  test.claim.alias_carrier_expected_type.act_read(source: test.claim.alias_carrier_expected_type.act_ambiguous_bare_source, id: ^act_ambiguous_bare_read, unit: ^act_ambiguous_bare_cu, path: "dag/test/claim/alias_carrier/ambiguous-bare.dag")
+  test.claim.alias_carrier_expected_type.act_read(source: test.claim.alias_carrier_expected_type.act_ambiguous_bare_source, id: ^act_ambiguous_bare_read, unit: ^act_ambiguous_bare_cu, path: "dag/test/claim/alias_carrier/ambiguous-bare.dag"),
+  test.claim.alias_carrier_expected_type.act_read(source: test.claim.alias_carrier_expected_type.act_flip_map_source, id: ^act_flip_map_read, unit: ^act_flip_map_cu, path: "dag/test/claim/alias_carrier/flip-map.dag"),
+  test.claim.alias_carrier_expected_type.act_read(source: test.claim.alias_carrier_expected_type.act_alias_ignores_parameter_source, id: ^act_alias_ignores_parameter_read, unit: ^act_alias_ignores_parameter_cu, path: "dag/test/claim/alias_carrier/alias-ignores-parameter.dag")
 ]
 
 data act_ambiguous_ingest: v2.compiler.source_authority.SourceRootIngest = [
@@ -74,6 +80,8 @@ data act_ambiguous_ingest: v2.compiler.source_authority.SourceRootIngest = [
   test.claim.alias_carrier_expected_type.act_read(source: test.claim.alias_carrier_expected_type.act_map_at_record_source, id: ^act_amb_map_at_record_read, unit: ^act_amb_map_at_record_cu, path: "dag/test/claim/alias_carrier/map-at-record.dag"),
   test.claim.alias_carrier_expected_type.act_read(source: test.claim.alias_carrier_expected_type.act_bare_alias_source, id: ^act_amb_bare_alias_read, unit: ^act_amb_bare_alias_cu, path: "dag/test/claim/alias_carrier/bare-alias.dag"),
   test.claim.alias_carrier_expected_type.act_read(source: test.claim.alias_carrier_expected_type.act_ambiguous_bare_source, id: ^act_amb_ambiguous_bare_read, unit: ^act_amb_ambiguous_bare_cu, path: "dag/test/claim/alias_carrier/ambiguous-bare.dag"),
+  test.claim.alias_carrier_expected_type.act_read(source: test.claim.alias_carrier_expected_type.act_flip_map_source, id: ^act_amb_flip_map_read, unit: ^act_amb_flip_map_cu, path: "dag/test/claim/alias_carrier/flip-map.dag"),
+  test.claim.alias_carrier_expected_type.act_read(source: test.claim.alias_carrier_expected_type.act_alias_ignores_parameter_source, id: ^act_amb_alias_ignores_parameter_read, unit: ^act_amb_alias_ignores_parameter_cu, path: "dag/test/claim/alias_carrier/alias-ignores-parameter.dag"),
   test.claim.alias_carrier_expected_type.act_read(source: test.claim.alias_carrier_expected_type.act_dupe_a_source, id: ^act_amb_dupe_a_read, unit: ^act_amb_dupe_a_cu, path: "dag/test/claim/alias_carrier/dupe-a.dag"),
   test.claim.alias_carrier_expected_type.act_read(source: test.claim.alias_carrier_expected_type.act_dupe_b_source, id: ^act_amb_dupe_b_read, unit: ^act_amb_dupe_b_cu, path: "dag/test/claim/alias_carrier/dupe-b.dag")
 ]
@@ -185,5 +193,19 @@ test fn a_bare_head_with_two_candidates_is_refused_by_the_lexical_chain() -> Boo
   test.claim.alias_carrier_expected_type.act_refuses_with(
     o: test.claim.alias_carrier_expected_type.act_resolve_ambiguous_subject(subject: "test.claim.alias_carrier.ambiguous_bare"),
     reason: ^resolve_ambiguous_on_lexical_chain
+  )
+}
+
+test fn a_swapped_argument_renaming_of_the_map_is_not_followed() -> Bool {
+  test.claim.alias_carrier_expected_type.act_refuses_with(
+    o: test.claim.alias_carrier_expected_type.act_resolve_subject(subject: "test.claim.alias_carrier.flip_map"),
+    reason: ^resolve_anonymous_map_expected_type_not_map
+  )
+}
+
+test fn an_alias_that_ignores_its_parameter_is_not_followed() -> Bool {
+  test.claim.alias_carrier_expected_type.act_refuses_with(
+    o: test.claim.alias_carrier_expected_type.act_resolve_subject(subject: "test.claim.alias_carrier.alias_ignores_parameter"),
+    reason: ^resolve_anonymous_record_no_expected_type
   )
 }

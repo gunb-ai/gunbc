@@ -2846,14 +2846,22 @@ fn resolve_expected_head_path(ctx: ResolveContext, x: ResolveExpectation) -> Exp
   }
 }
 
-fn resolve_alias_dotted_target_head_optional(aliased: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
+fn resolve_alias_dotted_target_head_optional(binders: v2.std.node.Node, aliased: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
   match aliased.kind {
     v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
-      v2.compiler.resolve.resolve_expected_head_spine_optional(t: aliased)
+      match v2.std.type_binder.binder_conj_names(conj: binders) {
+        std.algebra.Empty => v2.compiler.resolve.resolve_expected_head_spine_optional(t: aliased)
+        _ => std.optional.optional_absent()
+      }
     v2.std.node.TypeNode { connective: v2.std.node.Instantiation } =>
-      match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: aliased), index: 0) {
-        std.optional.Present { value: head } => v2.compiler.resolve.resolve_expected_head_spine_optional(t: head)
-        std.optional.Absent => std.optional.optional_absent()
+      let scan = v2.std.type_binder.type_binder_instantiation_scan(n: aliased)
+      if scan.args_are_atoms && (scan.arg_ids == v2.std.type_binder.binder_conj_names(conj: binders)) {
+        match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: aliased), index: 0) {
+          std.optional.Present { value: head } => v2.compiler.resolve.resolve_expected_head_spine_optional(t: head)
+          std.optional.Absent => std.optional.optional_absent()
+        }
+      } else {
+        std.optional.optional_absent()
       }
     _ => std.optional.optional_absent()
   }
@@ -2863,8 +2871,8 @@ fn resolve_dotted_alias_target_head_optional(ctx: v2.compiler.resolve.ResolveCon
   match std.algebra.map_lookup(m: ctx.namespace.symbol_index.entries, key: path) {
     std.optional.Present { value: decl } =>
       match v2.std.type_binder.type_decl_view(target: decl) {
-        v2.std.type_binder.TypeAlias { binders: _, aliased: aliased } =>
-          v2.compiler.resolve.resolve_alias_dotted_target_head_optional(aliased: aliased)
+        v2.std.type_binder.TypeAlias { binders: binders, aliased: aliased } =>
+          v2.compiler.resolve.resolve_alias_dotted_target_head_optional(binders: binders, aliased: aliased)
         _ => std.optional.optional_absent()
       }
     std.optional.Absent => std.optional.optional_absent()
