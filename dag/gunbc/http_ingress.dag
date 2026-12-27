@@ -162,9 +162,11 @@ fn http_ingress_row_missing_authority_handler_reason(row: String, handlers: std.
   ], "")
 }
 
+data http_ingress_announcement_head: String = "http-ingress listening on "
+
 fn http_ingress_announcement(b: HttpIngressBinding, bound_host: String, bound_port: Int) -> String {
   join([
-    "http-ingress listening on ", bound_host, ":", to_string(value: bound_port),
+    http_ingress_announcement_head, bound_host, ":", to_string(value: bound_port),
     " -> ", http_ingress_handler_module(b: b), ".", http_ingress_handler_name(b: b), "()",
     " release_revision=", b.release_revision as String,
     " head_limit_bytes=", to_string(value: http_ingress_head_limit_bytes(b: b)),
