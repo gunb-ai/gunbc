@@ -415,6 +415,13 @@ fn cap_from_reading(subject: gunbc.fleet.fleet_cpu_cooling_subject.HostCpuCoolin
   }
 }
 
+fn mhz_under(c: ClockUnderLaw) -> std.nat.Nat {
+  match c {
+    ClockFitsUnderLaw { clock: h, power: _ } => std.measure.hertz_count(h: h) / 1000000
+    TierTwoUnreachableUnderLaw { minimum_clock: h, power_at_minimum: _ } => std.measure.hertz_count(h: h) / 1000000
+  }
+}
+
 type LawClocks { selected: ClockUnderLaw, bound_evidence: ClockUnderLaw }
 
 fn law_clocks(cpu: extdeps.cpu.types.CpuModelCatalogRow, carried: std.measure.Watt) -> LawClocks? {
@@ -423,9 +430,10 @@ fn law_clocks(cpu: extdeps.cpu.types.CpuModelCatalogRow, carried: std.measure.Wa
     std.optional.Present { value: floor } => {
       let nominal_mhz = std.measure.hertz_count(h: cpu.nominal_sustained_per_thread_hz) / 1000000
       let floor_mhz = std.measure.hertz_count(h: floor.minimum) / 1000000
+      let selected = highest_clock_within(cpu: cpu, floor_mhz: floor_mhz, at_mhz: nominal_mhz, carried: carried, law: ExpectedLaw)
       std.optional.Present { value: LawClocks {
-        selected: highest_clock_within(cpu: cpu, floor_mhz: floor_mhz, at_mhz: nominal_mhz, carried: carried, law: ExpectedLaw),
-        bound_evidence: highest_clock_within(cpu: cpu, floor_mhz: floor_mhz, at_mhz: nominal_mhz, carried: carried, law: BoundLaw),
+        selected: selected,
+        bound_evidence: highest_clock_within(cpu: cpu, floor_mhz: floor_mhz, at_mhz: mhz_under(c: selected), carried: carried, law: BoundLaw),
       } }
     }
   }
