@@ -94,12 +94,33 @@ fn host_image_receipt_when_measured(input: extdeps.provisioning.ubuntu_seeded_in
   }
 }
 
+fn host_image_path_basename(path: std.types.NonEmptyStr) -> String {
+  let parts = split(s: path as String, delimiter: "/")
+  match get(xs: parts, index: count(parts) - 1) {
+    std.optional.Present { value: last } => last
+    std.optional.Absent => ""
+  }
+}
+
+fn host_image_digest_path_matches_publication(digest_path: std.types.NonEmptyStr, publication_path: std.types.NonEmptyStr, input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput) -> Bool {
+  let staged = extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_staging_path(dir: "/.gunbc-sentinel", input: input)
+  (digest_path as String) == (publication_path as String) || host_image_path_basename(path: digest_path) == host_image_path_basename(path: staged)
+}
+
+fn host_image_receipt_if_path(input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput, built: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuilt, publication_path: std.types.NonEmptyStr) -> HostImageBuildReceipt? {
+  if host_image_digest_path_matches_publication(digest_path: built.output_digest.path, publication_path: publication_path, input: input) {
+    host_image_receipt_when_measured(input: input, built: built)
+  } else {
+    std.optional.Absent
+  }
+}
+
 fn host_image_build_receipt(build: HostImageBuild, publication: gunbc.provisioning.seeded_install_media_publish.SeededImagePublication) -> HostImageBuildReceipt? {
   if gunbc.provisioning.seeded_install_media_publish.seeded_image_publication_holds(p: publication) {
     match build {
       HostImageBuildDerived { input: input } => match publication {
-        gunbc.provisioning.seeded_install_media_publish.SeededImagePublished { built: built, path: _, work: _, staging_residue: _ } => host_image_receipt_when_measured(input: input, built: built)
-        gunbc.provisioning.seeded_install_media_publish.SeededImageAlreadyPublished { built: built, path: _ } => host_image_receipt_when_measured(input: input, built: built)
+        gunbc.provisioning.seeded_install_media_publish.SeededImagePublished { built: built, path: pub_path, work: _, staging_residue: _ } => host_image_receipt_if_path(input: input, built: built, publication_path: pub_path)
+        gunbc.provisioning.seeded_install_media_publish.SeededImageAlreadyPublished { built: built, path: pub_path } => host_image_receipt_if_path(input: input, built: built, publication_path: pub_path)
         gunbc.provisioning.seeded_install_media_publish.SeededImagePublicationRefused { reason: _, work: _ } => std.optional.Absent
         gunbc.provisioning.seeded_install_media_publish.SeededImagePublishedRecordNotWritten { built: _, path: _, work: _, staging_residue: _, record: _ } => std.optional.Absent
       }

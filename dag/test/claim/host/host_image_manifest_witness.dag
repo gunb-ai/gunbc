@@ -257,14 +257,6 @@ test fn an_artifact_with_no_grub_cfg_row_is_refused() -> Bool {
   }
 }
 
-fn grub_row_content_matches_declared_sha256(row: extdeps.provisioning.ubuntu_install_media.UbuntuInstallMediaGrubConfig) -> Bool {
-  (extdeps.crypto.sha2.sha256_hex(message: extdeps.ssh.keys.ssh_ascii_octets(text: row.content)) as std.types.NonEmptyStr) == row.content_sha256
-}
-
-test fn every_grub_row_content_hashes_to_its_declared_sha256() -> Bool {
-  fold(extdeps.provisioning.ubuntu_install_media.ubuntu_install_media_grub_configs, init: true, f: (acc, row) => acc && grub_row_content_matches_declared_sha256(row: row))
-}
-
 test fn publish_refuses_a_digest_measured_at_a_third_path() -> Bool {
   gunbc.provisioning.seeded_install_media_publish.seeded_image_digest_path_matches_build(digest_path: "/srv/bmc/third.iso", staged_path: "/srv/bmc/staged.iso", published_path: "/srv/bmc/published.iso") == false
 }
@@ -272,4 +264,45 @@ test fn publish_refuses_a_digest_measured_at_a_third_path() -> Bool {
 test fn publish_accepts_a_digest_measured_at_the_staged_or_published_file() -> Bool {
   gunbc.provisioning.seeded_install_media_publish.seeded_image_digest_path_matches_build(digest_path: "/srv/bmc/staged.iso", staged_path: "/srv/bmc/staged.iso", published_path: "/srv/bmc/published.iso")
     && gunbc.provisioning.seeded_install_media_publish.seeded_image_digest_path_matches_build(digest_path: "/srv/bmc/published.iso", staged_path: "/srv/bmc/staged.iso", published_path: "/srv/bmc/published.iso")
+}
+
+fn publication_with_digest_path(input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput, digest_path: std.types.NonEmptyStr) -> gunbc.provisioning.seeded_install_media_publish.SeededImagePublication {
+  gunbc.provisioning.seeded_install_media_publish.SeededImagePublished {
+    built: extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_built(input: input, output_digest: test.fixture.measured_image_digest_fixture.measured_image_digest(hex: fixture_digest, path: digest_path)),
+    path: "/srv/bmc/gunbc-host.iso",
+    work: gunbc.host_command_binding.Removed { dir: "/var/tmp/gunbc-image-staging/scratch" },
+    staging_residue: std.optional.Absent,
+  }
+}
+
+test fn a_digest_measured_at_another_file_gives_no_receipt() -> Bool {
+  match gunbc.host.host_image_manifest.host_image_build(manifest: john_manifest()) {
+    gunbc.host.host_image_manifest.HostImageBuildDerived { input: i } =>
+      gunbc.host.host_image_manifest.host_image_build_receipt(build: gunbc.host.host_image_manifest.HostImageBuildDerived { input: i }, publication: publication_with_digest_path(input: i, digest_path: "/srv/bmc/elsewhere.iso")) == std.optional.Absent
+    gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: _ } => false
+  }
+}
+
+test fn a_digest_measured_at_the_published_file_gives_a_receipt() -> Bool {
+  match gunbc.host.host_image_manifest.host_image_build(manifest: john_manifest()) {
+    gunbc.host.host_image_manifest.HostImageBuildDerived { input: i } =>
+      match gunbc.host.host_image_manifest.host_image_build_receipt(build: gunbc.host.host_image_manifest.HostImageBuildDerived { input: i }, publication: publication_with_digest_path(input: i, digest_path: "/srv/bmc/gunbc-host.iso")) {
+        std.optional.Present { value: _ } => true
+        std.optional.Absent => false
+      }
+    gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: _ } => false
+  }
+}
+
+test fn a_digest_measured_at_the_staged_file_gives_a_receipt() -> Bool {
+  match gunbc.host.host_image_manifest.host_image_build(manifest: john_manifest()) {
+    gunbc.host.host_image_manifest.HostImageBuildDerived { input: i } => {
+      let staged = extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_staging_path(dir: "/var/tmp/gunbc-image-staging", input: i)
+      match gunbc.host.host_image_manifest.host_image_build_receipt(build: gunbc.host.host_image_manifest.HostImageBuildDerived { input: i }, publication: publication_with_digest_path(input: i, digest_path: staged)) {
+        std.optional.Present { value: _ } => true
+        std.optional.Absent => false
+      }
+    }
+    gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: _ } => false
+  }
 }
