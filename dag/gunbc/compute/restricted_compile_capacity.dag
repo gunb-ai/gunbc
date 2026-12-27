@@ -133,9 +133,15 @@ fn restricted_compile_slice_bounds(limits: RestrictedCompileLimits, slots: std.n
   }
 }
 
+type RestrictedCompileThermalStop {
+  cpu_max_celsius: Int
+  accelerator_max_celsius: Int
+  guard_unit: std.types.NonEmptyStr
+}
+
 type RestrictedCompileCotenancy
   = RestrictedCompileHostAlone
-  | RestrictedCompileBesideServing { cpu_weight: Int, first_cpu: Int, last_cpu: Int, oom_score_adjust: Int, ruling: std.decl_ref.DeclarationRef }
+  | RestrictedCompileBesideServing { cpu_weight: Int, first_cpu: Int, last_cpu: Int, oom_score_adjust: Int, thermal_stop: RestrictedCompileThermalStop, ruling: std.decl_ref.DeclarationRef }
 
 type RestrictedCompileCotenancyPlacement {
   host: product.host_identity.HostIdentity
@@ -143,8 +149,15 @@ type RestrictedCompileCotenancyPlacement {
 }
 
 data restricted_compile_cotenancy_placements: std.types.List<RestrictedCompileCotenancyPlacement> = [
-  RestrictedCompileCotenancyPlacement { host: gunbc.fleet.fleet_host_identity.operator_host_c33c42, cotenancy: RestrictedCompileBesideServing { cpu_weight: 20, first_cpu: 8, last_cpu: 31, oom_score_adjust: 500, ruling: gunbc.design_ruling.remote_build_lionel_seats_twelve_gib_operator_approved_2026_12_27.reference } },
+  RestrictedCompileCotenancyPlacement { host: gunbc.fleet.fleet_host_identity.operator_host_c33c42, cotenancy: RestrictedCompileBesideServing { cpu_weight: 20, first_cpu: 8, last_cpu: 31, oom_score_adjust: 500, thermal_stop: RestrictedCompileThermalStop { cpu_max_celsius: 62, accelerator_max_celsius: 80, guard_unit: "gunbc-seat-guard.timer" }, ruling: gunbc.design_ruling.remote_build_lionel_seats_twelve_gib_operator_approved_2026_12_27.reference } },
 ]
+
+fn restricted_compile_thermal_stop_for_host(host: product.host_identity.HostIdentity) -> RestrictedCompileThermalStop? {
+  match restricted_compile_cotenancy_for_host(host: host) {
+    RestrictedCompileHostAlone => none
+    RestrictedCompileBesideServing { cpu_weight: _, first_cpu: _, last_cpu: _, oom_score_adjust: _, thermal_stop, ruling: _ } => std.optional.Present { value: thermal_stop }
+  }
+}
 
 fn restricted_compile_cotenancy_for_host(host: product.host_identity.HostIdentity) -> RestrictedCompileCotenancy {
   match std.list.first_where(restricted_compile_cotenancy_placements, r => (r.host as String) == (host as String)) {

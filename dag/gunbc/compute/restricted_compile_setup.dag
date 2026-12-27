@@ -96,10 +96,12 @@ fn rcs_setting(property: extdeps.systemd.SystemdUnitProperty, value: String) -> 
 fn rcs_cotenancy_settings(cotenancy: gunbc.compute.restricted_compile_capacity.RestrictedCompileCotenancy) -> std.types.List<extdeps.systemd.systemd_run.SystemdRunProperty> {
   match cotenancy {
     gunbc.compute.restricted_compile_capacity.RestrictedCompileHostAlone => []
-    gunbc.compute.restricted_compile_capacity.RestrictedCompileBesideServing { cpu_weight, first_cpu, last_cpu, oom_score_adjust, ruling: _ } => [
+    gunbc.compute.restricted_compile_capacity.RestrictedCompileBesideServing { cpu_weight, first_cpu, last_cpu, oom_score_adjust, thermal_stop, ruling: _ } => [
       rcs_setting(property: extdeps.systemd.CPUWeight, value: to_string(value: cpu_weight)),
       rcs_setting(property: extdeps.systemd.AllowedCPUsProperty, value: extdeps.systemd.unit_file.systemd_directive_value_wire(value: extdeps.systemd.unit_file.DirectiveCpuRange { first: first_cpu, last: last_cpu })),
       rcs_setting(property: extdeps.systemd.OOMScoreAdjustProperty, value: to_string(value: oom_score_adjust)),
+      rcs_setting(property: extdeps.systemd.RequisiteProperty, value: thermal_stop.guard_unit as String),
+      rcs_setting(property: extdeps.systemd.AfterProperty, value: thermal_stop.guard_unit as String),
     ]
   }
 }
@@ -843,11 +845,36 @@ fn restricted_compile_setup_standing(host: String, mode: String, serve_binary: S
             RestrictedCompileSetupApply =>
               match plan {
                 RestrictedCompileSetupUnplannable { reason } => restricted_compile_mode_refused(reason: concat("restricted-compile setup apply: refused: ", reason))
-                RestrictedCompileSetupPlanned { steps } => restricted_compile_apply(steps: steps, serve_binary_source: serve_binary)
+                RestrictedCompileSetupPlanned { steps } => {
+                  let unheld = restricted_compile_thermal_stop_findings(host: host as product.host_identity.HostIdentity) |> filter(f => !f.holds)
+                  if count(unheld) != 0 {
+                    restricted_compile_mode_refused(reason: concat("restricted-compile setup apply: refused before any step, the thermal stop does not hold: ", join(map(unheld, f => f.detail), "; ")))
+                  } else {
+                    restricted_compile_apply(steps: steps, serve_binary_source: serve_binary)
+                  }
+                }
               }
           }
         }
       }
+  }
+}
+
+fn restricted_compile_thermal_stop_findings(host: product.host_identity.HostIdentity) -> std.types.List<RestrictedCompileFinding> {
+  match gunbc.compute.restricted_compile_capacity.restricted_compile_thermal_stop_for_host(host: host) {
+    std.optional.Absent => []
+    std.optional.Present { value: stop } => {
+      let subject = concat("thermal stop ", stop.guard_unit as String)
+      let state = match rcs_run(argv: extdeps.systemd.systemctl.systemctl_is_active_argv(unit: stop.guard_unit)) {
+        gunbc.compute.compute_exec.ComputeExecOk { stdout, stderr: _ } => std.algebra.trim(s: stdout)
+        gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout, stderr: _ } => std.algebra.trim(s: stdout)
+      }
+      if state == "active" {
+        [RestrictedCompileFinding { subject: subject, holds: true, detail: join(["active, so a build beside serving stops above ", to_string(value: stop.cpu_max_celsius), " C on a CPU or ", to_string(value: stop.accelerator_max_celsius), " C on an accelerator"], "") }]
+      } else {
+        [RestrictedCompileFinding { subject: subject, holds: false, detail: join(["not active (is-active reads '", state, "'): the socket and build units are Requisite= on it, so no build starts beside serving without it"], "") }]
+      }
+    }
   }
 }
 
@@ -1029,7 +1056,7 @@ fn restricted_compile_check_standing(host: String, times: gunbc.compute.remote_b
             restricted_compile_enablement_finding(unit: gunbc.compute.restricted_compile_units.restricted_compile_socket_unit_name, read: restricted_compile_unit_enablement(unit: gunbc.compute.restricted_compile_units.restricted_compile_socket_unit_name)),
             restricted_compile_slice_memory_finding(expected: gunbc.compute.host_capacity.user_work_slice_memory_max_for_host(host: host as product.host_identity.HostIdentity), read: restricted_compile_slice_memory_max(uid: gunbc.compute.remote_build_hosts.remote_build_serving_account(host: host as product.host_identity.HostIdentity).user.uid)),
             restricted_compile_status_recorder_finding(ran: rcs_run(argv: gunbc.compute.restricted_compile_units.restricted_compile_status_recorder_probe())),
-          ], standing))
+          ], concat(restricted_compile_thermal_stop_findings(host: host as product.host_identity.HostIdentity), standing)))
           let text = restricted_compile_findings_text(findings: findings)
           if all(findings, f => f.holds) {
             gunbc.cli_wire.CliWirePrintable { bytes: concat(text, "\n"), exit: std.process.ExitSuccess }

@@ -749,12 +749,22 @@ data restricted_compile_socket_mode: extdeps.access.posix.FileMode = extdeps.acc
   sticky: false,
 }
 
-fn restricted_compile_socket_unit(slots: std.nat.Nat) -> extdeps.systemd.unit_file.SystemdUnitFile {
+fn restricted_compile_thermal_stop_directives(cotenancy: gunbc.compute.restricted_compile_capacity.RestrictedCompileCotenancy) -> std.types.List<extdeps.systemd.unit_file.SystemdUnitDirective> {
+  match cotenancy {
+    gunbc.compute.restricted_compile_capacity.RestrictedCompileHostAlone => []
+    gunbc.compute.restricted_compile_capacity.RestrictedCompileBesideServing { cpu_weight: _, first_cpu: _, last_cpu: _, oom_score_adjust: _, thermal_stop, ruling: _ } => [
+      extdeps.systemd.unit_file.Requisite { target: thermal_stop.guard_unit },
+      extdeps.systemd.unit_file.After { target: thermal_stop.guard_unit },
+    ]
+  }
+}
+
+fn restricted_compile_socket_unit(slots: std.nat.Nat, cotenancy: gunbc.compute.restricted_compile_capacity.RestrictedCompileCotenancy = gunbc.compute.restricted_compile_capacity.RestrictedCompileHostAlone) -> extdeps.systemd.unit_file.SystemdUnitFile {
   extdeps.systemd.unit_file.SocketUnitFile {
-    unit: [
+    unit: concat([
       extdeps.systemd.unit_file.Description { text: "gunbc restricted compile: one build per connection" },
       extdeps.systemd.unit_file.Condition { kind: extdeps.systemd.unit_file.ConditionPathExists, negated: true, argument: restricted_compile_closed_gate_marker },
-    ],
+    ], restricted_compile_thermal_stop_directives(cotenancy: cotenancy)),
     socket: [
       extdeps.systemd.unit_file.ListenStream { address: restricted_compile_socket_path },
       extdeps.systemd.unit_file.SocketUser { name: gunbc.fleet.fleet_posix_accounts.fleet_posix_restricted_compile_user.name },
@@ -776,7 +786,7 @@ fn restricted_compile_slice_unit(slice: gunbc.compute.restricted_compile_capacit
       extdeps.systemd.unit_file.slice_tasks_max(count: slice.tasks),
     ], match cotenancy {
       gunbc.compute.restricted_compile_capacity.RestrictedCompileHostAlone => []
-      gunbc.compute.restricted_compile_capacity.RestrictedCompileBesideServing { cpu_weight, first_cpu, last_cpu, oom_score_adjust: _, ruling: _ } => [
+      gunbc.compute.restricted_compile_capacity.RestrictedCompileBesideServing { cpu_weight, first_cpu, last_cpu, oom_score_adjust: _, thermal_stop: _, ruling: _ } => [
         extdeps.systemd.unit_file.slice_cpu_weight(weight: cpu_weight),
         extdeps.systemd.unit_file.slice_allowed_cpus(first: first_cpu, last: last_cpu),
       ]
@@ -898,10 +908,10 @@ fn restricted_compile_service_unit(bundle: RestrictedCompileBundle, platform: Re
       std.optional.Absent => RestrictedCompileServiceUnrenderable { command: join(memory_reading, " ") }
       std.optional.Present { value: memory_line } => {
         RestrictedCompileServiceRendered { file: extdeps.systemd.unit_file.ServiceUnitFile {
-          unit: [
+          unit: concat([
             extdeps.systemd.unit_file.Description { text: "gunbc restricted compile: build gunbc from a build slice and emit it, or run one operation with a supplied gunbc" },
             extdeps.systemd.unit_file.UnitCollectMode { mode: extdeps.systemd.unit_file.CollectInactiveOrFailed },
-          ],
+          ], restricted_compile_thermal_stop_directives(cotenancy: cotenancy)),
           service: concat(concat(concat(
             [extdeps.systemd.unit_file.ServiceType { mode: extdeps.systemd.unit_file.OneshotMode }],
             restricted_compile_sandbox(bundle: bundle, platform: platform),
@@ -922,7 +932,7 @@ fn restricted_compile_service_unit(bundle: RestrictedCompileBundle, platform: Re
             ],
             concat(match cotenancy {
               gunbc.compute.restricted_compile_capacity.RestrictedCompileHostAlone => []
-              gunbc.compute.restricted_compile_capacity.RestrictedCompileBesideServing { cpu_weight: _, first_cpu: _, last_cpu: _, oom_score_adjust, ruling: _ } => [extdeps.systemd.unit_file.ServiceOomScoreAdjust { adjustment: oom_score_adjust }]
+              gunbc.compute.restricted_compile_capacity.RestrictedCompileBesideServing { cpu_weight: _, first_cpu: _, last_cpu: _, oom_score_adjust, thermal_stop: _, ruling: _ } => [extdeps.systemd.unit_file.ServiceOomScoreAdjust { adjustment: oom_score_adjust }]
             }, map(restricted_compile_environment_assignments(bundle: bundle, platform: platform), a => extdeps.systemd.unit_file.Environment { assignment: a as std.types.NonEmptyStr })),
           )), concat(concat(
             map(checks, ws => extdeps.systemd.unit_file.ExecStartPre { command: rc_rendered_line(words: ws) }),
@@ -978,7 +988,7 @@ fn restricted_compile_unit_texts(bundle: RestrictedCompileBundle, limits: gunbc.
         match restricted_compile_service_unit(bundle: bundle, platform: platform, limits: limits, command_seconds: command_seconds, slots: slots, cotenancy: cotenancy) {
           RestrictedCompileServiceUnrenderable { command } => RestrictedCompileUnitsRefused { reason: concat("a command line carries a word systemd would reinterpret: ", command) }
           RestrictedCompileServiceRendered { file } => RestrictedCompileUnitsRendered { units: [
-            RestrictedCompileUnitText { name: restricted_compile_socket_unit_name, text: extdeps.systemd.unit_file.serialize_systemd_unit_file(file: restricted_compile_socket_unit(slots: slots)) },
+            RestrictedCompileUnitText { name: restricted_compile_socket_unit_name, text: extdeps.systemd.unit_file.serialize_systemd_unit_file(file: restricted_compile_socket_unit(slots: slots, cotenancy: cotenancy)) },
             RestrictedCompileUnitText { name: restricted_compile_service_template_name, text: extdeps.systemd.unit_file.serialize_systemd_unit_file(file: file) },
             RestrictedCompileUnitText { name: restricted_compile_slice_unit_name, text: extdeps.systemd.unit_file.serialize_systemd_unit_file(file: restricted_compile_slice_unit(slice: gunbc.compute.restricted_compile_capacity.restricted_compile_slice_bounds(limits: limits, slots: slots), cotenancy: cotenancy)) },
           ] }
