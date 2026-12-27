@@ -324,6 +324,10 @@ fn dev_u1_row(in_service: String) -> String {
 }
 
 fn dev_upstreams_json_rented(f1: String, r1: String, h1: String, o1: String, u1: String) -> String {
+  replace(dev_rows_json(f1: f1, r1: r1, h1: h1, o1: o1, u1: u1), "\"scheme\":", "\"layers\":[\"flash-next\"],\"scheme\":")
+}
+
+fn dev_rows_json(f1: String, r1: String, h1: String, o1: String, u1: String) -> String {
   "[\{\"name\":\"a\",\"scheme\":\"http\",\"host\":\"127.0.0.1\",\"port\":19101,\"key\":\"ka\",\"model\":\"m-a\",\"cap\":4,\"effort_effects\":[\{\"client\":\"xhigh\",\"to\":\"high\"},\{\"client\":\"none\",\"drop_thinking\":true}]},"
     + "\{\"name\":\"b\",\"scheme\":\"https\",\"host\":\"127.0.0.1\",\"port\":19443,\"sni\":\"fakeb\",\"key\":\"kb\",\"model\":\"m-b\",\"cap\":4},"
     + "\{\"name\":\"c\",\"scheme\":\"http\",\"host\":\"127.0.0.1\",\"port\":19101,\"key\":\"kc\",\"model\":\"m-c\",\"cap\":0},"
@@ -339,11 +343,11 @@ fn dev_upstreams_json_rented(f1: String, r1: String, h1: String, o1: String, u1:
     + "\{\"name\":\"s1\",\"scheme\":\"http\",\"host\":\"127.0.0.1\",\"port\":19105,\"key\":\"ks1\",\"model\":\"m-s\",\"cap\":1},"
     + "\{\"name\":\"s2\",\"scheme\":\"http\",\"host\":\"127.0.0.1\",\"port\":19107,\"key\":\"ks2\",\"model\":\"m-s\",\"cap\":1},"
     + "\{\"name\":\"g1\",\"scheme\":\"http\",\"host\":\"127.0.0.1\",\"port\":19108,\"key\":\"kg\",\"model\":\"m-g\",\"cap\":1,\"in_service\":false},"
-    + "\{\"name\":\"q1\",\"scheme\":\"http\",\"host\":\"127.0.0.1\",\"port\":19107,\"key\":\"kq\",\"model\":\"Qwen3.8-Flash-Next\",\"quantization\":\"nvfp4\",\"cap\":4}]"
+    + "\{\"name\":\"q1\",\"scheme\":\"http\",\"host\":\"127.0.0.1\",\"port\":19107,\"key\":\"kq\",\"model\":\"Qwen3.8-Flash-Next\",\"cap\":4}]"
 }
 
 fn dev_upstreams_json_layers() -> String {
-  "[\{\"name\":\"slow\",\"scheme\":\"http\",\"host\":\"127.0.0.1\",\"port\":19101,\"key\":\"kslow\",\"model\":\"m-iq\",\"cap\":4,\"tokens_per_kilojoule\":60,\"quantization\":\"iq3_s\",\"layers\":[\"reasoning\",\"flash-next\",\"flash-next/iq3_s\"]},\{\"name\":\"blank\",\"scheme\":\"http\",\"host\":\"127.0.0.1\",\"port\":19101,\"key\":\"kblank\",\"model\":\"m-iq\",\"cap\":9,\"quantization\":\"iq3_s\",\"layers\":[\"reasoning\",\"flash-next\",\"flash-next/iq3_s\"]},\{\"name\":\"mid\",\"scheme\":\"http\",\"host\":\"127.0.0.1\",\"port\":19101,\"key\":\"kmid\",\"model\":\"m-iq\",\"cap\":1,\"tokens_per_kilojoule\":90,\"quantization\":\"iq3_s\",\"layers\":[\"reasoning\",\"flash-next\",\"flash-next/iq3_s\"]},\{\"name\":\"fast\",\"scheme\":\"http\",\"host\":\"127.0.0.1\",\"port\":19101,\"key\":\"kfast\",\"model\":\"m-nv\",\"cap\":1,\"max_model_len\":4335,\"tokens_per_kilojoule\":500,\"quantization\":\"nvfp4\",\"layers\":[\"reasoning\",\"flash-next\",\"flash-next/nvfp4\",\"flash-next/nvfp4/fp8\"]},\{\"name\":\"other\",\"scheme\":\"http\",\"host\":\"127.0.0.1\",\"port\":19101,\"key\":\"kother\",\"model\":\"m-q4\",\"cap\":4,\"tokens_per_kilojoule\":450,\"quantization\":\"q4_lite\",\"layers\":[\"reasoning\",\"qwen4-35b-a3b\",\"qwen4-35b-a3b/q4_lite\"]},\{\"name\":\"bare\",\"scheme\":\"http\",\"host\":\"127.0.0.1\",\"port\":19101,\"key\":\"kbare\",\"model\":\"m-bare\",\"cap\":4,\"layers\":[]}]"
+  "[\{\"name\":\"slow\",\"scheme\":\"http\",\"host\":\"127.0.0.1\",\"port\":19101,\"key\":\"kslow\",\"model\":\"m-iq\",\"cap\":4,\"tokens_per_kilojoule\":60,\"quantization\":\"iq3_s\",\"layers\":[\"reasoning\",\"flash-next\",\"flash-next/iq3_s\"]},\{\"name\":\"blank\",\"scheme\":\"http\",\"host\":\"127.0.0.1\",\"port\":19101,\"key\":\"kblank\",\"model\":\"m-iq\",\"cap\":9,\"quantization\":\"iq3_s\",\"layers\":[\"reasoning\",\"flash-next\",\"flash-next/iq3_s\"]},\{\"name\":\"mid\",\"scheme\":\"http\",\"host\":\"127.0.0.1\",\"port\":19101,\"key\":\"kmid\",\"model\":\"m-iq\",\"cap\":1,\"tokens_per_kilojoule\":90,\"quantization\":\"iq3_s\",\"layers\":[\"reasoning\",\"flash-next\",\"flash-next/iq3_s\"]},\{\"name\":\"fast\",\"scheme\":\"http\",\"host\":\"127.0.0.1\",\"port\":19101,\"key\":\"kfast\",\"model\":\"m-nv\",\"cap\":1,\"max_model_len\":4335,\"tokens_per_kilojoule\":500,\"quantization\":\"nvfp4\",\"layers\":[\"reasoning\",\"flash-next\",\"flash-next/nvfp4\",\"flash-next/nvfp4/fp8\"]},\{\"name\":\"other\",\"scheme\":\"http\",\"host\":\"127.0.0.1\",\"port\":19101,\"key\":\"kother\",\"model\":\"m-q4\",\"cap\":4,\"tokens_per_kilojoule\":450,\"quantization\":\"q4_lite\",\"layers\":[\"reasoning\",\"qwen4-35b-a3b\",\"qwen4-35b-a3b/q4_lite\"]},\{\"name\":\"bare\",\"scheme\":\"http\",\"host\":\"127.0.0.1\",\"port\":19101,\"key\":\"kbare\",\"model\":\"m-bare\",\"cap\":4}]"
 }
 
 fn first_listed_model_is(answer: String, model: String) -> Bool {
@@ -594,14 +598,14 @@ fn stats_line(text: String) -> String {
 }
 
 fn rented_unplaceable_for(text: String, model: String) -> Int {
-  match gunbc.serving.flex_aws_router_rows.flex_aws_read_router_stats(body: stats_line(text: text), instance_ids: [], model: model as std.types.NonEmptyStr) {
+  match gunbc.serving.flex_aws_router_rows.flex_aws_read_router_stats(body: stats_line(text: text), instance_ids: [], names: ["flash-next", model]) {
     gunbc.serving.flex_aws_router_rows.FlexAwsStatsReadOk { reading: r } => r.unplaceable
     gunbc.serving.flex_aws_router_rows.FlexAwsStatsRefused { cause: _ } => -1
   }
 }
 
 fn rented_asks(text: String, model: String) -> Bool {
-  match gunbc.serving.flex_aws_router_rows.flex_aws_read_router_stats(body: stats_line(text: text), instance_ids: [], model: model as std.types.NonEmptyStr) {
+  match gunbc.serving.flex_aws_router_rows.flex_aws_read_router_stats(body: stats_line(text: text), instance_ids: [], names: ["flash-next", model]) {
     gunbc.serving.flex_aws_router_rows.FlexAwsStatsReadOk { reading: r } => product.fabric.flex_aws_apply.flex_aws_asks(demand: product.fabric.flex_aws_apply.FlexAwsDemandRouter { router: r, max_cards: 3 })
     gunbc.serving.flex_aws_router_rows.FlexAwsStatsRefused { cause: _ } => false
   }
@@ -1069,6 +1073,7 @@ fn falsifier_cases(daemon_control: DaemonReading) -> std.types.List<FalsifierCas
   let lay_too_deep = dev_request(key: "ck-falsifier", session: "lay-6", body: model_body(model: "flash-next/iq3_s/fp8"), path: "/v1/chat/completions")
   let lay_wrong_branch = dev_request(key: "ck-falsifier", session: "lay-7", body: model_body(model: "flash-next/q4_lite"), path: "/v1/chat/completions")
   let lay_bare = dev_request(key: "ck-falsifier", session: "lay-8", body: model_body(model: "m-bare"), path: "/v1/chat/completions")
+  let lay_bare_then_shared = dev_request(key: "ck-falsifier", session: "lay-8", body: model_body(model: "flash-next"), path: "/v1/chat/completions")
   let removed = remove_all()
   [
     case_of(identity: "daemon_red_absent_daemon_reads_unavailable", held: match daemon_control { DaemonUnavailable { stderr: _ } => true DaemonAnswered => false }, observed: match daemon_control { DaemonUnavailable { stderr: _ } => "unavailable" DaemonAnswered => "answered" }),
@@ -1178,6 +1183,7 @@ fn falsifier_cases(daemon_control: DaemonReading) -> std.types.List<FalsifierCas
     case_of(identity: "dev_a_conversation_that_narrows_its_layer_is_placed_again", held: contains(s: acceptance_models, p: "4335") && placed_on(answer: lay_narrowed, key: "kmid"), observed: lay_narrowed),
     case_of(identity: "dev_a_family_layer_reaches_only_its_own_model", held: contains(s: acceptance_models, p: "4335") && placed_on(answer: lay_other, key: "kother") && contains(s: lay_other, p: "m-q4"), observed: lay_other),
     case_of(identity: "dev_the_broadest_layer_is_the_first_model_listed", held: first_listed_model_is(answer: acceptance_models, model: "reasoning"), observed: acceptance_models),
+    case_of(identity: "dev_red_a_row_without_layers_never_answers_the_shared_name", held: placed_on(answer: lay_bare, key: "kbare") && placed_on(answer: lay_bare_then_shared, key: "kfast"), observed: concat(lay_bare, lay_bare_then_shared)),
     case_of(identity: "dev_red_a_layer_no_row_declares_answers_404", held: contains(s: acceptance_models, p: "4335") && contains(s: lay_too_deep, p: "\n404 exit=0") && !contains(s: lay_too_deep, p: "upstream=") && contains(s: lay_wrong_branch, p: "\n404 exit=0") && !contains(s: lay_wrong_branch, p: "upstream=") && placed_on(answer: lay_bare, key: "kbare"), observed: concat(lay_too_deep, concat(lay_wrong_branch, lay_bare))),
     case_of(identity: "world_is_removed", held: removed == 0, observed: to_string(removed)),
   ]
@@ -1282,6 +1288,7 @@ fn falsifier_expected_identities() -> std.types.List<String> {
     "dev_a_conversation_that_narrows_its_layer_is_placed_again",
     "dev_a_family_layer_reaches_only_its_own_model",
     "dev_the_broadest_layer_is_the_first_model_listed",
+    "dev_red_a_row_without_layers_never_answers_the_shared_name",
     "dev_red_a_layer_no_row_declares_answers_404",
     "srv3_rows_come_from_srv3_layout: a refused srv3 layout stops the write",
     "a_second_srv3_replica_without_its_own_naming_refuses_the_write",
