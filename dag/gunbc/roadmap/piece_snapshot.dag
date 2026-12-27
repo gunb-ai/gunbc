@@ -10,6 +10,8 @@ type Pull {
   at: String
   commit: String
   exempt: String
+  names: std.types.List<String>
+  finishes: std.types.List<String>
 }
 
 type Item {
@@ -38,10 +40,25 @@ fn pull_json(pr: Pull) -> extdeps.languages.json.emit.JsonValue {
   ])
 }
 
-fn named(pr: Pull, id: String, finishes: Bool) -> Bool {
-  pr.head != pr.exempt && any(split(s: pr.body, delimiter: "\n"), line =>
-    (starts_with(s: line, prefix: "Finishes:") && std.algebra.trim(s: substring(s: line, start: 9, end: string_length(s: line))) == id)
-    || (!finishes && starts_with(s: line, prefix: "Piece:") && std.algebra.trim(s: substring(s: line, start: 6, end: string_length(s: line))) == id))
+fn named_lines(body: String, prefix: String, value_start: Int) -> std.types.List<String> {
+  map(filter(split(s: body, delimiter: "\n"), line => starts_with(s: line, prefix: prefix)),
+    line => std.algebra.trim(s: substring(s: line, start: value_start, end: string_length(s: line))))
+}
+
+fn piece_names(body: String) -> std.types.List<String> {
+  gunbc.roadmap.piece_snapshot.named_lines(body: body, prefix: "Piece:", value_start: 6)
+}
+
+fn finish_names(body: String) -> std.types.List<String> {
+  gunbc.roadmap.piece_snapshot.named_lines(body: body, prefix: "Finishes:", value_start: 9)
+}
+
+fn named(pr: gunbc.roadmap.piece_snapshot.Pull, id: String, finishes: Bool) -> Bool {
+  pr.head != pr.exempt && (any(pr.finishes, n => n == id) || (!finishes && any(pr.names, n => n == id)))
+}
+
+fn pull_bears_names(pr: gunbc.roadmap.piece_snapshot.Pull) -> Bool {
+  pr.head != pr.exempt && (pr.names != [] || pr.finishes != [])
 }
 
 fn deliveries(item: Item, pulls: std.types.List<Pull>) -> std.types.List<Pull> {
@@ -108,11 +125,56 @@ fn valid_plan(plan: gunbc.planning.piece.Plan) -> Bool {
   }) && !any(gunbc.planning.plan.active_results, id => !any(gunbc.planning.plan.results, r => r.id == id))
 }
 
+fn pulls_wellformed(pulls: std.types.List<gunbc.roadmap.piece_snapshot.Pull>) -> Bool {
+  !any(pulls, pr => pr.number <= 0 || !std.types.commit_sha_text_holds(head: pr.head) || pr.merged < 0 || (pr.merged > 0 && !std.types.commit_sha_text_holds(head: pr.commit)))
+}
+
+type DecisionFacts = OpenFacts { number: Int, names: std.types.List<String>, finishes: std.types.List<String> } | MergedFacts { number: Int, names: std.types.List<String>, finishes: std.types.List<String>, head: String, commit: String, url: String, at: String, merged: Int }
+
+fn decision_name_set(xs: std.types.List<String>) -> std.types.List<String> {
+  let empty: std.types.List<String> = []
+  fold(std.algebra.list_sort_by_key(xs: xs, key: fn(x) { x }, order: std.algebra.string_total_order()), init: empty,
+    f: (acc, x) => if any(acc, y => y == x) { acc } else { concat(acc, [x]) })
+}
+
+fn decision_facts(pulls: std.types.List<gunbc.roadmap.piece_snapshot.Pull>) -> std.types.List<gunbc.roadmap.piece_snapshot.DecisionFacts> {
+  std.algebra.list_sort_by_key(
+    xs: map(filter(pulls, pr => gunbc.roadmap.piece_snapshot.pull_bears_names(pr: pr)), pr => if pr.merged == 0
+      { gunbc.roadmap.piece_snapshot.OpenFacts { number: pr.number, names: gunbc.roadmap.piece_snapshot.decision_name_set(pr.names), finishes: gunbc.roadmap.piece_snapshot.decision_name_set(pr.finishes) } }
+      else { gunbc.roadmap.piece_snapshot.MergedFacts { number: pr.number, names: gunbc.roadmap.piece_snapshot.decision_name_set(pr.names), finishes: gunbc.roadmap.piece_snapshot.decision_name_set(pr.finishes), head: pr.head, commit: pr.commit, url: pr.url, at: pr.at, merged: pr.merged } }),
+    key: f => match f {
+      gunbc.roadmap.piece_snapshot.OpenFacts { number: n, names: _, finishes: _ } => n
+      gunbc.roadmap.piece_snapshot.MergedFacts { number: n, names: _, finishes: _, head: _, commit: _, url: _, at: _, merged: _ } => n
+    },
+    order: std.algebra.int_total_order())
+}
+
+type DecisionComparison = ComparisonSame {} | ComparisonDiffer {} | ComparisonUnreadable {}
+
+fn decision_listing_compare(before: gunbc.roadmap.piece_snapshot.DecisionListing, after: gunbc.roadmap.piece_snapshot.DecisionListing) -> gunbc.roadmap.piece_snapshot.DecisionComparison {
+  match before {
+    gunbc.roadmap.piece_snapshot.DecisionUnreadable {} => gunbc.roadmap.piece_snapshot.ComparisonUnreadable {}
+    gunbc.roadmap.piece_snapshot.DecisionListed { facts: a } =>
+      match after {
+        gunbc.roadmap.piece_snapshot.DecisionUnreadable {} => gunbc.roadmap.piece_snapshot.ComparisonUnreadable {}
+        gunbc.roadmap.piece_snapshot.DecisionListed { facts: b } => if a == b { gunbc.roadmap.piece_snapshot.ComparisonSame {} } else { gunbc.roadmap.piece_snapshot.ComparisonDiffer {} }
+      }
+  }
+}
+
+type DecisionListing = DecisionListed { facts: std.types.List<gunbc.roadmap.piece_snapshot.DecisionFacts> } | DecisionUnreadable {}
+
+fn decision_facts_listed(pulls: std.types.List<gunbc.roadmap.piece_snapshot.Pull>) -> gunbc.roadmap.piece_snapshot.DecisionListing {
+  if gunbc.roadmap.piece_snapshot.pulls_wellformed(pulls: pulls)
+    { gunbc.roadmap.piece_snapshot.DecisionListed { facts: gunbc.roadmap.piece_snapshot.decision_facts(pulls: pulls) } }
+  else { gunbc.roadmap.piece_snapshot.DecisionUnreadable {} }
+}
+
 fn snapshot_of(main: String, head: String, events: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, pulls: std.types.List<Pull>) -> Read {
   let plan = gunbc.planning.plan.plan
   let rows = map(plan.pieces, p => item_for(p: p, events: events))
   let readable = gunbc.roadmap.piece_rules.readable(plan: valid_plan(plan: plan), log: std.types.commit_sha_text_holds(head: head) && !any(rows, i => i.history.state == "unreadable"),
-    prs: !any(pulls, pr => pr.number <= 0 || !std.types.commit_sha_text_holds(head: pr.head) || pr.merged < 0 || (pr.merged > 0 && !std.types.commit_sha_text_holds(head: pr.commit))))
+    prs: gunbc.roadmap.piece_snapshot.pulls_wellformed(pulls: pulls))
   if !readable || !std.types.commit_sha_text_holds(head: main) { Unavailable { reason: "invalid plan, event chain, main commit or PR inventory" } }
   else { Loaded { snapshot: Snapshot { main: main, head: head, items: rows, pulls: pulls } } }
 }
