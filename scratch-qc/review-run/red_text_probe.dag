@@ -1,0 +1,20 @@
+module test.claim.review_red_text_probe
+
+test fn the_save_row_at_the_red_gives_the_blob_reading_sentence() -> Bool {
+  match test.claim.std.checked_paths_wet_witness.wet_folder(prefix: "probe-save") {
+    std.optional.Absent => false
+    std.optional.Present { value: dir } =>
+      test.claim.std.checked_paths_wet_witness.chunk_result_text(dir: dir, line: "f\t644\tb/../../a.txt\t\t6")
+        == join(["refused:b/../../a.txt: blob reading unavailable: sha256sum could not read ", dir, "/b/../../a.txt"], "")
+  }
+}
+
+test fn the_restore_row_at_the_red_reads_the_escaped_file_back() -> Bool {
+  match test.claim.std.checked_paths_wet_witness.wet_folder(prefix: "probe-restore") {
+    std.optional.Absent => false
+    std.optional.Present { value: dir } =>
+      test.claim.std.checked_paths_wet_witness.write_file(dir: dir, folder: "root/b", name: ".keep", content: "content")
+        && test.claim.std.checked_paths_wet_witness.write_file(dir: dir, folder: "", name: "a.txt", content: "hello\n")
+        && test.claim.std.checked_paths_wet_witness.restored_result_text(dir: join([dir, "/root"], ""), line: "f\t644\tb/../../a.txt\t\t6") == "present:b/../../a.txt"
+  }
+}

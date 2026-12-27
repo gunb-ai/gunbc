@@ -59,6 +59,26 @@ fn materialize_refusal_text(acc: gunbc.fabric.fabric_source_snapshot.SnapshotMat
   }
 }
 
+fn listing_line_outcome(listed: String, chunked: String) -> Bool {
+  let found = extdeps.shell.shell.Find.FilesAndSymlinksWithMode(root: listed as std.types.FilePath)
+  found.success
+    && match filter(split(s: found.stdout, delimiter: "\n"), r => r != "") {
+      std.algebra.Cons { head: record, tail: std.algebra.Empty } =>
+        {
+          let line: String = record
+          match split(s: line, delimiter: "\t") {
+            std.algebra.Cons { head: kind, tail: std.algebra.Cons { head: _, tail: std.algebra.Cons { head: relative, tail: _ } } } =>
+              kind == "f" && relative == "src/main.rs"
+                && test.claim.std.checked_paths_witness.admitted(text: relative)
+                && chunk_result_text(dir: chunked, line: line)
+                  == join(["refused:src/main.rs: blob reading unavailable: sha256sum could not read ", chunked, "/src/main.rs"], "")
+            _ => false
+          }
+        }
+      _ => false
+    }
+}
+
 test fn an_enumeration_line_as_production_prints_it_yields_an_admittable_name() -> Bool {
   match wet_folder(prefix: "list-line") {
     std.optional.Absent => false
@@ -67,25 +87,7 @@ test fn an_enumeration_line_as_production_prints_it_yields_an_admittable_name() 
         std.optional.Absent => false
         std.optional.Present { value: chunked } =>
           write_file(dir: listed, folder: "src", name: "main.rs", content: "content")
-            && {
-              let found = extdeps.shell.shell.Find.FilesAndSymlinksWithMode(root: listed as std.types.FilePath)
-              found.success
-                && match filter(split(s: found.stdout, delimiter: "\n"), r => r != "") {
-                  std.algebra.Cons { head: record, tail: std.algebra.Empty } =>
-                    {
-                      let line: String = record
-                      match split(s: line, delimiter: "\t") {
-                        std.algebra.Cons { head: kind, tail: std.algebra.Cons { head: _, tail: std.algebra.Cons { head: relative, tail: _ } } } =>
-                          kind == "f" && relative == "src/main.rs"
-                            && test.claim.std.checked_paths_witness.admitted(text: relative)
-                            && chunk_result_text(dir: chunked, line: line)
-                              == join(["refused:src/main.rs: blob reading unavailable: sha256sum could not read ", chunked, "/src/main.rs"], "")
-                        _ => false
-                      }
-                    }
-                  _ => false
-                }
-            }
+            && listing_line_outcome(listed: listed, chunked: chunked)
       }
   }
 }
@@ -175,24 +177,45 @@ test fn the_capture_step_admits_a_lawful_name() -> Bool {
   }
 }
 
+fn materialize_refused_outcome(dir: String) -> Bool {
+  let acc = gunbc.fabric.fabric_source_snapshot.snapshot_materialize_entry_content(
+    destination: join([dir, "/dest/sub"], "") as std.types.NonEmptyStr,
+    composition: test.claim.fabric_source_snapshot_witness.fixture_composition(),
+    acc: gunbc.fabric.fabric_source_snapshot.SnapshotMaterializeAcc { files: 0, refusal: none },
+    directory: "b" as std.types.NonEmptyStr,
+    name: "../../other.txt" as std.types.NonEmptyStr,
+    content: "content" as std.types.NonEmptyStr,
+  )
+  materialize_refusal_text(acc: acc) == "entry-path-not-relative:b/../../other.txt:the path holds a parent-directory segment and would leave the destination"
+    && acc.files == 0
+}
+
 test fn the_materialization_refuses_a_name_the_rule_refuses() -> Bool {
   match wet_folder(prefix: "materialize-refused") {
     std.optional.Absent => false
     std.optional.Present { value: dir } =>
       write_file(dir: dir, folder: "dest/sub", name: "x.txt", content: "x")
-        && {
-          let acc = gunbc.fabric.fabric_source_snapshot.snapshot_materialize_entry_content(
-            destination: join([dir, "/dest/sub"], "") as std.types.NonEmptyStr,
-            composition: test.claim.fabric_source_snapshot_witness.fixture_composition(),
-            acc: gunbc.fabric.fabric_source_snapshot.SnapshotMaterializeAcc { files: 0, refusal: none },
-            directory: "b" as std.types.NonEmptyStr,
-            name: "../../other.txt" as std.types.NonEmptyStr,
-            content: "content" as std.types.NonEmptyStr,
-          )
-          materialize_refusal_text(acc: acc) == "entry-path-not-relative:b/../../other.txt:the path holds a parent-directory segment and would leave the destination"
-            && acc.files == 0
-        }
+        && materialize_refused_outcome(dir: dir)
   }
+}
+
+fn materialize_lawful_outcome(dir: String) -> Bool {
+  let acc = gunbc.fabric.fabric_source_snapshot.snapshot_materialize_entry_content(
+    destination: join([dir, "/dest"], "") as std.types.NonEmptyStr,
+    composition: test.claim.fabric_source_snapshot_witness.fixture_composition(),
+    acc: gunbc.fabric.fabric_source_snapshot.SnapshotMaterializeAcc { files: 0, refusal: none },
+    directory: "public" as std.types.NonEmptyStr,
+    name: "a.txt" as std.types.NonEmptyStr,
+    content: "lawful content" as std.types.NonEmptyStr,
+  )
+  materialize_refusal_text(acc: acc) == "none"
+    && acc.files == 1
+    && match gunbc.fabric.fabric_source_snapshot.snapshot_read_source(path: join([dir, "/dest/public/a.txt"], "") as std.types.NonEmptyStr) {
+      extdeps.filesystem.filesystem_io.FilesystemExactPathRead { path: _, content: c } => c == "lawful content"
+      extdeps.filesystem.filesystem_io.FilesystemExactPathAbsent { path: _ } => false
+      extdeps.filesystem.filesystem_io.FilesystemExactPathUnreadable { path: _, kind: _, error: _ } => false
+      extdeps.filesystem.filesystem_io.FilesystemExactPathKindUnrecognized { path: _, observed: _, error: _ } => false
+    }
 }
 
 test fn the_materialization_admits_a_lawful_name() -> Bool {
@@ -200,23 +223,6 @@ test fn the_materialization_admits_a_lawful_name() -> Bool {
     std.optional.Absent => false
     std.optional.Present { value: dir } =>
       write_file(dir: dir, folder: "dest", name: "x.txt", content: "x")
-        && {
-          let acc = gunbc.fabric.fabric_source_snapshot.snapshot_materialize_entry_content(
-            destination: join([dir, "/dest"], "") as std.types.NonEmptyStr,
-            composition: test.claim.fabric_source_snapshot_witness.fixture_composition(),
-            acc: gunbc.fabric.fabric_source_snapshot.SnapshotMaterializeAcc { files: 0, refusal: none },
-            directory: "public" as std.types.NonEmptyStr,
-            name: "a.txt" as std.types.NonEmptyStr,
-            content: "lawful content" as std.types.NonEmptyStr,
-          )
-          materialize_refusal_text(acc: acc) == "none"
-            && acc.files == 1
-            && match gunbc.fabric.fabric_source_snapshot.snapshot_read_source(path: join([dir, "/dest/public/a.txt"], "") as std.types.NonEmptyStr) {
-              extdeps.filesystem.filesystem_io.FilesystemExactPathRead { path: _, content: c } => c == "lawful content"
-              extdeps.filesystem.filesystem_io.FilesystemExactPathAbsent { path: _ } => false
-              extdeps.filesystem.filesystem_io.FilesystemExactPathUnreadable { path: _, kind: _, error: _ } => false
-              extdeps.filesystem.filesystem_io.FilesystemExactPathKindUnrecognized { path: _, observed: _, error: _ } => false
-            }
-        }
+        && materialize_lawful_outcome(dir: dir)
   }
 }

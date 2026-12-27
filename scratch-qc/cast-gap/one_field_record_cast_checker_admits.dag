@@ -1,0 +1,20 @@
+module test.claim.cast_gap_one_field_record_cast_checker_admits
+
+type CheckedName sole_constructor {
+  text: std.types.NonEmptyStr
+}
+
+test fn the_cast_is_admitted_by_the_checker_and_refused_by_the_evaluator() -> Bool {
+  match checked_scratch_probe(text: "a/b") {
+    std.optional.Present { value: n } => (n as String) == "a/b"
+    std.optional.Absent => false
+  }
+}
+
+fn checked_scratch_probe(text: String) -> CheckedName? {
+  if text == "" {
+    std.optional.Absent
+  } else {
+    std.optional.Present { value: CheckedName { text: text as std.types.NonEmptyStr } }
+  }
+}

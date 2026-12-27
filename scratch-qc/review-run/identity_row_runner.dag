@@ -1,0 +1,24 @@
+module test.claim.review_identity_row_runner
+
+test fn the_identity_row_as_a_plain_function() -> Bool {
+  match std.content_hash.sha256_hex_digest(hex: "89427e487454c1b5b3cafc50013e056c2d496587b9922f4e8600a3b3c7e3be4f") {
+    std.optional.Absent => false
+    std.optional.Present { value: parsed } =>
+      {
+        let digest = extdeps.crypto.hash.sha256_digest(hex: parsed.hex as std.types.NonEmptyStr)
+        let refused = gunbc.fabric.fabric_source_snapshot.snapshot_identity_step(
+          composition: test.claim.fabric_source_snapshot_witness.fixture_composition(),
+          acc: gunbc.fabric.fabric_source_snapshot.SnapshotIdentityAcc { admitted: 0, last: none, refusal: none },
+          file: gunbc.fabric.fabric_source_snapshot.SnapshotSourceFile { directory: "b" as std.types.NonEmptyStr, name: "../../a.txt" as std.types.NonEmptyStr, digest: digest },
+        )
+        let lawful = gunbc.fabric.fabric_source_snapshot.snapshot_identity_step(
+          composition: test.claim.fabric_source_snapshot_witness.fixture_composition(),
+          acc: gunbc.fabric.fabric_source_snapshot.SnapshotIdentityAcc { admitted: 0, last: none, refusal: none },
+          file: gunbc.fabric.fabric_source_snapshot.SnapshotSourceFile { directory: "public" as std.types.NonEmptyStr, name: "a.txt" as std.types.NonEmptyStr, digest: digest },
+        )
+        test.claim.fabric_source_snapshot_witness.identity_refusal_text(acc: refused) == "path-not-relative:b/../../a.txt:the path holds a parent-directory segment and would leave the destination"
+          && test.claim.fabric_source_snapshot_witness.identity_refusal_text(acc: lawful) == "none"
+          && lawful.admitted == 1
+      }
+  }
+}
