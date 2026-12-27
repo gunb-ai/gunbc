@@ -68,6 +68,15 @@ pub enum RemoteClientAdmission {
     },
 }
 
+/// The model's counts are natural numbers; this realization carries them in u64, and a decision
+/// whose sums do not fit refuses with its inputs rather than saturating to a wrong answer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RemoteClientAccountingOverflow {
+    pub need: u64,
+    pub charged: u64,
+    pub ahead: u64,
+}
+
 pub fn remote_client_admission(
     need: u64,
     budget: u64,
@@ -75,25 +84,34 @@ pub fn remote_client_admission(
     ahead: u64,
     available_kib: u64,
     installed_kib: u64,
-) -> RemoteClientAdmission {
+) -> Result<RemoteClientAdmission, RemoteClientAccountingOverflow> {
+    let overflow = RemoteClientAccountingOverflow {
+        need,
+        charged,
+        ahead,
+    };
+    let kib = |units: u64| {
+        units
+            .checked_mul(REMOTE_CLIENT_MEMORY_UNIT_KIB)
+            .ok_or(overflow)
+    };
     let free = budget.saturating_sub(charged);
-    let committed_kib = charged
-        .saturating_add(ahead)
-        .saturating_add(need)
-        .saturating_mul(REMOTE_CLIENT_MEMORY_UNIT_KIB);
+    let wanted = ahead.checked_add(need).ok_or(overflow)?;
+    let committed_kib = kib(charged.checked_add(wanted).ok_or(overflow)?)?;
     let headroom_kib = remote_client_headroom_kib(installed_kib);
-    if free < ahead.saturating_add(need) {
+    let floor_kib = committed_kib.checked_add(headroom_kib).ok_or(overflow)?;
+    Ok(if free < wanted {
         RemoteClientAdmission::WaitsForBudget { need, free, ahead }
-    } else if available_kib < committed_kib.saturating_add(headroom_kib) {
+    } else if available_kib < floor_kib {
         RemoteClientAdmission::WaitsForHeadroom {
-            need_kib: need.saturating_mul(REMOTE_CLIENT_MEMORY_UNIT_KIB),
-            ahead_kib: ahead.saturating_mul(REMOTE_CLIENT_MEMORY_UNIT_KIB),
+            need_kib: kib(need)?,
+            ahead_kib: kib(ahead)?,
             available_kib,
             headroom_kib,
         }
     } else {
         RemoteClientAdmission::Admitted {
-            charged: charged + need,
+            charged: charged.checked_add(need).ok_or(overflow)?,
         }
-    }
+    })
 }
