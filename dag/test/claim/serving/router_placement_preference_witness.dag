@@ -40,13 +40,13 @@ test fn a_missing_reading_is_undecided_and_never_a_number() -> Bool {
 }
 
 test fn shipped_rows_declare_every_layer_they_answer() -> Bool {
-  row_layers(name: "srv1-vllm", layers: ["reasoning", "flash-next", "flash-next/nvfp4", "flash-next/nvfp4/fp8"])
-    && row_layers(name: "h11-05", layers: ["reasoning", "flash-next", "flash-next/iq3_s"])
-    && row_layers(name: "srv3-strata-0", layers: ["reasoning", "qwen4-35b-a3b", "qwen4-35b-a3b/q4_lite", "qwen4-35b-a3b/q4_lite/int8"])
+  row_layers(name: gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_srv1, card: 0) as String, layers: ["reasoning", "flash-next", "flash-next/nvfp4", "flash-next/nvfp4/fp8"])
+    && row_layers(name: gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_dan, card: 0) as String, layers: ["reasoning", "flash-next", "flash-next/iq3_s"])
+    && row_layers(name: gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_srv3, card: 0) as String, layers: ["reasoning", "qwen4-35b-a3b", "qwen4-35b-a3b/q4_lite", "qwen4-35b-a3b/q4_lite/int8"])
 }
 
 test fn srv1_is_placed_before_every_other_row() -> Bool {
-  let srv1 = row_named(name: "srv1-vllm")
+  let srv1 = row_named(name: gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_srv1, card: 0) as String)
   match gunbc.serving.router_dev_policy.router_dev_first_party() {
     gunbc.serving.router_dev_policy.RouterDevFirstPartyRefused { reason: _ } => false
     gunbc.serving.router_dev_policy.RouterDevFirstPartyRows { rows: rs } => {
