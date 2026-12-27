@@ -96,7 +96,7 @@ fn operator_set_row_is_refused(admission: gunbc.serving.router_dev_policy.Router
     std.optional.Present { value: names } => match gunbc.serving.router_dev_policy.router_dev_dan_namings().first() {
       std.optional.Absent => false
       std.optional.Present { value: n } => match gunbc.serving.router_dev_policy.router_dev_operator_set_row(names: names, n: n, turns: 1, conversations: 4, service: gunbc.serving.router_dev_policy.OperatorRowServes, read_obligation: gunbc.serving.router_dev_policy.dan_r9700_capacity_obligation, engine_host: "fixture.invalid", admission: admission) {
-        gunbc.serving.router_dev_policy.ReplicaRefused { reason: r } => std.algebra.string_contains(s: r, pattern: "dan-strata-0")
+        gunbc.serving.router_dev_policy.ReplicaRefused { reason: r } => std.algebra.string_contains(s: r, pattern: "dan-0")
         gunbc.serving.router_dev_policy.ReplicaRow { row: _ } => false
         gunbc.serving.router_dev_policy.ReplicaUnread { naming: _, cause: _ } => false
       }
@@ -112,8 +112,8 @@ test fn witness_a_fourth_host_joins_the_first_party_router_as_a_data_row() -> Bo
   match gunbc.serving.router_dev_policy.router_dev_first_party_for_roster(concat(gunbc.serving.router_dev_policy.router_dev_host_roster(), [extra_read_host()])) {
     gunbc.serving.router_dev_policy.RouterDevFirstPartyRefused { reason: _ } => false
     gunbc.serving.router_dev_policy.RouterDevFirstPartyRows { rows: rs } =>
-      let fourth_joined = row_in_service(rs, "srv2-strata-0") && row_in_service(rs, "srv2-strata-1")
-      let standing_three_present = row_present(rs, "srv3-strata-0") && row_present(rs, "srv4-strata-0") && row_present(rs, "dan-strata-0")
+      let fourth_joined = row_in_service(rs, "srv2-0") && row_in_service(rs, "srv2-1")
+      let standing_three_present = row_present(rs, "srv3-0") && row_present(rs, "srv4-0") && row_present(rs, "dan-0")
       fourth_joined && standing_three_present
   }
 }
@@ -122,10 +122,10 @@ test fn witness_an_unread_replica_is_named_but_not_in_service_without_refusing_t
   match gunbc.serving.router_dev_policy.router_dev_first_party_for_roster(concat(gunbc.serving.router_dev_policy.router_dev_host_roster(), [extra_unread_host()])) {
     gunbc.serving.router_dev_policy.RouterDevFirstPartyRefused { reason: _ } => false
     gunbc.serving.router_dev_policy.RouterDevFirstPartyRows { rows: rs } =>
-      let named = row_present(rs, "francis-strata-0") && row_present(rs, "francis-strata-1")
-      let not_in_service = !row_in_service(rs, "francis-strata-0") && !row_in_service(rs, "francis-strata-1")
-      let cites_unread = row_cites_read_obligation(rs, "francis-strata-0") && row_cites_read_obligation(rs, "francis-strata-1")
-      let siblings_untouched = row_in_service(rs, "srv3-strata-0") && row_in_service(rs, "srv3-strata-1")
+      let named = row_present(rs, "francis-0") && row_present(rs, "francis-1")
+      let not_in_service = !row_in_service(rs, "francis-0") && !row_in_service(rs, "francis-1")
+      let cites_unread = row_cites_read_obligation(rs, "francis-0") && row_cites_read_obligation(rs, "francis-1")
+      let siblings_untouched = row_in_service(rs, "srv3-0") && row_in_service(rs, "srv3-1")
       named && not_in_service && cites_unread && siblings_untouched
   }
 }
@@ -134,8 +134,8 @@ test fn witness_dan_and_srv3_rows_serve_under_the_host_keyed_fold() -> Bool {
   match gunbc.serving.router_dev_policy.router_dev_first_party() {
     gunbc.serving.router_dev_policy.RouterDevFirstPartyRefused { reason: _ } => false
     gunbc.serving.router_dev_policy.RouterDevFirstPartyRows { rows: rs } =>
-      row_in_service(rs, "dan-strata-0") && row_in_service(rs, "dan-strata-1")
-      && row_in_service(rs, "srv3-strata-0") && row_in_service(rs, "srv3-strata-1")
+      row_in_service(rs, "dan-0") && row_in_service(rs, "dan-1")
+      && row_in_service(rs, "srv3-0") && row_in_service(rs, "srv3-1")
   }
 }
 
@@ -158,15 +158,15 @@ fn short_anchor_srv4_namings() -> std.types.List<gunbc.serving.router_dev_policy
 
 test fn witness_srv4_card_rows_serve_on_their_long_context_reading() -> Bool {
   let rs = srv4_rows()
-  count(rs) == 2 && row_in_service(rs, "srv4-strata-0") && row_in_service(rs, "srv4-strata-1")
+  count(rs) == 2 && row_in_service(rs, "srv4-0") && row_in_service(rs, "srv4-1")
 }
 
 test fn witness_a_card_read_only_at_short_context_is_named_and_waits_out_of_service() -> Bool {
   let rs = host_rows(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, layout: gunbc.serving.serving_layout.srv4_layout, namings: short_anchor_srv4_namings())
   count(rs) == 2
-    && row_present(rs, "srv4-strata-0") && row_present(rs, "srv4-strata-1")
-    && !row_in_service(rs, "srv4-strata-0") && !row_in_service(rs, "srv4-strata-1")
-    && row_cites_read_obligation(rs, "srv4-strata-0") && row_cites_read_obligation(rs, "srv4-strata-1")
+    && row_present(rs, "srv4-0") && row_present(rs, "srv4-1")
+    && !row_in_service(rs, "srv4-0") && !row_in_service(rs, "srv4-1")
+    && row_cites_read_obligation(rs, "srv4-0") && row_cites_read_obligation(rs, "srv4-1")
 }
 
 fn row_rewrites_effort(rows: std.types.List<gunbc.serving.router_dev_policy.RouterDevUpstream>, name: String, client: String) -> Bool {
@@ -183,20 +183,20 @@ fn row_forwards_every_effort(rows: std.types.List<gunbc.serving.router_dev_polic
 test fn witness_qwen4_card_rows_forward_every_effort_and_iq3_s_rows_keep_their_xhigh_rewrite() -> Bool {
   let cards = concat(srv3_rows(), srv4_rows())
   let dan = dan_rows()
-  row_forwards_every_effort(cards, "srv3-strata-0") && row_forwards_every_effort(cards, "srv3-strata-1")
-    && row_forwards_every_effort(cards, "srv4-strata-0") && row_forwards_every_effort(cards, "srv4-strata-1")
-    && row_rewrites_effort(dan, "dan-strata-0", "xhigh") && row_rewrites_effort(dan, "dan-strata-1", "xhigh")
+  row_forwards_every_effort(cards, "srv3-0") && row_forwards_every_effort(cards, "srv3-1")
+    && row_forwards_every_effort(cards, "srv4-0") && row_forwards_every_effort(cards, "srv4-1")
+    && row_rewrites_effort(dan, "dan-0", "xhigh") && row_rewrites_effort(dan, "dan-1", "xhigh")
 }
 
 test fn witness_srv3_card_rows_serve_under_their_own_projection() -> Bool {
   let rs = srv3_rows()
-  count(rs) == 2 && row_in_service(rs, "srv3-strata-0") && row_in_service(rs, "srv3-strata-1")
+  count(rs) == 2 && row_in_service(rs, "srv3-0") && row_in_service(rs, "srv3-1")
 }
 
 test fn witness_a_row_upstream_address_is_its_machine_tailnet_name() -> Bool {
   match gunbc.serving.router_dev_policy.router_dev_first_party() {
     gunbc.serving.router_dev_policy.RouterDevFirstPartyRefused { reason: _ } => false
-    gunbc.serving.router_dev_policy.RouterDevFirstPartyRows { rows: rs } => match row_named(rs, "srv3-strata-1") {
+    gunbc.serving.router_dev_policy.RouterDevFirstPartyRows { rows: rs } => match row_named(rs, "srv3-1") {
       std.optional.Present { value: u } => u.host == "srv3.tailecbe08.ts.net"
       std.optional.Absent => false
     }
@@ -207,14 +207,14 @@ test fn witness_the_retired_single_engine_names_ride_card_zero_and_render_no_row
   let rs = concat(srv3_rows(), srv4_rows())
   count(rs) == 4
     && !row_present(rs, "srv3-strata") && !row_present(rs, "srv4-strata")
-    && match row_named(rs, "srv3-strata-0") { std.optional.Present { value: u } => any(u.retiring_names, n => n == "srv3-strata") std.optional.Absent => false }
-    && match row_named(rs, "srv4-strata-0") { std.optional.Present { value: u } => any(u.retiring_names, n => n == "srv4-strata") std.optional.Absent => false }
+    && match row_named(rs, "srv3-0") { std.optional.Present { value: u } => any(u.retiring_names, n => n == "srv3-strata") std.optional.Absent => false }
+    && match row_named(rs, "srv4-0") { std.optional.Present { value: u } => any(u.retiring_names, n => n == "srv4-strata") std.optional.Absent => false }
 }
 
 test fn witness_each_card_row_serves_the_card_class_model_on_its_own_port() -> Bool {
   let rs = srv3_rows()
-  match row_named(rs, "srv3-strata-0") {
-    std.optional.Present { value: a } => match row_named(rs, "srv3-strata-1") {
+  match row_named(rs, "srv3-0") {
+    std.optional.Present { value: a } => match row_named(rs, "srv3-1") {
       std.optional.Present { value: b } =>
         a.model == (gunbc.serving.serving_layout.rtx_2000_ada_sm89_card_class.launch.served_model_name as String)
           && b.model == a.model

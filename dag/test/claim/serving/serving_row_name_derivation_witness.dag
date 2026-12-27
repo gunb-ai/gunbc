@@ -56,19 +56,19 @@ test fn every_rendered_row_is_named_after_the_machine_it_reaches() -> Bool {
 }
 
 test fn a_name_from_another_machine_is_told_apart() -> Bool {
-  name_belongs_to_host(name: "dan-strata-0", host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c)
-    && name_belongs_to_host(name: "john-strata-0", host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9)
+  name_belongs_to_host(name: "dan-0", host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c)
+    && name_belongs_to_host(name: "john-0", host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9)
     && !name_belongs_to_host(name: "h11-05", host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c)
-    && !name_belongs_to_host(name: "daniel-strata-0", host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c)
-    && !name_belongs_to_host(name: "srv3-strata-0", host: gunbc.fleet.fleet_host_identity.operator_host_ab7230)
-    && !name_belongs_to_host(name: "john-tok-strata-0", host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9)
+    && !name_belongs_to_host(name: "daniel-0", host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c)
+    && !name_belongs_to_host(name: "srv3-0", host: gunbc.fleet.fleet_host_identity.operator_host_ab7230)
+    && !name_belongs_to_host(name: "john-tok-0", host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9)
 }
 
 test fn dan_renders_its_two_r9700_rows() -> Bool {
   let rows = rows_from_dan_namings_on(host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c)
-  names_of(rows: rows) == ["dan-strata-0", "dan-strata-1"]
+  names_of(rows: rows) == ["dan-0", "dan-1"]
     && map(rows, u => u.port as Int) == [18082, 18081]
-    && map(rows, u => u.retiring_names) == [["h11-83"], ["h11-03"]]
+    && map(rows, u => u.retiring_names) == [["dan-strata-0", "h11-83"], ["dan-strata-1", "h11-03"]]
     && all(rows, u => u.in_service
       && u.model == "qwen3.8-flash-next-iq3_s"
       && u.max_model_len == 229376
@@ -77,7 +77,7 @@ test fn dan_renders_its_two_r9700_rows() -> Bool {
 }
 
 test fn the_same_cards_in_another_machine_take_that_machines_name() -> Bool {
-  names_of(rows: rows_from_dan_namings_on(host: gunbc.fleet.fleet_host_identity.operator_host_5b57b9)) == ["francis-strata-0", "francis-strata-1"]
+  names_of(rows: rows_from_dan_namings_on(host: gunbc.fleet.fleet_host_identity.operator_host_5b57b9)) == ["francis-0", "francis-1"]
 }
 
 test fn a_machine_outside_the_registry_gets_no_row() -> Bool {
@@ -98,18 +98,34 @@ test fn every_row_read_on_2026_12_27_stands_to_the_render_as_recorded() -> Bool 
       gunbc.serving.router_dev_policy.live_row_read_stands_as_recorded(row: r, rendered: rendered))
 }
 
-test fn every_rendered_row_was_live_on_2026_12_27_or_is_listed_as_not_live() -> Bool {
-  let read = gunbc.serving.router_dev_policy.srv1_router_live_rows_reading_2026_12_27
-  let rendered = map(rendered_rows(), u => u.name)
+test fn every_rendered_row_was_live_on_2026_12_27() -> Bool {
+  let rendered = rendered_rows()
   count(rendered) > 0
-    && all(rendered, n => any(read.rows, r => (r.name as String) == n) != any(read.rendered_but_not_live, x => (x as String) == n))
-    && all(read.rendered_but_not_live, x => any(rendered, n => n == (x as String)))
+    && all(rendered, u => any(gunbc.serving.router_dev_policy.srv1_router_live_rows_reading_2026_12_27.rows, r => (r.name as String) == u.name))
 }
 
-test fn a_renamed_row_keeps_its_old_name_retiring() -> Bool {
-  all(gunbc.serving.router_dev_policy.srv1_router_rows_renamed_2026_12_27, r =>
-    count(filter(rendered_rows(), u => u.name == (r.to as String) && any(u.retiring_names, n => n == (r.from as String)))) == 1
-      && !any(rendered_rows(), u => u.name == (r.from as String)))
+test fn a_row_read_with_another_cap_retain_or_old_name_does_not_stand() -> Bool {
+  let rendered = rows_from_dan_namings_on(host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c)
+  dan_0_read_stands(cap: 1, retain: 4, retiring: ["dan-strata-0", "h11-83"], rendered: rendered)
+    && !dan_0_read_stands(cap: 2, retain: 4, retiring: ["dan-strata-0", "h11-83"], rendered: rendered)
+    && !dan_0_read_stands(cap: 1, retain: 5, retiring: ["dan-strata-0", "h11-83"], rendered: rendered)
+    && !dan_0_read_stands(cap: 1, retain: 4, retiring: ["h11-83"], rendered: rendered)
+}
+
+fn dan_0_read_stands(cap: std.nat.Nat, retain: std.nat.Nat, retiring: std.types.List<String>, rendered: std.types.List<gunbc.serving.router_dev_policy.RouterDevUpstream>) -> Bool {
+  gunbc.serving.router_dev_policy.live_row_read_stands_as_recorded(
+    row: gunbc.serving.router_dev_policy.RouterLiveRowRead {
+      name: "dan-0", host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, live_cap: cap, live_retain: retain, live_retiring: retiring,
+      standing: gunbc.serving.router_dev_policy.RowMatchesRender,
+    },
+    rendered: rendered,
+  )
+}
+
+test fn a_renamed_row_keeps_its_old_names_retiring() -> Bool {
+  let rendered = rendered_rows()
+  count(rendered) > 0
+    && all(rendered, u => count(u.retiring_names) > 0 && !any(rendered, x => any(u.retiring_names, n => n == x.name)))
 }
 
 test fn two_rows_with_one_name_stop_the_write() -> Bool {

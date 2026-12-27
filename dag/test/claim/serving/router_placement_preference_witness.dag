@@ -42,12 +42,12 @@ fn rows_with(names: std.types.List<String>, layers: std.types.List<String>) -> s
 fn layers_the_live_rows_declare() -> std.types.List<test.claim.serving.router_placement_preference_witness.RowLayers> {
   concat(
     concat(
-      rows_with(names: ["srv1-vllm", "srv1-vllm-1"], layers: ["reasoning", "flash-next", "flash-next/nvfp4", "flash-next/nvfp4/fp8"]),
-      rows_with(names: ["dan-strata-0", "dan-strata-1"], layers: ["reasoning", "flash-next", "flash-next/iq3_s"]),
+      rows_with(names: ["srv1-0", "srv1-1"], layers: ["reasoning", "flash-next", "flash-next/nvfp4", "flash-next/nvfp4/fp8"]),
+      rows_with(names: ["dan-0", "dan-1"], layers: ["reasoning", "flash-next", "flash-next/iq3_s"]),
     ),
     concat(
-      rows_with(names: ["srv3-strata-0", "srv3-strata-1", "srv4-strata-0", "srv4-strata-1"], layers: ["reasoning", "qwen4-35b-a3b", "qwen4-35b-a3b/q4_lite", "qwen4-35b-a3b/q4_lite/int8"]),
-      rows_with(names: ["lionel-strata-0", "lionel-strata-1", "lionel-strata-2"], layers: ["reasoning", "qwen4-35b-a3b", "qwen4-35b-a3b/q4_lite"]),
+      rows_with(names: ["srv3-0", "srv3-1", "srv4-0", "srv4-1"], layers: ["reasoning", "qwen4-35b-a3b", "qwen4-35b-a3b/q4_lite", "qwen4-35b-a3b/q4_lite/int8"]),
+      rows_with(names: ["lionel-0", "lionel-1", "lionel-2"], layers: ["reasoning", "qwen4-35b-a3b", "qwen4-35b-a3b/q4_lite"]),
     ),
   )
 }
@@ -72,13 +72,13 @@ test fn shipped_rows_declare_every_layer_they_answer() -> Bool {
 
 test fn the_card_its_guard_stopped_is_out_of_service_and_says_when_and_why() -> Bool {
   let out = filter(shipped_rows(), r => !r.in_service)
-  map(out, r => r.name) == ["lionel-strata-2"]
+  map(out, r => r.name) == ["lionel-2"]
     && all(out, r => any(gunbc.serving.router_dev_policy.standings_obligations(ss: r.capacity_rests_on), o =>
       std.algebra.string_contains(s: o, pattern: "out of service: the engine was stopped at 2026-12-27T18:22:39Z by lionel's own temperature guard at 90 C")))
 }
 
 test fn srv1_is_placed_before_every_other_row() -> Bool {
-  let srv1 = row_named(name: "srv1-vllm")
+  let srv1 = row_named(name: "srv1-0")
   match gunbc.serving.router_dev_policy.router_dev_first_party() {
     gunbc.serving.router_dev_policy.RouterDevFirstPartyRefused { reason: _ } => false
     gunbc.serving.router_dev_policy.RouterDevFirstPartyRows { rows: rs } => {

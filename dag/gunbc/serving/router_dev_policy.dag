@@ -998,8 +998,12 @@ type RouterDevReplicaNaming {
   retiring: std.types.List<String>
 }
 
+fn router_dev_card_name(names: gunbc.serving.strata_names.StrataNames, card: std.nat.Nat) -> String {
+  join([names.hostname, "-", std.nat.nat_to_decimal_string(value: card)], "")
+}
+
 fn router_dev_row_name(names: gunbc.serving.strata_names.StrataNames, n: RouterDevReplicaNaming) -> String {
-  gunbc.serving.strata_names.strata_card_deployment(names: names, card: n.card) as String
+  router_dev_card_name(names: names, card: n.card)
 }
 
 fn router_dev_row_group(names: gunbc.serving.strata_names.StrataNames, n: RouterDevReplicaNaming) -> std.types.NonEmptyStr {
@@ -1153,8 +1157,8 @@ fn router_dev_dan_naming(card: std.nat.Nat, bus: String, port: std.nat.Nat, reti
 
 fn router_dev_dan_namings() -> std.types.List<RouterDevReplicaNaming> {
   [
-    router_dev_dan_naming(card: 0, bus: "83", port: 18082, retiring: ["h11-83"]),
-    router_dev_dan_naming(card: 1, bus: "c3", port: 18081, retiring: ["h11-03"]),
+    router_dev_dan_naming(card: 0, bus: "83", port: 18082, retiring: ["dan-strata-0", "h11-83"]),
+    router_dev_dan_naming(card: 1, bus: "c3", port: 18081, retiring: ["dan-strata-1", "h11-03"]),
   ]
 }
 
@@ -1203,7 +1207,7 @@ fn router_dev_card_naming(class: gunbc.serving.serving_layout.ServingCardClass, 
     port: row.port,
     tls_name: std.optional.Absent,
     anchor: AnchorStrataProfile { profile: profile },
-    retiring: retiring,
+    retiring: concat([profile.id as String], retiring),
   }
 }
 
@@ -1334,17 +1338,12 @@ fn router_dev_first_party() -> RouterDevFirstParty {
   router_dev_first_party_for_roster(router_dev_host_roster())
 }
 
-fn router_dev_vllm_name(names: gunbc.serving.strata_names.StrataNames, replica: std.nat.Nat) -> String {
-  let deployment = concat(names.hostname, "-vllm")
-  if replica == 0 { deployment } else { concat(deployment, "-", std.nat.nat_to_decimal_string(value: replica)) }
-}
-
 fn router_dev_head_shaped() -> std.types.List<RouterDevShaped> {
   match router_dev_machine(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
     MachineUnnamed { reason: r } => [RouterDevShapeRefused { reason: r }]
     MachineNamed { names: names, engine_host: engine_host } => [
-      router_dev_shaped(shape: gunbc.serving.serving_replica_profile.replica_shape_named(p: gunbc.serving.serving_replica_profile.srv1_vllm_replica_0_profile, deployment: gunbc.serving.serving_replica_profile.srv1_vllm_replica_0_profile.id as String), row: (cap, retention, rests) => RouterDevUpstream { name: router_dev_vllm_name(names: names, replica: 0), scheme: UpstreamHttps, host: engine_host, port: 18000, tls_name: std.optional.Present { value: "pool-card" }, model: "Qwen3.8-Flash-Next", variant: gunbc.serving.served_layers.served_variant(model: gunbc.serving.serving_replica_profile.srv1_vllm_replica_0_profile.model), preference: gunbc.serving.router_placement_preference.placement_preference(profile: gunbc.serving.serving_replica_profile.srv1_vllm_replica_0_profile), capacity: cap, max_model_len: 229376, path_prefix: "", retiring_names: [], in_service: true, retention: retention, effort_effects: qwen3_effort_rules(), capacity_rests_on: rests }),
-      router_dev_shaped(shape: gunbc.serving.serving_replica_profile.replica_shape_named(p: gunbc.serving.serving_replica_profile.srv1_vllm_replica_1_profile, deployment: gunbc.serving.serving_replica_profile.srv1_vllm_replica_1_profile.id as String), row: (cap, retention, rests) => RouterDevUpstream { name: router_dev_vllm_name(names: names, replica: 1), scheme: UpstreamHttps, host: engine_host, port: 18001, tls_name: std.optional.Present { value: "pool-card" }, model: "Qwen3.8-Flash-Next", variant: gunbc.serving.served_layers.served_variant(model: gunbc.serving.serving_replica_profile.srv1_vllm_replica_1_profile.model), preference: gunbc.serving.router_placement_preference.placement_preference(profile: gunbc.serving.serving_replica_profile.srv1_vllm_replica_1_profile), capacity: cap, max_model_len: 229376, path_prefix: "", retiring_names: [], in_service: true, retention: retention, effort_effects: qwen3_effort_rules(), capacity_rests_on: rests }),
+      router_dev_shaped(shape: gunbc.serving.serving_replica_profile.replica_shape_named(p: gunbc.serving.serving_replica_profile.srv1_vllm_replica_0_profile, deployment: gunbc.serving.serving_replica_profile.srv1_vllm_replica_0_profile.id as String), row: (cap, retention, rests) => RouterDevUpstream { name: router_dev_card_name(names: names, card: 0), scheme: UpstreamHttps, host: engine_host, port: 18000, tls_name: std.optional.Present { value: "pool-card" }, model: "Qwen3.8-Flash-Next", variant: gunbc.serving.served_layers.served_variant(model: gunbc.serving.serving_replica_profile.srv1_vllm_replica_0_profile.model), preference: gunbc.serving.router_placement_preference.placement_preference(profile: gunbc.serving.serving_replica_profile.srv1_vllm_replica_0_profile), capacity: cap, max_model_len: 229376, path_prefix: "", retiring_names: ["srv1-vllm"], in_service: true, retention: retention, effort_effects: qwen3_effort_rules(), capacity_rests_on: rests }),
+      router_dev_shaped(shape: gunbc.serving.serving_replica_profile.replica_shape_named(p: gunbc.serving.serving_replica_profile.srv1_vllm_replica_1_profile, deployment: gunbc.serving.serving_replica_profile.srv1_vllm_replica_1_profile.id as String), row: (cap, retention, rests) => RouterDevUpstream { name: router_dev_card_name(names: names, card: 1), scheme: UpstreamHttps, host: engine_host, port: 18001, tls_name: std.optional.Present { value: "pool-card" }, model: "Qwen3.8-Flash-Next", variant: gunbc.serving.served_layers.served_variant(model: gunbc.serving.serving_replica_profile.srv1_vllm_replica_1_profile.model), preference: gunbc.serving.router_placement_preference.placement_preference(profile: gunbc.serving.serving_replica_profile.srv1_vllm_replica_1_profile), capacity: cap, max_model_len: 229376, path_prefix: "", retiring_names: ["srv1-vllm-1"], in_service: true, retention: retention, effort_effects: qwen3_effort_rules(), capacity_rests_on: rests }),
     ]
   }
 }
@@ -1565,7 +1564,7 @@ data srv1_router_live_rows_2026_11_25: std.types.List<RouterLiveRow> = [
     live_cap: 2,
     live_retain: 16,
     standing: RowNoRenderProduces {
-      why: "srv3 is laid out per card since 2026-12-20 (gunbc.serving.serving_layout srv3_layout): the render produces srv3-strata-0 and srv3-strata-1, one Qwen4 replica per RTX 2000 Ada card, and carries srv3-strata as card 0's retiring name. This live row names the retired single engine across both cards (strata-pool.service, stopped and disabled by the operator); it stands on the live router until the router cutover, which waits on the operator" as std.types.NonEmptyStr,
+      why: "srv3 is laid out per card since 2026-12-20 (gunbc.serving.serving_layout srv3_layout): the render produces srv3-0 and srv3-1, one Qwen4 replica per RTX 2000 Ada card, and carries srv3-strata as card 0's retiring name. This live row names the retired single engine across both cards (strata-pool.service, stopped and disabled by the operator); it stands on the live router until the router cutover, which waits on the operator" as std.types.NonEmptyStr,
       owner: "the live ~/router/upstreams.json on srv1, as the 2026-11-25 pass read it; no declaration renders this row any longer" as std.types.NonEmptyStr,
     },
   },
@@ -1574,7 +1573,7 @@ data srv1_router_live_rows_2026_11_25: std.types.List<RouterLiveRow> = [
     live_cap: 1,
     live_retain: 8,
     standing: RowNoRenderProduces {
-      why: "srv4 is laid out per card since 2026-12-20 (gunbc.serving.serving_layout srv4_layout): the render produces srv4-strata-0 and srv4-strata-1 and carries srv4-strata as card 0's retiring name. This live row names the retired daily engine across both cards (gunbc-srv4-daily-engine, stopped and disabled by the operator) at an address srv4 no longer holds; it stands on the live router until the router cutover, which waits on the operator" as std.types.NonEmptyStr,
+      why: "srv4 is laid out per card since 2026-12-20 (gunbc.serving.serving_layout srv4_layout): the render produces srv4-0 and srv4-1 and carries srv4-strata as card 0's retiring name. This live row names the retired daily engine across both cards (gunbc-srv4-daily-engine, stopped and disabled by the operator) at an address srv4 no longer holds; it stands on the live router until the router cutover, which waits on the operator" as std.types.NonEmptyStr,
       owner: "the live ~/router/upstreams.json on srv1, as the 2026-11-25 pass read it; no declaration renders this row any longer" as std.types.NonEmptyStr,
     },
   },
@@ -1627,157 +1626,164 @@ data srv1_router_rows_the_render_produces_that_are_not_live_2026_11_25: std.type
   "srv4-strata-1" as std.types.NonEmptyStr,
 ]
 
-type RouterLiveRowReadStanding
-  = EveryFieldReadMatchesTheRender
-  | TheRenderHasNoSuchRow { why: std.types.NonEmptyStr, owner: std.types.NonEmptyStr }
-
 type RouterLiveRowRead {
   name: std.types.NonEmptyStr
   host: product.host_identity.HostIdentity
   live_cap: std.nat.Nat
-  live_retain: std.optional.Optional<std.nat.Nat>
-  standing: RouterLiveRowReadStanding
+  live_retain: std.nat.Nat
+  live_retiring: std.types.List<String>
+  standing: RouterLiveRowStanding
 }
 
 type RouterLiveRowsReading {
-  caps_read_at: std.types.NonEmptyStr
-  caps_instrument: std.types.NonEmptyStr
-  retains_read_at: std.types.NonEmptyStr
-  retains_instrument: std.types.NonEmptyStr
+  read_at: std.types.NonEmptyStr
+  instrument: std.types.NonEmptyStr
   rows: std.types.List<RouterLiveRowRead>
-  rendered_but_not_live: std.types.List<std.types.NonEmptyStr>
 }
 
 data srv1_router_live_rows_reading_2026_12_27: RouterLiveRowsReading = RouterLiveRowsReading {
-  caps_read_at: "2026-12-27T02:19:02Z",
-  caps_instrument: "the router's own /router/stats, owned_slots: every row's name and cap",
-  retains_read_at: "2026-12-27T13:11:06Z",
-  retains_instrument: "~/router/upstreams.json on srv1, for the rows of dan, ken, john and lionel only",
+  read_at: "2026-12-27T21:55:07Z",
+  instrument: "~/router/upstreams.json on srv1: every row's name, cap, retain and retiring names",
   rows: [
     RouterLiveRowRead {
-      name: "srv1-vllm",
+      name: "srv1-0",
       host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
       live_cap: 4,
-      live_retain: std.optional.Absent,
-      standing: EveryFieldReadMatchesTheRender,
+      live_retain: 28,
+      live_retiring: ["srv1-vllm"],
+      standing: RowDivergesFromRender {
+        diverging_fields: ["retain"],
+        why: "the render derives 16 from the anchor; 28 is the card's measured cache capacity, set by the operator and recorded in srv1_router_live_rows_2026_11_25",
+      },
     },
     RouterLiveRowRead {
-      name: "srv1-vllm-1",
+      name: "srv1-1",
       host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
       live_cap: 4,
-      live_retain: std.optional.Absent,
-      standing: EveryFieldReadMatchesTheRender,
+      live_retain: 28,
+      live_retiring: ["srv1-vllm-1"],
+      standing: RowDivergesFromRender {
+        diverging_fields: ["retain"],
+        why: "the render derives 16 from the anchor; 28 is the card's measured cache capacity, set by the operator and recorded in srv1_router_live_rows_2026_11_25",
+      },
     },
     RouterLiveRowRead {
-      name: "dan-strata-1",
+      name: "dan-1",
       host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c,
       live_cap: 1,
-      live_retain: std.optional.Present { value: 4 },
-      standing: EveryFieldReadMatchesTheRender,
+      live_retain: 4,
+      live_retiring: ["dan-strata-1", "h11-03"],
+      standing: RowMatchesRender,
     },
     RouterLiveRowRead {
-      name: "dan-strata-0",
+      name: "dan-0",
       host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c,
       live_cap: 1,
-      live_retain: std.optional.Present { value: 4 },
-      standing: EveryFieldReadMatchesTheRender,
+      live_retain: 4,
+      live_retiring: ["dan-strata-0", "h11-83"],
+      standing: RowMatchesRender,
     },
     RouterLiveRowRead {
-      name: "ken",
+      name: "ken-0",
       host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7,
       live_cap: 2,
-      live_retain: std.optional.Present { value: 6 },
-      standing: TheRenderHasNoSuchRow {
+      live_retain: 6,
+      live_retiring: ["ken"],
+      standing: RowNoRenderProduces {
         why: "router_dev_host_roster has no entry for this machine, so the render cannot produce a row for it",
         owner: "the hand-edited ~/router/upstreams.json on srv1",
       },
     },
     RouterLiveRowRead {
-      name: "john",
+      name: "john-0",
       host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9,
       live_cap: 2,
-      live_retain: std.optional.Present { value: 6 },
-      standing: TheRenderHasNoSuchRow {
+      live_retain: 6,
+      live_retiring: ["john"],
+      standing: RowNoRenderProduces {
         why: "router_dev_host_roster has no entry for this machine, so the render cannot produce a row for it",
         owner: "the hand-edited ~/router/upstreams.json on srv1",
       },
     },
     RouterLiveRowRead {
-      name: "srv3-strata-0",
+      name: "srv3-0",
       host: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
       live_cap: 1,
-      live_retain: std.optional.Absent,
-      standing: EveryFieldReadMatchesTheRender,
+      live_retain: 1,
+      live_retiring: ["srv3-strata-0", "srv3-strata", "h11-c1"],
+      standing: RowMatchesRender,
     },
     RouterLiveRowRead {
-      name: "srv3-strata-1",
+      name: "srv3-1",
       host: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
       live_cap: 1,
-      live_retain: std.optional.Absent,
-      standing: EveryFieldReadMatchesTheRender,
+      live_retain: 1,
+      live_retiring: ["srv3-strata-1"],
+      standing: RowMatchesRender,
     },
     RouterLiveRowRead {
-      name: "srv4-strata-0",
+      name: "srv4-0",
       host: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
       live_cap: 1,
-      live_retain: std.optional.Absent,
-      standing: EveryFieldReadMatchesTheRender,
+      live_retain: 1,
+      live_retiring: ["srv4-strata-0", "srv4-strata"],
+      standing: RowMatchesRender,
     },
     RouterLiveRowRead {
-      name: "srv4-strata-1",
+      name: "srv4-1",
       host: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
       live_cap: 1,
-      live_retain: std.optional.Absent,
-      standing: EveryFieldReadMatchesTheRender,
+      live_retain: 1,
+      live_retiring: ["srv4-strata-1"],
+      standing: RowMatchesRender,
     },
     RouterLiveRowRead {
-      name: "lionel-t10-0",
+      name: "lionel-0",
       host: gunbc.fleet.fleet_host_identity.operator_host_c33c42,
       live_cap: 1,
-      live_retain: std.optional.Present { value: 1 },
-      standing: TheRenderHasNoSuchRow {
-        why: "added by hand under this name at bring-up; the render names the card lionel-strata-0 and keeps this name as retiring",
-        owner: "the hand-edited ~/router/upstreams.json on srv1",
-      },
+      live_retain: 1,
+      live_retiring: ["lionel-t10-0"],
+      standing: RowMatchesRender,
     },
     RouterLiveRowRead {
-      name: "lionel-t10-1",
+      name: "lionel-1",
       host: gunbc.fleet.fleet_host_identity.operator_host_c33c42,
       live_cap: 1,
-      live_retain: std.optional.Present { value: 1 },
-      standing: TheRenderHasNoSuchRow {
-        why: "added by hand under this name at bring-up; the render names the card lionel-strata-1 and keeps this name as retiring",
-        owner: "the hand-edited ~/router/upstreams.json on srv1",
-      },
+      live_retain: 1,
+      live_retiring: ["lionel-t10-1"],
+      standing: RowMatchesRender,
     },
     RouterLiveRowRead {
-      name: "lionel-t10-2",
+      name: "lionel-2",
       host: gunbc.fleet.fleet_host_identity.operator_host_c33c42,
       live_cap: 1,
-      live_retain: std.optional.Present { value: 1 },
-      standing: TheRenderHasNoSuchRow {
-        why: "added by hand under this name at bring-up; the render names the card lionel-strata-2 and keeps this name as retiring",
-        owner: "the hand-edited ~/router/upstreams.json on srv1",
-      },
+      live_retain: 1,
+      live_retiring: ["lionel-t10-2"],
+      standing: RowMatchesRender,
     },
   ],
-  rendered_but_not_live: ["lionel-strata-0", "lionel-strata-1", "lionel-strata-2"],
+}
+
+fn live_row_differing_fields(row: RouterLiveRowRead, u: RouterDevUpstream) -> std.types.List<String> {
+  let cap: std.types.List<String> = if upstream_cap_count(u: u) == row.live_cap { [] } else { ["cap"] }
+  let retain: std.types.List<String> = if upstream_retain_count(u: u) == row.live_retain { [] } else { ["retain"] }
+  let retiring: std.types.List<String> = if u.retiring_names == row.live_retiring { [] } else { ["retiring_names"] }
+  concat(cap, concat(retain, retiring))
 }
 
 fn live_row_read_stands_as_recorded(row: RouterLiveRowRead, rendered: std.types.List<RouterDevUpstream>) -> Bool {
   match filter(rendered, u => u.name == (row.name as String)).first() {
     std.optional.Absent => match row.standing {
-      TheRenderHasNoSuchRow { why: _, owner: _ } => true
-      EveryFieldReadMatchesTheRender => false
+      RowNoRenderProduces { why: _, owner: _ } => true
+      _ => false
     }
-    std.optional.Present { value: u } => match row.standing {
-      TheRenderHasNoSuchRow { why: _, owner: _ } => false
-      EveryFieldReadMatchesTheRender =>
-        upstream_cap_count(u: u) == row.live_cap
-          && match row.live_retain {
-            std.optional.Absent => true
-            std.optional.Present { value: n } => upstream_retain_count(u: u) == n
-          }
+    std.optional.Present { value: u } => {
+      let differing = live_row_differing_fields(row: row, u: u)
+      match row.standing {
+        RowMatchesRender => count(differing) == 0
+        RowDivergesFromRender { diverging_fields: fields, why: _ } => count(differing) > 0 && map(fields, f => f as String) == differing
+        RowNoRenderProduces { why: _, owner: _ } => false
+      }
     }
   }
 }
@@ -1819,28 +1825,6 @@ data srv1_router_rows_removed_at_the_2026_11_24_pass: std.types.List<RouterRemov
     removed_at_utc: "2026-11-24T09:30:43Z" as std.types.NonEmptyStr,
     backup: "upstreams.json.bak-before-h11-t10-off-20261124T093043Z, left beside the live file in ~/router on srv1" as std.types.NonEmptyStr,
     reason: "The T10 engine it routed to was stopped and its unit disabled the same morning (h11-strata-t10.service inactive and disabled since ~09:30 UTC), so the row was routing turns to an engine that no longer answers. Nothing in this module ever produced the row, so removing it narrows the gap instead of widening one; the card's cap and clock state, and the fact that the model cannot express the unit that applies it, are in gunbc.integration_concern.h11ssl_unit3_t10_cap_applied_by_a_unit_the_model_cannot_express.",
-  },
-]
-
-type RouterRenamedRow {
-  from: std.types.NonEmptyStr
-  to: std.types.NonEmptyStr
-  renamed_at_utc: std.types.NonEmptyStr
-  account: std.types.NonEmptyStr
-}
-
-data srv1_router_rows_renamed_2026_12_27: std.types.List<RouterRenamedRow> = [
-  RouterRenamedRow {
-    from: "h11-83" as std.types.NonEmptyStr,
-    to: "dan-strata-0" as std.types.NonEmptyStr,
-    renamed_at_utc: "2026-12-27T02:18:58Z" as std.types.NonEmptyStr,
-    account: "Renamed in the live upstreams.json on srv1 by hand, by the coordinating session; the row kept its port 18082, cap, retain, model and context, and carries its old name as retiring. Read at 02:19-02:20Z: the conversation bound to h11-83 had moved to this name and four requests finished on it, none failed." as std.types.NonEmptyStr,
-  },
-  RouterRenamedRow {
-    from: "h11-03" as std.types.NonEmptyStr,
-    to: "dan-strata-1" as std.types.NonEmptyStr,
-    renamed_at_utc: "2026-12-27T02:18:58Z" as std.types.NonEmptyStr,
-    account: "Renamed in the same edit; port 18081, cap, retain, model and context unchanged, old name retiring. The old name gave the bus wrongly: this engine's card is at c3. No request had reached it under the new name at the 02:19-02:20Z read." as std.types.NonEmptyStr,
   },
 ]
 
@@ -1924,14 +1908,21 @@ fn live_row_named(name: std.types.NonEmptyStr) -> RouterLiveRow? {
   srv1_router_live_rows_2026_11_25.filter(r => r.name == (name as String)).first()
 }
 
+fn rendered_row_answering(name: std.types.NonEmptyStr) -> RouterDevUpstream? {
+  match router_dev_first_party() {
+    RouterDevFirstPartyRefused { reason: _ } => std.optional.Absent
+    RouterDevFirstPartyRows { rows: rs } => filter(rs, u => u.name == (name as String) || any(u.retiring_names, n => n == (name as String))).first()
+  }
+}
+
 fn every_diverging_live_row_agrees_with_the_projection() -> Bool {
   fold(srv1_router_live_rows_2026_11_25, init: true, f: (ok, r) =>
     ok && match r.standing {
-      RowMatchesRender => match rendered_row_named(name: r.name) {
+      RowMatchesRender => match rendered_row_answering(name: r.name) {
         std.optional.Absent => false
         std.optional.Present { value: u } => upstream_cap_count(u: u) == r.live_cap && upstream_retain_count(u: u) == r.live_retain
       }
-      RowDivergesFromRender { diverging_fields: fields, why: _ } => match rendered_row_named(name: r.name) {
+      RowDivergesFromRender { diverging_fields: fields, why: _ } => match rendered_row_answering(name: r.name) {
         std.optional.Absent => false
         std.optional.Present { value: u } => fold(fields, init: true, f: (all, field) =>
           all && if field == ("cap" as std.types.NonEmptyStr) {
