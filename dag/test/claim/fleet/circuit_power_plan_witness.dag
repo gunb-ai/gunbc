@@ -210,15 +210,16 @@ fn seat_inputs(ceiling_mhz: std.nat.Nat) -> gunbc.fleet.circuit_power_plan.PlanI
   inputs(facts: [host(id: seat_host(), name: "seat", points: [cards(label: "full", watts: 100, work: no_speed())])], ceiling_mhz: ceiling_mhz, supply: 1000)
 }
 
-fn seat_likely(ceiling_mhz: std.nat.Nat) -> std.nat.Nat {
+fn seat_is_likely_to_draw(ceiling_mhz: std.nat.Nat, watts: std.nat.Nat) -> Bool {
   match gunbc.fleet.circuit_power_plan.build_seat_watts_with(inputs: seat_inputs(ceiling_mhz: ceiling_mhz), host: seat_host()) {
-    gunbc.fleet.circuit_power_plan.BuildSeatWattsDerived { host: _, likely: l, at_most: m, estimates: _ } => if std.measure.watt_count(w: l) <= std.measure.watt_count(w: m) { std.measure.watt_count(w: l) } else { 0 }
-    _ => 0
+    gunbc.fleet.circuit_power_plan.BuildSeatWattsDerived { host: _, likely: l, at_most: m, estimates: _ } =>
+      std.measure.watt_count(w: l) == watts && std.measure.watt_count(w: l) <= std.measure.watt_count(w: m)
+    _ => false
   }
 }
 
 test fn a_build_seat_costs_more_at_a_higher_clock_and_is_refused_without_facts() -> Bool {
-  seat_likely(ceiling_mhz: 1000) == 27 && seat_likely(ceiling_mhz: 2000) == 47
+  seat_is_likely_to_draw(ceiling_mhz: 1000, watts: 27) && seat_is_likely_to_draw(ceiling_mhz: 2000, watts: 47)
     && match gunbc.fleet.circuit_power_plan.build_seat_watts_with(inputs: seat_inputs(ceiling_mhz: 2000), host: host_b()) {
       gunbc.fleet.circuit_power_plan.BuildSeatWattsRefused { host: _, cause: _ } => true
       _ => false

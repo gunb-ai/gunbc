@@ -202,9 +202,11 @@ fn card_levers_of(f: gunbc.fleet.host_power_operating_facts.HostPowerFacts) -> s
 
 data unread_loss_rank: std.nat.Nat = 1000000000000
 
+fn loss_per_saved_kilowatt(permille: std.nat.Nat, saved_mw: std.nat.Nat) -> std.nat.Nat { permille * 1000000 / saved_mw }
+
 fn lever_rank(l: CardLever) -> std.nat.Nat {
   match l.loss {
-    LossRead { permille: p } => if l.saved_mw == 0 { unread_loss_rank } else { p * 1000000 / l.saved_mw }
+    LossRead { permille: p } => if l.saved_mw == 0 { unread_loss_rank } else { loss_per_saved_kilowatt(permille: p, saved_mw: l.saved_mw) }
     LossUnread { read_obligation: _ } => std.nat.nat_saturating_sub(a: unread_loss_rank * 2, b: l.saved_mw)
   }
 }
