@@ -374,7 +374,7 @@ test fn red_an_overran_work_leg_refuses_typed_and_stops_the_walk() -> Bool {
 
 test fn red_the_shared_overrun_detail_carried_no_host_and_no_snapshot() -> Bool {
   let detail = gunbc.compute.remote_build_client.remote_build_work_leg_overrun_detail(deadline: std.measure.second(count: 900))
-  !std.algebra.string_contains(s: detail, pattern: "srv1")
+  !std.algebra.string_contains(s: detail, pattern: gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String)
     && !std.algebra.string_contains(s: detail, pattern: w_commit_hex)
     && std.algebra.string_contains(s: detail, pattern: "walk stops")
 }
@@ -382,7 +382,7 @@ test fn red_the_shared_overrun_detail_carried_no_host_and_no_snapshot() -> Bool 
 test fn the_send_leg_overrun_refusal_names_the_host_and_the_snapshot() -> Bool {
   let detail = gunbc.compute.remote_build_client.remote_build_send_leg_overrun_detail(
     deadline: std.measure.second(count: 900), host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, snapshot: w_commit())
-  std.algebra.string_contains(s: detail, pattern: "srv1")
+  std.algebra.string_contains(s: detail, pattern: gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String)
     && std.algebra.string_contains(s: detail, pattern: w_commit_hex)
     && std.algebra.string_contains(s: detail, pattern: "s wall-clock deadline")
     && std.algebra.string_contains(s: detail, pattern: "walk stops")
@@ -609,7 +609,7 @@ test fn a_bounded_caller_ends_at_its_bound_with_a_receipt() -> Bool {
     && !gunbc.compute.remote_build_client.remote_build_next_probe_admitted(now: started + 1500, deadline: bounded.at)
     && gunbc.compute.remote_build_client.remote_build_next_probe_admitted(now: started + 1500, deadline: unbounded.at)
     && receipt.contains("\"window\": \"spent\"") && receipt.contains("\"bound_by\": \"caller\"")
-    && receipt.contains(concat("\"attach_tree\": \"", w_commit_hex)) && receipt.contains("\"attach_host\": \"srv3\"")
+    && receipt.contains(concat("\"attach_tree\": \"", w_commit_hex)) && receipt.contains(join(["\"attach_host\": \"", gunbc.fleet.fleet_host_identity.operator_host_74c35a as String, "\""], ""))
 }
 
 test fn a_caller_bound_too_short_for_one_attempt_sends_nothing_and_says_so() -> Bool {
@@ -1289,7 +1289,7 @@ test fn a_moved_environment_is_sent_once_more_and_counted_in_the_receipt() -> Bo
     && std.algebra.string_contains(s: receipt, pattern: "\"environment_retry\"")
     && std.algebra.string_contains(s: receipt, pattern: "\"retries\": 1")
     && std.algebra.string_contains(s: receipt, pattern: "build-environment-moved")
-    && std.algebra.string_contains(s: receipt, pattern: "\"first_host\": \"srv3\"")
+    && std.algebra.string_contains(s: receipt, pattern: join(["\"first_host\": \"", gunbc.fleet.fleet_host_identity.operator_host_74c35a as String, "\""], ""))
 }
 
 test fn no_refusal_but_a_moved_environment_is_sent_again() -> Bool {
