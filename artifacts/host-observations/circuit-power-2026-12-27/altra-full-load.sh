@@ -1,0 +1,2 @@
+w(){ for h in /sys/class/hwmon/hwmon*; do [ "$(cat $h/name)" = apm_xgene ] && echo "$(( $(cat $h/power1_input)/1000000 ))+$(( $(cat $h/power2_input)/1000000 )) W $(( $(cat $h/temp1_input)/1000 )) C"; done; }
+echo "before: $(w)"; nice -n 19 openssl speed -multi 124 -seconds 9 rsa2048 >/dev/null 2>&1 & for i in 1 2 3 4; do sleep 2; echo "full load at $(cat /sys/devices/system/cpu/cpufreq/policy0/scaling_max_freq): $(w)"; done; wait; echo "after: $(w)"
