@@ -212,14 +212,23 @@ fn power_circuit_layers(watts_left: fn(gunbc.fleet.fleet_power_circuit.SharedPow
   fleet_power_enclosures() |> map(c => power_circuit_layer(circuit: c, watts_left: watts_left))
 }
 
-data circuit_power_plan_unlanded: std.types.NonEmptyStr = "the circuit's watts left for builds and each host's watts per build seat are the power-facts owner's functions (gunbc.fleet.circuit_power_plan watts_left_for_builds and build_seat_watts), which have not landed; until they do, a circuit layer is listed with its members and not enforced, each build host stays inside its own ruled width, and every placement across the layer reports it (declared drop gunbc.rung_drop placement_limit_layer_power_budgets_unenforced)" as std.types.NonEmptyStr
+data runner_slot_watts_unread: std.types.NonEmptyStr = "no function states the wall watts one busy CI runner slot adds on its host, so a watt layer with a member running CI slots cannot be charged for them and refuses one more seat until it can" as std.types.NonEmptyStr
 
-fn circuit_watts_left_unlanded(circuit: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit) -> CircuitWattsLeft {
-  CircuitWattsLeftUnread { read_obligation: circuit_power_plan_unlanded }
+fn circuit_watts_left_of_plan(circuit: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit) -> CircuitWattsLeft {
+  match gunbc.fleet.circuit_power_plan.watts_left_for_builds(circuit: circuit) {
+    gunbc.fleet.circuit_power_plan.BuildWattsLeftDerived { circuit: _, left, assumes } => CircuitWattsLeftStated { left: left, assumes: assumes }
+    gunbc.fleet.circuit_power_plan.BuildWattsLeftRefused { circuit: _, cause } => CircuitWattsLeftUnread { read_obligation: join(["the circuit's watts left for builds refused (declared drop gunbc.rung_drop placement_limit_layer_power_budgets_unenforced): ", cause as String], "") as std.types.NonEmptyStr }
+  }
 }
 
-fn unit_watts_unlanded(host: product.host_identity.HostIdentity, unit: LayerLoadUnit) -> UnitWatts {
-  UnitWattsUnread { read_obligation: circuit_power_plan_unlanded }
+fn unit_watts_of_plan(host: product.host_identity.HostIdentity, unit: LayerLoadUnit) -> UnitWatts {
+  match unit {
+    BuildSeatUnit => match gunbc.fleet.circuit_power_plan.build_seat_watts(host: host) {
+      gunbc.fleet.circuit_power_plan.BuildSeatWattsDerived { host: _, likely, at_most, estimates } => UnitWattsStated { likely: likely, at_most: at_most, estimates: estimates }
+      gunbc.fleet.circuit_power_plan.BuildSeatWattsRefused { host: _, cause } => UnitWattsUnread { read_obligation: cause }
+    }
+    CiRunnerSlotUnit => UnitWattsUnread { read_obligation: runner_slot_watts_unread }
+  }
 }
 
 fn ci_slots_of_committed_width(host: product.host_identity.HostIdentity) -> CiSlotReading {
@@ -233,9 +242,9 @@ fn ci_slots_of_committed_width(host: product.host_identity.HostIdentity) -> CiSl
 }
 
 fn fleet_load_sources() -> LayerLoadSources {
-  LayerLoadSources { unit_watts: fn(h, u) { unit_watts_unlanded(host: h, unit: u) }, ci_slots: h => ci_slots_of_committed_width(host: h) }
+  LayerLoadSources { unit_watts: fn(h, u) { unit_watts_of_plan(host: h, unit: u) }, ci_slots: h => ci_slots_of_committed_width(host: h) }
 }
 
 fn fleet_limit_layers() -> std.types.List<LimitLayer> {
-  power_circuit_layers(watts_left: c => circuit_watts_left_unlanded(circuit: c))
+  power_circuit_layers(watts_left: c => circuit_watts_left_of_plan(circuit: c))
 }
