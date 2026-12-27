@@ -3,6 +3,18 @@ module test.claim.compute.remote_build_placement_witness
 
 data w_group_file: String = "briansrls:x:1000:\ngunbc-compile:x:1007:\nkvm:x:993:\ngunbc-compute:x:1006:briansrls,gunbc-compile\ndocker:x:998:\n"
 
+fn w_no_watts(host: product.host_identity.HostIdentity, unit: gunbc.compute.placement_limit_layer.LayerLoadUnit) -> gunbc.compute.placement_limit_layer.UnitWatts {
+  gunbc.compute.placement_limit_layer.UnitWattsUnread { read_obligation: "no watts in this fixture" as std.types.NonEmptyStr }
+}
+
+fn w_no_ci(host: product.host_identity.HostIdentity) -> gunbc.compute.placement_limit_layer.CiSlotReading {
+  gunbc.compute.placement_limit_layer.CiSlotsRead { slots: 0 }
+}
+
+fn w_order_unlayered(surveyed: std.types.List<gunbc.compute.remote_build_placement.RemoteBuildSurveyed>) -> gunbc.compute.remote_build_placement.RemoteBuildPlacementOrder {
+  gunbc.compute.remote_build_placement.remote_build_placement_order(surveyed: surveyed, layers: [], sources: gunbc.compute.placement_limit_layer.LayerLoadSources { unit_watts: fn(h, u) { w_no_watts(host: h, unit: u) }, ci_slots: h => w_no_ci(host: h) })
+}
+
 fn w_principal() -> gunbc.compute.remote_build_serve_principal.RemoteBuildServePrincipal {
   gunbc.compute.remote_build_serve_principal.remote_build_serve_principal_account_of(
     account: gunbc.compute.remote_build_hosts.remote_build_serving_account(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a),
@@ -91,7 +103,7 @@ test fn a_ready_probe_without_a_seat_reading_is_not_placed_and_says_why() -> Boo
   w_unread(s: stale, pattern: "seat reading is unread")
     && w_unread(s: doubled, pattern: "more than one seat reading")
     && w_unread(s: overheld, pattern: "more seats than the pool has")
-    && count(gunbc.compute.remote_build_placement.remote_build_placement_order(surveyed: [stale, doubled, overheld]).order) == 0
+    && count(w_order_unlayered(surveyed: [stale, doubled, overheld]).order) == 0
 }
 
 type WSeatRow {
@@ -105,14 +117,14 @@ fn w_survey_rows(rows: std.types.List<WSeatRow>) -> std.types.List<gunbc.compute
 }
 
 fn w_place_once(rows: std.types.List<WSeatRow>) -> std.types.List<WSeatRow> {
-  match gunbc.compute.remote_build_placement.remote_build_placement_order(surveyed: w_survey_rows(rows: rows)).order |> first {
+  match w_order_unlayered(surveyed: w_survey_rows(rows: rows)).order |> first {
     std.optional.Absent => rows
     std.optional.Present { value: chosen } => rows |> map(r => if r.host == chosen.host { WSeatRow { host: r.host, held: r.held + 1, seats: r.seats } } else { r })
   }
 }
 
 fn w_first_choice(rows: std.types.List<WSeatRow>) -> String {
-  match gunbc.compute.remote_build_placement.remote_build_placement_order(surveyed: w_survey_rows(rows: rows)).order |> first {
+  match w_order_unlayered(surveyed: w_survey_rows(rows: rows)).order |> first {
     std.optional.Absent => ""
     std.optional.Present { value: c } => c.host as String
   }
@@ -131,7 +143,7 @@ test fn requests_reach_srv4_while_srv3_still_has_free_seats() -> Bool {
 }
 
 test fn every_ready_host_is_ranked_once_and_the_walk_sends_in_that_order() -> Bool {
-  let placed = gunbc.compute.remote_build_placement.remote_build_placement_order(surveyed: w_survey_rows(rows: [
+  let placed = w_order_unlayered(surveyed: w_survey_rows(rows: [
     WSeatRow { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, held: 1, seats: 2 },
     WSeatRow { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, held: 0, seats: 1 },
   ]))
@@ -148,7 +160,7 @@ test fn every_ready_host_is_ranked_once_and_the_walk_sends_in_that_order() -> Bo
 }
 
 test fn a_full_host_is_skipped_and_kept_for_the_capacity_wait() -> Bool {
-  let placed = gunbc.compute.remote_build_placement.remote_build_placement_order(surveyed: w_survey_rows(rows: [
+  let placed = w_order_unlayered(surveyed: w_survey_rows(rows: [
     WSeatRow { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, held: 2, seats: 2 },
     WSeatRow { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, held: 0, seats: 1 },
   ]))
@@ -156,11 +168,11 @@ test fn a_full_host_is_skipped_and_kept_for_the_capacity_wait() -> Bool {
     gunbc.compute.remote_build.HostCapacityFull { detail: _, retry: std.retry_law.RetryHintDelay { delay } } => std.measure.second_count(s: delay) == std.measure.second_count(s: gunbc.compute.remote_build_wire.remote_build_capacity_retry_floor)
     _ => false
   })
-  let all_full = gunbc.compute.remote_build_placement.remote_build_placement_order(surveyed: w_survey_rows(rows: [
+  let all_full = w_order_unlayered(surveyed: w_survey_rows(rows: [
     WSeatRow { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, held: 2, seats: 2 },
     WSeatRow { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, held: 1, seats: 1 },
   ]))
-  let contradicted = gunbc.compute.remote_build_placement.remote_build_placement_order(surveyed: [w_ready_body(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, line: "seats 1 1")])
+  let contradicted = w_order_unlayered(surveyed: [w_ready_body(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, line: "seats 1 1")])
   w_order_hosts(p: placed) == [gunbc.fleet.fleet_host_identity.operator_host_ab7230 as String]
     && full_retry
     && count(all_full.order) == 0
@@ -217,7 +229,7 @@ test fn a_measuring_host_is_never_placed_by_a_walk_even_with_the_most_free_seats
           w_surveyed_through_the_door(host: c.host, admission: gunbc.compute.remote_build_serve_front_door.DoorAdmitted { held: 1, seats: 2 })
         },
       )
-      let placed = gunbc.compute.remote_build_placement.remote_build_placement_order(surveyed: surveyed)
+      let placed = w_order_unlayered(surveyed: surveyed)
       measuring && !rostered_measuring
         && w_order_hosts(p: placed) == [gunbc.fleet.fleet_host_identity.operator_host_74c35a as String]
         && placed.set_aside |> any(a => a.host == gunbc.fleet.fleet_host_identity.operator_host_e2d4b7 && match a.answer { gunbc.compute.remote_build.HostRouteDoesNotServe { detail: _ } => true  _ => false })
@@ -247,7 +259,7 @@ test fn openssh_s_own_resolution_diagnostic_is_read_and_nothing_else_is() -> Boo
 }
 
 test fn a_host_whose_name_cannot_be_resolved_is_passed_over_named_and_the_request_goes_on() -> Bool {
-  let placed = gunbc.compute.remote_build_placement.remote_build_placement_order(surveyed: [
+  let placed = w_order_unlayered(surveyed: [
     w_unresolved_probe(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230),
     w_surveyed_through_the_door(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, admission: gunbc.compute.remote_build_serve_front_door.DoorAdmitted { held: 1, seats: 2 }),
   ])
@@ -278,7 +290,7 @@ test fn an_unresolved_name_on_the_request_leg_is_proven_unsent_and_moves_on() ->
 }
 
 test fn when_every_name_is_unresolved_the_walk_ends_with_every_host_named() -> Bool {
-  match gunbc.compute.remote_build_placement.remote_build_placed_step(placement: gunbc.compute.remote_build_placement.remote_build_placement_order(surveyed: [w_unresolved_probe(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230), w_unresolved_probe(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)]), sends: []) {
+  match gunbc.compute.remote_build_placement.remote_build_placed_step(placement: w_order_unlayered(surveyed: [w_unresolved_probe(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230), w_unresolved_probe(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)]), sends: []) {
     gunbc.compute.remote_build.RemoteBuildNoHostAvailable { attempts } =>
       count(attempts) == 2
         && attempts |> any(a => w_names_unresolved(a: a, host: gunbc.fleet.fleet_host_identity.operator_host_ab7230))
@@ -288,7 +300,7 @@ test fn when_every_name_is_unresolved_the_walk_ends_with_every_host_named() -> B
 }
 
 fn w_walked(surveyed: std.types.List<gunbc.compute.remote_build_placement.RemoteBuildSurveyed>, sends: std.types.List<gunbc.compute.remote_build.RemoteBuildAttempt>) -> gunbc.compute.remote_build_client.RemoteBuildWalked {
-  let placed = gunbc.compute.remote_build_placement.remote_build_placement_order(surveyed: surveyed)
+  let placed = w_order_unlayered(surveyed: surveyed)
   gunbc.compute.remote_build_client.RemoteBuildWalked { step: gunbc.compute.remote_build_placement.remote_build_placed_step(placement: placed, sends: sends), passed: gunbc.compute.remote_build_placement.remote_build_placed_passed(placement: placed, sends: sends), deliveries: [] }
 }
 
