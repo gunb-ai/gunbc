@@ -117,7 +117,14 @@ test fn a_candidate_set_is_answered_by_its_worse_member() -> Bool {
   let subject = gunbc.fleet.fleet_cpu_cooling_subject.HostCpuCoolingSubject {
     host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7,
     processor: gunbc.fleet.fleet_cpu_cooling_subject.ProcessorKnown { cpu: extdeps.cpu.amd.epyc_7702p_catalog },
-    cooler: gunbc.fleet.fleet_cpu_cooling_subject.epyc_two_u_cooler_candidates,
+    cooler: gunbc.fleet.fleet_cpu_cooling_subject.CoolerOneOf {
+      candidates: [
+        gunbc.fleet.fleet_cpu_cooling_subject.FromPublishedCurve { curve: extdeps.cooling.dynatron.dynatron_a26_resistance_curve, fan_count: 1 },
+        gunbc.fleet.fleet_cpu_cooling_subject.a38_law_source,
+      ],
+      unresolved_because: "supplied" as std.types.NonEmptyStr,
+      evidence: [],
+    },
     bound_on: "supplied" as std.types.NonEmptyStr,
   }
   derived_speeds_are(r: gunbc.fleet.fleet_cpu_heat_rejection.host_heat_rejection(subject: subject, readings: [], target: gunbc.fleet.fleet_cpu_heat_rejection.fleet_cpu_heat_rejection_target), bound: 3739, expected: 3739)
@@ -157,7 +164,7 @@ test fn an_unrated_cooler_and_an_unread_processor_refuse() -> Bool {
     std.optional.Present { value: gunbc.fleet.fleet_cpu_heat_rejection.HostHeatRejectionUnresolved { host: _, gap: gunbc.fleet.fleet_cpu_heat_rejection.CoolerNotRated { cooler_model: _, read_obligation: _ } } } => true
     _ => false
   })
-    && (match gunbc.fleet.fleet_cpu_heat_rejection.host_heat_rejection_on(host: gunbc.fleet.fleet_host_identity.operator_host_021171) {
+    && (match gunbc.fleet.fleet_cpu_heat_rejection.host_heat_rejection_on(host: gunbc.fleet.fleet_host_identity.operator_host_c33c42) {
       std.optional.Present { value: gunbc.fleet.fleet_cpu_heat_rejection.HostHeatRejectionUnresolved { host: _, gap: gunbc.fleet.fleet_cpu_heat_rejection.ProcessorNotRead { read_obligation: _ } } } => true
       _ => false
     })
