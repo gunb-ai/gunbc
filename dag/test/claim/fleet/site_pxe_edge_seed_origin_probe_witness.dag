@@ -7,11 +7,6 @@ data edge_handle: String = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_host
 
 data edge_allocated_name: extdeps.dns.domain_name.DnsLabel? = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_seed_origin_name
 
-data edge_name_is_allocated: Bool = match edge_allocated_name {
-  std.optional.Absent => false
-  std.optional.Present { value: name } => name == gunbc.hostname_allocation.canonical_hostname_for_fleet_slot(fleet_slot: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_host) && (name as String) != edge_handle
-}
-
 data observed_lan_route_stdout: String = "default via 192.168.0.1 dev eno1 proto dhcp src 192.168.0.27 metric 100 \n"
 data observed_lan_addr_stdout: String = "1: lo    inet 127.0.0.1/8 scope host lo\\       valid_lft forever preferred_lft forever\n2: eno1    inet 192.168.0.27/24 metric 100 brd 192.168.0.255 scope global dynamic eno1\\       valid_lft 85211sec preferred_lft 85211sec\n5: tailscale0    inet 100.121.208.89/32 scope global tailscale0\\       valid_lft forever preferred_lft forever\n"
 
@@ -31,7 +26,19 @@ fn probe_reading(seed_origin_name: extdeps.dns.domain_name.DnsLabel?) -> gunbc.f
 }
 
 test fn the_seed_origin_name_is_the_allocated_hostname_and_not_the_opaque_handle() -> Bool {
-  edge_name_is_allocated
+  match edge_allocated_name {
+    std.optional.Absent => false
+    std.optional.Present { value: name } =>
+      (name as String) != edge_handle
+        && edge_allocated_name == gunbc.hostname_allocation.canonical_hostname_for_fleet_slot(fleet_slot: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_host)
+  }
+}
+
+test fn the_seed_origin_name_is_the_name_the_installed_machine_key_table_already_uses() -> Bool {
+  match edge_allocated_name {
+    std.optional.Absent => false
+    std.optional.Present { value: name } => (name as String) == gunbc.fleet.installed_machine_key.installed_machine_key(host: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_host as String)
+  }
 }
 
 test fn the_dig_query_names_the_allocated_hostname_and_never_the_opaque_handle() -> Bool {
