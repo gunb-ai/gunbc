@@ -62,10 +62,10 @@ fn supplied_binding(mac: extdeps.network.mac.Eui48Address, port: extdeps.boards.
   gunbc.host.host_primary_network_observed.OnboardPortBinding { host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, mac: mac, port: port, grounds: "supplied" }
 }
 
-fn supplied_standing(bmc: extdeps.boards.types.OnboardEthernetPortRow, carrying: std.types.List<extdeps.network.mac.Eui48Address>) -> gunbc.fleet.one_cable_guide.CableStanding {
+fn supplied_standing(bmc: extdeps.boards.types.OnboardEthernetPortRow, carrying: std.types.List<extdeps.network.mac.Eui48Address>, unread: std.types.List<extdeps.network.mac.Eui48Address>) -> gunbc.fleet.one_cable_guide.CableStanding {
   gunbc.fleet.one_cable_guide.cable_standing_of(
     attachment: shared_on(port: bmc),
-    readings: [gunbc.host.host_primary_network_observed.BoardCarrierReading { host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, observed_at: "supplied", carrying: carrying }],
+    readings: [gunbc.host.host_primary_network_observed.BoardCarrierReading { host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, observed_at: "supplied", carrying: carrying, unread: unread }],
     bindings: [supplied_binding(mac: gunbc.host.host_primary_network_observed.dan_eno1_mac, port: extdeps.boards.supermicro_h11ssl.supermicro_h11ssl_lan1), supplied_binding(mac: gunbc.host.host_primary_network_observed.dan_eno2_mac, port: extdeps.boards.supermicro_h11ssl.supermicro_h11ssl_lan2)],
   )
 }
@@ -74,17 +74,27 @@ test fn one_cable_needs_the_carrying_nic_and_the_bmc_on_one_connector() -> Bool 
   let lan1 = extdeps.boards.supermicro_h11ssl.supermicro_h11ssl_lan1
   let eno1 = gunbc.host.host_primary_network_observed.dan_eno1_mac
   let eno2 = gunbc.host.host_primary_network_observed.dan_eno2_mac
-  supplied_standing(bmc: lan1, carrying: [eno1]) == gunbc.fleet.one_cable_guide.OneCableObserved { observed_at: "supplied" }
-    && (match supplied_standing(bmc: lan1, carrying: [eno2]) { gunbc.fleet.one_cable_guide.HostAndBmcOnDifferentJacks { host: h, bmc: b } => h != b  _ => false })
-    && supplied_standing(bmc: lan1, carrying: []) == gunbc.fleet.one_cable_guide.CablingNotEstablished
-    && supplied_standing(bmc: lan1, carrying: [eno1, eno2]) == gunbc.fleet.one_cable_guide.CablingNotEstablished
-    && supplied_standing(bmc: lan1, carrying: [eno1, gunbc.host.host_primary_network_observed.ken_eno1_mac]) == gunbc.fleet.one_cable_guide.CablingNotEstablished
+  supplied_standing(bmc: lan1, carrying: [eno1], unread: []) == gunbc.fleet.one_cable_guide.OneCableObserved { observed_at: "supplied" }
+    && (match supplied_standing(bmc: lan1, carrying: [eno2], unread: []) { gunbc.fleet.one_cable_guide.HostAndBmcOnDifferentJacks { host: h, bmc: b } => h != b  _ => false })
+    && supplied_standing(bmc: lan1, carrying: [], unread: []) == gunbc.fleet.one_cable_guide.CablingNotEstablished
+    && supplied_standing(bmc: lan1, carrying: [eno1, eno2], unread: []) == gunbc.fleet.one_cable_guide.CablingNotEstablished
+    && supplied_standing(bmc: lan1, carrying: [eno1, gunbc.host.host_primary_network_observed.ken_eno1_mac], unread: []) == gunbc.fleet.one_cable_guide.CablingNotEstablished
     && gunbc.fleet.one_cable_guide.cable_standing_of(attachment: shared_on(port: lan1), readings: [], bindings: []) == gunbc.fleet.one_cable_guide.CablingNotEstablished
     && gunbc.fleet.one_cable_guide.cable_standing_of(attachment: std.optional.Absent, readings: [], bindings: []) == gunbc.fleet.one_cable_guide.CablingNotEstablished
 }
 
 fn reads_one_cable(host: product.host_identity.HostIdentity) -> Bool {
   match gunbc.fleet.one_cable_guide.cable_standing(host: host) { gunbc.fleet.one_cable_guide.OneCableObserved { observed_at: _ } => true  _ => false }
+}
+
+test fn a_port_left_unread_never_reads_as_one_cable() -> Bool {
+  let lan1 = extdeps.boards.supermicro_h11ssl.supermicro_h11ssl_lan1
+  let eno1 = gunbc.host.host_primary_network_observed.dan_eno1_mac
+  let receipt = gunbc.host.host_primary_network_observed.receipt_carrier_reading(receipt: gunbc.host.host_primary_network_observed.dan_primary_network_receipt_2026_12_19)
+  supplied_standing(bmc: lan1, carrying: [eno1], unread: [gunbc.host.host_primary_network_observed.dan_eno2_mac]) == gunbc.fleet.one_cable_guide.CablingNotEstablished
+    && supplied_standing(bmc: lan1, carrying: [eno1], unread: []) == gunbc.fleet.one_cable_guide.OneCableObserved { observed_at: "supplied" }
+    && receipt.carrying == [gunbc.host.host_primary_network_observed.dan_eno2_mac]
+    && receipt.unread == [eno1]
 }
 
 test fn the_read_machines_are_on_one_cable_and_srv1_and_dan_are_not() -> Bool {
