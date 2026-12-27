@@ -1,0 +1,393 @@
+module gunbc.fleet.fleet_fan_placement
+
+
+type ChassisAirflow = IntakeFrontExhaustRear | IntakeRearExhaustFront
+
+type FanPlace = FrontOfCase | BackOfCase | OnProcessorCooler
+
+type FanPlaceStanding
+  = FanPlaceKnown { place: FanPlace, evidence: gunbc.fleet.fleet_host_assembly.PartEvidence }
+  | FanPlaceUnread { ask: std.types.NonEmptyStr }
+
+type FanAirStanding
+  = FanAirKnown { air: ChassisAirflow, evidence: gunbc.fleet.fleet_host_assembly.PartEvidence }
+  | FanAirUnread { ask: std.types.NonEmptyStr }
+
+type FanDutyAtReading
+  = DutyRead { duty: std.measure.Percent }
+  | DutyNotRecorded
+
+type FanTachReading
+  = TachReads { speed: std.measure.RevolutionsPerMinute, duty: FanDutyAtReading, read_on: std.types.NonEmptyStr }
+  | TachReadingKeptByBoard { ask: std.types.NonEmptyStr }
+
+type FanHeaderEntry
+  = HeaderWithFan { header: std.types.NonEmptyStr, group: gunbc.fleet.fleet_fan_tier_policy.FanGroupRole, tach: FanTachReading, place: FanPlaceStanding, air: FanAirStanding }
+  | HeaderSilent { header: std.types.NonEmptyStr, group: gunbc.fleet.fleet_fan_tier_policy.FanGroupRole, read_on: std.types.NonEmptyStr, ask: std.types.NonEmptyStr }
+  | HeaderEmpty { header: std.types.NonEmptyStr, evidence: gunbc.fleet.fleet_host_assembly.PartEvidence }
+
+type HostFanHeaders {
+  host: product.host_identity.HostIdentity
+  headers: std.types.List<FanHeaderEntry>
+}
+
+data december_17: std.types.NonEmptyStr = "2026-12-17, about 16:18 UTC (artifacts/host-observations/fleet-memory-and-fan-census-2026-12-17/census.json)" as std.types.NonEmptyStr
+
+data december_27: std.types.NonEmptyStr = "2026-12-27, about 02:00 UTC, through each machine's own BMC interface" as std.types.NonEmptyStr
+
+data december_27_cooler_watch: std.types.NonEmptyStr = "2026-12-27, to 01:59 UTC, FAN1 through 22 minutes (artifacts/host-observations/circuit-power-2026-12-27)" as std.types.NonEmptyStr
+
+fn turning(rpm: std.measure.RevolutionsPerMinute, duty: FanDutyAtReading, read_on: std.types.NonEmptyStr) -> FanTachReading {
+  TachReads { speed: rpm, duty: duty, read_on: read_on }
+}
+
+fn at(percent: std.measure.Percent) -> FanDutyAtReading { DutyRead { duty: percent } }
+
+fn case_fan(header: std.types.NonEmptyStr, tach: FanTachReading, place: FanPlaceStanding, air: FanAirStanding) -> FanHeaderEntry {
+  HeaderWithFan { header: header, group: gunbc.fleet.fleet_fan_tier_policy.ChassisFans, tach: tach, place: place, air: air }
+}
+
+fn cooler_fan(header: std.types.NonEmptyStr, tach: FanTachReading, air: FanAirStanding) -> FanHeaderEntry {
+  HeaderWithFan { header: header, group: gunbc.fleet.fleet_fan_tier_policy.CpuCoolerFans, tach: tach, place: on_the_cooler, air: air }
+}
+
+fn silent_case_header(header: std.types.NonEmptyStr, read_on: std.types.NonEmptyStr, ask: std.types.NonEmptyStr) -> FanHeaderEntry {
+  HeaderSilent { header: header, group: gunbc.fleet.fleet_fan_tier_policy.ChassisFans, read_on: read_on, ask: ask }
+}
+
+data on_the_cooler: FanPlaceStanding = FanPlaceKnown {
+  place: OnProcessorCooler,
+  evidence: gunbc.fleet.fleet_host_assembly.InferredFrom {
+    evidence: "the header recorded as the processor cooler's (gunbc.fleet.fleet_fan_tier_policy, and gunbc.fleet.fleet_cpu_cooling_subject for the EPYC machines)" as std.types.NonEmptyStr,
+    settled_by: "a look at which header the cooler's fan is plugged into" as std.types.NonEmptyStr,
+  },
+}
+
+data place_unread: FanPlaceStanding = FanPlaceUnread { ask: which_place }
+data which_place: std.types.NonEmptyStr = "Which header's fan sits at the front of the case and which at the back?" as std.types.NonEmptyStr
+data which_way: std.types.NonEmptyStr = "Which way does the air go through the case, and does the processor cooler's fan blow the same way?" as std.types.NonEmptyStr
+data which_way_2u: std.types.NonEmptyStr = "Which way does the air go through this 2U case, and does the processor cooler's fan blow the same way? In bobo it goes to the front, and the operator thinks every 2U Rosewill is built so; this one was not looked at" as std.types.NonEmptyStr
+data air_unread: FanAirStanding = FanAirUnread { ask: which_way }
+data air_unread_2u: FanAirStanding = FanAirUnread { ask: which_way_2u }
+
+data bobo_air: FanAirStanding = FanAirKnown {
+  air: IntakeRearExhaustFront,
+  evidence: gunbc.fleet.fleet_host_assembly.stated(on: "2026-12-17" as std.types.NonEmptyStr, said: "relayed, words not kept: with bobo open, all its case fans and the processor cooler's fan blow toward the front" as std.types.NonEmptyStr),
+}
+
+data dan_front_wall: FanPlaceStanding = FanPlaceKnown {
+  place: FrontOfCase,
+  evidence: gunbc.fleet.fleet_host_assembly.stated(on: "2026-10-30" as std.types.NonEmptyStr, said: "relayed, words not kept: a front fan wall, three 120 mm fans behind the front panel" as std.types.NonEmptyStr),
+}
+
+data dan_air: FanAirStanding = FanAirKnown {
+  air: IntakeFrontExhaustRear,
+  evidence: gunbc.fleet.fleet_host_assembly.stated(on: "2026-10-30" as std.types.NonEmptyStr, said: "they all currently blow IN/out the back of the chassis" as std.types.NonEmptyStr),
+}
+
+data srv2_rear_frame: FanPlaceStanding = FanPlaceKnown {
+  place: BackOfCase,
+  evidence: gunbc.fleet.fleet_host_assembly.InferredFrom {
+    evidence: "srv2 sits in the printed cassette, whose only fan holder is the rear fan frame (product.printed_chassis.cassette)" as std.types.NonEmptyStr,
+    settled_by: "a look at where srv2's four case fans are mounted" as std.types.NonEmptyStr,
+  },
+}
+
+fn lionel_place(place: FanPlace, because: std.types.NonEmptyStr) -> FanPlaceStanding {
+  FanPlaceKnown { place: place, evidence: gunbc.fleet.fleet_host_assembly.InferredFrom { evidence: because, settled_by: "a look at which header each of lionel's case fans is plugged into" as std.types.NonEmptyStr } }
+}
+
+data lionel_back: FanPlaceStanding = lionel_place(place: BackOfCase, because: "the operator puts the Noctua NF-A8 at the back (2026-12-27), and FAN1 and FAN2 turn at that fan's rated speed at full duty" as std.types.NonEmptyStr)
+data lionel_front: FanPlaceStanding = lionel_place(place: FrontOfCase, because: "at full duty FAN3 turns at about the rated speed of the Noctua NF-A12x25 and FAN4 below it, and the RSV-R4000U has its two 120 mm places in front" as std.types.NonEmptyStr)
+data lionel_cooler: FanPlaceStanding = lionel_place(place: OnProcessorCooler, because: "the board manual prints FAN7/CPU1 and FAN8/CPU2" as std.types.NonEmptyStr)
+data lionel_air: FanAirStanding = FanAirUnread { ask: "Which way does each of lionel's case fans blow since they were turned around on 2026-12-26? Before that, all blew out of the case" as std.types.NonEmptyStr }
+data lionel_tach: FanTachReading = TachReadingKeptByBoard { ask: "the speeds of lionel's fans, measured on 2026-12-26, are kept with its board's own fan record; join them here" as std.types.NonEmptyStr }
+
+data fleet_fan_headers: std.types.List<HostFanHeaders> = [
+  HostFanHeaders {
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
+    headers: [
+      cooler_fan(header: "FAN1" as std.types.NonEmptyStr, tach: turning(rpm: std.measure.rpm(2400), duty: DutyNotRecorded, read_on: december_27_cooler_watch), air: air_unread),
+      case_fan(header: "FAN2" as std.types.NonEmptyStr, tach: turning(rpm: std.measure.rpm(2285), duty: at(percent: std.measure.percent(count: 100)), read_on: december_17), place: place_unread, air: air_unread),
+      case_fan(header: "FAN3" as std.types.NonEmptyStr, tach: turning(rpm: std.measure.rpm(2290), duty: at(percent: std.measure.percent(count: 100)), read_on: december_17), place: place_unread, air: air_unread),
+      case_fan(header: "FAN4" as std.types.NonEmptyStr, tach: turning(rpm: std.measure.rpm(1196), duty: at(percent: std.measure.percent(count: 100)), read_on: december_17), place: place_unread, air: air_unread),
+      case_fan(header: "FAN5" as std.types.NonEmptyStr, tach: turning(rpm: std.measure.rpm(1096), duty: at(percent: std.measure.percent(count: 100)), read_on: december_17), place: place_unread, air: air_unread),
+    ],
+  },
+  HostFanHeaders {
+    host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
+    headers: [
+      cooler_fan(header: "FAN1" as std.types.NonEmptyStr, tach: turning(rpm: std.measure.rpm(800), duty: DutyNotRecorded, read_on: december_27_cooler_watch), air: air_unread),
+      case_fan(header: "FAN2" as std.types.NonEmptyStr, tach: turning(rpm: std.measure.rpm(1516), duty: at(percent: std.measure.percent(count: 71)), read_on: december_17), place: srv2_rear_frame, air: air_unread),
+      case_fan(header: "FAN3" as std.types.NonEmptyStr, tach: turning(rpm: std.measure.rpm(1364), duty: at(percent: std.measure.percent(count: 71)), read_on: december_17), place: srv2_rear_frame, air: air_unread),
+      case_fan(header: "FAN4" as std.types.NonEmptyStr, tach: turning(rpm: std.measure.rpm(1662), duty: at(percent: std.measure.percent(count: 71)), read_on: december_17), place: srv2_rear_frame, air: air_unread),
+      case_fan(header: "FAN5" as std.types.NonEmptyStr, tach: turning(rpm: std.measure.rpm(1657), duty: at(percent: std.measure.percent(count: 71)), read_on: december_17), place: srv2_rear_frame, air: air_unread),
+    ],
+  },
+  HostFanHeaders {
+    host: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
+    headers: [
+      cooler_fan(header: "FAN1" as std.types.NonEmptyStr, tach: turning(rpm: std.measure.rpm(2571), duty: at(percent: std.measure.percent(count: 22)), read_on: december_17), air: air_unread_2u),
+      silent_case_header(header: "FAN2" as std.types.NonEmptyStr, read_on: december_17, ask: "Is a fan plugged into FAN2 of srv3?" as std.types.NonEmptyStr),
+      case_fan(header: "FAN3" as std.types.NonEmptyStr, tach: turning(rpm: std.measure.rpm(3029), duty: at(percent: std.measure.percent(count: 100)), read_on: december_17), place: place_unread, air: air_unread_2u),
+      case_fan(header: "FAN4" as std.types.NonEmptyStr, tach: turning(rpm: std.measure.rpm(2030), duty: at(percent: std.measure.percent(count: 100)), read_on: december_17), place: place_unread, air: air_unread_2u),
+      case_fan(header: "FAN5" as std.types.NonEmptyStr, tach: turning(rpm: std.measure.rpm(2964), duty: at(percent: std.measure.percent(count: 100)), read_on: december_17), place: place_unread, air: air_unread_2u),
+    ],
+  },
+  HostFanHeaders {
+    host: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
+    headers: [
+      cooler_fan(header: "FAN1" as std.types.NonEmptyStr, tach: turning(rpm: std.measure.rpm(2528), duty: at(percent: std.measure.percent(count: 22)), read_on: december_17), air: air_unread_2u),
+      case_fan(header: "FAN2" as std.types.NonEmptyStr, tach: turning(rpm: std.measure.rpm(2976), duty: at(percent: std.measure.percent(count: 100)), read_on: december_17), place: place_unread, air: air_unread_2u),
+      case_fan(header: "FAN3" as std.types.NonEmptyStr, tach: turning(rpm: std.measure.rpm(2992), duty: at(percent: std.measure.percent(count: 100)), read_on: december_17), place: place_unread, air: air_unread_2u),
+      case_fan(header: "FAN4" as std.types.NonEmptyStr, tach: turning(rpm: std.measure.rpm(3033), duty: at(percent: std.measure.percent(count: 100)), read_on: december_17), place: place_unread, air: air_unread_2u),
+      silent_case_header(header: "FAN5" as std.types.NonEmptyStr, read_on: december_17, ask: "Is a fan plugged into FAN5 of srv4?" as std.types.NonEmptyStr),
+    ],
+  },
+  HostFanHeaders {
+    host: gunbc.fleet.fleet_host_identity.operator_host_3598aa,
+    headers: [
+      cooler_fan(header: "FAN1" as std.types.NonEmptyStr, tach: turning(rpm: std.measure.rpm(2704), duty: at(percent: std.measure.percent(count: 22)), read_on: december_17), air: air_unread_2u),
+      case_fan(header: "FAN2" as std.types.NonEmptyStr, tach: turning(rpm: std.measure.rpm(2484), duty: at(percent: std.measure.percent(count: 79)), read_on: december_17), place: place_unread, air: air_unread_2u),
+      case_fan(header: "FAN3" as std.types.NonEmptyStr, tach: turning(rpm: std.measure.rpm(2454), duty: at(percent: std.measure.percent(count: 79)), read_on: december_17), place: place_unread, air: air_unread_2u),
+      case_fan(header: "FAN4" as std.types.NonEmptyStr, tach: turning(rpm: std.measure.rpm(2405), duty: at(percent: std.measure.percent(count: 79)), read_on: december_17), place: place_unread, air: air_unread_2u),
+      silent_case_header(header: "FAN5" as std.types.NonEmptyStr, read_on: december_17, ask: "Is a fan plugged into FAN5 of butch?" as std.types.NonEmptyStr),
+    ],
+  },
+  HostFanHeaders {
+    host: gunbc.fleet.fleet_host_identity.operator_host_021171,
+    headers: [
+      cooler_fan(header: "FAN1" as std.types.NonEmptyStr, tach: turning(rpm: std.measure.rpm(2635), duty: at(percent: std.measure.percent(count: 22)), read_on: december_17), air: bobo_air),
+      case_fan(header: "FAN2" as std.types.NonEmptyStr, tach: turning(rpm: std.measure.rpm(2800), duty: DutyNotRecorded, read_on: december_27), place: place_unread, air: bobo_air),
+      case_fan(header: "FAN3" as std.types.NonEmptyStr, tach: turning(rpm: std.measure.rpm(2800), duty: DutyNotRecorded, read_on: december_27), place: place_unread, air: bobo_air),
+      case_fan(header: "FAN4" as std.types.NonEmptyStr, tach: turning(rpm: std.measure.rpm(1800), duty: DutyNotRecorded, read_on: december_27), place: place_unread, air: bobo_air),
+      silent_case_header(header: "FAN5" as std.types.NonEmptyStr, read_on: december_17, ask: "Is a fan plugged into FAN5 of bobo?" as std.types.NonEmptyStr),
+    ],
+  },
+  HostFanHeaders {
+    host: gunbc.fleet.fleet_host_identity.operator_host_c7692b,
+    headers: [
+      cooler_fan(header: "FAN1" as std.types.NonEmptyStr, tach: turning(rpm: std.measure.rpm(2660), duty: at(percent: std.measure.percent(count: 22)), read_on: december_17), air: air_unread_2u),
+      case_fan(header: "FAN2" as std.types.NonEmptyStr, tach: turning(rpm: std.measure.rpm(1400), duty: DutyNotRecorded, read_on: december_27), place: place_unread, air: air_unread_2u),
+      case_fan(header: "FAN3" as std.types.NonEmptyStr, tach: turning(rpm: std.measure.rpm(1400), duty: DutyNotRecorded, read_on: december_27), place: place_unread, air: air_unread_2u),
+      case_fan(header: "FAN4" as std.types.NonEmptyStr, tach: turning(rpm: std.measure.rpm(1400), duty: DutyNotRecorded, read_on: december_27), place: place_unread, air: air_unread_2u),
+      HeaderEmpty { header: "FAN5" as std.types.NonEmptyStr, evidence: gunbc.fleet.fleet_host_assembly.stated(on: "2026-12-17" as std.types.NonEmptyStr, said: "FAN5 has no fan" as std.types.NonEmptyStr) },
+    ],
+  },
+  HostFanHeaders {
+    host: gunbc.fleet.fleet_host_identity.operator_host_33d28b,
+    headers: [
+      cooler_fan(header: "FAN1" as std.types.NonEmptyStr, tach: turning(rpm: std.measure.rpm(2644), duty: at(percent: std.measure.percent(count: 22)), read_on: december_17), air: air_unread_2u),
+      case_fan(header: "FAN2" as std.types.NonEmptyStr, tach: turning(rpm: std.measure.rpm(1400), duty: DutyNotRecorded, read_on: december_27), place: place_unread, air: air_unread_2u),
+      silent_case_header(header: "FAN3" as std.types.NonEmptyStr, read_on: december_27, ask: "What happened to the fan on FAN3 of sam? It read 1470 rpm on 2026-12-17 and gives no reading on 2026-12-27: stopped, unplugged, or chained to another fan?" as std.types.NonEmptyStr),
+      case_fan(header: "FAN4" as std.types.NonEmptyStr, tach: turning(rpm: std.measure.rpm(1400), duty: DutyNotRecorded, read_on: december_27), place: place_unread, air: air_unread_2u),
+      silent_case_header(header: "FAN5" as std.types.NonEmptyStr, read_on: december_27, ask: "Is a fan plugged into FAN5 of sam?" as std.types.NonEmptyStr),
+    ],
+  },
+  HostFanHeaders {
+    host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7,
+    headers: [
+      cooler_fan(header: "FAN1" as std.types.NonEmptyStr, tach: turning(rpm: std.measure.rpm(2000), duty: at(percent: std.measure.percent(count: 20)), read_on: december_27), air: air_unread),
+      case_fan(header: "FANA" as std.types.NonEmptyStr, tach: turning(rpm: std.measure.rpm(2700), duty: at(percent: std.measure.percent(count: 100)), read_on: december_27), place: place_unread, air: air_unread),
+      case_fan(header: "FANB" as std.types.NonEmptyStr, tach: turning(rpm: std.measure.rpm(2900), duty: at(percent: std.measure.percent(count: 100)), read_on: december_27), place: place_unread, air: air_unread),
+    ],
+  },
+  HostFanHeaders {
+    host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c,
+    headers: [
+      cooler_fan(header: "FAN3" as std.types.NonEmptyStr, tach: turning(rpm: std.measure.rpm(2300), duty: at(percent: std.measure.percent(count: 20)), read_on: december_27), air: air_unread),
+      case_fan(header: "FANB" as std.types.NonEmptyStr, tach: turning(rpm: std.measure.rpm(3000), duty: at(percent: std.measure.percent(count: 100)), read_on: december_27), place: dan_front_wall, air: dan_air),
+    ],
+  },
+  HostFanHeaders {
+    host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9,
+    headers: [
+      cooler_fan(header: "FAN2" as std.types.NonEmptyStr, tach: turning(rpm: std.measure.rpm(2400), duty: at(percent: std.measure.percent(count: 20)), read_on: december_27), air: air_unread),
+      case_fan(header: "FANA" as std.types.NonEmptyStr, tach: turning(rpm: std.measure.rpm(2900), duty: at(percent: std.measure.percent(count: 100)), read_on: december_27), place: place_unread, air: air_unread),
+    ],
+  },
+  HostFanHeaders {
+    host: gunbc.fleet.fleet_host_identity.operator_host_c33c42,
+    headers: [
+      case_fan(header: "FAN1" as std.types.NonEmptyStr, tach: lionel_tach, place: lionel_back, air: lionel_air),
+      case_fan(header: "FAN2" as std.types.NonEmptyStr, tach: lionel_tach, place: lionel_back, air: lionel_air),
+      case_fan(header: "FAN3" as std.types.NonEmptyStr, tach: lionel_tach, place: lionel_front, air: lionel_air),
+      case_fan(header: "FAN4" as std.types.NonEmptyStr, tach: lionel_tach, place: lionel_front, air: lionel_air),
+      silent_case_header(header: "FAN5" as std.types.NonEmptyStr, read_on: "2026-12-26, the board's own health page" as std.types.NonEmptyStr, ask: "Is anything plugged into FAN5 or FAN6 of lionel?" as std.types.NonEmptyStr),
+      silent_case_header(header: "FAN6" as std.types.NonEmptyStr, read_on: "2026-12-26, the board's own health page" as std.types.NonEmptyStr, ask: "Is anything plugged into FAN5 or FAN6 of lionel?" as std.types.NonEmptyStr),
+      HeaderWithFan { header: "FAN7" as std.types.NonEmptyStr, group: gunbc.fleet.fleet_fan_tier_policy.CpuCoolerFans, tach: lionel_tach, place: lionel_cooler, air: air_unread },
+      HeaderWithFan { header: "FAN8" as std.types.NonEmptyStr, group: gunbc.fleet.fleet_fan_tier_policy.CpuCoolerFans, tach: lionel_tach, place: lionel_cooler, air: air_unread },
+    ],
+  },
+]
+
+fn fan_header_rows_on(host: product.host_identity.HostIdentity) -> std.types.List<HostFanHeaders> {
+  fleet_fan_headers.filter(r => product.host_identity.host_identity_eq(a: r.host, b: host))
+}
+
+fn fan_headers_on(host: product.host_identity.HostIdentity) -> std.types.List<FanHeaderEntry> {
+  flat_map(fan_header_rows_on(host: host), r => r.headers)
+}
+
+fn header_name(e: FanHeaderEntry) -> std.types.NonEmptyStr {
+  match e {
+    HeaderWithFan { header: h, group: _, tach: _, place: _, air: _ } => h
+    HeaderSilent { header: h, group: _, read_on: _, ask: _ } => h
+    HeaderEmpty { header: h, evidence: _ } => h
+  }
+}
+
+fn is_case_fan_header(e: FanHeaderEntry) -> Bool {
+  match e {
+    HeaderWithFan { header: _, group: g, tach: _, place: _, air: _ } => g == gunbc.fleet.fleet_fan_tier_policy.ChassisFans
+    HeaderSilent { header: _, group: g, read_on: _, ask: _ } => g == gunbc.fleet.fleet_fan_tier_policy.ChassisFans
+    HeaderEmpty { header: _, evidence: _ } => true
+  }
+}
+
+fn case_fan_headers_on(host: product.host_identity.HostIdentity) -> std.types.List<FanHeaderEntry> {
+  fan_headers_on(host: host).filter(e => is_case_fan_header(e: e))
+}
+
+fn recorded_wiring_on(host: product.host_identity.HostIdentity) -> std.types.List<gunbc.fleet.fleet_fan_wiring.FanHeaderWiring> {
+  if product.host_identity.host_identity_eq(a: host, b: gunbc.fleet.fleet_host_identity.operator_host_6ce85c) {
+    gunbc.machine_intake.supermicro_h11ssl_unit1_platform_standing.supermicro_h11ssl_unit1_fan_headers
+  } else {
+    flat_map([gunbc.fleet.fleet_fan_wiring.srv1_fan_wiring, gunbc.fleet.fleet_fan_wiring.srv2_fan_wiring, gunbc.fleet.fleet_fan_wiring.srv3_fan_wiring, gunbc.fleet.fleet_fan_wiring.srv4_fan_wiring].filter(w => product.host_identity.host_identity_eq(a: w.host, b: host)), w => w.headers)
+  }
+}
+
+fn fans_behind_one_reading(host: product.host_identity.HostIdentity, header: std.types.NonEmptyStr) -> Int {
+  match recorded_wiring_on(host: host).filter(w => (w.header as String) == (header as String)).first() {
+    Absent => 1
+    Present { value: w } => match gunbc.fleet.fleet_fan_wiring.driven_fan_count_value(standing: w.driven_fan_count) {
+      Present { value: n } => n
+      Absent => 1
+    }
+  }
+}
+
+fn wired_headers_without_a_fan_entry(host: product.host_identity.HostIdentity, entries: std.types.List<FanHeaderEntry>) -> std.types.List<std.types.NonEmptyStr> {
+  map(recorded_wiring_on(host: host), w => w.header).filter(h => !entries.any(e => match e {
+    HeaderWithFan { header: k, group: _, tach: _, place: _, air: _ } => (k as String) == (h as String)
+    HeaderSilent { header: _, group: _, read_on: _, ask: _ } => false
+    HeaderEmpty { header: _, evidence: _ } => false
+  }))
+}
+
+fn headers_entered_twice(entries: std.types.List<FanHeaderEntry>) -> std.types.List<FanHeaderEntry> {
+  std.list.duplicated_by_key(xs: entries, key: e => header_name(e: e) as String)
+}
+
+fn duty_text(d: FanDutyAtReading) -> String {
+  match d {
+    DutyRead { duty: p } => join([" at ", to_string(std.measure.percent_count(p: p)), " %"], "")
+    DutyNotRecorded => ""
+  }
+}
+
+fn shared_reading_text(host: product.host_identity.HostIdentity, header: std.types.NonEmptyStr) -> String {
+  let n = fans_behind_one_reading(host: host, header: header)
+  if n > 1 { join([" (one reading for ", to_string(n), " fans)"], "") } else { "" }
+}
+
+fn tach_text(host: product.host_identity.HostIdentity, e: FanHeaderEntry) -> String {
+  match e {
+    HeaderWithFan { header: h, group: _, tach: t, place: _, air: _ } => match t {
+      TachReads { speed: v, duty: d, read_on: _ } => join([h as String, " ", to_string(std.measure.rpm_count(v)), " rpm", duty_text(d: d), shared_reading_text(host: host, header: h)], "")
+      TachReadingKeptByBoard { ask: _ } => join([h as String, " kept with the board's own record"], "")
+    }
+    HeaderSilent { header: h, group: _, read_on: _, ask: _ } => join([h as String, " no reading"], "")
+    HeaderEmpty { header: h, evidence: _ } => join([h as String, " no fan"], "")
+  }
+}
+
+fn tachs_text(host: product.host_identity.HostIdentity, entries: std.types.List<FanHeaderEntry>) -> std.types.NonEmptyStr {
+  join(map(entries, e => tach_text(host: host, e: e)), ", ") as std.types.NonEmptyStr
+}
+
+fn distinct_texts(xs: std.types.List<std.types.NonEmptyStr>) -> std.types.List<std.types.NonEmptyStr> {
+  std.list.distinct_by_key(xs: xs, key: x => x as String)
+}
+
+fn tachs_read_on(entries: std.types.List<FanHeaderEntry>) -> std.types.NonEmptyStr {
+  join(map(distinct_texts(xs: flat_map(entries, e => match e {
+    HeaderWithFan { header: _, group: _, tach: t, place: _, air: _ } => match t {
+      TachReads { speed: _, duty: _, read_on: r } => [r]
+      TachReadingKeptByBoard { ask: _ } => [] as std.types.List<std.types.NonEmptyStr>
+    }
+    HeaderSilent { header: _, group: _, read_on: r, ask: _ } => [r]
+    HeaderEmpty { header: _, evidence: _ } => [] as std.types.List<std.types.NonEmptyStr>
+  })), r => r as String), "; ") as std.types.NonEmptyStr
+}
+
+fn tach_asks(entries: std.types.List<FanHeaderEntry>) -> std.types.List<std.types.NonEmptyStr> {
+  distinct_texts(xs: flat_map(entries, e => match e {
+    HeaderWithFan { header: _, group: _, tach: t, place: _, air: _ } => match t {
+      TachReads { speed: _, duty: _, read_on: _ } => [] as std.types.List<std.types.NonEmptyStr>
+      TachReadingKeptByBoard { ask: a } => [a]
+    }
+    HeaderSilent { header: _, group: _, read_on: _, ask: a } => [a]
+    HeaderEmpty { header: _, evidence: _ } => [] as std.types.List<std.types.NonEmptyStr>
+  }))
+}
+
+fn place_text(p: FanPlace) -> String {
+  match p {
+    FrontOfCase => "front of the case"
+    BackOfCase => "back of the case"
+    OnProcessorCooler => "processor cooler"
+  }
+}
+
+fn air_text(a: ChassisAirflow) -> String {
+  match a {
+    IntakeFrontExhaustRear => "front to back"
+    IntakeRearExhaustFront => "back to front"
+  }
+}
+
+fn airflow_text(e: FanHeaderEntry) -> String {
+  match e {
+    HeaderWithFan { header: h, group: _, tach: _, place: p, air: a } => join([
+      h as String, ": ",
+      match p { FanPlaceKnown { place: k, evidence: _ } => place_text(p: k)  FanPlaceUnread { ask: _ } => "place unread" }, ", ",
+      match a { FanAirKnown { air: k, evidence: _ } => air_text(a: k)  FanAirUnread { ask: _ } => "direction unread" },
+    ], "")
+    HeaderSilent { header: h, group: _, read_on: _, ask: _ } => join([h as String, ": no reading"], "")
+    HeaderEmpty { header: h, evidence: _ } => join([h as String, ": no fan"], "")
+  }
+}
+
+fn airflow_asks(entries: std.types.List<FanHeaderEntry>) -> std.types.List<std.types.NonEmptyStr> {
+  distinct_texts(xs: flat_map(entries, e => match e {
+    HeaderWithFan { header: _, group: _, tach: _, place: p, air: a } => concat(
+      match p { FanPlaceUnread { ask: q } => [q]  FanPlaceKnown { place: _, evidence: _ } => [] as std.types.List<std.types.NonEmptyStr> },
+      match a { FanAirUnread { ask: q } => [q]  FanAirKnown { air: _, evidence: _ } => [] as std.types.List<std.types.NonEmptyStr> },
+    )
+    HeaderSilent { header: _, group: _, read_on: _, ask: q } => [q]
+    HeaderEmpty { header: _, evidence: _ } => [] as std.types.List<std.types.NonEmptyStr>
+  }))
+}
+
+fn airflow_evidence(entries: std.types.List<FanHeaderEntry>) -> std.types.List<gunbc.fleet.fleet_host_assembly.PartEvidence> {
+  flat_map(entries, e => match e {
+    HeaderWithFan { header: _, group: _, tach: _, place: p, air: a } => concat(
+      match a { FanAirKnown { air: _, evidence: v } => [v]  FanAirUnread { ask: _ } => [] as std.types.List<gunbc.fleet.fleet_host_assembly.PartEvidence> },
+      match p { FanPlaceKnown { place: _, evidence: v } => [v]  FanPlaceUnread { ask: _ } => [] as std.types.List<gunbc.fleet.fleet_host_assembly.PartEvidence> },
+    )
+    HeaderSilent { header: _, group: _, read_on: _, ask: _ } => [] as std.types.List<gunbc.fleet.fleet_host_assembly.PartEvidence>
+    HeaderEmpty { header: _, evidence: _ } => [] as std.types.List<gunbc.fleet.fleet_host_assembly.PartEvidence>
+  })
+}
+
+fn air_known_on(host: product.host_identity.HostIdentity) -> std.types.List<ChassisAirflow> {
+  flat_map(case_fan_headers_on(host: host), e => match e {
+    HeaderWithFan { header: _, group: _, tach: _, place: _, air: a } => match a {
+      FanAirKnown { air: k, evidence: _ } => [k]
+      FanAirUnread { ask: _ } => [] as std.types.List<ChassisAirflow>
+    }
+    HeaderSilent { header: _, group: _, read_on: _, ask: _ } => [] as std.types.List<ChassisAirflow>
+    HeaderEmpty { header: _, evidence: _ } => [] as std.types.List<ChassisAirflow>
+  })
+}

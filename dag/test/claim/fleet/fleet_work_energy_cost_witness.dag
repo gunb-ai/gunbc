@@ -23,7 +23,7 @@ test fn witness_fixed_and_proportional_components_are_not_marginal() -> Bool {
 }
 
 test fn witness_unchanged_assembly_prices_as_today() -> Bool {
-  match gunbc.fleet.fleet_work_energy_cost.work_energy_cost(host: "srv2", duration: std.measure.second(count: 600)) {
+  match gunbc.fleet.fleet_work_energy_cost.work_energy_cost(host: "srv3", duration: std.measure.second(count: 600)) {
     gunbc.fleet.fleet_work_energy_cost.EnergyCostDerived { cost } =>
       gunbc.fleet.fleet_work_energy_cost.cost_micros(c: cost) == 3478 && std.measure.watt_count(w: cost.draw) == 94
     gunbc.fleet.fleet_work_energy_cost.EnergyCostRefused { cause: _ } => false
@@ -31,7 +31,7 @@ test fn witness_unchanged_assembly_prices_as_today() -> Bool {
 }
 
 test fn witness_short_work_truncates_downward() -> Bool {
-  match gunbc.fleet.fleet_work_energy_cost.work_energy_cost(host: "srv2", duration: std.measure.second(count: 1)) {
+  match gunbc.fleet.fleet_work_energy_cost.work_energy_cost(host: "srv3", duration: std.measure.second(count: 1)) {
     gunbc.fleet.fleet_work_energy_cost.EnergyCostDerived { cost } => gunbc.fleet.fleet_work_energy_cost.cost_micros(c: cost) == 5
     gunbc.fleet.fleet_work_energy_cost.EnergyCostRefused { cause: _ } => false
   }
@@ -45,7 +45,7 @@ test fn witness_unknown_host_refuses_rather_than_averaging() -> Bool {
 }
 
 test fn witness_inferred_applicable_host_derives_but_is_flagged_unmeasured() -> Bool {
-  match gunbc.fleet.fleet_work_energy_cost.work_energy_cost(host: "srv2", duration: std.measure.second(count: 600)) {
+  match gunbc.fleet.fleet_work_energy_cost.work_energy_cost(host: "srv3", duration: std.measure.second(count: 600)) {
     gunbc.fleet.fleet_work_energy_cost.EnergyCostDerived { cost } => !gunbc.fleet.fleet_work_energy_cost.cost_rests_on_measured_power(c: cost)
     gunbc.fleet.fleet_work_energy_cost.EnergyCostRefused { cause: _ } => false
   }
@@ -72,6 +72,20 @@ test fn witness_changed_assembly_refuses_the_stale_measured_reading() -> Bool {
           && std.list.list_member(xs: current, x: gunbc.fleet.fleet_host_assembly.psu_srv1_b, eq: product.placement_supply.physical_asset_identity_eq)
           && !std.list.list_member(xs: current, x: gunbc.fleet.fleet_host_assembly.psu_srv1, eq: product.placement_supply.physical_asset_identity_eq)
       NoPowerProfileDeclared { host: _ } => false
+    }
+    gunbc.fleet.fleet_work_energy_cost.EnergyCostDerived { cost: _ } => false
+  }
+}
+
+test fn witness_srv2s_inherited_draw_is_refused_because_its_cooler_and_fans_are_not_in_it() -> Bool {
+  match gunbc.fleet.fleet_work_energy_cost.work_energy_cost(host: "srv2", duration: std.measure.second(count: 600)) {
+    gunbc.fleet.fleet_work_energy_cost.EnergyCostRefused { cause: cause } => match cause {
+      gunbc.fleet.fleet_work_energy_cost.ReadingAppliesToSupersededAssembly { host: h, provenance: _, measure_against: current } =>
+        ((h as String) == "srv2")
+          && [gunbc.fleet.fleet_host_assembly.cooler_srv2, gunbc.fleet.fleet_host_assembly.case_fans_srv2].all(part =>
+            std.list.list_member(xs: current, x: part, eq: product.placement_supply.physical_asset_identity_eq)
+              && !std.list.list_member(xs: gunbc.fleet.fleet_host_power.srv2_power.applies_to, x: part, eq: product.placement_supply.physical_asset_identity_eq))
+      gunbc.fleet.fleet_work_energy_cost.NoPowerProfileDeclared { host: _ } => false
     }
     gunbc.fleet.fleet_work_energy_cost.EnergyCostDerived { cost: _ } => false
   }
@@ -140,10 +154,6 @@ test fn witness_capped_hosts_price_while_their_power_state_stays_unattributed() 
     gunbc.fleet.fleet_work_energy_cost.EnergyCostDerived { cost: c } => std.optional.Present { value: c.power_state_attribution }
     gunbc.fleet.fleet_work_energy_cost.EnergyCostRefused { cause: _ } => std.optional.Absent
   }
-  let srv2_attribution = match gunbc.fleet.fleet_work_energy_cost.work_energy_cost(host: "srv2", duration: std.measure.second(count: 600)) {
-    gunbc.fleet.fleet_work_energy_cost.EnergyCostDerived { cost: c } => std.optional.Present { value: c.power_state_attribution }
-    gunbc.fleet.fleet_work_energy_cost.EnergyCostRefused { cause: _ } => std.optional.Absent
-  }
   match srv3_attribution {
     std.optional.Absent => false
     std.optional.Present { value: a } => match a {
@@ -173,11 +183,8 @@ test fn witness_capped_hosts_price_while_their_power_state_stays_unattributed() 
           })
     }
   }
-    && match srv2_attribution {
-      std.optional.Absent => false
-      std.optional.Present { value: a } => match a {
-        gunbc.fleet.fleet_work_energy_cost.DrawAttributableToHostPowerState { host: h } => (h as String) == "srv2"
-        gunbc.fleet.fleet_work_energy_cost.DrawNotAttributableToHostPowerState { host: _, gaps: _ } => false
-      }
+    && match gunbc.fleet.fleet_work_energy_cost.host_draw_power_state_attribution(profile: gunbc.fleet.fleet_host_power.srv2_power) {
+      gunbc.fleet.fleet_work_energy_cost.DrawAttributableToHostPowerState { host: h } => (h as String) == "srv2"
+      gunbc.fleet.fleet_work_energy_cost.DrawNotAttributableToHostPowerState { host: _, gaps: _ } => false
     }
 }

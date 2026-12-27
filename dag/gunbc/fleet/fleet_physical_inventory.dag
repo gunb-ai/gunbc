@@ -334,6 +334,17 @@ data gpu_board_15_asset: product.placement_supply.PhysicalAsset = product.placem
   procurement: none,
 }
 
+data gpu_board_16_asset: product.placement_supply.PhysicalAsset = product.placement_supply.PhysicalAsset {
+  identity: gunbc.fleet.fleet_asset_identity.gpu_board_16,
+  catalog: std.decl_ref.DeclarationRef {
+    module_path: "extdeps.nvidia.linux_driver_supported_chips",
+    decl_name: "nvidia_tesla_pg500_216_listing",
+    field: std.decl_ref.WholeDeclaration,
+  },
+  physical_serial: Present { value: "1561621019629" },
+  procurement: none,
+}
+
 data gpu_board_17_asset: product.placement_supply.PhysicalAsset = product.placement_supply.PhysicalAsset {
   identity: gunbc.fleet.fleet_asset_identity.gpu_board_17,
   catalog: std.decl_ref.DeclarationRef {
@@ -356,7 +367,7 @@ data gpu_board_18_asset: product.placement_supply.PhysicalAsset = product.placem
   procurement: none,
 }
 
-data gpu_board_assets: std.types.List<product.placement_supply.PhysicalAsset> = [gpu_board_01_asset, gpu_board_02_asset, gpu_board_03_asset, gpu_board_04_asset, gpu_board_05_asset, gpu_board_06_asset, gpu_board_07_asset, gpu_board_08_asset, gpu_board_09_asset, gpu_board_10_asset, gpu_board_11_asset, gpu_board_12_asset, gpu_board_13_asset, gpu_board_14_asset, gpu_board_15_asset, gpu_board_17_asset, gpu_board_18_asset]
+data gpu_board_assets: std.types.List<product.placement_supply.PhysicalAsset> = [gpu_board_01_asset, gpu_board_02_asset, gpu_board_03_asset, gpu_board_04_asset, gpu_board_05_asset, gpu_board_06_asset, gpu_board_07_asset, gpu_board_08_asset, gpu_board_09_asset, gpu_board_10_asset, gpu_board_11_asset, gpu_board_12_asset, gpu_board_13_asset, gpu_board_14_asset, gpu_board_15_asset, gpu_board_16_asset, gpu_board_17_asset, gpu_board_18_asset]
 
 data installed_gpu_board_containments: std.types.List<product.placement_supply.PhysicalContainment> = [
   product.placement_supply.HostContainsComponent { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, component: gunbc.fleet.fleet_asset_identity.gpu_board_01 },
@@ -423,25 +434,13 @@ data fleet_dimm_expectations: std.types.List<product.installed_bom_reconcile.Hos
   product.installed_bom_reconcile.HostDimmExpectation { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, catalog: extdeps.memory.samsung.m393a8g40d40_crb0q_catalog, stick_count: 8 },
 ]
 
-data srv1_dimm_observation: product.installed_bom_reconcile.HostDimmObservation = product.installed_bom_reconcile.DimmPopulationObserved {
-  host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
-  rows: gunbc.fleet.fleet_intent.srv1_memory_population.rows,
-}
+data srv1_dimm_observation: product.installed_bom_reconcile.HostDimmObservation = gunbc.fleet.fleet_dimm_slots.dimm_observation(s: gunbc.fleet.fleet_dimm_slots.srv1_dimm_slots)
 
-data srv2_dimm_observation: product.installed_bom_reconcile.HostDimmObservation = product.installed_bom_reconcile.DimmPopulationObserved {
-  host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
-  rows: gunbc.fleet.fleet_intent.srv2_memory_population.rows,
-}
+data srv2_dimm_observation: product.installed_bom_reconcile.HostDimmObservation = gunbc.fleet.fleet_dimm_slots.dimm_observation(s: gunbc.fleet.fleet_dimm_slots.srv2_dimm_slots)
 
-data srv3_dimm_observation: product.installed_bom_reconcile.HostDimmObservation = product.installed_bom_reconcile.DimmPopulationObserved {
-  host: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
-  rows: gunbc.fleet.fleet_intent.srv3_memory_population.rows,
-}
+data srv3_dimm_observation: product.installed_bom_reconcile.HostDimmObservation = gunbc.fleet.fleet_dimm_slots.dimm_observation(s: gunbc.fleet.fleet_dimm_slots.srv3_dimm_slots)
 
-data srv4_dimm_observation: product.installed_bom_reconcile.HostDimmObservation = product.installed_bom_reconcile.DimmPopulationObserved {
-  host: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
-  rows: gunbc.fleet.fleet_intent.srv4_memory_population.rows,
-}
+data srv4_dimm_observation: product.installed_bom_reconcile.HostDimmObservation = gunbc.fleet.fleet_dimm_slots.dimm_observation(s: gunbc.fleet.fleet_dimm_slots.srv4_dimm_slots)
 
 data srv1_dimm_expectation: product.installed_bom_reconcile.HostDimmExpectation = product.installed_bom_reconcile.HostDimmExpectation { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, catalog: extdeps.memory.samsung.m393a8g40d40_crb0q_catalog, stick_count: 8 }
 

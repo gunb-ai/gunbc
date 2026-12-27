@@ -1,7 +1,7 @@
 module gunbc.fleet.fleet_hardware_sheet
 
 
-type HardwareSlot = CaseSlot | PowerSupplySlot | ProcessorCoolerSlot | CaseFansSlot | PowerFeedSlot
+type HardwareSlot = CaseSlot | PowerSupplySlot | ProcessorCoolerSlot | CaseFansSlot | PowerFeedSlot | MemorySlot | AirflowSlot | FanReadingSlot
 
 type SlotStanding
   = SlotIdentified { part: std.types.NonEmptyStr, evidence: gunbc.fleet.fleet_host_assembly.PartEvidence }
@@ -24,21 +24,6 @@ type SetAsideStatement {
   because: std.types.NonEmptyStr
 }
 
-type FanHeaderSeen
-  = HeaderReadsSpeed { speed: std.measure.RevolutionsPerMinute }
-  | HeaderGivesNoReading
-
-type FanDutyAtReading
-  = AtFullDuty
-  | DutyNotRecorded
-
-type CaseFanHeaderReading {
-  host: product.host_identity.HostIdentity
-  header: std.types.NonEmptyStr
-  seen: FanHeaderSeen
-  duty: FanDutyAtReading
-}
-
 type UnplacedPurchase {
   lot: product.inventory.ProcurementLot
   bought_in: std.types.NonEmptyStr
@@ -51,47 +36,17 @@ type PlacedPurchase {
   still_open: std.types.NonEmptyStr
 }
 
-data hardware_slots: std.types.List<HardwareSlot> = [CaseSlot, PowerSupplySlot, ProcessorCoolerSlot, CaseFansSlot, PowerFeedSlot]
-
-data case_fans_read_on: std.types.NonEmptyStr = "2026-12-27, about 02:00 UTC, through each machine's own BMC interface" as std.types.NonEmptyStr
-
-data case_fan_header_readings: std.types.List<CaseFanHeaderReading> = [
-  CaseFanHeaderReading { host: gunbc.fleet.fleet_host_identity.operator_host_021171, header: "FAN2" as std.types.NonEmptyStr, seen: HeaderReadsSpeed { speed: std.measure.rpm(2800) }, duty: DutyNotRecorded },
-  CaseFanHeaderReading { host: gunbc.fleet.fleet_host_identity.operator_host_021171, header: "FAN3" as std.types.NonEmptyStr, seen: HeaderReadsSpeed { speed: std.measure.rpm(2800) }, duty: DutyNotRecorded },
-  CaseFanHeaderReading { host: gunbc.fleet.fleet_host_identity.operator_host_021171, header: "FAN4" as std.types.NonEmptyStr, seen: HeaderReadsSpeed { speed: std.measure.rpm(1800) }, duty: DutyNotRecorded },
-  CaseFanHeaderReading { host: gunbc.fleet.fleet_host_identity.operator_host_c7692b, header: "FAN2" as std.types.NonEmptyStr, seen: HeaderReadsSpeed { speed: std.measure.rpm(1400) }, duty: DutyNotRecorded },
-  CaseFanHeaderReading { host: gunbc.fleet.fleet_host_identity.operator_host_c7692b, header: "FAN3" as std.types.NonEmptyStr, seen: HeaderReadsSpeed { speed: std.measure.rpm(1400) }, duty: DutyNotRecorded },
-  CaseFanHeaderReading { host: gunbc.fleet.fleet_host_identity.operator_host_c7692b, header: "FAN4" as std.types.NonEmptyStr, seen: HeaderReadsSpeed { speed: std.measure.rpm(1400) }, duty: DutyNotRecorded },
-  CaseFanHeaderReading { host: gunbc.fleet.fleet_host_identity.operator_host_c7692b, header: "FAN5" as std.types.NonEmptyStr, seen: HeaderGivesNoReading, duty: DutyNotRecorded },
-  CaseFanHeaderReading { host: gunbc.fleet.fleet_host_identity.operator_host_33d28b, header: "FAN2" as std.types.NonEmptyStr, seen: HeaderReadsSpeed { speed: std.measure.rpm(1400) }, duty: DutyNotRecorded },
-  CaseFanHeaderReading { host: gunbc.fleet.fleet_host_identity.operator_host_33d28b, header: "FAN3" as std.types.NonEmptyStr, seen: HeaderGivesNoReading, duty: DutyNotRecorded },
-  CaseFanHeaderReading { host: gunbc.fleet.fleet_host_identity.operator_host_33d28b, header: "FAN4" as std.types.NonEmptyStr, seen: HeaderReadsSpeed { speed: std.measure.rpm(1400) }, duty: DutyNotRecorded },
-  CaseFanHeaderReading { host: gunbc.fleet.fleet_host_identity.operator_host_33d28b, header: "FAN5" as std.types.NonEmptyStr, seen: HeaderGivesNoReading, duty: DutyNotRecorded },
-  CaseFanHeaderReading { host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, header: "FANA" as std.types.NonEmptyStr, seen: HeaderReadsSpeed { speed: std.measure.rpm(2700) }, duty: AtFullDuty },
-  CaseFanHeaderReading { host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, header: "FANB" as std.types.NonEmptyStr, seen: HeaderReadsSpeed { speed: std.measure.rpm(2900) }, duty: AtFullDuty },
-  CaseFanHeaderReading { host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, header: "FANB" as std.types.NonEmptyStr, seen: HeaderReadsSpeed { speed: std.measure.rpm(3000) }, duty: AtFullDuty },
-  CaseFanHeaderReading { host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9, header: "FANA" as std.types.NonEmptyStr, seen: HeaderReadsSpeed { speed: std.measure.rpm(2900) }, duty: AtFullDuty },
-]
-
-fn case_fan_readings_on(host: product.host_identity.HostIdentity) -> std.types.List<CaseFanHeaderReading> {
-  case_fan_header_readings.filter(r => product.host_identity.host_identity_eq(a: r.host, b: host))
-}
-
-fn header_reading_text(r: CaseFanHeaderReading) -> String {
-  match r.seen {
-    HeaderReadsSpeed { speed: v } => join([r.header as String, " ", to_string(std.measure.rpm_count(v)), " rpm"], "")
-    HeaderGivesNoReading => join([r.header as String, " no reading"], "")
-  }
-}
+data hardware_slots: std.types.List<HardwareSlot> = [CaseSlot, PowerSupplySlot, ProcessorCoolerSlot, CaseFansSlot, PowerFeedSlot, MemorySlot, AirflowSlot, FanReadingSlot]
 
 fn case_fan_readings_text(host: product.host_identity.HostIdentity) -> std.types.NonEmptyStr {
-  join(map(case_fan_readings_on(host: host), r => header_reading_text(r: r)), ", ") as std.types.NonEmptyStr
+  gunbc.fleet.fleet_fan_placement.tachs_text(host: host, entries: gunbc.fleet.fleet_fan_placement.case_fan_headers_on(host: host))
 }
 
 fn fans_answering(host: product.host_identity.HostIdentity, ask: std.types.NonEmptyStr) -> SlotStanding {
+  let read = case_fan_readings_text(host: host)
   SlotNarrowed {
-    known: case_fan_readings_text(host: host),
-    evidence: gunbc.fleet.fleet_host_assembly.ReadFromMachineOrLabel { read_on: case_fans_read_on, reading: case_fan_readings_text(host: host) },
+    known: read,
+    evidence: gunbc.fleet.fleet_host_assembly.ReadFromMachineOrLabel { read_on: gunbc.fleet.fleet_fan_placement.tachs_read_on(entries: gunbc.fleet.fleet_fan_placement.case_fan_headers_on(host: host)), reading: read },
     ask: ask,
   }
 }
@@ -99,9 +54,13 @@ fn fans_answering(host: product.host_identity.HostIdentity, ask: std.types.NonEm
 fn readings_fit_fan(host: product.host_identity.HostIdentity, fan: extdeps.fans.types.FanCatalogRow) -> Bool {
   match fan.published_speed_range {
     extdeps.fans.types.FanSpeedRangePublished { nonzero_minimum: low, maximum: high } =>
-      case_fan_readings_on(host: host).all(r => match r.seen {
-        HeaderReadsSpeed { speed: v } => std.measure.rpm_count(v) >= std.measure.rpm_count(low) && std.measure.rpm_count(v) <= std.measure.rpm_count(high)
-        HeaderGivesNoReading => true
+      gunbc.fleet.fleet_fan_placement.case_fan_headers_on(host: host).all(e => match e {
+        gunbc.fleet.fleet_fan_placement.HeaderWithFan { header: _, group: _, tach: t, place: _, air: _ } => match t {
+          gunbc.fleet.fleet_fan_placement.TachReads { speed: v, duty: _, read_on: _ } => std.measure.rpm_count(v) >= std.measure.rpm_count(low) && std.measure.rpm_count(v) <= std.measure.rpm_count(high)
+          gunbc.fleet.fleet_fan_placement.TachReadingKeptByBoard { ask: _ } => false
+        }
+        gunbc.fleet.fleet_fan_placement.HeaderSilent { header: _, group: _, read_on: _, ask: _ } => true
+        gunbc.fleet.fleet_fan_placement.HeaderEmpty { header: _, evidence: _ } => true
       })
     _ => false
   }
@@ -134,16 +93,6 @@ data recorded_slot_rows: std.types.List<HostSlotRow> = [
     standing: SlotIdentified { part: "Dynatron A13, one on each of the two processors" as std.types.NonEmptyStr, evidence: gunbc.fleet.fleet_host_assembly.stated(on: "2026-12-27" as std.types.NonEmptyStr, said: "relayed, words not kept: two Dynatron A13" as std.types.NonEmptyStr) },
   },
   HostSlotRow {
-    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
-    slot: CaseFansSlot,
-    standing: SlotNarrowed { known: "the fans the RSV-R4000U came with, two of 120 mm and two of 80 mm" as std.types.NonEmptyStr, evidence: gunbc.fleet.fleet_host_assembly.EvidenceNotOnFile { read_obligation: "gunbc.fleet.fleet_fan_tier_policy rosewill_r4000u_stock_fans takes them as the stock fans without saying who said so" as std.types.NonEmptyStr }, ask: "Which fans are in srv1: the ones the case came with?" as std.types.NonEmptyStr },
-  },
-  HostSlotRow {
-    host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
-    slot: CaseFansSlot,
-    standing: SlotCandidates { candidates: ["ARCTIC P8 PWM PST" as std.types.NonEmptyStr], because: "the printed cassette's fan plate is drawn for the ARCTIC P8 (product.printed_chassis.cassette fan_plate_adds); which fans were fitted was not said" as std.types.NonEmptyStr, ask: "Which fans are fitted in srv2's printed cassette, and how many?" as std.types.NonEmptyStr },
-  },
-  HostSlotRow {
     host: gunbc.fleet.fleet_host_identity.operator_host_3598aa,
     slot: CaseFansSlot,
     standing: SlotUnread { ask: "Which fans are in butch's case?" as std.types.NonEmptyStr },
@@ -164,21 +113,6 @@ data recorded_slot_rows: std.types.List<HostSlotRow> = [
     standing: fans_answering(host: gunbc.fleet.fleet_host_identity.operator_host_33d28b, ask: "Which fans are in sam: the ones the case came with, ARCTIC P8 PWM PST as in srv3 and srv4, or others? And is a fan plugged into FAN3, which gives no reading: none there, not plugged in, or chained to another fan?" as std.types.NonEmptyStr),
   },
   HostSlotRow {
-    host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7,
-    slot: CaseFansSlot,
-    standing: SlotIdentified { part: extdeps.fans.arctic.arctic_p12_pro_pst_catalog.model, evidence: gunbc.fleet.fleet_host_assembly.stated(on: "2026-12-27" as std.types.NonEmptyStr, said: "case fans are arctic 120mm ARCTIC P12 Pro PST - thats true for all of these that are 3u" as std.types.NonEmptyStr) },
-  },
-  HostSlotRow {
-    host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c,
-    slot: CaseFansSlot,
-    standing: SlotIdentified { part: extdeps.fans.arctic.arctic_p12_pro_reverse_catalog.model, evidence: gunbc.fleet.fleet_host_assembly.stated_with_question(on: "2026-10-30" as std.types.NonEmptyStr, said: "relayed, words not kept: three P12 Pro Reverse on FANB, on the splitter from the pack" as std.types.NonEmptyStr, still_to_read: "the label on one of dan's three front fans: P12 Pro Reverse, or P12 Pro PST as the statement of 2026-12-27 about all 3U machines says?" as std.types.NonEmptyStr) },
-  },
-  HostSlotRow {
-    host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9,
-    slot: CaseFansSlot,
-    standing: SlotIdentified { part: extdeps.fans.arctic.arctic_p12_pro_pst_catalog.model, evidence: gunbc.fleet.fleet_host_assembly.stated(on: "2026-12-27" as std.types.NonEmptyStr, said: "case fans are arctic 120mm ARCTIC P12 Pro PST - thats true for all of these that are 3u" as std.types.NonEmptyStr) },
-  },
-  HostSlotRow {
     host: gunbc.fleet.fleet_host_identity.operator_host_c33c42,
     slot: CaseFansSlot,
     standing: SlotIdentified { part: "Noctua NF-A8 PWM at the back and Noctua NF-A12x25 PWM" as std.types.NonEmptyStr, evidence: gunbc.fleet.fleet_host_assembly.stated(on: "2026-12-27" as std.types.NonEmptyStr, said: "the chassis fans are Noctua NF-A8 PWM ... (80mm, Brown) in the back, and Noctua NF-A12x25 PWM ... (120mm, Brown)" as std.types.NonEmptyStr) },
@@ -197,7 +131,7 @@ data set_aside_statements: std.types.List<SetAsideStatement> = [
     host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c,
     slot: CaseFansSlot,
     part: extdeps.fans.arctic.arctic_p12_pro_pst_catalog.model,
-    evidence: gunbc.fleet.fleet_host_assembly.stated(on: "2026-12-27" as std.types.NonEmptyStr, said: "case fans are arctic 120mm ARCTIC P12 Pro PST - thats true for all of these that are 3u" as std.types.NonEmptyStr),
+    evidence: gunbc.fleet.fleet_host_assembly.three_unit_fan_statement,
     because: "it speaks of all 3U machines at once, while the statement of 2026-10-30 is about dan's own three fans" as std.types.NonEmptyStr,
   },
 ]
@@ -212,7 +146,7 @@ data cooler_statements: std.types.List<CoolerStatement> = [
   CoolerStatement {
     hosts: [gunbc.fleet.fleet_host_identity.operator_host_dc8318, gunbc.fleet.fleet_host_identity.operator_host_c7e1f9],
     model: "Noctua NH-D9 AMP-4926 4U" as std.types.NonEmptyStr,
-    evidence: gunbc.fleet.fleet_host_assembly.stated(on: "2026-12-06" as std.types.NonEmptyStr, said: "relayed, words not kept: srv1 and srv2 carry the Noctua NH-D9 AMP-4926 4U" as std.types.NonEmptyStr),
+    evidence: gunbc.fleet.fleet_host_assembly.nh_d9_statement,
   },
   CoolerStatement {
     hosts: [gunbc.fleet.fleet_host_identity.operator_host_74c35a, gunbc.fleet.fleet_host_identity.operator_host_ab7230, gunbc.fleet.fleet_host_identity.operator_host_3598aa, gunbc.fleet.fleet_host_identity.operator_host_021171],
@@ -222,7 +156,7 @@ data cooler_statements: std.types.List<CoolerStatement> = [
   CoolerStatement {
     hosts: [gunbc.fleet.fleet_host_identity.operator_host_ba61f9, gunbc.fleet.fleet_host_identity.operator_host_6ce85c],
     model: extdeps.cooling.dynatron.dynatron_a50_catalog.model,
-    evidence: gunbc.fleet.fleet_host_assembly.stated(on: "2026-12-27" as std.types.NonEmptyStr, said: "asked whether john and dan have the Dynatron A50s that were bought: \"yes\"" as std.types.NonEmptyStr),
+    evidence: gunbc.fleet.fleet_host_assembly.a50_statement,
   },
 ]
 
@@ -357,6 +291,36 @@ fn feed_standings(host: product.host_identity.HostIdentity) -> std.types.List<Sl
   map(gunbc.fleet.fleet_power_circuit.circuits_carrying(host: host), c => feed_through(host: host, breaker: c))
 }
 
+fn read_standing(known: std.types.NonEmptyStr, evidence: gunbc.fleet.fleet_host_assembly.PartEvidence, asks: std.types.List<std.types.NonEmptyStr>) -> SlotStanding {
+  if asks.length() == 0 {
+    SlotIdentified { part: known, evidence: evidence }
+  } else {
+    SlotNarrowed { known: known, evidence: evidence, ask: one_question(asks: asks) }
+  }
+}
+
+fn one_question(asks: std.types.List<std.types.NonEmptyStr>) -> std.types.NonEmptyStr {
+  join(map(asks, a => a as String), " ") as std.types.NonEmptyStr
+}
+
+fn memory_standing(s: gunbc.fleet.fleet_dimm_slots.HostDimmSlots) -> SlotStanding {
+  let read = gunbc.fleet.fleet_dimm_slots.dimm_slots_text(s: s)
+  read_standing(known: read, evidence: gunbc.fleet.fleet_host_assembly.ReadFromMachineOrLabel { read_on: s.read_on, reading: read }, asks: gunbc.fleet.fleet_dimm_slots.unread_slot_asks(s: s))
+}
+
+fn airflow_standing(r: gunbc.fleet.fleet_fan_placement.HostFanHeaders) -> SlotStanding {
+  let asks = gunbc.fleet.fleet_fan_placement.airflow_asks(entries: r.headers)
+  match gunbc.fleet.fleet_fan_placement.airflow_evidence(entries: r.headers).first() {
+    Absent => SlotUnread { ask: one_question(asks: asks) }
+    Present { value: e } => read_standing(known: join(map(r.headers, h => gunbc.fleet.fleet_fan_placement.airflow_text(e: h)), "; ") as std.types.NonEmptyStr, evidence: e, asks: asks)
+  }
+}
+
+fn fan_reading_standing(r: gunbc.fleet.fleet_fan_placement.HostFanHeaders) -> SlotStanding {
+  let read = gunbc.fleet.fleet_fan_placement.tachs_text(host: r.host, entries: r.headers)
+  read_standing(known: read, evidence: gunbc.fleet.fleet_host_assembly.ReadFromMachineOrLabel { read_on: gunbc.fleet.fleet_fan_placement.tachs_read_on(entries: r.headers), reading: read }, asks: gunbc.fleet.fleet_fan_placement.tach_asks(entries: r.headers))
+}
+
 fn recorded_standings(rows: std.types.List<HostSlotRow>, host: product.host_identity.HostIdentity, slot: HardwareSlot) -> std.types.List<SlotStanding> {
   map(rows.filter(r => (r.slot == slot) && product.host_identity.host_identity_eq(a: r.host, b: host)), r => r.standing)
 }
@@ -371,8 +335,11 @@ fn slot_standings_from(
     CaseSlot => assembled_standings(rows: assembled, host: host, parts: gunbc.fleet.fleet_host_assembly.assembly_chassis)
     PowerSupplySlot => assembled_standings(rows: assembled, host: host, parts: gunbc.fleet.fleet_host_assembly.assembly_power_supplies)
     ProcessorCoolerSlot => cooler_standings(host: host)
-    CaseFansSlot => declared_fan_standings(host: host)
+    CaseFansSlot => concat(assembled_standings(rows: assembled, host: host, parts: gunbc.fleet.fleet_host_assembly.assembly_case_fans), declared_fan_standings(host: host))
     PowerFeedSlot => feed_standings(host: host)
+    MemorySlot => map(gunbc.fleet.fleet_dimm_slots.fleet_dimm_slots.filter(s => product.host_identity.host_identity_eq(a: s.host, b: host)), s => memory_standing(s: s))
+    AirflowSlot => map(gunbc.fleet.fleet_fan_placement.fan_header_rows_on(host: host), r => airflow_standing(r: r))
+    FanReadingSlot => map(gunbc.fleet.fleet_fan_placement.fan_header_rows_on(host: host), r => fan_reading_standing(r: r))
   })
 }
 
@@ -431,7 +398,7 @@ data placed_purchases: std.types.List<PlacedPurchase> = [
   PlacedPurchase {
     lots: [gunbc.fleet.fleet_acquisition_census.a50_oct_lot, gunbc.fleet.fleet_acquisition_census.a50_nov_lot],
     hosts: john_and_dan,
-    placed_by: gunbc.fleet.fleet_host_assembly.stated(on: "2026-12-27" as std.types.NonEmptyStr, said: "asked whether john and dan have the Dynatron A50s that were bought: \"yes\"" as std.types.NonEmptyStr),
+    placed_by: gunbc.fleet.fleet_host_assembly.a50_statement,
     still_open: "which of the two purchases went into which machine" as std.types.NonEmptyStr,
   },
   PlacedPurchase {
