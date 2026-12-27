@@ -2231,17 +2231,17 @@ fn roadmap_event_kind_is_claimed(kind: RoadmapEventKind) -> Bool {
 }
 
 type ClaimedOnChain {
-  envelope: RoadmapEventEnvelope
-  assignee: EventPrincipal
+  envelope: gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope
+  assignee: gunbc.roadmap.roadmap_event_log.EventPrincipal
 }
 
-fn last_claimed_on_chain(chain: std.types.List<RoadmapEventEnvelope>) -> ClaimedOnChain? {
+fn last_claimed_on_chain(chain: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> gunbc.roadmap.roadmap_event_log.ClaimedOnChain? {
   match chain.first() {
     Absent => none
     Present { value: e } => match last_claimed_on_chain(chain: chain.skip(n: 1)) {
       Present { value: later } => Present { value: later }
-      Absent => match e.event.kind {
-        Claimed { assignee, return_to: _, grain: _ } => Present { value: ClaimedOnChain { envelope: e, assignee: assignee } }
+      std.optional.Absent => match e.event.kind {
+        gunbc.roadmap.roadmap_event_log.Claimed { assignee, return_to: _, grain: _ } => std.optional.Present { value: gunbc.roadmap.roadmap_event_log.ClaimedOnChain { envelope: e, assignee: assignee } }
         _ => none
       }
     }
@@ -2255,10 +2255,10 @@ fn claim_reclaim_append_admission(envs: std.types.List<RoadmapEventEnvelope>) ->
       Absent => ReClaimRefusedUnestablished { latest: none, reason: ClaimHistoryUnorderable {} }
       Present { value: chain } => match last_claimed_on_chain(chain: chain) {
         Absent => ReClaimAdmitted
-        Present { value: latest } => match claim_settlement(envs: envs, claim: latest.envelope.id) {
-          ClaimNotSettled => ReClaimRefusedOverOpen { latest: latest.envelope.id }
+        std.optional.Present { value: latest } => match gunbc.roadmap.roadmap_event_log.claim_settlement(envs: envs, claim: latest.envelope.id) {
+          gunbc.roadmap.roadmap_event_log.ClaimNotSettled => gunbc.roadmap.roadmap_event_log.ReClaimRefusedOverOpen { latest: latest.envelope.id }
           ClaimHistoryUnestablished { reason } => ReClaimRefusedUnestablished {
-            latest: Present { value: latest.envelope.id }, reason: reason }
+            latest: std.optional.Present { value: latest.envelope.id }, reason: reason }
           ClaimSettledByResult { by: _ } => ReClaimAdmitted
           ClaimClosedByRelease { by: _ } => ReClaimAdmitted
           ClaimClosedByRetirement { by: _ } => ReClaimAdmitted
@@ -2288,9 +2288,9 @@ fn claim_history_unestablished_reason_word(reason: ClaimHistoryUnestablishedReas
 }
 
 type LatestClaimStanding
-  = LatestClaimOpen { claim: gunbc.roadmap.roadmap_event_log.RoadmapEventId, holder: String }
-  | LatestClaimSettledOrNone
-  | LatestClaimUnreadable { reason: String }
+  = gunbc.roadmap.roadmap_event_log.LatestClaimOpen { claim: gunbc.roadmap.roadmap_event_log.RoadmapEventId, holder: String }
+  | gunbc.roadmap.roadmap_event_log.LatestClaimSettledOrNone
+  | gunbc.roadmap.roadmap_event_log.LatestClaimUnreadable { reason: String }
 
 fn latest_claim_standing(envs: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> gunbc.roadmap.roadmap_event_log.LatestClaimStanding {
   match gunbc.roadmap.roadmap_event_log.claim_history_admission(envs: envs) {
