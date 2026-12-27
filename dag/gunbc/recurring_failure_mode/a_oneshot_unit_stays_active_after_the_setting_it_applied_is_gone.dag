@@ -25,14 +25,17 @@ data a_oneshot_unit_stays_active_after_the_setting_it_applied_is_gone: gunbc.rec
 
     "THIS WAS PREDICTED: gunbc.live_deploy.srv1_gpu_power_cap_unit srv1_gpu_power_cap_realization_triggers names driver reload as an owed obligation for srv1, and says nothing reads the limit again while the host is up. john is the first case on record.",
 
-    "PROPOSED CHECK, not built: a timer on each host that reads every card's limit (gunbc.fleet.gpu_power_cap_converge observe_gpu_cap) and every CPU policy's ceiling, compares them with the selected ones, applies the difference with the converge command, and reports it where the host's serving state is already shown. A report nobody opens would leave the class where it is.",
+    "CHECK, run by hand: gunbc.fleet.host_power_limits_check reads a host's CPU clock and every card's limit on one boot and compares them with the approved values. A unit's state never counts as proof. It writes nothing.",
+
+    "STILL MISSING: something that runs that check without being asked and restores what is gone. The planning piece host-power-limits-checked-on-a-timer owns it. A report nobody opens would leave the class where it is.",
 
     "WHY THE CEILING IS NOT HIGHER: the limit lives in the device, and any program with root can change it. It can be read and restored; it cannot be made unwritable from here.",
   ],
 
   evidence: [
     std.decl_ref.decl_ref(module_path: "gunbc.live_deploy.srv1_gpu_power_cap_unit", decl_name: "srv1_gpu_power_cap_realization_triggers"),
-    std.decl_ref.decl_ref(module_path: "gunbc.fleet.gpu_power_cap_converge", decl_name: "observe_gpu_cap"),
+    std.decl_ref.decl_ref(module_path: "gunbc.fleet.host_power_limits_check", decl_name: "check_limits"),
+    std.decl_ref.decl_ref(module_path: "gunbc.planning.piece.host_power_limits_checked_on_a_timer", decl_name: "host_power_limits_checked_on_a_timer"),
     std.decl_ref.decl_ref(module_path: "gunbc.recurring_failure_mode.restarting_a_setting_unit_restarts_the_service_that_requires_it", decl_name: "restarting_a_setting_unit_restarts_the_service_that_requires_it"),
   ],
 }
