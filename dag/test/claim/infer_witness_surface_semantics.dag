@@ -52,7 +52,7 @@ fn positive_control_manifest(module_path: String, content: String) -> gunbc.inst
   )
 }
 
-test fn indexing_a_list_by_an_Int_index_gives_the_element_type_under_Optional() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+test fn indexing_a_list_by_an_Int_index_is_accepted_and_emitted_under_Optional() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
     gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: test.claim.infer_witness_surface_semantics.positive_control_manifest(module_path: "probe/index_list.dag", content: test.claim.infer_witness_surface_semantics.index_list_source)),
     gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
@@ -64,7 +64,7 @@ test fn indexing_a_list_by_an_Int_index_gives_the_element_type_under_Optional() 
   ])
 }
 
-test fn indexing_a_map_by_its_key_type_gives_the_value_type_under_Optional() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+test fn indexing_a_map_by_its_key_type_is_accepted_and_emitted_under_Optional() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
     gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: test.claim.infer_witness_surface_semantics.positive_control_manifest(module_path: "probe/index_map.dag", content: test.claim.infer_witness_surface_semantics.index_map_source)),
     gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
@@ -102,7 +102,7 @@ test fn a_map_index_with_the_wrong_key_type_refuses_and_is_the_only_blocking_row
   ])
 }
 
-test fn a_list_slice_keeps_the_list_type() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+test fn a_list_slice_is_accepted_and_emitted_with_the_list_type() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
     gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: test.claim.infer_witness_surface_semantics.positive_control_manifest(module_path: "probe/slice_list.dag", content: test.claim.infer_witness_surface_semantics.slice_list_source)),
     gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
@@ -166,7 +166,7 @@ test fn a_slice_whose_start_is_not_an_Int_refuses_and_is_the_only_blocking_row()
   ])
 }
 
-test fn the_collection_method_table_resolves_with_a_declared_result_of_each_kind() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+test fn the_collection_method_table_is_accepted_and_emitted_with_a_declared_result_of_each_kind() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
     gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: test.claim.infer_witness_surface_semantics.positive_control_manifest(module_path: "probe/method_table.dag", content: test.claim.infer_witness_surface_semantics.method_table_source)),
     gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
@@ -403,8 +403,8 @@ test fn an_Optional_of_a_kernel_type_takes_its_Outer_Present_and_Absent_arms() -
     gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
       fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.infer_witness_surface_semantics.opt_bool_arms_source)),
       emitted_file: "src/probe_opt_bool_arms.rs",
-      includes: ["pub fn f(v: Option<bool>) -> i64"],
-      excludes: ["compile_error!", "unreachable!"]
+      includes: ["pub fn f(v: Option<bool>) -> i64", "Some => 1", "std::option::Option::None => 0"],
+      excludes: ["compile_error!", "unreachable!", "Present => 1", "Absent => 0"]
     )
   ])
 }
@@ -493,15 +493,15 @@ test fn a_user_coproduct_named_Optional_keeps_its_own_Present_and_Absent() -> gu
     gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
       fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.infer_witness_surface_semantics.user_optional_named_source)),
       emitted_file: "src/probe_user_optional_named.rs",
-      includes: ["pub enum Optional<T>", "pub fn k(o: Optional<i64>) -> i64"],
-      excludes: ["compile_error!", "unreachable!"]
+      includes: ["pub enum Optional<T>", "pub fn k(o: Optional<i64>) -> i64", "crate::probe_user_optional_named::Optional::Present => 1", "crate::probe_user_optional_named::Optional::Absent => 0"],
+      excludes: ["compile_error!", "unreachable!", "Some => 1", "std::option::Option::None => 0"]
     )
   ])
 }
 
 data opt_missing_absent_source: String = "module probe.opt_missing_absent\nfn f(v: Optional<String>) -> Int \{\n  match v \{\n    Present => 1\n  }\n}\n"
 data opt_some_none_source: String = "module probe.opt_some_none\nfn f(v: Optional<String>) -> Int \{\n  match v \{\n    Some(w) => 1\n    None => 0\n  }\n}\n"
-data list_roster_full_source: String = "module probe.list_roster\nfn m1(xs: List<Int>) -> List<Int> \{ xs.map(fn(v) \{ v }) }\nfn m2(xs: List<Int>) -> List<Int> \{ xs.filter(fn(v) \{ true }) }\nfn m3(xs: List<Int>) -> List<Int> \{ xs.flat_map(fn(v) \{ [v] }) }\nfn m4(xs: List<Int>) -> Int \{ xs.fold(fn(a, v) \{ a }, 0) }\nfn m5(xs: List<Int>) -> Bool \{ xs.any(fn(v) \{ true }) }\nfn m6(xs: List<Int>) -> Bool \{ xs.all(fn(v) \{ true }) }\nfn m7(xs: List<Int>) -> Int \{ xs.count() }\nfn m8(xs: List<Int>) -> Optional<Int> \{ xs.first() }\nfn m9(xs: List<Int>) -> Optional<Int> \{ xs.last() }\nfn m10(xs: List<Int>) -> List<Int> \{ xs.skip(1) }\nfn m11(xs: List<Int>) -> List<Int> \{ xs.take(1) }\nfn m12(xs: List<Int>) -> List<Int> \{ xs.sort_by(fn(v) \{ v }) }\nfn m13(xs: List<Int>, ys: List<Int>) -> List<Int> \{ xs.append(ys) }\nfn m14(xs: List<Int>, v: Int) -> Bool \{ xs.contains(v) }\nfn m15(xs: List<Int>) -> List<Int> \{ xs.enumerate() }\nfn m16(xs: List<Int>) -> List<Int> \{ xs.reverse() }\nfn m17(xs: List<String>) -> String \{ xs.join(\", \") }\nfn m18(xs: List<Int>, ys: List<Int>) -> List<Int> \{ xs.concat(ys) }\n"
+data list_roster_full_source: String = "module probe.list_roster\nfn m1(xs: List<Int>) -> List<Int> \{ xs.map(fn(v) \{ v }) }\nfn m2(xs: List<Int>) -> List<Int> \{ xs.filter(fn(v) \{ true }) }\nfn m3(xs: List<Int>) -> List<Int> \{ xs.flat_map(fn(v) \{ [v] }) }\nfn m4(xs: List<Int>) -> Int \{ xs.fold(0, fn(a, v) \{ a }) }\nfn m5(xs: List<Int>) -> Bool \{ xs.any(fn(v) \{ true }) }\nfn m6(xs: List<Int>) -> Bool \{ xs.all(fn(v) \{ true }) }\nfn m7(xs: List<Int>) -> Int \{ xs.count() }\nfn m8(xs: List<Int>) -> Optional<Int> \{ xs.first() }\nfn m9(xs: List<Int>) -> Optional<Int> \{ xs.last() }\nfn m10(xs: List<Int>) -> List<Int> \{ xs.skip(1) }\nfn m11(xs: List<Int>) -> List<Int> \{ xs.take(1) }\nfn m12(xs: List<Int>) -> List<Int> \{ xs.sort_by(fn(v) \{ v }) }\nfn m13(xs: List<Int>, ys: List<Int>) -> List<Int> \{ xs.append(ys) }\nfn m14(xs: List<Int>, v: Int) -> Bool \{ xs.contains(v) }\nfn m15(xs: List<Int>) -> List<Int> \{ xs.reverse() }\nfn m16(xs: List<String>) -> String \{ xs.join(\", \") }\nfn m17(xs: List<Int>, ys: List<Int>) -> List<Int> \{ xs.concat(ys) }\nfn m18(xs: List<Int>) -> Optional<Int> \{ xs.get(0) }\nfn m19(xs: List<Int>, v: Int) -> List<Int> \{ xs.list_push(v) }\nfn m20(xs: List<Int>) -> std.nat.Nat \{ xs.length() }\nfn m21(xs: List<Int>) -> Bool \{ xs.is_empty() }\n"
 data int_ring_all_source: String = "module probe.int_ring_all\nimport std.algebra \{ Ordering }\nfn s(a: Int, b: Int) -> Int \{ a.add(b) }\nfn p(a: Int, b: Int) -> Int \{ a.mul(b) }\nfn n(a: Int) -> Int \{ a.negate() }\nfn c(a: Int, b: Int) -> Ordering \{ a.compare(b) }\nfn z() -> Int \{ 0.zero() }\nfn o() -> Int \{ 1.one() }\n"
 data unknown_type_method_source: String = "module probe.unknown_type_method\ntype MyType \{ v: Int }\nfn f(x: MyType) -> MyType \{ x.add(x) }\n"
 data list_into_freemonoid_source: String = "module probe.list_into_freemonoid\nimport std.types \{ Int, List }\nimport std.algebra \{ FreeMonoid }\nfn take_fm(xs: FreeMonoid<Int>) -> Int \{ 0 }\nfn caller(xs: List<Int>) -> Int \{ take_fm(xs) }\n"
@@ -582,13 +582,13 @@ test fn an_Optional_matched_with_Some_and_None_arms_refuses_both_names_and_gains
 }
 
 
-test fn the_list_collection_roster_resolves_when_a_program_calls_every_list_method() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+test fn the_list_collection_roster_resolves_when_a_program_calls_every_list_method_a_program_can_write() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
     gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: test.claim.infer_witness_surface_semantics.positive_control_manifest(module_path: "probe/list_roster.dag", content: test.claim.infer_witness_surface_semantics.list_roster_full_source)),
     gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
       fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.infer_witness_surface_semantics.list_roster_full_source)),
       emitted_file: "src/probe_list_roster.rs",
-      includes: ["pub fn m1(xs: Rc<Vec<i64>>) -> Rc<Vec<i64>>", "pub fn m2(xs: Rc<Vec<i64>>) -> Rc<Vec<i64>>", "pub fn m3(xs: Rc<Vec<i64>>) -> Rc<Vec<i64>>", "pub fn m4(xs: Rc<Vec<i64>>) -> i64", "pub fn m5(xs: Rc<Vec<i64>>) -> bool", "pub fn m6(xs: Rc<Vec<i64>>) -> bool", "pub fn m7(xs: Rc<Vec<i64>>) -> i64", "pub fn m8(xs: Rc<Vec<i64>>) -> Option<i64>", "pub fn m9(xs: Rc<Vec<i64>>) -> Option<i64>", "pub fn m10(xs: Rc<Vec<i64>>) -> Rc<Vec<i64>>", "pub fn m11(xs: Rc<Vec<i64>>) -> Rc<Vec<i64>>", "pub fn m12(xs: Rc<Vec<i64>>) -> Rc<Vec<i64>>", "pub fn m13(xs: Rc<Vec<i64>>, ys: Rc<Vec<i64>>) -> Rc<Vec<i64>>", "pub fn m14(xs: Rc<Vec<i64>>, v: i64) -> bool", "pub fn m15(xs: Rc<Vec<i64>>) -> Rc<Vec<i64>>", "pub fn m16(xs: Rc<Vec<i64>>) -> Rc<Vec<i64>>", "pub fn m17(xs: Rc<Vec<String>>) -> String", "pub fn m18(xs: Rc<Vec<i64>>, ys: Rc<Vec<i64>>) -> Rc<Vec<i64>>"],
+      includes: ["pub fn m1(xs: Rc<Vec<i64>>) -> Rc<Vec<i64>>", "pub fn m2(xs: Rc<Vec<i64>>) -> Rc<Vec<i64>>", "pub fn m3(xs: Rc<Vec<i64>>) -> Rc<Vec<i64>>", "pub fn m4(xs: Rc<Vec<i64>>) -> i64", "pub fn m5(xs: Rc<Vec<i64>>) -> bool", "pub fn m6(xs: Rc<Vec<i64>>) -> bool", "pub fn m7(xs: Rc<Vec<i64>>) -> i64", "pub fn m8(xs: Rc<Vec<i64>>) -> Option<i64>", "pub fn m9(xs: Rc<Vec<i64>>) -> Option<i64>", "pub fn m10(xs: Rc<Vec<i64>>) -> Rc<Vec<i64>>", "pub fn m11(xs: Rc<Vec<i64>>) -> Rc<Vec<i64>>", "pub fn m12(xs: Rc<Vec<i64>>) -> Rc<Vec<i64>>", "pub fn m13(xs: Rc<Vec<i64>>, ys: Rc<Vec<i64>>) -> Rc<Vec<i64>>", "pub fn m14(xs: Rc<Vec<i64>>, v: i64) -> bool", "pub fn m15(xs: Rc<Vec<i64>>) -> Rc<Vec<i64>>", "pub fn m16(xs: Rc<Vec<String>>) -> String", "pub fn m17(xs: Rc<Vec<i64>>, ys: Rc<Vec<i64>>) -> Rc<Vec<i64>>", "pub fn m18(xs: Rc<Vec<i64>>) -> Option<i64>", "pub fn m19(xs: Rc<Vec<i64>>, v: i64) -> Rc<Vec<i64>>", "pub fn m20(xs: Rc<Vec<i64>>) -> i64", "pub fn m21(xs: Rc<Vec<i64>>) -> bool"],
       excludes: ["compile_error!", "unreachable!"]
     )
   ])
@@ -597,6 +597,13 @@ test fn the_list_collection_roster_resolves_when_a_program_calls_every_list_meth
 
 test fn the_Int_ring_calls_are_accepted_by_the_type_check() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: test.claim.infer_witness_surface_semantics.positive_control_manifest(module_path: "probe/int_ring_all.dag", content: test.claim.infer_witness_surface_semantics.int_ring_all_source)),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.infer_witness_surface_semantics.int_ring_all_source)),
+      emitted_file: "src/probe_int_ring_all.rs",
+      includes: ["pub fn s(a: i64, b: i64) -> i64", "pub fn p(a: i64, b: i64) -> i64", "pub fn n(a: i64) -> i64", "pub fn c(a: i64, b: i64) -> Ordering", "pub fn z() -> i64", "pub fn o() -> i64"],
+      excludes: ["unreachable!"]
+    ),
     gunbc.instruments.multi_module_compile_fixture.row_count(
       fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.infer_witness_surface_semantics.int_ring_all_source)),
       selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
@@ -673,8 +680,9 @@ test fn a_FreeMonoid_of_another_element_refuses_at_the_generic_argument() -> gun
   gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
     gunbc.instruments.multi_module_compile_fixture.row_count(
       fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.infer_witness_surface_semantics.freemonoid_wrong_element_source)),
-      selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(
-        classes: ["DeclaredTypeNotInhabited"],
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(
+        class_filter: gunbc.instruments.multi_module_compile_fixture.class_is(diagnostic_class: "DeclaredTypeNotInhabited"),
+        subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_contains(subject_substring: "generic type argument"),
         severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()
       ),
       cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
@@ -711,7 +719,7 @@ test fn a_value_of_a_brand_flows_into_the_formal_declared_with_that_brand() -> g
 }
 
 
-test fn the_bare_algebra_map_operations_are_call_targets_a_program_can_use() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+test fn the_bare_algebra_map_operations_are_accepted_and_emitted_call_targets() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
     gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: test.claim.infer_witness_surface_semantics.positive_control_manifest(module_path: "probe/builtin_map_ops_bare.dag", content: test.claim.infer_witness_surface_semantics.builtin_map_ops_bare_source)),
     gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
@@ -724,7 +732,7 @@ test fn the_bare_algebra_map_operations_are_call_targets_a_program_can_use() -> 
 }
 
 
-test fn a_bare_empty_map_reaches_a_map_formal_and_its_count() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+test fn a_bare_empty_map_is_accepted_and_emitted_at_a_map_formal_and_its_count() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
     gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: test.claim.infer_witness_surface_semantics.positive_control_manifest(module_path: "probe/bare_empty_map_param.dag", content: test.claim.infer_witness_surface_semantics.bare_empty_map_source)),
     gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
@@ -737,7 +745,7 @@ test fn a_bare_empty_map_reaches_a_map_formal_and_its_count() -> gunbc.instrumen
 }
 
 
-test fn a_field_of_an_applied_generic_struct_reads_from_a_program() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+test fn a_field_of_an_applied_generic_struct_is_accepted_and_emitted_from_a_program() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
     gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: test.claim.infer_witness_surface_semantics.positive_control_manifest(module_path: "probe/applied_generic_field_read.dag", content: test.claim.infer_witness_surface_semantics.applied_generic_field_read_source)),
     gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
@@ -750,8 +758,19 @@ test fn a_field_of_an_applied_generic_struct_reads_from_a_program() -> gunbc.ins
 }
 
 
-test fn a_child_expression_that_errors_reports_exactly_one_blocking_row() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+test fn a_child_expression_that_errors_reports_only_the_InternalError_for_the_missing_variable() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.infer_witness_surface_semantics.error_child_source)),
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_located(
+        diagnostic_class: "InternalError",
+        subject_name: "variable:notthere",
+        severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()
+      ),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+      k: 1,
+      measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
+    ),
     gunbc.instruments.multi_module_compile_fixture.row_count(
       fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.infer_witness_surface_semantics.error_child_source)),
       selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
@@ -763,12 +782,13 @@ test fn a_child_expression_that_errors_reports_exactly_one_blocking_row() -> gun
 }
 
 
-test fn a_value_of_one_brand_refuses_the_formal_declared_with_another_brand() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+test fn a_value_of_one_brand_refuses_the_formal_declared_with_another_brand_naming_the_value_s_own_type() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
     gunbc.instruments.multi_module_compile_fixture.row_count(
       fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.infer_witness_surface_semantics.brand_twin_refuse_source)),
-      selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(
-        classes: ["TypeMismatch"],
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(
+        class_filter: gunbc.instruments.multi_module_compile_fixture.class_is(diagnostic_class: "TypeMismatch"),
+        subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_contains(subject_substring: "UserId"),
         severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()
       ),
       cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
