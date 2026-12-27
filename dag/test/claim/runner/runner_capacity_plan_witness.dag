@@ -92,27 +92,27 @@ test fn a_ruled_zero_host_pool_comes_from_the_ruling_not_a_carved_slot() -> Bool
         })
     || ((r.host as String) == "host-e2d4b7"
       && (r.ruling.module_path as String) == "gunbc.design_ruling"
-      && (r.ruling.decl_name as String) == "remote_build_ken_restricted_pool_two_seats_operator_approved_2026_12_11"
+      && (r.ruling.decl_name as String) == "remote_build_shared_breaker_interim_six_heavy_builds_operator_ruled_2026_12_27"
+      && match r.size {
+          gunbc.runner.runner_slot_desired.RuledPoolNamed { bytes: _ } => false
+          gunbc.runner.runner_slot_desired.RuledSeatsNamed { seats: _ } => false
+          gunbc.runner.runner_slot_desired.RuledRestrictedSeatsNamed { seats } => seats == 1
+        })
+    || ((r.host as String) == "host-33d28b"
+      && (r.ruling.module_path as String) == "gunbc.design_ruling"
+      && (r.ruling.decl_name as String) == "remote_build_shared_breaker_interim_six_heavy_builds_operator_ruled_2026_12_27"
+      && match r.size {
+          gunbc.runner.runner_slot_desired.RuledPoolNamed { bytes: _ } => false
+          gunbc.runner.runner_slot_desired.RuledSeatsNamed { seats: _ } => false
+          gunbc.runner.runner_slot_desired.RuledRestrictedSeatsNamed { seats } => seats == 1
+        })
+    || ((r.host as String) == (operator_host_021171 as String)
+      && (r.ruling.module_path as String) == "gunbc.design_ruling"
+      && (r.ruling.decl_name as String) == "remote_build_shared_breaker_interim_six_heavy_builds_operator_ruled_2026_12_27"
       && match r.size {
           gunbc.runner.runner_slot_desired.RuledPoolNamed { bytes: _ } => false
           gunbc.runner.runner_slot_desired.RuledSeatsNamed { seats: _ } => false
           gunbc.runner.runner_slot_desired.RuledRestrictedSeatsNamed { seats } => seats == 2
-        })
-    || ((r.host as String) == "host-33d28b"
-      && (r.ruling.module_path as String) == "gunbc.design_ruling"
-      && (r.ruling.decl_name as String) == "remote_build_sam_restricted_pool_seven_seats_operator_ruled_2026_12_16"
-      && match r.size {
-          gunbc.runner.runner_slot_desired.RuledPoolNamed { bytes: _ } => false
-          gunbc.runner.runner_slot_desired.RuledSeatsNamed { seats: _ } => false
-          gunbc.runner.runner_slot_desired.RuledRestrictedSeatsNamed { seats } => seats == 7
-        })
-    || ((r.host as String) == (operator_host_021171 as String)
-      && (r.ruling.module_path as String) == "gunbc.design_ruling"
-      && (r.ruling.decl_name as String) == "remote_build_bobo_restricted_pool_eight_seats_operator_admitted_2026_12_16"
-      && match r.size {
-          gunbc.runner.runner_slot_desired.RuledPoolNamed { bytes: _ } => false
-          gunbc.runner.runner_slot_desired.RuledSeatsNamed { seats: _ } => false
-          gunbc.runner.runner_slot_desired.RuledRestrictedSeatsNamed { seats } => seats == 8
         })
     || ((r.host as String) == "srv1"
       && (r.ruling.module_path as String) == "gunbc.design_ruling"
@@ -124,11 +124,11 @@ test fn a_ruled_zero_host_pool_comes_from_the_ruling_not_a_carved_slot() -> Bool
         })
     || ((r.host as String) == "host-c7692b"
       && (r.ruling.module_path as String) == "gunbc.design_ruling"
-      && (r.ruling.decl_name as String) == "remote_build_john_tok_measuring_window_five_seats_operator_ruled_2026_12_19"
+      && (r.ruling.decl_name as String) == "remote_build_shared_breaker_interim_six_heavy_builds_operator_ruled_2026_12_27"
       && match r.size {
           gunbc.runner.runner_slot_desired.RuledPoolNamed { bytes: _ } => false
           gunbc.runner.runner_slot_desired.RuledSeatsNamed { seats: _ } => false
-          gunbc.runner.runner_slot_desired.RuledRestrictedSeatsNamed { seats } => seats == 5
+          gunbc.runner.runner_slot_desired.RuledRestrictedSeatsNamed { seats } => seats == 1
         })
     )
     && gunbc.runner.runner_slot_desired.ruled_build_pool_reservations.length() == 8
@@ -183,7 +183,7 @@ test fn ken_holds_his_two_seat_restricted_pool_on_the_cutover_row() -> Bool {
     std.optional.Present { value: limits } => {
       let footprint = gunbc.compute.restricted_compile_capacity.restricted_compile_request_footprint(limits: limits, serving_residency: gunbc.live_deploy.serving_child_observations.serving_child_residency(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7))
       let probes = gunbc.compute.remote_build_hosts.remote_build_probe_slots_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7) * std.measure.byte_size_count(b: gunbc.live_deploy.serving_child_observations.user_work_serving_door_residency)
-      let expected = 2 * std.measure.byte_size_count(b: footprint) + probes + std.measure.byte_size_count(b: gunbc.live_deploy.serving_child_observations.user_work_serving_census_headroom)
+      let expected = 1 * std.measure.byte_size_count(b: footprint) + probes + std.measure.byte_size_count(b: gunbc.live_deploy.serving_child_observations.user_work_serving_census_headroom)
       gunbc.compute.remote_build_hosts.remote_build_host_is_serving(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7)
         && gunbc.compute.remote_build_hosts.remote_build_host_is_restricted_compile(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7)
         && gunbc.compute.remote_build_hosts.remote_build_host_is_restricted_compile_intended(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7)
@@ -193,9 +193,9 @@ test fn ken_holds_his_two_seat_restricted_pool_on_the_cutover_row() -> Bool {
             std.optional.Absent => false
           }
         && std.measure.byte_size_count(b: gunbc.runner.runner_slot_desired.host_build_pool_reservation(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7)) == expected
-        && gunbc.compute.host_capacity.restricted_compile_slots_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7) == 2
+        && gunbc.compute.host_capacity.restricted_compile_slots_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7) == 1
         && match gunbc.compute.host_capacity.build_pool_ruled_seat_count_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7) {
-            std.optional.Present { value: s } => s == 2
+            std.optional.Present { value: s } => s == 1
             std.optional.Absent => false
           }
         && std.measure.byte_size_count(b: gunbc.compute.host_capacity.host_capacity_build_seat(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7)) == std.measure.byte_size_count(b: footprint)
@@ -317,7 +317,7 @@ test fn a_ruled_pool_of_many_footprint_sizes_admits_many_builds_not_two() -> Boo
         std.optional.Absent => false
       }
     && match gunbc.runner.runner_slot_desired.host_ruled_build_pool_seat_count(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7) {
-        std.optional.Present { value: n } => n == 2
+        std.optional.Present { value: n } => n == 1
         std.optional.Absent => false
       }
     && match gunbc.runner.runner_slot_desired.host_ruled_build_pool_seat_count(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa) {
