@@ -395,7 +395,7 @@ fn site_pxe_edge_seed_origin_reading(name: extdeps.dns.domain_name.DnsLabel, tar
             match first(extdeps.systemd.resolved.resolvectl_link_dns_ipv4_servers(stdout: dns.stdout)) {
               Absent => SeedOriginUnread { reason: join(["the link ", device as String, " names no IPv4 DNS server: ", std.algebra.trim(s: dns.stdout)], "") }
               Present { value: server } =>
-                match gunbc.typed_argv_exec.typed_argv_exec_over_fleet_ssh(kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg, target: target, context: context, argv: concat(["dig"], extdeps.isc.bind9_dig.dig_short_a_query_args(server: server, name: name as std.types.NonEmptyStr))) {
+                match gunbc.typed_argv_exec.typed_argv_exec_over_fleet_ssh_posix(kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg, target: target, context: context, argv: site_pxe_edge_seed_origin_dig_argv(server: server, name: name)) {
                   gunbc.typed_argv_exec.TypedArgvExecOverran { deadline: d } => SeedOriginUnread { reason: gunbc.typed_argv_exec.typed_argv_exec_overran_reason(leg_hint: "site PXE edge seed origin lookup", deadline: d) }
                   gunbc.typed_argv_exec.TypedArgvExecRefused { reason: why } => SeedOriginUnread { reason: why }
                   gunbc.typed_argv_exec.TypedArgvExecConverged { result: reply } =>
@@ -453,8 +453,12 @@ fn site_pxe_edge_seed_origin_observed(standing: SitePxeEdgeSeedOriginStanding) -
   }
 }
 
-fn site_pxe_edge_seed_origin_wire(standing: SitePxeEdgeSeedOriginStanding) -> String {
-  let named = match site_pxe_edge_seed_origin_name {
+fn site_pxe_edge_seed_origin_dig_argv(server: extdeps.network.ipv4.Ipv4Address, name: extdeps.dns.domain_name.DnsLabel) -> std.types.List<String> {
+  concat(["dig"], extdeps.isc.bind9_dig.dig_short_a_query_args(server: server, name: name as std.types.NonEmptyStr))
+}
+
+fn site_pxe_edge_seed_origin_wire(standing: SitePxeEdgeSeedOriginStanding, seed_origin_name: extdeps.dns.domain_name.DnsLabel?) -> String {
+  let named = match seed_origin_name {
     std.optional.Absent => join(["no allocated name for ", site_pxe_edge_host as String], "")
     std.optional.Present { value: name } => join(["name=", name as String], "")
   }
@@ -895,7 +899,7 @@ fn site_pxe_edge_request_admission(request: SitePxeEdgeInstallRequest, decided_a
         SeedTargetDiskWithheld { host: h, cause: c } =>
           RequestWithheld { standing: InstallWithheld { mac: mac, refusals: std.algebra.FreeSemigroup { head: InstallDiskIdentityWithheld { host: h, cause: c }, tail: [] } } }
         SeedOriginNameUnallocated { host: h } =>
-          RequestWithheld { standing: InstallWithheld { mac: mac, refusals: std.algebra.FreeSemigroup { head: SeedOriginNameUnallocated { host: h }, tail: [] } } }
+          RequestWithheld { standing: InstallWithheld { mac: mac, refusals: std.algebra.FreeSemigroup { head: SeedOriginNameRowUnallocated { host: h }, tail: [] } } }
         SeedRendered { user_data: user_data } =>
           match gunbc.provisioning.public_nocloud_seed.admit_public_nocloud_seed(client_mac: mac, user_data: user_data) {
             gunbc.provisioning.public_nocloud_seed.PublicSeedAdmitted { seed: sd } => RequestBound { binding: SitePxeEdgeInstallBinding { seed: sd, architecture: request.architecture } }
@@ -995,7 +999,7 @@ type SitePxeEdgeInstallRefusal
   = InstallClientNotOnRoster { mac: extdeps.network.mac.Eui48Address }
   | InstallImageNotServable { standing: SitePxeEdgeImageStanding }
   | SeedOriginNameUnresolved { name: std.types.NonEmptyStr, probe: gunbc.site_pxe_edge.BootNetworkProbe }
-  | SeedOriginNameUnallocated { host: product.host_identity.HostIdentity }
+  | SeedOriginNameRowUnallocated { host: product.host_identity.HostIdentity }
   | InstallChainNotServable
   | InstallMacHasBothKinds { mac: extdeps.network.mac.Eui48Address }
   | InstallMacBoundMoreThanOnce { mac: extdeps.network.mac.Eui48Address }
@@ -1010,6 +1014,17 @@ fn site_pxe_edge_refusal_target_disk_cause(refusal: SitePxeEdgeInstallRefusal) -
   }
 }
 
+fn site_pxe_edge_seed_origin_name_refusals(name_resolution: gunbc.site_pxe_edge.BootNetworkProbe, seed_origin_name: extdeps.dns.domain_name.DnsLabel?) -> std.types.List<SitePxeEdgeInstallRefusal> {
+  match seed_origin_name {
+    std.optional.Absent => [SeedOriginNameRowUnallocated { host: site_pxe_edge_host }]
+    std.optional.Present { value: name } => match name_resolution {
+      gunbc.site_pxe_edge.BootNetworkProbeSucceeded { observation: _, observed_at: _ } => []
+      gunbc.site_pxe_edge.BootNetworkProbeFailed { observation: _, observed_at: _ } => [SeedOriginNameUnresolved { name: name as std.types.NonEmptyStr, probe: name_resolution }]
+      gunbc.site_pxe_edge.BootNetworkProbeUnobserved => [SeedOriginNameUnresolved { name: name as std.types.NonEmptyStr, probe: name_resolution }]
+    }
+  }
+}
+
 fn site_pxe_edge_install_refusals(binding: SitePxeEdgeInstallBinding, roster: gunbc.site_pxe_edge.SiteEdgeRoster, install: SitePxeEdgeInstallChain?, image: SitePxeEdgeImageStanding, name_resolution: gunbc.site_pxe_edge.BootNetworkProbe, seed_origin_name: extdeps.dns.domain_name.DnsLabel?) -> std.types.List<SitePxeEdgeInstallRefusal> {
   (if roster.known_client_macs |> any(m => m == site_pxe_edge_binding_mac(binding: binding)) { [] } else { [InstallClientNotOnRoster { mac: site_pxe_edge_binding_mac(binding: binding) }] })
     + (match image {
@@ -1017,14 +1032,7 @@ fn site_pxe_edge_install_refusals(binding: SitePxeEdgeInstallBinding, roster: gu
       InstallerImageUnplaced { reason: _ } => [InstallImageNotServable { standing: image }]
       InstallerImageDigestMismatch { observed: _, pinned: _ } => [InstallImageNotServable { standing: image }]
     })
-    + (match seed_origin_name {
-      std.optional.Absent => [SeedOriginNameUnallocated { host: site_pxe_edge_host }]
-      std.optional.Present { value: name } => match name_resolution {
-        gunbc.site_pxe_edge.BootNetworkProbeSucceeded { observation: _, observed_at: _ } => []
-        gunbc.site_pxe_edge.BootNetworkProbeFailed { observation: _, observed_at: _ } => [SeedOriginNameUnresolved { name: name as std.types.NonEmptyStr, probe: name_resolution }]
-        gunbc.site_pxe_edge.BootNetworkProbeUnobserved => [SeedOriginNameUnresolved { name: name as std.types.NonEmptyStr, probe: name_resolution }]
-      }
-    })
+    + site_pxe_edge_seed_origin_name_refusals(name_resolution: name_resolution, seed_origin_name: seed_origin_name)
     + (match install { Present { value: _ } => [] Absent => [InstallChainNotServable] })
 }
 
@@ -1352,17 +1360,18 @@ fn site_pxe_edge_withheld_with_conflicts(standings: std.types.List<SitePxeEdgeIn
   })
 }
 
-fn site_pxe_edge_live_bound_standing(mac: extdeps.network.mac.Eui48Address, live_macs: std.types.List<extdeps.network.mac.Eui48Address>, request_macs: std.types.List<extdeps.network.mac.Eui48Address>, seed_origin_name: extdeps.dns.domain_name.DnsLabel?) -> SitePxeEdgeInstallStanding {
-  match seed_origin_name {
-    std.optional.Absent => InstallWithheld { mac: mac, refusals: std.algebra.FreeSemigroup { head: SeedOriginNameUnallocated { host: site_pxe_edge_host }, tail: [] } }
-    std.optional.Present { value: _ } => site_pxe_edge_mac_conflict_standing(standing: InstallAdmitted { mac: mac }, mac: mac, same_kind: live_macs, other_kind: request_macs)
+fn site_pxe_edge_live_bound_standing(mac: extdeps.network.mac.Eui48Address, live_macs: std.types.List<extdeps.network.mac.Eui48Address>, request_macs: std.types.List<extdeps.network.mac.Eui48Address>, seed_origin_name: extdeps.dns.domain_name.DnsLabel?, name_resolution: gunbc.site_pxe_edge.BootNetworkProbe) -> SitePxeEdgeInstallStanding {
+  let refusals = site_pxe_edge_seed_origin_name_refusals(name_resolution: name_resolution, seed_origin_name: seed_origin_name)
+  match refusals.first() {
+    std.optional.Absent => site_pxe_edge_mac_conflict_standing(standing: InstallAdmitted { mac: mac }, mac: mac, same_kind: live_macs, other_kind: request_macs)
+    std.optional.Present { value: head } => InstallWithheld { mac: mac, refusals: std.algebra.FreeSemigroup { head: head, tail: std.algebra.skip(xs: refusals, n: 1) } }
   }
 }
 
-fn site_pxe_edge_live_standings(admissions: std.types.List<SitePxeEdgeLiveAdmission>, request_macs: std.types.List<extdeps.network.mac.Eui48Address>) -> std.types.List<SitePxeEdgeInstallStanding> {
+fn site_pxe_edge_live_standings(admissions: std.types.List<SitePxeEdgeLiveAdmission>, request_macs: std.types.List<extdeps.network.mac.Eui48Address>, name_resolution: gunbc.site_pxe_edge.BootNetworkProbe) -> std.types.List<SitePxeEdgeInstallStanding> {
   let live = site_pxe_edge_live_macs(admissions: admissions)
   flat_map(admissions, a => match a {
-    LiveBound { binding: b, evidence: _ } => [site_pxe_edge_live_bound_standing(mac: b.client, live_macs: live, request_macs: request_macs, seed_origin_name: site_pxe_edge_seed_origin_name)]
+    LiveBound { binding: b, evidence: _ } => [site_pxe_edge_live_bound_standing(mac: b.client, live_macs: live, request_macs: request_macs, seed_origin_name: site_pxe_edge_seed_origin_name, name_resolution: name_resolution)]
     _ => site_pxe_edge_withheld_with_conflicts(standings: site_pxe_edge_live_withheld(admissions: [a]), same_kind: live, other_kind: request_macs)
   })
 }
@@ -1393,11 +1402,11 @@ fn site_pxe_edge_live_readings(admissions: std.types.List<SitePxeEdgeLiveAdmissi
   })
 }
 
-fn site_pxe_edge_live_serves(admissions: std.types.List<SitePxeEdgeLiveAdmission>, request_macs: std.types.List<extdeps.network.mac.Eui48Address>) -> std.types.List<SitePxeEdgeLiveServe> {
+fn site_pxe_edge_live_serves(admissions: std.types.List<SitePxeEdgeLiveAdmission>, request_macs: std.types.List<extdeps.network.mac.Eui48Address>, name_resolution: gunbc.site_pxe_edge.BootNetworkProbe) -> std.types.List<SitePxeEdgeLiveServe> {
   let live = site_pxe_edge_live_macs(admissions: admissions)
   flat_map(admissions, a => match a {
     LiveBound { binding: b, evidence: e } =>
-      match site_pxe_edge_live_bound_standing(mac: b.client, live_macs: live, request_macs: request_macs, seed_origin_name: site_pxe_edge_seed_origin_name) {
+      match site_pxe_edge_live_bound_standing(mac: b.client, live_macs: live, request_macs: request_macs, seed_origin_name: site_pxe_edge_seed_origin_name, name_resolution: name_resolution) {
         InstallAdmitted { mac: _ } => [SitePxeEdgeLiveServe { binding: b, evidence: e }]
         InstallWithheld { mac: _, refusals: _ } => []
       }
@@ -2655,10 +2664,10 @@ fn run_site_pxe_edge(
       }, mac: site_pxe_edge_binding_mac(binding: b), same_kind: site_pxe_edge_request_macs(admissions: admissions), other_kind: site_pxe_edge_live_macs(admissions: live_admissions)),
     }
   })
-  let installs = site_pxe_edge_withheld_with_conflicts(standings: site_pxe_edge_request_withheld(admissions: admissions), same_kind: site_pxe_edge_request_macs(admissions: admissions), other_kind: site_pxe_edge_live_macs(admissions: live_admissions)) + site_pxe_edge_live_standings(admissions: live_admissions, request_macs: site_pxe_edge_request_macs(admissions: admissions)) + map(decisions, d => d.standing)
+  let installs = site_pxe_edge_withheld_with_conflicts(standings: site_pxe_edge_request_withheld(admissions: admissions), same_kind: site_pxe_edge_request_macs(admissions: admissions), other_kind: site_pxe_edge_live_macs(admissions: live_admissions)) + site_pxe_edge_live_standings(admissions: live_admissions, request_macs: site_pxe_edge_request_macs(admissions: admissions), name_resolution: name_resolution) + map(decisions, d => d.standing)
   let serves = site_pxe_edge_install_serves(decisions: decisions)
   let admitted = map(serves, sv => sv.binding)
-  let live_serves = site_pxe_edge_live_serves(admissions: live_admissions, request_macs: site_pxe_edge_request_macs(admissions: admissions))
+  let live_serves = site_pxe_edge_live_serves(admissions: live_admissions, request_macs: site_pxe_edge_request_macs(admissions: admissions), name_resolution: name_resolution)
   let files = match inputs {
     Absent => [site_pxe_edge_unit_file()]
     Present { value: i } => site_pxe_edge_desired_files(roster: i.roster, network: i.network, chains: i.chains) + match site_pxe_edge_lan_address(lan: lan) {
@@ -2871,7 +2880,7 @@ fn site_pxe_edge_run_text(run: SitePxeEdgeRun, overall_succeeded: Bool) -> Strin
     "placement=", site_pxe_edge_placement_wire(placement: run.placement), "\n",
     join(map(run.chains, st => site_pxe_edge_chain_standing_text(standing: st)), ""),
     join(map(run.gate_causes, c => join(["gate-closed ", site_pxe_edge_gate_cause_text(cause: c), "\n"], "")), ""),
-    "seed-origin=", site_pxe_edge_seed_origin_wire(standing: run.seed_origin), "\n",
+    "seed-origin=", site_pxe_edge_seed_origin_wire(standing: run.seed_origin, seed_origin_name: site_pxe_edge_seed_origin_name), "\n",
     join(map(run.files, r => join(["file ", r.file.subject as String, " path=", r.file.path as String, " before=", site_pxe_edge_file_standing_wire(standing: r.before), " outcome=", site_pxe_edge_file_outcome_wire(outcome: r.outcome), "\n"], "")), ""),
     "stale-install-files=", site_pxe_edge_stale_wire(standing: run.stale_install_files), "\n",
     "activation=", site_pxe_edge_probe_wire(probe: run.activation), "\n",

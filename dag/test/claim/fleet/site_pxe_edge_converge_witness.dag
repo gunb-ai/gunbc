@@ -834,8 +834,9 @@ test fn an_edge_host_with_no_allocated_name_withholds_the_install_and_renders_no
       Present { value: ic } => with_binding(mac: x86_mac, claim: b => {
         let serve = gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallServe { binding: b, install: ic }
         let withheld = match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_install_refusals(binding: b, roster: r, install: x86_install(), image: servable_image(), name_resolution: resolved, seed_origin_name: std.optional.Absent).first() {
-          gunbc.fleet.site_pxe_edge_converge.SeedOriginNameUnallocated { host: h } => h == gunbc.fleet.fleet_host_identity.operator_host_ab7230
-          _ => false
+          Present { value: gunbc.fleet.site_pxe_edge_converge.SeedOriginNameRowUnallocated { host: h } } => h == gunbc.fleet.fleet_host_identity.operator_host_ab7230
+          Present { value: _ } => false
+          Absent => false
         }
         let no_name_files = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_rendered_boot_files(seed_origin_name: std.optional.Absent, serves: [serve], live_serves: [], bind: edge_server)
         let allocated_name_files = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_rendered_boot_files(seed_origin_name: edge_allocated_name, serves: [serve], live_serves: [], bind: edge_server)
@@ -843,12 +844,10 @@ test fn an_edge_host_with_no_allocated_name_withholds_the_install_and_renders_no
           gunbc.fleet.site_pxe_edge_converge.SeedOriginNameUnallocated { host: h } => h == gunbc.fleet.fleet_host_identity.operator_host_ab7230
           _ => false
         }
-        let live_withheld = match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_bound_standing(mac: x86_mac, live_macs: [x86_mac], request_macs: [], seed_origin_name: std.optional.Absent) {
-          gunbc.fleet.site_pxe_edge_converge.InstallWithheld { mac: _, refusals: rs } => match rs.first() {
-            Present { value: gunbc.fleet.site_pxe_edge_converge.SeedOriginNameUnallocated { host: h } } => h == gunbc.fleet.fleet_host_identity.operator_host_ab7230
-            Absent => false
-          }
-          gunbc.fleet.site_pxe_edge_converge.InstallAdmitted { mac: _ } => false
+        let live_withheld = match refusals_of(st: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_bound_standing(mac: x86_mac, live_macs: [x86_mac], request_macs: [], seed_origin_name: std.optional.Absent, name_resolution: resolved)).first() {
+          Present { value: gunbc.fleet.site_pxe_edge_converge.SeedOriginNameRowUnallocated { host: h } } => h == gunbc.fleet.fleet_host_identity.operator_host_ab7230
+          Present { value: _ } => false
+          Absent => false
         }
         withheld && length(no_name_files) == 0 && length(allocated_name_files) > 0 && seed_withheld && live_withheld
       })
@@ -1833,19 +1832,87 @@ test fn the_live_grub_cfg_names_the_kernel_initrd_image_url_and_the_builds_cmdli
 }
 
 test fn a_live_bound_mac_is_admitted_only_when_it_is_the_one_configuration_for_it() -> Bool {
-  let alone = match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_bound_standing(mac: other_x86_mac, live_macs: [x86_mac, other_x86_mac], request_macs: [], seed_origin_name: edge_allocated_name) {
+  let alone = match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_bound_standing(mac: other_x86_mac, live_macs: [x86_mac, other_x86_mac], request_macs: [], seed_origin_name: edge_allocated_name, name_resolution: resolved) {
     gunbc.fleet.site_pxe_edge_converge.InstallAdmitted { mac: _ } => true
     gunbc.fleet.site_pxe_edge_converge.InstallWithheld { mac: _, refusals: _ } => false
   }
-  let both_kinds = match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_bound_standing(mac: x86_mac, live_macs: [x86_mac, other_x86_mac], request_macs: [x86_mac], seed_origin_name: edge_allocated_name) {
+  let both_kinds = match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_bound_standing(mac: x86_mac, live_macs: [x86_mac, other_x86_mac], request_macs: [x86_mac], seed_origin_name: edge_allocated_name, name_resolution: resolved) {
     gunbc.fleet.site_pxe_edge_converge.InstallWithheld { mac: _, refusals: r } => match r.head { gunbc.fleet.site_pxe_edge_converge.InstallMacHasBothKinds { mac: _ } => true _ => false }
     gunbc.fleet.site_pxe_edge_converge.InstallAdmitted { mac: _ } => false
   }
-  let twice = match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_bound_standing(mac: x86_mac, live_macs: [x86_mac, x86_mac, other_x86_mac], request_macs: [], seed_origin_name: edge_allocated_name) {
+  let twice = match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_bound_standing(mac: x86_mac, live_macs: [x86_mac, x86_mac, other_x86_mac], request_macs: [], seed_origin_name: edge_allocated_name, name_resolution: resolved) {
     gunbc.fleet.site_pxe_edge_converge.InstallWithheld { mac: _, refusals: r } => match r.head { gunbc.fleet.site_pxe_edge_converge.InstallMacBoundMoreThanOnce { mac: _ } => true _ => false }
     gunbc.fleet.site_pxe_edge_converge.InstallAdmitted { mac: _ } => false
   }
   alone && both_kinds && twice
+}
+
+fn live_bound_admission(mac: extdeps.network.mac.Eui48Address) -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveAdmission {
+  gunbc.fleet.site_pxe_edge_converge.LiveBound {
+    binding: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveBinding { client: mac, architecture: extdeps.toolchain.types.Aarch64, image_served_path: "images/live.iso" as std.types.NonEmptyStr, kernel_cmdline: [] },
+    evidence: gunbc.fleet.site_pxe_edge_live_evidence.SitePxeEdgeLiveBootEvidence {
+      iso_path: "live/ubuntu.iso" as std.types.NonEmptyStr,
+      kernel_path: "casper/vmlinuz" as std.types.NonEmptyStr,
+      initrd_path: "casper/initrd" as std.types.NonEmptyStr,
+      extraction: gunbc.fleet.site_pxe_edge_live_boot_pair.SitePxeEdgeLiveExtraction {
+        iso_digest: digest_a,
+        kernel: gunbc.fleet.site_pxe_edge_live_boot_pair.SitePxeEdgeLiveBootFile { digest: digest_a },
+        initrd: gunbc.fleet.site_pxe_edge_live_boot_pair.SitePxeEdgeLiveBootFile { digest: digest_b },
+      },
+      served: gunbc.fleet.site_pxe_edge_live_boot_pair.SitePxeEdgeLiveServed {
+        kernel: gunbc.fleet.site_pxe_edge_live_boot_pair.ServedBootFileMeasured { path: "casper/vmlinuz" as std.types.NonEmptyStr, digest: digest_a },
+        initrd: gunbc.fleet.site_pxe_edge_live_boot_pair.ServedBootFileMeasured { path: "casper/initrd" as std.types.NonEmptyStr, digest: digest_b },
+      },
+    },
+  }
+}
+
+fn live_seed_origin_judged(mac: extdeps.network.mac.Eui48Address, probe: gunbc.site_pxe_edge.BootNetworkProbe, refusal: fn(gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRefusal) -> Bool) -> Bool {
+  let bound = [live_bound_admission(mac: mac)]
+  (match refusals_of(st: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_bound_standing(mac: mac, live_macs: [mac], request_macs: [], seed_origin_name: edge_allocated_name, name_resolution: probe)).first() {
+    Present { value: r } => refusal(r)
+    Absent => false
+  })
+    && (match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_standings(admissions: bound, request_macs: [], name_resolution: probe).first() {
+      Present { value: st } => match st {
+        gunbc.fleet.site_pxe_edge_converge.InstallWithheld { mac: m, refusals: _ } => m == mac
+        gunbc.fleet.site_pxe_edge_converge.InstallAdmitted { mac: _ } => false
+      }
+      Absent => false
+    })
+    && length(gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_serves(admissions: bound, request_macs: [], name_resolution: probe)) == 0
+}
+
+test fn a_live_binding_whose_seed_origin_resolves_elsewhere_is_withheld() -> Bool {
+  let elsewhere = extdeps.network.ipv4.ipv4_address(octet1: 192, octet2: 168, octet3: 0, octet4: 99)
+  let probe = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_seed_origin_resolution(lan: observed_lan, reading: segment_reply(addresses: [elsewhere]), decided_at: witness_decision_at)
+  live_seed_origin_judged(mac: x86_mac, probe: probe, refusal: r => match r {
+    gunbc.fleet.site_pxe_edge_converge.SeedOriginNameUnresolved { name: n, probe: p } => n == edge_name_label && probe_failed(p: p)
+    _ => false
+  })
+}
+
+test fn a_live_binding_whose_seed_origin_answered_nothing_is_withheld() -> Bool {
+  let probe = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_seed_origin_resolution(lan: observed_lan, reading: segment_reply(addresses: []), decided_at: witness_decision_at)
+  live_seed_origin_judged(mac: x86_mac, probe: probe, refusal: r => match r {
+    gunbc.fleet.site_pxe_edge_converge.SeedOriginNameUnresolved { name: n, probe: p } => n == edge_name_label && probe_failed(p: p)
+    _ => false
+  })
+}
+
+test fn a_live_binding_whose_seed_origin_was_unread_is_withheld() -> Bool {
+  let probe = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_seed_origin_resolution(lan: observed_lan, reading: gunbc.fleet.site_pxe_edge_converge.SeedOriginUnread { reason: "dig exit=9" }, decided_at: witness_decision_at)
+  live_seed_origin_judged(mac: x86_mac, probe: probe, refusal: r => match r {
+    gunbc.fleet.site_pxe_edge_converge.SeedOriginNameUnresolved { name: n, probe: p } => n == edge_name_label && probe_unobserved(p: p)
+    _ => false
+  })
+}
+
+test fn a_live_binding_whose_seed_origin_resolves_to_the_edge_is_admitted() -> Bool {
+  let probe = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_seed_origin_resolution(lan: observed_lan, reading: segment_reply(addresses: [edge_lan_address]), decided_at: witness_decision_at)
+  let bound = [live_bound_admission(mac: x86_mac)]
+  admitted(st: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_bound_standing(mac: x86_mac, live_macs: [x86_mac], request_macs: [], seed_origin_name: edge_allocated_name, name_resolution: probe))
+    && length(gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_serves(admissions: bound, request_macs: [], name_resolution: probe)) == 1
 }
 
 test fn the_unexecuted_read_arm_names_the_declaration_that_gates_serving() -> Bool {
@@ -2102,7 +2169,7 @@ test fn a_refused_initrd_after_a_published_kernel_serves_no_client() -> Bool {
       match reading {
         gunbc.fleet.site_pxe_edge_live_evidence.LiveEvidenceUnread { reason: r } => {
           let admission = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_unread_admission(mac: x86_mac, reason: r)
-          let serves = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_serves(admissions: [admission], request_macs: [x86_mac])
+          let serves = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_serves(admissions: [admission], request_macs: [x86_mac], name_resolution: resolved)
           string_contains(s: r, pattern: "could not be placed") && ok_stays_present && length(serves) == 0 && live_files_without_unit_are_empty(serves: serves)
         }
         _ => false
