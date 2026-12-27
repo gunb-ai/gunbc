@@ -320,11 +320,11 @@ fn amd_limits_argv(cards: std.types.List<ExpectedCard>) -> std.types.List<String
     NvidiaCard { uuid: _, pci: _ } => [] as std.types.List<AmdLimitFile>
     CardWithoutAddress { cause: _ } => [] as std.types.List<AmdLimitFile>
   })
-  match amd {
-    std.algebra.Empty => [] as std.types.List<String>
-    std.algebra.Cons { head: first, tail: more } => concat(
+  match amd.first() {
+    std.optional.Absent => [] as std.types.List<String>
+    std.optional.Present { value: first } => concat(
       extdeps.tools.grep.grep_nonempty_lines_in_tree_argv(file_names: std.list.distinct_by_key(map(amd, a => a.file), f => f as String), root: first.root),
-      map(more, a => a.root as String),
+      map(amd.skip(n: 1), a => a.root as String),
     )
   }
 }
