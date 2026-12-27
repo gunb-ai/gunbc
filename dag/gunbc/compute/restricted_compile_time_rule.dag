@@ -81,13 +81,27 @@ fn restricted_compile_host_admitted_measuring(host: product.host_identity.HostId
 }
 
 fn restricted_compile_host_clock(host: product.host_identity.HostIdentity) -> std.measure.Hertz? {
-  match gunbc.fleet.cpu_freq_cap_boot_state.host_clock_ceiling(host: host) {
-    std.optional.Present { value: ceiling } => std.optional.Present { value: ceiling }
+  restricted_compile_clock_of(
+    ceiling: gunbc.fleet.cpu_freq_cap_boot_state.host_clock_ceiling(host: host),
+    processor: restricted_compile_host_processor(host: host)
+  )
+}
+
+fn restricted_compile_host_processor(host: product.host_identity.HostIdentity) -> gunbc.fleet.fleet_cpu_cooling_subject.HostProcessorBinding? {
+  match gunbc.fleet.fleet_cpu_cooling_subject.cooling_subject_for(host: host) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: s } => std.optional.Present { value: s.processor }
+  }
+}
+
+fn restricted_compile_clock_of(ceiling: std.measure.Hertz?, processor: gunbc.fleet.fleet_cpu_cooling_subject.HostProcessorBinding?) -> std.measure.Hertz? {
+  match ceiling {
+    std.optional.Present { value: c } => std.optional.Present { value: c }
     std.optional.Absent =>
-      match gunbc.fleet.fleet_cpu_cooling_subject.cooling_subject_for(host: host) {
+      match processor {
         std.optional.Absent => std.optional.Absent
-        std.optional.Present { value: s } =>
-          match s.processor {
+        std.optional.Present { value: p } =>
+          match p {
             gunbc.fleet.fleet_cpu_cooling_subject.ProcessorKnown { cpu } => restricted_compile_rated_base_clock(cpu: cpu)
             gunbc.fleet.fleet_cpu_cooling_subject.ProcessorUnread { read_obligation: _ } => std.optional.Absent
           }
