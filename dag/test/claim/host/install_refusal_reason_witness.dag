@@ -499,6 +499,8 @@ test fn a_release_against_the_acquired_fence_carries_that_fence_to_the_store() -
 
 data unreadable_lock_detail: String = "the hold store answered EIO on the unit slot"
 
+data later_lock_detail: String = "the hold store answered EAGAIN on the unit slot"
+
 test fn a_run_whose_lock_answer_was_unreadable_carries_the_unknown_answer() -> Bool {
   match gunbc.host.network_install.network_install_run_observed_hold_carrying(
     hold: gunbc.host.network_install.HoldUnreadable { detail: unreadable_lock_detail },
@@ -519,13 +521,14 @@ test fn a_run_that_finds_its_own_hold_after_an_unknown_lock_answer_releases_it()
   }
 }
 
-test fn a_run_still_facing_an_unreadable_lock_answer_reports_that_refusal() -> Bool {
+test fn a_run_still_facing_an_unreadable_lock_answer_names_both_answers_it_got() -> Bool {
   match verdict_through_ports(
-    ports: hold_answering_ports(hold: gunbc.host.network_install.HoldUnreadable { detail: unreadable_lock_detail }),
+    ports: hold_answering_ports(hold: gunbc.host.network_install.HoldUnreadable { detail: later_lock_detail }),
     carrying: gunbc.host.network_install.RunHoldUnknown { detail: unreadable_lock_detail }
   ) {
     gunbc.host.network_install.RunHoldReleaseRefused { outcome: outcome, refusal: refusal } =>
-      std.algebra.string_contains(s: refusal as String, pattern: unreadable_lock_detail)
+      std.algebra.string_contains(s: refusal as String, pattern: later_lock_detail)
+        && std.algebra.string_contains(s: refusal as String, pattern: unreadable_lock_detail)
         && completed_outcome_matches(outcome: outcome)
     _ => false
   }
@@ -551,7 +554,7 @@ test fn a_run_that_finds_another_dispatch_holding_the_unit_has_nothing_to_releas
   }
 }
 
-test fn an_acquire_answer_of_free_refuses_the_run_without_staging() -> Bool {
+test fn an_acquire_answer_of_free_refuses_the_run_and_leaves_the_lock_to_be_read_again() -> Bool {
   match gunbc.host.network_install.network_install_run_acquire_decision(
     answer: gunbc.host.network_install.HoldFree,
     host: witness_host,
@@ -567,9 +570,22 @@ test fn an_acquire_answer_of_free_refuses_the_run_without_staging() -> Bool {
           pattern: "nothing was staged"
         )
         && match carrying {
-          gunbc.host.network_install.RunHoldNeverHeld => true
+          gunbc.host.network_install.RunHoldUnknown { detail: detail } =>
+            std.algebra.string_contains(s: detail, pattern: "the acquisition answered that")
           _ => false
         }
+    _ => false
+  }
+}
+
+test fn the_unit_acquired_free_is_released_when_the_later_reading_names_this_run() -> Bool {
+  match verdict_through_ports(
+    ports: hold_answering_ports(hold: gunbc.host.network_install.HoldHeldBy { owner: slot_owner }),
+    carrying: gunbc.host.network_install.RunHoldUnknown {
+      detail: gunbc.host.network_install.acquire_free_answer_detail(host: witness_host)
+    }
+  ) {
+    gunbc.host.network_install.RunHoldReleased { outcome: outcome } => completed_outcome_matches(outcome: outcome)
     _ => false
   }
 }

@@ -681,7 +681,16 @@ fn network_install_run_release_verdict(
       HoldFree => RunHoldNotHeld { outcome: outcome }
       HoldUnreadable { detail: later } => RunHoldReleaseRefused {
         outcome: outcome,
-        refusal: join(["the lock answer was still unknown at release: ", later], "") as std.types.NonEmptyStr
+        refusal: join(
+          [
+            "the lock answer was still unknown at release: ",
+            later,
+            " (the earlier answer was: ",
+            detail,
+            ")"
+          ],
+          ""
+        ) as std.types.NonEmptyStr
       }
     }
   }
@@ -708,6 +717,10 @@ type NetworkInstallAcquireDecision
   | StageOnOwnHoldObserved
   | RefuseWithoutStaging { cause: NetworkInstallDispatchRefusalCause, carrying: NetworkInstallRunHoldCarrying }
 
+fn acquire_free_answer_detail(host: product.host_identity.HostIdentity) -> String {
+  join(["the acquisition answered that ", host as String, " is free, so this run holds nothing it can prove"], "")
+}
+
 fn network_install_run_acquire_decision(
   answer: NetworkInstallHoldReading,
   host: product.host_identity.HostIdentity,
@@ -730,7 +743,7 @@ fn network_install_run_acquire_decision(
     }
     HoldFree => RefuseWithoutStaging {
       cause: HoldAcquireAnsweredFree { host: host },
-      carrying: RunHoldNeverHeld,
+      carrying: RunHoldUnknown { detail: acquire_free_answer_detail(host: host) },
     }
   }
 }
