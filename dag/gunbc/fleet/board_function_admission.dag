@@ -31,7 +31,7 @@ fn bmc_dependency_obligation(port: extdeps.boards.types.OnboardEthernetPortRow) 
 
 fn onboard_port_admission(host: product.host_identity.HostIdentity, port: extdeps.boards.types.OnboardEthernetPortRow) -> BoardFunctionAdmission {
   let designator = port.designator
-  let primary_nics = map(filter(gunbc.host.host_primary_network_desired.host_primary_network_rows, d => product.host_identity.host_identity_eq(a: d.host, b: host)), d => d.nic)
+  let primary_nics = flat_map(filter(gunbc.host.host_primary_network_desired.host_primary_network_rows, d => product.host_identity.host_identity_eq(a: d.host, b: host)), d => gunbc.host.host_primary_network.primary_network_nics(d: d))
   let bound = filter(gunbc.host.host_primary_network_observed.host_onboard_port_bindings, b => product.host_identity.host_identity_eq(a: b.host, b: host) && any(primary_nics, m => extdeps.network.mac.mac_addresses_are_equal(left: m, right: b.mac)))
   if length(primary_nics) == 0 {
     AdmissionUnread { obligation: concat("no primary network row names this host's NIC, so which port carries its network is unread; switching off ", concat(designator as String, " could cut the host off")) as std.types.NonEmptyStr }

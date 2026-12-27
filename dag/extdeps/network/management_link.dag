@@ -1,0 +1,38 @@
+module extdeps.network.management_link
+
+
+type ManagementLinkEvent
+  = HostPcieReset
+  | HostPowerStateChange
+  | HostDriverLinkSetup
+  | PhyResetBySoftware
+  | AuxiliaryPowerLoss
+
+type ManagementLinkHold {
+  register: std.types.NonEmptyStr
+  offset: Int
+  mask: Int
+  holds_through: std.types.List<ManagementLinkEvent>
+  does_not_hold_through: std.types.List<ManagementLinkEvent>
+  citation: std.types.NonEmptyStr
+}
+
+type ManagementLinkHoldReading = HoldSet | HoldClear | HoldUnread
+
+type ManagementLinkOutcome = LinkHeld | LinkMayDrop | LinkOutcomeNotStated
+
+fn management_link_hold_reading(hold: ManagementLinkHold, value: Int) -> ManagementLinkHoldReading {
+  if (value / hold.mask) % 2 == 1 { HoldSet } else { HoldClear }
+}
+
+fn management_link_across(hold: ManagementLinkHold, reading: ManagementLinkHoldReading, event: ManagementLinkEvent) -> ManagementLinkOutcome {
+  if any(hold.does_not_hold_through, e => e == event) { LinkMayDrop }
+  else if !any(hold.holds_through, e => e == event) { LinkOutcomeNotStated }
+  else {
+    match reading {
+      HoldSet => LinkHeld
+      HoldClear => LinkMayDrop
+      HoldUnread => LinkOutcomeNotStated
+    }
+  }
+}

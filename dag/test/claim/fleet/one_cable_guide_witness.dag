@@ -63,3 +63,26 @@ test fn only_a_shared_attachment_is_on_one_cable() -> Bool {
 test fn the_two_records_of_butch_s_bmc_address_agree() -> Bool {
   (gunbc.fleet.fleet_intent.srv14_baseboard.bmc.host as String) == (gunbc.fleet.fleet_intent_network.srv14_bmc_endpoint.address as String)
 }
+
+test fn a_clear_hold_lets_the_link_drop_and_a_set_one_keeps_it() -> Bool {
+  let i210 = extdeps.network.intel_i210.intel_i210_keep_phy_link_up
+  let reset = extdeps.network.management_link.HostPcieReset
+  let set = extdeps.network.management_link.management_link_hold_reading(hold: i210, value: 262144 + 5)
+  let clear = extdeps.network.management_link.management_link_hold_reading(hold: i210, value: 524288 + 131072)
+  extdeps.network.management_link.management_link_across(hold: i210, reading: set, event: reset) == extdeps.network.management_link.LinkHeld
+    && extdeps.network.management_link.management_link_across(hold: i210, reading: clear, event: reset) == extdeps.network.management_link.LinkMayDrop
+    && extdeps.network.management_link.management_link_across(hold: i210, reading: extdeps.network.management_link.HoldUnread, event: reset) == extdeps.network.management_link.LinkOutcomeNotStated
+    && extdeps.network.management_link.management_link_across(hold: i210, reading: set, event: extdeps.network.management_link.AuxiliaryPowerLoss) == extdeps.network.management_link.LinkMayDrop
+}
+
+test fn a_set_x550_hold_does_not_speak_for_a_pcie_reset() -> Bool {
+  let x550 = extdeps.network.intel_x550.intel_x550_mng_veto
+  extdeps.network.management_link.management_link_across(hold: x550, reading: extdeps.network.management_link.HoldSet, event: extdeps.network.management_link.HostDriverLinkSetup) == extdeps.network.management_link.LinkHeld
+    && gunbc.fleet.one_cable_guide.bmc_across_host_restart(hold: x550, reading: extdeps.network.management_link.HoldSet) == gunbc.fleet.one_cable_guide.BmcReachabilityNotStated
+}
+
+test fn butch_s_reading_says_its_bmc_may_drop_out_and_an_unread_host_says_nothing() -> Bool {
+  let lan1 = extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_lan1
+  (match gunbc.fleet.one_cable_guide.port_across_host_restart(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa, port: lan1) { gunbc.fleet.one_cable_guide.BmcMayDropOut { hold: h } => (h as String) == "MMNGC.MNG_VETO"  _ => false })
+    && gunbc.fleet.one_cable_guide.port_across_host_restart(host: gunbc.fleet.fleet_host_identity.operator_host_021171, port: lan1) == gunbc.fleet.one_cable_guide.BmcReachabilityNotStated
+}

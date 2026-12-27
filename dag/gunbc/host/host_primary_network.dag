@@ -36,16 +36,24 @@ fn primary_network_row_for(host: product.host_identity.HostIdentity) -> PrimaryN
   }
 }
 
+fn primary_network_nics(d: gunbc.host.host_primary_network_desired.HostPrimaryNetworkDesired) -> std.types.List<extdeps.network.mac.Eui48Address> {
+  match d.arriving_nic {
+    Absent => [d.nic]
+    Present { value: a } => [d.nic, a]
+  }
+}
+
 type PrimaryNicAdmission
   = PrimaryNicAdmitted
   | PrimaryNicRefusedOpenBets { bets: std.types.List<gunbc.host.host_primary_network_observed.UplinkFaultBet> }
 
 fn primary_nic_admission(d: gunbc.host.host_primary_network_desired.HostPrimaryNetworkDesired) -> PrimaryNicAdmission {
-  let bets = gunbc.host.host_primary_network_observed.uplink_fault_bets_on(nic: d.nic)
+  let bets = flat_map(primary_network_nics(d: d), n => gunbc.host.host_primary_network_observed.uplink_fault_bets_on(nic: n))
   if length(bets) == 0 { PrimaryNicAdmitted } else { PrimaryNicRefusedOpenBets { bets: bets } }
 }
 
 data primary_network_netplan_id: std.types.NonEmptyStr = "gunbc-primary" as std.types.NonEmptyStr
+data arriving_network_netplan_id: std.types.NonEmptyStr = "gunbc-arriving" as std.types.NonEmptyStr
 data primary_network_netplan_file_name: std.types.NonEmptyStr = "50-gunbc-primary-network.yaml" as std.types.NonEmptyStr
 
 fn primary_network_netplan_path() -> std.types.FilePath {
@@ -55,19 +63,27 @@ fn primary_network_netplan_path() -> std.types.FilePath {
 fn primary_network_netplan_document(d: gunbc.host.host_primary_network_desired.HostPrimaryNetworkDesired) -> extdeps.netplan.netplan.NetplanDocument {
   extdeps.netplan.netplan.NetplanDocument {
     renderer: d.renderer,
-    ethernets: [
-      extdeps.netplan.netplan.NetplanEthernet {
-        id: primary_network_netplan_id,
-        selector: extdeps.netplan.netplan.MatchByMacAddress { mac: d.nic },
-        addresses: [],
-        mtu: Present { value: d.mtu },
-        dhcp4: match d.addressing { gunbc.host.host_primary_network_desired.PrimaryDhcp4 { route_metric: _ } => true },
-        dhcp4_route_metric: match d.addressing { gunbc.host.host_primary_network_desired.PrimaryDhcp4 { route_metric: m } => m },
-        dhcp6: none,
-        link_local: none,
-        optional: false,
+    ethernets: concat(
+      [primary_network_netplan_ethernet(d: d, id: primary_network_netplan_id, nic: d.nic, optional: false)],
+      match d.arriving_nic {
+        Absent => []
+        Present { value: a } => [primary_network_netplan_ethernet(d: d, id: arriving_network_netplan_id, nic: a, optional: true)]
       },
-    ],
+    ),
+  }
+}
+
+fn primary_network_netplan_ethernet(d: gunbc.host.host_primary_network_desired.HostPrimaryNetworkDesired, id: std.types.NonEmptyStr, nic: extdeps.network.mac.Eui48Address, optional: Bool) -> extdeps.netplan.netplan.NetplanEthernet {
+  extdeps.netplan.netplan.NetplanEthernet {
+    id: id,
+    selector: extdeps.netplan.netplan.MatchByMacAddress { mac: nic },
+    addresses: [],
+    mtu: Present { value: d.mtu },
+    dhcp4: match d.addressing { gunbc.host.host_primary_network_desired.PrimaryDhcp4 { route_metric: _ } => true },
+    dhcp4_route_metric: match d.addressing { gunbc.host.host_primary_network_desired.PrimaryDhcp4 { route_metric: m } => m },
+    dhcp6: none,
+    link_local: none,
+    optional: optional,
   }
 }
 
@@ -194,11 +210,22 @@ fn primary_resolver_verdict(d: gunbc.host.host_primary_network_desired.HostPrima
   }
 }
 
+fn nic_holds_carrier(links: std.types.List<extdeps.iproute2.ip_show.IpLinkRecord>, nic: extdeps.network.mac.Eui48Address) -> Bool {
+  any(links, l => link_holds_mac(r: l, mac: nic) && l.carrier)
+}
+
+fn cabled_network_nic(d: gunbc.host.host_primary_network_desired.HostPrimaryNetworkDesired, links: std.types.List<extdeps.iproute2.ip_show.IpLinkRecord>) -> extdeps.network.mac.Eui48Address {
+  match d.arriving_nic {
+    Absent => d.nic
+    Present { value: a } => if !nic_holds_carrier(links: links, nic: d.nic) && nic_holds_carrier(links: links, nic: a) { a } else { d.nic }
+  }
+}
+
 fn primary_effective_verdict(d: gunbc.host.host_primary_network_desired.HostPrimaryNetworkDesired, reads: PrimaryNetworkReads) -> PrimaryEffectiveVerdict {
   let links = flat_map(extdeps.iproute2.ip_show.ip_oneline_records(stdout: reads.links), ws => match extdeps.iproute2.ip_show.ip_link_record(words: ws) { Present { value: r } => [r]  Absent => [] })
   let addrs = flat_map(extdeps.iproute2.ip_show.ip_oneline_records(stdout: reads.ipv4_addresses), ws => match extdeps.iproute2.ip_show.ip_addr4_record(words: ws) { Present { value: r } => [r]  Absent => [] })
   let routes = flat_map(extdeps.iproute2.ip_show.ip_oneline_records(stdout: reads.ipv4_default_route), ws => match extdeps.iproute2.ip_show.ip_default_route4_record(words: ws) { Present { value: r } => [r]  Absent => [] })
-  match first(filter(links, l => link_holds_mac(r: l, mac: d.nic))) {
+  match first(filter(links, l => link_holds_mac(r: l, mac: cabled_network_nic(d: d, links: links)))) {
     Absent => PrimaryNicNotPresent
     Present { value: link } =>
       if !link.carrier { PrimaryNicNoCarrier { device: link.name } }

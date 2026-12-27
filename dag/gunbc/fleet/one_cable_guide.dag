@@ -88,9 +88,52 @@ fn machine_on_one_cable(attachment: gunbc.fleet.bmc_network_attachment.BmcNetwor
   }
 }
 
+data host_restart_events: std.types.List<extdeps.network.management_link.ManagementLinkEvent> = [extdeps.network.management_link.HostPcieReset, extdeps.network.management_link.HostDriverLinkSetup]
+
+type BmcAcrossHostRestart = BmcStaysReachable | BmcMayDropOut { hold: std.types.NonEmptyStr } | BmcReachabilityNotStated
+
+fn bmc_across_host_restart(hold: extdeps.network.management_link.ManagementLinkHold, reading: extdeps.network.management_link.ManagementLinkHoldReading) -> BmcAcrossHostRestart {
+  let outcomes = map(host_restart_events, e => extdeps.network.management_link.management_link_across(hold: hold, reading: reading, event: e))
+  if any(outcomes, o => o == extdeps.network.management_link.LinkMayDrop) { BmcMayDropOut { hold: hold.register } }
+  else if any(outcomes, o => o == extdeps.network.management_link.LinkOutcomeNotStated) { BmcReachabilityNotStated }
+  else { BmcStaysReachable }
+}
+
+fn port_across_host_restart(host: product.host_identity.HostIdentity, port: extdeps.boards.types.OnboardEthernetPortRow) -> BmcAcrossHostRestart {
+  match port.management_hold {
+    std.optional.Absent => BmcReachabilityNotStated
+    std.optional.Present { value: h } => bmc_across_host_restart(hold: h, reading: gunbc.fleet.management_link_observation.hold_reading_for(host: host, port: port, hold: h))
+  }
+}
+
+fn shared_port_across_host_restart(host: product.host_identity.HostIdentity, ports: extdeps.boards.types.OnboardEthernetPortRows) -> BmcAcrossHostRestart {
+  match ports {
+    extdeps.boards.types.PortRowsNotRead { obligation: _ } => BmcReachabilityNotStated
+    extdeps.boards.types.PortRowsStated { rows } =>
+      match std.list.sole_where(xs: rows, keep: r => port_shares_the_bmc(p: r)) {
+        std.list.SoleMatchNone => BmcReachabilityNotStated
+        std.list.SoleMatchRepeated { occurrences: _ } => BmcReachabilityNotStated
+        std.list.SoleMatchOne { value: shared } => port_across_host_restart(host: host, port: shared)
+      }
+  }
+}
+
+fn restart_text(host: product.host_identity.HostIdentity, board: gunbc.fleet.machine_board.MachineBoardStanding) -> String {
+  match board {
+    gunbc.fleet.machine_board.MachineBoardCatalogued { catalog, source: _ } =>
+      match shared_port_across_host_restart(host: host, ports: catalog.onboard_ethernet_ports) {
+        BmcStaysReachable => "; the BMC stays reachable while the host restarts"
+        BmcMayDropOut { hold } => join(["; the BMC may drop out while the host restarts, because ", hold as String, " is not set"], "")
+        BmcReachabilityNotStated => "; whether the BMC stays reachable while the host restarts is not known"
+      }
+    gunbc.fleet.machine_board.MachineBoardUncatalogued { board: _, rear_panel: _, obligation: _ } => ""
+    gunbc.fleet.machine_board.MachineBoardProviderOwned { provider: _ } => ""
+  }
+}
+
 fn machine_line(r: gunbc.fleet.machine_board.MachineBoardRow) -> String {
   let state = if machine_on_one_cable(attachment: gunbc.fleet.bmc_network_attachment.bmc_network_attachment(host: r.host)) { " (done): " } else { ": " }
-  join([machine_name_text(host: r.host), state, one_cable_text(jacks: machine_one_cable_jacks(board: r.board))], "")
+  join([machine_name_text(host: r.host), state, one_cable_text(jacks: machine_one_cable_jacks(board: r.board)), restart_text(host: r.host, board: r.board)], "")
 }
 
 fn machine_name_text(host: product.host_identity.HostIdentity) -> String {

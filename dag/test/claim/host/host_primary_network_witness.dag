@@ -315,3 +315,22 @@ test fn a_hand_set_resolver_is_remedied_by_the_swap_and_any_other_source_refuses
     && (match gunbc.host.host_primary_network.plan_primary_network(d: d, observation: (gunbc.host.host_primary_network.PrimaryNetworkObservation { effective: hand_set, directory: owned_only, owned: gunbc.runner.runner_host_file_converge.HostFileIdentical })) { std.upsert_decision.Refuse { reason: _ } => true  _ => false })
     && (match gunbc.host.host_primary_network.plan_primary_network(d: d, observation: (gunbc.host.host_primary_network.PrimaryNetworkObservation { effective: global, directory: foreign, owned: gunbc.runner.runner_host_file_converge.HostFileAbsent })) { std.upsert_decision.Refuse { reason: _ } => true  _ => false })
 }
+
+test fn dan_accepts_the_cable_in_either_port_and_no_other() -> Bool {
+  let d = gunbc.host.host_primary_network_desired.dan_primary_network_desired
+  let swap = fn(t: String) -> String { replace(s: replace(s: replace(s: t, from: "eno1", to: "eno9"), from: "eno2", to: "eno1"), from: "eno9", to: "eno2") }
+  let up = "<BROADCAST,MULTICAST,UP,LOWER_UP>"
+  let down = "<BROADCAST,MULTICAST>"
+  let moved_links = replace(s: replace(s: replace(s: dan_ip_links, from: join(["eno2: ", up], ""), to: "eno2: <X>"), from: join(["eno1: ", down], ""), to: join(["eno1: ", up], "")), from: "eno2: <X>", to: join(["eno2: ", down], ""))
+  let moved = gunbc.host.host_primary_network.PrimaryNetworkReads { links: moved_links, ipv4_addresses: swap(dan_ip_addrs), ipv4_default_route: swap(dan_ip_default_route), resolvers: swap(dan_resolvers) }
+  let one_port = gunbc.host.host_primary_network_desired.HostPrimaryNetworkDesired { host: d.host, nic: d.nic, arriving_nic: none, renderer: d.renderer, addressing: d.addressing, mtu: d.mtu, attachment: d.attachment }
+  (match gunbc.host.host_primary_network.primary_effective_verdict(d: d, reads: moved) { gunbc.host.host_primary_network.PrimaryEffectiveHolds { device: dv } => (dv as String) == "eno1"  _ => false })
+    && (match gunbc.host.host_primary_network.primary_effective_verdict(d: one_port, reads: moved) { gunbc.host.host_primary_network.PrimaryNicNoCarrier { device: dv } => (dv as String) == "eno2"  _ => false })
+}
+
+test fn dan_s_document_configures_both_ports_and_only_the_arriving_one_is_optional() -> Bool {
+  let e = gunbc.host.host_primary_network.primary_network_netplan_document(d: gunbc.host.host_primary_network_desired.dan_primary_network_desired).ethernets
+  length(e) == 2
+    && length(filter(e, x => x.optional)) == 1
+    && all(filter(e, x => x.optional), x => x.selector == extdeps.netplan.netplan.MatchByMacAddress { mac: gunbc.host.host_primary_network_observed.dan_eno1_mac })
+}
