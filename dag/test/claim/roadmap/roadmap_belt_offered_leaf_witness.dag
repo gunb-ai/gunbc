@@ -209,7 +209,7 @@ test fn the_belt_offers_a_plan_item_its_one_leaf() -> Bool {
             && label == (piece.name as String)
             && match leaf_node() {
               std.optional.Absent => false
-              std.optional.Present { value: n } => match gunbc.roadmap.roadmap_belt_actuate.belt_start_request_for_item(node: n, fallback: pathless_request()) {
+              std.optional.Present { value: n } => match gunbc.roadmap.roadmap_belt_actuate.belt_start_request_for_item(node: n, request: pathless_request()) {
                 gunbc.roadmap.roadmap_attempt_request_binding.LaunchAutonomous { grain: offered } => offered == grain
                 _ => false
               }
@@ -228,13 +228,34 @@ test fn an_item_no_plan_piece_declares_starts_pathless() -> Bool {
         node == ("no-such-belt-leaf-node" as gunbc.roadmap.roadmap_model.RoadmapNodeId)
           && match undecomposed_node() {
             std.optional.Absent => false
-            std.optional.Present { value: n } => match gunbc.roadmap.roadmap_belt_actuate.belt_start_request_for_item(node: n, fallback: pathless_request()) {
+            std.optional.Present { value: n } => match gunbc.roadmap.roadmap_belt_actuate.belt_start_request_for_item(node: n, request: pathless_request()) {
               gunbc.roadmap.roadmap_attempt_request_binding.LaunchAutonomous { grain: offered } => match offered {
                 gunbc.roadmap.roadmap_model.Pathless => true
                 gunbc.roadmap.roadmap_model.AtPath { path: _ } => false
               }
               _ => false
             }
+          }
+      _ => false
+    }
+  }
+}
+
+test fn a_plan_item_without_a_decomposition_names_none_and_starts_pathless() -> Bool {
+  match gunbc.roadmap.roadmap_decomposition.roadmap_start_grain_for_item_in(
+    pieces: [] as std.types.List<gunbc.roadmap.roadmap_decomposition.WorkDecomposition>,
+    node: leaf_item(),
+  ) {
+    gunbc.roadmap.roadmap_decomposition.StartGrainNamed { grain: _, label: _ } => false
+    gunbc.roadmap.roadmap_decomposition.StartGrainRefused { reason } => match reason {
+      gunbc.roadmap.roadmap_decomposition.StartItemUndecomposed { node } =>
+        node == leaf_item()
+          && match gunbc.roadmap.roadmap_decomposition.roadmap_start_grain_for_item_in(
+            pieces: [single_leaf_decomposition()],
+            node: leaf_item(),
+          ) {
+            gunbc.roadmap.roadmap_decomposition.StartGrainNamed { grain: _, label: _ } => true
+            gunbc.roadmap.roadmap_decomposition.StartGrainRefused { reason: _ } => false
           }
       _ => false
     }
@@ -431,7 +452,7 @@ test fn a_restore_names_no_leaf_in_its_request() -> Bool {
   match leaf_node() {
     std.optional.Absent => false
     std.optional.Present { value: node } =>
-      request_names_a_leaf(request: gunbc.roadmap.roadmap_belt_actuate.belt_start_request_for_item(node: node, fallback: pathless_request()))
+      request_names_a_leaf(request: gunbc.roadmap.roadmap_belt_actuate.belt_start_request_for_item(node: node, request: pathless_request()))
         && !request_names_a_leaf(
           request: gunbc.roadmap.roadmap_belt_actuate.belt_start_request_for_decision(
             decision: gunbc.roadmap.roadmap_attempt_continuation.Restore {
@@ -450,7 +471,7 @@ test fn a_resume_names_no_leaf_in_its_request() -> Bool {
   match leaf_node() {
     std.optional.Absent => false
     std.optional.Present { value: node } =>
-      request_names_a_leaf(request: gunbc.roadmap.roadmap_belt_actuate.belt_start_request_for_item(node: node, fallback: pathless_request()))
+      request_names_a_leaf(request: gunbc.roadmap.roadmap_belt_actuate.belt_start_request_for_item(node: node, request: pathless_request()))
         && !request_names_a_leaf(
           request: gunbc.roadmap.roadmap_belt_actuate.belt_start_request_for_decision(
             decision: gunbc.roadmap.roadmap_attempt_continuation.Resume {
@@ -463,6 +484,60 @@ test fn a_resume_names_no_leaf_in_its_request() -> Bool {
             request: pathless_request(),
           ),
         )
+  }
+}
+
+fn off_plan_grain() -> gunbc.roadmap.roadmap_model.ClaimGrain {
+  gunbc.roadmap.roadmap_model.AtPath {
+    path: gunbc.roadmap.roadmap_model.LeafPath { identity: fixture_identity(), stage: 4, piece: 3, member: 2 },
+  }
+}
+
+fn off_plan_request() -> gunbc.roadmap.roadmap_attempt_request_binding.AttemptLaunchRequest {
+  gunbc.roadmap.roadmap_attempt_request_binding.LaunchAutonomous { grain: off_plan_grain() }
+}
+
+fn first_start() -> gunbc.roadmap.roadmap_attempt_continuation.ContinuationPlan {
+  gunbc.roadmap.roadmap_attempt_continuation.StartInitial { reason: "the item has never been started" }
+}
+
+test fn a_declared_leaf_that_is_not_the_plan_s_stays_in_the_request() -> Bool {
+  match leaf_node() {
+    std.optional.Absent => false
+    std.optional.Present { value: node } => match gunbc.roadmap.roadmap_belt_actuate.belt_start_request_for_item(
+      node: node,
+      request: off_plan_request(),
+    ) {
+      gunbc.roadmap.roadmap_attempt_request_binding.LaunchAutonomous { grain } =>
+        grain == off_plan_grain()
+          && match gunbc.roadmap.roadmap_belt_actuate.belt_fresh_launch_grain_admission(
+            node: node,
+            decision: first_start(),
+            request: off_plan_request(),
+          ) {
+            std.optional.Present { value: refusal } => refusal.step == "dispatch-claim-grain"
+            std.optional.Absent => false
+          }
+      gunbc.roadmap.roadmap_attempt_request_binding.LaunchForClaim { node: _, claim: _ } => false
+    }
+  }
+}
+
+test fn a_launch_for_claim_stays_one() -> Bool {
+  match leaf_node() {
+    std.optional.Absent => false
+    std.optional.Present { value: node } => match gunbc.roadmap.roadmap_belt_actuate.belt_start_request_for_item(
+      node: node,
+      request: gunbc.roadmap.roadmap_attempt_request_binding.LaunchForClaim {
+        node: leaf_item(),
+        claim: "rve-belt-leaf-stays-one" as std.types.NonEmptyStr as gunbc.roadmap.roadmap_event_log.RoadmapEventId,
+      },
+    ) {
+      gunbc.roadmap.roadmap_attempt_request_binding.LaunchForClaim { node: n, claim } =>
+        (n as String) == (leaf_item() as String)
+          && claim == ("rve-belt-leaf-stays-one" as std.types.NonEmptyStr as gunbc.roadmap.roadmap_event_log.RoadmapEventId)
+      gunbc.roadmap.roadmap_attempt_request_binding.LaunchAutonomous { grain: _ } => false
+    }
   }
 }
 
