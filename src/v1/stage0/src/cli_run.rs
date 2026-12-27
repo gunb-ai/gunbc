@@ -99,9 +99,10 @@ mod native_product_cache;
 mod remote_client_slots;
 pub(crate) use remote_client_slots::bootstrap_declaration_entry;
 pub use remote_client_slots::{
-    execute_dag_verb, run_bootstrap_dag_operation, run_bootstrap_dag_operation_from_running_binary,
-    try_remote_dag_operation, write_remote_client_unavailable_receipt, BootstrapSourceOrigin,
-    DagVerbSpec, RemoteClientUnavailable, RemoteDispatchOutcome,
+    execute_dag_verb, remote_dispatch_batches, run_bootstrap_dag_operation,
+    run_bootstrap_dag_operation_from_running_binary, try_remote_dag_operation,
+    write_remote_client_unavailable_receipt, BootstrapSourceOrigin, DagVerbSpec,
+    RemoteClientUnavailable, RemoteDispatchOutcome,
 };
 pub mod required_ci_measurement;
 pub mod stage0_command;

@@ -989,6 +989,27 @@ thread_local! {
         const { std::cell::Cell::new(None) };
 }
 
+/// The operation whose operands the remote client answers together
+/// (`gunbc.compute.remote_build_client` `remote_build_operator_cli_test_word`).
+const REMOTE_TEST_OPERATION: &str = "test";
+
+/// Operands are joined by this line break for the client
+/// (`gunbc.compute.remote_build_client` `remote_build_operator_cli_target_separator`).
+const REMOTE_TARGET_SEPARATOR: &str = "\n";
+
+/// The dispatches one remote invocation makes: a test invocation's labels are ONE dispatch, so one
+/// process loads the client once, takes one snapshot and demands one build however many labels it
+/// names -- a dispatch per label loaded the client again, and a second load that took the resolve arm
+/// exported a second slice and refused with "the workspace root was already bound". A compile names
+/// one entry per request, so it stays one dispatch per operand.
+pub fn remote_dispatch_batches(operation: &str, operands: &[String]) -> Vec<String> {
+    if operation == REMOTE_TEST_OPERATION {
+        vec![operands.join(REMOTE_TARGET_SEPARATOR)]
+    } else {
+        operands.to_vec()
+    }
+}
+
 /// `targets` are the invocation's operands, one per line (`gunbc.compute.remote_build_client`
 /// `remote_build_operator_cli_target_separator`): the client answers them together, so one
 /// invocation is one snapshot and one set of requests however many labels it names.
@@ -1573,6 +1594,28 @@ mod tests {
             charged_units(&d),
             EXPENSIVE.footprint_units(),
             "the grown charge holds its whole footprint and nothing beside it"
+        );
+    }
+
+    #[test]
+    fn a_test_invocations_labels_are_one_dispatch_and_a_compiles_entries_are_one_each() {
+        let labels: Vec<String> = [
+            "//test/claim/a_witness:f",
+            "//test/claim/a_witness:g",
+            "//test/claim/b_witness:all",
+        ]
+        .iter()
+        .map(|l| l.to_string())
+        .collect();
+        assert_eq!(
+            remote_dispatch_batches("test", &labels),
+            vec!["//test/claim/a_witness:f\n//test/claim/a_witness:g\n//test/claim/b_witness:all".to_string()],
+            "two claims of one witness and a third label are one dispatch, so the process loads the client once"
+        );
+        assert_eq!(
+            remote_dispatch_batches("compile", &labels),
+            labels,
+            "a compile request names one entry, so each operand is its own dispatch"
         );
     }
 

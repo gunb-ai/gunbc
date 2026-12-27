@@ -790,13 +790,7 @@ fn run_remotely(verb: RemoteVerb, operands: &[String], host: &str) -> Verdict {
         "gunbc {}: attempting remote execution by default; receipts in .gunbc-remote-receipts/. {}.",
         verb.operation, verb.runs_here
     );
-    // A test invocation's labels are answered together: one snapshot, one selection and one set of
-    // requests, so a build they share is demanded once. A compile names one entry per request.
-    let batches: Vec<String> = if verb.operation == RemoteVerb::TEST.operation {
-        vec![operands.join("\n")]
-    } else {
-        operands.to_vec()
-    };
+    let batches = cli_run::remote_dispatch_batches(verb.operation, operands);
     let mut worst = 0;
     for operand in &batches {
         match cli_run::try_remote_dag_operation(verb.operation, operand.as_str(), host) {
