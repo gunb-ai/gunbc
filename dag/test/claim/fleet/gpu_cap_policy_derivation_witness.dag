@@ -68,7 +68,7 @@ test fn every_gpu_host_is_withheld_today_for_the_reads_its_rows_name() -> Bool {
     && !any(srv1, n => match n { gunbc.fleet.gpu_cap_policy_derivation.PsuUnreadNeed { host: _, read_obligation: _ } => true  _ => false })
     && !any(srv3, n => match n { gunbc.fleet.gpu_cap_policy_derivation.UnidentifiedGpuNeed { host: _, reported: _, read_obligation: _ } => true  _ => false })
     && any(srv3, n => match n { gunbc.fleet.gpu_cap_policy_derivation.PsuUnreadNeed { host: _, read_obligation: _ } => true  _ => false })
-    && any(h11, n => match n { gunbc.fleet.gpu_cap_policy_derivation.HostOnNoCircuit { host: h } => product.host_identity.host_identity_eq(a: h, b: gunbc.fleet.fleet_host_identity.operator_host_6ce85c)  _ => false })
+    && !any(h11, n => match n { gunbc.fleet.gpu_cap_policy_derivation.CircuitRatingUnreadNeed { circuit: _, read_obligation: _ } => true  _ => false })
     && any(h11, n => match n { gunbc.fleet.gpu_cap_policy_derivation.UnidentifiedGpuNeed { host: _, reported: r, read_obligation: _ } => std.algebra.string_contains(s: r as String, pattern: "T10")  _ => false })
 }
 
@@ -106,6 +106,7 @@ data hosts_with_no_constraint_row_yet: std.types.List<product.host_identity.Host
   gunbc.fleet.fleet_host_identity.operator_host_33d28b,
   gunbc.fleet.fleet_host_identity.operator_host_021171,
   gunbc.fleet.fleet_host_identity.operator_host_c33c42,
+  gunbc.fleet.fleet_host_identity.operator_host_3598aa,
 ]
 
 fn constraint_rows_of(host: product.host_identity.HostIdentity) -> std.nat.Nat {
@@ -116,14 +117,13 @@ fn constraint_rows_owed(host: product.host_identity.HostIdentity) -> std.nat.Nat
   if any(hosts_with_no_constraint_row_yet, x => product.host_identity.host_identity_eq(a: x, b: host)) { 0 } else { 1 }
 }
 
-test fn every_read_host_has_one_constraint_row_but_four_on_the_20_amp_breaker() -> Bool {
+test fn every_read_host_has_one_constraint_row_but_the_five_with_none_yet() -> Bool {
   let hosts = gunbc.fleet.gpu_cap_policy_derivation.related_hosts_of(inputs: gunbc.fleet.gpu_cap_policy_derivation.fleet_cap_derivation_inputs())
   all(hosts, h => constraint_rows_of(host: h) == constraint_rows_owed(host: h))
     && all(hosts_with_no_constraint_row_yet, x => any(hosts, h => product.host_identity.host_identity_eq(a: h, b: x)))
     && all(gunbc.fleet.host_power_constraints.host_power_constraint_rows, r => any(hosts, h => product.host_identity.host_identity_eq(a: h, b: r.host)))
     && any(hosts, h => product.host_identity.host_identity_eq(a: h, b: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9))
     && !any(gunbc.fleet.gpu_cap_policy_derivation.gpu_hosts_of(inputs: gunbc.fleet.gpu_cap_policy_derivation.fleet_cap_derivation_inputs()), h => product.host_identity.host_identity_eq(a: h, b: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9))
-    && !any(hosts, h => product.host_identity.host_identity_eq(a: h, b: gunbc.fleet.fleet_host_identity.operator_host_3598aa))
 }
 
 fn is_member_unestablished(n: gunbc.fleet.gpu_cap_policy_derivation.HeadroomNeed, member: product.host_identity.HostIdentity) -> Bool {
@@ -349,7 +349,10 @@ data breaker_as_stated_2026_11_28: gunbc.fleet.fleet_power_circuit.SharedPowerCi
   identity: std.decl_ref.decl_ref(module_path: "test.claim.fleet.gpu_cap_policy_derivation_witness", decl_name: "breaker_as_stated_2026_11_28"),
   label: "fixture: the 1800 W breaker with the four members of 2026-11-28" as std.types.NonEmptyStr,
   members: [gunbc.fleet.fleet_host_identity.operator_host_dc8318, gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, gunbc.fleet.fleet_host_identity.operator_host_ba61f9, gunbc.fleet.fleet_host_identity.operator_host_e2d4b7],
-  rating: gunbc.fleet.fleet_power_circuit.breaker_15_amp_circuit.rating,
+  rating: gunbc.fleet.fleet_power_circuit.RatingOperatorStated {
+    carry_limit: std.measure.watt(count: 1800),
+    stated_by: gunbc.design_ruling.breaker_circuit_members_and_john_power_facts_2026_11_28.reference,
+  },
   member_draw_bound: gunbc.fleet.fleet_power_circuit.BoundUnstated { read_obligation: "fixture: no member bound" as std.types.NonEmptyStr },
   trips: [],
 }

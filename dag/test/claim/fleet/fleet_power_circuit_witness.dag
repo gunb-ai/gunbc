@@ -16,36 +16,60 @@ fn members_on_one_circuit_each(circuits: std.types.List<gunbc.fleet.fleet_power_
   all(flat_map(circuits, c => c.members), h => filter(circuits, c => gunbc.fleet.fleet_power_circuit.circuit_carries(c: c, host: h)).length() == 1)
 }
 
-test fn the_20_amp_breaker_carries_the_six_stated_hosts_at_2400_w() -> Bool {
-  let c = gunbc.fleet.fleet_power_circuit.breaker_20_amp_circuit
+test fn breaker_a_carries_srv1_to_srv4_and_butch_at_2400_w() -> Bool {
+  let c = gunbc.fleet.fleet_power_circuit.breaker_a_circuit
+  same_hosts(a: c.members, b: [
+    gunbc.fleet.fleet_host_identity.operator_host_dc8318, gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, gunbc.fleet.fleet_host_identity.operator_host_74c35a,
+    gunbc.fleet.fleet_host_identity.operator_host_ab7230, gunbc.fleet.fleet_host_identity.operator_host_3598aa,
+  ])
+    && stated_at(c: c, watts: 2400, by: gunbc.design_ruling.breaker_a_members_and_rating_2026_12_27.reference)
+}
+
+test fn breaker_b_carries_the_six_stated_hosts_at_2400_w() -> Bool {
+  let c = gunbc.fleet.fleet_power_circuit.breaker_b_circuit
   same_hosts(a: c.members, b: [
     gunbc.fleet.fleet_host_identity.operator_host_ba61f9, gunbc.fleet.fleet_host_identity.operator_host_c7692b, gunbc.fleet.fleet_host_identity.operator_host_33d28b,
     gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, gunbc.fleet.fleet_host_identity.operator_host_021171, gunbc.fleet.fleet_host_identity.operator_host_c33c42,
   ])
-    && stated_at(c: c, watts: 2400, by: gunbc.design_ruling.breaker_20_amp_members_and_dan_off_site_2026_12_27.reference)
-    && gunbc.fleet.fleet_power_circuit.circuit_trips(c: c).length() == 0
+    && stated_at(c: c, watts: 2400, by: gunbc.design_ruling.breaker_b_members_2026_12_27.reference)
 }
 
-test fn the_15_amp_breaker_keeps_srv1_and_srv2_at_the_operators_1800_w() -> Bool {
-  let c = gunbc.fleet.fleet_power_circuit.breaker_15_amp_circuit
-  same_hosts(a: c.members, b: [gunbc.fleet.fleet_host_identity.operator_host_dc8318, gunbc.fleet.fleet_host_identity.operator_host_c7e1f9])
-    && stated_at(c: c, watts: 1800, by: gunbc.design_ruling.breaker_circuit_members_and_john_power_facts_2026_11_28.reference)
+test fn dan_is_alone_on_the_breaker_at_remote_location_1_at_1800_w() -> Bool {
+  let c = gunbc.fleet.fleet_power_circuit.breaker_remote_location_1_circuit
+  same_hosts(a: c.members, b: [gunbc.fleet.fleet_host_identity.operator_host_6ce85c])
+    && stated_at(c: c, watts: 1800, by: gunbc.design_ruling.dan_breaker_at_remote_location_1_2026_12_27.reference)
 }
 
-test fn the_strip_lost_dan_and_kept_both_trips_that_took_dan_down() -> Bool {
-  let trips = gunbc.fleet.fleet_power_circuit.circuit_trips(c: gunbc.fleet.fleet_power_circuit.surge_strip)
-  same_hosts(a: gunbc.fleet.fleet_power_circuit.surge_strip.members, b: [gunbc.fleet.fleet_host_identity.operator_host_74c35a, gunbc.fleet.fleet_host_identity.operator_host_ab7230])
-    && gunbc.fleet.fleet_power_circuit.circuits_carrying(host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c).length() == 0
-    && trips.length() == 2
-    && all(trips, t => same_hosts(a: gunbc.fleet.fleet_power_circuit.circuit_trip_members_then(t: t), b: [gunbc.fleet.fleet_host_identity.operator_host_6ce85c, gunbc.fleet.fleet_host_identity.operator_host_74c35a, gunbc.fleet.fleet_host_identity.operator_host_ab7230]))
-}
-
-test fn no_host_is_fed_by_two_circuits_and_john_left_on_both_is_refused() -> Bool {
-  let c = gunbc.fleet.fleet_power_circuit.breaker_15_amp_circuit
+test fn no_host_is_on_two_breakers_and_john_left_on_both_is_refused() -> Bool {
+  let c = gunbc.fleet.fleet_power_circuit.breaker_a_circuit
   let john_still_here = gunbc.fleet.fleet_power_circuit.SharedPowerCircuit {
     identity: c.identity, label: c.label, members: concat(c.members, [gunbc.fleet.fleet_host_identity.operator_host_ba61f9]),
     rating: c.rating, member_draw_bound: c.member_draw_bound, trips: c.trips,
   }
-  members_on_one_circuit_each(circuits: gunbc.fleet.fleet_power_circuit.fleet_power_circuits())
-    && !members_on_one_circuit_each(circuits: [john_still_here, gunbc.fleet.fleet_power_circuit.breaker_20_amp_circuit])
+  gunbc.fleet.fleet_power_circuit.fleet_power_circuits().length() == 3
+    && members_on_one_circuit_each(circuits: gunbc.fleet.fleet_power_circuit.fleet_power_circuits())
+    && !members_on_one_circuit_each(circuits: [john_still_here, gunbc.fleet.fleet_power_circuit.breaker_b_circuit])
+}
+
+fn all_within(hosts: std.types.List<product.host_identity.HostIdentity>, c: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit) -> Bool {
+  all(hosts, h => gunbc.fleet.fleet_power_circuit.circuit_carries(c: c, host: h))
+}
+
+test fn the_strip_feeds_srv3_and_srv4_beneath_breaker_a_and_dan_is_history() -> Bool {
+  let below = gunbc.fleet.fleet_power_circuit.surge_strip_beneath_breaker_a
+  let trips = gunbc.fleet.fleet_power_circuit.circuit_trips(c: below.strip)
+  same_hosts(a: below.strip.members, b: [gunbc.fleet.fleet_host_identity.operator_host_74c35a, gunbc.fleet.fleet_host_identity.operator_host_ab7230])
+    && std.decl_ref.declaration_ref_eq(a: below.breaker, b: gunbc.fleet.fleet_power_circuit.breaker_a_circuit.identity)
+    && !any(gunbc.fleet.fleet_power_circuit.fleet_power_circuits(), c => std.decl_ref.declaration_ref_eq(a: c.identity, b: below.strip.identity))
+    && all_within(hosts: below.strip.members, c: gunbc.fleet.fleet_power_circuit.breaker_a_circuit)
+    && trips.length() == 2
+    && all(trips, t => same_hosts(a: gunbc.fleet.fleet_power_circuit.circuit_trip_members_then(t: t), b: [gunbc.fleet.fleet_host_identity.operator_host_6ce85c, gunbc.fleet.fleet_host_identity.operator_host_74c35a, gunbc.fleet.fleet_host_identity.operator_host_ab7230]))
+    && all(trips, t => !all_within(hosts: gunbc.fleet.fleet_power_circuit.circuit_trip_members_then(t: t), c: gunbc.fleet.fleet_power_circuit.breaker_a_circuit))
+}
+
+test fn srv3_and_srv4_caps_still_answer_to_the_strip_and_srv1_and_dan_do_not() -> Bool {
+  gunbc.fleet.gpu_cap_priced_actuation.under_demonstrated_constraint(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
+    && gunbc.fleet.gpu_cap_priced_actuation.under_demonstrated_constraint(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230)
+    && !gunbc.fleet.gpu_cap_priced_actuation.under_demonstrated_constraint(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318)
+    && !gunbc.fleet.gpu_cap_priced_actuation.under_demonstrated_constraint(host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c)
 }
