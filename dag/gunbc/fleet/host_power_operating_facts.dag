@@ -640,23 +640,45 @@ fn facts_on_parts(standing: HostPowerFactsStanding, installed: fn(product.host_i
   }
 }
 
-data host_power_facts_standings: std.types.List<HostPowerFactsStanding> = map(concat(
+data host_power_facts_as_read: std.types.List<HostPowerFactsStanding> = concat(
   [srv1_power_facts, srv2_power_facts, srv3_power_facts, srv4_power_facts],
   established(facts: [
     butch_power_facts, john_power_facts, john_tok_power_facts, sam_power_facts, ken_power_facts, bobo_power_facts, lionel_power_facts,
     dan_power_facts,
   ]),
-), s => facts_on_parts(standing: s, installed: gunbc.fleet.fleet_host_assembly.host_installed_components))
+)
 
-data host_power_facts: std.types.List<HostPowerFacts> = flat_map(host_power_facts_standings, s => match s {
-  HostPowerFactsEstablished { facts: f } => [f]
-  HostPowerFactsRefused { refusal: _ } => [] as std.types.List<HostPowerFacts>
-})
+fn standing_host(s: HostPowerFactsStanding) -> product.host_identity.HostIdentity {
+  match s {
+    HostPowerFactsEstablished { facts: f } => f.host
+    HostPowerFactsRefused { refusal: r } => r.host
+  }
+}
 
-data host_power_facts_refusals: std.types.List<HostPowerFactsRefusal> = flat_map(host_power_facts_standings, s => match s {
-  HostPowerFactsEstablished { facts: _ } => [] as std.types.List<HostPowerFactsRefusal>
-  HostPowerFactsRefused { refusal: r } => [r]
-})
+data hosts_with_power_facts: std.types.List<product.host_identity.HostIdentity> = map(host_power_facts_as_read, s => standing_host(s: s))
+
+fn host_power_facts_standings(hosts: std.types.List<product.host_identity.HostIdentity>) -> std.types.List<HostPowerFactsStanding> {
+  map(
+    filter(host_power_facts_as_read, s => any(hosts, h => product.host_identity.host_identity_eq(a: h, b: standing_host(s: s)))),
+    s => facts_on_parts(standing: s, installed: gunbc.fleet.fleet_host_assembly.host_installed_components),
+  )
+}
+
+fn established_facts(standings: std.types.List<HostPowerFactsStanding>) -> std.types.List<HostPowerFacts> {
+  flat_map(standings, s => match s {
+    HostPowerFactsEstablished { facts: f } => [f]
+    HostPowerFactsRefused { refusal: _ } => [] as std.types.List<HostPowerFacts>
+  })
+}
+
+fn refused_facts(standings: std.types.List<HostPowerFactsStanding>) -> std.types.List<HostPowerFactsRefusal> {
+  flat_map(standings, s => match s {
+    HostPowerFactsEstablished { facts: _ } => [] as std.types.List<HostPowerFactsRefusal>
+    HostPowerFactsRefused { refusal: r } => [r]
+  })
+}
+
+data host_power_facts: std.types.List<HostPowerFacts> = established_facts(standings: host_power_facts_standings(hosts: hosts_with_power_facts))
 
 type BuildSeatBusyCores { host: product.host_identity.HostIdentity, centi: std.nat.Nat, builds: std.nat.Nat }
 

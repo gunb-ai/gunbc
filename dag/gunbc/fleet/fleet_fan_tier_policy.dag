@@ -138,30 +138,36 @@ type FanGroupCeiling
   | FanGroupLevelUnpriced { cause: std.types.NonEmptyStr }
   | FanGroupMembersNotRead { read_obligation: std.types.NonEmptyStr }
 
+fn level_within(members: std.types.List<FanGroupMember>, budget: extdeps.units.iec_61672.AWeightedSoundPressureLevel, duty: std.nat.Nat) -> extdeps.units.iec_61672.AWeightedSoundPressureLevel? {
+  match group_level_at(members: members, duty: duty) {
+    GroupLevelUnpriced { cause: _ } => std.optional.Absent
+    GroupLevelPriced { level } => if extdeps.units.iec_61672.dba_le(a: level, b: budget) { std.optional.Present { value: level } } else { std.optional.Absent }
+  }
+}
+
 fn group_duty_ceiling(members: std.types.List<FanGroupMember>, budget: extdeps.units.iec_61672.AWeightedSoundPressureLevel) -> FanGroupCeiling {
   match group_level_at(members: members, duty: 0) {
     GroupLevelUnpriced { cause } => FanGroupLevelUnpriced { cause: cause }
     GroupLevelPriced { level } =>
       if extdeps.units.iec_61672.dba_le(a: level, b: budget) {
-        climb_duty(members: members, budget: budget, duty: 0, level: level)
+        match level_within(members: members, budget: budget, duty: 100) {
+          std.optional.Present { value: at_full } => FanGroupDutyCeiling { duty: std.measure.percent(count: 100), level: at_full, budget: budget }
+          std.optional.Absent => last_duty_within(members: members, budget: budget, within: 0, level: level, over: 100)
+        }
       } else {
         FanGroupTierUnreachableAtQuietestDuty { level: level, budget: budget }
       }
   }
 }
 
-fn climb_duty(members: std.types.List<FanGroupMember>, budget: extdeps.units.iec_61672.AWeightedSoundPressureLevel, duty: std.nat.Nat, level: extdeps.units.iec_61672.AWeightedSoundPressureLevel) -> FanGroupCeiling {
-  if duty >= 100 {
-    FanGroupDutyCeiling { duty: std.measure.percent(count: duty), level: level, budget: budget }
+fn last_duty_within(members: std.types.List<FanGroupMember>, budget: extdeps.units.iec_61672.AWeightedSoundPressureLevel, within: std.nat.Nat, level: extdeps.units.iec_61672.AWeightedSoundPressureLevel, over: std.nat.Nat) -> FanGroupCeiling {
+  if over <= within + 1 {
+    FanGroupDutyCeiling { duty: std.measure.percent(count: within), level: level, budget: budget }
   } else {
-    match group_level_at(members: members, duty: duty + 1) {
-      GroupLevelPriced { level: next } =>
-        if extdeps.units.iec_61672.dba_le(a: next, b: budget) {
-          climb_duty(members: members, budget: budget, duty: duty + 1, level: next)
-        } else {
-          FanGroupDutyCeiling { duty: std.measure.percent(count: duty), level: level, budget: budget }
-        }
-      GroupLevelUnpriced { cause: _ } => FanGroupDutyCeiling { duty: std.measure.percent(count: duty), level: level, budget: budget }
+    let middle = (within + over) / 2
+    match level_within(members: members, budget: budget, duty: middle) {
+      std.optional.Present { value: l } => last_duty_within(members: members, budget: budget, within: middle, level: l, over: over)
+      std.optional.Absent => last_duty_within(members: members, budget: budget, within: within, level: level, over: middle)
     }
   }
 }

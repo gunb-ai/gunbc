@@ -53,12 +53,13 @@ fn clock_ceiling_of(host: product.host_identity.HostIdentity) -> ClockCeiling {
 }
 
 fn plan_inputs_for(hosts: std.types.List<product.host_identity.HostIdentity>) -> PlanInputs {
-  let facts = filter(gunbc.fleet.host_power_operating_facts.host_power_facts, f => any(hosts, h => product.host_identity.host_identity_eq(a: h, b: f.host)))
+  let standings = gunbc.fleet.host_power_operating_facts.host_power_facts_standings(hosts: hosts)
+  let facts = gunbc.fleet.host_power_operating_facts.established_facts(standings: standings)
   PlanInputs {
     circuits: gunbc.fleet.fleet_power_circuit.fleet_power_circuits(),
     strips: gunbc.fleet.fleet_power_circuit.strips_beneath_breakers,
     facts: facts,
-    refused_facts: gunbc.fleet.host_power_operating_facts.host_power_facts_refusals,
+    refused_facts: gunbc.fleet.host_power_operating_facts.refused_facts(standings: standings),
     constraints: gunbc.fleet.host_power_constraints.host_power_constraint_rows,
     assumed_supplies: gunbc.fleet.host_power_operating_facts.assumed_supplies,
     seat_busy_cores: gunbc.fleet.host_power_operating_facts.build_seat_busy_cores,
@@ -68,7 +69,7 @@ fn plan_inputs_for(hosts: std.types.List<product.host_identity.HostIdentity>) ->
 }
 
 fn fleet_plan_inputs() -> PlanInputs {
-  plan_inputs_for(hosts: map(gunbc.fleet.host_power_operating_facts.host_power_facts, f => f.host))
+  plan_inputs_for(hosts: gunbc.fleet.host_power_operating_facts.hosts_with_power_facts)
 }
 
 fn hosts_planned_with(circuit: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit) -> std.types.List<product.host_identity.HostIdentity> {
