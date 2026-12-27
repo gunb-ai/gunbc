@@ -286,7 +286,7 @@ test fn w_the_same_two_controller_readings_in_the_other_order_are_also_refused_b
 test fn w_a_request_that_matches_the_observed_boot_port_is_not_refused_before_staging() -> Bool {
   match gunbc.host.network_install.network_install_request_for(host: bobo_host) {
     std.optional.Present { value: request } =>
-      match gunbc.host.network_install.network_install_boot_nic_request_refusal(host: bobo_host, request: request) {
+      match gunbc.host.network_install.network_install_boot_nic_request_refusal(host: bobo_host, readings: gunbc.host.network_install.boot_nic_readings_for(host: bobo_host), request: request) {
         std.optional.Absent => true
         std.optional.Present { value: _ } => false
       }
@@ -301,10 +301,109 @@ test fn w_a_request_for_another_port_than_the_observed_boot_port_is_refused_befo
     disk_admission_window: gunbc.fleet.machine_target_disk_observations.site_pxe_edge_disk_identity_admission_window,
     architecture: extdeps.toolchain.types.Aarch64,
   }
-  match gunbc.host.network_install.network_install_boot_nic_request_refusal(host: bobo_host, request: request) {
+  match gunbc.host.network_install.network_install_boot_nic_request_refusal(host: bobo_host, readings: gunbc.host.network_install.boot_nic_readings_for(host: bobo_host), request: request) {
     std.optional.Present { value: cause } =>
       std.algebra.string_contains(s: gunbc.host.network_install.network_install_refusal_text(cause: cause), pattern: other_port_mac as String)
         && std.algebra.string_contains(s: gunbc.host.network_install.network_install_refusal_text(cause: cause), pattern: gunbc.machine_intake.srv15_host_nic_observation.srv15_host_nic_mac as String)
+    std.optional.Absent => false
+  }
+}
+
+fn mismatch_request() -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest {
+  gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest {
+    client: extdeps.network.mac.parse_mac_address_any_case(text: other_port_mac as String),
+    target_disk: gunbc.fleet.machine_target_disk_observations.target_disk_reading_for(host: bobo_host),
+    disk_admission_window: gunbc.fleet.machine_target_disk_observations.site_pxe_edge_disk_identity_admission_window,
+    architecture: extdeps.toolchain.types.Aarch64,
+  }
+}
+
+fn unparseable_client_request() -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest {
+  gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest {
+    client: extdeps.network.mac.parse_mac_address_any_case(text: unparseable_mac as String),
+    target_disk: gunbc.fleet.machine_target_disk_observations.target_disk_reading_for(host: bobo_host),
+    disk_admission_window: gunbc.fleet.machine_target_disk_observations.site_pxe_edge_disk_identity_admission_window,
+    architecture: extdeps.toolchain.types.Aarch64,
+  }
+}
+
+fn failing_stage_port() -> gunbc.host.network_install.NetworkInstallStagingPort {
+  gunbc.host.network_install.NetworkInstallStagingPort {
+    stage_binding: _ => gunbc.host.network_install.BindingStagedAndReadBack { client: "UNEXPECTED", path: "UNEXPECTED-STAGE" },
+  }
+}
+
+test fn w_a_staging_request_for_another_port_never_calls_the_stage_binding_port() -> Bool {
+  match gunbc.host.network_install.network_install_staging_decision(port: failing_stage_port(), host: bobo_host, readings: gunbc.host.network_install.boot_nic_readings_for(host: bobo_host), request: mismatch_request()) {
+    gunbc.host.network_install.StagingRefused { cause: cause } =>
+      ! std.algebra.string_contains(s: gunbc.host.network_install.network_install_refusal_text(cause: cause), pattern: "UNEXPECTED-STAGE")
+    gunbc.host.network_install.Staged { binding: _ } => false
+  }
+}
+
+test fn w_a_matching_staging_request_reaches_the_stage_binding_port() -> Bool {
+  match gunbc.host.network_install.network_install_request_for(host: bobo_host) {
+    std.optional.Present { value: request } =>
+      match gunbc.host.network_install.network_install_staging_decision(port: failing_stage_port(), host: bobo_host, readings: gunbc.host.network_install.boot_nic_readings_for(host: bobo_host), request: request) {
+        gunbc.host.network_install.Staged { binding: binding } =>
+          match binding {
+            gunbc.host.network_install.BindingStagedAndReadBack { client: _, path: path } => (path as String) == "UNEXPECTED-STAGE"
+            _ => false
+          }
+        gunbc.host.network_install.StagingRefused { cause: _ } => false
+      }
+    std.optional.Absent => false
+  }
+}
+
+test fn w_a_request_with_no_observed_port_is_refused_before_staging() -> Bool {
+  match gunbc.host.network_install.network_install_boot_nic_request_refusal(host: unread_host, readings: [], request: mismatch_request()) {
+    std.optional.Present { value: cause } =>
+      std.algebra.string_contains(s: gunbc.host.network_install.network_install_refusal_text(cause: cause), pattern: "no boot-NIC reading names a boot port")
+    std.optional.Absent => false
+  }
+}
+
+test fn w_a_request_with_unconfirmed_candidate_ports_is_refused_before_staging() -> Bool {
+  let readings = [controller_candidate(host: h8dg6_host, mac: h8dg6_port_a_mac), controller_candidate(host: h8dg6_host, mac: h8dg6_port_b_mac)]
+  match gunbc.host.network_install.network_install_boot_nic_request_refusal(host: h8dg6_host, readings: readings, request: mismatch_request()) {
+    std.optional.Present { value: cause } =>
+      std.algebra.string_contains(s: gunbc.host.network_install.network_install_refusal_text(cause: cause), pattern: "candidate ports")
+    std.optional.Absent => false
+  }
+}
+
+test fn w_a_request_when_the_readings_disagree_is_refused_before_staging() -> Bool {
+  let readings = [controller_candidate(host: ken_host, mac: ken_controller_port_mac), edge_observation(host: ken_host, mac: ken_install_port_mac, observed_at: later_observed_at)]
+  match gunbc.host.network_install.network_install_boot_nic_request_refusal(host: ken_host, readings: readings, request: mismatch_request()) {
+    std.optional.Present { value: cause } =>
+      std.algebra.string_contains(s: gunbc.host.network_install.network_install_refusal_text(cause: cause), pattern: "disagree")
+    std.optional.Absent => false
+  }
+}
+
+test fn w_a_request_when_a_reading_is_unparseable_is_refused_before_staging() -> Bool {
+  let readings = [edge_observation(host: unparseable_host, mac: unparseable_mac, observed_at: later_observed_at)]
+  match gunbc.host.network_install.network_install_boot_nic_request_refusal(host: unparseable_host, readings: readings, request: mismatch_request()) {
+    std.optional.Present { value: cause } =>
+      std.algebra.string_contains(s: gunbc.host.network_install.network_install_refusal_text(cause: cause), pattern: "not a parseable MAC")
+    std.optional.Absent => false
+  }
+}
+
+test fn w_a_request_when_the_controller_readings_mixed_times_is_refused_before_staging() -> Bool {
+  let readings = [controller_candidate_at(host: h8dg6_host, mac: h8dg6_port_a_mac, observed_at: earlier_observed_at), controller_candidate_at(host: h8dg6_host, mac: h8dg6_port_b_mac, observed_at: later_observed_at)]
+  match gunbc.host.network_install.network_install_boot_nic_request_refusal(host: h8dg6_host, readings: readings, request: mismatch_request()) {
+    std.optional.Present { value: cause } =>
+      std.algebra.string_contains(s: gunbc.host.network_install.network_install_refusal_text(cause: cause), pattern: "more than one reading time")
+    std.optional.Absent => false
+  }
+}
+
+test fn w_a_request_whose_client_mac_did_not_parse_is_refused_before_staging() -> Bool {
+  match gunbc.host.network_install.network_install_boot_nic_request_refusal(host: bobo_host, readings: gunbc.host.network_install.boot_nic_readings_for(host: bobo_host), request: unparseable_client_request()) {
+    std.optional.Present { value: cause } =>
+      std.algebra.string_contains(s: gunbc.host.network_install.network_install_refusal_text(cause: cause), pattern: "client MAC that does not parse")
     std.optional.Absent => false
   }
 }

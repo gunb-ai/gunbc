@@ -211,6 +211,7 @@ type NetworkInstallDispatchRefusalCause
   | EdgeBindingNotStaged { host: product.host_identity.HostIdentity, client: std.types.NonEmptyStr, reason: String }
   | InstallClientUnknown { host: product.host_identity.HostIdentity }
   | BootNicClientMismatch { host: product.host_identity.HostIdentity, request_mac: std.types.NonEmptyStr, observed_port: std.types.NonEmptyStr }
+  | BootNicRequestRefusal { host: product.host_identity.HostIdentity, reason: String }
   | BootCredentialMissing { host: product.host_identity.HostIdentity }
   | InstalledOsAlreadyObserved { host: product.host_identity.HostIdentity, evidence: std.types.NonEmptyStr }
 
@@ -631,8 +632,43 @@ fn network_install_request_client_mac(request: gunbc.fleet.site_pxe_edge_converg
   }
 }
 
-fn network_install_boot_nic_request_refusal(host: product.host_identity.HostIdentity, request: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest) -> std.optional.Optional<NetworkInstallDispatchRefusalCause> {
-  match observe_boot_nic(host: host) {
+fn boot_nic_ports_reason(ports: std.types.List<std.types.NonEmptyStr>) -> String {
+  std.algebra.fold_list(
+    xs: ports,
+    empty: "",
+    cons: (acc, port) => if acc == "" { port as String } else { concat(acc, concat(", ", port as String)) },
+  )
+}
+
+fn boot_nic_readings_reason(readings: std.types.List<BootNicReading>) -> String {
+  std.algebra.fold_list(
+    xs: readings,
+    empty: "",
+    cons: (acc, reading) => {
+      let source_word = match reading.source {
+        ControllerNicReading => "controller"
+        NetworkBootEdgeObservation => "network-boot edge"
+      }
+      let part = concat(reading.mac as String, concat(" via ", concat(source_word, concat(" at ", to_string(value: reading.observed_at)))))
+      if acc == "" { part } else { concat(acc, concat("; ", part)) }
+    },
+  )
+}
+
+fn boot_nic_verdict_request_reason(verdict: ObservedBootNic) -> String {
+  match verdict {
+    BootNicObserved { host: _, mac: _ } => "the observed boot port is not the request's client"
+    BootNicUnread { host: _ } => "no boot-NIC reading names a boot port"
+    BootNicCandidatePortsUnconfirmed { host: _, candidate_ports: ports } => concat("the controller named candidate ports but no network-boot edge observation selected one; candidates: ", boot_nic_ports_reason(ports: ports))
+    BootNicReadingsDisagree { host: _, readings: readings } => concat("the boot-NIC readings disagree on the boot port; readings: ", boot_nic_readings_reason(readings: readings))
+    BootNicReadingUnparseable { host: _, raw: raw } => concat("a boot-NIC reading is not a parseable MAC: ", raw as String)
+    BootNicControllerReadingsDiffer { host: _, readings: readings } => concat("the controller readings come from more than one reading time; readings: ", boot_nic_readings_reason(readings: readings))
+  }
+}
+
+fn network_install_boot_nic_request_refusal(host: product.host_identity.HostIdentity, readings: std.types.List<BootNicReading>, request: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest) -> std.optional.Optional<NetworkInstallDispatchRefusalCause> {
+  let verdict = boot_nic_verdict(host: host, readings: readings)
+  match verdict {
     BootNicObserved { host: _, mac: observed_mac } =>
       match network_install_request_client_mac(request: request) {
         std.optional.Present { value: client_mac } =>
@@ -641,9 +677,29 @@ fn network_install_boot_nic_request_refusal(host: product.host_identity.HostIden
           } else {
             std.optional.Present { value: BootNicClientMismatch { host: host, request_mac: client_mac, observed_port: observed_mac } }
           }
-        std.optional.Absent => std.optional.Absent
+        std.optional.Absent =>
+          std.optional.Present { value: BootNicRequestRefusal { host: host, reason: "the request carried a client MAC that does not parse" } }
       }
-    _ => std.optional.Absent
+    BootNicUnread { host: _ } => std.optional.Present { value: BootNicRequestRefusal { host: host, reason: boot_nic_verdict_request_reason(verdict: verdict) } }
+    BootNicCandidatePortsUnconfirmed { host: _, candidate_ports: _ } => std.optional.Present { value: BootNicRequestRefusal { host: host, reason: boot_nic_verdict_request_reason(verdict: verdict) } }
+    BootNicReadingsDisagree { host: _, readings: _ } => std.optional.Present { value: BootNicRequestRefusal { host: host, reason: boot_nic_verdict_request_reason(verdict: verdict) } }
+    BootNicReadingUnparseable { host: _, raw: _ } => std.optional.Present { value: BootNicRequestRefusal { host: host, reason: boot_nic_verdict_request_reason(verdict: verdict) } }
+    BootNicControllerReadingsDiffer { host: _, readings: _ } => std.optional.Present { value: BootNicRequestRefusal { host: host, reason: boot_nic_verdict_request_reason(verdict: verdict) } }
+  }
+}
+
+type NetworkInstallStagingPort {
+  stage_binding: fn(gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest) -> NetworkInstallBindingEvidence
+}
+
+type NetworkInstallStagingDecision
+  = StagingRefused { cause: NetworkInstallDispatchRefusalCause }
+  | Staged { binding: NetworkInstallBindingEvidence }
+
+fn network_install_staging_decision(port: NetworkInstallStagingPort, host: product.host_identity.HostIdentity, readings: std.types.List<BootNicReading>, request: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest) -> NetworkInstallStagingDecision {
+  match network_install_boot_nic_request_refusal(host: host, readings: readings, request: request) {
+    std.optional.Present { value: cause } => StagingRefused { cause: cause }
+    std.optional.Absent => Staged { binding: port.stage_binding(request: request) }
   }
 }
 
@@ -874,13 +930,16 @@ fn network_install_run_staged(
       ),
     }
     std.optional.Present { value: one_request } =>
-      match network_install_boot_nic_request_refusal(host: host, request: one_request) {
-        std.optional.Present { value: cause } => NetworkInstallRunRefused {
+      match network_install_staging_decision(
+        port: NetworkInstallStagingPort { stage_binding: r => ports.stage_binding(request: r) },
+        host: host, readings: boot_nic_readings_for(host: host), request: one_request,
+      ) {
+        StagingRefused { cause: cause } => NetworkInstallRunRefused {
           receipt: network_install_cause_refused_receipt(
             host: host, serial: expected_serial, decided_at: decided_at, cause: cause
           ),
         }
-        std.optional.Absent =>
+        Staged { binding: binding } =>
           network_install_after_binding(
             provision_subject: install_subject,
             dispatch: network_install_dispatch_admission(
@@ -890,7 +949,7 @@ fn network_install_run_staged(
               qualification: qualification, journal: journal,
               hold: HoldHeldBy { owner: dispatch_owner },
               reading: reading, decided_at: decided_at, window: window, contents_report: contents_report,
-              binding: ports.stage_binding(request: one_request), os_observation: os_observation
+              binding: binding, os_observation: os_observation
             ),
             ports: ports,
             host: host,
@@ -1136,6 +1195,8 @@ fn network_install_refusal_text(cause: NetworkInstallDispatchRefusalCause) -> St
       concat("no install client row for ", host as String, "; nothing was staged at the edge")
     BootNicClientMismatch { host: host, request_mac: request_mac, observed_port: observed_port } =>
       concat("the install request named client ", request_mac, " for ", host as String, " but the boot-NIC observation selected ", observed_port, "; stage the request for the observed boot port")
+    BootNicRequestRefusal { host: host, reason: reason } =>
+      concat("no boot-NIC observation authorizes a staging request for ", host as String, " (", reason, "); nothing was staged at the edge")
     BootCredentialMissing { host: host } =>
       concat("no credential path for ", host as String, "; the controller was not contacted")
     InstalledOsAlreadyObserved { host: host, evidence: evidence } =>
