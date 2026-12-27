@@ -94,6 +94,53 @@ test fn w_unobserved_function_is_not_a_second_function() -> Bool {
     }
 }
 
+data unit_key_board_shared_text: gunbc.machine_intake.subject.UnitKey = gunbc.machine_intake.subject.UnitKey { kind: gunbc.machine_intake.subject.BoardUnitKey, value: "fixture-unit-key-shared-text" }
+data unit_key_board_same_text: gunbc.machine_intake.subject.UnitKey = gunbc.machine_intake.subject.UnitKey { kind: gunbc.machine_intake.subject.BoardUnitKey, value: "fixture-unit-key-shared-text" }
+data unit_key_board_other_text: gunbc.machine_intake.subject.UnitKey = gunbc.machine_intake.subject.UnitKey { kind: gunbc.machine_intake.subject.BoardUnitKey, value: "fixture-unit-key-other-text" }
+data unit_key_provider_shared_text: gunbc.machine_intake.subject.UnitKey = gunbc.machine_intake.subject.UnitKey {
+  kind: gunbc.machine_intake.subject.ProviderUnitKey {
+    provider: std.decl_ref.DeclarationRef {
+      module_path: "gunbc.machine_intake.ethernet",
+      decl_name: "PhysicalEthernetPort",
+      field: std.decl_ref.WholeDeclaration,
+    },
+  },
+  value: "fixture-unit-key-shared-text",
+}
+
+test fn w_the_same_unit_key_text_and_kind_is_the_same_unit() -> Bool {
+  match gunbc.machine_intake.ethernet.ethernet_port_unit_identity(
+    a: gunbc.machine_intake.ethernet.PortOnUnit { key: unit_key_board_shared_text },
+    b: gunbc.machine_intake.ethernet.PortOnUnit { key: unit_key_board_same_text },
+  ) {
+    gunbc.machine_intake.ethernet.ObservedSameUnit => true
+    gunbc.machine_intake.ethernet.ObservedDistinctUnits => false
+    gunbc.machine_intake.ethernet.PortUnitIdentityUnobserved { discriminator: _ } => false
+  }
+}
+
+test fn w_another_unit_key_value_is_a_distinct_unit() -> Bool {
+  match gunbc.machine_intake.ethernet.ethernet_port_unit_identity(
+    a: gunbc.machine_intake.ethernet.PortOnUnit { key: unit_key_board_shared_text },
+    b: gunbc.machine_intake.ethernet.PortOnUnit { key: unit_key_board_other_text },
+  ) {
+    gunbc.machine_intake.ethernet.ObservedDistinctUnits => true
+    gunbc.machine_intake.ethernet.ObservedSameUnit => false
+    gunbc.machine_intake.ethernet.PortUnitIdentityUnobserved { discriminator: _ } => false
+  }
+}
+
+test fn w_the_same_unit_key_text_under_another_key_kind_is_a_distinct_unit() -> Bool {
+  match gunbc.machine_intake.ethernet.ethernet_port_unit_identity(
+    a: gunbc.machine_intake.ethernet.PortOnUnit { key: unit_key_board_shared_text },
+    b: gunbc.machine_intake.ethernet.PortOnUnit { key: unit_key_provider_shared_text },
+  ) {
+    gunbc.machine_intake.ethernet.ObservedDistinctUnits => true
+    gunbc.machine_intake.ethernet.ObservedSameUnit => false
+    gunbc.machine_intake.ethernet.PortUnitIdentityUnobserved { discriminator: _ } => false
+  }
+}
+
 test fn w_dedicated_bmc_jack_is_not_the_upper_host_module() -> Bool {
   gunbc.machine_intake.ethernet.ethernet_ports_are_distinct(a: jade_lower_bmc, b: jade_upper_left)
 }
