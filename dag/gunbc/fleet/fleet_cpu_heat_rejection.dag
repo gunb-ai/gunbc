@@ -128,6 +128,7 @@ type HostHeatRejectionGap
 type HostCpuHeatRejection
   = HostHeatRejectionDerived {
       host: product.host_identity.HostIdentity
+      cooler: gunbc.fleet.fleet_cpu_cooling_subject.CoolerIdentityStanding
       heat: HostCpuHeat
       bound_requirement: product.cooler_heat_rejection.RequiredCoolerFanSpeed
       expected_requirement: product.cooler_heat_rejection.RequiredCoolerFanSpeed
@@ -244,6 +245,7 @@ fn requirements_for(subject: gunbc.fleet.fleet_cpu_cooling_subject.HostCpuCoolin
         FoldRequirement { requirement: expected_requirement } =>
           HostHeatRejectionDerived {
             host: subject.host,
+            cooler: gunbc.fleet.fleet_cpu_cooling_subject.cooler_identity_standing(cooler: subject.cooler),
             heat: heat,
             bound_requirement: bound_requirement,
             expected_requirement: expected_requirement,
@@ -260,7 +262,7 @@ fn fleet_cpu_heat_rejection() -> std.types.List<HostCpuHeatRejection> {
 fn host_heat_rejection_on(host: product.host_identity.HostIdentity) -> HostCpuHeatRejection? {
   filter(fleet_cpu_heat_rejection(), r =>
     match r {
-      HostHeatRejectionDerived { host: h, heat: _, bound_requirement: _, expected_requirement: _, candidate_count: _ } => product.host_identity.host_identity_eq(a: h, b: host)
+      HostHeatRejectionDerived { host: h, cooler: _, heat: _, bound_requirement: _, expected_requirement: _, candidate_count: _ } => product.host_identity.host_identity_eq(a: h, b: host)
       HostHeatRejectionUnresolved { host: h, gap: _ } => product.host_identity.host_identity_eq(a: h, b: host)
     }
   ).first()
