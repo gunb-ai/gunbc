@@ -601,11 +601,6 @@ fn roadmap_retired_identities_of_carrier_read(read: gunbc.roadmap.roadmap_event_
   }
 }
 
-fn roadmap_acceptance_migration_carrier_read(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> gunbc.roadmap.roadmap_event_carrier.RoadmapAllEventsRead {
-  roadmap_all_events_after_snapshot_close(read: gunbc.roadmap.roadmap_event_carrier.roadmap_events_read_all(
-    layout: gunbc.roadmap.roadmap_event_carrier.roadmap_event_carrier_layout_for_instance(instance: instance)))
-}
-
 fn roadmap_acceptance_migration_snapshot(
   repo_root: String, expected_manifest: String, retired_roster: String
 ) -> RoadmapAcceptanceMigrationSnapshot {
@@ -650,22 +645,6 @@ fn roadmap_acceptance_migration_verify(
 ) -> RoadmapAcceptanceMigrationOutcome {
   roadmap_acceptance_migration_snapshot(
     repo_root: repo_root, expected_manifest: expected_manifest, retired_roster: retired_roster).outcome
-}
-
-fn roadmap_acceptance_migration_verify_instance(
-  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, expected_manifest: String, retired_roster: String
-) -> RoadmapAcceptanceMigrationOutcome {
-  roadmap_acceptance_migration_verify_read(
-    read: roadmap_acceptance_migration_carrier_read(instance: instance),
-    expected_manifest: expected_manifest, retired_roster: retired_roster)
-}
-
-fn roadmap_acceptance_migration_verify_read(
-  read: gunbc.roadmap.roadmap_event_carrier.RoadmapAllEventsRead, expected_manifest: String, retired_roster: String
-) -> RoadmapAcceptanceMigrationOutcome {
-  roadmap_acceptance_migration_snapshot_of_read(
-    read: read, close: gunbc.roadmap.roadmap_event_carrier.SnapshotNotOpened,
-    expected_manifest: expected_manifest, retired_roster: retired_roster).outcome
 }
 
 fn roadmap_acceptance_migration_verify_values(
