@@ -164,12 +164,36 @@ fn layout_free(text: String) -> String {
   }
 }
 
+fn unfenced(answer: String) -> String {
+  let whole = std.algebra.trim(s: answer)
+  let lines = split(s: whole, delimiter: "\n")
+  let opened = match lines |> first {
+    std.optional.Absent => false
+    std.optional.Present { value: line } => line.starts_with("```")
+  }
+  let closed = match lines |> last {
+    std.optional.Absent => false
+    std.optional.Present { value: line } => line == "```"
+  }
+  if opened && closed && count(lines) > 2 {
+    std.algebra.trim(s: join(lines |> skip(n: 1) |> take(n: count(lines) - 2), "\n"))
+  } else { whole }
+}
+
+fn answered_declaration(answer: String, name: String) -> String? {
+  let whole = unfenced(answer: answer)
+  match declaration_text(source: concat("\n", whole), name: name) {
+    std.optional.Absent => none
+    std.optional.Present { value: found } => if found == whole { std.optional.Present { value: found } } else { none }
+  }
+}
+
 fn grade_repair(original: String, name: String, answer: String) -> Grade {
   match declaration_text(source: original, name: name) {
     std.optional.Absent => NotRun { detail: concat("the source carries no single declaration named ", name) }
     std.optional.Present { value: expected } =>
-      match declaration_text(source: concat("\n", answer), name: name) {
-        std.optional.Absent => NoAnswer { detail: concat("the answer carries no single declaration named ", name) }
+      match answered_declaration(answer: answer, name: name) {
+        std.optional.Absent => NoAnswer { detail: concat("the answer is not exactly one declaration named ", name) }
         std.optional.Present { value: given } =>
           if layout_free(text: given) == layout_free(text: expected) { Passed } else { NeedsCompile }
       }
@@ -183,8 +207,13 @@ fn last_written_line(text: String) -> String {
   }
 }
 
+fn without_emphasis(text: String) -> String {
+  fold(["*", "`", "_", "~"], init: text, f: (acc, mark) => replace(acc, mark, ""))
+}
+
 fn grade_principle(task: gunbc.frontend_eval.principle_task.PrincipleTask, answer: String) -> Grade {
-  let line = if count(split(s: answer, delimiter: "ANSWER:")) == 2 { replace(replace(last_written_line(text: answer), "*", ""), "`", "") } else { "no single ANSWER line" }
+  let plain = without_emphasis(text: answer)
+  let line = if count(split(s: plain, delimiter: "ANSWER")) == 2 { last_written_line(text: plain) } else { "no single ANSWER line" }
   let expected = gunbc.frontend_eval.principle_task.principle_choice_key(choice: task.answer)
   match filter(["A", "B", "C", "D"], k => line == concat("ANSWER: ", k)) |> first {
     std.optional.Absent => NoAnswer { detail: concat("the reply does not end with its one ANSWER line: ", line) }

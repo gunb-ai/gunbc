@@ -59,6 +59,17 @@ test fn a_missing_or_repeated_declaration_is_no_answer() -> Bool {
     && repair_key(answer: "fn pick<T>(a: T) -> T {\n  a\n}\nfn pick<T>(a: T) -> T {\n  a\n}") == "no_answer"
 }
 
+test fn a_repair_with_anything_after_its_declaration_is_no_answer() -> Bool {
+  let repair = "fn pick<T>(a: T) -> T {\n  id(x: a)\n}"
+  repair_key(answer: repair) == "passed"
+    && repair_key(answer: join(["```dag\n", repair, "\n```\n"], "")) == "passed"
+    && all(["\n}", "}", "\nfn other(a: Int) -> Int {\n  a\n}", "\ndata x: Int = 1", "\nIt was the argument name."], extra =>
+      repair_key(answer: concat(repair, extra)) == "no_answer"
+        && repair_key(answer: join(["```\n", repair, extra, "\n```"], "")) == "no_answer")
+    && repair_key(answer: concat("data x: Int = 1\n", repair)) == "no_answer"
+    && repair_key(answer: join(["```\n", repair, "\n```\n}"], "")) == "no_answer"
+}
+
 fn principle_keys(answer: fn(String) -> String) -> std.types.List<String> {
   map(gunbc.frontend_eval.principle_task.principle_tasks, t =>
     gunbc.frontend_eval.comparison.grade_key(grade: gunbc.frontend_eval.comparison.grade_principle(task: t, answer: answer(gunbc.frontend_eval.principle_task.principle_choice_key(choice: t.answer)))))
@@ -77,6 +88,10 @@ test fn a_choice_that_is_denied_or_followed_by_more_is_no_answer() -> Bool {
     && all(principle_keys(answer: k => concat("ANSWER: A or ANSWER: ", k)), g => g == "no_answer")
     && all(principle_keys(answer: k => concat("ANSWER: A\nWRONG ANSWER: ", k)), g => g == "no_answer")
     && all(principle_keys(answer: k => concat("ANSWER: A\nANSWER: ", k)), g => g == "no_answer")
+    && all(["**ANSWER**: ", "`ANSWER`: ", "__ANSWER__: ", "ANSWER**:** ", "*ANS*WER: ", "ANSWER : "], marker =>
+      all(principle_keys(answer: k => join(["ANSWER: A\n", marker, k], "")), g => g == "no_answer")
+        && all(principle_keys(answer: k => join([marker, "A\nANSWER: ", k], "")), g => g == "no_answer"))
+    && all(principle_keys(answer: k => concat("Reasoning.\n**ANSWER**: ", k)), g => g == "passed")
 }
 
 test fn one_constant_choice_cannot_pass_the_principle_tasks() -> Bool {
