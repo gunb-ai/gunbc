@@ -58,23 +58,34 @@ fn host(id: product.host_identity.HostIdentity, name: String, points: std.types.
   }
 }
 
-fn circuit(carry: std.nat.Nat, members: std.types.List<product.host_identity.HostIdentity>) -> gunbc.fleet.fleet_power_circuit.SharedPowerCircuit {
+fn supplied_circuit(decl_name: String, label: String, members: std.types.List<product.host_identity.HostIdentity>, rating: gunbc.fleet.fleet_power_circuit.CircuitRating) -> gunbc.fleet.fleet_power_circuit.SharedPowerCircuit {
   gunbc.fleet.fleet_power_circuit.SharedPowerCircuit {
-    identity: std.decl_ref.decl_ref(module_path: "test.claim.fleet.circuit_power_plan_witness", decl_name: "circuit"),
-    label: "a supplied circuit" as std.types.NonEmptyStr,
+    identity: std.decl_ref.decl_ref(module_path: "test.claim.fleet.circuit_power_plan_witness", decl_name: decl_name),
+    label: label as std.types.NonEmptyStr,
     members: members,
-    rating: gunbc.fleet.fleet_power_circuit.RatingOperatorStated {
-      carry_limit: std.measure.watt(count: carry),
-      stated_by: gunbc.design_ruling.power_settings_fit_the_circuit_goal_2026_12_27.reference,
-    },
+    rating: rating,
     member_draw_bound: gunbc.fleet.fleet_power_circuit.BoundUnstated { read_obligation: "supplied" as std.types.NonEmptyStr },
     trips: [],
   }
 }
 
+fn rated(carry: std.nat.Nat) -> gunbc.fleet.fleet_power_circuit.CircuitRating {
+  gunbc.fleet.fleet_power_circuit.RatingOperatorStated {
+    carry_limit: std.measure.watt(count: carry),
+    stated_by: gunbc.design_ruling.power_settings_fit_the_circuit_goal_2026_12_27.reference,
+  }
+}
+
+fn unrated() -> gunbc.fleet.fleet_power_circuit.CircuitRating { gunbc.fleet.fleet_power_circuit.RatingUnread { read_obligation: "read the plate" as std.types.NonEmptyStr } }
+
+fn circuit(carry: std.nat.Nat, members: std.types.List<product.host_identity.HostIdentity>) -> gunbc.fleet.fleet_power_circuit.SharedPowerCircuit {
+  supplied_circuit(decl_name: "circuit", label: "a supplied circuit", members: members, rating: rated(carry: carry))
+}
+
 fn inputs(facts: std.types.List<gunbc.fleet.host_power_operating_facts.HostPowerFacts>, ceiling_mhz: std.nat.Nat, supply: std.nat.Nat) -> gunbc.fleet.circuit_power_plan.PlanInputs {
   gunbc.fleet.circuit_power_plan.PlanInputs {
     circuits: [],
+    strips: [],
     facts: facts,
     refused_facts: [],
     constraints: [],
@@ -216,14 +227,7 @@ fn left_word(o: gunbc.fleet.circuit_power_plan.BuildWattsLeft) -> String {
 }
 
 fn unrated_circuit() -> gunbc.fleet.fleet_power_circuit.SharedPowerCircuit {
-  gunbc.fleet.fleet_power_circuit.SharedPowerCircuit {
-    identity: std.decl_ref.decl_ref(module_path: "test.claim.fleet.circuit_power_plan_witness", decl_name: "unrated_circuit"),
-    label: "a supplied circuit with no rating" as std.types.NonEmptyStr,
-    members: [host_a()],
-    rating: gunbc.fleet.fleet_power_circuit.RatingUnread { read_obligation: "read the plate" as std.types.NonEmptyStr },
-    member_draw_bound: gunbc.fleet.fleet_power_circuit.BoundUnstated { read_obligation: "supplied" as std.types.NonEmptyStr },
-    trips: [],
-  }
+  supplied_circuit(decl_name: "unrated_circuit", label: "a supplied circuit with no rating", members: [host_a()], rating: unrated())
 }
 
 test fn an_unread_rating_is_told_apart_from_a_failed_derivation() -> Bool {
@@ -234,8 +238,82 @@ test fn an_unread_rating_is_told_apart_from_a_failed_derivation() -> Bool {
     && starts_with(s: left_word(o: gunbc.fleet.circuit_power_plan.watts_left_for_builds_with(inputs: no_facts, circuit: circuit(carry: 1000, members: [host_a()]))), prefix: "refused: ")
 }
 
-test fn the_real_surge_strip_answers_that_its_budget_is_unread() -> Bool {
-  starts_with(s: left_word(o: gunbc.fleet.circuit_power_plan.watts_left_for_builds(circuit: gunbc.fleet.fleet_power_circuit.surge_strip)), prefix: "unread: ")
+fn strip_rated(rating: gunbc.fleet.fleet_power_circuit.CircuitRating, members: std.types.List<product.host_identity.HostIdentity>) -> gunbc.fleet.fleet_power_circuit.SharedPowerCircuit {
+  supplied_circuit(decl_name: "strip", label: "a supplied strip", members: members, rating: rating)
+}
+
+fn two_hosts() -> std.types.List<gunbc.fleet.host_power_operating_facts.HostPowerFacts> {
+  let points = [cards(label: "full", watts: 300, work: no_speed()), cards(label: "low", watts: 100, work: no_speed())]
+  [host(id: host_a(), name: "a", points: points), host(id: host_b(), name: "b", points: points)]
+}
+
+fn beneath(strip: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit, breaker: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit, rostered: Bool) -> gunbc.fleet.circuit_power_plan.PlanInputs {
+  let base = inputs(facts: two_hosts(), ceiling_mhz: 2000, supply: 1000)
+  gunbc.fleet.circuit_power_plan.PlanInputs {
+    circuits: if rostered { [breaker] } else { [] as std.types.List<gunbc.fleet.fleet_power_circuit.SharedPowerCircuit> },
+    strips: [gunbc.fleet.fleet_power_circuit.StripBeneathBreaker { strip: strip, breaker: breaker.identity }],
+    facts: base.facts, refused_facts: base.refused_facts, constraints: base.constraints, assumed_supplies: base.assumed_supplies,
+    seat_busy_cores: base.seat_busy_cores, clock_ceilings: base.clock_ceilings, goal_share: base.goal_share,
+  }
+}
+
+fn strip_and_breaker(strip: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit, breaker_carry: std.nat.Nat, breaker_members: std.types.List<product.host_identity.HostIdentity>, rostered: Bool) -> String {
+  let breaker = circuit(carry: breaker_carry, members: breaker_members)
+  let i = beneath(strip: strip, breaker: breaker, rostered: rostered)
+  join([
+    card_labels(p: gunbc.fleet.circuit_power_plan.plan_circuit_with(inputs: i, c: strip)), " | ",
+    card_labels(p: gunbc.fleet.circuit_power_plan.plan_circuit_with(inputs: i, c: breaker)),
+  ], "")
+}
+
+test fn a_tight_strip_lowers_only_its_own_machines_and_the_breaker_shows_the_same_setting() -> Bool {
+  strip_and_breaker(strip: strip_rated(rating: rated(carry: 400), members: [host_a()]), breaker_carry: 2000, breaker_members: [host_a(), host_b()], rostered: true) == "a=low | a=low b=full"
+    && strip_and_breaker(strip: strip_rated(rating: rated(carry: 1000), members: [host_a()]), breaker_carry: 2000, breaker_members: [host_a(), host_b()], rostered: true) == "a=full | a=full b=full"
+}
+
+test fn a_breaker_tighter_than_its_strip_sets_the_strips_machines() -> Bool {
+  strip_and_breaker(strip: strip_rated(rating: rated(carry: 1000), members: [host_a()]), breaker_carry: 500, breaker_members: [host_a(), host_b()], rostered: true) == "a=low | a=low b=low"
+}
+
+test fn a_strip_over_its_budget_refuses_both_circuits_and_names_the_strip() -> Bool {
+  let text = strip_and_breaker(strip: strip_rated(rating: rated(carry: 200), members: [host_a()]), breaker_carry: 2000, breaker_members: [host_a(), host_b()], rostered: true)
+  starts_with(s: text, prefix: "refused: the breaker above it is refused: a supplied strip: its machines need 178 W")
+    && contains(text, " | refused: a supplied strip: its machines need 178 W")
+}
+
+test fn an_unrated_strip_says_so_and_leaves_the_breaker_planned() -> Bool {
+  strip_and_breaker(strip: strip_rated(rating: unrated(), members: [host_a()]), breaker_carry: 2000, breaker_members: [host_a(), host_b()], rostered: true) == "unread: read the plate | a=full b=full"
+}
+
+test fn a_strip_that_does_not_belong_to_its_breaker_is_refused() -> Bool {
+  contains(strip_and_breaker(strip: strip_rated(rating: rated(carry: 1000), members: [host_a(), host_b()]), breaker_carry: 2000, breaker_members: [host_a()], rostered: true), "fixture-host-b is on this strip and not on the breaker above it")
+    && contains(strip_and_breaker(strip: strip_rated(rating: rated(carry: 1000), members: [host_a()]), breaker_carry: 2000, breaker_members: [host_a(), host_b()], rostered: false), "the breaker above this strip is not on record")
+}
+
+fn eighty_percent_of_the_rating(c: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit) -> std.nat.Nat {
+  match gunbc.fleet.fleet_power_circuit.circuit_carry_limit(c: c) {
+    std.optional.Present { value: w } => std.measure.watt_count(w: w) * 80 / 100
+    std.optional.Absent => 0
+  }
+}
+
+test fn the_real_surge_strip_is_held_to_its_rows_rating_for_every_machine_on_it() -> Bool {
+  let strip = gunbc.fleet.fleet_power_circuit.surge_strip
+  match gunbc.fleet.circuit_power_plan.plan_circuit_with(inputs: gunbc.fleet.circuit_power_plan.fleet_plan_inputs(), c: strip) {
+    gunbc.fleet.circuit_power_plan.CircuitPlanned { circuit: _, allowance: a, steady: s, likely_full: _, worst: _, hosts: hs } =>
+      std.measure.watt_count(w: a) == eighty_percent_of_the_rating(c: strip) && std.measure.watt_count(w: s) <= std.measure.watt_count(w: a)
+        && hs.length() == strip.members.length()
+        && all(strip.members, m => any(hs, h => product.host_identity.host_identity_eq(a: h.point.facts.host, b: m)))
+    _ => false
+  }
+}
+
+test fn the_watts_left_on_the_real_strip_carry_the_operators_assumption() -> Bool {
+  match gunbc.fleet.circuit_power_plan.watts_left_for_builds(circuit: gunbc.fleet.fleet_power_circuit.surge_strip) {
+    gunbc.fleet.circuit_power_plan.BuildWattsLeftDerived { circuit: _, left: _, assumes: xs } =>
+      any(xs, x => contains(x as String, "assumption, not a reading"))
+    _ => false
+  }
 }
 
 fn work_milliwatts(slots: Int, services: std.nat.Nat) -> std.nat.Nat {
@@ -264,7 +342,7 @@ test fn a_host_whose_runner_slots_are_unknown_is_refused_with_the_reason() -> Bo
     gunbc.fleet.host_power_operating_facts.HostPowerFactsRefused { refusal: r } => {
       let base = inputs(facts: [], ceiling_mhz: 2000, supply: 1000)
       let told = gunbc.fleet.circuit_power_plan.PlanInputs {
-        circuits: base.circuits, facts: base.facts,
+        circuits: base.circuits, strips: base.strips, facts: base.facts,
         refused_facts: [r],
         constraints: base.constraints, assumed_supplies: base.assumed_supplies, seat_busy_cores: base.seat_busy_cores,
         clock_ceilings: base.clock_ceilings, goal_share: base.goal_share,

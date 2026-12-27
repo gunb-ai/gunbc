@@ -3,6 +3,7 @@ module gunbc.fleet.circuit_power_plan
 
 type PlanInputs {
   circuits: std.types.List<gunbc.fleet.fleet_power_circuit.SharedPowerCircuit>
+  strips: std.types.List<gunbc.fleet.fleet_power_circuit.StripBeneathBreaker>
   facts: std.types.List<gunbc.fleet.host_power_operating_facts.HostPowerFacts>
   refused_facts: std.types.List<gunbc.fleet.host_power_operating_facts.HostPowerFactsRefusal>
   constraints: std.types.List<gunbc.fleet.host_power_constraints.HostPowerConstraints>
@@ -43,6 +44,7 @@ fn fleet_plan_inputs() -> PlanInputs {
   let facts = gunbc.fleet.host_power_operating_facts.host_power_facts
   PlanInputs {
     circuits: gunbc.fleet.fleet_power_circuit.fleet_power_circuits(),
+    strips: gunbc.fleet.fleet_power_circuit.strips_beneath_breakers,
     facts: facts,
     refused_facts: gunbc.fleet.host_power_operating_facts.host_power_facts_refusals,
     constraints: gunbc.fleet.host_power_constraints.host_power_constraint_rows,
@@ -203,9 +205,42 @@ fn steady_wall_sum(inputs: PlanInputs, points: std.types.List<HostPoint>) -> std
   fold(points, init: 0, f: (acc, p) => acc + wall_watts(dc_mw: steady_dc_mw(p: p), supply: supply_of(inputs: inputs, host: p.facts.host)))
 }
 
-fn fitted(inputs: PlanInputs, points: std.types.List<HostPoint>, allowance: std.nat.Nat) -> std.types.List<HostPoint> {
-  let levers = sort_by(flat_map(points, p => card_levers_of(f: p.facts)), fn(l) { lever_rank(l: l) })
-  fold(levers, init: points, f: (acc, l) => if steady_wall_sum(inputs: inputs, points: acc) <= allowance { acc } else { pull(points: acc, l: l) })
+type CircuitLimit { circuit: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit, allowance: std.nat.Nat }
+
+type LimitNeed { limit: CircuitLimit, need: std.nat.Nat }
+
+fn goal_watts(inputs: PlanInputs, limit: std.measure.Watt) -> std.nat.Nat {
+  std.measure.watt_count(w: limit) * std.measure.percent_count(p: inputs.goal_share) / 100
+}
+
+fn strips_beneath(inputs: PlanInputs, breaker: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit) -> std.types.List<gunbc.fleet.fleet_power_circuit.SharedPowerCircuit> {
+  map(filter(inputs.strips, s => std.decl_ref.declaration_ref_eq(a: s.breaker, b: breaker.identity)), s => s.strip)
+}
+
+fn limits_within(inputs: PlanInputs, c: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit) -> std.types.List<CircuitLimit> {
+  flat_map(concat(strips_beneath(inputs: inputs, breaker: c), [c]), x => match gunbc.fleet.fleet_power_circuit.circuit_carry_limit(c: x) {
+    std.optional.Absent => [] as std.types.List<CircuitLimit>
+    std.optional.Present { value: w } => [CircuitLimit { circuit: x, allowance: goal_watts(inputs: inputs, limit: w) }]
+  })
+}
+
+fn need_on(inputs: PlanInputs, points: std.types.List<HostPoint>, l: CircuitLimit) -> std.nat.Nat {
+  steady_wall_sum(inputs: inputs, points: filter(points, p => gunbc.fleet.fleet_power_circuit.circuit_carries(c: l.circuit, host: p.facts.host)))
+}
+
+fn fitted_to(inputs: PlanInputs, points: std.types.List<HostPoint>, l: CircuitLimit) -> std.types.List<HostPoint> {
+  let on_it = filter(points, p => gunbc.fleet.fleet_power_circuit.circuit_carries(c: l.circuit, host: p.facts.host))
+  let levers = sort_by(flat_map(on_it, p => card_levers_of(f: p.facts)), fn(v) { lever_rank(l: v) })
+  fold(levers, init: points, f: (acc, v) => if need_on(inputs: inputs, points: acc, l: l) <= l.allowance { acc } else { pull(points: acc, l: v) })
+}
+
+fn fitted(inputs: PlanInputs, points: std.types.List<HostPoint>, limits: std.types.List<CircuitLimit>) -> std.types.List<HostPoint> {
+  fold(limits, init: points, f: (acc, l) => fitted_to(inputs: inputs, points: acc, l: l))
+}
+
+fn tightest_share(needs: std.types.List<LimitNeed>, host: product.host_identity.HostIdentity, own: std.nat.Nat, at_most: std.nat.Nat) -> std.nat.Nat {
+  fold(filter(needs, n => gunbc.fleet.fleet_power_circuit.circuit_carries(c: n.limit.circuit, host: host)), init: at_most, f: (acc, n) =>
+    std.nat.nat_min(a: acc, b: std.nat.nat_saturating_sub(a: n.limit.allowance, b: std.nat.nat_saturating_sub(a: n.need, b: own))))
 }
 
 type PlannedHost {
@@ -421,20 +456,32 @@ fn member_gaps(inputs: PlanInputs, c: gunbc.fleet.fleet_power_circuit.SharedPowe
   })
 }
 
-fn plan_circuit_with(inputs: PlanInputs, c: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit) -> CircuitPlan {
-  match c.rating {
-    gunbc.fleet.fleet_power_circuit.RatingUnread { read_obligation: o } => CircuitBudgetUnread { circuit: c, read_obligation: o }
-    gunbc.fleet.fleet_power_circuit.RatingCited { carry_limit: w, standing: _ } => plan_circuit_within(inputs: inputs, c: c, limit: w)
-    gunbc.fleet.fleet_power_circuit.RatingOperatorStated { carry_limit: w, stated_by: _ } => plan_circuit_within(inputs: inputs, c: c, limit: w)
+fn over_cause(n: LimitNeed) -> std.types.NonEmptyStr {
+  join([n.limit.circuit.label as String, ": its machines need ", w_text(w: n.need), " with every card at its slowest recorded setting, over the ", w_text(w: n.limit.allowance), " allowed"], "") as std.types.NonEmptyStr
+}
+
+fn planned(c: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit, allowance: std.nat.Nat, hosts: std.types.List<PlannedHost>) -> CircuitPlan {
+  CircuitPlanned {
+    circuit: c, allowance: std.measure.watt(count: allowance),
+    steady: sum_watts(hosts: hosts, of: h => h.steady), likely_full: sum_watts(hosts: hosts, of: h => h.likely_full), worst: sum_watts(hosts: hosts, of: h => h.worst),
+    hosts: hosts,
   }
 }
 
-fn plan_circuit_within(inputs: PlanInputs, c: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit, limit: std.measure.Watt) -> CircuitPlan {
+fn plan_joint_with(inputs: PlanInputs, c: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit) -> CircuitPlan {
+  match c.rating {
+    gunbc.fleet.fleet_power_circuit.RatingUnread { read_obligation: o } => CircuitBudgetUnread { circuit: c, read_obligation: o }
+    gunbc.fleet.fleet_power_circuit.RatingCited { carry_limit: w, standing: _ } => plan_joint_within(inputs: inputs, c: c, limit: w)
+    gunbc.fleet.fleet_power_circuit.RatingOperatorStated { carry_limit: w, stated_by: _ } => plan_joint_within(inputs: inputs, c: c, limit: w)
+  }
+}
+
+fn plan_joint_within(inputs: PlanInputs, c: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit, limit: std.measure.Watt) -> CircuitPlan {
   let gaps = member_gaps(inputs: inputs, c: c)
   if gaps.length() > 0 {
     CircuitPlanRefused { circuit: c, causes: gaps }
   } else {
-    let allowance = std.measure.watt_count(w: limit) * std.measure.percent_count(p: inputs.goal_share) / 100
+    let allowance = goal_watts(inputs: inputs, limit: limit)
     let start = flat_map(c.members, m => match facts_of(inputs: inputs, host: m) {
       std.optional.Absent => [] as std.types.List<HostPoint>
       std.optional.Present { value: f } => match starting_point(inputs: inputs, f: f) {
@@ -442,26 +489,51 @@ fn plan_circuit_within(inputs: PlanInputs, c: gunbc.fleet.fleet_power_circuit.Sh
         std.optional.Present { value: p } => [p]
       }
     })
-    let picks = fitted(inputs: inputs, points: start, allowance: allowance)
-    let need = steady_wall_sum(inputs: inputs, points: picks)
-    if need > allowance {
-      CircuitPlanRefused { circuit: c, causes: [join(["its machines need ", w_text(w: need), " with every card at its slowest recorded setting, over the ", w_text(w: allowance), " allowed"], "") as std.types.NonEmptyStr] }
+    let limits = limits_within(inputs: inputs, c: c)
+    let picks = fitted(inputs: inputs, points: start, limits: limits)
+    let needs = map(limits, l => LimitNeed { limit: l, need: need_on(inputs: inputs, points: picks, l: l) })
+    let over = filter(needs, n => n.need > n.limit.allowance)
+    if over.length() > 0 {
+      CircuitPlanRefused { circuit: c, causes: map(over, n => over_cause(n: n)) }
     } else {
-      let plans = map(picks, p => plan_host(inputs: inputs, pick: p, share: std.nat.nat_saturating_sub(a: allowance, b: std.nat.nat_saturating_sub(a: need, b: wall_watts(dc_mw: steady_dc_mw(p: p), supply: supply_of(inputs: inputs, host: p.facts.host))))))
+      let plans = map(picks, p => plan_host(inputs: inputs, pick: p, share: tightest_share(
+        needs: needs, host: p.facts.host, own: wall_watts(dc_mw: steady_dc_mw(p: p), supply: supply_of(inputs: inputs, host: p.facts.host)), at_most: allowance,
+      )))
       let refused = flat_map(plans, p => match p {
         HostPlanRefused { host: h, cause: x } => [join([h as String, ": ", x as String], "") as std.types.NonEmptyStr]
         HostPlanned { host: _ } => [] as std.types.List<std.types.NonEmptyStr>
       })
       let hosts = flat_map(plans, p => match p { HostPlanned { host: h } => [h]  HostPlanRefused { host: _, cause: _ } => [] as std.types.List<PlannedHost> })
-      if refused.length() > 0 {
-        CircuitPlanRefused { circuit: c, causes: refused }
-      } else {
-        CircuitPlanned {
-          circuit: c, allowance: std.measure.watt(count: allowance),
-          steady: sum_watts(hosts: hosts, of: h => h.steady), likely_full: sum_watts(hosts: hosts, of: h => h.likely_full), worst: sum_watts(hosts: hosts, of: h => h.worst),
-          hosts: hosts,
+      if refused.length() > 0 { CircuitPlanRefused { circuit: c, causes: refused } } else { planned(c: c, allowance: allowance, hosts: hosts) }
+    }
+  }
+}
+
+fn strip_plan(inputs: PlanInputs, strip: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit, breaker: CircuitPlan) -> CircuitPlan {
+  match gunbc.fleet.fleet_power_circuit.circuit_carry_limit(c: strip) {
+    std.optional.Absent => plan_joint_with(inputs: inputs, c: strip)
+    std.optional.Present { value: w } => match breaker {
+      CircuitBudgetUnread { circuit: _, read_obligation: _ } => plan_joint_with(inputs: inputs, c: strip)
+      CircuitPlanRefused { circuit: _, causes: x } => CircuitPlanRefused { circuit: strip, causes: map(x, t => join(["the breaker above it is refused: ", t as String], "") as std.types.NonEmptyStr) }
+      CircuitPlanned { circuit: _, allowance: _, steady: _, likely_full: _, worst: _, hosts: all_hosts } => {
+        let mine = filter(all_hosts, h => gunbc.fleet.fleet_power_circuit.circuit_carries(c: strip, host: h.point.facts.host))
+        let strays = filter(strip.members, m => !any(mine, h => product.host_identity.host_identity_eq(a: h.point.facts.host, b: m)))
+        if strays.length() > 0 {
+          CircuitPlanRefused { circuit: strip, causes: map(strays, m => join([m as String, " is on this strip and not on the breaker above it"], "") as std.types.NonEmptyStr) }
+        } else {
+          planned(c: strip, allowance: goal_watts(inputs: inputs, limit: w), hosts: mine)
         }
       }
+    }
+  }
+}
+
+fn plan_circuit_with(inputs: PlanInputs, c: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit) -> CircuitPlan {
+  match filter(inputs.strips, s => std.decl_ref.declaration_ref_eq(a: s.strip.identity, b: c.identity)).first() {
+    std.optional.Absent => plan_joint_with(inputs: inputs, c: c)
+    std.optional.Present { value: s } => match filter(inputs.circuits, b => std.decl_ref.declaration_ref_eq(a: b.identity, b: s.breaker)).first() {
+      std.optional.Absent => CircuitPlanRefused { circuit: c, causes: ["the breaker above this strip is not on record" as std.types.NonEmptyStr] }
+      std.optional.Present { value: b } => strip_plan(inputs: inputs, strip: c, breaker: plan_joint_with(inputs: inputs, c: b))
     }
   }
 }
@@ -471,19 +543,38 @@ type BuildWattsLeft
   | BuildWattsLeftBudgetUnread { circuit: std.decl_ref.DeclarationRef, read_obligation: std.types.NonEmptyStr }
   | BuildWattsLeftRefused { circuit: std.decl_ref.DeclarationRef, cause: std.types.NonEmptyStr }
 
-fn assumptions_on(circuit: std.decl_ref.DeclarationRef) -> std.types.List<std.types.NonEmptyStr> {
+fn assumptions_on(inputs: PlanInputs, c: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit) -> std.types.List<std.types.NonEmptyStr> {
   let a = gunbc.fleet.fleet_power_circuit.nothing_else_on_the_breakers
-  if any(a.about, c => std.decl_ref.declaration_ref_eq(a: c, b: circuit)) {
-    [join([a.assumed as String, " (", a.read_obligation as String, ")"], "") as std.types.NonEmptyStr]
-  } else {
-    [] as std.types.List<std.types.NonEmptyStr>
+  let feeds = concat([c.identity], map(filter(inputs.strips, s => std.decl_ref.declaration_ref_eq(a: s.strip.identity, b: c.identity)), s => s.breaker))
+  concat(
+    if any(a.about, x => any(feeds, f => std.decl_ref.declaration_ref_eq(a: x, b: f))) {
+      [join([a.assumed as String, " (", a.read_obligation as String, ")"], "") as std.types.NonEmptyStr]
+    } else {
+      [] as std.types.List<std.types.NonEmptyStr>
+    },
+    match gunbc.fleet.fleet_power_circuit.circuit_rating_read_obligation(c: c) {
+      std.optional.Present { value: o } => [join(["its rating (", o as String, ")"], "") as std.types.NonEmptyStr]
+      std.optional.Absent => [] as std.types.List<std.types.NonEmptyStr>
+    },
+  )
+}
+
+fn spare_watts(allowance: std.measure.Watt, steady: std.measure.Watt) -> std.nat.Nat {
+  std.nat.nat_saturating_sub(a: std.measure.watt_count(w: allowance), b: std.measure.watt_count(w: steady))
+}
+
+fn left_on(p: CircuitPlan) -> std.nat.Nat? {
+  match p {
+    CircuitPlanned { circuit: _, allowance: a, steady: s, likely_full: _, worst: _, hosts: _ } => std.optional.Present { value: spare_watts(allowance: a, steady: s) }
+    CircuitBudgetUnread { circuit: _, read_obligation: _ } => std.optional.Absent
+    CircuitPlanRefused { circuit: _, causes: _ } => std.optional.Absent
   }
 }
 
 fn watts_left_for_builds_with(inputs: PlanInputs, circuit: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit) -> BuildWattsLeft {
   match plan_circuit_with(inputs: inputs, c: circuit) {
     CircuitPlanned { circuit: c, allowance: a, steady: s, likely_full: _, worst: _, hosts: _ } =>
-      BuildWattsLeftDerived { circuit: c.identity, left: std.measure.watt(count: std.nat.nat_saturating_sub(a: std.measure.watt_count(w: a), b: std.measure.watt_count(w: s))), assumes: assumptions_on(circuit: c.identity) }
+      BuildWattsLeftDerived { circuit: c.identity, left: std.measure.watt(count: spare_watts(allowance: a, steady: s)), assumes: assumptions_on(inputs: inputs, c: c) }
     CircuitBudgetUnread { circuit: c, read_obligation: o } => BuildWattsLeftBudgetUnread { circuit: c.identity, read_obligation: o }
     CircuitPlanRefused { circuit: c, causes: x } => BuildWattsLeftRefused { circuit: c.identity, cause: join(map(x, t => t as String), "; ") as std.types.NonEmptyStr }
   }
@@ -635,25 +726,78 @@ fn lever_line(l: CardLever) -> String {
   join(["| ", l.host_name as String, " | ", l.to.label as String, " | ", w_text(w: l.saved_mw / 1000), " | ", loss_text(l: l.loss), " |"], "")
 }
 
-fn circuit_section(inputs: PlanInputs, c: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit) -> std.types.List<String> {
-  match plan_circuit_with(inputs: inputs, c: c) {
-    CircuitBudgetUnread { circuit: _, read_obligation: o } => [join(["## ", c.label as String], ""), "", join(["NOT CHECKED, its rating is unread: ", o as String], "")]
-    CircuitPlanRefused { circuit: _, causes: x } => concat([join(["## ", c.label as String], ""), "", "REFUSED:"], map(x, t => join(["- ", t as String], "")))
-    CircuitPlanned { circuit: _, allowance: a, steady: s, likely_full: l, worst: w, hosts: hosts } => {
-      let left = std.nat.nat_saturating_sub(a: std.measure.watt_count(w: a), b: std.measure.watt_count(w: s))
-      concat(concat([
-        join(["## ", c.label as String], ""), "",
-        join([
-          "Allowed ", w_text(w: std.measure.watt_count(w: a)), ". Cards working and CPUs near idle: ", w_text(w: std.measure.watt_count(w: s)),
-          ", which leaves ", w_text(w: left), " for CPU work. Every core busy too: ", w_text(w: std.measure.watt_count(w: l)), " likely, ", w_text(w: std.measure.watt_count(w: w)), " at worst",
-          if std.measure.watt_count(w: w) <= std.measure.watt_count(w: a) { ", which fits." } else { ", so CPU work must be admitted against the watts left." },
-        ], ""),
-        join(["Assumes: ", or_dash(xs: map(assumptions_on(circuit: c.identity), x => x as String)), "."], ""), "",
-        "| Host | CPU clock | GPU clock | GPU limit | Cards working | Every core busy | At worst | Limited by | Estimated inputs |",
-        "|---|---|---|---|---|---|---|---|---|",
-      ], map(hosts, h => host_line(h: h))), [""])
+fn worst_text(c: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit, allowance: std.nat.Nat, worst: std.nat.Nat) -> String {
+  if worst <= allowance {
+    ", inside the goal."
+  } else {
+    match gunbc.fleet.fleet_power_circuit.circuit_carry_limit(c: c) {
+      std.optional.Absent => join([", over the ", w_text(w: allowance), " goal."], "")
+      std.optional.Present { value: r } => join([
+        ", over the ", w_text(w: allowance), " goal and ", if worst <= std.measure.watt_count(w: r) { "under" } else { "over" }, " its ", w_text(w: std.measure.watt_count(w: r)), " rating.",
+      ], "")
     }
   }
+}
+
+fn trips_line(c: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit) -> std.types.List<String> {
+  if c.trips.length() == 0 { [] as std.types.List<String> } else { [join(["On record as having opened: ", join(map(c.trips, t => t.at as String), "; "), "."], "")] }
+}
+
+fn plan_lines(inputs: PlanInputs, p: CircuitPlan, after: std.types.List<String>) -> std.types.List<String> {
+  match p {
+    CircuitBudgetUnread { circuit: c, read_obligation: o } => [join(["## ", c.label as String], ""), "", join(["NOT CHECKED, its rating is unread: ", o as String], ""), ""]
+    CircuitPlanRefused { circuit: c, causes: x } => concat(concat([join(["## ", c.label as String], ""), "", "REFUSED:"], map(x, t => join(["- ", t as String], ""))), [""])
+    CircuitPlanned { circuit: c, allowance: a, steady: s, likely_full: l, worst: w, hosts: _ } => {
+      let allowed = std.measure.watt_count(w: a)
+      concat([
+        join(["## ", c.label as String], ""), "",
+        join([
+          "Goal: ", w_text(w: allowed), ". Cards working and normal CPU work: ", w_text(w: std.measure.watt_count(w: s)),
+          ", which leaves ", w_text(w: spare_watts(allowance: a, steady: s)), " for builds. Every core busy too: ", w_text(w: std.measure.watt_count(w: l)), " likely, ", w_text(w: std.measure.watt_count(w: w)), " at worst",
+          worst_text(c: c, allowance: allowed, worst: std.measure.watt_count(w: w)),
+        ], ""),
+        join(["Assumes: ", or_dash(xs: map(assumptions_on(inputs: inputs, c: c), x => x as String)), "."], ""),
+      ], concat(trips_line(c: c), concat(after, [""])))
+    }
+  }
+}
+
+fn host_table(p: CircuitPlan) -> std.types.List<String> {
+  match p {
+    CircuitPlanned { circuit: _, allowance: _, steady: _, likely_full: _, worst: _, hosts: hosts } => concat([
+      "",
+      "| Host | CPU clock | GPU clock | GPU limit | Cards working | Every core busy | At worst | Limited by | Estimated inputs |",
+      "|---|---|---|---|---|---|---|---|---|",
+    ], map(hosts, h => host_line(h: h)))
+    CircuitBudgetUnread { circuit: _, read_obligation: _ } => [] as std.types.List<String>
+    CircuitPlanRefused { circuit: _, causes: _ } => [] as std.types.List<String>
+  }
+}
+
+fn tighter_line(strip: CircuitPlan, breaker: CircuitPlan) -> std.types.List<String> {
+  match strip {
+    CircuitPlanned { circuit: _, allowance: a, steady: s, likely_full: _, worst: _, hosts: hosts } => {
+      let below = spare_watts(allowance: a, steady: s)
+      let names = join(map(hosts, h => h.point.facts.name as String), ", ")
+      match left_on(p: breaker) {
+        std.optional.Absent => [join([names, " are on it, and the breaker above it has no plan."], "")]
+        std.optional.Present { value: above } => [join([
+          names, " are on it, at the settings in the table above. Builds on them may add at most ", w_text(w: std.nat.nat_min(a: below, b: above)), ", because ",
+          if below <= above { "this strip is tighter than the breaker above it." } else { "the breaker above it is tighter than this strip." },
+        ], "")]
+      }
+    }
+    CircuitBudgetUnread { circuit: _, read_obligation: _ } => [] as std.types.List<String>
+    CircuitPlanRefused { circuit: _, causes: _ } => [] as std.types.List<String>
+  }
+}
+
+fn circuit_section(inputs: PlanInputs, c: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit) -> std.types.List<String> {
+  let own = plan_joint_with(inputs: inputs, c: c)
+  concat(plan_lines(inputs: inputs, p: own, after: host_table(p: own)), flat_map(strips_beneath(inputs: inputs, breaker: c), s => {
+    let below = strip_plan(inputs: inputs, strip: s, breaker: own)
+    plan_lines(inputs: inputs, p: below, after: tighter_line(strip: below, breaker: own))
+  }))
 }
 
 fn circuit_power_table_with(inputs: PlanInputs) -> String {
@@ -661,7 +805,7 @@ fn circuit_power_table_with(inputs: PlanInputs) -> String {
   let seats = map(inputs.facts, f => seat_line(name: f.name as String, s: build_seat_watts_with(inputs: inputs, host: f.host)))
   let levers = map(sort_by(flat_map(inputs.facts, f => card_levers_of(f: f)), fn(l) { lever_rank(l: l) }), l => lever_line(l: l))
   join(flat_map([
-    ["All watts are at the wall.", ""],
+    [join(["All watts are at the wall. The goal is ", std.nat.nat_to_decimal_string(value: std.measure.percent_count(p: inputs.goal_share)), " % of a circuit's rating and bounds the steady load: cards working and normal CPU work. Builds are admitted against the watts left. The worst case is shown and lowers no setting unless a power supply could not carry it."], ""), ""],
     sections,
     ["## What one build adds", "", join(["Likely uses the busy cores read per build: ", gunbc.fleet.host_power_operating_facts.build_seat_busy_cores_read as String, "."], ""), "", "| Host | Likely | At most |", "|---|---|---|"], seats,
     ["", "## Card settings that would save watts, cheapest first", "", "| Host | Setting | Saves in its cards | Costs |", "|---|---|---|---|"], levers,
