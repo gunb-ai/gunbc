@@ -252,7 +252,7 @@ test fn witness_administrative_intents_are_distinguishable() -> Bool {
     && !gunbc.fleet.fleet_endpoint.reach_intent_is_administrative(intent: ReachService)
     && gunbc.fleet.fleet_endpoint.reach_intent_is_administrative(intent: gunbc.fleet.fleet_endpoint.AdministerMember)
     && gunbc.fleet.fleet_endpoint.reach_intent_is_administrative(intent: gunbc.fleet.fleet_endpoint.GrantToAnother { intent: gunbc.fleet.fleet_endpoint.AdministerMember })
-    && !gunbc.fleet.fleet_endpoint.reach_intent_is_administrative(intent: gunbc.fleet.fleet_endpoint.GrantToAnother { intent: ReachService })
+    && !gunbc.fleet.fleet_endpoint.reach_intent_is_administrative(intent: gunbc.fleet.fleet_endpoint.GrantToAnother { intent: gunbc.fleet.fleet_endpoint.ReachService })
 }
 
 test fn witness_reach_demand_is_provider_neutral() -> Bool {
@@ -954,7 +954,7 @@ fn naming_homes() -> std.types.List<String> {
     if any(acc, known => (known as String) == (reference.module_path as String)) {
       acc
     } else {
-      Cons { head: reference.module_path as String, tail: acc }
+      std.algebra.Cons { head: reference.module_path as String, tail: acc }
     }
   })
 }
@@ -962,7 +962,7 @@ fn naming_homes() -> std.types.List<String> {
 fn naming_trigger_names_for_home(home: String) -> std.types.List<String> {
   fold(naming_trigger_refs(rows: naming_rows()), init: [], f: fn(acc, trigger) {
     if (trigger.module_path as String) == (home as String) {
-      Cons { head: trigger.decl_name as String, tail: acc }
+      std.algebra.Cons { head: trigger.decl_name as String, tail: acc }
     } else {
       acc
     }
@@ -979,7 +979,7 @@ type NamingHomeObservation {
 
 fn naming_declaration_names(declarations: std.types.List<v2.compiler.lexical_scope.ModuleRootBinding>) -> std.types.List<String> {
   fold(declarations, init: [], f: fn(acc, binding) {
-    Cons { head: v2.std.node.symbol_lexeme(sym: binding.name), tail: acc }
+    std.algebra.Cons { head: v2.std.node.symbol_lexeme(sym: binding.name), tail: acc }
   })
 }
 
@@ -1042,7 +1042,7 @@ fn naming_pool_observations(
   lex: v2.compiler.tokenize.PreparedLexRules
 ) -> std.types.List<NamingHomeObservation> {
   fold(homes, init: [], f: fn(acc, home) {
-    Cons { head: naming_observe_home(home: home, prepared: prepared, lex: lex), tail: acc }
+    std.algebra.Cons { head: naming_observe_home(home: home, prepared: prepared, lex: lex), tail: acc }
   })
 }
 
