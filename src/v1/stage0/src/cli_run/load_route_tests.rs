@@ -463,6 +463,472 @@ fn a_rewritten_referent_of_a_linked_source_is_not_served_from_the_store() {
     }
 }
 
+/// One rule guards every route to the recorder: a read whose real path cannot be written
+/// losslessly as a key -- a backslash the fold would turn into a separator, a line break a
+/// manifest line cannot hold, a name that is not UTF-8 -- marks the read set publishable by
+/// nothing, with the path as its reason. The run goes on cold; the store answers nothing it did
+/// not key. The three controls below are the reviewer's three counterexamples, each cold and
+/// warm, plus the carriage-return boundary at the recorder.
+#[test]
+fn a_census_only_read_of_a_backslash_name_publishes_nothing_so_the_duplicate_refuses_cold_and_warm()
+{
+    let _held = COLLECTOR.lock().unwrap_or_else(|e| e.into_inner());
+    let mut roots = enter_workspace();
+    let package = Package::create("zz_load_foldcensus");
+    package.shared(7);
+    package.consumer("a");
+    let custom_rel = format!(
+        "target/zz_load_foldcensus_custom_{}_{}",
+        std::process::id(),
+        FIXTURE.fetch_add(1, Ordering::Relaxed)
+    );
+    let custom = workspace_root().join(&custom_rel);
+    std::fs::create_dir_all(custom.join("we")).expect("the directory the folded key leads to");
+    struct Remove(PathBuf);
+    impl Drop for Remove {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    let _custom = Remove(custom.clone());
+    let unrelated = format!("cust_probe_foldcensus_{}_{}.m", std::process::id(), 0);
+    let bytes = format!("module {unrelated}\n\nfn other() -> Int {{ 1 }}\n");
+    std::fs::write(custom.join("we\\ird.txt"), &bytes)
+        .expect("the file whose own name carries a backslash");
+    std::fs::write(custom.join("we").join("ird.txt"), &bytes)
+        .expect("the other file, the one the folded key names, same bytes");
+    std::os::unix::fs::symlink("we\\ird.txt", custom.join("shadow.dag"))
+        .expect("the link carries the backslash file's bytes");
+    roots.push(custom_rel);
+    let store = Some(package.store.as_path());
+    let load = || {
+        load_program(
+            &EntrySession::per_entry(&roots),
+            ProgramEntry::Path(&package.rel("a.dag")),
+            &["a_holds".to_string()],
+            store,
+            &workspace_root(),
+        )
+    };
+    let first = load().expect("the entry loads with the census-only module beside it");
+    assert!(
+        !stored(&first) && store_program_records(package.store.as_path()) == 0,
+        "FOLD_CENSUS_PUBLISHED: the census opened the backslash file and its folded key names the \
+         OTHER file, so no program of this read set may be stored (stored={}, records={})",
+        stored(&first),
+        store_program_records(package.store.as_path())
+    );
+    std::fs::write(
+        custom.join("we\\ird.txt"),
+        format!(
+            "module {}.shared\n\nfn base() -> Int {{ 9 }}\n",
+            package.module
+        ),
+    )
+    .expect(
+        "the file the link leads to -- the LITERAL backslash file -- becomes a duplicate provider",
+    );
+    match load() {
+        Err(refusal) => assert!(
+            refusal.to_string().contains("declared in both"),
+            "{refusal}"
+        ),
+        Ok(loaded) => panic!(
+            "the duplicate must refuse, not load (stored: {})",
+            stored(&loaded)
+        ),
+    }
+}
+
+#[test]
+fn a_module_linked_through_a_backslash_named_directory_publishes_nothing_so_stale_bytes_cannot_be_served(
+) {
+    let _held = COLLECTOR.lock().unwrap_or_else(|e| e.into_inner());
+    let mut roots = enter_workspace();
+    let package = Package::create("zz_load_folddir");
+    let provider = cust_name("folddir");
+    package.write(
+        "a.dag",
+        format!(
+            "module {m}.a\nimport {p} {{ base }}\n\ntest fn a_holds() -> Bool {{\n  base() > 0\n}}\n",
+            m = package.module,
+            p = provider
+        ),
+    );
+    // The reviewer's layout: the walked root B holds ONLY p.dag, a file link to
+    // X/we/ird/p.dag. X lies outside every source root; X/we/ird is a directory link
+    // to X/we\ird. So the file actually opened always carries the backslash directory
+    // in its real path, while the walked spelling never shows it.
+    let tag = format!(
+        "{}_{}",
+        std::process::id(),
+        FIXTURE.fetch_add(1, Ordering::Relaxed)
+    );
+    let outside_rel = format!("target/zz_load_folddir_x_{tag}");
+    let outside = workspace_root().join(&outside_rel);
+    let root_b_rel = format!("target/zz_load_folddir_b_{tag}");
+    let root_b = workspace_root().join(&root_b_rel);
+    std::fs::create_dir_all(outside.join("we\\ird")).expect("the directory named with a backslash");
+    std::fs::create_dir_all(&root_b).expect("the walked root");
+    struct Remove(PathBuf);
+    impl Drop for Remove {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    let _outside = Remove(outside.clone());
+    let _root_b = Remove(root_b.clone());
+    let bytes = format!("module {provider}\n\nfn base() -> Int {{ 3 }}\n");
+    std::fs::write(outside.join("we\\ird").join("p.dag"), &bytes).expect("the real referent");
+    std::fs::create_dir_all(outside.join("we")).expect("the directory holding the walked link");
+    std::os::unix::fs::symlink(outside.join("we\\ird"), outside.join("we").join("ird"))
+        .expect("X/we/ird is a directory link to the backslash directory");
+    std::os::unix::fs::symlink(
+        outside.join("we").join("ird").join("p.dag"),
+        root_b.join("p.dag"),
+    )
+    .expect("root B holds only the file link into the walked link");
+    roots.push(root_b_rel);
+    let store = Some(package.store.as_path());
+    let load = || {
+        load_program(
+            &EntrySession::per_entry(&roots),
+            ProgramEntry::Path(&package.rel("a.dag")),
+            &["a_holds".to_string()],
+            store,
+            &workspace_root(),
+        )
+    };
+    let first = load().expect("the provider is admitted through the walked spellings");
+    assert!(
+        !stored(&first) && store_program_records(package.store.as_path()) == 0,
+        "FOLD_DIR_PUBLISHED: the provider's real path carries a backslash directory, so its key \
+         names another file than the one opened (stored={}, records={})",
+        stored(&first),
+        store_program_records(package.store.as_path())
+    );
+    // The swap: the walked directory link is replaced by a real directory holding the
+    // OLD bytes, and the real backslash directory's file is edited away from them.
+    std::fs::remove_file(outside.join("we").join("ird")).expect("the walked link goes");
+    std::fs::create_dir_all(outside.join("we").join("ird"))
+        .expect("the replaced directory takes its place");
+    std::fs::write(outside.join("we").join("ird").join("p.dag"), &bytes)
+        .expect("the replaced directory holds the old bytes");
+    std::fs::write(
+        outside.join("we\\ird").join("p.dag"),
+        format!("module {provider}\n\nfn base() -> Int {{ 4 }}\n"),
+    )
+    .expect("the actual referent is edited");
+    let second = load();
+    // The empty store answers the same tree on the same route: whatever the census answers,
+    // the warm route may answer nothing else and may not keep bytes it did not read.
+    std::fs::remove_dir_all(package.store.as_path()).expect("the store is emptied");
+    std::fs::create_dir_all(package.store.as_path()).expect("the empty store is in place");
+    let fresh = load();
+    match (&second, &fresh) {
+        (Ok(a), Ok(b)) => assert_eq!(
+            stored(a),
+            stored(b),
+            "the warm route served what a cold resolve of the same tree does not"
+        ),
+        (Err(a), Err(b)) => assert_eq!(
+            a.to_string(),
+            b.to_string(),
+            "the warm route refused differently than a cold resolve of the same tree"
+        ),
+        _ => panic!(
+            "the warm route and the cold route answer differently: second {} fresh {}",
+            if second.is_ok() { "Ok" } else { "Err" },
+            if fresh.is_ok() { "Ok" } else { "Err" },
+        ),
+    }
+}
+
+#[test]
+fn an_entry_named_with_a_backslash_publishes_nothing_so_its_deletion_cannot_be_missed_warm() {
+    let _held = COLLECTOR.lock().unwrap_or_else(|e| e.into_inner());
+    let roots = enter_workspace();
+    let package = Package::create("zz_load_foldentry");
+    let entry_body = format!(
+        "module {m}\n\ntest fn a_holds() -> Bool {{\n  true\n}}\n",
+        m = package.module
+    );
+    std::fs::create_dir_all(package.dir.join("pkg")).expect("the entry's package directory");
+    std::fs::write(package.dir.join("pkg").join("a\\b.dag"), &entry_body)
+        .expect("the entry, its own name carrying a backslash");
+    std::fs::create_dir_all(package.dir.join("pkg").join("a"))
+        .expect("the directory the key names");
+    std::fs::write(package.dir.join("pkg").join("a").join("b.dag"), &entry_body)
+        .expect("the other file, same bytes, the one the folded key names");
+    let entry_rel = package
+        .dir
+        .join("pkg")
+        .join("a\\b.dag")
+        .strip_prefix(workspace_root())
+        .expect("under the workspace")
+        .to_string_lossy()
+        .into_owned();
+    let functions = ["a_holds".to_string()];
+    let load = || {
+        load_program(
+            &EntrySession::per_entry(&roots),
+            ProgramEntry::Path(&entry_rel),
+            &functions,
+            Some(package.store.as_path()),
+            &workspace_root(),
+        )
+    };
+    let first = load().expect("the entry loads");
+    assert!(
+        !stored(&first) && store_program_records(package.store.as_path()) == 0,
+        "FOLD_ENTRY_PUBLISHED: the entry was recorded under the OTHER file's name, so its \
+         deletion could hide behind that file (stored={}, records={})",
+        stored(&first),
+        store_program_records(package.store.as_path())
+    );
+    std::fs::remove_file(package.dir.join("pkg").join("a\\b.dag")).expect("the entry is deleted");
+    match load() {
+        Err(refusal) => {
+            let said = refusal.to_string();
+            println!("OBSERVED {said}");
+            assert!(
+                !said.to_lowercase().contains("corrupt"),
+                "the deletion refuses cold, not from a corrupt store: {said}"
+            );
+        }
+        Ok(loaded) => panic!(
+            "the store served an entry that no longer exists, recorded under the file that still \
+             does (stored: {})",
+            stored(&loaded)
+        ),
+    }
+}
+
+#[test]
+fn a_replayed_read_set_cannot_publish_after_the_cache_forgets_the_odd_name_mark() {
+    let _held = COLLECTOR.lock().unwrap_or_else(|e| e.into_inner());
+    let _roots = enter_workspace();
+    let tree = TempTree::create("replaymark");
+    let pkg = tree.path().join("pkg");
+    std::fs::create_dir_all(&pkg).expect("the package directory");
+    let bytes = "module probe.replaymark\n\nfn carried() -> Int { 7 }\n";
+    let odd = pkg.join("we\\ird.dag");
+    std::fs::write(&odd, bytes).expect("the file whose name the key folds");
+    std::fs::create_dir_all(pkg.join("we")).expect("the sibling's directory");
+    std::fs::write(pkg.join("we/ird.dag"), bytes)
+        .expect("the other file, the one the folded key names, same bytes");
+    let folded = super::module_index_path_key(&odd);
+    let ((), marked) = super::demand_acquire::with_read_facts(|| {
+        super::demand_acquire::read_set_record_consumed(&odd, &folded, bytes);
+    });
+    // A cache hit replays the set into a fresh frame, as the warm route does. The mark is part
+    // of the set: the replay must carry it, or the replay publishes after forgetting it.
+    let ((), replayed) = super::demand_acquire::with_read_facts(|| {
+        super::demand_acquire::read_set_replay(&marked);
+    });
+    match super::resolved_program_store::observe_read_set(
+        &workspace_root(),
+        &replayed,
+        &im::HashMap::new(),
+    ) {
+        Ok(facts) => panic!(
+            "REPLAY_LOST_MARK: {} facts published from the replayed set, although its first read \
+             could key no file losslessly",
+            facts.len()
+        ),
+        Err(cause) => assert!(
+            cause.contains("we\\ird.dag"),
+            "the refusal names the first odd path as its reason: {cause}"
+        ),
+    }
+}
+
+#[test]
+fn a_resolve_of_an_odd_name_keeps_the_next_resolve_in_the_same_process_from_publishing() {
+    let _held = COLLECTOR.lock().unwrap_or_else(|e| e.into_inner());
+    let mut roots = enter_workspace();
+    let odd_package = Package::create("zz_load_markfirst");
+    odd_package.shared(7);
+    odd_package.consumer("a");
+    let custom_rel = format!(
+        "target/zz_load_markfirst_custom_{}_{}",
+        std::process::id(),
+        FIXTURE.fetch_add(1, Ordering::Relaxed)
+    );
+    let custom = workspace_root().join(&custom_rel);
+    std::fs::create_dir_all(&custom).expect("custom root");
+    struct Remove(PathBuf);
+    impl Drop for Remove {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    let _custom = Remove(custom.clone());
+    // The clean resolve's roots: the odd-name directory belongs to the FIRST resolve only.
+    let roots_clean = roots.clone();
+    let unrelated = cust_name("markfirst");
+    std::fs::write(
+        custom.join("we\\ird.dag"),
+        format!("module {unrelated}\n\nfn other() -> Int {{ 1 }}\n"),
+    )
+    .expect("the census read whose own name the key folds");
+    roots.push(custom_rel);
+    let first = load_program(
+        &EntrySession::per_entry(&roots),
+        ProgramEntry::Path(&odd_package.rel("a.dag")),
+        &["a_holds".to_string()],
+        Some(odd_package.store.as_path()),
+        &workspace_root(),
+    )
+    .expect("the odd name is read, and its marked set publishes nothing");
+    assert!(
+        !stored(&first) && store_program_records(odd_package.store.as_path()) == 0,
+        "the marked resolve must publish nothing (stored={}, records={})",
+        stored(&first),
+        store_program_records(odd_package.store.as_path())
+    );
+    // The next resolve of the same process, clean tree of its own: it loses nothing.
+    let clean_package = Package::create("zz_load_marksecond");
+    clean_package.shared(7);
+    clean_package.consumer("b");
+    let second = load_program(
+        &EntrySession::per_entry(&roots_clean),
+        ProgramEntry::Path(&clean_package.rel("b.dag")),
+        &["b_holds".to_string()],
+        Some(clean_package.store.as_path()),
+        &workspace_root(),
+    )
+    .expect("the clean entry resolves");
+    assert!(
+        stored(&second),
+        "NEXT_RESOLVE_BLOCKED: the odd name of the previous resolve kept this process's clean \
+         resolve from publishing"
+    );
+    let third = load_program(
+        &EntrySession::per_entry(&roots_clean),
+        ProgramEntry::Path(&clean_package.rel("b.dag")),
+        &["b_holds".to_string()],
+        Some(clean_package.store.as_path()),
+        &workspace_root(),
+    )
+    .expect("the clean entry resolves again");
+    assert!(stored(&third), "the clean program replays from the store");
+}
+
+#[test]
+fn a_recorded_name_that_is_not_valid_utf8_publishes_nothing() {
+    use std::os::unix::ffi::OsStrExt;
+    let _held = COLLECTOR.lock().unwrap_or_else(|e| e.into_inner());
+    let _roots = enter_workspace();
+    let tree = TempTree::create("notutf8");
+    let pkg = tree.path().join("pkg");
+    std::fs::create_dir_all(&pkg).expect("the package directory");
+    let bytes = "module probe.notutf8\n\nfn carried() -> Int { 7 }\n";
+    let odd = pkg.join(std::ffi::OsStr::from_bytes(b"we\xffird.dag"));
+    std::fs::write(&odd, bytes).expect("the file whose name is not valid UTF-8");
+    std::fs::write(pkg.join("we\u{FFFD}ird.dag"), bytes)
+        .expect("the other file, the one the lossy-folded key names, same bytes");
+    let folded = super::module_index_path_key(&odd);
+    let ((), reads) = super::demand_acquire::with_read_facts(|| {
+        super::demand_acquire::read_set_record_consumed(&odd, &folded, bytes);
+    });
+    match super::resolved_program_store::observe_read_set(
+        &workspace_root(),
+        &reads,
+        &im::HashMap::new(),
+    ) {
+        Ok(facts) => panic!(
+            "NOT_UTF8_PUBLISHED: {} facts published from a read whose name cannot key a file, so \
+             to_string_lossy turned it into another file's name",
+            facts.len()
+        ),
+        Err(cause) => {
+            println!("OBSERVED {cause}");
+            assert!(
+                cause.contains("ird.dag"),
+                "the refusal names the path it could not key: {cause}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_recorded_name_ending_in_a_carriage_return_publishes_nothing_and_the_second_load_answers_cold()
+{
+    let _held = COLLECTOR.lock().unwrap_or_else(|e| e.into_inner());
+    let mut roots = enter_workspace();
+    let package = Package::create("zz_load_crinname");
+    package.shared(7);
+    package.consumer("a");
+    let custom_rel = format!(
+        "target/zz_load_crinname_custom_{}_{}",
+        std::process::id(),
+        FIXTURE.fetch_add(1, Ordering::Relaxed)
+    );
+    let custom = workspace_root().join(&custom_rel);
+    std::fs::create_dir_all(&custom).expect("custom root");
+    struct Remove(PathBuf);
+    impl Drop for Remove {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    let _custom = Remove(custom.clone());
+    let unrelated = format!(
+        "cust_probe_crinname_{}_{}.m",
+        std::process::id(),
+        FIXTURE.fetch_add(1, Ordering::Relaxed)
+    );
+    std::fs::write(
+        custom.join("weird.txt\r"),
+        format!("module {unrelated}\n\nfn other() -> Int {{ 1 }}\n"),
+    )
+    .expect("the referent whose name ends in a carriage return");
+    std::os::unix::fs::symlink("weird.txt\r", custom.join("odd.dag"))
+        .expect("the walked .dag is a link to the carriage-returned name");
+    roots.push(custom_rel);
+    let store = Some(package.store.as_path());
+    let load = || {
+        load_program(
+            &EntrySession::per_entry(&roots),
+            ProgramEntry::Path(&package.rel("a.dag")),
+            &["a_holds".to_string()],
+            store,
+            &workspace_root(),
+        )
+    };
+    let first = load().expect("the entry loads with the odd name beside it");
+    assert!(
+        !stored(&first) && store_program_records(package.store.as_path()) == 0,
+        "CR_PUBLISHED: a manifest line for that name would carry CRLF and read back as another \
+         file (stored={}, records={})",
+        stored(&first),
+        store_program_records(package.store.as_path())
+    );
+    let second = match load() {
+        Ok(loaded) => loaded,
+        Err(refusal) => {
+            let said = refusal.to_string();
+            assert!(
+                !said.to_lowercase().contains("corrupt"),
+                "a store written whole refuses nothing cold: {said}"
+            );
+            panic!("the second load refused: {said}");
+        }
+    };
+    assert_eq!(
+        first.subject, second.subject,
+        "one tree, one answer, whether or not a carriage-returned name stood beside it"
+    );
+    assert!(
+        !stored(&second) && store_program_records(package.store.as_path()) == 0,
+        "CR_PUBLISHED_LATE: the second load found a store ({}) whose line the reader cannot \
+         round-trip (records={})",
+        stored(&second),
+        store_program_records(package.store.as_path())
+    );
+}
+
 fn cust_name(role: &str) -> String {
     format!(
         "cust_probe_{role}_{}_{}.m",
@@ -927,9 +1393,62 @@ fn a_relative_entry_from_a_nested_directory_is_checked_and_opened_as_the_same_fi
     .expect("the workspace-relative spelling resolves from the workspace");
     assert!(!stored(&home), "the first load resolves and records");
 
-    // The same spelling, from a directory inside the workspace. The route that decides where the
-    // entry lies anchors it at the workspace; the open has to be that same anchored path, or the
-    // decision and the bytes come from two different files.
+    // The same spelling, from a directory inside the workspace -- in a CHILD process with its
+    // own empty store. A second in-process load could come from the store the first one filled,
+    // reading nothing, and `set_current_dir` is process-wide while other tests run as threads.
+    // The leg answers cold, from its own cwd, and reports its subject for the comparison below.
+    let tag = format!(
+        "nested_{}_{}",
+        std::process::id(),
+        FIXTURE.fetch_add(1, Ordering::Relaxed)
+    );
+    let child_store = std::env::temp_dir().join(format!("gunbc-load-nested-{tag}"));
+    std::fs::create_dir_all(&child_store).expect("a fresh store for the nested leg");
+    let exe = std::env::current_exe().expect("this test binary, to spawn the nested leg in");
+    let outcome = std::process::Command::new(exe)
+        .arg("--exact")
+        .arg("cli_run::load_route_tests::the_nested_entry_leg_resolves_cold_from_its_own_directory")
+        .arg("--test-threads=1")
+        .arg("--nocapture")
+        .env(NESTED_ENTRY_LEG_MARKER, &tag)
+        .env("GUNBC_LOAD_NESTED_STORE", &child_store)
+        .env("GUNBC_LOAD_NESTED_ENTRY", &entry_rel)
+        .output()
+        .expect("the nested leg spawns");
+    let stdout = String::from_utf8_lossy(&outcome.stdout).into_owned();
+    let stderr = String::from_utf8_lossy(&outcome.stderr).into_owned();
+    assert!(
+        outcome.status.success() && stdout.contains(&format!("NESTED_LEG_DONE {tag}")),
+        "the nested leg failed or never reported: {stdout}\n{stderr}"
+    );
+    let expected = format!("NESTED_SUBJECT {:?}", home.subject);
+    assert!(
+        stdout.contains(&expected),
+        "one file, one answer, whichever directory the command was handed it from: the cold \
+         nested answer differs from the workspace answer. expected line {expected:?} in:\n{stdout}"
+    );
+    let _ = std::fs::remove_dir_all(&child_store);
+}
+
+const NESTED_ENTRY_LEG_MARKER: &str = "GUNBC_LOAD_ROUTE_NESTED_LEG";
+
+/// The nested leg of `a_relative_entry_from_a_nested_directory_is_checked_and_opened_as_the_same_file`:
+/// spawned as its own process, so the process-wide working directory is this leg's alone, and
+/// with a store no earlier load touched, so the answer can only come from opening the entry.
+#[test]
+fn the_nested_entry_leg_resolves_cold_from_its_own_directory() {
+    let tag = match std::env::var(NESTED_ENTRY_LEG_MARKER) {
+        Ok(tag) => tag,
+        Err(_) => {
+            println!("NESTED_LEG_SKIPPED: this leg runs only when its control spawns it");
+            return;
+        }
+    };
+    let _held = COLLECTOR.lock().unwrap_or_else(|e| e.into_inner());
+    let roots = enter_workspace();
+    let child_store = std::env::var("GUNBC_LOAD_NESTED_STORE").expect("the leg's own store");
+    let entry_rel = std::env::var("GUNBC_LOAD_NESTED_ENTRY").expect("the entry spelling");
+    let functions = ["a_holds".to_string()];
     let prior = std::env::current_dir().expect("the working directory before the nested one");
     std::env::set_current_dir(workspace_root().join("dag/test/claim"))
         .expect("enter a nested directory");
@@ -937,17 +1456,21 @@ fn a_relative_entry_from_a_nested_directory_is_checked_and_opened_as_the_same_fi
         &EntrySession::per_entry(&roots),
         ProgramEntry::Path(&entry_rel),
         &functions,
-        Some(package.store.as_path()),
+        Some(Path::new(&child_store)),
     );
     std::env::set_current_dir(&prior).expect("leave the nested directory");
     let nested = from_nested.expect(
         "the same workspace-relative spelling resolves from a nested directory: the entry is \
          checked, opened and recorded under one anchored path",
     );
-    assert_eq!(
-        home.subject, nested.subject,
-        "one file, one answer, whichever directory the command was handed it from"
+    assert!(
+        !stored(&nested),
+        "the leg speaks with a store nothing has filled, so a stored answer here is the parent's \
+         answer leaking in (stored={})",
+        stored(&nested)
     );
+    println!("NESTED_SUBJECT {:?}", nested.subject);
+    println!("NESTED_LEG_DONE {tag}");
 }
 
 struct OrderCorpus {
@@ -1539,5 +2062,90 @@ fn a_dangling_link_under_a_walked_root_refuses_on_both_routes_and_names_its_path
         store_program_records(package.store.as_path()),
         0,
         "a tree the cold route refuses published a program anyway"
+    );
+}
+
+/// The route of `gunbc test`: the selection hands `ProgramEntry::Read` a source whose `path`
+/// is a key, folded -- so the entry must carry the path the open used. A claim file whose own
+/// name the key folds publishes nothing under the other file's name, and the store never
+/// answers for the real file with the odd file's program.
+#[test]
+fn a_claim_entry_whose_own_name_the_key_folds_publishes_nothing_under_the_other_file() {
+    let _held = COLLECTOR.lock().unwrap_or_else(|e| e.into_inner());
+    let _roots = enter_workspace();
+    let tree = TempTree::create("foldentryread");
+    let custom_rel = tree
+        .path()
+        .strip_prefix(workspace_root())
+        .expect("the custom root is inside the workspace")
+        .to_string_lossy()
+        .into_owned();
+    let odd = tree.path().join("we\\ird.dag");
+    std::fs::write(
+        &odd,
+        "module probe.fold_entry_read\n\nfn carried() -> Int { 7 }\n",
+    )
+    .expect("the claim file whose own name the key folds");
+    let store = tree.path().join("store");
+    std::fs::create_dir_all(&store).expect("store directory");
+    let acquisition = super::demand_acquire::DemandAcquisition::for_claims(&[custom_rel.clone()])
+        .expect("claim session");
+    let selected = acquisition
+        .select(&[], &|candidate: &str| candidate == "probe.fold_entry_read")
+        .expect("the selection reaches the odd file");
+    assert_eq!(selected.len(), 1, "the odd file is censused exactly once");
+    let (module, source, at) = &selected[0];
+    assert!(
+        at.to_string_lossy().ends_with("we\\ird.dag"),
+        "the selection carries the real path, not the folded key: {}",
+        at.display()
+    );
+    let first = load_program(
+        &EntrySession::per_entry(&[custom_rel.clone()]),
+        ProgramEntry::Read {
+            module,
+            source,
+            at: at.as_path(),
+        },
+        &["probe.fold_entry_read.carried".to_string()],
+        Some(store.as_path()),
+        &workspace_root(),
+    )
+    .expect("the odd entry resolves cold");
+    assert!(
+        !stored(&first) && store_program_records(store.as_path()) == 0,
+        "FOLD_ENTRY_READ_PUBLISHED: the entry the key folds published under the other file's          name (stored={}, records={})",
+        stored(&first),
+        store_program_records(store.as_path())
+    );
+    // The other file appears and changes: its loads answer from ITS bytes, never from the odd
+    // file's program through the folded key.
+    std::fs::write(
+        tree.path().join("we/ird.dag"),
+        "module probe.fold_entry_read\n\nfn carried() -> Int { 9 }\n",
+    )
+    .expect("the real file the folded key names, changed bytes");
+    let twin = std::fs::read_to_string(tree.path().join("we/ird.dag")).expect("the real file");
+    let twin_source = std::rc::Rc::new(v1_compiler_compile::SourceFile {
+        path: super::module_index_path_key(&odd),
+        content: twin,
+    });
+    let second = load_program(
+        &EntrySession::per_entry(&[custom_rel.clone()]),
+        ProgramEntry::Read {
+            module,
+            source: &twin_source,
+            at: tree.path().join("we/ird.dag").as_path(),
+        },
+        &["probe.fold_entry_read.carried".to_string()],
+        Some(store.as_path()),
+        &workspace_root(),
+    )
+    .expect("the real file resolves");
+    assert!(
+        !stored(&second) && store_program_records(store.as_path()) == 0,
+        "FOLD_ENTRY_READ_PUBLISHED: the store answered for the real file with the odd file's          program (stored={}, records={})",
+        stored(&second),
+        store_program_records(store.as_path())
     );
 }
