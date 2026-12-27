@@ -35,6 +35,8 @@ data december_17: std.types.NonEmptyStr = "2026-12-17, about 16:18 UTC (artifact
 
 data december_27: std.types.NonEmptyStr = "2026-12-27, about 02:00 UTC, through each machine's own BMC interface" as std.types.NonEmptyStr
 
+data december_27_sam_fan3: std.types.NonEmptyStr = "2026-12-27, 03:25 UTC, sensor 0x62 read directly twice" as std.types.NonEmptyStr
+
 data december_27_cooler_watch: std.types.NonEmptyStr = "2026-12-27, to 01:59 UTC, FAN1 through 22 minutes (artifacts/host-observations/circuit-power-2026-12-27)" as std.types.NonEmptyStr
 
 fn turning(rpm: std.measure.RevolutionsPerMinute, duty: FanDutyAtReading, read_on: std.types.NonEmptyStr) -> FanTachReading {
@@ -179,7 +181,7 @@ data fleet_fan_headers: std.types.List<HostFanHeaders> = [
     headers: [
       cooler_fan(header: "FAN1" as std.types.NonEmptyStr, tach: turning(rpm: std.measure.rpm(2644), duty: at(percent: std.measure.percent(count: 22)), read_on: december_17), air: air_unread_2u),
       case_fan(header: "FAN2" as std.types.NonEmptyStr, tach: turning(rpm: std.measure.rpm(1400), duty: DutyNotRecorded, read_on: december_27), place: place_unread, air: air_unread_2u),
-      silent_case_header(header: "FAN3" as std.types.NonEmptyStr, read_on: december_27, ask: "What happened to the fan on FAN3 of sam? It read 1470 rpm on 2026-12-17 and gives no reading on 2026-12-27: stopped, unplugged, or chained to another fan?" as std.types.NonEmptyStr),
+      silent_case_header(header: "FAN3" as std.types.NonEmptyStr, read_on: december_27_sam_fan3, ask: "What happened to the fan on FAN3 of sam? It read 1470 rpm on 2026-12-17 and gives no reading on 2026-12-27, while FAN1, FAN2 and FAN4 do. The BMC event log has FAN3 and FAN4 dropping out four times each on 2026-12-16. Stopped, unplugged, loose, or chained to another fan?" as std.types.NonEmptyStr),
       case_fan(header: "FAN4" as std.types.NonEmptyStr, tach: turning(rpm: std.measure.rpm(1400), duty: DutyNotRecorded, read_on: december_27), place: place_unread, air: air_unread_2u),
       silent_case_header(header: "FAN5" as std.types.NonEmptyStr, read_on: december_27, ask: "Is a fan plugged into FAN5 of sam?" as std.types.NonEmptyStr),
     ],
