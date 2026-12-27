@@ -562,56 +562,12 @@ fn srv_strata_profile_unread_on(row: gunbc.serving.serving_layout.ServingCardRow
 
 data srv_strata_profile_unread: ServingReplicaProfile = srv_strata_profile_unread_on(row: gunbc.serving.serving_layout.srv4_card_0)
 
-fn h11_strata_profile(bus: String) -> ServingReplicaProfile {
-  let engine = gunbc.serving.serving_host_memory.host_6ce85c_engine_as_launched(bus: bus)
-  h11_strata_profile_with_grant(
-    bus: bus,
-    launch_grant: match engine.conversation_slots {
-      std.optional.Absent => gunbc.serving.serving_capacity_anchor.GrantUnmodeled { obligation: "h11's engine row for this bus has not been read its conversation_slots; read the live unit before quoting its grant" as std.types.NonEmptyStr }
-      std.optional.Present { value: n } => gunbc.serving.serving_capacity_anchor.GrantAdmits { conversations: n }
-    },
-  )
-}
-
-fn h11_strata_profile_with_grant(bus: String, launch_grant: gunbc.serving.serving_capacity_anchor.ServingRetentionGrant) -> ServingReplicaProfile {
-  let engine = gunbc.serving.serving_host_memory.host_6ce85c_engine_as_launched(bus: bus)
-  let card = filter(gunbc.serving.serving_layout.host_6ce85c_grant.devices, d => d.device == ("a16-" + bus))
-  ServingReplicaProfile {
-    id: ("h11-strata-" + bus) as std.types.NonEmptyStr,
-    host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c,
-    engine_kind: StrataEngine,
-    gpu_kv_pool: strata_gpu_kv_pool(),
-    model: StrataModel {
-      artifact: gunbc.serving.strata_ada_pair_cell.srv3_iq3_s_artifact,
-      artifact_standing: borrowed(o: "BORROWED: h11 runs the same IQ3_S shards as srv3 and the digest was read THERE; read h11's own artifact digests before quoting its model as verified"),
-      flags: std.optional.Absent,
-      flags_standing: std.optional.Present { value: borrowed(o: "h11's launched flags (experts mlocked in RAM, one slot) are described in its serving_host_memory rows; read the live units' ExecStart before quoting flags") },
-    },
-    gpu: map(card, d => card_of(d: d, host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c)),
-    parallelism: ReplicaOnOneDevice,
-    context_window: gunbc.serving.serving_context_cap.serving_fleet_context_cap,
-    figures: FiguresOnRow {
-      context: std.measure.token_count(count: 100000),
-      throughput: product.fabric.serving_throughput.ThroughputOperatorReading { tokens_per_second: std.measure.tokens_per_second(count: 12), at_concurrency: 1, standing: borrowed(o: "router_dev_policy note: one 16 GB A16 engine serves ~10-13 warm tok/s at 200k; read an h11 engine log at 100k") },
-      cold_prefill: std.optional.Present { value: std.measure.tokens_per_second(count: 210) },
-      cold_prefill_standing: borrowed(o: "router_dev_policy note: a moved Strata session re-reads 50-115k tokens in 4-9 min on an A16"),
-    },
-    warm_ladder: [gunbc.serving.serving_capacity_anchor.engine_warm_swap(e: engine, cost: gunbc.serving.serving_host_memory.strata_iq3_s_snapshot_cost, restore: std.measure.millisecond(count: 300), standing: borrowed(o: "borrowed from srv3's Strata restore times; read an h11 engine log"))],
-    grant: launch_grant,
-    engine_memory: std.optional.Present { value: engine },
-    expert_artifact: std.optional.Present { value: gunbc.serving.serving_layout.host_6ce85c_routed_expert_artifact },
-    monthly_cost: std.optional.Absent,
-    monthly_cost_standing: std.optional.Absent,
-  }
-}
-
 fn replicas_on_host(host: product.host_identity.HostIdentity) -> std.types.List<ServingReplicaProfile> {
   filter(serving_replica_roster, p => product.host_identity.host_identity_eq(a: p.host, b: host))
 }
 
 data serving_replica_roster: std.types.List<ServingReplicaProfile> =
-  concat(concat([srv1_vllm_replica_0_profile, srv1_vllm_replica_1_profile], concat(srv3_qwen4_card_profiles, srv4_qwen4_card_profiles)),
-         map(gunbc.serving.serving_layout.host_6ce85c_a16_buses, b => h11_strata_profile(bus: b)))
+  concat([srv1_vllm_replica_0_profile, srv1_vllm_replica_1_profile], concat(srv3_qwen4_card_profiles, srv4_qwen4_card_profiles))
 
 type StrataDeployedBuildObservation {
   host: std.types.NonEmptyStr

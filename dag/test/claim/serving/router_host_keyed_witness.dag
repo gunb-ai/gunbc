@@ -4,44 +4,37 @@ module test.claim.serving.router_host_keyed_witness
 data b4a_read_identity: product.host_identity.HostIdentity = gunbc.fleet.fleet_host_identity.operator_host_c7e1f9
 data b4a_unread_identity: product.host_identity.HostIdentity = gunbc.fleet.fleet_host_identity.operator_host_5b57b9
 
-fn base_roster() -> std.types.List<gunbc.serving.router_dev_policy.RouterDevHostRoster> {
-  [
-    gunbc.serving.router_dev_policy.RouterDevHostRoster { host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, layout: gunbc.serving.serving_layout.host_6ce85c_layout, namings: gunbc.serving.router_dev_policy.router_dev_h11_namings() },
-    gunbc.serving.router_dev_policy.RouterDevHostRoster { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, layout: gunbc.serving.serving_layout.srv3_layout, namings: gunbc.serving.router_dev_policy.router_dev_srv3_namings() },
-    gunbc.serving.router_dev_policy.RouterDevHostRoster { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, layout: gunbc.serving.serving_layout.srv4_layout, namings: gunbc.serving.router_dev_policy.router_dev_srv4_namings() },
-  ]
-}
-
-fn extra_host_naming(prefix: String, row: gunbc.serving.serving_layout.ServingCardRow, port: std.nat.Nat, anchor: gunbc.serving.router_dev_policy.RouterDevReplicaAnchor) -> gunbc.serving.router_dev_policy.RouterDevReplicaNaming {
+fn extra_host_naming(row: gunbc.serving.serving_layout.ServingCardRow, port: std.nat.Nat, anchor: gunbc.serving.router_dev_policy.RouterDevReplicaAnchor) -> gunbc.serving.router_dev_policy.RouterDevReplicaNaming {
   gunbc.serving.router_dev_policy.RouterDevReplicaNaming {
-    group: gunbc.serving.strata_names.strata_card_group(names: gunbc.serving.strata_names.srv4_strata_names, bus: row.bus) as String, name: concat(prefix, "-", std.nat.nat_to_decimal_string(value: row.card)),
+    card: row.card, bus: row.bus,
     model: gunbc.serving.serving_layout.rtx_2000_ada_sm89_card_class.launch.served_model_name as String, effort_effects: [], scheme: gunbc.serving.router_dev_policy.UpstreamHttps,
     port: port, tls_name: std.optional.Absent,
     anchor: anchor, retiring: [],
   }
 }
 
-fn extra_host_namings(prefix: String, port_0: std.nat.Nat, port_1: std.nat.Nat, anchor: gunbc.serving.router_dev_policy.RouterDevReplicaAnchor) -> std.types.List<gunbc.serving.router_dev_policy.RouterDevReplicaNaming> {
-  [
-    extra_host_naming(prefix: prefix, row: gunbc.serving.serving_layout.srv4_card_0, port: port_0, anchor: anchor),
-    extra_host_naming(prefix: prefix, row: gunbc.serving.serving_layout.srv4_card_1, port: port_1, anchor: anchor),
-  ]
+fn extra_host_layout(host: product.host_identity.HostIdentity) -> gunbc.serving.serving_layout.ServingLayoutResult {
+  match gunbc.serving.strata_names.strata_names_of_host(host: host) {
+    std.optional.Absent => gunbc.serving.serving_layout.ServingLayoutRefused { refusal: gunbc.serving.serving_layout.ServingLayoutNoGroups }
+    std.optional.Present { value: names } => gunbc.serving.serving_layout.serving_per_card_layout(g: gunbc.serving.serving_layout.srv4_grant, names: names, class: gunbc.serving.serving_layout.rtx_2000_ada_sm89_card_class, cards: gunbc.serving.serving_layout.srv4_card_rows, r: gunbc.serving.serving_layout.serving_context_ceiling_requirement)
+  }
+}
+
+fn extra_host(host: product.host_identity.HostIdentity, port_0: std.nat.Nat, port_1: std.nat.Nat, profile: gunbc.serving.serving_replica_profile.ServingReplicaProfile) -> gunbc.serving.router_dev_policy.RouterDevHostRoster {
+  let anchor = gunbc.serving.router_dev_policy.AnchorStrataProfile { profile: profile }
+  gunbc.serving.router_dev_policy.RouterDevHostRoster {
+    host: host,
+    layout: gunbc.serving.router_dev_policy.HostLaidOut { layout: extra_host_layout(host: host) },
+    namings: [extra_host_naming(row: gunbc.serving.serving_layout.srv4_card_0, port: port_0, anchor: anchor), extra_host_naming(row: gunbc.serving.serving_layout.srv4_card_1, port: port_1, anchor: anchor)],
+  }
 }
 
 fn extra_read_host() -> gunbc.serving.router_dev_policy.RouterDevHostRoster {
-  gunbc.serving.router_dev_policy.RouterDevHostRoster {
-    host: b4a_read_identity,
-    layout: gunbc.serving.serving_layout.srv4_layout,
-    namings: extra_host_namings(prefix: "b4a-read-host", port_0: 19001, port_1: 19002, anchor: gunbc.serving.router_dev_policy.AnchorStrataProfile { profile: gunbc.serving.serving_replica_profile.srv3_qwen4_card_profile(row: gunbc.serving.serving_layout.srv3_card_0) }),
-  }
+  extra_host(host: b4a_read_identity, port_0: 19001, port_1: 19002, profile: gunbc.serving.serving_replica_profile.srv3_qwen4_card_profile(row: gunbc.serving.serving_layout.srv3_card_0))
 }
 
 fn extra_unread_host() -> gunbc.serving.router_dev_policy.RouterDevHostRoster {
-  gunbc.serving.router_dev_policy.RouterDevHostRoster {
-    host: b4a_unread_identity,
-    layout: gunbc.serving.serving_layout.srv4_layout,
-    namings: extra_host_namings(prefix: "b4a-unread-host", port_0: 19011, port_1: 19012, anchor: gunbc.serving.router_dev_policy.AnchorStrataProfile { profile: gunbc.serving.serving_replica_profile.srv_strata_profile_unread }),
-  }
+  extra_host(host: b4a_unread_identity, port_0: 19011, port_1: 19012, profile: gunbc.serving.serving_replica_profile.srv_strata_profile_unread)
 }
 
 fn row_named(rows: std.types.List<gunbc.serving.router_dev_policy.RouterDevUpstream>, name: String) -> std.optional.Optional<gunbc.serving.router_dev_policy.RouterDevUpstream> {
@@ -80,33 +73,68 @@ fn srv4_rows() -> std.types.List<gunbc.serving.router_dev_policy.RouterDevUpstre
   host_rows(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, layout: gunbc.serving.serving_layout.srv4_layout, namings: gunbc.serving.router_dev_policy.router_dev_srv4_namings())
 }
 
+fn dan_rows() -> std.types.List<gunbc.serving.router_dev_policy.RouterDevUpstream> {
+  unlaid_rows(host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, namings: gunbc.serving.router_dev_policy.router_dev_dan_namings())
+}
+
+fn unlaid_rows(host: product.host_identity.HostIdentity, namings: std.types.List<gunbc.serving.router_dev_policy.RouterDevReplicaNaming>) -> std.types.List<gunbc.serving.router_dev_policy.RouterDevUpstream> {
+  match gunbc.serving.router_dev_policy.router_dev_unlaid_projection(host: host, namings: namings) {
+    gunbc.serving.router_dev_policy.RouterDevReplicaRefused { reason: _ } => []
+    gunbc.serving.router_dev_policy.RouterDevReplicaProjected { rows: rs } => rs
+  }
+}
+
+test fn witness_a_machine_with_no_layout_takes_only_operator_set_capacity() -> Bool {
+  count(dan_rows()) == 2
+    && count(unlaid_rows(host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, namings: gunbc.serving.router_dev_policy.router_dev_srv3_namings())) == 0
+    && count(unlaid_rows(host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, namings: [])) == 0
+}
+
+fn operator_set_row_is_refused(admission: gunbc.serving.router_dev_policy.RouterDevCapacityAdmission) -> Bool {
+  match gunbc.serving.strata_names.strata_names_of_host(host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c) {
+    std.optional.Absent => false
+    std.optional.Present { value: names } => match gunbc.serving.router_dev_policy.router_dev_dan_namings().first() {
+      std.optional.Absent => false
+      std.optional.Present { value: n } => match gunbc.serving.router_dev_policy.router_dev_operator_set_row(names: names, n: n, turns: 1, conversations: 4, read_obligation: gunbc.serving.router_dev_policy.dan_r9700_capacity_obligation, engine_host: "fixture.invalid", admission: admission) {
+        gunbc.serving.router_dev_policy.ReplicaRefused { reason: r } => std.algebra.string_contains(s: r, pattern: "dan-strata-0")
+        gunbc.serving.router_dev_policy.ReplicaRow { row: _ } => false
+        gunbc.serving.router_dev_policy.ReplicaUnread { naming: _, cause: _ } => false
+      }
+    }
+  }
+}
+
+test fn witness_a_router_admitting_only_derived_capacity_refuses_an_operator_set_row() -> Bool {
+  operator_set_row_is_refused(admission: gunbc.serving.router_dev_policy.AdmitDerivedCapacityOnly) && !operator_set_row_is_refused(admission: gunbc.serving.router_dev_policy.router_dev_capacity_admission)
+}
+
 test fn witness_a_fourth_host_joins_the_first_party_router_as_a_data_row() -> Bool {
-  match gunbc.serving.router_dev_policy.router_dev_first_party_for_roster(concat(base_roster(), [extra_read_host()])) {
+  match gunbc.serving.router_dev_policy.router_dev_first_party_for_roster(concat(gunbc.serving.router_dev_policy.router_dev_host_roster(), [extra_read_host()])) {
     gunbc.serving.router_dev_policy.RouterDevFirstPartyRefused { reason: _ } => false
     gunbc.serving.router_dev_policy.RouterDevFirstPartyRows { rows: rs } =>
-      let fourth_joined = row_in_service(rs, "b4a-read-host-0") && row_in_service(rs, "b4a-read-host-1")
-      let standing_three_present = row_present(rs, "srv3-strata-0") && row_present(rs, "srv4-strata-0") && row_present(rs, "h11-05")
+      let fourth_joined = row_in_service(rs, "srv2-strata-0") && row_in_service(rs, "srv2-strata-1")
+      let standing_three_present = row_present(rs, "srv3-strata-0") && row_present(rs, "srv4-strata-0") && row_present(rs, "dan-strata-0")
       fourth_joined && standing_three_present
   }
 }
 
 test fn witness_an_unread_replica_is_named_but_not_in_service_without_refusing_the_router() -> Bool {
-  match gunbc.serving.router_dev_policy.router_dev_first_party_for_roster(concat(base_roster(), [extra_unread_host()])) {
+  match gunbc.serving.router_dev_policy.router_dev_first_party_for_roster(concat(gunbc.serving.router_dev_policy.router_dev_host_roster(), [extra_unread_host()])) {
     gunbc.serving.router_dev_policy.RouterDevFirstPartyRefused { reason: _ } => false
     gunbc.serving.router_dev_policy.RouterDevFirstPartyRows { rows: rs } =>
-      let named = row_present(rs, "b4a-unread-host-0") && row_present(rs, "b4a-unread-host-1")
-      let not_in_service = !row_in_service(rs, "b4a-unread-host-0") && !row_in_service(rs, "b4a-unread-host-1")
-      let cites_unread = row_cites_read_obligation(rs, "b4a-unread-host-0") && row_cites_read_obligation(rs, "b4a-unread-host-1")
+      let named = row_present(rs, "francis-strata-0") && row_present(rs, "francis-strata-1")
+      let not_in_service = !row_in_service(rs, "francis-strata-0") && !row_in_service(rs, "francis-strata-1")
+      let cites_unread = row_cites_read_obligation(rs, "francis-strata-0") && row_cites_read_obligation(rs, "francis-strata-1")
       let siblings_untouched = row_in_service(rs, "srv3-strata-0") && row_in_service(rs, "srv3-strata-1")
       named && not_in_service && cites_unread && siblings_untouched
   }
 }
 
-test fn witness_h11_and_srv3_rows_serve_under_the_host_keyed_fold() -> Bool {
+test fn witness_dan_and_srv3_rows_serve_under_the_host_keyed_fold() -> Bool {
   match gunbc.serving.router_dev_policy.router_dev_first_party() {
     gunbc.serving.router_dev_policy.RouterDevFirstPartyRefused { reason: _ } => false
     gunbc.serving.router_dev_policy.RouterDevFirstPartyRows { rows: rs } =>
-      row_in_service(rs, "h11-05") && row_in_service(rs, "h11-07") && row_in_service(rs, "h11-08") && row_in_service(rs, "h11-88")
+      row_in_service(rs, "dan-strata-0") && row_in_service(rs, "dan-strata-1")
       && row_in_service(rs, "srv3-strata-0") && row_in_service(rs, "srv3-strata-1")
   }
 }
@@ -122,7 +150,7 @@ fn short_anchor_figures() -> gunbc.serving.serving_replica_profile.ReplicaFigure
 
 fn short_anchor_srv4_namings() -> std.types.List<gunbc.serving.router_dev_policy.RouterDevReplicaNaming> {
   map([gunbc.serving.serving_layout.srv4_card_0, gunbc.serving.serving_layout.srv4_card_1], r => gunbc.serving.router_dev_policy.router_dev_card_naming(
-    names: gunbc.serving.strata_names.srv4_strata_names, class: gunbc.serving.serving_layout.rtx_2000_ada_sm89_card_class, row: r,
+    class: gunbc.serving.serving_layout.rtx_2000_ada_sm89_card_class, row: r,
     profile: gunbc.serving.serving_replica_profile.qwen4_card_profile(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, names: gunbc.serving.strata_names.srv4_strata_names, grant: gunbc.serving.serving_layout.srv4_grant, layout: gunbc.serving.serving_layout.srv4_layout, class: gunbc.serving.serving_layout.rtx_2000_ada_sm89_card_class, row: r, figures: short_anchor_figures()),
     retiring: [],
   ))
@@ -154,10 +182,10 @@ fn row_forwards_every_effort(rows: std.types.List<gunbc.serving.router_dev_polic
 
 test fn witness_qwen4_card_rows_forward_every_effort_and_iq3_s_rows_keep_their_xhigh_rewrite() -> Bool {
   let cards = concat(srv3_rows(), srv4_rows())
-  let h11 = host_rows(host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, layout: gunbc.serving.serving_layout.host_6ce85c_layout, namings: gunbc.serving.router_dev_policy.router_dev_h11_namings())
+  let dan = dan_rows()
   row_forwards_every_effort(cards, "srv3-strata-0") && row_forwards_every_effort(cards, "srv3-strata-1")
     && row_forwards_every_effort(cards, "srv4-strata-0") && row_forwards_every_effort(cards, "srv4-strata-1")
-    && row_rewrites_effort(h11, "h11-05", "xhigh") && row_rewrites_effort(h11, "h11-88", "xhigh")
+    && row_rewrites_effort(dan, "dan-strata-0", "xhigh") && row_rewrites_effort(dan, "dan-strata-1", "xhigh")
 }
 
 test fn witness_srv3_card_rows_serve_under_their_own_projection() -> Bool {
